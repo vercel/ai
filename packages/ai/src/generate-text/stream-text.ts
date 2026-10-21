@@ -3066,7 +3066,7 @@ class DefaultStreamTextResult<
                 const switchToRetryAttempt = async (
                   delayMs: number,
                 ): Promise<boolean> => {
-                  await languageModelStreamReader.cancel(error);
+                  await languageModelStreamReader.cancel(error).catch(() => {});
                   bufferedAttemptParts = [];
                   closeOpenAttemptParts();
 
