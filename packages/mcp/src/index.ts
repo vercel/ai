@@ -28,6 +28,12 @@ export {
   detectMCPAppResourceDrift,
 } from './tool/mcp-app-fingerprint';
 export {
+  MCP_SKILLS_EXTENSION_NAME,
+  mcpSkillsClientCapabilities,
+  readMCPSkillFile,
+  type MCPSkillFile,
+} from './tool/mcp-skills';
+export {
   CancelledNotificationParamsSchema,
   CancelledNotificationSchema,
   ElicitationRequestSchema,
@@ -53,11 +59,15 @@ export type {
   Configuration,
   ElicitationRequest,
   ElicitResult,
+  GetSkillResult,
   InitializeResult,
+  ListSkillsResult,
   ListToolsResult,
   MCPSubscription,
   MCPSubscriptionCloseResult,
   MCPSubscriptionNotification,
+  MCPSkill,
+  MCPSkillResource,
   McpProviderMetadata,
   McpToolAnnotations,
   NotificationMetaObject,
