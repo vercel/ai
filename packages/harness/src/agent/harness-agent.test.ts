@@ -523,6 +523,23 @@ describe('HarnessAgent', () => {
     );
   });
 
+  test('routes prompt() and withdraw() to the HarnessV2 implementation', async () => {
+    const agent = new HarnessAgent({
+      harness: {
+        specificationVersion: 'harness-v2',
+        harnessId: 'mock-v2',
+        builtinTools: {},
+        drive: async () => {},
+      },
+      getSandboxSession: async () => ({}) as SandboxSession,
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-id' });
+
+    const { submissionId } = await agent.prompt({ session, prompt: 'hello' });
+    expect(typeof submissionId).toBe('string');
+    expect(await agent.withdraw({ session, submissionId })).toBe('withdrawn');
+  });
+
   test('rejects approval-requiring tools when proxying to a HarnessV2 adapter', () => {
     expect(
       () =>

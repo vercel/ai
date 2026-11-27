@@ -1583,7 +1583,7 @@ describe('createLog lookups', () => {
       turnStart('p2'),
     ]);
 
-    expect(undeliveredIds(log)).toEqual(['p2']);
+    expect(undeliveredIds(log)).toEqual([]);
   });
 
   test('never delivers a cancel through an effect start', async () => {
@@ -1869,6 +1869,120 @@ describe('createLog lookups', () => {
         .map(approval => approval.request.data.approvalId),
     ).toEqual(['a1', 'a2']);
     expect(log.getToolApprovals({ turnId: 'other' })).toEqual([]);
-    expect(undeliveredIds(log)).toEqual(['p1']);
+    expect(undeliveredIds(log)).toEqual([]);
+  });
+
+  describe('withdraw submissions', () => {
+    const withdraw = (options: {
+      id: string;
+      submissionId: string;
+    }): HarnessAgentLogEvent =>
+      ({
+        type: 'submission',
+        id: options.id,
+        data: { type: 'withdraw', submissionId: options.submissionId },
+      }) satisfies HarnessAgentLogEvent;
+
+    test('withdraws an undelivered prompt, steer, and cancel and omits withdraw events from undelivered', async () => {
+      const log = await logOf([
+        prompt('p1'),
+        turnStart('p1'),
+        steer('s1'),
+        cancel('c1'),
+        prompt('p2'),
+        withdraw({ id: 'w1', submissionId: 's1' }),
+        withdraw({ id: 'w2', submissionId: 'c1' }),
+        withdraw({ id: 'w3', submissionId: 'p2' }),
+      ]);
+
+      expect(undeliveredIds(log)).toEqual([]);
+      expect(log.isSubmissionWithdrawn({ submissionId: 's1' })).toBe(true);
+      expect(log.isSubmissionWithdrawn({ submissionId: 'c1' })).toBe(true);
+      expect(log.isSubmissionWithdrawn({ submissionId: 'p2' })).toBe(true);
+      expect(log.isSubmissionDelivered({ submissionId: 'p1' })).toBe(true);
+      expect(log.isSubmissionWithdrawn({ submissionId: 'p1' })).toBe(false);
+    });
+
+    test('treats turn-start as delivery of its prompts so a later withdraw does not land', async () => {
+      const log = await logOf([
+        prompt('p1'),
+        turnStart('p1'),
+        withdraw({ id: 'w1', submissionId: 'p1' }),
+      ]);
+
+      expect(log.isSubmissionDelivered({ submissionId: 'p1' })).toBe(true);
+      expect(log.isSubmissionWithdrawn({ submissionId: 'p1' })).toBe(false);
+      expect(log.getCurrentTurn()?.submissions.map(s => s.id)).toEqual(['p1']);
+    });
+
+    test('ignores turn-start and effect-start when a delivered submission was withdrawn first', async () => {
+      const log = await logOf([
+        prompt('p1'),
+        withdraw({ id: 'w1', submissionId: 'p1' }),
+        turnStart('p1'),
+        start({ id: 'm0', key: 'model:0', delivered: ['p1'] }),
+      ]);
+
+      expect(log.isSubmissionWithdrawn({ submissionId: 'p1' })).toBe(true);
+      expect(log.isSubmissionDelivered({ submissionId: 'p1' })).toBe(false);
+      expect(log.getCurrentTurn()).toBeUndefined();
+      expect(log.getEffect({ key: 'model:0' })).toBeUndefined();
+      expect(undeliveredIds(log)).toEqual([]);
+    });
+
+    test('ignores effect-start when a steer in deliveredSubmissionIds was withdrawn first', async () => {
+      const log = await logOf([
+        prompt('p1'),
+        turnStart('p1'),
+        steer('s1'),
+        withdraw({ id: 'w1', submissionId: 's1' }),
+        start({ id: 'm0', key: 'model:0', delivered: ['s1'] }),
+      ]);
+
+      expect(log.isSubmissionWithdrawn({ submissionId: 's1' })).toBe(true);
+      expect(log.isSubmissionDelivered({ submissionId: 's1' })).toBe(false);
+      expect(log.getEffect({ key: 'model:0' })).toBeUndefined();
+    });
+
+    test('marks a cancel delivered only when its turn finishes with cancelled', async () => {
+      const cancelledLog = await logOf([
+        prompt('p1'),
+        turnStart('p1'),
+        cancel('c1'),
+        finishTurn({ turnId: 'p1', unified: 'cancelled' }),
+        withdraw({ id: 'w1', submissionId: 'c1' }),
+      ]);
+      expect(cancelledLog.isSubmissionDelivered({ submissionId: 'c1' })).toBe(
+        true,
+      );
+      expect(cancelledLog.isSubmissionWithdrawn({ submissionId: 'c1' })).toBe(
+        false,
+      );
+
+      const stoppedLog = await logOf([
+        prompt('p1'),
+        turnStart('p1'),
+        cancel('c1'),
+        finishTurn({ turnId: 'p1', unified: 'stop' }),
+        withdraw({ id: 'w1', submissionId: 'c1' }),
+      ]);
+      expect(stoppedLog.isSubmissionDelivered({ submissionId: 'c1' })).toBe(
+        false,
+      );
+      expect(stoppedLog.isSubmissionWithdrawn({ submissionId: 'c1' })).toBe(
+        true,
+      );
+    });
+
+    test('handles duplicate withdraw events idempotently', async () => {
+      const log = await logOf([
+        prompt('p1'),
+        withdraw({ id: 'w1', submissionId: 'p1' }),
+        withdraw({ id: 'w2', submissionId: 'p1' }),
+      ]);
+
+      expect(log.isSubmissionWithdrawn({ submissionId: 'p1' })).toBe(true);
+      expect(undeliveredIds(log)).toEqual([]);
+    });
   });
 });

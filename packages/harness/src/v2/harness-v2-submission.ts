@@ -43,4 +43,17 @@ export type HarnessV2Submission =
        * Prompts waiting for a later turn are not affected.
        */
       readonly type: 'cancel';
+    }
+  | {
+      /**
+       * Withdraws a previously submitted prompt, steering message, or cancel
+       * if it has not been delivered yet. Once withdrawn, the target
+       * submission is no longer returned by `getUndeliveredSubmissions()`.
+       */
+      readonly type: 'withdraw';
+
+      /**
+       * ID of the submission to withdraw.
+       */
+      readonly submissionId: string;
     };

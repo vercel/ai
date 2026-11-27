@@ -423,6 +423,14 @@ export function createEffectFunction(options: {
             key: `prompt-message:${submission.id}`,
           });
         }
+      } else if (
+        waitingSubmissionIds.some(submissionId =>
+          log.isSubmissionWithdrawn({ submissionId }),
+        )
+      ) {
+        throw new HarnessInvalidDriveStateError({
+          message: 'HarnessAgent.effect: a delivered submission was withdrawn.',
+        });
       }
     } finally {
       startingTurn = false;
@@ -477,6 +485,15 @@ export function createEffectFunction(options: {
             : (previous?.start.data.deliveredSubmissionIds ?? []),
         },
       };
+      if (
+        start.data.deliveredSubmissionIds.some(submissionId =>
+          log.isSubmissionWithdrawn({ submissionId }),
+        )
+      ) {
+        throw new HarnessInvalidDriveStateError({
+          message: 'HarnessAgent.effect: a delivered submission was withdrawn.',
+        });
+      }
       await maybeStartTurn({
         submissionIds: start.data.deliveredSubmissionIds,
       });
@@ -489,7 +506,11 @@ export function createEffectFunction(options: {
           }) as HarnessV2EffectOutput<T>;
         }
         throw new HarnessInvalidDriveStateError({
-          message: 'HarnessAgent.effect: another effect start was accepted.',
+          message: start.data.deliveredSubmissionIds.some(submissionId =>
+            log.isSubmissionWithdrawn({ submissionId }),
+          )
+            ? 'HarnessAgent.effect: a delivered submission was withdrawn.'
+            : 'HarnessAgent.effect: another effect start was accepted.',
         });
       }
       if (attempt.end != null) {

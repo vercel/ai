@@ -277,6 +277,20 @@ describe('createDriveContext', () => {
       expect(context.log.getSubmissions()).toEqual([allEvents[0]]);
       expect(context.log.getUndeliveredSubmissions()).toEqual([allEvents[0]]);
       expect(listener).toHaveBeenCalledTimes(1);
+
+      const withdrawal = {
+        type: 'submission',
+        id: 'withdraw-1',
+        data: {
+          type: 'withdraw',
+          submissionId: allEvents[0].id,
+        },
+      } as const;
+      await log.append(withdrawal);
+
+      expect(context.log.getSubmissions()).toEqual([allEvents[0], withdrawal]);
+      expect(context.log.getUndeliveredSubmissions()).toEqual([]);
+      expect(listener).toHaveBeenCalledTimes(2);
     });
 
     test('looks up the adapter-facing shapes without what only the engine sees', async () => {

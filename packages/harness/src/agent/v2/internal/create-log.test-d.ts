@@ -82,6 +82,12 @@ test('extends adapter submissions with engine-only approval responses', () => {
     Extract<HarnessV2Submission, { type: 'tool-approval-response' }>
   >().toBeNever();
   expectTypeOf<
+    Extract<HarnessV2Submission, { type: 'withdraw' }>
+  >().toEqualTypeOf<{
+    readonly type: 'withdraw';
+    readonly submissionId: string;
+  }>();
+  expectTypeOf<
     Extract<HarnessAgentSubmission, { type: 'tool-approval-response' }>
   >().not.toBeNever();
 });

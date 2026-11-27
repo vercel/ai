@@ -1,11 +1,13 @@
 import type { FileUIPart, TextUIPart, UIMessage } from 'ai';
 
 /**
- * A prompt queued while a turn is running, waiting to appear in the stream as a
- * delivered `steering-message` part.
+ * A prompt or steering message queued while a turn is running, waiting to
+ * appear in the stream as a delivered `steering-message` part.
  */
 export type QueuedPrompt = {
   id: string;
+  submissionId?: string;
+  kind?: 'prompt' | 'steer';
   parts: Array<TextUIPart | FileUIPart>;
   queuedAtSteeringCount: number;
 };

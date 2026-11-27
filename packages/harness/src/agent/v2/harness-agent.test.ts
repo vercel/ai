@@ -2506,11 +2506,11 @@ describe('HarnessAgent cancel', () => {
     ).toEqual(['p1']);
   });
 
-  test('appends one cancel submission while a cancel is waiting', async () => {
+  test('appends one cancel submission while a cancel is waiting and returns its submission ID', async () => {
     const { world, agent, session } = await setupRunningTurn();
 
-    await agent.cancel({ session });
-    await agent.cancel({ session });
+    const first = await agent.cancel({ session });
+    const second = await agent.cancel({ session });
 
     const submissions = await readLogEvents({
       world,
@@ -2521,6 +2521,8 @@ describe('HarnessAgent cancel', () => {
       expect.objectContaining({ type: 'prompt' }),
       { type: 'cancel' },
     ]);
+    expect(first).toEqual({ submissionId: submissions[1].id });
+    expect(second).toEqual(first);
   });
 
   test('ends the turn with the finish reason the adapter reports for the cancel', async () => {
@@ -3278,5 +3280,158 @@ describe('HarnessAgent tool approvals', () => {
     expect((await resumed.steps).map(step => step.text)).toContain('done');
     expect(await queued.text).toBe('done');
     expect(await queued.finishReason).toBe('stop');
+  });
+});
+
+describe('HarnessAgent v2 prompt, withdraw, and readStream({ submissionId })', () => {
+  test('prompt() appends a prompt without driving, and withdraw() removes it before drive() runs', async () => {
+    const drive = vi.fn<HarnessV2['drive']>(async ({ context }) => {
+      for (const submission of context.log.getUndeliveredSubmissions()) {
+        if (submission.data.type !== 'prompt') continue;
+        await context.effect({
+          key: `model:${submission.id}`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [submission.id],
+          fn: async ({ emit }) => {
+            emit({ type: 'text-start', id: 't' });
+            emit({ type: 'text-delta', id: 't', delta: 'delivered' });
+            emit({ type: 'text-end', id: 't' });
+            return 'delivered';
+          },
+        });
+        await context.finishStep({
+          stepNumber: 0,
+          finishReason: { unified: 'stop', raw: undefined },
+          usage,
+        });
+        await context.finishTurn({
+          finishReason: { unified: 'stop', raw: undefined },
+          totalUsage: usage,
+        });
+      }
+    });
+    const world = new InMemoryWorld();
+    const agent = new HarnessAgent({
+      id: 'agent',
+      harness: {
+        specificationVersion: 'harness-v2',
+        harnessId: 'fake-v2',
+        builtinTools: {},
+        drive,
+      },
+      world,
+      getSandboxSession,
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    const { submissionId } = await agent.prompt({
+      session,
+      prompt: 'do not run',
+    });
+    expect(drive).not.toHaveBeenCalled();
+
+    expect(await agent.withdraw({ session, submissionId })).toBe('withdrawn');
+    expect(await agent.withdraw({ session, submissionId })).toBe('withdrawn');
+
+    await agent.drive({ session });
+    expect(drive).not.toHaveBeenCalled();
+  });
+
+  test('withdraw() returns already-delivered after a prompt is delivered and throws for unknown IDs', async () => {
+    const world = new InMemoryWorld();
+    const agent = new HarnessAgent({
+      id: 'agent',
+      harness: createFakeHarness(),
+      world,
+      getSandboxSession,
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    await expect(
+      agent.withdraw({ session, submissionId: 'missing' }),
+    ).rejects.toThrow('unknown submission ID "missing"');
+
+    const { submissionId } = await agent.prompt({
+      session,
+      prompt: 'run me',
+    });
+    await agent.drive({ session });
+
+    expect(await agent.withdraw({ session, submissionId })).toBe(
+      'already-delivered',
+    );
+  });
+
+  test('withdraw() removes an undelivered cancel and returns already-delivered after a cancelled turn', async () => {
+    const world = new InMemoryWorld();
+    const agent = new HarnessAgent({
+      id: 'agent',
+      harness: createFakeHarness(),
+      world,
+      getSandboxSession,
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+    const { submissionId: promptId } = await agent.prompt({
+      session,
+      prompt: 'hi',
+    });
+    const log = createLog({ world, runId: session.runId, encryption });
+    await log.refresh();
+    await log.append({
+      type: 'turn-start',
+      id: 'turn-start:t1',
+      data: { turnId: 't1', submissionIds: [promptId] },
+    });
+
+    const firstCancel = await agent.cancel({ session });
+    expect(
+      await agent.withdraw({ session, submissionId: firstCancel.submissionId }),
+    ).toBe('withdrawn');
+
+    await log.refresh();
+    expect(log.getUndeliveredSubmissions()).toEqual([]);
+
+    const secondCancel = await agent.cancel({ session });
+    expect(secondCancel.submissionId).not.toBe(firstCancel.submissionId);
+
+    await log.append({
+      type: 'finish-turn',
+      id: 'finish-turn:t1',
+      data: {
+        turnId: 't1',
+        finishReason: { unified: 'cancelled', raw: undefined },
+        totalUsage: usage,
+      },
+    });
+
+    expect(
+      await agent.withdraw({
+        session,
+        submissionId: secondCancel.submissionId,
+      }),
+    ).toBe('already-delivered');
+  });
+
+  test('readStream({ session, submissionId }) reads a prompt submitted before drive() starts a turn', async () => {
+    const world = new InMemoryWorld();
+    const agent = new HarnessAgent({
+      id: 'agent',
+      harness: createFakeHarness(),
+      world,
+      getSandboxSession,
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    const { submissionId } = await agent.prompt({
+      session,
+      prompt: 'hello',
+    });
+    const stream = await agent.readStream({ session, submissionId });
+    await agent.drive({ session });
+
+    expect(await stream.text).toBe('echo: hello');
+    expect(await stream.finishReason).toBe('stop');
   });
 });

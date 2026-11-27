@@ -41,7 +41,10 @@ import type {
   HarnessAgentSandboxCreator,
   HarnessAgentSettings,
 } from './harness-agent-settings';
-import { HarnessAgent as HarnessAgentV2 } from './v2/harness-agent';
+import {
+  HarnessAgent as HarnessAgentV2,
+  type HarnessAgentWithdrawResult,
+} from './v2/harness-agent';
 import type { HarnessAgentSession as HarnessAgentV2Session } from './v2/harness-agent-session';
 import type { HarnessAllTools } from './harness-agent-tool-types';
 import { HarnessAgentSession } from './harness-agent-session';
@@ -999,11 +1002,28 @@ export class HarnessAgent<
   }
 
   /**
-   * Reads the latest turn of a HarnessV2 session from its stream, across
+   * Appends a `prompt` submission to a HarnessV2 session's log without
+   * starting a drive, in any process. Only supported with HarnessV2.
+   */
+  async prompt(options: {
+    session: HarnessAgentV2Session;
+    prompt: string | Array<ModelMessage>;
+  }): Promise<{ readonly submissionId: string }> {
+    if (this.harnessAgentV2 == null) {
+      throw new Error(
+        'HarnessAgent: prompt() is only supported with HarnessV2.',
+      );
+    }
+    return this.harnessAgentV2.prompt(options);
+  }
+
+  /**
+   * Reads an API response of a HarnessV2 session from its stream, across
    * drives, without driving the session. Only supported with HarnessV2.
    */
   async readStream(options: {
     session: HarnessAgentV2Session;
+    submissionId?: string;
     abortSignal?: AbortSignal;
   }): Promise<
     StreamTextResult<
@@ -1024,13 +1044,32 @@ export class HarnessAgent<
    * Cancels the running turn of a HarnessV2 session, in any process. Only
    * supported with HarnessV2.
    */
-  async cancel(options: { session: HarnessAgentV2Session }): Promise<void> {
+  async cancel(options: {
+    session: HarnessAgentV2Session;
+  }): Promise<{ readonly submissionId: string }> {
     if (this.harnessAgentV2 == null) {
       throw new Error(
         'HarnessAgent: cancel() is only supported with HarnessV2.',
       );
     }
     return this.harnessAgentV2.cancel(options);
+  }
+
+  /**
+   * Withdraws a previously submitted prompt, steering message, or cancel from
+   * a HarnessV2 session before delivery, without starting a drive, in any
+   * process. Only supported with HarnessV2.
+   */
+  async withdraw(options: {
+    session: HarnessAgentV2Session;
+    submissionId: string;
+  }): Promise<HarnessAgentWithdrawResult> {
+    if (this.harnessAgentV2 == null) {
+      throw new Error(
+        'HarnessAgent: withdraw() is only supported with HarnessV2.',
+      );
+    }
+    return this.harnessAgentV2.withdraw(options);
   }
 
   /**

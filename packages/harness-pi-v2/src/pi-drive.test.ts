@@ -235,7 +235,9 @@ describe('PiDrive', () => {
         const { agent, session, runtime, log } = await setup({
           mcpServers: { remote: { url: server.url } },
         });
-        cancel = () => agent.cancel({ session });
+        cancel = async () => {
+          await agent.cancel({ session });
+        };
         runtime.faux.setResponses([
           fauxAssistantMessage(
             [

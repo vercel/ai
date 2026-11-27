@@ -702,20 +702,43 @@ export type HarnessAgentLog = {
   /**
    * Returns the submissions waiting for delivery, in log order:
    *
-   * - a prompt until an accepted `effect-start` delivers it;
+   * - a prompt until its turn starts or an accepted `effect-start` delivers
+   *   it, unless withdrawn beforehand;
    * - a steer until an accepted `effect-start` delivers it, as long as the
-   *   turn that was running when it was recorded has not finished;
+   *   turn that was running when it was recorded has not finished and it has
+   *   not been withdrawn;
    * - a cancel as long as the turn that was running when it was recorded has
-   *   not finished. It counts as delivered once that turn finishes with
-   *   finish reason `cancelled`.
+   *   not finished and it has not been withdrawn. It counts as delivered once
+   *   that turn finishes with finish reason `cancelled`.
    *
-   * A steer or cancel recorded while no turn was running, or whose turn
-   * finished otherwise, is withdrawn and never returned.
+   * A `withdraw` submission is never returned. A steer or cancel recorded
+   * while no turn was running, or whose turn finished otherwise, is withdrawn
+   * and never returned.
    *
    * A `tool-approval-response` is never returned: `executeHostTool()`
    * consumes it.
    */
   getUndeliveredSubmissions(): readonly HarnessAgentLogSubmissionEvent[];
+
+  /**
+   * Returns whether the given submission ID has been delivered.
+   */
+  isSubmissionDelivered(options: {
+    /**
+     * ID of the submission.
+     */
+    submissionId: string;
+  }): boolean;
+
+  /**
+   * Returns whether the given submission ID was withdrawn before delivery.
+   */
+  isSubmissionWithdrawn(options: {
+    /**
+     * ID of the submission.
+     */
+    submissionId: string;
+  }): boolean;
 
   /**
    * Returns the latest accepted attempt of an effect key.
@@ -1096,6 +1119,7 @@ export function createLog({
 
   const submissions: HarnessAgentLogSubmissionEvent[] = [];
   const delivered = new Set<string>();
+  const withdrawn = new Set<string>();
 
   /**
    * Turn each `steer` and `cancel` submission belongs to: the turn that was
@@ -1184,6 +1208,11 @@ export function createLog({
     ) {
       return;
     }
+    if (
+      deliveredSubmissionIds.some(submissionId => withdrawn.has(submissionId))
+    ) {
+      return;
+    }
 
     const accepted: Mutable<HarnessAgentLogEffectAttempt> = { start: event };
     latestAttempts.delete(key);
@@ -1212,6 +1241,12 @@ export function createLog({
     switch (event.type) {
       case 'submission': {
         submissions.push(event);
+        if (event.data.type === 'withdraw') {
+          if (!delivered.has(event.data.submissionId)) {
+            withdrawn.add(event.data.submissionId);
+          }
+          return;
+        }
         if (event.data.type === 'tool-approval-response') {
           const approval = toolApprovalsByApprovalId.get(event.data.approvalId);
           if (approval != null && approval.submission == null) {
@@ -1299,7 +1334,10 @@ export function createLog({
         const currentTurn = turns.at(-1);
         if (currentTurn != null && currentTurn.finish == null) return;
         if (
-          submissionIds.some(submissionId => startedPromptIds.has(submissionId))
+          submissionIds.some(
+            submissionId =>
+              startedPromptIds.has(submissionId) || withdrawn.has(submissionId),
+          )
         ) {
           return;
         }
@@ -1312,6 +1350,7 @@ export function createLog({
         }
         for (const submission of turnSubmissions) {
           startedPromptIds.add(submission.id);
+          delivered.add(submission.id);
         }
         const turn: Mutable<HarnessAgentLogTurn> = {
           start: event,
@@ -1335,7 +1374,20 @@ export function createLog({
 
       case 'finish-turn': {
         const turn = turnsById.get(event.data.turnId);
-        if (turn != null && turn.finish == null) turn.finish = event;
+        if (turn != null && turn.finish == null) {
+          turn.finish = event;
+          if (event.data.finishReason.unified === 'cancelled') {
+            for (const [submissionId, boundTurn] of submissionTurns) {
+              if (boundTurn !== turn || withdrawn.has(submissionId)) continue;
+              const submission = submissions.find(
+                item => item.id === submissionId,
+              );
+              if (submission?.data.type === 'cancel') {
+                delivered.add(submissionId);
+              }
+            }
+          }
+        }
         return;
       }
 
@@ -1811,6 +1863,7 @@ export function createLog({
     getUndeliveredSubmissions() {
       checkLookups();
       return submissions.filter(submission => {
+        if (withdrawn.has(submission.id)) return false;
         const turn = submissionTurns.get(submission.id);
         switch (submission.data.type) {
           case 'prompt':
@@ -1828,10 +1881,21 @@ export function createLog({
             );
           case 'cancel':
             return turn != null && turn.finish == null;
+          case 'withdraw':
           case 'tool-approval-response':
             return false;
         }
       });
+    },
+
+    isSubmissionDelivered({ submissionId }) {
+      checkLookups();
+      return delivered.has(submissionId);
+    },
+
+    isSubmissionWithdrawn({ submissionId }) {
+      checkLookups();
+      return withdrawn.has(submissionId);
     },
 
     getEffect({ key }) {

@@ -321,7 +321,9 @@ describe('FxDrive', () => {
         const { agent, session, runtime, log } = await setup({
           mcpServers: { remote: { url: server.url } },
         });
-        cancel = () => agent.cancel({ session });
+        cancel = async () => {
+          await agent.cancel({ session });
+        };
         runtime.push(
           (
             await readFixture({ name: 'gateway-host-tool-call.sse.txt' })

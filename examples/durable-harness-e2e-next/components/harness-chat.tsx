@@ -96,6 +96,9 @@ export default function HarnessChat<MESSAGE extends UIMessage>({
   const [queuedPrompts, setQueuedPrompts] = useState<QueuedPrompt[]>(
     () => restored?.queuedPrompts ?? [],
   );
+  const [withdrawingIds, setWithdrawingIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [resumePending, setResumePending] = useState(
     restored?.turnInProgress ?? false,
   );
@@ -275,10 +278,9 @@ export default function HarnessChat<MESSAGE extends UIMessage>({
   }
 
   /*
-   * Queues a follow-up prompt into the running session. The server commits the
-   * prompt submission before returning headers; the active chat stream
-   * continues past the current turn into the follow-up turn, so the secondary
-   * response body is cancelled once accepted.
+   * Queues a follow-up prompt into the running session via `/prompt`, which
+   * commits the submission to the log and returns its `submissionId` so the
+   * user can withdraw it before delivery.
    */
   async function queue(parts: Array<TextUIPart | FileUIPart>) {
     setAlertMessage(undefined);
@@ -294,17 +296,17 @@ export default function HarnessChat<MESSAGE extends UIMessage>({
         : 0;
     const queuedPrompt: QueuedPrompt = {
       id: crypto.randomUUID(),
+      kind: 'prompt',
       parts,
       queuedAtSteeringCount: currentSteeringCount,
     };
     setQueuedPrompts(current => [...current, queuedPrompt]);
     try {
       const { sessionId, sandboxId, runId } = stored;
-      const response = await fetch(`${apiBase}/chat`, {
+      const response = await fetch(`${apiBase}/prompt`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          id: chatId,
           session: { sessionId, sandboxId, runId },
           messages: [
             {
@@ -324,7 +326,12 @@ export default function HarnessChat<MESSAGE extends UIMessage>({
         );
         return;
       }
-      void response.body?.cancel();
+      const { submissionId }: { submissionId: string } = await response.json();
+      setQueuedPrompts(current =>
+        current.map(item =>
+          item.id === queuedPrompt.id ? { ...item, submissionId } : item,
+        ),
+      );
     } catch (queueError) {
       setQueuedPrompts(current =>
         current.filter(item => item.id !== queuedPrompt.id),
@@ -332,6 +339,56 @@ export default function HarnessChat<MESSAGE extends UIMessage>({
       setAlertMessage(
         queueError instanceof Error ? queueError.message : String(queueError),
       );
+    }
+  }
+
+  /*
+   * Withdraws a queued prompt or steering message before it is delivered.
+   */
+  async function withdraw(queued: QueuedPrompt) {
+    if (queued.submissionId == null || withdrawingIds.has(queued.id)) return;
+    setAlertMessage(undefined);
+    const stored = readStoredAgentSession({ chatId });
+    if (stored == null) {
+      setAlertMessage('No active session to withdraw from');
+      return;
+    }
+    setWithdrawingIds(current => new Set(current).add(queued.id));
+    try {
+      const response = await fetch(`${apiBase}/withdraw`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          runId: stored.runId,
+          submissionId: queued.submissionId,
+        }),
+      });
+      if (!response.ok) {
+        setAlertMessage(
+          (await response.text()) || `Withdraw failed: ${response.status}`,
+        );
+        return;
+      }
+      const { result }: { result: 'withdrawn' | 'already-delivered' } =
+        await response.json();
+      setQueuedPrompts(current =>
+        current.filter(item => item.id !== queued.id),
+      );
+      if (result === 'already-delivered') {
+        setAlertMessage('Submission was already delivered');
+      }
+    } catch (withdrawError) {
+      setAlertMessage(
+        withdrawError instanceof Error
+          ? withdrawError.message
+          : String(withdrawError),
+      );
+    } finally {
+      setWithdrawingIds(current => {
+        const next = new Set(current);
+        next.delete(queued.id);
+        return next;
+      });
     }
   }
 
@@ -387,25 +444,40 @@ export default function HarnessChat<MESSAGE extends UIMessage>({
         </div>
       ))}
 
-      {queuedPrompts.map(queued => (
-        <div
-          key={queued.id}
-          data-queued-prompt="true"
-          className="mb-3 rounded border border-dashed border-gray-300 bg-gray-50 px-3 py-2 text-gray-600"
-        >
-          <div className="mb-1 flex items-center gap-2">
-            <strong>You: </strong>
-            <span className="rounded bg-gray-200 px-1.5 py-0.5 text-xs font-medium text-gray-700">
-              Queued
-            </span>
-          </div>
-          {queued.parts.map((part, index) => (
-            <div key={index}>
-              <PartView part={part as MESSAGE['parts'][number]} />
+      {queuedPrompts.map(queued => {
+        const withdrawing = withdrawingIds.has(queued.id);
+        return (
+          <div
+            key={queued.id}
+            data-queued-prompt="true"
+            className="mb-3 rounded border border-dashed border-gray-300 bg-gray-50 px-3 py-2 text-gray-600"
+          >
+            <div className="mb-1 flex items-center gap-2">
+              <strong>You: </strong>
+              <span className="rounded bg-gray-200 px-1.5 py-0.5 text-xs font-medium text-gray-700">
+                {queued.kind === 'steer' ? 'Queued steer' : 'Queued'}
+              </span>
+              {queued.submissionId != null && (
+                <button
+                  type="button"
+                  aria-label="Withdraw queued submission"
+                  title="Withdraw"
+                  disabled={withdrawing}
+                  onClick={() => void withdraw(queued)}
+                  className="ml-auto rounded px-1.5 py-0.5 text-xs text-gray-500 hover:bg-gray-200 hover:text-gray-800 disabled:opacity-50"
+                >
+                  {withdrawing ? '…' : '×'}
+                </button>
+              )}
             </div>
-          ))}
-        </div>
-      ))}
+            {queued.parts.map((part, index) => (
+              <div key={index}>
+                <PartView part={part as MESSAGE['parts'][number]} />
+              </div>
+            ))}
+          </div>
+        );
+      })}
 
       {status === 'submitted' && (
         <div

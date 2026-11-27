@@ -157,6 +157,16 @@ type HarnessUserTools<
     };
 
 /**
+ * Outcome of attempting to withdraw a submission.
+ *
+ * - `'withdrawn'`: the withdrawal committed before delivery, so the submission
+ *   will never be delivered.
+ * - `'already-delivered'`: the submission was already delivered before the
+ *   withdrawal committed.
+ */
+export type HarnessAgentWithdrawResult = 'withdrawn' | 'already-delivered';
+
+/**
  * Consumer-facing agent configured with a HarnessV2 adapter.
  *
  * A supplied `World` other than an `InMemoryWorld` makes the agent durable,
@@ -739,25 +749,74 @@ export class HarnessAgent<
   }
 
   /**
+   * Appends a `prompt` submission to the session's log and resolves once it
+   * is committed, without starting a drive, in any process.
+   *
+   * Always allows appending even while a turn is running or awaiting tool
+   * approval responses. The returned `submissionId` can be passed to
+   * `readStream()` to read the response once delivered, or to `withdraw()` to
+   * withdraw the prompt before delivery.
+   */
+  async prompt(options: {
+    /**
+     * Session the prompt is submitted to.
+     */
+    session: HarnessAgentSession;
+
+    /**
+     * Prompt text or message array whose trailing user message is submitted.
+     */
+    prompt: string | Array<ModelMessage>;
+  }): Promise<{ readonly submissionId: string }> {
+    const { session, prompt } = options;
+    this.connectQueue();
+    const message = resolvePromptMessage({ prompt });
+    const settings = await this.getTurnSettings();
+    const encryption = await this.getStorageEncryption({ session });
+    const log = createLog({
+      world: this.world,
+      runId: session.runId,
+      encryption,
+    });
+    const submissionId = generateId();
+    await log.append({
+      type: 'submission',
+      id: submissionId,
+      data: { type: 'prompt', message, settings },
+    });
+    markSessionDriveQueuedWork({ world: this.world, session });
+    return { submissionId };
+  }
+
+  /**
    * Reads the session's latest API response from the session's stream and
    * returns it as a stream result, in any process, without driving the session.
    *
-   * Reading starts at the `start-turn` part of the latest API response's first
-   * turn (the first `start-turn` after the previous response settled) and
-   * follows the session across drives and follow-up turns until it settles: a
-   * finished response is read from its stored output, a response waiting for
-   * tool approval responses up to its approval requests (including any output
-   * of earlier approvals), and an unfinished one until a later drive finishes
-   * it or it waits for approval responses. Output that recovery withdrew after
-   * a crash is removed from the result's steps and from its UI message stream.
-   * `abortSignal` only ends the result (with an `abort` part). Rejects if the
-   * session has no turn.
+   * When `submissionId` is provided, reading starts at the `start-turn` part
+   * whose `submissionIds` include that submission, even if its turn has not
+   * started yet. Otherwise, reading starts at the `start-turn` part of the
+   * latest API response's first turn (the first `start-turn` after the
+   * previous response settled) and rejects if the session has no turn.
+   *
+   * Reading follows the session across drives and follow-up turns until it
+   * settles: a finished response is read from its stored output, a response
+   * waiting for tool approval responses up to its approval requests (including
+   * any output of earlier approvals), and an unfinished one until a later
+   * drive finishes it or it waits for approval responses. Output that recovery
+   * withdrew after a crash is removed from the result's steps and from its UI
+   * message stream. `abortSignal` only ends the result (with an `abort` part).
    */
   async readStream(options: {
     /**
-     * Session whose latest API response is read.
+     * Session whose API response is read.
      */
     session: HarnessAgentSession;
+
+    /**
+     * ID of a `prompt` submission whose turn starts the response to read.
+     * When omitted, reads from the latest API response's first turn.
+     */
+    submissionId?: string;
 
     /**
      * Ends reading early.
@@ -770,25 +829,29 @@ export class HarnessAgent<
       OUTPUT
     >
   > {
-    const { session, abortSignal } = options;
+    const { session, submissionId, abortSignal } = options;
     this.connectQueue();
     const encryption = await this.getStorageEncryption({ session });
-    const log = createLog({
-      world: this.world,
-      runId: session.runId,
-      encryption,
-    });
-    await log.refresh();
-    const latestTurnId = log.getCurrentTurn()?.start.data.turnId;
-    if (latestTurnId == null) {
-      throw new Error('HarnessAgent.readStream: the session has no turn.');
+
+    let startTurnId: string | undefined;
+    if (submissionId == null) {
+      const log = createLog({
+        world: this.world,
+        runId: session.runId,
+        encryption,
+      });
+      await log.refresh();
+      const latestTurnId = log.getCurrentTurn()?.start.data.turnId;
+      if (latestTurnId == null) {
+        throw new Error('HarnessAgent.readStream: the session has no turn.');
+      }
+      startTurnId = await findLatestResponseStartTurnId({
+        encryption,
+        world: this.world,
+        session,
+        latestTurnId,
+      });
     }
-    const startTurnId = await findLatestResponseStartTurnId({
-      encryption,
-      world: this.world,
-      session,
-      latestTurnId,
-    });
 
     return new HarnessStreamTextResult({
       records: readResponseRecordStream({
@@ -796,6 +859,7 @@ export class HarnessAgent<
         world: this.world,
         session,
         startTurnId,
+        startSubmissionId: submissionId,
         startIndex: 0,
         abortSignal,
       }),
@@ -822,15 +886,16 @@ export class HarnessAgent<
    * normally, and the cancel is withdrawn. Prompts waiting for a later turn
    * are not affected.
    *
-   * Rejects without writing if the session has no running turn. Resolves
-   * without writing if a cancel of the running turn is already waiting.
+   * Rejects without writing if the session has no running turn. If a cancel
+   * of the running turn is already waiting, resolves without writing and
+   * returns that waiting cancel's submission ID.
    */
   async cancel(options: {
     /**
      * Session whose running turn is cancelled.
      */
     session: HarnessAgentSession;
-  }): Promise<void> {
+  }): Promise<{ readonly submissionId: string }> {
     const { session } = options;
     this.connectQueue();
     const encryption = await this.getStorageEncryption({ session });
@@ -844,19 +909,79 @@ export class HarnessAgent<
     if (turn == null || turn.finish != null) {
       throw new Error('HarnessAgent.cancel: the session has no running turn.');
     }
+    const waitingCancel = log
+      .getUndeliveredSubmissions()
+      .find(submission => submission.data.type === 'cancel');
+    if (waitingCancel != null) {
+      return { submissionId: waitingCancel.id };
+    }
+
+    const submissionId = generateId();
+    await log.append({
+      type: 'submission',
+      id: submissionId,
+      data: { type: 'cancel' },
+    });
+    return { submissionId };
+  }
+
+  /**
+   * Withdraws a previously submitted prompt, steering message, or cancel
+   * before it is delivered, in any process, without starting a drive.
+   *
+   * Rejects without writing if `submissionId` does not match an existing
+   * prompt, steering message, or cancel submission in the session's log.
+   * Returns `'withdrawn'` if the withdrawal committed before delivery, or
+   * `'already-delivered'` if the submission was already delivered.
+   */
+  async withdraw(options: {
+    /**
+     * Session containing the submission.
+     */
+    session: HarnessAgentSession;
+
+    /**
+     * ID of the submission to withdraw.
+     */
+    submissionId: string;
+  }): Promise<HarnessAgentWithdrawResult> {
+    const { session, submissionId } = options;
+    this.connectQueue();
+    const encryption = await this.getStorageEncryption({ session });
+    const log = createLog({
+      world: this.world,
+      runId: session.runId,
+      encryption,
+    });
+    await log.refresh();
+    const target = log
+      .getSubmissions()
+      .find(submission => submission.id === submissionId);
     if (
-      log
-        .getUndeliveredSubmissions()
-        .some(submission => submission.data.type === 'cancel')
+      target == null ||
+      (target.data.type !== 'prompt' &&
+        target.data.type !== 'steer' &&
+        target.data.type !== 'cancel')
     ) {
-      return;
+      throw new Error(
+        `HarnessAgent.withdraw: unknown submission ID "${submissionId}".`,
+      );
+    }
+    if (log.isSubmissionWithdrawn({ submissionId })) {
+      return 'withdrawn';
+    }
+    if (log.isSubmissionDelivered({ submissionId })) {
+      return 'already-delivered';
     }
 
     await log.append({
       type: 'submission',
       id: generateId(),
-      data: { type: 'cancel' },
+      data: { type: 'withdraw', submissionId },
     });
+    return log.isSubmissionWithdrawn({ submissionId })
+      ? 'withdrawn'
+      : 'already-delivered';
   }
 
   /**

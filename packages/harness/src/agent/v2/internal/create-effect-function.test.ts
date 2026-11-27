@@ -1953,5 +1953,104 @@ describe('createEffectFunction', () => {
         await readLogEvents({ world, runId, types: ['turn-start'] }),
       ).toHaveLength(1);
     });
+
+    test('rejects with HarnessInvalidDriveStateError when a delivered prompt was already withdrawn', async () => {
+      const { effect, log, world, runId } = await setup();
+      await appendSubmission({ log, id: 'prompt-1', type: 'prompt' });
+      await log.append({
+        type: 'submission',
+        id: 'withdraw-1',
+        data: { type: 'withdraw', submissionId: 'prompt-1' },
+      });
+      const fn = vi.fn(async () => 'done');
+
+      await expect(
+        effect({
+          key: 'model:0',
+          ...effectOptions,
+          deliveredSubmissionIds: ['prompt-1'],
+          fn,
+        }),
+      ).rejects.toBeInstanceOf(HarnessInvalidDriveStateError);
+
+      expect(fn).not.toHaveBeenCalled();
+      expect(
+        await readLogEvents({
+          world,
+          runId,
+          types: ['turn-start', 'effect-start'],
+        }),
+      ).toEqual([]);
+    });
+
+    test('rejects with HarnessInvalidDriveStateError when a withdraw commits concurrently before turn-start', async () => {
+      const { effect, log, world, runId } = await setup();
+      await appendSubmission({ log, id: 'prompt-1', type: 'prompt' });
+      const otherLog = createLog({ world, runId, encryption });
+      const append = log.append.bind(log);
+      vi.spyOn(log, 'append').mockImplementation(async event => {
+        if (event.type === 'turn-start') {
+          await otherLog.append({
+            type: 'submission',
+            id: 'withdraw-1',
+            data: { type: 'withdraw', submissionId: 'prompt-1' },
+          });
+        }
+        return append(event);
+      });
+      const fn = vi.fn(async () => 'done');
+
+      await expect(
+        effect({
+          key: 'model:0',
+          ...effectOptions,
+          deliveredSubmissionIds: ['prompt-1'],
+          fn,
+        }),
+      ).rejects.toBeInstanceOf(HarnessInvalidDriveStateError);
+
+      expect(fn).not.toHaveBeenCalled();
+      expect(log.getCurrentTurn()).toBeUndefined();
+      expect(
+        await readLogEvents({ world, runId, types: ['effect-start'] }),
+      ).toEqual([]);
+    });
+
+    test('rejects with HarnessInvalidDriveStateError when a withdraw commits concurrently before effect-start for a steer', async () => {
+      const { effect, log, world, runId } = await setup();
+      await appendSubmission({ log, id: 'prompt-1', type: 'prompt' });
+      await effect({
+        key: 'model:0',
+        ...effectOptions,
+        deliveredSubmissionIds: ['prompt-1'],
+        fn: async () => 'turn-started',
+      });
+      await appendSubmission({ log, id: 'steer-1', type: 'steer' });
+      const otherLog = createLog({ world, runId, encryption });
+      const append = log.append.bind(log);
+      vi.spyOn(log, 'append').mockImplementation(async event => {
+        if (event.type === 'effect-start') {
+          await otherLog.append({
+            type: 'submission',
+            id: 'withdraw-1',
+            data: { type: 'withdraw', submissionId: 'steer-1' },
+          });
+        }
+        return append(event);
+      });
+      const fn = vi.fn(async () => 'steered');
+
+      await expect(
+        effect({
+          key: 'model:1',
+          ...effectOptions,
+          deliveredSubmissionIds: ['steer-1'],
+          fn,
+        }),
+      ).rejects.toBeInstanceOf(HarnessInvalidDriveStateError);
+
+      expect(fn).not.toHaveBeenCalled();
+      expect(log.getEffect({ key: 'model:1' })).toBeUndefined();
+    });
   });
 });

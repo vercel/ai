@@ -4,7 +4,7 @@ import { z } from 'zod/v4';
 import type { HarnessV2 } from '../../v2/harness-v2';
 import type { HarnessV2BuiltinTool } from '../../v2/harness-v2-builtin-tool';
 import type { HarnessAgentSandboxSessionResolver } from './harness-agent-session';
-import { HarnessAgent } from './harness-agent';
+import { HarnessAgent, type HarnessAgentWithdrawResult } from './harness-agent';
 
 declare const harness: HarnessV2<{
   writeFile: HarnessV2BuiltinTool<{ path: string }>;
@@ -32,5 +32,28 @@ describe('HarnessAgent v2 tool types', () => {
         writeFile: tool({ inputSchema: z.object({ path: z.string() }) }),
       },
     });
+  });
+
+  test('exposes prompt, cancel, withdraw, and readStream submissionId types', () => {
+    const agent = new HarnessAgent({
+      harness,
+      getSandboxSession,
+    });
+
+    expectTypeOf(agent.prompt).returns.toEqualTypeOf<
+      Promise<{ readonly submissionId: string }>
+    >();
+    expectTypeOf(agent.cancel).returns.toEqualTypeOf<
+      Promise<{ readonly submissionId: string }>
+    >();
+    expectTypeOf(agent.withdraw).returns.toEqualTypeOf<
+      Promise<HarnessAgentWithdrawResult>
+    >();
+    expectTypeOf<HarnessAgentWithdrawResult>().toEqualTypeOf<
+      'withdrawn' | 'already-delivered'
+    >();
+    expectTypeOf<
+      Parameters<typeof agent.readStream>[0]['submissionId']
+    >().toEqualTypeOf<string | undefined>();
   });
 });

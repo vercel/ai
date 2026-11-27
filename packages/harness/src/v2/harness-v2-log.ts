@@ -8,11 +8,13 @@ import type {
 import type { HarnessV2Submission } from './harness-v2-submission';
 
 /**
- * Records a user prompt, steering message or cancel submitted to the session.
+ * Records a user prompt, steering message, cancel, or withdrawal submitted to
+ * the session.
  */
 export type HarnessV2LogSubmissionEvent = {
   /**
-   * A user prompt, steering message or cancel submitted to the session.
+   * A user prompt, steering message, cancel, or withdrawal submitted to the
+   * session.
    */
   readonly type: 'submission';
 
@@ -238,16 +240,19 @@ export type HarnessV2Log = {
   /**
    * Returns the submissions waiting for delivery, in log order:
    *
-   * - a prompt until an accepted `effect-start` delivers it;
+   * - a prompt until its turn starts or an accepted `effect-start` delivers
+   *   it, unless withdrawn beforehand;
    * - a steer until an accepted `effect-start` delivers it, as long as the
-   *   turn that was running when it was recorded has not finished;
+   *   turn that was running when it was recorded has not finished and it has
+   *   not been withdrawn;
    * - a cancel as long as the turn that was running when it was recorded has
-   *   not finished. It counts as delivered once that turn finishes with
-   *   finish reason `cancelled`, so any cancel returned here is for the
-   *   running turn.
+   *   not finished and it has not been withdrawn. It counts as delivered once
+   *   that turn finishes with finish reason `cancelled`, so any cancel returned
+   *   here is for the running turn.
    *
-   * A steer or cancel recorded while no turn was running, or whose turn
-   * finished otherwise, is withdrawn and never returned.
+   * A `withdraw` submission is never returned here. A steer or cancel recorded
+   * while no turn was running, or whose turn finished otherwise, is withdrawn
+   * and never returned.
    */
   getUndeliveredSubmissions(): readonly HarnessV2LogSubmissionEvent[];
 
