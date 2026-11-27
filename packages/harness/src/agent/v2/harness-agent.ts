@@ -1316,7 +1316,6 @@ export class HarnessAgent<
     assertCallOptionsSupported({ callOptions: call });
     const { session, abortSignal } = call;
     const { runId } = session;
-    const streamName = session.getStreamName();
     this.connectQueue();
     this.bindSession({ session });
 
@@ -1326,50 +1325,37 @@ export class HarnessAgent<
     });
 
     if (approvalResponses != null) {
-      if (!claimSessionDrive({ world: this.world, session })) {
+      if (getActiveSessionDrive({ world: this.world, session }) != null) {
         throw createTurnRunningError();
       }
-      let driveEnd: Promise<SessionDriveOutcome>;
-      try {
-        if (approvalResponses.length === 0) {
-          throw new Error(
-            `HarnessAgent.${functionName}: a trailing \`tool\` message must contain tool approval responses.`,
-          );
-        }
-        const encryption = await this.getStorageEncryption({ session });
-        const log = createLog({ world: this.world, runId, encryption });
-        await log.refresh();
-        const selected = selectToolApprovalResponses({
-          log,
-          responses: approvalResponses,
-          requireAll: true,
-          functionName,
-        });
-        if (selected.length === 0) {
-          throw new Error(
-            `HarnessAgent.${functionName}: every tool approval response was already recorded.`,
-          );
-        }
-
-        const startIndex =
-          (await this.world.streams.getInfo(runId, streamName)).tailIndex + 1;
-        await this.sendBackstop({ runId });
-        await appendToolApprovalResponses({ log, responses: selected });
-        driveEnd = this.runDrive({ session });
-        this.localDriveStartIndices.set(driveEnd, Promise.resolve(startIndex));
-        attachSessionDrive({ world: this.world, session, driveEnd });
-      } catch (error) {
-        releaseSessionDrive({ world: this.world, session });
-        throw error;
+      if (approvalResponses.length === 0) {
+        throw new Error(
+          `HarnessAgent.${functionName}: a trailing \`tool\` message must contain tool approval responses.`,
+        );
       }
-      void driveEnd
-        .finally(() => releaseSessionDrive({ world: this.world, session }))
-        .catch(() => {});
+      const encryption = await this.getStorageEncryption({ session });
+      const log = createLog({ world: this.world, runId, encryption });
+      await log.refresh();
+      const selected = selectToolApprovalResponses({
+        log,
+        responses: approvalResponses,
+        requireAll: true,
+        functionName,
+      });
+      if (selected.length === 0) {
+        throw new Error(
+          `HarnessAgent.${functionName}: every tool approval response was already recorded.`,
+        );
+      }
+
+      await appendToolApprovalResponses({ log, responses: selected });
+      const drive = this.drive({ session });
+      void drive.catch(() => {});
 
       return this.openStream({
         session,
-        start: { type: 'local-drive', drive: driveEnd },
-        end: { type: 'local-drive', drive: driveEnd },
+        start: { type: 'local-drive', drive },
+        end: { type: 'local-drive', drive },
         abortSignal,
       });
     }
@@ -1378,43 +1364,25 @@ export class HarnessAgent<
       prompt: call.prompt,
       messages: call.messages,
     });
-    const startIndex =
-      (await this.world.streams.getInfo(runId, streamName)).tailIndex + 1;
-    /*
-     * Sent before the submission is appended, so that a crash at any
-     * later point of the call leaves a queue job that continues the turn.
-     */
-    await this.sendBackstop({ runId });
     const { submissionId } = await this.prompt({
       session,
       prompt: [message],
     });
-
     const encryption = await this.getStorageEncryption({ session });
     const log = createLog({ world: this.world, runId, encryption });
     await log.refresh();
-
-    let driveEnd: Promise<SessionDriveOutcome> | undefined;
-    if (isAwaitingToolApproval({ log })) {
-      driveEnd = undefined;
-    } else if (claimSessionDrive({ world: this.world, session })) {
-      driveEnd = this.runDrive({ session });
-      this.localDriveStartIndices.set(driveEnd, Promise.resolve(startIndex));
-      attachSessionDrive({ world: this.world, session, driveEnd });
-      void driveEnd
-        .finally(() => releaseSessionDrive({ world: this.world, session }))
-        .catch(() => {});
-    } else {
-      markSessionDriveQueuedWork({ world: this.world, session });
-      driveEnd = getActiveSessionDrive({ world: this.world, session });
-    }
+    const drive = isAwaitingToolApproval({ log })
+      ? undefined
+      : (getActiveSessionDrive({ world: this.world, session }) ??
+        this.drive({ session }));
+    void drive?.catch(() => {});
 
     return this.openStream({
       session,
       start: { type: 'submission', submissionId },
       end:
-        driveEnd != null
-          ? { type: 'local-drive', drive: driveEnd }
+        drive != null
+          ? { type: 'local-drive', drive }
           : { type: 'session-idle' },
       abortSignal,
     });
