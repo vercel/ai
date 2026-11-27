@@ -43,6 +43,9 @@ import type {
 } from './harness-agent-settings';
 import {
   HarnessAgent as HarnessAgentV2,
+  type HarnessAgentDriveOutcome,
+  type HarnessAgentReadStreamEnd,
+  type HarnessAgentReadStreamStart,
   type HarnessAgentWithdrawResult,
 } from './v2/harness-agent';
 import type { HarnessAgentSession as HarnessAgentV2Session } from './v2/harness-agent-session';
@@ -989,13 +992,13 @@ export class HarnessAgent<
    * the turn of a prompt that has not started one. Only supported with
    * HarnessV2.
    */
-  async drive(options: {
+  drive(options: {
     session: HarnessAgentV2Session;
     queueJobId?: string;
-  }): Promise<void> {
+  }): Promise<HarnessAgentDriveOutcome> {
     if (this.harnessAgentV2 == null) {
-      throw new Error(
-        'HarnessAgent: drive() is only supported with HarnessV2.',
+      return Promise.reject(
+        new Error('HarnessAgent: drive() is only supported with HarnessV2.'),
       );
     }
     return this.harnessAgentV2.drive(options);
@@ -1018,12 +1021,13 @@ export class HarnessAgent<
   }
 
   /**
-   * Reads an API response of a HarnessV2 session from its stream, across
-   * drives, without driving the session. Only supported with HarnessV2.
+   * Reads a HarnessV2 session's stream without driving the session. Only
+   * supported with HarnessV2.
    */
   async readStream(options: {
     session: HarnessAgentV2Session;
-    submissionId?: string;
+    start?: HarnessAgentReadStreamStart;
+    end?: HarnessAgentReadStreamEnd;
     abortSignal?: AbortSignal;
   }): Promise<
     StreamTextResult<

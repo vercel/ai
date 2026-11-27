@@ -4,7 +4,13 @@ import { z } from 'zod/v4';
 import type { HarnessV2 } from '../../v2/harness-v2';
 import type { HarnessV2BuiltinTool } from '../../v2/harness-v2-builtin-tool';
 import type { HarnessAgentSandboxSessionResolver } from './harness-agent-session';
-import { HarnessAgent, type HarnessAgentWithdrawResult } from './harness-agent';
+import {
+  HarnessAgent,
+  type HarnessAgentDriveOutcome,
+  type HarnessAgentReadStreamEnd,
+  type HarnessAgentReadStreamStart,
+  type HarnessAgentWithdrawResult,
+} from './harness-agent';
 
 declare const harness: HarnessV2<{
   writeFile: HarnessV2BuiltinTool<{ path: string }>;
@@ -34,7 +40,7 @@ describe('HarnessAgent v2 tool types', () => {
     });
   });
 
-  test('exposes prompt, cancel, withdraw, and readStream submissionId types', () => {
+  test('exposes prompt, cancel, withdraw, drive, and readStream start/end types', () => {
     const agent = new HarnessAgent({
       harness,
       getSandboxSession,
@@ -49,11 +55,18 @@ describe('HarnessAgent v2 tool types', () => {
     expectTypeOf(agent.withdraw).returns.toEqualTypeOf<
       Promise<HarnessAgentWithdrawResult>
     >();
+    expectTypeOf(agent.drive).returns.toEqualTypeOf<
+      Promise<HarnessAgentDriveOutcome>
+    >();
     expectTypeOf<HarnessAgentWithdrawResult>().toEqualTypeOf<
       'withdrawn' | 'already-delivered'
     >();
+    expectTypeOf<HarnessAgentDriveOutcome>().toEqualTypeOf<'ran' | 'skipped'>();
     expectTypeOf<
-      Parameters<typeof agent.readStream>[0]['submissionId']
-    >().toEqualTypeOf<string | undefined>();
+      Parameters<typeof agent.readStream>[0]['start']
+    >().toEqualTypeOf<HarnessAgentReadStreamStart | undefined>();
+    expectTypeOf<Parameters<typeof agent.readStream>[0]['end']>().toEqualTypeOf<
+      HarnessAgentReadStreamEnd | undefined
+    >();
   });
 });

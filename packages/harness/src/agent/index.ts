@@ -32,7 +32,12 @@ export type {
   HarnessSandboxTemplate,
 } from './harness-agent-types';
 export { HarnessAgentSession } from './harness-agent-session';
-export type { HarnessAgentWithdrawResult } from './v2/harness-agent';
+export type {
+  HarnessAgentDriveOutcome,
+  HarnessAgentReadStreamEnd,
+  HarnessAgentReadStreamStart,
+  HarnessAgentWithdrawResult,
+} from './v2/harness-agent';
 export { InMemoryWorld } from './v2/in-memory-world';
 export {
   createDurableHarnessAgentQueueHandler,

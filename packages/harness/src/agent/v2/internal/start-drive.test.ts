@@ -18,7 +18,7 @@ import {
   type HarnessAgentDriveProcess,
 } from './drive-process';
 import {
-  isSessionSettled,
+  isSessionIdle,
   startDrive,
   type HarnessAgentDriveIdentity,
 } from './start-drive';
@@ -770,7 +770,7 @@ describe('startDrive', () => {
           },
           key: 'tool-approval-request:call-1',
         },
-        { part: { type: 'settle' } },
+        { part: { type: 'session-idle' } },
       ]);
       expect(
         await readLogEvents({ world, types: ['drive-start'] }),
@@ -845,7 +845,7 @@ describe('startDrive', () => {
       ).toBe(true);
     });
 
-    test('isSessionSettled stays true when awaiting tool approvals even with a queued prompt', async () => {
+    test('isSessionIdle stays true when awaiting tool approvals even with a queued prompt', async () => {
       const { log } = await setup({
         events: [
           prompt,
@@ -863,7 +863,7 @@ describe('startDrive', () => {
         ],
       });
 
-      expect(isSessionSettled({ log })).toBe(true);
+      expect(isSessionIdle({ log })).toBe(true);
     });
   });
 });

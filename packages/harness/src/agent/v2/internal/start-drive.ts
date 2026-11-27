@@ -170,7 +170,7 @@ export async function startDrive(options: {
 
   const turn = log.getCurrentTurn();
   const turnUnfinished = turn != null && turn.finish == null;
-  if (abandoned.length === 0 && isSessionSettled({ log })) {
+  if (abandoned.length === 0 && isSessionIdle({ log })) {
     if (turn == null || !turnUnfinished) return false;
     const records = await readStreamKeys({ encryption, world, session });
     const pending = log
@@ -181,7 +181,7 @@ export async function startDrive(options: {
     );
     const repair =
       requestPositions.some(position => position == null) ||
-      requestPositions.some(position => position! > records.lastSettle);
+      requestPositions.some(position => position! > records.lastIdle);
     if (!repair) return false;
 
     await log.append({
@@ -207,7 +207,7 @@ export async function startDrive(options: {
         key: approval.request.id,
       });
     }
-    writer.unsafeEmit({ type: 'settle' });
+    writer.unsafeEmit({ type: 'session-idle' });
     return false;
   }
 
@@ -257,14 +257,14 @@ type StreamKeys = {
   positions: Map<string, number>;
 
   /**
-   * Index of the last `settle` record, or `-1` if there is none.
+   * Index of the last `session-idle` record, or `-1` if there is none.
    */
-  lastSettle: number;
+  lastIdle: number;
 };
 
 /**
  * Reads every record of a session's stream and returns where its keyed
- * records and its last `settle` record are.
+ * records and its last `session-idle` record are.
  */
 async function readStreamKeys(options: {
   encryption: HarnessAgentStorageEncryption;
@@ -281,7 +281,7 @@ async function readStreamKeys(options: {
 }): Promise<StreamKeys> {
   const { encryption, world, session } = options;
   const positions = new Map<string, number>();
-  let lastSettle = -1;
+  let lastIdle = -1;
   let index = 0;
   const { runId } = session;
   const streamName = session.getStreamName();
@@ -300,14 +300,14 @@ async function readStreamKeys(options: {
         if (record.key != null && !positions.has(record.key)) {
           positions.set(record.key, index);
         }
-        if (record.part.type === 'settle') lastSettle = index;
+        if (record.part.type === 'session-idle') lastIdle = index;
         index++;
       }
     }
     if (!page.hasMore || page.cursor == null) break;
     cursor = page.cursor;
   }
-  return { positions, lastSettle };
+  return { positions, lastIdle };
 }
 
 /**
@@ -462,12 +462,13 @@ export function isAwaitingToolApproval(options: {
 }
 
 /**
- * Returns whether the session has nothing left to drive for now: the current
- * turn waits for tool approval responses (blocking any waiting prompts until
- * approvals or a cancel arrive), or no prompt waits to start a turn and the
- * current turn is absent or finished.
+ * Returns whether the session is idle (no drive can make further progress
+ * until external input arrives): the current turn waits for tool approval
+ * responses (blocking any waiting prompts until approvals or a cancel arrive),
+ * or no prompt waits to start a turn and the current turn is absent or
+ * finished.
  */
-export function isSessionSettled(options: {
+export function isSessionIdle(options: {
   /**
    * Engine log of the session.
    */

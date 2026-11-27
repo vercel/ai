@@ -253,7 +253,7 @@ describe('readResponseRecordStream', () => {
       records: [
         { part: { type: 'retract', startIds: ['a'] } },
         { part: finishPart, key: 'finish-turn:turn' },
-        { part: { type: 'settle' } },
+        { part: { type: 'session-idle' } },
         { part: { type: 'start-turn' }, key: 'turn-start:next' },
       ],
     });
@@ -263,7 +263,7 @@ describe('readResponseRecordStream', () => {
       { part: { type: 'text-delta', id: 't', delta: 'a' }, startId: 'a' },
       { part: { type: 'retract', startIds: ['a'] } },
       { part: finishPart, key: 'finish-turn:turn' },
-      { part: { type: 'settle' } },
+      { part: { type: 'session-idle' } },
     ]);
   });
 
@@ -284,7 +284,7 @@ describe('readResponseRecordStream', () => {
       records: [
         { part: { type: 'start-turn' }, key: 'turn-start:turn' },
         { part: request, key: 'tool-approval-request:call-1' },
-        { part: { type: 'settle' } },
+        { part: { type: 'session-idle' } },
       ],
     });
     await writeRecords({
@@ -292,7 +292,7 @@ describe('readResponseRecordStream', () => {
       records: [
         { part: { type: 'text-delta', id: 't', delta: 'a' }, startId: 'a' },
         { part: finishPart, key: 'finish-turn:turn' },
-        { part: { type: 'settle' } },
+        { part: { type: 'session-idle' } },
       ],
     });
 
@@ -311,7 +311,7 @@ describe('readResponseRecordStream', () => {
       { part: request, key: 'tool-approval-request:call-1' },
       { part: { type: 'text-delta', id: 't', delta: 'a' }, startId: 'a' },
       { part: finishPart, key: 'finish-turn:turn' },
-      { part: { type: 'settle' } },
+      { part: { type: 'session-idle' } },
     ]);
   });
 
@@ -319,13 +319,13 @@ describe('readResponseRecordStream', () => {
     const world = new InMemoryWorld();
     await writeRecords({
       world,
-      records: [{ part: { type: 'settle' } }],
+      records: [{ part: { type: 'session-idle' } }],
     });
     await writeRecords({
       world,
       records: [
         { part: { type: 'text-delta', id: 't', delta: 'a' }, startId: 'a' },
-        { part: { type: 'settle' } },
+        { part: { type: 'session-idle' } },
       ],
     });
 
@@ -341,7 +341,7 @@ describe('readResponseRecordStream', () => {
       ),
     ).toEqual([
       { part: { type: 'text-delta', id: 't', delta: 'a' }, startId: 'a' },
-      { part: { type: 'settle' } },
+      { part: { type: 'session-idle' } },
     ]);
   });
 
@@ -396,7 +396,7 @@ describe('readResponseRecordStream', () => {
           part: { type: 'text-delta', id: 'b', delta: 'merged' },
           startId: 'b',
         },
-        { part: { type: 'settle' } },
+        { part: { type: 'session-idle' } },
       ],
     });
 
@@ -415,7 +415,7 @@ describe('readResponseRecordStream', () => {
         key: 'turn-start:t2',
       },
       { part: { type: 'text-delta', id: 'b', delta: 'merged' }, startId: 'b' },
-      { part: { type: 'settle' } },
+      { part: { type: 'session-idle' } },
     ]);
   });
 
@@ -446,7 +446,7 @@ describe('readResponseRecordStream', () => {
     });
     await writeRecords({
       world,
-      records: [{ part: { type: 'settle' } }],
+      records: [{ part: { type: 'session-idle' } }],
     });
 
     expect(await reading).toEqual([
@@ -455,7 +455,7 @@ describe('readResponseRecordStream', () => {
         key: 'turn-start:t2',
       },
       { part: { type: 'text-delta', id: 'b', delta: 'later' }, startId: 'b' },
-      { part: { type: 'settle' } },
+      { part: { type: 'session-idle' } },
     ]);
   });
 });
@@ -476,7 +476,7 @@ describe('findLatestResponseStartTurnId', () => {
           key: 'turn-start:t2',
         },
         { part: finishPart, key: 'finish-turn:t2' },
-        { part: { type: 'settle' } },
+        { part: { type: 'session-idle' } },
       ],
     });
 
@@ -500,13 +500,13 @@ describe('findLatestResponseStartTurnId', () => {
           key: 'turn-start:t1',
         },
         { part: finishPart, key: 'finish-turn:t1' },
-        { part: { type: 'settle' } },
+        { part: { type: 'session-idle' } },
         {
           part: { type: 'start-turn', submissionIds: ['p2'] },
           key: 'turn-start:t2',
         },
         { part: finishPart, key: 'finish-turn:t2' },
-        { part: { type: 'settle' } },
+        { part: { type: 'session-idle' } },
       ],
     });
 
@@ -529,7 +529,7 @@ describe('findLatestResponseStartTurnId', () => {
           part: { type: 'start-turn', submissionIds: ['p1'] },
           key: 'turn-start:t1',
         },
-        { part: { type: 'settle' } },
+        { part: { type: 'session-idle' } },
         {
           part: { type: 'text-delta', id: 'a', delta: 'resumed' },
           startId: 'a',
@@ -540,7 +540,7 @@ describe('findLatestResponseStartTurnId', () => {
           key: 'turn-start:t2',
         },
         { part: finishPart, key: 'finish-turn:t2' },
-        { part: { type: 'settle' } },
+        { part: { type: 'session-idle' } },
       ],
     });
 
@@ -564,7 +564,7 @@ describe('findLatestResponseStartTurnId', () => {
           key: 'turn-start:t1',
         },
         { part: finishPart, key: 'finish-turn:t1' },
-        { part: { type: 'settle' } },
+        { part: { type: 'session-idle' } },
       ],
     });
 

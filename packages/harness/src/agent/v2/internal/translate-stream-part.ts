@@ -182,7 +182,7 @@ export async function translateStreamPart<TOOLS extends ToolSet>(options: {
     case 'finish-turn':
     case 'retract':
     case 'yield':
-    case 'settle':
+    case 'session-idle':
       return [];
   }
 }

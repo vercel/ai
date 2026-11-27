@@ -424,12 +424,11 @@ export type HarnessAgentStreamPart =
     }
   | {
       /**
-       * Marks that the session has nothing left to drive for now: no prompt
-       * waits, and the current turn, if any, finished or waits for tool
-       * approval responses. Written at the end of a drive. Emitted by the
-       * engine only.
+       * Marks that the session is idle: no prompt waits, and the current turn,
+       * if any, finished or waits for tool approval responses. Written at the
+       * end of a drive. Emitted by the engine only.
        */
-      type: 'settle';
+      type: 'session-idle';
     }
   | HarnessAgentToolApprovalResponsePart<ToolSet>
   | HarnessAgentToolOutputDeniedPart<ToolSet>;

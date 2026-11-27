@@ -496,7 +496,7 @@ export class HarnessStreamTextResult<
         this.enqueue({ part: { type: 'custom', kind: FINISH_TURN_KIND } });
         return;
 
-      case 'settle': {
+      case 'session-idle': {
         const lastStep = this.steps_.at(-1);
         const { finishReason, rawFinishReason } =
           this.turnFinish ??

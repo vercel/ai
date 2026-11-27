@@ -104,7 +104,7 @@ describe('HarnessStreamTextResult', () => {
           toolName: 'weather',
         },
         finishStepPart,
-        { type: 'settle' },
+        { type: 'session-idle' },
       ],
     });
     const parts = [];
@@ -159,7 +159,7 @@ describe('HarnessStreamTextResult', () => {
         ...textParts,
         finishStepPart,
         { type: 'finish-turn', finishReason, totalUsage: usage },
-        { type: 'settle' },
+        { type: 'session-idle' },
       ],
     });
 
@@ -223,7 +223,7 @@ describe('HarnessStreamTextResult', () => {
           },
         },
         { type: 'finish-step', finishReason: toolCallsReason, usage },
-        { type: 'settle' },
+        { type: 'session-idle' },
         { type: 'text-start', id: 'late' },
       ],
     });
@@ -257,7 +257,7 @@ describe('HarnessStreamTextResult', () => {
         ...textParts,
         finishStepPart,
         { type: 'finish-turn', finishReason, totalUsage: { ...usage } },
-        { type: 'settle' },
+        { type: 'session-idle' },
       ],
     });
 
@@ -286,7 +286,7 @@ describe('HarnessStreamTextResult', () => {
         ...textParts,
         { type: 'finish-step', finishReason: cancelled, usage },
         { type: 'finish-turn', finishReason: cancelled, totalUsage: usage },
-        { type: 'settle' },
+        { type: 'session-idle' },
       ],
     });
 
@@ -411,7 +411,7 @@ describe('HarnessStreamTextResult', () => {
         ...textParts,
         finishStepPart,
         { type: 'finish-turn', finishReason, totalUsage: usage },
-        { type: 'settle' },
+        { type: 'session-idle' },
         { type: 'text-start', id: 'late' },
       ],
     });
@@ -452,7 +452,7 @@ describe('HarnessStreamTextResult', () => {
           },
           finishStepPart,
           { type: 'finish-turn', finishReason, totalUsage: usage },
-          { type: 'settle' },
+          { type: 'session-idle' },
         ],
       });
 
@@ -499,7 +499,7 @@ describe('HarnessStreamTextResult', () => {
         part: { type: 'finish-turn', finishReason, totalUsage: usage },
         key: 'finish-turn:turn',
       },
-      { part: { type: 'settle' } },
+      { part: { type: 'session-idle' } },
     ];
 
     function createRetractedResult() {
@@ -668,7 +668,7 @@ describe('HarnessStreamTextResult', () => {
             },
             key: 'finish-turn:t2',
           },
-          { part: { type: 'settle' } },
+          { part: { type: 'session-idle' } },
         ],
       });
 
@@ -780,7 +780,7 @@ describe('HarnessStreamTextResult', () => {
             },
             key: 'finish-step:t2:0',
           },
-          { part: { type: 'settle' } },
+          { part: { type: 'session-idle' } },
         ],
       });
 
@@ -868,7 +868,7 @@ describe('HarnessStreamTextResult', () => {
             },
             key: 'finish-turn:t2',
           },
-          { part: { type: 'settle' } },
+          { part: { type: 'session-idle' } },
         ],
       });
 

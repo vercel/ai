@@ -178,7 +178,7 @@ describe('queue jobs', () => {
     const { world, deliver } = createWorld();
     const session = { runId: 'wrun_1' };
     const createSession = vi.fn(async () => session);
-    const drive = vi.fn(async () => {});
+    const drive = vi.fn(async () => 'ran' as const);
     registerDurableHarnessAgent({
       id: 'queue-job-agent',
       world,

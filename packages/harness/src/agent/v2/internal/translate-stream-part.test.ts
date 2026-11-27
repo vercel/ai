@@ -122,7 +122,7 @@ describe('translateStreamPart', () => {
 
   test('translates text parts and leaves out turn boundaries', async () => {
     expect(await translate({ part: { type: 'start-turn' } })).toEqual([]);
-    expect(await translate({ part: { type: 'settle' } })).toEqual([]);
+    expect(await translate({ part: { type: 'session-idle' } })).toEqual([]);
     expect(
       await translate({
         part: {

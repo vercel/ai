@@ -56,7 +56,7 @@ test('copies every adapter stream part into the agent stream parts', () => {
           | 'finish-turn'
           | 'retract'
           | 'yield'
-          | 'settle'
+          | 'session-idle'
           | 'tool-approval-request'
           | 'tool-approval-response'
           | 'tool-output-denied'

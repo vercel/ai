@@ -118,9 +118,9 @@ export function readResponseRecordStream(options: {
       let lastChunk = startIndex - 1;
       let tailIndex: number | undefined;
       let historyTail: number | undefined;
-      let heldSettle: HarnessAgentStreamPartRecord | undefined;
+      let heldIdle: HarnessAgentStreamPartRecord | undefined;
       let following = driveEnd == null;
-      let deliveredSettle = false;
+      let deliveredIdle = false;
       let started = startKey == null && startSubmissionId == null;
 
       /**
@@ -142,7 +142,7 @@ export function readResponseRecordStream(options: {
       };
 
       /**
-       * Closes the stream once the drive settled and every chunk written
+       * Closes the stream once the drive ended and every chunk written
        * before that was read.
        */
       const closeIfDrained = (): void => {
@@ -150,28 +150,28 @@ export function readResponseRecordStream(options: {
       };
 
       /**
-       * Delivers a held `settle` record once the history was read, and
+       * Delivers a held `session-idle` record once the history was read, and
        * closes the stream after it.
        */
       const releaseHistory = (): void => {
         if (
-          heldSettle == null ||
+          heldIdle == null ||
           historyTail == null ||
           lastChunk < historyTail
         ) {
           return;
         }
-        controller.enqueue(heldSettle);
-        heldSettle = undefined;
+        controller.enqueue(heldIdle);
+        heldIdle = undefined;
         close();
       };
 
       /**
        * Delivers a record of the response, dropping records before its start
        * and, when following the session, `yield` records. When following the
-       * session, a `settle` record in the history is held until it is known
-       * whether later records supersede it, and the stream closes after the
-       * effective `settle` record.
+       * session, a `session-idle` record in the history is held until it is
+       * known whether later records supersede it, and the stream closes after
+       * the effective `session-idle` record.
        */
       const deliver = (record: HarnessAgentStreamPartRecord): void => {
         if (!started) {
@@ -188,21 +188,21 @@ export function readResponseRecordStream(options: {
           started = true;
         }
         if (!following) {
-          if (record.part.type === 'settle') deliveredSettle = true;
+          if (record.part.type === 'session-idle') deliveredIdle = true;
           controller.enqueue(record);
           return;
         }
         if (record.part.type === 'yield') return;
-        if (record.part.type === 'settle') {
+        if (record.part.type === 'session-idle') {
           if (historyTail != null && lastChunk < historyTail) {
-            heldSettle = record;
+            heldIdle = record;
             return;
           }
           controller.enqueue(record);
           close();
           return;
         }
-        heldSettle = undefined;
+        heldIdle = undefined;
         controller.enqueue(record);
       };
 
@@ -219,7 +219,7 @@ export function readResponseRecordStream(options: {
         ?.then(async outcome => {
           if (outcome === 'skipped') {
             following = true;
-            if (deliveredSettle) close();
+            if (deliveredIdle) close();
             return;
           }
           tailIndex = (await world.streams.getInfo(runId, streamName))
@@ -325,7 +325,7 @@ export async function findLatestResponseStartTurnId(options: {
   const decoder = new TextDecoder();
 
   let responseStartTurnId: string | undefined;
-  let settled = false;
+  let idle = false;
   const seenTurnIds = new Set<string>();
   let cursor: string | undefined;
 
@@ -339,8 +339,8 @@ export async function findLatestResponseStartTurnId(options: {
         encryption,
         text: decoder.decode(chunk.data),
       })) {
-        if (record.part.type === 'settle') {
-          settled = true;
+        if (record.part.type === 'session-idle') {
+          idle = true;
           continue;
         }
         if (record.part.type === 'yield') {
@@ -352,23 +352,20 @@ export async function findLatestResponseStartTurnId(options: {
         ) {
           const turnId = record.key.slice('turn-start:'.length);
           seenTurnIds.add(turnId);
-          if (responseStartTurnId == null || settled) {
+          if (responseStartTurnId == null || idle) {
             responseStartTurnId = turnId;
           }
-          settled = false;
+          idle = false;
           continue;
         }
-        settled = false;
+        idle = false;
       }
     }
     if (!page.hasMore || page.cursor == null) break;
     cursor = page.cursor;
   }
 
-  if (
-    responseStartTurnId == null ||
-    (settled && !seenTurnIds.has(latestTurnId))
-  ) {
+  if (responseStartTurnId == null || (idle && !seenTurnIds.has(latestTurnId))) {
     return latestTurnId;
   }
   return responseStartTurnId;

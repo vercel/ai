@@ -74,7 +74,7 @@ import {
 import {
   hasWaitingPrompt,
   isAwaitingToolApproval,
-  isSessionSettled,
+  isSessionIdle,
   startDrive,
 } from './internal/start-drive';
 import {
@@ -167,6 +167,81 @@ type HarnessUserTools<
 export type HarnessAgentWithdrawResult = 'withdrawn' | 'already-delivered';
 
 /**
+ * Outcome of a `drive()` call: `'ran'` when at least one pass executed the
+ * harness, or `'skipped'` when another drive already owned the session or no
+ * work was pending.
+ */
+export type HarnessAgentDriveOutcome = SessionDriveOutcome;
+
+/**
+ * Where `readStream()` starts reading a session's stream.
+ *
+ * - `'latest-api-response'`: starts at the first turn of the session's latest
+ *   API response (the first turn since the session last became idle).
+ * - `'submission'`: starts at the `start-turn` delivering `submissionId`, even
+ *   if that turn has not started yet.
+ * - `'local-drive'`: starts where the given in-process `drive()` promise began
+ *   writing, with no `start-turn` anchor.
+ */
+export type HarnessAgentReadStreamStart =
+  | {
+      /**
+       * Starts at the first turn of the session's latest API response.
+       */
+      readonly type: 'latest-api-response';
+    }
+  | {
+      /**
+       * Starts at the `start-turn` delivering `submissionId`.
+       */
+      readonly type: 'submission';
+
+      /**
+       * ID of the `prompt` submission whose turn starts the response.
+       */
+      readonly submissionId: string;
+    }
+  | {
+      /**
+       * Starts where the given in-process `drive()` promise began writing.
+       */
+      readonly type: 'local-drive';
+
+      /**
+       * Promise returned by an in-process `drive()` call on this agent.
+       */
+      readonly drive: Promise<HarnessAgentDriveOutcome>;
+    };
+
+/**
+ * When `readStream()` stops reading a session's stream.
+ *
+ * - `'session-idle'`: follows the session across drives (dropping `yield`
+ *   records) until the session becomes idle.
+ * - `'local-drive'`: stops once the given in-process `drive()` promise ends
+ *   and everything it wrote has been read, propagating any rejection. Falls
+ *   back to `'session-idle'` if the drive resolves to `'skipped'`.
+ */
+export type HarnessAgentReadStreamEnd =
+  | {
+      /**
+       * Follows the session across drives until it becomes idle.
+       */
+      readonly type: 'session-idle';
+    }
+  | {
+      /**
+       * Stops once the given in-process `drive()` promise ends.
+       */
+      readonly type: 'local-drive';
+
+      /**
+       * Promise returned by an in-process `drive()` call on this agent.
+       */
+      readonly drive: Promise<HarnessAgentDriveOutcome>;
+    };
+
+/**
  * Consumer-facing agent configured with a HarnessV2 adapter.
  *
  * A supplied `World` other than an `InMemoryWorld` makes the agent durable,
@@ -241,6 +316,16 @@ export class HarnessAgent<
    * The `toolApproval` setting, validated and normalized to object statuses.
    */
   private readonly toolApproval: ToolApprovalPolicy;
+
+  /**
+   * Pre-drive World stream offsets (`tailIndex + 1`) captured for in-process
+   * drives, keyed by their drive promise so `readStream()` can anchor on a
+   * `local-drive` start without exposing raw chunk indices.
+   */
+  private readonly localDriveStartIndices = new WeakMap<
+    Promise<HarnessAgentDriveOutcome>,
+    Promise<number>
+  >();
 
   /**
    * Turn settings for every `prompt` submission, built once on first use.
@@ -698,7 +783,8 @@ export class HarnessAgent<
 
   /**
    * Runs one drive of the session without submitting a prompt, and resolves
-   * once it ended.
+   * with `'ran'` if at least one pass executed the harness or `'skipped'`
+   * otherwise.
    *
    * The drive first recovers what an earlier drive left behind: if a drive
    * that provably is gone left effect attempts unfinished, they are recorded
@@ -711,13 +797,13 @@ export class HarnessAgent<
    * that has not started one. Without either, the call resolves without
    * writing anything. A turn that waits for tool approval responses has
    * nothing to run either: the call only writes approval request parts and a
-   * `settle` part that a crash lost from the stream, if any.
+   * `session-idle` part that a crash lost from the stream, if any.
    *
-   * Resolves without doing anything if this process already runs a drive of
+   * Resolves with `'skipped'` if this process already runs a drive of
    * the session. Rejects like the drive of a `stream()` call. A durable agent
    * sends a backstop before the drive starts.
    */
-  async drive(options: {
+  drive(options: {
     /**
      * Session to drive.
      */
@@ -729,23 +815,38 @@ export class HarnessAgent<
      * of the same queue job proves to recovery that this drive is gone.
      */
     queueJobId?: string;
-  }): Promise<void> {
+  }): Promise<HarnessAgentDriveOutcome> {
     const { session, queueJobId } = options;
     const { runId } = session;
+    const streamName = session.getStreamName();
     this.connectQueue();
     this.bindSession({ session });
 
-    if (!claimSessionDrive({ world: this.world, session })) return;
-    const driveEnd = (async () => {
-      await this.sendBackstop({ runId });
-      return this.runDrive({ session, queueJobId });
-    })();
-    attachSessionDrive({ world: this.world, session, driveEnd });
-    try {
-      await driveEnd;
-    } finally {
-      releaseSessionDrive({ world: this.world, session });
+    if (!claimSessionDrive({ world: this.world, session })) {
+      const skipped = Promise.resolve<HarnessAgentDriveOutcome>('skipped');
+      this.localDriveStartIndices.set(
+        skipped,
+        this.world.streams
+          .getInfo(runId, streamName)
+          .then(info => info.tailIndex + 1),
+      );
+      return skipped;
     }
+    const startIndexPromise = this.world.streams
+      .getInfo(runId, streamName)
+      .then(info => info.tailIndex + 1);
+    const drivePromise = (async (): Promise<HarnessAgentDriveOutcome> => {
+      try {
+        await startIndexPromise;
+        await this.sendBackstop({ runId });
+        return await this.runDrive({ session, queueJobId });
+      } finally {
+        releaseSessionDrive({ world: this.world, session });
+      }
+    })();
+    this.localDriveStartIndices.set(drivePromise, startIndexPromise);
+    attachSessionDrive({ world: this.world, session, driveEnd: drivePromise });
+    return drivePromise;
   }
 
   /**
@@ -789,34 +890,33 @@ export class HarnessAgent<
   }
 
   /**
-   * Reads the session's latest API response from the session's stream and
-   * returns it as a stream result, in any process, without driving the session.
+   * Reads a session's stream and returns it as a stream result, without
+   * driving the session.
    *
-   * When `submissionId` is provided, reading starts at the `start-turn` part
-   * whose `submissionIds` include that submission, even if its turn has not
-   * started yet. Otherwise, reading starts at the `start-turn` part of the
-   * latest API response's first turn (the first `start-turn` after the
-   * previous response settled) and rejects if the session has no turn.
+   * By default (`start: { type: 'latest-api-response' }`,
+   * `end: { type: 'session-idle' }`), reading starts at the `start-turn` part
+   * of the latest API response's first turn (rejecting if the session has no
+   * turn) and follows the session across drives until it becomes idle.
    *
-   * Reading follows the session across drives and follow-up turns until it
-   * settles: a finished response is read from its stored output, a response
-   * waiting for tool approval responses up to its approval requests (including
-   * any output of earlier approvals), and an unfinished one until a later
-   * drive finishes it or it waits for approval responses. Output that recovery
-   * withdrew after a crash is removed from the result's steps and from its UI
-   * message stream. `abortSignal` only ends the result (with an `abort` part).
+   * Output that recovery withdrew after a crash is removed from the result's
+   * steps and from its UI message stream. `abortSignal` only ends the result
+   * (with an `abort` part).
    */
   async readStream(options: {
     /**
-     * Session whose API response is read.
+     * Session whose stream is read.
      */
     session: HarnessAgentSession;
 
     /**
-     * ID of a `prompt` submission whose turn starts the response to read.
-     * When omitted, reads from the latest API response's first turn.
+     * Where reading starts. Defaults to `{ type: 'latest-api-response' }`.
      */
-    submissionId?: string;
+    start?: HarnessAgentReadStreamStart;
+
+    /**
+     * When reading ends. Defaults to `{ type: 'session-idle' }`.
+     */
+    end?: HarnessAgentReadStreamEnd;
 
     /**
      * Ends reading early.
@@ -829,29 +929,82 @@ export class HarnessAgent<
       OUTPUT
     >
   > {
-    const { session, submissionId, abortSignal } = options;
+    return this.openStream(options);
+  }
+
+  /**
+   * Opens a `HarnessStreamTextResult` over the session's stream according to
+   * the requested `start` and `end` boundaries. Shared by `readStream()` and
+   * `startResponse()`.
+   */
+  private async openStream(options: {
+    session: HarnessAgentSession;
+    start?: HarnessAgentReadStreamStart;
+    end?: HarnessAgentReadStreamEnd;
+    abortSignal?: AbortSignal;
+  }): Promise<
+    HarnessStreamTextResult<
+      HarnessAllTools<THarness, TUserTools>,
+      RUNTIME_CONTEXT,
+      OUTPUT
+    >
+  > {
+    const {
+      session,
+      start = { type: 'latest-api-response' },
+      end = { type: 'session-idle' },
+      abortSignal,
+    } = options;
     this.connectQueue();
     const encryption = await this.getStorageEncryption({ session });
 
     let startTurnId: string | undefined;
-    if (submissionId == null) {
-      const log = createLog({
-        world: this.world,
-        runId: session.runId,
-        encryption,
-      });
-      await log.refresh();
-      const latestTurnId = log.getCurrentTurn()?.start.data.turnId;
-      if (latestTurnId == null) {
-        throw new Error('HarnessAgent.readStream: the session has no turn.');
+    let startSubmissionId: string | undefined;
+    let startIndex = 0;
+
+    switch (start.type) {
+      case 'latest-api-response': {
+        const log = createLog({
+          world: this.world,
+          runId: session.runId,
+          encryption,
+        });
+        await log.refresh();
+        const latestTurnId = log.getCurrentTurn()?.start.data.turnId;
+        if (latestTurnId == null) {
+          throw new Error('HarnessAgent.readStream: the session has no turn.');
+        }
+        startTurnId = await findLatestResponseStartTurnId({
+          encryption,
+          world: this.world,
+          session,
+          latestTurnId,
+        });
+        break;
       }
-      startTurnId = await findLatestResponseStartTurnId({
-        encryption,
-        world: this.world,
-        session,
-        latestTurnId,
-      });
+      case 'submission': {
+        startSubmissionId = start.submissionId;
+        if (end.type === 'local-drive') {
+          const driveStartIndex = this.localDriveStartIndices.get(end.drive);
+          if (driveStartIndex != null) {
+            startIndex = await driveStartIndex;
+          }
+        }
+        break;
+      }
+      case 'local-drive': {
+        const driveStartIndex = this.localDriveStartIndices.get(start.drive);
+        if (driveStartIndex == null) {
+          throw new Error(
+            'HarnessAgent.readStream: unknown local drive promise.',
+          );
+        }
+        startIndex = await driveStartIndex;
+        break;
+      }
     }
+
+    const driveEnd = end.type === 'local-drive' ? end.drive : undefined;
 
     return new HarnessStreamTextResult({
       records: readResponseRecordStream({
@@ -859,15 +1012,16 @@ export class HarnessAgent<
         world: this.world,
         session,
         startTurnId,
-        startSubmissionId: submissionId,
-        startIndex: 0,
+        startSubmissionId,
+        startIndex,
         abortSignal,
+        driveEnd,
       }),
       abortSignal,
       tools: this.tools,
       harnessId: this.harnessId,
       callId: generateId(),
-      excludeInitialTurnPrompts: true,
+      excludeInitialTurnPrompts: start.type !== 'local-drive',
     });
   }
 
@@ -1166,27 +1320,23 @@ export class HarnessAgent<
     this.connectQueue();
     this.bindSession({ session });
 
-    const submissionId = generateId();
     const approvalResponses = collectToolApprovalResponses({
       prompt: call.prompt,
       messages: call.messages,
     });
-    let driveEnd: Promise<SessionDriveOutcome> | undefined;
-    let startIndex: number;
-    let encryption: HarnessAgentStorageEncryption;
-    let startSubmissionId: string | undefined;
 
     if (approvalResponses != null) {
       if (!claimSessionDrive({ world: this.world, session })) {
         throw createTurnRunningError();
       }
+      let driveEnd: Promise<SessionDriveOutcome>;
       try {
         if (approvalResponses.length === 0) {
           throw new Error(
             `HarnessAgent.${functionName}: a trailing \`tool\` message must contain tool approval responses.`,
           );
         }
-        encryption = await this.getStorageEncryption({ session });
+        const encryption = await this.getStorageEncryption({ session });
         const log = createLog({ world: this.world, runId, encryption });
         await log.refresh();
         const selected = selectToolApprovalResponses({
@@ -1201,11 +1351,12 @@ export class HarnessAgent<
           );
         }
 
-        startIndex =
+        const startIndex =
           (await this.world.streams.getInfo(runId, streamName)).tailIndex + 1;
         await this.sendBackstop({ runId });
         await appendToolApprovalResponses({ log, responses: selected });
         driveEnd = this.runDrive({ session });
+        this.localDriveStartIndices.set(driveEnd, Promise.resolve(startIndex));
         attachSessionDrive({ world: this.world, session, driveEnd });
       } catch (error) {
         releaseSessionDrive({ world: this.world, session });
@@ -1214,66 +1365,58 @@ export class HarnessAgent<
       void driveEnd
         .finally(() => releaseSessionDrive({ world: this.world, session }))
         .catch(() => {});
-    } else {
-      const message = resolvePromptMessage({
-        prompt: call.prompt,
-        messages: call.messages,
-      });
-      const settings = await this.getTurnSettings();
-      encryption = await this.getStorageEncryption({ session });
-      const log = createLog({ world: this.world, runId, encryption });
 
-      startIndex =
-        (await this.world.streams.getInfo(runId, streamName)).tailIndex + 1;
-      /*
-       * Sent before the submission is appended, so that a crash at any
-       * later point of the call leaves a queue job that continues the turn.
-       */
-      await this.sendBackstop({ runId });
-      await log.append({
-        type: 'submission',
-        id: submissionId,
-        data: { type: 'prompt', message, settings },
+      return this.openStream({
+        session,
+        start: { type: 'local-drive', drive: driveEnd },
+        end: { type: 'local-drive', drive: driveEnd },
+        abortSignal,
       });
-      startSubmissionId = submissionId;
-
-      if (isAwaitingToolApproval({ log })) {
-        driveEnd = undefined;
-      } else if (claimSessionDrive({ world: this.world, session })) {
-        driveEnd = this.runDrive({ session });
-        attachSessionDrive({ world: this.world, session, driveEnd });
-        void driveEnd
-          .finally(() => releaseSessionDrive({ world: this.world, session }))
-          .catch(() => {});
-      } else {
-        markSessionDriveQueuedWork({ world: this.world, session });
-        driveEnd = getActiveSessionDrive({ world: this.world, session });
-      }
     }
 
+    const message = resolvePromptMessage({
+      prompt: call.prompt,
+      messages: call.messages,
+    });
+    const startIndex =
+      (await this.world.streams.getInfo(runId, streamName)).tailIndex + 1;
     /*
-     * The result reads the session's stream from `startIndex` on until the
-     * drive ended and everything it wrote was read (or until the session
-     * settles when no local drive ran). For a prompt, it starts at the
-     * `start-turn` record whose `submissionIds` include this prompt's ID:
-     * records written before that turn starts, such as an earlier turn or
-     * recovery output, are not part of this turn's response.
+     * Sent before the submission is appended, so that a crash at any
+     * later point of the call leaves a queue job that continues the turn.
      */
-    return new HarnessStreamTextResult({
-      records: readResponseRecordStream({
-        encryption,
-        world: this.world,
-        session,
-        startSubmissionId,
-        startIndex,
-        abortSignal,
-        driveEnd,
-      }),
+    await this.sendBackstop({ runId });
+    const { submissionId } = await this.prompt({
+      session,
+      prompt: [message],
+    });
+
+    const encryption = await this.getStorageEncryption({ session });
+    const log = createLog({ world: this.world, runId, encryption });
+    await log.refresh();
+
+    let driveEnd: Promise<SessionDriveOutcome> | undefined;
+    if (isAwaitingToolApproval({ log })) {
+      driveEnd = undefined;
+    } else if (claimSessionDrive({ world: this.world, session })) {
+      driveEnd = this.runDrive({ session });
+      this.localDriveStartIndices.set(driveEnd, Promise.resolve(startIndex));
+      attachSessionDrive({ world: this.world, session, driveEnd });
+      void driveEnd
+        .finally(() => releaseSessionDrive({ world: this.world, session }))
+        .catch(() => {});
+    } else {
+      markSessionDriveQueuedWork({ world: this.world, session });
+      driveEnd = getActiveSessionDrive({ world: this.world, session });
+    }
+
+    return this.openStream({
+      session,
+      start: { type: 'submission', submissionId },
+      end:
+        driveEnd != null
+          ? { type: 'local-drive', drive: driveEnd }
+          : { type: 'session-idle' },
       abortSignal,
-      tools: this.tools,
-      harnessId: this.harnessId,
-      callId: generateId(),
-      excludeInitialTurnPrompts: startSubmissionId != null,
     });
   }
 
@@ -1841,8 +1984,8 @@ async function writeDriveEnd(options: {
 }): Promise<{ hasWaitingPrompt: boolean }> {
   const { log, writer, yielded, previousFinishedTurns } = options;
   await log.refresh();
-  if (isSessionSettled({ log })) {
-    writer.unsafeEmit({ type: 'settle' });
+  if (isSessionIdle({ log })) {
+    writer.unsafeEmit({ type: 'session-idle' });
     return { hasWaitingPrompt: false };
   }
   if (yielded) {

@@ -1505,7 +1505,7 @@ describe('HarnessAgent turns', () => {
       }),
     ).toEqual([]);
 
-    await expect(agent.drive({ session })).resolves.toBeUndefined();
+    await expect(agent.drive({ session })).resolves.toBe('ran');
     const finishes = await readLogEvents({
       world,
       runId: session.runId,
@@ -1615,9 +1615,9 @@ describe('HarnessAgent turns', () => {
     expect(queueSpy).not.toHaveBeenCalled();
 
     failMode = 'permanent';
-    await expect(
-      agent.drive({ session, queueJobId: 'msg_1' }),
-    ).resolves.toBeUndefined();
+    await expect(agent.drive({ session, queueJobId: 'msg_1' })).resolves.toBe(
+      'ran',
+    );
     expect(
       await readLogEvents({
         world,
@@ -3414,7 +3414,7 @@ describe('HarnessAgent v2 prompt, withdraw, and readStream({ submissionId })', (
     ).toBe('already-delivered');
   });
 
-  test('readStream({ session, submissionId }) reads a prompt submitted before drive() starts a turn', async () => {
+  test('readStream({ session, start: { type: "submission", submissionId } }) reads a prompt submitted before drive() starts a turn', async () => {
     const world = new InMemoryWorld();
     const agent = new HarnessAgent({
       id: 'agent',
@@ -3428,10 +3428,39 @@ describe('HarnessAgent v2 prompt, withdraw, and readStream({ submissionId })', (
       session,
       prompt: 'hello',
     });
-    const stream = await agent.readStream({ session, submissionId });
-    await agent.drive({ session });
+    const stream = await agent.readStream({
+      session,
+      start: { type: 'submission', submissionId },
+    });
+    const outcome = await agent.drive({ session });
 
+    expect(outcome).toBe('ran');
     expect(await stream.text).toBe('echo: hello');
+    expect(await stream.finishReason).toBe('stop');
+  });
+
+  test('readStream() with local-drive start and end reads that drive and returns skipped when idle', async () => {
+    const world = new InMemoryWorld();
+    const agent = new HarnessAgent({
+      id: 'agent',
+      harness: createFakeHarness(),
+      world,
+      getSandboxSession,
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    expect(await agent.drive({ session })).toBe('skipped');
+
+    await agent.prompt({ session, prompt: 'first' });
+    const drive = agent.drive({ session });
+    const stream = await agent.readStream({
+      session,
+      start: { type: 'local-drive', drive },
+      end: { type: 'local-drive', drive },
+    });
+
+    expect(await drive).toBe('ran');
+    expect(await stream.text).toBe('echo: first');
     expect(await stream.finishReason).toBe('stop');
   });
 });
