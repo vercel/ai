@@ -56,9 +56,8 @@ const port = 3000;
 const baseUrl = `http://localhost:${port}`;
 const browserSession = `durable-crash-recovery-tool-calls-${process.pid}`;
 const prompt =
-  'Write a story (about 800 words in total) about a lighthouse keeper who discovers a message in a bottle. Number every paragraph like [1], [2], ... Write only one paragraph per response: after each paragraph except the last, run `ls -la .` with the bash tool, and only once you have received its result, continue with the next paragraph. Do not use any other tools.';
+  'You MUST complete this task in 6 separate steps. In each of steps 1 through 5: write paragraph [N] (about 150 words) of a story about a lighthouse keeper who discovers a message in a bottle, then immediately call the shell or bash tool to run `echo "step N done"`. Do NOT write the next paragraph until you receive the tool result. In step 6, write the final paragraph [6] without calling any tool. Do not use any other tools.';
 
-const CRASH_AFTER_MS = 10_000;
 const CRASH_COUNT = 2;
 const KEEP_OPEN_AFTER_TURN_MS = 5_000;
 const SERVER_READY_TIMEOUT_MS = 120_000;
@@ -244,6 +243,7 @@ const readChatStateScript = `(() => {
    */
   const steps = [];
   for (const part of last?.role === 'assistant' ? last.parts : []) {
+    if (part.type === 'custom') continue;
     if (steps.length === 0 || (part.type === 'step-start' && !steps.at(-1).empty)) {
       steps.push({ text: '', toolResult: false, empty: true });
     }
@@ -318,10 +318,20 @@ async function crashAndRecover({
 }): Promise<{ server: DevServer; keptStepTexts: string[] }> {
   const label = `Crash ${crashNumber} of ${CRASH_COUNT}`;
 
-  await sleep(CRASH_AFTER_MS);
-  const beforeCrash = readChatState();
-  if (beforeCrash?.turnInProgress !== true) {
-    fail(`${label}: the turn finished before the crash. Use a longer prompt.`);
+  const beforeCrash = await waitFor({
+    description: `${label}: at least ${crashNumber} step(s) to finish with a tool result`,
+    timeoutMs: RESPONSE_START_TIMEOUT_MS,
+    check: () => {
+      const state = readChatState();
+      if (state == null) return undefined;
+      if (!state.turnInProgress) return state;
+      return state.finishedToolSteps >= crashNumber ? state : undefined;
+    },
+  });
+  if (beforeCrash.turnInProgress !== true) {
+    fail(
+      `${label}: the turn finished before the crash. Use a longer prompt. Response parts: ${beforeCrash.partSummary.join(', ')}`,
+    );
   }
   if (beforeCrash.finishedToolSteps === 0) {
     fail(
