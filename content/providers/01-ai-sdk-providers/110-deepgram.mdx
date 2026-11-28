@@ -735,10 +735,14 @@ state: whether the initial settings were sent, and the IDs of the agent's
 function calls. For each WebSocket, create a model with
 `deepgram.experimental_realtime('voice-agent')` and a parser with
 `createServerEventParser()`, and do not share a model between concurrent
-connections: a separate parser does not isolate them. On a shared model, the
-second connection's first `session-update` is handled as a live update, so it
-throws an error for any setting other than `voice` or `instructions`, and
-opening a connection resets the function-call state of the one before it.
+connections: a separate parser does not isolate them. On a shared model,
+opening a connection resets the session state of the one before it: that
+connection's next `session-update` is sent as initial settings again, and its
+function-call state is cleared. When one connection sends its settings after
+another has opened, the other's first `session-update` is handled as a live
+update: with only `voice` or only `instructions` it is sent as `UpdateSpeak`
+or `UpdatePrompt` with no initial settings and no error, and with any other
+setting it throws an error.
 
 The parser keeps track of the agent's current turn, so give it the frames in
 the order they arrive. The returned headers contain your API key, so keep the
