@@ -1032,4 +1032,38 @@ console.log(text);`,
     websiteUrl: 'https://upstash.com',
     npmUrl: 'https://www.npmjs.com/package/@upstash/agentkit-ai-sdk',
   },
+  {
+    slug: 'dealport',
+    name: 'Dealport',
+    description:
+      'Cited Records across 28M+ US private companies, 50-state property parcels, commercial buildings, and human principals, backed by primary public filings. Includes zero-cost market sizing (preview_companies, preview_market_records), CSV matching, Project annotations, Playbook checks, and verified owner or LLC principal lookups, with a $5.00 starting USD balance and pay-as-you-go rates.',
+    packageName: 'dealport',
+    tags: ['search', 'company-data', 'real-estate', 'b2b'],
+    apiKeyEnvName: 'DP_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add dealport',
+      npm: 'npm install dealport',
+      yarn: 'yarn add dealport',
+      bun: 'bun add dealport',
+    },
+    codeExample: `import { generateText, isStepCount, jsonSchema } from 'ai';
+import { vercelAiTools } from 'dealport/tools';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt:
+    'Count independent commercial HVAC contractors (NAICS 238220) in Ohio with at least 15 employees and summarize 3 sample companies.',
+  tools: vercelAiTools({
+    jsonSchema: schema => jsonSchema(schema),
+    includePaid: false,
+  }),
+  stopWhen: isStepCount(3),
+});
+
+console.log(text);`,
+    docsUrl: 'https://dealport.com/docs#cli-sdk',
+    apiKeyUrl: 'https://app.dealport.com/connect?tab=keys',
+    websiteUrl: 'https://dealport.com',
+    npmUrl: 'https://www.npmjs.com/package/dealport',
+  },
 ];
