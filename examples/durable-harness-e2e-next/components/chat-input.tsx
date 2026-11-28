@@ -10,13 +10,15 @@ export default function ChatInput({
   onSubmit,
   onQueue,
   onSteer,
+  isTurnOpen,
   cancel,
   maxWidth = 'md',
 }: {
   status: string;
   onSubmit: (parts: Array<TextUIPart | FileUIPart>) => void;
   onQueue?: (parts: Array<TextUIPart | FileUIPart>) => Promise<void> | void;
-  onSteer?: (parts: Array<TextUIPart | FileUIPart>) => void;
+  onSteer?: (parts: Array<TextUIPart | FileUIPart>) => Promise<void> | void;
+  isTurnOpen?: boolean;
   cancel?: () => void;
   maxWidth?: string;
 }) {
@@ -26,7 +28,8 @@ export default function ChatInput({
   const [isReadingImage, setIsReadingImage] = useState(false);
   const [isQueueing, setIsQueueing] = useState(false);
   const imageInputRef = useRef<HTMLInputElement>(null);
-  const isTurnRunning = status === 'streaming' || status === 'submitted';
+  const isStreaming = status === 'streaming' || status === 'submitted';
+  const isTurnRunning = isTurnOpen ?? isStreaming;
   const isInputEnabled =
     (status === 'ready' || isTurnRunning) && !isReadingImage && !isQueueing;
 
@@ -163,10 +166,17 @@ export default function ChatInput({
           <button
             className="px-3 py-2 text-sm border border-gray-300 rounded disabled:opacity-50"
             type="button"
-            disabled={!isInputEnabled}
+            data-queueing={isQueueing ? 'true' : undefined}
+            disabled={!isInputEnabled || text.trim() === ''}
             onClick={() => {
-              const parts = buildParts() ?? [];
-              onSteer(parts);
+              const parts = buildParts();
+              if (parts == null) return;
+              setText('');
+              clearImage();
+              setIsQueueing(true);
+              void Promise.resolve(onSteer(parts)).finally(() => {
+                setIsQueueing(false);
+              });
             }}
           >
             Steer

@@ -23,6 +23,7 @@ import {
   DefaultChatTransport,
   getStaticToolName,
   isStaticToolUIPart,
+  isToolUIPart,
   lastAssistantMessageIsCompleteWithApprovalResponses,
   lastAssistantMessageIsCompleteWithToolCalls,
   type FileUIPart,
@@ -190,36 +191,39 @@ export default function HarnessChat<MESSAGE extends UIMessage>({
     };
   }, []);
 
-  const turnInProgress =
+  const streamInProgress =
     resumePending ||
     disconnected ||
     status === 'submitted' ||
     status === 'streaming';
 
+  const lastMessage = messages.at(-1);
+  const hasPendingApproval =
+    lastMessage?.role === 'assistant' &&
+    lastMessage.parts.some(
+      part => isToolUIPart(part) && part.state === 'approval-requested',
+    );
+  const isTurnOpen = streamInProgress || hasPendingApproval;
+
   useEffect(() => {
     if (queuedPrompts.length === 0) return;
-    const lastMessage = messages.at(-1);
     if (lastMessage?.role !== 'assistant') return;
 
     const steeringCount = countSteeringMessages(lastMessage.parts);
-    const hasDelivered = queuedPrompts.some(
-      item => steeringCount > item.queuedAtSteeringCount || !turnInProgress,
-    );
+    const isStillWaiting = (item: QueuedPrompt) =>
+      steeringCount <= item.queuedAtSteeringCount && isTurnOpen;
+    const hasDelivered = queuedPrompts.some(item => !isStillWaiting(item));
     if (!hasDelivered) return;
 
-    setQueuedPrompts(current =>
-      current.filter(
-        item => steeringCount <= item.queuedAtSteeringCount && turnInProgress,
-      ),
-    );
-  }, [messages, queuedPrompts, turnInProgress]);
+    setQueuedPrompts(current => current.filter(isStillWaiting));
+  }, [lastMessage, queuedPrompts, isTurnOpen]);
 
   useEffect(() => {
     writeStoredChatState({
       chatId,
-      state: { messages, turnInProgress, queuedPrompts },
+      state: { messages, turnInProgress: streamInProgress, queuedPrompts },
     });
-  }, [chatId, messages, turnInProgress, queuedPrompts]);
+  }, [chatId, messages, streamInProgress, queuedPrompts]);
 
   async function crash() {
     setAlertMessage(undefined);
@@ -278,32 +282,43 @@ export default function HarnessChat<MESSAGE extends UIMessage>({
   }
 
   /*
-   * Queues a follow-up prompt into the running session via `/prompt`, which
-   * commits the submission to the log and returns its `submissionId` so the
-   * user can withdraw it before delivery.
+   * Submits a queued follow-up prompt (`/prompt`) or mid-turn steering
+   * message (`/steer`) to the session's log and records its `submissionId` so
+   * the user can withdraw it before delivery.
    */
-  async function queue(parts: Array<TextUIPart | FileUIPart>) {
+  async function submitFollowUp({
+    kind,
+    parts,
+  }: {
+    kind: 'prompt' | 'steer';
+    parts: Array<TextUIPart | FileUIPart>;
+  }) {
+    const endpoint = kind === 'steer' ? 'steer' : 'prompt';
+    const label = kind === 'steer' ? 'Steer' : 'Queue';
     setAlertMessage(undefined);
     const stored = readStoredAgentSession({ chatId });
     if (stored == null) {
-      setAlertMessage('No active session to queue into');
+      setAlertMessage(
+        kind === 'steer'
+          ? 'No active session to steer'
+          : 'No active session to queue into',
+      );
       return;
     }
-    const lastMessage = messages.at(-1);
     const currentSteeringCount =
       lastMessage?.role === 'assistant'
         ? countSteeringMessages(lastMessage.parts)
         : 0;
     const queuedPrompt: QueuedPrompt = {
       id: crypto.randomUUID(),
-      kind: 'prompt',
+      kind,
       parts,
       queuedAtSteeringCount: currentSteeringCount,
     };
     setQueuedPrompts(current => [...current, queuedPrompt]);
     try {
       const { sessionId, sandboxId, runId } = stored;
-      const response = await fetch(`${apiBase}/prompt`, {
+      const response = await fetch(`${apiBase}/${endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -322,7 +337,7 @@ export default function HarnessChat<MESSAGE extends UIMessage>({
           current.filter(item => item.id !== queuedPrompt.id),
         );
         setAlertMessage(
-          (await response.text()) || `Queue failed: ${response.status}`,
+          (await response.text()) || `${label} failed: ${response.status}`,
         );
         return;
       }
@@ -332,14 +347,20 @@ export default function HarnessChat<MESSAGE extends UIMessage>({
           item.id === queuedPrompt.id ? { ...item, submissionId } : item,
         ),
       );
-    } catch (queueError) {
+    } catch (submitError) {
       setQueuedPrompts(current =>
         current.filter(item => item.id !== queuedPrompt.id),
       );
       setAlertMessage(
-        queueError instanceof Error ? queueError.message : String(queueError),
+        submitError instanceof Error
+          ? submitError.message
+          : String(submitError),
       );
     }
+  }
+
+  function queue(parts: Array<TextUIPart | FileUIPart>) {
+    return submitFollowUp({ kind: 'prompt', parts });
   }
 
   /*
@@ -392,8 +413,8 @@ export default function HarnessChat<MESSAGE extends UIMessage>({
     }
   }
 
-  function steer() {
-    setAlertMessage('Steer is not implemented yet.');
+  function steer(parts: Array<TextUIPart | FileUIPart>) {
+    return submitFollowUp({ kind: 'steer', parts });
   }
 
   return (
@@ -515,9 +536,10 @@ export default function HarnessChat<MESSAGE extends UIMessage>({
       <ChatInput
         status={status}
         maxWidth="5xl"
+        isTurnOpen={isTurnOpen}
         cancel={() => void cancel()}
         onQueue={parts => queue(parts)}
-        onSteer={() => steer()}
+        onSteer={parts => steer(parts)}
         onSubmit={parts =>
           /*
            * Text and file parts belong to every message type, which

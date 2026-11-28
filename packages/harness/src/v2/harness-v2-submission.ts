@@ -26,6 +26,10 @@ export type HarnessV2Submission =
   | {
       /**
        * Adds direction to the currently active turn without starting a new one.
+       * If the active turn finishes before any effect delivers the steering
+       * message, it remains undelivered and becomes eligible to start the next
+       * turn (using the previous turn's settings if no prompt is queued with
+       * it).
        */
       readonly type: 'steer';
 

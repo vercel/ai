@@ -242,17 +242,18 @@ export type HarnessV2Log = {
    *
    * - a prompt until its turn starts or an accepted `effect-start` delivers
    *   it, unless withdrawn beforehand;
-   * - a steer until an accepted `effect-start` delivers it, as long as the
-   *   turn that was running when it was recorded has not finished and it has
-   *   not been withdrawn;
+   * - a steer until its turn starts or an accepted `effect-start` delivers
+   *   it, unless withdrawn beforehand. If the turn running when it was
+   *   recorded finishes before any effect delivers it, the steer stays here
+   *   so the adapter can start the next turn with it;
    * - a cancel as long as the turn that was running when it was recorded has
    *   not finished and it has not been withdrawn. It counts as delivered once
    *   that turn finishes with finish reason `cancelled`, so any cancel returned
    *   here is for the running turn.
    *
-   * A `withdraw` submission is never returned here. A steer or cancel recorded
-   * while no turn was running, or whose turn finished otherwise, is withdrawn
-   * and never returned.
+   * A `withdraw` submission is never returned here. A cancel recorded while no
+   * turn was running, or whose turn finished otherwise, is withdrawn and never
+   * returned.
    */
   getUndeliveredSubmissions(): readonly HarnessV2LogSubmissionEvent[];
 

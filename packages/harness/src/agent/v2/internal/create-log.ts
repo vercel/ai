@@ -1344,7 +1344,10 @@ export function createLog({
         const requested = new Set(submissionIds);
         const turnSubmissions: HarnessV2LogSubmissionEvent[] = [];
         for (const item of submissions) {
-          if (item.data.type === 'prompt' && requested.has(item.id)) {
+          if (
+            (item.data.type === 'prompt' || item.data.type === 'steer') &&
+            requested.has(item.id)
+          ) {
             turnSubmissions.push({ ...item, data: item.data });
           }
         }
@@ -1869,16 +1872,7 @@ export function createLog({
           case 'prompt':
             return !delivered.has(submission.id);
           case 'steer':
-            /*
-             * TODO: A steer whose turn finished before any effect delivered
-             * it is withdrawn for now. Explore whether it should become a
-             * prompt for the next turn instead.
-             */
-            return (
-              turn != null &&
-              turn.finish == null &&
-              !delivered.has(submission.id)
-            );
+            return !delivered.has(submission.id);
           case 'cancel':
             return turn != null && turn.finish == null;
           case 'withdraw':

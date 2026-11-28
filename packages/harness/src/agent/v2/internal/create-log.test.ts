@@ -1610,10 +1610,9 @@ describe('createLog lookups', () => {
     expect(undeliveredIds(log)).toEqual(['p2']);
   });
 
-  test('withdraws a steer once its turn finished or when no turn runs', async () => {
+  test('keeps an undelivered steer after its turn finishes so it can start the next turn', async () => {
     const { world, runId, log } = await setup();
     for (const event of [
-      steer('before-any-turn'),
       prompt('p1'),
       turnStart('p1'),
       steer('s1'),
@@ -1625,11 +1624,21 @@ describe('createLog lookups', () => {
     expect(undeliveredIds(log)).toEqual(['s1']);
 
     await log.append(finishTurn({ turnId: 'p1', unified: 'stop' }));
-    expect(undeliveredIds(log)).toEqual([]);
+    expect(undeliveredIds(log)).toEqual(['s1']);
 
     const replayed = createLog({ encryption, world, runId });
     await replayed.refresh();
-    expect(undeliveredIds(replayed)).toEqual([]);
+    expect(undeliveredIds(replayed)).toEqual(['s1']);
+
+    await log.append({
+      type: 'turn-start',
+      id: 'turn-start:s1',
+      data: { turnId: 's1', submissionIds: ['s1'] },
+    });
+    expect(undeliveredIds(log)).toEqual([]);
+    expect(log.getCurrentTurn()?.submissions.map(item => item.id)).toEqual([
+      's1',
+    ]);
   });
 
   test('builds turns and files accepted attempts under the current turn', async () => {

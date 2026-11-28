@@ -10,6 +10,7 @@ import type { SerializableValue } from '@ai-sdk/provider';
 import { describe, expect, test } from 'vitest';
 import {
   getFxModelEffectKey,
+  getPendingSteers,
   hasPendingCancel,
   readFxLogState,
 } from './fx-log-state';
@@ -60,6 +61,7 @@ function prompt(id: string): HarnessV2LogSubmissionEvent {
 function attempt(options: {
   key: string;
   input?: SerializableValue;
+  deliveredSubmissionIds?: readonly string[];
   output?: HarnessV2LogEffectEndEvent['data']['output'];
 }): HarnessV2LogEffectAttempt {
   const start = {
@@ -71,7 +73,7 @@ function attempt(options: {
       name: options.key.split(':')[0],
       replay: 'safe',
       input: options.input ?? null,
-      deliveredSubmissionIds: [],
+      deliveredSubmissionIds: options.deliveredSubmissionIds ?? [],
     },
   } as const;
   if (options.output == null) return { start };
@@ -119,7 +121,31 @@ describe('readFxLogState', () => {
     ).toBe(false);
   });
 
-  test('reads turns, pending prompts and recorded effects', () => {
+  test('returns pending steering submissions in log order', () => {
+    const steerOne: HarnessV2LogSubmissionEvent = {
+      type: 'submission',
+      id: 's1',
+      data: { type: 'steer', message: { role: 'user', content: 'first' } },
+    };
+    const steerTwo: HarnessV2LogSubmissionEvent = {
+      type: 'submission',
+      id: 's2',
+      data: { type: 'steer', message: { role: 'user', content: 'second' } },
+    };
+
+    expect(
+      getPendingSteers({
+        log: createStubLog({
+          undelivered: [prompt('p1'), steerOne, steerTwo],
+        }),
+      }),
+    ).toEqual([
+      { id: 's1', message: { role: 'user', content: 'first' } },
+      { id: 's2', message: { role: 'user', content: 'second' } },
+    ]);
+  });
+
+  test('reads turns, pending prompts and steers, and recorded effects', () => {
     const checkpoint = {
       data: new Uint8Array([1, 2, 3]).buffer,
       finishReason: { unified: 'stop', raw: 'end_turn' },
@@ -144,6 +170,7 @@ describe('readFxLogState', () => {
           attempt({
             key: 'model:0:0',
             input: { digest: 'abc', model: 'model-1' },
+            deliveredSubmissionIds: ['s1'],
           }),
           attempt({
             key: 'tool:call-1',
@@ -159,7 +186,12 @@ describe('readFxLogState', () => {
     });
 
     expect(state.prompts.map(item => item.id)).toEqual(['p1', 'p2']);
-    expect(state.pendingPrompts.map(item => item.id)).toEqual(['p2']);
+    expect(state.pendingPrompts.map(item => item.id)).toEqual(['s1', 'p2']);
+    expect(state.steersById).toEqual(
+      new Map([
+        ['s1', { id: 's1', message: { role: 'user', content: 'faster' } }],
+      ]),
+    );
     expect(state.turns).toHaveLength(1);
     expect(state.turns[0]).toMatchObject({
       index: 0,
@@ -176,6 +208,7 @@ describe('readFxLogState', () => {
             turnIndex: 0,
             ordinal: 0,
             input: { digest: 'abc', model: 'model-1' },
+            deliveredSubmissionIds: ['s1'],
           },
         ],
       ]),
@@ -188,6 +221,70 @@ describe('readFxLogState', () => {
     expect(state.toolOutputs).toEqual(
       new Map([['call-1', { type: 'result', value: { raw: 'done' } }]]),
     );
+  });
+
+  test('resolves settings for a steer-only turn from the latest prior prompt', () => {
+    const promptWithModel: HarnessV2LogSubmissionEvent = {
+      type: 'submission',
+      id: 'p1',
+      data: {
+        type: 'prompt',
+        message: { role: 'user', content: 'first' },
+        settings: {
+          model: 'anthropic/claude-haiku-4.5',
+          skills: [],
+          tools: [],
+        },
+      },
+    };
+    const steer: HarnessV2LogSubmissionEvent = {
+      type: 'submission',
+      id: 's1',
+      data: { type: 'steer', message: { role: 'user', content: 'follow up' } },
+    };
+    const laterPrompt: HarnessV2LogSubmissionEvent = {
+      type: 'submission',
+      id: 'p2',
+      data: {
+        type: 'prompt',
+        message: { role: 'user', content: 'later' },
+        settings: { model: 'openai/gpt-5', skills: [], tools: [] },
+      },
+    };
+
+    const state = readFxLogState({
+      log: createStubLog({
+        submissions: [promptWithModel, steer, laterPrompt],
+        undelivered: [steer],
+        turns: [
+          { submissions: [promptWithModel], finish: finishTurn },
+          { submissions: [steer] },
+        ],
+      }),
+    });
+
+    expect(state.pendingPrompts).toEqual([
+      {
+        id: 's1',
+        message: { role: 'user', content: 'follow up' },
+        settings: {
+          model: 'anthropic/claude-haiku-4.5',
+          skills: [],
+          tools: [],
+        },
+      },
+    ]);
+    expect(state.turns[1].prompts).toEqual([
+      {
+        id: 's1',
+        message: { role: 'user', content: 'follow up' },
+        settings: {
+          model: 'anthropic/claude-haiku-4.5',
+          skills: [],
+          tools: [],
+        },
+      },
+    ]);
   });
 
   test('reads an unfinished turn without a checkpoint', () => {

@@ -1150,4 +1150,403 @@ describe('PiDrive', () => {
     });
     expect(delivered).toEqual(['p1', 'p2']);
   });
+
+  describe('steering', () => {
+    test('injects mid-turn steer after a tool call step, records delivery, and replays deterministically', async () => {
+      const toolStarted = new DelayedPromise<void>();
+      const releaseTool = new DelayedPromise<void>();
+      const echo = vi.fn(async () => {
+        toolStarted.resolve(undefined);
+        await releaseTool.promise;
+        return 'tool-done';
+      });
+      const { agent, session, runtime, hooks, readState } = await setup({
+        tools: {
+          echo: tool({
+            inputSchema: z.object({}),
+            execute: echo,
+          }),
+        },
+      });
+      const seenContexts: Message[][] = [];
+      runtime.faux.setResponses([
+        context => {
+          seenContexts.push([...context.messages]);
+          return fauxAssistantMessage(
+            [fauxToolCall('echo', {}, { id: 'c1' })],
+            { stopReason: 'toolUse' },
+          );
+        },
+        context => {
+          seenContexts.push([...context.messages]);
+          return fauxAssistantMessage(
+            [fauxToolCall('echo', {}, { id: 'c2' })],
+            { stopReason: 'toolUse' },
+          );
+        },
+        context => {
+          seenContexts.push([...context.messages]);
+          return fauxAssistantMessage('steered final');
+        },
+      ]);
+
+      hooks.wrapContext = context => {
+        const stop = new AbortController();
+        return {
+          ...withStop({ context, stopAbortSignal: stop.signal }),
+          finishStep: async step => {
+            await context.finishStep(step);
+            if (step.stepNumber >= 1) {
+              stop.abort();
+            }
+          },
+        };
+      };
+
+      const streamPromise = (
+        await agent.stream({ prompt: 'start', session })
+      ).consumeStream();
+      await toolStarted.promise;
+      const { submissionId: steerId } = await agent.steer({
+        session,
+        prompt: 'change direction',
+      });
+      releaseTool.resolve(undefined);
+
+      await streamPromise;
+
+      const midState = readState();
+      expect(midState.currentTurn?.ended).toBe(false);
+      expect(midState.modelEffects[1]?.deliveredSubmissionIds).toEqual([
+        steerId,
+      ]);
+      expect(
+        midState.modelEffects[1]?.input.appended.map(message => message.role),
+      ).toEqual(['toolResult', 'user']);
+      expect(seenContexts[1]?.at(-1)).toMatchObject({
+        role: 'user',
+        content: 'change direction',
+      });
+
+      hooks.wrapContext = undefined;
+      const reading = await agent.readStream({ session });
+      await agent.drive({ session });
+      expect(await reading.text).toBe('steered final');
+      expect(readState().currentTurn?.ended).toBe(true);
+      expect(readState().modelEffects).toHaveLength(3);
+      expect(echo).toHaveBeenCalledTimes(2);
+    });
+
+    test('holds steer while awaiting host tool approval and delivers it after approval resolves', async () => {
+      const weather = vi.fn(async () => ({ temp: 22 }));
+      const { agent, session, runtime, readState } = await setup({
+        tools: {
+          weather: tool({
+            inputSchema: z.object({}),
+            execute: weather,
+          }),
+        },
+        toolApproval: { weather: 'user-approval' },
+      });
+      const seenContexts: Message[][] = [];
+      runtime.faux.setResponses([
+        context => {
+          seenContexts.push([...context.messages]);
+          return fauxAssistantMessage(
+            [fauxToolCall('weather', {}, { id: 'c1' })],
+            { stopReason: 'toolUse' },
+          );
+        },
+        context => {
+          seenContexts.push([...context.messages]);
+          return fauxAssistantMessage('approved and steered');
+        },
+      ]);
+
+      const first = await agent.generate({ prompt: 'check weather', session });
+      expect(readState().currentTurn?.ended).toBe(false);
+      expect(weather).not.toHaveBeenCalled();
+
+      const approvalPart = first.content.find(
+        part => part.type === 'tool-approval-request',
+      );
+      expect(approvalPart?.type).toBe('tool-approval-request');
+      if (approvalPart?.type !== 'tool-approval-request') return;
+
+      const { submissionId: steerId } = await agent.steer({
+        session,
+        prompt: 'report in celsius',
+      });
+
+      const resumed = await agent.generate({
+        session,
+        prompt: [
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-approval-response',
+                approvalId: approvalPart.approvalId,
+                approved: true,
+              },
+            ],
+          },
+        ],
+      });
+
+      expect(resumed.text).toBe('approved and steered');
+      expect(weather).toHaveBeenCalledTimes(1);
+      const finalState = readState();
+      expect(finalState.currentTurn?.ended).toBe(true);
+      expect(finalState.modelEffects).toHaveLength(2);
+      expect(finalState.modelEffects[1]?.deliveredSubmissionIds).toEqual([
+        steerId,
+      ]);
+      expect(
+        finalState.modelEffects[1]?.input.appended.map(message => message.role),
+      ).toEqual(['toolResult', 'user']);
+      expect(seenContexts[1]?.at(-1)).toMatchObject({
+        role: 'user',
+        content: 'report in celsius',
+      });
+    });
+
+    test('starts a new turn from an undelivered steer using the previous turn settings', async () => {
+      const runtime = createTestModelRuntime();
+      const sandbox = await createJustBashNetworkSandboxSession({
+        sandboxId: 'sandbox-1',
+      });
+      let seenSystemPrompt: string | undefined;
+      let seenToolNames: string[] = [];
+      const resolveModelSpy = vi.spyOn(runtime, 'resolveModel');
+      runtime.faux.setResponses([
+        context => {
+          const systemMessage = context.messages.find(
+            message => message.role === 'system',
+          );
+          seenSystemPrompt =
+            systemMessage != null && typeof systemMessage.content === 'string'
+              ? systemMessage.content
+              : undefined;
+          const tools = context.messages.flatMap(message =>
+            message.role === 'system' ? (message.toolsAdded ?? []) : [],
+          );
+          seenToolNames = tools.map(item => item.name);
+          return fauxAssistantMessage('promoted steer answer');
+        },
+      ]);
+
+      const priorSettings: HarnessV2TurnSettings = {
+        model: 'previous-model',
+        skills: [],
+        tools: [
+          {
+            name: 'customTool',
+            description: 'custom',
+            inputSchema: { type: 'object', properties: {} },
+          },
+        ],
+        instructions: 'previous turn instructions',
+      };
+      const priorPrompt = {
+        type: 'submission' as const,
+        id: 'p1',
+        data: {
+          type: 'prompt' as const,
+          message: { role: 'user' as const, content: 'turn 1' },
+          settings: priorSettings,
+        },
+      };
+      const promotedSteer = {
+        type: 'submission' as const,
+        id: 's1',
+        data: {
+          type: 'steer' as const,
+          message: { role: 'user' as const, content: 'late steer' },
+        },
+      };
+      const submissions = [priorPrompt, promotedSteer];
+      let delivered: string[] = ['p1'];
+      const model0 = {
+        start: {
+          type: 'effect-start' as const,
+          id: 'start-0',
+          data: {
+            key: 'model:0',
+            attempt: 1,
+            name: 'model',
+            replay: 'safe' as const,
+            input: {
+              appended: [
+                {
+                  role: 'system',
+                  content: 'previous turn instructions',
+                  timestamp: 1,
+                },
+                { role: 'user', content: 'turn 1', timestamp: 2 },
+              ],
+              contextLength: 2,
+              model: 'faux/faux-1',
+            },
+            deliveredSubmissionIds: ['p1'],
+          },
+        },
+        end: {
+          type: 'effect-end' as const,
+          id: 'end-0',
+          data: {
+            startId: 'start-0',
+            output: {
+              type: 'result' as const,
+              value: fauxAssistantMessage('turn 1 answer') as never,
+            },
+          },
+        },
+      };
+      const finishedTurn = {
+        submissions: [priorPrompt],
+        finish: {
+          type: 'finish-turn' as const,
+          id: 'finish-1',
+          data: {
+            turnId: 'turn-1',
+            finishReason: { unified: 'stop' as const, raw: 'stop' },
+            totalUsage: {
+              inputTokens: {
+                total: 0,
+                noCache: 0,
+                cacheRead: 0,
+                cacheWrite: 0,
+              },
+              outputTokens: { total: 0, text: 0, reasoning: 0 },
+            },
+          },
+        },
+      };
+      const effectKeys: string[] = [];
+      const context: HarnessV2DriveContext = {
+        log: {
+          append: async () => true,
+          onAppend: () => () => {},
+          getSubmissions: () => submissions,
+          getUndeliveredSubmissions: () =>
+            submissions.filter(s => !delivered.includes(s.id)),
+          getEffect: ({ key }) => (key === 'model:0' ? model0 : undefined),
+          getEffects: ({ keyPrefix } = {}) =>
+            keyPrefix == null || 'model:0'.startsWith(keyPrefix)
+              ? [model0]
+              : [],
+          getCurrentTurn: () => finishedTurn,
+          getTurns: () => [finishedTurn],
+          getAdapterEvents: () => [],
+        },
+        effect: async options => {
+          effectKeys.push(options.key);
+          delivered = [...delivered, ...(options.deliveredSubmissionIds ?? [])];
+          const result = options.fn({
+            abortSignal: new AbortController().signal,
+            startId: 'start-2',
+            emit: () => {},
+          });
+          let value: unknown;
+          if (Symbol.asyncIterator in result) {
+            for await (const chunk of result) value = chunk;
+          } else {
+            value = await result;
+          }
+          return { type: 'result', value } as never;
+        },
+        finishStep: async () => {},
+        finishTurn: async () => {},
+        executeHostTool: async () => ({
+          type: 'error',
+          error: { message: 'unused' },
+        }),
+        executeBuiltinTool: async () => ({
+          type: 'error',
+          error: { message: 'unused' },
+        }),
+        executeMcpTool: async () => ({
+          type: 'error',
+          error: { message: 'unused' },
+        }),
+        gateBuiltinTool: async () => ({
+          type: 'suspended',
+          reason: 'approval',
+        }),
+        sandbox: async () => ({ session: sandbox, workDir: 'project' }),
+        unsafeEmit: () => {},
+        stopAbortSignal: new AbortController().signal,
+        yieldAbortSignal: new AbortController().signal,
+      };
+
+      const drive = new PiDrive({
+        sessionId: 'session-1',
+        context,
+        runtime,
+      });
+      await drive.run();
+
+      expect(effectKeys).toEqual(['model:1']);
+      expect(delivered).toEqual(['p1', 's1']);
+      expect(seenSystemPrompt).toBe('previous turn instructions');
+      expect(seenToolNames).toContain('customTool');
+      expect(resolveModelSpy).toHaveBeenLastCalledWith({
+        modelId: 'previous-model',
+      });
+    });
+
+    test('does not inject a steer withdrawn before the step boundary', async () => {
+      const toolStarted = new DelayedPromise<void>();
+      const releaseTool = new DelayedPromise<void>();
+      const { agent, session, runtime, readState } = await setup({
+        tools: {
+          echo: tool({
+            inputSchema: z.object({}),
+            execute: async () => {
+              toolStarted.resolve(undefined);
+              await releaseTool.promise;
+              return 'tool-done';
+            },
+          }),
+        },
+      });
+      const seenContexts: Message[][] = [];
+      runtime.faux.setResponses([
+        context => {
+          seenContexts.push([...context.messages]);
+          return fauxAssistantMessage(
+            [fauxToolCall('echo', {}, { id: 'c1' })],
+            { stopReason: 'toolUse' },
+          );
+        },
+        context => {
+          seenContexts.push([...context.messages]);
+          return fauxAssistantMessage('unsteered final');
+        },
+      ]);
+
+      const generatePromise = agent.generate({ prompt: 'start', session });
+      await toolStarted.promise;
+      const { submissionId: steerId } = await agent.steer({
+        session,
+        prompt: 'never mind',
+      });
+      const outcome = await agent.withdraw({
+        session,
+        submissionId: steerId,
+      });
+      expect(outcome).toBe('withdrawn');
+      releaseTool.resolve(undefined);
+
+      const result = await generatePromise;
+      expect(result.text).toBe('unsteered final');
+      const finalState = readState();
+      expect(finalState.modelEffects[1]?.deliveredSubmissionIds).toEqual([]);
+      expect(
+        finalState.modelEffects[1]?.input.appended.map(message => message.role),
+      ).toEqual(['toolResult']);
+      expect(seenContexts[1]?.at(-1)?.role).toBe('toolResult');
+    });
+  });
 });

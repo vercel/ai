@@ -1026,6 +1026,53 @@ export class HarnessAgent<
   }
 
   /**
+   * Appends a `steer` submission to the session's log without starting a
+   * drive, in any process, and returns its submission ID.
+   *
+   * Rejects without writing when the session has no open turn (no turn has
+   * started yet, or the latest turn has already finished). Accepts steering
+   * messages while an open turn is running, interrupted between drives, or
+   * idle awaiting host tool approval (delivered once the turn continues). If
+   * the open turn finishes before any effect delivers the steering message, it
+   * remains undelivered and becomes eligible to start the next turn.
+   */
+  async steer(options: {
+    /**
+     * Session whose open turn is steered.
+     */
+    session: HarnessAgentSession;
+
+    /**
+     * Steering message content: a text string or model messages whose last
+     * user message is appended as the steering message.
+     */
+    prompt: string | Array<ModelMessage>;
+  }): Promise<{ readonly submissionId: string }> {
+    const { session, prompt } = options;
+    this.connectQueue();
+    const message = resolvePromptMessage({ prompt });
+    const encryption = await this.getStorageEncryption({ session });
+    const log = createLog({
+      world: this.world,
+      runId: session.runId,
+      encryption,
+    });
+    await log.refresh();
+    const turn = log.getCurrentTurn();
+    if (turn == null || turn.finish != null) {
+      throw new Error('HarnessAgent.steer: the session has no running turn.');
+    }
+    const submissionId = generateId();
+    await log.append({
+      type: 'submission',
+      id: submissionId,
+      data: { type: 'steer', message },
+    });
+    markSessionDriveQueuedWork({ world: this.world, session });
+    return { submissionId };
+  }
+
+  /**
    * Cancels the session's running turn, in any process.
    *
    * Appends a `cancel` submission to the session's log and resolves once it

@@ -6,6 +6,7 @@ import type {
 } from '@ai-sdk/harness';
 import { describe, expect, test } from 'vitest';
 import {
+  getPendingSteers,
   hasPendingCancel,
   readPiLogState,
   restorePiTranscript,
@@ -293,6 +294,137 @@ describe('readPiLogState', () => {
     });
 
     expect(result.currentTurn).toBeUndefined();
+  });
+
+  test('returns waiting steering submissions in log order', () => {
+    const steer1: HarnessV2LogSubmissionEvent = {
+      type: 'submission',
+      id: 's1',
+      data: { type: 'steer', message: { role: 'user', content: 'first' } },
+    };
+    const steer2: HarnessV2LogSubmissionEvent = {
+      type: 'submission',
+      id: 's2',
+      data: { type: 'steer', message: { role: 'user', content: 'second' } },
+    };
+    const cancel: HarnessV2LogSubmissionEvent = {
+      type: 'submission',
+      id: 'c1',
+      data: { type: 'cancel' },
+    };
+
+    expect(
+      getPendingSteers({
+        log: createStubLog({
+          undelivered: [prompt('p2'), steer1, cancel, steer2],
+        }),
+      }),
+    ).toEqual([
+      { id: 's1', message: { role: 'user', content: 'first' } },
+      { id: 's2', message: { role: 'user', content: 'second' } },
+    ]);
+  });
+
+  test('promotes undelivered steers between turns with fallback settings', () => {
+    const priorSettings = {
+      model: 'prior-model',
+      instructions: 'prior instructions',
+      skills: [],
+      tools: [],
+    };
+    const priorPrompt: HarnessV2LogSubmissionEvent = {
+      type: 'submission',
+      id: 'p1',
+      data: {
+        type: 'prompt',
+        message: { role: 'user', content: 'p1' },
+        settings: priorSettings,
+      },
+    };
+    const steer: HarnessV2LogSubmissionEvent = {
+      type: 'submission',
+      id: 's1',
+      data: { type: 'steer', message: { role: 'user', content: 'next' } },
+    };
+
+    const result = readPiLogState({
+      log: createStubLog({
+        submissions: [priorPrompt, steer],
+        undelivered: [steer],
+        effects: [attempt({ key: 'model:0', delivered: ['p1'] })],
+        currentTurn: { submissions: [priorPrompt], finish: finishTurn },
+      }),
+    });
+
+    expect(result.pendingPrompts).toEqual([
+      {
+        id: 's1',
+        message: { role: 'user', content: 'next' },
+        settings: priorSettings,
+      },
+    ]);
+  });
+
+  test('resolves a current turn started solely by a promoted steer', () => {
+    const turn1Settings = {
+      model: 'turn-1-model',
+      instructions: 'turn 1',
+      skills: [],
+      tools: [],
+    };
+    const turn3Settings = {
+      model: 'turn-3-model',
+      instructions: 'turn 3',
+      skills: [],
+      tools: [],
+    };
+    const p1: HarnessV2LogSubmissionEvent = {
+      type: 'submission',
+      id: 'p1',
+      data: {
+        type: 'prompt',
+        message: { role: 'user', content: 'p1' },
+        settings: turn1Settings,
+      },
+    };
+    const s1: HarnessV2LogSubmissionEvent = {
+      type: 'submission',
+      id: 's1',
+      data: { type: 'steer', message: { role: 'user', content: 's1' } },
+    };
+    const p2: HarnessV2LogSubmissionEvent = {
+      type: 'submission',
+      id: 'p2',
+      data: {
+        type: 'prompt',
+        message: { role: 'user', content: 'p2' },
+        settings: turn3Settings,
+      },
+    };
+
+    const result = readPiLogState({
+      log: createStubLog({
+        submissions: [p1, s1, p2],
+        undelivered: [p2],
+        effects: [
+          attempt({ key: 'model:0', delivered: ['p1'] }),
+          attempt({ key: 'model:1', delivered: ['s1'] }),
+        ],
+        currentTurn: { submissions: [s1] },
+      }),
+    });
+
+    expect(result.currentTurn).toEqual({
+      prompts: [
+        {
+          id: 's1',
+          message: { role: 'user', content: 's1' },
+          settings: turn1Settings,
+        },
+      ],
+      firstModelOrdinal: 1,
+      ended: false,
+    });
   });
 });
 

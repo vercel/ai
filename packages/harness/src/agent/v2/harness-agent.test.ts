@@ -3464,3 +3464,202 @@ describe('HarnessAgent v2 prompt, withdraw, and readStream({ submissionId })', (
     expect(await stream.finishReason).toBe('stop');
   });
 });
+
+describe('HarnessAgent.steer()', () => {
+  test('rejects without writing when the session has no open turn', async () => {
+    const world = new InMemoryWorld();
+    const agent = new HarnessAgent({
+      harness: createFakeHarness(),
+      world,
+      getSandboxSession,
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-id' });
+
+    await expect(agent.steer({ session, prompt: 'too early' })).rejects.toThrow(
+      'HarnessAgent.steer: the session has no running turn.',
+    );
+
+    const result = await agent.generate({ session, prompt: 'first turn' });
+    expect(result.text).toBe('echo: first turn');
+
+    await expect(agent.steer({ session, prompt: 'too late' })).rejects.toThrow(
+      'HarnessAgent.steer: the session has no running turn.',
+    );
+
+    const submissions = await readLogEvents({
+      world,
+      runId: session.runId,
+      types: ['submission'],
+    });
+    expect(
+      submissions.map(event =>
+        event.type === 'submission' ? event.data.type : undefined,
+      ),
+    ).toEqual(['prompt']);
+  });
+
+  test('delivers a mid-turn steer, emits steering-message, and promotes an undelivered steer to the next turn', async () => {
+    const step0Started = new DelayedPromise<void>();
+    const step1Started = new DelayedPromise<void>();
+    const steeringHarness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'fake-v2',
+      builtinTools: {},
+      async drive({ context }) {
+        const waitForSteer = async () => {
+          if (
+            context.log
+              .getUndeliveredSubmissions()
+              .some(submission => submission.data.type === 'steer')
+          ) {
+            return;
+          }
+          const seen = new DelayedPromise<void>();
+          const stop = context.log.onAppend(() => {
+            if (
+              context.log
+                .getUndeliveredSubmissions()
+                .some(submission => submission.data.type === 'steer')
+            ) {
+              seen.resolve();
+            }
+          });
+          try {
+            await seen.promise;
+          } finally {
+            stop();
+          }
+        };
+
+        for (;;) {
+          const pending = context.log
+            .getUndeliveredSubmissions()
+            .filter(
+              submission =>
+                submission.data.type === 'prompt' ||
+                submission.data.type === 'steer',
+            );
+          if (pending.length === 0) return;
+
+          const turnKey = `turn:${pending[0].id}`;
+          const firstMessage =
+            pending[0].data.type === 'prompt' ||
+            pending[0].data.type === 'steer'
+              ? String(pending[0].data.message.content)
+              : '';
+          await context.effect({
+            key: `${turnKey}:step0`,
+            name: 'model',
+            replay: 'safe',
+            input: firstMessage,
+            deliveredSubmissionIds: pending.map(submission => submission.id),
+            async fn(effectContext) {
+              if (firstMessage === 'initial') {
+                step0Started.resolve();
+                await waitForSteer();
+              }
+              effectContext.emit({ type: 'text-start', id: `${turnKey}:t0` });
+              effectContext.emit({
+                type: 'text-delta',
+                id: `${turnKey}:t0`,
+                delta: `step0:${firstMessage}`,
+              });
+              effectContext.emit({ type: 'text-end', id: `${turnKey}:t0` });
+              return 'ok';
+            },
+          });
+          await context.finishStep({
+            stepNumber: 0,
+            finishReason: { unified: 'stop', raw: undefined },
+            usage,
+          });
+
+          const midTurnSteers = context.log
+            .getUndeliveredSubmissions()
+            .filter(submission => submission.data.type === 'steer');
+          if (midTurnSteers.length > 0) {
+            const steerText = midTurnSteers
+              .map(submission =>
+                submission.data.type === 'steer'
+                  ? String(submission.data.message.content)
+                  : '',
+              )
+              .join('\n');
+            await context.effect({
+              key: `${turnKey}:step1`,
+              name: 'model',
+              replay: 'safe',
+              input: steerText,
+              deliveredSubmissionIds: midTurnSteers.map(
+                submission => submission.id,
+              ),
+              async fn(effectContext) {
+                step1Started.resolve();
+                await waitForSteer();
+                effectContext.emit({ type: 'text-start', id: `${turnKey}:t1` });
+                effectContext.emit({
+                  type: 'text-delta',
+                  id: `${turnKey}:t1`,
+                  delta: `|step1:${steerText}`,
+                });
+                effectContext.emit({ type: 'text-end', id: `${turnKey}:t1` });
+                return 'ok';
+              },
+            });
+            await context.finishStep({
+              stepNumber: 1,
+              finishReason: { unified: 'stop', raw: undefined },
+              usage,
+            });
+          }
+
+          await context.finishTurn({
+            finishReason: { unified: 'stop', raw: undefined },
+            totalUsage: usage,
+          });
+        }
+      },
+    };
+
+    const world = new InMemoryWorld();
+    const agent = new HarnessAgent({
+      harness: steeringHarness,
+      world,
+      getSandboxSession,
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-id' });
+    const stream = await agent.stream({ session, prompt: 'initial' });
+
+    await step0Started.promise;
+    const midTurn = await agent.steer({ session, prompt: 'mid-turn steer' });
+
+    await step1Started.promise;
+    const late = await agent.steer({ session, prompt: 'late steer' });
+
+    const parts = [];
+    for await (const part of stream.fullStream) {
+      parts.push(part);
+    }
+
+    expect((await stream.steps).map(step => step.text)).toEqual([
+      'step0:initial',
+      '|step1:mid-turn steer',
+      'step0:late steer',
+    ]);
+    expect(await stream.text).toBe('step0:late steer');
+    expect(parts.filter(part => part.type === 'steering-message')).toEqual([
+      {
+        type: 'steering-message',
+        id: midTurn.submissionId,
+        message: { role: 'user', content: 'mid-turn steer' },
+        stepNumber: 1,
+      },
+      {
+        type: 'steering-message',
+        id: late.submissionId,
+        message: { role: 'user', content: 'late steer' },
+        stepNumber: 2,
+      },
+    ]);
+  });
+});

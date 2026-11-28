@@ -55,7 +55,8 @@ export type PiModelEffectInput = {
 };
 
 /**
- * A prompt submission read from the log.
+ * A prompt submission read from the log, or a steering submission promoted to
+ * start a turn with resolved turn settings.
  */
 export type PiPromptSubmission = {
   /**
@@ -72,6 +73,21 @@ export type PiPromptSubmission = {
    * Settings of the turn the prompt starts.
    */
   settings: HarnessV2TurnSettings;
+};
+
+/**
+ * A steering submission read from the log.
+ */
+export type PiSteerSubmission = {
+  /**
+   * ID of the submission event.
+   */
+  readonly id: string;
+
+  /**
+   * User message of the steering submission.
+   */
+  readonly message: UserModelMessage;
 };
 
 /**
@@ -153,6 +169,10 @@ export type PiLogState = {
 
 const MODEL_KEY_PATTERN = /^model:(\d+)$/;
 const TOOL_KEY_PREFIX = 'tool:';
+const EMPTY_TURN_SETTINGS: HarnessV2TurnSettings = {
+  skills: [],
+  tools: [],
+};
 
 /**
  * Returns the prompt of a submission, or `undefined` for other submissions.
@@ -181,12 +201,108 @@ function toPromptSubmissions(
 }
 
 /**
+ * Resolves the turn settings for a batch of prompt and steering submissions:
+ * the settings of the latest prompt in the batch, falling back to the latest
+ * prior prompt's settings or empty settings.
+ */
+function resolveTurnSettings(options: {
+  /**
+   * Submissions in the batch, in log order.
+   */
+  submissions: readonly HarnessV2LogSubmissionEvent[];
+
+  /**
+   * Fallback settings from the latest prior prompt, if any.
+   */
+  fallbackSettings?: HarnessV2TurnSettings;
+}): HarnessV2TurnSettings {
+  for (let index = options.submissions.length - 1; index >= 0; index--) {
+    const submission = options.submissions[index]!;
+    if (submission.data.type === 'prompt') {
+      return submission.data.settings;
+    }
+  }
+  return options.fallbackSettings ?? EMPTY_TURN_SETTINGS;
+}
+
+/**
+ * Converts prompt and steering submissions in a turn batch into
+ * `PiPromptSubmission` entries, preserving log order and applying the resolved
+ * batch settings to steering submissions.
+ */
+function toTurnPromptSubmissions(options: {
+  /**
+   * Submissions in the batch, in log order.
+   */
+  submissions: readonly HarnessV2LogSubmissionEvent[];
+
+  /**
+   * Fallback settings from the latest prior prompt, if any.
+   */
+  fallbackSettings?: HarnessV2TurnSettings;
+}): PiPromptSubmission[] {
+  const resolvedSettings = resolveTurnSettings(options);
+  return options.submissions.flatMap(submission => {
+    if (submission.data.type === 'prompt') {
+      return [
+        {
+          id: submission.id,
+          message: submission.data.message,
+          settings: submission.data.settings,
+        },
+      ];
+    }
+    if (submission.data.type === 'steer') {
+      return [
+        {
+          id: submission.id,
+          message: submission.data.message,
+          settings: resolvedSettings,
+        },
+      ];
+    }
+    return [];
+  });
+}
+
+/**
+ * Returns the settings of the latest prompt submission recorded before the
+ * given turn's submissions, or `undefined` when no prior prompt exists.
+ */
+function findPriorPromptSettings(options: {
+  /**
+   * All session submissions, in log order.
+   */
+  allSubmissions: readonly HarnessV2LogSubmissionEvent[];
+
+  /**
+   * Submissions that started the turn, in log order.
+   */
+  turnSubmissions: readonly HarnessV2LogSubmissionEvent[];
+}): HarnessV2TurnSettings | undefined {
+  const lastSubmission = options.turnSubmissions.at(-1);
+  const cutoff =
+    lastSubmission == null
+      ? options.allSubmissions.length
+      : options.allSubmissions.findIndex(item => item.id === lastSubmission.id);
+  const end = cutoff === -1 ? options.allSubmissions.length : cutoff;
+  for (let index = end - 1; index >= 0; index--) {
+    const submission = options.allSubmissions[index]!;
+    if (submission.data.type === 'prompt') {
+      return submission.data.settings;
+    }
+  }
+  return undefined;
+}
+
+/**
  * Looks up the session state in the log.
  *
  * The current turn is the log's current turn. Its first model ordinal comes
- * from the model effect that delivered its prompt, or from MCP discovery,
- * which delivers the prompt before a model call and records the reserved
- * ordinal. Steering submissions are ignored.
+ * from the model effect that delivered its submissions, or from MCP discovery,
+ * which delivers them before a model call and records the reserved ordinal.
+ * When no turn is running, undelivered steering submissions are promoted into
+ * `pendingPrompts` in log order using the latest prompt's settings.
  */
 export function readPiLogState(options: {
   /**
@@ -234,21 +350,33 @@ export function readPiLogState(options: {
     );
   }
 
+  const allSubmissions = log.getSubmissions();
+  const allPrompts = toPromptSubmissions(allSubmissions);
+
   let currentTurn: PiCurrentTurn | undefined;
   const turn = log.getCurrentTurn();
-  const turnPrompts = turn == null ? [] : toPromptSubmissions(turn.submissions);
-  const turnPromptIds = new Set(turnPrompts.map(prompt => prompt.id));
-  const lastPrompt = turnPrompts.at(-1);
+  const turnPrompts =
+    turn == null
+      ? []
+      : toTurnPromptSubmissions({
+          submissions: turn.submissions,
+          fallbackSettings: findPriorPromptSettings({
+            allSubmissions,
+            turnSubmissions: turn.submissions,
+          }),
+        });
+  const turnSubmissionIds = new Set(turnPrompts.map(prompt => prompt.id));
+  const lastSubmission = turnPrompts.at(-1);
   const firstModelEffect =
-    lastPrompt == null
+    lastSubmission == null
       ? undefined
       : modelEffects.find(record =>
-          record.deliveredSubmissionIds.some(id => turnPromptIds.has(id)),
+          record.deliveredSubmissionIds.some(id => turnSubmissionIds.has(id)),
         );
   const discovery =
-    lastPrompt == null
+    lastSubmission == null
       ? undefined
-      : log.getEffect({ key: `mcp-discovery:${lastPrompt.id}` });
+      : log.getEffect({ key: `mcp-discovery:${lastSubmission.id}` });
   const firstModelOrdinal =
     firstModelEffect?.ordinal ??
     (discovery?.start.data.input as { firstModelOrdinal?: number } | undefined)
@@ -261,13 +389,40 @@ export function readPiLogState(options: {
     };
   }
 
+  const undelivered = log.getUndeliveredSubmissions();
+  const turnRunning = currentTurn != null && !currentTurn.ended;
+  const pendingPrompts = turnRunning
+    ? toPromptSubmissions(undelivered)
+    : toTurnPromptSubmissions({
+        submissions: undelivered,
+        fallbackSettings: allPrompts.at(-1)?.settings,
+      });
+
   return {
-    prompts: toPromptSubmissions(log.getSubmissions()),
-    pendingPrompts: toPromptSubmissions(log.getUndeliveredSubmissions()),
+    prompts: allPrompts,
+    pendingPrompts,
     modelEffects,
     toolOutputs,
     currentTurn,
   };
+}
+
+/**
+ * Returns the steering submissions waiting for delivery, in log order.
+ */
+export function getPendingSteers(options: {
+  /**
+   * Log of the session.
+   */
+  log: HarnessV2Log;
+}): PiSteerSubmission[] {
+  return options.log
+    .getUndeliveredSubmissions()
+    .flatMap(submission =>
+      submission.data.type === 'steer'
+        ? [{ id: submission.id, message: submission.data.message }]
+        : [],
+    );
 }
 
 /**

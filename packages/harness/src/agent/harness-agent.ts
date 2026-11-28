@@ -1045,6 +1045,23 @@ export class HarnessAgent<
   }
 
   /**
+   * Appends a `steer` submission to a HarnessV2 session's log without starting
+   * a drive, in any process. Rejects when the session has no open turn. Only
+   * supported with HarnessV2.
+   */
+  async steer(options: {
+    session: HarnessAgentV2Session;
+    prompt: string | Array<ModelMessage>;
+  }): Promise<{ readonly submissionId: string }> {
+    if (this.harnessAgentV2 == null) {
+      throw new Error(
+        'HarnessAgent: steer() is only supported with HarnessV2.',
+      );
+    }
+    return this.harnessAgentV2.steer(options);
+  }
+
+  /**
    * Cancels the running turn of a HarnessV2 session, in any process. Only
    * supported with HarnessV2.
    */

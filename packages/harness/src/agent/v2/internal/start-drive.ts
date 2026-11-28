@@ -361,7 +361,9 @@ function repairTurnStream(options: {
     });
   }
   for (const submission of turn.submissions) {
-    if (submission.data.type !== 'prompt') continue;
+    if (submission.data.type !== 'prompt' && submission.data.type !== 'steer') {
+      continue;
+    }
     const promptKey = `prompt-message:${submission.id}`;
     if (!keys.has(promptKey)) {
       writer.emit({
@@ -376,6 +378,30 @@ function repairTurnStream(options: {
   }
 
   const turnAttempts = log.getEffects({ turnId });
+  const turnSubmissionIds = new Set(
+    turn.submissions.map(submission => submission.id),
+  );
+  const submissionsById = new Map(
+    log.getSubmissions().map(submission => [submission.id, submission]),
+  );
+  for (const { start } of turnAttempts) {
+    for (const submissionId of start.data.deliveredSubmissionIds) {
+      if (turnSubmissionIds.has(submissionId)) continue;
+      const submission = submissionsById.get(submissionId);
+      if (submission?.data.type !== 'steer') continue;
+      const steerKey = `steering-message:${submission.id}`;
+      if (!keys.has(steerKey)) {
+        writer.emit({
+          part: {
+            type: 'steering-message',
+            id: submission.id,
+            message: submission.data.message,
+          },
+          key: steerKey,
+        });
+      }
+    }
+  }
   const retracted = turnAttempts
     .filter(attempt => {
       const output = attempt.end?.data.output;
@@ -499,12 +525,13 @@ export function hasWaitingPrompt(options: {
       .getTurns()
       .flatMap(turn => turn.submissions.map(submission => submission.id)),
   );
-  return log
-    .getUndeliveredSubmissions()
-    .some(
-      submission =>
-        submission.data.type === 'prompt' && !startedPrompts.has(submission.id),
-    );
+  const turn = log.getCurrentTurn();
+  const hasOpenTurn = turn != null && turn.finish == null;
+  return log.getUndeliveredSubmissions().some(submission => {
+    if (startedPrompts.has(submission.id)) return false;
+    if (submission.data.type === 'prompt') return true;
+    return submission.data.type === 'steer' && !hasOpenTurn;
+  });
 }
 
 /**

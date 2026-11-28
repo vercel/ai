@@ -1771,7 +1771,36 @@ describe('createEffectFunction', () => {
       ).toHaveLength(1);
     });
 
-    test('does not start a turn for a steer or an unknown submission', async () => {
+    test('does not start a turn for an unknown submission or a mid-turn steer, and emits steering-message mid-turn', async () => {
+      const { effect, log, world, runId } = await setup();
+      await appendSubmission({ log, id: 'prompt-1', type: 'prompt' });
+      await effect({
+        key: 'model:0',
+        ...effectOptions,
+        deliveredSubmissionIds: ['prompt-1'],
+        fn: async () => 'step-0',
+      });
+      await appendSubmission({ log, id: 'steer-1', type: 'steer' });
+      await effect({
+        key: 'model:1',
+        ...effectOptions,
+        deliveredSubmissionIds: ['steer-1', 'unknown'],
+        fn: async () => 'step-1',
+      });
+      expect(
+        await readLogEvents({ world, runId, types: ['turn-start'] }),
+      ).toHaveLength(1);
+      expect(await readStream({ world, runId })).toContainEqual({
+        part: {
+          type: 'steering-message',
+          id: 'steer-1',
+          message: { role: 'user', content: 'hello' },
+        },
+        key: 'steering-message:steer-1',
+      });
+    });
+
+    test('starts a turn for an undelivered steer when no turn is open', async () => {
       const { effect, log, world, runId } = await setup();
       await appendSubmission({ log, id: 'steer-1', type: 'steer' });
       await effect({
@@ -1780,10 +1809,19 @@ describe('createEffectFunction', () => {
         deliveredSubmissionIds: ['steer-1', 'unknown'],
         fn: async () => 'done',
       });
-      expect(
-        await readLogEvents({ world, runId, types: ['turn-start'] }),
-      ).toEqual([]);
-      expect(await readStream({ world, runId })).toEqual([]);
+      const turnStarts = await readLogEvents({
+        world,
+        runId,
+        types: ['turn-start'],
+      });
+      expect(turnStarts).toHaveLength(1);
+      expect(turnStarts[0]).toMatchObject({
+        type: 'turn-start',
+        data: { submissionIds: ['steer-1'] },
+      });
+      expect(log.getCurrentTurn()?.submissions.map(s => s.id)).toEqual([
+        'steer-1',
+      ]);
     });
 
     test('starts a single turn for several waiting prompts delivered together in log order', async () => {

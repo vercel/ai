@@ -1,5 +1,6 @@
 import {
   HarnessCancellationError,
+  HarnessCapabilityUnsupportedError,
   type HarnessV2DriveContext,
   type HarnessV2EffectContext,
   type HarnessV2FinishReason,
@@ -8,7 +9,7 @@ import {
 } from '@ai-sdk/harness';
 import { extractHarnessPromptContent } from '@ai-sdk/harness/utils';
 import type { JSONValue, SerializableValue } from '@ai-sdk/provider';
-import type { UserModelMessage } from '@ai-sdk/provider-utils';
+import { safeParseJSON, type UserModelMessage } from '@ai-sdk/provider-utils';
 import {
   createFxEngine,
   type FxEngine,
@@ -36,6 +37,7 @@ import { readFxSandboxHome } from './fx-sandbox-home';
 import {
   getFxCatalogEffectKey,
   getFxModelEffectKey,
+  getPendingSteers,
   hasPendingCancel,
   readFxLogState,
   type FxCatalogEffectValue,
@@ -52,6 +54,7 @@ import {
   FX_GATEWAY_ORIGIN,
   type FxModelRuntime,
 } from './fx-model-runtime';
+import { createFxSseParser } from './fx-sse';
 import { translateFxStreamPart } from './fx-stream-parts';
 import { toFxErrorResult, toFxToolResult } from './fx-tool-results';
 import {
@@ -63,6 +66,8 @@ import {
 } from './fx-usage';
 
 const MODEL_ATTEMPTS = 3;
+const MAX_FX_STEERING_BYTES = 64 * 1024;
+const textEncoder = new TextEncoder();
 
 /**
  * Finish reason of a turn the user cancelled, and of the step whose model
@@ -150,6 +155,86 @@ function toMergedFxPromptInput(options: {
     }
   }
   return parts;
+}
+
+/**
+ * Converts one or more steering user messages into libfx steering text.
+ * Multiple messages are joined with a blank line (`\n\n`). Non-text content
+ * (such as images or files), empty text, and payloads exceeding libfx's
+ * 64 KiB UTF-8 byte limit throw `HarnessCapabilityUnsupportedError`.
+ */
+export function toFxSteeringInput(options: {
+  /**
+   * User messages of the steering submissions, in log order.
+   */
+  messages: readonly UserModelMessage[];
+}): string {
+  const texts: string[] = [];
+  for (const message of options.messages) {
+    const content = extractHarnessPromptContent({ prompt: message });
+    if (typeof content !== 'string') {
+      throw new HarnessCapabilityUnsupportedError({
+        message: 'fx harness: steering messages support text content only.',
+      });
+    }
+    texts.push(content);
+  }
+  const text = texts.join('\n\n');
+  if (text.length === 0) {
+    throw new HarnessCapabilityUnsupportedError({
+      message: 'fx harness: steering messages cannot be empty.',
+    });
+  }
+  if (textEncoder.encode(text).length > MAX_FX_STEERING_BYTES) {
+    throw new HarnessCapabilityUnsupportedError({
+      message: `fx harness: steering message exceeds the ${MAX_FX_STEERING_BYTES} byte limit.`,
+    });
+  }
+  return text;
+}
+
+/**
+ * Counts the executable tool calls in an AI Gateway SSE model response body
+ * for a given turn run.
+ */
+async function countModelResponseToolCalls(options: {
+  /**
+   * Exact SSE body of the model response.
+   */
+  body: string;
+
+  /**
+   * Turn run whose registered tools determine which calls libfx executes.
+   */
+  run: FxTurnRun;
+}): Promise<number> {
+  const { body, run } = options;
+  const parser = createFxSseParser();
+  const events = [...parser.push(body), ...parser.flush()];
+  let count = 0;
+  for (const event of events) {
+    const parsed = await safeParseJSON({ text: event });
+    if (!parsed.success) continue;
+    const part = parsed.value;
+    if (
+      typeof part !== 'object' ||
+      part === null ||
+      Array.isArray(part) ||
+      (part as { type?: unknown }).type !== 'tool-call'
+    ) {
+      continue;
+    }
+    const toolName = (part as { toolName?: unknown }).toolName;
+    if (
+      typeof toolName === 'string' &&
+      (run.hostToolNames.has(toolName) ||
+        isFxBuiltinToolName(toolName) ||
+        run.mcpTools.has(toolName))
+    ) {
+      count++;
+    }
+  }
+  return count;
 }
 
 /**
@@ -311,6 +396,22 @@ type FxTurnRun = {
    * Initialization instructions restored alongside the tool catalog.
    */
   mcpInstructions?: string;
+
+  /**
+   * Remaining tool calls of the current step that libfx has yet to finish.
+   */
+  remainingToolCalls: number;
+
+  /**
+   * Steering submission IDs already handed to libfx for the next model call,
+   * to be recorded in that model effect's `deliveredSubmissionIds`.
+   */
+  pendingSteerIds: string[];
+
+  /**
+   * Steering submission IDs already handed to libfx in this turn run.
+   */
+  givenSteerIds: Set<string>;
 };
 
 /**
@@ -380,6 +481,7 @@ export class FxDrive {
   private state: FxLogState = {
     prompts: [],
     pendingPrompts: [],
+    steersById: new Map(),
     turns: [],
     modelEffects: new Map(),
     catalogOutputs: new Map(),
@@ -873,6 +975,9 @@ export class FxDrive {
       abortController: new AbortController(),
       inFlight: new Set(),
       mcpTools: new Map(),
+      remainingToolCalls: 0,
+      pendingSteerIds: [],
+      givenSteerIds: new Set(),
     };
   }
 
@@ -1024,6 +1129,14 @@ export class FxDrive {
     const live = run.mode === 'live';
     const stopped = () =>
       live && (this.halted || run.cancelled || run.suspended);
+    if (live) {
+      const steerMessages = prompts
+        .filter(prompt => this.state.steersById.has(prompt.id))
+        .map(prompt => prompt.message);
+      if (steerMessages.length > 0) {
+        toFxSteeringInput({ messages: steerMessages });
+      }
+    }
     const turn = engine.prompt(
       toMergedFxPromptInput({
         messages: prompts.map(prompt => prompt.message),
@@ -1107,6 +1220,10 @@ export class FxDrive {
             usage,
           } = recorded.output.value;
           run.steps.push({ finishReason, usage });
+          run.remainingToolCalls = await countModelResponseToolCalls({
+            body: responseBody,
+            run,
+          });
           return createModelResponse({ body: responseBody });
         }
         run.steps.push(createErrorStepSummary());
@@ -1137,12 +1254,20 @@ export class FxDrive {
           const effectInput: FxModelEffectInput = { digest };
           const model = new Headers(init.headers).get('ai-language-model-id');
           if (model != null) effectInput.model = model;
+          const pendingSteerIds = run.pendingSteerIds.splice(0);
+          const deliveredSubmissionIds = recorded?.deliveredSubmissionIds.length
+            ? [...recorded.deliveredSubmissionIds]
+            : pendingSteerIds;
           const output = await this.guard(
             this.context.effect<FxModelEffectValue>({
               key,
               name: 'model',
               replay: 'safe',
               input: effectInput,
+              deliveredSubmissionIds:
+                deliveredSubmissionIds.length > 0
+                  ? deliveredSubmissionIds
+                  : undefined,
               fn: effectContext =>
                 this.translateCancel({
                   run,
@@ -1155,6 +1280,10 @@ export class FxDrive {
             case 'result': {
               const { finishReason, usage } = output.value;
               run.steps.push({ finishReason, usage });
+              run.remainingToolCalls = await countModelResponseToolCalls({
+                body: output.value.body,
+                run,
+              });
               return createModelResponse({ body: output.value.body });
             }
             case 'error':
@@ -1399,11 +1528,13 @@ export class FxDrive {
   }): Promise<unknown> {
     const { run, toolName, builtin, input, executionId } = options;
     if (run.mode === 'offline') {
-      return toFxToolResult({
+      const result = toFxToolResult({
         output: this.state.toolOutputs.get(executionId),
         toolName,
         builtin,
       });
+      await this.finishToolCall({ run });
+      return result;
     }
     if (this.halted) {
       return toFxErrorResult({
@@ -1481,7 +1612,86 @@ export class FxDrive {
       run.suspended = true;
       return toFxErrorResult({ text: 'This call waits for approval.' });
     }
-    return toFxToolResult({ output, toolName, builtin });
+    const result = toFxToolResult({ output, toolName, builtin });
+    await this.finishToolCall({ run });
+    return result;
+  }
+
+  /**
+   * Accounts for one completed tool call in the current step and, once the
+   * step's last tool call finishes, injects any steering submissions due
+   * before the next model call.
+   *
+   * On replay (`offline` mode or when the next model effect is already
+   * recorded), re-injects the exact steering submissions recorded in that
+   * model effect's `deliveredSubmissionIds` so libfx produces a
+   * byte-identical request body and matching SHA-256 digest. On a live new
+   * step, reads currently undelivered steering submissions from the log and
+   * queues their IDs to be recorded on the next model effect.
+   */
+  private async finishToolCall(options: {
+    /**
+     * Turn of the completed tool call.
+     */
+    run: FxTurnRun;
+  }): Promise<void> {
+    const { run } = options;
+    if (run.remainingToolCalls > 0) {
+      run.remainingToolCalls--;
+    }
+    if (run.remainingToolCalls !== 0) return;
+    if (
+      run.mode === 'live' &&
+      (this.halted || run.cancelled || run.suspended)
+    ) {
+      return;
+    }
+    if (run.engineTurn == null) return;
+
+    const nextKey = getFxModelEffectKey({
+      turnIndex: run.index,
+      ordinal: run.nextOrdinal,
+    });
+    const recordedNext = this.state.modelEffects.get(nextKey);
+
+    if (run.mode === 'offline' || recordedNext != null) {
+      const steerIds =
+        recordedNext?.deliveredSubmissionIds.filter(id =>
+          this.state.steersById.has(id),
+        ) ?? [];
+      if (steerIds.length === 0) return;
+      const text = toFxSteeringInput({
+        messages: steerIds.map(id => this.state.steersById.get(id)!.message),
+      });
+      for (const id of steerIds) run.givenSteerIds.add(id);
+      await run.engineTurn.steer(text);
+      return;
+    }
+
+    const pending = getPendingSteers({ log: this.context.log }).filter(
+      steer => !run.givenSteerIds.has(steer.id),
+    );
+    if (pending.length === 0) return;
+    let text: string;
+    try {
+      text = toFxSteeringInput({
+        messages: pending.map(steer => steer.message),
+      });
+    } catch (error) {
+      this.halt({ error });
+      throw error;
+    }
+    for (const steer of pending) {
+      run.givenSteerIds.add(steer.id);
+      run.pendingSteerIds.push(steer.id);
+    }
+    try {
+      await run.engineTurn.steer(text);
+    } catch (error) {
+      if (this.halted || run.cancelled) return;
+      this.halt({ error });
+      throw error;
+    }
   }
 
   /**

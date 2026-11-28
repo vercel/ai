@@ -1,7 +1,8 @@
-import type {
-  HarnessV2,
-  HarnessV2DriveContext,
-  HarnessV2TurnSettings,
+import {
+  HarnessCapabilityUnsupportedError,
+  type HarnessV2,
+  type HarnessV2DriveContext,
+  type HarnessV2TurnSettings,
 } from '@ai-sdk/harness';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { DelayedPromise, tool, type ToolSet } from '@ai-sdk/provider-utils';
@@ -9,7 +10,7 @@ import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import { describe, expect, test, vi } from 'vitest';
 import { z } from 'zod/v4';
 import { FX_BUILTIN_TOOLS } from './fx-builtin-tools';
-import { FxDrive, toFxPromptInput } from './fx-drive';
+import { FxDrive, toFxPromptInput, toFxSteeringInput } from './fx-drive';
 import { hasPendingCancel, readFxLogState } from './fx-log-state';
 import {
   createTestModelRuntime,
@@ -1078,5 +1079,421 @@ describe('FxDrive', () => {
     ).toEqual([state.prompts[1].id, state.prompts[2].id]);
     expect(runtime.requests).toHaveLength(2);
     expect(runtime.requests[1].body).toContain('queued A\\n\\nqueued B');
+  });
+
+  describe('steering', () => {
+    test('toFxSteeringInput converts text messages and rejects non-text, empty, or oversized content', () => {
+      expect(
+        toFxSteeringInput({
+          messages: [
+            { role: 'user', content: 'first steer' },
+            { role: 'user', content: [{ type: 'text', text: 'second steer' }] },
+          ],
+        }),
+      ).toBe('first steer\n\nsecond steer');
+
+      expect(() =>
+        toFxSteeringInput({
+          messages: [
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: 'look' },
+                {
+                  type: 'image',
+                  image: new Uint8Array([137, 80, 78, 71]),
+                  mediaType: 'image/png',
+                },
+              ],
+            },
+          ],
+        }),
+      ).toThrow(HarnessCapabilityUnsupportedError);
+
+      expect(() =>
+        toFxSteeringInput({
+          messages: [{ role: 'user', content: '' }],
+        }),
+      ).toThrow(HarnessCapabilityUnsupportedError);
+
+      expect(() =>
+        toFxSteeringInput({
+          messages: [{ role: 'user', content: 'a'.repeat(64 * 1024 + 1) }],
+        }),
+      ).toThrow(HarnessCapabilityUnsupportedError);
+    });
+
+    test('injects a mid-turn steer after a tool step and records it in model:0:1 deliveredSubmissionIds', async () => {
+      const toolStarted = new DelayedPromise<void>();
+      const releaseTool = new DelayedPromise<void>();
+      const { agent, session, runtime, log } = await setup({
+        tools: {
+          bash: tool({
+            description: 'Runs a shell command.',
+            inputSchema: z.object({ command: z.string() }),
+            execute: async () => {
+              toolStarted.resolve();
+              await releaseTool.promise;
+              return { stdout: 'LIBFX_FIXTURE' };
+            },
+          }),
+        },
+        responses: [
+          await readFixture({ name: 'gateway-host-tool-call.sse.txt' }),
+          await readFixture({ name: 'gateway-text.sse.txt' }),
+        ],
+      });
+
+      const stream = await agent.stream({ prompt: 'run bash', session });
+      await toolStarted.promise;
+
+      const { submissionId } = await agent.steer({
+        session,
+        prompt: 'summarize briefly',
+      });
+      releaseTool.resolve();
+
+      expect(await stream.finishReason).toBe('stop');
+      expect(runtime.requests).toHaveLength(2);
+      expect(runtime.requests[1].body).toContain('summarize briefly');
+      expect(
+        log().getEffect({ key: 'model:0:1' })?.start.data
+          .deliveredSubmissionIds,
+      ).toEqual([submissionId]);
+    });
+
+    test('reproduces identical model:0:1 digest on live crash/resume replay and replayTurnOffline', async () => {
+      const toolStarted = new DelayedPromise<void>();
+      const releaseTool = new DelayedPromise<void>();
+      const stopBeforeCheckpoint = new AbortController();
+      const { agent, session, runtime, hooks, log } = await setup({
+        tools: {
+          bash: tool({
+            description: 'Runs a shell command.',
+            inputSchema: z.object({ command: z.string() }),
+            execute: async () => {
+              toolStarted.resolve();
+              await releaseTool.promise;
+              return { stdout: 'LIBFX_FIXTURE' };
+            },
+          }),
+        },
+        responses: [
+          await readFixture({ name: 'gateway-host-tool-call.sse.txt' }),
+          await readFixture({ name: 'gateway-text.sse.txt' }),
+          await readFixture({ name: 'gateway-text.sse.txt' }),
+        ],
+      });
+
+      hooks.wrapContext = context => {
+        const stopped = withStop({
+          context,
+          stopAbortSignal: stopBeforeCheckpoint.signal,
+        });
+        return {
+          ...stopped,
+          effect: async options => {
+            if (options.key === 'checkpoint:0') {
+              stopBeforeCheckpoint.abort();
+              return { type: 'interrupted', retryable: true } as const;
+            }
+            return stopped.effect(options);
+          },
+        };
+      };
+
+      const first = await agent.stream({ prompt: 'run bash', session });
+      await toolStarted.promise;
+
+      const { submissionId } = await agent.steer({
+        session,
+        prompt: 'focus on exit status',
+      });
+      releaseTool.resolve();
+      await first.consumeStream();
+
+      expect(
+        log().getEffect({ key: 'model:0:1' })?.start.data
+          .deliveredSubmissionIds,
+      ).toEqual([submissionId]);
+      expect(log().getEffect({ key: 'checkpoint:0' })).toBeUndefined();
+      expect(runtime.requests).toHaveLength(2);
+
+      hooks.wrapContext = undefined;
+      await agent.drive({ session });
+
+      expect(log().getCurrentTurn()?.finish).toBeDefined();
+      expect(
+        log().getEffect({ key: 'checkpoint:0' })?.end?.data.output.type,
+      ).toBe('result');
+      expect(runtime.requests).toHaveLength(2);
+
+      const secondStop = new AbortController();
+      const toolStartedTwo = new DelayedPromise<void>();
+      const releaseToolTwo = new DelayedPromise<void>();
+      const offlineCase = await setup({
+        tools: {
+          bash: tool({
+            description: 'Runs a shell command.',
+            inputSchema: z.object({ command: z.string() }),
+            execute: async () => {
+              toolStartedTwo.resolve();
+              await releaseToolTwo.promise;
+              return { stdout: 'LIBFX_FIXTURE' };
+            },
+          }),
+        },
+        responses: [
+          await readFixture({ name: 'gateway-host-tool-call.sse.txt' }),
+          await readFixture({ name: 'gateway-text.sse.txt' }),
+          await readFixture({ name: 'gateway-text.sse.txt' }),
+        ],
+      });
+
+      offlineCase.hooks.wrapContext = context => {
+        const stopped = withStop({
+          context,
+          stopAbortSignal: secondStop.signal,
+        });
+        return {
+          ...stopped,
+          effect: async options => {
+            if (options.key === 'checkpoint:0') {
+              secondStop.abort();
+              return { type: 'interrupted', retryable: true } as const;
+            }
+            return stopped.effect(options);
+          },
+        };
+      };
+
+      const turnZero = await offlineCase.agent.stream({
+        prompt: 'run bash',
+        session: offlineCase.session,
+      });
+      await toolStartedTwo.promise;
+      await offlineCase.agent.steer({
+        session: offlineCase.session,
+        prompt: 'offline replay steer',
+      });
+      releaseToolTwo.resolve();
+      await turnZero.consumeStream();
+
+      offlineCase.hooks.wrapContext = undefined;
+      await offlineCase.agent.cancel({ session: offlineCase.session });
+      await offlineCase.agent.drive({ session: offlineCase.session });
+      expect(
+        offlineCase.log().getEffect({ key: 'checkpoint:0' }),
+      ).toBeUndefined();
+
+      const turnOne = await offlineCase.agent.stream({
+        prompt: 'next turn',
+        session: offlineCase.session,
+      });
+      expect(await turnOne.finishReason).toBe('stop');
+      expect(offlineCase.runtime.requests).toHaveLength(3);
+      expect(offlineCase.runtime.requests[2].body).toContain(
+        'offline replay steer',
+      );
+    });
+
+    test('delivers a steer submitted while awaiting host tool approval after approval resolves', async () => {
+      const parisCall = 'call-fbf0a350-5238-497e-97d2-fd4330a9d913-0';
+      const tokyoCall = 'call-fbf0a350-5238-497e-97d2-fd4330a9d913-1';
+      const weather = vi.fn(
+        async ({ city }: { city: string }) => `${city}: sunny`,
+      );
+      const { agent, session, runtime, log } = await setup({
+        tools: {
+          weather: tool({
+            description: 'Returns the weather in a city.',
+            inputSchema: z.object({ city: z.string() }),
+            execute: weather,
+          }),
+        },
+        toolApproval: { weather: 'user-approval' },
+        responses: [
+          await readFixture({ name: 'gateway-reasoning-tool-calls.sse.txt' }),
+          await readFixture({ name: 'gateway-text.sse.txt' }),
+        ],
+      });
+
+      const first = await agent.generate({ prompt: 'Weather?', session });
+      expect(first.finishReason).toBe('tool-calls');
+      const approvalIds = new Map(
+        first.content
+          .filter(part => part.type === 'tool-approval-request')
+          .map(part => [part.toolCall.toolCallId, part.approvalId]),
+      );
+
+      const { submissionId } = await agent.steer({
+        session,
+        prompt: 'answer in celsius',
+      });
+
+      const second = await agent.stream({
+        session,
+        messages: [
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-approval-response',
+                approvalId: approvalIds.get(parisCall)!,
+                approved: true,
+              },
+              {
+                type: 'tool-approval-response',
+                approvalId: approvalIds.get(tokyoCall)!,
+                approved: true,
+              },
+            ],
+          },
+        ],
+      });
+
+      expect(await second.finishReason).toBe('stop');
+      expect(runtime.requests).toHaveLength(2);
+      expect(runtime.requests[1].body).toContain('answer in celsius');
+      expect(
+        log().getEffect({ key: 'model:0:1' })?.start.data
+          .deliveredSubmissionIds,
+      ).toEqual([submissionId]);
+    });
+
+    test('rejects a non-text mid-turn steer with HarnessCapabilityUnsupportedError', async () => {
+      const toolStarted = new DelayedPromise<void>();
+      const releaseTool = new DelayedPromise<void>();
+      const { agent, session } = await setup({
+        tools: {
+          bash: tool({
+            description: 'Runs a shell command.',
+            inputSchema: z.object({ command: z.string() }),
+            execute: async () => {
+              toolStarted.resolve();
+              await releaseTool.promise;
+              return { stdout: 'LIBFX_FIXTURE' };
+            },
+          }),
+        },
+        responses: [
+          await readFixture({ name: 'gateway-host-tool-call.sse.txt' }),
+          await readFixture({ name: 'gateway-text.sse.txt' }),
+        ],
+      });
+
+      const stream = await agent.stream({ prompt: 'run bash', session });
+      await toolStarted.promise;
+
+      await agent.steer({
+        session,
+        prompt: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'check image' },
+              {
+                type: 'image',
+                image: new Uint8Array([137, 80, 78, 71]),
+                mediaType: 'image/png',
+              },
+            ],
+          },
+        ],
+      });
+      releaseTool.resolve();
+
+      const errors = await readErrors(stream);
+      expect(errors.length).toBeGreaterThanOrEqual(1);
+      expect(
+        errors.every(error =>
+          String((error as { message?: string })?.message ?? error).includes(
+            'steering messages support text content only',
+          ),
+        ),
+      ).toBe(true);
+    });
+
+    test('starts the next turn from an undelivered steer using the previous turn settings', async () => {
+      const firstModelStarted = new DelayedPromise<void>();
+      const releaseFirstModel = new DelayedPromise<void>();
+      const textFixture = await readFixture({ name: 'gateway-text.sse.txt' });
+      const { agent, session, runtime, hooks, readState, log } = await setup({
+        responses: [
+          async () => {
+            firstModelStarted.resolve();
+            await releaseFirstModel.promise;
+            return new Response(textFixture, {
+              status: 200,
+              headers: { 'content-type': 'text/event-stream' },
+            });
+          },
+          textFixture,
+        ],
+      });
+      const addModel = <
+        T extends { data: { type: string; settings?: HarnessV2TurnSettings } },
+      >(
+        submission: T,
+      ): T =>
+        submission.data.type === 'prompt'
+          ? {
+              ...submission,
+              data: {
+                ...submission.data,
+                settings: {
+                  ...submission.data.settings!,
+                  model: 'anthropic/claude-haiku-4.5',
+                },
+              },
+            }
+          : submission;
+      hooks.wrapContext = context => ({
+        ...context,
+        log: {
+          ...context.log,
+          getSubmissions: () => context.log.getSubmissions().map(addModel),
+          getUndeliveredSubmissions: () =>
+            context.log.getUndeliveredSubmissions().map(addModel),
+          getTurns: () =>
+            context.log.getTurns().map(turn => ({
+              ...turn,
+              submissions: turn.submissions.map(addModel),
+            })),
+        },
+      });
+
+      const first = await agent.stream({
+        prompt: 'single step turn',
+        session,
+      });
+      await firstModelStarted.promise;
+
+      const { submissionId } = await agent.steer({
+        session,
+        prompt: 'follow up as next turn',
+      });
+      releaseFirstModel.resolve();
+
+      expect((await first.steps).length).toBe(2);
+      const state = readState();
+      expect(state.turns).toHaveLength(2);
+      expect(state.turns[1].prompts).toEqual([
+        expect.objectContaining({
+          id: submissionId,
+          settings: expect.objectContaining({
+            model: 'anthropic/claude-haiku-4.5',
+          }),
+        }),
+      ]);
+      expect(
+        log().getEffect({ key: 'turn:1' })?.start.data.deliveredSubmissionIds,
+      ).toEqual([submissionId]);
+      expect(runtime.requests).toHaveLength(2);
+      expect(runtime.requests[1].body).toContain('follow up as next turn');
+      expect(runtime.requests[1].headers.get('ai-language-model-id')).toBe(
+        'anthropic/claude-haiku-4.5',
+      );
+    });
   });
 });

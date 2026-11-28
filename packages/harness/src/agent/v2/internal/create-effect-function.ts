@@ -378,11 +378,33 @@ export function createEffectFunction(options: {
         .getTurns()
         .flatMap(turn => turn.submissions.map(submission => submission.id)),
     );
+    const currentTurn = log.getCurrentTurn();
+    const hasOpenTurn =
+      startingTurn || (currentTurn != null && currentTurn.finish == null);
+    if (hasOpenTurn) {
+      const hasWaitingPromptSubmission = log
+        .getSubmissions()
+        .some(
+          submission =>
+            submission.data.type === 'prompt' &&
+            requested.has(submission.id) &&
+            !startedPrompts.has(submission.id),
+        );
+      if (hasWaitingPromptSubmission) {
+        throw new HarnessAdapterContractError({
+          message:
+            'HarnessAgent.effect: a prompt cannot start a turn while the previous turn has not finished.',
+        });
+      }
+      return;
+    }
+
     const waitingSubmissions = log
       .getSubmissions()
       .filter(
         submission =>
-          submission.data.type === 'prompt' &&
+          (submission.data.type === 'prompt' ||
+            submission.data.type === 'steer') &&
           requested.has(submission.id) &&
           !startedPrompts.has(submission.id),
       );
@@ -390,13 +412,6 @@ export function createEffectFunction(options: {
     const waitingSubmissionIds = waitingSubmissions.map(
       submission => submission.id,
     );
-    const currentTurn = log.getCurrentTurn();
-    if (startingTurn || (currentTurn != null && currentTurn.finish == null)) {
-      throw new HarnessAdapterContractError({
-        message:
-          'HarnessAgent.effect: a prompt cannot start a turn while the previous turn has not finished.',
-      });
-    }
 
     const turnId = generateId();
     const id = `turn-start:${turnId}`;
@@ -413,7 +428,12 @@ export function createEffectFunction(options: {
           key: id,
         });
         for (const submission of waitingSubmissions) {
-          if (submission.data.type !== 'prompt') continue;
+          if (
+            submission.data.type !== 'prompt' &&
+            submission.data.type !== 'steer'
+          ) {
+            continue;
+          }
           writer.emit({
             part: {
               type: 'prompt-message',
@@ -517,6 +537,30 @@ export function createEffectFunction(options: {
         return cloneSerializableValue({
           value: attempt.end.data.output,
         }) as HarnessV2EffectOutput<T>;
+      }
+
+      if (start.data.deliveredSubmissionIds.length > 0) {
+        const turnSubmissionIds = new Set(
+          (log.getCurrentTurn()?.submissions ?? []).map(
+            submission => submission.id,
+          ),
+        );
+        const submissionsById = new Map(
+          log.getSubmissions().map(submission => [submission.id, submission]),
+        );
+        for (const submissionId of start.data.deliveredSubmissionIds) {
+          if (turnSubmissionIds.has(submissionId)) continue;
+          const submission = submissionsById.get(submissionId);
+          if (submission?.data.type !== 'steer') continue;
+          writer.emit({
+            part: {
+              type: 'steering-message',
+              id: submission.id,
+              message: submission.data.message,
+            },
+            key: `steering-message:${submission.id}`,
+          });
+        }
       }
 
       /*

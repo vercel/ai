@@ -104,12 +104,15 @@ export type HarnessV2Effect = {
    *
    * Only one turn runs at a time: a prompt submitted while a turn is running
    * waits until that turn finished. Once the previous turn finished, an
-   * adapter merges all waiting prompts that have not started a turn yet into a
-   * single prompt and delivers all of their submission IDs together in one
-   * effect, starting a single turn for all of them, using the turn settings
-   * from the latest queued prompt among them. Delivering a prompt while the
-   * previous turn has not finished rejects with `HarnessAdapterContractError`
-   * without recording anything.
+   * adapter merges all waiting prompts and undelivered steering messages that
+   * have not started a turn yet into a single prompt and delivers all of their
+   * submission IDs together in one effect, starting a single turn for all of
+   * them, using the turn settings from the latest queued prompt among them (or
+   * the previous turn's settings when only steering messages are waiting).
+   * Delivering a prompt while the previous turn has not finished rejects with
+   * `HarnessAdapterContractError` without recording anything. Delivering a
+   * steering message while a turn is open attaches it to that turn without
+   * starting a new turn.
    */
   readonly deliveredSubmissionIds: readonly string[];
 

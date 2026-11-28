@@ -85,7 +85,8 @@ export type FxCatalogEffectValue = {
 };
 
 /**
- * A prompt submission read from the log.
+ * A prompt or turn-starting steering submission read from the log, with the
+ * resolved settings for the turn it starts.
  */
 export type FxPromptSubmission = {
   /**
@@ -94,14 +95,29 @@ export type FxPromptSubmission = {
   id: string;
 
   /**
-   * User message of the prompt.
+   * User message of the submission.
    */
   message: UserModelMessage;
 
   /**
-   * Settings of the turn the prompt starts.
+   * Settings of the turn the submission starts.
    */
   settings: HarnessV2TurnSettings;
+};
+
+/**
+ * A steering submission read from the log.
+ */
+export type FxSteerSubmission = {
+  /**
+   * ID of the submission event.
+   */
+  readonly id: string;
+
+  /**
+   * User message of the steering submission.
+   */
+  readonly message: UserModelMessage;
 };
 
 /**
@@ -150,6 +166,11 @@ export type FxModelEffectRecord = {
   input: FxModelEffectInput;
 
   /**
+   * Submission IDs delivered by this model effect.
+   */
+  deliveredSubmissionIds: readonly string[];
+
+  /**
    * Output of the latest attempt, if it ended.
    */
   output?: HarnessV2EffectOutput<FxModelEffectValue>;
@@ -165,9 +186,15 @@ export type FxLogState = {
   prompts: FxPromptSubmission[];
 
   /**
-   * Prompt submissions that no effect delivered yet, in log order.
+   * Undelivered prompt and steering submissions that can start a new turn, in
+   * log order.
    */
   pendingPrompts: FxPromptSubmission[];
+
+  /**
+   * All steering submissions in the log, by submission ID.
+   */
+  steersById: ReadonlyMap<string, FxSteerSubmission>;
 
   /**
    * Turns, by index.
@@ -242,6 +269,11 @@ function toUint8Array(data: unknown): Uint8Array {
   throw new Error('fx harness: a recorded checkpoint has no bytes.');
 }
 
+const DEFAULT_TURN_SETTINGS: HarnessV2TurnSettings = {
+  skills: [],
+  tools: [],
+};
+
 /**
  * Returns the prompt of a submission, or `undefined` for other submissions.
  */
@@ -269,6 +301,100 @@ function toPromptSubmissions(
 }
 
 /**
+ * Resolves the turn settings for a batch of turn-starting submissions: uses
+ * the last `prompt` submission in the batch, falling back to the latest prior
+ * `prompt` submission in the session log.
+ */
+function resolveTurnSettings(options: {
+  /**
+   * Turn-starting submissions in log order.
+   */
+  submissions: readonly HarnessV2LogSubmissionEvent[];
+
+  /**
+   * All submissions in the session log, in log order.
+   */
+  allSubmissions: readonly HarnessV2LogSubmissionEvent[];
+}): HarnessV2TurnSettings {
+  const { submissions, allSubmissions } = options;
+  for (let index = submissions.length - 1; index >= 0; index--) {
+    const submission = submissions[index]!;
+    if (submission.data.type === 'prompt') {
+      return submission.data.settings;
+    }
+  }
+  const lastId = submissions.at(-1)?.id;
+  const anchorIndex =
+    lastId == null
+      ? -1
+      : allSubmissions.findIndex(submission => submission.id === lastId);
+  const startIndex = anchorIndex >= 0 ? anchorIndex : allSubmissions.length - 1;
+  for (let index = startIndex; index >= 0; index--) {
+    const submission = allSubmissions[index]!;
+    if (submission.data.type === 'prompt') {
+      return submission.data.settings;
+    }
+  }
+  return DEFAULT_TURN_SETTINGS;
+}
+
+/**
+ * Returns the prompt and steering submissions among `submissions`, in log
+ * order, with resolved turn settings.
+ */
+function toTurnSubmissions(options: {
+  /**
+   * Candidate submissions in log order.
+   */
+  submissions: readonly HarnessV2LogSubmissionEvent[];
+
+  /**
+   * All submissions in the session log, in log order.
+   */
+  allSubmissions: readonly HarnessV2LogSubmissionEvent[];
+}): FxPromptSubmission[] {
+  const turnSubmissions = options.submissions.filter(
+    submission =>
+      submission.data.type === 'prompt' || submission.data.type === 'steer',
+  );
+  if (turnSubmissions.length === 0) return [];
+  const fallbackSettings = resolveTurnSettings({
+    submissions: turnSubmissions,
+    allSubmissions: options.allSubmissions,
+  });
+  return turnSubmissions.map(submission => ({
+    id: submission.id,
+    message:
+      submission.data.type === 'prompt'
+        ? submission.data.message
+        : (submission.data as { message: UserModelMessage }).message,
+    settings:
+      submission.data.type === 'prompt'
+        ? submission.data.settings
+        : fallbackSettings,
+  }));
+}
+
+/**
+ * Returns the steering submissions currently waiting for delivery, in log
+ * order.
+ */
+export function getPendingSteers(options: {
+  /**
+   * Log of the session.
+   */
+  log: HarnessV2Log;
+}): FxSteerSubmission[] {
+  return options.log
+    .getUndeliveredSubmissions()
+    .flatMap(submission =>
+      submission.data.type === 'steer'
+        ? [{ id: submission.id, message: submission.data.message }]
+        : [],
+    );
+}
+
+/**
  * Returns whether the log has a cancel waiting for delivery. A waiting cancel
  * is always for the running turn: it counts as delivered once that turn
  * finishes with finish reason `cancelled`, and as withdrawn otherwise.
@@ -288,9 +414,9 @@ export function hasPendingCancel(options: {
  * Looks up the session state in the log.
  *
  * The turns are the log's turns, and a turn's index is its position among
- * them: the drive's `turn:${index}` effect delivers each turn's prompt, which
- * is what starts the turn. A turn's checkpoint is the result of its
- * `checkpoint:${index}` effect. Steering submissions are ignored.
+ * them: the drive's `turn:${index}` effect delivers each turn's starting
+ * prompt or steering submissions, which is what starts the turn. A turn's
+ * checkpoint is the result of its `checkpoint:${index}` effect.
  */
 export function readFxLogState(options: {
   /**
@@ -299,6 +425,7 @@ export function readFxLogState(options: {
   log: HarnessV2Log;
 }): FxLogState {
   const { log } = options;
+  const allSubmissions = log.getSubmissions();
 
   /*
    * The log types effect inputs and outputs as any serializable value, since
@@ -311,7 +438,10 @@ export function readFxLogState(options: {
    */
   const turns: FxTurnRecord[] = [];
   for (const [index, logTurn] of log.getTurns().entries()) {
-    const prompts = toPromptSubmissions(logTurn.submissions);
+    const prompts = toTurnSubmissions({
+      submissions: logTurn.submissions,
+      allSubmissions,
+    });
     if (prompts.length === 0) break;
     const turn: FxTurnRecord = {
       index,
@@ -327,6 +457,16 @@ export function readFxLogState(options: {
     turns.push(turn);
   }
 
+  const steersById = new Map<string, FxSteerSubmission>();
+  for (const submission of allSubmissions) {
+    if (submission.data.type === 'steer') {
+      steersById.set(submission.id, {
+        id: submission.id,
+        message: submission.data.message,
+      });
+    }
+  }
+
   const modelEffects = new Map<string, FxModelEffectRecord>();
   for (const { start, end } of log.getEffects({ keyPrefix: 'model:' })) {
     const model = MODEL_KEY_PATTERN.exec(start.data.key);
@@ -335,6 +475,7 @@ export function readFxLogState(options: {
       turnIndex: Number(model[1]),
       ordinal: Number(model[2]),
       input: start.data.input as FxModelEffectInput,
+      deliveredSubmissionIds: [...start.data.deliveredSubmissionIds],
     };
     if (end != null) {
       record.output = end.data
@@ -368,8 +509,12 @@ export function readFxLogState(options: {
   }
 
   return {
-    prompts: toPromptSubmissions(log.getSubmissions()),
-    pendingPrompts: toPromptSubmissions(log.getUndeliveredSubmissions()),
+    prompts: toPromptSubmissions(allSubmissions),
+    pendingPrompts: toTurnSubmissions({
+      submissions: log.getUndeliveredSubmissions(),
+      allSubmissions,
+    }),
+    steersById,
     turns,
     modelEffects,
     catalogOutputs,

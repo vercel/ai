@@ -39,6 +39,7 @@ import {
 } from './pi-builtin-tools';
 import { createPiHostAgentTool, type PiHostAgentTool } from './pi-host-tools';
 import {
+  getPendingSteers,
   hasPendingCancel,
   readPiLogState,
   restorePiTranscript,
@@ -545,6 +546,12 @@ export class PiDrive {
     this.recorded = restored.recorded;
     this.nextModelOrdinal = restored.nextModelOrdinal;
 
+    for (const entry of this.handed.splice(0)) {
+      for (const id of entry.ids) {
+        this.given.delete(id);
+      }
+    }
+
     this.unsubscribeAgent?.();
     const agent = new Agent({
       initialState: {
@@ -557,6 +564,7 @@ export class PiDrive {
       streamFn: this.stream,
       sessionId: this.sessionId,
       toolExecution: 'sequential',
+      steeringMode: 'all',
       followUpMode: 'one-at-a-time',
     });
     this.agent = agent;
@@ -1132,7 +1140,9 @@ export class PiDrive {
    * tool calls resulting from it. Step numbers count from the turn's first
    * model call. Nothing is recorded once the drive halted, or for a model
    * call the stream function refused. A model call that a cancel cut off
-   * finishes its step with finish reason `cancelled`.
+   * finishes its step with finish reason `cancelled`. After the step ends,
+   * any waiting steering submissions are enqueued on Pi before its next
+   * steering poll.
    */
   private async onAgentEvent(event: AgentEvent): Promise<void> {
     if (event.type !== 'turn_end' || this.halted || this.stepRefused) return;
@@ -1152,7 +1162,39 @@ export class PiDrive {
       });
     } catch (error) {
       this.halt({ error });
+      return;
     }
+    if (
+      !this.halted &&
+      !this.turnCancelled &&
+      !this.turnSuspended &&
+      message.stopReason !== 'error' &&
+      message.stopReason !== 'aborted'
+    ) {
+      this.enqueuePendingSteers();
+    }
+  }
+
+  /**
+   * Enqueues all waiting steering submissions not yet handed to Pi as a
+   * single merged user message so Pi's next steering poll injects them before
+   * the next model call.
+   */
+  private enqueuePendingSteers(): void {
+    const steers = getPendingSteers({ log: this.context.log }).filter(
+      steer => !this.given.has(steer.id),
+    );
+    if (steers.length === 0) return;
+    const ids = steers.map(steer => steer.id);
+    for (const id of ids) {
+      this.given.add(id);
+    }
+    const message = toMergedPiUserMessage({
+      messages: steers.map(steer => steer.message),
+      timestamp: Date.now(),
+    });
+    this.handed.push({ ids, message });
+    this.agent!.steer(message);
   }
 
   /**
