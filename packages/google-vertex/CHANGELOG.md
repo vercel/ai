@@ -1,5 +1,76 @@
 # @ai-sdk/google-vertex
 
+## 5.0.149
+
+### Patch Changes
+
+- Updated dependencies [55d9909]
+  - @ai-sdk/anthropic@4.0.111
+
+## 5.0.148
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+  - @ai-sdk/anthropic@4.0.110
+  - @ai-sdk/google@4.0.128
+  - @ai-sdk/openai-compatible@3.0.96
+
+## 5.0.147
+
+### Patch Changes
+
+- b21f9e1: refactor(google-vertex): declare model capabilities per model ID
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+  - @ai-sdk/anthropic@4.0.109
+  - @ai-sdk/google@4.0.127
+  - @ai-sdk/openai-compatible@3.0.95
+
+## 5.0.146
+
+### Patch Changes
+
+- Updated dependencies [ad5f2ad]
+- Updated dependencies [1145cd5]
+- Updated dependencies [6e2e4ff]
+  - @ai-sdk/anthropic@4.0.108
+  - @ai-sdk/google@4.0.126
+
+## 5.0.145
+
+### Patch Changes
+
+- Updated dependencies [afb4e69]
+  - @ai-sdk/google@4.0.125
+
+## 5.0.144
+
+### Patch Changes
+
+- 378af05: fix(google, google-vertex): finish live transcription streams without the 3-second grace period
+
+  `gemini-3.5-transcribe-live` ends each segment with `generationComplete` and never sends `turnComplete`, so live transcription streams always waited out the 3-second finish grace period and merged all segments into one `transcript-final` without separating whitespace. Segments now complete on `generationComplete`, and streams finish as soon as server voice activity detection shows that all sent audio has been transcribed.
+
+  Adds `providerOptions.google.streaming.automaticActivityDetection.disabled` (`googleVertex` on Vertex) for push-to-talk input: the audio stream is transcribed as a single turn without splitting at pauses, and the transcript is finalized as soon as the audio input closes.
+
+- Updated dependencies [378af05]
+  - @ai-sdk/google@4.0.124
+
+## 5.0.143
+
+### Patch Changes
+
+- 875de7b: feat(google): add the `gemini-4-neon` model ID with `xhigh` thinking support
+- Updated dependencies [1d2c2ff]
+- Updated dependencies [875de7b]
+- Updated dependencies [1f53cc2]
+  - @ai-sdk/provider-utils@5.0.83
+  - @ai-sdk/anthropic@4.0.107
+  - @ai-sdk/google@4.0.123
+  - @ai-sdk/openai-compatible@3.0.94
+
 ## 5.0.142
 
 ### Patch Changes

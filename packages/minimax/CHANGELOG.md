@@ -1,5 +1,45 @@
 # @ai-sdk/minimax
 
+## 3.0.88
+
+### Patch Changes
+
+- Updated dependencies [55d9909]
+  - @ai-sdk/anthropic@4.0.111
+
+## 3.0.87
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+  - @ai-sdk/anthropic@4.0.110
+
+## 3.0.86
+
+### Patch Changes
+
+- 34d3512: refactor(minimax): declare model capabilities per model ID
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+  - @ai-sdk/anthropic@4.0.109
+
+## 3.0.85
+
+### Patch Changes
+
+- Updated dependencies [ad5f2ad]
+  - @ai-sdk/anthropic@4.0.108
+
+## 3.0.84
+
+### Patch Changes
+
+- 0bd2190: Derive image model IDs from the model catalog without changing supported models.
+- Updated dependencies [1d2c2ff]
+  - @ai-sdk/provider-utils@5.0.83
+  - @ai-sdk/anthropic@4.0.107
+
 ## 3.0.83
 
 ### Patch Changes
