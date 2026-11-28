@@ -42,6 +42,12 @@ async function setup(
     specificationVersion: 'harness-v2',
     harnessId: 'pi',
     builtinTools: PI_BUILTIN_TOOLS,
+    capabilities: {
+      vision: true,
+      steering: true,
+      structuredOutput: false,
+      manualCompaction: false,
+    },
     async drive({ sessionId, context }) {
       const driveContext = hooks.wrapContext?.(context) ?? context;
       contexts.push(driveContext);

@@ -14,6 +14,7 @@ import { HarnessCancellationError } from '../../errors/harness-cancellation-erro
 import { HarnessCapabilityUnsupportedError } from '../../errors/harness-capability-unsupported-error';
 import type { HarnessV2 } from '../../v2/harness-v2';
 import type { HarnessV2BuiltinToolSet } from '../../v2/harness-v2-builtin-tool';
+import type { HarnessV2Capabilities } from '../../v2/harness-v2-capabilities';
 import type { HarnessV2DriveContext } from '../../v2/harness-v2-drive-context';
 import type { HarnessV2StreamPart } from '../../v2/harness-v2-stream-part';
 import type { HarnessAgentSettings } from '../harness-agent-settings';
@@ -65,10 +66,18 @@ const encryption = {
   decrypt: async ({ data }: { data: Uint8Array }) => data,
 };
 
+const defaultCapabilities: HarnessV2Capabilities = {
+  vision: true,
+  steering: true,
+  structuredOutput: false,
+  manualCompaction: false,
+};
+
 const harness: HarnessV2 = {
   specificationVersion: 'harness-v2',
   harnessId: 'mock-v2',
   builtinTools: {},
+  capabilities: defaultCapabilities,
   drive: async () => {},
 };
 
@@ -94,6 +103,7 @@ const usage = {
 function createFakeHarness(
   options: {
     builtinTools?: HarnessV2BuiltinToolSet;
+    capabilities?: Partial<HarnessV2Capabilities>;
     modelParts?: HarnessV2StreamPart[];
     beforeModel?: (options: {
       context: HarnessV2DriveContext;
@@ -107,6 +117,7 @@ function createFakeHarness(
     specificationVersion: 'harness-v2',
     harnessId: 'fake-v2',
     builtinTools: options.builtinTools ?? {},
+    capabilities: { ...defaultCapabilities, ...options.capabilities },
     async drive({ context }) {
       for (const event of context.log.getUndeliveredSubmissions()) {
         if (event.data.type !== 'prompt') continue;
@@ -896,6 +907,7 @@ describe('HarnessAgent turns', () => {
       specificationVersion: 'harness-v2',
       harnessId: 'merging-v2',
       builtinTools: {},
+      capabilities: defaultCapabilities,
       async drive({ context }) {
         for (;;) {
           const pending = context.log
@@ -1009,6 +1021,7 @@ describe('HarnessAgent turns', () => {
       specificationVersion: 'harness-v2',
       harnessId: 'single-turn-v2',
       builtinTools: {},
+      capabilities: defaultCapabilities,
       async drive({ context }) {
         const prompt = context.log
           .getUndeliveredSubmissions()
@@ -1087,6 +1100,7 @@ describe('HarnessAgent turns', () => {
       specificationVersion: 'harness-v2',
       harnessId: 'read-stream-followup-v2',
       builtinTools: {},
+      capabilities: defaultCapabilities,
       async drive({ context }) {
         for (;;) {
           const prompt = context.log
@@ -1367,6 +1381,7 @@ describe('HarnessAgent turns', () => {
       specificationVersion: 'harness-v2',
       harnessId: 'resumable-fake-v2',
       builtinTools: {},
+      capabilities: defaultCapabilities,
       async drive({ context }) {
         const current = context.log.getCurrentTurn();
         const prompt =
@@ -1782,6 +1797,7 @@ describe('HarnessAgent crash recovery', () => {
       specificationVersion: 'harness-v2',
       harnessId: 'fake-v2',
       builtinTools: {},
+      capabilities: defaultCapabilities,
       async drive({ context }) {
         const turn = context.log.getCurrentTurn();
         const promptId =
@@ -2531,6 +2547,7 @@ describe('HarnessAgent cancel', () => {
       specificationVersion: 'harness-v2',
       harnessId: 'fake-v2',
       builtinTools: {},
+      capabilities: defaultCapabilities,
       async drive({ context }) {
         const prompt = context.log
           .getUndeliveredSubmissions()
@@ -2622,6 +2639,7 @@ describe('HarnessAgent storage encryption', () => {
       specificationVersion: 'harness-v2',
       harnessId: 'encryption-test',
       builtinTools: {},
+      capabilities: defaultCapabilities,
       async drive({ context }) {
         const finished = new Set(
           context.log
@@ -2959,6 +2977,7 @@ describe('HarnessAgent tool approvals', () => {
       specificationVersion: 'harness-v2',
       harnessId: 'approval-v2',
       builtinTools: {},
+      capabilities: defaultCapabilities,
       async drive({ context }) {
         for (;;) {
           const turn = context.log.getCurrentTurn();
@@ -3319,6 +3338,7 @@ describe('HarnessAgent v2 prompt, withdraw, and readStream({ submissionId })', (
         specificationVersion: 'harness-v2',
         harnessId: 'fake-v2',
         builtinTools: {},
+        capabilities: defaultCapabilities,
         drive,
       },
       world,
@@ -3505,6 +3525,7 @@ describe('HarnessAgent.steer()', () => {
       specificationVersion: 'harness-v2',
       harnessId: 'fake-v2',
       builtinTools: {},
+      capabilities: defaultCapabilities,
       async drive({ context }) {
         const waitForSteer = async () => {
           if (
@@ -3661,5 +3682,159 @@ describe('HarnessAgent.steer()', () => {
         stepNumber: 2,
       },
     ]);
+  });
+});
+
+describe('HarnessV2Capabilities and user message boundary checks', () => {
+  const imagePrompt = [
+    {
+      role: 'user' as const,
+      content: [
+        { type: 'text' as const, text: 'describe this' },
+        {
+          type: 'image' as const,
+          image: 'data:image/png;base64,iVBORw0KGgo=',
+        },
+      ],
+    },
+  ];
+
+  const imageFilePrompt = [
+    {
+      role: 'user' as const,
+      content: [
+        {
+          type: 'file' as const,
+          data: 'iVBORw0KGgo=',
+          mediaType: 'image/png',
+        },
+      ],
+    },
+  ];
+
+  const pdfFilePrompt = [
+    {
+      role: 'user' as const,
+      content: [
+        {
+          type: 'file' as const,
+          data: 'JVBERi0xLjQ=',
+          mediaType: 'application/pdf',
+        },
+      ],
+    },
+  ];
+
+  test('rejects image parts in prompt(), generate(), stream(), and steer() when capabilities.vision is false without writing to the log', async () => {
+    const world = new InMemoryWorld();
+    const agent = new HarnessAgent({
+      harness: createFakeHarness({
+        capabilities: { vision: false, steering: true },
+      }),
+      world,
+      getSandboxSession,
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    for (const prompt of [imagePrompt, imageFilePrompt]) {
+      const promptError = await agent
+        .prompt({ session, prompt })
+        .catch(error => error);
+      expect(HarnessCapabilityUnsupportedError.isInstance(promptError)).toBe(
+        true,
+      );
+      expect(promptError.harnessId).toBe('fake-v2');
+
+      const generateError = await agent
+        .generate({ session, prompt })
+        .catch(error => error);
+      expect(HarnessCapabilityUnsupportedError.isInstance(generateError)).toBe(
+        true,
+      );
+      expect(generateError.harnessId).toBe('fake-v2');
+
+      const streamError = await agent
+        .stream({ session, prompt })
+        .catch(error => error);
+      expect(HarnessCapabilityUnsupportedError.isInstance(streamError)).toBe(
+        true,
+      );
+      expect(streamError.harnessId).toBe('fake-v2');
+
+      const steerError = await agent
+        .steer({ session, prompt })
+        .catch(error => error);
+      expect(HarnessCapabilityUnsupportedError.isInstance(steerError)).toBe(
+        true,
+      );
+      expect(steerError.harnessId).toBe('fake-v2');
+    }
+
+    expect(await readLogEvents({ world, runId: session.runId })).toEqual([]);
+  });
+
+  test('allows image parts when capabilities.vision is true', async () => {
+    const world = new InMemoryWorld();
+    const agent = new HarnessAgent({
+      harness: createFakeHarness({
+        capabilities: { vision: true, steering: true },
+      }),
+      world,
+      getSandboxSession,
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    await expect(
+      agent.prompt({ session, prompt: imagePrompt }),
+    ).resolves.toMatchObject({ submissionId: expect.any(String) });
+    await expect(
+      agent.prompt({ session, prompt: imageFilePrompt }),
+    ).resolves.toMatchObject({ submissionId: expect.any(String) });
+  });
+
+  test('categorically rejects non-image file parts even when capabilities.vision is true without writing to the log', async () => {
+    const world = new InMemoryWorld();
+    const agent = new HarnessAgent({
+      harness: createFakeHarness({
+        capabilities: { vision: true, steering: true },
+      }),
+      world,
+      getSandboxSession,
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    for (const invoke of [
+      () => agent.prompt({ session, prompt: pdfFilePrompt }),
+      () => agent.generate({ session, prompt: pdfFilePrompt }),
+      () => agent.stream({ session, prompt: pdfFilePrompt }),
+      () => agent.steer({ session, prompt: pdfFilePrompt }),
+    ]) {
+      const error = await invoke().catch(err => err);
+      expect(HarnessCapabilityUnsupportedError.isInstance(error)).toBe(true);
+      expect(error.harnessId).toBe('fake-v2');
+      expect(error.message).toContain('application/pdf');
+    }
+
+    expect(await readLogEvents({ world, runId: session.runId })).toEqual([]);
+  });
+
+  test('rejects steer() immediately when capabilities.steering is false without writing to the log', async () => {
+    const world = new InMemoryWorld();
+    const agent = new HarnessAgent({
+      harness: createFakeHarness({
+        capabilities: { steering: false },
+      }),
+      world,
+      getSandboxSession,
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    const error = await agent
+      .steer({ session, prompt: 'change direction' })
+      .catch(err => err);
+
+    expect(HarnessCapabilityUnsupportedError.isInstance(error)).toBe(true);
+    expect(error.harnessId).toBe('fake-v2');
+    expect(await readLogEvents({ world, runId: session.runId })).toEqual([]);
   });
 });

@@ -22,6 +22,12 @@ describe('createFx', () => {
     expect(harness.specificationVersion).toBe('harness-v2');
     expect(harness.harnessId).toBe('fx');
     expect(harness.builtinTools).toBe(FX_BUILTIN_TOOLS);
+    expect(harness.capabilities).toEqual({
+      vision: true,
+      steering: true,
+      structuredOutput: false,
+      manualCompaction: false,
+    });
     expect(fx.harnessId).toBe('fx');
   });
 

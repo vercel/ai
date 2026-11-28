@@ -4,6 +4,7 @@ import {
   asSchema,
   generateId,
   getErrorMessage,
+  getTopLevelMediaType,
   safeParseJSON,
   type Context,
   type Experimental_SandboxSession as SandboxSession,
@@ -94,6 +95,7 @@ import type {
   HarnessAgentSandboxConfig,
   HarnessAgentSettings,
 } from '../harness-agent-settings';
+import { HarnessCapabilityUnsupportedError } from '../../errors/harness-capability-unsupported-error';
 import type { HarnessV2 } from '../../v2/harness-v2';
 import type { HarnessV2NetworkSandboxSession } from '../../v2/harness-v2-network-sandbox-session';
 import type { HarnessV2Usage } from '../../v2/harness-v2-stream-part';
@@ -870,8 +872,9 @@ export class HarnessAgent<
     prompt: string | Array<ModelMessage>;
   }): Promise<{ readonly submissionId: string }> {
     const { session, prompt } = options;
-    this.connectQueue();
     const message = resolvePromptMessage({ prompt });
+    assertUserMessageSupported({ harness: this.harness, message });
+    this.connectQueue();
     const settings = await this.getTurnSettings();
     const encryption = await this.getStorageEncryption({ session });
     const log = createLog({
@@ -1048,9 +1051,16 @@ export class HarnessAgent<
      */
     prompt: string | Array<ModelMessage>;
   }): Promise<{ readonly submissionId: string }> {
+    if (!this.harness.capabilities.steering) {
+      throw new HarnessCapabilityUnsupportedError({
+        harnessId: this.harness.harnessId,
+        message: `Harness '${this.harness.harnessId}' does not support mid-turn steering.`,
+      });
+    }
     const { session, prompt } = options;
-    this.connectQueue();
     const message = resolvePromptMessage({ prompt });
+    assertUserMessageSupported({ harness: this.harness, message });
+    this.connectQueue();
     const encryption = await this.getStorageEncryption({ session });
     const log = createLog({
       world: this.world,
@@ -2179,6 +2189,52 @@ function resolvePromptMessage(options: {
     );
   }
   throw new Error('HarnessAgent: either `prompt` or `messages` is required.');
+}
+
+/**
+ * Validates that a user message only contains parts supported by `HarnessAgent`
+ * and the harness's declared capabilities: non-image files are always rejected,
+ * and image parts require `harness.capabilities.vision`.
+ */
+function assertUserMessageSupported(options: {
+  harness: HarnessV2;
+  message: UserModelMessage;
+}): void {
+  const { harness, message } = options;
+  if (typeof message.content === 'string') return;
+  for (const part of message.content) {
+    switch (part.type) {
+      case 'text':
+        break;
+      case 'image':
+        if (!harness.capabilities.vision) {
+          throw new HarnessCapabilityUnsupportedError({
+            harnessId: harness.harnessId,
+            message: `Harness '${harness.harnessId}' does not support image inputs.`,
+          });
+        }
+        break;
+      case 'file':
+        if (getTopLevelMediaType(part.mediaType) !== 'image') {
+          throw new HarnessCapabilityUnsupportedError({
+            harnessId: harness.harnessId,
+            message: `HarnessAgent does not support non-image file inputs (media type '${part.mediaType}').`,
+          });
+        }
+        if (!harness.capabilities.vision) {
+          throw new HarnessCapabilityUnsupportedError({
+            harnessId: harness.harnessId,
+            message: `Harness '${harness.harnessId}' does not support image inputs.`,
+          });
+        }
+        break;
+      default:
+        throw new HarnessCapabilityUnsupportedError({
+          harnessId: harness.harnessId,
+          message: `HarnessAgent does not support content parts of type '${String((part as { type?: unknown }).type)}' in user messages.`,
+        });
+    }
+  }
 }
 
 /**

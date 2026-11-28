@@ -21,6 +21,12 @@ export function createPi(): HarnessV2<typeof PI_BUILTIN_TOOLS> {
     specificationVersion: 'harness-v2',
     harnessId: 'pi',
     builtinTools: PI_BUILTIN_TOOLS,
+    capabilities: {
+      vision: true,
+      steering: true,
+      structuredOutput: false,
+      manualCompaction: false,
+    },
     async drive({ sessionId, context }) {
       const runtime = await createPiModelRuntime();
       await new PiDrive({ sessionId, context, runtime }).run();

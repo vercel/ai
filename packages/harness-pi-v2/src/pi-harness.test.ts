@@ -23,6 +23,12 @@ describe('createPi', () => {
     expect(harness.specificationVersion).toBe('harness-v2');
     expect(harness.harnessId).toBe('pi');
     expect(harness.builtinTools).toBe(PI_BUILTIN_TOOLS);
+    expect(harness.capabilities).toEqual({
+      vision: true,
+      steering: true,
+      structuredOutput: false,
+      manualCompaction: false,
+    });
     expect(pi.harnessId).toBe('pi');
   });
 

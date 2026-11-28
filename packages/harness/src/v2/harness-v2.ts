@@ -1,5 +1,6 @@
 import type { HarnessV2BuiltinToolSet } from './harness-v2-builtin-tool';
 import type { HarnessV2Bootstrap } from './harness-v2-bootstrap';
+import type { HarnessV2Capabilities } from './harness-v2-capabilities';
 import type { HarnessV2DriveContext } from './harness-v2-drive-context';
 
 /**
@@ -26,6 +27,11 @@ export type HarnessV2<
    * Tools implemented natively by the adapter rather than by the host.
    */
   readonly builtinTools: Readonly<TBuiltinTools>;
+
+  /**
+   * Capabilities supported by this adapter.
+   */
+  readonly capabilities: HarnessV2Capabilities;
 
   /**
    * Returns files and commands required to prepare a sandbox for this adapter.

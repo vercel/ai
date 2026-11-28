@@ -21,6 +21,12 @@ export function createFx(): HarnessV2<typeof FX_BUILTIN_TOOLS> {
     specificationVersion: 'harness-v2',
     harnessId: 'fx',
     builtinTools: FX_BUILTIN_TOOLS,
+    capabilities: {
+      vision: true,
+      steering: true,
+      structuredOutput: false,
+      manualCompaction: false,
+    },
     async drive({ sessionId, context }) {
       const runtime = await createFxModelRuntime();
       await new FxDrive({ sessionId, context, runtime }).run();
