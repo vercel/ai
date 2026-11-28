@@ -1,5 +1,68 @@
 # @ai-sdk/harness-claude-code
 
+## 1.0.200
+
+### Patch Changes
+
+- Updated dependencies [974e80e]
+  - @ai-sdk/harness@1.0.196
+
+## 1.0.199
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+  - @ai-sdk/harness@1.0.195
+
+## 1.0.198
+
+### Patch Changes
+
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+  - @ai-sdk/harness@1.0.194
+
+## 1.0.197
+
+### Patch Changes
+
+- d84bf24: fix(harness-claude-code): stop the recorded bridge before respawning on a failed attach
+- d507814: fix(harness-claude-code): drop a subagent's host tool call record once its result passes
+- Updated dependencies [7fffff9]
+- Updated dependencies [3334b4d]
+- Updated dependencies [d84bf24]
+  - @ai-sdk/harness@1.0.193
+
+## 1.0.196
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.192
+
+## 1.0.195
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.191
+
+## 1.0.194
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.190
+
+## 1.0.193
+
+### Patch Changes
+
+- 31120c5: fix(harness-claude-code): preserve session ID from `init` events
+- 04a8f38: fix(harness): keep silent sandbox bridge connections alive with WebSocket pings and reconnect when a peer stops responding, controllable via `keepAliveMs` option for bridge-backed harness adapters
+- Updated dependencies [1d2c2ff]
+- Updated dependencies [04a8f38]
+  - @ai-sdk/provider-utils@5.0.83
+  - @ai-sdk/harness@1.0.189
+
 ## 1.0.192
 
 ### Patch Changes

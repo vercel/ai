@@ -1,5 +1,35 @@
 # @ai-sdk/baseten
 
+## 2.1.76
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+  - @ai-sdk/openai-compatible@3.0.96
+
+## 2.1.75
+
+### Patch Changes
+
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+  - @ai-sdk/openai-compatible@3.0.95
+
+## 2.1.74
+
+### Patch Changes
+
+- 3b7c1c3: feat(baseten): add experimental decision models with image input
+
+## 2.1.73
+
+### Patch Changes
+
+- Updated dependencies [1d2c2ff]
+  - @ai-sdk/provider-utils@5.0.83
+  - @ai-sdk/openai-compatible@3.0.94
+
 ## 2.1.72
 
 ### Patch Changes

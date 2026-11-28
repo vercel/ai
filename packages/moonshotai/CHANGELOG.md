@@ -1,5 +1,27 @@
 # @ai-sdk/moonshotai
 
+## 3.0.97
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+
+## 3.0.96
+
+### Patch Changes
+
+- 45ddf7d: refactor(moonshotai): declare model capabilities per model ID
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+
+## 3.0.95
+
+### Patch Changes
+
+- Updated dependencies [1d2c2ff]
+  - @ai-sdk/provider-utils@5.0.83
+
 ## 3.0.94
 
 ### Patch Changes
