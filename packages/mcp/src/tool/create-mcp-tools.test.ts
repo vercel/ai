@@ -93,6 +93,26 @@ describe('createMCPTools', () => {
     });
   });
 
+  it('converts MCP error results into model error output', async () => {
+    const { fail } = createMCPTools([
+      { name: 'fail', inputSchema: { type: 'object' } },
+    ]);
+
+    expect(
+      await fail.toModelOutput!({
+        toolCallId: 'call-1',
+        input: {},
+        output: {
+          isError: true,
+          content: [{ type: 'text', text: 'tool reported failure' }],
+        },
+      }),
+    ).toEqual({
+      type: 'error-text',
+      value: 'tool reported failure',
+    });
+  });
+
   it.each([
     undefined,
     {},

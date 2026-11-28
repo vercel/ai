@@ -117,6 +117,38 @@ function mcpToModelOutput({
     return { type: 'text', value: output };
   }
 
+  // An MCP server that reports isError: true must reach the model, the UI
+  // stream and telemetry as a failure, not as a successful content result:
+  // providers such as Anthropic only set is_error on error outputs.
+  if (
+    output != null &&
+    typeof output === 'object' &&
+    'isError' in output &&
+    output.isError === true
+  ) {
+    const parts =
+      'content' in output && Array.isArray(output.content)
+        ? (output.content as Array<{ type: string; [key: string]: unknown }>)
+        : [];
+    const text = parts
+      .map(part =>
+        part.type === 'text' && 'text' in part
+          ? (part.text as string)
+          : JSON.stringify(part),
+      )
+      .join('\n');
+    if (text.length > 0) {
+      return { type: 'error-text', value: text };
+    }
+    return {
+      type: 'error-json',
+      value:
+        'structuredContent' in output
+          ? ((output.structuredContent ?? null) as JSONValue)
+          : (output as JSONValue),
+    };
+  }
+
   if (
     output == null ||
     typeof output !== 'object' ||
