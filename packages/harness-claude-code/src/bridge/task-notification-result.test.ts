@@ -19,10 +19,7 @@ const state = vi.hoisted(() => ({
   originalArgv: [] as string[],
 }));
 
-vi.mock('@anthropic-ai/claude-agent-sdk', async importOriginal => ({
-  BUILTIN_TOOL_NAMES: (
-    await importOriginal<{ BUILTIN_TOOL_NAMES: readonly string[] }>()
-  ).BUILTIN_TOOL_NAMES,
+vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
   query: (args: QueryArgs) =>
     (async function* () {
       try {

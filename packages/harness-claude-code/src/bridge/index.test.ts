@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { BUILTIN_TOOL_NAMES } from '@anthropic-ai/claude-agent-sdk';
+import {
+  BUILTIN_TOOL_NAMES,
+  LEGACY_TOOL_NAME_ALIASES,
+} from '@anthropic-ai/claude-agent-sdk';
 import type { z } from 'zod/v4';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import bareWeatherMessages from './__fixtures__/issue-25560-bare-weather.json';
 
 type QueryArgs = {
   prompt: AsyncIterable<unknown>;
@@ -65,76 +67,81 @@ const state = vi.hoisted(() => ({
     | undefined,
 }));
 
-vi.mock('@anthropic-ai/claude-agent-sdk', async importOriginal => ({
-  BUILTIN_TOOL_NAMES: (
-    await importOriginal<{ BUILTIN_TOOL_NAMES: readonly string[] }>()
-  ).BUILTIN_TOOL_NAMES,
-  query: (args: QueryArgs) => {
-    state.queryArgs.push(args);
-    if (state.createQuery) return state.createQuery(args);
-    return (async function* () {
-      if (state.steering) {
-        const input = args.prompt[Symbol.asyncIterator]();
-        const initial = await input.next();
-        const steering = await input.next();
-        state.queryInputs.push(initial.value, steering.value);
-        const steeringUuid = Reflect.get(steering.value as object, 'uuid');
-        yield {
-          type: 'result',
-          subtype: 'success',
-          result: 'initial result',
-        };
-        yield {
-          type: 'command_lifecycle',
-          command_uuid: steeringUuid,
-          state: 'queued',
-        };
-        yield {
-          type: 'result',
-          subtype: 'success',
-          result: 'steered result',
-        };
-        yield {
-          type: 'command_lifecycle',
-          command_uuid: steeringUuid,
-          state: 'completed',
-        };
-        return;
-      }
-      for (const message of state.messages) {
-        if (message.type === 'invoke-host-tools') {
-          const calls = message.calls as Array<{
-            toolName: string;
-            toolCallId: string;
-            input: Record<string, unknown>;
-          }>;
-          await Promise.all(
-            calls.map(call => {
-              const handler = state.toolHandlers.get(call.toolName);
-              if (handler == null) {
-                throw new Error(
-                  `Missing host tool handler for '${call.toolName}'.`,
-                );
-              }
-              const handlerArgs: Parameters<ToolHandler> = [
-                call.input,
-                {
-                  requestId: call.toolCallId,
-                  _meta: {
-                    'claudecode/toolUseId': call.toolCallId,
-                  },
-                },
-              ];
-              return handler(...handlerArgs);
-            }),
-          );
-          continue;
+vi.mock('@anthropic-ai/claude-agent-sdk', async importOriginal => {
+  const actual = await importOriginal<{
+    BUILTIN_TOOL_NAMES: readonly string[];
+    LEGACY_TOOL_NAME_ALIASES: Readonly<Record<string, string>>;
+  }>();
+  return {
+    BUILTIN_TOOL_NAMES: actual.BUILTIN_TOOL_NAMES,
+    LEGACY_TOOL_NAME_ALIASES: actual.LEGACY_TOOL_NAME_ALIASES,
+    query: (args: QueryArgs) => {
+      state.queryArgs.push(args);
+      if (state.createQuery) return state.createQuery(args);
+      return (async function* () {
+        if (state.steering) {
+          const input = args.prompt[Symbol.asyncIterator]();
+          const initial = await input.next();
+          const steering = await input.next();
+          state.queryInputs.push(initial.value, steering.value);
+          const steeringUuid = Reflect.get(steering.value as object, 'uuid');
+          yield {
+            type: 'result',
+            subtype: 'success',
+            result: 'initial result',
+          };
+          yield {
+            type: 'command_lifecycle',
+            command_uuid: steeringUuid,
+            state: 'queued',
+          };
+          yield {
+            type: 'result',
+            subtype: 'success',
+            result: 'steered result',
+          };
+          yield {
+            type: 'command_lifecycle',
+            command_uuid: steeringUuid,
+            state: 'completed',
+          };
+          return;
         }
-        yield message;
-      }
-    })();
-  },
-}));
+        for (const message of state.messages) {
+          if (message.type === 'invoke-host-tools') {
+            const calls = message.calls as Array<{
+              toolName: string;
+              toolCallId: string;
+              input: Record<string, unknown>;
+            }>;
+            await Promise.all(
+              calls.map(call => {
+                const handler = state.toolHandlers.get(call.toolName);
+                if (handler == null) {
+                  throw new Error(
+                    `Missing host tool handler for '${call.toolName}'.`,
+                  );
+                }
+                const handlerArgs: Parameters<ToolHandler> = [
+                  call.input,
+                  {
+                    requestId: call.toolCallId,
+                    _meta: {
+                      'claudecode/toolUseId': call.toolCallId,
+                    },
+                  },
+                ];
+                return handler(...handlerArgs);
+              }),
+            );
+            continue;
+          }
+          yield message;
+        }
+      })();
+    },
+  };
+});
 
 vi.mock('@modelcontextprotocol/sdk/server/mcp.js', () => ({
   McpServer: class {
@@ -263,94 +270,6 @@ describe('Claude Code bridge configuration', () => {
     vi.resetModules();
   });
 
-  test('issue 25560: a bare weather call executes the host tool', async () => {
-    state.start.tools = [
-      {
-        name: 'weather',
-        inputSchema: {
-          type: 'object',
-          properties: { city: { type: 'string' } },
-          required: ['city'],
-        },
-      },
-    ];
-    const toolCallId = 'toolu_01L9WiFvMvQnn3Nf3FKsKaRm';
-    const output = { city: 'Paris', celsius: 20 };
-    const hostResults = vi.fn(async () => {
-      // An alias alone must not leave the handler waiting for an unrequested
-      // host result. This is the host's real prerequisite for executing a tool.
-      expect(state.emitted).toContainEqual(
-        expect.objectContaining({
-          type: 'tool-call',
-          toolCallId,
-          toolName: 'weather',
-          providerExecuted: false,
-        }),
-      );
-      return { output };
-    });
-    state.requestToolResult = hostResults;
-    state.createQuery = args =>
-      (async function* () {
-        let handled = false;
-        for (const message of bareWeatherMessages) {
-          if (message.type === 'user' && handled) continue;
-          yield message;
-          if (message.type !== 'assistant') continue;
-          // Mirror the SDK's documented single-hop lookup, using its actual
-          // live tool_use and tool_result messages rather than inventing them.
-          const aliases = args.options.toolAliases as
-            | Record<string, string>
-            | undefined;
-          const resolvedName = aliases?.weather ?? 'weather';
-          if (resolvedName === 'mcp__harness-tools__weather') {
-            await state.toolHandlers.get('weather')!(
-              { city: 'Paris' },
-              {
-                requestId: toolCallId,
-                _meta: { 'claudecode/toolUseId': toolCallId },
-              },
-            );
-            handled = true;
-          }
-        }
-        yield { type: 'result', subtype: 'success', result: '20°C' };
-      })();
-
-    await import('./index');
-
-    expect(
-      hostResults,
-      'Bare weather call must execute the host tool without a failed provider turn',
-    ).toHaveBeenCalledExactlyOnceWith(toolCallId);
-    expect(state.emitted).toContainEqual(
-      expect.objectContaining({
-        type: 'tool-result',
-        toolCallId,
-        toolName: 'weather',
-        result: output,
-        isError: false,
-      }),
-    );
-    expect(
-      state.emitted.filter(
-        event =>
-          event.type === 'tool-result' &&
-          event.toolCallId === toolCallId &&
-          event.isError === true,
-      ),
-    ).toEqual([]);
-    expect(state.emitted).toContainEqual({
-      type: 'tool-input-start',
-      id: toolCallId,
-      toolName: 'weather',
-      providerExecuted: false,
-    });
-    expect(
-      state.emitted.filter(event => event.type === 'tool-call'),
-    ).toHaveLength(1);
-  });
-
   test.each([
     { nativeName: 'weather', handlerFirst: false },
     { nativeName: 'weather', handlerFirst: true },
@@ -374,6 +293,18 @@ describe('Claude Code bridge configuration', () => {
         });
         return { output };
       });
+      const streamStartMessage = {
+        type: 'stream_event',
+        event: {
+          type: 'content_block_start',
+          index: 0,
+          content_block: {
+            type: 'tool_use',
+            id: 'weather-call',
+            name: nativeName,
+          },
+        },
+      };
       const assistantMessage = {
         type: 'assistant',
         message: {
@@ -384,12 +315,18 @@ describe('Claude Code bridge configuration', () => {
       };
       state.createQuery = () =>
         (async function* () {
-          if (!handlerFirst) yield assistantMessage;
+          if (!handlerFirst) {
+            yield streamStartMessage;
+            yield assistantMessage;
+          }
           await state.toolHandlers.get('weather')!(input, {
             requestId: 'weather-call',
             _meta: { 'claudecode/toolUseId': 'weather-call' },
           });
-          if (handlerFirst) yield assistantMessage;
+          if (handlerFirst) {
+            yield streamStartMessage;
+            yield assistantMessage;
+          }
           yield {
             type: 'user',
             message: {
@@ -410,6 +347,12 @@ describe('Claude Code bridge configuration', () => {
       expect(state.requestToolResult).toHaveBeenCalledExactlyOnceWith(
         'weather-call',
       );
+      expect(state.emitted).toContainEqual({
+        type: 'tool-input-start',
+        id: 'weather-call',
+        toolName: 'weather',
+        providerExecuted: false,
+      });
       expect(
         state.emitted.filter(event => event.type === 'tool-call'),
       ).toHaveLength(1);
@@ -429,6 +372,7 @@ describe('Claude Code bridge configuration', () => {
 
   const reservedToolNames = [
     ...BUILTIN_TOOL_NAMES,
+    ...Object.keys(LEGACY_TOOL_NAME_ALIASES),
     'TaskOutput',
     'ListMcpResources',
     'ReadMcpResource',
@@ -466,7 +410,14 @@ describe('Claude Code bridge configuration', () => {
     expect(state.queryArgs[0]?.options).not.toHaveProperty('toolAliases');
   });
 
-  test.each(['EnterPlanMode', 'LSP', 'CronCreate', 'ReadMcpResourceTool'])(
+  test.each([
+    'EnterPlanMode',
+    'LSP',
+    'CronCreate',
+    'ReadMcpResourceTool',
+    'Task',
+    'KillShell',
+  ])(
     'preserves native %s calls alongside a same-named host tool',
     async toolName => {
       state.start.tools = [{ name: toolName, inputSchema: { type: 'object' } }];

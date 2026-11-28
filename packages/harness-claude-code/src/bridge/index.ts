@@ -737,7 +737,8 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
   const streamEventState = createClaudeStreamEventState();
 
   const reservedToolNames = new Set([
-    ...claudeAgentSdk.BUILTIN_TOOL_NAMES,
+    ...(claudeAgentSdk.BUILTIN_TOOL_NAMES ?? []),
+    ...Object.keys(claudeAgentSdk.LEGACY_TOOL_NAME_ALIASES ?? {}),
     ...Object.keys(NATIVE_TOOL_KINDS),
     ...Object.keys(NATIVE_TO_COMMON),
     ...Object.values(PUBLIC_TO_NATIVE),
