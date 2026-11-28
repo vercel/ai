@@ -43,6 +43,7 @@ export interface DeepgramProvider extends ProviderV4 {
   /**
    * Creates a realtime model for Deepgram's Voice Agent. The model ID is
    * `voice-agent`; the LLM, voice, and listen model are session settings.
+   * A model serves one connection at a time: create one per WebSocket.
    */
   experimental_realtime: {
     (modelId: DeepgramRealtimeModelId): DeepgramRealtimeModel;

@@ -699,6 +699,7 @@ import { deepgram } from '@ai-sdk/deepgram';
 import type { Experimental_RealtimeClientEvent as RealtimeClientEvent } from 'ai';
 import { WebSocket } from 'ws';
 
+// One model and one parser for this connection.
 const model = deepgram.experimental_realtime('voice-agent');
 const { url, headers, protocols } = await model.getServerWebSocketConfig();
 const socket = new WebSocket(url, protocols, { headers });
@@ -729,9 +730,18 @@ socket.on('message', (data, isBinary) => {
 });
 ```
 
-The parser keeps track of the agent's current turn. Create one parser per
-connection with `createServerEventParser()` and give it the frames in the
-order they arrive. The returned headers contain your API key, so keep the
+A model serves one connection at a time and keeps that connection's session
+state: whether the initial settings were sent, and the IDs of the agent's
+function calls. For each WebSocket, create a model with
+`deepgram.experimental_realtime('voice-agent')` and a parser with
+`createServerEventParser()`, and do not share a model between concurrent
+connections: a separate parser does not isolate them. On a shared model, the
+second connection's first `session-update` is handled as a live update, so it
+throws an error for any setting other than `voice` or `instructions`, and
+opening a connection resets the function-call state of the one before it.
+
+The parser keeps track of the agent's current turn, so give it the frames in
+the order they arrive. The returned headers contain your API key, so keep the
 connection settings on your server. A complete Node.js example is in
 [`basic.ts`](https://github.com/vercel/ai/blob/main/examples/ai-functions/src/realtime/deepgram/basic.ts).
 

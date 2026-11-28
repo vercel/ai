@@ -65,6 +65,10 @@ type DeepgramFunctionCall = {
  * Realtime model for Deepgram's Voice Agent API: one WebSocket that carries
  * audio in and audio out, with Deepgram running speech-to-text, an LLM, and
  * text-to-speech in between.
+ *
+ * An instance serves one connection at a time and keeps its session state, so
+ * create one per WebSocket; a separate server event parser does not isolate
+ * two connections on one instance.
  */
 export class DeepgramRealtimeModel implements RealtimeModelV4 {
   readonly specificationVersion = 'v4' as const;
