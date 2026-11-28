@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { BUILTIN_TOOL_NAMES } from '@anthropic-ai/claude-agent-sdk';
 import type { z } from 'zod/v4';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -64,7 +65,10 @@ const state = vi.hoisted(() => ({
     | undefined,
 }));
 
-vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
+vi.mock('@anthropic-ai/claude-agent-sdk', async importOriginal => ({
+  BUILTIN_TOOL_NAMES: (
+    await importOriginal<{ BUILTIN_TOOL_NAMES: readonly string[] }>()
+  ).BUILTIN_TOOL_NAMES,
   query: (args: QueryArgs) => {
     state.queryArgs.push(args);
     if (state.createQuery) return state.createQuery(args);
@@ -424,33 +428,10 @@ describe('Claude Code bridge configuration', () => {
   );
 
   const reservedToolNames = [
-    'Read',
-    'Write',
-    'Edit',
-    'Bash',
-    'Glob',
-    'Grep',
-    'WebSearch',
-    'WebFetch',
-    'NotebookEdit',
-    'TodoWrite',
-    'Agent',
-    'TaskCreate',
-    'TaskGet',
-    'TaskUpdate',
-    'TaskList',
-    'TaskStop',
+    ...BUILTIN_TOOL_NAMES,
     'TaskOutput',
-    'Monitor',
-    'ListAgents',
     'ListMcpResources',
     'ReadMcpResource',
-    'ExitPlanMode',
-    'EnterWorktree',
-    'ExitWorktree',
-    'AskUserQuestion',
-    'Skill',
-    'ToolSearch',
     'StructuredOutput',
     'mcp__external__weather',
     'mcp__harness-tools__nested',
@@ -484,6 +465,93 @@ describe('Claude Code bridge configuration', () => {
 
     expect(state.queryArgs[0]?.options).not.toHaveProperty('toolAliases');
   });
+
+  test.each(['EnterPlanMode', 'LSP', 'CronCreate', 'ReadMcpResourceTool'])(
+    'preserves native %s calls alongside a same-named host tool',
+    async toolName => {
+      state.start.tools = [{ name: toolName, inputSchema: { type: 'object' } }];
+      state.requestToolResult = vi.fn(async () => ({ output: 'host result' }));
+      state.messages = [
+        {
+          type: 'stream_event',
+          event: {
+            type: 'content_block_start',
+            index: 0,
+            content_block: {
+              type: 'tool_use',
+              id: 'native-call',
+              name: toolName,
+            },
+          },
+        },
+        {
+          type: 'assistant',
+          message: {
+            content: [
+              {
+                type: 'tool_use',
+                id: 'native-call',
+                name: toolName,
+                input: {},
+              },
+            ],
+          },
+        },
+        {
+          type: 'assistant',
+          message: {
+            content: [
+              {
+                type: 'tool_use',
+                id: 'host-call',
+                name: `mcp__harness-tools__${toolName}`,
+                input: {},
+              },
+            ],
+          },
+        },
+        {
+          type: 'invoke-host-tools',
+          calls: [{ toolName, toolCallId: 'host-call', input: {} }],
+        },
+      ];
+
+      await import('./index');
+
+      expect(state.queryArgs[0]?.options).not.toHaveProperty('toolAliases');
+      expect(state.emitted).toContainEqual({
+        type: 'tool-input-start',
+        id: 'native-call',
+        toolName,
+        providerExecuted: true,
+      });
+      expect(state.emitted).toContainEqual({
+        type: 'tool-call',
+        toolCallId: 'native-call',
+        toolName,
+        nativeName: toolName,
+        input: '{}',
+        providerExecuted: true,
+      });
+      expect(state.emitted).toContainEqual({
+        type: 'tool-call',
+        toolCallId: 'host-call',
+        toolName,
+        input: '{}',
+        providerExecuted: false,
+      });
+      expect(state.requestToolResult).toHaveBeenCalledExactlyOnceWith(
+        'host-call',
+      );
+      expect(state.emitted).toContainEqual({
+        type: 'tool-result',
+        toolCallId: 'host-call',
+        toolName,
+        result: 'host result',
+        isError: false,
+      });
+    },
+  );
 
   test.each([
     { permissionMode: 'allow-reads', autoMode: false },
