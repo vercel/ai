@@ -26,20 +26,25 @@ function normalizeUrl(url: string): string | undefined {
 
 /**
  * Finds http(s) URLs in text. Punctuation at the end of a match, as in
- * "see https://example.com/docs.", is also tried without it.
+ * "see https://example.com/docs.", is also tried without it, one character
+ * at a time, so a closing parenthesis that belongs to the URL is kept.
+ * Ideographic and full-width punctuation such as "。", "，" and "）" ends a
+ * match, since Chinese and Japanese text has no space after it.
  */
 function extractUrls(text: string): string[] {
   const urls: string[] = [];
 
-  for (const [match] of text.matchAll(/https?:\/\/[^\s<>"'`]+/gi)) {
+  for (const [match] of text.matchAll(
+    /https?:\/\/[^\s<>"'`\u3000-\u303f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65]+/gi,
+  )) {
     urls.push(match);
 
-    let end = match.length;
-    while (end > 0 && '.,;:!?)]}'.includes(match[end - 1])) {
-      end--;
-    }
-    if (end < match.length) {
-      urls.push(match.slice(0, end));
+    for (
+      let end = match.length;
+      end > 0 && '.,;:!?)]}'.includes(match[end - 1]);
+      end--
+    ) {
+      urls.push(match.slice(0, end - 1));
     }
   }
 
