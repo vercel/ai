@@ -27,20 +27,69 @@ export function assertWriteProtectedPathEntries(
   }
 }
 
+/** A null identity means ENOENT, not an unsuccessful filesystem inspection. */
+export type WriteProtectionPathIdentities = ReadonlyMap<string, string | null>;
+
+/*
+ * realpath need not preserve the on-disk spelling on case-insensitive filesystems.
+ * Compare existing prefixes by device/inode, not by JavaScript case conversion.
+ * For missing prefixes there is no filesystem object to compare: conservatively
+ * protect ASCII case variants, and require approval for ambiguous Unicode names.
+ * This deliberately also protects case-variant creations on case-sensitive disks.
+ * Without identities (while deciding which symlink targets to scan), use that
+ * same conservative comparison rather than skipping a possibly protected tree.
+ */
 export function isInsideWriteProtectionPath({
   parent,
   candidate,
+  pathIdentities,
 }: {
   parent: string;
   candidate: string;
+  pathIdentities?: WriteProtectionPathIdentities;
 }): boolean {
-  const relative = path.posix.relative(parent, candidate);
-  return (
-    relative === '' ||
-    (relative !== '..' &&
-      !relative.startsWith('../') &&
-      !path.posix.isAbsolute(relative))
-  );
+  const parentSegments = path.posix
+    .normalize(parent)
+    .split('/')
+    .filter(Boolean);
+  const candidateSegments = path.posix
+    .normalize(candidate)
+    .split('/')
+    .filter(Boolean);
+  if (parentSegments.length > candidateSegments.length) return false;
+
+  let parentPrefix = '';
+  let candidatePrefix = '';
+  for (let index = 0; index < parentSegments.length; index++) {
+    const parentSegment = parentSegments[index]!;
+    const candidateSegment = candidateSegments[index]!;
+    parentPrefix += `/${parentSegment}`;
+    candidatePrefix += `/${candidateSegment}`;
+    if (parentSegment === candidateSegment) continue;
+
+    if (pathIdentities != null) {
+      const parentIdentity = pathIdentities.get(parentPrefix);
+      const candidateIdentity = pathIdentities.get(candidatePrefix);
+      // Missing inspection records must never turn into an automatic approval.
+      if (parentIdentity === undefined || candidateIdentity === undefined)
+        return true;
+      if (parentIdentity !== null || candidateIdentity !== null) {
+        if (parentIdentity !== candidateIdentity) return false;
+        continue;
+      }
+    }
+
+    // Unicode folding/normalization rules vary by filesystem. Do not guess them
+    // for names that do not exist yet. Only distinct ASCII names prove a mismatch.
+    if (
+      /^[\x00-\x7f]*$/.test(parentSegment) &&
+      /^[\x00-\x7f]*$/.test(candidateSegment) &&
+      parentSegment.toLowerCase() !== candidateSegment.toLowerCase()
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /*
@@ -53,10 +102,12 @@ export function matchesWriteProtectedPath({
   targets,
   protectedPaths,
   anyProtectedPathExists,
+  pathIdentities,
 }: {
   targets: ReadonlyArray<{ path: string; isMultiLinkFile: boolean }>;
   protectedPaths: ReadonlyArray<string>;
   anyProtectedPathExists: boolean;
+  pathIdentities: WriteProtectionPathIdentities;
 }): boolean {
   return targets.some(
     target =>
@@ -65,10 +116,12 @@ export function matchesWriteProtectedPath({
           isInsideWriteProtectionPath({
             parent: protectedPath,
             candidate: target.path,
+            pathIdentities,
           }) ||
           isInsideWriteProtectionPath({
             parent: target.path,
             candidate: protectedPath,
+            pathIdentities,
           }),
       ) ||
       (anyProtectedPathExists && target.isMultiLinkFile),
