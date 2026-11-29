@@ -583,6 +583,9 @@ describe('createWebFetchTool', () => {
         ['https://example.com/docs', '请总结 https://example.com/docs。'],
         ['https://example.com/docs', '请看 https://example.com/docs，然后回答'],
         ['https://example.com/docs', '（https://example.com/docs）'],
+        ['https://example.com/佐々木', 'See https://example.com/佐々木'],
+        ['https://example.com/佐々木', '请看 https://example.com/佐々木。'],
+        ['https://例え.テスト/', '見て https://例え。テスト/'],
       ]) {
         expect(await check(url, text)).toMatchObject({ type: 'document' });
       }

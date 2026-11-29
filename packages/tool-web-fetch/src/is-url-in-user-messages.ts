@@ -25,26 +25,36 @@ function normalizeUrl(url: string): string | undefined {
 }
 
 /**
- * Finds http(s) URLs in text. Punctuation at the end of a match, as in
- * "see https://example.com/docs.", is also tried without it, one character
- * at a time, so a closing parenthesis that belongs to the URL is kept.
- * Ideographic and full-width punctuation such as "。", "，" and "）" ends a
- * match, since Chinese and Japanese text has no space after it.
+ * Ideographic and full-width punctuation such as "。", "，" and "）". Chinese
+ * and Japanese text has no space after it, so it can directly follow a URL.
+ */
+const CJK_PUNCTUATION =
+  /[\u3000-\u303f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65]/g;
+
+/**
+ * Finds http(s) URLs in text. Each match is also tried cut before every
+ * ideographic or full-width punctuation mark, since the URL may end there, or
+ * may contain one, as in "https://ja.wikipedia.org/wiki/佐々木". Punctuation
+ * at the end, as in "see https://example.com/docs.", is also tried without
+ * it, one character at a time, so a closing parenthesis that belongs to the
+ * URL is kept.
  */
 function extractUrls(text: string): string[] {
   const urls: string[] = [];
 
-  for (const [match] of text.matchAll(
-    /https?:\/\/[^\s<>"'`\u3000-\u303f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65]+/gi,
-  )) {
-    urls.push(match);
+  for (const [match] of text.matchAll(/https?:\/\/[^\s<>"'`]+/gi)) {
+    const ends = [match.length];
+    for (const { index } of match.matchAll(CJK_PUNCTUATION)) {
+      ends.push(index);
+    }
 
-    for (
-      let end = match.length;
-      end > 0 && '.,;:!?)]}'.includes(match[end - 1]);
-      end--
-    ) {
-      urls.push(match.slice(0, end - 1));
+    for (const end of ends) {
+      const url = match.slice(0, end);
+      urls.push(url);
+
+      for (let i = url.length; i > 0 && '.,;:!?)]}'.includes(url[i - 1]); i--) {
+        urls.push(url.slice(0, i - 1));
+      }
     }
   }
 
