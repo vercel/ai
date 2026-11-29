@@ -44,6 +44,27 @@ describe('doGenerate', () => {
       expect(await server.calls[0].requestBodyMultipart).toMatchObject({});
     });
 
+    it.each([
+      ['a base64 string', () => audioData.toString('base64')],
+      ['a Uint8Array', () => new Uint8Array(audioData)],
+    ])('should upload %s as the binary audio', async (_label, audio) => {
+      let requestBody: unknown;
+      const provider = createDeepgram({
+        apiKey: 'test-api-key',
+        fetch: async (input, init) => {
+          requestBody = init?.body;
+          return fetch(input, init);
+        },
+      });
+
+      await provider.transcription('nova-3').doGenerate({
+        audio: audio(),
+        mediaType: 'audio/mpeg',
+      });
+
+      expect(requestBody).toStrictEqual(new Uint8Array(audioData));
+    });
+
     it('should pass headers', async () => {
       const provider = createDeepgram({
         apiKey: 'test-api-key',
