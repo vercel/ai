@@ -1000,4 +1000,36 @@ console.log(text);`,
     websiteUrl: 'https://keenable.ai',
     npmUrl: 'https://www.npmjs.com/package/@keenable/ai-sdk',
   },
+  {
+    slug: 'paystage-preflight',
+    name: 'PayStage',
+    description:
+      'Payment-safety preflight for x402 and agent payments, exposed as AI SDK tools. Before your agent signs, it checks the payee against a drainer and sanctions list, enforces spend caps and velocity, and returns a verdict with the rules that fired — do_not_pay, review or pay.',
+    packageName: '@paystage/ai-sdk',
+    tags: ['payments', 'x402', 'security', 'agent-payments'],
+    installCommand: {
+      pnpm: 'pnpm add @paystage/ai-sdk ai zod',
+      npm: 'npm install @paystage/ai-sdk ai zod',
+      yarn: 'yarn add @paystage/ai-sdk ai zod',
+      bun: 'bun add @paystage/ai-sdk ai zod',
+    },
+    codeExample: `import { generateText, gateway } from 'ai';
+import { paystageTools } from '@paystage/ai-sdk';
+
+const policy = {
+  version: 1,
+  max_amount: { value: '0.05', asset: 'USDC', decimals: 6 },
+  allowed_networks: ['eip155:8453'],
+  unknown_payee: 'deny',
+};
+
+const { text } = await generateText({
+  model: gateway('openai/gpt-5-mini'),
+  tools: { ...paystageTools({ policy }), ...yourPaymentTools },
+  prompt: 'Buy the weather data, but not above 2 cents.',
+});`,
+    docsUrl: 'https://paystage.xyz/ai-sdk',
+    npmUrl: 'https://www.npmjs.com/package/@paystage/ai-sdk',
+    websiteUrl: 'https://paystage.xyz',
+  },
 ];
