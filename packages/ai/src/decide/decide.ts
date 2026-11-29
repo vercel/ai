@@ -198,6 +198,7 @@ export async function decide<
 
         const inputTokens = result.usage?.inputTokens;
         const outputTokens = result.usage?.outputTokens;
+        const inputTokenDetails = result.usage?.inputTokenDetails;
         const decisionResult: DecisionResult<QUESTIONS> = {
           answers: result.answers as DecisionResult<QUESTIONS>['answers'],
           usage: {
@@ -207,6 +208,7 @@ export async function decide<
               inputTokens != null && outputTokens != null
                 ? inputTokens + outputTokens
                 : undefined,
+            ...(inputTokenDetails !== undefined && { inputTokenDetails }),
           },
           warnings: result.warnings,
           rounding: result.rounding,

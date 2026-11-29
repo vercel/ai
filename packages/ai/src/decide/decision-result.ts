@@ -32,6 +32,11 @@ export type DecisionResult<QUESTIONS extends Record<string, DecisionQuestion>> =
       inputTokens: number | undefined;
       outputTokens: number | undefined;
       totalTokens: number | undefined;
+      inputTokenDetails?: {
+        noCache?: number;
+        cacheRead?: number;
+        cacheWrite?: number;
+      };
     };
     readonly warnings: DecisionModelV4Result['warnings'];
     readonly rounding: DecisionModelV4Result['rounding'];
