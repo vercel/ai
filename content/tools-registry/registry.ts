@@ -1046,7 +1046,7 @@ console.log(text);`,
       yarn: 'yarn add dealport',
       bun: 'bun add dealport',
     },
-    codeExample: `import { generateText, isStepCount, jsonSchema } from 'ai';
+    codeExample: `import { generateText, isStepCount, jsonSchema, type JSONSchema7 } from 'ai';
 import { vercelAiTools } from 'dealport/tools';
 
 const { text } = await generateText({
@@ -1054,7 +1054,7 @@ const { text } = await generateText({
   prompt:
     'Count independent commercial HVAC contractors (NAICS 238220) in Ohio with at least 15 employees and summarize 3 sample companies.',
   tools: vercelAiTools({
-    jsonSchema: schema => jsonSchema(schema),
+    jsonSchema: schema => jsonSchema(schema as JSONSchema7),
     includePaid: false,
   }),
   stopWhen: isStepCount(3),
