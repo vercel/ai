@@ -587,6 +587,17 @@ describe('Deepgram Flux streaming transcription', () => {
     await result.stream.cancel();
   });
 
+  it('omits mip_opt_out on /v2/listen when mipOptOut is null', async () => {
+    const result = await model().doStream!({
+      audio: audio(),
+      inputAudioFormat,
+      providerOptions: { deepgram: { mipOptOut: null } },
+    });
+    const socket = MockWebSocket.instances[0];
+    expect(new URL(socket.url).searchParams.has('mip_opt_out')).toBe(false);
+    await result.stream.cancel();
+  });
+
   it('rejects unsupported input formats', async () => {
     await expect(
       model().doStream!({
