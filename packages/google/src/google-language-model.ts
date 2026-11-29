@@ -439,6 +439,9 @@ export class GoogleLanguageModel implements LanguageModelV4 {
         tools: googleTools,
         toolConfig,
         cachedContent: googleOptions?.cachedContent,
+        ...(googleOptions?.cacheControl != null && {
+          cacheControl: googleOptions.cacheControl,
+        }),
         labels: googleOptions?.labels,
         serviceTier: bodyServiceTier,
         ...(googleOptions?.continuationToken != null && {
@@ -674,7 +677,7 @@ export class GoogleLanguageModel implements LanguageModelV4 {
         });
       } else if ('toolResponse' in part && part.toolResponse) {
         const responseToolCallId =
-          lastServerToolCallId || part.toolResponse.id || config.generateId();
+          part.toolResponse.id || lastServerToolCallId || config.generateId();
         content.push({
           type: 'tool-result',
           toolCallId: responseToolCallId,
@@ -1329,8 +1332,8 @@ export class GoogleLanguageModel implements LanguageModelV4 {
                   });
                 } else if ('toolResponse' in part && part.toolResponse) {
                   const responseToolCallId =
-                    lastServerToolCallId ||
                     part.toolResponse.id ||
+                    lastServerToolCallId ||
                     generateId();
                   const serverMeta = wrapProviderMetadata({
                     ...(part.thoughtSignature
