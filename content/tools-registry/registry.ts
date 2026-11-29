@@ -1032,4 +1032,66 @@ console.log(text);`,
     websiteUrl: 'https://upstash.com',
     npmUrl: 'https://www.npmjs.com/package/@upstash/agentkit-ai-sdk',
   },
+  {
+    slug: 'feraterra',
+    name: 'FeraTerra',
+    description:
+      'CLOB perpetuals, spot, basis spreads, stateless order preview, and cryptographic ledger-tip verification on Base. Simulate fills, fees, and Eigen-SPAN margin with accountId: 0 and no API keys, or connect via MCP (npx -y feraterra-mcp and https://mcp.feraterra.app/mcp).',
+    packageName: 'feraterra-mcp',
+    tags: ['defi', 'crypto', 'trading', 'mcp'],
+    installCommand: {
+      pnpm: 'pnpm add feraterra-mcp ai',
+      npm: 'npm install feraterra-mcp ai',
+      yarn: 'yarn add feraterra-mcp ai',
+      bun: 'bun add feraterra-mcp ai',
+    },
+    codeExample: `import { generateText, isStepCount, jsonSchema, tool } from 'ai';
+import { FeraTerraClient } from 'feraterra-mcp';
+
+const client = new FeraTerraClient({
+  baseUrl: 'https://testnet.feraterra.app',
+});
+
+const previewOrder = tool({
+  description:
+    'Stateless zero-key CLOB order fill, fee, and margin simulation on FeraTerra.',
+  inputSchema: jsonSchema<{
+    symbol: string;
+    side: 'buy' | 'sell';
+    priceUsd: string;
+    amountBase: string;
+  }>({
+    type: 'object',
+    properties: {
+      symbol: { type: 'string' },
+      side: { type: 'string', enum: ['buy', 'sell'] },
+      priceUsd: { type: 'string' },
+      amountBase: { type: 'string' },
+    },
+    required: ['symbol', 'side', 'priceUsd', 'amountBase'],
+  }),
+  execute: ({ symbol, side, priceUsd, amountBase }) =>
+    client.previewOrder({
+      accountId: 0,
+      symbol,
+      side,
+      priceUsd,
+      amountBase,
+      tif: 'post_only',
+    }),
+});
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  tools: { previewOrder },
+  stopWhen: isStepCount(5),
+  prompt:
+    'Simulate a post-only buy of 0.1 BTC-USD-PERP at $70,000 and report fees and margin.',
+});
+
+console.log(text);`,
+    docsUrl: 'https://feraterra.app/docs',
+    websiteUrl: 'https://feraterra.app',
+    npmUrl: 'https://www.npmjs.com/package/feraterra-mcp',
+  },
 ];
