@@ -1,6 +1,9 @@
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import { convertToLanguageModelV4FilePart } from './file-part-data';
+import {
+  convertToLanguageModelV4FilePart,
+  readFilePartData,
+} from './file-part-data';
 
 describe('convertToLanguageModelV4FilePart', () => {
   describe('legacy bare shapes', () => {
@@ -252,6 +255,45 @@ describe('convertToLanguageModelV4FilePart', () => {
       expect(
         convertToLanguageModelV4FilePart({ type: 'reference', reference }),
       ).toEqual(convertToLanguageModelV4FilePart(reference));
+    });
+  });
+
+  describe('readFilePartData', () => {
+    it('decodes base64 strings and data URLs to Uint8Array', () => {
+      expect(readFilePartData('aGVsbG8=')).toEqual({
+        data: { type: 'data', data: new TextEncoder().encode('hello') },
+        mediaType: undefined,
+      });
+
+      expect(readFilePartData('data:text/plain;base64,aGVsbG8=')).toEqual({
+        data: { type: 'data', data: new TextEncoder().encode('hello') },
+        mediaType: 'text/plain',
+      });
+    });
+
+    it('parses URL strings and URL objects into { type: "url", url }', () => {
+      const result = readFilePartData('https://example.com/file.pdf');
+      expect(result.data).toEqual({
+        type: 'url',
+        url: new URL('https://example.com/file.pdf'),
+      });
+      expect(result.mediaType).toBeUndefined();
+    });
+
+    it('preserves tagged text and reference payloads', () => {
+      expect(readFilePartData({ type: 'text', text: 'notes' })).toEqual({
+        data: { type: 'text', text: 'notes' },
+        mediaType: undefined,
+      });
+      expect(
+        readFilePartData({
+          type: 'reference',
+          reference: { openai: 'file-1' },
+        }),
+      ).toEqual({
+        data: { type: 'reference', reference: { openai: 'file-1' } },
+        mediaType: undefined,
+      });
     });
   });
 });
