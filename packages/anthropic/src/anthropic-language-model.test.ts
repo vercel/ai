@@ -4152,6 +4152,95 @@ describe('AnthropicLanguageModel', () => {
       `);
     });
 
+    it('should resolve citation document_index when preceded by an inline text document with non-plain mediaType', async () => {
+      const mockProvider = createAnthropic({
+        apiKey: 'test-api-key',
+        generateId: () => 'test-citation-id',
+      });
+      const modelWithMockId = mockProvider('claude-sonnet-4-5');
+
+      server.urls['https://api.anthropic.com/v1/messages'].response = {
+        type: 'json-value',
+        body: {
+          id: 'msg_017TfcQ4AgGxKyBduUpqYPZn',
+          type: 'message',
+          role: 'assistant',
+          content: [
+            {
+              type: 'text',
+              text: 'According to the report.',
+              citations: [
+                {
+                  type: 'page_location',
+                  cited_text: 'Quarterly revenue grew.',
+                  document_index: 1,
+                  document_title: 'report.pdf',
+                  start_page_number: 1,
+                  end_page_number: 2,
+                },
+              ],
+            },
+          ],
+          model: 'claude-sonnet-4-5',
+          stop_reason: 'end_turn',
+          stop_sequence: null,
+          usage: { input_tokens: 10, output_tokens: 20 },
+        },
+      };
+
+      const result = await modelWithMockId.doGenerate({
+        prompt: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'file',
+                data: {
+                  type: 'text' as const,
+                  text: '# Notes\nThe meeting is on Tuesday.',
+                },
+                mediaType: 'text/markdown',
+                filename: 'notes.md',
+                providerOptions: {
+                  anthropic: {
+                    citations: { enabled: true },
+                  },
+                },
+              },
+              {
+                type: 'file',
+                data: {
+                  type: 'data' as const,
+                  data: 'JVBERi0xLjQK',
+                },
+                mediaType: 'application/pdf',
+                filename: 'report.pdf',
+                providerOptions: {
+                  anthropic: {
+                    citations: { enabled: true },
+                  },
+                },
+              },
+              {
+                type: 'text',
+                text: 'Summarize report.pdf with citations.',
+              },
+            ],
+          },
+        ],
+      });
+
+      const sources = result.content.filter(part => part.type === 'source');
+      expect(sources).toHaveLength(1);
+      expect(sources[0]).toMatchObject({
+        type: 'source',
+        sourceType: 'document',
+        filename: 'report.pdf',
+        mediaType: 'application/pdf',
+        title: 'report.pdf',
+      });
+    });
+
     describe('function tool', () => {
       it('should extract tool calls', async () => {
         server.urls['https://api.anthropic.com/v1/messages'].response = {
