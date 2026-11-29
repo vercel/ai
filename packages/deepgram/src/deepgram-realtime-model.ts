@@ -561,6 +561,7 @@ async function buildDeepgramSettings(
 
   return {
     type: 'Settings',
+    ...(options?.mipOptOut != null && { mip_opt_out: options.mipOptOut }),
     audio: {
       input: mapAudioFormat(config.inputAudioFormat, 'inputAudioFormat'),
       output: {

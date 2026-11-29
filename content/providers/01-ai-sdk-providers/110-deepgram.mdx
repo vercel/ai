@@ -851,6 +851,15 @@ The following `providerOptions.deepgram` options are available:
   (default `0.7`). Higher values wait longer before treating a pause as the
   end of the user's turn.
 
+- **mipOptOut** _boolean_
+
+  Opts the session out of the Deepgram Model Improvement Program. Sent as
+  `mip_opt_out` on the agent's `Settings` message; omitted when unset. It
+  applies to the whole session and cannot be changed by a later
+  `session-update`. Deepgram rejects sessions that opt out while thinking with
+  an LLM that requires the program; see Deepgram's
+  [supported LLMs](https://developers.deepgram.com/docs/voice-agent-llm-models).
+
 Deepgram accepts the session configuration once per connection. Later
 `session-update` events can change the `voice` or add to the `instructions`
 (Deepgram appends the text to the current prompt), one of them per event.

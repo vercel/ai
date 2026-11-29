@@ -344,6 +344,33 @@ describe('DeepgramRealtimeModel', () => {
       });
     });
 
+    it.each([true, false])(
+      'sends mipOptOut: %s as mip_opt_out on Settings',
+      async mipOptOut => {
+        const model = createModel();
+
+        const settings = await model.buildSessionConfig({
+          providerOptions: { deepgram: { mipOptOut } },
+        });
+
+        expect(settings).toMatchObject({
+          type: 'Settings',
+          mip_opt_out: mipOptOut,
+        });
+        expect(settings.agent).not.toHaveProperty('mip_opt_out');
+      },
+    );
+
+    it('leaves mip_opt_out out of Settings when mipOptOut is unset', async () => {
+      const model = createModel();
+
+      expect(
+        await model.buildSessionConfig({
+          providerOptions: { deepgram: { greeting: 'Hello!' } },
+        }),
+      ).not.toHaveProperty('mip_opt_out');
+    });
+
     it('selects Aura voices without the Flux version', async () => {
       const model = createModel();
 
@@ -506,6 +533,25 @@ describe('DeepgramRealtimeModel', () => {
           config: { voice: 'flux-kit-en', instructions: 'Be terse.' },
         }),
       ).toThrow('live update of voice and instructions in one event');
+    });
+
+    it('sends mipOptOut with the first Settings and rejects it as a live update', async () => {
+      const model = createModel();
+
+      expect(
+        await model.serializeClientEvent({
+          type: 'session-update',
+          config: { providerOptions: { deepgram: { mipOptOut: true } } },
+        }),
+      ).toMatchObject({ type: 'Settings', mip_opt_out: true });
+      for (const mipOptOut of [true, false]) {
+        expect(() =>
+          model.serializeClientEvent({
+            type: 'session-update',
+            config: { providerOptions: { deepgram: { mipOptOut } } },
+          }),
+        ).toThrow('live update of providerOptions');
+      }
     });
 
     it('rejects a live update that disables turn detection', async () => {

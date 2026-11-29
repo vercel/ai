@@ -44,6 +44,11 @@ export const deepgramRealtimeModelOptionsSchema = lazySchema(() =>
        * of the user's turn. Defaults to 0.7.
        */
       eotThreshold: z.number().min(0.5).max(1).optional(),
+      /**
+       * Opts the session out of the Deepgram Model Improvement Program. Sent
+       * once with `Settings`; it cannot be changed during the session.
+       */
+      mipOptOut: z.boolean().optional(),
     }),
   ),
 );
