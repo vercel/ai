@@ -1,11 +1,11 @@
 ---
 title: Gnani AI
-description: Gnani AI speech models for the Vercel AI SDK. Use Prisma for speech-to-text and Timbre for text-to-speech in nine Indian languages and English.
+description: Gnani AI speech models for the Vercel AI SDK. Transcribe recordings, stream live speech, and submit long files for batch transcription with Prisma and Timbre.
 ---
 
 # Gnani AI
 
-Use `transcribe()` with **Gnani Prisma** to turn recordings into text, and `generateSpeech()` with **Gnani Timbre** to turn text into audio. Both model families support English and nine Indian languages. [Speech-to-text docs](https://docs.gnani.ai/api/STT/overview) · [Text-to-speech docs](https://docs.gnani.ai/api/TTS/tts-inference)
+**Gnani Prisma** transcribes short recordings, live audio streams, and long recordings submitted as batch jobs. **Gnani Timbre** generates complete audio files or streams speech as it is synthesized. Both model families support English and nine Indian languages. [Speech-to-text docs](https://docs.gnani.ai/api/STT/overview) · [Text-to-speech docs](https://docs.gnani.ai/api/TTS/tts-inference)
 
 ## Setup
 
@@ -15,7 +15,7 @@ Install `gnani-ai`, the Gnani AI community provider for AI SDK 7. [npm package](
 
 With Deno, run `deno add npm:gnani-ai`.
 
-Set `GNANI_API_KEY` in your server environment. The `gnani` export reads it when making a request. To pass a key explicitly, use `createGnani({ apiKey })` or `new Gnani({ apiKey })`. [Get a Gnani API key](https://app.gnani.ai)
+Set `GNANI_API_KEY` in your server environment. For browser and mobile apps, relay audio and transcripts through your backend. The `gnani` export reads it when making a request. To pass a key explicitly, use `createGnani({ apiKey })` or `new Gnani({ apiKey })`. [Get a Gnani API key](https://app.gnani.ai)
 
 The package includes AI SDK 7 and re-exports `transcribe()` and `generateSpeech()`. Existing AI SDK 7 projects can also import those functions directly from `ai`.
 
@@ -33,6 +33,64 @@ const { text } = await transcribe({
 });
 console.log(text);
 ```
+
+### Realtime transcription
+
+Both Prisma versions accept live mono PCM audio over a WebSocket. On the server, pass a stream of raw mono, signed 16-bit little-endian PCM chunks to `experimental_streamTranscribe()`. This example prints each final utterance as it arrives. The sample rate is 16 kHz and must match the audio source. [Realtime STT guide](https://docs.gnani.ai/api/STT/stt-websocket)
+
+```ts
+import { experimental_streamTranscribe, gnani } from 'gnani-ai';
+
+export async function transcribeLive(audio: ReadableStream<Uint8Array>) {
+  const result = experimental_streamTranscribe({
+    model: gnani.transcription('prisma-v3.0'),
+    audio,
+    inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+    providerOptions: { gnani: { language_code: 'indic-auto' } },
+  });
+
+  for await (const event of result.fullStream) {
+    if (event.type === 'error') throw event.error;
+    if (event.type === 'transcript-final') console.log(event.text);
+  }
+}
+```
+
+For explicit utterance boundaries, open a session with `gnani.stt.realtime.connect({ model, sampleRate, options })`, send PCM chunks with `session.sendAudio()`, and call `session.commit()` at the end of each utterance. Read transcripts from `session.events` and close the session when the caller disconnects.
+
+### Batch transcription
+
+For long local recordings, use the Node.js helper from `gnani-ai/node`. It uploads the file and returns a job ID. Start the job, wait for completion, then download the transcript for each part in recording order. Both Prisma versions support batch jobs. [Batch STT guide](https://docs.gnani.ai/api/STTBatch/Introduction)
+
+```ts
+import { gnani } from 'gnani-ai';
+import { createLocalBatchJob } from 'gnani-ai/node';
+
+const batch = gnani.stt.batch;
+const job = await createLocalBatchJob({
+  path: 'meeting.wav',
+  config: { model: 'prisma-v3.0', language_code: 'indic-auto' },
+});
+
+await batch.start(job.job_id);
+const result = await batch.wait(job.job_id, {
+  abortSignal: AbortSignal.timeout(30 * 60_000),
+});
+if (result.status !== 'COMPLETED') {
+  throw new Error(`Batch ${job.job_id} ended with ${result.status}`);
+}
+
+const { data } = await batch.files(job.job_id, { limit: 100 });
+for (const part of job.parts) {
+  const file = data.find(file => file.original_path === part.filename);
+  if (!file?.transcript_url)
+    throw new Error(`Missing transcript for ${part.filename}`);
+  const transcript = await batch.transcript(file.transcript_url);
+  console.log(part.startSeconds, transcript.full_transcript);
+}
+```
+
+For audio already available at an HTTPS URL, pass `{ config, urls: [recordingUrl] }` to `batch.create()` and use the same start and wait steps. Keep the URL readable until Gnani fetches the file. [Upload limits and local file handling](https://github.com/ANAMASGARD/gnani-ai-sdk#upload-a-local-recording-from-nodejs)
 
 ## Text-to-speech with Timbre
 
@@ -52,3 +110,24 @@ const { audio } = await generateSpeech({
 
 await writeFile('greeting.wav', audio.uint8Array);
 ```
+
+### Streaming speech
+
+Both Timbre versions can stream a single synthesis request over server-sent events (SSE). This Node.js example writes MP3 chunks as they arrive. In a server route, you can return the same stream as the response body with the `audio/mpeg` content type. [Timbre SSE guide](https://docs.gnani.ai/api/TTS/tts-sse)
+
+```ts
+import { createWriteStream } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
+import { gnani } from 'gnani-ai';
+
+const audio = await gnani.tts.stream({
+  model: 'timbre-v3.0',
+  text: 'नमस्ते, आप कैसे हैं?',
+  voice: 'Shivani',
+  language: 'hi-IN',
+  outputFormat: 'mp3',
+});
+await pipeline(audio, createWriteStream('greeting.mp3'));
+```
+
+For the AI SDK streaming interface, use `experimental_streamSpeech()` with `gnani.speech(modelId)` and consume `result.audioStream`. For a conversation with multiple turns, reuse a server-side WebSocket from `await gnani.tts.realtime.connect()`. Call `session.synthesize()` for each utterance, consume its audio to completion before sending the next, and call `session.close()` when finished. [Timbre WebSocket guide](https://docs.gnani.ai/api/TTS/tts-websocket)
