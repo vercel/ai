@@ -79,6 +79,43 @@ describe('AnthropicLanguageModel', () => {
     );
   });
 
+  it('keeps a later system message in messages with midConversationSystemMessages', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+    await model.doGenerate({
+      prompt: [
+        ...TEST_PROMPT,
+        {
+          role: 'system',
+          content: 'Be concise.',
+          providerOptions: {
+            anthropic: { cacheControl: { type: 'ephemeral' } },
+          },
+        },
+      ],
+      providerOptions: { anthropic: { midConversationSystemMessages: true } },
+    });
+
+    const body = await server.calls[0].requestBodyJson;
+    expect(body).not.toHaveProperty('system');
+    expect(body).not.toHaveProperty('midConversationSystemMessages');
+    expect(body.messages).toEqual([
+      { role: 'user', content: [{ type: 'text', text: 'Hello' }] },
+      {
+        role: 'system',
+        content: [
+          {
+            type: 'text',
+            text: 'Be concise.',
+            cache_control: { type: 'ephemeral' },
+          },
+        ],
+      },
+    ]);
+    expect(server.calls[0].requestHeaders['anthropic-beta']).toContain(
+      'mid-conversation-system-2026-04-07',
+    );
+  });
+
   describe('initial per-message effort', () => {
     it.each([
       { method: 'generate', requestEffort: undefined },
@@ -14115,7 +14152,7 @@ describe('getModelCapabilities', () => {
         "rejectsForcedToolUse": false,
         "rejectsSamplingParameters": true,
         "rejectsThinkingDisabled": true,
-        "rejectsThinkingDisabledAboveHighEffort": false,
+        "rejectsThinkingDisabledAboveHighEffort": true,
         "supportsAdaptiveThinking": true,
         "supportsBetweenToolsThinking": false,
         "supportsStructuredOutput": true,
@@ -14133,7 +14170,7 @@ describe('getModelCapabilities', () => {
         "rejectsForcedToolUse": true,
         "rejectsSamplingParameters": true,
         "rejectsThinkingDisabled": true,
-        "rejectsThinkingDisabledAboveHighEffort": false,
+        "rejectsThinkingDisabledAboveHighEffort": true,
         "supportsAdaptiveThinking": true,
         "supportsBetweenToolsThinking": false,
         "supportsStructuredOutput": true,
@@ -14151,7 +14188,7 @@ describe('getModelCapabilities', () => {
         "rejectsForcedToolUse": true,
         "rejectsSamplingParameters": true,
         "rejectsThinkingDisabled": true,
-        "rejectsThinkingDisabledAboveHighEffort": false,
+        "rejectsThinkingDisabledAboveHighEffort": true,
         "supportsAdaptiveThinking": true,
         "supportsBetweenToolsThinking": false,
         "supportsStructuredOutput": true,

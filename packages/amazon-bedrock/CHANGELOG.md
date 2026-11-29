@@ -1,5 +1,89 @@
 # @ai-sdk/amazon-bedrock
 
+## 5.0.150
+
+### Patch Changes
+
+- da02251: refactor(amazon-bedrock): declare model capabilities per model ID
+- Updated dependencies [55d9909]
+  - @ai-sdk/anthropic@4.0.111
+
+## 5.0.149
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+  - @ai-sdk/openai@4.0.125
+  - @ai-sdk/anthropic@4.0.110
+
+## 5.0.148
+
+### Patch Changes
+
+- Updated dependencies [aa7cb79]
+- Updated dependencies [47c1403]
+- Updated dependencies [2c7a5a0]
+  - @ai-sdk/provider-utils@5.0.84
+  - @ai-sdk/openai@4.0.124
+  - @ai-sdk/anthropic@4.0.109
+
+## 5.0.147
+
+### Patch Changes
+
+- Updated dependencies [ad5f2ad]
+- Updated dependencies [c3ee424]
+  - @ai-sdk/anthropic@4.0.108
+  - @ai-sdk/openai@4.0.123
+
+## 5.0.146
+
+### Patch Changes
+
+- Updated dependencies [1d2c2ff]
+- Updated dependencies [2af50d0]
+  - @ai-sdk/provider-utils@5.0.83
+  - @ai-sdk/anthropic@4.0.107
+  - @ai-sdk/openai@4.0.122
+
+## 5.0.145
+
+### Patch Changes
+
+- Updated dependencies [1a7440b]
+  - @ai-sdk/openai@4.0.121
+
+## 5.0.144
+
+### Patch Changes
+
+- Updated dependencies [ed981f8]
+  - @ai-sdk/openai@4.0.120
+
+## 5.0.143
+
+### Patch Changes
+
+- Updated dependencies [5aa836f]
+- Updated dependencies [10ff0b1]
+- Updated dependencies [e878ab3]
+- Updated dependencies [d99098a]
+  - @ai-sdk/openai@4.0.119
+  - @ai-sdk/provider@4.0.39
+  - @ai-sdk/provider-utils@5.0.82
+  - @ai-sdk/anthropic@4.0.106
+
+## 5.0.142
+
+### Patch Changes
+
+- bd4d721: fix(amazon-bedrock): send `block_binding.prefix_mismatch_behavior` to Bedrock again instead of the deprecated `mismatch_behavior` alias
+- f5fc6ba: Derive known model ID suggestions from each provider's model catalog declarations so catalog updates automatically update autocomplete, while preserving existing suggestions, endpoint-specific model lists, and support for custom model IDs.
+- Updated dependencies [f5fc6ba]
+  - @ai-sdk/anthropic@4.0.105
+  - @ai-sdk/openai@4.0.118
+
 ## 5.0.141
 
 ### Patch Changes
