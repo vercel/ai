@@ -101,22 +101,26 @@ export class GmicloudImageModel implements ImageModelV4 {
       abortSignal == null
         ? timeoutSignal
         : AbortSignal.any([abortSignal, timeoutSignal]);
-    const { value: submission, responseHeaders } = await postJsonToApi({
-      url,
-      headers: requestHeaders,
-      body: {
-        model: this.modelId,
-        payload: { prompt, aspect_ratio: aspectRatio },
-      },
-      successfulResponseHandler: imageRequestResponseHandler,
-      failedResponseHandler,
-      abortSignal: signal,
-      fetch: this.config.fetch,
-    });
-
-    const requestId = submission.request_id;
-    const statusURL = `${url}/${requestId}`;
+    let submissionAccepted = false;
     try {
+      const { value: submission, responseHeaders } = await postJsonToApi({
+        url,
+        headers: requestHeaders,
+        body: {
+          model: this.modelId,
+          payload: { prompt, aspect_ratio: aspectRatio },
+        },
+        successfulResponseHandler: responseOptions => {
+          // The job may already be billable when reading the body fails.
+          submissionAccepted = true;
+          return imageRequestResponseHandler(responseOptions);
+        },
+        failedResponseHandler,
+        abortSignal: signal,
+        fetch: this.config.fetch,
+      });
+      const requestId = submission.request_id;
+      const statusURL = `${url}/${requestId}`;
       let current = submission;
       while (current.status !== 'success' || current.outcome == null) {
         if (current.status === 'failed' || current.status === 'cancelled') {
@@ -168,8 +172,11 @@ export class GmicloudImageModel implements ImageModelV4 {
         providerMetadata: { gmicloud: { images: [{ requestId }] } },
       };
     } catch (error) {
-      // Retrying doGenerate after submission would create a second billable job.
-      if (APICallError.isInstance(error) && error.isRetryable) {
+      if (
+        submissionAccepted &&
+        APICallError.isInstance(error) &&
+        error.isRetryable
+      ) {
         throw new APICallError({
           ...error,
           message: error.message,

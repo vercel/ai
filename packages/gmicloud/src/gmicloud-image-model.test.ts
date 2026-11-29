@@ -155,6 +155,42 @@ describe('GmicloudImageModel', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it('does not retry a successful submission whose response body is interrupted', async () => {
+    const response = new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.error(
+            new TypeError('terminated', {
+              cause: Object.assign(new Error('connection reset'), {
+                code: 'ECONNRESET',
+              }),
+            }),
+          );
+        },
+      }),
+      { status: 200 },
+    );
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(response);
+    await expect(createModel(fetch).doGenerate(args)).rejects.toMatchObject({
+      statusCode: 200,
+      isRetryable: false,
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves SDK retry behavior for a rejected rate-limited submission', async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 429 }));
+    await expect(createModel(fetch).doGenerate(args)).rejects.toMatchObject({
+      statusCode: 429,
+      isRetryable: true,
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('stops before polling when the caller aborts after submission', async () => {
     const controller = new AbortController();
     const fetch = vi
