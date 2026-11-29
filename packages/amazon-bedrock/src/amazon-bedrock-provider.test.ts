@@ -612,10 +612,16 @@ describe('AmazonBedrockProvider', () => {
       const modelId =
         'arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/qibm5eutlkcy';
 
-      provider(modelId, { modelFamily: 'anthropic' });
+      provider(modelId, {
+        modelFamily: 'anthropic',
+        modelId: 'anthropic.claude-sonnet-4-5-20250929-v1:0',
+      });
 
       const constructorCall = AmazonBedrockChatLanguageModelMock.mock.calls[0];
       expect(constructorCall[1].modelFamily).toBe('anthropic');
+      expect(constructorCall[1].modelId).toBe(
+        'anthropic.claude-sonnet-4-5-20250929-v1:0',
+      );
     });
 
     it('should pass embedding model settings to the model', () => {
