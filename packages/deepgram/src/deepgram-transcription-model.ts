@@ -8,6 +8,7 @@ import {
   lazySchema,
   zodSchema,
   combineHeaders,
+  convertBase64ToUint8Array,
   createJsonResponseHandler,
   parseProviderOptions,
   postToApi,
@@ -90,6 +91,7 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV4 {
       body.intents = deepgramOptions.intents ?? undefined;
       body.keyterm = deepgramOptions.keyterm ?? undefined;
       body.language = deepgramOptions.language ?? undefined;
+      body.mip_opt_out = deepgramOptions.mipOptOut ?? undefined;
       body.paragraphs = deepgramOptions.paragraphs ?? undefined;
       body.punctuate = deepgramOptions.punctuate ?? undefined;
       body.redact = deepgramOptions.redact ?? undefined;
@@ -137,6 +139,11 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV4 {
 
     const currentDate = this.config._internal?.currentDate?.() ?? new Date();
     const { queryParams, warnings } = await this.getArgs(options);
+    // The listen endpoint takes the raw file, so a base64 string is decoded.
+    const audio =
+      typeof options.audio === 'string'
+        ? convertBase64ToUint8Array(options.audio)
+        : options.audio;
 
     const {
       value: response,
@@ -155,8 +162,8 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV4 {
         'Content-Type': options.mediaType,
       },
       body: {
-        content: options.audio,
-        values: options.audio,
+        content: audio,
+        values: audio,
       },
       failedResponseHandler: deepgramFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(

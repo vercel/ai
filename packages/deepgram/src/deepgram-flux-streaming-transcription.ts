@@ -97,7 +97,11 @@ export async function streamDeepgramFluxTranscription(
   url.searchParams.set('encoding', inputFormat.encoding);
   url.searchParams.set('sample_rate', String(rate));
 
-  const mappings = { redact: 'redact', keyterm: 'keyterm' } as const;
+  const mappings = {
+    redact: 'redact',
+    keyterm: 'keyterm',
+    mipOptOut: 'mip_opt_out',
+  } as const;
   for (const [key, value] of Object.entries(providerOptions ?? {})) {
     if (value == null || key === 'streaming' || key === 'language') continue;
     const parameter = mappings[key as keyof typeof mappings];

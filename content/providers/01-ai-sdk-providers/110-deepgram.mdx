@@ -432,6 +432,13 @@ The following provider options are available:
   String to replace redacted content with.
   Optional.
 
+- **mipOptOut** _boolean_
+
+  Opts out requests from the Deepgram Model Improvement Program. Sent as
+  `mip_opt_out` on pre-recorded, live (Nova) and Flux transcription; omitted
+  when unset.
+  Optional.
+
 ### Model Capabilities
 
 {/* model-capabilities:deepgram-transcription:start */}
@@ -532,9 +539,9 @@ const deepgram = createDeepgram({
 ```
 
 Live transcription supports `language`, `smartFormat`, `punctuate`, `diarize`,
-`fillerWords`, `redact`, `replace`, `search`, and `keyterm`. Batch-only settings
-produce warnings. The optional `providerOptions.deepgram.streaming` object
-accepts:
+`fillerWords`, `redact`, `replace`, `search`, `keyterm`, and `mipOptOut`.
+Batch-only settings produce warnings. The optional
+`providerOptions.deepgram.streaming` object accepts:
 
 - **interimResults** _boolean_: emit revisable partial transcripts (default `false`).
 - **endpointing** _number | false_: silence duration in milliseconds before
@@ -597,8 +604,8 @@ Deepgram closes a Flux connection that receives no audio for 60 seconds. While
 the audio input is paused, for example by a muted microphone, the provider
 sends a single sample of silence every 30 seconds to keep the connection open.
 
-Flux supports the `keyterm` and `redact` (`numbers`, `aggressive_numbers`)
-options and these `providerOptions.deepgram.streaming` options:
+Flux supports the `keyterm`, `redact` (`numbers`, `aggressive_numbers`) and
+`mipOptOut` options and these `providerOptions.deepgram.streaming` options:
 
 - **eotThreshold** _number_: confidence required to end a turn, `0.5` to `1`
   (default `0.7`).
@@ -663,6 +670,7 @@ sent. Flux models cannot be used with `transcribe`.
 | transcription | `utterances`     | Whether to segment the transcript into utterances.                                                                                                                                      |
 | transcription | `uttSplit`       | Minimum duration of silence (in seconds) to trigger a new utterance.                                                                                                                    |
 | transcription | `fillerWords`    | Whether to include filler words (um, uh, etc.) in the transcript.                                                                                                                       |
+| transcription | `mipOptOut`      | Opts out requests from the Deepgram Model Improvement Program.                                                                                                                          |
 | transcription | `streaming`      | Options for live transcription over the /v1/listen (Nova) and /v2/listen (Flux) WebSockets.                                                                                             |
 
 {/* model-capabilities:deepgram-provider-options:end */}
