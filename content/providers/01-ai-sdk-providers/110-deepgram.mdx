@@ -757,10 +757,11 @@ the order they arrive. The returned headers contain your API key, so keep the
 connection settings on your server. A complete Node.js example is in
 [`basic.ts`](https://github.com/vercel/ai/blob/main/examples/ai-functions/src/realtime/deepgram/basic.ts).
 
-Send audio continuously, including silence, as an open microphone would; the
-provider does not send keep-alive messages. Deepgram ends a connection that
-receives no client message for about 60 seconds, reporting an `error` event
-with the code `CLIENT_MESSAGE_TIMEOUT`.
+Deepgram ends a connection that receives no client message for a short time
+(about 12 seconds when last observed), reporting an `error` event with the code
+`CLIENT_MESSAGE_TIMEOUT`. The provider does not send keep-alive messages, so
+keep a session open by sending audio continuously, including silence, as an
+open microphone would.
 
 <Note>
   The browser `experimental_useRealtime` hook cannot drive this model yet. It
