@@ -493,6 +493,36 @@ describe('Deepgram streaming transcription', () => {
     expect(new URL(socket.url).searchParams.has('detect_language')).toBe(false);
   });
 
+  it.each([true, false])(
+    'sends mipOptOut %s as mip_opt_out on /v1/listen',
+    async mipOptOut => {
+      const result = await model().doStream!({
+        audio: audio(),
+        inputAudioFormat,
+        providerOptions: { deepgram: { mipOptOut } },
+      });
+      const parts = convertReadableStreamToArray(result.stream);
+      const socket = MockWebSocket.instances[0];
+      socket.open();
+      await flush();
+      socket.serverClose();
+      expect((await parts)[0]).toEqual({ type: 'stream-start', warnings: [] });
+      const url = new URL(socket.url);
+      expect(url.pathname).toBe('/v1/listen');
+      expect(url.searchParams.get('mip_opt_out')).toBe(String(mipOptOut));
+    },
+  );
+
+  it('omits mip_opt_out on /v1/listen when mipOptOut is unset', async () => {
+    const result = await model().doStream!({
+      audio: audio(),
+      inputAudioFormat,
+    });
+    const socket = MockWebSocket.instances[0];
+    expect(new URL(socket.url).searchParams.has('mip_opt_out')).toBe(false);
+    await result.stream.cancel();
+  });
+
   it('cancels the audio source when the output is cancelled before opening', async () => {
     const cancel = vi.fn();
     const result = await model().doStream!({

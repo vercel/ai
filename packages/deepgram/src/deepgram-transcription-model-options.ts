@@ -45,6 +45,8 @@ export const deepgramTranscriptionModelOptionsSchema = lazySchema(() =>
       uttSplit: z.number().nullish(),
       /** Whether to include filler words (um, uh, etc.) in the transcript. */
       fillerWords: z.boolean().nullish(),
+      /** Opts out requests from the Deepgram Model Improvement Program. */
+      mipOptOut: z.boolean().nullish(),
       /**
        * Options for live transcription. Nova models use the /v1/listen
        * WebSocket and Flux models the turn-based /v2/listen WebSocket; each
