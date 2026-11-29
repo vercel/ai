@@ -98,6 +98,10 @@ export const deepgramProviderOptions = {
       description:
         'Whether to include filler words (um, uh, etc.) in the transcript.',
     },
+    mipOptOut: {
+      description:
+        'Opts out requests from the Deepgram Model Improvement Program.',
+    },
     streaming: {
       description:
         'Options for live transcription over the /v1/listen (Nova) and /v2/listen (Flux) WebSockets.',

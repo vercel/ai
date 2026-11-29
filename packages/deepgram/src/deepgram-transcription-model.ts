@@ -90,6 +90,7 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV4 {
       body.intents = deepgramOptions.intents ?? undefined;
       body.keyterm = deepgramOptions.keyterm ?? undefined;
       body.language = deepgramOptions.language ?? undefined;
+      body.mip_opt_out = deepgramOptions.mipOptOut ?? undefined;
       body.paragraphs = deepgramOptions.paragraphs ?? undefined;
       body.punctuate = deepgramOptions.punctuate ?? undefined;
       body.redact = deepgramOptions.redact ?? undefined;

@@ -80,6 +80,7 @@ export async function streamDeepgramTranscription(
     replace: 'replace',
     search: 'search',
     keyterm: 'keyterm',
+    mipOptOut: 'mip_opt_out',
   } as const;
   for (const [key, value] of Object.entries(providerOptions ?? {})) {
     if (value == null || key === 'streaming') continue;
