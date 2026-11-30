@@ -75,14 +75,15 @@ normalized word timings.
 
 ## Telemetry
 
-`transcribe` and `experimental_streamTranscribe` accept the standard
+`transcribe` and `streamTranscription` accept the standard
 `telemetry` option. Registered integrations receive start, end, and error
 events with the provider and model, audio byte length and media type, final
 transcript, warnings, response metadata, provider metadata, and usage when the
-provider reports it. Because streaming transcription is experimental, custom
-integrations receive its lifecycle through
+provider reports it. Custom integrations receive streaming transcription's
+lifecycle through the still experimental
 `experimental_onStreamTranscriptionStart` and
-`experimental_onStreamTranscriptionEnd`; errors continue to use `onError`.
+`experimental_onStreamTranscriptionEnd` callbacks; errors continue to use
+`onError`.
 Integrations that wrap or delegate to another telemetry integration must
 forward these experimental callbacks explicitly for streaming transcription
 to be observed.
@@ -111,15 +112,13 @@ complete.
 
 ## Streaming Transcription
 
-<Note type="warning">Streaming transcription is an experimental feature.</Note>
-
-Use `experimental_streamTranscribe` when you have live raw audio and need transcript updates before the full audio stream is complete. The function uses transcription models with streaming support; provider options configure provider-specific behavior, but the streaming operation is selected by the function itself.
+Use `streamTranscription` when you have live raw audio and need transcript updates before the full audio stream is complete. The function uses transcription models with streaming support; provider options configure provider-specific behavior, but the streaming operation is selected by the function itself.
 
 ```ts
 import { openai } from '@ai-sdk/openai';
-import { experimental_streamTranscribe as streamTranscribe } from 'ai';
+import { streamTranscription } from 'ai';
 
-const result = streamTranscribe({
+const result = streamTranscription({
   model: openai.transcription('gpt-realtime-whisper'),
   audio: audioStream, // ReadableStream<Uint8Array | string>
   inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
@@ -172,7 +171,7 @@ The `audio` stream must contain raw audio chunks. `Uint8Array` chunks are raw by
   default). AI Gateway supports streaming transcription for supported models
   (e.g. `openai/gpt-realtime-whisper`, `elevenlabs/eleven-scribe-2-realtime`,
   `xai/grok-stt`), so string IDs work:
-  `experimental_streamTranscribe({ model: 'openai/gpt-realtime-whisper', ...
+  `streamTranscription({ model: 'openai/gpt-realtime-whisper', ...
   })`. You can also pass a provider model instance (e.g.
   `openai.transcription('gpt-realtime-whisper')`) to stream directly against
   the provider.
@@ -191,14 +190,14 @@ transcription. ElevenLabs uses
 uses `azure.transcription('mai-transcribe-2-streaming')` for streaming-only
 MAI-Transcribe-2-Streaming. xAI
 uses the same `xai.transcription()` model for request/response and streaming
-transcription; `experimental_streamTranscribe` selects the provider's
+transcription; `streamTranscription` selects the provider's
 WebSocket STT transport.
 
 ```ts
 import { xai } from '@ai-sdk/xai';
-import { experimental_streamTranscribe as streamTranscribe } from 'ai';
+import { streamTranscription } from 'ai';
 
-const result = streamTranscribe({
+const result = streamTranscription({
   model: xai.transcription(),
   audio: audioStream,
   inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
