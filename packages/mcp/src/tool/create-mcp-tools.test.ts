@@ -94,6 +94,67 @@ describe('createMCPTools', () => {
   });
 
   it.each([
+    {
+      name: 'text content',
+      output: {
+        content: [{ type: 'text', text: 'Payment failed: card declined' }],
+        isError: true,
+      },
+      expected: { type: 'error-text', value: 'Payment failed: card declined' },
+    },
+    {
+      name: 'mixed content',
+      output: {
+        content: [
+          { type: 'text', text: 'Render failed' },
+          { type: 'image', data: 'aGVsbG8=', mimeType: 'image/png' },
+        ],
+        _meta: { requestId: 'r-1' },
+        isError: true,
+      },
+      expected: {
+        type: 'error-json',
+        value: [
+          { type: 'text', text: 'Render failed' },
+          { type: 'image', data: 'aGVsbG8=', mimeType: 'image/png' },
+        ],
+      },
+    },
+    {
+      name: 'structured content only',
+      output: {
+        content: [],
+        structuredContent: { error: 'city not found' },
+        isError: true,
+      },
+      expected: {
+        type: 'error-json',
+        value: { error: 'city not found' },
+      },
+    },
+    {
+      name: 'empty content',
+      output: { content: [], isError: true },
+      expected: { type: 'error-json', value: null },
+    },
+  ])(
+    'converts an MCP error result with $name into error model output',
+    async ({ output, expected }) => {
+      const { charge } = createMCPTools([
+        { name: 'charge', inputSchema: { type: 'object' } },
+      ]);
+
+      expect(
+        await charge.toModelOutput!({
+          toolCallId: 'call-1',
+          input: {},
+          output,
+        }),
+      ).toEqual(expected);
+    },
+  );
+
+  it.each([
     undefined,
     {},
     [null],

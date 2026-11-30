@@ -126,6 +126,31 @@ function mcpToModelOutput({
     return { type: 'json', value: (output ?? null) as JSONValue };
   }
 
+  // Keep the MCP error flag so providers can mark the tool result as failed.
+  // There is no error variant of 'content', so non-text errors go out as JSON.
+  if ('isError' in output && output.isError === true) {
+    const parts = output.content as Array<{ type?: string; text?: unknown }>;
+    if (
+      parts.length > 0 &&
+      parts.every(
+        part => part?.type === 'text' && typeof part.text === 'string',
+      )
+    ) {
+      return {
+        type: 'error-text',
+        value: parts.map(part => part.text).join('\n'),
+      };
+    }
+    const structuredContent =
+      'structuredContent' in output ? output.structuredContent : undefined;
+    return {
+      type: 'error-json',
+      value: (parts.length > 0
+        ? parts
+        : (structuredContent ?? null)) as JSONValue,
+    };
+  }
+
   const convertedContent = output.content.map(
     (part: { type: string; [key: string]: unknown }) => {
       if (part.type === 'text' && 'text' in part) {
