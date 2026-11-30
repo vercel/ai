@@ -375,6 +375,59 @@ describe('HarnessAgent', () => {
     ).toThrow(`\`sandboxConfig.workDir\` ${message}`);
   });
 
+  test('rejects an empty or whitespace-only model setting', () => {
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          getSandboxSession,
+          model: '',
+        }),
+    ).toThrow('HarnessAgent: `model` must be a non-empty string.');
+
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          getSandboxSession,
+          model: '   ',
+        }),
+    ).toThrow('HarnessAgent: `model` must be a non-empty string.');
+  });
+
+  test('forwards the model setting into prompt turn settings and omits it when unset', async () => {
+    const seenSettings: Array<Record<string, unknown>> = [];
+    const capturingHarness = createFakeHarness({
+      beforeModel: async ({ context }) => {
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt != null && prompt.data.type === 'prompt') {
+          seenSettings.push({ ...prompt.data.settings });
+        }
+      },
+    });
+
+    const withModel = new HarnessAgent({
+      harness: capturingHarness,
+      getSandboxSession,
+      model: 'anthropic/claude-opus-4.6',
+    });
+    const session1 = await withModel.createSession({ sandboxId: 'sb-1' });
+    await withModel.generate({ prompt: 'hello', session: session1 });
+
+    const withoutModel = new HarnessAgent({
+      harness: capturingHarness,
+      getSandboxSession,
+    });
+    const session2 = await withoutModel.createSession({ sandboxId: 'sb-2' });
+    await withoutModel.generate({ prompt: 'hello', session: session2 });
+
+    expect(seenSettings).toHaveLength(2);
+    expect(seenSettings[0].model).toBe('anthropic/claude-opus-4.6');
+    expect('model' in seenSettings[1]).toBe(false);
+  });
+
   test('still rejects the deprecated onSandboxSession setting', () => {
     expect(
       () =>
