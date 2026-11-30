@@ -1624,6 +1624,82 @@ export function processLangGraphEvent(
         }
 
         /**
+         * Handle reasoning content from contentBlocks
+         * Streaming chunks contain DELTA text (not accumulated), so emit directly.
+         * Use reasoning block ID for deduplication as it's consistent across streaming and values events.
+         *
+         * Important: Early chunks may have reasoning ID but no content, later chunks may
+         * have content but no reasoning ID. We capture the ID when first seen and reuse it.
+         * We also immediately add to emittedReasoningIds to prevent values events from
+         * emitting the same reasoning (values events can arrive between streaming chunks).
+         */
+        // Capture reasoning ID when we first see it (even if no content yet)
+        const chunkReasoningId = extractReasoningId(msg);
+        if (chunkReasoningId) {
+          if (!messageReasoningIds.has(msgId)) {
+            messageReasoningIds.set(msgId, chunkReasoningId);
+          }
+          // Immediately mark as emitted to prevent values from duplicating
+          // This must happen as soon as we see the ID, before content arrives
+          emittedReasoningIds.add(chunkReasoningId);
+        }
+
+        const reasoning = extractReasoningFromContentBlocks(msg);
+        if (reasoning) {
+          // Use stored reasoning ID, or current chunk's ID, or fall back to message ID
+          const reasoningId =
+            messageReasoningIds.get(msgId) ?? chunkReasoningId ?? msgId;
+
+          const seen = messageSeen.get(msgId);
+          if (!seen?.reasoning) {
+            controller.enqueue({ type: 'reasoning-start', id: msgId });
+            getOrCreateMessageSeen(messageSeen, msgId).reasoning = true;
+          }
+
+          // Streaming chunks have delta text, emit directly without slicing
+          controller.enqueue({
+            type: 'reasoning-delta',
+            delta: reasoning,
+            id: msgId,
+          });
+          // Also ensure the reasoning ID is marked (handles case where ID wasn't in first chunk)
+          emittedReasoningIds.add(reasoningId);
+        }
+
+        /**
+         * Handle text content
+         */
+        const text = getMessageText(msg);
+        if (text) {
+          const seen = messageSeen.get(msgId);
+          if (seen?.reasoning && !seen.text) {
+            controller.enqueue({ type: 'reasoning-end', id: msgId });
+            seen.reasoning = false;
+          }
+
+          if (!seen?.text) {
+            controller.enqueue({ type: 'text-start', id: msgId });
+            getOrCreateMessageSeen(messageSeen, msgId).text = true;
+          }
+
+          controller.enqueue({
+            type: 'text-delta',
+            delta: text,
+            id: msgId,
+          });
+        }
+
+        const citations = extractCitationsFromContentBlocks(msg);
+        if (citations.length > 0) {
+          emitSourceChunks(
+            citations,
+            msgId,
+            state.emittedSourceIds,
+            controller,
+          );
+        }
+
+        /**
          * Handle tool call chunks for streaming tool calls
          * Access from dataSource to handle both direct and serialized messages
          *
@@ -1720,84 +1796,6 @@ export function processLangGraphEvent(
               });
             }
           }
-
-          return;
-        }
-
-        /**
-         * Handle reasoning content from contentBlocks
-         * Streaming chunks contain DELTA text (not accumulated), so emit directly.
-         * Use reasoning block ID for deduplication as it's consistent across streaming and values events.
-         *
-         * Important: Early chunks may have reasoning ID but no content, later chunks may
-         * have content but no reasoning ID. We capture the ID when first seen and reuse it.
-         * We also immediately add to emittedReasoningIds to prevent values events from
-         * emitting the same reasoning (values events can arrive between streaming chunks).
-         */
-        // Capture reasoning ID when we first see it (even if no content yet)
-        const chunkReasoningId = extractReasoningId(msg);
-        if (chunkReasoningId) {
-          if (!messageReasoningIds.has(msgId)) {
-            messageReasoningIds.set(msgId, chunkReasoningId);
-          }
-          // Immediately mark as emitted to prevent values from duplicating
-          // This must happen as soon as we see the ID, before content arrives
-          emittedReasoningIds.add(chunkReasoningId);
-        }
-
-        const reasoning = extractReasoningFromContentBlocks(msg);
-        if (reasoning) {
-          // Use stored reasoning ID, or current chunk's ID, or fall back to message ID
-          const reasoningId =
-            messageReasoningIds.get(msgId) ?? chunkReasoningId ?? msgId;
-
-          const seen = messageSeen.get(msgId);
-          if (!seen?.reasoning) {
-            controller.enqueue({ type: 'reasoning-start', id: msgId });
-            getOrCreateMessageSeen(messageSeen, msgId).reasoning = true;
-          }
-
-          // Streaming chunks have delta text, emit directly without slicing
-          controller.enqueue({
-            type: 'reasoning-delta',
-            delta: reasoning,
-            id: msgId,
-          });
-          // Also ensure the reasoning ID is marked (handles case where ID wasn't in first chunk)
-          emittedReasoningIds.add(reasoningId);
-        }
-
-        /**
-         * Handle text content
-         */
-        const text = getMessageText(msg);
-        if (text) {
-          const seen = messageSeen.get(msgId);
-          if (seen?.reasoning && !seen.text) {
-            controller.enqueue({ type: 'reasoning-end', id: msgId });
-            seen.reasoning = false;
-          }
-
-          if (!seen?.text) {
-            controller.enqueue({ type: 'text-start', id: msgId });
-            getOrCreateMessageSeen(messageSeen, msgId).text = true;
-          }
-
-          controller.enqueue({
-            type: 'text-delta',
-            delta: text,
-            id: msgId,
-          });
-        }
-
-        const citations = extractCitationsFromContentBlocks(msg);
-        if (citations.length > 0) {
-          emitSourceChunks(
-            citations,
-            msgId,
-            state.emittedSourceIds,
-            controller,
-          );
         }
       } else if (isToolMessageType(msg)) {
         // Handle both direct properties and serialized messages (kwargs)

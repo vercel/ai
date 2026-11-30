@@ -1726,6 +1726,65 @@ describe('toUIMessageStream', () => {
     });
   });
 
+  it.each([
+    { name: 'string content', content: 'Looking up Paris.' },
+    {
+      name: 'text block content',
+      content: [{ type: 'text', text: 'Looking up Paris.' }],
+    },
+  ])(
+    'should keep text from a message chunk that also has tool call chunks ($name)',
+    async ({ content }) => {
+      const message = new AIMessageChunk({
+        id: 'ai-msg-1',
+        content,
+        tool_call_chunks: [
+          {
+            id: 'call-1',
+            name: 'lookup',
+            args: '{"city":"Paris"}',
+            index: 0,
+          },
+        ],
+      });
+
+      const inputStream = convertArrayToReadableStream([
+        ['messages', [message, {}]],
+        ['values', { messages: [message] }],
+      ]);
+
+      let finalMessage: UIMessage | undefined;
+      for await (const uiMessage of readUIMessageStream({
+        stream: toUIMessageStream(inputStream),
+      })) {
+        finalMessage = uiMessage;
+      }
+
+      expect(
+        finalMessage?.parts
+          .filter(part => part.type === 'text' || part.type === 'dynamic-tool')
+          .map(part =>
+            part.type === 'text'
+              ? { type: part.type, text: part.text }
+              : {
+                  type: part.type,
+                  toolCallId: part.toolCallId,
+                  toolName: part.toolName,
+                  input: part.input,
+                },
+          ),
+      ).toEqual([
+        { type: 'text', text: 'Looking up Paris.' },
+        {
+          type: 'dynamic-tool',
+          toolCallId: 'call-1',
+          toolName: 'lookup',
+          input: { city: 'Paris' },
+        },
+      ]);
+    },
+  );
+
   it('should preserve tool lifecycles when tool call ids repeat across steps', async () => {
     const inputStream = convertArrayToReadableStream([
       [
