@@ -1,5 +1,11 @@
 # @ai-sdk/workflow
 
+## 2.0.118
+
+### Patch Changes
+
+- ai@7.0.186
+
 ## 2.0.117
 
 ### Patch Changes
