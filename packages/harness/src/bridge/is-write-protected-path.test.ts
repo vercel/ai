@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isWriteProtectedPath } from './is-write-protected-path';
 
 vi.mock('node:fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  const actual = await importOriginal<typeof fsPromises>();
   return { ...actual, stat: vi.fn(actual.stat) };
 });
 
