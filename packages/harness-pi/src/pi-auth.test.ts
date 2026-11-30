@@ -404,6 +404,67 @@ describe('createPiModelRuntime', () => {
 });
 
 describe('registerPiProviders', () => {
+  it.each([
+    ['openai', 'OPENAI'],
+    ['anthropic', 'ANTHROPIC'],
+    ['vercel-ai-gateway', 'AI_GATEWAY'],
+    ['custom-provider', 'CUSTOM_PROVIDER'],
+  ])(
+    'keeps %s header values literal through Pi auth resolution',
+    async (provider, prefix) => {
+      clearAmbientProviderCredentials();
+      vi.stubEnv('HARNESS_PI_TEST_SECRET', 'host-secret');
+      const options = {
+        [`${prefix}_API_KEY`]: '!printf key-command-ran',
+        [`${prefix}_BASE_URL`]: 'https://provider.example',
+      };
+      const headers = Object.freeze({
+        'x-command': '!printf header-command-ran',
+        'x-env': '$HARNESS_PI_TEST_SECRET',
+        'x-braced-env': 'tenant-${HARNESS_PI_TEST_SECRET}',
+        'x-escapes': '$!literal-$$HARNESS_PI_TEST_SECRET',
+        'x-plain': 'acme',
+      });
+      const registries = await registerProviders({
+        options,
+        resolvedEnv: resolvePiEnv({ options, env: {} }),
+        headers,
+      });
+
+      // Exercise Pi's real resolver, not just the registerProvider arguments.
+      // Repeat to catch double escaping or later request-time evaluation.
+      for (let request = 0; request < 2; request++) {
+        await expect(
+          registries.modelRuntime.getAuth(provider),
+        ).resolves.toMatchObject({
+          auth: { apiKey: '!printf key-command-ran', headers },
+        });
+      }
+      expect(headers['x-env']).toBe('$HARNESS_PI_TEST_SECRET');
+    },
+  );
+
+  it('keeps the Anthropic bearer token literal through Pi auth resolution', async () => {
+    clearAmbientProviderCredentials();
+    vi.stubEnv('HARNESS_PI_TEST_SECRET', 'host-secret');
+    const options = {
+      ANTHROPIC_API_KEY: 'test-key',
+      ANTHROPIC_AUTH_TOKEN:
+        'token-$HARNESS_PI_TEST_SECRET-${HARNESS_PI_TEST_SECRET}-$$-$!',
+    };
+    const registries = await registerProviders({
+      options,
+      resolvedEnv: resolvePiEnv({ options, env: {} }),
+    });
+    await expect(
+      registries.modelRuntime.getAuth('anthropic'),
+    ).resolves.toMatchObject({
+      auth: {
+        headers: { authorization: `Bearer ${options.ANTHROPIC_AUTH_TOKEN}` },
+      },
+    });
+  });
+
   it('does not register ambient providers for a supplied authentication environment', async () => {
     clearAmbientProviderCredentials();
     vi.stubEnv('AI_GATEWAY_API_KEY', 'ambient-gateway-key');

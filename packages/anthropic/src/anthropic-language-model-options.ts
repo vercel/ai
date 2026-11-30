@@ -369,8 +369,9 @@ export const anthropicLanguageModelOptions = lazySchema(() =>
         .optional(),
 
       /**
-       * Enable fast mode for faster inference (2.5x faster output token speeds).
-       * Only supported with claude-opus-4-6.
+       * Enable fast mode for faster inference.
+       * Supported with claude-opus-4-6, claude-opus-4-8, claude-opus-5, claude-opus-5-5,
+       * and claude-fable-5-2.
        */
       speed: z.enum(['fast', 'standard']).optional(),
 

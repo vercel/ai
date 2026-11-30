@@ -517,6 +517,85 @@ describe('experimental_streamTranscribe', () => {
     await expect(result.text).rejects.toThrow('No transcript generated.');
   });
 
+  describe('when the provider reports an error part', () => {
+    const providerError = new Error('provider quota exceeded');
+
+    it('should attach the provider error as the cause when the stream ends without a transcript', async () => {
+      const result = streamTranscribe({
+        model: new MockTranscriptionModelV4({
+          doStream: async () =>
+            createStreamResponse([
+              { type: 'stream-start', warnings: [] },
+              { type: 'error', error: providerError },
+            ]),
+        }),
+        audio,
+        inputAudioFormat,
+      });
+
+      const error = await Promise.resolve(result.text).catch(error => error);
+
+      expect(error).toMatchObject({
+        name: 'AI_NoTranscriptGeneratedError',
+        message: 'No transcript generated.',
+      });
+      expect(error.cause).toBe(providerError);
+    });
+
+    it('should attach the provider error as the cause when the stream finishes with an empty transcript', async () => {
+      const result = streamTranscribe({
+        model: new MockTranscriptionModelV4({
+          doStream: async () =>
+            createStreamResponse([
+              { type: 'stream-start', warnings: [] },
+              { type: 'error', error: providerError },
+              { type: 'finish', text: '', segments: [] },
+            ]),
+        }),
+        audio,
+        inputAudioFormat,
+      });
+
+      const error = await Promise.resolve(result.text).catch(error => error);
+
+      expect(error.name).toBe('AI_NoTranscriptGeneratedError');
+      expect(error.cause).toBe(providerError);
+    });
+
+    it('should resolve the transcript when the stream recovers after the error part', async () => {
+      const result = streamTranscribe({
+        model: new MockTranscriptionModelV4({
+          doStream: async () =>
+            createStreamResponse([
+              { type: 'stream-start', warnings: [] },
+              { type: 'error', error: providerError },
+              { type: 'finish', text: 'Hello', segments: [] },
+            ]),
+        }),
+        audio,
+        inputAudioFormat,
+      });
+
+      expect(await result.text).toBe('Hello');
+    });
+  });
+
+  it('should not set a cause when the stream ends without a transcript or provider error', async () => {
+    const result = streamTranscribe({
+      model: new MockTranscriptionModelV4({
+        doStream: async () =>
+          createStreamResponse([{ type: 'stream-start', warnings: [] }]),
+      }),
+      audio,
+      inputAudioFormat,
+    });
+
+    const error = await Promise.resolve(result.text).catch(error => error);
+
+    expect(error.name).toBe('AI_NoTranscriptGeneratedError');
+    expect(error.cause).toBeUndefined();
+  });
+
   it('should reject fullStream access after a result promise claimed the stream', async () => {
     const result = streamTranscribe({
       model: new MockTranscriptionModelV4({
