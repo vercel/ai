@@ -126,6 +126,9 @@ function createContext(options: {
     finishTurn: vi.fn(async (finish: unknown) => {
       const current = turns.at(-1);
       if (current != null) current.finish = finish;
+      for (const submission of submissions) {
+        if (submission.data.type === 'cancel') delivered.add(submission.id);
+      }
     }),
     unsafeEmit: vi.fn((part: HarnessV2StreamPart) => emitted.push(part)),
     stopAbortSignal: stopController.signal,
@@ -140,6 +143,19 @@ function createContext(options: {
     emitted,
     sandboxSession,
     notify: () => listeners.forEach(listener => listener()),
+  };
+}
+
+/**
+ * Sandbox process that runs until it is killed.
+ */
+function sandboxProcess({ kill }: { kill: () => void }) {
+  return {
+    stdin: new WritableStream(),
+    stdout: new ReadableStream(),
+    stderr: new ReadableStream(),
+    wait: () => new Promise(() => {}),
+    kill,
   };
 }
 
@@ -608,6 +624,87 @@ describe('ClaudeCodeDrive', () => {
       Use this result and continue; do not call the tool again for it."
     `);
     expect(context.finishTurn).toHaveBeenCalledOnce();
+  });
+
+  test('runs a prompt queued behind a cancelled turn', async () => {
+    const { context, submissions, notify } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Long story.' })],
+    });
+    vi.mocked(context.sandbox).mockImplementationOnce(async () => {
+      submissions.push(
+        { type: 'submission', id: 'c1', data: { type: 'cancel' } },
+        prompt({ id: 'p2', text: 'Second.' }),
+      );
+      notify();
+      return {
+        session: (await context.sandbox.getMockImplementation()!()).session,
+        workDir: '/work',
+      } as never;
+    });
+    let secondMessage: unknown;
+    scriptQuery(async function* (_options, prompt) {
+      secondMessage = await firstContent(prompt);
+      yield sessionMessage('session-2');
+      yield* textResponse('Second answer.');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context }).run();
+
+    expect(secondMessage).toBe('Second.');
+    expect(
+      vi
+        .mocked(context.finishTurn)
+        .mock.calls.map(
+          call =>
+            ((call as unknown[])[0] as { finishReason: { unified: string } })
+              .finishReason.unified,
+        ),
+    ).toEqual(['cancelled', 'stop']);
+  });
+
+  test("kills only the cancelled turn's process when the cancel grace ends", async () => {
+    const { context, submissions, notify } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Long story.' })],
+    });
+    const kills = { first: vi.fn(), second: vi.fn() };
+    const sandbox = await context.sandbox();
+    // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for a test.
+    (sandbox.session as unknown as { spawn: unknown }).spawn = vi
+      .fn()
+      .mockImplementationOnce(async () => sandboxProcess({ kill: kills.first }))
+      .mockImplementationOnce(async () =>
+        sandboxProcess({ kill: kills.second }),
+      );
+    const spawn = (options: Options) =>
+      options.spawnClaudeCodeProcess!({
+        command: '',
+        args: [],
+        env: {},
+        signal: new AbortController().signal,
+      });
+    scriptQuery(async function* (options) {
+      spawn(options);
+      yield sessionMessage('session-1');
+      submissions.push(
+        { type: 'submission', id: 'c1', data: { type: 'cancel' } },
+        prompt({ id: 'p2', text: 'Second.' }),
+      );
+      notify();
+      yield result();
+    });
+    scriptQuery(async function* (options) {
+      spawn(options);
+      yield sessionMessage('session-1');
+      await new Promise(resolve => setTimeout(resolve, 1200));
+      yield* textResponse('Second answer.');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context }).run();
+
+    expect(kills.first).toHaveBeenCalled();
+    expect(kills.second).not.toHaveBeenCalled();
   });
 
   test('finishes a turn as cancelled when the cancel arrives before Claude Code starts', async () => {

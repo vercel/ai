@@ -212,6 +212,7 @@ export class ClaudeCodeDrive {
     try {
       for (;;) {
         if (this.halted || this.suspended) return;
+        this.cancelled = false;
 
         const turn = context.log.getCurrentTurn();
         if (turn != null && turn.finish == null) {
@@ -623,6 +624,7 @@ export class ClaudeCodeDrive {
       await finishOpenStep();
     } finally {
       await mcp?.runtime.close();
+      this.process = undefined;
       this.acceptingSteers = false;
       this.pushedSteers.clear();
       input.close();
@@ -862,11 +864,9 @@ export class ClaudeCodeDrive {
     if (this.halted || this.cancelled) return;
     if (this.hasPendingCancel()) {
       this.cancelled = true;
+      const { process } = this;
       void this.query?.interrupt().catch(() => {});
-      setTimeout(
-        () => this.process?.kill('SIGKILL'),
-        CANCEL_GRACE_MS,
-      ).unref?.();
+      setTimeout(() => process?.kill('SIGKILL'), CANCEL_GRACE_MS).unref?.();
       return;
     }
     this.steerDeliveries = this.steerDeliveries
