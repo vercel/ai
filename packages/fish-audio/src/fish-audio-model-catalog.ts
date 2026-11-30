@@ -32,7 +32,7 @@ export const fishAudioProviderOptions = {
     },
     normalizeLoudness: {
       description:
-        'Loudness normalization. Supported by the S2 family (`s2-pro` and `s2.1-pro`).',
+        'Loudness normalization. Supported by the S2 family (`s2-pro` and `s2.1-pro`). Fish Audio accepts it on `s1` but ignores it, so the provider emits a warning in that case.',
     },
     temperature: {
       description:
@@ -92,6 +92,9 @@ export const fishAudioSpeechModelIds = [
 export const fishAudioTranscriptionModelIds = ['transcribe-1'] as const;
 
 const speechDefinitions = {
+  // Not suggested any more, but still declared so the provider keeps warning
+  // that Fish Audio ignores normalizeLoudness on s1.
+  s1: { normalizeLoudness: false, multiSpeaker: false },
   's2-pro': { normalizeLoudness: true, multiSpeaker: true },
   's2.1-pro': { normalizeLoudness: true, multiSpeaker: true },
   's2.1-pro-free': { normalizeLoudness: 'unknown', multiSpeaker: 'unknown' },

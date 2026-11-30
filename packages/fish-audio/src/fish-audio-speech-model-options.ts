@@ -59,7 +59,8 @@ export const fishAudioSpeechModelOptionsSchema = lazySchema(() =>
 
       /**
        * Loudness normalization. Supported by the S2 family (`s2-pro` and
-       * `s2.1-pro`).
+       * `s2.1-pro`). Fish Audio accepts it on `s1` but ignores it, so the provider
+       * emits a warning in that case.
        */
       normalizeLoudness: z.boolean().optional(),
 

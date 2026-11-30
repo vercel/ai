@@ -1,7 +1,7 @@
 # AI SDK - Fish Audio Provider
 
 The **[Fish Audio provider](https://ai-sdk.dev/providers/ai-sdk-providers/fish-audio)** for the [AI SDK](https://ai-sdk.dev/docs)
-contains speech generation (S1 and S2 models) and speech-to-text transcription support.
+contains speech generation and speech-to-text transcription support.
 
 > **Deploying to Vercel?** With Vercel's AI Gateway you can access Fish Audio (and hundreds of models from other providers) — no additional packages, API keys, or extra cost. [Get started with AI Gateway](https://vercel.com/ai-gateway).
 

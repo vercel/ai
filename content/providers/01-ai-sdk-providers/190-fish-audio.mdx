@@ -5,8 +5,8 @@ description: Learn how to use Fish Audio with AI Gateway and the direct provider
 
 # Fish Audio Provider
 
-The [Fish Audio](https://fish.audio/) provider contains speech generation (S1 and
-S2 models) and speech-to-text transcription support.
+The [Fish Audio](https://fish.audio/) provider contains speech generation and
+speech-to-text transcription support.
 You can use Fish Audio models through [AI Gateway](/providers/ai-sdk-providers/ai-gateway) (recommended) or connect directly with `@ai-sdk/fish-audio`.
 
 ```ts provider="fish-audio" model="fish-audio/s2.1-pro"
@@ -192,7 +192,8 @@ The following provider options are available:
 - **normalizeLoudness** _boolean_
 
   Loudness normalization. Supported by the S2 family (`s2-pro` and
-  `s2.1-pro`).
+  `s2.1-pro`). Fish Audio accepts it on `s1` but ignores it, so the provider
+  drops it and emits a warning in that case.
   Optional.
 
 - **temperature** _number_
@@ -292,7 +293,7 @@ declared capabilities and provider options, grouped by endpoint.
 
 {/* model-capabilities:fish-audio-speech:end */}
 
-`s2.1-pro` is the recommended default. The `s2.1-pro-free` developer tier has no time-to-first-audio or data-processing guarantees; multi-speaker and loudness-normalization support are not declared here. `drama-3` supports multi-speaker dialogue; its loudness-normalization support is not declared here. Fish Audio retires `s1` on December 31, 2026; after that date, requests for `s1` are served by `s2.1-pro`.
+`s2.1-pro` is the recommended default. The `s2.1-pro-free` developer tier has no time-to-first-audio or data-processing guarantees; multi-speaker and loudness-normalization support are not declared here. `drama-3` supports multi-speaker dialogue. Fish Audio retires `s1` on December 31, 2026.
 
 <Note>
   Streaming text-to-speech (Fish Audio's TTS-live WebSocket and timestamped
@@ -402,7 +403,7 @@ console.log(result.providerMetadata?.fishAudio?.language); // 'English'
 | speech        | `opusBitrate`               | Bitrate in bps for opus output, where `-1000` selects automatic. Ignored for other formats.                                                                                                                                                                                                                                              |
 | speech        | `latency`                   | Latency/quality tradeoff. `normal` gives the best quality, `balanced` reduces latency, and `low` is the fastest.                                                                                                                                                                                                                         |
 | speech        | `volume`                    | Volume offset in dB. Negative values are quieter.                                                                                                                                                                                                                                                                                        |
-| speech        | `normalizeLoudness`         | Loudness normalization. Supported by the S2 family (`s2-pro` and `s2.1-pro`).                                                                                                                                                                                                                                                            |
+| speech        | `normalizeLoudness`         | Loudness normalization. Supported by the S2 family (`s2-pro` and `s2.1-pro`). Fish Audio accepts it on `s1` but ignores it, so the provider emits a warning in that case.                                                                                                                                                                |
 | speech        | `temperature`               | Governs expressiveness. Higher values are more varied, lower values more consistent.                                                                                                                                                                                                                                                     |
 | speech        | `topP`                      | Controls diversity via nucleus sampling.                                                                                                                                                                                                                                                                                                 |
 | speech        | `chunkLength`               | Text segment size for processing.                                                                                                                                                                                                                                                                                                        |

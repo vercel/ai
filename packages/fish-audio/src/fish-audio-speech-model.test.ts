@@ -93,6 +93,24 @@ describe('FishAudioSpeechModel', () => {
       });
     });
 
+    it('should send a multi-speaker request to drama-3', async () => {
+      prepareAudioResponse();
+
+      const text = '<|speaker:0|>[calm] Status report.<|speaker:1|>All clear.';
+      await provider.speech('drama-3').doGenerate({
+        text,
+        providerOptions: {
+          fishAudio: { referenceId: ['speaker-a', 'speaker-b'] },
+        },
+      });
+
+      expect(server.calls[0].requestHeaders.model).toBe('drama-3');
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        text,
+        reference_id: ['speaker-a', 'speaker-b'],
+      });
+    });
+
     it('should map supported output formats', async () => {
       for (const format of ['wav', 'pcm', 'mp3', 'opus']) {
         prepareAudioResponse();
@@ -197,7 +215,7 @@ describe('FishAudioSpeechModel', () => {
       expect(result.warnings).toStrictEqual([]);
     });
 
-    it('should send normalizeLoudness for s1, which is no longer in the catalog', async () => {
+    it('should warn and drop normalizeLoudness on s1, which ignores it', async () => {
       prepareAudioResponse();
 
       const result = await provider.speech('s1').doGenerate({
@@ -205,10 +223,17 @@ describe('FishAudioSpeechModel', () => {
         providerOptions: { fishAudio: { normalizeLoudness: true } },
       });
 
-      expect(await server.calls[0].requestBodyJson).toMatchObject({
-        prosody: { normalize_loudness: true },
-      });
-      expect(result.warnings).toStrictEqual([]);
+      expect(await server.calls[0].requestBodyJson).not.toHaveProperty(
+        'prosody',
+      );
+      expect(result.warnings).toStrictEqual([
+        {
+          type: 'unsupported',
+          feature: 'providerOptions.fishAudio.normalizeLoudness',
+          details:
+            'Fish Audio ignores normalizeLoudness on s1. It is supported by the S2 family (s2-pro, s2.1-pro).',
+        },
+      ]);
     });
 
     it('should warn for language and instructions', async () => {

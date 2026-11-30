@@ -1,21 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import {
-  fishAudioSpeechModelIds,
-  getFishAudioSpeechModelEntry,
-} from './fish-audio-model-catalog';
+import { fishAudioModelCatalog } from './fish-audio-model-catalog';
 
-describe('fish audio speech model catalog', () => {
-  it('should declare drama-3 as multi-speaker', () => {
-    expect(fishAudioSpeechModelIds).toContain('drama-3');
+describe('fish audio model catalog', () => {
+  it('should list the current speech models', () => {
     expect(
-      getFishAudioSpeechModelEntry('drama-3').capabilities.speech.multiSpeaker,
-    ).toBe(true);
+      Object.keys(fishAudioModelCatalog).filter(
+        id => fishAudioModelCatalog[id].capabilities?.speech != null,
+      ),
+    ).toEqual(['s2-pro', 's2.1-pro', 's2.1-pro-free', 'drama-3']);
   });
 
-  it('should treat s1 as an unknown model', () => {
-    expect(fishAudioSpeechModelIds).not.toContain('s1');
-    expect(
-      getFishAudioSpeechModelEntry('s1').capabilities.speech,
-    ).toMatchObject({ multiSpeaker: 'unknown', normalizeLoudness: 'unknown' });
+  it('should declare drama-3 as multi-speaker', () => {
+    expect(fishAudioModelCatalog['drama-3'].capabilities?.speech).toMatchObject(
+      { multiSpeaker: true },
+    );
   });
 });
