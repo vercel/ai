@@ -3,6 +3,7 @@ import type {
   JSONObject,
   LanguageModelV4CallOptions,
   LanguageModelV4Content,
+  LanguageModelV4Prompt,
   LanguageModelV4Source,
   SharedV4ProviderMetadata,
 } from '@ai-sdk/provider';
@@ -350,6 +351,13 @@ export type ModelCallResult =
        */
       attemptId?: string;
       telemetryContexts?: ModelCallTelemetryContexts;
+      /**
+       * The frozen prompt that the step received, returned so that the
+       * workflow runtime can store the next prompt as its change from this
+       * one. Present only on results that the loop continues after (see
+       * `PromptFreezer`).
+       */
+      prompt?: LanguageModelV4Prompt;
       toolCalls: ParsedToolCall[];
       finish: ModelCallFinish | undefined;
       raw: ModelCallRawResult;

@@ -940,3 +940,39 @@ export async function agentToolMessagesE2e(input: {
     ),
   };
 }
+
+/** A tool loop over a conversation that starts large, for the stored size of model step inputs. */
+export async function agentLongConversationE2e(
+  toolSteps: number,
+  history: string,
+) {
+  'use workflow';
+  const agent = new WorkflowAgent({
+    model: mockSequenceModel([
+      ...Array.from({ length: toolSteps }, (_, index) => ({
+        type: 'tool-call' as const,
+        toolName: 'echoStep',
+        input: JSON.stringify({ step: index }),
+      })),
+      { type: 'text', text: 'All done!' },
+    ]),
+    instructions: 'You are a helpful assistant.',
+    includeMessagesInToolExecution: false,
+    tools: {
+      echoStep: {
+        description: 'Echo the step number',
+        inputSchema: z.object({ step: z.number() }),
+        execute: echoStep,
+      },
+    },
+  });
+  const result = await agent.stream({
+    messages: [{ role: 'user', content: history }],
+    writable: getWritable(),
+  });
+  return {
+    stepCount: result.steps.length,
+    messageCount: result.messages.length,
+    lastMessage: result.messages.at(-1),
+  };
+}

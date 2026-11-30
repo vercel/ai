@@ -53,6 +53,11 @@ import {
   type ProviderExecutedToolResultPosition,
 } from './add-tool-results-to-conversation.js';
 import { createStreamOutbox, type StreamOutbox } from './stream-outbox.js';
+import {
+  continuesWithToolResults,
+  createPromptFreezer,
+  isFrozenPrompt,
+} from './frozen-prompt.js';
 import { toModelResponseMessages } from './to-model-response-messages.js';
 import { resolveToolContext } from './resolve-tool-context.js';
 import {
@@ -298,6 +303,7 @@ export async function* modelCallIterator({
   LanguageModelV4ToolResultPart[]
 > {
   let conversationPrompt = [...prompt]; // Create a mutable copy
+  const promptFreezer = createPromptFreezer();
   let instructionMessageCount = countInstructionMessages(initialInstructions);
   let currentInstructions = initialInstructions;
   let currentModel: LanguageModel = model;
@@ -552,22 +558,17 @@ export async function* modelCallIterator({
       // results of the tools that ran since the last model call. Taken once,
       // so that a model step that is dispatched again gets the same parts.
       const streamPrelude = streamOutbox.take();
+      // Stored by the workflow runtime as its change from the prompt that
+      // the preceding model step returned.
+      const stepPrompt = promptFreezer.freeze(conversationPrompt);
       const runModelStep = () => {
         const options = { ...callOptions, telemetry: getModelStepTelemetry() };
         return mode === 'generate'
-          ? doGenerateStep(
-              conversationPrompt,
-              currentModel,
-              serializedTools,
-              options,
-            )
-          : doStreamStep(
-              conversationPrompt,
-              currentModel,
-              writable,
-              serializedTools,
-              { ...options, streamPrelude },
-            );
+          ? doGenerateStep(stepPrompt, currentModel, serializedTools, options)
+          : doStreamStep(stepPrompt, currentModel, writable, serializedTools, {
+              ...options,
+              streamPrelude,
+            });
       };
       // Fallback start time for a model step that fails without returning its
       // timing. In a workflow, this is the time of the last delivered event.
@@ -598,6 +599,17 @@ export async function* modelCallIterator({
         throw error;
       }
       const modelCallTiming = modelCallResult.timing;
+
+      if (!modelCallResult.aborted && modelCallResult.prompt != null) {
+        promptFreezer.continueFrom(modelCallResult.prompt);
+      } else if (
+        isFrozenPrompt(stepPrompt) &&
+        continuesWithToolResults(modelCallResult)
+      ) {
+        // The step received the prompt unfrozen: this runtime does not store
+        // frozen values, so making them is of no use.
+        promptFreezer.disable();
+      }
 
       if (telemetryRecorder != null) {
         await telemetryDispatcher.onLanguageModelCallStart?.({

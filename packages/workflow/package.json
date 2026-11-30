@@ -60,11 +60,11 @@
     "@types/node": "22.19.19",
     "@vercel/ai-tsconfig": "workspace:*",
     "@vercel/ai-tsdown-config": "workspace:*",
-    "@workflow/vitest": "5.0.2",
+    "@workflow/vitest": "5.0.16",
     "tsdown": "^0.23.0",
     "typescript": "6.0.3",
     "vitest": "4.1.11",
-    "workflow": "5.1.0",
+    "workflow": "5.8.1",
     "zod": "4.6.7"
   },
   "peerDependencies": {

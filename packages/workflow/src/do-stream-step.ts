@@ -41,6 +41,8 @@ import type {
   ToolInputLifecycleEvent,
 } from './model-call.js';
 
+import { runWithStoredPrompt } from './frozen-prompt.js';
+
 // Preserve existing imports while the durable step keeps its name and payload.
 export type {
   ModelCallFinish as StreamFinish,
@@ -65,19 +67,21 @@ export async function doStreamStep(
   'use step';
 
   try {
-    return await runModelCallWithTelemetry({
-      telemetry: options?.telemetry,
-      serializedTools,
-      execute: languageModelCallTelemetry =>
-        streamModelStep(
-          conversationPrompt,
-          modelInit,
-          writable,
-          serializedTools,
-          options,
-          languageModelCallTelemetry,
-        ),
-    });
+    return await runWithStoredPrompt(conversationPrompt, prompt =>
+      runModelCallWithTelemetry({
+        telemetry: options?.telemetry,
+        serializedTools,
+        execute: languageModelCallTelemetry =>
+          streamModelStep(
+            prompt,
+            modelInit,
+            writable,
+            serializedTools,
+            options,
+            languageModelCallTelemetry,
+          ),
+      }),
+    );
   } catch (error) {
     // Model-call retries are handled below. A fatal failure keeps the
     // workflow runtime from adding another retry layer around the step.
