@@ -208,6 +208,7 @@ export function getDeepgramTranscriptionModelEntry(modelId: string) {
             condition: 'Number redaction only (numbers, aggressive_numbers).',
           },
           keyterm: true,
+          mipOptOut: true,
           streaming: {
             condition:
               'Flux turn options only (eotThreshold, eagerEotThreshold, eotTimeoutMs, languageHints).',

@@ -105,11 +105,13 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV4 {
       body.utt_split = deepgramOptions.uttSplit ?? undefined;
     }
 
-    // Convert body to URL query parameters
+    // Convert body to URL query parameters. Deepgram takes several values of
+    // a list option (`redact`) as a repeated parameter, not a comma-joined one.
     const queryParams = new URLSearchParams();
     for (const [key, value] of Object.entries(body)) {
-      if (value !== undefined) {
-        queryParams.append(key, String(value));
+      if (value === undefined) continue;
+      for (const entry of Array.isArray(value) ? value : [value]) {
+        queryParams.append(key, String(entry));
       }
     }
 
@@ -177,12 +179,16 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV4 {
     return {
       text:
         response.results?.channels.at(0)?.alternatives.at(0)?.transcript ?? '',
+      // Audio without samples comes back with no channels.
       segments:
-        response.results?.channels[0].alternatives[0].words?.map(word => ({
-          text: word.word,
-          startSecond: word.start,
-          endSecond: word.end,
-        })) ?? [],
+        response.results?.channels
+          .at(0)
+          ?.alternatives.at(0)
+          ?.words.map(word => ({
+            text: word.word,
+            startSecond: word.start,
+            endSecond: word.end,
+          })) ?? [],
       language:
         response.results?.channels.at(0)?.detected_language ?? undefined,
       durationInSeconds,
