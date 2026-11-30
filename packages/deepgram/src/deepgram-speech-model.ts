@@ -16,6 +16,7 @@ import { z } from 'zod/v4';
 import type { DeepgramConfig } from './deepgram-config';
 import { deepgramFailedResponseHandler } from './deepgram-error';
 import type { DeepgramSpeechModelId } from './deepgram-speech-options';
+import { sanitizeWarningText } from './deepgram-warning-text';
 
 // https://developers.deepgram.com/reference/text-to-speech/speak-request
 const deepgramSpeechProviderOptionsSchema = lazySchema(() =>
@@ -266,7 +267,7 @@ export class DeepgramSpeechModel implements SpeechModelV2 {
               warnings.push({
                 type: 'unsupported-setting',
                 setting: 'providerOptions',
-                details: `Encoding "${newEncoding}" only supports containers "wav" or "none". Container "${deepgramOptions.container}" was ignored.`,
+                details: `Encoding "${sanitizeWarningText(newEncoding)}" only supports containers "wav" or "none". Container "${sanitizeWarningText(deepgramOptions.container)}" was ignored.`,
               });
             } else {
               queryParams.container = deepgramOptions.container.toLowerCase();
@@ -278,7 +279,7 @@ export class DeepgramSpeechModel implements SpeechModelV2 {
             warnings.push({
               type: 'unsupported-setting',
               setting: 'providerOptions',
-              details: `Encoding "${newEncoding}" does not support container parameter. Container "${deepgramOptions.container}" was ignored.`,
+              details: `Encoding "${sanitizeWarningText(newEncoding)}" does not support container parameter. Container "${sanitizeWarningText(deepgramOptions.container)}" was ignored.`,
             });
             // Remove container if it was set by outputFormat
             delete queryParams.container;
@@ -358,7 +359,7 @@ export class DeepgramSpeechModel implements SpeechModelV2 {
             warnings.push({
               type: 'unsupported-setting',
               setting: 'providerOptions',
-              details: `Encoding "${encoding}" only supports sample rates: 8000, 16000. Sample rate ${sampleRate} was ignored.`,
+              details: `Encoding "${sanitizeWarningText(encoding)}" only supports sample rates: 8000, 16000. Sample rate ${sampleRate} was ignored.`,
             });
           } else {
             queryParams.sample_rate = String(sampleRate);
@@ -377,7 +378,7 @@ export class DeepgramSpeechModel implements SpeechModelV2 {
           warnings.push({
             type: 'unsupported-setting',
             setting: 'providerOptions',
-            details: `Encoding "${encoding}" has a fixed sample rate and does not support sample_rate parameter. Sample rate ${sampleRate} was ignored.`,
+            details: `Encoding "${sanitizeWarningText(encoding)}" has a fixed sample rate and does not support sample_rate parameter. Sample rate ${sampleRate} was ignored.`,
           });
         } else {
           // No encoding set yet, allow it (will be validated when encoding is set)
@@ -395,7 +396,7 @@ export class DeepgramSpeechModel implements SpeechModelV2 {
             warnings.push({
               type: 'unsupported-setting',
               setting: 'providerOptions',
-              details: `Encoding "mp3" only supports bit rates: 32000, 48000. Bit rate ${bitRate} was ignored.`,
+              details: `Encoding "mp3" only supports bit rates: 32000, 48000. Bit rate ${sanitizeWarningText(String(bitRate))} was ignored.`,
             });
           } else {
             queryParams.bit_rate = String(bitRate);
@@ -406,7 +407,7 @@ export class DeepgramSpeechModel implements SpeechModelV2 {
             warnings.push({
               type: 'unsupported-setting',
               setting: 'providerOptions',
-              details: `Encoding "opus" supports bit rates between 4000 and 650000. Bit rate ${bitRate} was ignored.`,
+              details: `Encoding "opus" supports bit rates between 4000 and 650000. Bit rate ${sanitizeWarningText(String(bitRate))} was ignored.`,
             });
           } else {
             queryParams.bit_rate = String(bitRate);
@@ -417,7 +418,7 @@ export class DeepgramSpeechModel implements SpeechModelV2 {
             warnings.push({
               type: 'unsupported-setting',
               setting: 'providerOptions',
-              details: `Encoding "aac" supports bit rates between 4000 and 192000. Bit rate ${bitRate} was ignored.`,
+              details: `Encoding "aac" supports bit rates between 4000 and 192000. Bit rate ${sanitizeWarningText(String(bitRate))} was ignored.`,
             });
           } else {
             queryParams.bit_rate = String(bitRate);
@@ -426,7 +427,7 @@ export class DeepgramSpeechModel implements SpeechModelV2 {
           warnings.push({
             type: 'unsupported-setting',
             setting: 'providerOptions',
-            details: `Encoding "${encoding}" does not support bit_rate parameter. Bit rate ${bitRate} was ignored.`,
+            details: `Encoding "${sanitizeWarningText(encoding)}" does not support bit_rate parameter. Bit rate ${sanitizeWarningText(String(bitRate))} was ignored.`,
           });
         } else {
           // No encoding set yet, allow it
@@ -452,7 +453,7 @@ export class DeepgramSpeechModel implements SpeechModelV2 {
       warnings.push({
         type: 'unsupported-setting',
         setting: 'voice',
-        details: `Deepgram TTS models embed the voice in the model ID. The voice parameter "${voice}" was ignored. Use the model ID to select a voice (e.g., "aura-2-helena-en").`,
+        details: `Deepgram TTS models embed the voice in the model ID. The voice parameter "${sanitizeWarningText(voice)}" was ignored. Use the model ID to select a voice (e.g., "aura-2-helena-en").`,
       });
     }
 
@@ -470,7 +471,7 @@ export class DeepgramSpeechModel implements SpeechModelV2 {
       warnings.push({
         type: 'unsupported-setting',
         setting: 'language',
-        details: `Deepgram TTS models are language-specific via the model ID. Language parameter "${language}" was ignored. Select a model with the appropriate language suffix (e.g., "-en" for English).`,
+        details: `Deepgram TTS models are language-specific via the model ID. Language parameter "${sanitizeWarningText(language)}" was ignored. Select a model with the appropriate language suffix (e.g., "-en" for English).`,
       });
     }
 
