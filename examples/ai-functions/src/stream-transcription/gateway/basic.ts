@@ -1,4 +1,4 @@
-import { streamTranscribe, generateSpeech } from 'ai';
+import { streamTranscription, generateSpeech } from 'ai';
 import { run } from '../../lib/run';
 
 // String model IDs resolve through the global provider (AI Gateway by
@@ -24,7 +24,7 @@ run(async () => {
     },
   });
 
-  const result = streamTranscribe({
+  const result = streamTranscription({
     model: 'openai/gpt-realtime-whisper',
     audio,
     inputAudioFormat: { type: 'audio/pcm', rate: 24000 },

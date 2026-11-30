@@ -20,7 +20,7 @@ import * as logWarningsModule from '../logger/log-warnings';
 import { MockTranscriptionModelV4 } from '../test/mock-transcription-model-v4';
 import { VERSION } from '../version';
 import { experimental_streamTranscribe } from './index';
-import { streamTranscribe } from './stream-transcribe';
+import { streamTranscription } from './stream-transcribe';
 import type { StreamTranscriptionEndEvent } from './transcription-events';
 
 vi.mock('../version', () => {
@@ -44,7 +44,7 @@ const createStreamResponse = (
   },
 });
 
-describe('streamTranscribe', () => {
+describe('streamTranscription', () => {
   let logWarningsSpy: ReturnType<typeof vitest.spyOn>;
 
   beforeEach(() => {
@@ -64,7 +64,7 @@ describe('streamTranscribe', () => {
       NonNullable<TranscriptionModelV4['doStream']>
     >[0];
 
-    const result = streamTranscribe({
+    const result = streamTranscription({
       model: new MockTranscriptionModelV4({
         doStream: async args => {
           capturedArgs = args;
@@ -115,7 +115,7 @@ describe('streamTranscribe', () => {
     ]);
     let capturedAudio: ReadableStream<Uint8Array | string> | undefined;
 
-    const result = streamTranscribe({
+    const result = streamTranscription({
       model: new MockTranscriptionModelV4({
         doStream: async ({ audio }) => {
           capturedAudio = audio;
@@ -141,7 +141,7 @@ describe('streamTranscribe', () => {
     ]);
     let capturedAudio: ReadableStream<Uint8Array | string> | undefined;
 
-    const result = streamTranscribe({
+    const result = streamTranscription({
       model: new MockTranscriptionModelV4({
         doStream: async ({ audio }) => {
           capturedAudio = audio;
@@ -161,7 +161,7 @@ describe('streamTranscribe', () => {
   });
 
   it('should stream transcript parts and resolve final metadata', async () => {
-    const result = streamTranscribe({
+    const result = streamTranscription({
       model: new MockTranscriptionModelV4({
         doStream: async () =>
           createStreamResponse([
@@ -221,7 +221,7 @@ describe('streamTranscribe', () => {
 
   it('should throw UnsupportedFunctionalityError when doStream is unavailable', () => {
     expect(() =>
-      streamTranscribe({
+      streamTranscription({
         model: new MockTranscriptionModelV4(),
         audio,
         inputAudioFormat,
@@ -230,7 +230,7 @@ describe('streamTranscribe', () => {
   });
 
   it('should reject final promises when no transcript is returned', async () => {
-    const result = streamTranscribe({
+    const result = streamTranscription({
       model: new MockTranscriptionModelV4({
         doStream: async () =>
           createStreamResponse([
@@ -260,7 +260,7 @@ describe('streamTranscribe', () => {
   });
 
   it('should keep already-resolved promises resolved when the stream errors later', async () => {
-    const result = streamTranscribe({
+    const result = streamTranscription({
       model: new MockTranscriptionModelV4({
         doStream: async () =>
           createStreamResponse([
@@ -298,7 +298,7 @@ describe('streamTranscribe', () => {
       },
     });
 
-    const result = streamTranscribe({
+    const result = streamTranscription({
       model: new MockTranscriptionModelV4({
         doStream: async () => {
           throw new Error('authentication failed');
@@ -327,7 +327,7 @@ describe('streamTranscribe', () => {
       },
     });
 
-    const result = streamTranscribe({
+    const result = streamTranscription({
       model: new MockTranscriptionModelV4({
         doStream: async ({ audio: modelAudio }) => {
           // the model takes ownership of the audio stream, as providers do:
@@ -360,7 +360,7 @@ describe('streamTranscribe', () => {
     const onEnd = vi.fn();
     const onError = vi.fn();
     const error = new Error('connection lost');
-    const result = streamTranscribe({
+    const result = streamTranscription({
       model: new MockTranscriptionModelV4({
         doStream: async () => ({
           stream: new ReadableStream<TranscriptionModelV4StreamPart>({
@@ -403,7 +403,7 @@ describe('streamTranscribe', () => {
     const onEnd = vi.fn();
     const onError = vi.fn();
 
-    const result = streamTranscribe({
+    const result = streamTranscription({
       model: new MockTranscriptionModelV4({
         doStream: async () => ({
           stream: new ReadableStream<TranscriptionModelV4StreamPart>({
@@ -459,7 +459,7 @@ describe('streamTranscribe', () => {
   it('should abort a still-pending doStream when fullStream is cancelled', async () => {
     let observedSignal: AbortSignal | undefined;
 
-    const result = streamTranscribe({
+    const result = streamTranscription({
       model: new MockTranscriptionModelV4({
         doStream: ({ abortSignal }) => {
           observedSignal = abortSignal;
@@ -478,7 +478,7 @@ describe('streamTranscribe', () => {
   });
 
   it('should resolve the result promises without consuming fullStream', async () => {
-    const result = streamTranscribe({
+    const result = streamTranscription({
       model: new MockTranscriptionModelV4({
         doStream: async () =>
           createStreamResponse([
@@ -506,7 +506,7 @@ describe('streamTranscribe', () => {
   });
 
   it('should reject the result promises without consuming fullStream when no transcript is produced', async () => {
-    const result = streamTranscribe({
+    const result = streamTranscription({
       model: new MockTranscriptionModelV4({
         doStream: async () =>
           createStreamResponse([{ type: 'stream-start', warnings: [] }]),
@@ -519,7 +519,7 @@ describe('streamTranscribe', () => {
   });
 
   it('should reject fullStream access after a result promise claimed the stream', async () => {
-    const result = streamTranscribe({
+    const result = streamTranscription({
       model: new MockTranscriptionModelV4({
         doStream: async () =>
           createStreamResponse([
@@ -539,7 +539,7 @@ describe('streamTranscribe', () => {
   });
 
   it('should support iterating fullStream before awaiting promises', async () => {
-    const result = streamTranscribe({
+    const result = streamTranscription({
       model: new MockTranscriptionModelV4({
         doStream: async () =>
           createStreamResponse([
@@ -566,7 +566,7 @@ describe('streamTranscribe', () => {
         modelController = controller;
       },
     });
-    const result = streamTranscribe({
+    const result = streamTranscription({
       model: new MockTranscriptionModelV4({
         doStream: async () => ({ stream: modelStream }),
       }),
@@ -599,7 +599,7 @@ describe('streamTranscribe', () => {
   });
 
   it('should reject a second fullStream access', async () => {
-    const result = streamTranscribe({
+    const result = streamTranscription({
       model: new MockTranscriptionModelV4({
         doStream: async () =>
           createStreamResponse([
@@ -622,7 +622,7 @@ describe('streamTranscribe', () => {
 
   it('should emit telemetry events with the consumed audio byte count', async () => {
     const events: Array<{ type: string; event: unknown }> = [];
-    const result = streamTranscribe({
+    const result = streamTranscription({
       model: new MockTranscriptionModelV4({
         doStream: async ({ audio }) => {
           const reader = audio.getReader();
@@ -699,7 +699,7 @@ describe('experimental_streamTranscribe', () => {
     logWarningsSpy.mockRestore();
   });
 
-  it('should log a deprecation warning and delegate to streamTranscribe', async () => {
+  it('should log a deprecation warning and delegate to streamTranscription', async () => {
     const result = experimental_streamTranscribe({
       model: new MockTranscriptionModelV4({
         doStream: async () =>
@@ -720,7 +720,7 @@ describe('experimental_streamTranscribe', () => {
         {
           type: 'deprecated',
           setting: 'experimental_streamTranscribe',
-          message: 'Use streamTranscribe instead.',
+          message: 'Use streamTranscription instead.',
         },
       ],
     });

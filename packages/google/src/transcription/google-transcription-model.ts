@@ -151,7 +151,7 @@ export class GoogleTranscriptionModel implements TranscriptionModelV4 {
         argument: 'modelId',
         message:
           `Model '${this.modelId}' only supports streaming transcription. ` +
-          `Use streamTranscribe, or a unary model such as 'gemini-3.5-transcribe'.`,
+          `Use streamTranscription, or a unary model such as 'gemini-3.5-transcribe'.`,
       });
     }
 

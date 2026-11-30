@@ -4060,7 +4060,7 @@ const result = await transcribe({
 Use `languages` instead of `language` with `gpt-transcribe`; do not send both.
 The API validates model support and language codes. These two options currently
 apply to REST transcription; the provider reports unsupported-option warnings
-if they are supplied to `streamTranscribe`.
+if they are supplied to `streamTranscription`.
 
 To get word and caption timings together, use the shared setting with a
 model that supports `verbose_json`, such as Whisper:
@@ -4144,7 +4144,7 @@ The following provider options are available:
 
 - **streaming** _object_
   Options for streaming transcription models such as `gpt-live-transcribe`.
-  Use with `streamTranscribe`.
+  Use with `streamTranscription`.
   - **delay** _'minimal' | 'low' | 'medium' | 'high' | 'xhigh'_
     Latency/accuracy tradeoff for realtime transcription.
 

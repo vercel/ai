@@ -1,5 +1,5 @@
 import { openai } from '@ai-sdk/openai';
-import { streamTranscribe, generateSpeech } from 'ai';
+import { streamTranscription, generateSpeech } from 'ai';
 import { run } from '../../lib/run';
 
 run(async () => {
@@ -22,13 +22,13 @@ run(async () => {
     },
   });
 
-  const result = streamTranscribe({
-    model: openai.transcription('gpt-realtime-whisper'),
+  const result = streamTranscription({
+    model: openai.transcription('gpt-transcribe'),
     audio,
     inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
     providerOptions: {
       openai: {
-        streaming: { delay: 'low' },
+        language: 'en',
       },
     },
   });

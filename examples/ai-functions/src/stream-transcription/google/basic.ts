@@ -1,6 +1,6 @@
 import { google } from '@ai-sdk/google';
 import { xai } from '@ai-sdk/xai';
-import { streamTranscribe, generateSpeech } from 'ai';
+import { streamTranscription, generateSpeech } from 'ai';
 import { setTimeout as delay } from 'node:timers/promises';
 import { run } from '../../lib/run';
 
@@ -27,18 +27,18 @@ run(async () => {
     }),
   );
 
-  // The speaker holds a push-to-talk button, pauses to think between
-  // sentences, and releases the button a moment after the last one:
+  // The speaker pauses between sentences and stops recording after the last
+  // one:
   const pause = new Uint8Array(2 * bytesPerSecond);
-  const bytes = Buffer.concat(clips.flatMap(clip => [clip, pause]));
+  const bytes = Buffer.concat(clips.flatMap(clip => [pause, clip]).slice(1));
 
   // Stream the audio in 100ms chunks, as a microphone would:
   let offset = 0;
-  let buttonReleasedAt = 0;
+  let recordingStoppedAt = 0;
   const audio = new ReadableStream<Uint8Array>({
     async pull(controller) {
       if (offset >= bytes.length) {
-        buttonReleasedAt = Date.now();
+        recordingStoppedAt = Date.now();
         controller.close();
         return;
       }
@@ -48,17 +48,10 @@ run(async () => {
     },
   });
 
-  const result = streamTranscribe({
+  const result = streamTranscription({
     model: google.transcription('gemini-3.5-transcribe-live'),
     audio,
     inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
-    providerOptions: {
-      google: {
-        // The button press marks the speech: transcribe the whole recording
-        // as one turn, without splitting it at pauses.
-        streaming: { automaticActivityDetection: { disabled: true } },
-      },
-    },
   });
 
   for await (const part of result.fullStream) {
@@ -69,7 +62,7 @@ run(async () => {
 
   console.log('Text:', await result.text);
   console.log(
-    `Transcript ready ${Date.now() - buttonReleasedAt}ms after the button was released`,
+    `Transcript ready ${Date.now() - recordingStoppedAt}ms after recording stopped`,
   );
   console.log('Warnings:', await result.warnings);
 });

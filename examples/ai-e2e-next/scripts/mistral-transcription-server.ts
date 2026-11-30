@@ -1,5 +1,5 @@
 import { createMistral, type MistralProviderSettings } from '@ai-sdk/mistral';
-import { streamTranscribe } from 'ai';
+import { streamTranscription } from 'ai';
 import { WebSocket, WebSocketServer } from 'ws';
 
 const mistral = createMistral({
@@ -44,7 +44,7 @@ server.on('connection', socket => {
 
   void (async () => {
     try {
-      const result = streamTranscribe({
+      const result = streamTranscription({
         model: mistral.transcription('voxtral-mini-transcribe-realtime-3'),
         audio,
         inputAudioFormat: { type: 'audio/pcm', rate: 24000 },

@@ -1,32 +1,32 @@
 import {
-  createElevenLabs,
-  type ElevenLabsProviderSettings,
-} from '@ai-sdk/elevenlabs';
-import { openai } from '@ai-sdk/openai';
-import { streamTranscribe, generateSpeech } from 'ai';
+  createAssemblyAI,
+  type AssemblyAIProviderSettings,
+} from '@ai-sdk/assemblyai';
+import { streamTranscription, generateSpeech } from 'ai';
 import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocket } from 'ws';
 import { run } from '../../lib/run';
 
-// ElevenLabs realtime STT authenticates via WebSocket headers. The native
+// AssemblyAI streaming STT authenticates via a WebSocket header. The native
 // WebSocket in Node.js, browsers, Deno, and Bun cannot send headers, so a
 // header-capable implementation (e.g. the `ws` package) is required.
-const elevenLabs = createElevenLabs({
-  webSocket: WebSocket as unknown as ElevenLabsProviderSettings['webSocket'],
+const assemblyai = createAssemblyAI({
+  webSocket: WebSocket as unknown as AssemblyAIProviderSettings['webSocket'],
 });
 
 run(async () => {
-  // Generate raw PCM audio (24kHz, 16-bit, mono) to transcribe:
+  // Generate raw PCM audio (16kHz, 16-bit, mono) to transcribe:
   const speech = await generateSpeech({
-    model: openai.speech('gpt-4o-mini-tts'),
+    model: assemblyai.speech('assemblyai-tts-1'),
     text: 'Hello from the AI SDK! Streaming transcription is experimental.',
     outputFormat: 'pcm',
+    providerOptions: { assemblyai: { sampleRate: 16000 } },
   });
 
   // Stream the raw audio in chunks, as a microphone would.
   const bytes = speech.audio.uint8Array;
-  // At 24kHz, 16-bit mono PCM, 4,800 bytes represents 100ms of audio.
-  const chunkSize = 4800;
+  // At 16kHz, 16-bit mono PCM, 3,200 bytes represents 100ms of audio.
+  const chunkSize = 3200;
   let offset = 0;
   const audio = new ReadableStream<Uint8Array>({
     async pull(controller) {
@@ -43,15 +43,15 @@ run(async () => {
     },
   });
 
-  const result = streamTranscribe({
-    model: elevenLabs.transcription('scribe_v2_realtime'),
+  const result = streamTranscription({
+    model: assemblyai.transcription('assemblyai-stt-3-7-realtime'),
     audio,
-    inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
+    inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
     providerOptions: {
-      elevenlabs: {
+      assemblyai: {
         streaming: {
-          includeLanguageDetection: true,
-          includeTimestamps: true,
+          keytermsPrompt: ['AI SDK'],
+          languageDetection: true,
         },
       },
     },
@@ -68,7 +68,7 @@ run(async () => {
   }
 
   console.log('Text:', await result.text);
-  console.log('Timestamped segments:', await result.segments);
+  console.log('Segments:', await result.segments);
   console.log('Language:', await result.language);
   console.log('Duration:', await result.durationInSeconds);
   console.log('Warnings:', await result.warnings);

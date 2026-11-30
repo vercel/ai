@@ -55,7 +55,7 @@ const originalGenerateCallId = createIdGenerator({
  *
  * @returns A result object that contains the streaming transcript and final transcript metadata.
  */
-export function streamTranscribe({
+export function streamTranscription({
   model,
   audio,
   inputAudioFormat,

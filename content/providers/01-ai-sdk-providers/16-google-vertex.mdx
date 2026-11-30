@@ -1495,7 +1495,7 @@ requested. These shared timing controls currently apply to Gemini transcription;
 Chirp and telephony use their provider settings below.
 
 `gemini-3.5-transcribe-live` transcribes live audio with
-[`streamTranscribe`](/docs/ai-sdk-core/transcription#streaming-transcription)
+[`streamTranscription`](/docs/ai-sdk-core/transcription#streaming-transcription)
 over the Vertex Live API. It authenticates with an `Authorization` header, which
 native WebSockets cannot send, so pass a header-capable implementation such as
 the `ws` package:
@@ -1505,7 +1505,7 @@ import {
   createVertex,
   type GoogleVertexProviderSettings,
 } from '@ai-sdk/google-vertex';
-import { streamTranscribe } from 'ai';
+import { streamTranscription } from 'ai';
 import { WebSocket } from 'ws';
 
 const vertex = createVertex({
@@ -1513,7 +1513,7 @@ const vertex = createVertex({
   webSocket: WebSocket as unknown as GoogleVertexProviderSettings['webSocket'],
 });
 
-const result = streamTranscribe({
+const result = streamTranscription({
   model: vertex.transcription('gemini-3.5-transcribe-live'),
   audio, // ReadableStream of 16kHz 16-bit mono PCM chunks
   inputAudioFormat: { type: 'audio/pcm', rate: 16000 },

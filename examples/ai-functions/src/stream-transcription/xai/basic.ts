@@ -1,6 +1,15 @@
 import { openai } from '@ai-sdk/openai';
-import { streamTranscribe, generateSpeech } from 'ai';
+import { createXai, type XaiProviderSettings } from '@ai-sdk/xai';
+import { streamTranscription, generateSpeech } from 'ai';
+import { WebSocket } from 'ws';
 import { run } from '../../lib/run';
+
+// xAI streaming STT authenticates via WebSocket headers. The native
+// WebSocket in Node.js, browsers, Deno, and Bun cannot send headers,
+// so a header-capable implementation (e.g. the `ws` package) is required.
+const xai = createXai({
+  webSocket: WebSocket as unknown as XaiProviderSettings['webSocket'],
+});
 
 run(async () => {
   // generate raw PCM audio (24kHz, 16-bit, mono) to transcribe:
@@ -22,27 +31,31 @@ run(async () => {
     },
   });
 
-  const result = streamTranscribe({
-    model: openai.transcription('gpt-transcribe'),
+  const result = streamTranscription({
+    model: xai.transcription(),
     audio,
     inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
     providerOptions: {
-      openai: {
-        language: 'en',
+      xai: {
+        keyterm: ['AI SDK'],
+        streaming: {
+          interimResults: true,
+        },
       },
     },
   });
 
   for await (const part of result.fullStream) {
-    if (part.type === 'transcript-delta') {
-      process.stdout.write(part.delta);
+    if (part.type === 'transcript-partial') {
+      console.log('partial:', part.text);
+    }
+
+    if (part.type === 'transcript-final') {
+      console.log('final:', part.text);
     }
   }
-  console.log();
 
   console.log('Text:', await result.text);
-  console.log('Language:', await result.language);
   console.log('Duration:', await result.durationInSeconds);
   console.log('Warnings:', await result.warnings);
-  console.log('Responses:', await result.responses);
 });

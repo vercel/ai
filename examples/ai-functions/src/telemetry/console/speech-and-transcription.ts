@@ -8,7 +8,7 @@ import { LangfuseVercelAiSdkIntegration } from '@langfuse/vercel-ai-sdk';
 import { NodeSDK } from '@opentelemetry/sdk-node';
 import {
   generateSpeech,
-  streamTranscribe,
+  streamTranscription,
   registerTelemetry,
   transcribe,
 } from 'ai';
@@ -145,12 +145,12 @@ run(async () => {
       },
     });
 
-    const streamingTranscript = streamTranscribe({
+    const streamingTranscript = streamTranscription({
       model: transcriptionModel,
       audio,
       inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
       telemetry: {
-        functionId: 'stream-transcribe-greeting',
+        functionId: 'stream-transcription-greeting',
       },
     });
 

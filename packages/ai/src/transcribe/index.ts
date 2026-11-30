@@ -1,10 +1,10 @@
 import type { TranscriptionResult } from './transcribe-result';
 import { transcribe } from './transcribe';
-import { streamTranscribe } from './stream-transcribe';
+import { streamTranscription } from './stream-transcribe';
 import { logWarnings } from '../logger/log-warnings';
 
 export { transcribe } from './transcribe';
-export { streamTranscribe } from './stream-transcribe';
+export { streamTranscription } from './stream-transcribe';
 export type {
   StreamTranscriptionResult,
   TranscriptionStreamPart,
@@ -37,19 +37,19 @@ const experimental_transcribe: typeof transcribe = options => {
 export { experimental_transcribe };
 
 /**
- * @deprecated Use `streamTranscribe` instead.
+ * @deprecated Use `streamTranscription` instead.
  */
-const experimental_streamTranscribe: typeof streamTranscribe = options => {
+const experimental_streamTranscribe: typeof streamTranscription = options => {
   logWarnings({
     warnings: [
       {
         type: 'deprecated',
         setting: 'experimental_streamTranscribe',
-        message: 'Use streamTranscribe instead.',
+        message: 'Use streamTranscription instead.',
       },
     ],
   });
-  return streamTranscribe(options);
+  return streamTranscription(options);
 };
 export { experimental_streamTranscribe };
 
