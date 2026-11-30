@@ -1,9 +1,6 @@
 import { google } from '@ai-sdk/google';
 import { openai } from '@ai-sdk/openai';
-import {
-  experimental_streamTranslate as streamTranslate,
-  generateSpeech,
-} from 'ai';
+import { streamTranslateSpeech, generateSpeech } from 'ai';
 import { run } from '../../lib/run';
 import { resamplePcm16Mono } from './resample-pcm16-mono';
 
@@ -29,8 +26,8 @@ run(async () => {
     },
   });
 
-  const result = streamTranslate({
-    model: google.translation('gemini-3.5-live-translate-preview'),
+  const result = streamTranslateSpeech({
+    model: google.speechTranslation('gemini-3.5-live-translate-preview'),
     audio,
     inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
     targetLanguage: 'es',

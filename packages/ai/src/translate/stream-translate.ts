@@ -19,8 +19,8 @@ import { asAsyncIterableStream } from '../util/async-iterable-stream';
 import { mergeAbortSignals } from '../util/merge-abort-signals';
 import { VERSION } from '../version';
 import type {
-  StreamTranslationResult,
-  TranslationStreamPart,
+  SpeechTranslationStreamPart,
+  StreamSpeechTranslationResult,
 } from './stream-translate-result';
 
 /**
@@ -39,7 +39,7 @@ import type {
  *
  * @returns A result object that contains the streaming translation and final translation metadata.
  */
-export function streamTranslate({
+export function streamTranslateSpeech({
   model,
   audio,
   inputAudioFormat,
@@ -112,7 +112,7 @@ export function streamTranslate({
   _internal?: {
     currentDate?: () => Date;
   };
-}): StreamTranslationResult {
+}): StreamSpeechTranslationResult {
   const resolvedModel = resolveSpeechTranslationModel(model);
 
   const doStream = resolvedModel.doStream.bind(resolvedModel);
@@ -189,7 +189,7 @@ export function streamTranslate({
   // but not yet reflected in the ambient `Transformer` type, so widen it here.
   const transformer: Transformer<
     Experimental_SpeechTranslationModelV4StreamPart,
-    TranslationStreamPart
+    SpeechTranslationStreamPart
   > & { cancel?: (reason?: unknown) => void } = {
     transform(value, controller) {
       switch (value.type) {
@@ -269,7 +269,7 @@ export function streamTranslate({
 
   const transform = new TransformStream<
     Experimental_SpeechTranslationModelV4StreamPart,
-    TranslationStreamPart
+    SpeechTranslationStreamPart
   >(transformer);
 
   // Piping (instead of an eager read loop) preserves consumer backpressure
