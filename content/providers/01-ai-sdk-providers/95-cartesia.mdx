@@ -284,14 +284,12 @@ setup.
 
 ## Streaming Transcription Models
 
-<Note type="warning">Streaming transcription is an experimental feature.</Note>
-
 Ink 2 is also available through the transcription streaming API. Create the
-model with `.transcription()` and pass it to `experimental_streamTranscribe`:
+model with `.transcription()` and pass it to `streamTranscribe`:
 
 ```ts
 import { cartesia } from '@ai-sdk/cartesia';
-import { experimental_streamTranscribe as streamTranscribe } from 'ai';
+import { streamTranscribe } from 'ai';
 
 const result = streamTranscribe({
   model: cartesia.transcription('ink-2'),

@@ -1,6 +1,6 @@
 import {
   UnsupportedFunctionalityError,
-  type Experimental_TranscriptionModelV4StreamPart,
+  type TranscriptionModelV4StreamPart,
   type JSONObject,
   type SharedV4AudioFormat,
 } from '@ai-sdk/provider';
@@ -224,7 +224,7 @@ export function streamTranscribe({
   // `Transformer.cancel` is part of the Streams spec (and supported at runtime),
   // but not yet reflected in the ambient `Transformer` type, so widen it here.
   const transformer: Transformer<
-    Experimental_TranscriptionModelV4StreamPart,
+    TranscriptionModelV4StreamPart,
     TranscriptionStreamPart
   > & { cancel?: (reason?: unknown) => void } = {
     async transform(value, controller) {
@@ -321,7 +321,7 @@ export function streamTranscribe({
   };
 
   const transform = new TransformStream<
-    Experimental_TranscriptionModelV4StreamPart,
+    TranscriptionModelV4StreamPart,
     TranscriptionStreamPart
   >(transformer);
 

@@ -1,14 +1,14 @@
 import type {
-  Experimental_TranscriptionModelV4StreamPart as TranscriptionModelV4StreamPart,
   SpeechModelV4,
   TranscriptionModelV4,
+  TranscriptionModelV4StreamPart,
 } from '@ai-sdk/provider';
 import { LangfuseSpanProcessor } from '@langfuse/otel';
 import { LangfuseVercelAiSdkIntegration } from '@langfuse/vercel-ai-sdk';
 import { NodeSDK } from '@opentelemetry/sdk-node';
 import {
-  experimental_streamTranscribe as streamTranscribe,
   generateSpeech,
+  streamTranscribe,
   registerTelemetry,
   transcribe,
 } from 'ai';

@@ -1,5 +1,5 @@
 import { createXai, type XaiProviderSettings } from '@ai-sdk/xai';
-import { experimental_streamTranscribe as streamTranscribe } from 'ai';
+import { streamTranscribe } from 'ai';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocket } from 'ws';

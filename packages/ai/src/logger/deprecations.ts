@@ -4,6 +4,7 @@ const deprecationCodes = new Map<string, string>([
   ['streamObject', 'AISDK_DEP_STREAM_OBJECT'],
   ['experimental_generateSpeech', 'AISDK_DEP_EXPERIMENTAL_GENERATE_SPEECH'],
   ['experimental_transcribe', 'AISDK_DEP_EXPERIMENTAL_TRANSCRIBE'],
+  ['experimental_streamTranscribe', 'AISDK_DEP_EXPERIMENTAL_STREAM_TRANSCRIBE'],
   ['"image" content part', 'AISDK_DEP_IMAGE_CONTENT_PART'],
   [
     '"tool-result" content of type "file-data"',

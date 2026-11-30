@@ -135,7 +135,7 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV4 {
     if (isDeepgramFluxTranscriptionModelId(this.modelId)) {
       throw new UnsupportedFunctionalityError({
         functionality: `non-streaming transcription with ${this.modelId}`,
-        message: `Deepgram ${this.modelId} is a streaming-only model; use experimental_streamTranscribe instead.`,
+        message: `Deepgram ${this.modelId} is a streaming-only model; use streamTranscribe instead.`,
       });
     }
 

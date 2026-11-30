@@ -1790,7 +1790,7 @@ AI Gateway forwards these provider options, including `azure.api`.
 MAI-Transcribe-2-Streaming is a low-latency streaming speech-to-text model from Microsoft AI.
 `azure.transcription('mai-transcribe-2-streaming')` streams audio to the MAI realtime API
 (`wss://{resourceName}.services.ai.azure.com/mai/v1/realtime`) with
-[`experimental_streamTranscribe`](/docs/ai-sdk-core/transcription#streaming-transcription).
+[`streamTranscribe`](/docs/ai-sdk-core/transcription#streaming-transcription).
 The model ID is sent to Azure as the Foundry deployment name, so deploy the model
 as `mai-transcribe-2-streaming`, or set `api: 'mai'` for other deployment names.
 
@@ -1800,7 +1800,7 @@ import {
   type AzureOpenAIProviderSettings,
   type AzureTranscriptionModelOptions,
 } from '@ai-sdk/azure';
-import { experimental_streamTranscribe as streamTranscribe } from 'ai';
+import { streamTranscribe } from 'ai';
 import { WebSocket } from 'ws';
 
 const azure = createAzure({

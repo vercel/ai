@@ -5,7 +5,7 @@ import type { GenerateObjectStartEvent } from '../generate-object/structured-out
 import type { GenerateTextStartEvent } from '../generate-text/generate-text-events';
 import type { RerankStartEvent } from '../rerank/rerank-events';
 import type {
-  experimental_streamTranscribe,
+  streamTranscribe,
   generateSpeech,
   transcribe,
   GenerateSpeechEndEvent,
@@ -25,7 +25,7 @@ expectTypeOf<Parameters<typeof transcribe>[0]['telemetry']>().toEqualTypeOf<
   TelemetryOptions | undefined
 >();
 expectTypeOf<
-  Parameters<typeof experimental_streamTranscribe>[0]['telemetry']
+  Parameters<typeof streamTranscribe>[0]['telemetry']
 >().toEqualTypeOf<TelemetryOptions | undefined>();
 
 expectTypeOf<GenerateSpeechStartEvent['text']>().toEqualTypeOf<string>();

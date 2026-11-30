@@ -2,10 +2,7 @@ import {
   createAssemblyAI,
   type AssemblyAIProviderSettings,
 } from '@ai-sdk/assemblyai';
-import {
-  experimental_streamTranscribe as streamTranscribe,
-  generateSpeech,
-} from 'ai';
+import { streamTranscribe, generateSpeech } from 'ai';
 import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocket } from 'ws';
 import { run } from '../../lib/run';

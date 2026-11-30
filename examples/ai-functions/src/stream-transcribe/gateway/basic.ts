@@ -1,7 +1,4 @@
-import {
-  experimental_streamTranscribe as streamTranscribe,
-  generateSpeech,
-} from 'ai';
+import { streamTranscribe, generateSpeech } from 'ai';
 import { run } from '../../lib/run';
 
 // String model IDs resolve through the global provider (AI Gateway by

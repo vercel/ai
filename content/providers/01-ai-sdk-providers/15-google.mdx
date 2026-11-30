@@ -2947,7 +2947,7 @@ You can create models that call the [Gemini transcription API](https://ai.google
 using the `.transcription()` factory method. `gemini-3.5-transcribe` transcribes
 recorded audio with [`transcribe()`](/docs/reference/ai-sdk-core/transcribe), and
 `gemini-3.5-transcribe-live` transcribes live audio with
-[`experimental_streamTranscribe`](/docs/ai-sdk-core/transcription#streaming-transcription)
+[`streamTranscribe`](/docs/ai-sdk-core/transcription#streaming-transcription)
 over the [Live API](https://ai.google.dev/gemini-api/docs/live-api/live-transcribe).
 
 ```ts
@@ -2999,7 +2999,7 @@ The following provider options are available under `providerOptions.google`:
 
 ```ts
 import { google } from '@ai-sdk/google';
-import { experimental_streamTranscribe as streamTranscribe } from 'ai';
+import { streamTranscribe } from 'ai';
 
 const result = streamTranscribe({
   model: google.transcription('gemini-3.5-transcribe-live'),

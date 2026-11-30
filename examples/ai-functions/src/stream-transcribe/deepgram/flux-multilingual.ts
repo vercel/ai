@@ -1,8 +1,5 @@
 import { deepgram } from '@ai-sdk/deepgram';
-import {
-  experimental_streamTranscribe as streamTranscribe,
-  generateSpeech,
-} from 'ai';
+import { streamTranscribe, generateSpeech } from 'ai';
 import { setTimeout as delay } from 'node:timers/promises';
 import { run } from '../../lib/run';
 

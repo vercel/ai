@@ -487,12 +487,12 @@ see [Flux Streaming Transcription](#flux-streaming-transcription).
 
 ## Streaming Transcription
 
-Use `experimental_streamTranscribe` with Nova models to transcribe live audio
+Use `streamTranscribe` with Nova models to transcribe live audio
 through Deepgram's [`/v1/listen` WebSocket API](https://developers.deepgram.com/reference/speech-to-text/listen-streaming):
 
 ```ts
 import { deepgram } from '@ai-sdk/deepgram';
-import { experimental_streamTranscribe as streamTranscribe } from 'ai';
+import { streamTranscribe } from 'ai';
 
 const result = streamTranscribe({
   model: deepgram.transcription('nova-3'),
@@ -571,7 +571,7 @@ served by Deepgram's
 
 ```ts
 import { deepgram } from '@ai-sdk/deepgram';
-import { experimental_streamTranscribe as streamTranscribe } from 'ai';
+import { streamTranscribe } from 'ai';
 
 const result = streamTranscribe({
   model: deepgram.transcription('flux-general-multi'),

@@ -1,11 +1,11 @@
 import { getGoogleVertexRequestConfig } from '../google-vertex-model-matrix';
 import {
   InvalidArgumentError,
-  type Experimental_TranscriptionModelV4StreamOptions as TranscriptionModelV4StreamOptions,
-  type Experimental_TranscriptionModelV4StreamPart as TranscriptionModelV4StreamPart,
   type JSONObject,
   type SharedV4Warning,
   type TranscriptionModelV4,
+  type TranscriptionModelV4StreamOptions,
+  type TranscriptionModelV4StreamPart,
 } from '@ai-sdk/provider';
 import {
   lazySchema,
@@ -170,7 +170,7 @@ export class GoogleVertexGeminiTranscriptionModel implements TranscriptionModelV
         argument: 'modelId',
         message:
           `Model '${this.modelId}' only supports streaming transcription. ` +
-          `Use experimental_streamTranscribe, or a unary model such as 'gemini-3.5-transcribe'.`,
+          `Use streamTranscribe, or a unary model such as 'gemini-3.5-transcribe'.`,
       });
     }
 

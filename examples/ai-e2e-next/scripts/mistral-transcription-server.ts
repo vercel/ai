@@ -1,5 +1,5 @@
 import { createMistral, type MistralProviderSettings } from '@ai-sdk/mistral';
-import { experimental_streamTranscribe as streamTranscribe } from 'ai';
+import { streamTranscribe } from 'ai';
 import { WebSocket, WebSocketServer } from 'ws';
 
 const mistral = createMistral({

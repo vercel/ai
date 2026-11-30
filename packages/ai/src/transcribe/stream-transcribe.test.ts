@@ -1,7 +1,7 @@
 import {
   UnsupportedFunctionalityError,
-  type Experimental_TranscriptionModelV4StreamPart as TranscriptionModelV4StreamPart,
   type TranscriptionModelV4,
+  type TranscriptionModelV4StreamPart,
 } from '@ai-sdk/provider';
 import {
   convertArrayToReadableStream,
@@ -19,6 +19,7 @@ import {
 import * as logWarningsModule from '../logger/log-warnings';
 import { MockTranscriptionModelV4 } from '../test/mock-transcription-model-v4';
 import { VERSION } from '../version';
+import { experimental_streamTranscribe } from './index';
 import { streamTranscribe } from './stream-transcribe';
 import type { StreamTranscriptionEndEvent } from './transcription-events';
 
@@ -43,7 +44,7 @@ const createStreamResponse = (
   },
 });
 
-describe('experimental_streamTranscribe', () => {
+describe('streamTranscribe', () => {
   let logWarningsSpy: ReturnType<typeof vitest.spyOn>;
 
   beforeEach(() => {
@@ -682,5 +683,46 @@ describe('experimental_streamTranscribe', () => {
         },
       },
     ]);
+  });
+});
+
+describe('experimental_streamTranscribe', () => {
+  let logWarningsSpy: ReturnType<typeof vitest.spyOn>;
+
+  beforeEach(() => {
+    logWarningsSpy = vitest
+      .spyOn(logWarningsModule, 'logWarnings')
+      .mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    logWarningsSpy.mockRestore();
+  });
+
+  it('should log a deprecation warning and delegate to streamTranscribe', async () => {
+    const result = experimental_streamTranscribe({
+      model: new MockTranscriptionModelV4({
+        doStream: async () =>
+          createStreamResponse([
+            { type: 'stream-start', warnings: [] },
+            { type: 'finish', text: 'Hello', segments: [] },
+          ]),
+      }),
+      audio,
+      inputAudioFormat,
+    });
+
+    await expect(result.text).resolves.toBe('Hello');
+
+    // the deprecation warning is logged before the call is delegated:
+    expect(logWarningsSpy.mock.calls[0]?.[0]).toEqual({
+      warnings: [
+        {
+          type: 'deprecated',
+          setting: 'experimental_streamTranscribe',
+          message: 'Use streamTranscribe instead.',
+        },
+      ],
+    });
   });
 });

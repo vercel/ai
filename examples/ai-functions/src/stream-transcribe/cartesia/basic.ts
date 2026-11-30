@@ -1,9 +1,6 @@
 import { cartesia } from '@ai-sdk/cartesia';
 import { openai } from '@ai-sdk/openai';
-import {
-  experimental_streamTranscribe as streamTranscribe,
-  generateSpeech,
-} from 'ai';
+import { streamTranscribe, generateSpeech } from 'ai';
 import { setTimeout as delay } from 'node:timers/promises';
 import { run } from '../../lib/run';
 
