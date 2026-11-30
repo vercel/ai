@@ -123,14 +123,21 @@ export interface OpenAIProvider extends ProviderV4 {
   transcription(modelId: OpenAITranscriptionModelId): TranscriptionModelV4;
 
   /**
-   * Creates an experimental model for streaming speech translation.
+   * Creates a model for streaming speech translation.
+   */
+  speechTranslation(
+    modelId: OpenAISpeechTranslationModelId,
+  ): SpeechTranslationModelV4;
+
+  /**
+   * @deprecated Use `speechTranslation` instead.
    */
   translation(
     modelId: OpenAISpeechTranslationModelId,
   ): SpeechTranslationModelV4;
 
   /**
-   * Creates an experimental model for streaming speech translation.
+   * Creates a model for streaming speech translation.
    */
   speechTranslationModel(
     modelId: OpenAISpeechTranslationModelId,
@@ -402,6 +409,7 @@ export function createOpenAI(
   provider.transcription = createTranscriptionModel;
   provider.transcriptionModel = createTranscriptionModel;
 
+  provider.speechTranslation = createSpeechTranslationModel;
   provider.translation = createSpeechTranslationModel;
   provider.speechTranslationModel = createSpeechTranslationModel;
 

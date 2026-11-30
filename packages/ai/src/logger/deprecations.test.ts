@@ -11,6 +11,7 @@ describe('getDeprecationCode', () => {
       'experimental_streamTranscribe',
       'AISDK_DEP_EXPERIMENTAL_STREAM_TRANSCRIBE',
     ],
+    ['experimental_streamTranslate', 'AISDK_DEP_EXPERIMENTAL_STREAM_TRANSLATE'],
     ['"image" content part', 'AISDK_DEP_IMAGE_CONTENT_PART'],
     [
       'rawInput in output-error UI message parts',

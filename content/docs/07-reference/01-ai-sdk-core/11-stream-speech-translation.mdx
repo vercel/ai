@@ -1,26 +1,22 @@
 ---
-title: experimental_streamTranslate
-description: API Reference for experimental_streamTranslate.
+title: streamSpeechTranslation
+description: API Reference for streamSpeechTranslation.
 ---
 
-# `experimental_streamTranslate()`
-
-<Note type="warning">
-  `experimental_streamTranslate` is an experimental feature.
-</Note>
+# `streamSpeechTranslation()`
 
 Streams a speech-to-speech translation from live raw audio. Models translate
 live source audio into target-language audio and text.
 
-`experimental_streamTranslate` is built on the speech translation model
+`streamSpeechTranslation` is built on the speech translation model
 specification (`Experimental_SpeechTranslationModelV4`). Provider
 implementations of the specification ship separately — see your provider's
 documentation for available translation models.
 
 ```ts
-import { experimental_streamTranslate as streamTranslate } from 'ai';
+import { streamSpeechTranslation } from 'ai';
 
-const result = streamTranslate({
+const result = streamSpeechTranslation({
   // any provider model instance that implements the experimental
   // speech translation model specification (Experimental_SpeechTranslationModelV4):
   model: translationModel,
@@ -40,10 +36,7 @@ console.log(await result.translationText);
 
 ## Import
 
-<Snippet
-  text={`import { experimental_streamTranslate as streamTranslate } from "ai"`}
-  prompt={false}
-/>
+<Snippet text={`import { streamSpeechTranslation } from "ai"`} prompt={false} />
 
 ## API Signature
 
@@ -55,7 +48,7 @@ console.log(await result.translationText);
       name: 'model',
       type: 'Experimental_SpeechTranslationModelV4',
       description:
-        'The speech translation model to use. Translation is a streaming-only modality. Pass a provider model instance that implements the experimental speech translation model specification. String model IDs resolve through the global provider (AI Gateway by default) when it supports speech translation models.',
+        'The speech translation model to use. Translation is a streaming-only modality. Pass a provider model instance that implements the experimental speech translation model specification, e.g. `openai.speechTranslation("gpt-realtime-translate")`. String model IDs resolve through the global default provider (`AI_SDK_DEFAULT_PROVIDER`) only when that provider implements `speechTranslationModel`. AI Gateway does not support speech translation models.',
     },
     {
       name: 'audio',
@@ -124,7 +117,7 @@ console.log(await result.translationText);
   content={[
     {
       name: 'fullStream',
-      type: 'AsyncIterableStream<TranslationStreamPart>',
+      type: 'AsyncIterableStream<SpeechTranslationStreamPart>',
       description:
         'A single-consumer live stream of translation parts: `audio`, `output-text-delta`, `output-text-final`, `source-transcript-delta`, `source-transcript-partial`, `source-transcript-final`, `raw`, and `error`. Access it once, before any result promise, when both stream parts and final results are needed. Accessing a result promise first consumes the stream internally and makes `fullStream` unavailable.',
     },

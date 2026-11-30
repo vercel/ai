@@ -127,14 +127,21 @@ export interface GoogleProvider extends ProviderV4 {
   videoModel(modelId: GoogleVideoModelId): Experimental_VideoModelV4;
 
   /**
-   * Creates an experimental model for streaming speech translation.
+   * Creates a model for streaming speech translation.
+   */
+  speechTranslation(
+    modelId: GoogleSpeechTranslationModelId,
+  ): SpeechTranslationModelV4;
+
+  /**
+   * @deprecated Use `speechTranslation` instead.
    */
   translation(
     modelId: GoogleSpeechTranslationModelId,
   ): SpeechTranslationModelV4;
 
   /**
-   * Creates an experimental model for streaming speech translation.
+   * Creates a model for streaming speech translation.
    */
   speechTranslationModel(
     modelId: GoogleSpeechTranslationModelId,
@@ -483,6 +490,7 @@ export function createGoogle(
   provider.speechModel = createSpeechModel;
   provider.transcription = createTranscriptionModel;
   provider.transcriptionModel = createTranscriptionModel;
+  provider.speechTranslation = createSpeechTranslationModel;
   provider.translation = createSpeechTranslationModel;
   provider.speechTranslationModel = createSpeechTranslationModel;
   provider.interactions = createInteractionsModel;
