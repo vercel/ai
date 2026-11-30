@@ -3361,25 +3361,37 @@ export class WorkflowAgent<
           // Execute client tools (all have execute functions at this point).
           // The tool calls that the model step left to the workflow are
           // written meanwhile, so that they show while the tools run.
-          const [clientToolResults] = await Promise.all([
-            mapWithConcurrency({
-              items: executableToolCalls,
-              concurrency: toolCallConcurrency,
-              abortSignal: effectiveAbortSignal,
-              execute: toolCall =>
-                executeToolWithCallbacks(
-                  toolCall,
-                  stepTools,
-                  iterMessages,
-                  toolsContext,
-                  currentStepNumber,
-                  toolExecutionSandbox,
-                ),
-            }),
+          const deferredToolCallsWritten =
             executableToolCalls.length > 0 && streamOutbox.hasParts()
               ? streamOutbox.flush()
-              : undefined,
-          ]);
+              : undefined;
+          let clientToolResults: Awaited<
+            ReturnType<typeof executeToolWithCallbacks>
+          >[];
+          try {
+            [clientToolResults] = await Promise.all([
+              mapWithConcurrency({
+                items: executableToolCalls,
+                concurrency: toolCallConcurrency,
+                abortSignal: effectiveAbortSignal,
+                execute: toolCall =>
+                  executeToolWithCallbacks(
+                    toolCall,
+                    stepTools,
+                    iterMessages,
+                    toolsContext,
+                    currentStepNumber,
+                    toolExecutionSandbox,
+                  ),
+              }),
+              deferredToolCallsWritten,
+            ]);
+          } catch (error) {
+            // The write holds the stream until it settles, and what handles
+            // this error writes to the stream too.
+            await deferredToolCallsWritten?.catch(() => {});
+            throw error;
+          }
 
           // For provider-executed tools, use the results from the stream
           const providerToolResultEntries = await Promise.all(

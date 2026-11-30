@@ -498,6 +498,50 @@ describe('model step executions in createModelCallToUIChunkTransform', () => {
     ).toEqual(['The answer from execution one.', 'A third execution.']);
   });
 
+  it('does not show the error of an execution the workflow did not continue with', async () => {
+    const chunks = await transform([
+      ...first.slice(0, 2),
+      ...second.slice(0, 1),
+      ...first.slice(2),
+      { type: 'error', error: new Error('second failed'), attemptId: 'b' },
+      { type: 'commit-step', commitAttemptId: 'a' },
+    ]);
+
+    expect(chunks.map(chunk => chunk.type)).not.toContain('error');
+  });
+
+  it('shows the error of the execution the workflow continued with', async () => {
+    const failed: ModelCallStreamPart[] = [
+      ...first,
+      { type: 'error', error: new Error('model failed'), attemptId: 'a' },
+    ];
+    const error = { type: 'error', errorText: 'model failed' };
+
+    // Named by the workflow, on the part that closes the stream.
+    expect(
+      await transform([...failed, { type: 'finish', commitAttemptId: 'a' }]),
+    ).toContainEqual(error);
+    // Named by nothing before the stream ends.
+    expect(await transform(failed)).toContainEqual(error);
+  });
+
+  it('removes the write and execution ids from step boundaries', async () => {
+    const chunks = await transform([
+      ...first,
+      { type: 'finish-step', writeId: 'w-0', commitAttemptId: 'a' },
+      { type: 'start-step', writeId: 'w-1' },
+    ]);
+
+    expect(
+      chunks.filter(
+        chunk =>
+          'writeId' in chunk ||
+          'commitAttemptId' in chunk ||
+          'attemptId' in chunk,
+      ),
+    ).toEqual([]);
+  });
+
   it('forwards parts with different write ids', async () => {
     const chunks = await transform([
       { type: 'finish-step', writeId: 'w-0' },
