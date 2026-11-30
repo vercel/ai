@@ -1,5 +1,13 @@
 # @ai-sdk/assemblyai
 
+## 3.0.89
+
+### Patch Changes
+
+- 5e76af8: feat(assemblyai): add streaming transcription for `assemblyai-stt-3-7-realtime`, `assemblyai-stt-3-7-realtime-agent`, and `universal-3-6-pro` through `experimental_streamTranscribe`
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+
 ## 3.0.88
 
 ### Patch Changes

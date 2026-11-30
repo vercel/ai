@@ -44,6 +44,27 @@ describe('doGenerate', () => {
       expect(await server.calls[0].requestBodyMultipart).toMatchObject({});
     });
 
+    it.each([
+      ['a base64 string', () => audioData.toString('base64')],
+      ['a Uint8Array', () => new Uint8Array(audioData)],
+    ])('should upload %s as the binary audio', async (_label, audio) => {
+      let requestBody: unknown;
+      const provider = createDeepgram({
+        apiKey: 'test-api-key',
+        fetch: async (input, init) => {
+          requestBody = init?.body;
+          return fetch(input, init);
+        },
+      });
+
+      await provider.transcription('nova-3').doGenerate({
+        audio: audio(),
+        mediaType: 'audio/mpeg',
+      });
+
+      expect(requestBody).toStrictEqual(new Uint8Array(audioData));
+    });
+
     it('should pass headers', async () => {
       const provider = createDeepgram({
         apiKey: 'test-api-key',
@@ -168,6 +189,72 @@ describe('doGenerate', () => {
       expect(url.searchParams.get('sentiment')).toBe('true');
       expect(url.searchParams.get('redact')).toBe('numbers');
       expect(url.searchParams.get('replace')).toBe('[redacted]');
+    });
+
+    it.each([true, false])(
+      'should pass mipOptOut %s as the mip_opt_out query parameter',
+      async mipOptOut => {
+        await model.doGenerate({
+          audio: audioData,
+          mediaType: 'audio/wav',
+          providerOptions: { deepgram: { mipOptOut } },
+        });
+
+        const url = new URL(server.calls[0].requestUrl);
+        expect(url.searchParams.get('mip_opt_out')).toBe(String(mipOptOut));
+      },
+    );
+
+    it('should not send mip_opt_out when mipOptOut is unset', async () => {
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+      });
+
+      const url = new URL(server.calls[0].requestUrl);
+      expect(url.searchParams.has('mip_opt_out')).toBe(false);
+    });
+
+    it('should not send mip_opt_out when mipOptOut is null', async () => {
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        providerOptions: { deepgram: { mipOptOut: null } },
+      });
+
+      const url = new URL(server.calls[0].requestUrl);
+      expect(url.searchParams.has('mip_opt_out')).toBe(false);
+    });
+
+    it('should send each redact entry as its own query parameter', async () => {
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        providerOptions: { deepgram: { redact: ['pci', 'ssn'] } },
+      });
+
+      const url = new URL(server.calls[0].requestUrl);
+      expect(url.searchParams.getAll('redact')).toStrictEqual(['pci', 'ssn']);
+      expect(url.search).toContain('redact=pci&redact=ssn');
+    });
+  });
+
+  describe('audio without samples', () => {
+    beforeEach(() =>
+      prepareJsonFixtureResponse('deepgram-transcription-empty-audio'),
+    );
+
+    it('should return an empty transcript with the reported duration', async () => {
+      const result = await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+      });
+
+      expect(result.text).toBe('');
+      expect(result.segments).toStrictEqual([]);
+      expect(result.language).toBeUndefined();
+      expect(result.durationInSeconds).toBe(0);
+      expect(result.usage).toStrictEqual({ seconds: 0 });
     });
   });
 

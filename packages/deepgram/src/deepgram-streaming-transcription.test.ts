@@ -394,16 +394,51 @@ describe('Deepgram streaming transcription', () => {
     expect(MockWebSocket.instances).toHaveLength(0);
   });
 
-  it('rejects Flux models which use a distinct protocol', async () => {
-    await expect(
-      createDeepgram({
-        apiKey: 'test-key',
-        webSocket: MockWebSocket,
-      }).transcription('flux-general-en').doStream!({
-        audio: audio(),
-        inputAudioFormat,
-      }),
-    ).rejects.toThrow('Flux');
+  it('routes Flux models to the turn-based /v2/listen endpoint', async () => {
+    const result = await createDeepgram({
+      apiKey: 'test-key',
+      webSocket: MockWebSocket,
+    }).transcription('flux-general-en').doStream!({
+      audio: audio(),
+      inputAudioFormat,
+    });
+    expect(new URL(MockWebSocket.instances[0].url).pathname).toBe('/v2/listen');
+    await result.stream.cancel();
+  });
+
+  it('warns about Flux-only streaming options instead of sending them', async () => {
+    const result = await model().doStream!({
+      audio: audio(),
+      inputAudioFormat,
+      providerOptions: {
+        deepgram: {
+          streaming: { eotThreshold: 0.8, languageHints: ['en'] },
+        },
+      },
+    });
+    const parts = convertReadableStreamToArray(result.stream);
+    const socket = MockWebSocket.instances[0];
+    expect([...new URL(socket.url).searchParams.keys()]).toEqual([
+      'model',
+      'encoding',
+      'sample_rate',
+    ]);
+    socket.open();
+    await flush();
+    socket.message({ type: 'Metadata', duration: 1 });
+    expect((await parts)[0]).toEqual({
+      type: 'stream-start',
+      warnings: [
+        expect.objectContaining({
+          type: 'unsupported',
+          feature: 'providerOptions.deepgram.streaming.eotThreshold',
+        }),
+        expect.objectContaining({
+          type: 'unsupported',
+          feature: 'providerOptions.deepgram.streaming.languageHints',
+        }),
+      ],
+    });
   });
 
   it('warns about batch-only options', async () => {
@@ -456,6 +491,47 @@ describe('Deepgram streaming transcription', () => {
     socket.serverClose();
     expect((await parts)[0]).toEqual({ type: 'stream-start', warnings: [] });
     expect(new URL(socket.url).searchParams.has('detect_language')).toBe(false);
+  });
+
+  it.each([true, false])(
+    'sends mipOptOut %s as mip_opt_out on /v1/listen',
+    async mipOptOut => {
+      const result = await model().doStream!({
+        audio: audio(),
+        inputAudioFormat,
+        providerOptions: { deepgram: { mipOptOut } },
+      });
+      const parts = convertReadableStreamToArray(result.stream);
+      const socket = MockWebSocket.instances[0];
+      socket.open();
+      await flush();
+      socket.serverClose();
+      expect((await parts)[0]).toEqual({ type: 'stream-start', warnings: [] });
+      const url = new URL(socket.url);
+      expect(url.pathname).toBe('/v1/listen');
+      expect(url.searchParams.get('mip_opt_out')).toBe(String(mipOptOut));
+    },
+  );
+
+  it('omits mip_opt_out on /v1/listen when mipOptOut is unset', async () => {
+    const result = await model().doStream!({
+      audio: audio(),
+      inputAudioFormat,
+    });
+    const socket = MockWebSocket.instances[0];
+    expect(new URL(socket.url).searchParams.has('mip_opt_out')).toBe(false);
+    await result.stream.cancel();
+  });
+
+  it('omits mip_opt_out on /v1/listen when mipOptOut is null', async () => {
+    const result = await model().doStream!({
+      audio: audio(),
+      inputAudioFormat,
+      providerOptions: { deepgram: { mipOptOut: null } },
+    });
+    const socket = MockWebSocket.instances[0];
+    expect(new URL(socket.url).searchParams.has('mip_opt_out')).toBe(false);
+    await result.stream.cancel();
   });
 
   it('cancels the audio source when the output is cancelled before opening', async () => {

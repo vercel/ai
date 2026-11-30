@@ -1,5 +1,12 @@
 # @ai-sdk/topaz
 
+## 3.0.33
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+
 ## 3.0.32
 
 ### Patch Changes
