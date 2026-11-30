@@ -209,7 +209,15 @@ export function toUIMessageChunk(
         passthroughPart.type === 'start-step' ||
         passthroughPart.type === 'tool-output-denied'
       ) {
-        return passthroughPart as UIMessageChunk;
+        // Without the fields that relate the part to the step that wrote it:
+        // those exist on the raw stream only.
+        const {
+          attemptId: _attemptId,
+          commitAttemptId: _commitAttemptId,
+          writeId: _writeId,
+          ...uiChunk
+        } = passthroughPart;
+        return uiChunk as UIMessageChunk;
       }
       return undefined;
     }
@@ -232,8 +240,14 @@ export function toUIMessageChunk(
  * parts of the latest announced execution and withholds those of the others.
  * When the workflow names another execution as the one it continued with
  * (`commitAttemptId`), the transform resets the step and forwards that
- * execution's parts instead. Parts without an `attemptId` are always
+ * execution's parts instead. An execution's `error` part ends the reader's
+ * chat, so it is withheld, with the parts after it, until the workflow names
+ * that execution or the stream ends. Parts without an `attemptId` are always
  * forwarded.
+ *
+ * A step that writes parts on behalf of the workflow can also run more than
+ * once. Those parts carry a `writeId`, and the transform forwards each of
+ * them once.
  */
 export function createModelCallToUIChunkTransform({
   uiStartIndex = 0,
@@ -275,9 +289,27 @@ export function createModelCallToUIChunkTransform({
   const attempts = new Map<string, Array<ModelCallStreamPart<ToolSet>>>();
   // The execution whose parts are being forwarded.
   let forwardedAttemptId: string | undefined;
+  // Where the forwarded execution's withheld parts start in its retained
+  // parts: at its first `error` part. An error ends the reader's chat, and the
+  // workflow may still continue with another execution, so an execution's
+  // error and what follows it are forwarded once the workflow names that
+  // execution, or when the stream ends.
+  let withheldFrom: number | undefined;
+  const forwardWithheld = (
+    controller: TransformStreamDefaultController<UIMessageChunk>,
+  ) => {
+    if (withheldFrom == null || forwardedAttemptId == null) return;
+    const parts = attempts.get(forwardedAttemptId) ?? [];
+    for (const withheldPart of parts.slice(withheldFrom)) {
+      forward(controller, withheldPart);
+    }
+    withheldFrom = undefined;
+  };
   // False until the stream shows where an execution starts or ends. A reader
   // that joins in the middle of an execution adopts it.
   let hasSeenAttemptBoundary = false;
+  // Ids of the parts already seen that the workflow asked a step to write.
+  const seenWriteIds = new Set<string>();
 
   return new TransformStream<ModelCallStreamPart<ToolSet>, UIMessageChunk>({
     start: controller => {
@@ -285,10 +317,20 @@ export function createModelCallToUIChunkTransform({
       enqueue(controller, { type: 'start-step' });
     },
     flush: controller => {
+      forwardWithheld(controller);
       enqueue(controller, { type: 'finish-step' });
       enqueue(controller, { type: 'finish' });
     },
     transform: (part, controller) => {
+      if (part.writeId != null) {
+        // A step that writes parts for the workflow can run again.
+        if (seenWriteIds.has(part.writeId)) return;
+        seenWriteIds.add(part.writeId);
+        if (seenWriteIds.size > MAX_RETAINED_WRITE_IDS) {
+          seenWriteIds.delete(seenWriteIds.values().next().value as string);
+        }
+      }
+
       if (part.commitAttemptId != null) {
         hasSeenAttemptBoundary = true;
         // A commit for an execution that is not retained was applied before,
@@ -303,9 +345,12 @@ export function createModelCallToUIChunkTransform({
             for (const committedPart of committed) {
               forward(controller, committedPart);
             }
+          } else {
+            forwardWithheld(controller);
           }
           attempts.clear();
           forwardedAttemptId = undefined;
+          withheldFrom = undefined;
         }
       }
 
@@ -317,6 +362,8 @@ export function createModelCallToUIChunkTransform({
 
       if (part.type === 'reset-step') {
         hasSeenAttemptBoundary = true;
+        // Another execution replaces the forwarded one.
+        withheldFrom = undefined;
         if (attemptId == null) {
           // Written by a version that does not identify executions.
           attempts.clear();
@@ -347,9 +394,15 @@ export function createModelCallToUIChunkTransform({
 
       // Parts of an execution that was never announced here, or that belongs
       // to a model call the workflow has moved past, are dropped.
-      attempts.get(attemptId)?.push(part);
+      const retained = attempts.get(attemptId);
+      retained?.push(part);
       if (attemptId === forwardedAttemptId) {
-        forward(controller, part);
+        if (part.type === 'error' && retained != null) {
+          withheldFrom ??= retained.length - 1;
+        }
+        if (withheldFrom == null) {
+          forward(controller, part);
+        }
       }
     },
   });
@@ -360,3 +413,9 @@ export function createModelCallToUIChunkTransform({
  * than two executions of one model call are not expected.
  */
 const MAX_RETAINED_ATTEMPTS = 3;
+
+/**
+ * How many ids of written parts the transform remembers. A repeated part
+ * follows the original closely, since both come from executions of one step.
+ */
+const MAX_RETAINED_WRITE_IDS = 1024;
