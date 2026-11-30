@@ -732,7 +732,12 @@ describe('Deepgram speech streaming', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(socket.sentMessages().at(-1)).toEqual({ type: 'Close' });
 
-    socket.message(sessionMetadata);
+    // Omit the server's billable count so the local `sentCharacters` total is
+    // exercised: "First." + "Second." is 13 characters.
+    socket.message({
+      ...sessionMetadata,
+      total_billable_character_count: undefined,
+    });
     const rest: unknown[] = [];
     for (;;) {
       const { done, value } = await reader.read();
@@ -741,7 +746,7 @@ describe('Deepgram speech streaming', () => {
     }
     expect(rest.at(-1)).toMatchObject({
       type: 'finish',
-      usage: { inputCharacters: 11 },
+      usage: { inputCharacters: 13 },
     });
   });
 
