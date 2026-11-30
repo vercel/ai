@@ -97,12 +97,14 @@ export { VERSION } from './version';
  * @deprecated Use `GoogleSpeechTranslationModel` instead.
  */
 const Experimental_GoogleSpeechTranslationModel = GoogleSpeechTranslationModel;
+type Experimental_GoogleSpeechTranslationModel = GoogleSpeechTranslationModel;
 export { Experimental_GoogleSpeechTranslationModel };
 
 /**
  * @deprecated Use `GoogleSpeechTranslationModel` instead.
  */
 const Experimental_GoogleTranslationModel = GoogleSpeechTranslationModel;
+type Experimental_GoogleTranslationModel = GoogleSpeechTranslationModel;
 export { Experimental_GoogleTranslationModel };
 
 /**

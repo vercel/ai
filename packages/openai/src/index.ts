@@ -69,12 +69,14 @@ export type { OpenAIDecisionModelOptions } from './openai-decision-model-options
  * @deprecated Use `OpenAISpeechTranslationModel` instead.
  */
 const Experimental_OpenAISpeechTranslationModel = OpenAISpeechTranslationModel;
+type Experimental_OpenAISpeechTranslationModel = OpenAISpeechTranslationModel;
 export { Experimental_OpenAISpeechTranslationModel };
 
 /**
  * @deprecated Use `OpenAISpeechTranslationModel` instead.
  */
 const Experimental_OpenAITranslationModel = OpenAISpeechTranslationModel;
+type Experimental_OpenAITranslationModel = OpenAISpeechTranslationModel;
 export { Experimental_OpenAITranslationModel };
 
 /**
