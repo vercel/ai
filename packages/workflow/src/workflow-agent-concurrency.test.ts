@@ -268,3 +268,45 @@ for (const mode of ['generate', 'stream'] as const) {
     });
   });
 }
+
+describe('WorkflowAgent.stream abort while tool calls are being written', () => {
+  it('rejects with the abort and finishes the stream', async () => {
+    const abort = new AbortController();
+    const written: Array<{ type: string }> = [];
+    let closed = false;
+    const writable = new WritableStream<{ type: string }>({
+      // Slower than the tool, so that the abort arrives while the write of
+      // the tool calls is in progress.
+      write: async part => {
+        await new Promise(resolve => setTimeout(resolve, 5));
+        written.push(part);
+      },
+      close: () => {
+        closed = true;
+      },
+    });
+    const agent = new WorkflowAgent({
+      model: model(calls()),
+      toolCallConcurrency: 1,
+      tools: {
+        action: tool({
+          inputSchema: z.object({ id: z.string() }),
+          execute: async ({ id }) => {
+            abort.abort(new DOMException('cancelled', 'AbortError'));
+            return id;
+          },
+        }),
+      },
+    });
+
+    await expect(
+      agent.stream({
+        prompt: 'Run tools.',
+        abortSignal: abort.signal,
+        writable: writable as WritableStream,
+      }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(written.at(-1)).toMatchObject({ type: 'finish' });
+    expect(closed).toBe(true);
+  });
+});
