@@ -4,6 +4,13 @@
 
 ### Patch Changes
 
+- ai@7.0.186
+- @ai-sdk/rsc@3.0.186
+
+## 0.0.1
+
+### Patch Changes
+
 - ai@7.0.185
 - @ai-sdk/rsc@3.0.185
 
