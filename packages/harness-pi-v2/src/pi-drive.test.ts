@@ -1230,7 +1230,7 @@ describe('PiDrive', () => {
     expect(seenSystemPrompt).toContain('<skills>');
     expect(seenSystemPrompt).toContain('<available_skills>');
     const locationMatch = seenSystemPrompt?.match(
-      /<location>([^<]+\/\.ai-sdk-harness\/pi\/[^/]+\/skills\/release-notes\/SKILL\.md)<\/location>/,
+      /<location>([^<]+\/\.ai-sdk-harness\/agent-runs\/[^/]+\/skills\/release-notes\/SKILL\.md)<\/location>/,
     );
     expect(locationMatch).not.toBeNull();
     const skillFilePath = locationMatch![1];

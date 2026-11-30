@@ -10,8 +10,8 @@ import {
   type HarnessV2Usage,
 } from '@ai-sdk/harness';
 import {
-  encodeHarnessPathSegment,
   extractHarnessPromptContent,
+  harnessSessionDataDirectoryPathV2,
   writeSkills,
 } from '@ai-sdk/harness/utils';
 import type { UserModelMessage } from '@ai-sdk/provider-utils';
@@ -1116,8 +1116,8 @@ export class PiDrive {
   }
 
   /**
-   * Hydrates the turn's skills into the session's per-harness sandbox
-   * directory (`<home>/.ai-sdk-harness/pi/<encodedSessionId>/skills/`) and
+   * Hydrates the turn's skills into the session's sandbox directory
+   * (`<home>/.ai-sdk-harness/agent-runs/<encodedSessionId>/skills/`) and
    * returns Pi `Skill` descriptors pointing at each materialized `SKILL.md`.
    *
    * Returns an empty array without touching `context.sandbox()` when no skills
@@ -1132,20 +1132,18 @@ export class PiDrive {
     const configuredSkills = options.settings?.skills ?? [];
     if (configuredSkills.length === 0) return [];
     const { session, home } = await this.getToolSandbox();
-    const skillsDir = posix.join(
-      '.ai-sdk-harness',
-      encodeHarnessPathSegment('pi'),
-      encodeHarnessPathSegment(this.sessionId),
-      'skills',
-    );
+    const skillsRoot = harnessSessionDataDirectoryPathV2({
+      homeDir: home,
+      sessionId: this.sessionId,
+      relativePath: 'skills',
+    });
     await writeSkills({
       sandbox: session,
       homePath: home,
-      skillsDir,
+      skillsDir: posix.relative(home, skillsRoot),
       skills: configuredSkills,
       abortSignal: this.context.stopAbortSignal,
     });
-    const skillsRoot = posix.join(home, skillsDir);
     return configuredSkills.map(skill => {
       const baseDir = posix.join(skillsRoot, skill.name);
       const filePath = posix.join(baseDir, 'SKILL.md');
