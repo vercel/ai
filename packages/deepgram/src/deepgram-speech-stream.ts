@@ -39,11 +39,12 @@ export const KEEPALIVE_INTERVAL_MS = 30_000;
 /**
  * Bytes of audio the stream may queue ahead of the consumer before it stops
  * submitting more text. Text that has already been sent cannot be recalled, so
- * a stalled consumer can still retain the audio the server synthesizes for it.
- * That audio stops growing because the pause also stops reading the text
- * stream: retained audio is bounded by this budget plus the audio of the text
- * submitted before the pause, instead of the whole unbounded text stream.
- * 1 MiB is roughly 21 s of 24 kHz 16-bit PCM.
+ * a stalled consumer still retains the audio the server synthesizes for it.
+ * Retained audio is therefore bounded by this budget plus the audio of the text
+ * submitted before the queue filled. Text that is already buffered in the text
+ * stream can be submitted in full before the first audio arrives, so this bounds
+ * growth over time for an unbounded text stream rather than the audio of a
+ * large pre-buffered input. 1 MiB is roughly 21 s of 24 kHz 16-bit PCM.
  */
 export const AUDIO_BACKPRESSURE_BUDGET_BYTES = 1024 * 1024;
 
