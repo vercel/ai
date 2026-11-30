@@ -18,8 +18,6 @@ import {
   type HarnessV1Session,
   type HarnessV1Skill,
   type HarnessV1StreamPart,
-  harnessStateDirectoryPath,
-  harnessSessionDataDirectoryPath,
 } from '@ai-sdk/harness';
 import {
   applyCredentialForwarding,
@@ -35,6 +33,8 @@ import {
   extractHarnessPromptContent,
   forwardBridgeProcessStream,
   getRestrictedSandboxSession,
+  harnessSessionDataDirectoryPath,
+  harnessStateDirectoryPath,
   markBridgeStarting,
   resolveBridgeEndpoint,
   resolveBridgePort,

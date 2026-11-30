@@ -1,6 +1,7 @@
 import { posix } from 'node:path';
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
-import { harnessStateDirectoryPath, type HarnessV1Bootstrap } from '../../v1';
+import type { HarnessV1Bootstrap } from '../../v1';
+import { harnessStateDirectoryPath } from '../../utils/harness-state-directory-path';
 
 /**
  * Version of the bootstrap recipe shape itself. Bump to force every existing

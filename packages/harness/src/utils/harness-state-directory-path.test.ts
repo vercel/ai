@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   encodeHarnessPathSegment,
   harnessSessionDataDirectoryPath,
-} from './harness-session-data-directory-path';
+  harnessStateDirectoryPath,
+} from './harness-state-directory-path';
 
 const stateDirectory = '/home/agent/.ai-sdk-harness';
 const agentRunsDirectory = `${stateDirectory}/.agent-runs`;
@@ -20,6 +21,20 @@ const encodedSegments = [
   ['a\\..', 'a%5C..'],
   ['a\0b', 'a%00b'],
 ];
+
+describe('harnessStateDirectoryPath', () => {
+  it('uses the sandbox HOME for state', () => {
+    expect(harnessStateDirectoryPath({ sandboxHomeDir: '/home/agent' })).toBe(
+      '/home/agent/.ai-sdk-harness',
+    );
+  });
+
+  it('can form the symbolic path used by the bootstrap hash', () => {
+    expect(harnessStateDirectoryPath({ sandboxHomeDir: '$HOME' })).toBe(
+      '$HOME/.ai-sdk-harness',
+    );
+  });
+});
 
 describe('encodeHarnessPathSegment', () => {
   it.each(encodedSegments)('encodes %j as %j', (value, segment) => {
