@@ -1,5 +1,12 @@
 # ai
 
+## 7.0.186
+
+### Patch Changes
+
+- Updated dependencies [a94c76e]
+  - @ai-sdk/gateway@4.0.159
+
 ## 7.0.185
 
 ### Patch Changes
