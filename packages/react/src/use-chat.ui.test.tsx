@@ -3299,7 +3299,11 @@ describe('suspended id changes', () => {
       );
       expect(requestSignal?.aborted).toBe(false);
     } finally {
-      responseController!.close();
+      try {
+        responseController!.close();
+      } catch {
+        // the stream may already be closed or cancelled
+      }
     }
   });
 
@@ -3325,7 +3329,11 @@ describe('suspended id changes', () => {
       );
       expect(requestSignal?.aborted).toBe(false);
     } finally {
-      responseController!.close();
+      try {
+        responseController!.close();
+      } catch {
+        // the stream may already be closed or cancelled
+      }
     }
   });
 });
