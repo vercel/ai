@@ -17,7 +17,8 @@ import {
 } from 'vitest';
 import * as logWarningsModule from '../logger/log-warnings';
 import { MockSpeechTranslationModelV4 } from '../test/mock-speech-translation-model-v4';
-import { streamTranslate } from './stream-translate';
+import { experimental_streamTranslate } from './index';
+import { streamSpeechTranslation } from './stream-translate';
 
 vi.mock('../version', () => {
   return {
@@ -41,7 +42,7 @@ const createStreamResponse = (
   },
 });
 
-describe('experimental_streamTranslate', () => {
+describe('streamSpeechTranslation', () => {
   let logWarningsSpy: ReturnType<typeof vitest.spyOn>;
 
   beforeEach(() => {
@@ -59,7 +60,7 @@ describe('experimental_streamTranslate', () => {
     const abortSignal = abortController.signal;
     let capturedArgs!: Parameters<SpeechTranslationModelV4['doStream']>[0];
 
-    const result = streamTranslate({
+    const result = streamSpeechTranslation({
       model: new MockSpeechTranslationModelV4({
         doStream: async args => {
           capturedArgs = args;
@@ -107,7 +108,7 @@ describe('experimental_streamTranslate', () => {
   });
 
   it('should stream translation parts and resolve final metadata', async () => {
-    const result = streamTranslate({
+    const result = streamSpeechTranslation({
       model: new MockSpeechTranslationModelV4({
         doStream: async () =>
           createStreamResponse([
@@ -219,7 +220,7 @@ describe('experimental_streamTranslate', () => {
   });
 
   it('should pass raw chunks through when includeRawChunks is enabled', async () => {
-    const result = streamTranslate({
+    const result = streamSpeechTranslation({
       model: new MockSpeechTranslationModelV4({
         doStream: async () =>
           createStreamResponse([
@@ -246,7 +247,7 @@ describe('experimental_streamTranslate', () => {
   });
 
   it('should reject final promises when no translation is returned', async () => {
-    const result = streamTranslate({
+    const result = streamSpeechTranslation({
       model: new MockSpeechTranslationModelV4({
         doStream: async () =>
           createStreamResponse([
@@ -275,7 +276,7 @@ describe('experimental_streamTranslate', () => {
   });
 
   it('should keep already-resolved promises resolved when the stream errors later', async () => {
-    const result = streamTranslate({
+    const result = streamSpeechTranslation({
       model: new MockSpeechTranslationModelV4({
         doStream: async () =>
           createStreamResponse([
@@ -314,7 +315,7 @@ describe('experimental_streamTranslate', () => {
       },
     });
 
-    const result = streamTranslate({
+    const result = streamSpeechTranslation({
       model: new MockSpeechTranslationModelV4({
         doStream: async () => {
           throw new Error('authentication failed');
@@ -346,7 +347,7 @@ describe('experimental_streamTranslate', () => {
       },
     });
 
-    const result = streamTranslate({
+    const result = streamSpeechTranslation({
       model: new MockSpeechTranslationModelV4({
         doStream: async ({ audio: modelAudio }) => {
           // the model takes ownership of the audio stream, as providers do:
@@ -378,7 +379,7 @@ describe('experimental_streamTranslate', () => {
   it('should cancel the model stream when fullStream is cancelled early', async () => {
     let modelStreamCancelled = false;
 
-    const result = streamTranslate({
+    const result = streamSpeechTranslation({
       model: new MockSpeechTranslationModelV4({
         doStream: async () => ({
           stream: new ReadableStream<SpeechTranslationModelV4StreamPart>({
@@ -421,7 +422,7 @@ describe('experimental_streamTranslate', () => {
   it('should abort a still-pending doStream when fullStream is cancelled', async () => {
     let observedSignal: AbortSignal | undefined;
 
-    const result = streamTranslate({
+    const result = streamSpeechTranslation({
       model: new MockSpeechTranslationModelV4({
         doStream: ({ abortSignal }) => {
           observedSignal = abortSignal;
@@ -441,7 +442,7 @@ describe('experimental_streamTranslate', () => {
   });
 
   it('should resolve the result promises without consuming fullStream', async () => {
-    const result = streamTranslate({
+    const result = streamSpeechTranslation({
       model: new MockSpeechTranslationModelV4({
         doStream: async () =>
           createStreamResponse([
@@ -467,7 +468,7 @@ describe('experimental_streamTranslate', () => {
   });
 
   it('should reject the result promises without consuming fullStream when no translation is produced', async () => {
-    const result = streamTranslate({
+    const result = streamSpeechTranslation({
       model: new MockSpeechTranslationModelV4({
         doStream: async () =>
           createStreamResponse([{ type: 'stream-start', warnings: [] }]),
@@ -486,7 +487,7 @@ describe('experimental_streamTranslate', () => {
     const providerError = new Error('provider quota exceeded');
 
     it('should attach the provider error as the cause when the stream ends without a translation', async () => {
-      const result = streamTranslate({
+      const result = streamSpeechTranslation({
         model: new MockSpeechTranslationModelV4({
           doStream: async () =>
             createStreamResponse([
@@ -511,7 +512,7 @@ describe('experimental_streamTranslate', () => {
     });
 
     it('should attach the provider error as the cause when the stream finishes without output', async () => {
-      const result = streamTranslate({
+      const result = streamSpeechTranslation({
         model: new MockSpeechTranslationModelV4({
           doStream: async () =>
             createStreamResponse([
@@ -534,7 +535,7 @@ describe('experimental_streamTranslate', () => {
     });
 
     it('should resolve the translation when the stream recovers after the error part', async () => {
-      const result = streamTranslate({
+      const result = streamSpeechTranslation({
         model: new MockSpeechTranslationModelV4({
           doStream: async () =>
             createStreamResponse([
@@ -553,7 +554,7 @@ describe('experimental_streamTranslate', () => {
   });
 
   it('should not set a cause when the stream ends without a translation or provider error', async () => {
-    const result = streamTranslate({
+    const result = streamSpeechTranslation({
       model: new MockSpeechTranslationModelV4({
         doStream: async () =>
           createStreamResponse([{ type: 'stream-start', warnings: [] }]),
@@ -572,7 +573,7 @@ describe('experimental_streamTranslate', () => {
   });
 
   it('should reject fullStream access after a result promise claimed the stream', async () => {
-    const result = streamTranslate({
+    const result = streamSpeechTranslation({
       model: new MockSpeechTranslationModelV4({
         doStream: async () =>
           createStreamResponse([
@@ -597,7 +598,7 @@ describe('experimental_streamTranslate', () => {
   });
 
   it('should support iterating fullStream before awaiting promises', async () => {
-    const result = streamTranslate({
+    const result = streamSpeechTranslation({
       model: new MockSpeechTranslationModelV4({
         doStream: async () =>
           createStreamResponse([
@@ -629,7 +630,7 @@ describe('experimental_streamTranslate', () => {
         modelController = controller;
       },
     });
-    const result = streamTranslate({
+    const result = streamSpeechTranslation({
       model: new MockSpeechTranslationModelV4({
         doStream: async () => ({ stream: modelStream }),
       }),
@@ -667,7 +668,7 @@ describe('experimental_streamTranslate', () => {
   });
 
   it('should reject a second fullStream access', async () => {
-    const result = streamTranslate({
+    const result = streamSpeechTranslation({
       model: new MockSpeechTranslationModelV4({
         doStream: async () =>
           createStreamResponse([
@@ -696,7 +697,7 @@ describe('experimental_streamTranslate', () => {
   });
 
   it('should succeed with an empty translationText for an audio-only stream', async () => {
-    const result = streamTranslate({
+    const result = streamSpeechTranslation({
       model: new MockSpeechTranslationModelV4({
         doStream: async () =>
           createStreamResponse([
@@ -724,7 +725,7 @@ describe('experimental_streamTranslate', () => {
   });
 
   it('should resolve sourceText to an empty string when only output text was produced', async () => {
-    const result = streamTranslate({
+    const result = streamSpeechTranslation({
       model: new MockSpeechTranslationModelV4({
         doStream: async () =>
           createStreamResponse([
@@ -748,7 +749,7 @@ describe('experimental_streamTranslate', () => {
   });
 
   it('should pass error parts through on fullStream', async () => {
-    const result = streamTranslate({
+    const result = streamSpeechTranslation({
       model: new MockSpeechTranslationModelV4({
         doStream: async () =>
           createStreamResponse([
@@ -776,7 +777,7 @@ describe('experimental_streamTranslate', () => {
     const abortController = new AbortController();
     let modelController!: ReadableStreamDefaultController<SpeechTranslationModelV4StreamPart>;
 
-    const result = streamTranslate({
+    const result = streamSpeechTranslation({
       model: new MockSpeechTranslationModelV4({
         doStream: async ({ abortSignal }) => ({
           stream: new ReadableStream<SpeechTranslationModelV4StreamPart>({
@@ -831,7 +832,7 @@ describe('experimental_streamTranslate', () => {
 
     try {
       expect(() =>
-        streamTranslate({
+        streamSpeechTranslation({
           model: 'test-model-id',
           audio,
           inputAudioFormat,
@@ -843,5 +844,33 @@ describe('experimental_streamTranslate', () => {
     } finally {
       delete globalThis.AI_SDK_DEFAULT_PROVIDER;
     }
+  });
+
+  it('should log a deprecation warning and delegate to streamSpeechTranslation', async () => {
+    const result = experimental_streamTranslate({
+      model: new MockSpeechTranslationModelV4({
+        doStream: async () =>
+          createStreamResponse([
+            { type: 'stream-start', warnings: [] },
+            { type: 'finish', sourceText: 'Hello', outputText: 'Hola' },
+          ]),
+      }),
+      audio,
+      inputAudioFormat,
+      targetLanguage,
+    });
+
+    await expect(result.translationText).resolves.toBe('Hola');
+
+    // the deprecation warning is logged before the call is delegated:
+    expect(logWarningsSpy.mock.calls[0]?.[0]).toEqual({
+      warnings: [
+        {
+          type: 'deprecated',
+          setting: 'experimental_streamTranslate',
+          message: 'Use streamSpeechTranslation instead.',
+        },
+      ],
+    });
   });
 });

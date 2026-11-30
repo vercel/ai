@@ -15,6 +15,11 @@ type LegacyRedirectTuple = readonly [
 ];
 
 const legacyRedirectData = [
+  [
+    '/docs/reference/ai-sdk-core/stream-translate',
+    '/docs/reference/ai-sdk-core/stream-speech-translation',
+    true,
+  ],
   ['/docs/ai-sdk-core/evaluation', '/docs/ai-sdk-core/decisions', true],
   [
     '/docs/reference/ai-sdk-core/evaluate',
