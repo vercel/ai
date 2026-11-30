@@ -25,9 +25,9 @@ import {
  *   with `pipefail`, so it needs no temporary files and still fails when
  *   `find` fails.
  *
- * - `identify` records device/inode pairs for path prefixes using sandbox stat
- *   (GNU/BusyBox or BSD). Missing entries are distinguished from inspection
- *   failures; malformed or unavailable identities require approval.
+ * - `identify` records device/inode pairs when sandbox stat supports them.
+ *   Otherwise, matching falls back to conservative name comparison. Inspection
+ *   failures still require approval.
  *
  * Every path is emitted base64 encoded, one record per line.
  */
@@ -42,6 +42,7 @@ emit() {
 }
 # Identities are inspected in the sandbox, never on the host filesystem.
 identity_seen='|'
+identity_stat_mode=
 identify() {
   identity_path=$1
   while :; do
@@ -49,9 +50,38 @@ identify() {
     case "$identity_seen" in *"|$identity_encoded|"*) break ;; esac
     identity_seen=$identity_seen$identity_encoded'|'
     if [ -e "$identity_path" ] || [ -L "$identity_path" ]; then
-      identity_value=$(stat -L -c '%d:%i' "$identity_path" 2>/dev/null) ||
-        identity_value=$(stat -L -f '%d:%i' "$identity_path" 2>/dev/null) || return 1
-      emit I 1 "${'$'}{identity_value%:*}" "${'$'}{identity_value##*:}" "$identity_encoded"
+      case "$identity_stat_mode" in
+        gnu)
+          identity_value=$(stat -L -c '%d:%i' "$identity_path" 2>/dev/null) || return 1
+          ;;
+        bsd)
+          identity_value=$(stat -L -f '%d:%i' "$identity_path" 2>/dev/null) || return 1
+          ;;
+        unavailable) identity_value= ;;
+        *)
+          if identity_value=$(stat -L -c '%d:%i' "$identity_path" 2>/dev/null); then
+            identity_stat_mode=gnu
+          elif identity_value=$(stat -L -f '%d:%i' "$identity_path" 2>/dev/null); then
+            identity_stat_mode=bsd
+          else
+            identity_help=$(stat --help 2>/dev/null) || return 1
+            case "$identity_help" in
+              *"-L"*|*"-f FORMAT"*|*"dereference"*) return 1 ;;
+              *"-c FORMAT"*)
+                identity_stat_mode=unavailable
+                identity_value=
+                ;;
+              *) return 1 ;;
+            esac
+          fi
+          ;;
+      esac
+      if [ "$identity_stat_mode" = unavailable ]; then
+        emit I 0 0 0 "$identity_encoded"
+      else
+        case "$identity_value" in *:*) ;; *) return 1 ;; esac
+        emit I 1 "${'$'}{identity_value%:*}" "${'$'}{identity_value##*:}" "$identity_encoded"
+      fi
     else
       emit I 0 0 0 "$identity_encoded"
     fi

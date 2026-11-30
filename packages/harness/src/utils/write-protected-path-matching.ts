@@ -27,14 +27,13 @@ export function assertWriteProtectedPathEntries(
   }
 }
 
-/** A null identity means ENOENT, not an unsuccessful filesystem inspection. */
 export type WriteProtectionPathIdentities = ReadonlyMap<string, string | null>;
 
 /*
  * realpath need not preserve the on-disk spelling on case-insensitive filesystems.
  * Compare existing prefixes by device/inode, not by JavaScript case conversion.
- * For missing prefixes there is no filesystem object to compare: conservatively
- * protect ASCII case variants, and require approval for ambiguous Unicode names.
+ * When an identity is missing or unavailable, conservatively protect ASCII
+ * case variants and require approval for ambiguous Unicode names.
  * This deliberately also protects case-variant creations on case-sensitive disks.
  * Without identities (while deciding which symlink targets to scan), use that
  * same conservative comparison rather than skipping a possibly protected tree.
@@ -70,10 +69,9 @@ export function isInsideWriteProtectionPath({
     if (pathIdentities != null) {
       const parentIdentity = pathIdentities.get(parentPrefix);
       const candidateIdentity = pathIdentities.get(candidatePrefix);
-      // Missing inspection records must never turn into an automatic approval.
       if (parentIdentity === undefined || candidateIdentity === undefined)
         return true;
-      if (parentIdentity !== null || candidateIdentity !== null) {
+      if (parentIdentity !== null && candidateIdentity !== null) {
         if (parentIdentity !== candidateIdentity) return false;
         continue;
       }
@@ -82,12 +80,19 @@ export function isInsideWriteProtectionPath({
     // Unicode folding/normalization rules vary by filesystem. Do not guess them
     // for names that do not exist yet. Only distinct ASCII names prove a mismatch.
     if (
-      /^[\x00-\x7f]*$/.test(parentSegment) &&
-      /^[\x00-\x7f]*$/.test(candidateSegment) &&
+      isAsciiSegment(parentSegment) &&
+      isAsciiSegment(candidateSegment) &&
       parentSegment.toLowerCase() !== candidateSegment.toLowerCase()
     ) {
       return false;
     }
+  }
+  return true;
+}
+
+function isAsciiSegment(segment: string): boolean {
+  for (const character of segment) {
+    if (character.charCodeAt(0) > 0x7f) return false;
   }
   return true;
 }

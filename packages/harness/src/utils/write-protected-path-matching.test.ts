@@ -28,23 +28,23 @@ describe('filesystem-aware write protection matching', () => {
       expected: true,
     },
     {
-      name: 'only target missing',
+      name: 'only target has no identity for case variants',
       protectedIdentity: '1:2',
       targetIdentity: null,
-      expected: false,
+      expected: true,
     },
     {
-      name: 'only protected path missing',
+      name: 'only protected path has no identity for case variants',
       protectedIdentity: null,
       targetIdentity: '1:2',
-      expected: false,
+      expected: true,
     },
   ])('$name', ({ protectedIdentity, targetIdentity, expected }) => {
     expect(
       matchesWriteProtectedPath({
         targets: [{ path: '/work/MCP.JSON', isMultiLinkFile: false }],
         protectedPaths: ['/work/mcp.json'],
-        anyProtectedPathExists: protectedIdentity !== null,
+        anyProtectedPathExists: true,
         pathIdentities: new Map([
           ['/work/mcp.json', protectedIdentity],
           ['/work/MCP.JSON', targetIdentity],
@@ -86,6 +86,20 @@ describe('filesystem-aware write protection matching', () => {
         pathIdentities: new Map([['/work/mcp.json', '1:2']]),
       }),
     ).toBe(true);
+  });
+
+  it('keeps segment boundaries when identities are unavailable', () => {
+    expect(
+      matchesWriteProtectedPath({
+        targets: [{ path: '/work/notes.md', isMultiLinkFile: false }],
+        protectedPaths: ['/work/.agents/skills'],
+        anyProtectedPathExists: true,
+        pathIdentities: new Map([
+          ['/work/.agents', null],
+          ['/work/notes.md', null],
+        ]),
+      }),
+    ).toBe(false);
   });
 
   it('keeps segment boundaries for missing names', () => {

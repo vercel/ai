@@ -338,6 +338,35 @@ describe('isSandboxWriteProtectedPath', () => {
     ).resolves.toBe(true);
   });
 
+  it('uses conservative matching when sandbox stat cannot report identities', async () => {
+    const workDir = await createWorkDir();
+    await withSkill(workDir);
+    const { sandbox, run } = createLocalSandbox();
+    const originalRun = run.getMockImplementation()!;
+    run.mockImplementation(({ command }) =>
+      originalRun({
+        command: `stat() { if [ "$1" = "--help" ]; then printf '%s\\n' 'Usage: stat [OPTION]... FILE...' '  -c FORMAT ...'; return 0; fi; return 2; }; export -f stat; ${command}`,
+      }),
+    );
+
+    await expect(
+      isSandboxWriteProtectedPath({
+        sandbox,
+        workDir,
+        paths: [`${workDir}/notes.md`],
+        writeProtectedPaths: ['.agents/skills', '.pi'],
+      }),
+    ).resolves.toBe(false);
+    await expect(
+      isSandboxWriteProtectedPath({
+        sandbox,
+        workDir,
+        paths: [`${workDir}/.agents/skills/test/SKILL.md`],
+        writeProtectedPaths: ['.agents/skills', '.pi'],
+      }),
+    ).resolves.toBe(true);
+  });
+
   it('reports empty and relative paths as protected', async () => {
     const workDir = await createWorkDir();
     const { sandbox, run } = createLocalSandbox();
