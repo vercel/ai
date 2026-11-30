@@ -25,7 +25,7 @@ run(async () => {
 
   // Sending the response messages back returns the encrypted trace to SubQ,
   // which decrypts it so the model can recall its earlier reasoning.
-  messages.push(...first.response.messages, {
+  messages.push(...first.responseMessages, {
     role: 'user',
     content:
       'What was the secret number you chose? Reply with only the number.',
