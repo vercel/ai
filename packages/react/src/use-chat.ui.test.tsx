@@ -3190,11 +3190,17 @@ describe('suspended id changes', () => {
     | ReadableStreamDefaultController<UIMessageChunk>
     | undefined;
   const pending = new Promise<never>(() => {});
+  let suspendedRenders = 0;
+
+  beforeEach(() => {
+    suspendedRenders = 0;
+  });
 
   setupTestComponent(
     () => {
       const [id, setId] = React.useState('initial-id');
       const [shouldSuspend, setShouldSuspend] = React.useState(false);
+      const [renderCount, setRenderCount] = React.useState(0);
       const {
         sendMessage,
         id: chatId,
@@ -3216,6 +3222,7 @@ describe('suspended id changes', () => {
       });
 
       if (shouldSuspend) {
+        suspendedRenders++;
         throw pending;
       }
 
@@ -3223,6 +3230,7 @@ describe('suspended id changes', () => {
         <div>
           <div data-testid="suspended-chat-id">{chatId}</div>
           <div data-testid="suspended-chat-status">{status.toString()}</div>
+          <div data-testid="suspended-chat-render-count">{renderCount}</div>
           <button
             data-testid="suspended-chat-send"
             onClick={() => {
@@ -3236,6 +3244,12 @@ describe('suspended id changes', () => {
                 setId('second-id');
                 setShouldSuspend(true);
               });
+            }}
+          />
+          <button
+            data-testid="suspended-chat-rerender"
+            onClick={() => {
+              setRenderCount(count => count + 1);
             }}
           />
         </div>
@@ -3263,6 +3277,7 @@ describe('suspended id changes', () => {
     });
 
     await userEvent.click(screen.getByTestId('suspended-chat-change-id'));
+    expect(suspendedRenders).toBeGreaterThan(0);
 
     try {
       expect(screen.getByTestId('suspended-chat-id')).toHaveTextContent(
@@ -3279,6 +3294,32 @@ describe('suspended id changes', () => {
         });
       });
 
+      expect(screen.getByTestId('suspended-chat-id')).toHaveTextContent(
+        'initial-id',
+      );
+      expect(requestSignal?.aborted).toBe(false);
+    } finally {
+      responseController!.close();
+    }
+  });
+
+  it('should not abort the active stream when an unrelated update renders before the id change commits', async () => {
+    await userEvent.click(screen.getByTestId('suspended-chat-send'));
+    await waitFor(() => {
+      expect(requestSignal).toBeDefined();
+      expect(responseController).toBeDefined();
+    });
+
+    await userEvent.click(screen.getByTestId('suspended-chat-change-id'));
+    expect(suspendedRenders).toBeGreaterThan(0);
+
+    // urgent update while the id change is still suspended
+    await userEvent.click(screen.getByTestId('suspended-chat-rerender'));
+
+    try {
+      expect(
+        screen.getByTestId('suspended-chat-render-count'),
+      ).toHaveTextContent('1');
       expect(screen.getByTestId('suspended-chat-id')).toHaveTextContent(
         'initial-id',
       );
@@ -3824,5 +3865,50 @@ describe('unmounting the hook', () => {
     view.unmount();
 
     expect(stop).not.toHaveBeenCalled();
+  });
+});
+
+describe('StrictMode', () => {
+  it('should keep a hook-owned chat usable after the development double mount', async () => {
+    let abortSignal: AbortSignal | undefined;
+
+    function Consumer() {
+      const { sendMessage, status } = useChat({
+        id: 'strict-mode-chat',
+        transport: {
+          sendMessages: async ({ abortSignal: signal }) => {
+            abortSignal = signal;
+            return new ReadableStream<UIMessageChunk>();
+          },
+          reconnectToStream: async () => null,
+        },
+      });
+
+      return (
+        <div>
+          <div data-testid="status">{status.toString()}</div>
+          <button
+            data-testid="do-send"
+            onClick={() => {
+              sendMessage({ parts: [{ type: 'text', text: 'hi' }] });
+            }}
+          />
+        </div>
+      );
+    }
+
+    render(
+      <React.StrictMode>
+        <Consumer />
+      </React.StrictMode>,
+    );
+
+    await userEvent.click(screen.getByTestId('do-send'));
+
+    await waitFor(() => {
+      expect(abortSignal).toBeDefined();
+      expect(screen.getByTestId('status')).toHaveTextContent('submitted');
+    });
+    expect(abortSignal?.aborted).toBe(false);
   });
 });

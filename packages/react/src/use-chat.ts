@@ -6,7 +6,13 @@ import {
   type UIMessage,
   DefaultChatTransport,
 } from 'ai';
-import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from 'react';
 import { Chat } from './chat.react';
 
 export type { CreateUIMessage, UIMessage };
@@ -211,22 +217,14 @@ export function useChat<UI_MESSAGE extends UIMessage = UIMessage>({
 
   const externalChat = 'chat' in options ? options.chat : undefined;
   const isExternallyManaged = externalChat != null;
+  const chatKey = 'chat' in options ? options.chat : options.id;
 
-  const chatRef = useRef<Chat<UI_MESSAGE>>(
-    externalChat ?? new Chat(chatOptions),
+  // Memoize the chat by id (or by the caller-managed instance) so that a render
+  // React discards cannot replace the chat that is currently mounted.
+  const chat = useMemo(
+    () => externalChat ?? new Chat<UI_MESSAGE>(chatOptions),
+    [chatKey],
   );
-
-  const shouldRecreateChat =
-    (externalChat != null && externalChat !== chatRef.current) ||
-    ('id' in options &&
-      options.id != null &&
-      chatRef.current.id !== options.id);
-
-  if (shouldRecreateChat) {
-    chatRef.current = externalChat ?? new Chat(chatOptions);
-  }
-
-  const chat = chatRef.current;
 
   // Stop a chat that this hook created when the hook replaces it (e.g. after an
   // id change) or unmounts. Otherwise the replaced chat keeps streaming and its
@@ -321,9 +319,9 @@ export function useChat<UI_MESSAGE extends UIMessage = UIMessage>({
   );
 
   const error = useSyncExternalStore(
-    chatRef.current['~registerErrorCallback'],
-    () => chatRef.current.error,
-    () => chatRef.current.error,
+    chat['~registerErrorCallback'],
+    () => chat.error,
+    () => chat.error,
   );
 
   const setMessages = useCallback(
@@ -331,11 +329,11 @@ export function useChat<UI_MESSAGE extends UIMessage = UIMessage>({
       messagesParam: UI_MESSAGE[] | ((messages: UI_MESSAGE[]) => UI_MESSAGE[]),
     ) => {
       if (typeof messagesParam === 'function') {
-        messagesParam = messagesParam(chatRef.current.messages);
+        messagesParam = messagesParam(chat.messages);
       }
-      chatRef.current.messages = messagesParam;
+      chat.messages = messagesParam;
     },
-    [chatRef],
+    [chat],
   );
 
   useEffect(() => {
@@ -348,21 +346,21 @@ export function useChat<UI_MESSAGE extends UIMessage = UIMessage>({
   }, [resume, chat]);
 
   return {
-    id: chatRef.current.id,
+    id: chat.id,
     messages,
     setMessages,
-    sendMessage: chatRef.current.sendMessage,
-    regenerate: chatRef.current.regenerate,
-    clearError: chatRef.current.clearError,
-    stop: chatRef.current.stop,
+    sendMessage: chat.sendMessage,
+    regenerate: chat.regenerate,
+    clearError: chat.clearError,
+    stop: chat.stop,
     error,
-    resumeStream: chatRef.current.resumeStream,
+    resumeStream: chat.resumeStream,
     status,
     /**
      * @deprecated Use `addToolOutput` instead.
      */
-    addToolResult: chatRef.current.addToolOutput,
-    addToolOutput: chatRef.current.addToolOutput,
-    addToolApprovalResponse: chatRef.current.addToolApprovalResponse,
+    addToolResult: chat.addToolOutput,
+    addToolOutput: chat.addToolOutput,
+    addToolApprovalResponse: chat.addToolApprovalResponse,
   };
 }
