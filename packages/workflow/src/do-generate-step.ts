@@ -39,6 +39,7 @@ import {
   runModelCallWithTelemetry,
   type LanguageModelCallTelemetry,
 } from './model-call-telemetry.js';
+import { runWithStoredPrompt } from './frozen-prompt.js';
 
 /** A single durable provider call; orchestration and callbacks stay in the workflow. */
 export async function doGenerateStep(
@@ -50,11 +51,8 @@ export async function doGenerateStep(
   'use step';
 
   try {
-    return await runGenerateModelCall(
-      prompt,
-      modelInit,
-      serializedTools,
-      options,
+    return await runWithStoredPrompt(prompt, stepPrompt =>
+      runGenerateModelCall(stepPrompt, modelInit, serializedTools, options),
     );
   } catch (error) {
     // A fatal failure keeps the workflow runtime from running the step again.
