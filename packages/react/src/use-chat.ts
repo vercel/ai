@@ -209,21 +209,41 @@ export function useChat<UI_MESSAGE extends UIMessage = UIMessage>({
       latestRef.current.sendAutomaticallyWhen?.(arg) ?? false,
   };
 
+  const externalChat = 'chat' in options ? options.chat : undefined;
+  const isExternallyManaged = externalChat != null;
+
   const chatRef = useRef<Chat<UI_MESSAGE>>(
-    'chat' in options ? options.chat : new Chat(chatOptions),
+    externalChat ?? new Chat(chatOptions),
   );
 
   const shouldRecreateChat =
-    ('chat' in options && options.chat !== chatRef.current) ||
+    (externalChat != null && externalChat !== chatRef.current) ||
     ('id' in options &&
       options.id != null &&
       chatRef.current.id !== options.id);
 
   if (shouldRecreateChat) {
-    chatRef.current = 'chat' in options ? options.chat : new Chat(chatOptions);
+    chatRef.current = externalChat ?? new Chat(chatOptions);
   }
 
   const chat = chatRef.current;
+
+  // Stop a chat that this hook created when the hook replaces it (e.g. after an
+  // id change) or unmounts. Otherwise the replaced chat keeps streaming and its
+  // automatic continuation is sent through the transport wrapper shared by all
+  // chats of this hook, which by then points at the next chat's transport.
+  // Caller-managed chats are left untouched so that applications can keep them
+  // streaming while no `useChat` consumer is attached.
+  useEffect(() => {
+    if (isExternallyManaged) {
+      return;
+    }
+
+    return () => {
+      void chat.stop();
+    };
+  }, [chat, isExternallyManaged]);
+
   const messagesSnapshotRef = useRef({
     chat,
     messages: chat.messages,

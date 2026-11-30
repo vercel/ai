@@ -3065,7 +3065,7 @@ describe('experimental_throttle', () => {
     });
 
     expect(screen.queryByTestId('message-0')).not.toBeInTheDocument();
-    controller.close();
+    await controller.close().catch(() => {});
   });
 });
 
@@ -3157,6 +3157,136 @@ describe('id changes', () => {
 
     expect(screen.queryByTestId('message-0')).not.toBeInTheDocument();
   });
+
+  it('should abort the previous stream when the id changes', async () => {
+    const controller = new TestResponseController();
+    const abortStream = vi.spyOn(controller, 'error');
+    server.urls['/api/chat'].response = {
+      type: 'controlled-stream',
+      controller,
+    };
+
+    await userEvent.click(screen.getByTestId('do-send'));
+    await waitFor(() => {
+      expect(screen.getByTestId('status')).toHaveTextContent('submitted');
+    });
+
+    await userEvent.click(screen.getByTestId('do-change-id'));
+
+    try {
+      await vi.waitUntil(() => abortStream.mock.calls.length > 0, {
+        timeout: 1000,
+      });
+      expect(abortStream).toHaveBeenCalledOnce();
+    } finally {
+      await controller.close().catch(() => {});
+    }
+  });
+});
+
+describe('suspended id changes', () => {
+  let requestSignal: AbortSignal | undefined;
+  let responseController:
+    | ReadableStreamDefaultController<UIMessageChunk>
+    | undefined;
+  const pending = new Promise<never>(() => {});
+
+  setupTestComponent(
+    () => {
+      const [id, setId] = React.useState('initial-id');
+      const [shouldSuspend, setShouldSuspend] = React.useState(false);
+      const {
+        sendMessage,
+        id: chatId,
+        status,
+      } = useChat({
+        id,
+        generateId: mockId(),
+        transport: {
+          sendMessages: async ({ abortSignal }) => {
+            requestSignal = abortSignal;
+            return new ReadableStream<UIMessageChunk>({
+              start(controller) {
+                responseController = controller;
+              },
+            });
+          },
+          reconnectToStream: async () => null,
+        },
+      });
+
+      if (shouldSuspend) {
+        throw pending;
+      }
+
+      return (
+        <div>
+          <div data-testid="suspended-chat-id">{chatId}</div>
+          <div data-testid="suspended-chat-status">{status.toString()}</div>
+          <button
+            data-testid="suspended-chat-send"
+            onClick={() => {
+              sendMessage({ parts: [{ text: 'hi', type: 'text' }] });
+            }}
+          />
+          <button
+            data-testid="suspended-chat-change-id"
+            onClick={() => {
+              React.startTransition(() => {
+                setId('second-id');
+                setShouldSuspend(true);
+              });
+            }}
+          />
+        </div>
+      );
+    },
+    {
+      init: TestComponent => (
+        <React.Suspense fallback={<div>Loading</div>}>
+          <TestComponent />
+        </React.Suspense>
+      ),
+    },
+  );
+
+  // #20654's message assertion relies on main's per-chat snapshot object. On
+  // release-v6.0 the rendered message snapshot is a shared ref that is reset
+  // while rendering, so a discarded render freezes the rendered messages
+  // regardless of this fix. This test therefore asserts the commit timing of
+  // the stop instead.
+  it('should keep the active stream connected before an id change commits', async () => {
+    await userEvent.click(screen.getByTestId('suspended-chat-send'));
+    await waitFor(() => {
+      expect(requestSignal).toBeDefined();
+      expect(responseController).toBeDefined();
+    });
+
+    await userEvent.click(screen.getByTestId('suspended-chat-change-id'));
+
+    try {
+      expect(screen.getByTestId('suspended-chat-id')).toHaveTextContent(
+        'initial-id',
+      );
+      expect(requestSignal?.aborted).toBe(false);
+
+      await act(async () => {
+        responseController!.enqueue({ type: 'text-start', id: '0' });
+        responseController!.enqueue({
+          type: 'text-delta',
+          id: '0',
+          delta: 'Hello',
+        });
+      });
+
+      expect(screen.getByTestId('suspended-chat-id')).toHaveTextContent(
+        'initial-id',
+      );
+      expect(requestSignal?.aborted).toBe(false);
+    } finally {
+      responseController!.close();
+    }
+  });
 });
 
 describe('undefined id', () => {
@@ -3236,14 +3366,17 @@ describe('undefined id', () => {
 });
 
 describe('chat instance changes', () => {
+  let initialChat: Chat<UIMessage>;
+
   setupTestComponent(
     () => {
-      const [chat, setChat] = React.useState<Chat<UIMessage>>(
-        new Chat({
+      const [chat, setChat] = React.useState<Chat<UIMessage>>(() => {
+        initialChat = new Chat({
           id: 'initial-id',
           generateId: mockId(),
-        }),
-      );
+        });
+        return initialChat;
+      });
 
       const {
         messages,
@@ -3331,6 +3464,14 @@ describe('chat instance changes', () => {
     await userEvent.click(screen.getByTestId('do-change-chat'));
 
     expect(screen.queryByTestId('message-0')).not.toBeInTheDocument();
+  });
+
+  it('should not stop a caller-managed chat when it is replaced', async () => {
+    const stop = vi.spyOn(initialChat, 'stop');
+
+    await userEvent.click(screen.getByTestId('do-change-chat'));
+
+    expect(stop).not.toHaveBeenCalled();
   });
 
   it('should handle streaming correctly when the id changes', async () => {
@@ -3495,5 +3636,193 @@ describe('streaming with id change from undefined to defined', () => {
         }),
       );
     });
+  });
+});
+
+describe('replacing the chat during a turn', () => {
+  type Request = {
+    tenant: 'old' | 'new';
+    chatId: string;
+    messages: UIMessage[];
+  };
+
+  let requests: Request[];
+  let autoSendDecisions: number;
+  let toolCallGate: Promise<void>;
+  let releaseToolCall: () => void;
+  let toolCallEntered: Promise<void>;
+  let markToolCallEntered: () => void;
+
+  beforeEach(() => {
+    requests = [];
+    autoSendDecisions = 0;
+    toolCallGate = new Promise<void>(resolve => {
+      releaseToolCall = resolve;
+    });
+    toolCallEntered = new Promise<void>(resolve => {
+      markToolCallEntered = resolve;
+    });
+  });
+
+  const createTransport = (tenant: 'old' | 'new') => ({
+    sendMessages: async ({
+      chatId,
+      messages,
+    }: {
+      chatId: string;
+      messages: UIMessage[];
+    }) => {
+      requests.push({ tenant, chatId, messages });
+
+      const chunks: UIMessageChunk[] =
+        tenant === 'old'
+          ? [
+              { type: 'start' },
+              { type: 'start-step' },
+              {
+                type: 'tool-input-available',
+                toolCallId: 'old-tool-call',
+                toolName: 'lookup',
+                input: {},
+              },
+              { type: 'finish', finishReason: 'tool-calls' },
+            ]
+          : [
+              { type: 'start' },
+              { type: 'start-step' },
+              { type: 'text-start', id: '0' },
+              { type: 'text-delta', id: '0', delta: 'done' },
+              { type: 'text-end', id: '0' },
+              { type: 'finish', finishReason: 'stop' },
+            ];
+
+      return new ReadableStream<UIMessageChunk>({
+        start(controller) {
+          for (const chunk of chunks) {
+            controller.enqueue(chunk);
+          }
+          controller.close();
+        },
+      });
+    },
+    reconnectToStream: async () => null,
+  });
+
+  const oldTenantTransport = createTransport('old');
+  const newTenantTransport = createTransport('new');
+
+  setupTestComponent(
+    () => {
+      const [tenant, setTenant] = React.useState<'old' | 'new'>('old');
+
+      const { sendMessage } = useChat({
+        id: tenant,
+        transport: tenant === 'old' ? oldTenantTransport : newTenantTransport,
+        onToolCall: async () => {
+          markToolCallEntered();
+          await toolCallGate;
+        },
+        sendAutomaticallyWhen: () => ++autoSendDecisions === 1,
+      });
+
+      return (
+        <div>
+          <button
+            data-testid="do-send"
+            onClick={() => {
+              sendMessage({
+                parts: [{ type: 'text', text: 'old tenant private history' }],
+              });
+            }}
+          />
+          <button
+            data-testid="do-switch-tenant"
+            onClick={() => {
+              setTenant('new');
+            }}
+          />
+        </div>
+      );
+    },
+    {
+      init: TestComponent => <TestComponent />,
+    },
+  );
+
+  it('should not send the previous conversation through the next transport', async () => {
+    await userEvent.click(screen.getByTestId('do-send'));
+    await waitFor(() => {
+      expect(requests).toHaveLength(1);
+    });
+    await act(async () => {
+      await toolCallEntered;
+    });
+
+    await userEvent.click(screen.getByTestId('do-switch-tenant'));
+    await act(async () => {});
+
+    await act(async () => {
+      releaseToolCall();
+      await new Promise(resolve => setTimeout(resolve, 20));
+    });
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ tenant: 'old', chatId: 'old' });
+  });
+});
+
+describe('unmounting the hook', () => {
+  it('should abort the hook-owned chat on unmount', async () => {
+    let abortSignal: AbortSignal | undefined;
+
+    function Consumer() {
+      const { sendMessage, id } = useChat({
+        id: 'unmount-id',
+        transport: {
+          sendMessages: async ({ abortSignal: signal }) => {
+            abortSignal = signal;
+            return new ReadableStream<UIMessageChunk>();
+          },
+          reconnectToStream: async () => null,
+        },
+      });
+
+      return (
+        <button
+          data-testid="do-send"
+          onClick={() => {
+            sendMessage({ parts: [{ type: 'text', text: 'hi' }] });
+          }}
+          data-chat-id={id}
+        />
+      );
+    }
+
+    const view = render(<Consumer />);
+
+    await userEvent.click(screen.getByTestId('do-send'));
+    await waitFor(() => {
+      expect(abortSignal).toBeDefined();
+    });
+    expect(abortSignal?.aborted).toBe(false);
+
+    view.unmount();
+
+    expect(abortSignal?.aborted).toBe(true);
+  });
+
+  it('should not stop a caller-managed chat on unmount', () => {
+    const chat = new Chat({ id: 'caller-managed' });
+    const stop = vi.spyOn(chat, 'stop');
+
+    function Consumer() {
+      useChat({ chat });
+      return null;
+    }
+
+    const view = render(<Consumer />);
+    view.unmount();
+
+    expect(stop).not.toHaveBeenCalled();
   });
 });
