@@ -495,9 +495,11 @@ export class AssemblyAITranscriptionModel implements TranscriptionModelV4 {
     });
     const warnings: SharedV4Warning[] = [];
 
-    for (const [option, value] of Object.entries(
-      options.providerOptions?.assemblyai ?? {},
-    )) {
+    // Iterate the parsed options instead of the raw input: `parseProviderOptions`
+    // drops unknown keys, so caller-invented option names (which may contain
+    // control characters) never reach warning text that the AI SDK logs
+    // verbatim.
+    for (const [option, value] of Object.entries(assemblyaiOptions ?? {})) {
       if (option !== 'streaming' && value != null) {
         warnings.push({
           type: 'unsupported',
