@@ -28,6 +28,7 @@
     "@ai-sdk/provider-utils": "4.0.69",
     "@ai-sdk/react": "3.0.343",
     "@ai-sdk/rsc": "2.0.340",
+    "@ai-sdk/subquadratic": "1.0.0",
     "@ai-sdk/valibot": "2.0.70",
     "@ai-sdk/xai": "3.0.156",
     "@modelcontextprotocol/sdk": "^1.26.0",
