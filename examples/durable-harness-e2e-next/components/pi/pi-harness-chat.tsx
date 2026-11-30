@@ -2,6 +2,7 @@
 
 import type { PiHarnessAgentMessage as PiBasicHarnessAgentMessage } from '@/agent/pi/basic';
 import type { PiHarnessAgentMessage as PiMcpContext7HarnessAgentMessage } from '@/agent/pi/mcp-context7';
+import type { PiHarnessAgentMessage as PiStockPriceSkillHarnessAgentMessage } from '@/agent/pi/stock-price-skill';
 import type { PiHarnessAgentMessage as PiWeatherToolApprovalHarnessAgentMessage } from '@/agent/pi/weather-tool-approval';
 import HarnessChat, { CommonPartView } from '@/components/harness-chat';
 import {
@@ -18,6 +19,7 @@ type PiHarnessAgentMessage = {
   basic: PiBasicHarnessAgentMessage;
   'mcp-context7': PiMcpContext7HarnessAgentMessage;
   'weather-tool-approval': PiWeatherToolApprovalHarnessAgentMessage;
+  'stock-price-skill': PiStockPriceSkillHarnessAgentMessage;
 }[AgentConfigurationName];
 
 /**

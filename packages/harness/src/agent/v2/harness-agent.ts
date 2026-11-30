@@ -104,6 +104,7 @@ import type { HarnessV2 } from '../../v2/harness-v2';
 import type { HarnessV2NetworkSandboxSession } from '../../v2/harness-v2-network-sandbox-session';
 import type { HarnessV2Usage } from '../../v2/harness-v2-stream-part';
 import type {
+  HarnessV2Skill,
   HarnessV2ToolSpec,
   HarnessV2TurnSettings,
 } from '../../v2/harness-v2-turn-settings';
@@ -331,6 +332,12 @@ export class HarnessAgent<
   private readonly instructions: string | undefined;
 
   /**
+   * Independent construction-time copy of configured skills, persisted with
+   * each prompt's turn settings.
+   */
+  private readonly skills: ReadonlyArray<HarnessV2Skill>;
+
+  /**
    * The `toolApproval` setting, validated and normalized to object statuses.
    */
   private readonly toolApproval: ToolApprovalPolicy;
@@ -394,6 +401,7 @@ export class HarnessAgent<
         key !== 'harness' &&
         key !== 'model' &&
         key !== 'instructions' &&
+        key !== 'skills' &&
         key !== 'tools' &&
         key !== 'mcpServers' &&
         key !== 'world' &&
@@ -495,6 +503,37 @@ export class HarnessAgent<
           'HarnessAgent: `instructions` must be a string or a SystemModelMessage.',
         );
       }
+    }
+    if (settings.skills !== undefined) {
+      if (!Array.isArray(settings.skills)) {
+        throw new Error('HarnessAgent: `skills` must be an array.');
+      }
+      for (const skill of settings.skills) {
+        if (
+          skill == null ||
+          typeof skill !== 'object' ||
+          typeof skill.name !== 'string' ||
+          skill.name.trim() === '' ||
+          typeof skill.description !== 'string' ||
+          typeof skill.content !== 'string' ||
+          (skill.files !== undefined &&
+            (!Array.isArray(skill.files) ||
+              skill.files.some(
+                (file: { path?: unknown; content?: unknown } | null) =>
+                  file == null ||
+                  typeof file !== 'object' ||
+                  typeof file.path !== 'string' ||
+                  typeof file.content !== 'string',
+              )))
+        ) {
+          throw new Error(
+            'HarnessAgent: each entry in `skills` must have non-empty `name`, string `description` and `content`, and optional `files` with string `path` and `content`.',
+          );
+        }
+      }
+      this.skills = structuredClone(settings.skills);
+    } else {
+      this.skills = [];
     }
     if (settings.mcpServers !== undefined) {
       for (const server of Object.values(settings.mcpServers)) {
@@ -1488,12 +1527,13 @@ export class HarnessAgent<
 
   /**
    * Returns the turn settings for `prompt` submissions, built once: the user
-   * tools as tool specs, optional `model`, optional `instructions`, and
-   * optional `mcpServers`, without skills.
+   * tools as tool specs, configured `skills`, optional `model`, optional
+   * `instructions`, and optional `mcpServers`.
    */
   private getTurnSettings(): Promise<HarnessV2TurnSettings> {
     this.turnSettings ??= createTurnSettings({
       tools: this.userTools,
+      skills: this.skills,
       model: this.model,
       instructions: this.instructions,
       mcpServers: this.mcpServers,
@@ -2175,6 +2215,11 @@ async function createTurnSettings(options: {
   tools: ToolSet;
 
   /**
+   * Skills available to the harness for the turn.
+   */
+  skills: ReadonlyArray<HarnessV2Skill>;
+
+  /**
    * Optional model identifier requested for the turn.
    */
   model?: string;
@@ -2209,7 +2254,7 @@ async function createTurnSettings(options: {
     tools.push(spec);
   }
   return {
-    skills: [],
+    skills: options.skills,
     tools,
     ...(options.model !== undefined && { model: options.model }),
     ...(options.instructions !== undefined && {

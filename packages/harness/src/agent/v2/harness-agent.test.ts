@@ -498,6 +498,67 @@ describe('HarnessAgent', () => {
     expect('instructions' in seenSettings[2]).toBe(false);
   });
 
+  test('rejects invalid skills settings', () => {
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          getSandboxSession,
+          skills: 'not-an-array' as never,
+        }),
+    ).toThrow('HarnessAgent: `skills` must be an array.');
+
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          getSandboxSession,
+          skills: [{ name: '', description: 'desc', content: 'body' }],
+        }),
+    ).toThrow('HarnessAgent: each entry in `skills`');
+  });
+
+  test('forwards skills into prompt turn settings and defaults to an empty array', async () => {
+    const seenSettings: Array<Record<string, unknown>> = [];
+    const capturingHarness = createFakeHarness({
+      beforeModel: async ({ context }) => {
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt != null && prompt.data.type === 'prompt') {
+          seenSettings.push({ ...prompt.data.settings });
+        }
+      },
+    });
+
+    const skills = [
+      {
+        name: 'release-notes',
+        description: 'Write release notes.',
+        content: 'Follow template.md.',
+        files: [{ path: 'template.md', content: '# Release' }],
+      },
+    ];
+    const withSkills = new HarnessAgent({
+      harness: capturingHarness,
+      getSandboxSession,
+      skills,
+    });
+    const session1 = await withSkills.createSession({ sandboxId: 'sb-1' });
+    await withSkills.generate({ prompt: 'hello', session: session1 });
+
+    const withoutSkills = new HarnessAgent({
+      harness: capturingHarness,
+      getSandboxSession,
+    });
+    const session2 = await withoutSkills.createSession({ sandboxId: 'sb-2' });
+    await withoutSkills.generate({ prompt: 'hello', session: session2 });
+
+    expect(seenSettings).toHaveLength(2);
+    expect(seenSettings[0].skills).toEqual(skills);
+    expect(seenSettings[1].skills).toEqual([]);
+  });
+
   test('still rejects the deprecated onSandboxSession setting', () => {
     expect(
       () =>

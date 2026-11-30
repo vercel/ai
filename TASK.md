@@ -143,7 +143,7 @@ The steps are below:
 - Revise the two adapters to use the new types.
 
 27. [x] Add support for (system) instructions to the new `HarnessAgent` and the two adapters.
-28. [ ] Add support for skills to the new `HarnessAgent` and the two adapters.
+28. [x] Add support for skills to the new `HarnessAgent` and the two adapters.
 
 29. [ ] Pass the session's work directory to the `execute` of the app's own tools run through `executeHostTool()`, which currently only receive the sandbox session (`experimental_sandbox`). Built-in tools run through `executeBuiltinTool()` do not need this, since the adapter's `execute` gets the work directory from `sandbox()`.
 

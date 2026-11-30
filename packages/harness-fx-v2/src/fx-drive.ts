@@ -18,6 +18,7 @@ import {
   type FxPromptInput,
   type FxHostTool,
 } from 'libfx/node';
+import { createSkillsAdapter } from 'libfx/skills';
 import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
@@ -1088,9 +1089,34 @@ export class FxDrive {
       ],
       fetch: this.createEngineFetch({ run }),
     };
-    if (run.settings.instructions != null || run.mcpInstructions) {
+    const skillsInstructions =
+      run.settings.skills.length > 0
+        ? [
+            'The following skills and their referenced files are embedded inline below as `<resource uri="...">` blocks rather than stored on the filesystem. When a skill tells you to read one of its referenced files, read the matching `<resource>` block directly instead of calling filesystem tools.',
+            createSkillsAdapter(
+              run.settings.skills.map(skill => ({
+                name: skill.name,
+                description: skill.description,
+                instructions: skill.content,
+                ...(skill.files != null &&
+                  skill.files.length > 0 && {
+                    resources: skill.files.map(file => ({
+                      uri: file.path,
+                      text: file.content,
+                    })),
+                  }),
+              })),
+            ).instructions,
+          ].join('\n\n')
+        : '';
+    if (
+      run.settings.instructions != null ||
+      skillsInstructions ||
+      run.mcpInstructions
+    ) {
       engineOptions.instructions = [
         run.settings.instructions ?? '',
+        skillsInstructions,
         run.mcpInstructions ?? '',
       ]
         .filter(Boolean)

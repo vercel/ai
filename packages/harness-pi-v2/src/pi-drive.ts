@@ -9,8 +9,17 @@ import {
   type HarnessV2TurnSettings,
   type HarnessV2Usage,
 } from '@ai-sdk/harness';
-import { extractHarnessPromptContent } from '@ai-sdk/harness/utils';
+import {
+  encodeHarnessPathSegment,
+  extractHarnessPromptContent,
+  writeSkills,
+} from '@ai-sdk/harness/utils';
 import type { UserModelMessage } from '@ai-sdk/provider-utils';
+import {
+  createSyntheticSourceInfo,
+  type Skill,
+} from '@earendil-works/pi-coding-agent';
+import { posix } from 'node:path';
 import {
   Agent,
   type AgentEvent,
@@ -36,6 +45,7 @@ import {
   type PiBuiltinToolExecutors,
   type PiBuiltinToolInput,
   type PiBuiltinToolName,
+  type PiToolSandbox,
 } from './pi-builtin-tools';
 import { createPiHostAgentTool, type PiHostAgentTool } from './pi-host-tools';
 import {
@@ -429,6 +439,12 @@ export class PiDrive {
   private driveError: { error: unknown } | undefined;
 
   /**
+   * Sandbox session, workDir, and resolved home directory of this drive,
+   * resolved once on first use.
+   */
+  private toolSandbox: Promise<PiToolSandbox> | undefined;
+
+  /**
    * Pi's built-in tools operating on the sandbox of this drive, created on
    * the first built-in tool call.
    */
@@ -471,7 +487,7 @@ export class PiDrive {
     context.stopAbortSignal.addEventListener('abort', onStop);
 
     try {
-      const restored = this.restoreAgent();
+      const restored = await this.restoreAgent();
       const { currentTurn } = this.state;
       if (currentTurn != null && !currentTurn.ended) {
         if (!restored.resume) {
@@ -530,7 +546,7 @@ export class PiDrive {
    * transcript and creates a new agent on it, replacing the previous one.
    * Returns the restored transcript.
    */
-  private restoreAgent(): PiRestoredTranscript {
+  private async restoreAgent(): Promise<PiRestoredTranscript> {
     this.state = this.readState();
     const { currentTurn } = this.state;
     const resumedSettings =
@@ -553,10 +569,16 @@ export class PiDrive {
       }
     }
 
+    const initialSkills = await this.hydrateSkills({
+      settings: initialSettings,
+    });
     this.unsubscribeAgent?.();
     const agent = new Agent({
       initialState: {
-        systemPrompt: buildPiSystemPrompt({ settings: initialSettings }),
+        systemPrompt: buildPiSystemPrompt({
+          settings: initialSettings,
+          skills: initialSkills,
+        }),
         model: this.resolveModel({ settings: initialSettings }),
         thinkingLevel: 'off',
         tools: this.createAgentTools({ settings: initialSettings }),
@@ -604,8 +626,12 @@ export class PiDrive {
       timestamp: Date.now(),
     });
     this.hostToolNames = new Set(settings.tools.map(spec => spec.name));
+    const hydratedSkills = await this.hydrateSkills({ settings });
     this.setSystemPrompt({
-      systemPrompt: buildPiSystemPrompt({ settings }),
+      systemPrompt: buildPiSystemPrompt({
+        settings,
+        skills: hydratedSkills,
+      }),
     });
     agent.state.model = this.resolveModel({ settings });
     agent.state.tools = this.createAgentTools({ settings });
@@ -807,7 +833,7 @@ export class PiDrive {
         finishReason: CANCELLED_FINISH_REASON,
         totalUsage: this.turnUsage,
       });
-      this.restoreAgent();
+      await this.restoreAgent();
       return true;
     }
     await this.context.finishTurn({
@@ -1072,22 +1098,80 @@ export class PiDrive {
   }
 
   /**
-   * Resolves the drive's sandbox and the sandbox user's home directory, and
-   * creates Pi's built-in tools on them, once per drive.
+   * Resolves the drive's sandbox and the sandbox user's home directory once
+   * per drive.
    */
-  private getBuiltinToolExecutors(): Promise<PiBuiltinToolExecutors> {
-    this.builtinToolExecutors ??= (async () => {
+  private getToolSandbox(): Promise<PiToolSandbox> {
+    this.toolSandbox ??= (async () => {
       const { session, workDir } = await this.context.sandbox();
       const result = await session.run({ command: 'printf %s "$HOME"' });
       const home = result.stdout.trim();
-      return createPiBuiltinToolExecutors({
-        sandbox: {
-          session,
-          workDir,
-          home: result.exitCode === 0 && home.length > 0 ? home : workDir,
-        },
-      });
+      return {
+        session,
+        workDir,
+        home: result.exitCode === 0 && home.length > 0 ? home : workDir,
+      };
     })();
+    return this.toolSandbox;
+  }
+
+  /**
+   * Hydrates the turn's skills into the session's per-harness sandbox
+   * directory (`<home>/.ai-sdk-harness/pi/<encodedSessionId>/skills/`) and
+   * returns Pi `Skill` descriptors pointing at each materialized `SKILL.md`.
+   *
+   * Returns an empty array without touching `context.sandbox()` when no skills
+   * are configured.
+   */
+  private async hydrateSkills(options: {
+    /**
+     * Settings of the turn, if there is one.
+     */
+    settings?: HarnessV2TurnSettings;
+  }): Promise<Skill[]> {
+    const configuredSkills = options.settings?.skills ?? [];
+    if (configuredSkills.length === 0) return [];
+    const { session, home } = await this.getToolSandbox();
+    const skillsDir = posix.join(
+      '.ai-sdk-harness',
+      encodeHarnessPathSegment('pi'),
+      encodeHarnessPathSegment(this.sessionId),
+      'skills',
+    );
+    await writeSkills({
+      sandbox: session,
+      homePath: home,
+      skillsDir,
+      skills: configuredSkills,
+      abortSignal: this.context.stopAbortSignal,
+    });
+    const skillsRoot = posix.join(home, skillsDir);
+    return configuredSkills.map(skill => {
+      const baseDir = posix.join(skillsRoot, skill.name);
+      const filePath = posix.join(baseDir, 'SKILL.md');
+      return {
+        name: skill.name,
+        description: skill.description,
+        filePath,
+        baseDir,
+        sourceInfo: createSyntheticSourceInfo(filePath, {
+          source: 'harness',
+          scope: 'user',
+          origin: 'top-level',
+        }),
+        disableModelInvocation: false,
+      };
+    });
+  }
+
+  /**
+   * Creates Pi's built-in tools on the drive's sandbox, once per drive.
+   */
+  private getBuiltinToolExecutors(): Promise<PiBuiltinToolExecutors> {
+    this.builtinToolExecutors ??= (async () =>
+      createPiBuiltinToolExecutors({
+        sandbox: await this.getToolSandbox(),
+      }))();
     return this.builtinToolExecutors;
   }
 

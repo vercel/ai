@@ -2,6 +2,7 @@
 
 import type { FxHarnessAgentMessage as FxBasicHarnessAgentMessage } from '@/agent/fx/basic';
 import type { FxHarnessAgentMessage as FxMcpContext7HarnessAgentMessage } from '@/agent/fx/mcp-context7';
+import type { FxHarnessAgentMessage as FxStockPriceSkillHarnessAgentMessage } from '@/agent/fx/stock-price-skill';
 import type { FxHarnessAgentMessage as FxWeatherToolApprovalHarnessAgentMessage } from '@/agent/fx/weather-tool-approval';
 import HarnessChat, { CommonPartView } from '@/components/harness-chat';
 import {
@@ -18,6 +19,7 @@ type FxHarnessAgentMessage = {
   basic: FxBasicHarnessAgentMessage;
   'mcp-context7': FxMcpContext7HarnessAgentMessage;
   'weather-tool-approval': FxWeatherToolApprovalHarnessAgentMessage;
+  'stock-price-skill': FxStockPriceSkillHarnessAgentMessage;
 }[AgentConfigurationName];
 
 /**

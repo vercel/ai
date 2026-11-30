@@ -1,5 +1,9 @@
 import type { HarnessV2TurnSettings } from '@ai-sdk/harness';
 import {
+  formatSkillsForPrompt,
+  type Skill,
+} from '@earendil-works/pi-coding-agent';
+import {
   PI_BUILTIN_TOOL_DEFINITIONS,
   type PiBuiltinToolName,
 } from './pi-builtin-tools';
@@ -79,14 +83,20 @@ function wrapSection(options: {
 
 /**
  * Builds Pi's base system prompt for a turn, incorporating the active built-in
- * tools' snippets and guidelines and appending the turn's custom
- * `instructions` under `<addendum>` when non-empty.
+ * tools' snippets and guidelines, appending the turn's custom `instructions`
+ * under `<addendum>` when non-empty, and appending hydrated skills under
+ * `<skills>` when present.
  */
 export function buildPiSystemPrompt(options: {
   /**
    * Turn settings whose `instructions` and tool overrides shape the prompt.
    */
   settings?: HarnessV2TurnSettings;
+
+  /**
+   * Hydrated skills to list in the `<skills>` section.
+   */
+  skills?: readonly Skill[];
 }): string {
   const hostToolNames = new Set(
     (options.settings?.tools ?? []).map(spec => spec.name),
@@ -131,6 +141,21 @@ export function buildPiSystemPrompt(options: {
   const instructions = options.settings?.instructions;
   if (instructions) {
     parts.push(wrapSection({ name: 'addendum', content: instructions }));
+  }
+
+  if (options.skills != null && options.skills.length > 0) {
+    const fileReadTool = activeBuiltins.includes('read')
+      ? 'read'
+      : activeBuiltins.includes('bash')
+        ? 'bash'
+        : 'indirect';
+    const skillsPrompt = formatSkillsForPrompt(
+      [...options.skills],
+      fileReadTool,
+    ).trim();
+    if (skillsPrompt) {
+      parts.push(wrapSection({ name: 'skills', content: skillsPrompt }));
+    }
   }
 
   return parts.join('\n\n');
