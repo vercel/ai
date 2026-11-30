@@ -21,6 +21,7 @@ import { z } from 'zod/v4';
 import type { DeepgramConfig } from './deepgram-config';
 import { getDeepgramTranscriptionModelEntry } from './deepgram-model-catalog';
 import { deepgramTranscriptionModelOptionsSchema } from './deepgram-transcription-model-options';
+import { sanitizeWarningText } from './deepgram-warning-text';
 import { resolveDeepgramWebSocketAuth } from './deepgram-websocket-auth';
 
 type StreamOptions = Parameters<
@@ -110,7 +111,7 @@ export async function streamDeepgramFluxTranscription(
       if (value === false && !ALWAYS_ON_OPTIONS.has(key)) continue;
       warnings.push({
         type: 'unsupported',
-        feature: `providerOptions.deepgram.${key}`,
+        feature: `providerOptions.deepgram.${sanitizeWarningText(key)}`,
         details:
           value === false
             ? 'Deepgram Flux always applies this and it cannot be turned off.'
@@ -135,7 +136,7 @@ export async function streamDeepgramFluxTranscription(
     if (parameter == null) {
       warnings.push({
         type: 'unsupported',
-        feature: `providerOptions.deepgram.streaming.${key}`,
+        feature: `providerOptions.deepgram.streaming.${sanitizeWarningText(key)}`,
         details:
           'This option is not supported for Deepgram Flux streaming transcription.',
       });
@@ -161,7 +162,7 @@ export async function streamDeepgramFluxTranscription(
           streaming?.languageHints != null
             ? 'providerOptions.deepgram.streaming.languageHints'
             : 'providerOptions.deepgram.language',
-        details: `Language hints are only supported by flux-general-multi and were ignored for ${modelId}.`,
+        details: `Language hints are only supported by flux-general-multi and were ignored for ${sanitizeWarningText(modelId)}.`,
       });
     }
   }

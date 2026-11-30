@@ -27,6 +27,7 @@ import {
 import { deepgramSpeechModelOptionsSchema } from './deepgram-speech-model-options';
 import type { DeepgramSpeechModelId } from './deepgram-speech-options';
 import { streamDeepgramSpeech } from './deepgram-speech-stream';
+import { sanitizeWarningText } from './deepgram-warning-text';
 
 interface DeepgramSpeechModelConfig extends DeepgramConfig {
   _internal?: {
@@ -271,7 +272,7 @@ export class DeepgramSpeechModel
               warnings.push({
                 type: 'unsupported',
                 feature: 'providerOptions',
-                details: `Encoding "${newEncoding}" only supports containers "wav" or "none". Container "${deepgramOptions.container}" was ignored.`,
+                details: `Encoding "${sanitizeWarningText(newEncoding)}" only supports containers "wav" or "none". Container "${sanitizeWarningText(deepgramOptions.container)}" was ignored.`,
               });
             } else {
               queryParams.container = deepgramOptions.container.toLowerCase();
@@ -283,7 +284,7 @@ export class DeepgramSpeechModel
             warnings.push({
               type: 'unsupported',
               feature: 'providerOptions',
-              details: `Encoding "${newEncoding}" does not support container parameter. Container "${deepgramOptions.container}" was ignored.`,
+              details: `Encoding "${sanitizeWarningText(newEncoding)}" does not support container parameter. Container "${sanitizeWarningText(deepgramOptions.container)}" was ignored.`,
             });
             // Remove container if it was set by outputFormat
             delete queryParams.container;
@@ -363,7 +364,7 @@ export class DeepgramSpeechModel
             warnings.push({
               type: 'unsupported',
               feature: 'providerOptions',
-              details: `Encoding "${encoding}" only supports sample rates: 8000, 16000. Sample rate ${sampleRate} was ignored.`,
+              details: `Encoding "${sanitizeWarningText(encoding)}" only supports sample rates: 8000, 16000. Sample rate ${sampleRate} was ignored.`,
             });
           } else {
             queryParams.sample_rate = String(sampleRate);
@@ -382,7 +383,7 @@ export class DeepgramSpeechModel
           warnings.push({
             type: 'unsupported',
             feature: 'providerOptions',
-            details: `Encoding "${encoding}" has a fixed sample rate and does not support sample_rate parameter. Sample rate ${sampleRate} was ignored.`,
+            details: `Encoding "${sanitizeWarningText(encoding)}" has a fixed sample rate and does not support sample_rate parameter. Sample rate ${sampleRate} was ignored.`,
           });
         } else {
           // No encoding set yet, allow it (will be validated when encoding is set)
@@ -400,7 +401,7 @@ export class DeepgramSpeechModel
             warnings.push({
               type: 'unsupported',
               feature: 'providerOptions',
-              details: `Encoding "mp3" only supports bit rates: ${mp3BitRates.join(', ')}. Bit rate ${bitRate} was ignored.`,
+              details: `Encoding "mp3" only supports bit rates: ${mp3BitRates.join(', ')}. Bit rate ${sanitizeWarningText(String(bitRate))} was ignored.`,
             });
           } else {
             queryParams.bit_rate = String(bitRate);
@@ -411,7 +412,7 @@ export class DeepgramSpeechModel
             warnings.push({
               type: 'unsupported',
               feature: 'providerOptions',
-              details: `Encoding "opus" supports bit rates between 4000 and 650000. Bit rate ${bitRate} was ignored.`,
+              details: `Encoding "opus" supports bit rates between 4000 and 650000. Bit rate ${sanitizeWarningText(String(bitRate))} was ignored.`,
             });
           } else {
             queryParams.bit_rate = String(bitRate);
@@ -422,7 +423,7 @@ export class DeepgramSpeechModel
             warnings.push({
               type: 'unsupported',
               feature: 'providerOptions',
-              details: `Encoding "aac" supports bit rates between 4000 and 192000. Bit rate ${bitRate} was ignored.`,
+              details: `Encoding "aac" supports bit rates between 4000 and 192000. Bit rate ${sanitizeWarningText(String(bitRate))} was ignored.`,
             });
           } else {
             queryParams.bit_rate = String(bitRate);
@@ -431,7 +432,7 @@ export class DeepgramSpeechModel
           warnings.push({
             type: 'unsupported',
             feature: 'providerOptions',
-            details: `Encoding "${encoding}" does not support bit_rate parameter. Bit rate ${bitRate} was ignored.`,
+            details: `Encoding "${sanitizeWarningText(encoding)}" does not support bit_rate parameter. Bit rate ${sanitizeWarningText(String(bitRate))} was ignored.`,
           });
         } else {
           // No encoding set yet, allow it
@@ -446,7 +447,7 @@ export class DeepgramSpeechModel
           warnings.push({
             type: 'unsupported',
             feature: 'providerOptions.deepgram.expressivity',
-            details: `Expressivity is only supported by Flux TTS models and was ignored for "${this.modelId}".`,
+            details: `Expressivity is only supported by Flux TTS models and was ignored for "${sanitizeWarningText(this.modelId)}".`,
           });
         }
       }

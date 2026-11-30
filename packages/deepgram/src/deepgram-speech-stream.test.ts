@@ -388,6 +388,44 @@ describe('Deepgram speech streaming', () => {
     ]);
   });
 
+  it('keeps caller-controlled voice and language values on a single warning line', async () => {
+    const result = await model('flux-haley-en').doStream({
+      text: text('Hello'),
+      voice:
+        'kit\nAI SDK Warning (deepgram.speech / flux-haley-en): forged\r\u2028line',
+      language:
+        'en\rAI SDK Warning (deepgram.speech / flux-haley-en): forged\n\u2029line',
+    });
+    const parts = convertReadableStreamToArray(result.stream);
+    const socket = MockWebSocket.instances[0];
+    socket.open();
+    await flush();
+    socket.message(sessionMetadata);
+    const [start] = await parts;
+    const warnings = start.type === 'stream-start' ? start.warnings : [];
+    expect(warnings).toEqual([
+      {
+        type: 'unsupported',
+        feature: 'voice',
+        details:
+          'Deepgram TTS models embed the voice in the model ID. The voice parameter "kit\\nAI SDK Warning (deepgram.speech / flux-haley-en): forged\\r\\u2028line" was ignored. Use the model ID to select a voice (e.g., "aura-2-helena-en").',
+      },
+      {
+        type: 'unsupported',
+        feature: 'language',
+        details:
+          'Deepgram TTS models are language-specific via the model ID. Language parameter "en\\rAI SDK Warning (deepgram.speech / flux-haley-en): forged\\n\\u2029line" was ignored. Select a model with the appropriate language suffix (e.g., "-en" for English).',
+      },
+    ]);
+    for (const warning of warnings) {
+      const text =
+        warning.type === 'unsupported'
+          ? `${warning.feature} ${warning.details ?? ''}`
+          : '';
+      expect(text.split(/[\r\n\u2028\u2029]/)).toHaveLength(1);
+    }
+  });
+
   it('rejects Aura models, which have no streaming endpoint here, and releases the text stream', async () => {
     const cancel = vi.fn();
     const error = await model('aura-2')
