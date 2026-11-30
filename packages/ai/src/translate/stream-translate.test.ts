@@ -482,6 +482,95 @@ describe('experimental_streamTranslate', () => {
     );
   });
 
+  describe('when the provider reports an error part', () => {
+    const providerError = new Error('provider quota exceeded');
+
+    it('should attach the provider error as the cause when the stream ends without a translation', async () => {
+      const result = streamTranslate({
+        model: new MockSpeechTranslationModelV4({
+          doStream: async () =>
+            createStreamResponse([
+              { type: 'stream-start', warnings: [] },
+              { type: 'error', error: providerError },
+            ]),
+        }),
+        audio,
+        inputAudioFormat,
+        targetLanguage,
+      });
+
+      const error = await Promise.resolve(result.translationText).catch(
+        error => error,
+      );
+
+      expect(error).toMatchObject({
+        name: 'AI_NoTranslationGeneratedError',
+        message: 'No translation generated.',
+      });
+      expect(error.cause).toBe(providerError);
+    });
+
+    it('should attach the provider error as the cause when the stream finishes without output', async () => {
+      const result = streamTranslate({
+        model: new MockSpeechTranslationModelV4({
+          doStream: async () =>
+            createStreamResponse([
+              { type: 'stream-start', warnings: [] },
+              { type: 'error', error: providerError },
+              { type: 'finish', sourceText: '', outputText: '' },
+            ]),
+        }),
+        audio,
+        inputAudioFormat,
+        targetLanguage,
+      });
+
+      const error = await Promise.resolve(result.translationText).catch(
+        error => error,
+      );
+
+      expect(error.name).toBe('AI_NoTranslationGeneratedError');
+      expect(error.cause).toBe(providerError);
+    });
+
+    it('should resolve the translation when the stream recovers after the error part', async () => {
+      const result = streamTranslate({
+        model: new MockSpeechTranslationModelV4({
+          doStream: async () =>
+            createStreamResponse([
+              { type: 'stream-start', warnings: [] },
+              { type: 'error', error: providerError },
+              { type: 'finish', sourceText: 'Hello', outputText: 'Hola' },
+            ]),
+        }),
+        audio,
+        inputAudioFormat,
+        targetLanguage,
+      });
+
+      expect(await result.translationText).toBe('Hola');
+    });
+  });
+
+  it('should not set a cause when the stream ends without a translation or provider error', async () => {
+    const result = streamTranslate({
+      model: new MockSpeechTranslationModelV4({
+        doStream: async () =>
+          createStreamResponse([{ type: 'stream-start', warnings: [] }]),
+      }),
+      audio,
+      inputAudioFormat,
+      targetLanguage,
+    });
+
+    const error = await Promise.resolve(result.translationText).catch(
+      error => error,
+    );
+
+    expect(error.name).toBe('AI_NoTranslationGeneratedError');
+    expect(error.cause).toBeUndefined();
+  });
+
   it('should reject fullStream access after a result promise claimed the stream', async () => {
     const result = streamTranslate({
       model: new MockSpeechTranslationModelV4({

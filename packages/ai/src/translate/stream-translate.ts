@@ -176,6 +176,15 @@ export function streamTranslate({
   // `outputText`).
   let hasAudioOutput = false;
 
+  // The latest provider error part, attached as the cause when the stream ends
+  // without a translation so that result promise consumers can inspect it.
+  let providerError: unknown;
+  const createNoTranslationGeneratedError = () =>
+    new NoTranslationGeneratedError({
+      cause: providerError,
+      response: currentResponseMetadata(),
+    });
+
   // `Transformer.cancel` is part of the Streams spec (and supported at runtime),
   // but not yet reflected in the ambient `Transformer` type, so widen it here.
   const transformer: Transformer<
@@ -209,8 +218,13 @@ export function streamTranslate({
         case 'source-transcript-delta':
         case 'source-transcript-partial':
         case 'source-transcript-final':
-        case 'raw':
+        case 'raw': {
+          controller.enqueue(value);
+          break;
+        }
+
         case 'error': {
+          providerError = value.error;
           controller.enqueue(value);
           break;
         }
@@ -221,9 +235,7 @@ export function streamTranslate({
           }
 
           if (!hasAudioOutput && !value.outputText) {
-            throw new NoTranslationGeneratedError({
-              response: currentResponseMetadata(),
-            });
+            throw createNoTranslationGeneratedError();
           }
 
           sourceTextPromise.resolve(value.sourceText);
@@ -244,9 +256,7 @@ export function streamTranslate({
 
     flush() {
       if (translationTextPromise.isPending()) {
-        throw new NoTranslationGeneratedError({
-          response: currentResponseMetadata(),
-        });
+        throw createNoTranslationGeneratedError();
       }
     },
 

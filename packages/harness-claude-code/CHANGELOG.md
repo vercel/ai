@@ -1,5 +1,45 @@
 # @ai-sdk/harness-claude-code
 
+## 1.0.202
+
+### Patch Changes
+
+- Updated dependencies [0f4f233]
+  - @ai-sdk/harness@1.0.198
+
+## 1.0.201
+
+### Patch Changes
+
+- 3435be9: fix(harness-claude-code): route bare-name host tool calls through built-in tool aliases and classify them as host-executed calls throughout streaming and permission handling
+- 4bd3cb2: fix(harness-claude-code): preserve selected `AskUserQuestion` options when an answer also includes free-form text by sending the text as per-question notes
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - @ai-sdk/harness@1.0.197
+
+## 1.0.200
+
+### Patch Changes
+
+- Updated dependencies [974e80e]
+  - @ai-sdk/harness@1.0.196
+
+## 1.0.199
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+  - @ai-sdk/harness@1.0.195
+
+## 1.0.198
+
+### Patch Changes
+
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+  - @ai-sdk/harness@1.0.194
+
 ## 1.0.197
 
 ### Patch Changes

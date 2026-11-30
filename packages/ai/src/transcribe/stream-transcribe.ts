@@ -215,6 +215,15 @@ export function streamTranscribe({
     });
   };
 
+  // The latest provider error part, attached as the cause when the stream ends
+  // without a transcript so that result promise consumers can inspect it.
+  let providerError: unknown;
+  const createNoTranscriptGeneratedError = () =>
+    new NoTranscriptGeneratedError({
+      cause: providerError,
+      responses: [currentResponseMetadata()],
+    });
+
   // When the consumer cancels `fullStream` early, we abort the model pipe below
   // with a defined reason via this controller. Relying on the default cancel
   // cascade aborts the pipe with an `undefined` reason, which surfaces as a
@@ -246,8 +255,13 @@ export function streamTranscribe({
         case 'transcript-delta':
         case 'transcript-partial':
         case 'transcript-final':
-        case 'raw':
+        case 'raw': {
+          controller.enqueue(value);
+          break;
+        }
+
         case 'error': {
+          providerError = value.error;
           controller.enqueue(value);
           break;
         }
@@ -258,9 +272,7 @@ export function streamTranscribe({
           }
 
           if (!value.text) {
-            throw new NoTranscriptGeneratedError({
-              responses: [currentResponseMetadata()],
-            });
+            throw createNoTranscriptGeneratedError();
           }
 
           textPromise.resolve(value.text);
@@ -307,9 +319,7 @@ export function streamTranscribe({
 
     flush() {
       if (textPromise.isPending()) {
-        throw new NoTranscriptGeneratedError({
-          responses: [currentResponseMetadata()],
-        });
+        throw createNoTranscriptGeneratedError();
       }
     },
 

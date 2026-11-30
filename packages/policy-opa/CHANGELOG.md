@@ -1,5 +1,42 @@
 # @ai-sdk/policy
 
+## 1.0.186
+
+### Patch Changes
+
+- ai@7.0.186
+
+## 1.0.185
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - ai@7.0.185
+
+## 1.0.184
+
+### Patch Changes
+
+- ai@7.0.184
+
+## 1.0.183
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+  - ai@7.0.183
+
+## 1.0.182
+
+### Patch Changes
+
+- Updated dependencies [aa7cb79]
+- Updated dependencies [ac22e59]
+  - @ai-sdk/provider-utils@5.0.84
+  - ai@7.0.182
+
 ## 1.0.181
 
 ### Patch Changes

@@ -1,5 +1,37 @@
 # @ai-sdk/tool-bash
 
+## 1.0.40
+
+### Patch Changes
+
+- 7c8923b: Promote `createBashTool` (`@ai-sdk/tool-bash`) and `createWebFetchTool` (`@ai-sdk/tool-web-fetch`) to stable exports, with deprecated experimental aliases for backwards compatibility.
+  - ai@7.0.186
+
+## 1.0.39
+
+### Patch Changes
+
+- ai@7.0.185
+
+## 1.0.38
+
+### Patch Changes
+
+- ai@7.0.184
+
+## 1.0.37
+
+### Patch Changes
+
+- ai@7.0.183
+
+## 1.0.36
+
+### Patch Changes
+
+- Updated dependencies [ac22e59]
+  - ai@7.0.182
+
 ## 1.0.35
 
 ### Patch Changes

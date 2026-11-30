@@ -1,5 +1,49 @@
 # ai
 
+## 7.0.186
+
+### Patch Changes
+
+- Updated dependencies [a94c76e]
+  - @ai-sdk/gateway@4.0.159
+
+## 7.0.185
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - @ai-sdk/gateway@4.0.158
+
+## 7.0.184
+
+### Patch Changes
+
+- Updated dependencies [3d45b09]
+- Updated dependencies [c39dedf]
+  - @ai-sdk/gateway@4.0.157
+
+## 7.0.183
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+  - @ai-sdk/gateway@4.0.156
+
+## 7.0.182
+
+### Patch Changes
+
+- ac22e59: fix(ai): truncate the realtime audio item that is actually playing when the user interrupts
+
+  On barge-in, WebSocket realtime sessions sent `conversation-item-truncate` for the most recently received audio item, with an offset measured from when playback started rather than from the start of that item. When a short spoken preamble was queued ahead of the answer (for example before a tool call), interrupting near the end of the answer was rejected by the provider (`Audio content of 12950ms is already shorter than 13957ms`), and other interruptions silently cut the wrong item or at the wrong position. Playback now tracks the item and in-item position of each scheduled audio chunk, including across playback underruns, and truncates that item at the position the user heard.
+
+- Updated dependencies [ff3b865]
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/gateway@4.0.155
+  - @ai-sdk/provider-utils@5.0.84
+
 ## 7.0.181
 
 ### Patch Changes

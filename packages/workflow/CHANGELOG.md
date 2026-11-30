@@ -1,5 +1,43 @@
 # @ai-sdk/workflow
 
+## 2.0.118
+
+### Patch Changes
+
+- ai@7.0.186
+
+## 2.0.117
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - ai@7.0.185
+
+## 2.0.116
+
+### Patch Changes
+
+- ai@7.0.184
+
+## 2.0.115
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+  - ai@7.0.183
+
+## 2.0.114
+
+### Patch Changes
+
+- 8a75476: fix(workflow): keep empty assistant text that carries provider metadata in `WorkflowAgent` response messages
+- Updated dependencies [aa7cb79]
+- Updated dependencies [ac22e59]
+  - @ai-sdk/provider-utils@5.0.84
+  - ai@7.0.182
+
 ## 2.0.113
 
 ### Patch Changes
