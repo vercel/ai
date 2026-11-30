@@ -1,5 +1,6 @@
 import {
   InvalidArgumentError,
+  UnsupportedFunctionalityError,
   type Experimental_SpeechModelV4StreamOptions as SpeechModelV4StreamOptions,
   type Experimental_SpeechModelV4StreamPart as SpeechModelV4StreamPart,
   type Experimental_SpeechModelV4StreamResult as SpeechModelV4StreamResult,
@@ -78,6 +79,20 @@ const AURA_OUTPUT_FORMATS: typeof OUTPUT_FORMATS = {
   'audio/pcma': { encoding: 'alaw', rates: [8000, 16000], defaultRate: 8000 },
 };
 
+// The model list of Deepgram's `/v1/speak` socket: Aura-1 `aura-<voice>-en`
+// and Aura-2 `aura-2-<voice>-<language>`. The family IDs `aura` and `aura-2`
+// compose to those from the voice and language.
+// https://developers.deepgram.com/reference/text-to-speech/speak-streaming
+const AURA_VOICE_MODEL_ID = /^aura-(?:2-)?[a-z]+-[a-z]{2}$/;
+
+function isAuraStreamingModelId(modelId: string): boolean {
+  return (
+    modelId === 'aura' ||
+    modelId === 'aura-2' ||
+    AURA_VOICE_MODEL_ID.test(modelId)
+  );
+}
+
 /**
  * Streams speech for streamed text input, choosing the WebSocket by model.
  *
@@ -98,6 +113,12 @@ export async function streamDeepgramSpeech(
   options: SpeechModelV4StreamOptions,
 ): Promise<SpeechModelV4StreamResult> {
   const flux = isDeepgramFluxSpeechModelId(modelId);
+  if (!flux && !isAuraStreamingModelId(modelId)) {
+    throw new UnsupportedFunctionalityError({
+      functionality: `streaming speech with ${modelId}`,
+      message: `Deepgram streaming speech requires a Flux TTS or Aura model (e.g. 'flux' or 'aura-2'); "${modelId}" is not one. Use generateSpeech instead.`,
+    });
+  }
 
   const deepgramOptions = await parseProviderOptions({
     provider: 'deepgram',
@@ -336,6 +357,10 @@ export async function streamDeepgramSpeech(
           const sendText = async (socket: WebSocketLike) => {
             const reader = options.text.getReader();
             textReader = reader;
+            // Aura: a surrogate pair split across two parts would go out as two
+            // lone halves and be counted as two characters, so a trailing high
+            // surrogate waits for the next part.
+            let heldHighSurrogate = '';
             try {
               while (true) {
                 const { done, value } = await reader.read();
@@ -348,6 +373,17 @@ export async function streamDeepgramSpeech(
                   });
                 }
                 if (value.text.length === 0) continue;
+                let partText = value.text;
+                if (!flux) {
+                  partText = heldHighSurrogate + partText;
+                  heldHighSurrogate = '';
+                  const last = partText.charCodeAt(partText.length - 1);
+                  if (last >= 0xd800 && last <= 0xdbff) {
+                    heldHighSurrogate = partText.slice(-1);
+                    partText = partText.slice(0, -1);
+                    if (partText.length === 0) continue;
+                  }
+                }
                 // Downstream backpressure: wait for the consumer to drain queued
                 // audio before submitting more text. Otherwise a slow consumer
                 // would let the server synthesize the whole unbounded text
@@ -356,8 +392,8 @@ export async function streamDeepgramSpeech(
                 if (finished) break;
                 // The server concatenates `Speak` text verbatim, so parts can
                 // split anywhere without client-side buffering.
-                send(socket, { type: 'Speak', text: value.text });
-                sentCharacters += Array.from(value.text).length;
+                send(socket, { type: 'Speak', text: partText });
+                sentCharacters += Array.from(partText).length;
                 await waitForWebSocketBufferDrain(socket, {
                   abortSignal: options.abortSignal,
                 });
@@ -367,6 +403,11 @@ export async function streamDeepgramSpeech(
               if (textReader === reader) {
                 textReader = undefined;
               }
+            }
+            if (!finished && heldHighSurrogate.length > 0) {
+              // The text ended on a lone high surrogate: send it as it is.
+              send(socket, { type: 'Speak', text: heldHighSurrogate });
+              sentCharacters += 1;
             }
             if (!finished) {
               if (sentCharacters > 0) {
@@ -435,6 +476,21 @@ export async function streamDeepgramSpeech(
                     type: 'error',
                     error: new Error(
                       `Deepgram speech stream warning: ${event.description ?? event.code ?? 'unknown warning'}`,
+                    ),
+                  });
+                } else if (event.type === 'Error') {
+                  // Not in the /v1/speak spec; fails the stream as on Flux.
+                  fail(
+                    new Error(
+                      `Deepgram speech stream error: ${event.description ?? event.code ?? 'unknown error'}`,
+                    ),
+                  );
+                } else if (event.type !== 'Cleared') {
+                  // A type the spec does not list is reported, not dropped.
+                  enqueue({
+                    type: 'error',
+                    error: new Error(
+                      `Deepgram speech stream sent an unexpected message type: ${JSON.stringify(event.type.slice(0, 64))}`,
                     ),
                   });
                 }
