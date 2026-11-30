@@ -16617,4 +16617,84 @@ describe('computer toolset', () => {
       ]
     `);
   });
+
+  it('should resolve document_index accurately after an inline text document with non-plain-text mediaType', async () => {
+    server.urls['https://api.anthropic.com/v1/messages'].response = {
+      type: 'json-value',
+      body: {
+        id: 'msg_017TfcQ4AgGxKyBduUpqYPZn',
+        type: 'message',
+        role: 'assistant',
+        content: [
+          {
+            type: 'text',
+            text: 'Based on the report, revenue grew.',
+            citations: [
+              {
+                type: 'page_location',
+                cited_text: 'Revenue increased by 25%',
+                document_index: 1,
+                document_title: 'report.pdf',
+                start_page_number: 1,
+                end_page_number: 2,
+              },
+            ],
+          },
+        ],
+        model: 'claude-3-haiku-20240307',
+        stop_reason: 'end_turn',
+        stop_sequence: null,
+        usage: { input_tokens: 4, output_tokens: 30 },
+      },
+    };
+
+    const result = await model.doGenerate({
+      prompt: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'file',
+              data: {
+                type: 'text' as const,
+                text: '# Notes\nMeeting on Tuesday.',
+              },
+              mediaType: 'text/markdown',
+              filename: 'notes.md',
+              providerOptions: {
+                anthropic: {
+                  citations: { enabled: true },
+                },
+              },
+            },
+            {
+              type: 'file',
+              data: { type: 'data' as const, data: 'base64PDFdata' },
+              mediaType: 'application/pdf',
+              filename: 'report.pdf',
+              providerOptions: {
+                anthropic: {
+                  citations: { enabled: true },
+                },
+              },
+            },
+            {
+              type: 'text',
+              text: 'Summarize report.pdf with citations.',
+            },
+          ],
+        },
+      ],
+    });
+
+    const sources = result.content.filter(part => part.type === 'source');
+    expect(sources).toHaveLength(1);
+    expect(sources[0]).toMatchObject({
+      type: 'source',
+      sourceType: 'document',
+      mediaType: 'application/pdf',
+      filename: 'report.pdf',
+      title: 'report.pdf',
+    });
+  });
 });
