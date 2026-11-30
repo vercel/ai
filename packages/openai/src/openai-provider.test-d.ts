@@ -4,13 +4,12 @@ import type {
   LanguageModelV4,
 } from '@ai-sdk/provider';
 import { expectTypeOf, it } from 'vitest';
-import type {
-  OpenAISpeechTranslationModel} from './index';
 import {
   Experimental_OpenAISpeechTranslationModel,
   Experimental_OpenAITranslationModel,
   openai,
   type OpenAILanguageModelResponsesOptions,
+  type OpenAISpeechTranslationModel,
 } from './index';
 import type { OpenAIResponsesModelId } from './responses/openai-responses-language-model-options';
 

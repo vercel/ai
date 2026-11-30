@@ -4,11 +4,10 @@ import type {
 } from '@ai-sdk/provider';
 import { expectTypeOf, it } from 'vitest';
 import { google } from './google-provider';
-import type {
-  GoogleSpeechTranslationModel} from './index';
 import {
   Experimental_GoogleSpeechTranslationModel,
-  Experimental_GoogleTranslationModel
+  Experimental_GoogleTranslationModel,
+  type GoogleSpeechTranslationModel,
 } from './index';
 import type { GoogleModelId } from './google-language-model-options';
 import type { GoogleImageModelId } from './google-image-settings';
