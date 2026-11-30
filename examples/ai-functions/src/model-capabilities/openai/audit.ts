@@ -6,7 +6,6 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import type { WebSocket } from 'ws';
 import {
   capabilityChecks,
   type AuditContext,
@@ -19,7 +18,6 @@ import {
   decide,
   leaves,
   recordingFetch,
-  recordingWebSocket,
   type Outcome,
 } from './observations';
 import { formatResult, prettyJSON, reportRecorder } from './report';
@@ -55,30 +53,25 @@ export function operationOf(capability: string) {
   return capability.split('.')[1];
 }
 
-// Record the HTTP requests, WebSocket frames, model output, and SDK warnings
-// of one case.
+// Record the HTTP requests, model output, and SDK warnings of one case.
 export function recordedContext(
   modelId: string,
   record: (event: unknown) => Promise<void>,
   warnings: unknown[],
-  transport: { fetch?: typeof fetch; webSocket?: typeof WebSocket } = {},
+  transport: { fetch?: typeof fetch } = {},
 ): AuditContext {
   const deadline = AbortSignal.timeout(CASE_TIMEOUT_MS);
   const requests: unknown[] = [];
-  const sentFrames: unknown[] = [];
   const capture = async (event: unknown) => {
     if (at(event, 'type') === 'http-request') {
-      const model = at(event, 'body.model') ?? at(event, 'body.session.model');
+      const model = at(event, 'body.model');
       if (model != null && model !== modelId)
         warnings.push('The outgoing request used a different model ID.');
       requests.push(at(event, 'body'));
     }
-    if (at(event, 'type') === 'websocket-send')
-      sentFrames.push(at(event, 'frame'));
     await record(event);
   };
   const baseFetch = transport.fetch ?? globalThis.fetch;
-  const webSocket = recordingWebSocket(capture, transport.webSocket);
   const openai = createOpenAI({
     apiKey: process.env.OPENAI_API_KEY ?? 'offline-test-key',
     fetch: recordingFetch(capture, (input, init) =>
@@ -91,7 +84,6 @@ export function recordedContext(
         }),
       ),
     ),
-    webSocket,
   });
   const middleware: LanguageModelMiddleware = {
     specificationVersion: 'v4',
@@ -129,9 +121,7 @@ export function recordedContext(
       middleware,
     }),
     chatModel: wrapLanguageModel({ model: openai.chat(modelId), middleware }),
-    webSocket,
     requests,
-    sentFrames,
   };
 }
 
@@ -167,7 +157,7 @@ export async function runAudit({
   caseNames?: string[];
   out: string;
   secrets?: string[];
-  transport?: { fetch?: typeof fetch; webSocket?: typeof WebSocket };
+  transport?: { fetch?: typeof fetch };
   log?: (line: string) => void;
 }) {
   // This is the entire scheduling loop: models → capabilities → named cases.
@@ -236,11 +226,7 @@ export async function runAudit({
             outcome = decide(result, warnings);
           } catch (caught) {
             error = caught;
-            const last = capture.exchanges[capture.exchanges.length - 1];
-            outcome = classifyError(
-              caught,
-              at(last, 'response.error') as { status?: unknown } | undefined,
-            );
+            outcome = classifyError(caught);
           } finally {
             console.error = consoleError;
           }

@@ -6,7 +6,7 @@ Checks every field of `openaiModelCatalog` (`packages/openai/src/openai-model-ca
 
 - `capabilities.ts`: case types and the merged mapping.
 - `capabilities/<operation>.ts`: one file per catalog section (`language`, `embedding`, `image`, `transcription`, `speech-translation`, `speech`, `realtime`). Each entry is `catalog field → named case → { expected, sources, run }`, and each `run` contains its complete SDK call plus its request and behavior checks.
-- `observations.ts`: recording fetch and WebSocket, status classification.
+- `observations.ts`: recording fetch and status classification.
 - `report.ts`: `results.json` and `review.json` formatting.
 - `audit.ts`: CLI and runner (models → capabilities → named cases).
 - `audit.test.ts`: offline checks with mocked provider responses.
@@ -26,7 +26,6 @@ cd examples/ai-functions
 Credentials and prerequisites (in `examples/ai-functions/.env` or the environment):
 
 - `OPENAI_API_KEY`: required for a run, but not for previews. It is redacted from reports.
-- `AUDIT_PCM_FILE`: raw 24 kHz, 16-bit, mono PCM of `data/galileo.mp3`, for streaming transcription and speech translation cases. Create it with `ffmpeg -i data/galileo.mp3 -f s16le -ac 1 -ar 24000 galileo-24k.pcm`. Without it those cases are `blocked`.
 - `AUDIT_OPENAI_CONVERSATION_ID`: an existing OpenAI Conversation (created through the OpenAI API, outside the AI SDK) for `providerOptions.language.conversation`. Without it that case is `blocked`.
 
 ## Commands
@@ -50,7 +49,7 @@ pnpm tsx src/model-capabilities/openai/audit.ts --capability providerOptions.lan
 ## Fixtures
 
 - `data/comic-cat.png` (512×512 PNG of a cat): image input and image edit cases.
-- `data/galileo.mp3` (MP3 about the Galileo space probe): audio input and transcription cases. Its PCM conversion feeds the streaming cases.
+- `data/galileo.mp3` (MP3 about the Galileo space probe): audio input and transcription cases.
 - `data/sample.csv` (March revenue 15200): `passThroughUnsupportedFiles`.
 - `data/sunlit_lounge.png` and `data/sunlit_lounge_mask.png` (1024×1024): masked image edit.
 - `data/compaction-data.txt`: the documented `contextManagement` example corpus.
@@ -65,15 +64,15 @@ pnpm tsx src/model-capabilities/openai/audit.ts --capability providerOptions.lan
       review.json               only cases that need attention
 ```
 
-Both files are rewritten after every case. `results.json` holds `model`, `capability`, `case`, `status`, a `reason` when attention is needed, the initial `request` (JSON body, multipart fields, or WebSocket client events), the assembled `response`, and `followUps` only when a case sent more than one request. Base64 data, data URLs, uploaded files, audio frames, encrypted reasoning, and signatures are replaced by labels.
+Both files are rewritten after every case. `results.json` holds `model`, `capability`, `case`, `status`, a `reason` when attention is needed, the initial `request` (JSON body or multipart fields), the assembled `response`, and `followUps` only when a case sent more than one request. Base64 data, data URLs, uploaded files, encrypted reasoning, and signatures are replaced by labels.
 
 Statuses: `supported` (request and behavior checks passed), `accepted` (the setting reached the API and was accepted, but no behavior was checked), `sdk-interference` (an SDK warning, a changed or omitted setting, or an SDK refusal before sending), `inconclusive` (the expected behavior was not observed, or a transport or case error), `review-required` (the provider rejected the request; read its error), `blocked` (missing prerequisite, access, model availability, rate limit, or service failure), and `manual` (cannot be exercised honestly through the public SDK). Only `supported` is left out of `review.json`.
 
 ## Limitations
 
-- Manual: WebRTC transports and connections need a browser peer connection, and continuous Live conversation needs live microphone audio.
+- Manual: the audit makes HTTP requests only. Fields that need a WebSocket are manual entries: streaming transcription (`streaming`, `streamingDelay`), all `speechTranslation` fields, and all `realtime` fields.
 - Acceptance only: many provider options (metadata, cache keys and TTLs, verbosity, truncation, reasoning effort and mode, speech instructions) have no machine-checkable effect.
 - `requestConfig.image.responseFormat` is chosen by the SDK from the catalog, and no public option selects another format. The case records what was sent.
-- The SDK applies catalog rules before sending (for example, it drops temperature for reasoning models or blocks streaming transcription). These show up as `sdk-interference`, not as provider results.
+- The SDK applies catalog rules before sending (for example, it drops temperature for reasoning models). These show up as `sdk-interference`, not as provider results.
 - Each case has a 300-second limit. Flex processing and 10-image requests can come close to it.
 - Verification was offline only: mocked provider responses in `audit.test.ts` (`pnpm vitest run src/model-capabilities/openai`) and the preview flags.

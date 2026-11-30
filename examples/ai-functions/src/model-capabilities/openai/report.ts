@@ -5,17 +5,6 @@ type Exchange = {
   response: Record<string, unknown>;
 };
 
-/** Repeated frames of one type (audio appends, deltas) become one count. */
-function appendCollapsed(list: unknown[], entry: Record<string, unknown>) {
-  const last = list[list.length - 1] as Record<string, unknown> | undefined;
-  const repeatable = /append|delta/.test(String(entry.type));
-  if (repeatable && last && last.type === entry.type) {
-    last.count = Number(last.count ?? 1) + 1;
-    return list;
-  }
-  return [...list, repeatable ? { type: entry.type, count: 1 } : entry];
-}
-
 /** Assemble model output; transport events and SDK metadata stay out of reports. */
 export function reportRecorder() {
   const exchanges: Exchange[] = [];
@@ -97,36 +86,6 @@ export function reportRecorder() {
           at(event, 'body.error.message') ??
           at(event, 'body.message') ??
           at(event, 'body'),
-      };
-    } else if (type === 'websocket-open') {
-      current = {
-        request: { websocket: at(event, 'url'), clientEvents: [] },
-        response: { serverEvents: [] },
-      };
-      exchanges.push(current);
-    } else if (type === 'websocket-send' && current) {
-      const frame = at(event, 'frame');
-      const request = current.request as Record<string, unknown>;
-      request.clientEvents = appendCollapsed(
-        items(request.clientEvents),
-        typeof frame === 'object' && frame != null
-          ? (frame as Record<string, unknown>)
-          : { type: String(frame) },
-      );
-    } else if (type === 'websocket-receive' && current) {
-      const frame = at(event, 'frame');
-      current.response.serverEvents = appendCollapsed(
-        items(current.response.serverEvents),
-        { type: at(frame, 'type') ?? '[non-JSON frame]' },
-      );
-      if (at(frame, 'type') === 'error')
-        current.response.error = {
-          message: at(frame, 'error.message') ?? at(frame, 'message'),
-        };
-    } else if (type === 'websocket-close' && current) {
-      current.response.closed = {
-        code: at(event, 'code'),
-        ...(at(event, 'reason') ? { reason: at(event, 'reason') } : {}),
       };
     } else if (type === 'model-output') {
       // Cases record outputs that are not language-model content parts

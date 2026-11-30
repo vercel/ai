@@ -204,114 +204,6 @@ describe('request encoding and classification', () => {
   });
 });
 
-/** A `ws` stand-in that answers client frames like the OpenAI server would. */
-function mockServer(reply: (frame: { type?: string }) => unknown[]) {
-  return class MockSocket {
-    readyState = 0;
-    bufferedAmount = 0;
-    binaryType = 'nodebuffer';
-    onopen: ((event: unknown) => void) | null = null;
-    onmessage: ((event: { data: unknown }) => void) | null = null;
-    onerror: ((event: unknown) => void) | null = null;
-    onclose: ((event: unknown) => void) | null = null;
-    constructor() {
-      setTimeout(() => {
-        this.readyState = 1;
-        this.onopen?.({});
-        this.emit(reply({ type: 'open' }));
-      }, 0);
-    }
-    emit(frames: unknown[]) {
-      for (const frame of frames)
-        setTimeout(() => this.onmessage?.({ data: JSON.stringify(frame) }), 0);
-    }
-    send(data: string) {
-      this.emit(reply(JSON.parse(data)));
-    }
-    close() {
-      this.readyState = 3;
-    }
-  };
-}
-
-async function runRealtimeCase(
-  modelId: string,
-  capability: string,
-  caseName: string,
-  webSocket: unknown,
-) {
-  const capture = reportRecorder();
-  const warnings: unknown[] = [];
-  const context = recordedContext(modelId, capture.record, warnings, {
-    webSocket: webSocket as never,
-  });
-  const result = await mapping[capability][caseName].run(
-    context,
-    capture.record,
-  );
-  return {
-    outcome: decide(result, warnings),
-    exchanges: capture.exchanges,
-  };
-}
-
-describe('realtime sessions', () => {
-  it('completes a Realtime API text turn over a recorded socket', async () => {
-    const { outcome, exchanges } = await runRealtimeCase(
-      'gpt-realtime',
-      'capabilities.realtime.connections',
-      'server-websocket-realtime-api',
-      mockServer(frame =>
-        frame.type === 'open'
-          ? [{ type: 'session.created', session: { id: 'sess_1' } }]
-          : frame.type === 'session.update'
-            ? [{ type: 'session.updated', session: {} }]
-            : frame.type === 'response.create'
-              ? [
-                  {
-                    type: 'response.output_text.delta',
-                    response_id: 'resp_1',
-                    item_id: 'item_1',
-                    delta: 'OK',
-                  },
-                  { type: 'response.done', response: { id: 'resp_1' } },
-                ]
-              : [],
-      ),
-    );
-    expect(outcome.decision).toBe('supported');
-    expect(at(exchanges[0], 'request.websocket')).toBe(
-      'wss://api.openai.com/v1/realtime?model=gpt-realtime',
-    );
-    expect(at(exchanges[0], 'request.clientEvents.0.type')).toBe(
-      'session.update',
-    );
-  });
-
-  it('starts and closes a Live API session', async () => {
-    const { outcome } = await runRealtimeCase(
-      'gpt-live-1',
-      'requestConfig.realtime.finalization',
-      'session-close',
-      mockServer(frame =>
-        frame.type === 'session.start'
-          ? [{ type: 'session.started', session: { id: 'sess_1' } }]
-          : frame.type === 'session.close'
-            ? [
-                {
-                  type: 'session.closed',
-                  session: { id: 'sess_1' },
-                  usage: { seconds: 1 },
-                  reason: 'client_requested',
-                },
-              ]
-            : [],
-      ),
-    );
-    expect(outcome.decision).toBe('supported');
-  });
-});
-
 describe('runner output', () => {
   it('writes separate model folders and preserves statuses', async () => {
     const out = await mkdtemp(join(tmpdir(), 'openai-audit-'));
@@ -322,7 +214,6 @@ describe('runner output', () => {
       selected: [
         'capabilities.language.inputs.image',
         'capabilities.embedding.customDimensions',
-        'capabilities.transcription.streaming',
         'capabilities.realtime.transports',
       ].map(
         path =>
@@ -332,7 +223,7 @@ describe('runner output', () => {
         'responses-generate',
         'chat-generate',
         'dimensions-256',
-        'webrtc',
+        'manual',
       ],
       out,
       secrets: ['sk-secret'],
@@ -402,7 +293,7 @@ describe('runner output', () => {
       'gpt-4o | capabilities.language.inputs.image | responses-generate: supported',
     );
     expect(lines).toContain(
-      'gpt-realtime | capabilities.realtime.transports | webrtc: manual',
+      'gpt-realtime | capabilities.realtime.transports | manual: manual',
     );
   });
 });

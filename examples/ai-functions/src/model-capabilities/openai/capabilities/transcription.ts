@@ -1,14 +1,11 @@
-import {
-  experimental_streamTranscribe as streamTranscribe,
-  transcribe,
-} from 'ai';
+import { transcribe } from 'ai';
 import { readFile } from 'node:fs/promises';
 import type { CapabilityCase } from '../capabilities';
 import { at, items, parseJSONText } from '../observations';
 
-// Transcription catalog fields. REST cases call `transcribe`; streaming cases
-// call `experimental_streamTranscribe`, which uses a realtime WebSocket whose
-// client frames are in `sentFrames`. Both use `openai.transcription(modelId)`.
+// Transcription catalog fields. Each case calls `transcribe` with
+// `openai.transcription(modelId)`. Streaming transcription only runs over a
+// WebSocket, so its fields are manual entries.
 export const transcriptionCapabilityChecks = {
   'capabilities.transcription.transcription': {
     'transcribe-mp3': {
@@ -43,302 +40,39 @@ export const transcriptionCapabilityChecks = {
     },
   },
   'capabilities.transcription.streaming': {
-    'stream-pcm': {
+    manual: {
       expected:
-        'PCM audio streams over the realtime transcription socket and transcript deltas mention Galileo.',
+        'Streaming transcription runs only over the OpenAI realtime WebSocket, which this audit does not exercise.',
       sources: [
         'examples/ai-functions/src/stream-transcribe/openai/basic.ts',
         'packages/openai/src/transcription/openai-transcription-model.ts',
       ],
-      requires: ['AUDIT_PCM_FILE'],
-      note: 'Needs raw 24 kHz 16-bit mono PCM of data/galileo.mp3 (see README).',
-      run: async ({ openai, modelId, sentFrames }, record) => {
-        const pcm = await readFile(process.env.AUDIT_PCM_FILE!);
-        const audio = new ReadableStream<Uint8Array>({
-          start(controller) {
-            for (let i = 0; i < pcm.length; i += 16384)
-              controller.enqueue(pcm.subarray(i, i + 16384));
-            controller.close();
-          },
-        });
-        const result = streamTranscribe({
-          model: openai.transcription(modelId),
-          audio,
-          inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
-        });
-        const events = [];
-        for await (const part of result.fullStream) {
-          events.push(part);
-          if (part.type === 'error') throw part.error;
-        }
-        const text = await result.text;
-        await record({ type: 'model-output', output: { text } });
-
+      manual: true,
+      run: async () => {
         return {
-          requestChecks: {
-            'Transcription session sent':
-              at(sentFrames[0], 'session.type') === 'transcription',
-          },
-          behaviorChecks: {
-            'Transcript deltas streamed': events.some(
-              e => e.type === 'transcript-delta',
-            ),
-            'Known transcript phrase': /galileo/i.test(text),
-          },
-          observation: { events, text },
-          warnings: await result.warnings,
+          requestChecks: {},
+          behaviorChecks: {},
+          observation:
+            'Streaming transcription runs only over the OpenAI realtime WebSocket, which this audit does not exercise.',
         };
       },
     },
   },
   'capabilities.transcription.streamingDelay': {
-    minimal: {
+    manual: {
       expected:
-        'The streaming delay minimal reaches the transcription session and transcript deltas return.',
+        'Streaming transcription runs only over the OpenAI realtime WebSocket, which this audit does not exercise.',
       sources: [
         'examples/ai-functions/src/stream-transcribe/openai/gpt-live-transcribe.ts',
         'packages/openai/src/transcription/openai-transcription-model.ts',
-        'packages/openai/src/transcription/openai-transcription-model-options.ts',
       ],
-      requires: ['AUDIT_PCM_FILE'],
-      note: 'Needs raw 24 kHz 16-bit mono PCM of data/galileo.mp3 (see README).',
-      run: async ({ openai, modelId, sentFrames }, record) => {
-        const pcm = await readFile(process.env.AUDIT_PCM_FILE!);
-        const audio = new ReadableStream<Uint8Array>({
-          start(controller) {
-            for (let i = 0; i < pcm.length; i += 16384)
-              controller.enqueue(pcm.subarray(i, i + 16384));
-            controller.close();
-          },
-        });
-        const result = streamTranscribe({
-          model: openai.transcription(modelId),
-          audio,
-          inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
-          providerOptions: { openai: { streaming: { delay: 'minimal' } } },
-        });
-        const events = [];
-        for await (const part of result.fullStream) {
-          events.push(part);
-          if (part.type === 'error') throw part.error;
-        }
-        const text = await result.text;
-        await record({ type: 'model-output', output: { text } });
-
+      manual: true,
+      run: async () => {
         return {
-          requestChecks: {
-            'Delay forwarded':
-              at(sentFrames[0], 'session.audio.input.transcription.delay') ===
-              'minimal',
-          },
-          behaviorChecks: {
-            'Transcript deltas streamed': events.some(
-              e => e.type === 'transcript-delta',
-            ),
-            'Known transcript phrase': /galileo/i.test(text),
-          },
-          observation: { events, text },
-          warnings: await result.warnings,
-        };
-      },
-    },
-    low: {
-      expected:
-        'The streaming delay low reaches the transcription session and transcript deltas return.',
-      sources: [
-        'examples/ai-functions/src/stream-transcribe/openai/gpt-live-transcribe.ts',
-        'packages/openai/src/transcription/openai-transcription-model.ts',
-        'packages/openai/src/transcription/openai-transcription-model-options.ts',
-      ],
-      requires: ['AUDIT_PCM_FILE'],
-      note: 'Needs raw 24 kHz 16-bit mono PCM of data/galileo.mp3 (see README).',
-      run: async ({ openai, modelId, sentFrames }, record) => {
-        const pcm = await readFile(process.env.AUDIT_PCM_FILE!);
-        const audio = new ReadableStream<Uint8Array>({
-          start(controller) {
-            for (let i = 0; i < pcm.length; i += 16384)
-              controller.enqueue(pcm.subarray(i, i + 16384));
-            controller.close();
-          },
-        });
-        const result = streamTranscribe({
-          model: openai.transcription(modelId),
-          audio,
-          inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
-          providerOptions: { openai: { streaming: { delay: 'low' } } },
-        });
-        const events = [];
-        for await (const part of result.fullStream) {
-          events.push(part);
-          if (part.type === 'error') throw part.error;
-        }
-        const text = await result.text;
-        await record({ type: 'model-output', output: { text } });
-
-        return {
-          requestChecks: {
-            'Delay forwarded':
-              at(sentFrames[0], 'session.audio.input.transcription.delay') ===
-              'low',
-          },
-          behaviorChecks: {
-            'Transcript deltas streamed': events.some(
-              e => e.type === 'transcript-delta',
-            ),
-            'Known transcript phrase': /galileo/i.test(text),
-          },
-          observation: { events, text },
-          warnings: await result.warnings,
-        };
-      },
-    },
-    medium: {
-      expected:
-        'The streaming delay medium reaches the transcription session and transcript deltas return.',
-      sources: [
-        'examples/ai-functions/src/stream-transcribe/openai/gpt-live-transcribe.ts',
-        'packages/openai/src/transcription/openai-transcription-model.ts',
-        'packages/openai/src/transcription/openai-transcription-model-options.ts',
-      ],
-      requires: ['AUDIT_PCM_FILE'],
-      note: 'Needs raw 24 kHz 16-bit mono PCM of data/galileo.mp3 (see README).',
-      run: async ({ openai, modelId, sentFrames }, record) => {
-        const pcm = await readFile(process.env.AUDIT_PCM_FILE!);
-        const audio = new ReadableStream<Uint8Array>({
-          start(controller) {
-            for (let i = 0; i < pcm.length; i += 16384)
-              controller.enqueue(pcm.subarray(i, i + 16384));
-            controller.close();
-          },
-        });
-        const result = streamTranscribe({
-          model: openai.transcription(modelId),
-          audio,
-          inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
-          providerOptions: { openai: { streaming: { delay: 'medium' } } },
-        });
-        const events = [];
-        for await (const part of result.fullStream) {
-          events.push(part);
-          if (part.type === 'error') throw part.error;
-        }
-        const text = await result.text;
-        await record({ type: 'model-output', output: { text } });
-
-        return {
-          requestChecks: {
-            'Delay forwarded':
-              at(sentFrames[0], 'session.audio.input.transcription.delay') ===
-              'medium',
-          },
-          behaviorChecks: {
-            'Transcript deltas streamed': events.some(
-              e => e.type === 'transcript-delta',
-            ),
-            'Known transcript phrase': /galileo/i.test(text),
-          },
-          observation: { events, text },
-          warnings: await result.warnings,
-        };
-      },
-    },
-    high: {
-      expected:
-        'The streaming delay high reaches the transcription session and transcript deltas return.',
-      sources: [
-        'examples/ai-functions/src/stream-transcribe/openai/gpt-live-transcribe.ts',
-        'packages/openai/src/transcription/openai-transcription-model.ts',
-        'packages/openai/src/transcription/openai-transcription-model-options.ts',
-      ],
-      requires: ['AUDIT_PCM_FILE'],
-      note: 'Needs raw 24 kHz 16-bit mono PCM of data/galileo.mp3 (see README).',
-      run: async ({ openai, modelId, sentFrames }, record) => {
-        const pcm = await readFile(process.env.AUDIT_PCM_FILE!);
-        const audio = new ReadableStream<Uint8Array>({
-          start(controller) {
-            for (let i = 0; i < pcm.length; i += 16384)
-              controller.enqueue(pcm.subarray(i, i + 16384));
-            controller.close();
-          },
-        });
-        const result = streamTranscribe({
-          model: openai.transcription(modelId),
-          audio,
-          inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
-          providerOptions: { openai: { streaming: { delay: 'high' } } },
-        });
-        const events = [];
-        for await (const part of result.fullStream) {
-          events.push(part);
-          if (part.type === 'error') throw part.error;
-        }
-        const text = await result.text;
-        await record({ type: 'model-output', output: { text } });
-
-        return {
-          requestChecks: {
-            'Delay forwarded':
-              at(sentFrames[0], 'session.audio.input.transcription.delay') ===
-              'high',
-          },
-          behaviorChecks: {
-            'Transcript deltas streamed': events.some(
-              e => e.type === 'transcript-delta',
-            ),
-            'Known transcript phrase': /galileo/i.test(text),
-          },
-          observation: { events, text },
-          warnings: await result.warnings,
-        };
-      },
-    },
-    xhigh: {
-      expected:
-        'The streaming delay xhigh reaches the transcription session and transcript deltas return.',
-      sources: [
-        'examples/ai-functions/src/stream-transcribe/openai/gpt-live-transcribe.ts',
-        'packages/openai/src/transcription/openai-transcription-model.ts',
-        'packages/openai/src/transcription/openai-transcription-model-options.ts',
-      ],
-      requires: ['AUDIT_PCM_FILE'],
-      note: 'Needs raw 24 kHz 16-bit mono PCM of data/galileo.mp3 (see README).',
-      run: async ({ openai, modelId, sentFrames }, record) => {
-        const pcm = await readFile(process.env.AUDIT_PCM_FILE!);
-        const audio = new ReadableStream<Uint8Array>({
-          start(controller) {
-            for (let i = 0; i < pcm.length; i += 16384)
-              controller.enqueue(pcm.subarray(i, i + 16384));
-            controller.close();
-          },
-        });
-        const result = streamTranscribe({
-          model: openai.transcription(modelId),
-          audio,
-          inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
-          providerOptions: { openai: { streaming: { delay: 'xhigh' } } },
-        });
-        const events = [];
-        for await (const part of result.fullStream) {
-          events.push(part);
-          if (part.type === 'error') throw part.error;
-        }
-        const text = await result.text;
-        await record({ type: 'model-output', output: { text } });
-
-        return {
-          requestChecks: {
-            'Delay forwarded':
-              at(sentFrames[0], 'session.audio.input.transcription.delay') ===
-              'xhigh',
-          },
-          behaviorChecks: {
-            'Transcript deltas streamed': events.some(
-              e => e.type === 'transcript-delta',
-            ),
-            'Known transcript phrase': /galileo/i.test(text),
-          },
-          observation: { events, text },
-          warnings: await result.warnings,
+          requestChecks: {},
+          behaviorChecks: {},
+          observation:
+            'Streaming transcription runs only over the OpenAI realtime WebSocket, which this audit does not exercise.',
         };
       },
     },
@@ -645,60 +379,6 @@ export const transcriptionCapabilityChecks = {
           },
           observation: result,
           warnings: result.warnings,
-        };
-      },
-    },
-    'stream-language-hint': {
-      expected:
-        'A streaming language hint reaches the session in the field the SDK chooses and is accepted.',
-      sources: [
-        'examples/ai-functions/src/stream-transcribe/openai/gpt-transcribe.ts',
-        'packages/openai/src/transcription/openai-transcription-model.ts',
-      ],
-      requires: ['AUDIT_PCM_FILE'],
-      note: 'The SDK picks language or languages from the catalog for streaming; results.json shows which. Needs raw 24 kHz 16-bit mono PCM of data/galileo.mp3 (see README).',
-      run: async ({ openai, modelId, sentFrames }, record) => {
-        const pcm = await readFile(process.env.AUDIT_PCM_FILE!);
-        const audio = new ReadableStream<Uint8Array>({
-          start(controller) {
-            for (let i = 0; i < pcm.length; i += 16384)
-              controller.enqueue(pcm.subarray(i, i + 16384));
-            controller.close();
-          },
-        });
-        const result = streamTranscribe({
-          model: openai.transcription(modelId),
-          audio,
-          inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
-          providerOptions: { openai: { language: 'en' } },
-        });
-        const events = [];
-        for await (const part of result.fullStream) {
-          events.push(part);
-          if (part.type === 'error') throw part.error;
-        }
-        const text = await result.text;
-        await record({ type: 'model-output', output: { text } });
-
-        return {
-          requestChecks: {
-            'Language hint sent':
-              at(
-                sentFrames[0],
-                'session.audio.input.transcription.language',
-              ) === 'en' ||
-              items(
-                at(
-                  sentFrames[0],
-                  'session.audio.input.transcription.languages',
-                ),
-              ).includes('en'),
-          },
-          behaviorChecks: {
-            'Known transcript phrase': /galileo/i.test(text),
-          },
-          observation: { events, text },
-          warnings: await result.warnings,
         };
       },
     },

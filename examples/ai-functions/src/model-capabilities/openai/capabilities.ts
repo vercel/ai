@@ -1,5 +1,4 @@
 import type { OpenAIProvider } from '@ai-sdk/openai';
-import type { WebSocketConstructor } from '@ai-sdk/provider-utils';
 import type { LanguageModel } from 'ai';
 import { embeddingCapabilityChecks } from './capabilities/embedding';
 import { imageCapabilityChecks } from './capabilities/image';
@@ -15,7 +14,7 @@ export type CheckResult = {
   observation: unknown;
   /**
    * Warnings returned by SDK results that do not pass through the language
-   * model middleware (embedding, image, transcription, speech, translation).
+   * model middleware (embedding, image, transcription, speech).
    */
   warnings?: unknown[];
 };
@@ -23,18 +22,14 @@ export type CheckResult = {
 /** What the runner hands every case for one catalog model. */
 export type AuditContext = {
   modelId: string;
-  /** OpenAI provider whose HTTP bodies and WebSocket frames are recorded. */
+  /** OpenAI provider whose HTTP request bodies are recorded. */
   openai: OpenAIProvider;
   /** `openai.responses(modelId)`; also records model output and SDK warnings. */
   responsesModel: LanguageModel;
   /** `openai.chat(modelId)`; also records model output and SDK warnings. */
   chatModel: LanguageModel;
-  /** Recorded `ws` constructor for realtime cases that open their own socket. */
-  webSocket: WebSocketConstructor;
   /** Bodies of the HTTP requests this case sent so far, in order. */
   requests: unknown[];
-  /** JSON frames this case sent over WebSockets so far, audio labelled. */
-  sentFrames: unknown[];
 };
 
 export type CapabilityCase = {

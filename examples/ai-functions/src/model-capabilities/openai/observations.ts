@@ -1,10 +1,5 @@
 import { APICallError, UnsupportedFunctionalityError } from 'ai';
-import {
-  safeParseJSON,
-  type WebSocketConstructor,
-  type WebSocketLike,
-} from '@ai-sdk/provider-utils';
-import { WebSocket } from 'ws';
+import { safeParseJSON } from '@ai-sdk/provider-utils';
 
 export type Decision =
   | 'supported'
@@ -48,16 +43,7 @@ export function leaves(value: unknown, prefix = ''): string[] {
   );
 }
 
-/**
- * `providerError` is the provider error the recorder captured for this case
- * (an HTTP error body or a WebSocket error event), if any. It classifies
- * failures that the SDK surfaces as plain errors, such as WebSocket sessions
- * and the realtime client-secret request.
- */
-export function classifyError(
-  error: unknown,
-  providerError?: { status?: unknown },
-): Outcome {
+export function classifyError(error: unknown): Outcome {
   if (UnsupportedFunctionalityError.isInstance(error)) {
     return {
       decision: 'sdk-interference',
@@ -65,12 +51,7 @@ export function classifyError(
         'The SDK refused the configuration before sending it, so the provider was not asked.',
     };
   }
-  const status = APICallError.isInstance(error)
-    ? (error.statusCode ?? 0)
-    : typeof providerError?.status === 'number'
-      ? providerError.status
-      : undefined;
-  if (status === undefined && providerError == null) {
+  if (!APICallError.isInstance(error)) {
     return {
       decision: 'inconclusive',
       reason:
@@ -78,12 +59,12 @@ export function classifyError(
     };
   }
   if (
-    status !== undefined &&
-    ([401, 403, 404, 408, 409, 429].includes(status) || status >= 500)
+    [401, 403, 404, 408, 409, 429].includes(error.statusCode ?? 0) ||
+    (error.statusCode ?? 0) >= 500
   ) {
     return {
       decision: 'blocked',
-      reason: `HTTP ${status}: access, model availability, quota, or service failure does not establish unsupported.`,
+      reason: `HTTP ${error.statusCode}: access, model availability, quota, or service failure does not establish unsupported.`,
     };
   }
   return {
@@ -175,183 +156,6 @@ export function recordingFetch(
       });
     }
     return response;
-  };
-}
-
-/** Readable frame content; audio and other base64 payloads become labels. */
-function readFrame(data: unknown): unknown {
-  const text =
-    typeof data === 'string'
-      ? data
-      : ArrayBuffer.isView(data) || data instanceof ArrayBuffer
-        ? Buffer.from(data as ArrayBuffer).toString('utf8')
-        : String(data);
-  try {
-    return JSON.parse(text, (key, value) =>
-      typeof value === 'string' &&
-      value.length > 200 &&
-      /^(audio|delta|data)$/.test(key)
-        ? `[base64 audio omitted: ${value.length} characters]`
-        : value,
-    );
-  } catch {
-    return `[binary frame omitted: ${text.length} bytes]`;
-  }
-}
-
-/**
- * WebSocket constructor for `createOpenAI({ webSocket })` and for realtime
- * cases. It uses `ws` (which accepts handshake headers) and records the URL and
- * JSON frames. Subprotocols carry credentials and are never recorded.
- */
-export function recordingWebSocket(
-  record: (event: unknown) => Promise<void>,
-  implementation: typeof WebSocket = WebSocket,
-): WebSocketConstructor {
-  return class RecordingWebSocket implements WebSocketLike {
-    private readonly socket: WebSocket;
-    onopen: WebSocketLike['onopen'] = null;
-    onmessage: WebSocketLike['onmessage'] = null;
-    onerror: WebSocketLike['onerror'] = null;
-    onclose: WebSocketLike['onclose'] = null;
-
-    constructor(
-      url: string | URL,
-      protocols?: string | string[],
-      options?: { headers?: Record<string, string | undefined> },
-    ) {
-      const address = new URL(String(url));
-      void record({
-        type: 'websocket-open',
-        url: `${address.origin}${address.pathname}${address.search}`,
-      });
-      const headers = Object.fromEntries(
-        Object.entries(options?.headers ?? {}).filter(
-          (entry): entry is [string, string] => entry[1] != null,
-        ),
-      );
-      this.socket = new implementation(url, protocols, {
-        headers,
-        handshakeTimeout: 30000,
-      });
-      this.socket.onopen = event => this.onopen?.(event);
-      this.socket.onerror = event => {
-        void record({ type: 'websocket-error', message: event.message });
-        this.onerror?.(event);
-      };
-      this.socket.onclose = event => {
-        void record({
-          type: 'websocket-close',
-          code: event.code,
-          reason: event.reason,
-        });
-        this.onclose?.(event);
-      };
-      this.socket.onmessage = event => {
-        void record({
-          type: 'websocket-receive',
-          frame: readFrame(event.data),
-        });
-        this.onmessage?.({ data: event.data });
-      };
-    }
-
-    get readyState() {
-      return this.socket.readyState;
-    }
-    get bufferedAmount() {
-      return this.socket.bufferedAmount;
-    }
-    get binaryType() {
-      return this.socket.binaryType;
-    }
-    set binaryType(value: string) {
-      this.socket.binaryType = value as WebSocket['binaryType'];
-    }
-    send(data: string | Uint8Array | ArrayBuffer) {
-      void record({ type: 'websocket-send', frame: readFrame(data) });
-      this.socket.send(data);
-    }
-    close(code?: number, reason?: string) {
-      this.socket.close(code, reason);
-    }
-  };
-}
-
-/**
- * A recorded WebSocket for realtime cases: `send` writes one JSON frame and
- * `next` waits for the next server frame. Event handling stays in each case.
- */
-export async function openRealtimeSocket({
-  webSocket,
-  url,
-  protocols,
-  headers,
-  timeoutMs = 60000,
-}: {
-  webSocket: WebSocketConstructor;
-  url: string;
-  protocols?: string[];
-  headers?: Record<string, string | undefined>;
-  timeoutMs?: number;
-}) {
-  const socket = new webSocket(url, protocols, { headers });
-  const frames: unknown[] = [];
-  const waiting: Array<{
-    resolve: (frame: unknown) => void;
-    reject: (error: Error) => void;
-  }> = [];
-  let failure: Error | undefined;
-  const fail = (error: Error) => {
-    failure ??= error;
-    for (const waiter of waiting.splice(0)) waiter.reject(error);
-  };
-  socket.onmessage = event => {
-    const frame = JSON.parse(String(event.data));
-    const waiter = waiting.shift();
-    if (waiter) waiter.resolve(frame);
-    else frames.push(frame);
-  };
-  socket.onclose = event =>
-    fail(new Error(`WebSocket closed (${at(event, 'code')}).`));
-  await new Promise<void>((resolve, reject) => {
-    socket.onopen = () => resolve();
-    socket.onerror = event =>
-      reject(
-        new Error(`WebSocket error: ${at(event, 'message') ?? 'unknown'}`),
-      );
-  });
-  socket.onerror = event =>
-    fail(new Error(`WebSocket error: ${at(event, 'message') ?? 'unknown'}`));
-  return {
-    send(frame: unknown) {
-      socket.send(JSON.stringify(frame));
-    },
-    async next(): Promise<unknown> {
-      const frame = frames.shift();
-      if (frame !== undefined) return frame;
-      if (failure) throw failure;
-      return new Promise((resolve, reject) => {
-        const timer = setTimeout(
-          () => reject(new Error('Timed out waiting for a server event.')),
-          timeoutMs,
-        );
-        waiting.push({
-          resolve: value => {
-            clearTimeout(timer);
-            resolve(value);
-          },
-          reject: error => {
-            clearTimeout(timer);
-            reject(error);
-          },
-        });
-      });
-    },
-    close() {
-      socket.onclose = null;
-      socket.close(1000);
-    },
   };
 }
 
