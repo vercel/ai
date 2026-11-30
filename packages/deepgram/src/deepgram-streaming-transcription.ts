@@ -24,6 +24,7 @@ import {
   streamDeepgramFluxTranscription,
 } from './deepgram-flux-streaming-transcription';
 import { deepgramTranscriptionModelOptionsSchema } from './deepgram-transcription-model-options';
+import { sanitizeWarningText } from './deepgram-warning-text';
 import { resolveDeepgramWebSocketAuth } from './deepgram-websocket-auth';
 
 type StreamOptions = Parameters<
@@ -89,7 +90,7 @@ export async function streamDeepgramTranscription(
       if (value === false) continue;
       warnings.push({
         type: 'unsupported',
-        feature: `providerOptions.deepgram.${key}`,
+        feature: `providerOptions.deepgram.${sanitizeWarningText(key)}`,
         details:
           'This option is not supported for Deepgram streaming transcription.',
       });
@@ -114,7 +115,7 @@ export async function streamDeepgramTranscription(
     if (parameter == null) {
       warnings.push({
         type: 'unsupported',
-        feature: `providerOptions.deepgram.streaming.${key}`,
+        feature: `providerOptions.deepgram.streaming.${sanitizeWarningText(key)}`,
         details:
           'This option is only supported by Deepgram Flux models (/v2/listen).',
       });

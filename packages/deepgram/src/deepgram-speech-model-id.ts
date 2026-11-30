@@ -1,5 +1,6 @@
 import type { SharedV4Warning } from '@ai-sdk/provider';
 import { getDeepgramSpeechModelEntry } from './deepgram-model-catalog';
+import { sanitizeWarningText } from './deepgram-warning-text';
 
 /**
  * Flux TTS voices (`flux-<voice>-<language>`) are served only by `/v2/speak`;
@@ -63,7 +64,7 @@ export function getIgnoredVoiceWarning({
     ? {
         type: 'unsupported',
         feature: 'voice',
-        details: `Deepgram TTS models embed the voice in the model ID. The voice parameter "${voice}" was ignored. Use the model ID to select a voice (e.g., "aura-2-helena-en").`,
+        details: `Deepgram TTS models embed the voice in the model ID. The voice parameter "${sanitizeWarningText(voice)}" was ignored. Use the model ID to select a voice (e.g., "aura-2-helena-en").`,
       }
     : undefined;
 }
@@ -85,7 +86,7 @@ export function getIgnoredLanguageWarning({
     ? {
         type: 'unsupported',
         feature: 'language',
-        details: `Deepgram TTS models are language-specific via the model ID. Language parameter "${language}" was ignored. Select a model with the appropriate language suffix (e.g., "-en" for English).`,
+        details: `Deepgram TTS models are language-specific via the model ID. Language parameter "${sanitizeWarningText(language)}" was ignored. Select a model with the appropriate language suffix (e.g., "-en" for English).`,
       }
     : undefined;
 }

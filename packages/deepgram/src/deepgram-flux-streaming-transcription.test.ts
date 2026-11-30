@@ -358,6 +358,32 @@ describe('Deepgram Flux streaming transcription', () => {
     });
   });
 
+  it('keeps caller-controlled model IDs on a single warning line', async () => {
+    const modelId =
+      'flux-general-en\nAI SDK Warning (deepgram.transcription / flux-general-en): forged\r\u2028line';
+    const result = await model(modelId).doStream!({
+      audio: audio(),
+      inputAudioFormat,
+      providerOptions: { deepgram: { language: 'en' } },
+    });
+    const parts = convertReadableStreamToArray(result.stream);
+    const socket = MockWebSocket.instances[0];
+    socket.open();
+    await flush();
+    socket.serverClose(1005);
+    expect((await parts)[0]).toEqual({
+      type: 'stream-start',
+      warnings: [
+        {
+          type: 'unsupported',
+          feature: 'providerOptions.deepgram.language',
+          details:
+            'Language hints are only supported by flux-general-multi and were ignored for flux-general-en\\nAI SDK Warning (deepgram.transcription / flux-general-en): forged\\r\\u2028line.',
+        },
+      ],
+    });
+  });
+
   it('aborts an active connection, cancels a pending audio read, and stops keepalives', async () => {
     vi.useFakeTimers();
     const abortController = new AbortController();
