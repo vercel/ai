@@ -522,7 +522,7 @@ describe('streamTranscription', () => {
     const providerError = new Error('provider quota exceeded');
 
     it('should attach the provider error as the cause when the stream ends without a transcript', async () => {
-      const result = streamTranscribe({
+      const result = streamTranscription({
         model: new MockTranscriptionModelV4({
           doStream: async () =>
             createStreamResponse([
@@ -544,7 +544,7 @@ describe('streamTranscription', () => {
     });
 
     it('should attach the provider error as the cause when the stream finishes with an empty transcript', async () => {
-      const result = streamTranscribe({
+      const result = streamTranscription({
         model: new MockTranscriptionModelV4({
           doStream: async () =>
             createStreamResponse([
@@ -564,7 +564,7 @@ describe('streamTranscription', () => {
     });
 
     it('should resolve the transcript when the stream recovers after the error part', async () => {
-      const result = streamTranscribe({
+      const result = streamTranscription({
         model: new MockTranscriptionModelV4({
           doStream: async () =>
             createStreamResponse([
@@ -582,7 +582,7 @@ describe('streamTranscription', () => {
   });
 
   it('should not set a cause when the stream ends without a transcript or provider error', async () => {
-    const result = streamTranscribe({
+    const result = streamTranscription({
       model: new MockTranscriptionModelV4({
         doStream: async () =>
           createStreamResponse([{ type: 'stream-start', warnings: [] }]),
