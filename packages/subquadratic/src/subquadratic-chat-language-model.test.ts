@@ -20,6 +20,18 @@ const streamFixture = readFileSync(
   'src/__fixtures__/chat-completion-stream.txt',
   'utf8',
 );
+const encryptedChatFixture = JSON.parse(
+  readFileSync(
+    'src/__fixtures__/chat-completion-encrypted-reasoning.json',
+    'utf8',
+  ),
+);
+const encryptedStreamFixture = readFileSync(
+  'src/__fixtures__/chat-completion-encrypted-reasoning-stream.txt',
+  'utf8',
+);
+const encryptedStreamTrace =
+  /"reasoning":"(rt1\.[^"]+)"/.exec(encryptedStreamFixture)?.[1] ?? '';
 
 const prompt: LanguageModelV4CallOptions['prompt'] = [
   {
@@ -240,6 +252,97 @@ describe('response', () => {
         inputTokens: { total: 113, noCache: 113, cacheRead: 0 },
         outputTokens: { total: 10, text: 3, reasoning: 7 },
       },
+    });
+  });
+
+  it('returns an encrypted reasoning trace as provider metadata', async () => {
+    const result = await createModel(() =>
+      Response.json(encryptedChatFixture),
+    ).model.doGenerate({ prompt });
+    expect(result.content).toEqual([
+      {
+        type: 'reasoning',
+        text: '',
+        providerMetadata: {
+          subquadratic: {
+            encryptedContent: encryptedChatFixture.choices[0].message.reasoning,
+          },
+        },
+      },
+      { type: 'text', text: '391' },
+    ]);
+    expect(result.usage.outputTokens).toEqual({
+      total: 10,
+      text: 3,
+      reasoning: 7,
+    });
+  });
+
+  it.each([
+    ['in one chunk', 1, encryptedStreamFixture],
+    [
+      'split across chunks',
+      2,
+      encryptedStreamFixture.replace(
+        `"delta":{"content":"391","reasoning":"${encryptedStreamTrace}"},"finish_reason":"stop"`,
+        `"delta":{"reasoning":"${encryptedStreamTrace.slice(0, 9)}"},"finish_reason":null,"logprobs":null}]}\n\ndata: {"id":"chatcmpl-split","object":"chat.completion.chunk","created":1796072231,"model":"subq-savant-1.4","choices":[{"index":0,"delta":{"content":"391","reasoning":"${encryptedStreamTrace.slice(9)}"},"finish_reason":"stop"`,
+      ),
+    ],
+  ])(
+    'streams an encrypted reasoning trace %s as provider metadata',
+    async (_, reasoningChunks, body) => {
+      expect(body.match(/"reasoning":"/g)).toHaveLength(reasoningChunks);
+      const { model } = createModel(
+        () =>
+          new Response(body, {
+            headers: { 'content-type': 'text/event-stream' },
+          }),
+      );
+      const { stream } = await model.doStream({ prompt });
+      const parts = await convertReadableStreamToArray(stream);
+
+      expect(parts.filter(part => part.type.startsWith('reasoning'))).toEqual([
+        { type: 'reasoning-start', id: 'reasoning-0' },
+        {
+          type: 'reasoning-end',
+          id: 'reasoning-0',
+          providerMetadata: {
+            subquadratic: { encryptedContent: encryptedStreamTrace },
+          },
+        },
+      ]);
+      expect(
+        parts.flatMap(part => (part.type === 'text-delta' ? [part.delta] : [])),
+      ).toEqual(['391']);
+    },
+  );
+
+  it('sends an encrypted reasoning trace back as reasoning_content', async () => {
+    const encryptedContent = encryptedChatFixture.choices[0].message.reasoning;
+    const { body } = await prepare({
+      prompt: [
+        ...prompt,
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'reasoning',
+              text: '',
+              providerOptions: { subquadratic: { encryptedContent } },
+            },
+            { type: 'text', text: '391' },
+          ],
+        },
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'And 17*24?' }],
+        },
+      ],
+    });
+    expect(body.messages[1]).toEqual({
+      role: 'assistant',
+      content: '391',
+      reasoning_content: encryptedContent,
     });
   });
 

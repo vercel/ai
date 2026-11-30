@@ -2,6 +2,10 @@ import { OpenAICompatibleChatLanguageModel } from '@ai-sdk/openai-compatible';
 import type {
   LanguageModelV4,
   LanguageModelV4CallOptions,
+  LanguageModelV4GenerateResult,
+  LanguageModelV4StreamPart,
+  LanguageModelV4StreamResult,
+  SharedV4ProviderMetadata,
   SharedV4Warning,
 } from '@ai-sdk/provider';
 import {
@@ -68,13 +72,145 @@ export class SubquadraticChatLanguageModel implements LanguageModelV4 {
     return this.chat.supportedUrls;
   }
 
-  doGenerate(options: LanguageModelV4CallOptions) {
-    return this.chat.doGenerate(options);
+  async doGenerate(
+    options: LanguageModelV4CallOptions,
+  ): Promise<LanguageModelV4GenerateResult> {
+    const result = await this.chat.doGenerate(
+      withEncryptedReasoningAsText(options),
+    );
+    return {
+      ...result,
+      content: result.content.map(part =>
+        part.type === 'reasoning' && encryptedReasoning.test(part.text)
+          ? {
+              ...part,
+              text: '',
+              providerMetadata: withEncryptedContent(
+                part.providerMetadata,
+                part.text,
+              ),
+            }
+          : part,
+      ),
+    };
   }
 
-  doStream(options: LanguageModelV4CallOptions) {
-    return this.chat.doStream(options);
+  async doStream(
+    options: LanguageModelV4CallOptions,
+  ): Promise<LanguageModelV4StreamResult> {
+    const result = await this.chat.doStream(
+      withEncryptedReasoningAsText(options),
+    );
+    return {
+      ...result,
+      stream: result.stream.pipeThrough(createEncryptedReasoningTransform()),
+    };
   }
+}
+
+// SubQ returns reasoning only as an encrypted trace in `reasoning`. The trace
+// is exposed as empty reasoning text with `encryptedContent` in provider
+// metadata, and sent back as `reasoning_content`, which SubQ decrypts into the
+// prompt. Reasoning that does not match is passed through as text.
+const encryptedReasoning = /^rt1\.\d+\.[A-Za-z0-9+/=]+$/;
+// Matches every prefix of an encrypted trace.
+const encryptedReasoningPrefix =
+  /^(?:r(?:t(?:1(?:\.(?:\d+(?:\.[A-Za-z0-9+/=]*)?)?)?)?)?)?$/;
+
+function withEncryptedContent(
+  providerMetadata: SharedV4ProviderMetadata | undefined,
+  encryptedContent: string,
+): SharedV4ProviderMetadata {
+  return {
+    ...providerMetadata,
+    subquadratic: { ...providerMetadata?.subquadratic, encryptedContent },
+  };
+}
+
+function withEncryptedReasoningAsText(
+  options: LanguageModelV4CallOptions,
+): LanguageModelV4CallOptions {
+  return {
+    ...options,
+    prompt: options.prompt.map(message =>
+      message.role === 'assistant'
+        ? {
+            ...message,
+            content: message.content.map(part => {
+              const encryptedContent =
+                part.type === 'reasoning'
+                  ? part.providerOptions?.subquadratic?.encryptedContent
+                  : undefined;
+              return typeof encryptedContent === 'string'
+                ? { ...part, text: encryptedContent }
+                : part;
+            }),
+          }
+        : message,
+    ),
+  };
+}
+
+/**
+ * Holds reasoning deltas while they can still be an encrypted trace, so a
+ * trace split across chunks is never emitted as text. Other reasoning is
+ * released as soon as it stops matching.
+ */
+function createEncryptedReasoningTransform() {
+  const held = new Map<string, string>();
+  return new TransformStream<
+    LanguageModelV4StreamPart,
+    LanguageModelV4StreamPart
+  >({
+    transform(part, controller) {
+      switch (part.type) {
+        case 'reasoning-start':
+          held.set(part.id, '');
+          controller.enqueue(part);
+          return;
+        case 'reasoning-delta': {
+          const text = held.get(part.id);
+          if (text == null) {
+            controller.enqueue(part);
+            return;
+          }
+          const next = text + part.delta;
+          if (encryptedReasoningPrefix.test(next)) {
+            held.set(part.id, next);
+            return;
+          }
+          held.delete(part.id);
+          controller.enqueue({ ...part, delta: next });
+          return;
+        }
+        case 'reasoning-end': {
+          const text = held.get(part.id);
+          held.delete(part.id);
+          if (text != null && encryptedReasoning.test(text)) {
+            controller.enqueue({
+              ...part,
+              providerMetadata: withEncryptedContent(
+                part.providerMetadata,
+                text,
+              ),
+            });
+            return;
+          }
+          if (text) {
+            controller.enqueue({
+              type: 'reasoning-delta',
+              id: part.id,
+              delta: text,
+            });
+          }
+          controller.enqueue(part);
+          return;
+        }
+        default:
+          controller.enqueue(part);
+      }
+    },
+  });
 }
 
 /**

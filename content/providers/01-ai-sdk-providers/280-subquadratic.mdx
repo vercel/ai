@@ -63,7 +63,7 @@ Create a SubQ Savant model with the provider instance, or with
 import { subquadratic } from '@ai-sdk/subquadratic';
 import { generateText } from 'ai';
 
-const { text, reasoningText, usage } = await generateText({
+const { text, usage } = await generateText({
   model: subquadratic('subq-savant-1.4'),
   prompt:
     'In three bullets, explain indemnification, limitation of liability, and insurance requirements.',
@@ -76,9 +76,8 @@ structured outputs.
 
 ### Reasoning
 
-SubQ Savant always reasons before it answers, and its reasoning is returned as
-reasoning content. The top-level `reasoning` option maps to SubQ's
-`reasoning_effort`:
+SubQ Savant always reasons before it answers. The top-level `reasoning` option
+maps to SubQ's `reasoning_effort`:
 
 | `reasoning`      | `reasoning_effort` |
 | ---------------- | ------------------ |
@@ -92,6 +91,15 @@ sent as given produce a compatibility warning. When `reasoning` is omitted, SubQ
 uses `high`. Reasoning tokens are included in `usage.outputTokens.total` and
 reported in `usage.outputTokens.reasoning`. `maxOutputTokens` limits reasoning
 and answer tokens together.
+
+SubQ returns reasoning as an encrypted trace, not readable text. The provider
+returns it as a reasoning part with empty text and the trace in
+`providerMetadata.subquadratic.encryptedContent`, so `reasoningText` is empty.
+When the assistant messages from a response, such as `response.messages`, are
+sent back on a later turn, the provider returns the trace to SubQ, which decrypts
+it into the prompt so the model keeps its earlier reasoning. The decrypted
+reasoning counts toward input tokens on that turn. SubQ has no reasoning
+summary option.
 
 To send a raw `reasoning_effort`, set `reasoningEffort` in provider options:
 
