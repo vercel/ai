@@ -173,6 +173,77 @@ describe('request encoding and classification', () => {
     expect(report.reason).toContain('reasoningEffort is not supported');
   });
 
+  it('does not count answer citations as web search action sources', async () => {
+    const searchResponse = (sources?: unknown[]) => ({
+      ...responsesBody(''),
+      output: [
+        {
+          id: 'ws_audit',
+          type: 'web_search_call',
+          status: 'completed',
+          action: {
+            type: 'search',
+            query: 'OpenAI API docs',
+            ...(sources ? { sources } : {}),
+          },
+        },
+        {
+          id: 'msg_audit',
+          type: 'message',
+          status: 'completed',
+          role: 'assistant',
+          content: [
+            {
+              type: 'output_text',
+              text: 'See the docs.',
+              annotations: [
+                {
+                  type: 'url_citation',
+                  url: 'https://platform.openai.com/docs',
+                  title: 'OpenAI docs',
+                  start_index: 0,
+                  end_index: 3,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const citationsOnly = await runCase(
+      'gpt-4o',
+      'providerOptions.language.includeWebSearchSources',
+      'enabled',
+      mockFetch(() => json(searchResponse())),
+    );
+    expect(citationsOnly.result.behaviorChecks['Action sources returned']).toBe(
+      false,
+    );
+    expect(citationsOnly.outcome.decision).toBe('inconclusive');
+
+    const withActionSources = await runCase(
+      'gpt-4o',
+      'providerOptions.language.includeWebSearchSources',
+      'enabled',
+      mockFetch(() =>
+        json(
+          searchResponse([
+            { type: 'url', url: 'https://platform.openai.com/docs' },
+          ]),
+        ),
+      ),
+    );
+    expect(withActionSources.outcome.decision).toBe('supported');
+
+    const disabled = await runCase(
+      'gpt-4o',
+      'providerOptions.language.includeWebSearchSources',
+      'disabled',
+      mockFetch(() => json(searchResponse())),
+    );
+    expect(disabled.outcome.decision).toBe('supported');
+  });
+
   it('classifies an acceptance-only setting as accepted', async () => {
     const { outcome } = await runCase(
       'gpt-4o',

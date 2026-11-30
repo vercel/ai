@@ -1936,10 +1936,11 @@ export const languageCapabilityChecks = {
   'providerOptions.language.includeWebSearchSources': {
     enabled: {
       expected:
-        'Web search action sources are included in the request and search sources return.',
+        'The action-sources include value is sent and the web search result carries the searched URLs.',
       sources: [
         'examples/ai-functions/src/generate-text/openai/web-search-tool.ts',
         'packages/openai/src/responses/openai-responses-language-model.ts',
+        'packages/openai/src/tool/web-search.ts',
       ],
       run: async ({ responsesModel }) => {
         const result = await generateText({
@@ -1961,17 +1962,25 @@ export const languageCapabilityChecks = {
             'Search called': result.toolCalls.some(
               call => call.toolName === 'web_search',
             ),
-            'Sources returned': result.sources.length > 0,
+            // Citations alone also fill result.sources, so check the search
+            // result itself: its sources come only from action.sources.
+            'Action sources returned': result.toolResults.some(
+              toolResult =>
+                toolResult.toolName === 'web_search' &&
+                items(at(toolResult, 'output.sources')).length > 0,
+            ),
           },
           observation: result,
         };
       },
     },
     disabled: {
-      expected: 'Web search runs without the action-sources include value.',
+      expected:
+        'Web search runs without the action-sources include value and its result carries no searched URLs.',
       sources: [
         'examples/ai-functions/src/generate-text/openai/web-search-tool.ts',
         'packages/openai/src/responses/openai-responses-language-model.ts',
+        'packages/openai/src/tool/web-search.ts',
       ],
       run: async ({ responsesModel }) => {
         const result = await generateText({
@@ -1992,6 +2001,11 @@ export const languageCapabilityChecks = {
           behaviorChecks: {
             'Search called': result.toolCalls.some(
               call => call.toolName === 'web_search',
+            ),
+            'No action sources returned': !result.toolResults.some(
+              toolResult =>
+                toolResult.toolName === 'web_search' &&
+                at(toolResult, 'output.sources') != null,
             ),
           },
           observation: result,
