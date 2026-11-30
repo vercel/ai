@@ -245,7 +245,11 @@ export class StructuredObject<
         }),
       );
     } catch (error) {
-      if (isAbortError(error)) {
+      /**
+       * Only our own abort is silent.
+       * A timeout from a custom `fetch` is an error for the app to show.
+       */
+      if (isAbortError(error) && abortController.signal.aborted) {
         return;
       }
 

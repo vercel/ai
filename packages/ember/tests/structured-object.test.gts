@@ -132,6 +132,21 @@ describe('StructuredObject', () => {
     await expect.element(screen.getByText('Loading')).not.toBeInTheDocument();
   });
 
+  test('shows a timeout from a custom fetch as an error', async () => {
+    const fetch = () =>
+      Promise.reject(new DOMException('The request timed out.', 'TimeoutError'));
+    const options: Options = { api: '/api/object', schema, fetch };
+
+    const { screen } = render(<template><ObjectDemo @options={{options}} /></template>);
+
+    await screen.getByRole('button', { name: 'Generate' }).click();
+
+    await expect
+      .element(screen.getByRole('alert'))
+      .toHaveTextContent('The request timed out.');
+    await expect.element(screen.getByText('Loading')).not.toBeInTheDocument();
+  });
+
   test('uses the fallback message for an error without a body', async () => {
     const { fetch } = createFetch(() => new Response(null, { status: 500 }));
     const options: Options = { api: '/api/object', schema, fetch };
