@@ -147,7 +147,12 @@ export class ClaudeCodeDrive {
 
   private process: SpawnedProcess | undefined;
 
-  private pendingToolUseId: string | undefined;
+  /**
+   * Whether a call of one of the app's own tools waits for approval, so that
+   * the drive stops Claude Code once its step's tool results are in its
+   * session.
+   */
+  private waitingForHostTools = false;
 
   /**
    * Steering messages pushed to Claude Code, by UUID, with whether Claude Code
@@ -340,8 +345,10 @@ export class ClaudeCodeDrive {
       return;
     }
 
-    const pendingTool = this.getPendingTool({ turnKey: getTurnKey({ turn }) });
-    if (pendingTool == null) {
+    const pendingTools = this.getPendingTools({
+      turnKey: getTurnKey({ turn }),
+    });
+    if (pendingTools.length === 0) {
       await this.runTurn({
         turn,
         initialMessage: createClaudeCodeUserMessage({
@@ -353,30 +360,35 @@ export class ClaudeCodeDrive {
       return;
     }
 
-    const output = await this.context.executeHostTool({
-      toolCallId: pendingTool.toolUseId,
-      toolName: pendingTool.toolName,
-      input: pendingTool.input,
-    });
-    if (output.type === 'suspended') {
-      this.suspended = true;
-      return;
+    const outcomes: string[] = [];
+    for (const pendingTool of pendingTools) {
+      const output = await this.context.executeHostTool({
+        toolCallId: pendingTool.toolUseId,
+        toolName: pendingTool.toolName,
+        input: pendingTool.input,
+      });
+      if (output.type === 'suspended') {
+        this.suspended = true;
+        return;
+      }
+      outcomes.push(describePendingToolOutcome({ pendingTool, output }));
     }
     await this.runTurn({
       turn,
       initialMessage: createClaudeCodeUserMessage({
-        content: describePendingToolOutcome({ pendingTool, output }),
+        content: outcomes.join('\n\n'),
         uuid: randomUUID(),
       }),
       resume: sessionId,
-      onStart: () =>
-        this.context.log
-          .append({
+      onStart: async () => {
+        for (const pendingTool of pendingTools) {
+          await this.context.log.append({
             type: PENDING_TOOL_DONE_EVENT_TYPE,
             id: `pending-tool-done:${pendingTool.toolUseId}`,
             data: { toolUseId: pendingTool.toolUseId },
-          })
-          .then(() => {}),
+          });
+        }
+      },
     });
   }
 
@@ -512,6 +524,14 @@ export class ClaudeCodeDrive {
       });
     };
 
+    const stepToolUseIds = new Set<string>();
+    const stepToolResultIds = new Set<string>();
+    let stepResponseEnded = false;
+    const stopForHostTools = async () => {
+      this.process?.kill('SIGKILL');
+      await finishOpenStep();
+    };
+
     let onStart = options.onStart;
     this.acceptingSteers = true;
     try {
@@ -531,8 +551,22 @@ export class ClaudeCodeDrive {
         ) {
           const event = message.event;
           if (event.type === 'message_start') {
+            if (this.waitingForHostTools) {
+              await stopForHostTools();
+              return;
+            }
+            stepToolUseIds.clear();
+            stepToolResultIds.clear();
+            stepResponseEnded = false;
             await finishOpenStep();
             step = { usage: { ...event.message.usage }, stopReason: undefined };
+          } else if (
+            event.type === 'content_block_start' &&
+            event.content_block.type === 'tool_use'
+          ) {
+            stepToolUseIds.add(event.content_block.id);
+          } else if (event.type === 'message_stop') {
+            stepResponseEnded = true;
           } else if (event.type === 'message_delta' && step != null) {
             step.stopReason = event.delta.stop_reason ?? undefined;
             step.usage = mergeUsage({
@@ -546,12 +580,16 @@ export class ClaudeCodeDrive {
           context.unsafeEmit(part);
         }
 
+        for (const id of getToolUseIds({ message })) stepToolUseIds.add(id);
+        for (const id of getToolResultIds({ message })) {
+          stepToolResultIds.add(id);
+        }
         if (
-          this.pendingToolUseId != null &&
-          hasToolResult({ message, toolUseId: this.pendingToolUseId })
+          this.waitingForHostTools &&
+          stepResponseEnded &&
+          [...stepToolUseIds].every(id => stepToolResultIds.has(id))
         ) {
-          this.process?.kill('SIGKILL');
-          await finishOpenStep();
+          await stopForHostTools();
           return;
         }
 
@@ -801,9 +839,10 @@ export class ClaudeCodeDrive {
    * Suspends the turn at a call of one of the app's own tools that waits for
    * approval or a client-side result. Claude Code cannot resume a deferred
    * call of an in-process MCP tool, so the call is recorded and Claude Code
-   * gets a result that says it waits; the drive stops Claude Code once that
-   * result is in its session. A later drive runs the call through the host
-   * and resumes Claude Code with its outcome.
+   * gets a result that says it waits; the drive stops Claude Code once the
+   * results of all calls of the step are in its session, before its next
+   * model call. A later drive runs the calls through the host and resumes
+   * Claude Code with their outcomes.
    */
   private async suspendForHostTool(options: {
     turnKey: string;
@@ -812,7 +851,7 @@ export class ClaudeCodeDrive {
     input: JSONValue;
   }): Promise<void> {
     this.suspended = true;
-    this.pendingToolUseId = options.toolUseId;
+    this.waitingForHostTools = true;
     await this.context.log.append({
       type: PENDING_TOOL_EVENT_TYPE,
       id: `pending-tool:${options.toolUseId}`,
@@ -821,12 +860,10 @@ export class ClaudeCodeDrive {
   }
 
   /**
-   * Call of one of the app's own tools of a turn that waits for its outcome to
-   * reach Claude Code, if any.
+   * Calls of one of the app's own tools of a turn that wait for their outcomes
+   * to reach Claude Code, in call order.
    */
-  private getPendingTool(options: {
-    turnKey: string;
-  }): PendingTool | undefined {
+  private getPendingTools(options: { turnKey: string }): PendingTool[] {
     const done = new Set(
       this.context.log
         .getAdapterEvents({ type: PENDING_TOOL_DONE_EVENT_TYPE })
@@ -838,8 +875,7 @@ export class ClaudeCodeDrive {
       .filter(
         pending =>
           pending.turnKey === options.turnKey && !done.has(pending.toolUseId),
-      )
-      .at(-1);
+      );
   }
 
   /**
@@ -1299,26 +1335,33 @@ function mergeUsage(options: {
 }
 
 /**
- * Whether a message of Claude Code carries the result of a tool call, which
- * means the result is in its session.
+ * IDs of the tool calls in an assistant message of Claude Code's own agent.
  */
-function hasToolResult(options: {
-  message: SDKMessage;
-  toolUseId: string;
-}): boolean {
-  const { message, toolUseId } = options;
+function getToolUseIds(options: { message: SDKMessage }): string[] {
+  const { message } = options;
+  if (message.type !== 'assistant' || message.parent_tool_use_id != null) {
+    return [];
+  }
+  return message.message.content.flatMap(block =>
+    block.type === 'tool_use' ? [block.id] : [],
+  );
+}
+
+/**
+ * IDs of the tool calls whose results a user message of Claude Code's own
+ * agent carries, which means the results are in its session.
+ */
+function getToolResultIds(options: { message: SDKMessage }): string[] {
+  const { message } = options;
   if (message.type !== 'user' || message.parent_tool_use_id != null) {
-    return false;
+    return [];
   }
   const content = message.message.content;
-  return (
-    Array.isArray(content) &&
-    content.some(
-      block =>
-        typeof block === 'object' &&
-        block.type === 'tool_result' &&
-        block.tool_use_id === toolUseId,
-    )
+  if (!Array.isArray(content)) return [];
+  return content.flatMap(block =>
+    typeof block === 'object' && block.type === 'tool_result'
+      ? [block.tool_use_id]
+      : [],
   );
 }
 

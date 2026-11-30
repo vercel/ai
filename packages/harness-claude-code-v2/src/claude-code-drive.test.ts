@@ -579,6 +579,164 @@ describe('ClaudeCodeDrive', () => {
     expect(context.finishTurn).not.toHaveBeenCalled();
   });
 
+  test('records every app tool call that waits for approval before stopping Claude Code', async () => {
+    const { context, adapterEvents, emitted } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Weather?' })],
+    });
+    vi.mocked(context.executeHostTool).mockResolvedValue({
+      type: 'suspended',
+      reason: 'approval',
+    } as never);
+    const kill = vi.fn();
+    const toolResult = (toolUseId: string) =>
+      ({
+        type: 'user',
+        parent_tool_use_id: null,
+        message: {
+          role: 'user',
+          content: [
+            { type: 'tool_result', tool_use_id: toolUseId, content: 'waits' },
+          ],
+        },
+      }) as SDKMessage;
+    scriptQuery(async function* (options) {
+      options.spawnClaudeCodeProcess!({
+        command: '',
+        args: [],
+        env: {},
+        signal: new AbortController().signal,
+      });
+      yield sessionMessage('session-1');
+      yield streamEvent({
+        type: 'message_start',
+        message: { id: 'msg_1', usage: { input_tokens: 3, output_tokens: 0 } },
+      });
+      for (const [index, toolUseId, city] of [
+        [0, 'toolu_1', 'Oslo'],
+        [1, 'toolu_2', 'Paris'],
+      ] as const) {
+        yield streamEvent({
+          type: 'content_block_start',
+          index,
+          content_block: {
+            type: 'tool_use',
+            id: toolUseId,
+            name: 'mcp__harness__weather',
+            input: {},
+          },
+        });
+        if (index === 1) yield streamEvent({ type: 'message_stop' });
+        await callHook({
+          options,
+          name: 'PreToolUse',
+          input: {
+            tool_name: 'mcp__harness__weather',
+            tool_use_id: toolUseId,
+            tool_input: { city },
+          },
+        });
+        yield toolResult(toolUseId);
+      }
+      yield* textResponse('Should not be emitted.');
+    });
+    const sandbox = await context.sandbox();
+    // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for a test.
+    (sandbox.session as unknown as { spawn: unknown }).spawn = vi.fn(
+      async () => ({
+        stdin: new WritableStream(),
+        stdout: new ReadableStream(),
+        stderr: new ReadableStream(),
+        wait: () => new Promise(() => {}),
+        kill,
+      }),
+    );
+
+    await new ClaudeCodeDrive({ context }).run();
+
+    expect(
+      adapterEvents
+        .filter(event => event.type === 'harness:claude-code-pending-tool')
+        .map(event => (event.data as { toolUseId: string }).toolUseId),
+    ).toEqual(['toolu_1', 'toolu_2']);
+    await vi.waitFor(() => expect(kill).toHaveBeenCalled());
+    expect(emitted.some(part => part.type === 'text-delta')).toBe(false);
+    expect(context.finishTurn).not.toHaveBeenCalled();
+  });
+
+  test('continues a turn whose app tool calls waited, with all their outcomes', async () => {
+    const pendingTool = ({
+      toolUseId,
+      city,
+    }: {
+      toolUseId: string;
+      city: string;
+    }) => ({
+      type: 'harness:claude-code-pending-tool' as const,
+      id: `pending-tool:${toolUseId}`,
+      data: { turnKey: 'p1', toolUseId, toolName: 'weather', input: { city } },
+    });
+    const { context, adapterEvents } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Weather?' })],
+      turns: [
+        { submissions: [prompt({ id: 'p1', text: 'Weather?' })] } as never,
+      ],
+      adapterEvents: [
+        {
+          type: 'harness:claude-code-session',
+          id: 'session:p1:session-1',
+          data: { turnKey: 'p1', sessionId: 'session-1' },
+        },
+        pendingTool({ toolUseId: 'toolu_1', city: 'Oslo' }),
+        pendingTool({ toolUseId: 'toolu_2', city: 'Paris' }),
+      ],
+    });
+    vi.mocked(context.executeHostTool).mockImplementation((async ({
+      input,
+    }: {
+      input: { city: string };
+    }) => ({
+      type: 'result',
+      value: { raw: { city: input.city, temperature: 21 } },
+    })) as never);
+    let firstMessage: unknown;
+    scriptQuery(async function* (_options, prompt) {
+      firstMessage = await firstContent(prompt);
+      yield* textResponse('21 degrees in both.');
+      yield {
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: { content: [{ type: 'text', text: '21 degrees in both.' }] },
+      } as SDKMessage;
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context }).run();
+
+    expect(
+      vi
+        .mocked(context.executeHostTool)
+        .mock.calls.map(call => (call as unknown[])[0]),
+    ).toEqual([
+      { toolCallId: 'toolu_1', toolName: 'weather', input: { city: 'Oslo' } },
+      { toolCallId: 'toolu_2', toolName: 'weather', input: { city: 'Paris' } },
+    ]);
+    expect(firstMessage).toMatchInlineSnapshot(`
+      "Your weather call (ID toolu_1) was paused until the user responded. It then ran. This is its result:
+      {"city":"Oslo","temperature":21}
+      Use this result and continue; do not call the tool again for it.
+
+      Your weather call (ID toolu_2) was paused until the user responded. It then ran. This is its result:
+      {"city":"Paris","temperature":21}
+      Use this result and continue; do not call the tool again for it."
+    `);
+    expect(
+      adapterEvents
+        .filter(event => event.type === 'harness:claude-code-pending-tool-done')
+        .map(event => event.id),
+    ).toEqual(['pending-tool-done:toolu_1', 'pending-tool-done:toolu_2']);
+    expect(context.finishTurn).toHaveBeenCalledOnce();
+  });
+
   test('continues a turn whose app tool call waited, with its outcome', async () => {
     const { context } = createContext({
       submissions: [prompt({ id: 'p1', text: 'Weather?' })],
