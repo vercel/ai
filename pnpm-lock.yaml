@@ -381,6 +381,9 @@ importers:
       '@ai-sdk/sandbox-vercel':
         specifier: workspace:*
         version: link:../../packages/sandbox-vercel
+      '@ai-sdk/subquadratic':
+        specifier: workspace:*
+        version: link:../../packages/subquadratic
       '@ai-sdk/valibot':
         specifier: workspace:*
         version: link:../../packages/valibot
