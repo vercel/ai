@@ -1,4 +1,5 @@
 export type GatewaySpeechModelId =
+  | 'assemblyai/tts-1'
   | 'elevenlabs/eleven-flash-v2'
   | 'elevenlabs/eleven-flash-v2.5'
   | 'elevenlabs/eleven-multilingual-v2'
