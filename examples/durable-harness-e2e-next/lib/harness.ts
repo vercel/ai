@@ -4,6 +4,7 @@
 export const HARNESSES = [
   { name: 'pi', label: 'Pi' },
   { name: 'fx', label: 'fx' },
+  { name: 'claude-code', label: 'Claude Code' },
 ] as const;
 
 /**
