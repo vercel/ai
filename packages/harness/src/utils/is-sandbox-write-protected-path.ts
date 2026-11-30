@@ -25,6 +25,10 @@ import {
  *   with `pipefail`, so it needs no temporary files and still fails when
  *   `find` fails.
  *
+ * - `identify` records device/inode pairs when sandbox stat supports them.
+ *   Otherwise, matching falls back to conservative name comparison. Inspection
+ *   failures still require approval.
+ *
  * Every path is emitted base64 encoded, one record per line.
  */
 const WRITE_PROTECTION_SHELL_FUNCTIONS = String.raw`
@@ -35,6 +39,56 @@ emit() {
   shift
   for emit_field in "$@"; do printf ' %s' "$emit_field"; done
   printf '\n'
+}
+# Identities are inspected in the sandbox, never on the host filesystem.
+identity_seen='|'
+identity_stat_mode=
+identify() {
+  identity_path=$1
+  while :; do
+    identity_encoded=$(b64 "$identity_path") || return 1
+    case "$identity_seen" in *"|$identity_encoded|"*) break ;; esac
+    identity_seen=$identity_seen$identity_encoded'|'
+    if [ -e "$identity_path" ] || [ -L "$identity_path" ]; then
+      case "$identity_stat_mode" in
+        gnu)
+          identity_value=$(stat -L -c '%d:%i' "$identity_path" 2>/dev/null) || return 1
+          ;;
+        bsd)
+          identity_value=$(stat -L -f '%d:%i' "$identity_path" 2>/dev/null) || return 1
+          ;;
+        unavailable) identity_value= ;;
+        *)
+          if identity_value=$(stat -L -c '%d:%i' "$identity_path" 2>/dev/null); then
+            identity_stat_mode=gnu
+          elif identity_value=$(stat -L -f '%d:%i' "$identity_path" 2>/dev/null); then
+            identity_stat_mode=bsd
+          else
+            identity_help=$(stat --help 2>/dev/null) || return 1
+            case "$identity_help" in
+              *"-L"*|*"-f FORMAT"*|*"dereference"*) return 1 ;;
+              *"-c FORMAT"*)
+                identity_stat_mode=unavailable
+                identity_value=
+                ;;
+              *) return 1 ;;
+            esac
+          fi
+          ;;
+      esac
+      if [ "$identity_stat_mode" = unavailable ]; then
+        emit I 0 0 0 "$identity_encoded"
+      else
+        case "$identity_value" in *:*) ;; *) return 1 ;; esac
+        emit I 1 "${'$'}{identity_value%:*}" "${'$'}{identity_value##*:}" "$identity_encoded"
+      fi
+    else
+      emit I 0 0 0 "$identity_encoded"
+    fi
+    [ "$identity_path" != / ] || break
+    identity_path=${'$'}{identity_path%/*}
+    [ -n "$identity_path" ] || identity_path=/
+  done
 }
 canonical() {
   canonical_framed=$(realpath "$1" 2>/dev/null; canonical_status=$?; printf '%s' "$frame"; exit "$canonical_status") || return 1
@@ -77,6 +131,7 @@ scan() {
           fi
           if [ -d "$canonical_path" ]; then scan_is_dir=1; else scan_is_dir=0; fi
           emit S "$scan_is_dir" "$(b64 "$canonical_path")"
+          identify "$canonical_path" || exit 1
         fi
       done
       emit C "$scan_count"
@@ -99,7 +154,9 @@ scan() {
  * path matches when its canonical location is a protected path, lies inside
  * one, or is a parent of one. Symlinks inside protected directories protect
  * their targets, and while any protected path exists, writes to files with
- * more than one link match too. Any failure reports the write as protected.
+ * more than one link match too. Existing components use filesystem identity;
+ * missing names use conservative case/Unicode matching. Any failure reports
+ * the write as protected.
  */
 export async function isSandboxWriteProtectedPath({
   sandbox,
@@ -158,12 +215,15 @@ export async function isSandboxWriteProtectedPath({
         '    [ "$root_seen" = 1 ] || scan_roots+=("$resolved")',
         '  fi',
         '  emit P "$root_exists" "$root_is_dir" "$(b64 "$resolved")"',
+        '  identify "$resolved" || exit 3',
+        '  identify "${canonical_workdir%/}/$entry" || exit 3',
         'done',
         `for target in ${targetPaths.map(shellQuote).join(' ')}; do`,
         '  resolve "$target" || exit 3',
         '  target_multi_link=0',
         '  if [ -e "$resolved" ] && [ -n "$(find "$resolved" -prune -type f -links +1 -print)" ]; then target_multi_link=1; fi',
         '  emit T "$target_multi_link" "$(b64 "$resolved")"',
+        '  identify "$resolved" || exit 3',
         'done',
         `scan_budget=${WRITE_PROTECTION_SCAN_LIMIT}`,
         'for scan_root in "${scan_roots[@]}"; do scan "$scan_root" || exit 3; done',
@@ -194,12 +254,25 @@ export async function isSandboxWriteProtectedPath({
         .filter(record => record.flags[1] === '1')
         .map(record => record.path!),
     );
+    const pathIdentities = new Map<string, string | null>();
     let records = initial;
     let entryCount = 0;
     for (;;) {
       if (records.some(record => record.type === 'X')) return true;
       for (const record of records) {
         if (record.type === 'C') entryCount += Number(record.flags[0]);
+        if (record.type === 'I') {
+          const identity =
+            record.flags[0] === '0'
+              ? null
+              : `${record.flags[1]}:${record.flags[2]}`;
+          if (
+            pathIdentities.has(record.path!) &&
+            pathIdentities.get(record.path!) !== identity
+          )
+            return true;
+          pathIdentities.set(record.path!, identity);
+        }
       }
       if (entryCount > WRITE_PROTECTION_SCAN_LIMIT) return true;
 
@@ -241,6 +314,7 @@ export async function isSandboxWriteProtectedPath({
         isMultiLinkFile: record.flags[0] === '1',
       })),
       protectedPaths,
+      pathIdentities,
       anyProtectedPathExists: roots.some(record => record.flags[0] === '1'),
     });
   } catch {
@@ -259,6 +333,7 @@ const RECORD_PATH_FIELD_COUNT: Readonly<Record<string, number>> = {
   P: 2,
   T: 1,
   S: 1,
+  I: 3,
 };
 
 async function runWriteProtectionScript({
@@ -295,7 +370,18 @@ async function runWriteProtectionScript({
     }
     if (fields.length !== flagCount + 1) return undefined;
     const flags = fields.slice(0, flagCount);
-    if (!flags.every(flag => flag === '0' || flag === '1')) return undefined;
+    if (type === 'I') {
+      if (
+        !(
+          (flags[0] === '0' && flags[1] === '0' && flags[2] === '0') ||
+          (flags[0] === '1' &&
+            /^\d+$/.test(flags[1]!) &&
+            /^[1-9]\d*$/.test(flags[2]!))
+        )
+      )
+        return undefined;
+    } else if (!flags.every(flag => flag === '0' || flag === '1'))
+      return undefined;
     const decoded = decodeRecordPath(fields[flagCount]!);
     if (decoded == null || !path.posix.isAbsolute(decoded)) return undefined;
     records.push({ type: type!, flags, path: decoded });
