@@ -1,0 +1,1363 @@
+import type {
+  HarnessV2DriveContext,
+  HarnessV2FinishReason,
+  HarnessV2LogSubmissionEvent,
+  HarnessV2LogTurn,
+  HarnessV2ToolExecutionOutput,
+  HarnessV2ToolGateOutput,
+  HarnessV2TurnSettings,
+  HarnessV2Usage,
+} from '@ai-sdk/harness';
+import { resolveSandboxHomeDir } from '@ai-sdk/harness/utils';
+import type { JSONValue } from '@ai-sdk/provider';
+import {
+  query,
+  type HookCallback,
+  type Options,
+  type PostToolUseFailureHookInput,
+  type PostToolUseHookInput,
+  type PreToolUseHookInput,
+  type Query,
+  type SDKMessage,
+  type SDKUserMessage,
+  type SpawnedProcess,
+} from '@anthropic-ai/claude-agent-sdk';
+import { randomUUID } from 'node:crypto';
+import {
+  prepareClaudeCodeAuth,
+  type ClaudeCodeAuthMode,
+} from './claude-code-auth';
+import { getClaudeCodeExecutablePath } from './claude-code-bootstrap';
+import {
+  CLAUDE_CODE_BUILTIN_TOOLS,
+  isClaudeCodeBuiltinToolName,
+} from './claude-code-builtin-tools';
+import {
+  createToolServer,
+  fromClaudeCodeHostToolName,
+  HOST_TOOL_SERVER_NAME,
+  HostToolResults,
+  toCallToolResult,
+} from './claude-code-host-tools';
+import {
+  createClaudeCodeMcpRuntime,
+  getMcpToolSpecs,
+  parseClaudeCodeMcpToolName,
+  toMcpCallToolResult,
+  type ClaudeCodeMcpCatalog,
+  type ClaudeCodeMcpRuntime,
+} from './claude-code-mcp';
+import {
+  ClaudeCodeInput,
+  createClaudeCodeUserMessage,
+  toClaudeCodeUserContent,
+} from './claude-code-messages';
+import { createSandboxSpawn } from './claude-code-process';
+import { createClaudeCodeStreamPartTranslator } from './claude-code-stream-parts';
+import {
+  addHarnessUsage,
+  emptyHarnessUsage,
+  toHarnessFinishReason,
+  toHarnessUsage,
+  type ClaudeCodeMessageUsage,
+} from './claude-code-usage';
+
+/**
+ * Type of the adapter event that records the Claude Code session of a turn.
+ */
+const SESSION_EVENT_TYPE = 'harness:claude-code-session';
+
+/**
+ * Type of the adapter event that records a finished step of a turn.
+ */
+const STEP_EVENT_TYPE = 'harness:claude-code-step';
+
+/**
+ * Type of the adapter event that records a call of one of the app's own tools
+ * that waits for approval or a client-side result.
+ */
+const PENDING_TOOL_EVENT_TYPE = 'harness:claude-code-pending-tool';
+
+/**
+ * Type of the adapter event that records that Claude Code received the
+ * outcome of a pending tool call.
+ */
+const PENDING_TOOL_DONE_EVENT_TYPE = 'harness:claude-code-pending-tool-done';
+
+/**
+ * Result Claude Code gets for a call of one of the app's own tools that waits
+ * for approval or a client-side result. The outcome follows in the message
+ * that resumes the session.
+ */
+const PENDING_TOOL_REASON =
+  "This call waits for the user's response. Stop here; its outcome follows once the user responds.";
+
+/**
+ * How long Claude Code gets to stop after an interrupt before its process is
+ * killed, in milliseconds.
+ */
+const CANCEL_GRACE_MS = 1000;
+
+/**
+ * Message that resumes a turn that a stopped or crashed drive interrupted.
+ */
+const CONTINUE_MESSAGE =
+  'Your previous run of this task was interrupted. Continue where you stopped.';
+
+/**
+ * How long Claude Code waits for a hook, in seconds. Hooks run the app's own
+ * tools and wait for the host to gate built-in tools.
+ */
+const HOOK_TIMEOUT_SECONDS = 60 * 60;
+
+/**
+ * State of the model step that is being streamed.
+ */
+type Step = {
+  /**
+   * Usage of the step's model response so far.
+   */
+  usage: ClaudeCodeMessageUsage;
+
+  /**
+   * Stop reason of the step's model response, once known.
+   */
+  stopReason?: string;
+};
+
+/**
+ * Drives one Claude Code session. Claude Code runs its own agent loop in the
+ * sandbox, so its model calls and built-in tools happen inside its process:
+ * the drive streams its output through `unsafeEmit()`, gates its built-in
+ * tools, runs the app's own tools, and records turns and steps. Claude Code's
+ * own session history stays in the sandbox and is resumed by session ID.
+ */
+export class ClaudeCodeDrive {
+  private readonly context: HarnessV2DriveContext;
+
+  private readonly authMode: ClaudeCodeAuthMode | undefined;
+
+  private halted = false;
+
+  private suspended = false;
+
+  private cancelled = false;
+
+  private query: Query | undefined;
+
+  private process: SpawnedProcess | undefined;
+
+  private pendingToolUseId: string | undefined;
+
+  /**
+   * Steering messages pushed to Claude Code, by UUID, with whether Claude Code
+   * started working on them.
+   */
+  private readonly pushedSteers = new Map<string, boolean>();
+
+  /**
+   * Whether the running query accepts steering messages: from its start until
+   * Claude Code reports the end of its work.
+   */
+  private acceptingSteers = false;
+
+  /**
+   * Steering deliveries in progress.
+   */
+  private steerDeliveries: Promise<void> = Promise.resolve();
+
+  private input: ClaudeCodeInput | undefined;
+
+  private readonly queryAbortController = new AbortController();
+
+  private readonly given = new Set<string>();
+
+  private readonly gates = new Map<
+    string,
+    Extract<HarnessV2ToolGateOutput, { type: 'approved' }>
+  >();
+
+  /**
+   * Creates the drive of one `drive()` call.
+   */
+  constructor(options: {
+    /**
+     * Context of the drive.
+     */
+    context: HarnessV2DriveContext;
+
+    /**
+     * How Claude Code reaches the model, if chosen explicitly.
+     */
+    authMode?: ClaudeCodeAuthMode;
+  }) {
+    this.context = options.context;
+    this.authMode = options.authMode;
+  }
+
+  /**
+   * Runs the session's unfinished turn, if any, and then the turns of the
+   * waiting prompts, until none is left, the drive yields or stops, or a turn
+   * waits for approval.
+   */
+  async run(): Promise<void> {
+    const { context } = this;
+    if (context.stopAbortSignal.aborted) return;
+
+    const unsubscribe = context.log.onAppend(() => this.onLogAppend());
+    const halt = () => this.halt();
+    context.stopAbortSignal.addEventListener('abort', halt, { once: true });
+    context.yieldAbortSignal.addEventListener('abort', halt, { once: true });
+
+    try {
+      for (;;) {
+        if (this.halted || this.suspended) return;
+
+        const turn = context.log.getCurrentTurn();
+        if (turn != null && turn.finish == null) {
+          await this.continueTurn({ turn });
+          continue;
+        }
+
+        const pending = this.getPendingSubmissions();
+        if (pending.length === 0) return;
+        await this.startTurn({ submissions: pending });
+      }
+    } finally {
+      unsubscribe();
+      context.stopAbortSignal.removeEventListener('abort', halt);
+      context.yieldAbortSignal.removeEventListener('abort', halt);
+      this.closeQuery();
+    }
+  }
+
+  /**
+   * Stops all work: the drive must stop or yield, so the running turn stays
+   * unfinished and a later drive resumes it.
+   */
+  private halt(): void {
+    this.halted = true;
+    this.closeQuery();
+  }
+
+  /**
+   * Ends the running query and its input.
+   */
+  private closeQuery(): void {
+    this.input?.close();
+    this.input = undefined;
+    this.queryAbortController.abort();
+    this.query?.close();
+    this.query = undefined;
+  }
+
+  /**
+   * Prompts waiting to start a turn. While no turn runs, steering messages
+   * that were not delivered to their turn start the next turn too.
+   */
+  private getPendingSubmissions(): HarnessV2LogSubmissionEvent[] {
+    return this.context.log
+      .getUndeliveredSubmissions()
+      .filter(
+        submission =>
+          (submission.data.type === 'prompt' ||
+            submission.data.type === 'steer') &&
+          !this.given.has(submission.id),
+      );
+  }
+
+  /**
+   * Starts a turn for the waiting prompts, merged into one message.
+   */
+  private async startTurn(options: {
+    submissions: ReadonlyArray<HarnessV2LogSubmissionEvent>;
+  }): Promise<void> {
+    const { submissions } = options;
+    const submissionIds = submissions.map(submission => submission.id);
+    for (const id of submissionIds) this.given.add(id);
+
+    const output = await this.context.effect({
+      key: `turn:${submissionIds.at(-1)}`,
+      name: 'claude-code.turn',
+      replay: 'safe',
+      input: { submissionIds },
+      deliveredSubmissionIds: submissionIds,
+      fn: async () => ({ submissionIds }),
+    });
+    if (output.type !== 'result') {
+      this.halt();
+      return;
+    }
+
+    const turn = this.context.log.getCurrentTurn();
+    if (turn == null || turn.finish != null) return;
+    await this.runTurn({
+      turn,
+      initialMessage: createClaudeCodeUserMessage({
+        content: toClaudeCodeUserContent({
+          messages: submissions.map(submission => getMessage(submission)),
+        }),
+        uuid: randomUUID(),
+      }),
+      resume: this.getLatestSessionId(),
+    });
+  }
+
+  /**
+   * Continues an unfinished turn: one that waits for approval, or that a
+   * stopped or crashed drive left behind. A turn that never reached Claude
+   * Code is sent again. Otherwise Claude Code resumes its session with the
+   * outcome of the call that waited for approval, or with a message to
+   * continue an interrupted run.
+   */
+  private async continueTurn(options: {
+    turn: HarnessV2LogTurn;
+  }): Promise<void> {
+    const { turn } = options;
+    for (const submission of turn.submissions) this.given.add(submission.id);
+
+    if (this.hasPendingCancel()) {
+      this.cancelled = true;
+      await this.finishTurn({ turn, finishReason: cancelledFinishReason() });
+      return;
+    }
+
+    const sessionId = this.getTurnSessionId({ turn });
+    if (sessionId == null) {
+      await this.runTurn({
+        turn,
+        initialMessage: createClaudeCodeUserMessage({
+          content: toClaudeCodeUserContent({
+            messages: turn.submissions.map(submission =>
+              getMessage(submission),
+            ),
+          }),
+          uuid: randomUUID(),
+        }),
+        resume: this.getLatestSessionId(),
+      });
+      return;
+    }
+
+    const pendingTool = this.getPendingTool({ turnKey: getTurnKey({ turn }) });
+    if (pendingTool == null) {
+      await this.runTurn({
+        turn,
+        initialMessage: createClaudeCodeUserMessage({
+          content: CONTINUE_MESSAGE,
+          uuid: randomUUID(),
+        }),
+        resume: sessionId,
+      });
+      return;
+    }
+
+    const output = await this.context.executeHostTool({
+      toolCallId: pendingTool.toolUseId,
+      toolName: pendingTool.toolName,
+      input: pendingTool.input,
+    });
+    if (output.type === 'suspended') {
+      this.suspended = true;
+      return;
+    }
+    await this.runTurn({
+      turn,
+      initialMessage: createClaudeCodeUserMessage({
+        content: describePendingToolOutcome({ pendingTool, output }),
+        uuid: randomUUID(),
+      }),
+      resume: sessionId,
+      onStart: () =>
+        this.context.log
+          .append({
+            type: PENDING_TOOL_DONE_EVENT_TYPE,
+            id: `pending-tool-done:${pendingTool.toolUseId}`,
+            data: { toolUseId: pendingTool.toolUseId },
+          })
+          .then(() => {}),
+    });
+  }
+
+  /**
+   * Runs Claude Code for a turn until it finishes, waits for approval, or the
+   * drive stops.
+   */
+  private async runTurn(options: {
+    turn: HarnessV2LogTurn;
+    initialMessage: SDKUserMessage;
+    resume?: string;
+
+    /**
+     * Called once Claude Code started working on the initial message.
+     */
+    onStart?: () => Promise<void>;
+  }): Promise<void> {
+    const { context } = this;
+    const { turn } = options;
+    const turnKey = getTurnKey({ turn });
+    const settings = getTurnSettings({ turn, log: context.log });
+
+    const { session: sandboxSession, workDir } = await context.sandbox();
+    if (this.halted) return;
+    const environment = await prepareClaudeCodeAuth({
+      sandboxSession,
+      log: context.log,
+      mode: this.authMode,
+    });
+    const sandboxHomeDir = await resolveSandboxHomeDir({
+      sandbox: sandboxSession,
+      abortSignal: context.stopAbortSignal,
+    });
+    if (this.halted) return;
+
+    const mcp = await this.prepareMcp({ turnKey, settings });
+    if (this.halted) {
+      await mcp?.runtime.close();
+      return;
+    }
+    if (this.cancelled || this.hasPendingCancel()) {
+      this.cancelled = true;
+      await mcp?.runtime.close();
+      await this.finishCancelledTurn({
+        turn,
+        finishOpenStep: async () => {},
+        hasOpenStep: false,
+      });
+      return;
+    }
+
+    const input = new ClaudeCodeInput();
+    input.push(options.initialMessage);
+    this.input = input;
+
+    const hostToolResults = new HostToolResults();
+    const executablePath = getClaudeCodeExecutablePath({ sandboxHomeDir });
+    const claudeQuery = query({
+      prompt: input,
+      options: {
+        cwd: workDir,
+        env: environment,
+        pathToClaudeCodeExecutable: executablePath,
+        spawnClaudeCodeProcess: createSandboxSpawn({
+          sandboxSession,
+          executablePath,
+          workDir,
+          environment,
+          onSpawn: spawned => {
+            this.process = spawned;
+            if (this.cancelled) spawned.kill('SIGKILL');
+          },
+        }),
+        abortController: this.queryAbortController,
+        includePartialMessages: true,
+        settingSources: [],
+        permissionMode: 'default',
+        tools: Object.keys(CLAUDE_CODE_BUILTIN_TOOLS),
+        mcpServers: getMcpServers({
+          tools: settings.tools,
+          hostToolResults,
+          mcp,
+        }),
+        hooks: {
+          PreToolUse: [
+            {
+              hooks: [
+                this.createPreToolUseHook({ turnKey, hostToolResults, mcp }),
+              ],
+              timeout: HOOK_TIMEOUT_SECONDS,
+            },
+          ],
+          PostToolUse: [
+            { hooks: [this.postToolUseHook], timeout: HOOK_TIMEOUT_SECONDS },
+          ],
+          PostToolUseFailure: [
+            {
+              hooks: [this.postToolUseFailureHook],
+              timeout: HOOK_TIMEOUT_SECONDS,
+            },
+          ],
+        },
+        canUseTool: async () => ({
+          behavior: 'deny',
+          message: 'The host did not approve this tool call.',
+        }),
+        systemPrompt: getSystemPrompt({
+          instructions: settings.instructions,
+          catalog: mcp?.catalog,
+        }),
+        ...getModelOptions({ model: settings.model, authMode: this.authMode }),
+        resume: options.resume,
+      } satisfies Options,
+    });
+    this.query = claudeQuery;
+
+    const translator = createClaudeCodeStreamPartTranslator({
+      toToolName: claudeToolName =>
+        fromClaudeCodeHostToolName(claudeToolName) ?? claudeToolName,
+      isBuiltinTool: isClaudeCodeBuiltinToolName,
+    });
+
+    let step: Step | undefined;
+    const finishOpenStep = async (finishReason?: HarnessV2FinishReason) => {
+      if (step == null) return;
+      const finished = step;
+      step = undefined;
+      await this.finishStep({
+        turnKey,
+        finishReason:
+          finishReason ?? toHarnessFinishReason(finished.stopReason),
+        usage: toHarnessUsage(finished.usage),
+      });
+    };
+
+    let onStart = options.onStart;
+    this.acceptingSteers = true;
+    try {
+      for await (const message of claudeQuery) {
+        if (this.halted) return;
+        this.trackSteer({ message });
+        await this.recordSessionId({ turnKey, message });
+        if (onStart != null && message.type === 'assistant') {
+          const started = onStart;
+          onStart = undefined;
+          await started();
+        }
+
+        if (
+          message.type === 'stream_event' &&
+          message.parent_tool_use_id == null
+        ) {
+          const event = message.event;
+          if (event.type === 'message_start') {
+            await finishOpenStep();
+            step = { usage: { ...event.message.usage }, stopReason: undefined };
+          } else if (event.type === 'message_delta' && step != null) {
+            step.stopReason = event.delta.stop_reason ?? undefined;
+            step.usage = mergeUsage({
+              usage: step.usage,
+              update: { ...event.usage },
+            });
+          }
+        }
+
+        for (const part of translator.translate(message)) {
+          context.unsafeEmit(part);
+        }
+
+        if (
+          this.pendingToolUseId != null &&
+          hasToolResult({ message, toolUseId: this.pendingToolUseId })
+        ) {
+          this.process?.kill('SIGKILL');
+          await finishOpenStep();
+          return;
+        }
+
+        if (message.type !== 'result') continue;
+
+        if (message.terminal_reason === 'tool_deferred' || this.suspended) {
+          this.suspended = true;
+          await finishOpenStep();
+          return;
+        }
+
+        if (this.cancelled) {
+          await this.finishCancelledTurn({
+            turn,
+            finishOpenStep,
+            hasOpenStep: step != null,
+          });
+          return;
+        }
+
+        if (message.subtype !== 'success' || message.is_error) {
+          const errorMessage =
+            message.subtype === 'success'
+              ? message.result
+              : message.errors.join('\n') || message.subtype;
+          context.unsafeEmit({
+            type: 'error',
+            error: { message: errorMessage || 'Claude Code failed.' },
+          });
+          await finishOpenStep({ unified: 'error', raw: message.subtype });
+          await this.finishTurn({
+            turn,
+            finishReason: { unified: 'error', raw: message.subtype },
+          });
+          return;
+        }
+
+        if ((message.queued_turn_count ?? 0) > 0) continue;
+
+        this.acceptingSteers = false;
+        await this.steerDeliveries;
+        if ([...this.pushedSteers.values()].some(started => !started)) {
+          this.acceptingSteers = true;
+          continue;
+        }
+
+        const finishReason = toHarnessFinishReason(step?.stopReason);
+        await finishOpenStep();
+        await this.finishTurn({ turn, finishReason });
+        return;
+      }
+      if (this.cancelled) {
+        await this.finishCancelledTurn({
+          turn,
+          finishOpenStep,
+          hasOpenStep: step != null,
+        });
+      }
+    } catch (error) {
+      if (this.halted) return;
+      if (this.cancelled) {
+        await this.finishCancelledTurn({
+          turn,
+          finishOpenStep,
+          hasOpenStep: step != null,
+        });
+        return;
+      }
+      if (!this.suspended) throw error;
+      await finishOpenStep();
+    } finally {
+      await mcp?.runtime.close();
+      this.acceptingSteers = false;
+      this.pushedSteers.clear();
+      input.close();
+      if (this.input === input) this.input = undefined;
+      if (this.query === claudeQuery) this.query = undefined;
+      claudeQuery.close();
+    }
+  }
+
+  /**
+   * Gates each tool call at Claude Code's permission point: runs the app's
+   * own tools, gates built-in tools, and defers calls that wait for approval.
+   */
+  private createPreToolUseHook(options: {
+    turnKey: string;
+    hostToolResults: HostToolResults;
+    mcp?: TurnMcp;
+  }): HookCallback {
+    return async input => {
+      const {
+        tool_name: claudeToolName,
+        tool_use_id: toolUseId,
+        tool_input,
+      } = input as PreToolUseHookInput;
+      const toolInput = (tool_input ?? {}) as JSONValue;
+
+      const mcpTool =
+        options.mcp == null
+          ? undefined
+          : parseClaudeCodeMcpToolName({
+              claudeToolName,
+              catalog: options.mcp.catalog,
+            });
+      if (mcpTool != null && options.mcp != null) {
+        const { runtime, results } = options.mcp;
+        const output = await this.context.executeMcpTool({
+          toolCallId: toolUseId,
+          toolName: claudeToolName,
+          input: toolInput,
+          execute: ({ abortSignal }) =>
+            runtime.callTool({ ...mcpTool, input: toolInput, abortSignal }),
+        });
+        if (output.type === 'suspended') {
+          return deny('The MCP tool call cannot run now.');
+        }
+        results.set({
+          toolUseId,
+          toolName: mcpTool.tool,
+          result:
+            output.type === 'result'
+              ? toMcpCallToolResult(output.value)
+              : toCallToolResult(output),
+        });
+        return allow();
+      }
+
+      const hostToolName = fromClaudeCodeHostToolName(claudeToolName);
+      if (hostToolName != null) {
+        const output = await this.context.executeHostTool({
+          toolCallId: toolUseId,
+          toolName: hostToolName,
+          input: toolInput,
+        });
+        if (output.type === 'suspended') {
+          await this.suspendForHostTool({
+            turnKey: options.turnKey,
+            toolUseId,
+            toolName: hostToolName,
+            input: toolInput,
+          });
+          return deny(PENDING_TOOL_REASON);
+        }
+        options.hostToolResults.set({
+          toolUseId,
+          toolName: hostToolName,
+          result: toCallToolResult(output),
+        });
+        return allow();
+      }
+
+      if (isClaudeCodeBuiltinToolName(claudeToolName)) {
+        const gate = await this.context.gateBuiltinTool({
+          toolCallId: toolUseId,
+          toolName: claudeToolName,
+          input: toolInput,
+        });
+        switch (gate.type) {
+          case 'approved':
+            this.gates.set(toolUseId, gate);
+            return allow();
+          case 'denied':
+            return deny(gate.reason);
+          case 'suspended':
+            return this.defer();
+        }
+      }
+
+      return deny(`The tool '${claudeToolName}' is not available.`);
+    };
+  }
+
+  /**
+   * Records the result Claude Code reports for a gated built-in tool call.
+   */
+  private readonly postToolUseHook: HookCallback = async input => {
+    const { tool_use_id: toolUseId, tool_response } =
+      input as PostToolUseHookInput;
+    const gate = this.gates.get(toolUseId);
+    if (gate != null) {
+      this.gates.delete(toolUseId);
+      await gate.result({ raw: toJSONValue(tool_response) });
+    }
+    return {};
+  };
+
+  /**
+   * Records the failure Claude Code reports for a gated built-in tool call.
+   */
+  private readonly postToolUseFailureHook: HookCallback = async input => {
+    const { tool_use_id: toolUseId, error } =
+      input as PostToolUseFailureHookInput;
+    const gate = this.gates.get(toolUseId);
+    if (gate != null) {
+      this.gates.delete(toolUseId);
+      await gate.error({ message: error });
+    }
+    return {};
+  };
+
+  /**
+   * Connects to the turn's MCP servers and lists their tools, recorded once
+   * per turn so that every drive of the turn sees the same tools.
+   */
+  private async prepareMcp(options: {
+    turnKey: string;
+    settings: HarnessV2TurnSettings;
+  }): Promise<TurnMcp | undefined> {
+    const mcpServers = options.settings.mcpServers;
+    if (mcpServers == null || Object.keys(mcpServers).length === 0) {
+      return undefined;
+    }
+    const runtime = createClaudeCodeMcpRuntime({
+      mcpServers,
+      abortSignal: this.context.stopAbortSignal,
+    });
+    try {
+      const output = await this.context.effect({
+        key: `mcp-discovery:${options.turnKey}`,
+        name: 'mcp.discovery',
+        replay: 'safe',
+        input: { servers: Object.keys(mcpServers) },
+        fn: () => runtime.discover() as Promise<never>,
+      });
+      if (output.type === 'result') {
+        return {
+          runtime,
+          catalog: output.value as ClaudeCodeMcpCatalog,
+          results: new HostToolResults(),
+        };
+      }
+      await runtime.close();
+      if (output.type === 'interrupted') {
+        this.halt();
+        return undefined;
+      }
+      throw new Error(`MCP discovery failed: ${output.error.message}`);
+    } catch (error) {
+      await runtime.close();
+      throw error;
+    }
+  }
+
+  /**
+   * Suspends the turn at a call of one of the app's own tools that waits for
+   * approval or a client-side result. Claude Code cannot resume a deferred
+   * call of an in-process MCP tool, so the call is recorded and Claude Code
+   * gets a result that says it waits; the drive stops Claude Code once that
+   * result is in its session. A later drive runs the call through the host
+   * and resumes Claude Code with its outcome.
+   */
+  private async suspendForHostTool(options: {
+    turnKey: string;
+    toolUseId: string;
+    toolName: string;
+    input: JSONValue;
+  }): Promise<void> {
+    this.suspended = true;
+    this.pendingToolUseId = options.toolUseId;
+    await this.context.log.append({
+      type: PENDING_TOOL_EVENT_TYPE,
+      id: `pending-tool:${options.toolUseId}`,
+      data: options,
+    });
+  }
+
+  /**
+   * Call of one of the app's own tools of a turn that waits for its outcome to
+   * reach Claude Code, if any.
+   */
+  private getPendingTool(options: {
+    turnKey: string;
+  }): PendingTool | undefined {
+    const done = new Set(
+      this.context.log
+        .getAdapterEvents({ type: PENDING_TOOL_DONE_EVENT_TYPE })
+        .map(event => (event.data as { toolUseId?: unknown }).toolUseId),
+    );
+    return this.context.log
+      .getAdapterEvents({ type: PENDING_TOOL_EVENT_TYPE })
+      .map(event => event.data as PendingTool)
+      .filter(
+        pending =>
+          pending.turnKey === options.turnKey && !done.has(pending.toolUseId),
+      )
+      .at(-1);
+  }
+
+  /**
+   * Defers a built-in tool call that waits for approval: Claude Code ends the
+   * query and runs the call again when a later drive resumes the session.
+   */
+  private defer() {
+    this.suspended = true;
+    return {
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse' as const,
+        permissionDecision: 'defer' as const,
+      },
+    };
+  }
+
+  /**
+   * Reacts to submissions recorded while the drive runs: a cancel stops the
+   * running turn, and steering messages join it.
+   */
+  private onLogAppend(): void {
+    if (this.halted || this.cancelled) return;
+    if (this.hasPendingCancel()) {
+      this.cancelled = true;
+      void this.query?.interrupt().catch(() => {});
+      setTimeout(
+        () => this.process?.kill('SIGKILL'),
+        CANCEL_GRACE_MS,
+      ).unref?.();
+      return;
+    }
+    this.steerDeliveries = this.steerDeliveries
+      .then(() => this.deliverSteers())
+      .catch(() => {});
+  }
+
+  /**
+   * Marks a pushed steering message as started once Claude Code reports that
+   * it started working on it.
+   */
+  private trackSteer(options: { message: SDKMessage }): void {
+    const message = options.message as {
+      type: string;
+      command_uuid?: unknown;
+      state?: unknown;
+    };
+    if (
+      message.type === 'command_lifecycle' &&
+      typeof message.command_uuid === 'string' &&
+      this.pushedSteers.has(message.command_uuid) &&
+      message.state !== 'queued'
+    ) {
+      this.pushedSteers.set(message.command_uuid, true);
+    }
+  }
+
+  /**
+   * Delivers the waiting steering messages of the running turn to Claude Code.
+   */
+  private async deliverSteers(): Promise<void> {
+    const input = this.input;
+    const turn = this.context.log.getCurrentTurn();
+    if (
+      input == null ||
+      !this.acceptingSteers ||
+      turn == null ||
+      turn.finish != null
+    ) {
+      return;
+    }
+
+    const steers = this.context.log
+      .getUndeliveredSubmissions()
+      .filter(
+        submission =>
+          submission.data.type === 'steer' && !this.given.has(submission.id),
+      );
+    if (steers.length === 0) return;
+
+    const submissionIds = steers.map(steer => steer.id);
+    for (const id of submissionIds) this.given.add(id);
+    const output = await this.context.effect({
+      key: `steer:${submissionIds.at(-1)}`,
+      name: 'claude-code.steer',
+      replay: 'safe',
+      input: { submissionIds },
+      deliveredSubmissionIds: submissionIds,
+      fn: async () => ({ submissionIds }),
+    });
+    if (output.type !== 'result' || this.input !== input) return;
+
+    const uuid = randomUUID();
+    this.pushedSteers.set(uuid, false);
+    input.push(
+      createClaudeCodeUserMessage({
+        content: toClaudeCodeUserContent({
+          messages: steers.map(steer => getMessage(steer)),
+        }),
+        uuid,
+        steer: true,
+      }),
+    );
+  }
+
+  /**
+   * Whether a cancel waits in the log.
+   */
+  private hasPendingCancel(): boolean {
+    return this.context.log
+      .getUndeliveredSubmissions()
+      .some(submission => submission.data.type === 'cancel');
+  }
+
+  /**
+   * Records the Claude Code session of a turn when a message first reports it.
+   */
+  private async recordSessionId(options: {
+    turnKey: string;
+    message: SDKMessage;
+  }): Promise<void> {
+    const sessionId = (options.message as { session_id?: unknown }).session_id;
+    if (typeof sessionId !== 'string' || sessionId.length === 0) return;
+    const recorded = this.context.log
+      .getAdapterEvents({ type: SESSION_EVENT_TYPE })
+      .some(event => {
+        const data = event.data as { turnKey?: unknown; sessionId?: unknown };
+        return data.turnKey === options.turnKey && data.sessionId === sessionId;
+      });
+    if (recorded) return;
+    await this.context.log.append({
+      type: SESSION_EVENT_TYPE,
+      id: `session:${options.turnKey}:${sessionId}`,
+      data: { turnKey: options.turnKey, sessionId },
+    });
+  }
+
+  /**
+   * Claude Code session of a turn, if Claude Code started it.
+   */
+  private getTurnSessionId(options: {
+    turn: HarnessV2LogTurn;
+  }): string | undefined {
+    const turnKey = getTurnKey(options);
+    return this.context.log
+      .getAdapterEvents({ type: SESSION_EVENT_TYPE })
+      .map(event => event.data as { turnKey?: unknown; sessionId?: unknown })
+      .filter(data => data.turnKey === turnKey)
+      .map(data => data.sessionId)
+      .filter((sessionId): sessionId is string => typeof sessionId === 'string')
+      .at(-1);
+  }
+
+  /**
+   * Claude Code session of the latest turn that reached Claude Code, which a
+   * new turn continues.
+   */
+  private getLatestSessionId(): string | undefined {
+    const sessionId = (
+      this.context.log.getAdapterEvents({ type: SESSION_EVENT_TYPE }).at(-1)
+        ?.data as { sessionId?: unknown } | undefined
+    )?.sessionId;
+    return typeof sessionId === 'string' ? sessionId : undefined;
+  }
+
+  /**
+   * Finished steps of a turn, across drives.
+   */
+  private getSteps(options: {
+    turnKey: string;
+  }): Array<{ stepNumber: number; usage: HarnessV2Usage }> {
+    return this.context.log
+      .getAdapterEvents({ type: STEP_EVENT_TYPE })
+      .map(
+        event =>
+          event.data as {
+            turnKey?: unknown;
+            stepNumber?: unknown;
+            usage?: unknown;
+          },
+      )
+      .filter(data => data.turnKey === options.turnKey)
+      .map(data => ({
+        stepNumber: data.stepNumber as number,
+        usage: data.usage as HarnessV2Usage,
+      }));
+  }
+
+  /**
+   * Finishes the next step of a turn and records it for later drives.
+   */
+  private async finishStep(options: {
+    turnKey: string;
+    finishReason: HarnessV2FinishReason;
+    usage: HarnessV2Usage;
+  }): Promise<void> {
+    const stepNumber = this.getSteps({ turnKey: options.turnKey }).length;
+    await this.context.finishStep({
+      stepNumber,
+      finishReason: options.finishReason,
+      usage: options.usage,
+    });
+    await this.context.log.append({
+      type: STEP_EVENT_TYPE,
+      id: `step:${options.turnKey}:${stepNumber}`,
+      data: {
+        turnKey: options.turnKey,
+        stepNumber,
+        usage: options.usage as never,
+      },
+    });
+  }
+
+  /**
+   * Finishes a cancelled turn. Like a model call that a cancel cut off, a
+   * query that had not streamed its first step yet still finishes one.
+   */
+  private async finishCancelledTurn(options: {
+    turn: HarnessV2LogTurn;
+    finishOpenStep: (finishReason?: HarnessV2FinishReason) => Promise<void>;
+    hasOpenStep: boolean;
+  }): Promise<void> {
+    const turnKey = getTurnKey(options);
+    if (options.hasOpenStep) {
+      await options.finishOpenStep(cancelledFinishReason());
+    } else if (this.getSteps({ turnKey }).length === 0) {
+      await this.finishStep({
+        turnKey,
+        finishReason: cancelledFinishReason(),
+        usage: emptyHarnessUsage(),
+      });
+    }
+    await this.finishTurn({
+      turn: options.turn,
+      finishReason: cancelledFinishReason(),
+    });
+  }
+
+  /**
+   * Finishes a turn with the total usage of its steps.
+   */
+  private async finishTurn(options: {
+    turn: HarnessV2LogTurn;
+    finishReason: HarnessV2FinishReason;
+  }): Promise<void> {
+    const totalUsage = this.getSteps({ turnKey: getTurnKey(options) }).reduce(
+      (total, step) => addHarnessUsage({ total, usage: step.usage }),
+      emptyHarnessUsage(),
+    );
+    await this.context.finishTurn({
+      finishReason: options.finishReason,
+      totalUsage,
+    });
+  }
+}
+
+/**
+ * MCP servers of a turn: their host-side connections, recorded tools, and the
+ * results of calls that ran.
+ */
+type TurnMcp = {
+  /**
+   * Host-side connections to the servers.
+   */
+  runtime: ClaudeCodeMcpRuntime;
+
+  /**
+   * Tools of the servers, as recorded by the discovery effect.
+   */
+  catalog: ClaudeCodeMcpCatalog;
+
+  /**
+   * Results of the calls that ran.
+   */
+  results: HostToolResults;
+};
+
+/**
+ * In-process MCP servers of a query: one for the app's own tools and one per
+ * MCP server of the turn.
+ */
+function getMcpServers(options: {
+  tools: HarnessV2TurnSettings['tools'];
+  hostToolResults: HostToolResults;
+  mcp?: TurnMcp;
+}): NonNullable<Options['mcpServers']> {
+  const { tools, hostToolResults, mcp } = options;
+  const servers: NonNullable<Options['mcpServers']> = Object.create(null);
+  if (tools.length > 0) {
+    servers[HOST_TOOL_SERVER_NAME] = createToolServer({
+      name: HOST_TOOL_SERVER_NAME,
+      tools,
+      results: hostToolResults,
+    });
+  }
+  for (const server of mcp?.catalog.servers ?? []) {
+    servers[server.name] = createToolServer({
+      name: server.name,
+      tools: getMcpToolSpecs(server),
+      results: mcp!.results,
+    });
+  }
+  return servers;
+}
+
+/**
+ * System prompt of a query: Claude Code's own, followed by the turn's
+ * instructions and the MCP servers' instructions.
+ */
+function getSystemPrompt(options: {
+  instructions?: string;
+  catalog?: ClaudeCodeMcpCatalog;
+}): Options['systemPrompt'] {
+  const append = [
+    options.instructions,
+    ...(options.catalog?.servers ?? []).map(server => server.instructions),
+  ]
+    .filter((text): text is string => text != null && text.length > 0)
+    .join('\n\n');
+  return {
+    type: 'preset',
+    preset: 'claude_code',
+    append: append.length === 0 ? undefined : append,
+  };
+}
+
+/**
+ * Call of one of the app's own tools that waits for approval or a client-side
+ * result.
+ */
+type PendingTool = {
+  /**
+   * Key of the turn of the call.
+   */
+  turnKey: string;
+
+  /**
+   * Claude Code's ID of the call.
+   */
+  toolUseId: string;
+
+  /**
+   * Name of the tool.
+   */
+  toolName: string;
+
+  /**
+   * Input of the call.
+   */
+  input: JSONValue;
+};
+
+/**
+ * Describes the outcome of a call that waited for approval or a client-side
+ * result, for the message that resumes Claude Code.
+ */
+function describePendingToolOutcome(options: {
+  pendingTool: PendingTool;
+  output: Exclude<HarnessV2ToolExecutionOutput, { type: 'suspended' }>;
+}): string {
+  const { pendingTool, output } = options;
+  const call = `Your ${pendingTool.toolName} call (ID ${pendingTool.toolUseId}) was paused until the user responded.`;
+  if (output.type === 'denied') {
+    return `${call} The user denied it: ${output.reason}\nDo not call it again; continue without it.`;
+  }
+  const result = toCallToolResult(output);
+  const text = result.content
+    .map(part => (part.type === 'text' ? part.text : JSON.stringify(part)))
+    .join('\n');
+  return result.isError === true
+    ? `${call} It then ran and failed:\n${text}\nThis is the outcome of that call, so do not call it again just to retry it.`
+    : `${call} It then ran. This is its result:\n${text}\nUse this result and continue; do not call the tool again for it.`;
+}
+
+/**
+ * Stable key of a turn: the ID of the first submission that started it.
+ */
+function getTurnKey(options: { turn: HarnessV2LogTurn }): string {
+  return options.turn.submissions[0]?.id ?? 'turn';
+}
+
+/**
+ * Turn settings of a turn: those of its latest prompt, or, for a turn started
+ * by steering messages alone, those of the latest earlier prompt.
+ */
+function getTurnSettings(options: {
+  turn: HarnessV2LogTurn;
+  log: HarnessV2DriveContext['log'];
+}): HarnessV2TurnSettings {
+  const { turn, log } = options;
+  const submissions = log.getSubmissions();
+  const start = submissions.findIndex(
+    submission => submission.id === turn.submissions[0]?.id,
+  );
+  const candidates = [
+    ...submissions.slice(0, start === -1 ? 0 : start),
+    ...turn.submissions,
+  ];
+  for (const submission of candidates.reverse()) {
+    if (submission.data.type === 'prompt') return submission.data.settings;
+  }
+  return { skills: [], tools: [] };
+}
+
+/**
+ * Returns the user message of a prompt or steering message.
+ */
+function getMessage(
+  submission: HarnessV2LogSubmissionEvent,
+): Extract<HarnessV2LogSubmissionEvent['data'], { type: 'prompt' }>['message'] {
+  const data = submission.data;
+  if (data.type !== 'prompt' && data.type !== 'steer') {
+    throw new Error(`Submission ${submission.id} has no message.`);
+  }
+  return data.message;
+}
+
+/**
+ * Model options of a query. With AI Gateway, Claude Code sends the gateway's
+ * model ID and resolves the dashed form it derives from it back to that ID.
+ */
+function getModelOptions(options: {
+  model?: string;
+  authMode?: ClaudeCodeAuthMode;
+}): Pick<Options, 'model' | 'settings'> {
+  const { model } = options;
+  if (model == null) return {};
+  if (!model.startsWith('anthropic/')) return { model };
+
+  const id = model.slice('anthropic/'.length);
+  const dashed = id.replace(/\./g, '-');
+  if (options.authMode === 'anthropic' || process.env.ANTHROPIC_API_KEY) {
+    return { model: dashed };
+  }
+  const modelOptions: Pick<Options, 'model' | 'settings'> = { model };
+  if (dashed !== id) {
+    const modelOverrides: Record<string, string> = Object.create(null);
+    modelOverrides[dashed] = model;
+    modelOptions.settings = { modelOverrides };
+  }
+  return modelOptions;
+}
+
+/**
+ * Merges a usage update of a streamed response into its usage so far.
+ * Unknown counts of the update keep the earlier counts.
+ */
+function mergeUsage(options: {
+  usage: ClaudeCodeMessageUsage;
+  update: ClaudeCodeMessageUsage;
+}): ClaudeCodeMessageUsage {
+  const merged: Record<string, unknown> = Object.create(null);
+  for (const [name, value] of Object.entries(options.usage)) {
+    merged[name] = value;
+  }
+  for (const [name, value] of Object.entries(options.update)) {
+    if (value != null) merged[name] = value;
+  }
+  return merged;
+}
+
+/**
+ * Whether a message of Claude Code carries the result of a tool call, which
+ * means the result is in its session.
+ */
+function hasToolResult(options: {
+  message: SDKMessage;
+  toolUseId: string;
+}): boolean {
+  const { message, toolUseId } = options;
+  if (message.type !== 'user' || message.parent_tool_use_id != null) {
+    return false;
+  }
+  const content = message.message.content;
+  return (
+    Array.isArray(content) &&
+    content.some(
+      block =>
+        typeof block === 'object' &&
+        block.type === 'tool_result' &&
+        block.tool_use_id === toolUseId,
+    )
+  );
+}
+
+/**
+ * Finish reason of a cancelled step or turn.
+ */
+function cancelledFinishReason(): HarnessV2FinishReason {
+  return { unified: 'cancelled', raw: undefined };
+}
+
+/**
+ * Hook output that lets Claude Code run a tool call.
+ */
+function allow() {
+  return {
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse' as const,
+      permissionDecision: 'allow' as const,
+    },
+  };
+}
+
+/**
+ * Hook output that refuses a tool call with a reason for the model.
+ */
+function deny(reason: string) {
+  return {
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse' as const,
+      permissionDecision: 'deny' as const,
+      permissionDecisionReason: reason,
+    },
+  };
+}
+
+/**
+ * Converts a value of Claude Code into a JSON value.
+ */
+function toJSONValue(value: unknown): JSONValue {
+  if (value === undefined) return null;
+  return JSON.parse(JSON.stringify(value)) as JSONValue;
+}

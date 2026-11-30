@@ -1,0 +1,644 @@
+import type {
+  HarnessV2DriveContext,
+  HarnessV2LogAdapterEvent,
+  HarnessV2LogSubmissionEvent,
+  HarnessV2LogTurn,
+  HarnessV2StreamPart,
+  HarnessV2TurnSettings,
+} from '@ai-sdk/harness';
+import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+
+const queryMock = vi.hoisted(() => vi.fn());
+vi.mock('@anthropic-ai/claude-agent-sdk', () => ({ query: queryMock }));
+
+const { ClaudeCodeDrive } = await import('./claude-code-drive');
+
+const settings: HarnessV2TurnSettings = {
+  skills: [],
+  tools: [{ name: 'weather', inputSchema: { type: 'object' } }],
+};
+
+function prompt(options: {
+  id: string;
+  text: string;
+}): HarnessV2LogSubmissionEvent {
+  const { id, text } = options;
+  return {
+    type: 'submission',
+    id,
+    data: {
+      type: 'prompt',
+      message: { role: 'user', content: text },
+      settings,
+    },
+  };
+}
+
+/**
+ * Fake drive context with an in-memory log: an effect that delivers prompts
+ * starts their turn, and `finishTurn()` finishes it.
+ */
+function createContext(options: {
+  submissions: HarnessV2LogSubmissionEvent[];
+  turns?: HarnessV2LogTurn[];
+  adapterEvents?: HarnessV2LogAdapterEvent[];
+}) {
+  const submissions = [...options.submissions];
+  const turns: Array<{
+    submissions: HarnessV2LogSubmissionEvent[];
+    finish?: unknown;
+  }> = [...(options.turns ?? [])] as never;
+  const adapterEvents = [...(options.adapterEvents ?? [])];
+  const delivered = new Set(
+    turns.flatMap(turn => turn.submissions.map(s => s.id)),
+  );
+  const listeners = new Set<() => void>();
+  const emitted: HarnessV2StreamPart[] = [];
+  const stopController = new AbortController();
+  const yieldController = new AbortController();
+
+  const log: HarnessV2DriveContext['log'] = {
+    append: vi.fn(async (event: HarnessV2LogAdapterEvent) => {
+      if (adapterEvents.some(existing => existing.id === event.id))
+        return false;
+      adapterEvents.push(event);
+      return true;
+    }),
+    onAppend: listener => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    getSubmissions: () => submissions,
+    getUndeliveredSubmissions: () =>
+      submissions.filter(submission => {
+        if (delivered.has(submission.id)) return false;
+        if (submission.data.type === 'cancel') {
+          const current = turns.at(-1);
+          return current != null && current.finish == null;
+        }
+        return true;
+      }),
+    getEffect: () => undefined,
+    getEffects: () => [],
+    getCurrentTurn: () => turns.at(-1) as HarnessV2LogTurn | undefined,
+    getTurns: () => turns as never,
+    getAdapterEvents: query =>
+      adapterEvents.filter(
+        event => query?.type == null || event.type === query.type,
+      ),
+  };
+
+  const sandboxSession = {
+    run: vi.fn(async () => ({ exitCode: 0, stdout: '/home/user', stderr: '' })),
+    addRequestTransformations: vi.fn(async () => {}),
+  };
+
+  const context = {
+    log,
+    effect: vi.fn(
+      async (effect: {
+        deliveredSubmissionIds?: string[];
+        fn: () => unknown;
+      }) => {
+        const ids = effect.deliveredSubmissionIds ?? [];
+        const prompts = submissions.filter(
+          submission =>
+            ids.includes(submission.id) && submission.data.type !== 'cancel',
+        );
+        const current = turns.at(-1);
+        if (prompts.length > 0 && (current == null || current.finish != null)) {
+          turns.push({ submissions: prompts });
+        }
+        for (const id of ids) delivered.add(id);
+        return { type: 'result', value: await effect.fn() };
+      },
+    ),
+    executeHostTool: vi.fn(async () => ({
+      type: 'result',
+      value: { raw: { city: 'Oslo', temperature: 21 } },
+    })),
+    executeBuiltinTool: vi.fn(),
+    executeMcpTool: vi.fn(),
+    gateBuiltinTool: vi.fn(),
+    sandbox: vi.fn(async () => ({ session: sandboxSession, workDir: '/work' })),
+    finishStep: vi.fn(async () => {}),
+    finishTurn: vi.fn(async (finish: unknown) => {
+      const current = turns.at(-1);
+      if (current != null) current.finish = finish;
+    }),
+    unsafeEmit: vi.fn((part: HarnessV2StreamPart) => emitted.push(part)),
+    stopAbortSignal: stopController.signal,
+    yieldAbortSignal: yieldController.signal,
+  };
+
+  return {
+    // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial drive context for a test.
+    context: context as unknown as HarnessV2DriveContext & typeof context,
+    submissions,
+    adapterEvents,
+    emitted,
+    sandboxSession,
+    notify: () => listeners.forEach(listener => listener()),
+  };
+}
+
+/**
+ * Scripts one Claude Code query: yields the messages that `run` produces,
+ * which can call the query's hooks.
+ */
+function scriptQuery(
+  run: (
+    options: Options,
+    prompt: AsyncIterable<{ message: { content: unknown } }>,
+  ) => AsyncGenerator<SDKMessage, void, unknown>,
+) {
+  queryMock.mockImplementationOnce(
+    ({ options, prompt }: { options: Options; prompt: never }) => {
+      const iterator = run(options, prompt);
+      return Object.assign(iterator, {
+        interrupt: vi.fn(async () => {}),
+        close: vi.fn(),
+      });
+    },
+  );
+}
+
+async function firstContent(
+  prompt: AsyncIterable<{ message: { content: unknown } }>,
+): Promise<unknown> {
+  for await (const message of prompt) return message.message.content;
+  return undefined;
+}
+
+const sessionMessage = (sessionId: string) =>
+  ({
+    type: 'system',
+    subtype: 'init',
+    session_id: sessionId,
+  }) as SDKMessage;
+
+const streamEvent = (event: unknown) =>
+  ({
+    type: 'stream_event',
+    event,
+    parent_tool_use_id: null,
+    session_id: 'session-1',
+  }) as SDKMessage;
+
+const result = (extra: Record<string, unknown> = {}) =>
+  ({
+    type: 'result',
+    subtype: 'success',
+    is_error: false,
+    result: '',
+    session_id: 'session-1',
+    ...extra,
+  }) as SDKMessage;
+
+function* textResponse(text: string): Generator<SDKMessage> {
+  yield streamEvent({
+    type: 'message_start',
+    message: { id: 'msg_1', usage: { input_tokens: 3, output_tokens: 0 } },
+  });
+  yield streamEvent({
+    type: 'content_block_start',
+    index: 0,
+    content_block: { type: 'text', text: '' },
+  });
+  yield streamEvent({
+    type: 'content_block_delta',
+    index: 0,
+    delta: { type: 'text_delta', text },
+  });
+  yield streamEvent({ type: 'content_block_stop', index: 0 });
+  yield streamEvent({
+    type: 'message_delta',
+    delta: { stop_reason: 'end_turn' },
+    usage: { output_tokens: 5 },
+  });
+}
+
+async function callHook({
+  options,
+  name,
+  input,
+}: {
+  options: Options;
+  name: 'PreToolUse' | 'PostToolUse';
+  input: Record<string, unknown>;
+}) {
+  const hook = options.hooks?.[name]?.[0]?.hooks[0];
+  return hook!(input as never, input.tool_use_id as string, {
+    signal: new AbortController().signal,
+  });
+}
+
+beforeEach(() => {
+  vi.stubEnv('ANTHROPIC_API_KEY', 'sk-ant-test-key');
+});
+
+afterEach(() => {
+  queryMock.mockReset();
+  vi.unstubAllEnvs();
+});
+
+describe('ClaudeCodeDrive', () => {
+  test('starts one turn for the waiting prompts and streams its response', async () => {
+    const { context, emitted } = createContext({
+      submissions: [
+        prompt({ id: 'p1', text: 'First.' }),
+        prompt({ id: 'p2', text: 'Second.' }),
+      ],
+    });
+    let content: unknown;
+    scriptQuery(async function* (options, prompt) {
+      expect(options.resume).toBeUndefined();
+      content = await firstContent(prompt);
+      yield sessionMessage('session-1');
+      yield* textResponse('Done.');
+      yield result();
+    });
+    await new ClaudeCodeDrive({ context }).run();
+
+    expect(context.effect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: 'turn:p2',
+        deliveredSubmissionIds: ['p1', 'p2'],
+      }),
+    );
+    expect(content).toBe('First.\n\nSecond.');
+    expect(emitted.map(part => part.type)).toEqual([
+      'text-start',
+      'text-delta',
+      'text-end',
+    ]);
+    expect(context.finishStep).toHaveBeenCalledWith(
+      expect.objectContaining({
+        stepNumber: 0,
+        finishReason: { unified: 'stop', raw: 'end_turn' },
+      }),
+    );
+    expect(context.finishTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'stop', raw: 'end_turn' },
+      }),
+    );
+  });
+
+  test('keeps the API key out of the sandbox environment', async () => {
+    const { context, sandboxSession, adapterEvents } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Hi.' })],
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context }).run();
+
+    const options: Options = queryMock.mock.calls[0][0].options;
+    expect(JSON.stringify(options.env ?? {})).not.toContain('sk-ant-test-key');
+    const credential = adapterEvents.find(
+      event => event.type === 'harness:claude-code-credential',
+    );
+    const placeholder = (
+      credential?.data as { placeholder?: string } | undefined
+    )?.placeholder;
+    expect(placeholder).toMatch(/^aisdkhc_/);
+    expect(sandboxSession.addRequestTransformations).toHaveBeenCalledWith([
+      expect.objectContaining({
+        match: expect.objectContaining({ host: 'api.anthropic.com' }),
+        transform: { headers: { 'x-api-key': 'sk-ant-test-key' } },
+      }),
+    ]);
+  });
+
+  test('starts Claude Code without the host environment', async () => {
+    vi.stubEnv('CLAUDE_CODE_HOST_CREDS_FILE', '/host/credentials.json');
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Hi.' })],
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context }).run();
+
+    const options: Options = queryMock.mock.calls[0][0].options;
+    expect(Object.keys(options.env ?? {}).sort()).toEqual([
+      'ANTHROPIC_API_KEY',
+      'ANTHROPIC_BASE_URL',
+    ]);
+  });
+
+  test('resumes the Claude Code session of the previous turn', async () => {
+    const { context } = createContext({
+      submissions: [
+        prompt({ id: 'p1', text: 'First.' }),
+        prompt({ id: 'p2', text: 'Second.' }),
+      ],
+      turns: [
+        {
+          submissions: [prompt({ id: 'p1', text: 'First.' })],
+          finish: {},
+        } as never,
+      ],
+      adapterEvents: [
+        {
+          type: 'harness:claude-code-session',
+          id: 'session:p1:session-1',
+          data: { turnKey: 'p1', sessionId: 'session-1' },
+        },
+      ],
+    });
+    scriptQuery(async function* (options) {
+      expect(options.resume).toBe('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context }).run();
+
+    expect(queryMock).toHaveBeenCalledOnce();
+  });
+
+  test('runs the app tools at the permission point', async () => {
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Weather?' })],
+    });
+    let decision: unknown;
+    scriptQuery(async function* (options) {
+      yield sessionMessage('session-1');
+      decision = await callHook({
+        options,
+        name: 'PreToolUse',
+        input: {
+          tool_name: 'mcp__harness__weather',
+          tool_use_id: 'toolu_1',
+          tool_input: { city: 'Oslo' },
+        },
+      });
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context }).run();
+
+    expect(context.executeHostTool).toHaveBeenCalledWith({
+      toolCallId: 'toolu_1',
+      toolName: 'weather',
+      input: { city: 'Oslo' },
+    });
+    expect(decision).toEqual({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'allow',
+      },
+    });
+  });
+
+  test('gates built-in tools and records their results', async () => {
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Write.' })],
+    });
+    const gate = {
+      type: 'approved',
+      partial: vi.fn(),
+      result: vi.fn(),
+      error: vi.fn(),
+    };
+    vi.mocked(context.gateBuiltinTool).mockResolvedValueOnce(gate as never);
+    vi.mocked(context.gateBuiltinTool).mockResolvedValueOnce({
+      type: 'denied',
+      reason: 'Not allowed.',
+    } as never);
+    const decisions: unknown[] = [];
+    scriptQuery(async function* (options) {
+      yield sessionMessage('session-1');
+      decisions.push(
+        await callHook({
+          options,
+          name: 'PreToolUse',
+          input: {
+            tool_name: 'Write',
+            tool_use_id: 'toolu_1',
+            tool_input: { file_path: '/work/a.txt', content: 'a' },
+          },
+        }),
+      );
+      await callHook({
+        options,
+        name: 'PostToolUse',
+        input: {
+          tool_name: 'Write',
+          tool_use_id: 'toolu_1',
+          tool_response: { type: 'create' },
+        },
+      });
+      decisions.push(
+        await callHook({
+          options,
+          name: 'PreToolUse',
+          input: {
+            tool_name: 'Bash',
+            tool_use_id: 'toolu_2',
+            tool_input: { command: 'rm -rf /' },
+          },
+        }),
+      );
+      decisions.push(
+        await callHook({
+          options,
+          name: 'PreToolUse',
+          input: {
+            tool_name: 'WebFetch',
+            tool_use_id: 'toolu_3',
+            tool_input: {},
+          },
+        }),
+      );
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context }).run();
+
+    expect(gate.result).toHaveBeenCalledWith({ raw: { type: 'create' } });
+    expect(
+      decisions.map(
+        decision =>
+          (decision as { hookSpecificOutput: object }).hookSpecificOutput,
+      ),
+    ).toMatchInlineSnapshot(`
+      [
+        {
+          "hookEventName": "PreToolUse",
+          "permissionDecision": "allow",
+        },
+        {
+          "hookEventName": "PreToolUse",
+          "permissionDecision": "deny",
+          "permissionDecisionReason": "Not allowed.",
+        },
+        {
+          "hookEventName": "PreToolUse",
+          "permissionDecision": "deny",
+          "permissionDecisionReason": "The tool 'WebFetch' is not available.",
+        },
+      ]
+    `);
+  });
+
+  test('suspends at an app tool that waits for approval', async () => {
+    const { context, adapterEvents } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Weather?' })],
+    });
+    vi.mocked(context.executeHostTool).mockResolvedValueOnce({
+      type: 'suspended',
+      reason: 'approval',
+    } as never);
+    let decision: unknown;
+    const kill = vi.fn();
+    scriptQuery(async function* (options) {
+      options.spawnClaudeCodeProcess!({
+        command: '',
+        args: [],
+        env: {},
+        signal: new AbortController().signal,
+      });
+      yield sessionMessage('session-1');
+      decision = await callHook({
+        options,
+        name: 'PreToolUse',
+        input: {
+          tool_name: 'mcp__harness__weather',
+          tool_use_id: 'toolu_1',
+          tool_input: { city: 'Oslo' },
+        },
+      });
+      yield {
+        type: 'user',
+        parent_tool_use_id: null,
+        message: {
+          role: 'user',
+          content: [
+            { type: 'tool_result', tool_use_id: 'toolu_1', content: 'waits' },
+          ],
+        },
+      } as SDKMessage;
+      yield* textResponse('Should not be emitted.');
+    });
+    const sandbox = await context.sandbox();
+    // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for a test.
+    (sandbox.session as unknown as { spawn: unknown }).spawn = vi.fn(
+      async () => ({
+        stdin: new WritableStream(),
+        stdout: new ReadableStream(),
+        stderr: new ReadableStream(),
+        wait: () => new Promise(() => {}),
+        kill,
+      }),
+    );
+
+    await new ClaudeCodeDrive({ context }).run();
+
+    expect(decision).toEqual({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason:
+          "This call waits for the user's response. Stop here; its outcome follows once the user responds.",
+      },
+    });
+    expect(
+      adapterEvents.find(
+        event => event.type === 'harness:claude-code-pending-tool',
+      )?.data,
+    ).toEqual({
+      turnKey: 'p1',
+      toolUseId: 'toolu_1',
+      toolName: 'weather',
+      input: { city: 'Oslo' },
+    });
+    await vi.waitFor(() => expect(kill).toHaveBeenCalled());
+    expect(context.finishTurn).not.toHaveBeenCalled();
+  });
+
+  test('continues a turn whose app tool call waited, with its outcome', async () => {
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Weather?' })],
+      turns: [
+        { submissions: [prompt({ id: 'p1', text: 'Weather?' })] } as never,
+      ],
+      adapterEvents: [
+        {
+          type: 'harness:claude-code-session',
+          id: 'session:p1:session-1',
+          data: { turnKey: 'p1', sessionId: 'session-1' },
+        },
+        {
+          type: 'harness:claude-code-pending-tool',
+          id: 'pending-tool:toolu_1',
+          data: {
+            turnKey: 'p1',
+            toolUseId: 'toolu_1',
+            toolName: 'weather',
+            input: { city: 'Oslo' },
+          },
+        },
+      ],
+    });
+    let firstMessage: unknown;
+    scriptQuery(async function* (options, prompt) {
+      expect(options.resume).toBe('session-1');
+      firstMessage = await firstContent(prompt);
+      yield* textResponse('21 degrees.');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context }).run();
+
+    expect(context.executeHostTool).toHaveBeenCalledWith({
+      toolCallId: 'toolu_1',
+      toolName: 'weather',
+      input: { city: 'Oslo' },
+    });
+    expect(firstMessage).toMatchInlineSnapshot(`
+      "Your weather call (ID toolu_1) was paused until the user responded. It then ran. This is its result:
+      {"city":"Oslo","temperature":21}
+      Use this result and continue; do not call the tool again for it."
+    `);
+    expect(context.finishTurn).toHaveBeenCalledOnce();
+  });
+
+  test('finishes a turn as cancelled when the cancel arrives before Claude Code starts', async () => {
+    const { context, submissions, notify } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Long story.' })],
+    });
+    vi.mocked(context.sandbox).mockImplementationOnce(async () => {
+      submissions.push({
+        type: 'submission',
+        id: 'c1',
+        data: { type: 'cancel' },
+      });
+      notify();
+      return {
+        session: (await context.sandbox.getMockImplementation()!()).session,
+        workDir: '/work',
+      } as never;
+    });
+
+    await new ClaudeCodeDrive({ context }).run();
+
+    expect(queryMock).not.toHaveBeenCalled();
+    expect(context.finishStep).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'cancelled', raw: undefined },
+      }),
+    );
+    expect(context.finishTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'cancelled', raw: undefined },
+      }),
+    );
+  });
+});
