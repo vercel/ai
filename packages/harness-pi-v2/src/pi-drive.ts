@@ -55,6 +55,7 @@ import {
   toPiMcpToolValue,
   type PiMcpRuntime,
 } from './pi-mcp';
+import { buildPiSystemPrompt } from './pi-system-prompt';
 import { createPiStreamPartTranslator } from './pi-stream-parts';
 import {
   describeToolFailure,
@@ -555,7 +556,7 @@ export class PiDrive {
     this.unsubscribeAgent?.();
     const agent = new Agent({
       initialState: {
-        systemPrompt: initialSettings?.instructions ?? '',
+        systemPrompt: buildPiSystemPrompt({ settings: initialSettings }),
         model: this.resolveModel({ settings: initialSettings }),
         thinkingLevel: 'off',
         tools: this.createAgentTools({ settings: initialSettings }),
@@ -603,6 +604,9 @@ export class PiDrive {
       timestamp: Date.now(),
     });
     this.hostToolNames = new Set(settings.tools.map(spec => spec.name));
+    this.setSystemPrompt({
+      systemPrompt: buildPiSystemPrompt({ settings }),
+    });
     agent.state.model = this.resolveModel({ settings });
     agent.state.tools = this.createAgentTools({ settings });
     if (Object.keys(settings.mcpServers ?? {}).length === 0) {
@@ -720,6 +724,24 @@ export class PiDrive {
       settings,
     });
     return true;
+  }
+
+  /**
+   * Updates the agent's base system prompt if it changed from the current
+   * system prompt in the transcript, avoiding duplicate system messages across
+   * turns or replays.
+   */
+  private setSystemPrompt(options: { systemPrompt: string }): void {
+    const agent = this.agent!;
+    if (agent.state.systemPrompt === options.systemPrompt) return;
+    agent.state.messages = [
+      ...agent.state.messages,
+      {
+        role: 'system',
+        content: options.systemPrompt,
+        timestamp: Date.now(),
+      },
+    ];
   }
 
   /**

@@ -428,6 +428,76 @@ describe('HarnessAgent', () => {
     expect('model' in seenSettings[1]).toBe(false);
   });
 
+  test('rejects invalid instructions settings', () => {
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          getSandboxSession,
+          instructions: { role: 'user', content: 'nope' } as never,
+        }),
+    ).toThrow(
+      'HarnessAgent: `instructions` must be a string or a SystemModelMessage.',
+    );
+
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          getSandboxSession,
+          instructions: 123 as never,
+        }),
+    ).toThrow(
+      'HarnessAgent: `instructions` must be a string or a SystemModelMessage.',
+    );
+  });
+
+  test('forwards string and SystemModelMessage instructions into prompt turn settings and omits them when unset', async () => {
+    const seenSettings: Array<Record<string, unknown>> = [];
+    const capturingHarness = createFakeHarness({
+      beforeModel: async ({ context }) => {
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt != null && prompt.data.type === 'prompt') {
+          seenSettings.push({ ...prompt.data.settings });
+        }
+      },
+    });
+
+    const withString = new HarnessAgent({
+      harness: capturingHarness,
+      getSandboxSession,
+      instructions: 'Respond concisely.',
+    });
+    const session1 = await withString.createSession({ sandboxId: 'sb-1' });
+    await withString.generate({ prompt: 'hello', session: session1 });
+
+    const withSystemMessage = new HarnessAgent({
+      harness: capturingHarness,
+      getSandboxSession,
+      instructions: { role: 'system', content: 'Speak in French.' },
+    });
+    const session2 = await withSystemMessage.createSession({
+      sandboxId: 'sb-2',
+    });
+    await withSystemMessage.generate({ prompt: 'hello', session: session2 });
+
+    const withoutInstructions = new HarnessAgent({
+      harness: capturingHarness,
+      getSandboxSession,
+    });
+    const session3 = await withoutInstructions.createSession({
+      sandboxId: 'sb-3',
+    });
+    await withoutInstructions.generate({ prompt: 'hello', session: session3 });
+
+    expect(seenSettings).toHaveLength(3);
+    expect(seenSettings[0].instructions).toBe('Respond concisely.');
+    expect(seenSettings[1].instructions).toBe('Speak in French.');
+    expect('instructions' in seenSettings[2]).toBe(false);
+  });
+
   test('still rejects the deprecated onSandboxSession setting', () => {
     expect(
       () =>

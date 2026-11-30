@@ -325,6 +325,12 @@ export class HarnessAgent<
   private readonly model: string | undefined;
 
   /**
+   * Optional system-level instructions forwarded to the harness in each
+   * prompt's turn settings.
+   */
+  private readonly instructions: string | undefined;
+
+  /**
    * The `toolApproval` setting, validated and normalized to object statuses.
    */
   private readonly toolApproval: ToolApprovalPolicy;
@@ -387,6 +393,7 @@ export class HarnessAgent<
       key =>
         key !== 'harness' &&
         key !== 'model' &&
+        key !== 'instructions' &&
         key !== 'tools' &&
         key !== 'mcpServers' &&
         key !== 'world' &&
@@ -472,6 +479,22 @@ export class HarnessAgent<
         throw new Error('HarnessAgent: `model` must be a non-empty string.');
       }
       this.model = settings.model;
+    }
+    if (settings.instructions !== undefined) {
+      if (typeof settings.instructions === 'string') {
+        this.instructions = settings.instructions;
+      } else if (
+        settings.instructions != null &&
+        typeof settings.instructions === 'object' &&
+        settings.instructions.role === 'system' &&
+        typeof settings.instructions.content === 'string'
+      ) {
+        this.instructions = settings.instructions.content;
+      } else {
+        throw new Error(
+          'HarnessAgent: `instructions` must be a string or a SystemModelMessage.',
+        );
+      }
     }
     if (settings.mcpServers !== undefined) {
       for (const server of Object.values(settings.mcpServers)) {
@@ -1465,13 +1488,14 @@ export class HarnessAgent<
 
   /**
    * Returns the turn settings for `prompt` submissions, built once: the user
-   * tools as tool specs, optional `model`, and optional `mcpServers`, without
-   * skills or instructions.
+   * tools as tool specs, optional `model`, optional `instructions`, and
+   * optional `mcpServers`, without skills.
    */
   private getTurnSettings(): Promise<HarnessV2TurnSettings> {
     this.turnSettings ??= createTurnSettings({
       tools: this.userTools,
       model: this.model,
+      instructions: this.instructions,
       mcpServers: this.mcpServers,
     });
     return this.turnSettings;
@@ -2156,6 +2180,11 @@ async function createTurnSettings(options: {
   model?: string;
 
   /**
+   * Optional system-level instructions for the turn.
+   */
+  instructions?: string;
+
+  /**
    * Optional top-level MCP server configurations.
    */
   mcpServers?: HarnessV2TurnSettings['mcpServers'];
@@ -2183,6 +2212,9 @@ async function createTurnSettings(options: {
     skills: [],
     tools,
     ...(options.model !== undefined && { model: options.model }),
+    ...(options.instructions !== undefined && {
+      instructions: options.instructions,
+    }),
     ...(options.mcpServers !== undefined && { mcpServers: options.mcpServers }),
   };
 }

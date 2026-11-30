@@ -105,7 +105,17 @@ export type PiBuiltinToolInput<NAME extends PiBuiltinToolName> =
 export type PiBuiltinToolDefinition<NAME extends PiBuiltinToolName> = Omit<
   PiBuiltinAgentTool<NAME>,
   'execute'
->;
+> & {
+  /**
+   * One-line tool description included in Pi's base system prompt.
+   */
+  readonly promptSnippet?: string;
+
+  /**
+   * Tool-specific guideline bullets included in Pi's base system prompt.
+   */
+  readonly promptGuidelines?: readonly string[];
+};
 
 /**
  * Pi's definitions of its built-in tools. None of their names, descriptions
