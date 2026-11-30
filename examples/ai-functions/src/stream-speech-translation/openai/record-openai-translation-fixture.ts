@@ -1,5 +1,5 @@
 import { openai } from '@ai-sdk/openai';
-import { streamTranslateSpeech, generateSpeech } from 'ai';
+import { streamSpeechTranslation, generateSpeech } from 'ai';
 import { run } from '../../lib/run';
 import { createPacedAudioStream } from '../create-paced-audio-stream';
 
@@ -16,7 +16,7 @@ run(async () => {
     chunkDurationMs: 200,
   });
 
-  return streamTranslateSpeech({
+  return streamSpeechTranslation({
     model: openai.speechTranslation('gpt-realtime-translate'),
     audio,
     inputAudioFormat: { type: 'audio/pcm', rate: 24000 },

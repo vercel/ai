@@ -1,5 +1,5 @@
 import { google } from '@ai-sdk/google';
-import { streamTranslateSpeech, generateSpeech } from 'ai';
+import { streamSpeechTranslation, generateSpeech } from 'ai';
 import { run } from '../../lib/run';
 import { createPacedAudioStream } from '../create-paced-audio-stream';
 import { resamplePcm16Mono } from './resample-pcm16-mono';
@@ -18,7 +18,7 @@ run(async () => {
     chunkDurationMs: 100,
   });
 
-  return streamTranslateSpeech({
+  return streamSpeechTranslation({
     model: google.speechTranslation('gemini-3.5-live-translate-preview'),
     audio,
     inputAudioFormat: { type: 'audio/pcm', rate: 16000 },

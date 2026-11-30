@@ -2,10 +2,10 @@ import type {
   SpeechTranslationStreamPart,
   StreamSpeechTranslationResult,
 } from './stream-translate-result';
-import { streamTranslateSpeech } from './stream-translate';
+import { streamSpeechTranslation } from './stream-translate';
 import { logWarnings } from '../logger/log-warnings';
 
-export { streamTranslateSpeech } from './stream-translate';
+export { streamSpeechTranslation } from './stream-translate';
 export type {
   SpeechTranslationStreamPart,
   StreamSpeechTranslationResult,
@@ -14,20 +14,21 @@ export type {
 // deprecated exports
 
 /**
- * @deprecated Use `streamTranslateSpeech` instead.
+ * @deprecated Use `streamSpeechTranslation` instead.
  */
-const experimental_streamTranslate: typeof streamTranslateSpeech = options => {
-  logWarnings({
-    warnings: [
-      {
-        type: 'deprecated',
-        setting: 'experimental_streamTranslate',
-        message: 'Use streamTranslateSpeech instead.',
-      },
-    ],
-  });
-  return streamTranslateSpeech(options);
-};
+const experimental_streamTranslate: typeof streamSpeechTranslation =
+  options => {
+    logWarnings({
+      warnings: [
+        {
+          type: 'deprecated',
+          setting: 'experimental_streamTranslate',
+          message: 'Use streamSpeechTranslation instead.',
+        },
+      ],
+    });
+    return streamSpeechTranslation(options);
+  };
 export { experimental_streamTranslate };
 
 /**

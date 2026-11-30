@@ -1,6 +1,6 @@
 import { openai } from '@ai-sdk/openai';
 import { getErrorMessage } from '@ai-sdk/provider-utils';
-import { streamTranslateSpeech, generateSpeech } from 'ai';
+import { streamSpeechTranslation, generateSpeech } from 'ai';
 import type { TranslationEvent } from '@/app/stream-translate/openai/translation-event';
 
 export const maxDuration = 120;
@@ -53,7 +53,7 @@ export async function POST(request: Request) {
           abortSignal: abortController.signal,
         });
 
-        const result = streamTranslateSpeech({
+        const result = streamSpeechTranslation({
           model: openai.speechTranslation('gpt-realtime-translate'),
           audio: createAudioStream(speech.audio.uint8Array),
           inputAudioFormat: { type: 'audio/pcm', rate: 24000 },

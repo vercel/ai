@@ -39,7 +39,7 @@ import type {
  *
  * @returns A result object that contains the streaming translation and final translation metadata.
  */
-export function streamTranslateSpeech({
+export function streamSpeechTranslation({
   model,
   audio,
   inputAudioFormat,

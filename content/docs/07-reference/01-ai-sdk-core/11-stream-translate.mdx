@@ -1,22 +1,22 @@
 ---
-title: streamTranslateSpeech
-description: API Reference for streamTranslateSpeech.
+title: streamSpeechTranslation
+description: API Reference for streamSpeechTranslation.
 ---
 
-# `streamTranslateSpeech()`
+# `streamSpeechTranslation()`
 
 Streams a speech-to-speech translation from live raw audio. Models translate
 live source audio into target-language audio and text.
 
-`streamTranslateSpeech` is built on the speech translation model
+`streamSpeechTranslation` is built on the speech translation model
 specification (`Experimental_SpeechTranslationModelV4`). Provider
 implementations of the specification ship separately — see your provider's
 documentation for available translation models.
 
 ```ts
-import { streamTranslateSpeech } from 'ai';
+import { streamSpeechTranslation } from 'ai';
 
-const result = streamTranslateSpeech({
+const result = streamSpeechTranslation({
   // any provider model instance that implements the experimental
   // speech translation model specification (Experimental_SpeechTranslationModelV4):
   model: translationModel,
@@ -36,7 +36,7 @@ console.log(await result.translationText);
 
 ## Import
 
-<Snippet text={`import { streamTranslateSpeech } from "ai"`} prompt={false} />
+<Snippet text={`import { streamSpeechTranslation } from "ai"`} prompt={false} />
 
 ## API Signature
 

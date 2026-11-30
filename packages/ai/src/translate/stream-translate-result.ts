@@ -8,7 +8,7 @@ import type { Warning } from '../types/warning';
 import type { AsyncIterableStream } from '../util/async-iterable-stream';
 
 /**
- * Stream parts emitted by `streamTranslateSpeech`.
+ * Stream parts emitted by `streamSpeechTranslation`.
  *
  * Speech translation model stream parts are passed through unchanged, except
  * for `stream-start`, `response-metadata`, and `finish`, which are consumed
