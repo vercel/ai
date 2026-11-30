@@ -1,5 +1,6 @@
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import type { HarnessV2Bootstrap } from '../../../v2/harness-v2-bootstrap';
 import type { HarnessV2NetworkSandboxSession } from '../../../v2/harness-v2-network-sandbox-session';
 import type { HarnessAgentSession } from '../harness-agent-session';
 import { InMemoryWorld } from '../in-memory-world';
@@ -101,7 +102,8 @@ const allEvents: HarnessAgentLogEvent[] = [
 ];
 
 /**
- * Creates a sandbox session whose `run` answers `pwd` and `mkdir` commands.
+ * Creates a sandbox session whose `run` answers `pwd`, `$HOME` and `mkdir`
+ * commands.
  */
 function createSandboxSession(options?: {
   pwd?: string;
@@ -109,6 +111,9 @@ function createSandboxSession(options?: {
   mkdirExitCode?: number;
 }) {
   const run = vi.fn(async ({ command }: { command: string }) => {
+    if (command === 'printf "%s" "$HOME"') {
+      return { exitCode: 0, stdout: '/home/user', stderr: '' };
+    }
     if (command === 'pwd') {
       const exitCode = options?.pwdExitCode ?? 0;
       return {
@@ -141,6 +146,7 @@ async function setup(options?: {
   sandboxSession?: SandboxSession | HarnessV2NetworkSandboxSession;
   sessionId?: string;
   workDir?: string;
+  bootstrap?: HarnessV2Bootstrap;
 }) {
   const world = new InMemoryWorld();
   await world.events.create(runId, {
@@ -190,6 +196,8 @@ async function setup(options?: {
     gateBuiltinTool,
     harnessId: 'mock-harness',
     workDir: options?.workDir,
+    getBootstrap:
+      options?.bootstrap == null ? undefined : async () => options.bootstrap!,
     stopAbortSignal: abortController.signal,
     yieldAbortSignal: yieldController.signal,
   });
@@ -573,6 +581,123 @@ describe('createDriveContext', () => {
       await expect(context.sandbox()).rejects.toThrow(
         'expected an absolute path, got "relative"',
       );
+    });
+  });
+
+  describe('bootstrap', () => {
+    const recipe: HarnessV2Bootstrap = {
+      harnessId: 'mock-harness',
+      bootstrapDir: '.harness-bootstrap/mock-harness',
+      files: [
+        {
+          path: '.harness-bootstrap/mock-harness/package.json',
+          content: '{}',
+        },
+      ],
+      commands: [{ command: 'npm install' }],
+    };
+
+    function describeCalls(sandboxSession: SandboxSession) {
+      return {
+        commands: vi
+          .mocked(sandboxSession.run)
+          .mock.calls.map(([call]) =>
+            call.workingDirectory == null
+              ? call.command
+              : `${call.command} (in ${call.workingDirectory})`,
+          ),
+        writtenFiles: vi
+          .mocked(sandboxSession.writeTextFile)
+          .mock.calls.map(([call]) => call.path),
+      };
+    }
+
+    test('applies the bootstrap recipe before returning the sandbox', async () => {
+      const { sandboxSession } = createSandboxSession();
+      vi.mocked(sandboxSession.readTextFile).mockResolvedValue(null);
+      const { context } = await setup({ sandboxSession, bootstrap: recipe });
+
+      await context.sandbox();
+
+      expect(describeCalls(sandboxSession)).toMatchInlineSnapshot(`
+        {
+          "commands": [
+            "printf "%s" "$HOME"",
+            "mkdir -p "$BOOTSTRAP_DIR"",
+            "npm install (in /home/user/.ai-sdk-harness/.harness-bootstrap/mock-harness)",
+            "pwd",
+            "mkdir -p "$WORK_DIR"",
+          ],
+          "writtenFiles": [
+            "/home/user/.ai-sdk-harness/.harness-bootstrap/mock-harness/package.json",
+            "/home/user/.ai-sdk-harness/.harness-bootstrap/mock-harness/.bootstrap-9ae408d86377dcd6.ok",
+          ],
+        }
+      `);
+    });
+
+    test('skips a recipe whose marker already exists', async () => {
+      const { sandboxSession } = createSandboxSession();
+      vi.mocked(sandboxSession.readTextFile).mockResolvedValue('');
+      const { context } = await setup({ sandboxSession, bootstrap: recipe });
+
+      await context.sandbox();
+
+      expect(describeCalls(sandboxSession)).toMatchInlineSnapshot(`
+        {
+          "commands": [
+            "printf "%s" "$HOME"",
+            "pwd",
+            "mkdir -p "$WORK_DIR"",
+          ],
+          "writtenFiles": [],
+        }
+      `);
+    });
+
+    test('rejects on a failed command and runs the recipe again on the next call', async () => {
+      const { sandboxSession, run } = createSandboxSession();
+      vi.mocked(sandboxSession.readTextFile).mockResolvedValue(null);
+      const defaultRun = run.getMockImplementation()!;
+      let failNextInstall = true;
+      run.mockImplementation(async call => {
+        if (call.command === 'npm install' && failNextInstall) {
+          failNextInstall = false;
+          return { exitCode: 1, stdout: '', stderr: 'network down' };
+        }
+        return defaultRun(call);
+      });
+      const { context } = await setup({ sandboxSession, bootstrap: recipe });
+
+      await expect(context.sandbox()).rejects.toThrow(
+        "Bootstrap command failed for harness 'mock-harness' (exit 1): npm install\nnetwork down",
+      );
+      const markerWrites = () =>
+        vi
+          .mocked(sandboxSession.writeTextFile)
+          .mock.calls.filter(([call]) => call.path.endsWith('.ok'));
+      expect(markerWrites()).toHaveLength(0);
+
+      await context.sandbox();
+
+      expect(markerWrites()).toHaveLength(1);
+    });
+
+    test('does not touch the sandbox for bootstrap without a recipe', async () => {
+      const { sandboxSession } = createSandboxSession();
+      const { context } = await setup({ sandboxSession });
+
+      await context.sandbox();
+
+      expect(describeCalls(sandboxSession)).toMatchInlineSnapshot(`
+        {
+          "commands": [
+            "pwd",
+            "mkdir -p "$WORK_DIR"",
+          ],
+          "writtenFiles": [],
+        }
+      `);
     });
   });
 });

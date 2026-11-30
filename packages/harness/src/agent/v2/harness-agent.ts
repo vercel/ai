@@ -1853,6 +1853,7 @@ async function runDrivePass(options: {
       gateBuiltinTool,
       harnessId: harness.harnessId,
       workDir,
+      getBootstrap: options => harness.getBootstrap?.(options),
       stopAbortSignal,
       yieldAbortSignal,
     });
