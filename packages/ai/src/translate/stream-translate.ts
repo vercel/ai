@@ -178,11 +178,10 @@ export function streamTranslate({
 
   // The latest provider error part, attached as the cause when the stream ends
   // without a translation so that result promise consumers can inspect it.
-  let hasProviderError = false;
   let providerError: unknown;
   const createNoTranslationGeneratedError = () =>
     new NoTranslationGeneratedError({
-      cause: hasProviderError ? providerError : undefined,
+      cause: providerError,
       response: currentResponseMetadata(),
     });
 
@@ -225,7 +224,6 @@ export function streamTranslate({
         }
 
         case 'error': {
-          hasProviderError = true;
           providerError = value.error;
           controller.enqueue(value);
           break;

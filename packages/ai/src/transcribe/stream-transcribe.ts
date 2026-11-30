@@ -217,11 +217,10 @@ export function streamTranscribe({
 
   // The latest provider error part, attached as the cause when the stream ends
   // without a transcript so that result promise consumers can inspect it.
-  let hasProviderError = false;
   let providerError: unknown;
   const createNoTranscriptGeneratedError = () =>
     new NoTranscriptGeneratedError({
-      cause: hasProviderError ? providerError : undefined,
+      cause: providerError,
       responses: [currentResponseMetadata()],
     });
 
@@ -262,7 +261,6 @@ export function streamTranscribe({
         }
 
         case 'error': {
-          hasProviderError = true;
           providerError = value.error;
           controller.enqueue(value);
           break;
