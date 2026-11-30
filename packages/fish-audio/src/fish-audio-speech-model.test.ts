@@ -197,6 +197,20 @@ describe('FishAudioSpeechModel', () => {
       expect(result.warnings).toStrictEqual([]);
     });
 
+    it('should send normalizeLoudness for s1, which is no longer in the catalog', async () => {
+      prepareAudioResponse();
+
+      const result = await provider.speech('s1').doGenerate({
+        text: 'Hello, world!',
+        providerOptions: { fishAudio: { normalizeLoudness: true } },
+      });
+
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        prosody: { normalize_loudness: true },
+      });
+      expect(result.warnings).toStrictEqual([]);
+    });
+
     it('should warn for language and instructions', async () => {
       prepareAudioResponse();
 

@@ -157,7 +157,7 @@ The following provider options are available:
 - **referenceId** _string | array of strings_
 
   Voice model ID(s). A single ID selects one speaker; an array enables
-  multi-speaker dialogue (S2 Pro models and `drama-3`). Takes precedence over
+  multi-speaker dialogue (S2-Pro models and `drama-3`). Takes precedence over
   the top-level `voice` option.
   Optional.
 
@@ -248,7 +248,7 @@ The following provider options are available:
 
 ### Multi-Speaker Dialogue
 
-S2 Pro models and `drama-3` support multi-speaker dialogue. Pass an array of
+S2-Pro models and `drama-3` support multi-speaker dialogue. Pass an array of
 voice model IDs via `referenceId` and mark turns in the text with
 `<|speaker:N|>`, where `N` indexes into that array.
 
@@ -396,7 +396,7 @@ console.log(result.providerMetadata?.fishAudio?.language); // 'English'
 
 | Operation     | Option                      | Description                                                                                                                                                                                                                                                                                                                              |
 | ------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| speech        | `referenceId`               | Voice model ID(s). A single ID selects one speaker; an array enables multi-speaker dialogue (S2 Pro models and `drama-3`), in which case the text must mark turns with speaker tokens such as `<\|speaker:0\|>`. The speaker index maps to the position in this array. Takes precedence over the top-level `voice` option.               |
+| speech        | `referenceId`               | Voice model ID(s). A single ID selects one speaker; an array enables multi-speaker dialogue (S2-Pro models and `drama-3`), in which case the text must mark turns with speaker tokens such as `<\|speaker:0\|>`. The speaker index maps to the position in this array. Takes precedence over the top-level `voice` option.               |
 | speech        | `sampleRate`                | Output sample rate in Hz. Falls back to the format default when unset (44100 Hz for wav/pcm/mp3, 48000 Hz for opus).                                                                                                                                                                                                                     |
 | speech        | `mp3Bitrate`                | Bitrate in kbps for mp3 output. Ignored for other formats.                                                                                                                                                                                                                                                                               |
 | speech        | `opusBitrate`               | Bitrate in bps for opus output, where `-1000` selects automatic. Ignored for other formats.                                                                                                                                                                                                                                              |

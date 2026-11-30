@@ -10,7 +10,7 @@ export const fishAudioProviderOptions = {
   speech: {
     referenceId: {
       description:
-        'Voice model ID(s). A single ID selects one speaker; an array enables multi-speaker dialogue (S2 Pro models and `drama-3`), in which case the text must mark turns with speaker tokens such as `<|speaker:0|>`. The speaker index maps to the position in this array. Takes precedence over the top-level `voice` option.',
+        'Voice model ID(s). A single ID selects one speaker; an array enables multi-speaker dialogue (S2-Pro models and `drama-3`), in which case the text must mark turns with speaker tokens such as `<|speaker:0|>`. The speaker index maps to the position in this array. Takes precedence over the top-level `voice` option.',
     },
     sampleRate: {
       description:
@@ -116,7 +116,7 @@ export function getFishAudioSpeechModelEntry(modelId: string) {
         ),
         referenceId: {
           condition:
-            'A string selects one voice; arrays require a multi-speaker model (S2 Pro or `drama-3`) and speaker tokens in the prompt.',
+            'A string selects one voice; arrays require a multi-speaker model (S2-Pro or `drama-3`) and speaker tokens in the prompt.',
         },
         normalizeLoudness: speech.normalizeLoudness,
         mp3Bitrate: { condition: 'MP3 output only.' },

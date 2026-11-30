@@ -11,7 +11,7 @@ export const fishAudioSpeechModelOptionsSchema = lazySchema(() =>
     z.object({
       /**
        * Voice model ID(s). A single ID selects one speaker; an array enables
-       * multi-speaker dialogue (S2 Pro models and `drama-3`), in which case the
+       * multi-speaker dialogue (S2-Pro models and `drama-3`), in which case the
        * text must mark turns with speaker tokens such as `<|speaker:0|>`. The
        * speaker index maps to the position in this array.
        *
