@@ -10,7 +10,7 @@ export const fishAudioProviderOptions = {
   speech: {
     referenceId: {
       description:
-        'Voice model ID(s). A single ID selects one speaker; an array enables multi-speaker dialogue (S2-Pro models), in which case the text must mark turns with speaker tokens such as `<|speaker:0|>`. The speaker index maps to the position in this array. Takes precedence over the top-level `voice` option.',
+        'Voice model ID(s). A single ID selects one speaker; an array enables multi-speaker dialogue (S2 Pro models and `drama-3`), in which case the text must mark turns with speaker tokens such as `<|speaker:0|>`. The speaker index maps to the position in this array. Takes precedence over the top-level `voice` option.',
     },
     sampleRate: {
       description:
@@ -32,7 +32,7 @@ export const fishAudioProviderOptions = {
     },
     normalizeLoudness: {
       description:
-        'Loudness normalization. Supported by the S2 family (`s2-pro` and `s2.1-pro`). Fish Audio accepts it on `s1` but ignores it, so the provider emits a warning in that case.',
+        'Loudness normalization. Supported by the S2 family (`s2-pro` and `s2.1-pro`).',
     },
     temperature: {
       description:
@@ -84,18 +84,18 @@ export const fishAudioProviderOptions = {
 } as const satisfies ProviderOptionDefinitions;
 
 export const fishAudioSpeechModelIds = [
-  's1',
   's2-pro',
   's2.1-pro',
   's2.1-pro-free',
+  'drama-3',
 ] as const;
 export const fishAudioTranscriptionModelIds = ['transcribe-1'] as const;
 
 const speechDefinitions = {
-  s1: { normalizeLoudness: false, multiSpeaker: false },
   's2-pro': { normalizeLoudness: true, multiSpeaker: true },
   's2.1-pro': { normalizeLoudness: true, multiSpeaker: true },
   's2.1-pro-free': { normalizeLoudness: 'unknown', multiSpeaker: 'unknown' },
+  'drama-3': { normalizeLoudness: 'unknown', multiSpeaker: true },
 } as const;
 export function getFishAudioSpeechModelEntry(modelId: string) {
   const definition =
@@ -116,7 +116,7 @@ export function getFishAudioSpeechModelEntry(modelId: string) {
         ),
         referenceId: {
           condition:
-            'A string selects one voice; arrays require a multi-speaker S2 Pro model and speaker tokens in the prompt.',
+            'A string selects one voice; arrays require a multi-speaker model (S2 Pro or `drama-3`) and speaker tokens in the prompt.',
         },
         normalizeLoudness: speech.normalizeLoudness,
         mp3Bitrate: { condition: 'MP3 output only.' },

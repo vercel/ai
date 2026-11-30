@@ -115,7 +115,7 @@ import { fishAudio } from '@ai-sdk/fish-audio';
 import { generateSpeech } from 'ai';
 
 const { audio } = await generateSpeech({
-  model: fishAudio.speech('s1'),
+  model: fishAudio.speech('s2.1-pro'),
   text: 'Hello from Fish Audio!',
 });
 ```
@@ -126,7 +126,7 @@ uploaded models. Omit it to use the default voice.
 
 ```ts
 const { audio } = await generateSpeech({
-  model: fishAudio.speech('s1'),
+  model: fishAudio.speech('s2.1-pro'),
   text: 'Hello from Fish Audio!',
   voice: '933563129e564b19a115bedd57b7406a',
   outputFormat: 'opus',
@@ -157,8 +157,8 @@ The following provider options are available:
 - **referenceId** _string | array of strings_
 
   Voice model ID(s). A single ID selects one speaker; an array enables
-  multi-speaker dialogue (S2-Pro models). Takes precedence over the top-level
-  `voice` option.
+  multi-speaker dialogue (S2 Pro models and `drama-3`). Takes precedence over
+  the top-level `voice` option.
   Optional.
 
 - **sampleRate** _number_
@@ -192,8 +192,7 @@ The following provider options are available:
 - **normalizeLoudness** _boolean_
 
   Loudness normalization. Supported by the S2 family (`s2-pro` and
-  `s2.1-pro`). Fish Audio accepts it on `s1` but ignores it, so the provider
-  drops it and emits a warning in that case.
+  `s2.1-pro`).
   Optional.
 
 - **temperature** _number_
@@ -249,9 +248,9 @@ The following provider options are available:
 
 ### Multi-Speaker Dialogue
 
-S2-Pro models support multi-speaker dialogue. Pass an array of voice model IDs
-via `referenceId` and mark turns in the text with `<|speaker:N|>`, where `N`
-indexes into that array.
+S2 Pro models and `drama-3` support multi-speaker dialogue. Pass an array of
+voice model IDs via `referenceId` and mark turns in the text with
+`<|speaker:N|>`, where `N` indexes into that array.
 
 ```ts
 const { audio } = await generateSpeech({
@@ -288,13 +287,12 @@ declared capabilities and provider options, grouped by endpoint.
 
 | Model      | Multi-Speaker | Loudness Normalization | Instructions |
 | ---------- | ------------- | ---------------------- | ------------ |
-| `s1`       | <Cross />     | <Cross />              | <Cross />    |
 | `s2-pro`   | <Check />     | <Check />              | <Cross />    |
 | `s2.1-pro` | <Check />     | <Check />              | <Cross />    |
 
 {/* model-capabilities:fish-audio-speech:end */}
 
-`s2.1-pro` is the recommended default. The `s2.1-pro-free` developer tier has no time-to-first-audio or data-processing guarantees; multi-speaker and loudness-normalization support are not declared here.
+`s2.1-pro` is the recommended default. The `s2.1-pro-free` developer tier has no time-to-first-audio or data-processing guarantees; multi-speaker and loudness-normalization support are not declared here. `drama-3` supports multi-speaker dialogue; its loudness-normalization support is not declared here. Fish Audio retires `s1` on December 31, 2026; after that date, requests for `s1` are served by `s2.1-pro`.
 
 <Note>
   Streaming text-to-speech (Fish Audio's TTS-live WebSocket and timestamped
@@ -398,13 +396,13 @@ console.log(result.providerMetadata?.fishAudio?.language); // 'English'
 
 | Operation     | Option                      | Description                                                                                                                                                                                                                                                                                                                              |
 | ------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| speech        | `referenceId`               | Voice model ID(s). A single ID selects one speaker; an array enables multi-speaker dialogue (S2-Pro models), in which case the text must mark turns with speaker tokens such as `<\|speaker:0\|>`. The speaker index maps to the position in this array. Takes precedence over the top-level `voice` option.                             |
+| speech        | `referenceId`               | Voice model ID(s). A single ID selects one speaker; an array enables multi-speaker dialogue (S2 Pro models and `drama-3`), in which case the text must mark turns with speaker tokens such as `<\|speaker:0\|>`. The speaker index maps to the position in this array. Takes precedence over the top-level `voice` option.               |
 | speech        | `sampleRate`                | Output sample rate in Hz. Falls back to the format default when unset (44100 Hz for wav/pcm/mp3, 48000 Hz for opus).                                                                                                                                                                                                                     |
 | speech        | `mp3Bitrate`                | Bitrate in kbps for mp3 output. Ignored for other formats.                                                                                                                                                                                                                                                                               |
 | speech        | `opusBitrate`               | Bitrate in bps for opus output, where `-1000` selects automatic. Ignored for other formats.                                                                                                                                                                                                                                              |
 | speech        | `latency`                   | Latency/quality tradeoff. `normal` gives the best quality, `balanced` reduces latency, and `low` is the fastest.                                                                                                                                                                                                                         |
 | speech        | `volume`                    | Volume offset in dB. Negative values are quieter.                                                                                                                                                                                                                                                                                        |
-| speech        | `normalizeLoudness`         | Loudness normalization. Supported by the S2 family (`s2-pro` and `s2.1-pro`). Fish Audio accepts it on `s1` but ignores it, so the provider emits a warning in that case.                                                                                                                                                                |
+| speech        | `normalizeLoudness`         | Loudness normalization. Supported by the S2 family (`s2-pro` and `s2.1-pro`).                                                                                                                                                                                                                                                            |
 | speech        | `temperature`               | Governs expressiveness. Higher values are more varied, lower values more consistent.                                                                                                                                                                                                                                                     |
 | speech        | `topP`                      | Controls diversity via nucleus sampling.                                                                                                                                                                                                                                                                                                 |
 | speech        | `chunkLength`               | Text segment size for processing.                                                                                                                                                                                                                                                                                                        |

@@ -11,9 +11,9 @@ export const fishAudioSpeechModelOptionsSchema = lazySchema(() =>
     z.object({
       /**
        * Voice model ID(s). A single ID selects one speaker; an array enables
-       * multi-speaker dialogue (S2-Pro models), in which case the text must mark
-       * turns with speaker tokens such as `<|speaker:0|>`. The speaker index maps
-       * to the position in this array.
+       * multi-speaker dialogue (S2 Pro models and `drama-3`), in which case the
+       * text must mark turns with speaker tokens such as `<|speaker:0|>`. The
+       * speaker index maps to the position in this array.
        *
        * Takes precedence over the top-level `voice` option.
        */
@@ -59,8 +59,7 @@ export const fishAudioSpeechModelOptionsSchema = lazySchema(() =>
 
       /**
        * Loudness normalization. Supported by the S2 family (`s2-pro` and
-       * `s2.1-pro`). Fish Audio accepts it on `s1` but ignores it, so the provider
-       * emits a warning in that case.
+       * `s2.1-pro`).
        */
       normalizeLoudness: z.boolean().optional(),
 

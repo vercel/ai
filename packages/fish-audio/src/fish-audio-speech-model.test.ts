@@ -197,27 +197,6 @@ describe('FishAudioSpeechModel', () => {
       expect(result.warnings).toStrictEqual([]);
     });
 
-    it('should warn and drop normalizeLoudness on s1, which ignores it', async () => {
-      prepareAudioResponse();
-
-      const result = await provider.speech('s1').doGenerate({
-        text: 'Hello, world!',
-        providerOptions: { fishAudio: { normalizeLoudness: true } },
-      });
-
-      expect(await server.calls[0].requestBodyJson).not.toHaveProperty(
-        'prosody',
-      );
-      expect(result.warnings).toStrictEqual([
-        {
-          type: 'unsupported',
-          feature: 'providerOptions.fishAudio.normalizeLoudness',
-          details:
-            'Fish Audio ignores normalizeLoudness on s1. It is supported by the S2 family (s2-pro, s2.1-pro).',
-        },
-      ]);
-    });
-
     it('should warn for language and instructions', async () => {
       prepareAudioResponse();
 

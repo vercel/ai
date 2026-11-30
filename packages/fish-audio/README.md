@@ -26,7 +26,7 @@ import { fishAudio } from '@ai-sdk/fish-audio';
 import { generateSpeech } from 'ai';
 
 const { audio } = await generateSpeech({
-  model: fishAudio.speech('s1'),
+  model: fishAudio.speech('s2.1-pro'),
   text: 'Hello from Fish Audio!',
   // A voice model ID from https://fish.audio, or omit for the default voice.
   voice: '933563129e564b19a115bedd57b7406a',
