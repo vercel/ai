@@ -118,6 +118,13 @@ The provider adapts these settings to what SubQ accepts:
 - **Images**: SubQ does not accept image URLs, so the AI SDK downloads them and
   sends their data inline.
 
+SubQ does not support tool calls together with structured output. When a
+request sets a response format, such as `Output.object()` or `Output.json()`,
+SubQ does not call tools. It answers in the requested format and can invent the
+values a tool would have returned, in both `generateText` and `streamText`.
+Run tool calls without `output`, then request structured output in a separate
+call that includes the tool results.
+
 ### Example
 
 ```ts
@@ -228,8 +235,12 @@ const result = await decide({
 ```
 
 Images must be JPEG, PNG, or WebP. SubQ does not accept remote URLs, so pass file
-data inline; `experimental_decide` downloads URL file state before calling the
-provider.
+data inline. To pass an image URL, set `experimental_download` on
+`experimental_decide`, which then downloads it before calling the provider.
+Without it, a URL in the state throws `DownloadError` before any request is
+sent. For untrusted URLs, use `experimental_download: createDownload({ fetch })`
+with a transport that validates DNS at connection time; see
+[Secure URL Fetching](/docs/advanced/secure-url-fetching#core-file-downloads).
 
 A single text part is sent as a string and a single JSON part as structured
 JSON. Other combinations of text and JSON parts are joined with newlines.
