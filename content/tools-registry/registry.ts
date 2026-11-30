@@ -1032,4 +1032,41 @@ console.log(text);`,
     websiteUrl: 'https://upstash.com',
     npmUrl: 'https://www.npmjs.com/package/@upstash/agentkit-ai-sdk',
   },
+  {
+    slug: 'serp-by-acedatacloud',
+    name: 'Google Search (SERP) by Ace Data Cloud',
+    description:
+      'Structured Google search tools with paid query authorization and read-only search metadata.',
+    packageName: '@acedatacloud/ai-sdk-serp',
+    tags: ['serp', 'search', 'mcp'],
+    apiKeyEnvName: 'ACEDATACLOUD_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @acedatacloud/ai-sdk-serp ai zod',
+      npm: 'npm install @acedatacloud/ai-sdk-serp ai zod',
+      yarn: 'yarn add @acedatacloud/ai-sdk-serp ai zod',
+      bun: 'bun add @acedatacloud/ai-sdk-serp ai zod',
+    },
+    codeExample: `import { generateText, gateway, isStepCount } from 'ai';
+import { createSerpTools } from '@acedatacloud/ai-sdk-serp';
+
+const connection = await createSerpTools({ tools: ['serp_list_search_types'] });
+try {
+  const { text } = await generateText({
+    model: gateway('openai/gpt-5-mini'),
+    prompt: "List the supported Google search types.",
+    tools: connection.tools,
+    stopWhen: isStepCount(2),
+    maxRetries: 0,
+  });
+  console.log(text);
+} finally {
+  await connection.close();
+}`,
+    docsUrl: 'https://acedatacloud.github.io/AISDK/serp.html',
+    apiKeyUrl:
+      'https://platform.acedata.cloud/console/applications?utm_source=vercel_ai_sdk&utm_medium=integration&utm_campaign=evergreen',
+    websiteUrl:
+      'https://platform.acedata.cloud?utm_source=vercel_ai_sdk&utm_medium=integration&utm_campaign=evergreen',
+    npmUrl: 'https://www.npmjs.com/package/@acedatacloud/ai-sdk-serp',
+  },
 ];
