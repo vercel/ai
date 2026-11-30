@@ -9,9 +9,9 @@
   "scripts": {
     "build": "pnpm clean && tsdown",
     "build:watch": "pnpm clean && tsdown --watch",
-    "clean": "del-cli dist *.tsbuildinfo",
-    "type-check": "tsc --build && ember-tsc --noEmit --project tsconfig.tests.json",
-    "test": "vitest --config vitest.config.ts --run",
+    "clean": "del-cli dist",
+    "type-check": "tsc --noEmit && ember-tsc --noEmit --project tsconfig.tests.json",
+    "test:browser": "playwright install ${CI:+--with-deps} chromium && vitest --config vitest.config.ts --run",
     "test:update": "vitest --config vitest.config.ts --run -u",
     "test:watch": "vitest --config vitest.config.ts"
   },

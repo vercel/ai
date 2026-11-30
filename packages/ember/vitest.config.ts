@@ -6,9 +6,6 @@ import { defineConfig } from 'vitest/config';
 /**
  * The tests render Ember components in a real browser,
  * because that is where an Ember app runs.
- *
- * `channel: 'chrome'` uses the installed Google Chrome,
- * so no Playwright browser download is needed.
  */
 export default defineConfig({
   plugins: [
@@ -23,9 +20,7 @@ export default defineConfig({
     browser: {
       enabled: true,
       headless: true,
-      provider: playwright({
-        launchOptions: { channel: 'chrome' },
-      }),
+      provider: playwright(),
       instances: [{ browser: 'chromium' }],
     },
   },
