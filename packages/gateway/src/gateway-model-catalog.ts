@@ -493,6 +493,7 @@ export const gatewayModelIds = {
     'voyage/rerank-3-lite',
   ],
   speech: [
+    'assemblyai/tts-1',
     'elevenlabs/eleven-flash-v2',
     'elevenlabs/eleven-flash-v2.5',
     'elevenlabs/eleven-multilingual-v2',
@@ -519,6 +520,8 @@ export const gatewayModelIds = {
     'spacexai/grok-tts',
   ],
   transcription: [
+    'assemblyai/stt-3.7',
+    'assemblyai/universal-2',
     'elevenlabs/scribe-v2',
     'elevenlabs/scribe-v2-realtime',
     'fish-audio/transcribe-1',

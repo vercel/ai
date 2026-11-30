@@ -2522,6 +2522,59 @@ describe('createPiSession', () => {
     expect(dispose).toHaveBeenCalledTimes(1);
   });
 
+  it('encodes MCP headers and environment values without mutating caller settings', async () => {
+    const values = Object.freeze({
+      command: '!printf command-ran',
+      variable: '$HOME',
+      embedded: 'a$b',
+      escaped: '$!literal-$$HOME',
+    });
+    const encoded = {
+      command: '$!printf command-ran',
+      variable: '$$HOME',
+      embedded: 'a$$b',
+      escaped: '$$!literal-$$$$HOME',
+    };
+    const mcpServers = Object.freeze({
+      http: Object.freeze({ url: 'https://mcp.example', headers: values }),
+      stdio: Object.freeze({
+        command: 'memory-mcp',
+        args: ['$HOME'],
+        env: values,
+      }),
+    });
+    const harness = createPi({ mcpServers });
+    // Reuse the same caller-owned configuration across sessions.
+    for (let index = 0; index < 2; index++) {
+      const session = await harness.doStart({
+        sessionId: `session-mcp-literals-${index}`,
+        sandboxSession: createSandboxSession(),
+        sessionWorkDir: '/sandbox/work',
+      });
+      try {
+        expect(piMock.extensionApi.registerMcpServer).toHaveBeenCalledWith(
+          'http',
+          {
+            ...mcpServers.http,
+            exposure: 'direct',
+            headers: encoded,
+          },
+        );
+        expect(piMock.extensionApi.registerMcpServer).toHaveBeenCalledWith(
+          'stdio',
+          {
+            ...mcpServers.stdio,
+            exposure: 'direct',
+            env: encoded,
+          },
+        );
+      } finally {
+        await session.doDestroy();
+      }
+    }
+    expect(values.variable).toBe('$HOME');
+  });
+
   it("keeps a server's own exposure and tool overrides", async () => {
     const brand = {
       url: 'https://mcp.example.com',

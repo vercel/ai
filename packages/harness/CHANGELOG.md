@@ -1,5 +1,27 @@
 # @ai-sdk/harness
 
+## 1.0.198
+
+### Patch Changes
+
+- 0f4f233: fix(harness): compare existing protected path components by filesystem identity in both bridge and sandbox checks. Require approval for case-variant creations and ambiguous missing Unicode names when filesystem equivalence cannot be established.
+  - ai@7.0.186
+
+## 1.0.197
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - ai@7.0.185
+
+## 1.0.196
+
+### Patch Changes
+
+- 974e80e: fix(harness): harden `stopPreviousBridge` process listing and tree traversal
+  - ai@7.0.184
+
 ## 1.0.195
 
 ### Patch Changes

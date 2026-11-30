@@ -1,5 +1,11 @@
 # @ai-sdk/provider-utils
 
+## 5.0.86
+
+### Patch Changes
+
+- 743e15b: Add an optional `onMessageBinary` callback to `connectToWebSocket` so providers can receive binary frames (e.g. raw audio) as bytes, in order with text frames.
+
 ## 5.0.85
 
 ### Patch Changes

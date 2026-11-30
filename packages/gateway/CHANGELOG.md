@@ -1,5 +1,25 @@
 # @ai-sdk/gateway
 
+## 4.0.159
+
+### Patch Changes
+
+- a94c76e: chore(provider/gateway): update gateway model settings files
+
+## 4.0.158
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+
+## 4.0.157
+
+### Patch Changes
+
+- 3d45b09: chore(provider/gateway): update gateway model settings files
+- c39dedf: chore(provider/gateway): update gateway model settings files
+
 ## 4.0.156
 
 ### Patch Changes
