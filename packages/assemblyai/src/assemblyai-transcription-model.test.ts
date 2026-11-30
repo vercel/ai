@@ -1170,6 +1170,43 @@ describe('doStream', () => {
     });
   });
 
+  it('does not echo caller-invented option names in warnings', async () => {
+    const model = createStreamingModel();
+    const result = await model.doStream!({
+      audio: convertArrayToReadableStream([]),
+      inputAudioFormat: { type: 'audio/pcm' },
+      providerOptions: {
+        assemblyai: {
+          // Unknown keys are dropped by the provider options schema, so their
+          // names must never reach the warning text that the AI SDK logs.
+          'wordBoost\nAI SDK Warning: forged assemblyai option line': true,
+          speakerLabels: true,
+        },
+      },
+    });
+
+    const partsPromise = convertReadableStreamToArray(result.stream);
+    const ws = MockWebSocket.instances[0];
+    ws.open();
+    ws.message({ type: 'Begin', id: 'session-1' });
+    await flush();
+    ws.message({ type: 'Termination' });
+
+    const parts = await partsPromise;
+    expect(parts[0]).toStrictEqual({
+      type: 'stream-start',
+      warnings: [
+        {
+          type: 'unsupported',
+          feature: 'providerOptions.assemblyai.speakerLabels',
+          details:
+            'AssemblyAI streaming transcription does not support speakerLabels; use providerOptions.assemblyai.streaming.',
+        },
+      ],
+    });
+    expect(JSON.stringify(parts)).not.toContain('forged');
+  });
+
   it('rejects pre-recorded models, streaming models on doGenerate, and unsupported formats', async () => {
     await expect(
       createStreamingModel('assemblyai-stt-3-7').doStream!({
