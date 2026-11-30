@@ -310,6 +310,7 @@ describe('doGenerate', () => {
     const result = await provider.speech('aura-2-helena-en').doGenerate({
       text: 'Hello, welcome to Deepgram!',
       voice: 'thalia\nAI SDK Warning: forged',
+      language: 'en\r\u2028AI SDK Warning: forged',
       providerOptions: {
         deepgram: { encoding: 'mp3', container: 'wav\r\u2028forged' },
       },
@@ -327,6 +328,12 @@ describe('doGenerate', () => {
         setting: 'voice',
         details:
           'Deepgram TTS models embed the voice in the model ID. The voice parameter "thalia\\nAI SDK Warning: forged" was ignored. Use the model ID to select a voice (e.g., "aura-2-helena-en").',
+      },
+      {
+        type: 'unsupported-setting',
+        setting: 'language',
+        details:
+          'Deepgram TTS models are language-specific via the model ID. Language parameter "en\\r\\u2028AI SDK Warning: forged" was ignored. Select a model with the appropriate language suffix (e.g., "-en" for English).',
       },
     ]);
   });
