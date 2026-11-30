@@ -1,5 +1,13 @@
 # @ai-sdk/quiverai
 
+## 2.0.88
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - @ai-sdk/open-responses@2.0.92
+
 ## 2.0.87
 
 ### Patch Changes
