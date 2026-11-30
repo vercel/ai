@@ -10,7 +10,10 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDeepgram } from './deepgram-provider';
 import type { DeepgramSpeechModel } from './deepgram-speech-model';
-import { KEEPALIVE_INTERVAL_MS } from './deepgram-speech-stream';
+import {
+  AUDIO_BACKPRESSURE_BUDGET_BYTES,
+  KEEPALIVE_INTERVAL_MS,
+} from './deepgram-speech-stream';
 
 class MockWebSocket {
   static instances: MockWebSocket[] = [];
@@ -43,6 +46,9 @@ class MockWebSocket {
   audio(bytes: number[]) {
     this.onmessage?.({ data: new Uint8Array(bytes).buffer });
   }
+  audioBytes(bytes: Uint8Array) {
+    this.onmessage?.({ data: bytes.buffer });
+  }
   serverClose(code = 1000, reason?: string) {
     this.readyState = 3;
     this.onclose?.({ code, reason });
@@ -53,6 +59,15 @@ class MockWebSocket {
 }
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+// FNV-1a over every byte: a cheap full-content comparison for large frames.
+const hashBytes = (bytes: Uint8Array) => {
+  let hash = 0x811c9dc5;
+  for (const byte of bytes) {
+    hash ^= byte;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash;
+};
 const model = (modelId = 'flux') =>
   createDeepgram({
     apiKey: 'test-key',
@@ -574,5 +589,273 @@ describe('Deepgram speech streaming', () => {
       'stop',
     );
     expect(MockWebSocket.instances).toHaveLength(0);
+  });
+
+  it('stops submitting text while queued audio is over the budget and resumes when the consumer reads', async () => {
+    let textController!: ReadableStreamDefaultController<SpeechModelV4StreamTextPart>;
+    const result = await model().doStream({
+      text: new ReadableStream<SpeechModelV4StreamTextPart>({
+        start(controller) {
+          textController = controller;
+        },
+      }),
+      voice: 'haley',
+    });
+    const socket = MockWebSocket.instances[0];
+    socket.open();
+    await flush();
+
+    textController.enqueue({ type: 'text', text: 'First.' });
+    await flush();
+    expect(socket.sentMessages()).toEqual([{ type: 'Speak', text: 'First.' }]);
+
+    // The server synthesizes more audio than the consumer has read.
+    const frameBytes = Math.floor(AUDIO_BACKPRESSURE_BUDGET_BYTES / 2) + 1024;
+    socket.audioBytes(new Uint8Array(frameBytes));
+    socket.audioBytes(new Uint8Array(frameBytes));
+    await flush();
+
+    // The next text part is not submitted while the queue is over the budget.
+    textController.enqueue({ type: 'text', text: 'Second.' });
+    await flush();
+    expect(socket.sentMessages()).toEqual([{ type: 'Speak', text: 'First.' }]);
+
+    // Reading one frame makes room, so the pending part is submitted.
+    const reader = result.stream.getReader();
+    await reader.read(); // stream-start
+    await reader.read(); // first audio frame
+    await flush();
+    expect(socket.sentMessages()).toEqual([
+      { type: 'Speak', text: 'First.' },
+      { type: 'Speak', text: 'Second.' },
+    ]);
+    await reader.cancel();
+  });
+
+  it('delivers every audio frame unchanged to a draining consumer', async () => {
+    const result = await model().doStream({
+      text: text('Hello'),
+      voice: 'haley',
+    });
+    const parts = convertReadableStreamToArray(result.stream);
+    const socket = MockWebSocket.instances[0];
+    socket.open();
+    await flush();
+
+    const frameBytes = Math.floor(AUDIO_BACKPRESSURE_BUDGET_BYTES / 2) + 1;
+    const frames = [
+      new Uint8Array(frameBytes).fill(1),
+      new Uint8Array(frameBytes).fill(2),
+    ];
+    for (const frame of frames) socket.audioBytes(frame);
+    socket.message(sessionMetadata);
+
+    const values = await parts;
+    const audio = values
+      .filter(part => part.type === 'audio')
+      .map(part => part.audio as Uint8Array);
+    expect(audio.map(frame => frame.byteLength)).toEqual(
+      frames.map(frame => frame.byteLength),
+    );
+    expect(audio.map(hashBytes)).toEqual(frames.map(hashBytes));
+  });
+
+  it('closes the socket when the consumer cancels during a backpressure pause', async () => {
+    let textController!: ReadableStreamDefaultController<SpeechModelV4StreamTextPart>;
+    const cancel = vi.fn();
+    const result = await model().doStream({
+      text: new ReadableStream<SpeechModelV4StreamTextPart>({
+        start(controller) {
+          textController = controller;
+        },
+        cancel,
+      }),
+      voice: 'haley',
+    });
+    const socket = MockWebSocket.instances[0];
+    socket.open();
+    await flush();
+
+    textController.enqueue({ type: 'text', text: 'First.' });
+    await flush();
+    socket.audioBytes(new Uint8Array(AUDIO_BACKPRESSURE_BUDGET_BYTES + 1));
+    await flush();
+    // Reading the next part blocks on the full audio queue.
+    textController.enqueue({ type: 'text', text: 'Second.' });
+    await flush();
+    expect(socket.sentMessages()).toEqual([{ type: 'Speak', text: 'First.' }]);
+
+    await result.stream.cancel();
+    expect(socket.close).toHaveBeenCalled();
+    expect(cancel).toHaveBeenCalled();
+  });
+
+  it('rejects and closes without hanging when aborted during a backpressure pause', async () => {
+    const abortController = new AbortController();
+    let textController!: ReadableStreamDefaultController<SpeechModelV4StreamTextPart>;
+    const result = await model().doStream({
+      text: new ReadableStream<SpeechModelV4StreamTextPart>({
+        start(controller) {
+          textController = controller;
+        },
+      }),
+      voice: 'haley',
+      abortSignal: abortController.signal,
+    });
+    const socket = MockWebSocket.instances[0];
+    socket.open();
+    await flush();
+
+    textController.enqueue({ type: 'text', text: 'First.' });
+    await flush();
+    socket.audioBytes(new Uint8Array(AUDIO_BACKPRESSURE_BUDGET_BYTES + 1));
+    await flush();
+    textController.enqueue({ type: 'text', text: 'Second.' });
+    await flush();
+    expect(socket.sentMessages()).toEqual([{ type: 'Speak', text: 'First.' }]);
+
+    abortController.abort(new Error('stop'));
+    await expect(convertReadableStreamToArray(result.stream)).rejects.toThrow(
+      'stop',
+    );
+    expect(socket.close).toHaveBeenCalled();
+  });
+
+  it('keeps the session alive while paused, then resumes, flushes, and closes', async () => {
+    vi.useFakeTimers();
+    let textController!: ReadableStreamDefaultController<SpeechModelV4StreamTextPart>;
+    const result = await model().doStream({
+      text: new ReadableStream<SpeechModelV4StreamTextPart>({
+        start(controller) {
+          textController = controller;
+        },
+      }),
+      voice: 'haley',
+    });
+    const socket = MockWebSocket.instances[0];
+    socket.open();
+    await vi.advanceTimersByTimeAsync(0);
+
+    textController.enqueue({ type: 'text', text: 'First.' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(socket.sentMessages()).toEqual([{ type: 'Speak', text: 'First.' }]);
+
+    // Fill the audio queue; the next part pauses before it is submitted.
+    socket.audioBytes(new Uint8Array(AUDIO_BACKPRESSURE_BUDGET_BYTES + 1));
+    await vi.advanceTimersByTimeAsync(0);
+    textController.enqueue({ type: 'text', text: 'Second.' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(socket.sentMessages()).toEqual([{ type: 'Speak', text: 'First.' }]);
+
+    // The keepalive still runs while text submission is paused.
+    await vi.advanceTimersByTimeAsync(KEEPALIVE_INTERVAL_MS);
+    expect(socket.sentMessages()).toEqual([
+      { type: 'Speak', text: 'First.' },
+      { type: 'Configure' },
+    ]);
+
+    // Draining makes room, the pending part is submitted, and the turn ends.
+    const reader = result.stream.getReader();
+    await reader.read(); // stream-start
+    await reader.read(); // audio frame
+    await vi.advanceTimersByTimeAsync(0);
+    expect(socket.sentMessages().slice(2)).toEqual([
+      { type: 'Speak', text: 'Second.' },
+    ]);
+
+    textController.close();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(socket.sentMessages().at(-1)).toEqual({ type: 'Flush' });
+    socket.message(speechMetadata);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(socket.sentMessages().at(-1)).toEqual({ type: 'Close' });
+
+    // Omit the server's billable count so the local `sentCharacters` total is
+    // exercised: "First." + "Second." is 13 characters.
+    socket.message({
+      ...sessionMetadata,
+      total_billable_character_count: undefined,
+    });
+    const rest: unknown[] = [];
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      rest.push(value);
+    }
+    expect(rest.at(-1)).toMatchObject({
+      type: 'finish',
+      usage: { inputCharacters: 13 },
+    });
+  });
+
+  it('errors without hanging when the socket closes during a backpressure pause', async () => {
+    let textController!: ReadableStreamDefaultController<SpeechModelV4StreamTextPart>;
+    const result = await model().doStream({
+      text: new ReadableStream<SpeechModelV4StreamTextPart>({
+        start(controller) {
+          textController = controller;
+        },
+      }),
+      voice: 'haley',
+    });
+    const socket = MockWebSocket.instances[0];
+    socket.open();
+    await flush();
+
+    textController.enqueue({ type: 'text', text: 'First.' });
+    await flush();
+    socket.audioBytes(new Uint8Array(AUDIO_BACKPRESSURE_BUDGET_BYTES + 1));
+    await flush();
+    textController.enqueue({ type: 'text', text: 'Second.' });
+    await flush();
+    expect(socket.sentMessages()).toEqual([{ type: 'Speak', text: 'First.' }]);
+
+    socket.serverClose(1011, 'server error');
+    await flush();
+    await expect(convertReadableStreamToArray(result.stream)).rejects.toThrow(
+      'closed before completion (1011): server error',
+    );
+    expect(socket.close).toHaveBeenCalled();
+  });
+
+  it('delivers audio received during a backpressure pause to a consumer that drains', async () => {
+    let textController!: ReadableStreamDefaultController<SpeechModelV4StreamTextPart>;
+    const result = await model().doStream({
+      text: new ReadableStream<SpeechModelV4StreamTextPart>({
+        start(controller) {
+          textController = controller;
+        },
+      }),
+      voice: 'haley',
+    });
+    const socket = MockWebSocket.instances[0];
+    socket.open();
+    await flush();
+
+    textController.enqueue({ type: 'text', text: 'First.' });
+    await flush();
+    const frameBytes = Math.floor(AUDIO_BACKPRESSURE_BUDGET_BYTES / 2) + 1024;
+    const frames = [
+      new Uint8Array(frameBytes).fill(3),
+      new Uint8Array(frameBytes).fill(4),
+    ];
+    for (const frame of frames) socket.audioBytes(frame);
+    await flush();
+    textController.enqueue({ type: 'text', text: 'Second.' });
+    await flush();
+    // Paused: the second part is not submitted yet.
+    expect(socket.sentMessages()).toEqual([{ type: 'Speak', text: 'First.' }]);
+
+    // A consumer that now drains receives the queued audio unchanged.
+    const parts = convertReadableStreamToArray(result.stream);
+    socket.message(sessionMetadata);
+    const values = await parts;
+    const audio = values
+      .filter(part => part.type === 'audio')
+      .map(part => part.audio as Uint8Array);
+    expect(audio.map(frame => frame.byteLength)).toEqual(
+      frames.map(frame => frame.byteLength),
+    );
+    expect(audio.map(hashBytes)).toEqual(frames.map(hashBytes));
   });
 });
