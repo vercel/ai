@@ -1032,4 +1032,34 @@ console.log(text);`,
     websiteUrl: 'https://upstash.com',
     npmUrl: 'https://www.npmjs.com/package/@upstash/agentkit-ai-sdk',
   },
+  {
+    slug: 'atomic-mail',
+    name: 'Atomic Mail',
+    description:
+      'Give your agent an email inbox of its own. Read the inbox, search, read a message, send and reply, with one API key and nothing to run locally.',
+    packageName: '@atomicmail/ai-sdk',
+    tags: ['email', 'inbox', 'agents', 'communication'],
+    apiKeyEnvName: 'ATOMIC_MAIL_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @atomicmail/ai-sdk',
+      npm: 'npm install @atomicmail/ai-sdk',
+      yarn: 'yarn add @atomicmail/ai-sdk',
+      bun: 'bun add @atomicmail/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { atomicMailTools } from '@atomicmail/ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt: 'Check my inbox and summarize the newest message.',
+  tools: atomicMailTools(),
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://docs.atomicmail.ai/ai-sdk',
+    apiKeyUrl: 'https://dashboard.atomicmail.ai',
+    websiteUrl: 'https://atomicmail.ai',
+    npmUrl: 'https://www.npmjs.com/package/@atomicmail/ai-sdk',
+  },
 ];
