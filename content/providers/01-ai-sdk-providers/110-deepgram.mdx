@@ -289,7 +289,33 @@ the batch-only `encoding`, `container`, `sampleRate`, and `bitRate` options
 are ignored with a warning. A stream speaks a single voice. `result.usage`
 reports Deepgram's billable character count. The connection is kept alive
 while the text input is idle and while the last audio is synthesized after the
-end of the text. Aura models do not support streaming speech.
+end of the text.
+
+Aura models stream over Deepgram's
+[`/v1/speak` WebSocket API](https://developers.deepgram.com/reference/text-to-speech/speak-streaming),
+with the same call:
+
+```ts
+const result = streamSpeech({
+  model: deepgram.speech('aura-2'),
+  voice: 'thalia',
+  text: textStream,
+  outputFormat: { type: 'audio/pcm', rate: 24000 },
+});
+```
+
+The model ID is composed from the family, `voice`, and `language` as for
+`generateSpeech` (`aura-2` with `voice: 'thalia'` is `aura-2-thalia-en`), and
+full voice IDs such as `aura-2-helena-en` or the Aura-1 `aura-asteria-en` pass
+through. The Aura socket emits `audio/pcm` (16-bit little-endian at `8000`,
+`16000`, `24000`, `32000`, or `48000` Hz; default `24000`), `audio/pcmu`, or
+`audio/pcma` (`8000` or `16000` Hz; default `8000`). Text parts are sent as
+they arrive, and Deepgram starts speaking complete sentences before the text
+ends; the end of the text flushes the rest. `speed`, `mipOptOut`, and `tag`
+apply; `expressivity` is a Flux option and is ignored with a warning. Deepgram
+warnings during the stream are reported as non-fatal `error` parts. Deepgram
+reports no character count on this socket, so `result.usage` is the number of
+characters (Unicode code points) of the text sent.
 
 ### Model Capabilities
 

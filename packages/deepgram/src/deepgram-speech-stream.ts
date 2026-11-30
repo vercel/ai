@@ -1,6 +1,5 @@
 import {
   InvalidArgumentError,
-  UnsupportedFunctionalityError,
   type Experimental_SpeechModelV4StreamOptions as SpeechModelV4StreamOptions,
   type Experimental_SpeechModelV4StreamPart as SpeechModelV4StreamPart,
   type Experimental_SpeechModelV4StreamResult as SpeechModelV4StreamResult,
@@ -28,11 +27,13 @@ import {
   isDeepgramFluxSpeechModelId,
 } from './deepgram-speech-model-id';
 import { deepgramSpeechModelOptionsSchema } from './deepgram-speech-model-options';
+import { sanitizeWarningText } from './deepgram-warning-text';
 import { resolveDeepgramWebSocketAuth } from './deepgram-websocket-auth';
 
 /**
  * Milliseconds of send inactivity after which a keepalive is sent, ahead of
- * the server's 60 s inactivity timeout.
+ * the Flux server's 60 s inactivity timeout. The Aura socket has no such
+ * timeout and no keepalive message, so Aura sessions send none.
  */
 export const KEEPALIVE_INTERVAL_MS = 30_000;
 
@@ -63,24 +64,40 @@ const OUTPUT_FORMATS: Record<
   'audio/pcma': { encoding: 'alaw', rates: [8000, 16000], defaultRate: 8000 },
 };
 
+// The Aura /v1/speak WebSocket emits raw linear16, mulaw, or alaw audio, and
+// has no 44.1 kHz rate.
+// https://developers.deepgram.com/reference/text-to-speech/speak-streaming
+// https://developers.deepgram.com/docs/tts-media-output-settings
+const AURA_OUTPUT_FORMATS: typeof OUTPUT_FORMATS = {
+  'audio/pcm': {
+    encoding: 'linear16',
+    rates: [8000, 16000, 24000, 32000, 48000],
+    defaultRate: 24000,
+  },
+  'audio/pcmu': { encoding: 'mulaw', rates: [8000, 16000], defaultRate: 8000 },
+  'audio/pcma': { encoding: 'alaw', rates: [8000, 16000], defaultRate: 8000 },
+};
+
 /**
- * Streams Flux TTS over the turn-based `/v2/speak` WebSocket: text parts are
- * forwarded as they arrive, the end of the text ends the turn, and raw audio
- * frames are emitted until the server reports the session totals.
+ * Streams speech for streamed text input, choosing the WebSocket by model.
  *
+ * Flux TTS uses the turn-based `/v2/speak` WebSocket: text parts are forwarded
+ * as they arrive, the end of the text ends the turn, and raw audio frames are
+ * emitted until the server reports the session totals.
  * https://developers.deepgram.com/reference/text-to-speech/speak-flux
+ *
+ * Aura uses the `/v1/speak` WebSocket: text parts are sent as `Speak`
+ * messages, the end of the text sends `Flush`, `Close` follows the server's
+ * `Flushed`, and the stream finishes when the server then closes. The server
+ * reports no character count, so usage is the count of the text sent.
+ * https://developers.deepgram.com/reference/text-to-speech/speak-streaming
  */
 export async function streamDeepgramSpeech(
   modelId: string,
   config: DeepgramConfig & { _internal?: { currentDate?: () => Date } },
   options: SpeechModelV4StreamOptions,
 ): Promise<SpeechModelV4StreamResult> {
-  if (!isDeepgramFluxSpeechModelId(modelId)) {
-    throw new UnsupportedFunctionalityError({
-      functionality: `streaming speech with ${modelId}`,
-      message: `Deepgram streaming speech requires a Flux TTS model (e.g. 'flux'); ${modelId} is not one. Use generateSpeech instead.`,
-    });
-  }
+  const flux = isDeepgramFluxSpeechModelId(modelId);
 
   const deepgramOptions = await parseProviderOptions({
     provider: 'deepgram',
@@ -114,13 +131,14 @@ export async function streamDeepgramSpeech(
   }
 
   const outputType = options.outputFormat?.type ?? 'audio/pcm';
-  const output = OUTPUT_FORMATS[outputType];
+  const output = (flux ? OUTPUT_FORMATS : AURA_OUTPUT_FORMATS)[outputType];
   const rate = options.outputFormat?.rate ?? output?.defaultRate;
   if (output == null || rate == null || !output.rates.includes(rate)) {
     throw new InvalidArgumentError({
       argument: 'outputFormat',
-      message:
-        'Deepgram streaming speech emits raw audio only: audio/pcm (16-bit little-endian at 8000, 16000, 24000, 32000, 44100, or 48000 Hz), audio/pcmu, or audio/pcma (8000 or 16000 Hz).',
+      message: flux
+        ? 'Deepgram streaming speech emits raw audio only: audio/pcm (16-bit little-endian at 8000, 16000, 24000, 32000, 44100, or 48000 Hz), audio/pcmu, or audio/pcma (8000 or 16000 Hz).'
+        : 'Deepgram streaming speech emits raw audio only: audio/pcm (16-bit little-endian at 8000, 16000, 24000, 32000, or 48000 Hz for Aura), audio/pcmu, or audio/pcma (8000 or 16000 Hz).',
     });
   }
   const audioFormat: SharedV4AudioFormat = { type: outputType, rate };
@@ -151,7 +169,9 @@ export async function streamDeepgramSpeech(
     });
   }
 
-  const url = toWebSocketUrl(config.url({ path: '/v2/speak', modelId }));
+  const url = toWebSocketUrl(
+    config.url({ path: flux ? '/v2/speak' : '/v1/speak', modelId }),
+  );
   url.searchParams.set('model', upstreamModelId);
   url.searchParams.set('encoding', output.encoding);
   url.searchParams.set('sample_rate', String(rate));
@@ -159,7 +179,19 @@ export async function streamDeepgramSpeech(
     url.searchParams.set('speed', String(options.speed));
   }
   if (deepgramOptions?.expressivity != null) {
-    url.searchParams.set('expressivity', String(deepgramOptions.expressivity));
+    if (flux) {
+      url.searchParams.set(
+        'expressivity',
+        String(deepgramOptions.expressivity),
+      );
+    } else {
+      // As on the batch path: the option is a Flux feature, not an error.
+      warnings.push({
+        type: 'unsupported',
+        feature: 'providerOptions.deepgram.expressivity',
+        details: `Expressivity is only supported by Flux TTS models and was ignored for "${sanitizeWarningText(modelId)}".`,
+      });
+    }
   }
   if (deepgramOptions?.mipOptOut != null) {
     url.searchParams.set('mip_opt_out', String(deepgramOptions.mipOptOut));
@@ -174,9 +206,11 @@ export async function streamDeepgramSpeech(
     config,
     headers: options.headers,
   });
-  // The voice segment of `flux-<voice>-<language>`.
+  // The voice segment of `<family>-<voice>-<language>`, for the families
+  // `flux`, `aura-2`, and `aura`.
+  const family = /^(flux|aura-2|aura)-/.exec(upstreamModelId)?.[0] ?? '';
   const streamVoice = upstreamModelId.slice(
-    'flux-'.length,
+    family.length,
     upstreamModelId.lastIndexOf('-'),
   );
   const timestamp = config._internal?.currentDate?.() ?? new Date();
@@ -275,7 +309,7 @@ export async function streamDeepgramSpeech(
           // and stops once `Close` is sent.
           const scheduleKeepalive = (socket: WebSocketLike) => {
             clearTimeout(keepaliveTimer);
-            if (finished || closeSent) return;
+            if (!flux || finished || closeSent) return;
             keepaliveTimer = setTimeout(() => {
               if (finished || closeSent) return;
               try {
@@ -337,9 +371,10 @@ export async function streamDeepgramSpeech(
             if (!finished) {
               if (sentCharacters > 0) {
                 // `Flush` ends the turn. `Close` waits until the server reports
-                // the turn complete (`SpeechMetadata`): the inactivity timer
-                // keeps running while the remaining audio is synthesized, and
-                // a long final part can take more than 60 s.
+                // the turn complete (`SpeechMetadata` on Flux, `Flushed` on
+                // Aura): on Flux the inactivity timer keeps running while the
+                // remaining audio is synthesized, and a long final part can
+                // take more than 60 s; on Aura `Close` stops synthesis.
                 awaitingTurnEnd = true;
                 send(socket, { type: 'Flush' });
               } else {
@@ -377,6 +412,34 @@ export async function streamDeepgramSpeech(
                 enqueue({ type: 'raw', rawValue: parsed.rawValue });
               }
               const event = parsed.value;
+              if (!flux) {
+                if (event.type === 'Metadata') {
+                  requestId = event.request_id ?? undefined;
+                  modelName = event.model_name ?? undefined;
+                  enqueue({
+                    type: 'response-metadata',
+                    timestamp,
+                    modelId,
+                    body: parsed.rawValue,
+                  });
+                } else if (event.type === 'Flushed') {
+                  // All of the flushed text's audio has been delivered.
+                  const socket = connection?.socket;
+                  if (awaitingTurnEnd && socket != null) {
+                    awaitingTurnEnd = false;
+                    sendClose(socket);
+                  }
+                } else if (event.type === 'Warning') {
+                  // Warnings do not end the session, e.g. the flush limit.
+                  enqueue({
+                    type: 'error',
+                    error: new Error(
+                      `Deepgram speech stream warning: ${event.description ?? event.code ?? 'unknown warning'}`,
+                    ),
+                  });
+                }
+                return;
+              }
               if (event.type === 'Error') {
                 fail(
                   new Error(
@@ -436,6 +499,24 @@ export async function streamDeepgramSpeech(
               fail(new Error('Deepgram speech stream WebSocket error.')),
             onClose({ code, reason }) {
               if (finished) return;
+              // Aura reports no totals: the server's normal close after
+              // `Close` ends the stream, and any other close is a failure.
+              if (!flux && closeSent && code === 1000) {
+                finished = true;
+                enqueue({
+                  type: 'finish',
+                  usage: { inputCharacters: sentCharacters },
+                  providerMetadata: {
+                    deepgram: {
+                      ...(modelName != null && { modelName }),
+                      ...(requestId != null && { requestId }),
+                    },
+                  },
+                });
+                controller.close();
+                cleanup();
+                return;
+              }
               fail(
                 new Error(
                   `Deepgram speech stream closed before completion${code != null ? ` (${code})` : ''}${reason ? `: ${reason}` : '.'}`,

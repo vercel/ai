@@ -1,6 +1,5 @@
 import {
   InvalidArgumentError,
-  UnsupportedFunctionalityError,
   type Experimental_SpeechModelV4StreamTextPart as SpeechModelV4StreamTextPart,
 } from '@ai-sdk/provider';
 import {
@@ -426,20 +425,6 @@ describe('Deepgram speech streaming', () => {
     }
   });
 
-  it('rejects Aura models, which have no streaming endpoint here, and releases the text stream', async () => {
-    const cancel = vi.fn();
-    const error = await model('aura-2')
-      .doStream({
-        text: new ReadableStream({ cancel }),
-        voice: 'thalia',
-      })
-      .catch(error => error);
-    expect(UnsupportedFunctionalityError.isInstance(error)).toBe(true);
-    expect(error.message).toContain('Flux TTS');
-    expect(cancel).toHaveBeenCalled();
-    expect(MockWebSocket.instances).toHaveLength(0);
-  });
-
   it.each([
     { type: 'audio/mpeg' },
     { type: 'audio/pcm', rate: 22050 },
@@ -857,5 +842,428 @@ describe('Deepgram speech streaming', () => {
       frames.map(frame => frame.byteLength),
     );
     expect(audio.map(hashBytes)).toEqual(frames.map(hashBytes));
+  });
+});
+
+describe('Deepgram Aura speech streaming', () => {
+  const auraMetadata = {
+    type: 'Metadata',
+    request_id: 'request-id',
+    model_name: 'aura-2-thalia-en',
+    model_version: '2025-04-07.0',
+    model_uuid: 'model-uuid',
+  };
+
+  beforeEach(() => {
+    MockWebSocket.instances = [];
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('uses the /v1/speak endpoint, the composed Aura voice, auth subprotocols, and options', async () => {
+    const result = await model('aura-2').doStream({
+      text: text('Hello'),
+      voice: 'thalia',
+      language: 'en',
+      speed: 1.1,
+      outputFormat: { type: 'audio/pcm', rate: 16000 },
+      headers: { 'X-Request': 'request' },
+      providerOptions: {
+        deepgram: { mipOptOut: true, tag: ['one', 'two'] },
+      },
+    });
+    const socket = MockWebSocket.instances[0];
+    const url = new URL(socket.url);
+    expect(url.origin + url.pathname).toBe('wss://api.deepgram.com/v1/speak');
+    expect([...url.searchParams.keys()].sort()).toEqual([
+      'encoding',
+      'mip_opt_out',
+      'model',
+      'sample_rate',
+      'speed',
+      'tag',
+      'tag',
+    ]);
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({
+      model: 'aura-2-thalia-en',
+      encoding: 'linear16',
+      sample_rate: '16000',
+      speed: '1.1',
+      mip_opt_out: 'true',
+    });
+    expect(url.searchParams.getAll('tag')).toEqual(['one', 'two']);
+    expect(socket.protocols).toEqual(['token', 'test-key']);
+    expect(socket.options?.headers).toMatchObject({
+      authorization: 'Token test-key',
+      'x-request': 'request',
+    });
+    expect(result.request?.body).not.toContain('test-key');
+    await result.stream.cancel();
+    expect(socket.close).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['aura-2', 'thalia', 'aura-2-thalia-en'],
+    ['aura', 'asteria', 'aura-asteria-en'],
+    ['aura-2-helena-en', undefined, 'aura-2-helena-en'],
+  ])(
+    'streams %s with voice %j as %s at the 24 kHz PCM default',
+    async (modelId, voice, upstream) => {
+      const result = await model(modelId).doStream({
+        text: text('Hello'),
+        voice,
+      });
+      const url = new URL(MockWebSocket.instances[0].url);
+      expect(url.pathname).toBe('/v1/speak');
+      expect(Object.fromEntries(url.searchParams)).toEqual({
+        model: upstream,
+        encoding: 'linear16',
+        sample_rate: '24000',
+      });
+      await result.stream.cancel();
+    },
+  );
+
+  it.each([
+    ['audio/pcmu', 'mulaw'],
+    ['audio/pcma', 'alaw'],
+  ])('supports %s at its 8 kHz default', async (type, encoding) => {
+    const result = await model('aura-2').doStream({
+      text: text('Hello'),
+      voice: 'thalia',
+      outputFormat: { type },
+    });
+    const url = new URL(MockWebSocket.instances[0].url);
+    expect(url.searchParams.get('encoding')).toBe(encoding);
+    expect(url.searchParams.get('sample_rate')).toBe('8000');
+    await result.stream.cancel();
+  });
+
+  it.each([
+    { type: 'audio/mpeg' },
+    { type: 'audio/pcm', rate: 44100 },
+    { type: 'audio/pcmu', rate: 24000 },
+  ])(
+    'rejects output formats the Aura socket cannot emit, before connecting: %j',
+    async outputFormat => {
+      const cancel = vi.fn();
+      const error = await model('aura-2')
+        .doStream({
+          text: new ReadableStream({ cancel }),
+          voice: 'thalia',
+          outputFormat,
+        })
+        .catch(error => error);
+      expect(InvalidArgumentError.isInstance(error)).toBe(true);
+      expect(error.message).toContain('48000 Hz for Aura');
+      expect(cancel).toHaveBeenCalled();
+      expect(MockWebSocket.instances).toHaveLength(0);
+    },
+  );
+
+  it('rejects a missing voice for a voice family as on batch, before connecting', async () => {
+    const cancel = vi.fn();
+    const error = await model('aura-2')
+      .doStream({ text: new ReadableStream({ cancel }) })
+      .catch(error => error);
+    expect(error.message).toBe(
+      `Deepgram speech model "aura-2" requires a \`voice\` to be set (e.g. voice: 'thalia').`,
+    );
+    expect(cancel).toHaveBeenCalled();
+    expect(MockWebSocket.instances).toHaveLength(0);
+  });
+
+  it('rejects the callback option before connecting', async () => {
+    const error = await model('aura-2')
+      .doStream({
+        text: text('Hello'),
+        voice: 'thalia',
+        providerOptions: {
+          deepgram: { callback: 'https://example.com/callback' },
+        },
+      })
+      .catch(error => error);
+    expect(InvalidArgumentError.isInstance(error)).toBe(true);
+    expect(error.argument).toBe('providerOptions.deepgram.callback');
+    expect(MockWebSocket.instances).toHaveLength(0);
+  });
+
+  it('warns that expressivity is a Flux option and leaves it off the URL', async () => {
+    const result = await model('aura-2').doStream({
+      text: text(),
+      voice: 'thalia',
+      providerOptions: { deepgram: { expressivity: 1 } },
+    });
+    const parts = convertReadableStreamToArray(result.stream);
+    const socket = MockWebSocket.instances[0];
+    expect(new URL(socket.url).searchParams.has('expressivity')).toBe(false);
+    socket.open();
+    await flush();
+    socket.serverClose(1000);
+    expect((await parts)[0]).toEqual({
+      type: 'stream-start',
+      warnings: [
+        {
+          type: 'unsupported',
+          feature: 'providerOptions.deepgram.expressivity',
+          details:
+            'Expressivity is only supported by Flux TTS models and was ignored for "aura-2".',
+        },
+      ],
+    });
+  });
+
+  it('sends text parts as Speak messages, flushes, closes after Flushed, and finishes on the close', async () => {
+    vi.useFakeTimers();
+    const result = await model('aura-2').doStream({
+      text: text('Hello ', '', 'there.'),
+      voice: 'thalia',
+    });
+    const parts = convertReadableStreamToArray(result.stream);
+    const socket = MockWebSocket.instances[0];
+    socket.open();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(socket.sentMessages()).toEqual([
+      { type: 'Speak', text: 'Hello ' },
+      { type: 'Speak', text: 'there.' },
+      { type: 'Flush' },
+    ]);
+
+    // No keepalive: the Aura socket has no inactivity timeout to reset.
+    await vi.advanceTimersByTimeAsync(KEEPALIVE_INTERVAL_MS * 3);
+    expect(socket.send).toHaveBeenCalledTimes(3);
+
+    socket.message({ type: 'Flushed', sequence_id: 0 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(socket.sentMessages().at(-1)).toEqual({ type: 'Close' });
+    socket.serverClose(1000);
+    expect((await parts).at(-1)).toEqual({
+      type: 'finish',
+      usage: { inputCharacters: 12 },
+      providerMetadata: { deepgram: {} },
+    });
+  });
+
+  it('emits audio frames, response metadata, raw chunks, usage, and provider metadata', async () => {
+    const result = await model('aura-2').doStream({
+      text: text('Hello there.'),
+      voice: 'thalia',
+      includeRawChunks: true,
+    });
+    const parts = convertReadableStreamToArray(result.stream);
+    const socket = MockWebSocket.instances[0];
+    socket.open();
+    await flush();
+    socket.message(auraMetadata);
+    socket.audio([1, 2]);
+    socket.audio([]);
+    socket.audio([3, 4]);
+    socket.message({ type: 'Flushed', sequence_id: 0 });
+    await flush();
+    socket.serverClose(1000);
+    const values = await parts;
+
+    expect(values[0]).toEqual({ type: 'stream-start', warnings: [] });
+    expect(values).toContainEqual({
+      type: 'response-metadata',
+      timestamp: expect.any(Date),
+      modelId: 'aura-2',
+      body: auraMetadata,
+    });
+    expect(values.filter(part => part.type === 'audio')).toEqual([
+      {
+        type: 'audio',
+        audio: new Uint8Array([1, 2]),
+        audioFormat: { type: 'audio/pcm', rate: 24000 },
+      },
+      {
+        type: 'audio',
+        audio: new Uint8Array([3, 4]),
+        audioFormat: { type: 'audio/pcm', rate: 24000 },
+      },
+    ]);
+    expect(values.filter(part => part.type === 'raw')).toEqual(
+      [auraMetadata, { type: 'Flushed', sequence_id: 0 }].map(rawValue => ({
+        type: 'raw',
+        rawValue,
+      })),
+    );
+    expect(values.at(-1)).toEqual({
+      type: 'finish',
+      usage: { inputCharacters: 12 },
+      providerMetadata: {
+        deepgram: { modelName: 'aura-2-thalia-en', requestId: 'request-id' },
+      },
+    });
+  });
+
+  it('counts input characters as Unicode code points', async () => {
+    const result = await model('aura-2').doStream({
+      // 3 code points in 4 UTF-16 code units and 9 UTF-8 bytes.
+      text: text('é日', '😀'),
+      voice: 'thalia',
+    });
+    const parts = convertReadableStreamToArray(result.stream);
+    const socket = MockWebSocket.instances[0];
+    socket.open();
+    await flush();
+    socket.message({ type: 'Flushed', sequence_id: 0 });
+    await flush();
+    socket.serverClose(1000);
+    expect((await parts).at(-1)).toMatchObject({
+      type: 'finish',
+      usage: { inputCharacters: 3 },
+    });
+  });
+
+  it('closes without a flush when there is no text to speak', async () => {
+    const result = await model('aura-2').doStream({
+      text: text(),
+      voice: 'thalia',
+    });
+    const parts = convertReadableStreamToArray(result.stream);
+    const socket = MockWebSocket.instances[0];
+    socket.open();
+    await flush();
+    expect(socket.sentMessages()).toEqual([{ type: 'Close' }]);
+    socket.serverClose(1000);
+    expect((await parts).at(-1)).toMatchObject({
+      type: 'finish',
+      usage: { inputCharacters: 0 },
+    });
+  });
+
+  it('ignores a Flushed message before the end of the text', async () => {
+    let textController!: ReadableStreamDefaultController<SpeechModelV4StreamTextPart>;
+    const result = await model('aura-2').doStream({
+      text: new ReadableStream<SpeechModelV4StreamTextPart>({
+        start(controller) {
+          textController = controller;
+          controller.enqueue({ type: 'text', text: 'Hello.' });
+        },
+      }),
+      voice: 'thalia',
+    });
+    const parts = convertReadableStreamToArray(result.stream);
+    const socket = MockWebSocket.instances[0];
+    socket.open();
+    await flush();
+    socket.message({ type: 'Flushed', sequence_id: 0 });
+    await flush();
+    expect(socket.sentMessages()).toEqual([{ type: 'Speak', text: 'Hello.' }]);
+    textController.close();
+    await flush();
+    expect(socket.sentMessages().at(-1)).toEqual({ type: 'Flush' });
+    socket.message({ type: 'Flushed', sequence_id: 1 });
+    await flush();
+    socket.serverClose(1000);
+    expect((await parts).at(-1)).toMatchObject({ type: 'finish' });
+  });
+
+  it('reports a Warning as a non-fatal error part and keeps streaming', async () => {
+    const result = await model('aura-2').doStream({
+      text: text('Hello.'),
+      voice: 'thalia',
+    });
+    const parts = convertReadableStreamToArray(result.stream);
+    const socket = MockWebSocket.instances[0];
+    socket.open();
+    await flush();
+    socket.message({
+      type: 'Warning',
+      code: 'FLUSH_LIMIT',
+      description: 'Too many flush messages.',
+    });
+    socket.audio([1, 2]);
+    socket.message({ type: 'Flushed', sequence_id: 0 });
+    await flush();
+    socket.serverClose(1000);
+    const values = await parts;
+    const errors = values.filter(part => part.type === 'error');
+    expect(errors).toHaveLength(1);
+    expect((errors[0] as { error: Error }).error.message).toBe(
+      'Deepgram speech stream warning: Too many flush messages.',
+    );
+    expect(values.filter(part => part.type === 'audio')).toHaveLength(1);
+    expect(values.at(-1)).toMatchObject({ type: 'finish' });
+  });
+
+  it.each([
+    [
+      'a close before Close is sent',
+      async (socket: MockWebSocket) => socket.serverClose(1000),
+      'closed before completion (1000).',
+    ],
+    [
+      'an abnormal close after Close is sent',
+      async (socket: MockWebSocket) => {
+        socket.message({ type: 'Flushed', sequence_id: 0 });
+        await flush();
+        socket.serverClose(1011, 'server error');
+      },
+      'closed before completion (1011): server error',
+    ],
+  ])('errors the stream on %s', async (_name, trigger, message) => {
+    const result = await model('aura-2').doStream({
+      text: text('Hello'),
+      voice: 'thalia',
+    });
+    const parts = convertReadableStreamToArray(result.stream);
+    const failure = expect(parts).rejects.toThrow(message);
+    const socket = MockWebSocket.instances[0];
+    socket.open();
+    await flush();
+    await trigger(socket);
+    await failure;
+  });
+
+  it('aborts an active connection and cancels a pending text read', async () => {
+    const abortController = new AbortController();
+    const cancel = vi.fn();
+    const result = await model('aura-2').doStream({
+      text: new ReadableStream<SpeechModelV4StreamTextPart>({ cancel }),
+      voice: 'thalia',
+      abortSignal: abortController.signal,
+    });
+    const parts = convertReadableStreamToArray(result.stream);
+    const failure = expect(parts).rejects.toThrow('stop');
+    const socket = MockWebSocket.instances[0];
+    socket.open();
+    abortController.abort(new Error('stop'));
+    await failure;
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(socket.close).toHaveBeenCalled();
+    expect(socket.send).not.toHaveBeenCalled();
+  });
+
+  it('errors the stream when a text part requests another voice', async () => {
+    const result = await model('aura-2').doStream({
+      text: text('Hello', { type: 'text', text: 'Hi', voice: 'helena' }),
+      voice: 'thalia',
+    });
+    const parts = convertReadableStreamToArray(result.stream);
+    const socket = MockWebSocket.instances[0];
+    socket.open();
+    await expect(parts).rejects.toThrow('single voice per stream ("thalia")');
+    expect(socket.close).toHaveBeenCalled();
+  });
+
+  it('accepts text parts that name the stream voice of a full Aura voice ID', async () => {
+    const result = await model('aura-asteria-en').doStream({
+      text: text({ type: 'text', text: 'Hi.', voice: 'asteria' }),
+    });
+    const parts = convertReadableStreamToArray(result.stream);
+    const socket = MockWebSocket.instances[0];
+    socket.open();
+    await flush();
+    expect(socket.sentMessages()).toEqual([
+      { type: 'Speak', text: 'Hi.' },
+      { type: 'Flush' },
+    ]);
+    socket.message({ type: 'Flushed', sequence_id: 0 });
+    await flush();
+    socket.serverClose(1000);
+    expect((await parts).at(-1)).toMatchObject({ type: 'finish' });
   });
 });
