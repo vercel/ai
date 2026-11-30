@@ -9,6 +9,7 @@ import type {
 } from '@anthropic-ai/claude-agent-sdk';
 import { EventEmitter } from 'node:events';
 import { PassThrough, Readable } from 'node:stream';
+import { finished } from 'node:stream/promises';
 
 /**
  * Environment variables the SDK sets for its own process protocol. Only
@@ -32,6 +33,14 @@ const BLOCKED_SDK_ENVIRONMENT_VARIABLES = new Set([
  * Maximum number of stderr characters kept for error messages.
  */
 const MAX_STDERR_LENGTH = 8192;
+
+/**
+ * Longest time the handle waits for the rest of the stdout of a process that
+ * exited, like the SDK's own spawn waits for stderr. The sandbox can report
+ * the exit before it delivered the last bytes, which carry the final
+ * messages.
+ */
+const STDOUT_DRAIN_MS = 1000;
 
 /**
  * Returns the environment of the `claude` process in the sandbox: the SDK's
@@ -130,6 +139,8 @@ class SandboxSpawnedProcess extends EventEmitter implements SpawnedProcess {
 
   private process: WritableSandboxProcess | undefined;
 
+  private source: Readable | undefined;
+
   private stderr = '';
 
   /**
@@ -188,7 +199,9 @@ class SandboxSpawnedProcess extends EventEmitter implements SpawnedProcess {
       writes = writes.then(() => writer.close()).catch(() => {});
     });
 
-    Readable.fromWeb(process.stdout as never).pipe(this.stdout);
+    const source = Readable.fromWeb(process.stdout as never);
+    this.source = source;
+    source.pipe(this.stdout);
     void this.collectStderr(process.stderr);
 
     Promise.resolve(process.wait())
@@ -212,21 +225,43 @@ class SandboxSpawnedProcess extends EventEmitter implements SpawnedProcess {
   }
 
   /**
-   * Ends the handle once the process exited.
+   * Ends the handle once the process exited and its stdout was delivered.
    */
   private exit(exitCode: number): void {
     if (this.exitCode != null) return;
     this.exitCode = exitCode;
-    this.stdout.end();
-    if (exitCode !== 0 && !this.killed && this.stderr.length > 0) {
-      this.emit(
-        'error',
-        new Error(
-          `Claude Code exited with code ${exitCode}: ${this.stderr.trim()}`,
-        ),
-      );
+    void this.drainStdout().then(() => {
+      if (exitCode !== 0 && !this.killed && this.stderr.length > 0) {
+        this.emit(
+          'error',
+          new Error(
+            `Claude Code exited with code ${exitCode}: ${this.stderr.trim()}`,
+          ),
+        );
+      }
+      this.emit('exit', exitCode, null);
+    });
+  }
+
+  /**
+   * Waits for the rest of the stdout of a process that exited, then ends the
+   * handle's stdout.
+   */
+  private async drainStdout(): Promise<void> {
+    const { source } = this;
+    if (source != null) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        finished(source).catch(() => {}),
+        new Promise<void>(resolve => {
+          timer = setTimeout(resolve, STDOUT_DRAIN_MS);
+        }),
+      ]);
+      clearTimeout(timer);
+      source.unpipe(this.stdout);
+      source.destroy();
     }
-    this.emit('exit', exitCode, null);
+    if (!this.stdout.writableEnded) this.stdout.end();
   }
 
   /**

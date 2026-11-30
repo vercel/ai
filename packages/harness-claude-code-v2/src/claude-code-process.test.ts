@@ -48,6 +48,8 @@ function createSandboxProcess() {
     isStdinClosed: () => stdinClosed,
     writeStdout: (text: string) =>
       stdoutController.enqueue(new TextEncoder().encode(text)),
+    closeStdout: () => stdoutController.close(),
+    resolveExit: (exitCode: number) => resolveExit({ exitCode }),
     exit: (exitCode: number) => {
       stdoutController.close();
       resolveExit({ exitCode });
@@ -172,6 +174,38 @@ describe('createSandboxSpawn', () => {
     expect(await exit).toBe(0);
     expect(stdout.join('')).toBe('{"type":"result"}\n');
     expect(spawned.exitCode).toBe(0);
+  });
+
+  test('delivers stdout that arrives after the process exited', async () => {
+    const sandboxProcess = createSandboxProcess();
+    const spawn = createSandboxSpawn({
+      sandboxSession: createSandboxSession(sandboxProcess.process),
+      executablePath: '/claude',
+      workDir: '/work',
+      environment: {},
+    });
+
+    const spawned = spawn({
+      command: '/claude',
+      args: [],
+      env: {},
+      signal: new AbortController().signal,
+    });
+    const stdout: string[] = [];
+    spawned.stdout.on('data', chunk => stdout.push(String(chunk)));
+    const exit = new Promise(resolve =>
+      spawned.once('exit', () => resolve(stdout.join(''))),
+    );
+    await vi.waitFor(() =>
+      expect(sandboxProcess.process.wait).toHaveBeenCalled(),
+    );
+
+    sandboxProcess.resolveExit(0);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    sandboxProcess.writeStdout('{"type":"result"}\n');
+    sandboxProcess.closeStdout();
+
+    expect(await exit).toBe('{"type":"result"}\n');
   });
 
   test('kills the sandbox process when the SDK aborts', async () => {
