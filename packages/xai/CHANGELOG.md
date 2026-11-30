@@ -1,5 +1,12 @@
 # @ai-sdk/xai
 
+## 5.0.53
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+
 ## 5.0.52
 
 ### Patch Changes

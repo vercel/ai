@@ -1,5 +1,13 @@
 # @ai-sdk/tencent
 
+## 3.0.8
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - @ai-sdk/openai-compatible@3.0.97
+
 ## 3.0.7
 
 ### Patch Changes
