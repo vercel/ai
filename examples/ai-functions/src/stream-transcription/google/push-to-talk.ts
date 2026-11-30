@@ -1,9 +1,6 @@
 import { google } from '@ai-sdk/google';
 import { xai } from '@ai-sdk/xai';
-import {
-  experimental_streamTranscribe as streamTranscribe,
-  generateSpeech,
-} from 'ai';
+import { streamTranscription, generateSpeech } from 'ai';
 import { setTimeout as delay } from 'node:timers/promises';
 import { run } from '../../lib/run';
 
@@ -51,7 +48,7 @@ run(async () => {
     },
   });
 
-  const result = streamTranscribe({
+  const result = streamTranscription({
     model: google.transcription('gemini-3.5-transcribe-live'),
     audio,
     inputAudioFormat: { type: 'audio/pcm', rate: 16000 },

@@ -94,23 +94,23 @@ telemetry views.
 
 For `generateSpeech`, input telemetry contains the source text and output
 telemetry contains the generated audio byte length, media type, and format.
-For `transcribe` and `experimental_streamTranscribe`, telemetry contains the
+For `transcribe` and `streamTranscription`, telemetry contains the
 input audio byte length and media type plus the output transcript. Raw audio is
 never included in telemetry events. Streaming transcription reports its final
 byte length when the audio stream has been consumed and the transcription
 finishes.
 
 Custom integrations receive stable `generateSpeech` and `transcribe`
-operations through `onStart` and `onEnd`. To keep the experimental API isolated,
-`experimental_streamTranscribe` uses
+operations through `onStart` and `onEnd`. Streaming transcription reports its
+lifecycle through the still experimental
 `experimental_onStreamTranscriptionStart` and
-`experimental_onStreamTranscriptionEnd`; all three operations report failures
-through `onError`.
+`experimental_onStreamTranscriptionEnd` callbacks; all three operations report
+failures through `onError`.
 
 An integration that wraps or delegates to another integration must explicitly
 forward the experimental streaming transcription callbacks. Forwarding only
 the stable `onStart` and `onEnd` callbacks does not observe
-`experimental_streamTranscribe`.
+`streamTranscription`.
 
 The built-in OpenTelemetry integrations record numeric provider usage by
 default, preserving each reported unit. The modern integration uses attributes
@@ -774,7 +774,7 @@ For `rerank`, the integration records spans with `CLIENT` kind:
   - `gen_ai.provider.name`: the provider
   - `gen_ai.request.model`: the model ID
 
-#### generateSpeech / transcribe / experimental_streamTranscribe
+#### generateSpeech / transcribe / streamTranscription
 
 Each call records a single `CLIENT` span named `{operationId} {modelId}`, where
 `operationId` is `ai.generateSpeech`, `ai.transcribe`, or `ai.streamTranscribe`.

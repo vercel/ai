@@ -642,6 +642,6 @@ describe('Deepgram Flux streaming transcription', () => {
       }),
     ).catch((error: unknown) => error);
     expect(UnsupportedFunctionalityError.isInstance(error)).toBe(true);
-    expect((error as Error).message).toContain('experimental_streamTranscribe');
+    expect((error as Error).message).toContain('streamTranscription');
   });
 });

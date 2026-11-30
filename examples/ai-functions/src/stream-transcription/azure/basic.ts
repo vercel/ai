@@ -3,10 +3,7 @@ import {
   type AzureOpenAIProviderSettings,
   type AzureTranscriptionModelOptions,
 } from '@ai-sdk/azure';
-import {
-  experimental_streamTranscribe as streamTranscribe,
-  generateSpeech,
-} from 'ai';
+import { streamTranscription, generateSpeech } from 'ai';
 import { WebSocket } from 'ws';
 import { run } from '../../lib/run';
 
@@ -39,7 +36,7 @@ run(async () => {
     },
   });
 
-  const result = streamTranscribe({
+  const result = streamTranscription({
     // the model ID is the deployment name; `api: 'mai'` routes any name to MAI
     model: azure.transcription(
       process.env.AZURE_MAI_STREAMING_DEPLOYMENT ??

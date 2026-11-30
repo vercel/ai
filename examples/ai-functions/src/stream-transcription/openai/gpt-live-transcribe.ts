@@ -1,8 +1,5 @@
 import { openai } from '@ai-sdk/openai';
-import {
-  experimental_streamTranscribe as streamTranscribe,
-  generateSpeech,
-} from 'ai';
+import { streamTranscription, generateSpeech } from 'ai';
 import { run } from '../../lib/run';
 
 run(async () => {
@@ -25,7 +22,7 @@ run(async () => {
     },
   });
 
-  const result = streamTranscribe({
+  const result = streamTranscription({
     model: openai.transcription('gpt-live-transcribe'),
     audio,
     inputAudioFormat: { type: 'audio/pcm', rate: 24000 },

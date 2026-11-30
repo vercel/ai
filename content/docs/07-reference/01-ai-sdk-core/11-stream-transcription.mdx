@@ -1,22 +1,18 @@
 ---
-title: experimental_streamTranscribe
-description: API Reference for experimental_streamTranscribe.
+title: streamTranscription
+description: API Reference for streamTranscription.
 ---
 
-# `experimental_streamTranscribe()`
-
-<Note type="warning">
-  `experimental_streamTranscribe` is an experimental feature.
-</Note>
+# `streamTranscription()`
 
 Streams a transcript from live raw audio using a transcription model with
 streaming support.
 
 ```ts
-import { experimental_streamTranscribe as streamTranscribe } from 'ai';
+import { streamTranscription } from 'ai';
 import { openai } from '@ai-sdk/openai';
 
-const result = streamTranscribe({
+const result = streamTranscription({
   model: openai.transcription('gpt-realtime-whisper'),
   audio: audioStream, // ReadableStream<Uint8Array | string>
   inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
@@ -33,10 +29,7 @@ console.log(await result.text);
 
 ## Import
 
-<Snippet
-  text={`import { experimental_streamTranscribe as streamTranscribe } from "ai"`}
-  prompt={false}
-/>
+<Snippet text={`import { streamTranscription } from "ai"`} prompt={false} />
 
 ## API Signature
 
@@ -48,7 +41,7 @@ console.log(await result.text);
       name: 'model',
       type: 'TranscriptionModelV4',
       description:
-        "The transcription model to use. The model must support streaming (`doStream`). String model IDs resolve through the global provider (AI Gateway by default), which supports streaming transcription for supported models (e.g. `openai/gpt-realtime-whisper`, `xai/grok-stt`): `experimental_streamTranscribe({ model: 'openai/gpt-realtime-whisper', ... })`.",
+        "The transcription model to use. The model must support streaming (`doStream`). String model IDs resolve through the global provider (AI Gateway by default), which supports streaming transcription for supported models (e.g. `openai/gpt-realtime-whisper`, `xai/grok-stt`): `streamTranscription({ model: 'openai/gpt-realtime-whisper', ... })`.",
     },
     {
       name: 'audio',

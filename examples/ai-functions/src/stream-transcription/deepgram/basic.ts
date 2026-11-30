@@ -1,9 +1,6 @@
 import { deepgram } from '@ai-sdk/deepgram';
 import { openai } from '@ai-sdk/openai';
-import {
-  experimental_streamTranscribe as streamTranscribe,
-  generateSpeech,
-} from 'ai';
+import { streamTranscription, generateSpeech } from 'ai';
 import { setTimeout as delay } from 'node:timers/promises';
 import { run } from '../../lib/run';
 
@@ -30,7 +27,7 @@ run(async () => {
     },
   });
 
-  const result = streamTranscribe({
+  const result = streamTranscription({
     model: deepgram.transcription('nova-3'),
     audio,
     inputAudioFormat: { type: 'audio/pcm', rate: 24000 },

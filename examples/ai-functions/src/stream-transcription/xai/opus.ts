@@ -1,5 +1,5 @@
 import { createXai, type XaiProviderSettings } from '@ai-sdk/xai';
-import { experimental_streamTranscribe as streamTranscribe } from 'ai';
+import { streamTranscription } from 'ai';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocket } from 'ws';
@@ -83,7 +83,7 @@ run(async () => {
     },
   });
 
-  const result = streamTranscribe({
+  const result = streamTranscription({
     model: xai.transcription('grok-voice-transcribe-2.0'),
     audio,
     inputAudioFormat: { type: 'audio/opus', rate: 48000 },

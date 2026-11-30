@@ -1,16 +1,11 @@
-import {
-  experimental_streamTranscribe as streamTranscribe,
-  generateSpeech,
-} from 'ai';
+import { openai } from '@ai-sdk/openai';
+import { streamTranscription, generateSpeech } from 'ai';
 import { run } from '../../lib/run';
 
-// String model IDs resolve through the global provider (AI Gateway by
-// default). Gateway WebSocket auth is carried in the subprotocols, so the
-// native WebSocket works — no header-capable implementation needed.
 run(async () => {
   // generate raw PCM audio (24kHz, 16-bit, mono) to transcribe:
   const speech = await generateSpeech({
-    model: 'openai/tts-1',
+    model: openai.speech('gpt-4o-mini-tts'),
     text: 'Hello from the AI SDK! Streaming transcription is experimental.',
     outputFormat: 'pcm',
   });
@@ -27,10 +22,15 @@ run(async () => {
     },
   });
 
-  const result = streamTranscribe({
-    model: 'openai/gpt-realtime-whisper',
+  const result = streamTranscription({
+    model: openai.transcription('gpt-transcribe'),
     audio,
     inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
+    providerOptions: {
+      openai: {
+        language: 'en',
+      },
+    },
   });
 
   for await (const part of result.fullStream) {

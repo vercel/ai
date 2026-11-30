@@ -1,11 +1,11 @@
 import {
-  getErrorMessage,
-  type Experimental_TranscriptionModelV4StreamOptions as TranscriptionModelV4StreamOptions,
-  type Experimental_TranscriptionModelV4StreamPart as TranscriptionModelV4StreamPart,
-  type Experimental_TranscriptionModelV4StreamResult as TranscriptionModelV4StreamResult,
   type SharedV4ProviderMetadata,
   type SharedV4Warning,
   type TranscriptionModelV4,
+  type TranscriptionModelV4StreamOptions,
+  type TranscriptionModelV4StreamPart,
+  type TranscriptionModelV4StreamResult,
+  getErrorMessage,
 } from '@ai-sdk/provider';
 import {
   lazySchema,
