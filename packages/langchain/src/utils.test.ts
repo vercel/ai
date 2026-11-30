@@ -2167,6 +2167,212 @@ describe('processLangGraphEvent', () => {
     expect(toolEvents).toHaveLength(0);
   });
 
+  it('should emit the text delta before tool-input-start in a mixed chunk', () => {
+    const state = createMockState();
+    const chunks: unknown[] = [];
+    const controller = createMockController(chunks);
+
+    const aiChunk = new AIMessageChunk({
+      content: 'Looking up Paris.',
+      id: 'msg-1',
+      tool_call_chunks: [
+        { id: 'call-1', name: 'lookup', args: '{"city":', index: 0 },
+      ],
+    });
+
+    processLangGraphEvent(['messages', [aiChunk, {}]], state, controller);
+
+    const types = chunks.map(c => (c as { type: string }).type);
+    expect(types.indexOf('text-delta')).toBeGreaterThan(-1);
+    expect(types.indexOf('text-delta')).toBeLessThan(
+      types.indexOf('tool-input-start'),
+    );
+  });
+
+  it('should assemble fragmented tool arguments across mixed chunks', () => {
+    const state = createMockState();
+    const chunks: unknown[] = [];
+    const controller = createMockController(chunks);
+
+    const first = new AIMessageChunk({
+      content: 'Looking up ',
+      id: 'msg-1',
+      tool_call_chunks: [
+        { id: 'call-1', name: 'lookup', args: '{"city":', index: 0 },
+      ],
+    });
+    const second = new AIMessageChunk({
+      content: 'Paris.',
+      id: 'msg-1',
+      tool_call_chunks: [{ args: '"Paris"}', index: 0 }],
+    });
+
+    processLangGraphEvent(['messages', [first, {}]], state, controller);
+    processLangGraphEvent(['messages', [second, {}]], state, controller);
+    processLangGraphEvent(
+      ['values', { messages: [first.concat(second)] }],
+      state,
+      controller,
+    );
+
+    const textDeltas = chunks
+      .filter(c => (c as { type: string }).type === 'text-delta')
+      .map(c => (c as { delta: string }).delta);
+    expect(textDeltas).toEqual(['Looking up ', 'Paris.']);
+
+    expect(
+      chunks.filter(c => (c as { type: string }).type === 'tool-input-start'),
+    ).toEqual([
+      {
+        type: 'tool-input-start',
+        toolCallId: 'call-1',
+        toolName: 'lookup',
+        dynamic: true,
+      },
+    ]);
+    expect(
+      chunks.filter(c => (c as { type: string }).type === 'tool-input-delta'),
+    ).toEqual([
+      {
+        type: 'tool-input-delta',
+        toolCallId: 'call-1',
+        inputTextDelta: '{"city":',
+      },
+      {
+        type: 'tool-input-delta',
+        toolCallId: 'call-1',
+        inputTextDelta: '"Paris"}',
+      },
+    ]);
+    expect(
+      chunks.filter(
+        c => (c as { type: string }).type === 'tool-input-available',
+      ),
+    ).toEqual([
+      {
+        type: 'tool-input-available',
+        toolCallId: 'call-1',
+        toolName: 'lookup',
+        input: { city: 'Paris' },
+        dynamic: true,
+      },
+    ]);
+  });
+
+  it('should keep fragments of multiple tool indices separate in mixed chunks', () => {
+    const state = createMockState();
+    const chunks: unknown[] = [];
+    const controller = createMockController(chunks);
+
+    const first = new AIMessageChunk({
+      content: 'Checking.',
+      id: 'msg-1',
+      tool_call_chunks: [
+        { id: 'call-1', name: 'lookup', args: '{"city":', index: 0 },
+        { id: 'call-2', name: 'weather', args: '{"unit":', index: 1 },
+      ],
+    });
+    const second = new AIMessageChunk({
+      content: '',
+      id: 'msg-1',
+      tool_call_chunks: [
+        { args: '"Paris"}', index: 0 },
+        { args: '"C"}', index: 1 },
+      ],
+    });
+
+    processLangGraphEvent(['messages', [first, {}]], state, controller);
+    processLangGraphEvent(['messages', [second, {}]], state, controller);
+    processLangGraphEvent(
+      ['values', { messages: [first.concat(second)] }],
+      state,
+      controller,
+    );
+
+    const deltas = chunks.filter(
+      c => (c as { type: string }).type === 'tool-input-delta',
+    );
+    expect(deltas).toEqual([
+      {
+        type: 'tool-input-delta',
+        toolCallId: 'call-1',
+        inputTextDelta: '{"city":',
+      },
+      {
+        type: 'tool-input-delta',
+        toolCallId: 'call-2',
+        inputTextDelta: '{"unit":',
+      },
+      {
+        type: 'tool-input-delta',
+        toolCallId: 'call-1',
+        inputTextDelta: '"Paris"}',
+      },
+      {
+        type: 'tool-input-delta',
+        toolCallId: 'call-2',
+        inputTextDelta: '"C"}',
+      },
+    ]);
+    expect(
+      chunks.filter(
+        c => (c as { type: string }).type === 'tool-input-available',
+      ),
+    ).toEqual([
+      {
+        type: 'tool-input-available',
+        toolCallId: 'call-1',
+        toolName: 'lookup',
+        input: { city: 'Paris' },
+        dynamic: true,
+      },
+      {
+        type: 'tool-input-available',
+        toolCallId: 'call-2',
+        toolName: 'weather',
+        input: { unit: 'C' },
+        dynamic: true,
+      },
+    ]);
+  });
+
+  it('should keep reasoning and citations from a chunk that also has tool call chunks', () => {
+    const state = createMockState();
+    const chunks: unknown[] = [];
+    const controller = createMockController(chunks);
+
+    const aiChunk = new AIMessageChunk({
+      content: [
+        { type: 'thinking', thinking: 'Need the city.' },
+        {
+          type: 'text',
+          text: 'Looking up Paris.',
+          annotations: [{ type: 'citation', url: 'https://example.com' }],
+        },
+      ],
+      id: 'msg-1',
+      tool_call_chunks: [
+        { id: 'call-1', name: 'lookup', args: '{"city":"Paris"}', index: 0 },
+      ],
+    });
+
+    processLangGraphEvent(['messages', [aiChunk, {}]], state, controller);
+    processLangGraphEvent(
+      ['values', { messages: [aiChunk] }],
+      state,
+      controller,
+    );
+
+    const count = (type: string) =>
+      chunks.filter(c => (c as { type: string }).type === type).length;
+    expect(count('reasoning-start')).toBe(1);
+    expect(count('reasoning-delta')).toBe(1);
+    expect(count('text-delta')).toBe(1);
+    expect(count('source-url')).toBe(1);
+    expect(count('tool-input-start')).toBe(1);
+    expect(count('tool-input-available')).toBe(1);
+  });
+
   it('should emit start-step on first message with langgraph_step', () => {
     const state = createMockState();
     const chunks: unknown[] = [];
