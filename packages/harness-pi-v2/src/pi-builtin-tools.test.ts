@@ -34,7 +34,8 @@ function text(result: { content: Array<{ type: string; text?: string }> }) {
 }
 
 describe('PI_BUILTIN_TOOLS', () => {
-  test('declares Pi built-in tools with their replay policies', () => {
+  test('declares Pi built-in tools with their replay policies and canonical tools', () => {
+    expect(PI_BUILTIN_TOOLS.read.type).toBe('harness-builtin');
     expect(PI_BUILTIN_TOOLS.read.replay).toBe('safe');
     expect(PI_BUILTIN_TOOLS.write.replay).toBe('never');
     expect(PI_BUILTIN_TOOLS.edit.replay).toBe('never');
@@ -45,6 +46,23 @@ describe('PI_BUILTIN_TOOLS', () => {
     expect(PI_BUILTIN_TOOLS.read.description).toBe(
       PI_BUILTIN_TOOL_DEFINITIONS.read.description,
     );
+    expect(PI_BUILTIN_TOOLS.read.canonicalTool?.kind).toBe('readFile');
+    expect(PI_BUILTIN_TOOLS.write.canonicalTool?.kind).toBe('writeFile');
+    expect(PI_BUILTIN_TOOLS.edit.canonicalTool?.kind).toBe('editFile');
+    expect(PI_BUILTIN_TOOLS.bash.canonicalTool?.kind).toBe('shell');
+    expect(PI_BUILTIN_TOOLS.grep.canonicalTool?.kind).toBe('grep');
+    expect(PI_BUILTIN_TOOLS.find.canonicalTool?.kind).toBe('glob');
+    expect(PI_BUILTIN_TOOLS.ls.canonicalTool?.kind).toBe('listDirectory');
+    expect(
+      PI_BUILTIN_TOOLS.ls.canonicalTool?.kind === 'listDirectory'
+        ? PI_BUILTIN_TOOLS.ls.canonicalTool.getDirPath({})
+        : null,
+    ).toBe('');
+    expect(
+      PI_BUILTIN_TOOLS.ls.canonicalTool?.kind === 'listDirectory'
+        ? PI_BUILTIN_TOOLS.ls.canonicalTool.getDirPath({ path: 'src' })
+        : null,
+    ).toBe('src');
   });
 });
 

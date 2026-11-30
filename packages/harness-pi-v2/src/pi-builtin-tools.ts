@@ -1,5 +1,6 @@
 import type {
   HarnessV2BuiltinTool,
+  HarnessV2CanonicalTool,
   HarnessV2NetworkSandboxSession,
 } from '@ai-sdk/harness';
 import type { JSONSchema7, JSONValue } from '@ai-sdk/provider';
@@ -196,14 +197,21 @@ function declareBuiltinTool<INPUT>(options: {
    * Whether the tool may run again after an interrupted execution.
    */
   replay: 'safe' | 'never';
+
+  /**
+   * Canonical tool declaration for cross-harness metadata.
+   */
+  canonicalTool: HarnessV2CanonicalTool<INPUT>;
 }): HarnessV2BuiltinTool<INPUT, PiBuiltinToolOutput> {
   return {
+    type: 'harness-builtin',
     description: options.definition.description,
     inputSchema: jsonSchema<INPUT>(
       toJSONSchema({ schema: options.definition.parameters }),
     ),
     outputSchema: PI_BUILTIN_TOOL_OUTPUT_SCHEMA,
     replay: options.replay,
+    canonicalTool: options.canonicalTool,
   };
 }
 
@@ -216,30 +224,58 @@ export const PI_BUILTIN_TOOLS = {
   read: declareBuiltinTool<ReadToolInput>({
     definition: PI_BUILTIN_TOOL_DEFINITIONS.read,
     replay: 'safe',
+    canonicalTool: {
+      kind: 'readFile',
+      getFilePath: input => input.path,
+    },
   }),
   write: declareBuiltinTool<WriteToolInput>({
     definition: PI_BUILTIN_TOOL_DEFINITIONS.write,
     replay: 'never',
+    canonicalTool: {
+      kind: 'writeFile',
+      getFilePath: input => input.path,
+    },
   }),
   edit: declareBuiltinTool<EditToolInput>({
     definition: PI_BUILTIN_TOOL_DEFINITIONS.edit,
     replay: 'never',
+    canonicalTool: {
+      kind: 'editFile',
+      getFilePath: input => input.path,
+    },
   }),
   bash: declareBuiltinTool<BashToolInput>({
     definition: PI_BUILTIN_TOOL_DEFINITIONS.bash,
     replay: 'never',
+    canonicalTool: {
+      kind: 'shell',
+      getCommand: input => input.command,
+    },
   }),
   grep: declareBuiltinTool<GrepToolInput>({
     definition: PI_BUILTIN_TOOL_DEFINITIONS.grep,
     replay: 'safe',
+    canonicalTool: {
+      kind: 'grep',
+      getPattern: input => input.pattern,
+    },
   }),
   find: declareBuiltinTool<FindToolInput>({
     definition: PI_BUILTIN_TOOL_DEFINITIONS.find,
     replay: 'safe',
+    canonicalTool: {
+      kind: 'glob',
+      getPattern: input => input.pattern,
+    },
   }),
   ls: declareBuiltinTool<LsToolInput>({
     definition: PI_BUILTIN_TOOL_DEFINITIONS.ls,
     replay: 'safe',
+    canonicalTool: {
+      kind: 'listDirectory',
+      getDirPath: input => input.path ?? '',
+    },
   }),
 };
 

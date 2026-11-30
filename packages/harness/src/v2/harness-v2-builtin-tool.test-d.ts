@@ -1,7 +1,7 @@
 import {
+  type FunctionTool,
   type InferToolInput,
   type InferToolOutput,
-  type Tool,
 } from '@ai-sdk/provider-utils';
 import { expectTypeOf, test } from 'vitest';
 import { z } from 'zod/v4';
@@ -16,21 +16,30 @@ import type {
 
 const builtinTools = {
   read: {
+    type: 'harness-builtin',
     inputSchema: z.object({ path: z.string() }),
     outputSchema: z.string(),
     replay: 'safe',
+    canonicalTool: {
+      kind: 'readFile',
+      getFilePath: (input: { path: string }) => input.path,
+    },
   },
-} satisfies HarnessV2BuiltinToolSet;
+} as const satisfies HarnessV2BuiltinToolSet;
 
-test('preserves Tool input and output inference', () => {
+test('declares harness-builtin tools and translates them to FunctionTool for inference', () => {
   type BuiltinTool = HarnessV2BuiltinTool<{ path: string }, string>;
+  type Harness = HarnessV2<typeof builtinTools>;
+  type TranslatedRead = HarnessBuiltinToolsOf<Harness>['read'];
 
-  expectTypeOf<InferToolInput<BuiltinTool>>().toEqualTypeOf<{
+  expectTypeOf(builtinTools.read).toExtend<BuiltinTool>();
+  expectTypeOf<TranslatedRead>().toExtend<
+    Readonly<FunctionTool<{ path: string }, string>>
+  >();
+  expectTypeOf<InferToolInput<TranslatedRead>>().toEqualTypeOf<{
     path: string;
   }>();
-  expectTypeOf<InferToolOutput<BuiltinTool>>().toEqualTypeOf<string>();
-  expectTypeOf<BuiltinTool>().toExtend<Tool<{ path: string }, string>>();
-  expectTypeOf(builtinTools.read).toExtend<BuiltinTool>();
+  expectTypeOf<InferToolOutput<TranslatedRead>>().toEqualTypeOf<string>();
 });
 
 test('rejects boolean and function approval requirements on existing objects', () => {
@@ -61,9 +70,13 @@ test('rejects boolean and function approval requirements on existing objects', (
 test('keeps built-in tool declarations and their map readonly', () => {
   type BuiltinTool = HarnessV2BuiltinTool<{ path: string }, string>;
 
-  expectTypeOf<Pick<BuiltinTool, 'replay' | 'needsApproval'>>().toEqualTypeOf<{
+  expectTypeOf<
+    Pick<BuiltinTool, 'type' | 'replay' | 'needsApproval' | 'execute'>
+  >().toEqualTypeOf<{
+    readonly type: 'harness-builtin';
     readonly replay?: 'never' | 'safe';
     readonly needsApproval?: never;
+    readonly execute?: never;
   }>();
   expectTypeOf<HarnessV2<typeof builtinTools>['builtinTools']>().toEqualTypeOf<
     Readonly<typeof builtinTools>
@@ -75,6 +88,6 @@ test('preserves built-in tool types through the shared adapter interface', () =>
 
   expectTypeOf<Harness>().toExtend<HarnessAgentAdapter>();
   expectTypeOf<HarnessBuiltinToolsOf<Harness>['read']>().toEqualTypeOf<
-    (typeof builtinTools)['read']
+    Readonly<FunctionTool<{ path: string }, string>>
   >();
 });

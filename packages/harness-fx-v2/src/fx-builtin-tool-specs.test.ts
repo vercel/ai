@@ -78,6 +78,34 @@ describe('FX_BUILTIN_TOOL_SPECS', () => {
     expect(Object.keys(FX_BUILTIN_TOOLS)).toEqual(order);
   });
 
+  test('declares fx built-in tools as harness-builtin with canonical tools', () => {
+    for (const builtinTool of Object.values(FX_BUILTIN_TOOLS)) {
+      expect(builtinTool.type).toBe('harness-builtin');
+    }
+    expect(FX_BUILTIN_TOOLS.read_file.canonicalTool?.kind).toBe('readFile');
+    expect(FX_BUILTIN_TOOLS.glob_files.canonicalTool?.kind).toBe('glob');
+    expect(FX_BUILTIN_TOOLS.grep_files.canonicalTool?.kind).toBe('grep');
+    expect(FX_BUILTIN_TOOLS.edit_file.canonicalTool?.kind).toBe('editFile');
+    expect(FX_BUILTIN_TOOLS.write_file.canonicalTool?.kind).toBe('writeFile');
+    expect(FX_BUILTIN_TOOLS.shell.canonicalTool?.kind).toBe('shell');
+    expect(
+      FX_BUILTIN_TOOLS.shell.canonicalTool?.kind === 'shell'
+        ? FX_BUILTIN_TOOLS.shell.canonicalTool.getCommand({
+            action: 'run',
+            command: 'ls -la',
+          })
+        : null,
+    ).toBe('ls -la');
+    expect(
+      FX_BUILTIN_TOOLS.shell.canonicalTool?.kind === 'shell'
+        ? FX_BUILTIN_TOOLS.shell.canonicalTool.getCommand({
+            action: 'stop',
+            session_id: 's1',
+          })
+        : null,
+    ).toBeUndefined();
+  });
+
   test('keeps the unchanged shell sentences verbatim', () => {
     for (const sentence of KEPT_SHELL_SENTENCES) {
       expect(FX_BUILTIN_TOOL_SPECS.shell.description).toContain(sentence);

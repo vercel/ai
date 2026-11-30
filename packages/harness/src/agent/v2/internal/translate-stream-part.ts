@@ -5,7 +5,9 @@ import {
 } from '@ai-sdk/provider-utils';
 import type { FinishReason, TextStreamPart } from 'ai';
 import { HarnessEffectError } from '../../../errors/harness-effect-error';
+import type { HarnessV2BuiltinToolSet } from '../../../v2/harness-v2-builtin-tool';
 import type { HarnessV2FinishReason } from '../../../v2/harness-v2-stream-part';
+import { resolveToolMetadata } from './builtin-tools';
 import type { HarnessAgentStreamPart } from './create-stream-writer';
 
 /**
@@ -58,8 +60,13 @@ export async function translateStreamPart<TOOLS extends ToolSet>(options: {
    * The agent's tools, used to tell typed from dynamic tool calls.
    */
   tools: TOOLS;
+
+  /**
+   * The harness's built-in tools, used to resolve canonical tool metadata.
+   */
+  builtinTools?: HarnessV2BuiltinToolSet;
 }): Promise<TextStreamPart<TOOLS>[]> {
-  const { part, tools } = options;
+  const { part, tools, builtinTools } = options;
   switch (part.type) {
     case 'text-start':
     case 'text-end':
@@ -86,10 +93,20 @@ export async function translateStreamPart<TOOLS extends ToolSet>(options: {
         part.dynamic === true ||
         !Object.hasOwn(tools, part.toolName) ||
         tools[part.toolName].type === 'dynamic';
+      const toolMetadata = resolveToolMetadata({
+        toolName: part.toolName,
+        tools,
+        builtinTools,
+      });
+      const { harnessExecuted, ...rest } = part;
       return [
         withOptionalProperties({
-          part: { ...part },
-          optional: { dynamic: dynamic ? true : undefined },
+          part: { ...rest },
+          optional: {
+            dynamic: dynamic ? true : undefined,
+            providerExecuted: harnessExecuted,
+            toolMetadata,
+          },
         }) as TextStreamPart<TOOLS>,
       ];
     }
@@ -108,6 +125,12 @@ export async function translateStreamPart<TOOLS extends ToolSet>(options: {
         tools[part.toolName].type === 'dynamic' ||
         !parsed.success;
       const input = parsed.success ? parsed.value : part.input;
+      const toolMetadata = resolveToolMetadata({
+        toolName: part.toolName,
+        tools,
+        builtinTools,
+        input: parsed.success ? parsed.value : undefined,
+      });
       return [
         withOptionalProperties({
           part: {
@@ -118,8 +141,9 @@ export async function translateStreamPart<TOOLS extends ToolSet>(options: {
           },
           optional: {
             dynamic: dynamic ? true : undefined,
-            providerExecuted: part.providerExecuted,
+            providerExecuted: part.harnessExecuted,
             providerMetadata: part.providerMetadata,
+            toolMetadata,
             invalid: parsed.success ? undefined : true,
             error: parsed.success ? undefined : parsed.error,
           },

@@ -140,7 +140,7 @@ export type HarnessV2ToolInputStart = {
   /**
    * Whether the harness executes the tool itself.
    */
-  providerExecuted?: boolean;
+  harnessExecuted?: boolean;
 
   /**
    * Whether the tool is defined at runtime, e.g. an MCP tool.
@@ -225,7 +225,7 @@ export type HarnessV2ToolCall = {
   /**
    * Whether the harness executes the tool itself.
    */
-  providerExecuted?: boolean;
+  harnessExecuted?: boolean;
 
   /**
    * Whether the tool is defined at runtime, e.g. an MCP tool.
@@ -419,12 +419,7 @@ export type HarnessV2StreamPart =
   | HarnessV2ToolInputStart
   | HarnessV2ToolInputDelta
   | HarnessV2ToolInputEnd
-  | (HarnessV2ToolCall & {
-      /**
-       * Adapter-native tool name when it differs from the exposed tool name.
-       */
-      nativeName?: string;
-    })
+  | HarnessV2ToolCall
   | {
       /**
        * Reports a filesystem change made during the harness session.

@@ -170,7 +170,7 @@ describe('translateStreamPart', () => {
           toolCallId: 'call-1',
           toolName: 'Bash',
           input: '',
-          providerExecuted: true,
+          harnessExecuted: true,
         },
       }),
     ).toEqual([
@@ -237,6 +237,70 @@ describe('translateStreamPart', () => {
     expect(
       part.type === 'error' && HarnessEffectError.isInstance(part.error),
     ).toBe(true);
+  });
+
+  test('translates harnessExecuted to providerExecuted and attaches toolMetadata with canonicalTool', async () => {
+    const builtinTools = {
+      read_file: {
+        type: 'harness-builtin' as const,
+        inputSchema: z.object({ path: z.string() }),
+        metadata: { source: 'fx' },
+        canonicalTool: {
+          kind: 'readFile' as const,
+          getFilePath: (input: { path: string }) => input.path,
+        },
+      },
+    };
+    const mergedTools = {
+      ...tools,
+      read_file: tool({ inputSchema: z.object({ path: z.string() }) }),
+    };
+
+    const [start] = await translateStreamPart({
+      part: {
+        type: 'tool-input-start',
+        id: 'call-1',
+        toolName: 'read_file',
+        harnessExecuted: true,
+      },
+      tools: mergedTools,
+      builtinTools,
+    });
+    const [call] = await translateStreamPart({
+      part: {
+        type: 'tool-call',
+        toolCallId: 'call-1',
+        toolName: 'read_file',
+        input: '{"path":"src/index.ts"}',
+        harnessExecuted: true,
+      },
+      tools: mergedTools,
+      builtinTools,
+    });
+
+    expect(start).toEqual({
+      type: 'tool-input-start',
+      id: 'call-1',
+      toolName: 'read_file',
+      providerExecuted: true,
+      toolMetadata: {
+        source: 'fx',
+      },
+    });
+    expect('harnessExecuted' in start).toBe(false);
+
+    expect(call).toEqual({
+      type: 'tool-call',
+      toolCallId: 'call-1',
+      toolName: 'read_file',
+      input: { path: 'src/index.ts' },
+      providerExecuted: true,
+      toolMetadata: {
+        source: 'fx',
+        canonicalTool: { kind: 'readFile', filePath: 'src/index.ts' },
+      },
+    });
+    expect('harnessExecuted' in call).toBe(false);
   });
 
   test('returns nothing for parts the stream result handles itself', async () => {

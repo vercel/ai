@@ -57,8 +57,15 @@ const session = new DefaultHarnessAgentSession({
 const sandboxSession = { description: 'sandbox' } as SandboxSession;
 
 const builtinTools: HarnessV2BuiltinToolSet = {
-  bash: { inputSchema: z.object({ command: z.string() }) },
-  read: { inputSchema: z.object({ path: z.string() }), replay: 'safe' },
+  bash: {
+    type: 'harness-builtin',
+    inputSchema: z.object({ command: z.string() }),
+  },
+  read: {
+    type: 'harness-builtin',
+    inputSchema: z.object({ path: z.string() }),
+    replay: 'safe',
+  },
 };
 
 /**

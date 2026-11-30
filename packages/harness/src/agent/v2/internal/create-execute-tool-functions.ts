@@ -27,6 +27,7 @@ import type {
   HarnessV2ToolExecutionValue,
 } from '../../../v2/harness-v2-drive-context';
 import type { HarnessV2NetworkSandboxSession } from '../../../v2/harness-v2-network-sandbox-session';
+import { resolveToolMetadata } from './builtin-tools';
 import { isPlainJSONValue } from './utils';
 import {
   createToolApprovalRequestPart,
@@ -670,9 +671,25 @@ export function createExecuteToolFunctions(options: {
     context: HarnessAgentEffectContext;
   }): AsyncGenerator<SerializableValue> {
     const { toolCallId, toolName, toolInput, tool, context } = options;
+    const toolMetadata = resolveToolMetadata({
+      toolName,
+      tools,
+      input: toolInput,
+    });
     const toolCallFields = isDynamicToolCall({ toolName, tools, builtinTools })
-      ? { toolCallId, toolName, input: toolInput, dynamic: true as const }
-      : { toolCallId, toolName, input: toolInput };
+      ? {
+          toolCallId,
+          toolName,
+          input: toolInput,
+          dynamic: true as const,
+          ...(toolMetadata != null && { toolMetadata }),
+        }
+      : {
+          toolCallId,
+          toolName,
+          input: toolInput,
+          ...(toolMetadata != null && { toolMetadata }),
+        };
 
     try {
       /*
@@ -856,9 +873,17 @@ export function createExecuteToolFunctions(options: {
       options;
     /*
      * MCP tools are defined at runtime, so their calls are dynamic. Built-in
-     * tools are executed by the harness runtime, so their calls are
-     * provider-executed.
+     * tools are executed by the harness runtime, so their calls are reported
+     * as provider-executed on AI SDK stream parts.
      */
+    const toolMetadata = mcp
+      ? undefined
+      : resolveToolMetadata({
+          toolName,
+          tools,
+          builtinTools,
+          input,
+        });
     const toolCallFields = mcp
       ? { toolCallId, toolName, input, dynamic: true as const }
       : isDynamicToolCall({ toolName, tools, builtinTools })
@@ -868,8 +893,15 @@ export function createExecuteToolFunctions(options: {
             input,
             dynamic: true as const,
             providerExecuted: true,
+            ...(toolMetadata != null && { toolMetadata }),
           }
-        : { toolCallId, toolName, input, providerExecuted: true };
+        : {
+            toolCallId,
+            toolName,
+            input,
+            providerExecuted: true,
+            ...(toolMetadata != null && { toolMetadata }),
+          };
 
     /**
      * Emits the `tool-result` part of a value the tool produced, or its

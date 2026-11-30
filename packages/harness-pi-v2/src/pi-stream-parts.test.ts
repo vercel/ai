@@ -80,7 +80,7 @@ describe('createPiStreamPartTranslator', () => {
         type: 'tool-input-start',
         id: 'call-1',
         toolName: 'read',
-        providerExecuted: true,
+        harnessExecuted: true,
       },
       { type: 'tool-input-delta', id: 'call-1', delta: '{"path"' },
       { type: 'tool-input-end', id: 'call-1' },
@@ -89,7 +89,7 @@ describe('createPiStreamPartTranslator', () => {
         toolCallId: 'call-1',
         toolName: 'read',
         input: '{"path":"a"}',
-        providerExecuted: true,
+        harnessExecuted: true,
       },
     ]);
   });

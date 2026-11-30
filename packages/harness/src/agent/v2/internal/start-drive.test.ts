@@ -586,7 +586,9 @@ describe('startDrive', () => {
           world,
           session,
           tools: {},
-          builtinTools: { bash: { inputSchema: z.object({}) } },
+          builtinTools: {
+            bash: { type: 'harness-builtin', inputSchema: z.object({}) },
+          },
           driveIdentity: { driveId },
         }),
       ).toBe(true);

@@ -65,6 +65,10 @@ import {
 import { HarnessGenerateTextResult } from './internal/harness-generate-text-result';
 import { HarnessStreamTextResult } from './internal/harness-stream-text-result';
 import { getDriveProcess, trackRunningDrive } from './internal/drive-process';
+import {
+  toAiSdkBuiltinTools,
+  type ToAiSdkBuiltinToolSet,
+} from './internal/builtin-tools';
 import { classifyDriveError } from './internal/classify-drive-error';
 import {
   connectDurableHarnessAgentQueue,
@@ -141,7 +145,7 @@ interface HarnessAgentCallExtensions {
 type HarnessAllTools<
   THarness extends HarnessV2,
   TUserTools extends ToolSet,
-> = THarness['builtinTools'] & TUserTools;
+> = ToAiSdkBuiltinToolSet<THarness['builtinTools']> & TUserTools;
 
 /**
  * User tools of an agent, rejecting every tool that has the name of one of
@@ -472,7 +476,7 @@ export class HarnessAgent<
       this.mcpServers = structuredClone(settings.mcpServers);
     }
     this.tools = {
-      ...this.harness.builtinTools,
+      ...toAiSdkBuiltinTools({ builtinTools: this.harness.builtinTools }),
       ...settings.tools,
     } as HarnessAllTools<THarness, TUserTools>;
 
@@ -1022,6 +1026,7 @@ export class HarnessAgent<
       }),
       abortSignal,
       tools: this.tools,
+      builtinTools: this.harness.builtinTools,
       harnessId: this.harnessId,
       callId: generateId(),
       excludeInitialTurnPrompts: start.type !== 'local-drive',

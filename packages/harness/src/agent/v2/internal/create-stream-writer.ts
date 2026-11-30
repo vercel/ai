@@ -269,12 +269,7 @@ export type HarnessAgentStreamPart =
   | HarnessV2ToolInputStart
   | HarnessV2ToolInputDelta
   | HarnessV2ToolInputEnd
-  | (HarnessV2ToolCall & {
-      /**
-       * Adapter-native tool name when it differs from the exposed tool name.
-       */
-      nativeName?: string;
-    })
+  | HarnessV2ToolCall
   | HarnessAgentToolApprovalRequestPart<ToolSet>
   | HarnessAgentToolResultPart<ToolSet>
   | HarnessAgentToolErrorPart<ToolSet>

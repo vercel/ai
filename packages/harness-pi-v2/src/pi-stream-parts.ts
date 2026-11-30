@@ -21,7 +21,7 @@ export type PiStreamPartTranslator = {
  * ID or name is not known yet at `toolcall_start` gets its `tool-input-start`
  * once a later event carries them, and at the latest at `toolcall_end`, so
  * every `tool-call` part is preceded by a complete tool input stream. Tool
- * parts of built-in tools are marked `providerExecuted`, because the harness
+ * parts of built-in tools are marked `harnessExecuted`, because the harness
  * runs them rather than the host.
  */
 export function createPiStreamPartTranslator(options: {
@@ -70,7 +70,7 @@ export function createPiStreamPartTranslator(options: {
       id: start.id,
       toolName: start.toolName,
     };
-    if (isBuiltinTool(start.toolName)) part.providerExecuted = true;
+    if (isBuiltinTool(start.toolName)) part.harnessExecuted = true;
     return [part];
   }
 
@@ -175,7 +175,7 @@ export function createPiStreamPartTranslator(options: {
             input: JSON.stringify(toolCall.arguments),
           };
           if (isBuiltinTool(toolCall.name)) {
-            toolCallPart.providerExecuted = true;
+            toolCallPart.harnessExecuted = true;
           }
           return [
             ...parts,

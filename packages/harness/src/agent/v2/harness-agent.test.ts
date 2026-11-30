@@ -440,7 +440,9 @@ describe('HarnessAgent', () => {
     const agent = new HarnessAgent({
       harness: {
         ...harness,
-        builtinTools: { bash: { inputSchema: z.object({}) } },
+        builtinTools: {
+          bash: { type: 'harness-builtin', inputSchema: z.object({}) },
+        },
       },
       getSandboxSession,
     });
@@ -459,8 +461,8 @@ describe('HarnessAgent', () => {
           harness: {
             ...harness,
             builtinTools: {
-              writeFile: { inputSchema: z.object({}) },
-              readFile: { inputSchema: z.object({}) },
+              writeFile: { type: 'harness-builtin', inputSchema: z.object({}) },
+              readFile: { type: 'harness-builtin', inputSchema: z.object({}) },
             },
           } as HarnessV2,
           getSandboxSession,
@@ -1743,7 +1745,10 @@ describe('HarnessAgent turns', () => {
   test('records an approved built-in tool call that never ended as interrupted', async () => {
     const harness = createFakeHarness({
       builtinTools: {
-        Bash: { inputSchema: z.object({ command: z.string() }) },
+        Bash: {
+          type: 'harness-builtin',
+          inputSchema: z.object({ command: z.string() }),
+        },
       },
       afterModel: async ({ context }) => {
         const gate = await context.gateBuiltinTool({

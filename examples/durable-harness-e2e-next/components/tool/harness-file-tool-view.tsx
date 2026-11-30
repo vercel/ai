@@ -3,8 +3,7 @@ import ToolSpinner from './tool-spinner';
 type FileToolPart = {
   state: string;
   input?: {
-    file_path?: string;
-    path?: string;
+    filePath?: string;
   };
 };
 
@@ -15,7 +14,7 @@ export default function HarnessFileToolView({
   label: string;
   invocation: FileToolPart;
 }) {
-  const filePath = invocation.input?.file_path ?? invocation.input?.path;
+  const filePath = invocation.input?.filePath;
   if (!filePath) {
     return null;
   }

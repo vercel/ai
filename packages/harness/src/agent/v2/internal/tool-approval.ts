@@ -301,15 +301,17 @@ export function createToolApprovalToolCall(options: {
   tools: ToolSet;
 }): TypedToolCall<ToolSet> {
   const { request, tools } = options;
+  const tool = Object.hasOwn(tools, request.toolName)
+    ? tools[request.toolName]
+    : undefined;
   const toolCall = {
     type: 'tool-call' as const,
     toolCallId: request.toolCallId,
     toolName: request.toolName,
     input: request.input,
+    ...(tool?.metadata != null && { toolMetadata: { ...tool.metadata } }),
   };
-  return tools[request.toolName]?.type === 'dynamic'
-    ? { ...toolCall, dynamic: true }
-    : toolCall;
+  return tool?.type === 'dynamic' ? { ...toolCall, dynamic: true } : toolCall;
 }
 
 /**
