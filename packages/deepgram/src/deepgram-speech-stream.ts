@@ -36,6 +36,18 @@ import { resolveDeepgramWebSocketAuth } from './deepgram-websocket-auth';
  */
 export const KEEPALIVE_INTERVAL_MS = 30_000;
 
+/**
+ * Bytes of audio the stream may queue ahead of the consumer before it stops
+ * submitting more text. Text that has already been sent cannot be recalled, so
+ * a stalled consumer still retains the audio the server synthesizes for it.
+ * Retained audio is therefore bounded by this budget plus the audio of the text
+ * submitted before the queue filled. Text that is already buffered in the text
+ * stream can be submitted in full before the first audio arrives, so this bounds
+ * growth over time for an unbounded text stream rather than the audio of a
+ * large pre-buffered input. 1 MiB is roughly 21 s of 24 kHz 16-bit PCM.
+ */
+export const AUDIO_BACKPRESSURE_BUDGET_BYTES = 1024 * 1024;
+
 // The /v2/speak WebSocket emits raw (non-containerized) audio only.
 // https://developers.deepgram.com/docs/flux-tts/feature-overview
 const OUTPUT_FORMATS: Record<
@@ -170,215 +182,293 @@ export async function streamDeepgramSpeech(
   const timestamp = config._internal?.currentDate?.() ?? new Date();
   let finished = false;
   let cleanup: (closeCode?: number) => void = () => {};
+  // Resolve a paused text submission (downstream demand returned) and a pending
+  // `pull` (a chunk was enqueued so the stream can re-evaluate). Assigned in
+  // `start`; called from `cleanup`, `cancel`, `fail`, and `pull`.
+  let wakeAudioDrain: () => void = () => {};
+  let notifyEnqueued: () => void = () => {};
+  let pullDemand: () => Promise<void> = () => Promise.resolve();
 
   return {
     request: { body: url.toString() },
     response: { timestamp, modelId },
-    stream: new ReadableStream<SpeechModelV4StreamPart>({
-      start(controller) {
-        let connection: WebSocketConnection | undefined;
-        let textReader:
-          | ReadableStreamDefaultReader<SpeechModelV4StreamTextPart>
-          | undefined;
-        let keepaliveTimer: ReturnType<typeof setTimeout> | undefined;
-        let awaitingTurnEnd = false;
-        let closeSent = false;
-        let sentCharacters = 0;
-        let requestId: string | undefined;
-        let modelName: string | undefined;
+    stream: new ReadableStream<SpeechModelV4StreamPart>(
+      {
+        start(controller) {
+          let connection: WebSocketConnection | undefined;
+          let textReader:
+            | ReadableStreamDefaultReader<SpeechModelV4StreamTextPart>
+            | undefined;
+          let keepaliveTimer: ReturnType<typeof setTimeout> | undefined;
+          let awaitingTurnEnd = false;
+          let closeSent = false;
+          let sentCharacters = 0;
+          let requestId: string | undefined;
+          let modelName: string | undefined;
+          let audioDrainResolve: (() => void) | undefined;
+          let pullResolve: (() => void) | undefined;
 
-        cleanup = (closeCode?: number) => {
-          clearTimeout(keepaliveTimer);
-          void (
-            textReader != null ? textReader.cancel() : options.text.cancel()
-          ).catch(() => {});
-          connection?.close(closeCode);
-        };
-        const fail = (error: unknown) => {
+          wakeAudioDrain = () => {
+            const resolve = audioDrainResolve;
+            audioDrainResolve = undefined;
+            resolve?.();
+          };
+          notifyEnqueued = () => {
+            const resolve = pullResolve;
+            pullResolve = undefined;
+            resolve?.();
+          };
+          pullDemand = () => {
+            const promise = new Promise<void>(resolve => {
+              pullResolve = resolve;
+            });
+            // The consumer wants more data: let a paused text submission resume.
+            wakeAudioDrain();
+            return promise;
+          };
+
+          // Enqueue a part and let the stream re-evaluate its demand. `pull`
+          // returns a promise resolved here, so a push source never busy-loops
+          // while the queue is below its high-water mark.
+          const enqueue = (part: SpeechModelV4StreamPart) => {
+            controller.enqueue(part);
+            notifyEnqueued();
+          };
+
+          // Downstream backpressure: block text submission while the queued
+          // audio has reached the budget, until a `pull` reports room again. A
+          // no-op while the stream is finished or errored (`desiredSize` is
+          // `null`), so this never hangs once the turn is over.
+          const waitForAudioDrain = (): Promise<void> => {
+            const desiredSize = controller.desiredSize;
+            if (finished || desiredSize == null || desiredSize > 0) {
+              return Promise.resolve();
+            }
+            return new Promise<void>(resolve => {
+              audioDrainResolve = resolve;
+            });
+          };
+
+          cleanup = (closeCode?: number) => {
+            clearTimeout(keepaliveTimer);
+            // Wake a paused submission and a pending `pull` so neither hangs.
+            wakeAudioDrain();
+            notifyEnqueued();
+            void (
+              textReader != null ? textReader.cancel() : options.text.cancel()
+            ).catch(() => {});
+            connection?.close(closeCode);
+          };
+          const fail = (error: unknown) => {
+            if (finished) return;
+            finished = true;
+            cleanup();
+            controller.error(error);
+          };
+
+          // The server closes a session after 60 s without a client message.
+          // Native WebSockets cannot send pings, so an empty `Configure` (which
+          // changes nothing) resets the timer while the text producer is idle.
+          // The idle clock starts when the socket opens (the first text part can
+          // be slow too) and restarts on every send. It keeps running while the
+          // server synthesizes the rest of the turn after the end of the input,
+          // and stops once `Close` is sent.
+          const scheduleKeepalive = (socket: WebSocketLike) => {
+            clearTimeout(keepaliveTimer);
+            if (finished || closeSent) return;
+            keepaliveTimer = setTimeout(() => {
+              if (finished || closeSent) return;
+              try {
+                send(socket, { type: 'Configure' });
+              } catch (error) {
+                fail(error);
+              }
+            }, KEEPALIVE_INTERVAL_MS);
+          };
+          const send = (
+            socket: WebSocketLike,
+            message: Record<string, unknown>,
+          ) => {
+            socket.send(JSON.stringify(message));
+            scheduleKeepalive(socket);
+          };
+
+          // The server reports the session totals and closes.
+          const sendClose = (socket: WebSocketLike) => {
+            closeSent = true;
+            send(socket, { type: 'Close' });
+          };
+
+          const sendText = async (socket: WebSocketLike) => {
+            const reader = options.text.getReader();
+            textReader = reader;
+            try {
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done || finished) break;
+                const partVoice = value.voice?.trim();
+                if (partVoice != null && partVoice !== streamVoice) {
+                  throw new InvalidArgumentError({
+                    argument: 'text',
+                    message: `Deepgram streaming speech uses a single voice per stream ("${streamVoice}"); a text part requested "${partVoice}".`,
+                  });
+                }
+                if (value.text.length === 0) continue;
+                // Downstream backpressure: wait for the consumer to drain queued
+                // audio before submitting more text. Otherwise a slow consumer
+                // would let the server synthesize the whole unbounded text
+                // stream into memory.
+                await waitForAudioDrain();
+                if (finished) break;
+                // The server concatenates `Speak` text verbatim, so parts can
+                // split anywhere without client-side buffering.
+                send(socket, { type: 'Speak', text: value.text });
+                sentCharacters += Array.from(value.text).length;
+                await waitForWebSocketBufferDrain(socket, {
+                  abortSignal: options.abortSignal,
+                });
+              }
+            } finally {
+              reader.releaseLock();
+              if (textReader === reader) {
+                textReader = undefined;
+              }
+            }
+            if (!finished) {
+              if (sentCharacters > 0) {
+                // `Flush` ends the turn. `Close` waits until the server reports
+                // the turn complete (`SpeechMetadata`): the inactivity timer
+                // keeps running while the remaining audio is synthesized, and
+                // a long final part can take more than 60 s.
+                awaitingTurnEnd = true;
+                send(socket, { type: 'Flush' });
+              } else {
+                sendClose(socket);
+              }
+            }
+          };
+
+          connection = connectToWebSocket({
+            url,
+            headers,
+            protocols,
+            webSocket: config.webSocket,
+            abortSignal: options.abortSignal,
+            onAbort: fail,
+            onProcessingError: fail,
+            onOpen(socket) {
+              enqueue({ type: 'stream-start', warnings });
+              scheduleKeepalive(socket);
+              void sendText(socket).catch(fail);
+            },
+            onMessageBinary(bytes) {
+              if (finished || bytes.byteLength === 0) return;
+              enqueue({ type: 'audio', audio: bytes, audioFormat });
+            },
+            async onMessageText(text) {
+              if (finished) return;
+              const parsed = await safeParseJSON({
+                text,
+                schema: speechStreamEventSchema,
+              });
+              if (!parsed.success) throw parsed.error;
+              if (finished) return;
+              if (options.includeRawChunks) {
+                enqueue({ type: 'raw', rawValue: parsed.rawValue });
+              }
+              const event = parsed.value;
+              if (event.type === 'Error') {
+                fail(
+                  new Error(
+                    `Deepgram speech stream error: ${event.description ?? event.code ?? 'unknown error'}`,
+                  ),
+                );
+              } else if (event.type === 'Connected') {
+                requestId = event.request_id ?? undefined;
+                modelName = event.model_name ?? undefined;
+                enqueue({
+                  type: 'response-metadata',
+                  timestamp,
+                  modelId,
+                  body: parsed.rawValue,
+                });
+              } else if (event.type === 'SpeechMetadata') {
+                // All of the turn's audio has been delivered.
+                const socket = connection?.socket;
+                if (awaitingTurnEnd && socket != null) {
+                  awaitingTurnEnd = false;
+                  sendClose(socket);
+                }
+              } else if (event.type === 'SessionMetadata') {
+                // Sent once, after all audio and just before the server closes.
+                finished = true;
+                const charCount = event.total_billable_character_count;
+                enqueue({
+                  type: 'finish',
+                  usage: {
+                    inputCharacters: charCount ?? sentCharacters,
+                    raw: {
+                      ...(event.total_audio_duration_ms != null && {
+                        total_audio_duration_ms: event.total_audio_duration_ms,
+                      }),
+                      ...(event.total_input_character_count != null && {
+                        total_input_character_count:
+                          event.total_input_character_count,
+                      }),
+                      ...(charCount != null && {
+                        total_billable_character_count: charCount,
+                      }),
+                    },
+                  },
+                  providerMetadata: {
+                    deepgram: {
+                      ...(modelName != null && { modelName }),
+                      ...(charCount != null && { charCount }),
+                      ...(requestId != null && { requestId }),
+                    },
+                  },
+                });
+                controller.close();
+                cleanup(1000);
+              }
+            },
+            onSocketError: () =>
+              fail(new Error('Deepgram speech stream WebSocket error.')),
+            onClose({ code, reason }) {
+              if (finished) return;
+              fail(
+                new Error(
+                  `Deepgram speech stream closed before completion${code != null ? ` (${code})` : ''}${reason ? `: ${reason}` : '.'}`,
+                ),
+              );
+            },
+          });
+        },
+        // The consumer wants more data: wake a paused text submission, then stay
+        // pending until the next enqueue so this push source does not busy-loop
+        // while the queue is below its high-water mark.
+        pull() {
+          return pullDemand();
+        },
+        cancel() {
           if (finished) return;
           finished = true;
           cleanup();
-          controller.error(error);
-        };
-
-        // The server closes a session after 60 s without a client message.
-        // Native WebSockets cannot send pings, so an empty `Configure` (which
-        // changes nothing) resets the timer while the text producer is idle.
-        // The idle clock starts when the socket opens (the first text part can
-        // be slow too) and restarts on every send. It keeps running while the
-        // server synthesizes the rest of the turn after the end of the input,
-        // and stops once `Close` is sent.
-        const scheduleKeepalive = (socket: WebSocketLike) => {
-          clearTimeout(keepaliveTimer);
-          if (finished || closeSent) return;
-          keepaliveTimer = setTimeout(() => {
-            if (finished || closeSent) return;
-            try {
-              send(socket, { type: 'Configure' });
-            } catch (error) {
-              fail(error);
-            }
-          }, KEEPALIVE_INTERVAL_MS);
-        };
-        const send = (
-          socket: WebSocketLike,
-          message: Record<string, unknown>,
-        ) => {
-          socket.send(JSON.stringify(message));
-          scheduleKeepalive(socket);
-        };
-
-        // The server reports the session totals and closes.
-        const sendClose = (socket: WebSocketLike) => {
-          closeSent = true;
-          send(socket, { type: 'Close' });
-        };
-
-        const sendText = async (socket: WebSocketLike) => {
-          const reader = options.text.getReader();
-          textReader = reader;
-          try {
-            while (true) {
-              const { done, value } = await reader.read();
-              if (done || finished) break;
-              const partVoice = value.voice?.trim();
-              if (partVoice != null && partVoice !== streamVoice) {
-                throw new InvalidArgumentError({
-                  argument: 'text',
-                  message: `Deepgram streaming speech uses a single voice per stream ("${streamVoice}"); a text part requested "${partVoice}".`,
-                });
-              }
-              if (value.text.length === 0) continue;
-              // The server concatenates `Speak` text verbatim, so parts can
-              // split anywhere without client-side buffering.
-              send(socket, { type: 'Speak', text: value.text });
-              sentCharacters += Array.from(value.text).length;
-              await waitForWebSocketBufferDrain(socket, {
-                abortSignal: options.abortSignal,
-              });
-            }
-          } finally {
-            reader.releaseLock();
-            if (textReader === reader) {
-              textReader = undefined;
-            }
-          }
-          if (!finished) {
-            if (sentCharacters > 0) {
-              // `Flush` ends the turn. `Close` waits until the server reports
-              // the turn complete (`SpeechMetadata`): the inactivity timer
-              // keeps running while the remaining audio is synthesized, and
-              // a long final part can take more than 60 s.
-              awaitingTurnEnd = true;
-              send(socket, { type: 'Flush' });
-            } else {
-              sendClose(socket);
-            }
-          }
-        };
-
-        connection = connectToWebSocket({
-          url,
-          headers,
-          protocols,
-          webSocket: config.webSocket,
-          abortSignal: options.abortSignal,
-          onAbort: fail,
-          onProcessingError: fail,
-          onOpen(socket) {
-            controller.enqueue({ type: 'stream-start', warnings });
-            scheduleKeepalive(socket);
-            void sendText(socket).catch(fail);
-          },
-          onMessageBinary(bytes) {
-            if (finished || bytes.byteLength === 0) return;
-            controller.enqueue({ type: 'audio', audio: bytes, audioFormat });
-          },
-          async onMessageText(text) {
-            if (finished) return;
-            const parsed = await safeParseJSON({
-              text,
-              schema: speechStreamEventSchema,
-            });
-            if (!parsed.success) throw parsed.error;
-            if (finished) return;
-            if (options.includeRawChunks) {
-              controller.enqueue({ type: 'raw', rawValue: parsed.rawValue });
-            }
-            const event = parsed.value;
-            if (event.type === 'Error') {
-              fail(
-                new Error(
-                  `Deepgram speech stream error: ${event.description ?? event.code ?? 'unknown error'}`,
-                ),
-              );
-            } else if (event.type === 'Connected') {
-              requestId = event.request_id ?? undefined;
-              modelName = event.model_name ?? undefined;
-              controller.enqueue({
-                type: 'response-metadata',
-                timestamp,
-                modelId,
-                body: parsed.rawValue,
-              });
-            } else if (event.type === 'SpeechMetadata') {
-              // All of the turn's audio has been delivered.
-              const socket = connection?.socket;
-              if (awaitingTurnEnd && socket != null) {
-                awaitingTurnEnd = false;
-                sendClose(socket);
-              }
-            } else if (event.type === 'SessionMetadata') {
-              // Sent once, after all audio and just before the server closes.
-              finished = true;
-              const charCount = event.total_billable_character_count;
-              controller.enqueue({
-                type: 'finish',
-                usage: {
-                  inputCharacters: charCount ?? sentCharacters,
-                  raw: {
-                    ...(event.total_audio_duration_ms != null && {
-                      total_audio_duration_ms: event.total_audio_duration_ms,
-                    }),
-                    ...(event.total_input_character_count != null && {
-                      total_input_character_count:
-                        event.total_input_character_count,
-                    }),
-                    ...(charCount != null && {
-                      total_billable_character_count: charCount,
-                    }),
-                  },
-                },
-                providerMetadata: {
-                  deepgram: {
-                    ...(modelName != null && { modelName }),
-                    ...(charCount != null && { charCount }),
-                    ...(requestId != null && { requestId }),
-                  },
-                },
-              });
-              controller.close();
-              cleanup(1000);
-            }
-          },
-          onSocketError: () =>
-            fail(new Error('Deepgram speech stream WebSocket error.')),
-          onClose({ code, reason }) {
-            if (finished) return;
-            fail(
-              new Error(
-                `Deepgram speech stream closed before completion${code != null ? ` (${code})` : ''}${reason ? `: ${reason}` : '.'}`,
-              ),
-            );
-          },
-        });
+        },
       },
-      cancel() {
-        if (finished) return;
-        finished = true;
-        cleanup();
+      {
+        // Count queued audio bytes against the budget so `controller.desiredSize`
+        // reports the room left for `waitForAudioDrain`.
+        highWaterMark: AUDIO_BACKPRESSURE_BUDGET_BYTES,
+        size(part) {
+          return part.type === 'audio'
+            ? typeof part.audio === 'string'
+              ? part.audio.length
+              : part.audio.byteLength
+            : 0;
+        },
       },
-    }),
+    ),
   };
 }
 
