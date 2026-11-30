@@ -1274,9 +1274,59 @@ describe('Deepgram Aura speech streaming', () => {
         .doStream({ text: new ReadableStream({ cancel }), voice: 'thalia' })
         .catch(error => error);
       expect(UnsupportedFunctionalityError.isInstance(error)).toBe(true);
-      expect(error.message).toContain('requires a Flux TTS or Aura model');
+      expect(error.message).toContain('requires a Flux TTS or Aura voice');
       expect(cancel).toHaveBeenCalled();
       expect(MockWebSocket.instances).toHaveLength(0);
+    },
+  );
+
+  // The rule applies to the dialed ID, so a full ID and the same ID composed
+  // from a family, voice and language are treated alike.
+  it.each([
+    ['upper case', 'AURA-2-THALIA-EN', {}, 'AURA-2-THALIA-EN'],
+    ['an upper-case language', 'aura-2-thalia-EN', {}, 'aura-2-thalia-EN'],
+    [
+      'an upper-case composed voice',
+      'aura-2',
+      { voice: 'Thalia' },
+      'aura-2-Thalia-en',
+    ],
+    ['a three-letter language', 'aura-2-thalia-eng', {}, 'aura-2-thalia-eng'],
+    ['a regional suffix', 'aura-2-thalia-en-us', {}, 'aura-2-thalia-en-us'],
+    [
+      'a composed regional language',
+      'aura-2',
+      { voice: 'thalia', language: 'en-US' },
+      'aura-2-thalia-en-US',
+    ],
+    ['trailing text', 'aura-2-thalia-en?x=1', {}, 'aura-2-thalia-en?x=1'],
+    ['leading text', 'x-aura-2-thalia-en', {}, 'x-aura-2-thalia-en'],
+  ])(
+    'rejects an ID with %s before connecting',
+    async (_label, modelId, callOptions, dialed) => {
+      const error = await model(modelId)
+        .doStream({ text: text('Hello'), ...callOptions })
+        .catch(error => error);
+      expect(UnsupportedFunctionalityError.isInstance(error)).toBe(true);
+      expect(error.message).toContain(`"${dialed}" is not one`);
+      expect(MockWebSocket.instances).toHaveLength(0);
+    },
+  );
+
+  it.each([
+    ['aura-2', { voice: 'thalia', language: 'es' }, 'aura-2-thalia-es'],
+    ['aura', { voice: 'asteria' }, 'aura-asteria-en'],
+  ])(
+    'streams %s composed with %j as %s',
+    async (modelId, callOptions, dialed) => {
+      const result = await model(modelId).doStream({
+        text: text('Hello'),
+        ...callOptions,
+      });
+      expect(
+        new URL(MockWebSocket.instances[0].url).searchParams.get('model'),
+      ).toBe(dialed);
+      await result.stream.cancel();
     },
   );
 
@@ -1313,15 +1363,14 @@ describe('Deepgram Aura speech streaming', () => {
   });
 
   it.each([
-    ['an unknown type', { type: 'Mystery' }, '"Mystery"'],
+    ['an unknown type', { type: 'Mystery' }],
     [
       'a Flux-only message',
       { ...sessionMetadata, total_billable_character_count: 99 },
-      '"SessionMetadata"',
     ],
   ])(
-    'reports %s as a non-fatal error part and keeps streaming',
-    async (_label, message, typeLiteral) => {
+    'ignores %s, as on Flux, and finishes normally',
+    async (_label, message) => {
       const result = await model('aura-2').doStream({
         text: text('Hello.'),
         voice: 'thalia',
@@ -1337,13 +1386,10 @@ describe('Deepgram Aura speech streaming', () => {
       await flush();
       socket.serverClose(1000);
       const values = await parts;
-      const errors = values.filter(part => part.type === 'error');
-      expect(errors).toHaveLength(1);
-      expect((errors[0] as { error: Error }).error.message).toBe(
-        `Deepgram speech stream sent an unexpected message type: ${typeLiteral}`,
-      );
+      expect(values.filter(part => part.type === 'error')).toEqual([]);
       expect(values.filter(part => part.type === 'audio')).toHaveLength(1);
-      // The finish comes from the close after `Close`, with the SDK's count.
+      // The finish comes from the close after `Close`, with the SDK's count,
+      // not from a Flux-only message.
       expect(values.at(-1)).toEqual({
         type: 'finish',
         usage: { inputCharacters: 6 },

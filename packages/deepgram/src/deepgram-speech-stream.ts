@@ -80,18 +80,10 @@ const AURA_OUTPUT_FORMATS: typeof OUTPUT_FORMATS = {
 };
 
 // The model list of Deepgram's `/v1/speak` socket: Aura-1 `aura-<voice>-en`
-// and Aura-2 `aura-2-<voice>-<language>`. The family IDs `aura` and `aura-2`
-// compose to those from the voice and language.
+// and Aura-2 `aura-2-<voice>-<language>`, lower case. Checked against the ID
+// that is dialed, so the family IDs are checked after composition.
 // https://developers.deepgram.com/reference/text-to-speech/speak-streaming
 const AURA_VOICE_MODEL_ID = /^aura-(?:2-)?[a-z]+-[a-z]{2}$/;
-
-function isAuraStreamingModelId(modelId: string): boolean {
-  return (
-    modelId === 'aura' ||
-    modelId === 'aura-2' ||
-    AURA_VOICE_MODEL_ID.test(modelId)
-  );
-}
 
 /**
  * Streams speech for streamed text input, choosing the WebSocket by model.
@@ -113,12 +105,6 @@ export async function streamDeepgramSpeech(
   options: SpeechModelV4StreamOptions,
 ): Promise<SpeechModelV4StreamResult> {
   const flux = isDeepgramFluxSpeechModelId(modelId);
-  if (!flux && !isAuraStreamingModelId(modelId)) {
-    throw new UnsupportedFunctionalityError({
-      functionality: `streaming speech with ${modelId}`,
-      message: `Deepgram streaming speech requires a Flux TTS or Aura model (e.g. 'flux' or 'aura-2'); "${modelId}" is not one. Use generateSpeech instead.`,
-    });
-  }
 
   const deepgramOptions = await parseProviderOptions({
     provider: 'deepgram',
@@ -140,6 +126,12 @@ export async function streamDeepgramSpeech(
     language: options.language,
     warnings,
   });
+  if (!flux && !AURA_VOICE_MODEL_ID.test(upstreamModelId)) {
+    throw new UnsupportedFunctionalityError({
+      functionality: `streaming speech with ${modelId}`,
+      message: `Deepgram streaming speech requires a Flux TTS or Aura voice (e.g. 'flux' or 'aura-2' with a voice); "${upstreamModelId}" is not one. Use generateSpeech instead.`,
+    });
+  }
   for (const warning of [
     getIgnoredVoiceWarning({ modelId, upstreamModelId, voice: options.voice }),
     getIgnoredLanguageWarning({
@@ -485,15 +477,9 @@ export async function streamDeepgramSpeech(
                       `Deepgram speech stream error: ${event.description ?? event.code ?? 'unknown error'}`,
                     ),
                   );
-                } else if (event.type !== 'Cleared') {
-                  // A type the spec does not list is reported, not dropped.
-                  enqueue({
-                    type: 'error',
-                    error: new Error(
-                      `Deepgram speech stream sent an unexpected message type: ${JSON.stringify(event.type.slice(0, 64))}`,
-                    ),
-                  });
                 }
+                // Other types (`Cleared`, or one the spec does not list) are
+                // ignored, as on Flux; `includeRawChunks` still shows them.
                 return;
               }
               if (event.type === 'Error') {
