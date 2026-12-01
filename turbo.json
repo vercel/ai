@@ -94,6 +94,7 @@
     },
     "type-check": {
       "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tools/ci-cache-bust-tc.txt"],
       "tags": ["ci"]
     },
     // Runs on whatever Node.js you have. CI runs the `test:node*` tasks instead.
