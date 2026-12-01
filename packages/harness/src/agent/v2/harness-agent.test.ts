@@ -442,19 +442,143 @@ describe('HarnessAgent', () => {
     );
   });
 
-  test.each(['bootstrapHash', 'onBootstrap', 'onSession'])(
-    'rejects the unsupported sandbox setting %s',
-    key => {
-      expect(
-        () =>
-          new HarnessAgent({
-            harness,
-            getSandboxSession,
-            sandboxConfig: { workDir: 'project', [key]: undefined },
-          }),
-      ).toThrow(`setting \`sandboxConfig.${key}\` is not supported`);
-    },
-  );
+  test('requires sandboxConfig.onBootstrap and sandboxConfig.bootstrapHash together', () => {
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          getSandboxSession,
+          sandboxConfig: { bootstrapHash: 'v1' },
+        }),
+    ).toThrow(
+      '`sandboxConfig.onBootstrap` and `sandboxConfig.bootstrapHash` must be provided together',
+    );
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          getSandboxSession,
+          sandboxConfig: { onBootstrap: async () => {} },
+        }),
+    ).toThrow(
+      '`sandboxConfig.onBootstrap` and `sandboxConfig.bootstrapHash` must be provided together',
+    );
+  });
+
+  test('runs onBootstrap (marker-guarded) and onSession lazily with scoped sandbox sessions, and supports getSandboxTemplate', async () => {
+    const files = new Map<string, string>();
+    const run = vi.fn(async ({ command }: { command: string }) => {
+      if (command.includes('$HOME')) {
+        return { exitCode: 0, stdout: '/home/u', stderr: '' };
+      }
+      if (command === 'pwd') {
+        return { exitCode: 0, stdout: '/workspace\n', stderr: '' };
+      }
+      return { exitCode: 0, stdout: '', stderr: '' };
+    });
+    const writeTextFile = vi.fn(
+      async ({ path, content }: { path: string; content: string }) => {
+        files.set(path, content);
+      },
+    );
+    const readTextFile = vi.fn(async ({ path }: { path: string }) => {
+      return files.get(path) ?? null;
+    });
+    const mockSandbox: SandboxSession = {
+      description: 'mock sandbox',
+      readFile: async () => null,
+      readBinaryFile: async () => null,
+      readTextFile,
+      writeFile: async () => {},
+      writeBinaryFile: async () => {},
+      writeTextFile,
+      stat: async () => null,
+      listDirectory: async () => null,
+      deleteFile: async () => false,
+      spawn: async () => ({
+        stdout: new ReadableStream<Uint8Array>(),
+        stderr: new ReadableStream<Uint8Array>(),
+        stdin: new WritableStream<Uint8Array>(),
+        wait: async () => ({ exitCode: 0 }),
+        kill: async () => {},
+      }),
+      run,
+    };
+
+    const callOrder: string[] = [];
+    const onBootstrap = vi.fn(async ({ session: scoped, workDir }) => {
+      callOrder.push(`bootstrap:${workDir}`);
+      await scoped.writeTextFile({ path: 'BOOT.txt', content: 'booted' });
+    });
+    const onSession = vi.fn(async ({ session: scoped, sessionWorkDir }) => {
+      callOrder.push(`session:${sessionWorkDir}`);
+      await scoped.writeTextFile({ path: 'SESSION.txt', content: 'ready' });
+    });
+
+    const sandboxHarness = createFakeHarness({
+      beforeModel: async ({ context }) => {
+        await context.sandbox();
+      },
+    });
+    const agent = new HarnessAgent({
+      harness: sandboxHarness,
+      getSandboxSession: async () => mockSandbox,
+      sandboxConfig: {
+        workDir: 'project',
+        bootstrapHash: 'v1',
+        onBootstrap,
+        onSession,
+      },
+    });
+
+    const template = await agent.getSandboxTemplate();
+    expect(template).toBeDefined();
+    expect(template!.identity).toEqual(expect.any(String));
+
+    // Pre-bootstrapping via template.prepare writes the marker so runtime drive skips onBootstrap.
+    await template!.prepare({ session: mockSandbox });
+    expect(onBootstrap).toHaveBeenCalledTimes(1);
+    expect(writeTextFile).toHaveBeenCalledWith({
+      path: '/workspace/project/BOOT.txt',
+      content: 'booted',
+    });
+
+    const session = await agent.createSession({ sandboxId: 'sb-1' });
+    await agent.generate({ prompt: 'first turn', session });
+
+    expect(onBootstrap).toHaveBeenCalledTimes(1);
+    expect(onSession).toHaveBeenCalledTimes(1);
+    expect(writeTextFile).toHaveBeenCalledWith({
+      path: '/workspace/project/SESSION.txt',
+      content: 'ready',
+    });
+    expect(callOrder).toEqual([
+      'bootstrap:/workspace/project',
+      'session:/workspace/project',
+    ]);
+  });
+
+  test('does not run onBootstrap or onSession on pure-text turns that never touch the sandbox', async () => {
+    const onBootstrap = vi.fn(async () => {});
+    const onSession = vi.fn(async () => {});
+    const getSandbox = vi.fn(getSandboxSession);
+    const agent = new HarnessAgent({
+      harness: createFakeHarness(),
+      getSandboxSession: getSandbox,
+      sandboxConfig: {
+        bootstrapHash: 'v1',
+        onBootstrap,
+        onSession,
+      },
+    });
+    const session = await agent.createSession({ sandboxId: 'sb-1' });
+
+    await agent.generate({ prompt: 'hello', session });
+
+    expect(getSandbox).not.toHaveBeenCalled();
+    expect(onBootstrap).not.toHaveBeenCalled();
+    expect(onSession).not.toHaveBeenCalled();
+  });
 
   test.each([
     ['', 'must not be empty'],

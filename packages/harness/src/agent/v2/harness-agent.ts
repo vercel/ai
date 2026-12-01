@@ -34,6 +34,7 @@ import {
 import { createEffectFunction } from './internal/create-effect-function';
 import { createExecuteToolFunctions } from './internal/create-execute-tool-functions';
 import { createScopedSandboxSession } from './internal/create-scoped-sandbox-session';
+import { runSandboxOnBootstrap } from './internal/sandbox-lifecycle';
 import {
   createFinishFunctions,
   type HarnessAgentFinishTurnFunction,
@@ -99,10 +100,12 @@ import {
   type ToolApprovalPolicy,
   type ToolApprovalResponseInput,
 } from './internal/tool-approval';
+import { createHarnessSandboxTemplate } from '../create-harness-sandbox-template';
 import type {
   HarnessAgentSandboxConfig,
   HarnessAgentSettings,
 } from '../harness-agent-settings';
+import type { HarnessSandboxTemplate } from '../harness-agent-types';
 import { HarnessCapabilityUnsupportedError } from '../../errors/harness-capability-unsupported-error';
 import type { HarnessV2 } from '../../v2/harness-v2';
 import type { HarnessV2NetworkSandboxSession } from '../../v2/harness-v2-network-sandbox-session';
@@ -363,12 +366,11 @@ export class HarnessAgent<
   private turnSettings: Promise<HarnessV2TurnSettings> | undefined;
 
   /**
-   * Supported sandbox settings. `workDir` is normalized and relative to the
-   * sandbox's default working directory; when omitted, each session uses its
-   * own `<harnessId>-<sessionId>` directory. `trustPolicy` is normalized with
-   * all flags defaulting to `false`.
+   * Normalized sandbox configuration (`workDir`, `bootstrapHash`,
+   * `onBootstrap`, `onSession`, and `trustPolicy` with all flags defaulting to
+   * `false`).
    */
-  private readonly sandboxConfig: Pick<HarnessAgentSandboxConfig, 'workDir'> & {
+  private readonly sandboxConfig: HarnessAgentSandboxConfig & {
     readonly trustPolicy: HarnessV2TrustPolicy;
   };
 
@@ -453,16 +455,63 @@ export class HarnessAgent<
 
     const sandboxConfig = settings.sandboxConfig ?? {};
     const unsupportedSandboxSetting = Reflect.ownKeys(sandboxConfig).find(
-      key => key !== 'workDir' && key !== 'trustPolicy',
+      key =>
+        key !== 'workDir' &&
+        key !== 'trustPolicy' &&
+        key !== 'bootstrapHash' &&
+        key !== 'onBootstrap' &&
+        key !== 'onSession',
     );
     if (unsupportedSandboxSetting !== undefined) {
       throw new Error(
         `HarnessAgent: setting \`sandboxConfig.${String(unsupportedSandboxSetting)}\` is not supported.`,
       );
     }
+    if (
+      (sandboxConfig.onBootstrap == null) !==
+      (sandboxConfig.bootstrapHash == null)
+    ) {
+      throw new Error(
+        'HarnessAgent: `sandboxConfig.onBootstrap` and `sandboxConfig.bootstrapHash` must be provided together.',
+      );
+    }
+    if (
+      sandboxConfig.bootstrapHash !== undefined &&
+      (typeof sandboxConfig.bootstrapHash !== 'string' ||
+        sandboxConfig.bootstrapHash.trim() === '')
+    ) {
+      throw new Error(
+        'HarnessAgent: `sandboxConfig.bootstrapHash` must be a non-empty string.',
+      );
+    }
+    if (
+      sandboxConfig.onBootstrap !== undefined &&
+      typeof sandboxConfig.onBootstrap !== 'function'
+    ) {
+      throw new Error(
+        'HarnessAgent: `sandboxConfig.onBootstrap` must be a function.',
+      );
+    }
+    if (
+      sandboxConfig.onSession !== undefined &&
+      typeof sandboxConfig.onSession !== 'function'
+    ) {
+      throw new Error(
+        'HarnessAgent: `sandboxConfig.onSession` must be a function.',
+      );
+    }
     this.sandboxConfig = {
       ...(sandboxConfig.workDir != null && {
         workDir: normalizeWorkDir({ workDir: sandboxConfig.workDir }),
+      }),
+      ...(sandboxConfig.bootstrapHash !== undefined && {
+        bootstrapHash: sandboxConfig.bootstrapHash,
+      }),
+      ...(sandboxConfig.onBootstrap !== undefined && {
+        onBootstrap: sandboxConfig.onBootstrap,
+      }),
+      ...(sandboxConfig.onSession !== undefined && {
+        onSession: sandboxConfig.onSession,
       }),
       trustPolicy: normalizeTrustPolicy({
         trustPolicy: sandboxConfig.trustPolicy,
@@ -584,6 +633,30 @@ export class HarnessAgent<
    */
   isDurable(): boolean {
     return this.durable;
+  }
+
+  /**
+   * Returns a sandbox template describing how to pre-bootstrap a sandbox for
+   * this agent's harness and `sandboxConfig.onBootstrap`, or `undefined` if
+   * neither the harness nor `sandboxConfig` requires bootstrap preparation.
+   */
+  getSandboxTemplate(): Promise<HarnessSandboxTemplate | undefined> {
+    const { onSession: _onSession, onBootstrap, ...rest } = this.sandboxConfig;
+    return createHarnessSandboxTemplate({
+      harnesses: [this.harness],
+      sandboxConfig: {
+        ...rest,
+        ...(onBootstrap != null && {
+          onBootstrap: async ({ session, workDir, abortSignal }) => {
+            await onBootstrap({
+              session: createScopedSandboxSession({ session, workDir }),
+              workDir,
+              abortSignal,
+            });
+          },
+        }),
+      },
+    });
   }
 
   /**
@@ -1596,6 +1669,9 @@ export class HarnessAgent<
         userTools: this.userTools,
         toolApproval: this.toolApproval,
         workDir: this.sandboxConfig.workDir,
+        bootstrapHash: this.sandboxConfig.bootstrapHash,
+        onBootstrap: this.sandboxConfig.onBootstrap,
+        onSession: this.sandboxConfig.onSession,
         trustPolicy: this.sandboxConfig.trustPolicy,
       });
       if (pass.outcome === 'ran') ran = true;
@@ -1798,6 +1874,21 @@ async function runDrivePass(options: {
   workDir?: string;
 
   /**
+   * Caller-controlled identity for `sandboxConfig.onBootstrap`, if configured.
+   */
+  bootstrapHash?: string;
+
+  /**
+   * Caller-supplied `sandboxConfig.onBootstrap` callback, if configured.
+   */
+  onBootstrap?: HarnessAgentSandboxConfig['onBootstrap'];
+
+  /**
+   * Caller-supplied `sandboxConfig.onSession` callback, if configured.
+   */
+  onSession?: HarnessAgentSandboxConfig['onSession'];
+
+  /**
    * Normalized `sandboxConfig.trustPolicy`.
    */
   trustPolicy: HarnessV2TrustPolicy;
@@ -1949,14 +2040,35 @@ async function runDrivePass(options: {
     const getSandboxSession = (): Promise<SandboxSession> => {
       if (scopedSandboxSession == null) {
         const resolution = (async () => {
-          const [sandboxSession, sessionWorkDir] = await Promise.all([
-            session.getSandboxSession(),
-            getWorkDir(),
-          ]);
-          return createScopedSandboxSession({
+          const sandboxSession = await session.getSandboxSession();
+          if (options.onBootstrap != null && options.bootstrapHash != null) {
+            await runSandboxOnBootstrap({
+              session: sandboxSession,
+              /*
+               * TODO: Improve naming and documentation to clarify that this is
+               * the optional sandbox-wide `sandboxConfig.workDir` (not the
+               * per-session `sessionWorkDir`) and under which circumstances it
+               * is passed.
+               */
+              workDir,
+              bootstrapHash: options.bootstrapHash,
+              onBootstrap: options.onBootstrap,
+              abortSignal: stopAbortSignal,
+            });
+          }
+          const sessionWorkDir = await getWorkDir();
+          const scoped = createScopedSandboxSession({
             session: sandboxSession,
             workDir: sessionWorkDir,
           });
+          if (options.onSession != null) {
+            await options.onSession({
+              session: scoped,
+              sessionWorkDir,
+              abortSignal: stopAbortSignal,
+            });
+          }
+          return scoped;
         })();
         scopedSandboxSession = resolution;
         resolution.catch(() => {

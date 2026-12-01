@@ -499,9 +499,7 @@ export class HarnessAgent<
 
   getSandboxTemplate(): Promise<HarnessSandboxTemplate | undefined> {
     if (this.harnessAgentV2 != null) {
-      throw new Error(
-        'HarnessAgent: getSandboxTemplate() is not supported with HarnessV2.',
-      );
+      return this.harnessAgentV2.getSandboxTemplate();
     }
     return createHarnessSandboxTemplate({
       harnesses: [this.settings.harness],
