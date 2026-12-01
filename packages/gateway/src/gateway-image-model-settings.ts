@@ -23,8 +23,6 @@ export type GatewayImageModelId =
   | 'microsoft/mai-image-2.7-flash'
   | 'minimax/minimax-h3-image'
   | 'minimax/minimax-h3-image-highspeed'
-  | 'openai/gpt-image-1-mini'
-  | 'openai/gpt-image-1.5'
   | 'openai/gpt-image-2'
   | 'openai/gpt-image-2.5-flare'
   | 'openai/gpt-image-2.5-sunburst'
