@@ -1073,8 +1073,34 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
         reject(error);
       };
 
+      // initialize MUST NOT be cancelled; a timed-out server/discover probe is the legacy fallback, not a cancellation.
+      const notifyCancelled = (reason: unknown) => {
+        if (
+          request.method === 'initialize' ||
+          request.method === 'server/discover' ||
+          (this.protocolEra === 'modern' &&
+            this.transport.cancelsRequestOnAbort)
+        ) {
+          return;
+        }
+        const reasonText =
+          reason instanceof Error
+            ? reason.message
+            : typeof reason === 'string'
+              ? reason
+              : undefined;
+        this.notification({
+          method: 'notifications/cancelled',
+          params: {
+            requestId: messageId,
+            ...(reasonText == null ? {} : { reason: reasonText }),
+          },
+        }).catch(() => {});
+      };
+
       const onAbort = () => {
         cleanup();
+        notifyCancelled(signal?.reason);
         rejectWithAbortError();
       };
 
@@ -1083,6 +1109,7 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
           message: `Request timed out after ${timeout}ms`,
         });
         timeoutController?.abort(error);
+        notifyCancelled(error);
         rejectAndCleanup(error);
       };
 
