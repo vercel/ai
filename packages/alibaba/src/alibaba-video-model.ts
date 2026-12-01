@@ -421,10 +421,14 @@ export class AlibabaVideoModel implements VideoModelV4 {
           resolutionTierMap[options.resolution] || options.resolution;
         // The API matches tier names case-sensitively, so a tier that differs
         // from a supported one only by letter case is sent in the API's form.
+        // Untyped callers can pass a non-string, and a key such as
+        // `constructor` finds an inherited member; those are left as they are.
         const resolutionTier =
-          supportedTiers.find(
-            tier => tier.toLowerCase() === requestedTier.toLowerCase(),
-          ) ?? requestedTier;
+          typeof requestedTier === 'string'
+            ? (supportedTiers.find(
+                tier => tier.toLowerCase() === requestedTier.toLowerCase(),
+              ) ?? requestedTier)
+            : requestedTier;
         if (tieredProtocol && !supportedTiers.includes(resolutionTier)) {
           warnings.push({
             type: 'unsupported',
