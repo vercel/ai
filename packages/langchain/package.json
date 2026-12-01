@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/langchain",
-  "version": "2.0.348",
+  "version": "2.0.349",
   "license": "Apache-2.0",
   "sideEffects": false,
   "main": "./dist/index.js",
