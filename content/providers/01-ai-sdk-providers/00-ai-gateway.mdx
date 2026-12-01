@@ -1543,9 +1543,9 @@ The Tako Contents tool supports these optional configuration options. They overr
 - **maxChars** _number_ - Character cap on a web page's full extracted text. Omit it to return the whole page. It doesn't apply to highlights, which use `highlights.max_characters`. Tako cards ignore it.
 - **premium** _boolean_ - Reveal a card's premium cells and bill them.
   - Defaults to `false`. Premium cells are then withheld: a withheld cell reads `[premium: withheld]` in CSV and is `null` in `'json_records'` and `'json_compact'`.
-  - The content item's `redacted_cells` maps each column name to the zero-based positions, among the delivered rows, whose value was withheld. In JSON it's the only way to tell a withheld cell from an empty one, and an export's `dataset.redacted_cells` stays `null`.
+  - The content item's `redacted_cells` maps each column name to the zero-based positions, among the delivered rows, whose value was withheld. In `'json_records'` and `'json_compact'` it's the only way to tell a withheld `null` from an empty one. An inline `'json_compact'` export's `dataset.redacted_cells` stays `null`.
   - `'card_json'` follows the card's own structure, so a withheld premium field can be left out of a record and named in that record's `withheld_fields` instead of being `null`.
-  - `premium_rows` counts, for each premium class, the distinct companies or people the delivered rows hold a value for, revealed or withheld. With `premium: true`, each class is charged separately on top of the row rate: `premium_rows[class] * export_pricing.premium_row_cpm_usd[class] / 1000`.
+  - When present, `premium_rows` counts, for each premium class, the distinct companies or people the delivered rows hold a value for, revealed or withheld. With `premium: true`, each class is charged separately on top of the row rate: `premium_rows[class] * export_pricing.premium_row_cpm_usd[class] / 1000`.
   - `'card_json'` rejects `premium: true`, and web pages ignore it.
 - **maxCostUsd** _number_ - A limit on each export's quoted price, in USD, from 0 to 1,000,000.
   - Defaults to `1`.
