@@ -310,16 +310,29 @@ export function serializeLargeJsonBody(
 
   let byteLength = 0;
   for (let i = 0; i <= largeStringCount; i++) {
-    byteLength += utf8Length(text.slice(segmentStarts[i], segmentEnds[i]));
+    byteLength += utf8ByteLength(text.slice(segmentStarts[i], segmentEnds[i]));
   }
+  // Plain ASCII strings, such as base64, need no escaping and have one byte
+  // per character.
+  const isPlainAscii = new Uint8Array(largeStringCount);
   for (let i = 0; i < largeStringCount; i++) {
-    byteLength += escapedUtf8Length(largeStrings[i]);
+    const largeString = largeStrings[i];
+    if (NOT_PLAIN_ASCII.test(largeString)) {
+      byteLength += escapedUtf8Length(largeString);
+    } else {
+      isPlainAscii[i] = 1;
+      byteLength += largeString.length;
+    }
   }
 
   const writer = new ByteWriter(byteLength);
   for (let i = 0; i < largeStringCount; i++) {
     writer.text(text.slice(segmentStarts[i], segmentEnds[i]));
-    writer.escapedString(largeStrings[i]);
+    if (isPlainAscii[i] === 1) {
+      writer.text(largeStrings[i]);
+    } else {
+      writer.escapedString(largeStrings[i]);
+    }
   }
   writer.text(
     text.slice(segmentStarts[largeStringCount], segmentEnds[largeStringCount]),
@@ -339,17 +352,76 @@ function countOccurrences(text: string, search: string): number {
   return count;
 }
 
-// Characters that JSON.stringify escapes. Surrogates are included so that
-// pairs can be told apart from lone surrogates, which are escaped.
+// Characters that JSON.stringify escapes, other than lone surrogates.
 // eslint-disable-next-line no-control-regex
-const NEEDS_ESCAPE = /["\\\u0000-\u001f\ud800-\udfff]/;
+const QUOTE_BACKSLASH_OR_CONTROL = /["\\\u0000-\u001f]/;
 
-// Printable ASCII other than `"` and `\`: one byte per code unit, no escaping.
-const NON_PLAIN_ASCII = /[^\u0020\u0021\u0023-\u005b\u005d-\u007e]/;
+const LONE_SURROGATE =
+  /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+
+// Anything other than printable ASCII without `"` and `\`.
+const NOT_PLAIN_ASCII = /[^\u0020\u0021\u0023-\u005b\u005d-\u007e]/;
 
 const NON_ASCII = /[\u0080-\uffff]/;
 
-const HEX_DIGITS = '0123456789abcdef';
+/**
+ * The contents of the JSON string literal for `slice`, as JSON.stringify
+ * writes them. The result has no lone surrogates.
+ */
+function escapeSlice(slice: string): string {
+  const isWellFormed = (
+    String.prototype as { isWellFormed?: (this: string) => boolean }
+  ).isWellFormed;
+  const needsEscaping =
+    QUOTE_BACKSLASH_OR_CONTROL.test(slice) ||
+    (typeof isWellFormed === 'function'
+      ? !isWellFormed.call(slice)
+      : LONE_SURROGATE.test(slice));
+  // Slices are far below the length at which the fast path aborts, so
+  // JSON.stringify can escape them.
+  return needsEscaping ? JSON.stringify(slice).slice(1, -1) : slice;
+}
+
+/** UTF-8 length of `text` as TextEncoder encodes it. */
+function utf8ByteLength(text: string): number {
+  // Node's Buffer counts without encoding.
+  const buffer = (
+    globalThis as {
+      Buffer?: { byteLength?: (text: string, encoding: 'utf8') => number };
+    }
+  ).Buffer;
+  if (typeof buffer?.byteLength === 'function') {
+    return buffer.byteLength(text, 'utf8');
+  }
+  if (!NON_ASCII.test(text)) {
+    return text.length;
+  }
+  let length = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code < 0x80) {
+      length += 1;
+    } else if (code < 0x800) {
+      length += 2;
+    } else if (isSurrogatePair(text, i)) {
+      length += 4;
+      i++;
+    } else {
+      // Includes lone surrogates, which TextEncoder writes as U+FFFD.
+      length += 3;
+    }
+  }
+  return length;
+}
+
+/** UTF-8 length of the contents of the JSON string literal for `text`. */
+function escapedUtf8Length(text: string): number {
+  let length = 0;
+  forEachSlice(text, slice => {
+    length += utf8ByteLength(escapeSlice(slice));
+  });
+  return length;
+}
 
 class ByteWriter {
   private readonly bytes: Uint8Array<ArrayBuffer>;
@@ -381,48 +453,7 @@ class ByteWriter {
 
   /** Writes the contents of a JSON string literal, without the quotes. */
   escapedString(text: string): void {
-    forEachSlice(text, slice => {
-      if (NEEDS_ESCAPE.test(slice)) {
-        this.escapedSlice(slice);
-      } else {
-        this.text(slice);
-      }
-    });
-  }
-
-  private escapedSlice(text: string): void {
-    let runStart = 0;
-
-    for (let i = 0; i < text.length; i++) {
-      const code = text.charCodeAt(i);
-      let escape: string | undefined;
-
-      if (code === 0x22) {
-        escape = '\\"';
-      } else if (code === 0x5c) {
-        escape = '\\\\';
-      } else if (code < 0x20) {
-        escape = controlCharacterEscape(code);
-      } else if (code >= 0xd800 && code <= 0xdfff) {
-        if (isSurrogatePair(text, i)) {
-          i++;
-          continue;
-        }
-        escape = unicodeEscape(code);
-      } else {
-        continue;
-      }
-
-      if (runStart < i) {
-        this.text(text.slice(runStart, i));
-      }
-      this.text(escape);
-      runStart = i + 1;
-    }
-
-    if (runStart < text.length) {
-      this.text(runStart === 0 ? text : text.slice(runStart));
-    }
+    forEachSlice(text, slice => this.text(escapeSlice(slice)));
   }
 }
 
@@ -444,62 +475,6 @@ function forEachSlice(text: string, callback: (slice: string) => void): void {
   }
 }
 
-/** UTF-8 length of `text` as TextEncoder encodes it. */
-function utf8Length(text: string): number {
-  if (!NON_ASCII.test(text)) {
-    return text.length;
-  }
-  let length = 0;
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i);
-    if (code < 0x80) {
-      length += 1;
-    } else if (code < 0x800) {
-      length += 2;
-    } else if (isSurrogatePair(text, i)) {
-      length += 4;
-      i++;
-    } else {
-      // Includes lone surrogates, which TextEncoder writes as U+FFFD.
-      length += 3;
-    }
-  }
-  return length;
-}
-
-/** UTF-8 length of the contents of the JSON string literal for `text`. */
-function escapedUtf8Length(text: string): number {
-  let length = 0;
-  forEachSlice(text, slice => {
-    if (!NON_PLAIN_ASCII.test(slice)) {
-      length += slice.length;
-      return;
-    }
-    for (let i = 0; i < slice.length; i++) {
-      const code = slice.charCodeAt(i);
-      if (code === 0x22 || code === 0x5c) {
-        length += 2;
-      } else if (code < 0x20) {
-        length += controlCharacterEscape(code).length;
-      } else if (code < 0x80) {
-        length += 1;
-      } else if (code < 0x800) {
-        length += 2;
-      } else if (code >= 0xd800 && code <= 0xdfff) {
-        if (isSurrogatePair(slice, i)) {
-          length += 4;
-          i++;
-        } else {
-          length += 6;
-        }
-      } else {
-        length += 3;
-      }
-    }
-  });
-  return length;
-}
-
 function isHighSurrogate(code: number): boolean {
   return code >= 0xd800 && code <= 0xdbff;
 }
@@ -510,31 +485,4 @@ function isSurrogatePair(text: string, index: number): boolean {
   }
   const next = text.charCodeAt(index + 1);
   return next >= 0xdc00 && next <= 0xdfff;
-}
-
-function controlCharacterEscape(code: number): string {
-  switch (code) {
-    case 0x08:
-      return '\\b';
-    case 0x09:
-      return '\\t';
-    case 0x0a:
-      return '\\n';
-    case 0x0c:
-      return '\\f';
-    case 0x0d:
-      return '\\r';
-    default:
-      return unicodeEscape(code);
-  }
-}
-
-function unicodeEscape(code: number): string {
-  return (
-    '\\u' +
-    HEX_DIGITS[(code >> 12) & 0xf] +
-    HEX_DIGITS[(code >> 8) & 0xf] +
-    HEX_DIGITS[(code >> 4) & 0xf] +
-    HEX_DIGITS[code & 0xf]
-  );
 }

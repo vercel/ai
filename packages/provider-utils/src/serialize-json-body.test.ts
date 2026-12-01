@@ -611,6 +611,24 @@ describe('serializeJsonBody', () => {
       });
     });
 
+    it('matches JSON.stringify without Buffer or String.prototype.isWellFormed', () => {
+      const prototype = String.prototype as { isWellFormed?: unknown };
+      const isWellFormed = prototype.isWellFormed;
+      vi.stubGlobal('Buffer', undefined);
+      delete prototype.isWellFormed;
+      try {
+        expectEquivalent({
+          ascii: 'plain',
+          escapes: 'say "hi" \\ \n \u0001',
+          unicode: 'é€😀 \ud800 \udc00 x',
+          raw: rawJSON ? rawJSON('"\ud800"') : null,
+        });
+      } finally {
+        vi.unstubAllGlobals();
+        prototype.isWellFormed = isWellFormed;
+      }
+    });
+
     it('matches JSON.stringify on random values', () => {
       const random = createRandom(42);
       const alphabet = [
