@@ -196,22 +196,60 @@ describe('serializeJsonBody', () => {
         },
       });
       try {
-        const value = Object.assign([0], { 2: 2 });
-        expect(serializeJsonBody(value)).toBe('[0,"inherited",2]');
-        expect(reads).toBe(1);
+        const array = Object.assign([0], { 2: 2 });
+        expect(serializeJsonBody(array)).toBe('[0,"inherited",2]');
+        expect(serializeJsonBody({ value: array })).toBe(
+          '{"value":[0,"inherited",2]}',
+        );
+        expect(reads).toBe(2);
       } finally {
         delete (Array.prototype as unknown as Record<number, unknown>)[1];
       }
     });
 
-    it('works without Web Crypto', () => {
+    it('does not run inherited array setters while estimating', () => {
+      const value: Record<string, unknown> = { first: 'small', nested: [[1]] };
+      let writes = 0;
+      // Restored in the finally block below.
+      // eslint-disable-next-line no-extend-native
+      Object.defineProperty(Array.prototype, 1, {
+        configurable: true,
+        set() {
+          writes++;
+          value.first = 'x'.repeat(1000);
+        },
+      });
+      try {
+        const result = serializeJsonBody(value, { threshold: 64 });
+        expect(writes).toBe(0);
+        expect(result).toBe('{"first":"small","nested":[[1]]}');
+      } finally {
+        delete (Array.prototype as unknown as Record<number, unknown>)[1];
+      }
+    });
+
+    it('returns the JSON.stringify string without Web Crypto', () => {
       vi.stubGlobal('crypto', undefined);
       try {
         const value = { at: new Date(0), data: 'x'.repeat(70_000) };
         const result = serializeJsonBody(value, { threshold: 0 });
-        expect(decodeResult(result) === JSON.stringify(value)).toBe(true);
+        expect(typeof result).toBe('string');
+        expect(result === JSON.stringify(value)).toBe(true);
       } finally {
         vi.unstubAllGlobals();
+      }
+    });
+
+    it('does not use Math.random while serializing', () => {
+      const random = vi.spyOn(Math, 'random');
+      try {
+        serializeJsonBody({ data: 'x'.repeat(70_000) }, { threshold: 0 });
+        vi.stubGlobal('crypto', undefined);
+        serializeJsonBody({ data: 'x'.repeat(70_000) }, { threshold: 0 });
+        expect(random).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllGlobals();
+        random.mockRestore();
       }
     });
 

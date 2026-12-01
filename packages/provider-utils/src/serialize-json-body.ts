@@ -1,5 +1,4 @@
 import { InvalidArgumentError } from '@ai-sdk/provider';
-import { createIdGenerator } from './generate-id';
 
 /**
  * Estimated serialized size, in characters, above which `serializeJsonBody`
@@ -33,8 +32,9 @@ const MAX_THRESHOLD = 64 * 1024 * 1024;
  * function or a symbol, or its `toJSON` returns one of those.
  *
  * The estimate reads properties and array elements only after checking that no
- * getter (own or inherited) would run, and runs no `toJSON` methods; only proxy
- * traps can run.
+ * getter (own or inherited) would run, and runs no `toJSON` methods. With
+ * unmodified built-in functions, only proxy traps can run. Without Web Crypto,
+ * the safe path returns a string.
  *
  * One exception to exact `JSON.stringify` output: if the body happens to
  * contain the random 128-bit placeholder ID, it is serialized a second time
@@ -86,9 +86,10 @@ const ANCESTOR_TRACKING_DEPTH = 64;
 function needsSafeSerialization(value: unknown, threshold: number): boolean {
   let size = 0;
   // The path from the root to the current container, as parallel stacks.
-  const containers: object[] = [];
-  const keyLists: Array<string[] | undefined> = []; // undefined for arrays
-  const indices: number[] = [];
+  const containers = createScratchStack<object>();
+  const keyLists = createScratchStack<string[] | undefined>(); // undefined for arrays
+  const indices = createScratchStack<number>();
+  let depth = 0;
   let ancestors: Set<object> | undefined;
 
   let current: unknown = value;
@@ -117,8 +118,13 @@ function needsSafeSerialization(value: unknown, threshold: number): boolean {
         return true;
       }
 
-      if (containers.length >= ANCESTOR_TRACKING_DEPTH) {
-        ancestors ??= new Set(containers);
+      if (depth >= ANCESTOR_TRACKING_DEPTH) {
+        if (ancestors === undefined) {
+          ancestors = new Set();
+          for (let i = 0; i < depth; i++) {
+            ancestors.add(containers[i]);
+          }
+        }
         if (ancestors.has(current)) {
           return true;
         }
@@ -127,14 +133,15 @@ function needsSafeSerialization(value: unknown, threshold: number): boolean {
 
       if (isArray) {
         size += 2 + (current as unknown[]).length;
-        keyLists.push(undefined);
+        keyLists[depth] = undefined;
       } else {
         const keys = Object.keys(current);
         size += 2 + keys.length * KEY_OVERHEAD;
-        keyLists.push(keys);
+        keyLists[depth] = keys;
       }
-      containers.push(current);
-      indices.push(0);
+      containers[depth] = current;
+      indices[depth] = 0;
+      depth++;
     }
 
     if (size > threshold) {
@@ -143,10 +150,10 @@ function needsSafeSerialization(value: unknown, threshold: number): boolean {
 
     // Move to the next value, popping finished containers.
     for (;;) {
-      const top = containers.length - 1;
-      if (top < 0) {
+      if (depth === 0) {
         return false;
       }
+      const top = depth - 1;
       const container = containers[top];
       const keys = keyLists[top];
       const index = indices[top];
@@ -177,12 +184,18 @@ function needsSafeSerialization(value: unknown, threshold: number): boolean {
         break;
       }
 
-      containers.pop();
-      keyLists.pop();
-      indices.pop();
+      depth = top;
       ancestors?.delete(container);
     }
   }
+}
+
+type ScratchStack<T> = { [index: number]: T };
+
+// Scratch storage without a prototype, so that writing an index can't reach an
+// accessor defined on `Array.prototype`.
+function createScratchStack<T>(): ScratchStack<T> {
+  return Object.create(null);
 }
 
 const lookupGetter = (
@@ -214,16 +227,19 @@ const LARGE_STRING_LENGTH = 64 * 1024;
 // Large strings are escaped and encoded in slices of this many code units.
 const STRING_SLICE_LENGTH = 1024 * 1024;
 
-const generateFallbackPlaceholderId = createIdGenerator({ size: 24 });
-
-// The occurrence check below keeps splicing correct whatever the ID; a random
-// ID only makes a second serialization unlikely.
-function generatePlaceholderId(): string {
-  return typeof globalThis.crypto?.getRandomValues === 'function'
-    ? Array.from(globalThis.crypto.getRandomValues(new Uint32Array(4)), part =>
-        part.toString(36),
-      ).join('')
-    : generateFallbackPlaceholderId();
+/** A random 128-bit ID, or undefined when Web Crypto is unavailable. */
+function generatePlaceholderId(): string | undefined {
+  const getRandomValues = globalThis.crypto?.getRandomValues;
+  if (typeof getRandomValues !== 'function') {
+    return undefined;
+  }
+  const parts = new Uint32Array(4);
+  getRandomValues.call(globalThis.crypto, parts);
+  let id = '';
+  for (let i = 0; i < parts.length; i++) {
+    id += parts[i].toString(36);
+  }
+  return id;
 }
 
 /**
@@ -231,6 +247,7 @@ function generatePlaceholderId(): string {
  * so preserves its exact semantics. The replacer swaps strings of at least
  * `largeStringLength` characters for placeholders with a random ID, and the
  * result is assembled as bytes with those strings escaped and encoded in place.
+ * Without Web Crypto it returns the slow-path string.
  *
  * Exported for tests.
  */
@@ -239,60 +256,74 @@ export function serializeLargeJsonBody(
   {
     largeStringLength = LARGE_STRING_LENGTH,
     placeholderId = generatePlaceholderId,
-  }: { largeStringLength?: number; placeholderId?: () => string } = {},
+  }: {
+    largeStringLength?: number;
+    placeholderId?: () => string | undefined;
+  } = {},
 ): string | Uint8Array<ArrayBuffer> {
-  const largeStrings: string[] = [];
-  let prefix: string | undefined;
+  const id = placeholderId();
+  if (id === undefined) {
+    return JSON.stringify(value, (_key, item) => item);
+  }
+
+  const prefix = `__ai_sdk_large_string_${id}_`;
+  const largeStrings = createScratchStack<string>();
+  let largeStringCount = 0;
 
   const text = JSON.stringify(value, (_key, item) => {
     if (typeof item === 'string' && item.length >= largeStringLength) {
-      prefix ??= `__ai_sdk_large_string_${placeholderId()}_`;
-      largeStrings.push(item);
-      return prefix + (largeStrings.length - 1);
+      largeStrings[largeStringCount] = item;
+      return prefix + largeStringCount++;
     }
     return item;
   });
 
-  if (prefix === undefined) {
+  if (largeStringCount === 0) {
     return text;
   }
 
   // Each placeholder is emitted exactly once, so any other occurrence of the
   // random prefix comes from the body itself. Then serialize again without
   // placeholders; that runs getters and `toJSON` methods a second time.
-  if (countOccurrences(text, prefix) !== largeStrings.length) {
+  if (countOccurrences(text, prefix) !== largeStringCount) {
     return JSON.stringify(value, (_key, item) => item);
   }
 
   // Placeholders appear in the output in the order the replacer produced them.
-  // Each segment ends with the opening quote of the next large string.
-  const segments: string[] = [];
+  // Segment i runs from segmentStarts[i] to segmentEnds[i] and ends with the
+  // opening quote of large string i.
+  const segmentStarts = new Float64Array(largeStringCount + 1);
+  const segmentEnds = new Float64Array(largeStringCount + 1);
   let position = 0;
-  for (let i = 0; i < largeStrings.length; i++) {
+  for (let i = 0; i < largeStringCount; i++) {
     const placeholder = `"${prefix}${i}"`;
     const start = text.indexOf(placeholder, position);
     if (start === -1) {
       throw new Error('Unexpected JSON output while serializing a large body.');
     }
-    segments.push(text.slice(position, start + 1));
+    segmentStarts[i] = position;
+    segmentEnds[i] = start + 1;
     position = start + placeholder.length - 1;
   }
-  segments.push(text.slice(position));
+  segmentStarts[largeStringCount] = position;
+  segmentEnds[largeStringCount] = text.length;
 
   let byteLength = 0;
-  for (const segment of segments) {
-    byteLength += utf8Length(segment);
+  for (let i = 0; i <= largeStringCount; i++) {
+    byteLength += utf8Length(text.slice(segmentStarts[i], segmentEnds[i]));
   }
-  for (const largeString of largeStrings) {
-    byteLength += escapedUtf8Length(largeString);
+  for (let i = 0; i < largeStringCount; i++) {
+    byteLength += escapedUtf8Length(largeStrings[i]);
   }
 
   const writer = new ByteWriter(byteLength);
-  for (let i = 0; i < largeStrings.length; i++) {
-    writer.text(segments[i]);
+  for (let i = 0; i < largeStringCount; i++) {
+    writer.text(text.slice(segmentStarts[i], segmentEnds[i]));
     writer.escapedString(largeStrings[i]);
   }
-  writer.text(segments[segments.length - 1]);
+  writer.text(
+    text.slice(segmentStarts[largeStringCount], segmentEnds[largeStringCount]),
+  );
   return writer.finish();
 }
 
