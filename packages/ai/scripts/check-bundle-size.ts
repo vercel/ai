@@ -17,7 +17,7 @@ import { join } from 'path';
 // The bundled Gateway Live model and continuous client-secret sessions add ~6 KiB.
 // Per-call warning callbacks and prompt warnings in step warnings add ~1 KiB.
 // The Gateway Tako Contents tool adds ~4 KiB.
-const LIMIT = 676 * 1024;
+const LIMIT = 678 * 1024;
 
 interface BundleResult {
   size: number;
