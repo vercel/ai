@@ -4525,6 +4525,82 @@ describe('doGenerate', () => {
     `);
   });
 
+  it('should preserve toolResponse.id for parallel server-side tool calls', async () => {
+    server.urls[TEST_URL_GEMINI_3_PRO].response = {
+      type: 'json-value',
+      body: {
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  toolCall: {
+                    toolType: 'GOOGLE_SEARCH_WEB',
+                    args: { query: 'first query' },
+                    id: 'call-a',
+                  },
+                  thoughtSignature: 'sig-a',
+                },
+                {
+                  toolCall: {
+                    toolType: 'GOOGLE_SEARCH_WEB',
+                    args: { query: 'second query' },
+                    id: 'call-b',
+                  },
+                  thoughtSignature: 'sig-b',
+                },
+                {
+                  toolResponse: {
+                    toolType: 'GOOGLE_SEARCH_WEB',
+                    response: { results: [{ title: 'Result A' }] },
+                    id: 'call-a',
+                  },
+                },
+                {
+                  toolResponse: {
+                    toolType: 'GOOGLE_SEARCH_WEB',
+                    response: { results: [{ title: 'Result B' }] },
+                    id: 'call-b',
+                  },
+                },
+              ],
+              role: 'model',
+            },
+            finishReason: 'STOP',
+          },
+        ],
+      },
+    };
+
+    const model = provider.languageModel('gemini-3-pro-preview');
+    const { content } = await model.doGenerate({
+      tools: [
+        {
+          type: 'provider',
+          id: 'google.google_search',
+          name: 'google_search',
+          args: {},
+        },
+      ],
+      prompt: TEST_PROMPT,
+    });
+
+    const toolCalls = content.filter(part => part.type === 'tool-call');
+    const toolResults = content.filter(part => part.type === 'tool-result');
+
+    expect(toolCalls.map(part => part.toolCallId)).toEqual([
+      'call-a',
+      'call-b',
+    ]);
+    expect(toolResults.map(part => part.toolCallId)).toEqual([
+      'call-a',
+      'call-b',
+    ]);
+    expect(
+      toolResults.map(part => part.providerMetadata?.google?.serverToolCallId),
+    ).toEqual(['call-a', 'call-b']);
+  });
+
   it('should return stop finish reason for server tool calls (provider-executed)', async () => {
     server.urls[TEST_URL_GEMINI_3_PRO].response = {
       type: 'json-value',
@@ -8906,6 +8982,97 @@ describe('doStream', () => {
         unified: 'stop',
       },
     });
+  });
+
+  it('should preserve toolResponse.id when streaming parallel server-side tool calls', async () => {
+    server.urls[TEST_URL_GEMINI_3_PRO].response = {
+      type: 'stream-chunks',
+      chunks: [
+        `data: ${JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    toolCall: {
+                      toolType: 'GOOGLE_SEARCH_WEB',
+                      args: { query: 'first query' },
+                      id: 'call-a',
+                    },
+                    thoughtSignature: 'sig-a',
+                  },
+                  {
+                    toolCall: {
+                      toolType: 'GOOGLE_SEARCH_WEB',
+                      args: { query: 'second query' },
+                      id: 'call-b',
+                    },
+                    thoughtSignature: 'sig-b',
+                  },
+                ],
+              },
+            },
+          ],
+        })}\n\n`,
+        `data: ${JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    toolResponse: {
+                      toolType: 'GOOGLE_SEARCH_WEB',
+                      response: { results: [{ title: 'Result A' }] },
+                      id: 'call-a',
+                    },
+                  },
+                  {
+                    toolResponse: {
+                      toolType: 'GOOGLE_SEARCH_WEB',
+                      response: { results: [{ title: 'Result B' }] },
+                      id: 'call-b',
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        })}\n\n`,
+        `data: ${JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [{ text: 'Done.' }],
+              },
+              finishReason: 'STOP',
+            },
+          ],
+        })}\n\n`,
+      ],
+    };
+
+    const model = provider.languageModel('gemini-3-pro-preview');
+    const { stream } = await model.doStream({
+      tools: [
+        {
+          type: 'provider',
+          id: 'google.google_search',
+          name: 'google_search',
+          args: {},
+        },
+      ],
+      prompt: TEST_PROMPT,
+    });
+
+    const events = await convertReadableStreamToArray(stream);
+    const toolCalls = events.filter(e => e.type === 'tool-call');
+    const toolResults = events.filter(e => e.type === 'tool-result');
+
+    expect(toolCalls.map(e => e.toolCallId)).toEqual(['call-a', 'call-b']);
+    expect(toolResults.map(e => e.toolCallId)).toEqual(['call-a', 'call-b']);
+    expect(
+      toolResults.map(e => e.providerMetadata?.google?.serverToolCallId),
+    ).toEqual(['call-a', 'call-b']);
   });
 
   describe('search tool selection', () => {
