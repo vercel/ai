@@ -30,9 +30,10 @@ export interface TakoContentsConfig {
   /**
    * Delivery mode. `inline`, the default in AI Gateway, returns the content in
    * the tool result. `url` returns a signed download link that expires after a
-   * few minutes, for an application that saves the content to a file. A `url`
-   * export without `maxRows` exports and bills the whole card, up to 100,000
-   * rows.
+   * few minutes, for an application that saves the content to a file. When
+   * neither `maxRows` nor the model's `max_rows` is set, a `url` export exports
+   * and bills the whole card, up to 100,000 rows. The export is billed when it
+   * is requested, not when the link is downloaded.
    */
   mode?: TakoContentsMode;
   /** Serialization for Tako card data. Web pages always return text. */
