@@ -1,8 +1,5 @@
-import {
-  harnessStateDirectoryPath,
-  type HarnessV1Bootstrap,
-  type HarnessV1SandboxProvider,
-} from '../v1';
+import type { HarnessV1Bootstrap, HarnessV1SandboxProvider } from '../v1';
+import { harnessStateDirectoryPath } from '../utils/harness-state-directory-path';
 import { resolveSandboxHomeDir } from '../utils/sandbox-home-dir';
 import type { HarnessAgentAdapter } from './harness-agent-types';
 import type { HarnessAgentSandboxConfig } from './harness-agent-settings';

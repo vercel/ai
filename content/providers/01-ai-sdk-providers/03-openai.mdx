@@ -4060,7 +4060,7 @@ const result = await transcribe({
 Use `languages` instead of `language` with `gpt-transcribe`; do not send both.
 The API validates model support and language codes. These two options currently
 apply to REST transcription; the provider reports unsupported-option warnings
-if they are supplied to `experimental_streamTranscribe`.
+if they are supplied to `streamTranscription`.
 
 To get word and caption timings together, use the shared setting with a
 model that supports `verbose_json`, such as Whisper:
@@ -4144,7 +4144,7 @@ The following provider options are available:
 
 - **streaming** _object_
   Options for streaming transcription models such as `gpt-live-transcribe`.
-  Use with `experimental_streamTranscribe`.
+  Use with `streamTranscription`.
   - **delay** _'minimal' | 'low' | 'medium' | 'high' | 'xhigh'_
     Latency/accuracy tradeoff for realtime transcription.
 
@@ -4169,25 +4169,23 @@ The following provider options are available:
 
 ## Translation Models
 
-<Note type="warning">Speech translation is an experimental feature.</Note>
-
 You can create models that translate live speech over the OpenAI Realtime
-translations WebSocket using the `.translation()` factory method. Translation
+translations WebSocket using the `.speechTranslation()` factory method. Translation
 models are streaming-only and are used with
-[`experimental_streamTranslate`](/docs/reference/ai-sdk-core/stream-translate).
+[`streamSpeechTranslation`](/docs/reference/ai-sdk-core/stream-speech-translation).
 
 The first argument is the model id e.g. `gpt-realtime-translate`.
 
 ```ts
-const model = openai.translation('gpt-realtime-translate');
+const model = openai.speechTranslation('gpt-realtime-translate');
 ```
 
 ```ts
-import { experimental_streamTranslate as streamTranslate } from 'ai';
+import { streamSpeechTranslation } from 'ai';
 import { openai } from '@ai-sdk/openai';
 
-const result = streamTranslate({
-  model: openai.translation('gpt-realtime-translate'),
+const result = streamSpeechTranslation({
+  model: openai.speechTranslation('gpt-realtime-translate'),
   audio: audioStream, // ReadableStream<Uint8Array | string>
   inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
   targetLanguage: 'es',

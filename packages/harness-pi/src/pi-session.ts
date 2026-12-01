@@ -102,6 +102,7 @@ import {
 } from './pi-translate';
 import { toolSpecToTypeBoxParameters } from './pi-typebox-adapter';
 import {
+  escapePiConfigValues,
   extractPiPromptContent,
   safePiMetadataSegment,
   serializeToolOutput,
@@ -1979,6 +1980,12 @@ function resolvePiMcpServers(
       name,
       {
         ...config,
+        ...('url' in config && config.headers
+          ? { headers: escapePiConfigValues(config.headers) }
+          : {}),
+        ...('command' in config && config.env
+          ? { env: escapePiConfigValues(config.env) }
+          : {}),
         exposure: config.exposure === undefined ? 'direct' : config.exposure,
       },
     ];

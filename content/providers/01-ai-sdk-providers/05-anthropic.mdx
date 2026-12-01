@@ -596,11 +596,31 @@ When the JSON tool cannot be forced (for example with manual thinking) and the
 model answers in text without calling it, the text of its final answer is
 returned. Text before a tool call is still dropped.
 
+### Sampling
+
+`claude-opus-4-7`, `claude-opus-4-8`, and Claude 5 models do not support
+configurable `temperature`, `topP`, or `topK`. The SDK omits these settings
+with a warning. A fixed temperature of `1` may be accepted with adaptive
+thinking, but does not provide a configurable sampling control.
+
+Claude 4.5 and 4.6 models accept sampling settings when thinking is disabled.
+The SDK omits sampling settings when thinking is enabled.
+
 ### Effort
 
 Anthropic introduced an `effort` option with `claude-opus-4-5` that affects thinking, text responses, and function calls. Effort defaults to `high` and you can set it to `medium` or `low` to save tokens and to lower time-to-last-token latency (TTLT). `claude-opus-4-7`, `claude-opus-4-8`, `claude-opus-5`, `claude-opus-5-5`, `claude-fable-5`, `claude-fable-5-1`, `claude-fable-5-2`, `claude-sonnet-5`, `claude-sonnet-5-5`, and `claude-haiku-5-5` additionally support `xhigh` for maximum reasoning effort.
 
+`claude-opus-4-5` accepts `low`, `medium`, and `high`. `claude-opus-4-6`
+and `claude-sonnet-4-6` also accept `max`, but reject `xhigh`.
+`claude-haiku-4-5` and `claude-sonnet-4-5` do not support the effort option.
+
 On `claude-opus-5` and `claude-haiku-5-5`, thinking can only be disabled at effort levels up to and including `high`. When you combine `thinking: { type: 'disabled' }` with `effort: 'xhigh'` or `effort: 'max'`, the AI SDK lowers the effort to `high` and emits a warning instead of sending a request that the API would reject.
+
+`claude-opus-4-7`, `claude-opus-4-8`, `claude-opus-5`, and `claude-sonnet-5`
+support adaptive thinking but reject
+thinking token budgets. The AI SDK converts
+`thinking: { type: 'enabled', budgetTokens }` to `{ type: 'adaptive' }` and
+emits a warning. Use `effort` to control how much these models think.
 
 `claude-haiku-5-5` is the first Haiku model with effort levels and supports all
 five of them. It uses adaptive thinking and does not support thinking token
@@ -655,7 +675,7 @@ console.log(usage); // token usage
 
 ### Fast Mode
 
-Anthropic supports a [`speed` option](https://code.claude.com/docs/en/fast-mode) for `claude-opus-4-6` that enables faster inference with approximately 2.5x faster output token speeds.
+Anthropic supports a [`speed` option](https://code.claude.com/docs/en/fast-mode) for `claude-opus-4-6`, `claude-opus-4-8`, `claude-opus-5`, `claude-opus-5-5`, and `claude-fable-5-2` that enables faster inference.
 
 ```ts highlight="8-10"
 import { anthropic, AnthropicLanguageModelOptions } from '@ai-sdk/anthropic';
@@ -679,6 +699,9 @@ The `speed` option accepts `'fast'` or `'standard'` (default behavior).
 `claude-opus-4-7` supports a `taskBudget` option that informs the model of the total token budget available for an agentic turn. The model uses this information to prioritize work, plan ahead, and wind down gracefully as the budget is consumed.
 
 Task budgets are advisory — they do not enforce a hard token limit. The model will attempt to stay within budget, but actual usage may vary.
+
+`claude-opus-4-5`, `claude-opus-4-6`, `claude-sonnet-4-6`,
+`claude-haiku-4-5`, and `claude-sonnet-4-5` reject task budgets.
 
 ```ts highlight="8-13"
 import { anthropic, AnthropicLanguageModelOptions } from '@ai-sdk/anthropic';
@@ -734,6 +757,9 @@ const { text } = await generateText({
 ```
 
 The `inferenceGeo` option accepts `'us'` (US-only infrastructure) or `'global'` (default, any available geography).
+
+`claude-opus-4-5`, `claude-haiku-4-5`, and `claude-sonnet-4-5` do not
+support this option.
 
 ### Safety Classifiers and Fallbacks
 
@@ -1149,6 +1175,11 @@ on how to integrate reasoning into your chatbot.
 ### Context Management
 
 Anthropic's Context Management feature allows you to automatically manage conversation context by clearing tool uses or thinking content when certain conditions are met. This helps optimize token usage and manage long conversations more efficiently.
+
+`claude-opus-4-5`, `claude-haiku-4-5`, and `claude-sonnet-4-5` accept
+tool-use clearing configuration, but reject compaction edits and the
+`compaction` provider option. The model capabilities table lists compaction
+support separately.
 
 You can configure context management using the `contextManagement` provider option:
 
@@ -2189,6 +2220,10 @@ when it follows other messages. To keep such a message in place, for example a
 reminder appended to a conversation that has no initial instructions, set
 `providerOptions.anthropic.midConversationSystemMessages: true` on the request.
 
+`claude-opus-4-5`, `claude-opus-4-6`, `claude-opus-4-7`,
+`claude-sonnet-4-6`, `claude-haiku-4-5`, and `claude-sonnet-4-5` reject
+system messages inside the message history.
+
 Use the same value on every request of a conversation. Changing it moves the
 message between the top-level `system` field and `messages`, so the next request
 misses the prompt cache, and thinking blocks from earlier turns can fail
@@ -2801,28 +2836,32 @@ and the `mediaType` should be set to `'application/pdf'`.
 
 ### Model Capabilities
 
+<Note>
+  `claude-opus-4-0`, `claude-opus-4-1`, and `claude-sonnet-4-0` are hidden from
+  this catalog because requests returned 404s. Their historical capability
+  declarations could not be revalidated and may be outdated. Their internal
+  request settings are retained for compatibility.
+</Note>
+
 {/* model-capabilities:anthropic-language:start */}
 
-| Model               | Image Input | Object Generation | Tool Usage | Computer Use | Web Search | Tool Search | Compaction |
-| ------------------- | ----------- | ----------------- | ---------- | ------------ | ---------- | ----------- | ---------- |
-| `claude-opus-5-5`   | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Check />  |
-| `claude-opus-5`     | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Check />  |
-| `claude-sonnet-5-5` | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Check />  |
-| `claude-sonnet-5`   | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Check />  |
-| `claude-haiku-5-5`  | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Check />  |
-| `claude-fable-5-2`  | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Check />  |
-| `claude-fable-5-1`  | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Check />  |
-| `claude-fable-5`    | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Check />  |
-| `claude-opus-4-8`   | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Check />  |
-| `claude-opus-4-7`   | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Check />  |
-| `claude-opus-4-6`   | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Check />  |
-| `claude-sonnet-4-6` | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Check />  |
-| `claude-opus-4-5`   | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Cross />  |
-| `claude-haiku-4-5`  | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Cross />  |
-| `claude-sonnet-4-5` | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Cross />  |
-| `claude-opus-4-1`   | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Cross />   | <Cross />  |
-| `claude-opus-4-0`   | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Cross />   | <Cross />  |
-| `claude-sonnet-4-0` | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Cross />   | <Cross />  |
+| Model               | Image Input | Object Generation | Tool Usage | Computer Use                                                          | Web Search | Tool Search | Compaction |
+| ------------------- | ----------- | ----------------- | ---------- | --------------------------------------------------------------------- | ---------- | ----------- | ---------- |
+| `claude-opus-5-5`   | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_toolset_20260801.                      | <Check />  | <Check />   | <Check />  |
+| `claude-opus-5`     | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_20251124 or computer_toolset_20260801. | <Check />  | <Check />   | <Check />  |
+| `claude-sonnet-5-5` | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_toolset_20260801.                      | <Check />  | <Check />   | <Check />  |
+| `claude-sonnet-5`   | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_20251124 or computer_toolset_20260801. | <Check />  | <Check />   | <Check />  |
+| `claude-haiku-5-5`  | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_toolset_20260801.                      | <Check />  | <Check />   | <Check />  |
+| `claude-fable-5-2`  | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_toolset_20260801.                      | <Check />  | <Check />   | <Check />  |
+| `claude-fable-5-1`  | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_20251124 or computer_toolset_20260801. | <Check />  | <Check />   | <Check />  |
+| `claude-fable-5`    | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_20251124 or computer_toolset_20260801. | <Check />  | <Check />   | <Check />  |
+| `claude-opus-4-8`   | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_20251124 or computer_toolset_20260801. | <Check />  | <Check />   | <Check />  |
+| `claude-opus-4-7`   | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_20251124.                              | <Check />  | <Check />   | <Check />  |
+| `claude-opus-4-6`   | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_20251124.                              | <Check />  | <Check />   | <Check />  |
+| `claude-sonnet-4-6` | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_20251124.                              | <Check />  | <Check />   | <Check />  |
+| `claude-opus-4-5`   | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_20250124 or computer_20251124.         | <Check />  | <Check />   | <Cross />  |
+| `claude-haiku-4-5`  | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_20250124.                              | <Check />  | <Check />   | <Cross />  |
+| `claude-sonnet-4-5` | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_20250124.                              | <Check />  | <Check />   | <Cross />  |
 
 {/* model-capabilities:anthropic-language:end */}
 

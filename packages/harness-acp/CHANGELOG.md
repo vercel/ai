@@ -1,5 +1,23 @@
 # @ai-sdk/harness-acp
 
+## 1.0.139
+
+### Patch Changes
+
+- f234951: fix(harness-acp): support custom ACP extension methods where needed by an adapter
+- 8c87146: chore(harness): move utility functions incorrectly included in `harness/v1` layer into appropriate `harness/utils` layer
+- Updated dependencies [f958ef0]
+- Updated dependencies [8c87146]
+  - @ai-sdk/provider-utils@5.0.87
+  - @ai-sdk/harness@1.0.199
+
+## 1.0.138
+
+### Patch Changes
+
+- Updated dependencies [0f4f233]
+  - @ai-sdk/harness@1.0.198
+
 ## 1.0.137
 
 ### Patch Changes
