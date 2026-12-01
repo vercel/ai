@@ -970,6 +970,89 @@ describe('AlibabaVideoModel', () => {
       });
     });
 
+    describe('resolution tier letter case', () => {
+      // Tier names are not part of the typed WIDTHxHEIGHT option, but untyped
+      // callers pass them, and the adapter forwards them.
+      const asResolution = (value: string) => value as `${number}x${number}`;
+
+      it.each([
+        ['wan2.6-i2v', '720p', '720P'],
+        ['wan2.6-i2v', '1080p', '1080P'],
+        ['wan2.7-t2v', '720p', '720P'],
+        ['wan2.7-t2v', '1080p', '1080P'],
+        ['wan3.0-video', '480p', '480P'],
+        ['wan3.0-video', '720p', '720P'],
+        ['wan3.0-video', '1080p', '1080P'],
+      ])(
+        'should send %s tier %s exactly as %s',
+        async (modelId, lowercase, uppercase) => {
+          const model = createModel({ modelId });
+
+          const lowercaseResult = await model.doStart({
+            ...defaultOptions,
+            resolution: asResolution(lowercase),
+          });
+          const uppercaseResult = await model.doStart({
+            ...defaultOptions,
+            resolution: asResolution(uppercase),
+          });
+
+          const lowercaseBody = await server.calls[0].requestBodyJson;
+          const uppercaseBody = await server.calls[1].requestBodyJson;
+          expect(lowercaseBody.parameters.resolution).toBe(uppercase);
+          expect(lowercaseBody).toEqual(uppercaseBody);
+          expect(lowercaseResult.warnings).toEqual(uppercaseResult.warnings);
+          expect(lowercaseResult.warnings).not.toContainEqual(
+            expect.objectContaining({ feature: 'resolution' }),
+          );
+        },
+      );
+
+      it.each([
+        ['wan2.7-t2v', '480p'],
+        ['wan2.7-t2v', '4k'],
+        ['wan2.7-t2v', '832x480'],
+        ['wan3.0-video', '4k'],
+      ])(
+        'should still warn on and drop the unsupported %s resolution %s',
+        async (modelId, resolution) => {
+          const model = createModel({ modelId });
+
+          const result = await model.doStart({
+            ...defaultOptions,
+            resolution: asResolution(resolution),
+          });
+
+          const body = await server.calls[0].requestBodyJson;
+          expect(body.parameters).not.toHaveProperty('resolution');
+          expect(result.warnings).toContainEqual(
+            expect.objectContaining({
+              type: 'unsupported',
+              feature: 'resolution',
+              details: expect.stringContaining(
+                `The resolution "${resolution}" was ignored.`,
+              ),
+            }),
+          );
+        },
+      );
+
+      it.each(['480p', '4k'])(
+        'should send the unsupported I2V resolution %s as given',
+        async resolution => {
+          const model = createModel({ modelId: 'wan2.6-i2v' });
+
+          await model.doStart({
+            ...defaultOptions,
+            resolution: asResolution(resolution),
+          });
+
+          const body = await server.calls[0].requestBodyJson;
+          expect(body.parameters).toMatchObject({ resolution });
+        },
+      );
+    });
+
     describe('warnings', () => {
       it('should warn about unsupported aspectRatio', async () => {
         const model = createModel();

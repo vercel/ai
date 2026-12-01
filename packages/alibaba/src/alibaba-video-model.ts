@@ -413,12 +413,18 @@ export class AlibabaVideoModel implements VideoModelV4 {
     if (options.resolution != null) {
       if (mode === 'i2v' || tieredProtocol) {
         // I2V, wan2.7, and wan3 use the "720P" / "1080P" tier format
-        const resolutionTier =
-          resolutionTierMap[options.resolution] || options.resolution;
         // wan3 adds a 480P tier to wan2.7's two.
         const supportedTiers = wan3
           ? ['480P', '720P', '1080P']
           : ['720P', '1080P'];
+        const requestedTier =
+          resolutionTierMap[options.resolution] || options.resolution;
+        // The API matches tier names case-sensitively, so a tier that differs
+        // from a supported one only by letter case is sent in the API's form.
+        const resolutionTier =
+          supportedTiers.find(
+            tier => tier.toLowerCase() === requestedTier.toLowerCase(),
+          ) ?? requestedTier;
         if (tieredProtocol && !supportedTiers.includes(resolutionTier)) {
           warnings.push({
             type: 'unsupported',
