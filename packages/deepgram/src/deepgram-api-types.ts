@@ -33,4 +33,5 @@ export type DeepgramTranscriptionAPITypes = {
 
   // Miscellaneous
   filler_words?: boolean;
+  mip_opt_out?: boolean;
 };

@@ -1,8 +1,8 @@
 import {
   InvalidArgumentError,
-  type Experimental_TranscriptionModelV4StreamOptions as TranscriptionModelV4StreamOptions,
   type SharedV4Warning,
   type TranscriptionModelV4,
+  type TranscriptionModelV4StreamOptions,
 } from '@ai-sdk/provider';
 import {
   type Resolvable,

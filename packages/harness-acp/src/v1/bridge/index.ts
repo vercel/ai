@@ -97,6 +97,7 @@ let currentModelId: string | undefined;
 let activePermissionController:
   | ReturnType<typeof createACPPermissionController>
   | undefined;
+let activeEmitStreamEvent: ReturnType<typeof createEmitStreamEvent> | undefined;
 let activeQuestionRequest:
   | {
       method: string;
@@ -301,6 +302,7 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
     hostTools: start.tools ?? [],
     hostToolCallResolver,
   });
+  activeEmitStreamEvent = emitStreamEvent;
   if (bridgeConfiguration.askUserQuestionsRequestMethod != null) {
     activeQuestionRequest = {
       method: bridgeConfiguration.askUserQuestionsRequestMethod,
@@ -450,6 +452,9 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
     hostToolCallResolver.close();
     if (activeQuestionRequest?.turn === turn) {
       activeQuestionRequest = undefined;
+    }
+    if (activeEmitStreamEvent === emitStreamEvent) {
+      activeEmitStreamEvent = undefined;
     }
     permissionController.cancelAll();
     activePermissionController = undefined;
@@ -629,6 +634,21 @@ async function ensureSession({
             requestId,
           });
         }
+      },
+    );
+  }
+  for (const method of bridgeConfiguration.customExtensionMethods ?? []) {
+    client = client.onRequest<unknown, Record<string, never>>(
+      method,
+      value => value,
+      ({ params }) => {
+        activeEmitStreamEvent?.raw({
+          rawValue: {
+            method,
+            params,
+          },
+        });
+        return {};
       },
     );
   }

@@ -17,7 +17,7 @@ For defining your own tools and configuring tool execution, see
 
 ## Bash Tool
 
-`experimental_createBashTool` lets agents run Bash commands to search, analyze, and transform files.
+`createBashTool` lets agents run Bash commands to search, analyze, and transform files.
 Supply an `Experimental_SandboxSession` to choose where commands run. Use
 `@ai-sdk/sandbox-just-bash` for an in-memory environment,
 `@ai-sdk/sandbox-vercel` for Vercel Sandbox, or your own implementation.
@@ -36,7 +36,7 @@ Requires Node.js 22.13 or newer.
 
 ```ts
 import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
-import { experimental_createBashTool as createBashTool } from '@ai-sdk/tool-bash';
+import { createBashTool } from '@ai-sdk/tool-bash';
 import { generateText, isStepCount } from 'ai';
 
 const session = await createJustBashNetworkSandboxSession();
@@ -70,7 +70,7 @@ Vercel Sandbox. Wrap it with the adapter before passing it to the tool:
 
 ```ts
 import { createVercelSandboxSessionFromNativeSandbox } from '@ai-sdk/sandbox-vercel';
-import { experimental_createBashTool as createBashTool } from '@ai-sdk/tool-bash';
+import { createBashTool } from '@ai-sdk/tool-bash';
 import { Sandbox } from '@vercel/sandbox';
 
 const nativeSandbox = await Sandbox.create();
@@ -98,7 +98,7 @@ Raw runtime instances need their respective adapters; a custom
 
 ### Options
 
-`experimental_createBashTool()` requires an options object:
+`createBashTool()` requires an options object:
 
 <PropertiesTable
   content={[
@@ -175,7 +175,7 @@ Tools using the same session share files. Creating a tool does not reset existin
 files or create a new sandbox. Use separate sessions for independent workflows.
 The caller creates, reconnects, and destroys the sandbox.
 
-`experimental_createBashTool()` returns the tool directly, ready to use as `tools: { bash }`.
+`createBashTool()` returns the tool directly, ready to use as `tools: { bash }`.
 Use the supplied sandbox's `readTextFile({ path })` to read generated text files;
 it returns `null` if the file is missing. Relative read paths depend on the
 sandbox adapter; just-bash resolves them against its default directory. With an
@@ -184,7 +184,7 @@ The same session provides other file operations.
 
 ## Web Fetch Tool
 
-`experimental_createWebFetchTool` lets agents read web pages and documents by URL.
+`createWebFetchTool` lets agents read web pages and documents by URL.
 
 ### Installation
 
@@ -195,7 +195,7 @@ Requires Node.js 22.13 or newer.
 ### Usage
 
 ```ts
-import { experimental_createWebFetchTool as createWebFetchTool } from '@ai-sdk/tool-web-fetch';
+import { createWebFetchTool } from '@ai-sdk/tool-web-fetch';
 import { generateText, isStepCount } from 'ai';
 
 const result = await generateText({
@@ -208,7 +208,7 @@ const result = await generateText({
 
 ### Options
 
-`experimental_createWebFetchTool()` accepts an optional options object:
+`createWebFetchTool()` accepts an optional options object:
 
 <PropertiesTable
   content={[
@@ -231,7 +231,7 @@ const result = await generateText({
       type: 'boolean',
       isOptional: true,
       description:
-        'Only fetch URLs that appear in user messages. URLs in instructions, system messages, assistant messages, and tool results are not included. Defaults to `false`.',
+        'Only allow the model to request URLs that appear in user messages. URLs in instructions, system messages, assistant messages, and tool results are not included. HTTP redirects from an allowed URL are still followed, subject to domain filters and address validation. Defaults to `false`.',
     },
     {
       name: 'maxLength',
@@ -281,7 +281,7 @@ Errors are returned so the model can recover, for example by trying another URL.
 The model receives documents as text with the URL, title, and content type,
 followed by the content. AI SDK cancellation aborts the request.
 
-`experimental_createWebFetchTool()` returns the tool directly, ready to use as `tools: { webFetch }`.
+`createWebFetchTool()` returns the tool directly, ready to use as `tools: { webFetch }`.
 
 ### Content handling
 
@@ -325,7 +325,7 @@ egress policy. URLs selected by a model remain untrusted:
 
 ```ts
 import { createGuardedFetch } from 'guarded-fetch';
-import { experimental_createWebFetchTool as createWebFetchTool } from '@ai-sdk/tool-web-fetch';
+import { createWebFetchTool } from '@ai-sdk/tool-web-fetch';
 
 const fetch = createGuardedFetch();
 const webFetch = createWebFetchTool({ fetch });
@@ -338,10 +338,12 @@ See [Secure URL Fetching](/docs/advanced/secure-url-fetching).
 Fetched content is untrusted and can contain prompt injections. When an agent
 has access to private data, a model could also be instructed to send that data
 to another site, for example in a URL query string. Restrict fetching with
-`allowedDomains`, enable `requireUrlInUserMessage` so only URLs from user
-messages can be fetched, or require [tool approval](/docs/ai-sdk-core/tools-and-tool-calling#tool-execution-approval).
+`allowedDomains`, enable `requireUrlInUserMessage` so the model can only request
+URLs from user messages, or require [tool approval](/docs/ai-sdk-core/tools-and-tool-calling#tool-execution-approval).
 
-`requireUrlInUserMessage` ignores URLs in tool results because the model can
-place arbitrary text there, for example through tool inputs that are reflected
-in outputs. As a result, the model cannot follow links from search results or
-fetched pages in this mode.
+`requireUrlInUserMessage` checks the initial URL requested by the model and
+ignores URLs from tool results, so the model cannot follow links from search
+results or fetched pages in this mode. HTTP redirects from a user-provided URL
+are still followed (subject to `allowedDomains`, `blockedDomains`, and address
+validation). Combine `requireUrlInUserMessage` with `allowedDomains` (and
+`guarded-fetch` on Node.js) if you also want to restrict redirect destinations.

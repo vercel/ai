@@ -10,6 +10,7 @@ import {
 } from '@ai-sdk/harness/utils';
 import { access } from 'node:fs/promises';
 import { VERSION } from './version';
+import { escapePiConfigValue, escapePiConfigValues } from './pi-utils';
 
 type ProviderConfigInput = Parameters<ModelRegistry['registerProvider']>[1];
 /** Persistent credential storage consumed by Pi's model runtime. */
@@ -234,7 +235,13 @@ async function register({
   apiKey: string;
   config: ProviderConfigInput;
 }): Promise<void> {
-  registries.modelRegistry.registerProvider(provider, config);
+  registries.modelRegistry.registerProvider(provider, {
+    ...config,
+    apiKey: escapePiConfigValue(apiKey),
+    ...(config.headers
+      ? { headers: escapePiConfigValues(config.headers) }
+      : {}),
+  });
   await registries.modelRuntime.setRuntimeApiKey(provider, apiKey);
 }
 

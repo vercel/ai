@@ -1,5 +1,60 @@
 # @ai-sdk/workflow
 
+## 2.0.119
+
+### Patch Changes
+
+- 271ccef: perf(workflow): reuse the JSON Schema of tool input schemas across model calls, and add `includeMessagesInToolExecution` to keep the conversation out of tool step inputs
+- 939f286: perf(workflow): write WorkflowAgent tool results, step boundaries and the finish chunk from steps that run anyway instead of separate steps
+- 15c6735: perf(workflow): let the workflow runtime start WorkflowAgent model steps early and run them again after a lost execution, and keep one execution's output in the UI stream
+- 1079e75: perf(workflow): capture durable telemetry contexts in the first model step instead of a separate step
+- Updated dependencies [db4d3bd]
+- Updated dependencies [8246e9a]
+- Updated dependencies [f958ef0]
+- Updated dependencies [317a048]
+- Updated dependencies [a13a1da]
+  - ai@7.0.187
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 2.0.118
+
+### Patch Changes
+
+- ai@7.0.186
+
+## 2.0.117
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - ai@7.0.185
+
+## 2.0.116
+
+### Patch Changes
+
+- ai@7.0.184
+
+## 2.0.115
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+  - ai@7.0.183
+
+## 2.0.114
+
+### Patch Changes
+
+- 8a75476: fix(workflow): keep empty assistant text that carries provider metadata in `WorkflowAgent` response messages
+- Updated dependencies [aa7cb79]
+- Updated dependencies [ac22e59]
+  - @ai-sdk/provider-utils@5.0.84
+  - ai@7.0.182
+
 ## 2.0.113
 
 ### Patch Changes

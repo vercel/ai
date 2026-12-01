@@ -1,5 +1,54 @@
 # @ai-sdk/deepgram
 
+## 3.1.60
+
+### Patch Changes
+
+- f958ef0: Promote `streamTranscription` (formerly `experimental_streamTranscribe`) and the `TranscriptionModelV4Stream*` provider types to stable, with deprecated experimental aliases for backwards compatibility.
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 3.1.59
+
+### Patch Changes
+
+- 72d45b7: fix(deepgram): apply downstream backpressure to streaming speech
+
+  `experimental_streamSpeech` with Deepgram Flux TTS now stops submitting `Speak` text while more than 1 MiB of audio is queued for the consumer, and resumes when the consumer reads. Previously the adapter kept sending text and enqueuing every audio frame regardless of demand, so a slow consumer of an unbounded text stream could accumulate raw audio in memory without bound.
+
+- 9f9e0fe: fix(deepgram): keep caller-controlled warning values on one log line
+
+  Warnings echoed caller-controlled strings verbatim, so a voice or language preference (or a model ID or provider option name) containing a line break could add forged lines to plain-text warning logs. Control characters in warning text are now rendered as visible escapes (`\n`, `\r`, `\u2028`), while plain values are unchanged.
+
+## 3.1.58
+
+### Patch Changes
+
+- 743e15b: Add Deepgram Flux support: Flux speech-to-text (`flux-general-en`, `flux-general-multi`) with `experimental_streamTranscribe` over the turn-based `/v2/listen` WebSocket, and Flux text-to-speech (the `flux` voice family) with `generateSpeech` and `experimental_streamSpeech` over `/v2/speak`. Flux transcription models now reject non-streaming `transcribe` calls with a clear error instead of failing upstream.
+- 0e37b97: fix(deepgram): decode base64 audio before uploading it for transcription
+- 29dc375: fix(deepgram): handle empty transcription results and repeated list options
+
+  Pre-recorded transcription of audio without samples, which Deepgram answers with no channels, threw a `TypeError` instead of returning a result; it now returns an empty transcript with no segments and the duration Deepgram reports. A `redact` list was sent as one comma-joined value (`redact=pci%2Cssn`), which Deepgram rejects with a 400; each entry is now sent as its own `redact` parameter, as the streaming paths already do. The Flux speech-to-text entries in the model catalog now list `mipOptOut` as supported.
+
+- 362bd2c: Add the `mipOptOut` transcription provider option, which opts requests out of the Deepgram Model Improvement Program. It is sent as `mip_opt_out` on pre-recorded transcription (`/v1/listen`), Nova live transcription (the `/v1/listen` WebSocket) and Flux live transcription (the `/v2/listen` WebSocket), and omitted when unset.
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+
+## 3.1.57
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+
+## 3.1.56
+
+### Patch Changes
+
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+
 ## 3.1.55
 
 ### Patch Changes

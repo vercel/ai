@@ -5,10 +5,7 @@ import type {
   ProviderOptionDefinition,
   ProviderOptionDefinitions,
 } from '@ai-sdk/provider';
-import type {
-  MistralChatModelId,
-  MistralLanguageModelChatOptions,
-} from './mistral-chat-language-model-options';
+import type { MistralLanguageModelChatOptions } from './mistral-chat-language-model-options';
 import type { MistralEmbeddingModelOptions } from './mistral-embedding-model-options';
 import type { MistralSpeechModelOptions } from './mistral-speech-model-options';
 import type { MistralTranscriptionModelOptions } from './mistral-transcription-model-options';
@@ -134,106 +131,270 @@ type MistralModelEntry = ModelEntry & {
   };
 };
 
-// Preserve the provider page's documented model set and image-input exceptions.
+/**
+ * One row of the language model matrix. Every capability that differs between
+ * models is one flat cell, and every listed model fills in every cell. Nothing
+ * is derived from the model ID.
+ *
+ * Facts that depend on each other share one cell, so a row cannot contradict
+ * itself: a cell is a single value, one of a fixed set of values, or the list
+ * of what the model supports.
+ */
+export type MistralLanguageModelRow = {
+  /**
+   * `false`: nothing is documented for the model ID. It stays out of the
+   * exported catalog, and its object generation, tools, and provider options
+   * are reported as `'unknown'`.
+   */
+  documented: boolean;
+  image: ModelCapability;
+  /**
+   * The reasoning efforts the Chat API accepts for the model. Empty: the
+   * model's reasoning cannot be configured on the Chat API.
+   */
+  reasoningEfforts: readonly ReasoningEffort[];
+  /**
+   * The reasoning efforts the Conversations API accepts for the model. Empty:
+   * the model's reasoning cannot be configured on the Conversations API.
+   */
+  conversationReasoningEfforts: readonly ReasoningEffort[];
+};
+
+/**
+ * Language model matrix: model IDs by capability. To add a model, add a row
+ * and fill in every column.
+ *
+ * Reasoning efforts: https://api.mistral.ai/v1/models (2026-10-06). GLM-5.3
+ * models accept only low, high, and max, cannot disable reasoning, and use
+ * max when no effort is sent
+ * (https://docs.mistral.ai/studio/conversations/reasoning, 2026-10-26).
+ * Mistral Large 4 Chat models accept low, medium, and high and cannot disable
+ * reasoning (see #24350).
+ */
 const languageModelDefinitions = {
-  'labs-leanstral-1-5': true,
-  'magistral-medium-latest': true,
-  'magistral-small-latest': true,
-  'ministral-14b-latest': true,
-  'ministral-8b-latest': true,
-  'mistral-large-latest': true,
-  'mistral-medium-latest': true,
-  'mistral-small-latest': true,
-  'voxtral-small-latest': false,
-  'zai-glm-5-2': false,
-  // Known IDs without declared capabilities retain the custom-model fallback.
-  'codestral-2508': undefined,
-  'codestral-latest': undefined,
-  'glm-5-2': undefined,
-  'labs-leanstral-1-5-1': undefined,
-  'ministral-14b-2512': undefined,
-  'ministral-3b-2512': undefined,
-  'ministral-3b-latest': undefined,
-  'ministral-8b-2512': undefined,
-  'mistral-code-fim-latest': undefined,
-  'mistral-code-latest': undefined,
-  'mistral-large-2512': undefined,
-  'mistral-large-4': undefined,
-  'mistral-large-4-0': undefined,
-  'mistral-medium': undefined,
-  'mistral-medium-2604': undefined,
-  'mistral-medium-3': undefined,
-  'mistral-medium-3-5': undefined,
-  'mistral-medium-3.5': undefined,
-  'mistral-small-2603': undefined,
-  'mistral-vibe-cli-fast': undefined,
-  'mistral-vibe-cli-latest': undefined,
-  'mistral-vibe-cli-with-tools': undefined,
-  'voxtral-small-2507': undefined,
-  'zai-glm-5': undefined,
-  'zai-glm-5-3': undefined,
-  'zai-glm-5-3-flash': undefined,
-  'zai-glm-latest': undefined,
-} satisfies Record<string, boolean | undefined>;
-
-// Known non-reasoning models from https://api.mistral.ai/v1/models
-// (2026-10-06). Unknown IDs inherit current reasoning configuration support.
-const modelsWithoutReasoningEffort = new Set<MistralChatModelId>([
-  'codestral-2508',
-  'codestral-latest',
-  'ministral-14b-2512',
-  'ministral-14b-latest',
-  'ministral-3b-2512',
-  'ministral-3b-latest',
-  'ministral-8b-2512',
-  'ministral-8b-latest',
-  'mistral-code-fim-latest',
-  'mistral-code-latest',
-  'mistral-large-latest',
-  'mistral-large-2512',
-  'voxtral-small-2507',
-  'voxtral-small-latest',
-]);
-
-// GLM-5.3 models accept only low, high, and max reasoning effort and cannot
-// disable reasoning. Omitting reasoning_effort uses max.
-// https://docs.mistral.ai/studio/conversations/reasoning (2026-10-26)
-const modelsWithLowHighMaxReasoningEffort = new Set<MistralChatModelId>([
-  'zai-glm-5',
-  'zai-glm-5-3',
-  'zai-glm-5-3-flash',
-  'zai-glm-latest',
-]);
-
-// Mistral Large 4 Chat models accept low, medium, and high reasoning effort
-// and cannot disable reasoning (see #24350).
-const modelsWithLowMediumHighReasoningEffort = new Set<MistralChatModelId>([
-  'mistral-large-4',
-  'mistral-large-4-0',
-]);
-
-// https://api.mistral.ai/v1/models (2026-10-06)
-const reasoningEffortModelIds = new Set<MistralChatModelId>([
-  'glm-5-2',
-  'labs-leanstral-1-5',
-  'labs-leanstral-1-5-1',
-  'magistral-medium-latest',
-  'magistral-small-latest',
-  'mistral-large-4',
-  'mistral-large-4-0',
-  'mistral-medium',
-  'mistral-medium-2604',
-  'mistral-medium-3',
-  'mistral-medium-3-5',
-  'mistral-medium-3.5',
-  'mistral-medium-latest',
-  'mistral-small-2603',
-  'mistral-small-latest',
-  'mistral-vibe-cli-fast',
-  'mistral-vibe-cli-latest',
-  'mistral-vibe-cli-with-tools',
-  'zai-glm-5-2',
-]);
+  'labs-leanstral-1-5': {
+    documented: true,
+    image: true,
+    reasoningEfforts: ['none', 'high'],
+    conversationReasoningEfforts: ['none', 'high'],
+  },
+  'magistral-medium-latest': {
+    documented: true,
+    image: true,
+    reasoningEfforts: ['none', 'high'],
+    conversationReasoningEfforts: ['none', 'high'],
+  },
+  'magistral-small-latest': {
+    documented: true,
+    image: true,
+    reasoningEfforts: ['none', 'high'],
+    conversationReasoningEfforts: ['none', 'high'],
+  },
+  'ministral-14b-latest': {
+    documented: true,
+    image: true,
+    reasoningEfforts: [],
+    conversationReasoningEfforts: [],
+  },
+  'ministral-8b-latest': {
+    documented: true,
+    image: true,
+    reasoningEfforts: [],
+    conversationReasoningEfforts: [],
+  },
+  'mistral-large-latest': {
+    documented: true,
+    image: true,
+    reasoningEfforts: [],
+    conversationReasoningEfforts: [],
+  },
+  'mistral-medium-latest': {
+    documented: true,
+    image: true,
+    reasoningEfforts: ['none', 'high'],
+    conversationReasoningEfforts: ['none', 'high'],
+  },
+  'mistral-small-latest': {
+    documented: true,
+    image: true,
+    reasoningEfforts: ['none', 'high'],
+    conversationReasoningEfforts: ['none', 'high'],
+  },
+  'voxtral-small-latest': {
+    documented: true,
+    image: false,
+    reasoningEfforts: [],
+    conversationReasoningEfforts: [],
+  },
+  'zai-glm-5-2': {
+    documented: true,
+    image: false,
+    reasoningEfforts: ['none', 'high'],
+    conversationReasoningEfforts: ['none', 'high'],
+  },
+  'codestral-2508': {
+    documented: false,
+    image: 'unknown',
+    reasoningEfforts: [],
+    conversationReasoningEfforts: [],
+  },
+  'codestral-latest': {
+    documented: false,
+    image: 'unknown',
+    reasoningEfforts: [],
+    conversationReasoningEfforts: [],
+  },
+  'glm-5-2': {
+    documented: false,
+    image: 'unknown',
+    reasoningEfforts: ['none', 'high'],
+    conversationReasoningEfforts: ['none', 'high'],
+  },
+  'labs-leanstral-1-5-1': {
+    documented: false,
+    image: 'unknown',
+    reasoningEfforts: ['none', 'high'],
+    conversationReasoningEfforts: ['none', 'high'],
+  },
+  'ministral-14b-2512': {
+    documented: false,
+    image: 'unknown',
+    reasoningEfforts: [],
+    conversationReasoningEfforts: [],
+  },
+  'ministral-3b-2512': {
+    documented: false,
+    image: 'unknown',
+    reasoningEfforts: [],
+    conversationReasoningEfforts: [],
+  },
+  'ministral-3b-latest': {
+    documented: false,
+    image: 'unknown',
+    reasoningEfforts: [],
+    conversationReasoningEfforts: [],
+  },
+  'ministral-8b-2512': {
+    documented: false,
+    image: 'unknown',
+    reasoningEfforts: [],
+    conversationReasoningEfforts: [],
+  },
+  'mistral-code-fim-latest': {
+    documented: false,
+    image: 'unknown',
+    reasoningEfforts: [],
+    conversationReasoningEfforts: [],
+  },
+  'mistral-code-latest': {
+    documented: false,
+    image: 'unknown',
+    reasoningEfforts: [],
+    conversationReasoningEfforts: [],
+  },
+  'mistral-large-2512': {
+    documented: false,
+    image: 'unknown',
+    reasoningEfforts: [],
+    conversationReasoningEfforts: [],
+  },
+  'mistral-large-4': {
+    documented: false,
+    image: 'unknown',
+    reasoningEfforts: ['low', 'medium', 'high'],
+    conversationReasoningEfforts: ['none', 'high'],
+  },
+  'mistral-large-4-0': {
+    documented: false,
+    image: 'unknown',
+    reasoningEfforts: ['low', 'medium', 'high'],
+    conversationReasoningEfforts: ['none', 'high'],
+  },
+  'mistral-medium': {
+    documented: false,
+    image: 'unknown',
+    reasoningEfforts: ['none', 'high'],
+    conversationReasoningEfforts: ['none', 'high'],
+  },
+  'mistral-medium-2604': {
+    documented: false,
+    image: 'unknown',
+    reasoningEfforts: ['none', 'high'],
+    conversationReasoningEfforts: ['none', 'high'],
+  },
+  'mistral-medium-3': {
+    documented: false,
+    image: 'unknown',
+    reasoningEfforts: ['none', 'high'],
+    conversationReasoningEfforts: ['none', 'high'],
+  },
+  'mistral-medium-3-5': {
+    documented: false,
+    image: 'unknown',
+    reasoningEfforts: ['none', 'high'],
+    conversationReasoningEfforts: ['none', 'high'],
+  },
+  'mistral-medium-3.5': {
+    documented: false,
+    image: 'unknown',
+    reasoningEfforts: ['none', 'high'],
+    conversationReasoningEfforts: ['none', 'high'],
+  },
+  'mistral-small-2603': {
+    documented: false,
+    image: 'unknown',
+    reasoningEfforts: ['none', 'high'],
+    conversationReasoningEfforts: ['none', 'high'],
+  },
+  'mistral-vibe-cli-fast': {
+    documented: false,
+    image: 'unknown',
+    reasoningEfforts: ['none', 'high'],
+    conversationReasoningEfforts: ['none', 'high'],
+  },
+  'mistral-vibe-cli-latest': {
+    documented: false,
+    image: 'unknown',
+    reasoningEfforts: ['none', 'high'],
+    conversationReasoningEfforts: ['none', 'high'],
+  },
+  'mistral-vibe-cli-with-tools': {
+    documented: false,
+    image: 'unknown',
+    reasoningEfforts: ['none', 'high'],
+    conversationReasoningEfforts: ['none', 'high'],
+  },
+  'voxtral-small-2507': {
+    documented: false,
+    image: 'unknown',
+    reasoningEfforts: [],
+    conversationReasoningEfforts: [],
+  },
+  'zai-glm-5': {
+    documented: false,
+    image: 'unknown',
+    reasoningEfforts: ['low', 'high', 'max'],
+    conversationReasoningEfforts: [],
+  },
+  'zai-glm-5-3': {
+    documented: false,
+    image: 'unknown',
+    reasoningEfforts: ['low', 'high', 'max'],
+    conversationReasoningEfforts: [],
+  },
+  'zai-glm-5-3-flash': {
+    documented: false,
+    image: 'unknown',
+    reasoningEfforts: ['low', 'high', 'max'],
+    conversationReasoningEfforts: [],
+  },
+  'zai-glm-latest': {
+    documented: false,
+    image: 'unknown',
+    reasoningEfforts: ['low', 'high', 'max'],
+    conversationReasoningEfforts: [],
+  },
+} satisfies Record<string, MistralLanguageModelRow>;
 
 function reasoningCapabilities(
   efforts: readonly ReasoningEffort[],
@@ -241,32 +402,22 @@ function reasoningCapabilities(
   return { support: efforts.length > 0, efforts };
 }
 
+/** Maps a matrix row to its entry. Nothing here inspects the model ID. */
 function createLanguageModelEntry(
-  modelId: string,
-  image?: boolean,
+  row: MistralLanguageModelRow,
 ): MistralLanguageModelEntry {
-  const reasoning = reasoningCapabilities(
-    modelsWithoutReasoningEffort.has(modelId)
-      ? []
-      : modelsWithLowHighMaxReasoningEffort.has(modelId)
-        ? ['low', 'high', 'max']
-        : modelsWithLowMediumHighReasoningEffort.has(modelId)
-          ? ['low', 'medium', 'high']
-          : ['none', 'high'],
-  );
+  const support = row.documented ? true : 'unknown';
+  const reasoning = reasoningCapabilities(row.reasoningEfforts);
   const conversationReasoning = reasoningCapabilities(
-    reasoningEffortModelIds.has(modelId) ? ['none', 'high'] : [],
+    row.conversationReasoningEfforts,
   );
   const chatOnly = { condition: 'Only supported on the Chat API.' };
   return {
     capabilities: {
       language: {
-        inputs: { image: image ?? 'unknown', audio: 'unknown' },
-        objectGeneration: image != null ? true : 'unknown',
-        tools: {
-          usage: image != null ? true : 'unknown',
-          streaming: image != null ? true : 'unknown',
-        },
+        inputs: { image: row.image, audio: 'unknown' },
+        objectGeneration: support,
+        tools: { usage: support, streaming: support },
         reasoning,
         sampling: { temperature: 'unknown', topP: 'unknown', logprobs: false },
         endpoints: { conversation: { reasoning: conversationReasoning } },
@@ -275,7 +426,7 @@ function createLanguageModelEntry(
     providerOptions: {
       language: declareProviderOptions(
         mistralProviderOptions.language,
-        image != null ? true : 'unknown',
+        support,
         {
           safePrompt: chatOnly,
           documentImageLimit: chatOnly,
@@ -292,15 +443,97 @@ function createLanguageModelEntry(
   };
 }
 
-function createTranscriptionModelEntry(modelId: string, declared: boolean) {
-  // Only these legacy IDs reject pinned language combined with timestamps.
-  // Future and custom IDs keep the existing permissive request behavior.
-  const languageWithTimestamps = ![
-    'voxtral-mini-2507',
-    'voxtral-mini-2602',
-    'voxtral-mini-latest',
-  ].includes(modelId);
-  const support = declared ? true : 'unknown';
+const languageModelRows = Object.entries<MistralLanguageModelRow>(
+  languageModelDefinitions,
+);
+
+/** Entries for every listed model ID, documented or not. */
+const listedLanguageModelEntries = Object.fromEntries(
+  languageModelRows.map(([modelId, row]) => [
+    modelId,
+    createLanguageModelEntry(row),
+  ]),
+);
+
+/**
+ * Row for every model ID that is not listed in the matrix. Unlisted IDs keep
+ * the current Chat API reasoning configuration.
+ */
+const unlistedLanguageModelRow: MistralLanguageModelRow = {
+  documented: false,
+  image: 'unknown',
+  reasoningEfforts: ['none', 'high'],
+  conversationReasoningEfforts: [],
+};
+
+/**
+ * One row of the transcription model matrix. Nothing is derived from the
+ * model ID.
+ */
+export type MistralTranscriptionModelRow = {
+  /**
+   * `false`: nothing is documented for the model ID. It stays out of the
+   * exported catalog, and its capabilities are reported as `'unknown'`.
+   */
+  documented: boolean;
+  /**
+   * Accepts a pinned `language` together with `timestampGranularities`.
+   * `false`: the request is rejected when both are set.
+   */
+  languageWithTimestamps: boolean;
+};
+
+/**
+ * Transcription model matrix: model IDs by capability. To add a model, add a
+ * row and fill in every column.
+ */
+const transcriptionModelDefinitions = {
+  'voxtral-mini-transcribe-3-0': {
+    documented: true,
+    languageWithTimestamps: true,
+  },
+  'voxtral-small-transcribe-3-0': {
+    documented: true,
+    languageWithTimestamps: true,
+  },
+  'voxtral-mini-latest': {
+    documented: true,
+    languageWithTimestamps: false,
+  },
+  'voxtral-mini-2602': {
+    documented: false,
+    languageWithTimestamps: false,
+  },
+  'voxtral-mini-transcribe-3': {
+    documented: false,
+    languageWithTimestamps: true,
+  },
+  'voxtral-mini-transcribe-latest': {
+    documented: false,
+    languageWithTimestamps: true,
+  },
+  'voxtral-mini-transcribe-realtime-3': {
+    documented: false,
+    languageWithTimestamps: true,
+  },
+  'voxtral-mini-transcribe-realtime-3-0': {
+    documented: false,
+    languageWithTimestamps: true,
+  },
+  'voxtral-small-transcribe-3': {
+    documented: false,
+    languageWithTimestamps: true,
+  },
+  'voxtral-small-transcribe-latest': {
+    documented: false,
+    languageWithTimestamps: true,
+  },
+} satisfies Record<string, MistralTranscriptionModelRow>;
+
+/** Maps a matrix row to its entry. Nothing here inspects the model ID. */
+function createTranscriptionModelEntry(row: MistralTranscriptionModelRow) {
+  const { languageWithTimestamps } = row;
+  const support = row.documented ? true : 'unknown';
   const capabilities: TranscriptionCapabilities = {
     transcription: support,
     streaming: false,
@@ -335,6 +568,35 @@ function createTranscriptionModelEntry(modelId: string, declared: boolean) {
     },
   };
 }
+
+// Only these legacy IDs reject a pinned language combined with timestamps.
+// Used only for model IDs that are not listed in the matrix: future and custom
+// IDs keep the existing permissive request behavior.
+const unlistedModelsWithoutLanguageWithTimestamps = [
+  'voxtral-mini-2507',
+  'voxtral-mini-2602',
+  'voxtral-mini-latest',
+];
+
+/**
+ * Resolves a transcription model ID that is not listed in the matrix to a row.
+ * This is the only place that looks at the model ID.
+ */
+function getUnlistedTranscriptionModelRow(
+  modelId: string,
+): MistralTranscriptionModelRow {
+  return {
+    documented: false,
+    languageWithTimestamps:
+      !unlistedModelsWithoutLanguageWithTimestamps.includes(modelId),
+  };
+}
+
+const listedTranscriptionModelEntries = Object.fromEntries(
+  Object.entries<MistralTranscriptionModelRow>(
+    transcriptionModelDefinitions,
+  ).map(([modelId, row]) => [modelId, createTranscriptionModelEntry(row)]),
+);
 
 function createSpeechModelEntry(declared: boolean) {
   const support = declared ? true : 'unknown';
@@ -393,41 +655,24 @@ const mistralSpeechModelEntries = {
   'voxtral-mini-tts-latest': undefined,
 };
 
-const mistralTranscriptionModelEntries = {
-  'voxtral-mini-transcribe-3-0': createTranscriptionModelEntry(
-    'voxtral-mini-transcribe-3-0',
-    true,
-  ),
-  'voxtral-small-transcribe-3-0': createTranscriptionModelEntry(
-    'voxtral-small-transcribe-3-0',
-    true,
-  ),
-  'voxtral-mini-latest': createTranscriptionModelEntry(
-    'voxtral-mini-latest',
-    true,
-  ),
-  // Known IDs without declared capabilities retain the custom-model fallback.
-  'voxtral-mini-2602': undefined,
-  'voxtral-mini-transcribe-3': undefined,
-  'voxtral-mini-transcribe-latest': undefined,
-  'voxtral-mini-transcribe-realtime-3': undefined,
-  'voxtral-mini-transcribe-realtime-3-0': undefined,
-  'voxtral-small-transcribe-3': undefined,
-  'voxtral-small-transcribe-latest': undefined,
-};
-
 export const mistralModelCatalog: Readonly<Record<string, MistralModelEntry>> =
   Object.fromEntries(
     Object.entries({
       ...Object.fromEntries(
-        Object.entries(languageModelDefinitions)
-          .filter(([, definition]) => definition != null)
-          .map(([modelId, image]) => [
+        languageModelRows
+          .filter(([, row]) => row.documented)
+          .map(([modelId]) => [modelId, listedLanguageModelEntries[modelId]]),
+      ),
+      ...Object.fromEntries(
+        Object.entries<MistralTranscriptionModelRow>(
+          transcriptionModelDefinitions,
+        )
+          .filter(([, row]) => row.documented)
+          .map(([modelId]) => [
             modelId,
-            createLanguageModelEntry(modelId, image),
+            listedTranscriptionModelEntries[modelId],
           ]),
       ),
-      ...mistralTranscriptionModelEntries,
       ...mistralSpeechModelEntries,
 
       ...mistralEmbeddingModelEntries,
@@ -442,24 +687,32 @@ function findModelEntry(modelId: string) {
     : undefined;
 }
 
+/**
+ * Returns the entry of a listed language model ID from its row. Every other
+ * model ID uses the row for unlisted IDs.
+ */
 export function getMistralLanguageModelEntry(
   modelId: string,
 ): MistralLanguageModelEntry {
-  const entry = findModelEntry(modelId);
-  return entry?.capabilities.language != null &&
-    entry.providerOptions?.language != null
-    ? {
-        capabilities: { language: entry.capabilities.language },
-        providerOptions: { language: entry.providerOptions.language },
-      }
-    : createLanguageModelEntry(modelId);
+  return Object.prototype.hasOwnProperty.call(
+    listedLanguageModelEntries,
+    modelId,
+  )
+    ? listedLanguageModelEntries[modelId]
+    : createLanguageModelEntry(unlistedLanguageModelRow);
 }
 
 export function getMistralTranscriptionModelEntry(modelId: string) {
   const capabilities = findModelEntry(modelId)?.capabilities.transcription;
-  return capabilities != null
-    ? { capabilities: { transcription: capabilities } }
-    : createTranscriptionModelEntry(modelId, false);
+  if (capabilities != null) {
+    return { capabilities: { transcription: capabilities } };
+  }
+  return Object.prototype.hasOwnProperty.call(
+    listedTranscriptionModelEntries,
+    modelId,
+  )
+    ? listedTranscriptionModelEntries[modelId]
+    : createTranscriptionModelEntry(getUnlistedTranscriptionModelRow(modelId));
 }
 
 export function getMistralSpeechModelEntry(modelId: string) {
@@ -487,5 +740,5 @@ export type MistralModelIds = {
   language: keyof typeof languageModelDefinitions;
   embedding: keyof typeof mistralEmbeddingModelEntries;
   speech: keyof typeof mistralSpeechModelEntries;
-  transcription: keyof typeof mistralTranscriptionModelEntries;
+  transcription: keyof typeof transcriptionModelDefinitions;
 };
