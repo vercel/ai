@@ -19,17 +19,22 @@ type ToolCallbackStreamPart<TOOLS extends ToolSet> =
 export function invokeToolCallbacksFromStream<TOOLS extends ToolSet>({
   stream,
   tools,
+  allowDynamicTools = false,
   stepInputMessages,
   abortSignal,
   toolsContext,
 }: {
   stream: ReadableStream<ToolCallbackStreamPart<TOOLS>>;
   tools: TOOLS | undefined;
+  allowDynamicTools?: boolean;
   stepInputMessages: Array<ModelMessage>;
   abortSignal: AbortSignal | undefined;
   toolsContext: InferToolSetContext<TOOLS>;
 }): ReadableStream<ToolCallbackStreamPart<TOOLS>> {
-  if (tools == null) return stream;
+  if (tools == null && !allowDynamicTools) return stream;
+
+  let currentTools = tools;
+  let currentMessages = stepInputMessages;
 
   let ongoingToolCalls: Record<
     string,
@@ -53,7 +58,7 @@ export function invokeToolCallbacksFromStream<TOOLS extends ToolSet>({
       return validatedContext;
     }
 
-    const tool = getOwn(tools, toolName);
+    const tool = getOwn(currentTools, toolName);
     const newValidatedContext = validateToolContext({
       toolName,
       context: getOwn(toolsContext, toolName),
@@ -74,6 +79,12 @@ export function invokeToolCallbacksFromStream<TOOLS extends ToolSet>({
 
         if (isStreamRetryAttemptBoundaryPart(chunk)) {
           ongoingToolCalls = createIdMap();
+          if (chunk.hasExecutionTools) {
+            currentTools = chunk.executionTools as TOOLS | undefined;
+          }
+          if (chunk.messages !== undefined) {
+            currentMessages = chunk.messages;
+          }
           return;
         }
 
@@ -84,11 +95,11 @@ export function invokeToolCallbacksFromStream<TOOLS extends ToolSet>({
               validatedContexts: createIdMap(),
             };
 
-            const tool = getOwn(tools, chunk.toolName);
+            const tool = getOwn(currentTools, chunk.toolName);
             if (tool?.onInputStart != null) {
               await tool.onInputStart({
                 toolCallId: chunk.id,
-                messages: stepInputMessages,
+                messages: currentMessages,
                 abortSignal,
                 context: await getValidatedContext({
                   toolCallId: chunk.id,
@@ -102,13 +113,13 @@ export function invokeToolCallbacksFromStream<TOOLS extends ToolSet>({
 
           case 'tool-input-delta': {
             const toolName = ongoingToolCalls[chunk.id]?.toolName;
-            const tool = getOwn(tools, toolName);
+            const tool = getOwn(currentTools, toolName);
 
             if (tool?.onInputDelta != null) {
               await tool.onInputDelta({
                 inputTextDelta: chunk.delta,
                 toolCallId: chunk.id,
-                messages: stepInputMessages,
+                messages: currentMessages,
                 abortSignal,
                 context: await getValidatedContext({
                   toolCallId: chunk.id,
@@ -122,7 +133,7 @@ export function invokeToolCallbacksFromStream<TOOLS extends ToolSet>({
 
           case 'tool-call': {
             const toolName = chunk.toolName;
-            const tool = getOwn(tools, toolName);
+            const tool = getOwn(currentTools, toolName);
 
             if (!chunk.invalid && tool?.onInputAvailable != null) {
               const validatedContext = getValidatedContext({
@@ -135,7 +146,7 @@ export function invokeToolCallbacksFromStream<TOOLS extends ToolSet>({
               await tool.onInputAvailable({
                 input: chunk.input,
                 toolCallId: chunk.toolCallId,
-                messages: stepInputMessages,
+                messages: currentMessages,
                 abortSignal,
                 context: await validatedContext,
               });

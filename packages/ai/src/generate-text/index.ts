@@ -49,6 +49,12 @@ export type {
   InferPartialOutput as InferStreamOutput,
 } from './output-utils';
 export type { PrepareStepFunction, PrepareStepResult } from './prepare-step';
+export type {
+  PrepareRetryFunction,
+  PrepareRetryOptions,
+  PrepareRetryResult,
+  RetryAttempt,
+} from './prepare-retry';
 export { pruneMessages } from './prune-messages';
 export type { ReasoningFileOutput, ReasoningOutput } from './reasoning-output';
 export { smoothStream, type ChunkDetector } from './smooth-stream';
