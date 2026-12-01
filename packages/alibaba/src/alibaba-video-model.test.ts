@@ -1721,6 +1721,162 @@ describe('AlibabaVideoModel', () => {
     });
   });
 
+  describe('doGenerate - resolution tier letter case', () => {
+    // Tier names are not part of the typed WIDTHxHEIGHT option, but untyped
+    // callers pass them (or other values), and the adapter forwards them.
+    const asResolution = (value: string | number) =>
+      value as unknown as `${number}x${number}`;
+
+    const createRequestBodies = async () =>
+      Promise.all(
+        server.calls
+          .filter(call => call.requestUrl === CREATE_URL)
+          .map(call => call.requestBodyJson),
+      );
+
+    it.each([
+      ['wan2.6-i2v', '720p', '720P'],
+      ['wan2.6-i2v', '1080p', '1080P'],
+      ['wan2.7-t2v', '720p', '720P'],
+      ['wan2.7-t2v', '1080p', '1080P'],
+      ['wan3.0-video', '480p', '480P'],
+      ['wan3.0-video', '720p', '720P'],
+      ['wan3.0-video', '1080p', '1080P'],
+    ])(
+      'should send %s tier %s exactly as %s',
+      async (modelId, lowercase, uppercase) => {
+        const model = createModel({ modelId });
+
+        const lowercaseResult = await model.doGenerate({
+          ...defaultOptions,
+          resolution: asResolution(lowercase),
+        });
+        const uppercaseResult = await model.doGenerate({
+          ...defaultOptions,
+          resolution: asResolution(uppercase),
+        });
+
+        const [lowercaseBody, uppercaseBody] = await createRequestBodies();
+        expect(lowercaseBody.parameters.resolution).toBe(uppercase);
+        expect(lowercaseBody).toEqual(uppercaseBody);
+        expect(lowercaseResult.warnings).toEqual(uppercaseResult.warnings);
+        expect(lowercaseResult.warnings).not.toContainEqual(
+          expect.objectContaining({ feature: 'resolution' }),
+        );
+      },
+    );
+
+    it.each([
+      ['wan2.7-t2v', '480p'],
+      ['wan2.7-t2v', '4k'],
+      ['wan2.7-t2v', '832x480'],
+      ['wan3.0-video', '4k'],
+    ])(
+      'should still warn on and drop the unsupported %s resolution %s',
+      async (modelId, resolution) => {
+        const model = createModel({ modelId });
+
+        const result = await model.doGenerate({
+          ...defaultOptions,
+          resolution: asResolution(resolution),
+        });
+
+        const [body] = await createRequestBodies();
+        expect(body.parameters).not.toHaveProperty('resolution');
+        expect(result.warnings).toContainEqual(
+          expect.objectContaining({
+            type: 'unsupported',
+            feature: 'resolution',
+            details: expect.stringContaining(
+              `The resolution "${resolution}" was ignored.`,
+            ),
+          }),
+        );
+      },
+    );
+
+    it.each(['480p', '4k'])(
+      'should send the unsupported I2V resolution %s as given',
+      async resolution => {
+        const model = createModel({ modelId: 'wan2.6-i2v' });
+
+        await model.doGenerate({
+          ...defaultOptions,
+          resolution: asResolution(resolution),
+        });
+
+        const [body] = await createRequestBodies();
+        expect(body.parameters).toMatchObject({ resolution });
+      },
+    );
+
+    it.each([
+      ['constructor', {}],
+      ['toString', {}],
+      ['__proto__', { resolution: {} }],
+      [720, { resolution: 720 }],
+    ] as const)(
+      'should leave the non-tier I2V resolution %s as before',
+      async (resolution, parameters) => {
+        const model = createModel({ modelId: 'wan2.6-i2v' });
+
+        const result = await model.doGenerate({
+          ...defaultOptions,
+          image: { type: 'url', url: 'https://example.com/image.jpg' },
+          resolution: asResolution(resolution),
+        });
+
+        const [body] = await createRequestBodies();
+        expect(body.parameters).toEqual(parameters);
+        expect(result.warnings).toEqual([]);
+      },
+    );
+
+    it.each([
+      [
+        'wan2.7-t2v',
+        'constructor',
+        'wan2.7 models only support the 720P, 1080P',
+      ],
+      ['wan2.7-t2v', 'toString', 'wan2.7 models only support the 720P, 1080P'],
+      ['wan2.7-t2v', '__proto__', 'wan2.7 models only support the 720P, 1080P'],
+      ['wan2.7-i2v', 720, 'wan2.7 models only support the 720P, 1080P'],
+      [
+        'wan3.0-video',
+        'constructor',
+        'wan3 models only support the 480P, 720P, 1080P',
+      ],
+      [
+        'wan3.0-video',
+        '__proto__',
+        'wan3 models only support the 480P, 720P, 1080P',
+      ],
+    ] as const)(
+      'should still warn on and drop the non-tier %s resolution %s',
+      async (modelId, resolution, supported) => {
+        const model = createModel({ modelId });
+
+        const result = await model.doGenerate({
+          ...defaultOptions,
+          image: modelId.includes('-i2v')
+            ? { type: 'url', url: 'https://example.com/image.jpg' }
+            : undefined,
+          resolution: asResolution(resolution),
+        });
+
+        const [body] = await createRequestBodies();
+        expect(body.parameters).toEqual({});
+        expect(result.warnings).toEqual([
+          {
+            type: 'unsupported',
+            feature: 'resolution',
+            details: `${supported} resolution tiers. The resolution "${resolution}" was ignored.`,
+          },
+        ]);
+      },
+    );
+  });
+
   describe('headers', () => {
     it('should send X-DashScope-Async header on task creation', async () => {
       const model = createModel();
