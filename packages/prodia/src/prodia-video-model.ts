@@ -13,6 +13,7 @@ import {
   resolve,
   zodSchema,
   type FetchFunction,
+  serializeJsonBody,
 } from '@ai-sdk/provider-utils';
 import {
   buildProdiaProviderMetadata,
@@ -89,7 +90,7 @@ export class ProdiaVideoModel implements VideoModelV4 {
       const formData = new FormData();
       formData.append(
         'job',
-        new Blob([JSON.stringify(body)], { type: 'application/json' }),
+        new Blob([serializeJsonBody(body)], { type: 'application/json' }),
         'job.json',
       );
       formData.append(

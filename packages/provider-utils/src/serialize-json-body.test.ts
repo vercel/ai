@@ -1,32 +1,34 @@
+import { InvalidArgumentError } from '@ai-sdk/provider';
 import { describe, expect, it } from 'vitest';
 import {
   LARGE_JSON_BODY_THRESHOLD,
   serializeJsonBody,
+  serializeLargeJsonBody,
 } from './serialize-json-body';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-// A threshold of 0 sends every value through the chunked byte serializer.
+// Splices every non-empty string, so the escaping and encoding code sees all
+// strings in the value.
 function serializeAsBytes(value: unknown) {
-  return serializeJsonBody(value, { threshold: 0 });
+  return serializeLargeJsonBody(value, { largeStringLength: 1 });
 }
 
 function expectEquivalent(value: unknown) {
   const expected = JSON.stringify(value);
-  const actual = serializeAsBytes(value);
-
-  if (expected === undefined) {
-    expect(actual).toBeUndefined();
-    return;
+  for (const actual of [
+    serializeAsBytes(value),
+    serializeJsonBody(value, { threshold: 0 }),
+  ]) {
+    if (typeof actual !== 'object') {
+      expect(actual === expected).toBe(true);
+      continue;
+    }
+    expect(actual).toBeInstanceOf(Uint8Array);
+    expect(firstDifference(actual, encoder.encode(expected))).toBeUndefined();
+    expect(actual.byteLength).toBe(actual.buffer.byteLength);
   }
-
-  expect(actual).toBeInstanceOf(Uint8Array);
-  const bytes = actual as Uint8Array;
-  // JSON.stringify output is well-formed, so its UTF-8 encoding is exact.
-  expect(firstDifference(bytes, encoder.encode(expected))).toBeUndefined();
-  expect(decoder.decode(bytes) === expected).toBe(true);
-  expect(bytes.byteLength).toBe(bytes.buffer.byteLength);
 }
 
 // Compares without a full diff, which is slow and huge for long strings.
@@ -48,6 +50,19 @@ function firstDifference(actual: Uint8Array, expected: Uint8Array) {
 }
 
 const SLICE = 1024 * 1024;
+
+function captureError(fn: () => unknown): unknown {
+  try {
+    fn();
+  } catch (error) {
+    return error;
+  }
+  throw new Error('expected an error');
+}
+
+function decodeResult(result: string | Uint8Array | undefined) {
+  return typeof result === 'object' ? decoder.decode(result) : result;
+}
 
 const rawJSON = (JSON as { rawJSON?: (text: string) => unknown }).rawJSON;
 
@@ -73,22 +88,79 @@ describe('serializeJsonBody', () => {
     it('throws the JSON.stringify errors for BigInt and cycles', () => {
       const cyclic: Record<string, unknown> = {};
       cyclic.self = cyclic;
-      expect(() => serializeJsonBody({ a: 1n })).toThrow(TypeError);
-      expect(() => serializeJsonBody(cyclic)).toThrow(
-        /Converting circular structure to JSON/,
+      for (const value of [{ a: 1n }, cyclic]) {
+        expect(() => serializeJsonBody(value)).toThrow(
+          captureError(() => JSON.stringify(value)),
+        );
+      }
+    });
+
+    it('does not run getters while estimating', () => {
+      let reads = 0;
+      const value = {
+        get x() {
+          return ++reads;
+        },
+      };
+      expect(serializeJsonBody(value)).toBe('{"x":1}');
+      expect(reads).toBe(1);
+    });
+
+    it('treats values with accessors as large', () => {
+      // A getter that replaces an already estimated field must not let a large
+      // string reach JSON.stringify's fast path.
+      const large = 'a'.repeat(1000);
+      const value: Record<string, unknown> = { first: 'small' };
+      value.second = {
+        get replace() {
+          value.first = large;
+          return 1;
+        },
+      };
+      const result = serializeJsonBody(value, { threshold: 64 });
+      expect(result).toBe(
+        JSON.stringify({ first: 'small', second: { replace: 1 } }),
       );
     });
+
+    it('stops estimating wide arrays and cycles early', () => {
+      const cyclic: Record<string, unknown> = {};
+      cyclic.self = cyclic;
+      const start = performance.now();
+      // The output would pass the maximum string length, so this throws like
+      // the slow path of JSON.stringify instead of aborting.
+      expect(() => serializeJsonBody(new Array(2 ** 31))).toThrow(RangeError);
+      expect(() => serializeJsonBody(cyclic)).toThrow(TypeError);
+      expect(performance.now() - start).toBeLessThan(1000);
+    });
+
+    it.each([NaN, Infinity, -1, '1' as unknown as number])(
+      'rejects threshold %s',
+      threshold => {
+        expect(() => serializeJsonBody({}, { threshold })).toThrow(
+          InvalidArgumentError,
+        );
+      },
+    );
   });
 
   describe('over the threshold', () => {
-    it('returns bytes once the estimate passes the threshold', () => {
-      const value = { data: 'x'.repeat(100) };
-      expect(typeof serializeJsonBody(value, { threshold: 200 })).toBe(
+    it('returns bytes when the body has a large string', () => {
+      const value = { data: 'x'.repeat(70_000) };
+      expect(typeof serializeJsonBody(value, { threshold: 100_000 })).toBe(
         'string',
       );
       const bytes = serializeJsonBody(value, { threshold: 50 });
       expect(bytes).toBeInstanceOf(Uint8Array);
-      expect(decoder.decode(bytes as Uint8Array)).toBe(JSON.stringify(value));
+      expect(
+        decoder.decode(bytes as Uint8Array) === JSON.stringify(value),
+      ).toBe(true);
+    });
+
+    it('returns the string when no string is large', () => {
+      const value = { data: ['x'.repeat(1000), 'y'.repeat(1000)] };
+      const result = serializeJsonBody(value, { threshold: 50 });
+      expect(result).toBe(JSON.stringify(value));
     });
 
     it.each([
@@ -218,9 +290,8 @@ describe('serializeJsonBody', () => {
 
     it('throws for BigInt like JSON.stringify', () => {
       for (const value of [1n, { a: 1n }, [1n], Object(1n)]) {
-        expect(() => JSON.stringify(value)).toThrow(TypeError);
         expect(() => serializeAsBytes(value)).toThrow(
-          new TypeError('Do not know how to serialize a BigInt'),
+          captureError(() => JSON.stringify(value)),
         );
       }
     });
@@ -246,10 +317,8 @@ describe('serializeJsonBody', () => {
       viaToJSON.child = { toJSON: () => viaToJSON };
 
       for (const value of [object, array, { nested: object }, viaToJSON]) {
-        expect(() => JSON.stringify(value)).toThrow(TypeError);
-        expect(() => serializeAsBytes(value)).toThrow(TypeError);
         expect(() => serializeAsBytes(value)).toThrow(
-          /^Converting circular structure to JSON/,
+          captureError(() => JSON.stringify(value)),
         );
       }
     });
@@ -257,6 +326,54 @@ describe('serializeJsonBody', () => {
     it('allows repeated references that are not cycles', () => {
       const leaf = { v: 1 };
       expectEquivalent([leaf, { leaf }, [leaf, [leaf]]]);
+    });
+
+    it('matches JSON.stringify when toJSON changes the value', () => {
+      // Each case builds a fresh value, since serializing mutates it.
+      const deletesItself = () => {
+        const value: Record<string, unknown> = {};
+        value.a = {
+          toJSON() {
+            delete value.a;
+            return 'A';
+          },
+        };
+        value.b = { toJSON: () => 'B' };
+        return value;
+      };
+      const appendsToArray = () => {
+        const value: unknown[] = [];
+        value.push({
+          toJSON() {
+            value.push('appended');
+            return 'first';
+          },
+        });
+        return value;
+      };
+      for (const build of [deletesItself, appendsToArray]) {
+        expect(
+          decodeResult(
+            serializeLargeJsonBody(build(), { largeStringLength: 1 }),
+          ),
+        ).toBe(JSON.stringify(build()));
+      }
+    });
+
+    it('matches JSON.stringify for unusual toJSON and wrapper objects', () => {
+      const toJSON = Object.assign(() => 'called', { call: 1 });
+      const booleanObject = Object.assign(Object(false), {
+        valueOf: () => true,
+      });
+      const impostor = Object.create(Number.prototype);
+      expectEquivalent({ a: { toJSON }, b: booleanObject, c: impostor });
+    });
+
+    it('matches the UTF-8 encoding of JSON.stringify for raw JSON with lone surrogates', () => {
+      if (rawJSON === undefined) {
+        return;
+      }
+      expectEquivalent([rawJSON('"\ud800"'), 'text']);
     });
 
     it('propagates errors thrown by toJSON', () => {

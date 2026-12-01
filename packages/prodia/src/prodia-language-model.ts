@@ -22,6 +22,7 @@ import {
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
   zodSchema,
+  serializeJsonBody,
 } from '@ai-sdk/provider-utils';
 import {
   buildProdiaProviderMetadata,
@@ -220,7 +221,7 @@ export class ProdiaLanguageModel implements LanguageModelV4 {
     const formData = new FormData();
     formData.append(
       'job',
-      new Blob([JSON.stringify(body)], { type: 'application/json' }),
+      new Blob([serializeJsonBody(body)], { type: 'application/json' }),
       'job.json',
     );
     if (imageBytes) {

@@ -1,6 +1,9 @@
+import { InvalidArgumentError } from '@ai-sdk/provider';
+import { createIdGenerator } from './generate-id';
+
 /**
  * Estimated serialized size, in characters, above which `serializeJsonBody`
- * serializes in chunks to UTF-8 bytes instead of calling `JSON.stringify`.
+ * stops using `JSON.stringify`'s default path.
  */
 export const LARGE_JSON_BODY_THRESHOLD = 32 * 1024 * 1024;
 
@@ -8,101 +11,217 @@ export const LARGE_JSON_BODY_THRESHOLD = 32 * 1024 * 1024;
  * Serializes a JSON request body.
  *
  * Bodies with an estimated size up to the threshold are returned as
- * `JSON.stringify(value)`. Larger bodies are serialized in chunks into a
- * `Uint8Array` that holds the UTF-8 encoding of exactly the text that
- * `JSON.stringify(value)` would return. This avoids a V8 issue where
- * `JSON.stringify` aborts the process on values that contain a very large
- * string (https://github.com/nodejs/node/issues/66489), and it avoids holding
- * the serialized body as a string in addition to its bytes.
+ * `JSON.stringify(value)`. Larger bodies are serialized without the V8 fast
+ * path, which can abort the process on values that contain a very large string
+ * (https://github.com/nodejs/node/issues/66489). When they contain strings of
+ * 64 Ki characters or more, those strings are escaped and UTF-8 encoded in
+ * slices straight into the result, which is then a `Uint8Array`. Its bytes
+ * equal `new TextEncoder().encode(JSON.stringify(value))`.
  *
- * Above the threshold, property getters are read twice: once to measure the
- * output and once to write it. `toJSON` methods are called once.
+ * Like `JSON.stringify`, it returns undefined when `value` is undefined, a
+ * function or a symbol, or its `toJSON` returns one of those.
+ *
+ * The size estimate reads object properties through their descriptors and does
+ * not run getters or `toJSON`. Values with accessor properties, a `toJSON`
+ * other than `Date`'s, BigInts, or deep nesting count as large. Array elements
+ * are read directly, and proxy traps can run during the estimate.
  *
  * @param value - The request body.
  * @param options.threshold - Estimated size in characters above which the body
- * is serialized to bytes. Defaults to `LARGE_JSON_BODY_THRESHOLD`.
+ * is serialized without the fast path. Defaults to `LARGE_JSON_BODY_THRESHOLD`.
  */
 export function serializeJsonBody(
   value: unknown,
   options?: { threshold?: number },
 ): string | Uint8Array<ArrayBuffer> {
   const threshold = options?.threshold ?? LARGE_JSON_BODY_THRESHOLD;
+  if (
+    typeof threshold !== 'number' ||
+    !Number.isFinite(threshold) ||
+    threshold < 0
+  ) {
+    throw new InvalidArgumentError({
+      argument: 'threshold',
+      message: 'threshold must be a finite number that is 0 or more.',
+    });
+  }
 
   if (!exceedsEstimatedSize(value, threshold)) {
     return JSON.stringify(value);
   }
 
-  return serializeJsonToBytes(value);
+  return serializeLargeJsonBody(value);
 }
 
 // Generous per-value and per-key allowance for punctuation, numbers and
-// literals. Strings are counted by length; the estimate only needs to be
-// close enough to keep giant strings away from `JSON.stringify`.
+// literals. Strings are counted by length; the estimate only needs to keep
+// giant strings away from `JSON.stringify`'s fast path.
 const VALUE_SIZE = 8;
 const KEY_OVERHEAD = 4;
 const TYPED_ARRAY_ELEMENT_SIZE = 32;
 
+// Deeper values, including cycles, count as large.
+const MAX_ESTIMATE_DEPTH = 256;
+
 const nativeDateToJSON = Date.prototype.toJSON;
+const nativeDateToISOString = Date.prototype.toISOString;
 
 /**
  * Walks `value` until the estimated serialized size passes `threshold`.
- * Values whose serialization is hard to predict count as large.
+ * Returns true when it does, or when serializing could run user code.
  */
 function exceedsEstimatedSize(value: unknown, threshold: number): boolean {
   let size = 0;
-  const pending: unknown[] = [value];
 
-  while (pending.length > 0) {
-    const current = pending.pop();
-
+  function visit(current: unknown, depth: number): boolean {
     if (typeof current === 'string') {
       size += current.length + 2;
-    } else if (typeof current === 'function') {
+      return size > threshold;
+    }
+    if (typeof current === 'bigint') {
+      return true;
+    }
+    if (typeof current === 'function') {
       if (typeof (current as { toJSON?: unknown }).toJSON === 'function') {
         return true;
       }
       size += VALUE_SIZE;
-    } else if (typeof current !== 'object' || current === null) {
+      return size > threshold;
+    }
+    if (typeof current !== 'object' || current === null) {
       size += VALUE_SIZE;
-    } else if (typeof (current as { toJSON?: unknown }).toJSON === 'function') {
+      return size > threshold;
+    }
+    if (typeof (current as { toJSON?: unknown }).toJSON === 'function') {
       if (
         !(current instanceof Date) ||
-        (current as Date).toJSON !== nativeDateToJSON
+        current.toJSON !== nativeDateToJSON ||
+        current.toISOString !== nativeDateToISOString
       ) {
         return true;
       }
       size += VALUE_SIZE * 4;
-    } else if (ArrayBuffer.isView(current)) {
+      return size > threshold;
+    }
+    if (ArrayBuffer.isView(current)) {
       size +=
         current instanceof DataView
           ? VALUE_SIZE
           : (current as unknown as ArrayLike<unknown>).length *
             TYPED_ARRAY_ELEMENT_SIZE;
-    } else if (Array.isArray(current)) {
-      size += 2 + current.length;
-      for (let i = current.length - 1; i >= 0; i--) {
-        pending.push(current[i]);
-      }
-    } else {
-      size += 2;
-      const record = current as Record<string, unknown>;
-      for (const key of Object.keys(record)) {
-        size += key.length + KEY_OVERHEAD;
-        pending.push(record[key]);
-      }
+      return size > threshold;
+    }
+    if (depth >= MAX_ESTIMATE_DEPTH) {
+      return true;
     }
 
-    // Cycles also end here: every revisit adds to the size.
+    if (Array.isArray(current)) {
+      size += 2 + current.length;
+      if (size > threshold) {
+        return true;
+      }
+      // Array elements are read directly; accessors on array indices are not
+      // detected.
+      for (let i = 0; i < current.length; i++) {
+        if (visit(current[i], depth + 1)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    const keys = Object.keys(current);
+    size += 2 + keys.length * KEY_OVERHEAD;
     if (size > threshold) {
       return true;
     }
+    for (const key of keys) {
+      size += key.length;
+      // Read descriptors instead of values so that no getter runs.
+      const descriptor = Object.getOwnPropertyDescriptor(current, key);
+      if (descriptor === undefined) {
+        continue;
+      }
+      if (!('value' in descriptor)) {
+        return true;
+      }
+      if (visit(descriptor.value, depth + 1)) {
+        return true;
+      }
+    }
+    return false;
   }
 
-  return false;
+  return visit(value, 0);
 }
 
-// Strings are escaped and encoded in slices of this many UTF-16 code units.
+// Strings at least this long are written to the result as bytes instead of
+// through JSON.stringify's output.
+const LARGE_STRING_LENGTH = 64 * 1024;
+
+// Large strings are escaped and encoded in slices of this many code units.
 const STRING_SLICE_LENGTH = 1024 * 1024;
+
+const generatePlaceholderId = createIdGenerator({ size: 24 });
+
+/**
+ * Serializes with a replacer, which keeps JSON.stringify on V8's slow path and
+ * so preserves its exact semantics. The replacer swaps strings of at least
+ * `largeStringLength` characters for unique placeholders, and the result is
+ * assembled as bytes with those strings escaped and encoded in place.
+ *
+ * Exported for tests.
+ */
+export function serializeLargeJsonBody(
+  value: unknown,
+  { largeStringLength = LARGE_STRING_LENGTH } = {},
+): string | Uint8Array<ArrayBuffer> {
+  const largeStrings: string[] = [];
+  const prefix = `__ai_sdk_large_string_${generatePlaceholderId()}_`;
+
+  const text = JSON.stringify(value, (_key, item) => {
+    if (typeof item === 'string' && item.length >= largeStringLength) {
+      largeStrings.push(item);
+      return prefix + (largeStrings.length - 1);
+    }
+    return item;
+  });
+
+  if (largeStrings.length === 0) {
+    return text;
+  }
+
+  // Placeholders appear in the output in the order the replacer produced them.
+  // Each segment ends with the opening quote of the next large string.
+  const segments: string[] = [];
+  let position = 0;
+  for (let i = 0; i < largeStrings.length; i++) {
+    const placeholder = `"${prefix}${i}"`;
+    const start = text.indexOf(placeholder, position);
+    if (start === -1) {
+      throw new Error('Unexpected JSON output while serializing a large body.');
+    }
+    segments.push(text.slice(position, start + 1));
+    position = start + placeholder.length - 1;
+  }
+  segments.push(text.slice(position));
+
+  let byteLength = 0;
+  for (const segment of segments) {
+    byteLength += utf8Length(segment);
+  }
+  for (const largeString of largeStrings) {
+    byteLength += escapedUtf8Length(largeString);
+  }
+
+  const writer = new ByteWriter(byteLength);
+  for (let i = 0; i < largeStrings.length; i++) {
+    writer.text(segments[i]);
+    writer.escapedString(largeStrings[i]);
+  }
+  writer.text(segments[segments.length - 1]);
+  return writer.finish();
+}
 
 // Characters that JSON.stringify escapes. Surrogates are included so that
 // pairs can be told apart from lone surrogates, which are escaped.
@@ -112,77 +231,50 @@ const NEEDS_ESCAPE = /["\\\u0000-\u001f\ud800-\udfff]/;
 // Printable ASCII other than `"` and `\`: one byte per code unit, no escaping.
 const NON_PLAIN_ASCII = /[^\u0020\u0021\u0023-\u005b\u005d-\u007e]/;
 
+const NON_ASCII = /[\u0080-\uffff]/;
+
 const HEX_DIGITS = '0123456789abcdef';
 
-interface JsonOutput {
-  /** Writes text that is known to be ASCII. */
-  ascii(text: string): void;
-  /** Writes text as is, UTF-8 encoded. */
-  raw(text: string): void;
-  /** Writes a JSON string literal. */
-  string(text: string): void;
-}
-
-class ByteLengthCounter implements JsonOutput {
-  length = 0;
-
-  ascii(text: string): void {
-    this.length += text.length;
-  }
-
-  raw(text: string): void {
-    this.length += utf8Length(text);
-  }
-
-  string(text: string): void {
-    this.length += 2;
-    forEachSlice(text, slice => {
-      this.length += NON_PLAIN_ASCII.test(slice)
-        ? escapedUtf8Length(slice)
-        : slice.length;
-    });
-  }
-}
-
-class ByteWriter implements JsonOutput {
-  private bytes: Uint8Array<ArrayBuffer>;
+class ByteWriter {
+  private readonly bytes: Uint8Array<ArrayBuffer>;
   private position = 0;
   private readonly encoder = new TextEncoder();
 
-  constructor(capacity: number) {
-    this.bytes = new Uint8Array(capacity);
+  constructor(byteLength: number) {
+    this.bytes = new Uint8Array(byteLength);
   }
 
-  result(): Uint8Array<ArrayBuffer> {
-    return this.position === this.bytes.length
-      ? this.bytes
-      : this.bytes.slice(0, this.position);
+  finish(): Uint8Array<ArrayBuffer> {
+    if (this.position !== this.bytes.length) {
+      throw new Error('Unexpected length while serializing a large body.');
+    }
+    return this.bytes;
   }
 
-  ascii(text: string): void {
-    this.ensureCapacity(text.length);
-    for (let i = 0; i < text.length; i++) {
-      this.bytes[this.position++] = text.charCodeAt(i);
+  /** Writes text as is, UTF-8 encoded. Lone surrogates become U+FFFD. */
+  text(text: string): void {
+    const { read, written } = this.encoder.encodeInto(
+      text,
+      this.bytes.subarray(this.position),
+    );
+    this.position += written;
+    if (read !== text.length) {
+      throw new Error('Unexpected length while serializing a large body.');
     }
   }
 
-  raw(text: string): void {
-    this.encode(text);
-  }
-
-  string(text: string): void {
-    this.ascii('"');
+  /** Writes the contents of a JSON string literal, without the quotes. */
+  escapedString(text: string): void {
     forEachSlice(text, slice => {
       if (NEEDS_ESCAPE.test(slice)) {
-        this.escaped(slice);
+        this.escapedSlice(slice);
       } else {
-        this.encode(slice);
+        this.text(slice);
       }
     });
-    this.ascii('"');
   }
 
-  private escaped(text: string): void {
+  private escapedSlice(text: string): void {
     let runStart = 0;
 
     for (let i = 0; i < text.length; i++) {
@@ -206,44 +298,15 @@ class ByteWriter implements JsonOutput {
       }
 
       if (runStart < i) {
-        this.encode(text.slice(runStart, i));
+        this.text(text.slice(runStart, i));
       }
-      this.ascii(escape);
+      this.text(escape);
       runStart = i + 1;
     }
 
     if (runStart < text.length) {
-      this.encode(runStart === 0 ? text : text.slice(runStart));
+      this.text(runStart === 0 ? text : text.slice(runStart));
     }
-  }
-
-  // Lone surrogates in `text` are encoded as U+FFFD.
-  private encode(text: string): void {
-    let remaining = text;
-    for (;;) {
-      const { read, written } = this.encoder.encodeInto(
-        remaining,
-        this.bytes.subarray(this.position),
-      );
-      this.position += written;
-      if (read === remaining.length) {
-        return;
-      }
-      remaining = remaining.slice(read);
-      // The measured length is exact, so this only runs if a getter returned
-      // a different value while writing.
-      this.ensureCapacity(remaining.length * 3);
-    }
-  }
-
-  private ensureCapacity(additional: number): void {
-    const required = this.position + additional;
-    if (required <= this.bytes.length) {
-      return;
-    }
-    const grown = new Uint8Array(Math.max(required, this.bytes.length * 2));
-    grown.set(this.bytes.subarray(0, this.position));
-    this.bytes = grown;
   }
 }
 
@@ -265,33 +328,11 @@ function forEachSlice(text: string, callback: (slice: string) => void): void {
   }
 }
 
-function escapedUtf8Length(text: string): number {
-  let length = 0;
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i);
-    if (code === 0x22 || code === 0x5c) {
-      length += 2;
-    } else if (code < 0x20) {
-      length += controlCharacterEscape(code).length;
-    } else if (code < 0x80) {
-      length += 1;
-    } else if (code < 0x800) {
-      length += 2;
-    } else if (code >= 0xd800 && code <= 0xdfff) {
-      if (isSurrogatePair(text, i)) {
-        length += 4;
-        i++;
-      } else {
-        length += 6;
-      }
-    } else {
-      length += 3;
-    }
-  }
-  return length;
-}
-
+/** UTF-8 length of `text` as TextEncoder encodes it. */
 function utf8Length(text: string): number {
+  if (!NON_ASCII.test(text)) {
+    return text.length;
+  }
   let length = 0;
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i);
@@ -307,6 +348,39 @@ function utf8Length(text: string): number {
       length += 3;
     }
   }
+  return length;
+}
+
+/** UTF-8 length of the contents of the JSON string literal for `text`. */
+function escapedUtf8Length(text: string): number {
+  let length = 0;
+  forEachSlice(text, slice => {
+    if (!NON_PLAIN_ASCII.test(slice)) {
+      length += slice.length;
+      return;
+    }
+    for (let i = 0; i < slice.length; i++) {
+      const code = slice.charCodeAt(i);
+      if (code === 0x22 || code === 0x5c) {
+        length += 2;
+      } else if (code < 0x20) {
+        length += controlCharacterEscape(code).length;
+      } else if (code < 0x80) {
+        length += 1;
+      } else if (code < 0x800) {
+        length += 2;
+      } else if (code >= 0xd800 && code <= 0xdfff) {
+        if (isSurrogatePair(slice, i)) {
+          length += 4;
+          i++;
+        } else {
+          length += 6;
+        }
+      } else {
+        length += 3;
+      }
+    }
+  });
   return length;
 }
 
@@ -346,165 +420,5 @@ function unicodeEscape(code: number): string {
     HEX_DIGITS[(code >> 8) & 0xf] +
     HEX_DIGITS[(code >> 4) & 0xf] +
     HEX_DIGITS[code & 0xf]
-  );
-}
-
-const isRawJSON: ((value: unknown) => boolean) | undefined = (
-  JSON as { isRawJSON?: (value: unknown) => boolean }
-).isRawJSON;
-
-/**
- * Serializes `value` exactly as `JSON.stringify(value)` would, as UTF-8 bytes.
- * A first pass measures the output and a second pass writes it, so the result
- * is allocated once at its final size.
- */
-function serializeJsonToBytes(value: unknown): Uint8Array<ArrayBuffer> {
-  const toJSONResults: unknown[] = [];
-
-  const counter = new ByteLengthCounter();
-  if (!new JsonSerializer(counter, toJSONResults, 'record').root(value)) {
-    // JSON.stringify returns undefined when the top-level value is skipped,
-    // e.g. when a top-level `toJSON` returns undefined.
-    return undefined as unknown as Uint8Array<ArrayBuffer>;
-  }
-
-  const writer = new ByteWriter(counter.length);
-  new JsonSerializer(writer, toJSONResults, 'replay').root(value);
-  return writer.result();
-}
-
-/**
- * Implements the JSON.stringify serialization algorithm (no replacer, no gap)
- * on top of a `JsonOutput`. `toJSON` results are recorded on the first pass and
- * replayed on the second, so each `toJSON` method is called once.
- */
-class JsonSerializer {
-  private readonly ancestors: object[] = [];
-  private toJSONIndex = 0;
-
-  constructor(
-    private readonly output: JsonOutput,
-    private readonly toJSONResults: unknown[],
-    private readonly toJSONMode: 'record' | 'replay',
-  ) {}
-
-  /** Returns false when JSON.stringify would return undefined. */
-  root(value: unknown): boolean {
-    const resolved = this.resolve('', value);
-    if (isSkipped(resolved)) {
-      return false;
-    }
-    this.write(resolved);
-    return true;
-  }
-
-  /** Applies `toJSON` and unwraps primitive wrapper objects. */
-  private resolve(key: string, value: unknown): unknown {
-    if (
-      (typeof value === 'object' && value !== null) ||
-      typeof value === 'function' ||
-      typeof value === 'bigint'
-    ) {
-      const toJSON = (value as { toJSON?: unknown }).toJSON;
-      if (typeof toJSON === 'function') {
-        if (this.toJSONMode === 'record') {
-          value = toJSON.call(value, key);
-          this.toJSONResults.push(value);
-        } else {
-          value = this.toJSONResults[this.toJSONIndex++];
-        }
-      }
-    }
-
-    if (typeof value === 'object' && value !== null) {
-      if (value instanceof Number) {
-        return Number(value);
-      }
-      if (value instanceof String) {
-        return String(value);
-      }
-      if (value instanceof Boolean || value instanceof BigInt) {
-        return value.valueOf();
-      }
-    }
-
-    return value;
-  }
-
-  /** Writes a resolved value that is not skipped. */
-  private write(value: unknown): void {
-    switch (typeof value) {
-      case 'string':
-        this.output.string(value);
-        return;
-      case 'number':
-        this.output.ascii(Number.isFinite(value) ? String(value) : 'null');
-        return;
-      case 'boolean':
-        this.output.ascii(value ? 'true' : 'false');
-        return;
-      case 'bigint':
-        throw new TypeError('Do not know how to serialize a BigInt');
-    }
-
-    if (value === null) {
-      this.output.ascii('null');
-    } else if (isRawJSON?.(value)) {
-      this.output.raw((value as { rawJSON: string }).rawJSON);
-    } else {
-      this.container(value as object);
-    }
-  }
-
-  private container(value: object): void {
-    if (this.ancestors.includes(value)) {
-      throw new TypeError('Converting circular structure to JSON');
-    }
-    this.ancestors.push(value);
-
-    if (Array.isArray(value)) {
-      this.output.ascii('[');
-      for (let i = 0; i < value.length; i++) {
-        if (i > 0) {
-          this.output.ascii(',');
-        }
-        const element = this.resolve(String(i), value[i]);
-        if (isSkipped(element)) {
-          this.output.ascii('null');
-        } else {
-          this.write(element);
-        }
-      }
-      this.output.ascii(']');
-    } else {
-      const record = value as Record<string, unknown>;
-      this.output.ascii('{');
-      let first = true;
-      for (const key of Object.keys(record)) {
-        const member = this.resolve(key, record[key]);
-        if (isSkipped(member)) {
-          continue;
-        }
-        if (!first) {
-          this.output.ascii(',');
-        }
-        this.output.string(key);
-        this.output.ascii(':');
-        this.write(member);
-        first = false;
-      }
-      this.output.ascii('}');
-    }
-
-    this.ancestors.pop();
-  }
-}
-
-/** Values that JSON.stringify omits from objects and writes as null in arrays. */
-function isSkipped(value: unknown): boolean {
-  return (
-    value === undefined ||
-    typeof value === 'function' ||
-    typeof value === 'symbol'
   );
 }
