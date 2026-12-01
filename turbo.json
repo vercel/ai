@@ -98,7 +98,7 @@
       "dependsOn": ["^build"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/tools/typescript-7/package.json"
+        "$TURBO_ROOT$/tools/typescript-7/package.json", "$TURBO_ROOT$/tools/ci-cache-bust-tc.txt"
       ],
       "tags": ["ci"]
     },
