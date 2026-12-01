@@ -10,6 +10,7 @@ description: Learn how to use the deAPI provider for the AI SDK.
 The deAPI provider for the AI SDK supports:
 
 - **Language models**: DeepSeek, Qwen, Kimi, GLM, Seed and other open models with tools, structured output, reasoning and the cost of every call
+- **Web search tools**: web search and page contents as AI SDK tools for any model
 - **Image generation and editing**: Flux, Z-Image and Qwen image models, including instruction-based editing with input images
 - **Video generation**: text-to-video and image-to-video with LTX and MiniMax models
 - **Embeddings**: 1024-dimensional BGE-M3 embeddings
@@ -110,6 +111,32 @@ const { text, reasoningText } = await generateText({
 ```
 
 Models differ in the levels they accept (`glm-5.3` takes `low`, `high` and `max`); an unsupported level returns a 400 that lists the accepted values.
+
+`seed-2.0-lite`, `seed-2.0-pro` and `seed-2.1-turbo` return an encrypted reasoning state that has to come back with their answer in the next turn.
+The provider keeps it on the reasoning part of the answer, so passing `response.messages` back is enough, with `generateText` and `streamText` alike.
+
+### Web Search Tools
+
+`deapi.tools.webSearch()` and `deapi.tools.webContents()` return tools that let any model search the web and read pages through deAPI:
+
+```ts
+import { deapi } from '@deapi/ai-sdk-provider';
+import { generateText, stepCountIs } from 'ai';
+
+const { text } = await generateText({
+  model: deapi('qwen3.8-flash'),
+  prompt: 'What changed in the latest FLUX image model release? Cite sources.',
+  tools: {
+    webSearch: deapi.tools.webSearch({ mode: 'balanced', limit: 5 }),
+    webContents: deapi.tools.webContents(),
+  },
+  stopWhen: stepCountIs(5),
+});
+```
+
+The model chooses the query or the URLs; settings that change the price (`mode`, `limit`, the content to include) stay in your code.
+Each tool result carries the `cost` of the call in USD.
+Web search is in limited availability; accounts without access get a 404.
 
 ### Listing Models
 
