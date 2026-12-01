@@ -4525,6 +4525,121 @@ describe('doGenerate', () => {
     `);
   });
 
+  it('should preserve distinct toolResponse.id for parallel server-side tool calls', async () => {
+    server.urls[TEST_URL_GEMINI_3_PRO].response = {
+      type: 'json-value',
+      body: {
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  toolCall: {
+                    toolType: 'GOOGLE_SEARCH_WEB',
+                    args: { query: 'Tokyo population' },
+                    id: 'call-a1',
+                  },
+                  thoughtSignature: 'sig-a1',
+                },
+                {
+                  toolCall: {
+                    toolType: 'GOOGLE_SEARCH_WEB',
+                    args: { query: 'Lisbon population' },
+                    id: 'call-b1',
+                  },
+                  thoughtSignature: 'sig-b1',
+                },
+                {
+                  toolResponse: {
+                    toolType: 'GOOGLE_SEARCH_WEB',
+                    response: { results: [{ title: 'Tokyo' }] },
+                    id: 'call-a1',
+                  },
+                },
+                {
+                  toolResponse: {
+                    toolType: 'GOOGLE_SEARCH_WEB',
+                    response: { results: [{ title: 'Lisbon' }] },
+                    id: 'call-b1',
+                  },
+                },
+                {
+                  toolCall: {
+                    toolType: 'GOOGLE_SEARCH_WEB',
+                    args: { query: 'Reykjavik population' },
+                    id: 'call-a2',
+                  },
+                  thoughtSignature: 'sig-a2',
+                },
+                {
+                  toolCall: {
+                    toolType: 'GOOGLE_SEARCH_WEB',
+                    args: { query: 'Oslo population' },
+                    id: 'call-b2',
+                  },
+                  thoughtSignature: 'sig-b2',
+                },
+                {
+                  toolResponse: {
+                    toolType: 'GOOGLE_SEARCH_WEB',
+                    response: { results: [{ title: 'Reykjavik' }] },
+                    id: 'call-a2',
+                  },
+                },
+                {
+                  toolResponse: {
+                    toolType: 'GOOGLE_SEARCH_WEB',
+                    response: { results: [{ title: 'Oslo' }] },
+                    id: 'call-b2',
+                  },
+                },
+              ],
+              role: 'model',
+            },
+            finishReason: 'STOP',
+          },
+        ],
+        usageMetadata: {
+          promptTokenCount: 10,
+          candidatesTokenCount: 20,
+          totalTokenCount: 30,
+        },
+      },
+    };
+
+    const model = provider.languageModel('gemini-3-pro-preview');
+    const { content } = await model.doGenerate({
+      tools: [
+        {
+          type: 'provider',
+          id: 'google.google_search',
+          name: 'google_search',
+          args: {},
+        },
+      ],
+      prompt: TEST_PROMPT,
+    });
+
+    const toolCalls = content.filter(p => p.type === 'tool-call');
+    const toolResults = content.filter(p => p.type === 'tool-result');
+
+    expect(toolCalls.map(p => p.toolCallId)).toEqual([
+      'call-a1',
+      'call-b1',
+      'call-a2',
+      'call-b2',
+    ]);
+    expect(toolResults.map(p => p.toolCallId)).toEqual([
+      'call-a1',
+      'call-b1',
+      'call-a2',
+      'call-b2',
+    ]);
+    expect(
+      toolResults.map(p => p.providerMetadata?.google?.serverToolCallId),
+    ).toEqual(['call-a1', 'call-b1', 'call-a2', 'call-b2']);
+  });
+
   it('should return stop finish reason for server tool calls (provider-executed)', async () => {
     server.urls[TEST_URL_GEMINI_3_PRO].response = {
       type: 'json-value',
@@ -8906,6 +9021,102 @@ describe('doStream', () => {
         unified: 'stop',
       },
     });
+  });
+
+  it('should preserve distinct toolResponse.id when streaming parallel server-side tool calls', async () => {
+    server.urls[TEST_URL_GEMINI_3_PRO].response = {
+      type: 'stream-chunks',
+      chunks: [
+        `data: ${JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    toolCall: {
+                      toolType: 'GOOGLE_SEARCH_WEB',
+                      args: { query: 'Tokyo population' },
+                      id: 'sc-a1',
+                    },
+                    thoughtSignature: 'sig-a1',
+                  },
+                  {
+                    toolCall: {
+                      toolType: 'GOOGLE_SEARCH_WEB',
+                      args: { query: 'Lisbon population' },
+                      id: 'sc-b1',
+                    },
+                    thoughtSignature: 'sig-b1',
+                  },
+                ],
+              },
+            },
+          ],
+        })}\n\n`,
+        `data: ${JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    toolResponse: {
+                      toolType: 'GOOGLE_SEARCH_WEB',
+                      response: { results: [{ title: 'Tokyo' }] },
+                      id: 'sc-a1',
+                    },
+                  },
+                  {
+                    toolResponse: {
+                      toolType: 'GOOGLE_SEARCH_WEB',
+                      response: { results: [{ title: 'Lisbon' }] },
+                      id: 'sc-b1',
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        })}\n\n`,
+        `data: ${JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [{ text: 'Done.' }],
+              },
+              finishReason: 'STOP',
+            },
+          ],
+          usageMetadata: {
+            promptTokenCount: 10,
+            candidatesTokenCount: 20,
+            totalTokenCount: 30,
+          },
+        })}\n\n`,
+      ],
+    };
+
+    const model = provider.languageModel('gemini-3-pro-preview');
+    const { stream } = await model.doStream({
+      tools: [
+        {
+          type: 'provider',
+          id: 'google.google_search',
+          name: 'google_search',
+          args: {},
+        },
+      ],
+      prompt: TEST_PROMPT,
+    });
+
+    const events = await convertReadableStreamToArray(stream);
+    const toolCalls = events.filter(e => e.type === 'tool-call');
+    const toolResults = events.filter(e => e.type === 'tool-result');
+
+    expect(toolCalls.map(e => e.toolCallId)).toEqual(['sc-a1', 'sc-b1']);
+    expect(toolResults.map(e => e.toolCallId)).toEqual(['sc-a1', 'sc-b1']);
+    expect(
+      toolResults.map(e => e.providerMetadata?.google?.serverToolCallId),
+    ).toEqual(['sc-a1', 'sc-b1']);
   });
 
   describe('search tool selection', () => {

@@ -558,8 +558,6 @@ export class GoogleLanguageModel implements LanguageModelV4 {
 
     // Associates code execution results with their preceding call.
     let lastCodeExecutionToolCallId: string | undefined;
-    // Associates a server-side tool response with its preceding call (tool combination).
-    let lastServerToolCallId: string | undefined;
 
     // Build content array from all parts
     for (const part of parts) {
@@ -652,8 +650,7 @@ export class GoogleLanguageModel implements LanguageModelV4 {
             : undefined,
         });
       } else if ('toolCall' in part && part.toolCall) {
-        const toolCallId = part.toolCall.id || config.generateId();
-        lastServerToolCallId = toolCallId;
+        const toolCallId = part.toolCall.id;
         content.push({
           type: 'tool-call',
           toolCallId,
@@ -673,8 +670,7 @@ export class GoogleLanguageModel implements LanguageModelV4 {
               }),
         });
       } else if ('toolResponse' in part && part.toolResponse) {
-        const responseToolCallId =
-          lastServerToolCallId || part.toolResponse.id || config.generateId();
+        const responseToolCallId = part.toolResponse.id;
         content.push({
           type: 'tool-result',
           toolCallId: responseToolCallId,
@@ -691,7 +687,6 @@ export class GoogleLanguageModel implements LanguageModelV4 {
                 serverToolType: part.toolResponse.toolType,
               }),
         });
-        lastServerToolCallId = undefined;
       }
     }
 
@@ -960,8 +955,6 @@ export class GoogleLanguageModel implements LanguageModelV4 {
     const emittedSourceKeys = new Set<string>();
     // Associates code execution results with their preceding call.
     let lastCodeExecutionToolCallId: string | undefined;
-    // Associates a server-side tool response with its preceding call (tool combination).
-    let lastServerToolCallId: string | undefined;
 
     const activeStreamingToolCalls: Array<{
       toolCallId: string;
@@ -1308,8 +1301,7 @@ export class GoogleLanguageModel implements LanguageModelV4 {
                     providerMetadata: fileMeta,
                   });
                 } else if ('toolCall' in part && part.toolCall) {
-                  const toolCallId = part.toolCall.id || generateId();
-                  lastServerToolCallId = toolCallId;
+                  const toolCallId = part.toolCall.id;
                   const serverMeta = wrapProviderMetadata({
                     ...(part.thoughtSignature
                       ? { thoughtSignature: part.thoughtSignature }
@@ -1328,10 +1320,7 @@ export class GoogleLanguageModel implements LanguageModelV4 {
                     providerMetadata: serverMeta,
                   });
                 } else if ('toolResponse' in part && part.toolResponse) {
-                  const responseToolCallId =
-                    lastServerToolCallId ||
-                    part.toolResponse.id ||
-                    generateId();
+                  const responseToolCallId = part.toolResponse.id;
                   const serverMeta = wrapProviderMetadata({
                     ...(part.thoughtSignature
                       ? { thoughtSignature: part.thoughtSignature }
@@ -1347,7 +1336,6 @@ export class GoogleLanguageModel implements LanguageModelV4 {
                     result: (part.toolResponse.response ?? {}) as JSONObject,
                     providerMetadata: serverMeta,
                   });
-                  lastServerToolCallId = undefined;
                 } else if ('functionCall' in part) {
                   const providerMeta = part.thoughtSignature
                     ? wrapProviderMetadata({
