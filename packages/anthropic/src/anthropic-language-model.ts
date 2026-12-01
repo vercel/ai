@@ -1527,6 +1527,7 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
     const isCitationPart = (part: {
       type: string;
       mediaType?: string;
+      data?: { type?: string };
       providerOptions?: { anthropic?: { citations?: { enabled?: boolean } } };
     }) => {
       if (part.type !== 'file') {
@@ -1534,6 +1535,7 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       }
 
       if (
+        part.data?.type !== 'text' &&
         part.mediaType !== 'application/pdf' &&
         part.mediaType !== 'text/plain'
       ) {
