@@ -94,6 +94,10 @@
     },
     "type-check": {
       "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/tools/typescript-7/package.json"
+      ],
       "tags": ["ci"]
     },
     // Runs on whatever Node.js you have. CI runs the `test:node*` tasks instead.

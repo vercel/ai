@@ -26,7 +26,7 @@
     "clean": "del-cli docs",
     "prepack": "mkdir -p docs && cp ../../content/providers/01-ai-sdk-providers/270-liquid.mdx ./docs/",
     "postpack": "del-cli docs",
-    "type-check": "tsc --noEmit",
+    "type-check": "tsc7 --noEmit",
     "test": "pnpm test:node && pnpm test:edge",
     "test:node22": "node ../../tools/with-node.mjs 22 pnpm test",
     "test:node24": "node ../../tools/with-node.mjs 24 pnpm test",

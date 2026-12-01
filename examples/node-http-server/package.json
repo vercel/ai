@@ -9,7 +9,7 @@
     "zod": "4.6.7"
   },
   "scripts": {
-    "type-check": "tsc --noEmit",
+    "type-check": "tsc7 --noEmit",
     "dev": "tsx src/server.ts"
   },
   "devDependencies": {

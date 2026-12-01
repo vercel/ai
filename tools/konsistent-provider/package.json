@@ -21,7 +21,7 @@
   },
   "scripts": {
     "build": "konsistent-convention emit",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc7 --noEmit"
   },
   "dependencies": {
     "@konsistent/convention": "1.0.0-beta.12"

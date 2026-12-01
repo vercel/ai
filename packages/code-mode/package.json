@@ -39,7 +39,7 @@
   "scripts": {
     "build": "pnpm clean && tsdown",
     "clean": "del-cli build",
-    "type-check": "tsc --noEmit && tsc --noEmit -p src/tsconfig.json",
+    "type-check": "tsc7 --noEmit && tsc7 --noEmit -p src/tsconfig.json",
     "test": "pnpm test:node",
     "test:node22": "node ../../tools/with-node.mjs 22 pnpm test",
     "test:node24": "node ../../tools/with-node.mjs 24 pnpm test",

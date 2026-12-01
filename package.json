@@ -53,6 +53,7 @@
     "semver": "^7.8.5",
     "turbo": "2.11.11",
     "typescript": "6.0.3",
+    "typescript-7": "workspace:*",
     "ultracite": "7.3.2",
     "vitest": "4.1.11"
   },

@@ -30,7 +30,7 @@
     "example": "tsx examples/basic/index.ts",
     "start": "node dist/viewer/server.js",
     "build": "pnpm build:client && pnpm build:server",
-    "type-check": "tsc --noEmit",
+    "type-check": "tsc7 --noEmit",
     "build:client": "vite build",
     "build:server": "tsdown",
     "test": "pnpm test:unit",

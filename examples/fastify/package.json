@@ -10,7 +10,7 @@
   },
   "scripts": {
     "dev": "tsx src/server.ts",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc7 --noEmit"
   },
   "devDependencies": {
     "@types/node": "22.19.19",

@@ -9,7 +9,7 @@
   "scripts": {
     "build": "tsdown",
     "build:watch": "tsdown --watch",
-    "type-check": "tsc --noEmit --rootDir ..",
+    "type-check": "tsc7 --noEmit --rootDir ..",
     "test": "vitest --config vitest.config.js --run",
     "test:node22": "node ../../tools/with-node.mjs 22 pnpm test",
     "test:node24": "node ../../tools/with-node.mjs 24 pnpm test",
