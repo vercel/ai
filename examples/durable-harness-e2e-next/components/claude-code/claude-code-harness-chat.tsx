@@ -2,24 +2,25 @@
 
 import type { ClaudeCodeHarnessAgentMessage as ClaudeCodeBasicHarnessAgentMessage } from '@/agent/claude-code/basic';
 import type { ClaudeCodeHarnessAgentMessage as ClaudeCodeMcpContext7HarnessAgentMessage } from '@/agent/claude-code/mcp-context7';
+import type { ClaudeCodeHarnessAgentMessage as ClaudeCodeStockPriceSkillHarnessAgentMessage } from '@/agent/claude-code/stock-price-skill';
 import type { ClaudeCodeHarnessAgentMessage as ClaudeCodeWeatherToolApprovalHarnessAgentMessage } from '@/agent/claude-code/weather-tool-approval';
 import HarnessChat, { CommonPartView } from '@/components/harness-chat';
+import {
+  getCanonicalToolArg,
+  getCanonicalToolCall,
+} from '@/components/tool/canonical-tool';
 import HarnessBashToolView from '@/components/tool/harness-bash-tool-view';
 import HarnessFileToolView from '@/components/tool/harness-file-tool-view';
 import HarnessToolView from '@/components/tool/harness-tool-view';
 import type { AgentConfigurationName } from '@/lib/harness';
+import { isToolUIPart } from 'ai';
 
 type ClaudeCodeHarnessAgentMessage = {
   basic: ClaudeCodeBasicHarnessAgentMessage;
   'mcp-context7': ClaudeCodeMcpContext7HarnessAgentMessage;
+  'stock-price-skill': ClaudeCodeStockPriceSkillHarnessAgentMessage;
   'weather-tool-approval': ClaudeCodeWeatherToolApprovalHarnessAgentMessage;
 }[AgentConfigurationName];
-
-const FILE_TOOL_LABELS = {
-  'tool-Read': 'Read',
-  'tool-Write': 'Write',
-  'tool-Edit': 'Edit',
-} as const;
 
 /**
  * Converts the output Claude Code reports for one of its built-in tools to the
@@ -50,47 +51,64 @@ function ClaudeCodePartView({
 }: {
   part: ClaudeCodeHarnessAgentMessage['parts'][number];
 }) {
+  if (isToolUIPart(part)) {
+    const canonicalTool = getCanonicalToolCall(part.toolMetadata);
+    if (canonicalTool != null) {
+      switch (canonicalTool.kind) {
+        case 'shell': {
+          const { kind, ...canonicalInput } = canonicalTool;
+          return (
+            <HarnessBashToolView
+              label={kind}
+              invocation={{
+                state: part.state,
+                input: canonicalInput,
+                output:
+                  part.state === 'output-available'
+                    ? toOutputText(part.output)
+                    : undefined,
+                errorText:
+                  part.state === 'output-error' ? part.errorText : undefined,
+              }}
+            />
+          );
+        }
+        case 'readFile':
+        case 'writeFile':
+        case 'editFile':
+        case 'deleteFile': {
+          const { kind, ...canonicalInput } = canonicalTool;
+          return (
+            <HarnessFileToolView
+              label={kind}
+              invocation={{
+                state: part.state,
+                input: canonicalInput,
+              }}
+            />
+          );
+        }
+        default:
+          return (
+            <HarnessToolView
+              toolName={canonicalTool.kind}
+              toolArg={getCanonicalToolArg(canonicalTool)}
+              state={part.state}
+              output={
+                part.state === 'output-available'
+                  ? toOutputText(part.output)
+                  : undefined
+              }
+              errorText={
+                part.state === 'output-error' ? part.errorText : undefined
+              }
+            />
+          );
+      }
+    }
+  }
+
   switch (part.type) {
-    case 'tool-Bash': {
-      return (
-        <HarnessBashToolView
-          invocation={
-            part.state === 'output-available'
-              ? { ...part, output: toOutputText(part.output) }
-              : part
-          }
-        />
-      );
-    }
-    case 'tool-Read':
-    case 'tool-Write':
-    case 'tool-Edit': {
-      return (
-        <HarnessFileToolView
-          label={FILE_TOOL_LABELS[part.type]}
-          invocation={part}
-        />
-      );
-    }
-    case 'tool-Glob':
-    case 'tool-Grep': {
-      return (
-        <HarnessToolView
-          toolName={part.type.replace(/^tool-/, '').toLowerCase()}
-          toolArg={
-            typeof part.input === 'object' && part.input != null
-              ? ((part.input as { pattern?: string }).pattern ?? '')
-              : ''
-          }
-          state={part.state}
-          output={
-            part.state === 'output-available'
-              ? toOutputText(part.output)
-              : undefined
-          }
-        />
-      );
-    }
     case 'tool-TodoWrite':
     case 'tool-badMarker':
     case 'tool-addNote':
