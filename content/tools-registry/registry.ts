@@ -1032,4 +1032,35 @@ console.log(text);`,
     websiteUrl: 'https://upstash.com',
     npmUrl: 'https://www.npmjs.com/package/@upstash/agentkit-ai-sdk',
   },
+  {
+    slug: 'crossly',
+    name: 'Crossly',
+    description:
+      'Crossly tools let agents run a reseller store: search inventory, listings and orders; create drafts; crosspost and delist on eBay, Poshmark, Mercari, Depop, Etsy and other marketplaces; change prices and stock; mark orders shipped; answer offers; and read sales and profit.',
+    packageName: '@crossly/ai-sdk-tools',
+    tags: ['ecommerce', 'marketplaces', 'inventory', 'orders'],
+    apiKeyEnvName: 'CROSSLY_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @crossly/ai-sdk-tools',
+      npm: 'npm install @crossly/ai-sdk-tools',
+      yarn: 'yarn add @crossly/ai-sdk-tools',
+      bun: 'bun add @crossly/ai-sdk-tools',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { crosslyTools } from '@crossly/ai-sdk-tools';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt:
+    'Which of my eBay listings have been up the longest? Drop the oldest one by 10%.',
+  tools: crosslyTools(),
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://github.com/crossly-dev/crossly-ai-sdk#readme',
+    apiKeyUrl: 'https://crossly.net/settings/api',
+    websiteUrl: 'https://crossly.net',
+    npmUrl: 'https://www.npmjs.com/package/@crossly/ai-sdk-tools',
+  },
 ];
