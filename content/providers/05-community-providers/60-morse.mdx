@@ -1,0 +1,147 @@
+---
+title: Morse
+description: Learn how to use the Morse provider for the AI SDK.
+---
+
+# Morse
+
+[Morse](https://trymorse.ai/inference) is a private, OpenAI-compatible inference API for open-weight models, including a catalog of uncensored builds (such as `z-ai/glm-5.3-uncensored`) next to DeepSeek, GLM, Qwen, Kimi, Gemma, Llama, MiniMax and Mistral. Morse keeps no prompt and no response, providers see Morse as the customer, not you, and some models also run in a trusted execution environment (TEE).
+
+The Morse provider for the AI SDK supports:
+
+- **Text generation**: streaming, tool calling, structured output and image input
+- **Reasoning**: adjustable reasoning effort on models that support it
+
+Learn more in the [Morse documentation](https://trymorse.ai/inference/docs).
+
+## Setup
+
+The Morse provider is available in the `morse-ai-sdk-provider` module. You can install it with:
+
+<InstallPackages packages="morse-ai-sdk-provider" />
+
+Get an API key from the [Morse console](https://console.trymorse.ai) and set it as an environment variable:
+
+```bash
+MORSE_API_KEY=your-api-key
+```
+
+## Provider Instance
+
+You can import the default provider instance `morse` from `morse-ai-sdk-provider`:
+
+```ts
+import { morse } from 'morse-ai-sdk-provider';
+```
+
+If you need a customized setup, you can use `createMorse` and create a provider instance with your settings:
+
+```ts
+import { createMorse } from 'morse-ai-sdk-provider';
+
+const morse = createMorse({
+  apiKey: process.env.MORSE_API_KEY ?? '',
+});
+```
+
+You can use the following optional settings to customize the Morse provider instance:
+
+- **baseURL** _string_
+
+  Use a different URL prefix for API calls, e.g. to use proxy servers.
+  The default prefix is `https://inference.trymorse.ai/v1`.
+
+- **apiKey** _string_
+
+  API key that is being sent using the `Authorization` header.
+  It defaults to the `MORSE_API_KEY` environment variable.
+
+- **headers** _Record&lt;string,string&gt;_
+
+  Custom headers to include in the requests.
+
+- **fetch** _(input: RequestInfo, init?: RequestInit) => Promise&lt;Response&gt;_
+
+  Custom [fetch](https://developer.mozilla.org/en-US/docs/Web/API/fetch) implementation.
+  You can use it as a middleware to intercept requests,
+  or to provide a custom fetch implementation for e.g. testing.
+
+## Language Models
+
+You can create language models using a provider instance.
+The first argument is the model ID, for example:
+
+```ts
+const model = morse('deepseek/deepseek-v4.1-flash');
+```
+
+### Example
+
+You can use Morse language models to generate text with the `generateText` function:
+
+```ts
+import { morse } from 'morse-ai-sdk-provider';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: morse('deepseek/deepseek-v4.1-flash'),
+  prompt: 'Write a vegetarian lasagna recipe for 4 people.',
+});
+```
+
+Morse language models can also be used in the `streamText` function
+(see [AI SDK Core](/docs/ai-sdk-core)).
+
+### Provider Options
+
+The following optional provider options are available for Morse language models:
+
+- **reasoningEffort** _string_
+
+  The reasoning effort for models that support adjustable reasoning, e.g. `'low'` or `'high'`.
+  You can also use the AI SDK `reasoning` option.
+
+```ts
+import { morse } from 'morse-ai-sdk-provider';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: morse('z-ai/glm-5.3'),
+  prompt: 'How many prime numbers are there below 100?',
+  providerOptions: {
+    morse: {
+      reasoningEffort: 'high',
+    },
+  },
+});
+```
+
+### Model Capabilities
+
+| Model                                        | Image Input         | Object Generation   | Tool Usage          | Tool Streaming      |
+| -------------------------------------------- | ------------------- | ------------------- | ------------------- | ------------------- |
+| `deepseek/deepseek-v4.1-flash`               | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `z-ai/glm-5.3`                               | <Cross size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `z-ai/glm-5.3-flash`                         | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `moonshotai/kimi-k3.1-pro`                   | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `qwen/qwen3.6-35b-a3b`                       | <Cross size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `qwen/qwen3-coder`                           | <Cross size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `minimax/minimax-m3`                         | <Check size={18} /> | <Cross size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `google/gemma-4-31b-it`                      | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `openai/gpt-oss-120b`                        | <Cross size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `z-ai/glm-5.3-uncensored`                    | <Cross size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `deepseek-ai/deepseek-v4.1-flash-uncensored` | <Check size={18} /> | <Cross size={18} /> | <Check size={18} /> | <Check size={18} /> |
+
+<Note>
+  Please see the [Morse model list](https://trymorse.ai/inference/models) for
+  the full list of available models. You can also pass any available provider
+  model ID as a string if needed.
+</Note>
+
+## Additional Resources
+
+- [Morse Provider Repository](https://github.com/trymorse/morse-ai-sdk-provider)
+- [NPM Package](https://www.npmjs.com/package/morse-ai-sdk-provider)
+- [Morse Documentation](https://trymorse.ai/inference/docs)
+- [Morse Model List](https://trymorse.ai/inference/models)
+- [Morse Console](https://console.trymorse.ai)
