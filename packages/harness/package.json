@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/harness",
-  "version": "1.0.198",
+  "version": "1.0.199",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -94,11 +94,12 @@
     "@opentelemetry/sdk-trace-base": "2.7.1",
     "@types/node": "22.19.19",
     "@types/ws": "^8.5.13",
+    "@typescript/native": "npm:typescript@7.0.2",
     "@vercel/ai-tsconfig": "workspace:*",
     "@vercel/ai-tsdown-config": "workspace:*",
     "next": "^16.4.6",
     "tsdown": "^0.23.0",
-    "typescript": "6.0.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
     "ws": "^8.21.0",
     "zod": "4.6.7"
   },

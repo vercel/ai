@@ -1,5 +1,17 @@
 # @ai-sdk/angular
 
+## 3.0.187
+
+### Patch Changes
+
+- Updated dependencies [db4d3bd]
+- Updated dependencies [8246e9a]
+- Updated dependencies [f958ef0]
+- Updated dependencies [317a048]
+- Updated dependencies [a13a1da]
+  - ai@7.0.187
+  - @ai-sdk/provider-utils@5.0.87
+
 ## 3.0.186
 
 ### Patch Changes

@@ -1,5 +1,18 @@
 # @ai-sdk/tool-web-fetch
 
+## 1.0.37
+
+### Patch Changes
+
+- 89d5413: docs(tool-web-fetch): clarify that `requireUrlInUserMessage` validates the initial model-requested URL while HTTP redirects remain subject to domain filters and address validation
+- Updated dependencies [db4d3bd]
+- Updated dependencies [8246e9a]
+- Updated dependencies [f958ef0]
+- Updated dependencies [317a048]
+- Updated dependencies [a13a1da]
+  - ai@7.0.187
+  - @ai-sdk/provider-utils@5.0.87
+
 ## 1.0.36
 
 ### Patch Changes

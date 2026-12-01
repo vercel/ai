@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/svelte",
-  "version": "5.0.186",
+  "version": "5.0.187",
   "license": "Apache-2.0",
   "scripts": {
     "build": "pnpm prepack",
@@ -65,7 +65,7 @@
     "publint": "^0.3.21",
     "svelte": "^5.55.7",
     "svelte-check": "^4.4.8",
-    "typescript": "6.0.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
     "vite": "^7.3.7",
     "vitest": "^4.1.11",
     "zod": "4.6.7"

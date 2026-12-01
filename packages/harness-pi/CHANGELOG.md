@@ -1,5 +1,15 @@
 # @ai-sdk/harness-pi
 
+## 1.0.202
+
+### Patch Changes
+
+- 8728f4d: fix(harness-pi): preserve literal header and environment values
+- Updated dependencies [f958ef0]
+- Updated dependencies [8c87146]
+  - @ai-sdk/provider-utils@5.0.87
+  - @ai-sdk/harness@1.0.199
+
 ## 1.0.201
 
 ### Patch Changes

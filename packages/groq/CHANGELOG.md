@@ -1,5 +1,14 @@
 # @ai-sdk/groq
 
+## 4.0.90
+
+### Patch Changes
+
+- 3961bd5: refactor(groq): declare model capabilities per model ID
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
 ## 4.0.89
 
 ### Patch Changes

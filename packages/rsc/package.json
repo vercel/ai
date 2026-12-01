@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/rsc",
-  "version": "3.0.186",
+  "version": "3.0.187",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -58,6 +58,7 @@
     "@types/node": "22.19.19",
     "@types/react": "^18.3.28",
     "@types/react-dom": "^18.3.7",
+    "@typescript/native": "npm:typescript@7.0.2",
     "@vercel/ai-tsconfig": "workspace:*",
     "@vercel/ai-tsdown-config": "workspace:*",
     "@vitejs/plugin-react": "^4.7.0",
@@ -67,7 +68,7 @@
     "react-dom": "^18.3.1",
     "react-server-dom-webpack": "18.3.0-canary-eb33bd747-20240312",
     "tsdown": "^0.23.0",
-    "typescript": "6.0.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
     "zod": "4.6.7"
   },
   "peerDependencies": {
