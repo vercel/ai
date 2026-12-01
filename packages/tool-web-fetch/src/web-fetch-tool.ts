@@ -257,9 +257,10 @@ function validatePositiveInteger({
  * subdomains. Cannot be combined with `blockedDomains`.
  * @param blockedDomains - Never fetch from these domains or their subdomains.
  * Cannot be combined with `allowedDomains`.
- * @param requireUrlInUserMessage - Only fetch URLs that appear in user
- * messages. Prevents the model from fetching URLs it constructed itself,
- * e.g. to exfiltrate data. Defaults to false.
+ * @param requireUrlInUserMessage - Only allow the model to request URLs that
+ * appear in user messages. Prevents the model from fetching URLs it constructed
+ * itself, e.g. to exfiltrate data. HTTP redirects from an allowed URL are still
+ * followed, subject to domain filters and address validation. Defaults to false.
  * @param maxLength - Maximum characters returned per call. Longer content can
  * be read with the `offset` input. Defaults to 50,000.
  * @param maxBytes - Maximum response size in bytes. Defaults to 10 MiB.
