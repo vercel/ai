@@ -1032,4 +1032,48 @@ console.log(text);`,
     websiteUrl: 'https://upstash.com',
     npmUrl: 'https://www.npmjs.com/package/@upstash/agentkit-ai-sdk',
   },
+  {
+    slug: 'hibira-approvals',
+    name: 'Hibira Approvals',
+    description:
+      'Send selected AI SDK tool calls to a person on Hibira Approvals and pause the run until they answer from a link, push notification or chat card. Approved calls run; rejected or unanswered calls are denied with the reason, and every decision is recorded.',
+    packageName: '@hibira-io/approvals',
+    tags: ['approval', 'human-in-the-loop', 'security', 'phone'],
+    apiKeyEnvName: 'HIBIRA_API_TOKEN',
+    installCommand: {
+      pnpm: 'pnpm add @hibira-io/approvals ai zod',
+      npm: 'npm install @hibira-io/approvals ai zod',
+      yarn: 'yarn add @hibira-io/approvals ai zod',
+      bun: 'bun add @hibira-io/approvals ai zod',
+    },
+    codeExample: `import { generateText, isStepCount, tool } from 'ai';
+import { hibiraApproval } from '@hibira-io/approvals/ai-sdk';
+import { z } from 'zod';
+
+const refundOrder = tool({
+  description: 'Refund an order',
+  inputSchema: z.object({ order: z.string(), amount: z.number().positive() }),
+  execute: async ({ order, amount }) => ({ order, amount, refunded: true }),
+});
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  tools: { refundOrder },
+  toolApproval: hibiraApproval({
+    appId: process.env.HIBIRA_APP_ID!,
+    token: process.env.HIBIRA_API_TOKEN!,
+    tools: ['refundOrder'],
+    title: call => \`Refund order \${(call.input as { order: string }).order}?\`,
+    onRequest: ({ url }) => console.log('Waiting for approval:', url),
+  }),
+  stopWhen: isStepCount(5),
+  prompt: 'Refund order 1042 in full ($89).',
+});
+
+console.log(text);`,
+    docsUrl: 'https://github.com/hibira-io/approvals#hosted-hibiraapproval',
+    apiKeyUrl: 'https://hibira.io/portal',
+    websiteUrl: 'https://hibira.io/approvals',
+    npmUrl: 'https://www.npmjs.com/package/@hibira-io/approvals',
+  },
 ];
