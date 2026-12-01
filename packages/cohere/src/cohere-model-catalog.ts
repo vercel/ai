@@ -103,62 +103,159 @@ type CohereModelEntry = ModelEntry<{
   };
 };
 
-type LanguageDefinition = {
-  image: boolean;
-  objectGeneration: boolean;
-  tools: boolean;
-  reasoning?: boolean;
+/**
+ * One row of the language model matrix. Every capability that differs between
+ * models is one flat cell, and every listed model fills in every cell. Nothing
+ * is derived from the model ID.
+ *
+ * Facts that depend on each other share one cell, so a row cannot contradict
+ * itself: a cell is a single value, one of a fixed set of values, or the list
+ * of what the model supports.
+ */
+export type CohereLanguageModelRow = {
+  image: ModelCapability;
+  objectGeneration: ModelCapability;
+  /**
+   * `false`: the model does not call function tools. Otherwise it does, and
+   * the list holds what it supports on top of that: `streaming` means it
+   * also calls tools in a streamed response. `'unknown'`: not documented.
+   */
+  functionTools: 'unknown' | false | readonly 'streaming'[];
+  /** Reasons, and accepts the `thinking` provider option. */
+  reasoning: ModelCapability;
 };
 
-const standard = { image: false, objectGeneration: true, tools: true };
-const legacy = { image: false, objectGeneration: false, tools: false };
+/**
+ * Language model matrix: model IDs by capability. To add a model, add a row
+ * and fill in every column.
+ */
+const languageModelDefinitions = {
+  'command-a-03-2025': {
+    image: false,
+    objectGeneration: true,
+    functionTools: ['streaming'],
+    reasoning: 'unknown',
+  },
+  'command-a-reasoning-08-2025': {
+    image: false,
+    objectGeneration: true,
+    functionTools: ['streaming'],
+    reasoning: true,
+  },
+  'command-a-vision-07-2025': {
+    image: true,
+    objectGeneration: true,
+    functionTools: ['streaming'],
+    reasoning: 'unknown',
+  },
+  'command-r7b-12-2024': {
+    image: false,
+    objectGeneration: true,
+    functionTools: ['streaming'],
+    reasoning: 'unknown',
+  },
+  'command-r-plus-04-2024': {
+    image: false,
+    objectGeneration: true,
+    functionTools: ['streaming'],
+    reasoning: 'unknown',
+  },
+  'command-r-plus': {
+    image: false,
+    objectGeneration: true,
+    functionTools: ['streaming'],
+    reasoning: 'unknown',
+  },
+  'command-r-08-2024': {
+    image: false,
+    objectGeneration: true,
+    functionTools: ['streaming'],
+    reasoning: 'unknown',
+  },
+  'command-r-03-2024': {
+    image: false,
+    objectGeneration: true,
+    functionTools: ['streaming'],
+    reasoning: 'unknown',
+  },
+  'command-r': {
+    image: false,
+    objectGeneration: true,
+    functionTools: ['streaming'],
+    reasoning: 'unknown',
+  },
+  command: {
+    image: false,
+    objectGeneration: false,
+    functionTools: false,
+    reasoning: 'unknown',
+  },
+  'command-nightly': {
+    image: false,
+    objectGeneration: false,
+    functionTools: false,
+    reasoning: 'unknown',
+  },
+  'command-light': {
+    image: false,
+    objectGeneration: false,
+    functionTools: false,
+    reasoning: 'unknown',
+  },
+  'command-light-nightly': {
+    image: false,
+    objectGeneration: false,
+    functionTools: false,
+    reasoning: 'unknown',
+  },
+} satisfies Record<string, CohereLanguageModelRow>;
 
-// Preserve the provider page's model set and per-model exceptions.
-const languageDefinitions = {
-  'command-a-03-2025': standard,
-  'command-a-reasoning-08-2025': { ...standard, reasoning: true },
-  'command-a-vision-07-2025': { ...standard, image: true },
-  'command-r7b-12-2024': standard,
-  'command-r-plus-04-2024': standard,
-  'command-r-plus': standard,
-  'command-r-08-2024': standard,
-  'command-r-03-2024': standard,
-  'command-r': standard,
-  command: legacy,
-  'command-nightly': legacy,
-  'command-light': legacy,
-  'command-light-nightly': legacy,
-} satisfies Record<string, LanguageDefinition>;
-
+/** Maps a matrix row to its entry. Nothing here inspects the model ID. */
 function createLanguageModelEntry(
-  definition?: LanguageDefinition,
+  row: CohereLanguageModelRow,
 ): CohereLanguageModelEntry {
-  const reasoningSupport = definition?.reasoning ?? 'unknown';
   return {
     capabilities: {
       language: {
-        inputs: { image: definition?.image ?? 'unknown', audio: false },
-        objectGeneration: definition?.objectGeneration ?? 'unknown',
+        inputs: { image: row.image, audio: false },
+        objectGeneration: row.objectGeneration,
         tools: {
-          usage: definition?.tools ?? 'unknown',
-          streaming: definition?.tools ?? 'unknown',
+          usage:
+            row.functionTools === 'unknown'
+              ? 'unknown'
+              : row.functionTools !== false,
+          streaming:
+            row.functionTools === 'unknown'
+              ? 'unknown'
+              : row.functionTools !== false &&
+                row.functionTools.includes('streaming'),
         },
-        reasoning: { support: reasoningSupport, maxBudget: 32768 },
+        reasoning: { support: row.reasoning, maxBudget: 32768 },
         sampling: { temperature: 'unknown', topP: 'unknown', logprobs: false },
       },
     },
     providerOptions: {
-      language: declareProviderOptions(
-        cohereProviderOptions.language,
-        definition != null ? true : 'unknown',
-        { thinking: reasoningSupport },
-      ),
+      language: { thinking: row.reasoning },
     },
     requestConfig: {
       language: { thinkingType: 'enabled', reasoningMaxOutputTokens: 32768 },
     },
   };
 }
+
+const listedLanguageModelEntries = Object.fromEntries(
+  Object.entries<CohereLanguageModelRow>(languageModelDefinitions).map(
+    ([modelId, row]) => [modelId, createLanguageModelEntry(row)],
+  ),
+);
+
+/** Row for every model ID that is not listed in the matrix. */
+const unlistedLanguageModelRow: CohereLanguageModelRow = {
+  image: 'unknown',
+  objectGeneration: 'unknown',
+  functionTools: 'unknown',
+  reasoning: 'unknown',
+};
 
 // These SDK limits apply to custom model IDs as well as catalog models.
 export const cohereEmbeddingModelLimits = {
@@ -171,19 +268,21 @@ const embeddingRequestConfig: EmbeddingRequestConfig = {
   inputType: 'search_query',
 };
 
-const embeddingTypes: readonly EmbeddingType[] = [
-  'float',
-  'int8',
-  'uint8',
-  'binary',
-  'ubinary',
-];
+/**
+ * One row of the embedding model matrix. Nothing is derived from the model
+ * ID.
+ */
+export type CohereEmbeddingModelRow = {
+  defaultDimensions: number;
+  /** Output dimensions the model accepts. More than one: custom dimensions. */
+  dimensions: readonly number[];
+  /** Embedding formats the model returns. */
+  embeddingTypes: readonly EmbeddingType[];
+};
 
-function createEmbeddingModelEntry(
-  defaultDimensions: number,
-  dimensions: readonly number[],
-  formats: readonly EmbeddingType[] = embeddingTypes,
-) {
+/** Maps a matrix row to its entry. Nothing here inspects the model ID. */
+function createEmbeddingModelEntry(row: CohereEmbeddingModelRow) {
+  const { defaultDimensions, dimensions, embeddingTypes } = row;
   const customDimensions = dimensions.length > 1;
   return {
     capabilities: {
@@ -191,7 +290,7 @@ function createEmbeddingModelEntry(
         defaultDimensions,
         customDimensions,
         dimensions,
-        embeddingTypes: formats,
+        embeddingTypes,
         ...cohereEmbeddingModelLimits,
       },
     },
@@ -199,7 +298,7 @@ function createEmbeddingModelEntry(
       embedding: declareProviderOptions(cohereProviderOptions.embedding, true, {
         outputDimension: customDimensions,
         embeddingType:
-          formats.length === 1
+          embeddingTypes.length === 1
             ? { condition: "Only embeddingType: 'float' is supported." }
             : true,
       }),
@@ -237,28 +336,68 @@ function createRerankingModelEntry(
   };
 }
 
-const cohereEmbeddingModelEntries = {
-  'embed-v5.0-pro': createEmbeddingModelEntry(
-    2048,
-    [256, 512, 768, 1024, 1536, 2048],
+/**
+ * Embedding model matrix: model IDs by capability. To add a model, add a row
+ * and fill in every column.
+ */
+const embeddingModelDefinitions = {
+  'embed-v5.0-pro': {
+    defaultDimensions: 2048,
+    dimensions: [256, 512, 768, 1024, 1536, 2048],
+    embeddingTypes: ['float', 'int8', 'uint8', 'binary', 'ubinary'],
+  },
+  'embed-v5.0-fast': {
+    defaultDimensions: 2048,
+    dimensions: [256, 512, 768, 1024, 1536, 2048],
+    embeddingTypes: ['float', 'int8', 'uint8', 'binary', 'ubinary'],
+  },
+  'embed-v4.0': {
+    defaultDimensions: 1536,
+    dimensions: [256, 512, 1024, 1536],
+    embeddingTypes: ['float', 'int8', 'uint8', 'binary', 'ubinary'],
+  },
+  'embed-english-v3.0': {
+    defaultDimensions: 1024,
+    dimensions: [1024],
+    embeddingTypes: ['float', 'int8', 'uint8', 'binary', 'ubinary'],
+  },
+  'embed-multilingual-v3.0': {
+    defaultDimensions: 1024,
+    dimensions: [1024],
+    embeddingTypes: ['float', 'int8', 'uint8', 'binary', 'ubinary'],
+  },
+  'embed-english-light-v3.0': {
+    defaultDimensions: 384,
+    dimensions: [384],
+    embeddingTypes: ['float', 'int8', 'uint8', 'binary', 'ubinary'],
+  },
+  'embed-multilingual-light-v3.0': {
+    defaultDimensions: 384,
+    dimensions: [384],
+    embeddingTypes: ['float', 'int8', 'uint8', 'binary', 'ubinary'],
+  },
+  'embed-english-v2.0': {
+    defaultDimensions: 4096,
+    dimensions: [4096],
+    embeddingTypes: ['float'],
+  },
+  'embed-english-light-v2.0': {
+    defaultDimensions: 1024,
+    dimensions: [1024],
+    embeddingTypes: ['float'],
+  },
+  'embed-multilingual-v2.0': {
+    defaultDimensions: 768,
+    dimensions: [768],
+    embeddingTypes: ['float'],
+  },
+} satisfies Record<string, CohereEmbeddingModelRow>;
+
+const cohereEmbeddingModelEntries = Object.fromEntries(
+  Object.entries<CohereEmbeddingModelRow>(embeddingModelDefinitions).map(
+    ([modelId, row]) => [modelId, createEmbeddingModelEntry(row)],
   ),
-  'embed-v5.0-fast': createEmbeddingModelEntry(
-    2048,
-    [256, 512, 768, 1024, 1536, 2048],
-  ),
-  'embed-v4.0': createEmbeddingModelEntry(1536, [256, 512, 1024, 1536]),
-  'embed-english-v3.0': createEmbeddingModelEntry(1024, [1024]),
-  'embed-multilingual-v3.0': createEmbeddingModelEntry(1024, [1024]),
-  'embed-english-light-v3.0': createEmbeddingModelEntry(384, [384]),
-  'embed-multilingual-light-v3.0': createEmbeddingModelEntry(384, [384]),
-  'embed-english-v2.0': createEmbeddingModelEntry(4096, [4096], ['float']),
-  'embed-english-light-v2.0': createEmbeddingModelEntry(
-    1024,
-    [1024],
-    ['float'],
-  ),
-  'embed-multilingual-v2.0': createEmbeddingModelEntry(768, [768], ['float']),
-};
+);
 
 const cohereRerankingModelEntries = {
   'rerank-v4.0-pro': createRerankingModelEntry(true),
@@ -269,12 +408,7 @@ const cohereRerankingModelEntries = {
 };
 
 export const cohereModelCatalog: Readonly<Record<string, CohereModelEntry>> = {
-  ...Object.fromEntries(
-    Object.entries(languageDefinitions).map(([modelId, definition]) => [
-      modelId,
-      createLanguageModelEntry(definition),
-    ]),
-  ),
+  ...listedLanguageModelEntries,
   ...cohereEmbeddingModelEntries,
   ...cohereRerankingModelEntries,
 };
@@ -285,19 +419,19 @@ function findModelEntry(modelId: string) {
     : undefined;
 }
 
+/**
+ * Returns the entry of a listed language model ID from its row. Every other
+ * model ID uses the row for unlisted IDs.
+ */
 export function getCohereLanguageModelEntry(
   modelId: string,
 ): CohereLanguageModelEntry {
-  const entry = findModelEntry(modelId);
-  return entry?.capabilities.language != null &&
-    entry.providerOptions?.language != null &&
-    entry.requestConfig?.language != null
-    ? {
-        capabilities: { language: entry.capabilities.language },
-        providerOptions: { language: entry.providerOptions.language },
-        requestConfig: { language: entry.requestConfig.language },
-      }
-    : createLanguageModelEntry();
+  return Object.prototype.hasOwnProperty.call(
+    listedLanguageModelEntries,
+    modelId,
+  )
+    ? listedLanguageModelEntries[modelId]
+    : createLanguageModelEntry(unlistedLanguageModelRow);
 }
 
 export function getCohereEmbeddingModelEntry(
@@ -353,7 +487,7 @@ function declareProviderOptions<Option extends string>(
 
 /** Known model IDs, derived from the declarations used to build the catalog. */
 export type CohereModelIds = {
-  language: keyof typeof languageDefinitions;
-  embedding: keyof typeof cohereEmbeddingModelEntries;
+  language: keyof typeof languageModelDefinitions;
+  embedding: keyof typeof embeddingModelDefinitions;
   reranking: keyof typeof cohereRerankingModelEntries;
 };
