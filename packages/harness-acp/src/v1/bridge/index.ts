@@ -97,6 +97,7 @@ let currentModelId: string | undefined;
 let activePermissionController:
   | ReturnType<typeof createACPPermissionController>
   | undefined;
+let activeEmitStreamEvent: ReturnType<typeof createEmitStreamEvent> | undefined;
 let activeQuestionRequest:
   | {
       method: string;
@@ -301,6 +302,7 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
     hostTools: start.tools ?? [],
     hostToolCallResolver,
   });
+  activeEmitStreamEvent = emitStreamEvent;
   if (bridgeConfiguration.askUserQuestionsRequestMethod != null) {
     activeQuestionRequest = {
       method: bridgeConfiguration.askUserQuestionsRequestMethod,
@@ -450,6 +452,9 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
     hostToolCallResolver.close();
     if (activeQuestionRequest?.turn === turn) {
       activeQuestionRequest = undefined;
+    }
+    if (activeEmitStreamEvent === emitStreamEvent) {
+      activeEmitStreamEvent = undefined;
     }
     permissionController.cancelAll();
     activePermissionController = undefined;
@@ -632,6 +637,21 @@ async function ensureSession({
       },
     );
   }
+  if (bridgeType === 'cursor') {
+    client = client.onRequest<unknown, Record<string, never>>(
+      'cursor/task',
+      value => value,
+      ({ params }) => {
+        activeEmitStreamEvent?.raw({
+          rawValue: {
+            method: 'cursor/task',
+            params,
+          },
+        });
+        return {};
+      },
+    );
+  }
   connection = client.connect(capturedStream.stream);
 
   const initializeRequest = createACPInitializeRequest({
@@ -646,6 +666,7 @@ async function ensureSession({
         target?.type === 'session-config-option' &&
         typeof target.value === 'boolean',
     ),
+    supportsSubagents: bridgeType === 'cursor',
   });
   const initialization = await connection.agent.request<
     acp.InitializeResponse,

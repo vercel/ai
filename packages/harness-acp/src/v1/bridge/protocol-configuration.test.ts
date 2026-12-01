@@ -147,6 +147,32 @@ describe('ACP protocol configuration', () => {
     });
   });
 
+  it('merges subagent support with configured capabilities without dropping existing metadata', () => {
+    expect(
+      createACPInitializeRequest({
+        protocolVersion: 1,
+        clientApp,
+        authentication: {
+          methodId: 'api-key',
+          clientCapabilities: {
+            _meta: { direct: true },
+          },
+        },
+        clientCapabilities: {
+          _meta: { parameterizedModelPicker: true },
+        },
+        supportsSubagents: true,
+      }).clientCapabilities,
+    ).toEqual({
+      subagents: true,
+      _meta: {
+        direct: true,
+        parameterizedModelPicker: true,
+        subagents: true,
+      },
+    });
+  });
+
   it('validates protocol versions and advertised authentication methods', () => {
     expect(() =>
       validateACPProtocolVersion({
