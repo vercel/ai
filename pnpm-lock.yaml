@@ -116,6 +116,9 @@ importers:
       '@ai-sdk/rsc':
         specifier: 2.0.340
         version: link:../../packages/rsc
+      '@ai-sdk/subquadratic':
+        specifier: 1.0.0
+        version: link:../../packages/subquadratic
       '@ai-sdk/valibot':
         specifier: 2.0.70
         version: link:../../packages/valibot
@@ -339,6 +342,9 @@ importers:
       '@ai-sdk/revai':
         specifier: workspace:*
         version: link:../../packages/revai
+      '@ai-sdk/subquadratic':
+        specifier: workspace:*
+        version: link:../../packages/subquadratic
       '@ai-sdk/tencent':
         specifier: workspace:*
         version: link:../../packages/tencent
@@ -3074,6 +3080,33 @@ importers:
         specifier: rc
         version: 19.0.0-rc.1(react@19.0.0-rc.1)
 
+  packages/subquadratic:
+    dependencies:
+      '@ai-sdk/openai-compatible':
+        specifier: workspace:*
+        version: link:../openai-compatible
+      '@ai-sdk/provider':
+        specifier: workspace:*
+        version: link:../provider
+      '@ai-sdk/provider-utils':
+        specifier: workspace:*
+        version: link:../provider-utils
+    devDependencies:
+      '@types/node':
+        specifier: 20.17.24
+        version: 20.17.24
+      '@vercel/ai-tsconfig':
+        specifier: workspace:*
+        version: link:../../tools/tsconfig
+      tsup:
+        specifier: ^8
+        version: 8.5.1(jiti@2.6.1)(postcss@8.5.6)(tsx@4.21.0)(typescript@5.8.3)(yaml@2.7.0)
+      typescript:
+        specifier: 5.8.3
+        version: 5.8.3
+      zod:
+        specifier: 3.25.76
+        version: 3.25.76
   packages/svelte:
     dependencies:
       '@ai-sdk/provider-utils':
