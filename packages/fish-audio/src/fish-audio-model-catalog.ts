@@ -88,6 +88,7 @@ export const fishAudioSpeechModelIds = [
   's2.1-pro',
   's2.1-pro-free',
   'drama-3',
+  's3-pro',
 ] as const;
 export const fishAudioTranscriptionModelIds = ['transcribe-1'] as const;
 
