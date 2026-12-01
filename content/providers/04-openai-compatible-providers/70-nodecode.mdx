@@ -1,0 +1,121 @@
+---
+title: Nodecode
+description: Use Nodecode models with the AI SDK through an OpenAI-compatible API.
+---
+
+# Nodecode Provider
+
+[Nodecode](https://nodecode.ai/) provides an OpenAI-compatible API for its hosted models, including `nodecode-cyber-v1` (Cyber v1, a security-focused reasoning model with a 1,048,576-token context window) and `nodecode-decide-v1`. You can use its Chat Completions endpoint with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+## Setup
+
+Install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create an API key at [Nodecode API keys](https://nodecode.ai/account/keys) and set it as an environment variable:
+
+```bash
+export NODECODE_API_KEY="sk-nc-..."
+```
+
+See the [Nodecode Cyber v1 quickstart](https://nodecode.ai/docs/cyber) for full setup details.
+
+## Provider Instance
+
+Create a Nodecode provider instance with `createOpenAICompatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const nodecode = createOpenAICompatible({
+  name: 'nodecode',
+  apiKey: process.env.NODECODE_API_KEY,
+  baseURL: 'https://api.nodecode.ai/v1',
+  includeUsage: true,
+});
+```
+
+The `apiKey` setting sends the key as a Bearer token in the `Authorization` header. `includeUsage: true` requests token usage in streaming responses.
+
+## Language Models
+
+Create a language model by passing a Nodecode model ID to the provider instance:
+
+```ts
+const model = nodecode('nodecode-cyber-v1');
+```
+
+### Example
+
+Use `generateText` to generate text with Cyber v1:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const nodecode = createOpenAICompatible({
+  name: 'nodecode',
+  apiKey: process.env.NODECODE_API_KEY,
+  baseURL: 'https://api.nodecode.ai/v1',
+  includeUsage: true,
+});
+
+const { text } = await generateText({
+  model: nodecode('nodecode-cyber-v1'),
+  prompt: '22/tcp and 8080/tcp are open. What should I check next, in order?',
+});
+
+console.log(text);
+```
+
+You can also stream responses with `streamText`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const nodecode = createOpenAICompatible({
+  name: 'nodecode',
+  apiKey: process.env.NODECODE_API_KEY,
+  baseURL: 'https://api.nodecode.ai/v1',
+  includeUsage: true,
+});
+
+const result = streamText({
+  model: nodecode('nodecode-cyber-v1'),
+  prompt: 'Summarize how to verify a TLS certificate chain from the command line.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+<Note>
+  `nodecode-cyber-v1` is a reasoning model whose output token limit covers both
+  reasoning and final answer tokens. Avoid very small `maxOutputTokens` limits,
+  which can exhaust the budget during reasoning.
+</Note>
+
+## Supported Models
+
+Nodecode exposes the following chat model IDs through `https://api.nodecode.ai/v1/chat/completions`:
+
+| Model ID            | Description                         | Context Window |
+| ------------------- | ----------------------------------- | -------------- |
+| `nodecode-cyber-v1` | Cyber v1 (security reasoning model) | 1,048,576      |
+| `nodecode-decide-v1` | Decide v1 (classifier model)       | 32,768         |
+
+Check the public [`GET /v1/models`](https://api.nodecode.ai/v1/models) endpoint or [Nodecode pricing](https://nodecode.ai/docs/pricing) for current model IDs and limits.
+
+This guide covers Nodecode's OpenAI-compatible Chat Completions endpoint (`/v1/chat/completions`). Nodecode also exposes `/v1/responses` (OpenAI Responses API) and `/v1/messages` (Anthropic Messages API); see the [Nodecode Cyber v1 quickstart](https://nodecode.ai/docs/cyber) for wire details.
+
+## Resources
+
+- [Nodecode Cyber v1 quickstart](https://nodecode.ai/docs/cyber)
+- [Nodecode Cyber v1 overview](https://nodecode.ai/cyber)
+- [Nodecode API keys](https://nodecode.ai/account/keys)
+- [Nodecode pricing](https://nodecode.ai/docs/pricing)
+- [Nodecode model catalog](https://api.nodecode.ai/v1/models)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
