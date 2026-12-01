@@ -33,14 +33,12 @@ export function createACPInitializeRequest({
   authentication,
   clientCapabilities: configuredClientCapabilities,
   supportsBooleanSessionConfigOptions = false,
-  supportsSubagents = false,
 }: {
   protocolVersion: number;
   clientApp: ACPClientApp;
   authentication: ACPAuthentication | undefined;
   clientCapabilities?: Readonly<Record<string, unknown>>;
   supportsBooleanSessionConfigOptions?: boolean;
-  supportsSubagents?: boolean;
 }): {
   readonly protocolVersion: number;
   readonly clientInfo: {
@@ -61,17 +59,6 @@ export function createACPInitializeRequest({
           configOptions: {
             boolean: {},
           },
-        },
-      },
-    });
-  }
-  if (supportsSubagents) {
-    clientCapabilities = mergeRecords({
-      left: clientCapabilities,
-      right: {
-        subagents: true,
-        _meta: {
-          subagents: true,
         },
       },
     });

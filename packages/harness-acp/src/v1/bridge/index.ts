@@ -637,14 +637,14 @@ async function ensureSession({
       },
     );
   }
-  if (bridgeType === 'cursor') {
+  for (const method of bridgeConfiguration.customExtensionMethods ?? []) {
     client = client.onRequest<unknown, Record<string, never>>(
-      'cursor/task',
+      method,
       value => value,
       ({ params }) => {
         activeEmitStreamEvent?.raw({
           rawValue: {
-            method: 'cursor/task',
+            method,
             params,
           },
         });
@@ -666,7 +666,6 @@ async function ensureSession({
         target?.type === 'session-config-option' &&
         typeof target.value === 'boolean',
     ),
-    supportsSubagents: bridgeType === 'cursor',
   });
   const initialization = await connection.agent.request<
     acp.InitializeResponse,

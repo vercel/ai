@@ -52,16 +52,12 @@ let directory: string;
 let originalArgv: string[];
 let activeStreams: PassThrough[];
 
-function setupFakeAgent({
-  alwaysSendCursorTask = false,
-}: {
-  alwaysSendCursorTask?: boolean;
-} = {}): {
+function setupFakeAgent({ extensionMethod }: { extensionMethod: string }): {
   readonly initializeCapabilities: Array<unknown>;
-  readonly cursorTaskAnswers: Array<unknown>;
+  readonly extensionAnswers: Array<unknown>;
 } {
   const initializeCapabilities: Array<unknown> = [];
-  const cursorTaskAnswers: Array<unknown> = [];
+  const extensionAnswers: Array<unknown> = [];
 
   state.onSpawn = () => {
     const stdin = new PassThrough();
@@ -91,7 +87,6 @@ function setupFakeAgent({
       });
     };
 
-    let subagents = false;
     const pendingRequests = new Map<string, (answer: unknown) => void>();
     const request = ({
       method,
@@ -114,19 +109,12 @@ function setupFakeAgent({
     }) => {
       switch (method) {
         case 'initialize': {
-          const capabilities = params.clientCapabilities as
-            | { subagents?: unknown; _meta?: { subagents?: unknown } }
-            | undefined;
-          subagents =
-            capabilities?.subagents === true ||
-            capabilities?._meta?.subagents === true;
-          initializeCapabilities.push(capabilities);
+          initializeCapabilities.push(params.clientCapabilities);
           return {
             protocolVersion: params.protocolVersion,
             agentCapabilities: {
               loadSession: true,
               mcpCapabilities: { http: true },
-              sessionCapabilities: subagents ? { subagents: {} } : {},
             },
           };
         }
@@ -134,25 +122,17 @@ function setupFakeAgent({
           return { sessionId: 'session-1' };
         case 'session/prompt': {
           const sessionId = params.sessionId as string;
-          sendText({ sessionId, text: 'Started a background sub-agent.' });
-          if (!subagents && !alwaysSendCursorTask) {
-            return { stopReason: 'end_turn' };
-          }
+          sendText({ sessionId, text: 'Before extension request.' });
           const answer = await request({
-            method: 'cursor/task',
+            method: extensionMethod,
             params: {
               toolCallId: 'tool-task-1',
-              description: 'Find the port',
-              prompt: 'Find the port the server listens on.',
-              subagentType: 'explore',
-              agentId: 'agent-a',
+              description: 'Run background work',
               durationMs: 1200,
             },
           });
-          cursorTaskAnswers.push(answer);
-          if (subagents) {
-            sendText({ sessionId, text: 'BG_DONE' });
-          }
+          extensionAnswers.push(answer);
+          sendText({ sessionId, text: 'After extension request.' });
           return { stopReason: 'end_turn' };
         }
         default:
@@ -206,16 +186,16 @@ function setupFakeAgent({
     };
   };
 
-  return { initializeCapabilities, cursorTaskAnswers };
+  return { initializeCapabilities, extensionAnswers };
 }
 
 function configureBridge({
-  bridgeType,
-  clientCapabilities = { _meta: { parameterizedModelPicker: true } },
+  clientCapabilities = {},
+  customExtensionMethods,
 }: {
-  bridgeType: string;
   clientCapabilities?: Record<string, unknown>;
-}): void {
+  customExtensionMethods?: ReadonlyArray<string>;
+} = {}): void {
   process.argv.splice(
     0,
     process.argv.length,
@@ -226,15 +206,16 @@ function configureBridge({
     '--bridge-state-dir',
     directory,
     '--bridge-type',
-    bridgeType,
+    'example-acp',
   );
-  vi.stubEnv('AI_SDK_ACP_CLIENT_APP_NAME', `ai-sdk-harness-${bridgeType}`);
+  vi.stubEnv('AI_SDK_ACP_CLIENT_APP_NAME', 'ai-sdk-harness-example');
   vi.stubEnv('AI_SDK_ACP_CLIENT_APP_VERSION', '0.0.0-test');
   vi.stubEnv(
     ACP_BRIDGE_CONFIGURATION_ENV,
     JSON.stringify({
       agent: { command: 'fake-acp-agent', args: [] },
       clientCapabilities,
+      ...(customExtensionMethods == null ? {} : { customExtensionMethods }),
     }),
   );
 }
@@ -247,7 +228,7 @@ beforeEach(async () => {
   activeStreams = [];
   state.start = {
     type: 'start',
-    prompt: [{ type: 'text', text: 'Run a background sub-agent.' }],
+    prompt: [{ type: 'text', text: 'Run work.' }],
     tools: [],
     permissionMode: 'allow-all',
   };
@@ -262,9 +243,15 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-test('holds the prompt for a Cursor background sub-agent and answers cursor/task', async () => {
-  const observed = setupFakeAgent();
-  configureBridge({ bridgeType: 'cursor' });
+test('acknowledges configured extension request methods and forwards them as raw events', async () => {
+  const observed = setupFakeAgent({ extensionMethod: 'example/task' });
+  configureBridge({
+    clientCapabilities: {
+      subagents: true,
+      _meta: { subagents: true },
+    },
+    customExtensionMethods: ['example/task'],
+  });
 
   await import('./index');
 
@@ -273,17 +260,14 @@ test('holds the prompt for a Cursor background sub-agent and answers cursor/task
     state.emitted
       .filter(event => event.type === 'text-delta')
       .map(event => event.delta),
-  ).toEqual(['Started a background sub-agent.', 'BG_DONE']);
+  ).toEqual(['Before extension request.', 'After extension request.']);
   expect(observed.initializeCapabilities).toEqual([
     {
       subagents: true,
-      _meta: {
-        parameterizedModelPicker: true,
-        subagents: true,
-      },
+      _meta: { subagents: true },
     },
   ]);
-  expect(observed.cursorTaskAnswers).toEqual([{ result: {} }]);
+  expect(observed.extensionAnswers).toEqual([{ result: {} }]);
   expect(
     state.emitted.find(
       event =>
@@ -291,18 +275,15 @@ test('holds the prompt for a Cursor background sub-agent and answers cursor/task
         typeof event.rawValue === 'object' &&
         event.rawValue != null &&
         'method' in event.rawValue &&
-        event.rawValue.method === 'cursor/task',
+        event.rawValue.method === 'example/task',
     ),
   ).toEqual({
     type: 'raw',
     rawValue: {
-      method: 'cursor/task',
+      method: 'example/task',
       params: {
         toolCallId: 'tool-task-1',
-        description: 'Find the port',
-        prompt: 'Find the port the server listens on.',
-        subagentType: 'explore',
-        agentId: 'agent-a',
+        description: 'Run background work',
         durationMs: 1200,
       },
     },
@@ -310,25 +291,20 @@ test('holds the prompt for a Cursor background sub-agent and answers cursor/task
   expect(state.emitted.at(-1)).toMatchObject({ type: 'finish' });
 });
 
-test('does not advertise subagents or register cursor/task for non-Cursor bridges', async () => {
-  const observed = setupFakeAgent({ alwaysSendCursorTask: true });
-  configureBridge({ bridgeType: 'other-acp', clientCapabilities: {} });
+test('returns methodNotFound for unconfigured extension request methods', async () => {
+  const observed = setupFakeAgent({ extensionMethod: 'example/task' });
+  configureBridge();
 
   await import('./index');
 
   expect(state.turnError).toBeUndefined();
-  expect(
-    state.emitted
-      .filter(event => event.type === 'text-delta')
-      .map(event => event.delta),
-  ).toEqual(['Started a background sub-agent.']);
   expect(observed.initializeCapabilities).toEqual([{}]);
-  expect(observed.cursorTaskAnswers).toEqual([
+  expect(observed.extensionAnswers).toEqual([
     {
       error: {
         code: -32601,
-        data: { method: 'cursor/task' },
-        message: '"Method not found": cursor/task',
+        data: { method: 'example/task' },
+        message: '"Method not found": example/task',
       },
     },
   ]);
