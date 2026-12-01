@@ -632,6 +632,7 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
             clientCapabilities: settings.clientCapabilities,
             askUserQuestionsRequestMethod:
               settings.askUserQuestions?.requestMethod,
+            customExtensionMethods: settings.customExtensionMethods,
             hostToolMcpTransport: settings.hostToolMcpTransport,
             nonTextContentTypes: settings.nonTextContentTypes,
             writeProtectedPaths: settings.writeProtectedPaths,
