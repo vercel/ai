@@ -1,5 +1,34 @@
 # @ai-sdk/harness
 
+## 1.0.199
+
+### Patch Changes
+
+- 8c87146: chore(harness): move utility functions incorrectly included in `harness/v1` layer into appropriate `harness/utils` layer
+- Updated dependencies [db4d3bd]
+- Updated dependencies [8246e9a]
+- Updated dependencies [f958ef0]
+- Updated dependencies [317a048]
+- Updated dependencies [a13a1da]
+  - ai@7.0.187
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 1.0.198
+
+### Patch Changes
+
+- 0f4f233: fix(harness): compare existing protected path components by filesystem identity in both bridge and sandbox checks. Require approval for case-variant creations and ambiguous missing Unicode names when filesystem equivalence cannot be established.
+  - ai@7.0.186
+
+## 1.0.197
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - ai@7.0.185
+
 ## 1.0.196
 
 ### Patch Changes

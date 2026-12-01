@@ -5,6 +5,7 @@ import type { HarnessAgentSession } from '../harness-agent-session';
 import type { HarnessAgentStorageEncryption } from './create-storage-encryption';
 import type { HarnessV2EffectOutput } from '../../../v2/harness-v2-effect';
 import type { HarnessV2BuiltinToolSet } from '../../../v2/harness-v2-builtin-tool';
+import { resolveToolMetadata } from './builtin-tools';
 import {
   isDynamicToolCall,
   parseToolEffect,
@@ -442,13 +443,21 @@ function repairTurnStream(options: {
     });
     /*
      * Built-in tools are executed by the harness runtime, so their calls are
-     * provider-executed. A user tool cannot have the name of a built-in tool.
+     * reported as provider-executed on AI SDK stream parts. A user tool cannot
+     * have the name of a built-in tool.
      */
+    const toolMetadata = resolveToolMetadata({
+      toolName,
+      tools,
+      builtinTools,
+      input: start.data.input,
+    });
     const toolCallFields = {
       toolCallId,
       toolName,
       input: start.data.input,
       ...(Object.hasOwn(builtinTools, toolName) && { providerExecuted: true }),
+      ...(toolMetadata != null && { toolMetadata }),
     };
     writer.emit({
       part: isDynamicToolCall({ toolName, tools, builtinTools })

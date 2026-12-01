@@ -72,6 +72,7 @@
     "@ai-sdk/sandbox-just-bash": "workspace:*",
     "@ai-sdk/sandbox-vercel": "workspace:*",
     "@ai-sdk/scaledown": "workspace:*",
+    "@ai-sdk/subquadratic": "workspace:*",
     "@ai-sdk/tencent": "workspace:*",
     "@ai-sdk/togetherai": "workspace:*",
     "@ai-sdk/tool-bash": "workspace:*",
@@ -125,7 +126,8 @@
   "devDependencies": {
     "@types/node": "22.19.19",
     "@types/ws": "^8.5.13",
+    "@typescript/native": "npm:typescript@7.0.2",
     "tsx": "4.23.12",
-    "typescript": "6.0.3"
+    "typescript": "npm:@typescript/typescript6@6.0.2"
   }
 }

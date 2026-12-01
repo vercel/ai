@@ -16,6 +16,7 @@ import type {
   HarnessV2EffectError,
   HarnessV2EffectOutput,
 } from '../../../v2/harness-v2-effect';
+import { resolveToolMetadata } from './builtin-tools';
 import { isPlainJSONValue } from './utils';
 import { isDynamicToolCall } from './create-execute-tool-functions';
 import type {
@@ -339,13 +340,20 @@ export function createGateBuiltinToolFunction(options: {
     const { toolCallId, toolName, input, tool } = options;
     /*
      * Built-in tools are executed by the harness runtime, so their calls are
-     * provider-executed.
+     * reported as provider-executed on AI SDK stream parts.
      */
+    const toolMetadata = resolveToolMetadata({
+      toolName,
+      tools,
+      builtinTools,
+      input,
+    });
     const toolCallFields = {
       toolCallId,
       toolName,
       input,
       providerExecuted: true,
+      ...(toolMetadata != null && { toolMetadata }),
     };
     const reports: GateReport[] = [];
     let wake: (() => void) | undefined;

@@ -1,7 +1,5 @@
-import {
-  harnessStateDirectoryPath,
-  type HarnessV2Bootstrap,
-} from '@ai-sdk/harness';
+import type { HarnessV2Bootstrap } from '@ai-sdk/harness';
+import { harnessStateDirectoryPath } from '@ai-sdk/harness/utils';
 import { posix } from 'node:path';
 
 /**

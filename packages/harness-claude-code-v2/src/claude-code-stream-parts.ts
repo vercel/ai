@@ -74,7 +74,7 @@ export function createClaudeCodeStreamPartTranslator(options: {
             HarnessV2StreamPart,
             { type: 'tool-input-start' }
           > = { type: 'tool-input-start', id: block.id, toolName };
-          if (isBuiltinTool(toolName)) part.providerExecuted = true;
+          if (isBuiltinTool(toolName)) part.harnessExecuted = true;
           return [part];
         }
         return [];
@@ -153,7 +153,7 @@ export function createClaudeCodeStreamPartTranslator(options: {
               toolName,
               input: JSON.stringify(block.input ?? {}),
             };
-            if (isBuiltinTool(toolName)) part.providerExecuted = true;
+            if (isBuiltinTool(toolName)) part.harnessExecuted = true;
             return [...closeToolInput(block.id), part];
           },
         );

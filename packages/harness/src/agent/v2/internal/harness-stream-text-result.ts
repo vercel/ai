@@ -32,6 +32,7 @@ import {
   DefaultStepResult,
 } from 'ai/internal';
 import { HarnessEffectError } from '../../../errors/harness-effect-error';
+import type { HarnessV2BuiltinToolSet } from '../../../v2/harness-v2-builtin-tool';
 import { HarnessAfterFinishError, HarnessBeforeStartError } from './errors';
 import { getReasoningOutput } from './harness-generate-text-result';
 import {
@@ -215,6 +216,7 @@ export class HarnessStreamTextResult<
   readonly end: Promise<HarnessStreamTextResultEnd>;
 
   private readonly tools: TOOLS;
+  private readonly builtinTools?: HarnessV2BuiltinToolSet;
   private readonly providerName: string;
   private readonly callId: string;
   private modelId: string;
@@ -273,6 +275,11 @@ export class HarnessStreamTextResult<
     tools: TOOLS;
 
     /**
+     * The harness's built-in tools, used to resolve canonical tool metadata.
+     */
+    builtinTools?: HarnessV2BuiltinToolSet;
+
+    /**
      * Identifier of the harness adapter, part of the reported provider.
      */
     harnessId: string;
@@ -289,6 +296,7 @@ export class HarnessStreamTextResult<
     excludeInitialTurnPrompts?: boolean;
   }) {
     this.tools = options.tools;
+    this.builtinTools = options.builtinTools;
     this.providerName = `harness:${options.harnessId}`;
     this.modelId = options.harnessId;
     this.callId = options.callId;
@@ -526,6 +534,7 @@ export class HarnessStreamTextResult<
     const translated = await translateStreamPart({
       part,
       tools: this.tools,
+      builtinTools: this.builtinTools,
     });
     for (const translatedPart of translated) {
       if (translatedPart.type === 'error') {

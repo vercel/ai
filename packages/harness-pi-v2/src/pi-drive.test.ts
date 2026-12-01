@@ -28,6 +28,8 @@ import { createTestModelRuntime, createTestMcpServer } from './test-helpers';
  */
 async function setup(
   options: {
+    instructions?: string;
+    skills?: HarnessV2TurnSettings['skills'];
     tools?: ToolSet;
     mcpServers?: HarnessV2TurnSettings['mcpServers'];
     toolApproval?: Record<string, 'user-approval' | 'approved' | 'denied'>;
@@ -59,6 +61,8 @@ async function setup(
   });
   const agent = new HarnessAgent({
     harness,
+    instructions: options.instructions,
+    skills: options.skills,
     tools: options.tools ?? {},
     mcpServers: options.mcpServers,
     toolApproval: options.toolApproval,
@@ -71,6 +75,7 @@ async function setup(
     session,
     runtime,
     hooks,
+    sandboxSession,
     log: () => contexts.at(-1)!.log,
     readState: () => readPiLogState({ log: contexts.at(-1)!.log }),
     readFile: (path: string) =>
@@ -1148,13 +1153,97 @@ describe('PiDrive', () => {
     });
     await drive.run();
 
-    expect(seenSystemPrompt).toBe('latest instructions');
+    expect(seenSystemPrompt).toContain(
+      'You are a coding assistant running inside pi, a coding agent harness.',
+    );
+    expect(seenSystemPrompt).toContain(
+      '<addendum>\nlatest instructions\n</addendum>',
+    );
+    expect(seenSystemPrompt).not.toContain('old instructions');
     expect(seenToolNames).toContain('latestTool');
     expect(seenToolNames).not.toContain('oldTool');
     expect(resolveModelSpy).toHaveBeenLastCalledWith({
       modelId: 'latest-model',
     });
     expect(delivered).toEqual(['p1', 'p2']);
+  });
+
+  test('appends HarnessAgent instructions to Pi base system prompt', async () => {
+    const { agent, session, runtime } = await setup({
+      instructions: 'Answer in uppercase.',
+    });
+    let seenSystemPrompt: string | undefined;
+    runtime.faux.setResponses([
+      context => {
+        const systemMessage = context.messages.find(
+          message => message.role === 'system',
+        );
+        seenSystemPrompt =
+          systemMessage != null && typeof systemMessage.content === 'string'
+            ? systemMessage.content
+            : undefined;
+        return fauxAssistantMessage('HELLO');
+      },
+    ]);
+
+    const result = await agent.generate({ prompt: 'Say hello', session });
+
+    expect(result.text).toBe('HELLO');
+    expect(seenSystemPrompt).toContain(
+      'You are a coding assistant running inside pi, a coding agent harness.',
+    );
+    expect(seenSystemPrompt).toContain(
+      '<addendum>\nAnswer in uppercase.\n</addendum>',
+    );
+  });
+
+  test('hydrates skills and reference files into per-session sandbox path and exposes them in the system prompt', async () => {
+    const { agent, session, runtime, sandboxSession } = await setup({
+      skills: [
+        {
+          name: 'release-notes',
+          description: 'Generate release notes.',
+          content: 'Follow template.md carefully.',
+          files: [
+            { path: 'references/template.md', content: '# Release Notes' },
+          ],
+        },
+      ],
+    });
+    let seenSystemPrompt: string | undefined;
+    runtime.faux.setResponses([
+      context => {
+        const systemMessage = context.messages.find(
+          message => message.role === 'system',
+        );
+        seenSystemPrompt =
+          systemMessage != null && typeof systemMessage.content === 'string'
+            ? systemMessage.content
+            : undefined;
+        return fauxAssistantMessage('READY');
+      },
+    ]);
+
+    const result = await agent.generate({ prompt: 'Hello', session });
+
+    expect(result.text).toBe('READY');
+    expect(seenSystemPrompt).toContain('<skills>');
+    expect(seenSystemPrompt).toContain('<available_skills>');
+    const locationMatch = seenSystemPrompt?.match(
+      /<location>([^<]+\/\.ai-sdk-harness\/agent-runs\/[^/]+\/skills\/release-notes\/SKILL\.md)<\/location>/,
+    );
+    expect(locationMatch).not.toBeNull();
+    const skillFilePath = locationMatch![1];
+    const refFilePath = skillFilePath.replace(
+      /\/SKILL\.md$/,
+      '/references/template.md',
+    );
+    expect(
+      await sandboxSession.readTextFile({ path: skillFilePath }),
+    ).toContain('Follow template.md carefully.');
+    expect(await sandboxSession.readTextFile({ path: refFilePath })).toBe(
+      '# Release Notes',
+    );
   });
 
   describe('steering', () => {

@@ -161,9 +161,36 @@ class WorkflowSerializableCallOption {
   }
 }
 
+function createMockSandboxSession(): SandboxSession {
+  return {
+    description: 'mock sandbox',
+    readFile: async () => null,
+    readBinaryFile: async () => null,
+    readTextFile: async () => null,
+    writeFile: async () => {},
+    writeBinaryFile: async () => {},
+    writeTextFile: async () => {},
+    stat: async () => null,
+    listDirectory: async () => null,
+    deleteFile: async () => false,
+    spawn: async () => ({
+      stdout: new ReadableStream<Uint8Array>(),
+      stderr: new ReadableStream<Uint8Array>(),
+      stdin: new WritableStream<Uint8Array>(),
+      wait: async () => ({ exitCode: 0 }),
+      kill: async () => {},
+    }),
+    run: async ({ command }) => ({
+      exitCode: 0,
+      stdout: command === 'pwd' ? '/workspace' : '',
+      stderr: '',
+    }),
+  };
+}
+
 const getSandboxSession: NonNullable<
   HarnessAgentSettings<typeof harness>['getSandboxSession']
-> = async ({ sandboxId: _sandboxId }) => ({}) as SandboxSession;
+> = async ({ sandboxId: _sandboxId }) => createMockSandboxSession();
 
 /**
  * Name of `HarnessCapabilityUnsupportedError`, asserted by name because the
@@ -375,6 +402,190 @@ describe('HarnessAgent', () => {
     ).toThrow(`\`sandboxConfig.workDir\` ${message}`);
   });
 
+  test('rejects an empty or whitespace-only model setting', () => {
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          getSandboxSession,
+          model: '',
+        }),
+    ).toThrow('HarnessAgent: `model` must be a non-empty string.');
+
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          getSandboxSession,
+          model: '   ',
+        }),
+    ).toThrow('HarnessAgent: `model` must be a non-empty string.');
+  });
+
+  test('forwards the model setting into prompt turn settings and omits it when unset', async () => {
+    const seenSettings: Array<Record<string, unknown>> = [];
+    const capturingHarness = createFakeHarness({
+      beforeModel: async ({ context }) => {
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt != null && prompt.data.type === 'prompt') {
+          seenSettings.push({ ...prompt.data.settings });
+        }
+      },
+    });
+
+    const withModel = new HarnessAgent({
+      harness: capturingHarness,
+      getSandboxSession,
+      model: 'anthropic/claude-opus-4.6',
+    });
+    const session1 = await withModel.createSession({ sandboxId: 'sb-1' });
+    await withModel.generate({ prompt: 'hello', session: session1 });
+
+    const withoutModel = new HarnessAgent({
+      harness: capturingHarness,
+      getSandboxSession,
+    });
+    const session2 = await withoutModel.createSession({ sandboxId: 'sb-2' });
+    await withoutModel.generate({ prompt: 'hello', session: session2 });
+
+    expect(seenSettings).toHaveLength(2);
+    expect(seenSettings[0].model).toBe('anthropic/claude-opus-4.6');
+    expect('model' in seenSettings[1]).toBe(false);
+  });
+
+  test('rejects invalid instructions settings', () => {
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          getSandboxSession,
+          instructions: { role: 'user', content: 'nope' } as never,
+        }),
+    ).toThrow(
+      'HarnessAgent: `instructions` must be a string or a SystemModelMessage.',
+    );
+
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          getSandboxSession,
+          instructions: 123 as never,
+        }),
+    ).toThrow(
+      'HarnessAgent: `instructions` must be a string or a SystemModelMessage.',
+    );
+  });
+
+  test('forwards string and SystemModelMessage instructions into prompt turn settings and omits them when unset', async () => {
+    const seenSettings: Array<Record<string, unknown>> = [];
+    const capturingHarness = createFakeHarness({
+      beforeModel: async ({ context }) => {
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt != null && prompt.data.type === 'prompt') {
+          seenSettings.push({ ...prompt.data.settings });
+        }
+      },
+    });
+
+    const withString = new HarnessAgent({
+      harness: capturingHarness,
+      getSandboxSession,
+      instructions: 'Respond concisely.',
+    });
+    const session1 = await withString.createSession({ sandboxId: 'sb-1' });
+    await withString.generate({ prompt: 'hello', session: session1 });
+
+    const withSystemMessage = new HarnessAgent({
+      harness: capturingHarness,
+      getSandboxSession,
+      instructions: { role: 'system', content: 'Speak in French.' },
+    });
+    const session2 = await withSystemMessage.createSession({
+      sandboxId: 'sb-2',
+    });
+    await withSystemMessage.generate({ prompt: 'hello', session: session2 });
+
+    const withoutInstructions = new HarnessAgent({
+      harness: capturingHarness,
+      getSandboxSession,
+    });
+    const session3 = await withoutInstructions.createSession({
+      sandboxId: 'sb-3',
+    });
+    await withoutInstructions.generate({ prompt: 'hello', session: session3 });
+
+    expect(seenSettings).toHaveLength(3);
+    expect(seenSettings[0].instructions).toBe('Respond concisely.');
+    expect(seenSettings[1].instructions).toBe('Speak in French.');
+    expect('instructions' in seenSettings[2]).toBe(false);
+  });
+
+  test('rejects invalid skills settings', () => {
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          getSandboxSession,
+          skills: 'not-an-array' as never,
+        }),
+    ).toThrow('HarnessAgent: `skills` must be an array.');
+
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          getSandboxSession,
+          skills: [{ name: '', description: 'desc', content: 'body' }],
+        }),
+    ).toThrow('HarnessAgent: each entry in `skills`');
+  });
+
+  test('forwards skills into prompt turn settings and defaults to an empty array', async () => {
+    const seenSettings: Array<Record<string, unknown>> = [];
+    const capturingHarness = createFakeHarness({
+      beforeModel: async ({ context }) => {
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt != null && prompt.data.type === 'prompt') {
+          seenSettings.push({ ...prompt.data.settings });
+        }
+      },
+    });
+
+    const skills = [
+      {
+        name: 'release-notes',
+        description: 'Write release notes.',
+        content: 'Follow template.md.',
+        files: [{ path: 'template.md', content: '# Release' }],
+      },
+    ];
+    const withSkills = new HarnessAgent({
+      harness: capturingHarness,
+      getSandboxSession,
+      skills,
+    });
+    const session1 = await withSkills.createSession({ sandboxId: 'sb-1' });
+    await withSkills.generate({ prompt: 'hello', session: session1 });
+
+    const withoutSkills = new HarnessAgent({
+      harness: capturingHarness,
+      getSandboxSession,
+    });
+    const session2 = await withoutSkills.createSession({ sandboxId: 'sb-2' });
+    await withoutSkills.generate({ prompt: 'hello', session: session2 });
+
+    expect(seenSettings).toHaveLength(2);
+    expect(seenSettings[0].skills).toEqual(skills);
+    expect(seenSettings[1].skills).toEqual([]);
+  });
+
   test('still rejects the deprecated onSandboxSession setting', () => {
     expect(
       () =>
@@ -440,7 +651,9 @@ describe('HarnessAgent', () => {
     const agent = new HarnessAgent({
       harness: {
         ...harness,
-        builtinTools: { bash: { inputSchema: z.object({}) } },
+        builtinTools: {
+          bash: { type: 'harness-builtin', inputSchema: z.object({}) },
+        },
       },
       getSandboxSession,
     });
@@ -459,8 +672,8 @@ describe('HarnessAgent', () => {
           harness: {
             ...harness,
             builtinTools: {
-              writeFile: { inputSchema: z.object({}) },
-              readFile: { inputSchema: z.object({}) },
+              writeFile: { type: 'harness-builtin', inputSchema: z.object({}) },
+              readFile: { type: 'harness-builtin', inputSchema: z.object({}) },
             },
           } as HarnessV2,
           getSandboxSession,
@@ -1252,6 +1465,86 @@ describe('HarnessAgent turns', () => {
     ]);
   });
 
+  test('scopes experimental_sandbox in executeHostTool to the session workDir', async () => {
+    const writeTextFile = vi.fn(async () => {});
+    const run = vi.fn(async () => ({ exitCode: 0, stdout: '', stderr: '' }));
+    const mockSandbox: SandboxSession & { defaultWorkingDirectory: string } = {
+      description: 'test sandbox',
+      defaultWorkingDirectory: '/workspace',
+      readFile: async () => null,
+      readBinaryFile: async () => null,
+      readTextFile: async () => null,
+      writeFile: async () => {},
+      writeBinaryFile: async () => {},
+      writeTextFile,
+      stat: async () => null,
+      listDirectory: async () => null,
+      deleteFile: async () => false,
+      spawn: async () => ({
+        stdout: new ReadableStream<Uint8Array>(),
+        stderr: new ReadableStream<Uint8Array>(),
+        stdin: new WritableStream<Uint8Array>(),
+        wait: async () => ({ exitCode: 0 }),
+        kill: async () => {},
+      }),
+      run,
+    };
+    const tools = {
+      addNote: tool({
+        inputSchema: z.object({ content: z.string() }),
+        execute: async ({ content }, { experimental_sandbox }) => {
+          await experimental_sandbox!.writeTextFile({
+            path: 'NOTE.md',
+            content,
+          });
+          await experimental_sandbox!.run({ command: 'ls' });
+          return { ok: true };
+        },
+      }),
+    };
+    const customHarness = createFakeHarness({
+      modelParts: [
+        {
+          type: 'tool-call',
+          toolCallId: 'call-1',
+          toolName: 'addNote',
+          input: '{"content":"hello"}',
+        },
+      ],
+      afterModel: async ({ context }) => {
+        await context.executeHostTool({
+          toolCallId: 'call-1',
+          toolName: 'addNote',
+          input: { content: 'hello' },
+        });
+        const { session: driveSandbox } = await context.sandbox();
+        await driveSandbox.writeTextFile({ path: 'DRIVE.md', content: 'ok' });
+      },
+    });
+    const agent = new HarnessAgent({
+      harness: customHarness,
+      tools,
+      sandboxConfig: { workDir: 'project' },
+      getSandboxSession: async () => mockSandbox,
+    });
+    const session = await agent.createSession({ sandboxId: 'sb-1' });
+
+    await agent.generate({ prompt: 'add a note', session });
+
+    expect(writeTextFile).toHaveBeenCalledWith({
+      path: '/workspace/project/NOTE.md',
+      content: 'hello',
+    });
+    expect(writeTextFile).toHaveBeenCalledWith({
+      path: '/workspace/project/DRIVE.md',
+      content: 'ok',
+    });
+    expect(run).toHaveBeenCalledWith({
+      command: 'ls',
+      workingDirectory: '/workspace/project',
+    });
+  });
+
   test('refuses a host tool that requires approval after construction', async () => {
     const execute = vi.fn(async () => 'sunny');
     const tools = {
@@ -1743,7 +2036,10 @@ describe('HarnessAgent turns', () => {
   test('records an approved built-in tool call that never ended as interrupted', async () => {
     const harness = createFakeHarness({
       builtinTools: {
-        Bash: { inputSchema: z.object({ command: z.string() }) },
+        Bash: {
+          type: 'harness-builtin',
+          inputSchema: z.object({ command: z.string() }),
+        },
       },
       afterModel: async ({ context }) => {
         const gate = await context.gateBuiltinTool({
@@ -2683,7 +2979,7 @@ describe('HarnessAgent storage encryption', () => {
       harness,
       world,
       tools: { readSecret: tool({ inputSchema: z.object({}), execute }) },
-      getSandboxSession: async () => ({}) as SandboxSession,
+      getSandboxSession,
     };
     return { inner, world, resolveKey, execute, settings };
   }

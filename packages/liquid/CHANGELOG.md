@@ -1,5 +1,20 @@
 # @ai-sdk/liquid
 
+## 3.0.5
+
+### Patch Changes
+
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 3.0.4
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+
 ## 3.0.3
 
 ### Patch Changes

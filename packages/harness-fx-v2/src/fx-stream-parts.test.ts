@@ -76,14 +76,14 @@ describe('translateFxStreamPart', () => {
     ).toMatchInlineSnapshot(`
       [
         {
+          "harnessExecuted": true,
           "id": "toolu_01BEfCB8M29YcjDxsHPQxXER",
-          "providerExecuted": true,
           "toolName": "read_file",
           "type": "tool-input-start",
         },
         {
+          "harnessExecuted": true,
           "input": "{"path": "notes.txt"}",
-          "providerExecuted": true,
           "providerMetadata": {
             "anthropic": {
               "caller": {

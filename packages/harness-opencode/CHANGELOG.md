@@ -1,5 +1,31 @@
 # @ai-sdk/harness-opencode
 
+## 1.0.202
+
+### Patch Changes
+
+- 8c87146: chore(harness): move utility functions incorrectly included in `harness/v1` layer into appropriate `harness/utils` layer
+- Updated dependencies [f958ef0]
+- Updated dependencies [8c87146]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+  - @ai-sdk/harness@1.0.199
+
+## 1.0.201
+
+### Patch Changes
+
+- Updated dependencies [0f4f233]
+  - @ai-sdk/harness@1.0.198
+
+## 1.0.200
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - @ai-sdk/harness@1.0.197
+
 ## 1.0.199
 
 ### Patch Changes

@@ -1,10 +1,12 @@
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import type { HarnessV2Bootstrap } from '../../../v2/harness-v2-bootstrap';
+import type { HarnessV2DriveContext } from '../../../v2/harness-v2-drive-context';
 import type { HarnessV2NetworkSandboxSession } from '../../../v2/harness-v2-network-sandbox-session';
-import type { HarnessAgentSession } from '../harness-agent-session';
 import { InMemoryWorld } from '../in-memory-world';
-import { createDriveContext } from './create-drive-context';
+import {
+  createDriveContext,
+  resolveSessionWorkDir,
+} from './create-drive-context';
 import {
   createLog,
   type HarnessAgentLog,
@@ -102,52 +104,9 @@ const allEvents: HarnessAgentLogEvent[] = [
 ];
 
 /**
- * Creates a sandbox session whose `run` answers `pwd`, `$HOME` and `mkdir`
- * commands.
+ * Creates a sandbox session whose `run` answers `pwd` and `mkdir` commands.
  */
-function createSandboxSession(options?: {
-  pwd?: string;
-  pwdExitCode?: number;
-  mkdirExitCode?: number;
-}) {
-  const run = vi.fn(async ({ command }: { command: string }) => {
-    if (command === 'printf "%s" "$HOME"') {
-      return { exitCode: 0, stdout: '/home/user', stderr: '' };
-    }
-    if (command === 'pwd') {
-      const exitCode = options?.pwdExitCode ?? 0;
-      return {
-        exitCode,
-        stdout: exitCode === 0 ? `${options?.pwd ?? '/root/'}\n` : '',
-        stderr: exitCode === 0 ? '' : 'no shell',
-      };
-    }
-    const exitCode = options?.mkdirExitCode ?? 0;
-    return { exitCode, stdout: '', stderr: exitCode === 0 ? '' : 'denied' };
-  });
-  const sandboxSession: SandboxSession = {
-    description: 'mock sandbox',
-    readFile: vi.fn(),
-    readBinaryFile: vi.fn(),
-    readTextFile: vi.fn(),
-    writeFile: vi.fn(),
-    writeBinaryFile: vi.fn(),
-    writeTextFile: vi.fn(),
-    stat: vi.fn(),
-    listDirectory: vi.fn(),
-    deleteFile: vi.fn(),
-    spawn: vi.fn(),
-    run,
-  };
-  return { sandboxSession, run };
-}
-
-async function setup(options?: {
-  sandboxSession?: SandboxSession | HarnessV2NetworkSandboxSession;
-  sessionId?: string;
-  workDir?: string;
-  bootstrap?: HarnessV2Bootstrap;
-}) {
+async function setup() {
   const world = new InMemoryWorld();
   await world.events.create(runId, {
     eventType: 'run_created',
@@ -157,18 +116,6 @@ async function setup(options?: {
   const abortController = new AbortController();
   abortControllers.add(abortController);
   const yieldController = new AbortController();
-  const getSandboxSession = vi.fn(
-    async () =>
-      options?.sandboxSession ?? createSandboxSession().sandboxSession,
-  );
-  const session: HarnessAgentSession = {
-    sessionId: options?.sessionId ?? 'session-1',
-    sandboxId: 'sandbox-1',
-    runId,
-    getStreamName: () => runId + '_harness_agent',
-    setSandboxSessionResolver: () => {},
-    getSandboxSession,
-  };
   const writer = {
     emit: vi.fn(),
     unsafeEmit: vi.fn(),
@@ -183,8 +130,8 @@ async function setup(options?: {
   const executeMcpTool = vi.fn();
   const finishStep: HarnessAgentFinishStepFunction = vi.fn();
   const finishTurn: HarnessAgentFinishTurnFunction = vi.fn();
+  const sandbox: HarnessV2DriveContext['sandbox'] = vi.fn();
   const context = createDriveContext({
-    session,
     log,
     effect,
     writer,
@@ -194,10 +141,7 @@ async function setup(options?: {
     executeBuiltinTool,
     executeMcpTool,
     gateBuiltinTool,
-    harnessId: 'mock-harness',
-    workDir: options?.workDir,
-    getBootstrap:
-      options?.bootstrap == null ? undefined : async () => options.bootstrap!,
+    sandbox,
     stopAbortSignal: abortController.signal,
     yieldAbortSignal: yieldController.signal,
   });
@@ -206,13 +150,13 @@ async function setup(options?: {
     context,
     abortController,
     yieldController,
-    getSandboxSession,
     writer,
     effect,
     executeHostTool,
     executeBuiltinTool,
     executeMcpTool,
     gateBuiltinTool,
+    sandbox,
     finishStep,
     finishTurn,
   };
@@ -233,6 +177,7 @@ describe('createDriveContext', () => {
       executeBuiltinTool,
       executeMcpTool,
       gateBuiltinTool,
+      sandbox,
       finishStep,
       finishTurn,
     } = await setup();
@@ -242,6 +187,7 @@ describe('createDriveContext', () => {
     expect(context.executeBuiltinTool).toBe(executeBuiltinTool);
     expect(context.executeMcpTool).toBe(executeMcpTool);
     expect(context.gateBuiltinTool).toBe(gateBuiltinTool);
+    expect(context.sandbox).toBe(sandbox);
     expect(context.finishStep).toBe(finishStep);
     expect(context.finishTurn).toBe(finishTurn);
     expect(context.stopAbortSignal).toBe(abortController.signal);
@@ -454,250 +400,178 @@ describe('createDriveContext', () => {
       expect(listener).not.toHaveBeenCalled();
     });
   });
+});
 
-  describe('sandbox', () => {
-    test('uses the default working directory of a network sandbox session', async () => {
-      const { sandboxSession, run } = createSandboxSession();
-      const networkSession = Object.assign(sandboxSession, {
-        defaultWorkingDirectory: '/vercel/sandbox',
-      }) as HarnessV2NetworkSandboxSession;
-      const { context } = await setup({ sandboxSession: networkSession });
+function createMockSandboxSession(options?: {
+  pwd?: string;
+  pwdExitCode?: number;
+  mkdirExitCode?: number;
+}) {
+  const run = vi.fn(async ({ command }: { command: string }) => {
+    if (command === 'pwd') {
+      const exitCode = options?.pwdExitCode ?? 0;
+      return {
+        exitCode,
+        stdout: exitCode === 0 ? `${options?.pwd ?? '/root'}\n` : '',
+        stderr: exitCode === 0 ? '' : 'no shell',
+      };
+    }
+    const exitCode = options?.mkdirExitCode ?? 0;
+    return { exitCode, stdout: '', stderr: exitCode === 0 ? '' : 'denied' };
+  });
+  const sandboxSession: SandboxSession = {
+    description: 'sandbox',
+    readFile: async () => null,
+    readBinaryFile: async () => null,
+    readTextFile: async () => null,
+    writeFile: async () => {},
+    writeBinaryFile: async () => {},
+    writeTextFile: async () => {},
+    stat: async () => null,
+    listDirectory: async () => null,
+    deleteFile: async () => false,
+    spawn: async () => ({
+      stdout: new ReadableStream<Uint8Array>(),
+      stderr: new ReadableStream<Uint8Array>(),
+      stdin: new WritableStream<Uint8Array>(),
+      wait: async () => ({ exitCode: 0 }),
+      kill: async () => {},
+    }),
+    run,
+  };
+  return { sandboxSession, run };
+}
 
-      const result = await context.sandbox();
+describe('resolveSessionWorkDir', () => {
+  test('uses the default working directory of a network sandbox session', async () => {
+    const { sandboxSession, run } = createMockSandboxSession();
+    const networkSession = Object.assign(sandboxSession, {
+      defaultWorkingDirectory: '/vercel/sandbox',
+    }) as HarnessV2NetworkSandboxSession;
 
-      expect(result).toEqual({
-        session: networkSession,
-        workDir: '/vercel/sandbox/mock-harness-session-1',
-      });
-      expect(run).toHaveBeenCalledTimes(1);
-      expect(run).toHaveBeenCalledWith({
-        command: 'mkdir -p "$WORK_DIR"',
-        env: { WORK_DIR: '/vercel/sandbox/mock-harness-session-1' },
-        abortSignal: expect.any(AbortSignal),
-      });
+    const workDir = await resolveSessionWorkDir({
+      sandboxSession: networkSession,
+      harnessId: 'mock-harness',
+      sessionId: 'session-1',
+      abortSignal: new AbortController().signal,
     });
 
-    test('resolves the default working directory with pwd and encodes the default directory', async () => {
-      const { sandboxSession, run } = createSandboxSession({ pwd: '/home/u/' });
-      const { context } = await setup({
-        sandboxSession,
-        sessionId: 'a/b',
-      });
-
-      const result = await context.sandbox();
-
-      expect(result.workDir).toBe('/home/u/mock-harness-a%2Fb');
-      expect(run.mock.calls.map(([options]) => options.command)).toEqual([
-        'pwd',
-        'mkdir -p "$WORK_DIR"',
-      ]);
-      expect(Object.keys(result)).toEqual(['session', 'workDir']);
-    });
-
-    test('uses a configured work directory', async () => {
-      const nested = await setup({
-        sandboxSession: createSandboxSession().sandboxSession,
-        workDir: 'project/app',
-      });
-      const root = await setup({
-        sandboxSession: createSandboxSession().sandboxSession,
-        workDir: '.',
-      });
-
-      expect((await nested.context.sandbox()).workDir).toBe(
-        '/root/project/app',
-      );
-      expect((await root.context.sandbox()).workDir).toBe('/root');
-    });
-
-    test('resolves the sandbox once per drive', async () => {
-      const { context, getSandboxSession } = await setup();
-
-      const [first, second] = await Promise.all([
-        context.sandbox(),
-        context.sandbox(),
-      ]);
-      const third = await context.sandbox();
-
-      expect(getSandboxSession).toHaveBeenCalledTimes(1);
-      expect(second).toBe(first);
-      expect(third).toBe(first);
-    });
-
-    test('does not cache a failed resolution', async () => {
-      const { sandboxSession } = createSandboxSession({ mkdirExitCode: 1 });
-      const { context, getSandboxSession } = await setup({ sandboxSession });
-
-      await expect(context.sandbox()).rejects.toThrow(
-        'Failed to create sandbox work directory /root/mock-harness-session-1 (exit 1): denied',
-      );
-      await expect(context.sandbox()).rejects.toThrow(
-        'Failed to create sandbox work directory',
-      );
-      expect(getSandboxSession).toHaveBeenCalledTimes(2);
-    });
-
-    test('keeps a root pwd as the base', async () => {
-      const { context } = await setup({
-        sandboxSession: createSandboxSession({ pwd: '/' }).sandboxSession,
-        workDir: 'app',
-      });
-
-      expect((await context.sandbox()).workDir).toBe('/app');
-    });
-
-    test.each([
-      ['', 'mock-harness-%'],
-      ['.', 'mock-harness-%2E'],
-      ['..', 'mock-harness-%2E%2E'],
-    ])(
-      'encodes the session ID %j within a single path segment',
-      async (sessionId, directory) => {
-        const { context } = await setup({
-          sandboxSession: createSandboxSession({ pwd: '/w' }).sandboxSession,
-          sessionId,
-        });
-
-        expect((await context.sandbox()).workDir).toBe(`/w/${directory}`);
-      },
-    );
-
-    test('rejects when pwd fails', async () => {
-      const { context } = await setup({
-        sandboxSession: createSandboxSession({ pwdExitCode: 2 }).sandboxSession,
-      });
-
-      await expect(context.sandbox()).rejects.toThrow(
-        'Failed to resolve sandbox default working directory (exit 2): no shell',
-      );
-    });
-
-    test('rejects a relative pwd', async () => {
-      const { context } = await setup({
-        sandboxSession: createSandboxSession({ pwd: 'relative' })
-          .sandboxSession,
-      });
-
-      await expect(context.sandbox()).rejects.toThrow(
-        'expected an absolute path, got "relative"',
-      );
+    expect(workDir).toBe('/vercel/sandbox/mock-harness-session-1');
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledWith({
+      command: 'mkdir -p "$WORK_DIR"',
+      env: { WORK_DIR: '/vercel/sandbox/mock-harness-session-1' },
+      abortSignal: expect.any(AbortSignal),
     });
   });
 
-  describe('bootstrap', () => {
-    const recipe: HarnessV2Bootstrap = {
+  test('resolves the default working directory with pwd and encodes the default directory', async () => {
+    const { sandboxSession, run } = createMockSandboxSession({
+      pwd: '/home/u/',
+    });
+
+    const workDir = await resolveSessionWorkDir({
+      sandboxSession,
       harnessId: 'mock-harness',
-      bootstrapDir: '.harness-bootstrap/mock-harness',
-      files: [
-        {
-          path: '.harness-bootstrap/mock-harness/package.json',
-          content: '{}',
-        },
-      ],
-      commands: [{ command: 'npm install' }],
-    };
-
-    function describeCalls(sandboxSession: SandboxSession) {
-      return {
-        commands: vi
-          .mocked(sandboxSession.run)
-          .mock.calls.map(([call]) =>
-            call.workingDirectory == null
-              ? call.command
-              : `${call.command} (in ${call.workingDirectory})`,
-          ),
-        writtenFiles: vi
-          .mocked(sandboxSession.writeTextFile)
-          .mock.calls.map(([call]) => call.path),
-      };
-    }
-
-    test('applies the bootstrap recipe before returning the sandbox', async () => {
-      const { sandboxSession } = createSandboxSession();
-      vi.mocked(sandboxSession.readTextFile).mockResolvedValue(null);
-      const { context } = await setup({ sandboxSession, bootstrap: recipe });
-
-      await context.sandbox();
-
-      expect(describeCalls(sandboxSession)).toMatchInlineSnapshot(`
-        {
-          "commands": [
-            "printf "%s" "$HOME"",
-            "mkdir -p "$BOOTSTRAP_DIR"",
-            "npm install (in /home/user/.ai-sdk-harness/.harness-bootstrap/mock-harness)",
-            "pwd",
-            "mkdir -p "$WORK_DIR"",
-          ],
-          "writtenFiles": [
-            "/home/user/.ai-sdk-harness/.harness-bootstrap/mock-harness/package.json",
-            "/home/user/.ai-sdk-harness/.harness-bootstrap/mock-harness/.bootstrap-9ae408d86377dcd6.ok",
-          ],
-        }
-      `);
+      sessionId: 'a/b',
+      abortSignal: new AbortController().signal,
     });
 
-    test('skips a recipe whose marker already exists', async () => {
-      const { sandboxSession } = createSandboxSession();
-      vi.mocked(sandboxSession.readTextFile).mockResolvedValue('');
-      const { context } = await setup({ sandboxSession, bootstrap: recipe });
+    expect(workDir).toBe('/home/u/mock-harness-a%2Fb');
+    expect(run.mock.calls.map(([options]) => options.command)).toEqual([
+      'pwd',
+      'mkdir -p "$WORK_DIR"',
+    ]);
+  });
 
-      await context.sandbox();
-
-      expect(describeCalls(sandboxSession)).toMatchInlineSnapshot(`
-        {
-          "commands": [
-            "printf "%s" "$HOME"",
-            "pwd",
-            "mkdir -p "$WORK_DIR"",
-          ],
-          "writtenFiles": [],
-        }
-      `);
+  test('uses a configured work directory', async () => {
+    const abortSignal = new AbortController().signal;
+    const nested = await resolveSessionWorkDir({
+      sandboxSession: createMockSandboxSession().sandboxSession,
+      harnessId: 'mock-harness',
+      sessionId: 'session-1',
+      workDir: 'project/app',
+      abortSignal,
+    });
+    const root = await resolveSessionWorkDir({
+      sandboxSession: createMockSandboxSession().sandboxSession,
+      harnessId: 'mock-harness',
+      sessionId: 'session-1',
+      workDir: '.',
+      abortSignal,
     });
 
-    test('rejects on a failed command and runs the recipe again on the next call', async () => {
-      const { sandboxSession, run } = createSandboxSession();
-      vi.mocked(sandboxSession.readTextFile).mockResolvedValue(null);
-      const defaultRun = run.getMockImplementation()!;
-      let failNextInstall = true;
-      run.mockImplementation(async call => {
-        if (call.command === 'npm install' && failNextInstall) {
-          failNextInstall = false;
-          return { exitCode: 1, stdout: '', stderr: 'network down' };
-        }
-        return defaultRun(call);
+    expect(nested).toBe('/root/project/app');
+    expect(root).toBe('/root');
+  });
+
+  test('keeps a root pwd as the base', async () => {
+    const workDir = await resolveSessionWorkDir({
+      sandboxSession: createMockSandboxSession({ pwd: '/' }).sandboxSession,
+      harnessId: 'mock-harness',
+      sessionId: 'session-1',
+      workDir: 'app',
+      abortSignal: new AbortController().signal,
+    });
+
+    expect(workDir).toBe('/app');
+  });
+
+  test.each([
+    ['', 'mock-harness-%'],
+    ['.', 'mock-harness-%2E'],
+    ['..', 'mock-harness-%2E%2E'],
+  ])(
+    'encodes the session ID %j within a single path segment',
+    async (sessionId, directory) => {
+      const workDir = await resolveSessionWorkDir({
+        sandboxSession: createMockSandboxSession({ pwd: '/w' }).sandboxSession,
+        harnessId: 'mock-harness',
+        sessionId,
+        abortSignal: new AbortController().signal,
       });
-      const { context } = await setup({ sandboxSession, bootstrap: recipe });
 
-      await expect(context.sandbox()).rejects.toThrow(
-        "Bootstrap command failed for harness 'mock-harness' (exit 1): npm install\nnetwork down",
-      );
-      const markerWrites = () =>
-        vi
-          .mocked(sandboxSession.writeTextFile)
-          .mock.calls.filter(([call]) => call.path.endsWith('.ok'));
-      expect(markerWrites()).toHaveLength(0);
+      expect(workDir).toBe(`/w/${directory}`);
+    },
+  );
 
-      await context.sandbox();
+  test('rejects when mkdir fails', async () => {
+    await expect(
+      resolveSessionWorkDir({
+        sandboxSession: createMockSandboxSession({ mkdirExitCode: 1 })
+          .sandboxSession,
+        harnessId: 'mock-harness',
+        sessionId: 'session-1',
+        abortSignal: new AbortController().signal,
+      }),
+    ).rejects.toThrow(
+      'Failed to create sandbox work directory /root/mock-harness-session-1 (exit 1): denied',
+    );
+  });
 
-      expect(markerWrites()).toHaveLength(1);
-    });
+  test('rejects when pwd fails', async () => {
+    await expect(
+      resolveSessionWorkDir({
+        sandboxSession: createMockSandboxSession({ pwdExitCode: 2 })
+          .sandboxSession,
+        harnessId: 'mock-harness',
+        sessionId: 'session-1',
+        abortSignal: new AbortController().signal,
+      }),
+    ).rejects.toThrow(
+      'Failed to resolve sandbox default working directory (exit 2): no shell',
+    );
+  });
 
-    test('does not touch the sandbox for bootstrap without a recipe', async () => {
-      const { sandboxSession } = createSandboxSession();
-      const { context } = await setup({ sandboxSession });
-
-      await context.sandbox();
-
-      expect(describeCalls(sandboxSession)).toMatchInlineSnapshot(`
-        {
-          "commands": [
-            "pwd",
-            "mkdir -p "$WORK_DIR"",
-          ],
-          "writtenFiles": [],
-        }
-      `);
-    });
+  test('rejects a relative pwd', async () => {
+    await expect(
+      resolveSessionWorkDir({
+        sandboxSession: createMockSandboxSession({ pwd: 'relative' })
+          .sandboxSession,
+        harnessId: 'mock-harness',
+        sessionId: 'session-1',
+        abortSignal: new AbortController().signal,
+      }),
+    ).rejects.toThrow('expected an absolute path, got "relative"');
   });
 });

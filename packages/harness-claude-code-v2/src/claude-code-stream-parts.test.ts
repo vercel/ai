@@ -178,8 +178,8 @@ describe('createClaudeCodeStreamPartTranslator', () => {
     ).toMatchInlineSnapshot(`
       [
         {
+          "harnessExecuted": true,
           "input": "{"command":"ls"}",
-          "providerExecuted": true,
           "toolCallId": "toolu_2",
           "toolName": "Bash",
           "type": "tool-call",

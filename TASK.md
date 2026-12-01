@@ -136,17 +136,16 @@ The steps are below:
 
 - Ignore existing harnesses' code structure and architectural conventions. We'll want to build this as ideal as it is for the new architecture.
 
-26. [ ] Revise the `packages/harness/src/v2/` tool type definitions for harness-specific needs.
+26. [x] Revise the `packages/harness/src/v2/` tool type definitions for harness-specific needs.
 
 - Define harness-specific tool types (at least as aliases) instead of just reusing AI SDK's existing types directly. Use type `harness-builtin` in favor of using `provider-defined` and `provider-executed`, which are not the same.
 - Drop common tools as a foundation in favor of using `Tool["metadata"]` to store mapping data for a built-in tool to its common tool shape.
-- Use the `ProviderDefinedTool` type for a harness's built-in tools.
 - Revise the two adapters to use the new types.
 
-27. [ ] Add support for (system) instructions to the new `HarnessAgent` and the two adapters.
-28. [ ] Add support for skills to the new `HarnessAgent` and the two adapters.
+27. [x] Add support for (system) instructions to the new `HarnessAgent` and the two adapters.
+28. [x] Add support for skills to the new `HarnessAgent` and the two adapters.
 
-29. [ ] Pass the session's work directory to the `execute` of the app's own tools run through `executeHostTool()`, which currently only receive the sandbox session (`experimental_sandbox`). Built-in tools run through `executeBuiltinTool()` do not need this, since the adapter's `execute` gets the work directory from `sandbox()`.
+29. [x] Pass the session's work directory to the `execute` of the app's own tools run through `executeHostTool()`, which currently only receive the sandbox session (`experimental_sandbox`). Built-in tools run through `executeBuiltinTool()` do not need this, since the adapter's `execute` gets the work directory from `sandbox()`.
 
 - Remove `sandboxConfig: { workDir: '.' }` from the agent configurations in `examples/durable-harness-e2e-next` that only set it as a workaround, so that the app's own tools resolve relative paths against the same directory as the harness's built-in tools.
 

@@ -11,7 +11,6 @@ export const agent = new HarnessAgent({
   harness: claudeCode,
   world: getWorld(),
   getSandboxSession,
-  sandboxConfig: { workDir: '.' },
   tools: { badMarker: badMarkerTool, addNote: addNoteTool },
   mcpServers: {
     context7: { url: 'https://mcp.context7.com/mcp' },

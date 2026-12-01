@@ -27,9 +27,17 @@ import {
 } from './harness-agent-session';
 import { registerDurableHarnessAgent } from './durable-agent-registry';
 import { InMemoryWorld, isInMemoryWorld } from './in-memory-world';
-import { createDriveContext } from './internal/create-drive-context';
+import {
+  createDriveContext,
+  resolveSessionWorkDir,
+} from './internal/create-drive-context';
 import { createEffectFunction } from './internal/create-effect-function';
 import { createExecuteToolFunctions } from './internal/create-execute-tool-functions';
+import { bootstrapSandbox } from './internal/bootstrap-sandbox';
+import {
+  createScopedSandboxSession,
+  type ScopedSandboxSession,
+} from './internal/create-scoped-sandbox-session';
 import {
   createFinishFunctions,
   type HarnessAgentFinishTurnFunction,
@@ -65,6 +73,10 @@ import {
 import { HarnessGenerateTextResult } from './internal/harness-generate-text-result';
 import { HarnessStreamTextResult } from './internal/harness-stream-text-result';
 import { getDriveProcess, trackRunningDrive } from './internal/drive-process';
+import {
+  toAiSdkBuiltinTools,
+  type ToAiSdkBuiltinToolSet,
+} from './internal/builtin-tools';
 import { classifyDriveError } from './internal/classify-drive-error';
 import {
   connectDurableHarnessAgentQueue,
@@ -100,6 +112,7 @@ import type { HarnessV2 } from '../../v2/harness-v2';
 import type { HarnessV2NetworkSandboxSession } from '../../v2/harness-v2-network-sandbox-session';
 import type { HarnessV2Usage } from '../../v2/harness-v2-stream-part';
 import type {
+  HarnessV2Skill,
   HarnessV2ToolSpec,
   HarnessV2TurnSettings,
 } from '../../v2/harness-v2-turn-settings';
@@ -141,7 +154,7 @@ interface HarnessAgentCallExtensions {
 type HarnessAllTools<
   THarness extends HarnessV2,
   TUserTools extends ToolSet,
-> = THarness['builtinTools'] & TUserTools;
+> = ToAiSdkBuiltinToolSet<THarness['builtinTools']> & TUserTools;
 
 /**
  * User tools of an agent, rejecting every tool that has the name of one of
@@ -315,6 +328,24 @@ export class HarnessAgent<
   private readonly mcpServers: HarnessV2TurnSettings['mcpServers'];
 
   /**
+   * Optional model identifier forwarded to the harness in each prompt's turn
+   * settings.
+   */
+  private readonly model: string | undefined;
+
+  /**
+   * Optional system-level instructions forwarded to the harness in each
+   * prompt's turn settings.
+   */
+  private readonly instructions: string | undefined;
+
+  /**
+   * Independent construction-time copy of configured skills, persisted with
+   * each prompt's turn settings.
+   */
+  private readonly skills: ReadonlyArray<HarnessV2Skill>;
+
+  /**
    * The `toolApproval` setting, validated and normalized to object statuses.
    */
   private readonly toolApproval: ToolApprovalPolicy;
@@ -376,6 +407,9 @@ export class HarnessAgent<
     const unsupportedSetting = Reflect.ownKeys(settings).find(
       key =>
         key !== 'harness' &&
+        key !== 'model' &&
+        key !== 'instructions' &&
+        key !== 'skills' &&
         key !== 'tools' &&
         key !== 'mcpServers' &&
         key !== 'world' &&
@@ -456,6 +490,59 @@ export class HarnessAgent<
       toolApproval: settings.toolApproval,
       tools: this.userTools,
     });
+    if (settings.model !== undefined) {
+      if (typeof settings.model !== 'string' || settings.model.trim() === '') {
+        throw new Error('HarnessAgent: `model` must be a non-empty string.');
+      }
+      this.model = settings.model;
+    }
+    if (settings.instructions !== undefined) {
+      if (typeof settings.instructions === 'string') {
+        this.instructions = settings.instructions;
+      } else if (
+        settings.instructions != null &&
+        typeof settings.instructions === 'object' &&
+        settings.instructions.role === 'system' &&
+        typeof settings.instructions.content === 'string'
+      ) {
+        this.instructions = settings.instructions.content;
+      } else {
+        throw new Error(
+          'HarnessAgent: `instructions` must be a string or a SystemModelMessage.',
+        );
+      }
+    }
+    if (settings.skills !== undefined) {
+      if (!Array.isArray(settings.skills)) {
+        throw new Error('HarnessAgent: `skills` must be an array.');
+      }
+      for (const skill of settings.skills) {
+        if (
+          skill == null ||
+          typeof skill !== 'object' ||
+          typeof skill.name !== 'string' ||
+          skill.name.trim() === '' ||
+          typeof skill.description !== 'string' ||
+          typeof skill.content !== 'string' ||
+          (skill.files !== undefined &&
+            (!Array.isArray(skill.files) ||
+              skill.files.some(
+                (file: { path?: unknown; content?: unknown } | null) =>
+                  file == null ||
+                  typeof file !== 'object' ||
+                  typeof file.path !== 'string' ||
+                  typeof file.content !== 'string',
+              )))
+        ) {
+          throw new Error(
+            'HarnessAgent: each entry in `skills` must have non-empty `name`, string `description` and `content`, and optional `files` with string `path` and `content`.',
+          );
+        }
+      }
+      this.skills = structuredClone(settings.skills);
+    } else {
+      this.skills = [];
+    }
     if (settings.mcpServers !== undefined) {
       for (const server of Object.values(settings.mcpServers)) {
         if (
@@ -472,7 +559,7 @@ export class HarnessAgent<
       this.mcpServers = structuredClone(settings.mcpServers);
     }
     this.tools = {
-      ...this.harness.builtinTools,
+      ...toAiSdkBuiltinTools({ builtinTools: this.harness.builtinTools }),
       ...settings.tools,
     } as HarnessAllTools<THarness, TUserTools>;
 
@@ -1022,6 +1109,7 @@ export class HarnessAgent<
       }),
       abortSignal,
       tools: this.tools,
+      builtinTools: this.harness.builtinTools,
       harnessId: this.harnessId,
       callId: generateId(),
       excludeInitialTurnPrompts: start.type !== 'local-drive',
@@ -1446,12 +1534,16 @@ export class HarnessAgent<
   }
 
   /**
-   * Returns the turn settings for `prompt` submissions, built once: the
-   * user tools as tool specs, without skills, instructions or model.
+   * Returns the turn settings for `prompt` submissions, built once: the user
+   * tools as tool specs, configured `skills`, optional `model`, optional
+   * `instructions`, and optional `mcpServers`.
    */
   private getTurnSettings(): Promise<HarnessV2TurnSettings> {
     this.turnSettings ??= createTurnSettings({
       tools: this.userTools,
+      skills: this.skills,
+      model: this.model,
+      instructions: this.instructions,
       mcpServers: this.mcpServers,
     });
     return this.turnSettings;
@@ -1821,6 +1913,55 @@ async function runDrivePass(options: {
       abortSignal: stopAbortSignal,
     });
     finishTurn = finishFunctions.finishTurn;
+    let sessionWorkDirPromise: Promise<string> | undefined;
+    const getWorkDir = (): Promise<string> => {
+      if (sessionWorkDirPromise == null) {
+        const resolution = (async () => {
+          const sandboxSession = await session.getSandboxSession();
+          return resolveSessionWorkDir({
+            sandboxSession,
+            harnessId: harness.harnessId,
+            sessionId: session.sessionId,
+            workDir,
+            abortSignal: stopAbortSignal,
+          });
+        })();
+        sessionWorkDirPromise = resolution;
+        resolution.catch(() => {
+          if (sessionWorkDirPromise === resolution) {
+            sessionWorkDirPromise = undefined;
+          }
+        });
+      }
+      return sessionWorkDirPromise;
+    };
+    let scopedSandboxSession: Promise<ScopedSandboxSession> | undefined;
+    const getSandboxSession = (): Promise<ScopedSandboxSession> => {
+      if (scopedSandboxSession == null) {
+        const resolution = (async () => {
+          const [sandboxSession, sessionWorkDir] = await Promise.all([
+            session.getSandboxSession(),
+            getWorkDir(),
+          ]);
+          await bootstrapSandbox({
+            sandboxSession,
+            getBootstrap: options => harness.getBootstrap?.(options),
+            abortSignal: stopAbortSignal,
+          });
+          return createScopedSandboxSession({
+            session: sandboxSession,
+            workDir: sessionWorkDir,
+          });
+        })();
+        scopedSandboxSession = resolution;
+        resolution.catch(() => {
+          if (scopedSandboxSession === resolution) {
+            scopedSandboxSession = undefined;
+          }
+        });
+      }
+      return scopedSandboxSession;
+    };
     const { executeHostTool, executeBuiltinTool, executeMcpTool } =
       createExecuteToolFunctions({
         log,
@@ -1830,7 +1971,7 @@ async function runDrivePass(options: {
         writer,
         toolApproval,
         stopAbortSignal,
-        getSandboxSession: () => session.getSandboxSession(),
+        getSandboxSession,
       });
     const gateBuiltinTool = createGateBuiltinToolFunction({
       log,
@@ -1841,7 +1982,6 @@ async function runDrivePass(options: {
     });
 
     const context = createDriveContext({
-      session,
       log,
       effect,
       writer,
@@ -1851,9 +1991,13 @@ async function runDrivePass(options: {
       executeBuiltinTool,
       executeMcpTool,
       gateBuiltinTool,
-      harnessId: harness.harnessId,
-      workDir,
-      getBootstrap: options => harness.getBootstrap?.(options),
+      sandbox: async () => {
+        const [scopedSession, sessionWorkDir] = await Promise.all([
+          getSandboxSession(),
+          getWorkDir(),
+        ]);
+        return { session: scopedSession, workDir: sessionWorkDir };
+      },
       stopAbortSignal,
       yieldAbortSignal,
     });
@@ -2130,6 +2274,25 @@ async function createTurnSettings(options: {
    * The app's own tools.
    */
   tools: ToolSet;
+
+  /**
+   * Skills available to the harness for the turn.
+   */
+  skills: ReadonlyArray<HarnessV2Skill>;
+
+  /**
+   * Optional model identifier requested for the turn.
+   */
+  model?: string;
+
+  /**
+   * Optional system-level instructions for the turn.
+   */
+  instructions?: string;
+
+  /**
+   * Optional top-level MCP server configurations.
+   */
   mcpServers?: HarnessV2TurnSettings['mcpServers'];
 }): Promise<HarnessV2TurnSettings> {
   const tools: HarnessV2ToolSpec[] = [];
@@ -2151,10 +2314,15 @@ async function createTurnSettings(options: {
     }
     tools.push(spec);
   }
-  const settings: HarnessV2TurnSettings = { skills: [], tools };
-  return options.mcpServers === undefined
-    ? settings
-    : { ...settings, mcpServers: options.mcpServers };
+  return {
+    skills: options.skills,
+    tools,
+    ...(options.model !== undefined && { model: options.model }),
+    ...(options.instructions !== undefined && {
+      instructions: options.instructions,
+    }),
+    ...(options.mcpServers !== undefined && { mcpServers: options.mcpServers }),
+  };
 }
 
 /**

@@ -1,5 +1,23 @@
 # @ai-sdk/fireworks
 
+## 3.0.102
+
+### Patch Changes
+
+- f2110e5: refactor(fireworks): declare model capabilities per model ID
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+  - @ai-sdk/openai-compatible@3.0.98
+
+## 3.0.101
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - @ai-sdk/openai-compatible@3.0.97
+
 ## 3.0.100
 
 ### Patch Changes

@@ -1,5 +1,34 @@
 # @ai-sdk/assemblyai
 
+## 3.0.91
+
+### Patch Changes
+
+- f958ef0: Promote `streamTranscription` (formerly `experimental_streamTranscribe`) and the `TranscriptionModelV4Stream*` provider types to stable, with deprecated experimental aliases for backwards compatibility.
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 3.0.90
+
+### Patch Changes
+
+- 0ebc3a9: fix(assemblyai): escape control characters in speech warnings that repeat caller values
+
+  The text-to-speech warnings for an unknown `outputFormat` or `language` repeated the caller's value verbatim, so a value containing control characters could add text to the AI SDK's warning log output. Control characters are now escaped in those messages.
+
+- 0ebc3a9: fix(assemblyai): stop echoing unknown provider option names in streaming transcription warnings
+
+  Streaming transcription warned about every non-streaming provider option by repeating its raw key, so a caller-supplied option name could add arbitrary text, including newlines, to the AI SDK's warning log output. The warnings are now built from the parsed provider options, which only contain the option names the provider defines.
+
+## 3.0.89
+
+### Patch Changes
+
+- 5e76af8: feat(assemblyai): add streaming transcription for `assemblyai-stt-3-7-realtime`, `assemblyai-stt-3-7-realtime-agent`, and `universal-3-6-pro` through `experimental_streamTranscribe`
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+
 ## 3.0.88
 
 ### Patch Changes

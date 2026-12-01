@@ -16,14 +16,6 @@ export const agent = new HarnessAgent({
   harness: fx,
   world: getWorld(),
   getSandboxSession,
-  /*
-   * The app's own tools get the sandbox session, whose relative paths
-   * resolve against the sandbox's default working directory, so the agent
-   * works in that same directory instead of a per-session subdirectory.
-   * Otherwise a file that `addNote` writes to `NOTE.md` is not at
-   * `NOTE.md` for the agent's own tools.
-   */
-  sandboxConfig: { workDir: '.' },
   tools: { weather: weatherTool, addNote: addNoteTool },
   toolApproval: { weather: 'user-approval', addNote: 'user-approval' },
 });

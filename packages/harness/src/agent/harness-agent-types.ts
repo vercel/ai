@@ -23,15 +23,17 @@ import type {
   HarnessV1ToolSpec,
 } from '../v1';
 import type { HarnessV2 } from '../v2/harness-v2';
+import type { HarnessV2BuiltinToolSet } from '../v2/harness-v2-builtin-tool';
 
 /**
  * This union temporarily preserves both contract versions while HarnessAgent
  * transitions to HarnessV2; remove it after that migration is complete.
  */
-export type HarnessAgentAdapter<TBuiltinTools extends ToolSet = ToolSet> = (
-  | HarnessV1
-  | HarnessV2
-) & { readonly builtinTools: TBuiltinTools };
+export type HarnessAgentAdapter<
+  TBuiltinTools extends ToolSet | HarnessV2BuiltinToolSet =
+    | ToolSet
+    | HarnessV2BuiltinToolSet,
+> = (HarnessV1 | HarnessV2) & { readonly builtinTools: TBuiltinTools };
 export type HarnessSandboxTemplate = HarnessV1SandboxTemplate;
 
 export type HarnessAgentBuiltinTool<

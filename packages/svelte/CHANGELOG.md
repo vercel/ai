@@ -1,5 +1,31 @@
 # @ai-sdk/svelte
 
+## 5.0.187
+
+### Patch Changes
+
+- Updated dependencies [db4d3bd]
+- Updated dependencies [8246e9a]
+- Updated dependencies [f958ef0]
+- Updated dependencies [317a048]
+- Updated dependencies [a13a1da]
+  - ai@7.0.187
+  - @ai-sdk/provider-utils@5.0.87
+
+## 5.0.186
+
+### Patch Changes
+
+- ai@7.0.186
+
+## 5.0.185
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - ai@7.0.185
+
 ## 5.0.184
 
 ### Patch Changes

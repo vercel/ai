@@ -43,8 +43,15 @@ const session = new DefaultHarnessAgentSession({
 });
 
 const builtinTools: HarnessV2BuiltinToolSet = {
-  Bash: { inputSchema: z.object({ command: z.string() }) },
-  Read: { inputSchema: z.object({ path: z.string() }), replay: 'safe' },
+  Bash: {
+    type: 'harness-builtin',
+    inputSchema: z.object({ command: z.string() }),
+  },
+  Read: {
+    type: 'harness-builtin',
+    inputSchema: z.object({ path: z.string() }),
+    replay: 'safe',
+  },
 };
 
 const call = {

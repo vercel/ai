@@ -28,6 +28,9 @@ import {
  */
 async function setup(
   options: {
+    model?: string;
+    instructions?: string;
+    skills?: HarnessV2TurnSettings['skills'];
     tools?: ToolSet;
     responses?: TestModelResponse[];
     mcpServers?: HarnessV2TurnSettings['mcpServers'];
@@ -60,6 +63,9 @@ async function setup(
   });
   const agent = new HarnessAgent({
     harness,
+    model: options.model,
+    instructions: options.instructions,
+    skills: options.skills,
     tools: options.tools ?? {},
     mcpServers: options.mcpServers,
     toolApproval: options.toolApproval,
@@ -560,34 +566,10 @@ describe('FxDrive', () => {
   });
 
   test('sends the turn model and instructions to AI Gateway', async () => {
-    const { agent, session, runtime, hooks } = await setup({
+    const { agent, session, runtime } = await setup({
+      model: 'anthropic/claude-haiku-4.5',
+      instructions: 'Answer in capital letters.',
       responses: [await readFixture({ name: 'gateway-text.sse.txt' })],
-    });
-    /*
-     * `HarnessAgent` submits prompts without a model or instructions, so the
-     * drive sees its prompt with both added to the turn settings.
-     */
-    hooks.wrapContext = context => ({
-      ...context,
-      log: {
-        ...context.log,
-        getUndeliveredSubmissions: () =>
-          context.log.getUndeliveredSubmissions().map(submission =>
-            submission.data.type === 'prompt'
-              ? {
-                  ...submission,
-                  data: {
-                    ...submission.data,
-                    settings: {
-                      ...submission.data.settings,
-                      model: 'anthropic/claude-haiku-4.5',
-                      instructions: 'Answer in capital letters.',
-                    },
-                  },
-                }
-              : submission,
-          ),
-      },
     });
 
     await agent.generate({ prompt: 'Reply READY', session });
@@ -596,6 +578,38 @@ describe('FxDrive', () => {
       'anthropic/claude-haiku-4.5',
     );
     expect(runtime.requests[0].body).toContain('Answer in capital letters.');
+  });
+
+  test('passes configured skills and reference files to libfx in-memory without touching the sandbox', async () => {
+    const { agent, session, runtime, hooks } = await setup({
+      skills: [
+        {
+          name: 'release-notes',
+          description: 'Generate release notes.',
+          content: 'Follow template.md carefully.',
+          files: [{ path: 'template.md', content: '# Release Notes Template' }],
+        },
+      ],
+      responses: [await readFixture({ name: 'gateway-text.sse.txt' })],
+    });
+    const sandboxSpy = vi.fn();
+    hooks.wrapContext = context => ({
+      ...context,
+      sandbox: async () => {
+        sandboxSpy();
+        return context.sandbox();
+      },
+    });
+
+    await agent.generate({ prompt: 'Reply READY', session });
+
+    expect(sandboxSpy).not.toHaveBeenCalled();
+    expect(runtime.requests[0].body).toContain(
+      'read the matching `<resource>` block directly instead of calling filesystem tools.',
+    );
+    expect(runtime.requests[0].body).toContain('release-notes');
+    expect(runtime.requests[0].body).toContain('Follow template.md carefully.');
+    expect(runtime.requests[0].body).toContain('# Release Notes Template');
   });
 
   test('runs a host tool across steps', async () => {

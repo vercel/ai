@@ -16,15 +16,7 @@ import type {
   HarnessV2LogSubmissionEvent,
   HarnessV2LogTurn,
 } from '../../../v2/harness-v2-log';
-import type { HarnessV2Bootstrap } from '../../../v2/harness-v2-bootstrap';
 import type { HarnessV2NetworkSandboxSession } from '../../../v2/harness-v2-network-sandbox-session';
-import { harnessStateDirectoryPath } from '../../../v1';
-import { resolveSandboxHomeDir } from '../../../utils/sandbox-home-dir';
-import {
-  applyBootstrapRecipe,
-  hashHarnessBootstrap,
-} from '../../internal/bootstrap-recipe';
-import type { HarnessAgentSession } from '../harness-agent-session';
 import type { HarnessAgentEffectFunction } from './create-effect-function';
 import type {
   HarnessAgentExecuteBuiltinToolFunction,
@@ -231,11 +223,6 @@ function adaptHarnessV2Log(options: {
  */
 export function createDriveContext(options: {
   /**
-   * Session being driven.
-   */
-  session: HarnessAgentSession;
-
-  /**
    * Engine log of the session.
    */
   log: HarnessAgentLog;
@@ -279,23 +266,10 @@ export function createDriveContext(options: {
   gateBuiltinTool: HarnessAgentGateBuiltinToolFunction;
 
   /**
-   * Identifier of the harness adapter, part of the default work directory.
+   * Per-drive sandbox resolver that returns the session's scoped sandbox
+   * session and working directory.
    */
-  harnessId: string;
-
-  /**
-   * Normalized `sandboxConfig.workDir`, relative to the sandbox's default
-   * working directory, if configured.
-   */
-  workDir?: string;
-
-  /**
-   * Returns the adapter's bootstrap recipe, which is applied to the sandbox
-   * before `sandbox()` resolves. Omitted when the adapter has none.
-   */
-  getBootstrap?: (options: {
-    abortSignal: AbortSignal;
-  }) => PromiseLike<HarnessV2Bootstrap> | undefined;
+  sandbox: HarnessV2DriveContext['sandbox'];
 
   /**
    * Aborts when the drive must stop at once.
@@ -308,7 +282,6 @@ export function createDriveContext(options: {
   yieldAbortSignal: AbortSignal;
 }): HarnessV2DriveContext {
   const {
-    session,
     log,
     effect,
     writer,
@@ -318,36 +291,10 @@ export function createDriveContext(options: {
     executeBuiltinTool,
     executeMcpTool,
     gateBuiltinTool,
-    harnessId,
-    workDir,
-    getBootstrap,
+    sandbox,
     stopAbortSignal,
     yieldAbortSignal,
   } = options;
-
-  let sandbox: ReturnType<HarnessV2DriveContext['sandbox']> | undefined;
-
-  /**
-   * Resolves the session's sandbox session and its work directory.
-   */
-  async function resolveSandbox(): ReturnType<
-    HarnessV2DriveContext['sandbox']
-  > {
-    const sandboxSession = await session.getSandboxSession();
-    await bootstrapSandbox({
-      sandboxSession,
-      getBootstrap,
-      abortSignal: stopAbortSignal,
-    });
-    const sessionWorkDir = await resolveSessionWorkDir({
-      sandboxSession,
-      harnessId,
-      sessionId: session.sessionId,
-      workDir,
-      abortSignal: stopAbortSignal,
-    });
-    return { session: sandboxSession, workDir: sessionWorkDir };
-  }
 
   return {
     log: adaptHarnessV2Log({ log, abortSignal: stopAbortSignal }),
@@ -356,65 +303,13 @@ export function createDriveContext(options: {
     executeBuiltinTool,
     executeMcpTool,
     gateBuiltinTool,
-    sandbox() {
-      if (sandbox == null) {
-        const resolution = resolveSandbox();
-        sandbox = resolution;
-        resolution.catch(() => {
-          if (sandbox === resolution) sandbox = undefined;
-        });
-      }
-      return sandbox;
-    },
+    sandbox,
     finishStep,
     finishTurn,
     unsafeEmit: part => writer.unsafeEmit(part),
     stopAbortSignal,
     yieldAbortSignal,
   };
-}
-
-/**
- * Applies the adapter's bootstrap recipe to the sandbox. The recipe writes a
- * marker on success, so a sandbox that already ran it is only read, and a
- * failed recipe runs again on the next attempt.
- */
-async function bootstrapSandbox(options: {
-  /**
-   * Sandbox session to prepare.
-   */
-  sandboxSession: SandboxSession | HarnessV2NetworkSandboxSession;
-
-  /**
-   * Returns the adapter's bootstrap recipe, if it has one.
-   */
-  getBootstrap?: (options: {
-    abortSignal: AbortSignal;
-  }) => PromiseLike<HarnessV2Bootstrap> | undefined;
-
-  /**
-   * Aborts the recipe.
-   */
-  abortSignal: AbortSignal;
-}): Promise<void> {
-  const { sandboxSession, getBootstrap, abortSignal } = options;
-  const recipe = await getBootstrap?.({ abortSignal });
-  if (recipe == null) {
-    return;
-  }
-
-  await applyBootstrapRecipe({
-    session: sandboxSession,
-    recipe,
-    identity: await hashHarnessBootstrap(recipe),
-    stateDirectory: harnessStateDirectoryPath({
-      sandboxHomeDir: await resolveSandboxHomeDir({
-        sandbox: sandboxSession,
-        abortSignal,
-      }),
-    }),
-    abortSignal,
-  });
 }
 
 /**
@@ -429,7 +324,7 @@ async function bootstrapSandbox(options: {
  * The directory is created with `mkdir -p`, so resolving it again is safe.
  * Rejects if `pwd` or `mkdir` fails or `pwd` reports a relative path.
  */
-async function resolveSessionWorkDir(options: {
+export async function resolveSessionWorkDir(options: {
   /**
    * Sandbox session the work directory belongs to.
    */

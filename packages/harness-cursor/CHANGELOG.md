@@ -1,5 +1,35 @@
 # @ai-sdk/harness-cursor
 
+## 1.0.114
+
+### Patch Changes
+
+- f234951: fix(harness-cursor): advertise subagent support and the custom `cursor/task` ACP extension method
+- Updated dependencies [f234951]
+- Updated dependencies [f958ef0]
+- Updated dependencies [8c87146]
+  - @ai-sdk/harness-acp@1.0.139
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+  - @ai-sdk/harness@1.0.199
+
+## 1.0.113
+
+### Patch Changes
+
+- Updated dependencies [0f4f233]
+  - @ai-sdk/harness@1.0.198
+  - @ai-sdk/harness-acp@1.0.138
+
+## 1.0.112
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - @ai-sdk/harness@1.0.197
+  - @ai-sdk/harness-acp@1.0.137
+
 ## 1.0.111
 
 ### Patch Changes

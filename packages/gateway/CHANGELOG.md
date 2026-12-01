@@ -1,5 +1,28 @@
 # @ai-sdk/gateway
 
+## 4.0.160
+
+### Patch Changes
+
+- 7b2769c: chore(provider/gateway): update gateway model settings files
+- f958ef0: Promote `streamTranscription` (formerly `experimental_streamTranscribe`) and the `TranscriptionModelV4Stream*` provider types to stable, with deprecated experimental aliases for backwards compatibility.
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 4.0.159
+
+### Patch Changes
+
+- a94c76e: chore(provider/gateway): update gateway model settings files
+
+## 4.0.158
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+
 ## 4.0.157
 
 ### Patch Changes

@@ -32,7 +32,7 @@ function getErrorMessage(error: unknown): string {
  *
  * Text and reasoning parts keep their IDs, with provider metadata as
  * harness metadata. Tool input and tool call parts are passed through, and
- * marked `providerExecuted` for built-in tools, which the harness runs
+ * marked `harnessExecuted` for built-in tools, which the harness runs
  * rather than the host. `error` parts carry the error's message. Parts
  * without a harness counterpart (e.g. `stream-start`, `response-metadata`,
  * `finish`, `custom`, `source` or provider tool results) return nothing:
@@ -79,7 +79,7 @@ export function translateFxStreamPart(options: {
           id,
           toolName: part.toolName,
         });
-      if (isBuiltinTool(part.toolName)) start.providerExecuted = true;
+      if (isBuiltinTool(part.toolName)) start.harnessExecuted = true;
       return [start];
     }
     case 'tool-input-delta':
@@ -111,7 +111,7 @@ export function translateFxStreamPart(options: {
               ? part.input
               : JSON.stringify(part.input ?? {}),
         });
-      if (isBuiltinTool(part.toolName)) call.providerExecuted = true;
+      if (isBuiltinTool(part.toolName)) call.harnessExecuted = true;
       return [call];
     }
     case 'error':

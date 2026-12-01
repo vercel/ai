@@ -437,13 +437,19 @@ export interface HarnessV2DriveContext {
   gateBuiltinTool: HarnessV2GateBuiltinToolFunction;
 
   /**
-   * Resolves the session's sandbox session and its working directory for this
-   * drive. Resolution happens lazily on the first call and once per drive:
-   * every call returns the same result. The working directory exists once
-   * this resolves.
+   * Resolves the session's sandbox session and its absolute working directory
+   * for this drive. The returned `session` always uses `workDir` as its
+   * default working directory: relative paths in file methods resolve against
+   * it, and `run` / `spawn` default `workingDirectory` to it, so adapters do
+   * not need to pass `workDir` to sandbox calls. Resolution happens lazily on
+   * the first call and once per drive: every call returns the same session and
+   * working directory, and the directory exists once this resolves. The
+   * session has the sandbox's `addRequestTransformations()` when the sandbox
+   * supports request transformations.
    */
   sandbox(): Promise<{
-    session: SandboxSession | HarnessV2NetworkSandboxSession;
+    session: SandboxSession &
+      Pick<HarnessV2NetworkSandboxSession, 'addRequestTransformations'>;
     workDir: string;
   }>;
 

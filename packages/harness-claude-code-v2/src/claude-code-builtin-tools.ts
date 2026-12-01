@@ -1,4 +1,7 @@
-import type { HarnessV2BuiltinTool } from '@ai-sdk/harness';
+import type {
+  HarnessV2BuiltinTool,
+  HarnessV2CanonicalTool,
+} from '@ai-sdk/harness';
 import type { JSONSchema7 } from '@ai-sdk/provider';
 import { jsonSchema } from '@ai-sdk/provider-utils';
 import type {
@@ -36,8 +39,16 @@ function declareBuiltinTool<INPUT>(options: {
    * Whether the tool may run again after an interrupted execution.
    */
   replay: 'safe' | 'never';
+
+  /**
+   * Canonical declaration of the tool for cross-harness metadata, if it has a
+   * canonical counterpart.
+   */
+  canonicalTool?: HarnessV2CanonicalTool<INPUT>;
 }): HarnessV2BuiltinTool<INPUT> {
   return {
+    type: 'harness-builtin',
+    canonicalTool: options.canonicalTool,
     description: options.description,
     inputSchema: jsonSchema<INPUT>(options.inputSchema),
     outputSchema: CLAUDE_CODE_BUILTIN_TOOL_OUTPUT_SCHEMA,
@@ -81,6 +92,7 @@ export const CLAUDE_CODE_BUILTIN_TOOLS = {
       required: ['command'],
     },
     replay: 'never',
+    canonicalTool: { kind: 'shell', getCommand: input => input.command },
   }),
   Read: declareBuiltinTool<FileReadInput>({
     description: 'Reads a file.',
@@ -96,6 +108,7 @@ export const CLAUDE_CODE_BUILTIN_TOOLS = {
       required: ['file_path'],
     },
     replay: 'safe',
+    canonicalTool: { kind: 'readFile', getFilePath: input => input.file_path },
   }),
   Write: declareBuiltinTool<FileWriteInput>({
     description: 'Writes a file.',
@@ -108,6 +121,7 @@ export const CLAUDE_CODE_BUILTIN_TOOLS = {
       required: ['file_path', 'content'],
     },
     replay: 'never',
+    canonicalTool: { kind: 'writeFile', getFilePath: input => input.file_path },
   }),
   Edit: declareBuiltinTool<FileEditInput>({
     description: 'Replaces text in a file.',
@@ -122,6 +136,7 @@ export const CLAUDE_CODE_BUILTIN_TOOLS = {
       required: ['file_path', 'old_string', 'new_string'],
     },
     replay: 'never',
+    canonicalTool: { kind: 'editFile', getFilePath: input => input.file_path },
   }),
   Glob: declareBuiltinTool<GlobInput>({
     description: 'Finds files by glob pattern.',
@@ -134,6 +149,7 @@ export const CLAUDE_CODE_BUILTIN_TOOLS = {
       required: ['pattern'],
     },
     replay: 'safe',
+    canonicalTool: { kind: 'glob', getPattern: input => input.pattern },
   }),
   Grep: declareBuiltinTool<GrepInput>({
     description: 'Searches file contents with a regular expression.',
@@ -163,6 +179,7 @@ export const CLAUDE_CODE_BUILTIN_TOOLS = {
       required: ['pattern'],
     },
     replay: 'safe',
+    canonicalTool: { kind: 'grep', getPattern: input => input.pattern },
   }),
   TodoWrite: declareBuiltinTool<TodoWriteInput>({
     description: "Updates the session's todo list.",

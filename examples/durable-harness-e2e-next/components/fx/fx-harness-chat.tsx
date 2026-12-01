@@ -2,24 +2,25 @@
 
 import type { FxHarnessAgentMessage as FxBasicHarnessAgentMessage } from '@/agent/fx/basic';
 import type { FxHarnessAgentMessage as FxMcpContext7HarnessAgentMessage } from '@/agent/fx/mcp-context7';
+import type { FxHarnessAgentMessage as FxStockPriceSkillHarnessAgentMessage } from '@/agent/fx/stock-price-skill';
 import type { FxHarnessAgentMessage as FxWeatherToolApprovalHarnessAgentMessage } from '@/agent/fx/weather-tool-approval';
 import HarnessChat, { CommonPartView } from '@/components/harness-chat';
+import {
+  getCanonicalToolArg,
+  getCanonicalToolCall,
+} from '@/components/tool/canonical-tool';
 import HarnessBashToolView from '@/components/tool/harness-bash-tool-view';
 import HarnessFileToolView from '@/components/tool/harness-file-tool-view';
 import HarnessToolView from '@/components/tool/harness-tool-view';
 import type { AgentConfigurationName } from '@/lib/harness';
+import { isToolUIPart } from 'ai';
 
 type FxHarnessAgentMessage = {
   basic: FxBasicHarnessAgentMessage;
   'mcp-context7': FxMcpContext7HarnessAgentMessage;
   'weather-tool-approval': FxWeatherToolApprovalHarnessAgentMessage;
+  'stock-price-skill': FxStockPriceSkillHarnessAgentMessage;
 }[AgentConfigurationName];
-
-const FILE_TOOL_LABELS = {
-  'tool-read_file': 'Read',
-  'tool-write_file': 'Write',
-  'tool-edit_file': 'Edit',
-} as const;
 
 /**
  * Output of an fx built-in tool: the text fx shows the model, and whether it
@@ -60,52 +61,64 @@ function FxPartView({
 }: {
   part: FxHarnessAgentMessage['parts'][number];
 }) {
+  if (isToolUIPart(part)) {
+    const canonicalTool = getCanonicalToolCall(part.toolMetadata);
+    if (canonicalTool != null) {
+      switch (canonicalTool.kind) {
+        case 'shell': {
+          const { kind, ...canonicalInput } = canonicalTool;
+          return (
+            <HarnessBashToolView
+              label={kind}
+              invocation={{
+                state: part.state,
+                input: canonicalInput,
+                output:
+                  part.state === 'output-available'
+                    ? toShellOutput(part.output)
+                    : undefined,
+                errorText:
+                  part.state === 'output-error' ? part.errorText : undefined,
+              }}
+            />
+          );
+        }
+        case 'readFile':
+        case 'writeFile':
+        case 'editFile':
+        case 'deleteFile': {
+          const { kind, ...canonicalInput } = canonicalTool;
+          return (
+            <HarnessFileToolView
+              label={kind}
+              invocation={{
+                state: part.state,
+                input: canonicalInput,
+              }}
+            />
+          );
+        }
+        default:
+          return (
+            <HarnessToolView
+              toolName={canonicalTool.kind}
+              toolArg={getCanonicalToolArg(canonicalTool)}
+              state={part.state}
+              output={
+                part.state === 'output-available'
+                  ? toOutputText(part.output)
+                  : undefined
+              }
+              errorText={
+                part.state === 'output-error' ? part.errorText : undefined
+              }
+            />
+          );
+      }
+    }
+  }
+
   switch (part.type) {
-    case 'tool-shell': {
-      const input = part.input;
-      const command =
-        input?.command ??
-        [input?.action, input?.session_id].filter(Boolean).join(' ');
-      return (
-        <HarnessBashToolView
-          label="Shell"
-          invocation={{
-            ...part,
-            input: { command },
-            output:
-              part.state === 'output-available'
-                ? toShellOutput(part.output)
-                : undefined,
-          }}
-        />
-      );
-    }
-    case 'tool-read_file':
-    case 'tool-write_file':
-    case 'tool-edit_file': {
-      return (
-        <HarnessFileToolView
-          label={FILE_TOOL_LABELS[part.type]}
-          invocation={part}
-        />
-      );
-    }
-    case 'tool-glob_files':
-    case 'tool-grep_files': {
-      return (
-        <HarnessToolView
-          toolName={part.type === 'tool-glob_files' ? 'glob' : 'grep'}
-          toolArg={part.input?.pattern ?? part.input?.path ?? ''}
-          state={part.state}
-          output={
-            part.state === 'output-available'
-              ? toOutputText(part.output)
-              : undefined
-          }
-          errorText={part.state === 'output-error' ? part.errorText : undefined}
-        />
-      );
-    }
     case 'tool-badMarker':
     case 'tool-addNote':
     case 'tool-weather': {

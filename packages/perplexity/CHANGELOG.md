@@ -1,5 +1,21 @@
 # @ai-sdk/perplexity
 
+## 5.0.41
+
+### Patch Changes
+
+- 6d41abb: refactor(perplexity): declare model capabilities per model ID
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 5.0.40
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+
 ## 5.0.39
 
 ### Patch Changes

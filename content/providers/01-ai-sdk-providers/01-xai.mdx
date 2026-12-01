@@ -993,7 +993,7 @@ const result = await transcribe({
 
 - **streaming** _object_
 
-  Options for streaming speech-to-text over WebSocket. Use with `experimental_streamTranscribe`.
+  Options for streaming speech-to-text over WebSocket. Use with `streamTranscription`.
   - **interimResults** _boolean_
 
     Emits partial transcripts while speech is being processed.
@@ -1024,7 +1024,7 @@ const result = await transcribe({
 <Note>
   Word timestamps, diarization results, and segments are only returned on the
   request/response path (`transcribe`). Streaming transcription
-  (`experimental_streamTranscribe`) emits partial and final transcript text with
+  (`streamTranscription`) emits partial and final transcript text with
   utterance-level timing, but does not surface per-word timestamps, speaker
   labels, or segments.
 </Note>

@@ -1,5 +1,6 @@
 import type {
   HarnessV2BuiltinTool,
+  HarnessV2CanonicalTool,
   HarnessV2NetworkSandboxSession,
 } from '@ai-sdk/harness';
 import {
@@ -73,13 +74,20 @@ function declareBuiltinTool<NAME extends FxBuiltinToolName>(options: {
    * Whether the tool may run again after an interrupted execution.
    */
   replay: 'safe' | 'never';
+
+  /**
+   * Canonical tool declaration for cross-harness metadata.
+   */
+  canonicalTool: HarnessV2CanonicalTool<FxBuiltinToolInputs[NAME]>;
 }): HarnessV2BuiltinTool<FxBuiltinToolInputs[NAME], FxBuiltinToolOutput> {
   const spec = FX_BUILTIN_TOOL_SPECS[options.name];
   return {
+    type: 'harness-builtin',
     description: spec.description,
     inputSchema: jsonSchema<FxBuiltinToolInputs[NAME]>(spec.inputSchema),
     outputSchema: FX_BUILTIN_TOOL_OUTPUT_SCHEMA,
     replay: options.replay,
+    canonicalTool: options.canonicalTool,
   };
 }
 
@@ -89,12 +97,54 @@ function declareBuiltinTool<NAME extends FxBuiltinToolName>(options: {
  * tools that change files or run commands never do.
  */
 export const FX_BUILTIN_TOOLS = {
-  read_file: declareBuiltinTool({ name: 'read_file', replay: 'safe' }),
-  glob_files: declareBuiltinTool({ name: 'glob_files', replay: 'safe' }),
-  grep_files: declareBuiltinTool({ name: 'grep_files', replay: 'safe' }),
-  edit_file: declareBuiltinTool({ name: 'edit_file', replay: 'never' }),
-  write_file: declareBuiltinTool({ name: 'write_file', replay: 'never' }),
-  shell: declareBuiltinTool({ name: 'shell', replay: 'never' }),
+  read_file: declareBuiltinTool({
+    name: 'read_file',
+    replay: 'safe',
+    canonicalTool: {
+      kind: 'readFile',
+      getFilePath: input => input.path,
+    },
+  }),
+  glob_files: declareBuiltinTool({
+    name: 'glob_files',
+    replay: 'safe',
+    canonicalTool: {
+      kind: 'glob',
+      getPattern: input => input.pattern,
+    },
+  }),
+  grep_files: declareBuiltinTool({
+    name: 'grep_files',
+    replay: 'safe',
+    canonicalTool: {
+      kind: 'grep',
+      getPattern: input => input.pattern,
+    },
+  }),
+  edit_file: declareBuiltinTool({
+    name: 'edit_file',
+    replay: 'never',
+    canonicalTool: {
+      kind: 'editFile',
+      getFilePath: input => input.path,
+    },
+  }),
+  write_file: declareBuiltinTool({
+    name: 'write_file',
+    replay: 'never',
+    canonicalTool: {
+      kind: 'writeFile',
+      getFilePath: input => input.path,
+    },
+  }),
+  shell: declareBuiltinTool({
+    name: 'shell',
+    replay: 'never',
+    canonicalTool: {
+      kind: 'shell',
+      getCommand: input => (input.action === 'run' ? input.command : undefined),
+    },
+  }),
 };
 
 /**

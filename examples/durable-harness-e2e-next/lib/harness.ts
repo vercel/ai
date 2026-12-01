@@ -21,6 +21,10 @@ export const AGENT_CONFIGURATIONS = Object.assign(
       name: 'weather-tool-approval',
       label: 'Weather Tool Approval',
     },
+    'stock-price-skill': {
+      name: 'stock-price-skill',
+      label: 'Stock Price Skill',
+    },
   } as const,
 );
 
