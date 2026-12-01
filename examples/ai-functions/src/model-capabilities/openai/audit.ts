@@ -21,6 +21,7 @@ import {
   type Outcome,
 } from './observations';
 import { formatResult, prettyJSON, reportRecorder } from './report';
+import { createRateLimiter } from './rate-limit';
 
 const CASE_TIMEOUT_MS = 300000;
 
@@ -58,7 +59,10 @@ export function recordedContext(
   modelId: string,
   record: (event: unknown) => Promise<void>,
   warnings: unknown[],
-  transport: { fetch?: typeof fetch } = {},
+  transport: {
+    fetch?: typeof fetch;
+    rateLimit?: ReturnType<typeof createRateLimiter>;
+  } = {},
 ): AuditContext {
   const deadline = AbortSignal.timeout(CASE_TIMEOUT_MS);
   const requests: unknown[] = [];
@@ -69,21 +73,28 @@ export function recordedContext(
         warnings.push('The outgoing request used a different model ID.');
       requests.push(at(event, 'body'));
     }
+    // Keep the case's request checks about logical calls, while the report
+    // retains every rate-limited attempt as a separate exchange.
+    if (
+      at(event, 'type') === 'http-error-response' &&
+      at(event, 'status') === 429
+    )
+      requests.pop();
     await record(event);
   };
   const baseFetch = transport.fetch ?? globalThis.fetch;
+  const recordedFetch = recordingFetch(capture, baseFetch);
+  const scheduledFetch = transport.rateLimit?.(recordedFetch) ?? recordedFetch;
   const openai = createOpenAI({
     apiKey: process.env.OPENAI_API_KEY ?? 'offline-test-key',
-    fetch: recordingFetch(capture, (input, init) =>
-      baseFetch(
-        new Request(input, {
-          ...init,
-          signal: init?.signal
-            ? AbortSignal.any([init.signal, deadline])
-            : deadline,
+    fetch: (input, init) => {
+      const request = new Request(input, init);
+      return scheduledFetch(
+        new Request(request, {
+          signal: AbortSignal.any([request.signal, deadline]),
         }),
-      ),
-    ),
+      );
+    },
   });
   const middleware: LanguageModelMiddleware = {
     specificationVersion: 'v4',
@@ -150,6 +161,7 @@ export async function runAudit({
   secrets = [],
   transport,
   log = console.log,
+  requestIntervalMs = 1000,
 }: {
   catalog: Catalog;
   modelIds: string[];
@@ -159,7 +171,11 @@ export async function runAudit({
   secrets?: string[];
   transport?: { fetch?: typeof fetch };
   log?: (line: string) => void;
+  requestIntervalMs?: number;
 }) {
+  if (!Number.isFinite(requestIntervalMs) || requestIntervalMs < 0)
+    throw new Error('requestIntervalMs must be a non-negative number.');
+  const rateLimit = createRateLimiter({ requestIntervalMs, log });
   // This is the entire scheduling loop: models → capabilities → named cases.
   // Each function in capabilities/*.ts owns its SDK calls.
   for (const modelId of modelIds) {
@@ -215,12 +231,10 @@ export async function runAudit({
           const consoleError = console.error;
           console.error = () => {};
           try {
-            const context = recordedContext(
-              modelId,
-              capture.record,
-              warnings,
-              transport,
-            );
+            const context = recordedContext(modelId, capture.record, warnings, {
+              ...transport,
+              rateLimit,
+            });
             result = await withTimeout(definition.run(context, capture.record));
             warnings.push(...(result.warnings ?? []));
             outcome = decide(result, warnings);
@@ -288,15 +302,19 @@ async function main() {
       capability: { type: 'string', multiple: true },
       case: { type: 'string', multiple: true },
       out: { type: 'string' },
+      'request-interval-ms': { type: 'string', default: '1000' },
     },
   });
   if (values.help) {
     console.log(
-      'OpenAI audit\nDefault: execute the selected cases.\n--list / --dry-run: list cases without requests.\n--show-code: preview each exact SDK function without requests.\n--run: optional alias for the default execution mode.\n--model ID: exact catalog model (repeatable; default all).\n--capability PATH: full catalog path, or a path after "capabilities." or "capabilities.language." (repeatable).\n--case NAME: exact named case (repeatable; default all).\n--out DIRECTORY: new run directory; model folders are created inside it.',
+      'OpenAI audit\nDefault: execute the selected cases.\n--list / --dry-run: list cases without requests.\n--show-code: preview each exact SDK function without requests.\n--run: optional alias for the default execution mode.\n--model ID: exact catalog model (repeatable; default all).\n--capability PATH: full catalog path, or a path after "capabilities." or "capabilities.language." (repeatable).\n--case NAME: exact named case (repeatable; default all).\n--out DIRECTORY: new run directory; model folders are created inside it.\n--request-interval-ms NUMBER: minimum time between HTTP requests (default 1000).',
     );
     return;
   }
   const preview = values.list || values['dry-run'] || values['show-code'];
+  const requestIntervalMs = Number(values['request-interval-ms']);
+  if (!Number.isFinite(requestIntervalMs) || requestIntervalMs < 0)
+    throw new Error('--request-interval-ms must be a non-negative number.');
   if (values.run && preview)
     throw new Error('Choose --run or an offline preview.');
   const source = await import(
@@ -412,6 +430,7 @@ async function main() {
   await mkdir(resolve(out, '..'), { recursive: true });
   await mkdir(out); // Each invocation gets a new directory; never overwrite a run.
   await runAudit({
+    requestIntervalMs,
     catalog,
     modelIds,
     selected,

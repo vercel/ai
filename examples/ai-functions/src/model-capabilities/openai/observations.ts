@@ -1,4 +1,4 @@
-import { APICallError, UnsupportedFunctionalityError } from 'ai';
+import { APICallError, RetryError, UnsupportedFunctionalityError } from 'ai';
 import { safeParseJSON } from '@ai-sdk/provider-utils';
 
 export type Decision =
@@ -43,7 +43,14 @@ export function leaves(value: unknown, prefix = ''): string[] {
   );
 }
 
+export function unwrapRetryError(error: unknown): unknown {
+  return RetryError.isInstance(error)
+    ? unwrapRetryError(error.lastError)
+    : error;
+}
+
 export function classifyError(error: unknown): Outcome {
+  error = unwrapRetryError(error);
   if (UnsupportedFunctionalityError.isInstance(error)) {
     return {
       decision: 'sdk-interference',

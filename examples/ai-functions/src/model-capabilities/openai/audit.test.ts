@@ -9,6 +9,7 @@ import { recordedContext, runAudit, validateMapping } from './audit';
 import { capabilityChecks, type CapabilityCase } from './capabilities';
 import { at, decide } from './observations';
 import { formatResult, prettyJSON, reportRecorder } from './report';
+import { createRateLimiter } from './rate-limit';
 
 // Offline checks only: every provider response below is a mocked fetch.
 const repositoryRoot = fileURLToPath(
@@ -72,6 +73,7 @@ async function runCase(
   const warnings: unknown[] = [];
   const context = recordedContext(modelId, capture.record, warnings, {
     fetch: fetchImplementation,
+    rateLimit: createRateLimiter({ requestIntervalMs: 0, log: () => {} }),
   });
   const result = await mapping[capability][caseName].run(
     context,
@@ -122,6 +124,120 @@ describe('mapping', () => {
 });
 
 describe('request encoding and classification', () => {
+  it('recovers from more 429s than the SDK retry limit and records every attempt', async () => {
+    let attempts = 0;
+    const { outcome, report } = await runCase(
+      'gpt-4o',
+      'capabilities.language.inputs.image',
+      'responses-generate',
+      mockFetch(() => {
+        if (++attempts <= 3)
+          return json(
+            {
+              error: {
+                message: 'Please try again in 0ms.',
+                type: 'tokens',
+                code: 'rate_limit_exceeded',
+              },
+            },
+            429,
+          );
+        return json(responsesBody('Cat.'));
+      }),
+    );
+    expect(attempts).toBe(4);
+    expect(outcome.decision).toBe('supported');
+    expect(report.followUps).toHaveLength(3);
+    expect(at(report.response, 'error.status')).toBe(429);
+    expect(at(report.followUps?.[2].response, 'text')).toBe('Cat.');
+  });
+
+  it('recovers a streamed case after an HTTP 429', async () => {
+    let attempts = 0;
+    const events = [
+      {
+        type: 'response.created',
+        response: {
+          id: 'r1',
+          created_at: 1,
+          model: 'gpt-4o',
+          status: 'in_progress',
+        },
+      },
+      {
+        type: 'response.output_item.added',
+        output_index: 0,
+        item: {
+          type: 'message',
+          id: 'msg1',
+          role: 'assistant',
+          status: 'in_progress',
+          content: [],
+        },
+      },
+      {
+        type: 'response.output_text.delta',
+        item_id: 'msg1',
+        output_index: 0,
+        content_index: 0,
+        delta: 'Cat.',
+      },
+      { type: 'response.completed', response: { incomplete_details: null } },
+    ];
+    const { outcome } = await runCase(
+      'gpt-4o',
+      'capabilities.language.inputs.image',
+      'responses-stream',
+      mockFetch(() =>
+        ++attempts === 1
+          ? json(
+              {
+                error: {
+                  message: 'Please try again in 0ms.',
+                  code: 'rate_limit_exceeded',
+                },
+              },
+              429,
+            )
+          : new Response(
+              events
+                .map(event => `data: ${JSON.stringify(event)}\n\n`)
+                .join(''),
+              { headers: { 'content-type': 'text/event-stream' } },
+            ),
+      ),
+    );
+    expect(attempts).toBe(2);
+    expect(outcome.decision).toBe('supported');
+  });
+
+  it('does not count rate-limit retries as extra image-generation calls', async () => {
+    let attempts = 0;
+    const { outcome } = await runCase(
+      'gpt-image-1',
+      'capabilities.image.maxImagesPerCall',
+      '2-images',
+      mockFetch(() =>
+        ++attempts === 1
+          ? json(
+              {
+                error: {
+                  message: 'Please try again in 0ms.',
+                  code: 'rate_limit_exceeded',
+                },
+              },
+              429,
+            )
+          : json({
+              created: 1,
+              data: [{ b64_json: 'YQ==' }, { b64_json: 'Yg==' }],
+            }),
+      ),
+    );
+    expect(attempts).toBe(2);
+    expect(outcome.decision).toBe('supported');
+  });
+
   it('verifies an image request and answer', async () => {
     const { outcome, report } = await runCase(
       'gpt-4o',
@@ -299,6 +415,7 @@ describe('runner output', () => {
       out,
       secrets: ['sk-secret'],
       log: line => lines.push(line),
+      requestIntervalMs: 0,
       transport: {
         fetch: mockFetch((path, request) => {
           if (path.endsWith('/embeddings'))

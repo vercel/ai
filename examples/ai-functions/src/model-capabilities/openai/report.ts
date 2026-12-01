@@ -1,4 +1,4 @@
-import { at, items, parseBody } from './observations';
+import { at, items, parseBody, unwrapRetryError } from './observations';
 
 type Exchange = {
   request: unknown;
@@ -101,6 +101,7 @@ export function reportRecorder() {
 }
 
 function errorResponse(error: unknown) {
+  error = unwrapRetryError(error);
   return {
     ...(typeof at(error, 'statusCode') === 'number'
       ? { status: at(error, 'statusCode') }
