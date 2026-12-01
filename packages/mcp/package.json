@@ -47,7 +47,7 @@
   "dependencies": {
     "@ai-sdk/provider": "workspace:*",
     "@ai-sdk/provider-utils": "workspace:*",
-    "cross-spawn": "^7.0.6",
+    "cross-spawn": "^7.1.0",
     "pkce-challenge": "^5.0.1"
   },
   "devDependencies": {
