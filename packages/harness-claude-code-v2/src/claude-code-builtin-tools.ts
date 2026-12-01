@@ -206,6 +206,23 @@ export const CLAUDE_CODE_BUILTIN_TOOLS = {
     },
     replay: 'safe',
   }),
+  Skill: declareBuiltinTool<{ skill: string; args?: string }>({
+    description:
+      "Loads one of the session's skills, whose instructions then guide the work.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        skill: stringProperty('Name of the skill, e.g. `harness:pdf`.'),
+        args: stringProperty('Arguments passed to the skill.'),
+      },
+      required: ['skill'],
+    },
+    replay: 'safe',
+    canonicalTool: {
+      kind: 'skill',
+      getName: input => input.skill.replace(/^harness:/, ''),
+    },
+  }),
 };
 
 /**

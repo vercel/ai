@@ -53,6 +53,7 @@ import {
   toClaudeCodeUserContent,
 } from './claude-code-messages';
 import { createSandboxSpawn } from './claude-code-process';
+import { prepareClaudeCodeSkills } from './claude-code-skills';
 import { createClaudeCodeStreamPartTranslator } from './claude-code-stream-parts';
 import {
   addHarnessUsage,
@@ -137,6 +138,8 @@ export class ClaudeCodeDrive {
 
   private readonly authMode: ClaudeCodeAuthMode | undefined;
 
+  private readonly sessionId: string;
+
   private halted = false;
 
   private suspended = false;
@@ -192,11 +195,17 @@ export class ClaudeCodeDrive {
     context: HarnessV2DriveContext;
 
     /**
+     * ID of the session the drive runs.
+     */
+    sessionId: string;
+
+    /**
      * How Claude Code reaches the model, if chosen explicitly.
      */
     authMode?: ClaudeCodeAuthMode;
   }) {
     this.context = options.context;
+    this.sessionId = options.sessionId;
     this.authMode = options.authMode;
   }
 
@@ -422,6 +431,13 @@ export class ClaudeCodeDrive {
       sandbox: sandboxSession,
       abortSignal: context.stopAbortSignal,
     });
+    const skills = await prepareClaudeCodeSkills({
+      sandboxSession,
+      sandboxHomeDir,
+      sessionId: this.sessionId,
+      skills: settings.skills,
+      abortSignal: context.stopAbortSignal,
+    });
     if (this.halted) return;
 
     const mcp = await this.prepareMcp({ turnKey, settings });
@@ -466,7 +482,12 @@ export class ClaudeCodeDrive {
         includePartialMessages: true,
         settingSources: [],
         permissionMode: 'default',
-        tools: Object.keys(CLAUDE_CODE_BUILTIN_TOOLS),
+        tools: Object.keys(CLAUDE_CODE_BUILTIN_TOOLS).filter(
+          name => name !== 'Skill' || skills != null,
+        ),
+        plugins:
+          skills == null ? [] : [{ type: 'local', path: skills.pluginPath }],
+        skills: skills?.skillNames,
         mcpServers: getMcpServers({
           tools: settings.tools,
           hostToolResults,

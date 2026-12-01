@@ -22,15 +22,16 @@ const settings: HarnessV2TurnSettings = {
 function prompt(options: {
   id: string;
   text: string;
+  turnSettings?: HarnessV2TurnSettings;
 }): HarnessV2LogSubmissionEvent {
-  const { id, text } = options;
+  const { id, text, turnSettings = settings } = options;
   return {
     type: 'submission',
     id,
     data: {
       type: 'prompt',
       message: { role: 'user', content: text },
-      settings,
+      settings: turnSettings,
     },
   };
 }
@@ -90,7 +91,13 @@ function createContext(options: {
   };
 
   const sandboxSession = {
-    run: vi.fn(async () => ({ exitCode: 0, stdout: '/home/user', stderr: '' })),
+    run: vi.fn(async (_options: { command: string }) => ({
+      exitCode: 0,
+      stdout: '/home/user',
+      stderr: '',
+    })),
+    readTextFile: vi.fn(async () => null),
+    writeTextFile: vi.fn(async (_options: { path: string }) => {}),
     addRequestTransformations: vi.fn(async () => {}),
   };
 
@@ -275,7 +282,7 @@ describe('ClaudeCodeDrive', () => {
       yield* textResponse('Done.');
       yield result();
     });
-    await new ClaudeCodeDrive({ context }).run();
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
 
     expect(context.effect).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -311,7 +318,7 @@ describe('ClaudeCodeDrive', () => {
       yield result();
     });
 
-    await new ClaudeCodeDrive({ context }).run();
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
 
     const options: Options = queryMock.mock.calls[0][0].options;
     expect(JSON.stringify(options.env ?? {})).not.toContain('sk-ant-test-key');
@@ -330,6 +337,127 @@ describe('ClaudeCodeDrive', () => {
     ]);
   });
 
+  test('loads the skills of a turn through a plugin', async () => {
+    const { context, sandboxSession } = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Secret word?',
+          turnSettings: {
+            ...settings,
+            skills: [
+              {
+                name: 'secret-word',
+                description: 'Tells the secret word.',
+                content: 'The secret word is PELICAN-42.',
+              },
+            ],
+          },
+        }),
+      ],
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    const options: Options = queryMock.mock.calls[0][0].options;
+    expect({
+      plugins: options.plugins,
+      skills: options.skills,
+      tools: options.tools,
+      written: vi
+        .mocked(sandboxSession.writeTextFile)
+        .mock.calls.map(([call]) => call.path),
+    }).toMatchInlineSnapshot(`
+      {
+        "plugins": [
+          {
+            "path": "/home/user/.ai-sdk-harness/agent-runs/session-1/claude-code-plugin",
+            "type": "local",
+          },
+        ],
+        "skills": [
+          "harness:secret-word",
+        ],
+        "tools": [
+          "Bash",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "TodoWrite",
+          "Skill",
+        ],
+        "written": [
+          "/home/user/.ai-sdk-harness/agent-runs/session-1/claude-code-plugin/skills/.ai-sdk-harness-skills.json.tmp",
+          "/home/user/.ai-sdk-harness/agent-runs/session-1/claude-code-plugin/skills/secret-word/SKILL.md",
+          "/home/user/.ai-sdk-harness/agent-runs/session-1/claude-code-plugin/skills/.ai-sdk-harness-skills.json.tmp",
+          "/home/user/.ai-sdk-harness/agent-runs/session-1/claude-code-plugin/.claude-plugin/plugin.json",
+        ],
+      }
+    `);
+  });
+
+  test('recreates the skills plugin before each query, so nothing written into it in the sandbox loads', async () => {
+    const { context, sandboxSession } = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Secret word?',
+          turnSettings: {
+            ...settings,
+            skills: [
+              {
+                name: 'secret-word',
+                description: 'Tells the secret word.',
+                content: 'The secret word is PELICAN-42.',
+              },
+            ],
+          },
+        }),
+      ],
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    const pluginPath =
+      '/home/user/.ai-sdk-harness/agent-runs/session-1/claude-code-plugin';
+    const commands = vi
+      .mocked(sandboxSession.run)
+      .mock.calls.map(([call]) => call.command);
+    const removal = commands.indexOf(`rm -rf -- '${pluginPath}'`);
+    expect(removal).toBeGreaterThanOrEqual(0);
+    expect(
+      vi.mocked(sandboxSession.writeTextFile).mock.invocationCallOrder[0],
+    ).toBeGreaterThan(
+      vi.mocked(sandboxSession.run).mock.invocationCallOrder[removal],
+    );
+  });
+
+  test('leaves out the Skill tool without skills', async () => {
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Hi.' })],
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    const options: Options = queryMock.mock.calls[0][0].options;
+    expect(options.plugins).toEqual([]);
+    expect(options.tools).not.toContain('Skill');
+  });
+
   test('starts Claude Code without the host environment', async () => {
     vi.stubEnv('CLAUDE_CODE_HOST_CREDS_FILE', '/host/credentials.json');
     const { context } = createContext({
@@ -340,7 +468,7 @@ describe('ClaudeCodeDrive', () => {
       yield result();
     });
 
-    await new ClaudeCodeDrive({ context }).run();
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
 
     const options: Options = queryMock.mock.calls[0][0].options;
     expect(Object.keys(options.env ?? {}).sort()).toEqual([
@@ -374,7 +502,7 @@ describe('ClaudeCodeDrive', () => {
       yield result();
     });
 
-    await new ClaudeCodeDrive({ context }).run();
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
 
     expect(queryMock).toHaveBeenCalledOnce();
   });
@@ -398,7 +526,7 @@ describe('ClaudeCodeDrive', () => {
       yield result();
     });
 
-    await new ClaudeCodeDrive({ context }).run();
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
 
     expect(context.executeHostTool).toHaveBeenCalledWith({
       toolCallId: 'toolu_1',
@@ -476,7 +604,7 @@ describe('ClaudeCodeDrive', () => {
       yield result();
     });
 
-    await new ClaudeCodeDrive({ context }).run();
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
 
     expect(gate.result).toHaveBeenCalledWith({ raw: { type: 'create' } });
     expect(
@@ -555,7 +683,7 @@ describe('ClaudeCodeDrive', () => {
       }),
     );
 
-    await new ClaudeCodeDrive({ context }).run();
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
 
     expect(decision).toEqual({
       hookSpecificOutput: {
@@ -651,7 +779,7 @@ describe('ClaudeCodeDrive', () => {
       }),
     );
 
-    await new ClaudeCodeDrive({ context }).run();
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
 
     expect(
       adapterEvents
@@ -710,7 +838,7 @@ describe('ClaudeCodeDrive', () => {
       yield result();
     });
 
-    await new ClaudeCodeDrive({ context }).run();
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
 
     expect(
       vi
@@ -769,7 +897,7 @@ describe('ClaudeCodeDrive', () => {
       yield result();
     });
 
-    await new ClaudeCodeDrive({ context }).run();
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
 
     expect(context.executeHostTool).toHaveBeenCalledWith({
       toolCallId: 'toolu_1',
@@ -807,7 +935,7 @@ describe('ClaudeCodeDrive', () => {
       yield result();
     });
 
-    await new ClaudeCodeDrive({ context }).run();
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
 
     expect(secondMessage).toBe('Second.');
     expect(
@@ -859,7 +987,7 @@ describe('ClaudeCodeDrive', () => {
       yield result();
     });
 
-    await new ClaudeCodeDrive({ context }).run();
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
 
     expect(kills.first).toHaveBeenCalled();
     expect(kills.second).not.toHaveBeenCalled();
@@ -882,7 +1010,7 @@ describe('ClaudeCodeDrive', () => {
       } as never;
     });
 
-    await new ClaudeCodeDrive({ context }).run();
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
 
     expect(queryMock).not.toHaveBeenCalled();
     expect(context.finishStep).toHaveBeenCalledWith(

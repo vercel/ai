@@ -45,8 +45,12 @@ export function createClaudeCode(
     async getBootstrap() {
       return getClaudeCodeBootstrap();
     },
-    async drive({ context }) {
-      await new ClaudeCodeDrive({ context, authMode: settings.auth }).run();
+    async drive({ sessionId, context }) {
+      await new ClaudeCodeDrive({
+        context,
+        sessionId,
+        authMode: settings.auth,
+      }).run();
     },
   };
 }

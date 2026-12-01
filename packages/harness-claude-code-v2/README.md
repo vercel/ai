@@ -48,6 +48,10 @@ The key never enters the sandbox: the `claude` process gets a placeholder, and t
 - The agent's own tools run in the host process and reach Claude Code through an in-process MCP server. A tool that needs the user's approval suspends the turn; once the user responds, the next drive runs the call and resumes Claude Code with its outcome.
 - Tools of the agent's `mcpServers` (Streamable HTTP) are called from the host as well.
 
+## Skills
+
+The agent's `skills` reach Claude Code as a plugin in the session's harness state directory, so Claude Code lists them as `harness:<name>` and loads them with its `Skill` tool, which the host gates like the other built-in tools. Claude Code's own settings sources stay off, so nothing in the sandbox changes how tool calls are gated.
+
 ## Sessions
 
 Claude Code keeps its conversation in the sandbox and resumes it by session ID, so a session continues in any process as long as it reaches the same sandbox. Steering messages join the running turn at Claude Code's next opportunity, prompts queued while a turn runs start the next turn together, and a cancel stops the running turn.
