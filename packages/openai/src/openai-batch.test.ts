@@ -1,4 +1,5 @@
 import { JSONParseError } from '@ai-sdk/provider';
+import { LARGE_JSON_BODY_THRESHOLD } from '@ai-sdk/provider-utils';
 import { convertReadableStreamToArray } from '@ai-sdk/provider-utils/test';
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
 import { describe, expect, it, vi } from 'vitest';
@@ -493,6 +494,47 @@ describe('OpenAI batch service', () => {
       },
       { type: 'compaction_trigger' },
     ]);
+  });
+
+  it('writes large requests to the batch file as bytes', async () => {
+    prepareCreateResponse();
+    const batch = createOpenAI({
+      apiKey: 'test-api-key',
+    }).experimental_batch();
+    const largeText = 'é'.repeat(LARGE_JSON_BODY_THRESHOLD);
+
+    await batch.doStartBatch({
+      requests: ['large', 'small'].map(id => ({
+        id,
+        type: 'text' as const,
+        modelId: 'gpt-5.6',
+        options: {
+          prompt: [
+            {
+              role: 'user' as const,
+              content: [
+                {
+                  type: 'text' as const,
+                  text: id === 'large' ? largeText : 'hello',
+                },
+              ],
+            },
+          ],
+        },
+      })),
+    });
+
+    const multipart = await server.calls[0].requestBodyMultipart;
+    const file = multipart?.file as File;
+    const lines = (await file.text()).split('\n');
+
+    expect(lines).toHaveLength(3);
+    expect(lines[2]).toBe('');
+    const [large, small] = lines.slice(0, 2).map(line => JSON.parse(line));
+    expect(large.custom_id).toBe('large');
+    expect(large.body.input[0].content[0].text === largeText).toBe(true);
+    expect(small.custom_id).toBe('small');
+    expect(small.body.input[0].content[0].text).toBe('hello');
   });
 
   it('forwards the abort signal to file upload and batch creation', async () => {

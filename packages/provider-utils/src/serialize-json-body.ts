@@ -1,5 +1,4 @@
 import { InvalidArgumentError } from '@ai-sdk/provider';
-import { createIdGenerator } from './generate-id';
 
 /**
  * Estimated serialized size, in characters, above which `serializeJsonBody`
@@ -7,28 +6,39 @@ import { createIdGenerator } from './generate-id';
  */
 export const LARGE_JSON_BODY_THRESHOLD = 32 * 1024 * 1024;
 
+// Higher thresholds are clamped to this, which is half the string length at
+// which V8's fast path aborts.
+const MAX_THRESHOLD = 64 * 1024 * 1024;
+
 /**
  * Serializes a JSON request body.
  *
- * Bodies with an estimated size up to the threshold are returned as
- * `JSON.stringify(value)`. Larger bodies are serialized without the V8 fast
+ * Bodies made of plain objects, arrays and primitives with an estimated size up
+ * to the threshold are returned as `JSON.stringify(value)`.
+ *
+ * Other bodies take a safe path that doesn't use V8's `JSON.stringify` fast
  * path, which can abort the process on values that contain a very large string
- * (https://github.com/nodejs/node/issues/66489). When they contain strings of
- * 64 Ki characters or more, those strings are escaped and UTF-8 encoded in
- * slices straight into the result, which is then a `Uint8Array`. Its bytes
- * equal `new TextEncoder().encode(JSON.stringify(value))`.
+ * (https://github.com/nodejs/node/issues/66489). That covers bodies over the
+ * threshold, and bodies with values the estimate doesn't inspect: accessor
+ * properties, `toJSON` methods (including `Date`), objects that aren't plain
+ * objects or arrays, and BigInts. The safe path calls `JSON.stringify` with a
+ * replacer, so the output follows JSON.stringify exactly. String values of
+ * 64 Ki characters or more that the replacer sees are escaped and UTF-8 encoded
+ * in slices straight into the result, which is then a `Uint8Array` whose bytes
+ * equal `new TextEncoder().encode(JSON.stringify(value))`. Otherwise the
+ * result is a string. Keys, `String` objects and raw JSON are never split out.
  *
  * Like `JSON.stringify`, it returns undefined when `value` is undefined, a
  * function or a symbol, or its `toJSON` returns one of those.
  *
- * The size estimate reads object properties through their descriptors and does
- * not run getters or `toJSON`. Values with accessor properties, a `toJSON`
- * other than `Date`'s, BigInts, or deep nesting count as large. Array elements
- * are read directly, and proxy traps can run during the estimate.
+ * The estimate inspects object properties through their descriptors and runs
+ * no getters or `toJSON` methods. Array elements are read directly, so
+ * accessors on array indices run, and proxy traps can run.
  *
  * @param value - The request body.
  * @param options.threshold - Estimated size in characters above which the body
- * is serialized without the fast path. Defaults to `LARGE_JSON_BODY_THRESHOLD`.
+ * takes the safe path. Defaults to `LARGE_JSON_BODY_THRESHOLD`; values above
+ * 64 Mi are treated as 64 Mi.
  */
 export function serializeJsonBody(
   value: unknown,
@@ -46,7 +56,7 @@ export function serializeJsonBody(
     });
   }
 
-  if (!exceedsEstimatedSize(value, threshold)) {
+  if (!needsSafeSerialization(value, Math.min(threshold, MAX_THRESHOLD))) {
     return JSON.stringify(value);
   }
 
@@ -58,101 +68,113 @@ export function serializeJsonBody(
 // giant strings away from `JSON.stringify`'s fast path.
 const VALUE_SIZE = 8;
 const KEY_OVERHEAD = 4;
-const TYPED_ARRAY_ELEMENT_SIZE = 32;
 
-// Deeper values, including cycles, count as large.
-const MAX_ESTIMATE_DEPTH = 256;
-
-const nativeDateToJSON = Date.prototype.toJSON;
-const nativeDateToISOString = Date.prototype.toISOString;
+// Below this depth cycles are left to the size limit; above it, ancestors are
+// tracked so that cycles end the walk early.
+const ANCESTOR_TRACKING_DEPTH = 64;
 
 /**
- * Walks `value` until the estimated serialized size passes `threshold`.
- * Returns true when it does, or when serializing could run user code.
+ * Walks `value` without running user code. Returns true when the estimated
+ * serialized size passes `threshold`, or when serializing it could run user
+ * code or isn't plain data.
  */
-function exceedsEstimatedSize(value: unknown, threshold: number): boolean {
+function needsSafeSerialization(value: unknown, threshold: number): boolean {
   let size = 0;
+  // The path from the root to the current container, as parallel stacks.
+  const containers: object[] = [];
+  const keyLists: Array<string[] | undefined> = []; // undefined for arrays
+  const indices: number[] = [];
+  let ancestors: Set<object> | undefined;
 
-  function visit(current: unknown, depth: number): boolean {
+  let current: unknown = value;
+  for (;;) {
     if (typeof current === 'string') {
       size += current.length + 2;
-      return size > threshold;
-    }
-    if (typeof current === 'bigint') {
+    } else if (typeof current === 'bigint') {
       return true;
-    }
-    if (typeof current === 'function') {
-      if (typeof (current as { toJSON?: unknown }).toJSON === 'function') {
+    } else if (typeof current === 'function') {
+      // `in` checks without running getters.
+      if ('toJSON' in current) {
         return true;
       }
       size += VALUE_SIZE;
-      return size > threshold;
-    }
-    if (typeof current !== 'object' || current === null) {
+    } else if (typeof current !== 'object' || current === null) {
       size += VALUE_SIZE;
-      return size > threshold;
-    }
-    if (typeof (current as { toJSON?: unknown }).toJSON === 'function') {
+    } else {
+      const isArray = Array.isArray(current);
+      const prototype = Object.getPrototypeOf(current);
       if (
-        !(current instanceof Date) ||
-        current.toJSON !== nativeDateToJSON ||
-        current.toISOString !== nativeDateToISOString
+        (isArray
+          ? prototype !== Array.prototype
+          : prototype !== Object.prototype && prototype !== null) ||
+        'toJSON' in current
       ) {
         return true;
       }
-      size += VALUE_SIZE * 4;
-      return size > threshold;
-    }
-    if (ArrayBuffer.isView(current)) {
-      size +=
-        current instanceof DataView
-          ? VALUE_SIZE
-          : (current as unknown as ArrayLike<unknown>).length *
-            TYPED_ARRAY_ELEMENT_SIZE;
-      return size > threshold;
-    }
-    if (depth >= MAX_ESTIMATE_DEPTH) {
-      return true;
-    }
 
-    if (Array.isArray(current)) {
-      size += 2 + current.length;
-      if (size > threshold) {
-        return true;
-      }
-      // Array elements are read directly; accessors on array indices are not
-      // detected.
-      for (let i = 0; i < current.length; i++) {
-        if (visit(current[i], depth + 1)) {
+      if (containers.length >= ANCESTOR_TRACKING_DEPTH) {
+        ancestors ??= new Set(containers);
+        if (ancestors.has(current)) {
           return true;
         }
+        ancestors.add(current);
       }
-      return false;
+
+      if (isArray) {
+        size += 2 + (current as unknown[]).length;
+        keyLists.push(undefined);
+      } else {
+        const keys = Object.keys(current);
+        size += 2 + keys.length * KEY_OVERHEAD;
+        keyLists.push(keys);
+      }
+      containers.push(current);
+      indices.push(0);
     }
 
-    const keys = Object.keys(current);
-    size += 2 + keys.length * KEY_OVERHEAD;
     if (size > threshold) {
       return true;
     }
-    for (const key of keys) {
-      size += key.length;
-      // Read descriptors instead of values so that no getter runs.
-      const descriptor = Object.getOwnPropertyDescriptor(current, key);
-      if (descriptor === undefined) {
-        continue;
-      }
-      if (!('value' in descriptor)) {
-        return true;
-      }
-      if (visit(descriptor.value, depth + 1)) {
-        return true;
-      }
-    }
-    return false;
-  }
 
-  return visit(value, 0);
+    // Move to the next value, popping finished containers.
+    for (;;) {
+      const top = containers.length - 1;
+      if (top < 0) {
+        return false;
+      }
+      const container = containers[top];
+      const keys = keyLists[top];
+      const index = indices[top];
+
+      if (keys === undefined) {
+        // Array elements are read directly; index accessors are not detected.
+        if (index < (container as unknown[]).length) {
+          indices[top] = index + 1;
+          current = (container as unknown[])[index];
+          break;
+        }
+      } else if (index < keys.length) {
+        indices[top] = index + 1;
+        const key = keys[index];
+        size += key.length;
+        // Read descriptors instead of values so that no getter runs.
+        const descriptor = Object.getOwnPropertyDescriptor(container, key);
+        if (descriptor === undefined) {
+          continue;
+        }
+        if (!('value' in descriptor)) {
+          return true;
+        }
+        current = descriptor.value;
+        break;
+      }
+
+      containers.pop();
+      keyLists.pop();
+      indices.pop();
+      ancestors?.delete(container);
+    }
+  }
 }
 
 // Strings at least this long are written to the result as bytes instead of
@@ -162,22 +184,29 @@ const LARGE_STRING_LENGTH = 64 * 1024;
 // Large strings are escaped and encoded in slices of this many code units.
 const STRING_SLICE_LENGTH = 1024 * 1024;
 
-const generatePlaceholderId = createIdGenerator({ size: 24 });
+function generatePlaceholderId(): string {
+  return Array.from(crypto.getRandomValues(new Uint32Array(4)), part =>
+    part.toString(36),
+  ).join('');
+}
 
 /**
  * Serializes with a replacer, which keeps JSON.stringify on V8's slow path and
  * so preserves its exact semantics. The replacer swaps strings of at least
- * `largeStringLength` characters for unique placeholders, and the result is
- * assembled as bytes with those strings escaped and encoded in place.
+ * `largeStringLength` characters for placeholders with a random ID, and the
+ * result is assembled as bytes with those strings escaped and encoded in place.
  *
  * Exported for tests.
  */
 export function serializeLargeJsonBody(
   value: unknown,
-  { largeStringLength = LARGE_STRING_LENGTH } = {},
+  {
+    largeStringLength = LARGE_STRING_LENGTH,
+    placeholderId = generatePlaceholderId,
+  }: { largeStringLength?: number; placeholderId?: () => string } = {},
 ): string | Uint8Array<ArrayBuffer> {
   const largeStrings: string[] = [];
-  const prefix = `__ai_sdk_large_string_${generatePlaceholderId()}_`;
+  const prefix = `__ai_sdk_large_string_${placeholderId()}_`;
 
   const text = JSON.stringify(value, (_key, item) => {
     if (typeof item === 'string' && item.length >= largeStringLength) {
@@ -189,6 +218,13 @@ export function serializeLargeJsonBody(
 
   if (largeStrings.length === 0) {
     return text;
+  }
+
+  // Each placeholder is emitted exactly once, so any other occurrence of the
+  // random prefix comes from the body itself. Then serialize again without
+  // placeholders; that runs getters and `toJSON` methods a second time.
+  if (countOccurrences(text, prefix) !== largeStrings.length) {
+    return JSON.stringify(value, (_key, item) => item);
   }
 
   // Placeholders appear in the output in the order the replacer produced them.
@@ -221,6 +257,18 @@ export function serializeLargeJsonBody(
   }
   writer.text(segments[segments.length - 1]);
   return writer.finish();
+}
+
+function countOccurrences(text: string, search: string): number {
+  let count = 0;
+  for (
+    let index = text.indexOf(search);
+    index !== -1;
+    index = text.indexOf(search, index + search.length)
+  ) {
+    count++;
+  }
+  return count;
 }
 
 // Characters that JSON.stringify escapes. Surrogates are included so that

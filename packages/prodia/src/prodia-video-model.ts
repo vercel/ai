@@ -126,7 +126,7 @@ export class ProdiaVideoModel implements VideoModelV4 {
           'Content-Type': 'application/json',
         },
         body: {
-          content: JSON.stringify(body),
+          content: serializeJsonBody(body),
           values: body,
         },
         failedResponseHandler: prodiaFailedResponseHandler,

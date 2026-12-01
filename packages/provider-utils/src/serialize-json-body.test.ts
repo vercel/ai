@@ -134,6 +134,77 @@ describe('serializeJsonBody', () => {
       expect(performance.now() - start).toBeLessThan(1000);
     });
 
+    it('does not run toJSON getters while estimating', () => {
+      const build = (inherited: boolean) => {
+        const value: Record<string, unknown> = { first: 'small' };
+        const hook = {
+          get() {
+            value.first = 'replaced';
+            return undefined;
+          },
+        };
+        const later = inherited ? Object.create({}) : {};
+        Object.defineProperty(
+          inherited ? Object.getPrototypeOf(later) : later,
+          'toJSON',
+          hook,
+        );
+        later.x = 1;
+        value.later = later;
+        return value;
+      };
+      for (const inherited of [false, true]) {
+        expect(serializeJsonBody(build(inherited))).toBe(
+          JSON.stringify(build(inherited)),
+        );
+      }
+    });
+
+    it('keeps deeply nested small bodies on JSON.stringify', () => {
+      // Deep enough to need ancestor tracking for cycle detection. The safe
+      // path would return bytes for the 70 Ki-character string.
+      let value: unknown = 'x'.repeat(70_000);
+      for (let i = 0; i < 1000; i++) {
+        value = [value];
+      }
+      const result = serializeJsonBody(value);
+      expect(typeof result).toBe('string');
+      expect(result === JSON.stringify(value)).toBe(true);
+    });
+
+    it.each([
+      ['date', { at: new Date(0) }],
+      ['toJSON', { a: { toJSON: () => 'x' } }],
+      [
+        'class instance',
+        {
+          a: new (class {
+            b = 1;
+          })(),
+        },
+      ],
+      [
+        'typed array with a replaced length',
+        Object.defineProperty(new Uint8Array(2), 'length', { value: 'x' }),
+      ],
+    ])('uses the safe path for %s', (_name, value) => {
+      expect(serializeJsonBody(value)).toBe(JSON.stringify(value));
+    });
+
+    it('returns bytes for large strings produced by toJSON', () => {
+      const value = { a: { toJSON: () => 'x'.repeat(70_000) } };
+      const result = serializeJsonBody(value);
+      expect(result).toBeInstanceOf(Uint8Array);
+      expect(decodeResult(result) === JSON.stringify(value)).toBe(true);
+    });
+
+    it('clamps high thresholds', () => {
+      const value = { data: 'a'.repeat(64 * 1024 * 1024 + 1) };
+      expect(serializeJsonBody(value, { threshold: 1e12 })).toBeInstanceOf(
+        Uint8Array,
+      );
+    });
+
     it.each([NaN, Infinity, -1, '1' as unknown as number])(
       'rejects threshold %s',
       threshold => {
@@ -326,6 +397,18 @@ describe('serializeJsonBody', () => {
     it('allows repeated references that are not cycles', () => {
       const leaf = { v: 1 };
       expectEquivalent([leaf, { leaf }, [leaf, [leaf]]]);
+    });
+
+    it('falls back to JSON.stringify when the body contains the placeholder prefix', () => {
+      const value = {
+        decoy: '__ai_sdk_large_string_fixed_0',
+        data: 'x'.repeat(50),
+      };
+      const result = serializeLargeJsonBody(value, {
+        largeStringLength: 40,
+        placeholderId: () => 'fixed',
+      });
+      expect(result).toBe(JSON.stringify(value));
     });
 
     it('matches JSON.stringify when toJSON changes the value', () => {
