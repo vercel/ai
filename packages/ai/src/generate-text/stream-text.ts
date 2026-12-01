@@ -2949,8 +2949,10 @@ class DefaultStreamTextResult<
           let automaticStreamRetryCount = 0;
           let callbackStreamRetryCount = 0;
           const streamRetryAbortController = new AbortController();
+          // the retry wait ends on a caller abort, a steering interrupt, or
+          // when the consumer cancels the stream:
           const streamRetryAbortSignal = mergeAbortSignals(
-            abortSignal,
+            modelCallAbortSignal,
             streamRetryAbortController.signal,
           );
           let bufferedAttemptParts: LanguageModelStreamPart<TOOLS>[] = [];
