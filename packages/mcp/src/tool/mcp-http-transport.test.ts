@@ -182,6 +182,83 @@ describe('HttpMCPTransport', () => {
     await client.close();
   });
 
+  it.each(['ends cleanly', 'breaks off'])(
+    'should reject a tool call when its SSE response %s before a JSON-RPC response',
+    async mode => {
+      let streamController:
+        | ReadableStreamDefaultController<Uint8Array>
+        | undefined;
+      const fetch = vi.fn(
+        async (_input: RequestInfo | URL, init?: RequestInit) => {
+          if (init?.method !== 'POST') {
+            return new Response(null, { status: 405 });
+          }
+
+          const message = JSON.parse(String(init.body));
+          if (message.method === 'initialize') {
+            return Response.json({
+              jsonrpc: '2.0',
+              id: message.id,
+              result: {
+                protocolVersion: LATEST_PROTOCOL_VERSION,
+                capabilities: { tools: {} },
+                serverInfo: { name: 'test-server', version: '1.0.0' },
+              },
+            });
+          }
+
+          if (message.method === 'notifications/initialized') {
+            return new Response(null, { status: 202 });
+          }
+
+          return new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                streamController = controller;
+                controller.enqueue(
+                  new TextEncoder().encode(': keep-alive\n\n'),
+                );
+              },
+            }),
+            { headers: { 'content-type': 'text/event-stream' } },
+          );
+        },
+      );
+      const client = await createMCPClient({
+        transport: { type: 'http', url: 'http://localhost:4000/mcp', fetch },
+        onUncaughtError: vi.fn(),
+      });
+      const onResolved = vi.fn();
+      const onRejected = vi.fn();
+
+      try {
+        const tools = client.toolsFromDefinitions({
+          tools: [{ name: 'echo', inputSchema: { type: 'object' } }],
+        });
+        void Promise.resolve(
+          tools.echo.execute({}, { toolCallId: '1', messages: [] }),
+        ).then(onResolved, onRejected);
+
+        await vi.waitFor(() => {
+          expect(streamController).toBeDefined();
+        });
+
+        if (mode === 'ends cleanly') {
+          streamController!.close();
+        } else {
+          streamController!.error(new TypeError('terminated'));
+        }
+
+        await vi.waitFor(() => {
+          expect(onRejected).toHaveBeenCalledWith(expect.any(MCPClientError));
+        });
+        expect(onResolved).not.toHaveBeenCalled();
+      } finally {
+        await client.close();
+      }
+    },
+  );
+
   it('should abort an unterminated initialization response on timeout', async () => {
     vi.useFakeTimers();
     let responseAborted = false;
