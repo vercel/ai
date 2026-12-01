@@ -1,7 +1,12 @@
 import 'dotenv/config';
 import { createOpenAI } from '@ai-sdk/openai';
 import { openaiModelCatalog } from '@ai-sdk/openai/internal';
-import { wrapLanguageModel, type LanguageModelMiddleware } from 'ai';
+import {
+  APICallError,
+  StreamProviderError,
+  wrapLanguageModel,
+  type LanguageModelMiddleware,
+} from 'ai';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,6 +27,7 @@ import {
 } from './observations';
 import { formatResult, prettyJSON, reportRecorder } from './report';
 import { createRateLimiter } from './rate-limit';
+import { withCaseTimeout, type CaseBudget } from './case-timeout';
 
 const CASE_TIMEOUT_MS = 300000;
 
@@ -62,9 +68,11 @@ export function recordedContext(
   transport: {
     fetch?: typeof fetch;
     rateLimit?: ReturnType<typeof createRateLimiter>;
+    budget?: CaseBudget;
   } = {},
 ): AuditContext {
-  const deadline = AbortSignal.timeout(CASE_TIMEOUT_MS);
+  const deadline =
+    transport.budget?.signal ?? AbortSignal.timeout(CASE_TIMEOUT_MS);
   const requests: unknown[] = [];
   const capture = async (event: unknown) => {
     if (at(event, 'type') === 'http-request') {
@@ -84,7 +92,9 @@ export function recordedContext(
   };
   const baseFetch = transport.fetch ?? globalThis.fetch;
   const recordedFetch = recordingFetch(capture, baseFetch);
-  const scheduledFetch = transport.rateLimit?.(recordedFetch) ?? recordedFetch;
+  const scheduledFetch =
+    transport.rateLimit?.(recordedFetch, transport.budget?.wait) ??
+    recordedFetch;
   const openai = createOpenAI({
     apiKey: process.env.OPENAI_API_KEY ?? 'offline-test-key',
     fetch: (input, init) => {
@@ -108,7 +118,28 @@ export function recordedContext(
       return result;
     },
     wrapStream: async ({ doStream }) => {
-      const result = await doStream();
+      const result = await Promise.resolve(doStream()).catch(async error => {
+        if (
+          !APICallError.isInstance(error) ||
+          error.statusCode !== 429 ||
+          !error.isRetryable
+        )
+          throw error;
+        // Early SSE errors can throw before doStream returns. Let the audit's
+        // shared cooldown own these retries rather than the SDK's short retries.
+        const streamError = new StreamProviderError({
+          message: error.message,
+          statusCode: 429,
+          isRetryable: true,
+          data: error.data,
+          cause: error,
+        });
+        await record({
+          type: 'provider-stream-event',
+          event: { type: 'error', error: streamError },
+        });
+        throw streamError;
+      });
       return {
         ...result,
         stream: result.stream.pipeThrough(
@@ -134,22 +165,6 @@ export function recordedContext(
     chatModel: wrapLanguageModel({ model: openai.chat(modelId), middleware }),
     requests,
   };
-}
-
-function withTimeout<T>(promise: Promise<T>): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  return Promise.race([
-    promise,
-    new Promise<never>((_, reject) => {
-      timer = setTimeout(
-        () =>
-          reject(
-            new Error(`Case timed out after ${CASE_TIMEOUT_MS / 1000} s.`),
-          ),
-        CASE_TIMEOUT_MS,
-      );
-    }),
-  ]).finally(() => clearTimeout(timer));
 }
 
 export async function runAudit({
@@ -231,11 +246,26 @@ export async function runAudit({
           const consoleError = console.error;
           console.error = () => {};
           try {
-            const context = recordedContext(modelId, capture.record, warnings, {
-              ...transport,
-              rateLimit,
+            result = await withCaseTimeout(async budget => {
+              for (let attempt = 0; ; attempt++) {
+                warnings.length = 0;
+                const context = recordedContext(
+                  modelId,
+                  capture.record,
+                  warnings,
+                  {
+                    ...transport,
+                    rateLimit,
+                    budget,
+                  },
+                );
+                try {
+                  return await definition.run(context, capture.record);
+                } catch (caught) {
+                  if (!rateLimit.retryStream(caught, attempt)) throw caught;
+                }
+              }
             });
-            result = await withTimeout(definition.run(context, capture.record));
             warnings.push(...(result.warnings ?? []));
             outcome = decide(result, warnings);
           } catch (caught) {

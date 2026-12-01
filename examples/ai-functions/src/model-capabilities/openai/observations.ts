@@ -1,4 +1,9 @@
-import { APICallError, RetryError, UnsupportedFunctionalityError } from 'ai';
+import {
+  APICallError,
+  RetryError,
+  StreamProviderError,
+  UnsupportedFunctionalityError,
+} from 'ai';
 import { safeParseJSON } from '@ai-sdk/provider-utils';
 
 export type Decision =
@@ -58,7 +63,10 @@ export function classifyError(error: unknown): Outcome {
         'The SDK refused the configuration before sending it, so the provider was not asked.',
     };
   }
-  if (!APICallError.isInstance(error)) {
+  if (
+    !APICallError.isInstance(error) &&
+    !StreamProviderError.isInstance(error)
+  ) {
     return {
       decision: 'inconclusive',
       reason:
