@@ -496,7 +496,7 @@ describe('OpenAI batch service', () => {
     ]);
   });
 
-  it('writes large requests to the batch file as bytes', async () => {
+  it('writes requests over the JSON body threshold to a valid batch file', async () => {
     prepareCreateResponse();
     const batch = createOpenAI({
       apiKey: 'test-api-key',

@@ -1,5 +1,5 @@
 import { InvalidArgumentError } from '@ai-sdk/provider';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   LARGE_JSON_BODY_THRESHOLD,
   serializeJsonBody,
@@ -157,6 +157,61 @@ describe('serializeJsonBody', () => {
         expect(serializeJsonBody(build(inherited))).toBe(
           JSON.stringify(build(inherited)),
         );
+      }
+    });
+
+    it('does not run array element getters while estimating', () => {
+      const build = () => {
+        let reads = 0;
+        const value: Record<string, unknown> = { first: 'small' };
+        const later: unknown[] = [];
+        Object.defineProperty(later, 0, {
+          enumerable: true,
+          get() {
+            reads++;
+            value.first = 'x'.repeat(1000);
+            return 1;
+          },
+        });
+        value.later = later;
+        return { value, reads: () => reads };
+      };
+      const actual = build();
+      const expected = build();
+      expect(serializeJsonBody(actual.value, { threshold: 64 })).toBe(
+        JSON.stringify(expected.value),
+      );
+      expect(actual.reads()).toBe(1);
+    });
+
+    it('does not run inherited getters for array holes while estimating', () => {
+      let reads = 0;
+      // Restored in the finally block below.
+      // eslint-disable-next-line no-extend-native
+      Object.defineProperty(Array.prototype, 1, {
+        configurable: true,
+        get() {
+          reads++;
+          return 'inherited';
+        },
+      });
+      try {
+        const value = Object.assign([0], { 2: 2 });
+        expect(serializeJsonBody(value)).toBe('[0,"inherited",2]');
+        expect(reads).toBe(1);
+      } finally {
+        delete (Array.prototype as unknown as Record<number, unknown>)[1];
+      }
+    });
+
+    it('works without Web Crypto', () => {
+      vi.stubGlobal('crypto', undefined);
+      try {
+        const value = { at: new Date(0), data: 'x'.repeat(70_000) };
+        const result = serializeJsonBody(value, { threshold: 0 });
+        expect(decodeResult(result) === JSON.stringify(value)).toBe(true);
+      } finally {
+        vi.unstubAllGlobals();
       }
     });
 
@@ -409,6 +464,25 @@ describe('serializeJsonBody', () => {
         placeholderId: () => 'fixed',
       });
       expect(result).toBe(JSON.stringify(value));
+    });
+
+    it('runs toJSON again when the body contains the placeholder prefix', () => {
+      // Documented exception: the second serialization calls toJSON again.
+      let calls = 0;
+      const value = {
+        decoy: '__ai_sdk_large_string_fixed_0',
+        data: {
+          toJSON: () => (++calls === 1 ? 'x'.repeat(50) : 'second call'),
+        },
+      };
+      const result = serializeLargeJsonBody(value, {
+        largeStringLength: 40,
+        placeholderId: () => 'fixed',
+      });
+      expect(result).toBe(
+        '{"decoy":"__ai_sdk_large_string_fixed_0","data":"second call"}',
+      );
+      expect(calls).toBe(2);
     });
 
     it('matches JSON.stringify when toJSON changes the value', () => {

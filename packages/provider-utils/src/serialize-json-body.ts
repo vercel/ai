@@ -1,4 +1,5 @@
 import { InvalidArgumentError } from '@ai-sdk/provider';
+import { createIdGenerator } from './generate-id';
 
 /**
  * Estimated serialized size, in characters, above which `serializeJsonBody`
@@ -31,9 +32,13 @@ const MAX_THRESHOLD = 64 * 1024 * 1024;
  * Like `JSON.stringify`, it returns undefined when `value` is undefined, a
  * function or a symbol, or its `toJSON` returns one of those.
  *
- * The estimate inspects object properties through their descriptors and runs
- * no getters or `toJSON` methods. Array elements are read directly, so
- * accessors on array indices run, and proxy traps can run.
+ * The estimate reads properties and array elements only after checking that no
+ * getter (own or inherited) would run, and runs no `toJSON` methods; only proxy
+ * traps can run.
+ *
+ * One exception to exact `JSON.stringify` output: if the body happens to
+ * contain the random 128-bit placeholder ID, it is serialized a second time
+ * without placeholders, so getters and `toJSON` methods run twice.
  *
  * @param value - The request body.
  * @param options.threshold - Estimated size in characters above which the body
@@ -147,9 +152,12 @@ function needsSafeSerialization(value: unknown, threshold: number): boolean {
       const index = indices[top];
 
       if (keys === undefined) {
-        // Array elements are read directly; index accessors are not detected.
         if (index < (container as unknown[]).length) {
           indices[top] = index + 1;
+          // Holes read inherited properties, so check the prototype chain too.
+          if (hasGetter(container, index)) {
+            return true;
+          }
           current = (container as unknown[])[index];
           break;
         }
@@ -157,7 +165,7 @@ function needsSafeSerialization(value: unknown, threshold: number): boolean {
         indices[top] = index + 1;
         const key = keys[index];
         size += key.length;
-        // Read descriptors instead of values so that no getter runs.
+        // Keys are own properties: read the descriptor so that no getter runs.
         const descriptor = Object.getOwnPropertyDescriptor(container, key);
         if (descriptor === undefined) {
           continue;
@@ -177,6 +185,28 @@ function needsSafeSerialization(value: unknown, threshold: number): boolean {
   }
 }
 
+const lookupGetter = (
+  Object.prototype as { __lookupGetter__?: (key: PropertyKey) => unknown }
+).__lookupGetter__;
+
+/** Whether reading `object[key]` runs a getter, without running it. */
+function hasGetter(object: object, key: string | number): boolean {
+  if (lookupGetter !== undefined) {
+    return lookupGetter.call(object, key) !== undefined;
+  }
+  for (
+    let current: object | null = object;
+    current !== null;
+    current = Object.getPrototypeOf(current)
+  ) {
+    const descriptor = Object.getOwnPropertyDescriptor(current, key);
+    if (descriptor !== undefined) {
+      return descriptor.get !== undefined;
+    }
+  }
+  return false;
+}
+
 // Strings at least this long are written to the result as bytes instead of
 // through JSON.stringify's output.
 const LARGE_STRING_LENGTH = 64 * 1024;
@@ -184,10 +214,16 @@ const LARGE_STRING_LENGTH = 64 * 1024;
 // Large strings are escaped and encoded in slices of this many code units.
 const STRING_SLICE_LENGTH = 1024 * 1024;
 
+const generateFallbackPlaceholderId = createIdGenerator({ size: 24 });
+
+// The occurrence check below keeps splicing correct whatever the ID; a random
+// ID only makes a second serialization unlikely.
 function generatePlaceholderId(): string {
-  return Array.from(crypto.getRandomValues(new Uint32Array(4)), part =>
-    part.toString(36),
-  ).join('');
+  return typeof globalThis.crypto?.getRandomValues === 'function'
+    ? Array.from(globalThis.crypto.getRandomValues(new Uint32Array(4)), part =>
+        part.toString(36),
+      ).join('')
+    : generateFallbackPlaceholderId();
 }
 
 /**
@@ -206,17 +242,18 @@ export function serializeLargeJsonBody(
   }: { largeStringLength?: number; placeholderId?: () => string } = {},
 ): string | Uint8Array<ArrayBuffer> {
   const largeStrings: string[] = [];
-  const prefix = `__ai_sdk_large_string_${placeholderId()}_`;
+  let prefix: string | undefined;
 
   const text = JSON.stringify(value, (_key, item) => {
     if (typeof item === 'string' && item.length >= largeStringLength) {
+      prefix ??= `__ai_sdk_large_string_${placeholderId()}_`;
       largeStrings.push(item);
       return prefix + (largeStrings.length - 1);
     }
     return item;
   });
 
-  if (largeStrings.length === 0) {
+  if (prefix === undefined) {
     return text;
   }
 
