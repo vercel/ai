@@ -27,7 +27,7 @@ import {
   prepareClaudeCodeAuth,
   type ClaudeCodeAuthMode,
 } from './claude-code-auth';
-import { getClaudeCodeExecutablePath } from './claude-code-bootstrap';
+import { getClaudeCodeExecutablePath } from './claude-code-binary';
 import {
   CLAUDE_CODE_BUILTIN_TOOLS,
   isClaudeCodeBuiltinToolName,

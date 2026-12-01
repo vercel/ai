@@ -1,6 +1,6 @@
 import type { HarnessV2 } from '@ai-sdk/harness';
 import type { ClaudeCodeAuthMode } from './claude-code-auth';
-import { getClaudeCodeBootstrap } from './claude-code-bootstrap';
+import { getClaudeCodeBootstrap } from './claude-code-binary';
 import { CLAUDE_CODE_BUILTIN_TOOLS } from './claude-code-builtin-tools';
 import { ClaudeCodeDrive } from './claude-code-drive';
 
