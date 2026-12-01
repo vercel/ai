@@ -6078,4 +6078,27 @@ describe('HarnessAgent', () => {
       agent.generate({ session, prompt: 'after stop' }),
     ).rejects.toThrow(/has ended/);
   });
+
+  test('rejects sandboxConfig.trustPolicy with a HarnessV1 adapter', () => {
+    const harness: HarnessV1<Record<string, never>> = {
+      specificationVersion: 'harness-v1',
+      harnessId: 'v1-trust-check',
+      builtinTools: {},
+      doStart: async () => {
+        throw new Error('unused');
+      },
+    };
+
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          sandboxConfig: {
+            trustPolicy: { workDirAgentInstructions: true },
+          },
+        }),
+    ).toThrow(
+      'HarnessAgent: `sandboxConfig.trustPolicy` is only supported with HarnessV2 adapters.',
+    );
+  });
 });

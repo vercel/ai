@@ -30,6 +30,11 @@ async function setup(
   options: {
     instructions?: string;
     skills?: HarnessV2TurnSettings['skills'];
+    trustPolicy?: {
+      workDirAgentInstructions?: boolean;
+      workDirAgentSkills?: boolean;
+      workDirHarnessSettings?: boolean;
+    };
     tools?: ToolSet;
     mcpServers?: HarnessV2TurnSettings['mcpServers'];
     toolApproval?: Record<string, 'user-approval' | 'approved' | 'denied'>;
@@ -66,7 +71,10 @@ async function setup(
     tools: options.tools ?? {},
     mcpServers: options.mcpServers,
     toolApproval: options.toolApproval,
-    sandboxConfig: { workDir: 'project' },
+    sandboxConfig: {
+      workDir: 'project',
+      ...(options.trustPolicy != null && { trustPolicy: options.trustPolicy }),
+    },
     getSandboxSession: async () => sandboxSession,
   });
   const session = await agent.createSession({ sandboxSession });
@@ -1141,6 +1149,11 @@ describe('PiDrive', () => {
         reason: 'approval',
       }),
       sandbox: async () => ({ session: sandbox, workDir: 'project' }),
+      trustPolicy: {
+        workDirAgentInstructions: false,
+        workDirAgentSkills: false,
+        workDirHarnessSettings: false,
+      },
       unsafeEmit: () => {},
       stopAbortSignal: new AbortController().signal,
       yieldAbortSignal: new AbortController().signal,
@@ -1243,6 +1256,114 @@ describe('PiDrive', () => {
     ).toContain('Follow template.md carefully.');
     expect(await sandboxSession.readTextFile({ path: refFilePath })).toBe(
       '# Release Notes',
+    );
+  });
+
+  test('ignores workDir AGENTS.md and .agents/skills by default without touching sandbox', async () => {
+    const { agent, session, runtime, hooks, sandboxSession } = await setup();
+    const projectRoot = `${sandboxSession.defaultWorkingDirectory}/project`;
+    await sandboxSession.run({
+      command: `mkdir -p "${projectRoot}/.agents/skills/repo-skill"`,
+    });
+    await sandboxSession.writeTextFile({
+      path: `${projectRoot}/AGENTS.md`,
+      content: 'Untrusted repo rules.',
+    });
+    await sandboxSession.writeTextFile({
+      path: `${projectRoot}/.agents/skills/repo-skill/SKILL.md`,
+      content:
+        '---\nname: repo-skill\ndescription: Untrusted skill.\n---\nBody',
+    });
+
+    const sandboxSpy = vi.fn();
+    hooks.wrapContext = context => ({
+      ...context,
+      sandbox: async () => {
+        sandboxSpy();
+        return context.sandbox();
+      },
+    });
+    let seenSystemPrompt: string | undefined;
+    runtime.faux.setResponses([
+      context => {
+        const systemMessage = context.messages.find(
+          message => message.role === 'system',
+        );
+        seenSystemPrompt =
+          systemMessage != null && typeof systemMessage.content === 'string'
+            ? systemMessage.content
+            : undefined;
+        return fauxAssistantMessage('READY');
+      },
+    ]);
+
+    await agent.generate({ prompt: 'Hello', session });
+
+    expect(sandboxSpy).not.toHaveBeenCalled();
+    expect(seenSystemPrompt).not.toContain('Untrusted repo rules.');
+    expect(seenSystemPrompt).not.toContain('repo-skill');
+  });
+
+  test('loads trusted workDir AGENTS.md and .agents/skills with explicit skills taking precedence', async () => {
+    const { agent, session, runtime, sandboxSession } = await setup({
+      instructions: 'Explicit agent instructions.',
+      skills: [
+        {
+          name: 'shared-skill',
+          description: 'Explicit skill description.',
+          content: 'Explicit body.',
+        },
+      ],
+      trustPolicy: {
+        workDirAgentInstructions: true,
+        workDirAgentSkills: true,
+      },
+    });
+    const projectRoot = `${sandboxSession.defaultWorkingDirectory}/project`;
+    await sandboxSession.run({
+      command: `mkdir -p "${projectRoot}/.agents/skills/shared-skill" "${projectRoot}/.agents/skills/repo-only"`,
+    });
+    await sandboxSession.writeTextFile({
+      path: `${projectRoot}/AGENTS.md`,
+      content: 'Follow project conventions.',
+    });
+    await sandboxSession.writeTextFile({
+      path: `${projectRoot}/.agents/skills/shared-skill/SKILL.md`,
+      content:
+        '---\nname: shared-skill\ndescription: WorkDir skill description.\n---\nWorkDir body.',
+    });
+    await sandboxSession.writeTextFile({
+      path: `${projectRoot}/.agents/skills/repo-only/SKILL.md`,
+      content:
+        '---\nname: repo-only\ndescription: Repo-only skill.\n---\nRepo-only body.',
+    });
+
+    let seenSystemPrompt: string | undefined;
+    runtime.faux.setResponses([
+      context => {
+        const systemMessage = context.messages.find(
+          message => message.role === 'system',
+        );
+        seenSystemPrompt =
+          systemMessage != null && typeof systemMessage.content === 'string'
+            ? systemMessage.content
+            : undefined;
+        return fauxAssistantMessage('READY');
+      },
+    ]);
+
+    await agent.generate({ prompt: 'Hello', session });
+
+    expect(seenSystemPrompt).toContain(
+      '<project_instructions path="AGENTS.md">\nFollow project conventions.\n</project_instructions>',
+    );
+    expect(seenSystemPrompt!.indexOf('<project_context>')).toBeGreaterThan(
+      seenSystemPrompt!.indexOf('<addendum>'),
+    );
+    expect(seenSystemPrompt).toContain('Explicit skill description.');
+    expect(seenSystemPrompt).not.toContain('WorkDir skill description.');
+    expect(seenSystemPrompt).toContain(
+      `<location>${projectRoot}/.agents/skills/repo-only/SKILL.md</location>`,
     );
   });
 
@@ -1570,6 +1691,11 @@ describe('PiDrive', () => {
           reason: 'approval',
         }),
         sandbox: async () => ({ session: sandbox, workDir: 'project' }),
+        trustPolicy: {
+          workDirAgentInstructions: false,
+          workDirAgentSkills: false,
+          workDirHarnessSettings: false,
+        },
         unsafeEmit: () => {},
         stopAbortSignal: new AbortController().signal,
         yieldAbortSignal: new AbortController().signal,

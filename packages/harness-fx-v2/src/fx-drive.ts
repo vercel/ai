@@ -7,7 +7,11 @@ import {
   type HarnessV2ToolExecutionValue,
   type HarnessV2TurnSettings,
 } from '@ai-sdk/harness';
-import { extractHarnessPromptContent } from '@ai-sdk/harness/utils';
+import {
+  extractHarnessPromptContent,
+  readWorkDirInstructionsV2,
+  readWorkDirSkillsV2,
+} from '@ai-sdk/harness/utils';
 import type { JSONValue, SerializableValue } from '@ai-sdk/provider';
 import { safeParseJSON, type UserModelMessage } from '@ai-sdk/provider-utils';
 import {
@@ -1055,7 +1059,7 @@ export class FxDrive {
    * Creates the libfx engine of a turn, with the turn's model, instructions
    * and tools, starting from the given conversation.
    */
-  private createEngine(options: {
+  private async createEngine(options: {
     /**
      * Turn the engine runs.
      */
@@ -1067,6 +1071,7 @@ export class FxDrive {
     base?: Uint8Array;
   }): Promise<FxEngine> {
     const { run, base } = options;
+    const workDirResources = await this.loadWorkDirTrustResources();
     const engineOptions: FxNodeEngineOptions = {
       apiKey: this.runtime.apiKey,
       model: run.settings.model ?? DEFAULT_FX_MODEL_ID,
@@ -1089,12 +1094,21 @@ export class FxDrive {
       ],
       fetch: this.createEngineFetch({ run }),
     };
+    const configuredSkillNames = new Set(
+      run.settings.skills.map(skill => skill.name),
+    );
+    const mergedSkills = [
+      ...run.settings.skills,
+      ...workDirResources.skills.filter(
+        skill => !configuredSkillNames.has(skill.name),
+      ),
+    ];
     const skillsInstructions =
-      run.settings.skills.length > 0
+      mergedSkills.length > 0
         ? [
             'The following skills and their referenced files are embedded inline below as `<resource uri="...">` blocks rather than stored on the filesystem. When a skill tells you to read one of its referenced files, read the matching `<resource>` block directly instead of calling filesystem tools.',
             createSkillsAdapter(
-              run.settings.skills.map(skill => ({
+              mergedSkills.map(skill => ({
                 name: skill.name,
                 description: skill.description,
                 instructions: skill.content,
@@ -1111,11 +1125,13 @@ export class FxDrive {
         : '';
     if (
       run.settings.instructions != null ||
+      workDirResources.instructions ||
       skillsInstructions ||
       run.mcpInstructions
     ) {
       engineOptions.instructions = [
         run.settings.instructions ?? '',
+        workDirResources.instructions,
         skillsInstructions,
         run.mcpInstructions ?? '',
       ]
@@ -1127,6 +1143,65 @@ export class FxDrive {
     }
     if (base != null) engineOptions.checkpoint = base;
     return createFxEngine(engineOptions);
+  }
+
+  /**
+   * Discovers trusted project-level instructions (`AGENTS.md`) and skills
+   * (`.agents/skills/`) from the session's `workDir` according to
+   * `context.trustPolicy`.
+   *
+   * `harness-fx-v2` has no file-based harness settings and therefore ignores
+   * `trustPolicy.workDirHarnessSettings`. When neither
+   * `workDirAgentInstructions` nor `workDirAgentSkills` is enabled, returns
+   * empty results without touching `context.sandbox()`.
+   */
+  private async loadWorkDirTrustResources(): Promise<{
+    instructions: string;
+    skills: HarnessV2TurnSettings['skills'][number][];
+  }> {
+    const { workDirAgentInstructions, workDirAgentSkills } =
+      this.context.trustPolicy;
+    if (!workDirAgentInstructions && !workDirAgentSkills) {
+      return { instructions: '', skills: [] };
+    }
+    const { session } = await this.context.sandbox();
+    let instructions = '';
+    if (workDirAgentInstructions) {
+      const files = await readWorkDirInstructionsV2({
+        sandboxSession: session,
+        filePaths: ['AGENTS.md'],
+        abortSignal: this.context.stopAbortSignal,
+      });
+      const sections = Object.entries(files)
+        .filter(([, content]) => content.trim().length > 0)
+        .map(
+          ([filePath, content]) =>
+            `<project-rules from="${escapeFxAttr({ value: filePath })}">\n${content}\n</project-rules>`,
+        );
+      if (sections.length > 0) {
+        /*
+         * Mirrors `project_instruction_guidance` and `<project-rules>` in
+         * `vercel-labs/fx`:
+         * https://github.com/vercel-labs/fx/blob/main/src/builtins/context.zig
+         */
+        instructions = [
+          '<project-instructions-guidance>\nDirect user instructions take precedence over project instructions. When project instructions conflict, follow the narrowest applicable project scope.\n</project-instructions-guidance>',
+          ...sections,
+        ].join('\n\n');
+      }
+    }
+    const skills: HarnessV2TurnSettings['skills'][number][] = [];
+    if (workDirAgentSkills) {
+      const skillsByDir = await readWorkDirSkillsV2({
+        sandboxSession: session,
+        directoryPaths: ['.agents/skills'],
+        abortSignal: this.context.stopAbortSignal,
+      });
+      for (const discoveredSkills of Object.values(skillsByDir)) {
+        skills.push(...discoveredSkills);
+      }
+    }
+    return { instructions, skills };
   }
 
   /**
@@ -1869,4 +1944,20 @@ export class FxDrive {
       throw error;
     }
   }
+}
+
+/**
+ * Escapes an XML attribute value for `<project-rules from="...">`.
+ */
+function escapeFxAttr(options: {
+  /**
+   * Raw attribute string.
+   */
+  value: string;
+}): string {
+  return options.value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 }

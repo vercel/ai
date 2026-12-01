@@ -423,6 +423,11 @@ export class HarnessAgent<
       );
     }
     const sandboxConfig = resolveSandboxConfig(settings);
+    if (sandboxConfig.trustPolicy !== undefined) {
+      throw new Error(
+        'HarnessAgent: `sandboxConfig.trustPolicy` is only supported with HarnessV2 adapters.',
+      );
+    }
     validateSandboxBootstrapSettings(sandboxConfig);
     this.settings = settings;
     this.stopConditions =

@@ -354,7 +354,14 @@ describe('HarnessAgent', () => {
         sandboxConfig: { workDir },
       });
 
-      expect(agent['sandboxConfig']).toEqual({ workDir: expected });
+      expect(agent['sandboxConfig']).toEqual({
+        workDir: expected,
+        trustPolicy: {
+          workDirAgentInstructions: false,
+          workDirAgentSkills: false,
+          workDirHarnessSettings: false,
+        },
+      });
     },
   );
 
@@ -365,7 +372,74 @@ describe('HarnessAgent', () => {
       sandboxConfig: {},
     });
 
-    expect(agent['sandboxConfig']).toEqual({});
+    expect(agent['sandboxConfig']).toEqual({
+      trustPolicy: {
+        workDirAgentInstructions: false,
+        workDirAgentSkills: false,
+        workDirHarnessSettings: false,
+      },
+    });
+  });
+
+  test('normalizes sandboxConfig.trustPolicy and forwards it to drive context', async () => {
+    let seenTrustPolicy: unknown;
+    const capturingHarness = createFakeHarness({
+      beforeModel: async ({ context }) => {
+        seenTrustPolicy = context.trustPolicy;
+      },
+    });
+    const agent = new HarnessAgent({
+      harness: capturingHarness,
+      getSandboxSession,
+      sandboxConfig: {
+        trustPolicy: {
+          workDirAgentInstructions: true,
+          workDirAgentSkills: true,
+        },
+      },
+    });
+    const session = await agent.createSession({ sandboxId: 'sb-1' });
+
+    await agent.generate({ prompt: 'hi', session });
+
+    expect(seenTrustPolicy).toEqual({
+      workDirAgentInstructions: true,
+      workDirAgentSkills: true,
+      workDirHarnessSettings: false,
+    });
+  });
+
+  test('rejects invalid sandboxConfig.trustPolicy values', () => {
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          getSandboxSession,
+          sandboxConfig: {
+            trustPolicy: {
+              // @ts-expect-error -- testing runtime validation of non-boolean flag
+              workDirAgentInstructions: 'yes',
+            },
+          },
+        }),
+    ).toThrow(
+      '`sandboxConfig.trustPolicy.workDirAgentInstructions` must be a boolean',
+    );
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          getSandboxSession,
+          sandboxConfig: {
+            trustPolicy: {
+              // @ts-expect-error -- testing runtime rejection of unknown flag
+              unknownFlag: true,
+            },
+          },
+        }),
+    ).toThrow(
+      'setting `sandboxConfig.trustPolicy.unknownFlag` is not supported',
+    );
   });
 
   test.each(['bootstrapHash', 'onBootstrap', 'onSession'])(

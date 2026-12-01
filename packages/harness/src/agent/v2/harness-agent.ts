@@ -106,6 +106,7 @@ import type {
 import { HarnessCapabilityUnsupportedError } from '../../errors/harness-capability-unsupported-error';
 import type { HarnessV2 } from '../../v2/harness-v2';
 import type { HarnessV2NetworkSandboxSession } from '../../v2/harness-v2-network-sandbox-session';
+import type { HarnessV2TrustPolicy } from '../../v2/harness-v2-trust-policy';
 import type { HarnessV2Usage } from '../../v2/harness-v2-stream-part';
 import type {
   HarnessV2Skill,
@@ -364,9 +365,12 @@ export class HarnessAgent<
   /**
    * Supported sandbox settings. `workDir` is normalized and relative to the
    * sandbox's default working directory; when omitted, each session uses its
-   * own `<harnessId>-<sessionId>` directory.
+   * own `<harnessId>-<sessionId>` directory. `trustPolicy` is normalized with
+   * all flags defaulting to `false`.
    */
-  private readonly sandboxConfig: Pick<HarnessAgentSandboxConfig, 'workDir'>;
+  private readonly sandboxConfig: Pick<HarnessAgentSandboxConfig, 'workDir'> & {
+    readonly trustPolicy: HarnessV2TrustPolicy;
+  };
 
   /**
    * Creates the agent from its settings.
@@ -449,17 +453,21 @@ export class HarnessAgent<
 
     const sandboxConfig = settings.sandboxConfig ?? {};
     const unsupportedSandboxSetting = Reflect.ownKeys(sandboxConfig).find(
-      key => key !== 'workDir',
+      key => key !== 'workDir' && key !== 'trustPolicy',
     );
     if (unsupportedSandboxSetting !== undefined) {
       throw new Error(
         `HarnessAgent: setting \`sandboxConfig.${String(unsupportedSandboxSetting)}\` is not supported.`,
       );
     }
-    this.sandboxConfig =
-      sandboxConfig.workDir == null
-        ? {}
-        : { workDir: normalizeWorkDir({ workDir: sandboxConfig.workDir }) };
+    this.sandboxConfig = {
+      ...(sandboxConfig.workDir != null && {
+        workDir: normalizeWorkDir({ workDir: sandboxConfig.workDir }),
+      }),
+      trustPolicy: normalizeTrustPolicy({
+        trustPolicy: sandboxConfig.trustPolicy,
+      }),
+    };
 
     const { id } = settings;
     if (id != null && !AGENT_ID_PATTERN.test(id)) {
@@ -1588,6 +1596,7 @@ export class HarnessAgent<
         userTools: this.userTools,
         toolApproval: this.toolApproval,
         workDir: this.sandboxConfig.workDir,
+        trustPolicy: this.sandboxConfig.trustPolicy,
       });
       if (pass.outcome === 'ran') ran = true;
       if (pass.yielded || pass.outcome === 'skipped') {
@@ -1787,6 +1796,11 @@ async function runDrivePass(options: {
    * Normalized `sandboxConfig.workDir`, if configured.
    */
   workDir?: string;
+
+  /**
+   * Normalized `sandboxConfig.trustPolicy`.
+   */
+  trustPolicy: HarnessV2TrustPolicy;
 }): Promise<{
   outcome: SessionDriveOutcome;
   yielded: boolean;
@@ -1989,6 +2003,7 @@ async function runDrivePass(options: {
         ]);
         return { session: scopedSession, workDir: sessionWorkDir };
       },
+      trustPolicy: options.trustPolicy,
       stopAbortSignal,
       yieldAbortSignal,
     });
@@ -2469,6 +2484,61 @@ function normalizeWorkDir(options: {
     );
   }
   return normalized;
+}
+
+/**
+ * Validates and normalizes `sandboxConfig.trustPolicy`, defaulting every flag
+ * to `false`.
+ */
+function normalizeTrustPolicy(options: {
+  /**
+   * User-supplied trust policy, if configured.
+   */
+  trustPolicy?: HarnessAgentSandboxConfig['trustPolicy'];
+}): HarnessV2TrustPolicy {
+  const { trustPolicy } = options;
+  if (trustPolicy === undefined) {
+    return {
+      workDirAgentInstructions: false,
+      workDirAgentSkills: false,
+      workDirHarnessSettings: false,
+    };
+  }
+  if (
+    trustPolicy == null ||
+    typeof trustPolicy !== 'object' ||
+    Array.isArray(trustPolicy)
+  ) {
+    throw new Error(
+      'HarnessAgent: `sandboxConfig.trustPolicy` must be an object.',
+    );
+  }
+  const unsupportedKey = Reflect.ownKeys(trustPolicy).find(
+    key =>
+      key !== 'workDirAgentInstructions' &&
+      key !== 'workDirAgentSkills' &&
+      key !== 'workDirHarnessSettings',
+  );
+  if (unsupportedKey !== undefined) {
+    throw new Error(
+      `HarnessAgent: setting \`sandboxConfig.trustPolicy.${String(unsupportedKey)}\` is not supported.`,
+    );
+  }
+  const validateFlag = (name: keyof HarnessV2TrustPolicy): boolean => {
+    const value = trustPolicy[name];
+    if (value === undefined) return false;
+    if (typeof value !== 'boolean') {
+      throw new Error(
+        `HarnessAgent: \`sandboxConfig.trustPolicy.${name}\` must be a boolean.`,
+      );
+    }
+    return value;
+  };
+  return {
+    workDirAgentInstructions: validateFlag('workDirAgentInstructions'),
+    workDirAgentSkills: validateFlag('workDirAgentSkills'),
+    workDirHarnessSettings: validateFlag('workDirHarnessSettings'),
+  };
 }
 
 /**
