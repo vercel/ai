@@ -1185,7 +1185,7 @@ export class HarnessAgent<
       activeUserTools as Record<string, unknown>,
     )) {
       const t = tool as {
-        description?: string;
+        description?: ToolSet[string]['description'];
         inputSchema?: unknown;
       };
       let inputSchema: HarnessAgentToolSpec['inputSchema'];
@@ -1198,7 +1198,12 @@ export class HarnessAgent<
           // tools without a usable schema are still forwarded by name
         }
       }
-      specs.push({ name, description: t.description, inputSchema });
+      specs.push({
+        name,
+        description:
+          typeof t.description === 'string' ? t.description : undefined,
+        inputSchema,
+      });
     }
     return specs;
   }
