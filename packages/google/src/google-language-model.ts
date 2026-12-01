@@ -101,6 +101,8 @@ export type GoogleLanguageModelConfig = {
   downloadToolResultFiles?: {
     maxBytes: number;
     supportsGoogleCloudStorageUrls?: boolean;
+    /** Transport for untrusted file URLs, without provider authentication. */
+    fetch?: FetchFunction;
   };
 };
 
@@ -286,29 +288,26 @@ export class GoogleLanguageModel implements LanguageModelV4 {
     }
 
     const entry = getGoogleLanguageModelEntry(modelId);
-    const isGemmaModel =
+    const { tools: toolCapabilities, sampling } = entry.capabilities.language;
+    const systemInstructionAsUserMessage =
       entry.requestConfig.language.systemInstruction === 'user';
-    const isGemini25DeveloperApiModel =
-      !isVertexProvider &&
-      entry.capabilities.language.sampling.penalties !== true;
+    const supportsPenalties = isVertexProvider || sampling.penalties === true;
 
-    if (isGemini25DeveloperApiModel && frequencyPenalty != null) {
+    if (!supportsPenalties && frequencyPenalty != null) {
       warnings.push({
         type: 'unsupported',
         feature: 'frequencyPenalty',
       });
     }
-    if (isGemini25DeveloperApiModel && presencePenalty != null) {
+    if (!supportsPenalties && presencePenalty != null) {
       warnings.push({
         type: 'unsupported',
         feature: 'presencePenalty',
       });
     }
 
-    const usesGemini3Features =
-      entry.capabilities.language.tools.functionResponseParts;
     const supportedFunctionResponseUrls =
-      usesGemini3Features &&
+      toolCapabilities.functionResponseParts &&
       config.downloadToolResultFiles?.supportsGoogleCloudStorageUrls
         ? googleCloudStorageFunctionResponseUrls
         : undefined;
@@ -317,6 +316,7 @@ export class GoogleLanguageModel implements LanguageModelV4 {
       ? await downloadToolResultFiles(prompt, {
           abortSignal,
           maxBytes: config.downloadToolResultFiles.maxBytes,
+          fetch: config.downloadToolResultFiles.fetch,
           supportedUrls: supportedFunctionResponseUrls,
         })
       : prompt;
@@ -324,11 +324,11 @@ export class GoogleLanguageModel implements LanguageModelV4 {
     const { contents, systemInstruction } = convertToGoogleMessages(
       promptWithDownloadedToolResultFiles,
       {
-        isGemmaModel,
-        isGemini3Model: usesGemini3Features,
+        systemInstructionAsUserMessage,
+        requiresThoughtSignatures: toolCapabilities.thoughtSignatures,
         onWarning: warning => warnings.push(warning),
         providerOptionsNames,
-        supportsFunctionResponseParts: usesGemini3Features,
+        supportsFunctionResponseParts: toolCapabilities.functionResponseParts,
         includeFunctionCallIds: !isVertexProvider,
         supportedFunctionResponseUrls,
       },
@@ -402,12 +402,8 @@ export class GoogleLanguageModel implements LanguageModelV4 {
           temperature,
           topK,
           topP,
-          frequencyPenalty: isGemini25DeveloperApiModel
-            ? undefined
-            : frequencyPenalty,
-          presencePenalty: isGemini25DeveloperApiModel
-            ? undefined
-            : presencePenalty,
+          frequencyPenalty: supportsPenalties ? frequencyPenalty : undefined,
+          presencePenalty: supportsPenalties ? presencePenalty : undefined,
           stopSequences,
           seed,
 
@@ -436,7 +432,9 @@ export class GoogleLanguageModel implements LanguageModelV4 {
           ...(imageConfig && { imageConfig }),
         },
         contents,
-        systemInstruction: isGemmaModel ? undefined : systemInstruction,
+        systemInstruction: systemInstructionAsUserMessage
+          ? undefined
+          : systemInstruction,
         safetySettings,
         tools: googleTools,
         toolConfig,
@@ -959,7 +957,7 @@ export class GoogleLanguageModel implements LanguageModelV4 {
     let blockCounter = 0;
 
     // Track emitted sources to prevent duplicates
-    const emittedSourceUrls = new Set<string>();
+    const emittedSourceKeys = new Set<string>();
     // Associates code execution results with their preceding call.
     let lastCodeExecutionToolCallId: string | undefined;
     // Associates a server-side tool response with its preceding call (tool combination).
@@ -1140,16 +1138,11 @@ export class GoogleLanguageModel implements LanguageModelV4 {
             const sources = extractSources({
               groundingMetadata: candidate.groundingMetadata,
               generateId,
+              emittedSourceKeys,
             });
             if (sources != null) {
               for (const source of sources) {
-                if (
-                  source.sourceType === 'url' &&
-                  !emittedSourceUrls.has(source.url)
-                ) {
-                  emittedSourceUrls.add(source.url);
-                  controller.enqueue(source);
-                }
+                controller.enqueue(source);
               }
             }
 
@@ -1653,13 +1646,13 @@ function resolveThinkingConfig({
     getGoogleLanguageModelEntry(modelId).requestConfig.language
       .thinkingFormat === 'level'
   ) {
-    return resolveGemini3ThinkingConfig({ reasoning, modelId, warnings });
+    return resolveThinkingLevelConfig({ reasoning, modelId, warnings });
   }
 
-  return resolveGemini25ThinkingConfig({ reasoning, modelId, warnings });
+  return resolveThinkingBudgetConfig({ reasoning, modelId, warnings });
 }
 
-function resolveGemini3ThinkingConfig({
+function resolveThinkingLevelConfig({
   reasoning,
   modelId,
   warnings,
@@ -1671,22 +1664,19 @@ function resolveGemini3ThinkingConfig({
   modelId: string;
   warnings: SharedV4Warning[];
 }): Pick<GoogleThinkingConfig, 'thinkingLevel'> | undefined {
-  const minimumThinkingLevel =
+  const thinkingLevels =
     getGoogleLanguageModelEntry(modelId).capabilities.language.reasoning
-      .efforts?.[0];
+      .efforts;
 
   // It's not possible to fully disable thinking with Gemini 3, so reasoning
   // 'none' maps to the lowest supported thinking level.
-  const thinkingLevel = mapReasoningToProviderEffort({
+  const thinkingLevel = mapReasoningToProviderEffort<
+    NonNullable<GoogleThinkingConfig['thinkingLevel']>
+  >({
     reasoning,
-    effortMap: {
-      ...(minimumThinkingLevel === 'minimal' && {
-        minimal: 'minimal' as const,
-      }),
-      low: 'low',
-      medium: 'medium',
-      high: 'high',
-    },
+    effortMap: Object.fromEntries(
+      (thinkingLevels ?? []).map(level => [level, level]),
+    ),
     warnings,
   });
 
@@ -1697,7 +1687,7 @@ function resolveGemini3ThinkingConfig({
   return { thinkingLevel };
 }
 
-function resolveGemini25ThinkingConfig({
+function resolveThinkingBudgetConfig({
   reasoning,
   modelId,
   warnings,
@@ -1729,9 +1719,11 @@ function resolveGemini25ThinkingConfig({
 function extractSources({
   groundingMetadata,
   generateId,
+  emittedSourceKeys,
 }: {
   groundingMetadata: GroundingMetadataSchema | undefined | null;
   generateId: () => string;
+  emittedSourceKeys?: Set<string>;
 }): undefined | LanguageModelV4Source[] {
   if (!groundingMetadata?.groundingChunks) {
     return undefined;
@@ -1739,27 +1731,42 @@ function extractSources({
 
   const sources: LanguageModelV4Source[] = [];
 
+  const addSource = (source: LanguageModelV4Source, key: string) => {
+    if (emittedSourceKeys?.has(key)) {
+      return;
+    }
+
+    emittedSourceKeys?.add(key);
+    sources.push(source);
+  };
+
   for (const chunk of groundingMetadata.groundingChunks) {
     if (chunk.web != null) {
       // Handle web chunks as URL sources
-      sources.push({
-        type: 'source',
-        sourceType: 'url',
-        id: generateId(),
-        url: chunk.web.uri,
-        title: chunk.web.title ?? undefined,
-      });
+      addSource(
+        {
+          type: 'source',
+          sourceType: 'url',
+          id: generateId(),
+          url: chunk.web.uri,
+          title: chunk.web.title ?? undefined,
+        },
+        JSON.stringify(['url', chunk.web.uri]),
+      );
     } else if (chunk.image != null) {
       // Handle image chunks as image sources
-      sources.push({
-        type: 'source',
-        sourceType: 'url',
-        id: generateId(),
-        // Google requires attribution to the source URI, not the actual image URI.
-        // TODO: add another type in v7 to allow both the image and source URL to be included separately
-        url: chunk.image.sourceUri,
-        title: chunk.image.title ?? undefined,
-      });
+      addSource(
+        {
+          type: 'source',
+          sourceType: 'url',
+          id: generateId(),
+          // Google requires attribution to the source URI, not the actual image URI.
+          // TODO: add another type in v7 to allow both the image and source URL to be included separately
+          url: chunk.image.sourceUri,
+          title: chunk.image.title ?? undefined,
+        },
+        JSON.stringify(['url', chunk.image.sourceUri]),
+      );
     } else if (chunk.retrievedContext != null) {
       // Handle retrievedContext chunks from RAG operations
       const uri = chunk.retrievedContext.uri;
@@ -1767,13 +1774,16 @@ function extractSources({
 
       if (uri && (uri.startsWith('http://') || uri.startsWith('https://'))) {
         // Old format: Google Search with HTTP/HTTPS URL
-        sources.push({
-          type: 'source',
-          sourceType: 'url',
-          id: generateId(),
-          url: uri,
-          title: chunk.retrievedContext.title ?? undefined,
-        });
+        addSource(
+          {
+            type: 'source',
+            sourceType: 'url',
+            id: generateId(),
+            url: uri,
+            title: chunk.retrievedContext.title ?? undefined,
+          },
+          JSON.stringify(['url', uri]),
+        );
       } else if (uri) {
         // Old format: Document with file path (gs://, etc.)
         const title = chunk.retrievedContext.title ?? 'Unknown Document';
@@ -1800,35 +1810,44 @@ function extractSources({
           filename = uri.split('/').pop();
         }
 
-        sources.push({
-          type: 'source',
-          sourceType: 'document',
-          id: generateId(),
-          mediaType,
-          title,
-          filename,
-        });
+        addSource(
+          {
+            type: 'source',
+            sourceType: 'document',
+            id: generateId(),
+            mediaType,
+            title,
+            filename,
+          },
+          JSON.stringify(['document', uri]),
+        );
       } else if (fileSearchStore) {
         // New format: File Search with fileSearchStore (no uri)
         const title = chunk.retrievedContext.title ?? 'Unknown Document';
-        sources.push({
-          type: 'source',
-          sourceType: 'document',
-          id: generateId(),
-          mediaType: 'application/octet-stream',
-          title,
-          filename: fileSearchStore.split('/').pop(),
-        });
+        addSource(
+          {
+            type: 'source',
+            sourceType: 'document',
+            id: generateId(),
+            mediaType: 'application/octet-stream',
+            title,
+            filename: fileSearchStore.split('/').pop(),
+          },
+          JSON.stringify(['file-search', fileSearchStore, title]),
+        );
       }
     } else if (chunk.maps != null) {
       if (chunk.maps.uri) {
-        sources.push({
-          type: 'source',
-          sourceType: 'url',
-          id: generateId(),
-          url: chunk.maps.uri,
-          title: chunk.maps.title ?? undefined,
-        });
+        addSource(
+          {
+            type: 'source',
+            sourceType: 'url',
+            id: generateId(),
+            url: chunk.maps.uri,
+            title: chunk.maps.title ?? undefined,
+          },
+          JSON.stringify(['url', chunk.maps.uri]),
+        );
       }
     }
   }
@@ -2064,6 +2083,7 @@ export const responseSchema = lazySchema(() =>
       promptFeedback: z
         .object({
           blockReason: z.string().nullish(),
+          blockReasonMessage: z.string().nullish(),
           safetyRatings: z.array(getSafetyRatingSchema()).nullish(),
         })
         .nullish(),
@@ -2119,6 +2139,7 @@ const chunkSchema = lazySchema(() =>
       promptFeedback: z
         .object({
           blockReason: z.string().nullish(),
+          blockReasonMessage: z.string().nullish(),
           safetyRatings: z.array(getSafetyRatingSchema()).nullish(),
         })
         .nullish(),

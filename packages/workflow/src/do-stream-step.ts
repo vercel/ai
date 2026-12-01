@@ -2,7 +2,6 @@ import type {
   LanguageModelV4Prompt,
   SharedV4ProviderMetadata,
 } from '@ai-sdk/provider';
-import { isAbortError } from '@ai-sdk/provider-utils';
 import {
   experimental_streamLanguageModelCall as streamModelCall,
   gateway,
@@ -10,8 +9,13 @@ import {
   type LanguageModel,
   type ToolSet,
 } from 'ai';
-import { isOutputChunk, prepareRetries } from 'ai/internal';
+import { isOutputChunk, logWarnings, prepareRetries } from 'ai/internal';
+import { createIdGenerator } from '@ai-sdk/provider-utils';
 import { languageModelPromptToModelMessages } from './language-model-prompt-to-model-messages.js';
+import {
+  createModelCallTimeouts,
+  readUntilAborted,
+} from './model-call-timeouts.js';
 import {
   resolveSerializableTools,
   type SerializableToolDef,
@@ -21,6 +25,10 @@ import {
   type LanguageModelCallTelemetry,
 } from './model-call-telemetry.js';
 
+import {
+  asFatalModelStepError,
+  MODEL_STEP_MAX_RETRIES,
+} from './model-step-retries.js';
 import type {
   ModelCallFinish as StreamFinish,
   ModelCallOptions as DoStreamStepOptions,
@@ -56,24 +64,41 @@ export async function doStreamStep(
 ): Promise<DoStreamStepResult> {
   'use step';
 
-  return runModelCallWithTelemetry({
-    telemetry: options?.telemetry,
-    serializedTools,
-    execute: languageModelCallTelemetry =>
-      streamModelStep(
-        conversationPrompt,
-        modelInit,
-        writable,
-        serializedTools,
-        options,
-        languageModelCallTelemetry,
-      ),
-  });
+  try {
+    return await runModelCallWithTelemetry({
+      telemetry: options?.telemetry,
+      serializedTools,
+      execute: languageModelCallTelemetry =>
+        streamModelStep(
+          conversationPrompt,
+          modelInit,
+          writable,
+          serializedTools,
+          options,
+          languageModelCallTelemetry,
+        ),
+    });
+  } catch (error) {
+    // Model-call retries are handled below. A fatal failure keeps the
+    // workflow runtime from adding another retry layer around the step.
+    throw asFatalModelStepError(error);
+  }
 }
 
-// Model-call retries are handled below so the workflow runtime must not add
-// another retry layer around the durable step.
-doStreamStep.maxRetries = 0;
+doStreamStep.maxRetries = MODEL_STEP_MAX_RETRIES;
+
+// Short: the id is repeated on every part of a response, and it only has to
+// tell apart the executions of one model call.
+const generateAttemptId = createIdGenerator({ size: 8 });
+
+/** Where one execution of a model step writes its stream parts. */
+interface ModelStepOutput {
+  writer: WritableStreamDefaultWriter<ModelCallStreamPart<ToolSet>>;
+  /** Identifies this execution on every part it writes. */
+  attemptId: string;
+  /** Settles when the part that announces this execution was written. */
+  announced: Promise<void>;
+}
 
 async function streamModelStep(
   conversationPrompt: LanguageModelV4Prompt,
@@ -83,6 +108,63 @@ async function streamModelStep(
   options: DoStreamStepOptions | undefined,
   languageModelCallTelemetry: LanguageModelCallTelemetry | undefined,
 ): Promise<DoStreamStepResult> {
+  if (writable == null) {
+    return streamModelCallToOutput(
+      conversationPrompt,
+      modelInit,
+      undefined,
+      serializedTools,
+      options,
+      languageModelCallTelemetry,
+    );
+  }
+
+  // A model step can run more than once: the workflow runtime runs it again
+  // when an execution did not report its outcome, and an execution that the
+  // runtime has given up on can still be writing. Every part carries the id of
+  // the execution that wrote it, so a reader can keep one execution's parts.
+  const attemptId = generateAttemptId();
+  // Acquire the writer once to avoid per-chunk lock overhead.
+  const writer = writable.getWriter();
+  // Before the model is called, so that these writes overlap the provider
+  // request: first the parts the workflow held back for this step, then the
+  // part that announces this execution. It invalidates parts left by an
+  // earlier execution. Later writes are queued behind these; they are awaited
+  // before the first of them.
+  const announced = Promise.all([
+    ...(options?.streamPrelude ?? []).map(part => writer.write(part)),
+    writer.write({ type: 'reset-step', attemptId }),
+  ]).then(() => {});
+  announced.catch(() => {});
+
+  try {
+    const result = await streamModelCallToOutput(
+      conversationPrompt,
+      modelInit,
+      { writer, attemptId, announced },
+      serializedTools,
+      options,
+      languageModelCallTelemetry,
+    );
+    // A call that ends before it streams anything still has to deliver the
+    // parts that the workflow handed to it.
+    await announced;
+    return result;
+  } finally {
+    writer.releaseLock();
+  }
+}
+
+async function streamModelCallToOutput(
+  conversationPrompt: LanguageModelV4Prompt,
+  modelInit: LanguageModel,
+  output: ModelStepOutput | undefined,
+  serializedTools: Record<string, SerializableToolDef> | undefined,
+  options: DoStreamStepOptions | undefined,
+  languageModelCallTelemetry: LanguageModelCallTelemetry | undefined,
+): Promise<DoStreamStepResult> {
+  const writer = output?.writer;
+  const attemptId = output?.attemptId;
   const timeout =
     options?.timeoutAt == null ? undefined : options.timeoutAt - Date.now();
 
@@ -93,12 +175,21 @@ async function streamModelStep(
     return { aborted: true };
   }
 
-  const abortSignal =
+  const callAbortSignal =
     timeout == null
       ? options?.abortSignal
       : options?.abortSignal == null
         ? AbortSignal.timeout(timeout)
         : AbortSignal.any([options.abortSignal, AbortSignal.timeout(timeout)]);
+
+  // The step, first-chunk, and chunk timeouts apply to this model call only.
+  const timeouts = createModelCallTimeouts({
+    abortSignal: callAbortSignal,
+    stepTimeoutMs: options?.stepTimeoutMs,
+    firstChunkTimeoutMs: options?.firstChunkTimeoutMs,
+    chunkTimeoutMs: options?.chunkTimeoutMs,
+  });
+  const abortSignal = timeouts.abortSignal;
 
   // Resolve model inside step (must happen here for serialization boundary)
   const model =
@@ -127,7 +218,7 @@ async function streamModelStep(
   // streamModelCall derives the model responseFormat from its output spec.
   // WorkflowAgent parses output outside the model-call helper, so this minimal
   // output spec only carries the responseFormat across the step boundary.
-  const output =
+  const outputSpec =
     options?.responseFormat == null
       ? undefined
       : {
@@ -153,6 +244,8 @@ async function streamModelStep(
     maxRetries: options?.maxRetries,
     abortSignal,
   });
+  // The step timeout covers dispatch, SDK retries, and stream consumption.
+  timeouts.startStepTimeout();
   const modelStream = await (async () => {
     try {
       const { stream } = await retry(() =>
@@ -165,12 +258,13 @@ async function streamModelStep(
           allowSystemInMessages: true,
           tools,
           toolChoice: options?.toolChoice,
+          toolOrder: options?.toolOrder,
           includeRawChunks: options?.includeRawChunks,
           providerOptions: options?.providerOptions,
           abortSignal,
           headers: options?.headers,
           reasoning: options?.reasoning,
-          output,
+          output: outputSpec,
           maxOutputTokens: options?.maxOutputTokens,
           temperature: options?.temperature,
           topP: options?.topP,
@@ -187,7 +281,11 @@ async function streamModelStep(
 
       return stream;
     } catch (error) {
-      if (abortSignal?.aborted && isAbortError(error)) {
+      timeouts.clear();
+
+      // An abort reason is an ordinary error, so the aborted signal decides
+      // whether the failure is an abort.
+      if (abortSignal?.aborted) {
         return undefined;
       }
 
@@ -225,18 +323,19 @@ async function streamModelStep(
   let hasReceivedOutputChunk = false;
   const ongoingToolCallToolNames = new Map<string, string>();
 
-  // Acquire writer once before the loop to avoid per-chunk lock overhead
-  const writer = writable?.getWriter();
+  // The provider response stream has started. Like in streamText, the wait
+  // for its first output chunk starts here.
+  timeouts.startFirstChunkTimeout();
 
   try {
-    // A workflow step can be retried after already writing partial output.
-    // Reset the current UI step before every attempt so a retry invalidates
-    // chunks left behind by an earlier execution.
-    await writer?.write({ type: 'reset-step' });
+    await output?.announced;
 
-    for await (const part of modelStream) {
+    for await (const part of readUntilAborted(modelStream, abortSignal)) {
+      // Only model output counts for the first-chunk and chunk timeouts.
+      // Metadata, start and end markers, and empty deltas do not.
       if (isOutputChunk(part)) {
         hasReceivedOutputChunk = true;
+        timeouts.onOutputChunk();
       }
 
       switch (part.type) {
@@ -344,10 +443,10 @@ async function streamModelStep(
             toolCallPart.toolCallId,
           );
           ongoingToolCallToolNames.delete(toolCallPart.toolCallId);
-          if (
-            lifecycleToolName != null &&
-            serializedTools?.[lifecycleToolName]?.hasOnInputAvailable
-          ) {
+          // A provider can send the tool call without streaming the input
+          // first, so the tool name does not always come from a start event.
+          const availableToolName = lifecycleToolName ?? toolCallPart.toolName;
+          if (serializedTools?.[availableToolName]?.hasOnInputAvailable) {
             toolInputLifecycleEvents.push([
               'available',
               toolCallPart.toolCallId,
@@ -406,6 +505,7 @@ async function streamModelStep(
           break;
         }
         case 'model-call-end':
+          timeouts.clearOutputTimeouts();
           finish = {
             finishReason: part.finishReason,
             rawFinishReason: part.rawFinishReason,
@@ -432,6 +532,7 @@ async function streamModelStep(
             approvalId: part.approvalId,
             toolCallId: part.toolCall.toolCallId,
             ...(part.signature != null ? { signature: part.signature } : {}),
+            attemptId,
           });
         } else if (
           // The original schema must validate and normalize these calls outside
@@ -448,7 +549,7 @@ async function streamModelStep(
             serializedTools?.[part.toolName]?.hasOwnValidator
           )
         ) {
-          await writer.write(part);
+          await writer.write({ ...part, attemptId });
         }
       }
 
@@ -462,13 +563,13 @@ async function streamModelStep(
       }
     }
   } catch (error) {
-    if (abortSignal?.aborted && isAbortError(error)) {
+    if (abortSignal?.aborted) {
       return { aborted: true };
     }
 
     throw error;
   } finally {
-    writer?.releaseLock();
+    timeouts.clear();
   }
 
   if (
@@ -486,7 +587,14 @@ async function streamModelStep(
     hasTerminalError = true;
   }
 
+  logWarnings({
+    warnings: (warnings ?? []) as Parameters<typeof logWarnings>[0]['warnings'],
+    provider: model.provider,
+    model: model.modelId,
+  });
+
   return {
+    ...(attemptId != null ? { attemptId } : {}),
     toolCalls,
     finish,
     raw: {
@@ -496,6 +604,7 @@ async function streamModelStep(
       performance,
       warnings,
     },
+    model: { provider: model.provider, modelId: model.modelId },
     providerExecutedToolResults,
     toolInputLifecycleEvents,
     repairedToolCallIds: [...repairedToolCallIds],

@@ -1,12 +1,11 @@
 import { HarnessCapabilityUnsupportedError } from '../errors/harness-capability-unsupported-error';
-import {
-  harnessStateDirectoryPath,
-  type HarnessV1,
-  type HarnessV1Bootstrap,
-  type HarnessV1BuiltinToolFiltering,
-  type HarnessV1JSONSchema,
-  type HarnessV1NetworkSandboxSession,
-  type HarnessV1ResponseFormat,
+import type {
+  HarnessV1,
+  HarnessV1Bootstrap,
+  HarnessV1BuiltinToolFiltering,
+  HarnessV1JSONSchema,
+  HarnessV1NetworkSandboxSession,
+  HarnessV1ResponseFormat,
 } from '../v1';
 import {
   asArray,
@@ -79,6 +78,7 @@ import { resolveHarnessAgentToolFiltering } from './internal/tool-filtering';
 import { resolveSandboxDefaultWorkingDirectory } from '../utils/resolve-sandbox-default-working-directory';
 import { resolveSandboxHomeDir } from '../utils/sandbox-home-dir';
 import { getRestrictedSandboxSession } from '../utils/get-restricted-sandbox-session';
+import { harnessStateDirectoryPath } from '../utils/harness-state-directory-path';
 import type { HarnessAgentLifecycleCallbacks } from './internal/turn-telemetry';
 import { createHarnessSandboxTemplate } from './create-harness-sandbox-template';
 
