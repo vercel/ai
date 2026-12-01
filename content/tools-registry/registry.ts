@@ -1032,4 +1032,34 @@ console.log(text);`,
     websiteUrl: 'https://upstash.com',
     npmUrl: 'https://www.npmjs.com/package/@upstash/agentkit-ai-sdk',
   },
+  {
+    slug: 'serpbit',
+    name: 'Serpbit',
+    description:
+      "Google search tools for AI agents: web search with the AI Overview and the text of the top pages, Google's AI Mode answers with their sources, News, Shopping with every store's offer for a product, Images, Videos, Maps and Autocomplete. Answers come as compact Markdown, or JSON on request, from Google's own results pages.",
+    packageName: '@serpbit/ai-sdk',
+    tags: ['search', 'web', 'news', 'shopping', 'maps'],
+    apiKeyEnvName: 'SERPBIT_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @serpbit/ai-sdk',
+      npm: 'npm install @serpbit/ai-sdk',
+      yarn: 'yarn add @serpbit/ai-sdk',
+      bun: 'bun add @serpbit/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { serpbitTools } from '@serpbit/ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt: 'Which espresso grinders do reviewers rate best this year? Cite the pages.',
+  tools: serpbitTools({ tools: ['google_search', 'google_ai_mode'] }),
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://serpbit.com/docs/#ai-sdk',
+    apiKeyUrl: 'https://app.serpbit.com/keys',
+    websiteUrl: 'https://serpbit.com',
+    npmUrl: 'https://www.npmjs.com/package/@serpbit/ai-sdk',
+  },
 ];
