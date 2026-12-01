@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import {
   getDriveProcess,
   isDriveProcessGone,
+  parseLinuxProcStat,
   trackRunningDrive,
   type HarnessAgentDriveProcess,
 } from './drive-process';
@@ -74,5 +75,52 @@ describe.skipIf(self == null)('isDriveProcessGone', () => {
         },
       }),
     ).toBe(false);
+  });
+});
+
+describe('parseLinuxProcStat', () => {
+  const procStat = [
+    'cpu  100 0 50 1000 0 0 0 0 0 0',
+    'btime 1700000000',
+    'processes 42',
+  ].join('\n');
+
+  test('parses process state and start time even when comm contains spaces and parentheses', () => {
+    const pidStat =
+      '1234 (node (worker) 1) S 1 1234 1234 0 -1 4194304 0 0 0 0 0 0 0 0 20 0 1 0 12345 0';
+
+    expect(parseLinuxProcStat({ pidStat, procStat })).toEqual({
+      state: 'S',
+      startedAt: (1_700_000_000 + 123.45) * 1000,
+    });
+  });
+
+  test('parses zombie state', () => {
+    const pidStat =
+      '1234 (node) Z 1 1234 1234 0 -1 4194304 0 0 0 0 0 0 0 0 20 0 1 0 500 0';
+
+    expect(parseLinuxProcStat({ pidStat, procStat })).toEqual({
+      state: 'Z',
+      startedAt: (1_700_000_000 + 5) * 1000,
+    });
+  });
+
+  test('returns undefined when stat input is malformed or missing btime', () => {
+    expect(
+      parseLinuxProcStat({ pidStat: 'malformed', procStat }),
+    ).toBeUndefined();
+    expect(
+      parseLinuxProcStat({
+        pidStat: '1234 (node) S 1 2 3',
+        procStat,
+      }),
+    ).toBeUndefined();
+    expect(
+      parseLinuxProcStat({
+        pidStat:
+          '1234 (node) S 1 1234 1234 0 -1 4194304 0 0 0 0 0 0 0 0 20 0 1 0 500 0',
+        procStat: 'cpu 0 0 0 0',
+      }),
+    ).toBeUndefined();
   });
 });
