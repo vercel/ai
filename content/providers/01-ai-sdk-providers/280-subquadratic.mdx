@@ -64,9 +64,9 @@ const { text, usage } = await generateText({
 });
 ```
 
-SubQ Savant is in early access and is enabled per organization. It accepts text,
-image, and PDF input, and supports streaming, tool calls, and JSON schema
-structured outputs.
+SubQ Savant is in early access and is enabled per organization. It accepts text
+and image input, and supports streaming, tool calls, and JSON schema structured
+outputs.
 
 ### Reasoning
 
@@ -110,6 +110,8 @@ The provider adapts these settings to what SubQ accepts:
   verify that a tool call was made.
 - **Images**: SubQ does not accept image URLs, so the AI SDK downloads them and
   sends their data inline.
+- **Files**: Only image file parts are supported. Other file types, including
+  PDFs, throw an `UnsupportedFunctionalityError` before the request is sent.
 
 SubQ does not support tool calls together with structured output. When a
 request sets a response format, such as `experimental_output: Output.object()`,
