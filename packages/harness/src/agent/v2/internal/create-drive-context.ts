@@ -17,7 +17,6 @@ import type {
   HarnessV2LogTurn,
 } from '../../../v2/harness-v2-log';
 import type { HarnessV2NetworkSandboxSession } from '../../../v2/harness-v2-network-sandbox-session';
-import type { HarnessAgentSession } from '../harness-agent-session';
 import type { HarnessAgentEffectFunction } from './create-effect-function';
 import type {
   HarnessAgentExecuteBuiltinToolFunction,
@@ -224,11 +223,6 @@ function adaptHarnessV2Log(options: {
  */
 export function createDriveContext(options: {
   /**
-   * Session being driven.
-   */
-  session: HarnessAgentSession;
-
-  /**
    * Engine log of the session.
    */
   log: HarnessAgentLog;
@@ -272,15 +266,10 @@ export function createDriveContext(options: {
   gateBuiltinTool: HarnessAgentGateBuiltinToolFunction;
 
   /**
-   * Identifier of the harness adapter, part of the default work directory.
+   * Per-drive sandbox resolver that returns the session's scoped sandbox
+   * session and working directory.
    */
-  harnessId: string;
-
-  /**
-   * Normalized `sandboxConfig.workDir`, relative to the sandbox's default
-   * working directory, if configured.
-   */
-  workDir?: string;
+  sandbox: HarnessV2DriveContext['sandbox'];
 
   /**
    * Aborts when the drive must stop at once.
@@ -293,7 +282,6 @@ export function createDriveContext(options: {
   yieldAbortSignal: AbortSignal;
 }): HarnessV2DriveContext {
   const {
-    session,
     log,
     effect,
     writer,
@@ -303,30 +291,10 @@ export function createDriveContext(options: {
     executeBuiltinTool,
     executeMcpTool,
     gateBuiltinTool,
-    harnessId,
-    workDir,
+    sandbox,
     stopAbortSignal,
     yieldAbortSignal,
   } = options;
-
-  let sandbox: ReturnType<HarnessV2DriveContext['sandbox']> | undefined;
-
-  /**
-   * Resolves the session's sandbox session and its work directory.
-   */
-  async function resolveSandbox(): ReturnType<
-    HarnessV2DriveContext['sandbox']
-  > {
-    const sandboxSession = await session.getSandboxSession();
-    const sessionWorkDir = await resolveSessionWorkDir({
-      sandboxSession,
-      harnessId,
-      sessionId: session.sessionId,
-      workDir,
-      abortSignal: stopAbortSignal,
-    });
-    return { session: sandboxSession, workDir: sessionWorkDir };
-  }
 
   return {
     log: adaptHarnessV2Log({ log, abortSignal: stopAbortSignal }),
@@ -335,16 +303,7 @@ export function createDriveContext(options: {
     executeBuiltinTool,
     executeMcpTool,
     gateBuiltinTool,
-    sandbox() {
-      if (sandbox == null) {
-        const resolution = resolveSandbox();
-        sandbox = resolution;
-        resolution.catch(() => {
-          if (sandbox === resolution) sandbox = undefined;
-        });
-      }
-      return sandbox;
-    },
+    sandbox,
     finishStep,
     finishTurn,
     unsafeEmit: part => writer.unsafeEmit(part),
@@ -365,7 +324,7 @@ export function createDriveContext(options: {
  * The directory is created with `mkdir -p`, so resolving it again is safe.
  * Rejects if `pwd` or `mkdir` fails or `pwd` reports a relative path.
  */
-async function resolveSessionWorkDir(options: {
+export async function resolveSessionWorkDir(options: {
   /**
    * Sandbox session the work directory belongs to.
    */

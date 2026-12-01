@@ -12,7 +12,6 @@ export const agent = new HarnessAgent({
   harness: pi,
   world: getWorld(),
   getSandboxSession,
-  sandboxConfig: { workDir: '.' },
   tools: { badMarker: badMarkerTool, addNote: addNoteTool },
   skills: [stockPriceLookupSkill],
 });

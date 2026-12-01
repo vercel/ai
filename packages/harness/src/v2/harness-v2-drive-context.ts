@@ -10,7 +10,6 @@ import type {
   HarnessV2EffectOutput,
 } from './harness-v2-effect';
 import type { HarnessV2Log } from './harness-v2-log';
-import type { HarnessV2NetworkSandboxSession } from './harness-v2-network-sandbox-session';
 import type {
   HarnessV2FinishReason,
   HarnessV2Metadata,
@@ -437,13 +436,16 @@ export interface HarnessV2DriveContext {
   gateBuiltinTool: HarnessV2GateBuiltinToolFunction;
 
   /**
-   * Resolves the session's sandbox session and its working directory for this
-   * drive. Resolution happens lazily on the first call and once per drive:
-   * every call returns the same result. The working directory exists once
-   * this resolves.
+   * Resolves the session's sandbox session and its absolute working directory
+   * for this drive. The returned `session` always uses `workDir` as its
+   * default working directory: relative paths in file methods resolve against
+   * it, and `run` / `spawn` default `workingDirectory` to it, so adapters do
+   * not need to pass `workDir` to sandbox calls. Resolution happens lazily on
+   * the first call and once per drive: every call returns the same session and
+   * working directory, and the directory exists once this resolves.
    */
   sandbox(): Promise<{
-    session: SandboxSession | HarnessV2NetworkSandboxSession;
+    session: SandboxSession;
     workDir: string;
   }>;
 

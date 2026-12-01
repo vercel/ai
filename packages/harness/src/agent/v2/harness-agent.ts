@@ -27,9 +27,13 @@ import {
 } from './harness-agent-session';
 import { registerDurableHarnessAgent } from './durable-agent-registry';
 import { InMemoryWorld, isInMemoryWorld } from './in-memory-world';
-import { createDriveContext } from './internal/create-drive-context';
+import {
+  createDriveContext,
+  resolveSessionWorkDir,
+} from './internal/create-drive-context';
 import { createEffectFunction } from './internal/create-effect-function';
 import { createExecuteToolFunctions } from './internal/create-execute-tool-functions';
+import { createScopedSandboxSession } from './internal/create-scoped-sandbox-session';
 import {
   createFinishFunctions,
   type HarnessAgentFinishTurnFunction,
@@ -1905,6 +1909,50 @@ async function runDrivePass(options: {
       abortSignal: stopAbortSignal,
     });
     finishTurn = finishFunctions.finishTurn;
+    let sessionWorkDirPromise: Promise<string> | undefined;
+    const getWorkDir = (): Promise<string> => {
+      if (sessionWorkDirPromise == null) {
+        const resolution = (async () => {
+          const sandboxSession = await session.getSandboxSession();
+          return resolveSessionWorkDir({
+            sandboxSession,
+            harnessId: harness.harnessId,
+            sessionId: session.sessionId,
+            workDir,
+            abortSignal: stopAbortSignal,
+          });
+        })();
+        sessionWorkDirPromise = resolution;
+        resolution.catch(() => {
+          if (sessionWorkDirPromise === resolution) {
+            sessionWorkDirPromise = undefined;
+          }
+        });
+      }
+      return sessionWorkDirPromise;
+    };
+    let scopedSandboxSession: Promise<SandboxSession> | undefined;
+    const getSandboxSession = (): Promise<SandboxSession> => {
+      if (scopedSandboxSession == null) {
+        const resolution = (async () => {
+          const [sandboxSession, sessionWorkDir] = await Promise.all([
+            session.getSandboxSession(),
+            getWorkDir(),
+          ]);
+          return createScopedSandboxSession({
+            session: sandboxSession,
+            workDir: sessionWorkDir,
+          });
+        })();
+        scopedSandboxSession = resolution;
+        resolution.catch(() => {
+          if (scopedSandboxSession === resolution) {
+            scopedSandboxSession = undefined;
+          }
+        });
+      }
+      return scopedSandboxSession;
+    };
     const { executeHostTool, executeBuiltinTool, executeMcpTool } =
       createExecuteToolFunctions({
         log,
@@ -1914,7 +1962,7 @@ async function runDrivePass(options: {
         writer,
         toolApproval,
         stopAbortSignal,
-        getSandboxSession: () => session.getSandboxSession(),
+        getSandboxSession,
       });
     const gateBuiltinTool = createGateBuiltinToolFunction({
       log,
@@ -1925,7 +1973,6 @@ async function runDrivePass(options: {
     });
 
     const context = createDriveContext({
-      session,
       log,
       effect,
       writer,
@@ -1935,8 +1982,13 @@ async function runDrivePass(options: {
       executeBuiltinTool,
       executeMcpTool,
       gateBuiltinTool,
-      harnessId: harness.harnessId,
-      workDir,
+      sandbox: async () => {
+        const [scopedSession, sessionWorkDir] = await Promise.all([
+          getSandboxSession(),
+          getWorkDir(),
+        ]);
+        return { session: scopedSession, workDir: sessionWorkDir };
+      },
       stopAbortSignal,
       yieldAbortSignal,
     });

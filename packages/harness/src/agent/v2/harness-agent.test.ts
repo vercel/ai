@@ -161,9 +161,36 @@ class WorkflowSerializableCallOption {
   }
 }
 
+function createMockSandboxSession(): SandboxSession {
+  return {
+    description: 'mock sandbox',
+    readFile: async () => null,
+    readBinaryFile: async () => null,
+    readTextFile: async () => null,
+    writeFile: async () => {},
+    writeBinaryFile: async () => {},
+    writeTextFile: async () => {},
+    stat: async () => null,
+    listDirectory: async () => null,
+    deleteFile: async () => false,
+    spawn: async () => ({
+      stdout: new ReadableStream<Uint8Array>(),
+      stderr: new ReadableStream<Uint8Array>(),
+      stdin: new WritableStream<Uint8Array>(),
+      wait: async () => ({ exitCode: 0 }),
+      kill: async () => {},
+    }),
+    run: async ({ command }) => ({
+      exitCode: 0,
+      stdout: command === 'pwd' ? '/workspace' : '',
+      stderr: '',
+    }),
+  };
+}
+
 const getSandboxSession: NonNullable<
   HarnessAgentSettings<typeof harness>['getSandboxSession']
-> = async ({ sandboxId: _sandboxId }) => ({}) as SandboxSession;
+> = async ({ sandboxId: _sandboxId }) => createMockSandboxSession();
 
 /**
  * Name of `HarnessCapabilityUnsupportedError`, asserted by name because the
@@ -1436,6 +1463,86 @@ describe('HarnessAgent turns', () => {
         output: { city: 'Berlin', temperature: 20 },
       },
     ]);
+  });
+
+  test('scopes experimental_sandbox in executeHostTool to the session workDir', async () => {
+    const writeTextFile = vi.fn(async () => {});
+    const run = vi.fn(async () => ({ exitCode: 0, stdout: '', stderr: '' }));
+    const mockSandbox: SandboxSession & { defaultWorkingDirectory: string } = {
+      description: 'test sandbox',
+      defaultWorkingDirectory: '/workspace',
+      readFile: async () => null,
+      readBinaryFile: async () => null,
+      readTextFile: async () => null,
+      writeFile: async () => {},
+      writeBinaryFile: async () => {},
+      writeTextFile,
+      stat: async () => null,
+      listDirectory: async () => null,
+      deleteFile: async () => false,
+      spawn: async () => ({
+        stdout: new ReadableStream<Uint8Array>(),
+        stderr: new ReadableStream<Uint8Array>(),
+        stdin: new WritableStream<Uint8Array>(),
+        wait: async () => ({ exitCode: 0 }),
+        kill: async () => {},
+      }),
+      run,
+    };
+    const tools = {
+      addNote: tool({
+        inputSchema: z.object({ content: z.string() }),
+        execute: async ({ content }, { experimental_sandbox }) => {
+          await experimental_sandbox!.writeTextFile({
+            path: 'NOTE.md',
+            content,
+          });
+          await experimental_sandbox!.run({ command: 'ls' });
+          return { ok: true };
+        },
+      }),
+    };
+    const customHarness = createFakeHarness({
+      modelParts: [
+        {
+          type: 'tool-call',
+          toolCallId: 'call-1',
+          toolName: 'addNote',
+          input: '{"content":"hello"}',
+        },
+      ],
+      afterModel: async ({ context }) => {
+        await context.executeHostTool({
+          toolCallId: 'call-1',
+          toolName: 'addNote',
+          input: { content: 'hello' },
+        });
+        const { session: driveSandbox } = await context.sandbox();
+        await driveSandbox.writeTextFile({ path: 'DRIVE.md', content: 'ok' });
+      },
+    });
+    const agent = new HarnessAgent({
+      harness: customHarness,
+      tools,
+      sandboxConfig: { workDir: 'project' },
+      getSandboxSession: async () => mockSandbox,
+    });
+    const session = await agent.createSession({ sandboxId: 'sb-1' });
+
+    await agent.generate({ prompt: 'add a note', session });
+
+    expect(writeTextFile).toHaveBeenCalledWith({
+      path: '/workspace/project/NOTE.md',
+      content: 'hello',
+    });
+    expect(writeTextFile).toHaveBeenCalledWith({
+      path: '/workspace/project/DRIVE.md',
+      content: 'ok',
+    });
+    expect(run).toHaveBeenCalledWith({
+      command: 'ls',
+      workingDirectory: '/workspace/project',
+    });
   });
 
   test('refuses a host tool that requires approval after construction', async () => {
@@ -2872,7 +2979,7 @@ describe('HarnessAgent storage encryption', () => {
       harness,
       world,
       tools: { readSecret: tool({ inputSchema: z.object({}), execute }) },
-      getSandboxSession: async () => ({}) as SandboxSession,
+      getSandboxSession,
     };
     return { inner, world, resolveKey, execute, settings };
   }
