@@ -25,6 +25,7 @@ import {
   mapReasoningToProviderEffort,
   parseProviderOptions,
   postJsonToApi,
+  serializeJsonBody,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -308,7 +309,7 @@ export class GroqChatLanguageModel implements LanguageModelV4 {
     const { args, warnings, jsonResponseToolName } =
       await this.getArgs(options);
 
-    const body = JSON.stringify(args);
+    const body = stringifyRequestBody(args);
 
     const {
       responseHeaders,
@@ -599,7 +600,7 @@ export class GroqChatLanguageModel implements LanguageModelV4 {
           },
         }),
       ),
-      request: { body: JSON.stringify(body) },
+      request: { body: stringifyRequestBody(body) },
       response: { headers: responseHeaders },
     };
     return {
@@ -725,3 +726,12 @@ const groqChatChunkSchema = lazySchema(() =>
     ]),
   ),
 );
+
+// Request bodies with very large strings are not passed to JSON.stringify,
+// which can abort the process on them (nodejs/node#66489).
+function stringifyRequestBody(body: unknown): string {
+  const serialized = serializeJsonBody(body);
+  return typeof serialized === 'string'
+    ? serialized
+    : new TextDecoder().decode(serialized);
+}
