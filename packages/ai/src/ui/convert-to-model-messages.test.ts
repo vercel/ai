@@ -1,6 +1,14 @@
 import { tool, type ModelMessage } from '@ai-sdk/provider-utils';
 import { convertArrayToReadableStream } from '@ai-sdk/provider-utils/test';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import z from 'zod/v4';
 import type { UIMessageChunk } from '../ui-message-stream/ui-message-chunks';
 import { consumeStream } from '../util/consume-stream';
@@ -1162,6 +1170,70 @@ describe('convertToModelMessages', () => {
           },
         ]
       `);
+    });
+
+    describe('persisting a provider-executed tool call with interleaved reasoning', () => {
+      let adjacent: ModelMessage[];
+      let interleaved: ModelMessage[];
+
+      beforeAll(async () => {
+        const call: UIMessageChunk = {
+          type: 'tool-input-available',
+          toolCallId: 'call-1',
+          toolName: 'google_search',
+          input: {},
+          providerExecuted: true,
+        };
+        const result: UIMessageChunk = {
+          type: 'tool-output-available',
+          toolCallId: 'call-1',
+          output: [],
+          providerExecuted: true,
+        };
+        const reasoning = (id: string): UIMessageChunk[] => [
+          { type: 'reasoning-start', id },
+          { type: 'reasoning-delta', id, delta: 'Inspect results' },
+          {
+            type: 'reasoning-end',
+            id,
+            providerMetadata: { google: { signature: 'thought-sig' } },
+          },
+        ];
+
+        async function replay(chunks: UIMessageChunk[]) {
+          const recorded = await recordAssistantMessageFromChunks(chunks);
+          return convertToModelMessages([JSON.parse(JSON.stringify(recorded))]);
+        }
+
+        adjacent = await replay([
+          call,
+          result,
+          ...reasoning('interaction-1:2'),
+        ]);
+        interleaved = await replay([
+          call,
+          ...reasoning('interaction-1:1'),
+          result,
+        ]);
+        expect(adjacent).toMatchObject([
+          {
+            role: 'assistant',
+            content: [
+              { type: 'tool-call', toolCallId: 'call-1' },
+              { type: 'tool-result', toolCallId: 'call-1' },
+              {
+                type: 'reasoning',
+                providerOptions: { google: { signature: 'thought-sig' } },
+              },
+            ],
+          },
+        ]);
+      });
+
+      // https://github.com/vercel/ai/issues/25504
+      it.fails('should distinguish reasoning before and after the tool result', () => {
+        expect(interleaved).not.toEqual(adjacent);
+      });
     });
 
     it('should handle assistant message with provider-executed tool output error', async () => {
