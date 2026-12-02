@@ -1,5 +1,12 @@
 # @ai-sdk/gateway
 
+## 3.0.247
+
+### Patch Changes
+
+- 16d18b9: Backport: chore(provider/gateway): update gateway model settings files
+- 12d1873: feat(provider/gateway): add Tako Contents tool
+
 ## 3.0.246
 
 ### Patch Changes
