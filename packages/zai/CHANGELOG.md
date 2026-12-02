@@ -1,5 +1,11 @@
 # @ai-sdk/zai
 
+## 3.0.62
+
+### Patch Changes
+
+- 2cd76b0: refactor(zai): declare model capabilities per model ID
+
 ## 3.0.61
 
 ### Patch Changes
