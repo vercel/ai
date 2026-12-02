@@ -127,14 +127,21 @@ export interface GoogleProvider extends ProviderV4 {
   videoModel(modelId: GoogleVideoModelId): Experimental_VideoModelV4;
 
   /**
-   * Creates an experimental model for streaming speech translation.
+   * Creates a model for streaming speech translation.
+   */
+  speechTranslation(
+    modelId: GoogleSpeechTranslationModelId,
+  ): SpeechTranslationModelV4;
+
+  /**
+   * @deprecated Use `speechTranslation` instead.
    */
   translation(
     modelId: GoogleSpeechTranslationModelId,
   ): SpeechTranslationModelV4;
 
   /**
-   * Creates an experimental model for streaming speech translation.
+   * Creates a model for streaming speech translation.
    */
   speechTranslationModel(
     modelId: GoogleSpeechTranslationModelId,
@@ -154,7 +161,7 @@ export interface GoogleProvider extends ProviderV4 {
    * Creates a model for transcription (speech-to-text). Unary models
    * (e.g. `gemini-3.5-transcribe`) transcribe audio files; live models
    * (e.g. `gemini-3.5-transcribe-live`) stream transcription over the
-   * Gemini Live API WebSocket via `experimental_streamTranscribe`.
+   * Gemini Live API WebSocket via `streamTranscription`.
    */
   transcription(modelId: GoogleTranscriptionModelId): TranscriptionModelV4;
 
@@ -483,6 +490,7 @@ export function createGoogle(
   provider.speechModel = createSpeechModel;
   provider.transcription = createTranscriptionModel;
   provider.transcriptionModel = createTranscriptionModel;
+  provider.speechTranslation = createSpeechTranslationModel;
   provider.translation = createSpeechTranslationModel;
   provider.speechTranslationModel = createSpeechTranslationModel;
   provider.interactions = createInteractionsModel;

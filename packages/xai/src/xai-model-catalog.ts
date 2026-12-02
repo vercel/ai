@@ -49,6 +49,12 @@ export const xaiProviderOptions = {
     resolution: { description: 'Output image resolution.' },
     quality: { description: 'Output image quality.' },
     user: { description: 'End-user identifier.' },
+    responseFormat: {
+      description: 'Format in which xAI returns the generated images.',
+    },
+    storageOptions: {
+      description: 'Store the generated images in the xAI Files API.',
+    },
   } satisfies Record<keyof XaiImageModelOptions, ProviderOptionDefinition>,
   speech: {
     sampleRate: { description: 'Output audio sample rate.' },

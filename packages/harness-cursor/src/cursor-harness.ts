@@ -423,8 +423,19 @@ export function createCursor(
       path: 'model',
     },
     clientCapabilities: {
-      _meta: { parameterizedModelPicker: true },
+      /*
+       * Cursor enables background subagent draining during `session/prompt`
+       * when either top-level `subagents` or `_meta.subagents` is advertised.
+       * Both are sent so Cursor enables the behavior regardless of whether a
+       * release reads the top-level field or the ACP `_meta` extension map.
+       */
+      subagents: true,
+      _meta: {
+        parameterizedModelPicker: true,
+        subagents: true,
+      },
     },
+    customExtensionMethods: ['cursor/task'],
     credentialEnv: ['CURSOR_API_KEY'],
     credentialBrokering: ({ env, sandboxEnv, headers }) => {
       const transformations = [];

@@ -4,7 +4,7 @@
 import { tool, type ModelMessage, type LanguageModelUsage } from 'ai';
 import { WorkflowAgent } from '../workflow-agent.js';
 import { mockTextModel, mockSequenceModel } from '../providers/mock.js';
-import { retryingModel } from './retrying-model.js';
+import { failingModel, retryingModel } from './retrying-model.js';
 import { createTestSandbox } from './test-sandbox.js';
 import { FatalError, getWritable } from 'workflow';
 import { z } from 'zod/v4';
@@ -21,6 +21,14 @@ async function addNumbers(input: { a: number; b: number }): Promise<number> {
 async function echoStep(input: { step: number }): Promise<string> {
   'use step';
   return `step-${input.step}-done`;
+}
+
+async function countToolMessages(
+  _input: { step: number },
+  options: { messages: ModelMessage[] },
+): Promise<number> {
+  'use step';
+  return options.messages.length;
 }
 
 async function throwingStep(): Promise<string> {
@@ -66,6 +74,21 @@ export async function agentModelRetriesE2e() {
     writable: getWritable(),
   });
   return result.steps.at(-1)?.text;
+}
+
+export async function agentModelCallFailureE2e() {
+  'use workflow';
+  const agent = new WorkflowAgent({ model: failingModel() });
+  try {
+    await agent.stream({
+      messages: [{ role: 'user', content: 'fail the model call' }],
+      writable: getWritable(),
+    });
+    return { rejected: false as const };
+  } catch (error) {
+    const { name, message } = error as Error;
+    return { rejected: true as const, name, message };
+  }
 }
 
 export async function agentStreamErrorE2e() {
@@ -867,4 +890,53 @@ export async function agentGenerateUndefinedFailureE2e() {
   } catch (error) {
     return { rejected: true, wasUndefined: error === undefined };
   }
+}
+
+/**
+ * Runs two tool calls in separate steps with a tool that is a workflow step
+ * and returns the number of conversation messages each tool call received.
+ */
+export async function agentToolMessagesE2e(input: {
+  agentSetting?: boolean;
+  callSetting?: boolean;
+  mode: 'stream' | 'generate';
+}) {
+  'use workflow';
+  const agent = new WorkflowAgent({
+    model: mockSequenceModel([
+      {
+        type: 'tool-call',
+        toolName: 'countToolMessages',
+        input: JSON.stringify({ step: 1 }),
+      },
+      {
+        type: 'tool-call',
+        toolName: 'countToolMessages',
+        input: JSON.stringify({ step: 2 }),
+      },
+      { type: 'text', text: 'All done!' },
+    ]),
+    tools: {
+      countToolMessages: tool({
+        description: 'Count the conversation messages',
+        inputSchema: z.object({ step: z.number() }),
+        execute: countToolMessages,
+      }),
+    },
+    includeMessagesInToolExecution: input.agentSetting,
+  });
+  const callOptions = {
+    messages: [{ role: 'user' as const, content: 'Count twice' }],
+    includeMessagesInToolExecution: input.callSetting,
+  };
+  const result =
+    input.mode === 'generate'
+      ? await agent.generate(callOptions)
+      : await agent.stream({ ...callOptions, writable: getWritable() });
+  return {
+    text: result.steps.at(-1)?.text,
+    messageCounts: result.steps.flatMap(step =>
+      step.toolResults.map(toolResult => toolResult.output),
+    ),
+  };
 }
