@@ -1885,4 +1885,22 @@ describe('data URL handling', () => {
       },
     ]);
   });
+
+  it('should default missing warnings to an empty array', async () => {
+    const { warnings: _omitted, ...responseWithoutWarnings } =
+      createMockResponse({
+        images: [pngBase64],
+      });
+
+    const result = await generateImage({
+      model: new MockImageModelV4({
+        doGenerate: async () => responseWithoutWarnings as any,
+      }),
+      prompt,
+    });
+
+    expect(result.images).toHaveLength(1);
+    expect(result.warnings).toEqual([]);
+    expect(result.responses).toHaveLength(1);
+  });
 });

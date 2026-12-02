@@ -276,14 +276,15 @@ export async function generateImage({
         }),
     );
     images.push(...callImages);
+    const callWarnings = result.warnings ?? [];
     calls.push({
       images: callImages,
       providerMetadata: result.providerMetadata,
       response: result.response,
-      warnings: result.warnings,
+      warnings: callWarnings,
       usage: result.usage,
     });
-    warnings.push(...result.warnings);
+    warnings.push(...callWarnings);
 
     if (result.usage != null) {
       totalUsage = addImageModelUsage(totalUsage, result.usage);
