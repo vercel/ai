@@ -218,7 +218,7 @@ async function streamModelCallToOutput(
   // streamModelCall derives the model responseFormat from its output spec.
   // WorkflowAgent parses output outside the model-call helper, so this minimal
   // output spec only carries the responseFormat across the step boundary.
-  const outputSpec =
+  const outputSpec: Parameters<typeof streamModelCall>[0]['output'] =
     options?.responseFormat == null
       ? undefined
       : {
@@ -229,16 +229,8 @@ async function streamModelCallToOutput(
               'WorkflowAgent does not use streamModelCall output parsing.',
             );
           },
-          // Explicit `undefined` keeps the inferred return types compatible
-          // with the Output interface (an empty body would infer `void`).
-          async parsePartialOutput() {
-            // oxlint-disable-next-line unicorn/no-useless-undefined
-            return undefined;
-          },
-          createElementStreamTransform() {
-            // oxlint-disable-next-line unicorn/no-useless-undefined
-            return undefined;
-          },
+          async parsePartialOutput() {},
+          createElementStreamTransform() {},
         };
 
   // streamModelCall handles prompt standardization, tool preparation,
