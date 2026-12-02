@@ -106,7 +106,6 @@ import type {
   HarnessAgentSandboxConfig,
   HarnessAgentSettings,
 } from '../harness-agent-settings';
-import type { HarnessSandboxTemplate } from '../harness-agent-types';
 import { HarnessCapabilityUnsupportedError } from '../../errors/harness-capability-unsupported-error';
 import type { HarnessV2 } from '../../v2/harness-v2';
 import type { HarnessV2NetworkSandboxSession } from '../../v2/harness-v2-network-sandbox-session';
@@ -649,7 +648,7 @@ export class HarnessAgent<
    * this agent's harness and `sandboxConfig.onBootstrap`, or `undefined` if
    * neither the harness nor `sandboxConfig` requires bootstrap preparation.
    */
-  getSandboxTemplate(): Promise<HarnessSandboxTemplate | undefined> {
+  getSandboxTemplate(): ReturnType<typeof createHarnessSandboxTemplate> {
     const { onSession: _onSession, onBootstrap, ...rest } = this.sandboxConfig;
     return createHarnessSandboxTemplate({
       harnesses: [this.harness],

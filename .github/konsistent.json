@@ -338,12 +338,14 @@
           "mustNot": {
             "importValuesFrom": [
               "../*",
+              "!../create-harness-sandbox-template",
               "!../harness-agent-settings",
               "!../../errors/*",
               "!../../v2/*"
             ],
             "importTypesFrom": [
               "../*",
+              "!../create-harness-sandbox-template",
               "!../harness-agent-settings",
               "!../../errors/*",
               "!../../v2/*"
