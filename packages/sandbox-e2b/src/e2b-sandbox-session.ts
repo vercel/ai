@@ -390,7 +390,7 @@ export class E2BSandboxSession implements SandboxSession {
   }): Promise<{ exitCode: number; stdout: string; stderr: string }> {
     return this.run({
       command: `set -- "$${PATH_VARIABLE}"\n${script}`,
-      env: { [PATH_VARIABLE]: path },
+      env: { [PATH_VARIABLE]: this.resolvePath(path) },
       abortSignal,
     });
   }

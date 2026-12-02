@@ -712,6 +712,22 @@ describe('E2BSandboxSession', () => {
       expect(spies.write.mock.calls[0][0]).toBe('/home/user/b.txt');
     });
 
+    it('passes resolved paths to the path scripts', async () => {
+      const { sandbox, spies } = makeMockSandbox();
+      runWith(spies, makeMockCommand({ stdout: ['file 0'] }));
+      runWith(spies, makeMockCommand());
+      runWith(spies, makeMockCommand());
+      const session = new E2BSandboxSession(sandbox, '/home/user');
+
+      await session.stat({ path: 'notes/a.txt' });
+      await session.listDirectory({ path: '/etc' });
+      await session.deleteFile({ path: 'b.txt' });
+
+      expect(
+        spies.run.mock.calls.map(call => call[1].envs.AI_SDK_SANDBOX_PATH),
+      ).toEqual(['/home/user/notes/a.txt', '/etc', '/home/user/b.txt']);
+    });
+
     it('leaves `..` and trailing slashes for the sandbox to resolve', async () => {
       const { sandbox, spies } = makeMockSandbox();
       spies.read.mockResolvedValue(new Uint8Array());
