@@ -132,7 +132,7 @@ The steps are below:
 - Have both adapters observe waiting `steer` submissions during a running turn, inject them at the next safe point, and record their delivery in `deliveredSubmissionIds`.
 - Allow undelivered steering messages after a turn to become the next turn's prompt.
 
-25. [ ] Implement `packages/harness-ai-sdk`, a new custom AI SDK harness where developers build their own durable `HarnessAgent` compatible harness on top of `ToolLoopAgent`.
+25. [x] Implement `packages/harness-ai-sdk`, a new custom AI SDK harness where developers build their own durable `HarnessAgent` compatible harness on top of `ToolLoopAgent`.
 
 - Ignore existing harnesses' code structure and architectural conventions. We'll want to build this as ideal as it is for the new architecture.
 
@@ -149,7 +149,7 @@ The steps are below:
 
 - Remove `sandboxConfig: { workDir: '.' }` from the agent configurations in `examples/durable-harness-e2e-next` that only set it as a workaround, so that the app's own tools resolve relative paths against the same directory as the harness's built-in tools.
 
-30. [ ] Add support for a new `HarnessAgent` option (only actually support in the new `HarnessAgent` implementation!) that configures whether the agent's workDir can be trusted (i.e. project-level trust).
+30. [x] Add support for a new `HarnessAgent` option (only actually support in the new `HarnessAgent` implementation!) that configures whether the agent's workDir can be trusted (i.e. project-level trust).
 
 - Harness adapters must receive awareness of this configuration.
 - If trusted, the harness adapter should use the workDir to discover and process instructions (e.g. `AGENTS.md`), skills (e.g. `.agents/skills/*`), configuration (e.g. `./claude/settings.json`), hooks (e.g. `.codex/hooks.json`), and MCP servers (e.g. `.mcp.json`) as far as the trust is configured.

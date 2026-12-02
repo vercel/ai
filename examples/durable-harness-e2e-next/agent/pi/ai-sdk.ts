@@ -1,0 +1,36 @@
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { pi } from '@ai-sdk/harness-pi-v2';
+import type { InferUITools, UIMessage } from 'ai';
+import {
+  aiSdkInstructions,
+  aiSdkSandboxBootstrapHash,
+  aiSdkSandboxWorkDir,
+  bootstrapAiSdkRepo,
+  refreshAiSdkRepo,
+} from '@/lib/ai-sdk-repo';
+import { getSandboxSession } from '@/lib/sandbox';
+import { getWorld } from '@/lib/world';
+
+export const agent = new HarnessAgent({
+  id: 'pi-ai-sdk',
+  harness: pi,
+  world: getWorld(),
+  getSandboxSession,
+  instructions: aiSdkInstructions,
+  sandboxConfig: {
+    workDir: aiSdkSandboxWorkDir,
+    bootstrapHash: aiSdkSandboxBootstrapHash,
+    onBootstrap: bootstrapAiSdkRepo,
+    onSession: refreshAiSdkRepo,
+    trustPolicy: {
+      workDirAgentInstructions: true,
+      workDirAgentSkills: true,
+    },
+  },
+});
+
+export type PiHarnessAgentMessage = UIMessage<
+  unknown,
+  never,
+  InferUITools<typeof agent.tools>
+>;

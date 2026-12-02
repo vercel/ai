@@ -87,6 +87,32 @@ export type HarnessAgentSandboxCreator = {
   }) => PromiseLike<HarnessV1NetworkSandboxSession | SandboxSession>;
 };
 
+/**
+ * Configures which project-level files in the session's `workDir` the harness
+ * adapter may trust and load.
+ *
+ * Only supported with `HarnessV2` adapters. Every flag defaults to `false`.
+ */
+export type HarnessAgentTrustPolicy = {
+  /**
+   * Whether to discover and incorporate agent instruction files (such as
+   * `AGENTS.md`) from the session's `workDir`. Defaults to `false`.
+   */
+  readonly workDirAgentInstructions?: boolean;
+
+  /**
+   * Whether to discover and incorporate agent skills (such as
+   * `.agents/skills/`) from the session's `workDir`. Defaults to `false`.
+   */
+  readonly workDirAgentSkills?: boolean;
+
+  /**
+   * Whether to discover and apply harness-specific settings files (such as
+   * `.claude/settings.json`) from the session's `workDir`. Defaults to `false`.
+   */
+  readonly workDirHarnessSettings?: boolean;
+};
+
 export type HarnessAgentSandboxConfig = {
   /**
    * Optional fixed working directory for all sessions, relative to the
@@ -95,6 +121,13 @@ export type HarnessAgentSandboxConfig = {
    * `<harnessId>-<sessionId>` work directory.
    */
   readonly workDir?: string;
+
+  /**
+   * Configures which project-level files in the session's `workDir` the
+   * harness adapter may trust and load. Only supported with `HarnessV2`
+   * adapters; every flag defaults to `false`.
+   */
+  readonly trustPolicy?: HarnessAgentTrustPolicy;
 
   /**
    * Caller-controlled identity for `onBootstrap`. Change this whenever the

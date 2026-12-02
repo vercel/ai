@@ -17,6 +17,7 @@ import type {
   HarnessV2StreamPart,
   HarnessV2Usage,
 } from './harness-v2-stream-part';
+import type { HarnessV2TrustPolicy } from './harness-v2-trust-policy';
 
 /**
  * Options of one `effect()` call: the effect's identity and replay policy,
@@ -452,6 +453,14 @@ export interface HarnessV2DriveContext {
       Pick<HarnessV2NetworkSandboxSession, 'addRequestTransformations'>;
     workDir: string;
   }>;
+
+  /**
+   * Work-directory trust policy for this drive. Every flag defaults to
+   * `false`; adapters must ignore work-directory files whose corresponding
+   * flag is `false`, and avoid touching `sandbox()` during turn setup when no
+   * trust flag requires reading from the sandbox.
+   */
+  readonly trustPolicy: HarnessV2TrustPolicy;
 
   /**
    * Finishes the current AI SDK step; every step must end this way.

@@ -595,6 +595,9 @@ importers:
       '@ai-sdk/harness-acp':
         specifier: workspace:*
         version: link:../../packages/harness-acp
+      '@ai-sdk/harness-ai-sdk':
+        specifier: workspace:*
+        version: link:../../packages/harness-ai-sdk
       '@ai-sdk/harness-claude-code':
         specifier: workspace:*
         version: link:../../packages/harness-claude-code
@@ -942,6 +945,9 @@ importers:
       '@ai-sdk/harness':
         specifier: workspace:*
         version: link:../../packages/harness
+      '@ai-sdk/harness-ai-sdk':
+        specifier: workspace:*
+        version: link:../../packages/harness-ai-sdk
       '@ai-sdk/harness-claude-code-v2':
         specifier: workspace:*
         version: link:../../packages/harness-claude-code-v2
@@ -3485,6 +3491,49 @@ importers:
       typescript:
         specifier: npm:@typescript/typescript6@6.0.2
         version: '@typescript/typescript6@6.0.2'
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+
+  packages/harness-ai-sdk:
+    dependencies:
+      '@ai-sdk/harness':
+        specifier: workspace:*
+        version: link:../harness
+      '@ai-sdk/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@ai-sdk/provider':
+        specifier: workspace:*
+        version: link:../provider
+      '@ai-sdk/provider-utils':
+        specifier: workspace:*
+        version: link:../provider-utils
+      '@ai-sdk/tool-bash':
+        specifier: workspace:*
+        version: link:../tool-bash
+      ai:
+        specifier: workspace:*
+        version: link:../ai
+    devDependencies:
+      '@ai-sdk/sandbox-just-bash':
+        specifier: workspace:*
+        version: link:../sandbox-just-bash
+      '@types/node':
+        specifier: 22.19.19
+        version: 22.19.19
+      '@vercel/ai-tsconfig':
+        specifier: workspace:*
+        version: link:../../tools/tsconfig
+      '@vercel/ai-tsdown-config':
+        specifier: workspace:*
+        version: link:../../tools/tsdown-config
+      tsdown:
+        specifier: ^0.23.0
+        version: 0.23.0(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)(typescript@6.0.3)
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
       zod:
         specifier: 4.6.7
         version: 4.6.7

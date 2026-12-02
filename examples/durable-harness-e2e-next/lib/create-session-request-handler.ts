@@ -18,9 +18,10 @@ export function createSessionRequestHandler<
       return new Response('Missing chat id', { status: 400 });
     }
 
+    const template = await agent.getSandboxTemplate();
     const session = await agent.createSession({
       sessionId: body.chatId,
-      sandboxSession: await createSandboxSession(),
+      sandboxSession: await createSandboxSession({ template }),
     });
 
     return Response.json({

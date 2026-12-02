@@ -7,6 +7,7 @@ export type {
   HarnessAgentSandboxCreator,
   HarnessAgentSettings,
   HarnessAgentToolApprovalConfiguration,
+  HarnessAgentTrustPolicy,
 } from './harness-agent-settings';
 export type {
   HarnessAgentAdapter,

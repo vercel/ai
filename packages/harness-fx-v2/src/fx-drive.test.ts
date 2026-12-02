@@ -31,6 +31,11 @@ async function setup(
     model?: string;
     instructions?: string;
     skills?: HarnessV2TurnSettings['skills'];
+    trustPolicy?: {
+      workDirAgentInstructions?: boolean;
+      workDirAgentSkills?: boolean;
+      workDirHarnessSettings?: boolean;
+    };
     tools?: ToolSet;
     responses?: TestModelResponse[];
     mcpServers?: HarnessV2TurnSettings['mcpServers'];
@@ -69,7 +74,10 @@ async function setup(
     tools: options.tools ?? {},
     mcpServers: options.mcpServers,
     toolApproval: options.toolApproval,
-    sandboxConfig: { workDir: 'project' },
+    sandboxConfig: {
+      workDir: 'project',
+      ...(options.trustPolicy != null && { trustPolicy: options.trustPolicy }),
+    },
     getSandboxSession: async () => sandboxSession,
   });
   const session = await agent.createSession({ sandboxSession });
@@ -81,6 +89,7 @@ async function setup(
     session,
     runtime,
     hooks,
+    sandboxSession,
     log,
     readState: () => readFxLogState({ log: log() }),
     effectKeys: () =>
@@ -610,6 +619,94 @@ describe('FxDrive', () => {
     expect(runtime.requests[0].body).toContain('release-notes');
     expect(runtime.requests[0].body).toContain('Follow template.md carefully.');
     expect(runtime.requests[0].body).toContain('# Release Notes Template');
+  });
+
+  test('ignores workDir AGENTS.md and .agents/skills by default without touching sandbox', async () => {
+    const { agent, session, runtime, hooks, sandboxSession } = await setup({
+      responses: [await readFixture({ name: 'gateway-text.sse.txt' })],
+    });
+    const projectRoot = `${sandboxSession.defaultWorkingDirectory}/project`;
+    await sandboxSession.run({
+      command: `mkdir -p "${projectRoot}/.agents/skills/repo-skill"`,
+    });
+    await sandboxSession.writeTextFile({
+      path: `${projectRoot}/AGENTS.md`,
+      content: 'Untrusted fx repo rules.',
+    });
+    await sandboxSession.writeTextFile({
+      path: `${projectRoot}/.agents/skills/repo-skill/SKILL.md`,
+      content:
+        '---\nname: repo-skill\ndescription: Untrusted skill.\n---\nBody',
+    });
+
+    const sandboxSpy = vi.fn();
+    hooks.wrapContext = context => ({
+      ...context,
+      sandbox: async () => {
+        sandboxSpy();
+        return context.sandbox();
+      },
+    });
+
+    await agent.generate({ prompt: 'Reply READY', session });
+
+    expect(sandboxSpy).not.toHaveBeenCalled();
+    expect(runtime.requests[0].body).not.toContain('Untrusted fx repo rules.');
+    expect(runtime.requests[0].body).not.toContain('repo-skill');
+  });
+
+  test('loads trusted workDir AGENTS.md and .agents/skills with explicit skills taking precedence', async () => {
+    const { agent, session, runtime, sandboxSession } = await setup({
+      instructions: 'Explicit fx instructions.',
+      skills: [
+        {
+          name: 'shared-skill',
+          description: 'Explicit fx skill.',
+          content: 'Explicit fx skill body.',
+        },
+      ],
+      trustPolicy: {
+        workDirAgentInstructions: true,
+        workDirAgentSkills: true,
+      },
+      responses: [await readFixture({ name: 'gateway-text.sse.txt' })],
+    });
+    const projectRoot = `${sandboxSession.defaultWorkingDirectory}/project`;
+    await sandboxSession.run({
+      command: `mkdir -p "${projectRoot}/.agents/skills/shared-skill" "${projectRoot}/.agents/skills/repo-only/refs"`,
+    });
+    await sandboxSession.writeTextFile({
+      path: `${projectRoot}/AGENTS.md`,
+      content: 'Follow fx repo conventions.',
+    });
+    await sandboxSession.writeTextFile({
+      path: `${projectRoot}/.agents/skills/shared-skill/SKILL.md`,
+      content:
+        '---\nname: shared-skill\ndescription: WorkDir skill.\n---\nWorkDir body.',
+    });
+    await sandboxSession.writeTextFile({
+      path: `${projectRoot}/.agents/skills/repo-only/SKILL.md`,
+      content:
+        '---\nname: repo-only\ndescription: Repo-only fx skill.\n---\nCheck refs/data.txt.',
+    });
+    await sandboxSession.writeTextFile({
+      path: `${projectRoot}/.agents/skills/repo-only/refs/data.txt`,
+      content: 'REF_VALUE_42',
+    });
+
+    await agent.generate({ prompt: 'Reply READY', session });
+
+    const body = runtime.requests[0].body;
+    expect(body).toContain('Explicit fx instructions.');
+    expect(body).toContain('<project-instructions-guidance>');
+    expect(body).toContain('Follow fx repo conventions.');
+    expect(body.indexOf('Follow fx repo conventions.')).toBeGreaterThan(
+      body.indexOf('Explicit fx instructions.'),
+    );
+    expect(body).toContain('Explicit fx skill body.');
+    expect(body).not.toContain('WorkDir body.');
+    expect(body).toContain('Repo-only fx skill.');
+    expect(body).toContain('REF_VALUE_42');
   });
 
   test('runs a host tool across steps', async () => {

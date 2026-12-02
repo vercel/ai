@@ -2,6 +2,7 @@
 
 import { useChatId } from '@/components/chat-id-provider';
 import ClaudeCodeHarnessChat from '@/components/claude-code/claude-code-harness-chat';
+import AiSdkHarnessChat from '@/components/ai-sdk/ai-sdk-harness-chat';
 import FxHarnessChat from '@/components/fx/fx-harness-chat';
 import PiHarnessChat from '@/components/pi/pi-harness-chat';
 import { AGENT_CONFIGURATIONS } from '@/lib/harness';
@@ -19,5 +20,7 @@ export default function SessionHarnessChat() {
       return <FxHarnessChat exampleLabel={exampleLabel} />;
     case 'claude-code':
       return <ClaudeCodeHarnessChat exampleLabel={exampleLabel} />;
+    case 'ai-sdk':
+      return <AiSdkHarnessChat exampleLabel={exampleLabel} />;
   }
 }

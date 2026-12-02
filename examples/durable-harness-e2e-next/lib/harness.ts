@@ -5,6 +5,7 @@ export const HARNESSES = [
   { name: 'pi', label: 'Pi' },
   { name: 'fx', label: 'fx' },
   { name: 'claude-code', label: 'Claude Code' },
+  { name: 'ai-sdk', label: 'AI SDK' },
 ] as const;
 
 /**
@@ -24,6 +25,10 @@ export const AGENT_CONFIGURATIONS = Object.assign(
     'stock-price-skill': {
       name: 'stock-price-skill',
       label: 'Stock Price Skill',
+    },
+    'ai-sdk': {
+      name: 'ai-sdk',
+      label: 'AI SDK',
     },
   } as const,
 );

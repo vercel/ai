@@ -94,7 +94,16 @@ export function buildPiSystemPrompt(options: {
   settings?: HarnessV2TurnSettings;
 
   /**
-   * Hydrated skills to list in the `<skills>` section.
+   * Project instruction files discovered in `workDir` (such as `AGENTS.md`),
+   * rendered in Pi's `<project_context>` section after `<addendum>`.
+   */
+  projectContextFiles?: ReadonlyArray<{
+    readonly path: string;
+    readonly content: string;
+  }>;
+
+  /**
+   * Hydrated and work-directory skills to list in the `<skills>` section.
    */
   skills?: readonly Skill[];
 }): string {
@@ -141,6 +150,26 @@ export function buildPiSystemPrompt(options: {
   const instructions = options.settings?.instructions;
   if (instructions) {
     parts.push(wrapSection({ name: 'addendum', content: instructions }));
+  }
+
+  /*
+   * Mirrors `renderProjectContext` in `@earendil-works/pi-coding-agent` v1.5.0:
+   * https://github.com/earendil-works/pi/blob/v1.5.0/packages/coding-agent/src/core/system-prompt.ts
+   */
+  if (
+    options.projectContextFiles != null &&
+    options.projectContextFiles.length > 0
+  ) {
+    const projectContextBody = [
+      'Project-specific instructions and guidelines:',
+      ...options.projectContextFiles.map(
+        file =>
+          `<project_instructions path="${file.path}">\n${file.content}\n</project_instructions>`,
+      ),
+    ].join('\n\n');
+    parts.push(
+      wrapSection({ name: 'project_context', content: projectContextBody }),
+    );
   }
 
   if (options.skills != null && options.skills.length > 0) {

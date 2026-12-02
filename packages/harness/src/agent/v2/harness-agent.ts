@@ -8,6 +8,7 @@ import {
   safeParseJSON,
   type Context,
   type Experimental_SandboxSession as SandboxSession,
+  type InferToolSetContext,
   type ModelMessage,
   type ToolSet,
   type UserModelMessage,
@@ -38,6 +39,7 @@ import {
   createScopedSandboxSession,
   type ScopedSandboxSession,
 } from './internal/create-scoped-sandbox-session';
+import { runSandboxOnBootstrap } from './internal/sandbox-lifecycle';
 import {
   createFinishFunctions,
   type HarnessAgentFinishTurnFunction,
@@ -103,6 +105,7 @@ import {
   type ToolApprovalPolicy,
   type ToolApprovalResponseInput,
 } from './internal/tool-approval';
+import { createHarnessSandboxTemplate } from '../create-harness-sandbox-template';
 import type {
   HarnessAgentSandboxConfig,
   HarnessAgentSettings,
@@ -110,6 +113,7 @@ import type {
 import { HarnessCapabilityUnsupportedError } from '../../errors/harness-capability-unsupported-error';
 import type { HarnessV2 } from '../../v2/harness-v2';
 import type { HarnessV2NetworkSandboxSession } from '../../v2/harness-v2-network-sandbox-session';
+import type { HarnessV2TrustPolicy } from '../../v2/harness-v2-trust-policy';
 import type { HarnessV2Usage } from '../../v2/harness-v2-stream-part';
 import type {
   HarnessV2Skill,
@@ -323,6 +327,11 @@ export class HarnessAgent<
   private readonly userTools: ToolSet;
 
   /**
+   * Host-only per-tool context used for descriptions and tool execution.
+   */
+  private readonly toolsContext: InferToolSetContext<TUserTools>;
+
+  /**
    * Independent construction-time copy, persisted with each prompt's settings.
    */
   private readonly mcpServers: HarnessV2TurnSettings['mcpServers'];
@@ -366,11 +375,13 @@ export class HarnessAgent<
   private turnSettings: Promise<HarnessV2TurnSettings> | undefined;
 
   /**
-   * Supported sandbox settings. `workDir` is normalized and relative to the
-   * sandbox's default working directory; when omitted, each session uses its
-   * own `<harnessId>-<sessionId>` directory.
+   * Normalized sandbox configuration (`workDir`, `bootstrapHash`,
+   * `onBootstrap`, `onSession`, and `trustPolicy` with all flags defaulting to
+   * `false`).
    */
-  private readonly sandboxConfig: Pick<HarnessAgentSandboxConfig, 'workDir'>;
+  private readonly sandboxConfig: HarnessAgentSandboxConfig & {
+    readonly trustPolicy: HarnessV2TrustPolicy;
+  };
 
   /**
    * Creates the agent from its settings.
@@ -411,6 +422,7 @@ export class HarnessAgent<
         key !== 'instructions' &&
         key !== 'skills' &&
         key !== 'tools' &&
+        key !== 'toolsContext' &&
         key !== 'mcpServers' &&
         key !== 'world' &&
         key !== 'id' &&
@@ -453,17 +465,68 @@ export class HarnessAgent<
 
     const sandboxConfig = settings.sandboxConfig ?? {};
     const unsupportedSandboxSetting = Reflect.ownKeys(sandboxConfig).find(
-      key => key !== 'workDir',
+      key =>
+        key !== 'workDir' &&
+        key !== 'trustPolicy' &&
+        key !== 'bootstrapHash' &&
+        key !== 'onBootstrap' &&
+        key !== 'onSession',
     );
     if (unsupportedSandboxSetting !== undefined) {
       throw new Error(
         `HarnessAgent: setting \`sandboxConfig.${String(unsupportedSandboxSetting)}\` is not supported.`,
       );
     }
-    this.sandboxConfig =
-      sandboxConfig.workDir == null
-        ? {}
-        : { workDir: normalizeWorkDir({ workDir: sandboxConfig.workDir }) };
+    if (
+      (sandboxConfig.onBootstrap == null) !==
+      (sandboxConfig.bootstrapHash == null)
+    ) {
+      throw new Error(
+        'HarnessAgent: `sandboxConfig.onBootstrap` and `sandboxConfig.bootstrapHash` must be provided together.',
+      );
+    }
+    if (
+      sandboxConfig.bootstrapHash !== undefined &&
+      (typeof sandboxConfig.bootstrapHash !== 'string' ||
+        sandboxConfig.bootstrapHash.trim() === '')
+    ) {
+      throw new Error(
+        'HarnessAgent: `sandboxConfig.bootstrapHash` must be a non-empty string.',
+      );
+    }
+    if (
+      sandboxConfig.onBootstrap !== undefined &&
+      typeof sandboxConfig.onBootstrap !== 'function'
+    ) {
+      throw new Error(
+        'HarnessAgent: `sandboxConfig.onBootstrap` must be a function.',
+      );
+    }
+    if (
+      sandboxConfig.onSession !== undefined &&
+      typeof sandboxConfig.onSession !== 'function'
+    ) {
+      throw new Error(
+        'HarnessAgent: `sandboxConfig.onSession` must be a function.',
+      );
+    }
+    this.sandboxConfig = {
+      ...(sandboxConfig.workDir != null && {
+        workDir: normalizeWorkDir({ workDir: sandboxConfig.workDir }),
+      }),
+      ...(sandboxConfig.bootstrapHash !== undefined && {
+        bootstrapHash: sandboxConfig.bootstrapHash,
+      }),
+      ...(sandboxConfig.onBootstrap !== undefined && {
+        onBootstrap: sandboxConfig.onBootstrap,
+      }),
+      ...(sandboxConfig.onSession !== undefined && {
+        onSession: sandboxConfig.onSession,
+      }),
+      trustPolicy: normalizeTrustPolicy({
+        trustPolicy: sandboxConfig.trustPolicy,
+      }),
+    };
 
     const { id } = settings;
     if (id != null && !AGENT_ID_PATTERN.test(id)) {
@@ -485,6 +548,8 @@ export class HarnessAgent<
       tools: settings.tools ?? {},
     });
     this.userTools = settings.tools ?? {};
+    this.toolsContext = (settings.toolsContext ??
+      {}) as InferToolSetContext<TUserTools>;
     this.toolApproval = normalizeToolApproval({
       harnessId: this.harnessId,
       toolApproval: settings.toolApproval,
@@ -580,6 +645,30 @@ export class HarnessAgent<
    */
   isDurable(): boolean {
     return this.durable;
+  }
+
+  /**
+   * Returns a sandbox template describing how to pre-bootstrap a sandbox for
+   * this agent's harness and `sandboxConfig.onBootstrap`, or `undefined` if
+   * neither the harness nor `sandboxConfig` requires bootstrap preparation.
+   */
+  getSandboxTemplate(): ReturnType<typeof createHarnessSandboxTemplate> {
+    const { onSession: _onSession, onBootstrap, ...rest } = this.sandboxConfig;
+    return createHarnessSandboxTemplate({
+      harnesses: [this.harness],
+      sandboxConfig: {
+        ...rest,
+        ...(onBootstrap != null && {
+          onBootstrap: async ({ session, workDir, abortSignal }) => {
+            await onBootstrap({
+              session: createScopedSandboxSession({ session, workDir }),
+              workDir,
+              abortSignal,
+            });
+          },
+        }),
+      },
+    });
   }
 
   /**
@@ -962,7 +1051,7 @@ export class HarnessAgent<
     const message = resolvePromptMessage({ prompt });
     assertUserMessageSupported({ harness: this.harness, message });
     this.connectQueue();
-    const settings = await this.getTurnSettings();
+    const settings = await this.getTurnSettings({ session });
     const encryption = await this.getStorageEncryption({ session });
     const log = createLog({
       world: this.world,
@@ -1534,11 +1623,12 @@ export class HarnessAgent<
   }
 
   /**
-   * Returns the turn settings for `prompt` submissions, built once: the user
-   * tools as tool specs, configured `skills`, optional `model`, optional
-   * `instructions`, and optional `mcpServers`.
+   * Returns the turn settings for a prompt submission. Static settings and tool
+   * schemas are built once; dynamic descriptions are resolved for each prompt.
    */
-  private getTurnSettings(): Promise<HarnessV2TurnSettings> {
+  private async getTurnSettings(options: {
+    session: HarnessAgentSession;
+  }): Promise<HarnessV2TurnSettings> {
     this.turnSettings ??= createTurnSettings({
       tools: this.userTools,
       skills: this.skills,
@@ -1546,7 +1636,41 @@ export class HarnessAgent<
       instructions: this.instructions,
       mcpServers: this.mcpServers,
     });
-    return this.turnSettings;
+    const settings = await this.turnSettings;
+    const hasDynamicDescriptions = settings.tools.some(
+      spec => typeof this.userTools[spec.name]?.description === 'function',
+    );
+    if (!hasDynamicDescriptions) {
+      return settings;
+    }
+
+    const sandboxSession = await options.session.getSandboxSession();
+    const restrictedSandboxSession =
+      'restricted' in sandboxSession &&
+      typeof sandboxSession.restricted === 'function'
+        ? sandboxSession.restricted()
+        : sandboxSession;
+
+    return {
+      ...settings,
+      tools: settings.tools.map(spec => {
+        const description = this.userTools[spec.name]?.description;
+        if (typeof description !== 'function') {
+          return spec;
+        }
+
+        const context = Object.hasOwn(this.toolsContext, spec.name)
+          ? (this.toolsContext as Record<string, unknown>)[spec.name]
+          : undefined;
+        return {
+          ...spec,
+          description: description({
+            context,
+            experimental_sandbox: restrictedSandboxSession,
+          }),
+        };
+      }),
+    };
   }
 
   /**
@@ -1590,8 +1714,13 @@ export class HarnessAgent<
         scheduleRetry,
         harness: this.harness,
         userTools: this.userTools,
+        toolsContext: this.toolsContext as Readonly<Record<string, unknown>>,
         toolApproval: this.toolApproval,
         workDir: this.sandboxConfig.workDir,
+        bootstrapHash: this.sandboxConfig.bootstrapHash,
+        onBootstrap: this.sandboxConfig.onBootstrap,
+        onSession: this.sandboxConfig.onSession,
+        trustPolicy: this.sandboxConfig.trustPolicy,
       });
       if (pass.outcome === 'ran') ran = true;
       if (pass.yielded || pass.outcome === 'skipped') {
@@ -1783,6 +1912,11 @@ async function runDrivePass(options: {
   userTools: ToolSet;
 
   /**
+   * Host-only context for the app's own tools.
+   */
+  toolsContext: Readonly<Record<string, unknown>>;
+
+  /**
    * The agent's normalized `toolApproval` setting.
    */
   toolApproval: ToolApprovalPolicy;
@@ -1791,6 +1925,26 @@ async function runDrivePass(options: {
    * Normalized `sandboxConfig.workDir`, if configured.
    */
   workDir?: string;
+
+  /**
+   * Caller-controlled identity for `sandboxConfig.onBootstrap`, if configured.
+   */
+  bootstrapHash?: string;
+
+  /**
+   * Caller-supplied `sandboxConfig.onBootstrap` callback, if configured.
+   */
+  onBootstrap?: HarnessAgentSandboxConfig['onBootstrap'];
+
+  /**
+   * Caller-supplied `sandboxConfig.onSession` callback, if configured.
+   */
+  onSession?: HarnessAgentSandboxConfig['onSession'];
+
+  /**
+   * Normalized `sandboxConfig.trustPolicy`.
+   */
+  trustPolicy: HarnessV2TrustPolicy;
 }): Promise<{
   outcome: SessionDriveOutcome;
   yielded: boolean;
@@ -1803,6 +1957,7 @@ async function runDrivePass(options: {
     scheduleRetry,
     harness,
     userTools,
+    toolsContext,
     toolApproval,
     workDir,
     encryption,
@@ -1939,19 +2094,40 @@ async function runDrivePass(options: {
     const getSandboxSession = (): Promise<ScopedSandboxSession> => {
       if (scopedSandboxSession == null) {
         const resolution = (async () => {
-          const [sandboxSession, sessionWorkDir] = await Promise.all([
-            session.getSandboxSession(),
-            getWorkDir(),
-          ]);
+          const sandboxSession = await session.getSandboxSession();
           await bootstrapSandbox({
             sandboxSession,
             getBootstrap: options => harness.getBootstrap?.(options),
             abortSignal: stopAbortSignal,
           });
-          return createScopedSandboxSession({
+          if (options.onBootstrap != null && options.bootstrapHash != null) {
+            await runSandboxOnBootstrap({
+              session: sandboxSession,
+              /*
+               * TODO: Improve naming and documentation to clarify that this is
+               * the optional sandbox-wide `sandboxConfig.workDir` (not the
+               * per-session `sessionWorkDir`) and under which circumstances it
+               * is passed.
+               */
+              workDir,
+              bootstrapHash: options.bootstrapHash,
+              onBootstrap: options.onBootstrap,
+              abortSignal: stopAbortSignal,
+            });
+          }
+          const sessionWorkDir = await getWorkDir();
+          const scoped = createScopedSandboxSession({
             session: sandboxSession,
             workDir: sessionWorkDir,
           });
+          if (options.onSession != null) {
+            await options.onSession({
+              session: scoped,
+              sessionWorkDir,
+              abortSignal: stopAbortSignal,
+            });
+          }
+          return scoped;
         })();
         scopedSandboxSession = resolution;
         resolution.catch(() => {
@@ -1966,6 +2142,7 @@ async function runDrivePass(options: {
       createExecuteToolFunctions({
         log,
         tools: userTools,
+        toolsContext,
         builtinTools: harness.builtinTools,
         effect,
         writer,
@@ -1998,6 +2175,7 @@ async function runDrivePass(options: {
         ]);
         return { session: scopedSession, workDir: sessionWorkDir };
       },
+      trustPolicy: options.trustPolicy,
       stopAbortSignal,
       yieldAbortSignal,
     });
@@ -2478,6 +2656,61 @@ function normalizeWorkDir(options: {
     );
   }
   return normalized;
+}
+
+/**
+ * Validates and normalizes `sandboxConfig.trustPolicy`, defaulting every flag
+ * to `false`.
+ */
+function normalizeTrustPolicy(options: {
+  /**
+   * User-supplied trust policy, if configured.
+   */
+  trustPolicy?: HarnessAgentSandboxConfig['trustPolicy'];
+}): HarnessV2TrustPolicy {
+  const { trustPolicy } = options;
+  if (trustPolicy === undefined) {
+    return {
+      workDirAgentInstructions: false,
+      workDirAgentSkills: false,
+      workDirHarnessSettings: false,
+    };
+  }
+  if (
+    trustPolicy == null ||
+    typeof trustPolicy !== 'object' ||
+    Array.isArray(trustPolicy)
+  ) {
+    throw new Error(
+      'HarnessAgent: `sandboxConfig.trustPolicy` must be an object.',
+    );
+  }
+  const unsupportedKey = Reflect.ownKeys(trustPolicy).find(
+    key =>
+      key !== 'workDirAgentInstructions' &&
+      key !== 'workDirAgentSkills' &&
+      key !== 'workDirHarnessSettings',
+  );
+  if (unsupportedKey !== undefined) {
+    throw new Error(
+      `HarnessAgent: setting \`sandboxConfig.trustPolicy.${String(unsupportedKey)}\` is not supported.`,
+    );
+  }
+  const validateFlag = (name: keyof HarnessV2TrustPolicy): boolean => {
+    const value = trustPolicy[name];
+    if (value === undefined) return false;
+    if (typeof value !== 'boolean') {
+      throw new Error(
+        `HarnessAgent: \`sandboxConfig.trustPolicy.${name}\` must be a boolean.`,
+      );
+    }
+    return value;
+  };
+  return {
+    workDirAgentInstructions: validateFlag('workDirAgentInstructions'),
+    workDirAgentSkills: validateFlag('workDirAgentSkills'),
+    workDirHarnessSettings: validateFlag('workDirHarnessSettings'),
+  };
 }
 
 /**

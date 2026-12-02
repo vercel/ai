@@ -227,13 +227,31 @@ export class HarnessAgentSession {
   }): HarnessAgentTurnResult<TOOLS, RUNTIME_CONTEXT, OUTPUT> {
     const session = this.requireReusableSession();
     this.requirePromptableTurn();
+    const sandboxSession = this.getSandboxSession();
+    const restrictedSandboxSession =
+      getRestrictedSandboxSession(sandboxSession);
+    const toolSpecs = options.toolSpecs.map(spec => {
+      const description = options.activeTools[spec.name]?.description;
+      return typeof description === 'function'
+        ? {
+            ...spec,
+            description: description({
+              context:
+                options.toolsContext[
+                  spec.name as keyof typeof options.toolsContext
+                ],
+              experimental_sandbox: restrictedSandboxSession,
+            }),
+          }
+        : spec;
+    });
     this.persistedTurnSettings = {
       ...(options.model == null ? {} : { model: options.model }),
       skills: options.skills,
       ...(options.instructions == null
         ? {}
         : { instructions: options.instructions }),
-      tools: options.toolSpecs,
+      tools: toolSpecs,
     };
     this.activeTurnSettings = {
       persisted: this.persistedTurnSettings,
@@ -243,7 +261,6 @@ export class HarnessAgentSession {
       activeTools: options.activeTools,
       builtinToolFiltering: options.builtinToolFiltering,
     };
-    const sandboxSession = this.getSandboxSession();
     const turnId = this.startTrackedTurn();
     try {
       const turn = runPrompt<TOOLS, RUNTIME_CONTEXT, OUTPUT>({
@@ -256,9 +273,9 @@ export class HarnessAgentSession {
         tools: options.tools,
         toolsContext: options.toolsContext,
         activeTools: options.activeTools,
-        toolSpecs: options.toolSpecs,
+        toolSpecs,
         builtinToolFiltering: options.builtinToolFiltering,
-        sandboxSession: getRestrictedSandboxSession(sandboxSession),
+        sandboxSession: restrictedSandboxSession,
         sessionWorkDir: this.sessionWorkDir,
         runtimeContext: options.runtimeContext,
         abortSignal: options.abortSignal,

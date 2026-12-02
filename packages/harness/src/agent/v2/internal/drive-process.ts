@@ -198,10 +198,90 @@ function parseElapsedSeconds(options: {
 }
 
 /**
+ * Parses `/proc/<pid>/stat` and `/proc/stat` into the process state and start
+ * time in epoch milliseconds, or `undefined` if either input cannot be parsed.
+ *
+ * Linux defines `USER_HZ` as 100 ticks per second for `/proc/<pid>/stat`
+ * field 22 (`starttime`), which is measured from the boot time reported by
+ * `/proc/stat`'s `btime` line.
+ */
+export function parseLinuxProcStat(options: {
+  /**
+   * Contents of `/proc/<pid>/stat`.
+   */
+  pidStat: string;
+
+  /**
+   * Contents of `/proc/stat`.
+   */
+  procStat: string;
+}): { readonly state: string; readonly startedAt: number } | undefined {
+  const closeParen = options.pidStat.lastIndexOf(')');
+  if (closeParen === -1) return undefined;
+  const fields = options.pidStat
+    .slice(closeParen + 1)
+    .trim()
+    .split(/\s+/);
+  const state = fields[0];
+  const startTicks = Number(fields[19]);
+  if (!state || !Number.isFinite(startTicks)) return undefined;
+
+  const btimeMatch = /^btime\s+(\d+)\b/m.exec(options.procStat);
+  if (btimeMatch == null) return undefined;
+  const bootTimeSeconds = Number(btimeMatch[1]);
+  if (!Number.isFinite(bootTimeSeconds)) return undefined;
+
+  return {
+    state,
+    startedAt: Math.round((bootTimeSeconds + startTicks / 100) * 1000),
+  };
+}
+
+/**
+ * Checks whether a Linux process is gone via `/proc/<pid>/stat` and
+ * `/proc/stat` without spawning `ps`, or returns `undefined` if `/proc` is
+ * unavailable or unparseable.
+ */
+function isLinuxProcProcessGone(options: {
+  /**
+   * Recorded process.
+   */
+  process: HarnessAgentDriveProcess;
+}): boolean | undefined {
+  const nodeProcess = getNodeProcess();
+  if (nodeProcess?.platform !== 'linux') return undefined;
+  const fs = nodeProcess.getBuiltinModule?.('node:fs');
+  if (fs == null) return undefined;
+
+  let pidStat: string;
+  try {
+    pidStat = fs.readFileSync(`/proc/${options.process.pid}/stat`, 'utf8');
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 'ENOENT') return true;
+    return undefined;
+  }
+
+  let procStat: string;
+  try {
+    procStat = fs.readFileSync('/proc/stat', 'utf8');
+  } catch {
+    return undefined;
+  }
+
+  const info = parseLinuxProcStat({ pidStat, procStat });
+  if (info == null) return undefined;
+  if (info.state === 'Z' || info.state === 'X') return true;
+  return (
+    Math.abs(info.startedAt - options.process.startedAt) >
+    START_TIME_TOLERANCE_MS
+  );
+}
+
+/**
  * Returns whether the recorded process is gone, as the OS reports it at
  * this moment: its pid is free, belongs to a zombie, or belongs to a
  * process that started at another time. Returns `false` if that cannot be
- * told, e.g. because `ps` is unavailable.
+ * told, e.g. because neither `/proc` nor `ps` is available.
  */
 function isProcessGone(options: {
   /**
@@ -211,6 +291,9 @@ function isProcessGone(options: {
 }): boolean {
   const { pid, startedAt } = options.process;
   if (!isAlive({ pid })) return true;
+
+  const linuxGone = isLinuxProcProcessGone({ process: options.process });
+  if (linuxGone !== undefined) return linuxGone;
 
   const childProcess =
     getNodeProcess()?.getBuiltinModule?.('node:child_process');

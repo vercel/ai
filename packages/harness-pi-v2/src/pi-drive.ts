@@ -12,6 +12,8 @@ import {
 import {
   extractHarnessPromptContent,
   harnessSessionDataDirectoryPathV2,
+  readWorkDirInstructionsV2,
+  readWorkDirSkillsV2,
   writeSkills,
 } from '@ai-sdk/harness/utils';
 import type { UserModelMessage } from '@ai-sdk/provider-utils';
@@ -569,15 +571,21 @@ export class PiDrive {
       }
     }
 
-    const initialSkills = await this.hydrateSkills({
-      settings: initialSettings,
+    const [initialSkills, workDirResources] = await Promise.all([
+      this.hydrateSkills({ settings: initialSettings }),
+      this.loadWorkDirTrustResources(),
+    ]);
+    const mergedInitialSkills = mergePiSkills({
+      configuredSkills: initialSkills,
+      workDirSkills: workDirResources.skills,
     });
     this.unsubscribeAgent?.();
     const agent = new Agent({
       initialState: {
         systemPrompt: buildPiSystemPrompt({
           settings: initialSettings,
-          skills: initialSkills,
+          projectContextFiles: workDirResources.projectContextFiles,
+          skills: mergedInitialSkills,
         }),
         model: this.resolveModel({ settings: initialSettings }),
         thinkingLevel: 'off',
@@ -626,11 +634,19 @@ export class PiDrive {
       timestamp: Date.now(),
     });
     this.hostToolNames = new Set(settings.tools.map(spec => spec.name));
-    const hydratedSkills = await this.hydrateSkills({ settings });
+    const [hydratedSkills, workDirResources] = await Promise.all([
+      this.hydrateSkills({ settings }),
+      this.loadWorkDirTrustResources(),
+    ]);
+    const mergedSkills = mergePiSkills({
+      configuredSkills: hydratedSkills,
+      workDirSkills: workDirResources.skills,
+    });
     this.setSystemPrompt({
       systemPrompt: buildPiSystemPrompt({
         settings,
-        skills: hydratedSkills,
+        projectContextFiles: workDirResources.projectContextFiles,
+        skills: mergedSkills,
       }),
     });
     agent.state.model = this.resolveModel({ settings });
@@ -1116,6 +1132,91 @@ export class PiDrive {
   }
 
   /**
+   * Cached per-drive work-directory trust resources (`AGENTS.md` and
+   * `.agents/skills/`), resolved at most once per drive.
+   */
+  private workDirTrustResources?: Promise<{
+    projectContextFiles: Array<{
+      readonly path: string;
+      readonly content: string;
+    }>;
+    skills: Skill[];
+  }>;
+
+  /**
+   * Discovers trusted project-level instructions (`AGENTS.md`) and skills
+   * (`.agents/skills/`) from the session's `workDir` according to
+   * `context.trustPolicy`, cached once per drive.
+   *
+   * `harness-pi-v2` has no file-based harness settings and therefore ignores
+   * `trustPolicy.workDirHarnessSettings`. When neither
+   * `workDirAgentInstructions` nor `workDirAgentSkills` is enabled, returns
+   * empty results without touching `context.sandbox()`.
+   */
+  private loadWorkDirTrustResources(): Promise<{
+    projectContextFiles: Array<{
+      readonly path: string;
+      readonly content: string;
+    }>;
+    skills: Skill[];
+  }> {
+    this.workDirTrustResources ??= (async () => {
+      const { workDirAgentInstructions, workDirAgentSkills } =
+        this.context.trustPolicy;
+      if (!workDirAgentInstructions && !workDirAgentSkills) {
+        return { projectContextFiles: [], skills: [] };
+      }
+      const { session, workDir } = await this.context.sandbox();
+      const projectContextFiles: Array<{
+        readonly path: string;
+        readonly content: string;
+      }> = [];
+      if (workDirAgentInstructions) {
+        const files = await readWorkDirInstructionsV2({
+          sandboxSession: session,
+          filePaths: ['AGENTS.md'],
+          abortSignal: this.context.stopAbortSignal,
+        });
+        for (const [filePath, content] of Object.entries(files)) {
+          if (content.trim().length > 0) {
+            projectContextFiles.push({ path: filePath, content });
+          }
+        }
+      }
+      const skills: Skill[] = [];
+      if (workDirAgentSkills) {
+        const skillsByDir = await readWorkDirSkillsV2({
+          sandboxSession: session,
+          directoryPaths: ['.agents/skills'],
+          abortSignal: this.context.stopAbortSignal,
+        });
+        for (const [directoryPath, discoveredSkills] of Object.entries(
+          skillsByDir,
+        )) {
+          for (const skill of discoveredSkills) {
+            const baseDir = posix.join(workDir, directoryPath, skill.name);
+            const filePath = posix.join(baseDir, 'SKILL.md');
+            skills.push({
+              name: skill.name,
+              description: skill.description,
+              filePath,
+              baseDir,
+              sourceInfo: createSyntheticSourceInfo(filePath, {
+                source: 'local',
+                scope: 'project',
+                baseDir,
+              }),
+              disableModelInvocation: false,
+            });
+          }
+        }
+      }
+      return { projectContextFiles, skills };
+    })();
+    return this.workDirTrustResources;
+  }
+
+  /**
    * Hydrates the turn's skills into the session's sandbox directory
    * (`<home>/.ai-sdk-harness/agent-runs/<encodedSessionId>/skills/`) and
    * returns Pi `Skill` descriptors pointing at each materialized `SKILL.md`.
@@ -1550,4 +1651,28 @@ export class PiDrive {
     effectContext.emit({ type: 'error', error: { message: errorMessage } });
     throw new Error(errorMessage);
   }
+}
+
+/**
+ * Merges configured `HarnessAgent` skills with work-directory skills, letting
+ * explicit configured skills take precedence on name collisions.
+ */
+function mergePiSkills(options: {
+  /**
+   * Skills explicitly configured on `HarnessAgent`.
+   */
+  configuredSkills: readonly Skill[];
+
+  /**
+   * Skills discovered in `workDir/.agents/skills/`.
+   */
+  workDirSkills: readonly Skill[];
+}): Skill[] {
+  const configuredNames = new Set(
+    options.configuredSkills.map(skill => skill.name),
+  );
+  return [
+    ...options.configuredSkills,
+    ...options.workDirSkills.filter(skill => !configuredNames.has(skill.name)),
+  ];
 }
