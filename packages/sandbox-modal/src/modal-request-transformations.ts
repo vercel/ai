@@ -8,6 +8,7 @@ import {
   MODAL_PROVIDER_ID,
   getErrorCode,
   hasSandboxFinishedMessage,
+  restrictsOutboundNetwork,
   type ModalSandboxCreateParams,
 } from './utils';
 
@@ -49,11 +50,7 @@ export function assertRequestTransformationSettings({
   functionName: string;
   createParams: ModalSandboxCreateParams;
 }): void {
-  if (
-    createParams.blockNetwork === true ||
-    createParams.outboundCidrAllowlist != null ||
-    createParams.outboundDomainAllowlist != null
-  ) {
+  if (restrictsOutboundNetwork(createParams)) {
     throw new Error(
       `${functionName}: requestTransformations cannot be combined with blockNetwork, outboundCidrAllowlist, or outboundDomainAllowlist. Modal does not restrict the outbound HTTPS traffic of a sandbox that uses its outbound policy.`,
     );
