@@ -34,7 +34,7 @@ export function googleVertexModelCapabilities(
     },
     endpoints: { language: 'chat' },
   });
-  if (google == null && anthropic == null && partners == null) return undefined;
+  if (google == null && anthropic == null && partners == null) return;
   return {
     provider: 'google-vertex' as const,
     modelId,

@@ -19,7 +19,7 @@ export function googleModelCapabilities(
   modelId: GoogleModelIds[keyof GoogleModelIds] | (string & {}),
 ) {
   if (!Object.prototype.hasOwnProperty.call(googleModelDefinitions, modelId))
-    return undefined;
+    return;
   const types: readonly string[] =
     googleModelDefinitions[modelId as keyof typeof googleModelDefinitions]
       .types;

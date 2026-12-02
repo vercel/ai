@@ -3,12 +3,21 @@ import type {
   ProviderOptionDefinition,
   ProviderOptionDefinitions,
 } from '@ai-sdk/provider';
+import type { DeepSeekEndpointOptions } from '@ai-sdk/deepseek/internal';
 import type { AzureImageModelOptions } from './azure-image-model-options';
 import type { AzureTranscriptionModelMaiOptions } from './azure-mai-transcription-model-options';
 import type { AzureSpeechModelOptions } from './azure-speech-model-options';
 import type { AzureSpeechModelSpeechOptions } from './azure-speech-speech-model-options';
 import type { AzureTranscriptionModelSpeechOptions } from './azure-speech-transcription-model-options';
 import type { AzureTranscriptionModelOptions } from './azure-transcription-model-options';
+
+/** Endpoint policies shared by the Azure adapter and its capability lookup. */
+export const azureDeepSeekEndpointOptions = {
+  supportsPenaltySampling: true,
+  supportsThinking: false,
+  // Thinking with json_object puts JSON in reasoning_content and leaves content empty.
+  supportsStructuredOutputs: true,
+} as const satisfies DeepSeekEndpointOptions;
 
 /**
  * Azure-specific options; OpenAI-backed operations retain OpenAI's options,

@@ -2473,6 +2473,29 @@ const openaiSpeechModelEntries = {
   'tts-1-hd-1106': undefined,
 } satisfies Readonly<Record<string, OperationModelEntry<'speech'> | undefined>>;
 
+const openaiDecisionModelEntries = Object.fromEntries(
+  openaiLanguageModelRows
+    .filter(([, row]) => row.documented && row.endpoints.includes('decision'))
+    .map(([modelId]) => [
+      modelId,
+      {
+        capabilities: {
+          decision: {
+            questionTypes: {
+              boolean: true,
+              choice: true,
+              score: true,
+              box: false,
+            },
+            inputs: { image: true },
+            reasoning: false,
+            maxOutputTokens: false,
+          },
+        },
+      } satisfies OperationModelEntry<'decision'>,
+    ]),
+);
+
 type RealtimeRequestConfig = {
   api: 'live' | 'realtime';
   startup: 'session-start' | 'session-update';
@@ -2565,6 +2588,7 @@ export const openaiModelCatalog: Readonly<Record<string, OpenAIModelEntry>> =
     openaiTranscriptionModelEntries,
     openaiSpeechTranslationModelEntries,
     openaiSpeechModelEntries,
+    openaiDecisionModelEntries,
     realtimeModelEntries,
   ]);
 
@@ -2620,7 +2644,7 @@ export function openaiModelCapabilities(
   modelId: OpenAIModelIds[keyof OpenAIModelIds] | (string & {}),
 ) {
   const entry = findModelEntry(modelId);
-  if (entry == null) return undefined;
+  if (entry == null) return;
 
   const { language, realtime, ...operations } = entry.capabilities;
   const operationEndpoints = Object.fromEntries(
@@ -2642,7 +2666,7 @@ export function openaiModelCapabilities(
 
   function languageEndpoint(endpoint: 'responses' | 'chat') {
     if (language == null || !declaredEndpoints.includes(endpoint)) {
-      return undefined;
+      return;
     }
 
     const { usage, streaming } = language.tools;

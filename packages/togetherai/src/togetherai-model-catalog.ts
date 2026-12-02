@@ -962,4 +962,4 @@ export type TogetherAIModelIds = {
   reranking: (typeof rerankingModelIds)[number];
 };
 
-export { languageDefinitions as togetherAILanguageModelDefinitions };
+export { languageModelDefinitions as togetherAILanguageModelDefinitions };

@@ -696,7 +696,7 @@ export function anthropicModelCapabilities(
   modelId: AnthropicModelIds['language'] | (string & {}),
 ) {
   if (!Object.prototype.hasOwnProperty.call(anthropicModelCatalog, modelId)) {
-    return undefined;
+    return;
   }
 
   const entry = anthropicModelCatalog[modelId];

@@ -1,7 +1,12 @@
 import { openaiModelCapabilities } from '@ai-sdk/openai';
 import { deepSeekModelCapabilities } from '@ai-sdk/deepseek';
+import { getDeepSeekLanguageModelEntry } from '@ai-sdk/deepseek/internal';
 import { getModelCapabilities } from '@ai-sdk/provider-utils';
-import { azureModelCatalog, azureProviderOptions } from './azure-model-catalog';
+import {
+  azureDeepSeekEndpointOptions,
+  azureModelCatalog,
+  azureProviderOptions,
+} from './azure-model-catalog';
 
 /** Looks up backing model IDs; custom deployment names have no catalog metadata. */
 export function azureModelCapabilities(
@@ -17,16 +22,48 @@ export function azureModelCapabilities(
     providerOptions: azureProviderOptions,
   });
   const openai = openaiModelCapabilities(modelId);
+  // Azure's OpenAI adapter does not expose the Decisions API.
+  const { decision: _decision, ...openaiEndpoints } = openai?.endpoints ?? {};
   const deepseek = deepSeekModelCapabilities(modelId);
-  if (azure == null && openai == null && deepseek == null) return undefined;
+  if (azure == null && openai == null && deepseek == null) return;
+  let azureDeepseek = deepseek?.endpoints.chat;
+  if (azureDeepseek != null) {
+    const { reasoning, sampling, structuredOutput } =
+      getDeepSeekLanguageModelEntry(modelId, azureDeepSeekEndpointOptions)
+        .capabilities.language;
+    azureDeepseek = {
+      ...azureDeepseek,
+      capabilities: {
+        ...azureDeepseek.capabilities,
+        reasoning,
+        sampling,
+        structuredOutput,
+      },
+      ...(azureDeepseek.providerOptions == null
+        ? {}
+        : {
+            providerOptions: {
+              ...azureDeepseek.providerOptions,
+              thinking: {
+                ...azureDeepseek.providerOptions.thinking,
+                support: reasoning.configurable
+                  ? azureDeepseek.providerOptions.thinking.support
+                  : false,
+              },
+              strictJsonSchema: {
+                ...azureDeepseek.providerOptions.strictJsonSchema,
+                support: structuredOutput.jsonSchema,
+              },
+            },
+          }),
+    };
+  }
   return {
     provider: 'azure' as const,
     modelId,
     endpoints: {
-      ...openai?.endpoints,
-      ...(deepseek?.endpoints.chat == null
-        ? {}
-        : { deepseek: deepseek.endpoints.chat }),
+      ...openaiEndpoints,
+      ...(azureDeepseek == null ? {} : { deepseek: azureDeepseek }),
       ...azure?.endpoints,
     },
   };

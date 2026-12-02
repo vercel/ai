@@ -30,7 +30,7 @@ export function amazonBedrockModelCapabilities(
     catalog: amazonBedrockMantleModelCatalog,
     endpoints: { language: 'chat' },
   });
-  if (converse == null && messages == null && mantle == null) return undefined;
+  if (converse == null && messages == null && mantle == null) return;
   const { endpoints: mantleEndpoints, ...mantleCapabilities } =
     mantle?.endpoints.chat?.capabilities ?? {};
   return {
