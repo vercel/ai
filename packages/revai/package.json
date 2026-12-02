@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/revai",
-  "version": "3.0.83",
+  "version": "3.0.87",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -28,6 +28,9 @@
     "postpack": "del-cli docs",
     "type-check": "tsc --noEmit",
     "test": "pnpm test:node && pnpm test:edge",
+    "test:node22": "node ../../tools/with-node.mjs 22 pnpm test",
+    "test:node24": "node ../../tools/with-node.mjs 24 pnpm test",
+    "test:node26": "node ../../tools/with-node.mjs 26 pnpm test",
     "test:watch": "vitest --config vitest.node.config.js",
     "test:edge": "vitest --config vitest.edge.config.js --run",
     "test:node": "vitest --config vitest.node.config.js --run",
@@ -48,10 +51,11 @@
   "devDependencies": {
     "@ai-sdk/test-server": "workspace:*",
     "@types/node": "22.19.19",
+    "@typescript/native": "npm:typescript@7.0.2",
     "@vercel/ai-tsconfig": "workspace:*",
     "@vercel/ai-tsdown-config": "workspace:*",
     "tsdown": "^0.23.0",
-    "typescript": "6.0.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
     "zod": "4.6.7"
   },
   "peerDependencies": {

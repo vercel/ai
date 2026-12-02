@@ -48,10 +48,9 @@ describe('publishStopSnapshot', () => {
       const { sandbox, spies } = makeMockSandbox({
         snapshotFilesystem: vi.fn(async () => image),
       });
-      expect(await publishStopSnapshot({ sandbox, appName, sandboxId })).toBe(
-        true,
-      );
+      await publishStopSnapshot({ sandbox, appName, sandboxId });
       expect(spies.snapshotFilesystem).toHaveBeenCalledExactlyOnceWith();
+      expect(publish).toHaveBeenCalledOnce();
       return publish.mock.calls[0][0];
     };
 
@@ -62,22 +61,23 @@ describe('publishStopSnapshot', () => {
     expect(await publishedName('my-app', 'other-session')).not.toBe(name);
   });
 
-  it('reports a sandbox that has already finished', async () => {
+  it('publishes nothing for a sandbox that has already finished', async () => {
     const finished = Object.assign(new Error('failed precondition'), {
       code: 9,
     });
-    const { sandbox } = makeMockSandbox({
+    const { sandbox, spies } = makeMockSandbox({
       snapshotFilesystem: vi.fn().mockRejectedValue(finished),
       exitCode: 137,
     });
 
-    expect(
-      await publishStopSnapshot({
+    await expect(
+      publishStopSnapshot({
         sandbox,
         appName: 'my-app',
         sandboxId: 'live-session',
       }),
-    ).toBe(false);
+    ).resolves.toBeUndefined();
+    expect(spies.poll).toHaveBeenCalledExactlyOnceWith();
   });
 
   it('surfaces a failed snapshot of a sandbox that is still running', async () => {

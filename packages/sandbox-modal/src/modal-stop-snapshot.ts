@@ -32,7 +32,7 @@ async function getStopSnapshotName({
 
 /**
  * Snapshots the filesystem of a running sandbox and publishes it as the stop
- * snapshot of the session. Returns `false` when the sandbox has already
+ * snapshot of the session. Publishes nothing when the sandbox has already
  * finished and there is nothing left to snapshot.
  */
 export async function publishStopSnapshot({
@@ -43,7 +43,7 @@ export async function publishStopSnapshot({
   sandbox: Sandbox;
   appName: string;
   sandboxId: string;
-}): Promise<boolean> {
+}): Promise<void> {
   let image: Image;
   try {
     image = await sandbox.snapshotFilesystem();
@@ -52,10 +52,9 @@ export async function publishStopSnapshot({
     // Modal reports other failed preconditions with the same status code, so
     // the sandbox is only treated as finished when it reports an exit code.
     if ((await sandbox.poll()) == null) throw error;
-    return false;
+    return;
   }
   await image.publish(await getStopSnapshotName({ appName, sandboxId }));
-  return true;
 }
 
 /**

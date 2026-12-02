@@ -32,6 +32,7 @@ import { GoogleEmbeddingModel } from './google-embedding-model';
 import type { GoogleEmbeddingModelId } from './google-embedding-model-options';
 import { GoogleBatch } from './google-batch';
 import { GoogleLanguageModel } from './google-language-model';
+import { getGoogleLanguageModelEntry } from './google-model-catalog';
 import type { GoogleModelId } from './google-language-model-options';
 import { googleTools } from './google-tools';
 
@@ -41,6 +42,7 @@ import type {
 } from './google-image-settings';
 import { GoogleImageModel } from './google-image-model';
 import { GoogleFiles } from './google-files';
+import { googleFilesUrlPattern } from './google-supported-file-url';
 import { GoogleVideoModel } from './google-video-model';
 import type { GoogleVideoModelId } from './google-video-settings';
 import { GoogleSpeechModel } from './google-speech-model';
@@ -58,8 +60,6 @@ import { GoogleSpeechTranslationModel } from './speech-translation/google-speech
 import type { GoogleSpeechTranslationModelId } from './speech-translation/google-speech-translation-model-options';
 
 const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
-const googleFilesUrlPattern =
-  /^https:\/\/generativelanguage\.googleapis\.com\/v1beta\/files\/.*$/;
 
 export interface GoogleProvider extends ProviderV4 {
   (modelId: GoogleModelId): LanguageModelV4;
@@ -127,14 +127,21 @@ export interface GoogleProvider extends ProviderV4 {
   videoModel(modelId: GoogleVideoModelId): Experimental_VideoModelV4;
 
   /**
-   * Creates an experimental model for streaming speech translation.
+   * Creates a model for streaming speech translation.
+   */
+  speechTranslation(
+    modelId: GoogleSpeechTranslationModelId,
+  ): SpeechTranslationModelV4;
+
+  /**
+   * @deprecated Use `speechTranslation` instead.
    */
   translation(
     modelId: GoogleSpeechTranslationModelId,
   ): SpeechTranslationModelV4;
 
   /**
-   * Creates an experimental model for streaming speech translation.
+   * Creates a model for streaming speech translation.
    */
   speechTranslationModel(
     modelId: GoogleSpeechTranslationModelId,
@@ -154,7 +161,7 @@ export interface GoogleProvider extends ProviderV4 {
    * Creates a model for transcription (speech-to-text). Unary models
    * (e.g. `gemini-3.5-transcribe`) transcribe audio files; live models
    * (e.g. `gemini-3.5-transcribe-live`) stream transcription over the
-   * Gemini Live API WebSocket via `experimental_streamTranscribe`.
+   * Gemini Live API WebSocket via `streamTranscription`.
    */
   transcription(modelId: GoogleTranscriptionModelId): TranscriptionModelV4;
 
@@ -260,10 +267,6 @@ const supportedExternalUrlMediaTypes = [
 
 const externalHttpsUrlPattern = /^https:\/\/.*$/;
 
-function supportsExternalFileUrls(modelId: string) {
-  return /(^|\/)gemini-/.test(modelId) && !/(^|\/)gemini-2\.0/.test(modelId);
-}
-
 /**
  * Create a Google provider instance.
  */
@@ -291,7 +294,9 @@ export function createGoogle(
 
   const getSupportedUrls = (
     modelId?: GoogleModelId,
-    includeExternalUrls = modelId == null || supportsExternalFileUrls(modelId),
+    includeExternalUrls = modelId == null ||
+      getGoogleLanguageModelEntry(modelId).capabilities.language.inputs
+        .externalFileUrls,
   ) => ({
     '*': [
       googleFilesUrlPattern,
@@ -485,6 +490,7 @@ export function createGoogle(
   provider.speechModel = createSpeechModel;
   provider.transcription = createTranscriptionModel;
   provider.transcriptionModel = createTranscriptionModel;
+  provider.speechTranslation = createSpeechTranslationModel;
   provider.translation = createSpeechTranslationModel;
   provider.speechTranslationModel = createSpeechTranslationModel;
   provider.interactions = createInteractionsModel;

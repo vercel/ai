@@ -23,7 +23,6 @@ import {
   type ModelMessage,
   type StepResult,
   type Telemetry,
-  type DurableTelemetryContext,
   type ToolCallRepairFunction,
   type ToolInputRefinement,
   type ToolChoice,
@@ -53,6 +52,7 @@ import {
   addToolResultsToConversation,
   type ProviderExecutedToolResultPosition,
 } from './add-tool-results-to-conversation.js';
+import { createStreamOutbox, type StreamOutbox } from './stream-outbox.js';
 import { toModelResponseMessages } from './to-model-response-messages.js';
 import { resolveToolContext } from './resolve-tool-context.js';
 import {
@@ -62,6 +62,10 @@ import {
   type SerializableToolDef,
 } from './serializable-schema.js';
 import { withServerToolFields } from './with-server-tool-fields.js';
+import {
+  getRecordedStartEvent,
+  type createWorkflowAgentTelemetryRecorder,
+} from './workflow-agent-telemetry.js';
 import type {
   GenerationSettings,
   PrepareStepCallback,
@@ -208,6 +212,7 @@ export async function* modelCallIterator({
   initialMessages = prompt as unknown as ModelMessage[],
   tools = {},
   writable,
+  streamOutbox = createStreamOutbox(writable),
   model,
   stopConditions,
   onStepEnd,
@@ -222,8 +227,7 @@ export async function* modelCallIterator({
   toolsContext,
   telemetry,
   telemetryRecorder,
-  telemetryCallId,
-  telemetryContexts,
+  telemetryRun,
   includeRawChunks = false,
   timeoutAt,
   stepTimeoutMs,
@@ -242,6 +246,11 @@ export async function* modelCallIterator({
   initialMessages?: Array<ModelMessage>;
   tools: ToolSet;
   writable?: WritableStream<ModelCallStreamPart<ToolSet>>;
+  /**
+   * Holds the parts that the workflow writes around the model calls. Created
+   * for `writable` when the caller does not share one.
+   */
+  streamOutbox?: StreamOutbox;
   model: LanguageModel;
   stopConditions?: ModelStopCondition[] | ModelStopCondition;
   onStepEnd?: WorkflowAgentOnStepEndCallback<any>;
@@ -262,9 +271,15 @@ export async function* modelCallIterator({
    * measured inside the model step.
    */
   telemetryRecorder?: Telemetry;
-  /** Telemetry call ID of the recorded run, passed to model steps. */
-  telemetryCallId?: string;
-  telemetryContexts?: Array<DurableTelemetryContext | undefined>;
+  /**
+   * The recorded run. Model steps receive its call ID and the integrations'
+   * durable contexts. The first model step captures the contexts from the
+   * run's start event; they are stored here when it returns.
+   */
+  telemetryRun?: Pick<
+    ReturnType<typeof createWorkflowAgentTelemetryRecorder>,
+    'callId' | 'events' | 'contexts' | 'hasModelStepStarted'
+  >;
   includeRawChunks?: boolean;
   timeoutAt?: number;
   stepTimeoutMs?: number;
@@ -504,11 +519,23 @@ export async function* modelCallIterator({
         download,
         responseFormat,
         include,
-        telemetry: dispatchTelemetryInStep
+      };
+      // Evaluated for every dispatch: the contexts are stored on the run when
+      // the first model step returns them.
+      const getModelStepTelemetry = () =>
+        dispatchTelemetryInStep
           ? {
-              ...(telemetryCallId != null
-                ? { callId: telemetryCallId, contexts: telemetryContexts }
-                : {}),
+              ...(telemetryRun == null
+                ? {}
+                : telemetryRun.contexts == null
+                  ? {
+                      callId: telemetryRun.callId,
+                      startEvent: getRecordedStartEvent(telemetryRun.events),
+                    }
+                  : {
+                      callId: telemetryRun.callId,
+                      contexts: telemetryRun.contexts,
+                    }),
               functionId: telemetry?.functionId,
               recordInputs: telemetry?.recordInputs,
               recordOutputs: telemetry?.recordOutputs,
@@ -520,29 +547,43 @@ export async function* modelCallIterator({
                 includeContext: telemetry?.includeRuntimeContext,
               }),
             }
-          : undefined,
-      };
-      const runModelStep = () =>
-        mode === 'generate'
+          : undefined;
+      // The model step writes what the workflow held back, such as the
+      // results of the tools that ran since the last model call. Taken once,
+      // so that a model step that is dispatched again gets the same parts.
+      const streamPrelude = streamOutbox.take();
+      const runModelStep = () => {
+        const options = { ...callOptions, telemetry: getModelStepTelemetry() };
+        return mode === 'generate'
           ? doGenerateStep(
               conversationPrompt,
               currentModel,
               serializedTools,
-              callOptions,
+              options,
             )
           : doStreamStep(
               conversationPrompt,
               currentModel,
               writable,
               serializedTools,
-              callOptions,
+              { ...options, streamPrelude },
             );
+      };
       // Fallback start time for a model step that fails without returning its
       // timing. In a workflow, this is the time of the last delivered event.
-      const modelStepStartedAt = Date.now();
+      let modelStepStartedAt = Date.now();
       let modelCallResult: Awaited<ReturnType<typeof runModelStep>>;
       try {
+        if (telemetryRun != null) telemetryRun.hasModelStepStarted = true;
         modelCallResult = await runModelStep();
+        if (telemetryRun != null) {
+          telemetryRun.contexts ??= modelCallResult.telemetryContexts;
+        }
+        if (modelCallResult.aborted && modelCallResult.deferred) {
+          // The step captured a durable context and did not call the model.
+          modelStepStartedAt = Date.now();
+          modelCallResult = await runModelStep();
+        }
       } catch (error) {
         // The provider call failed inside the step, for example when the
         // stream could not be started after all retries. Report the call so
@@ -602,15 +643,20 @@ export async function* modelCallIterator({
         ),
         abortSignal: currentGenerationSettings.abortSignal,
       });
-      if (mode === 'stream' && writable != null) {
-        // Replace the tool-call chunk deferred inside the model step with the
-        // original schema's validated, normalized, or repaired result.
-        await writeDeferredToolCalls(
-          writable,
-          toolCalls.filter(
-            (_, index) =>
-              serializedTools[serializedToolCalls[index].toolName]
-                ?.hasOwnValidator,
+      if (mode === 'stream') {
+        // Name the execution of the model step whose result this workflow
+        // continues with, and replace the tool-call chunk deferred inside the
+        // model step with the original schema's validated, normalized, or
+        // repaired result. Held until the next step that writes: the caller
+        // writes them while the tools run, or when it ends the stream.
+        streamOutbox.commit(modelCallResult.attemptId);
+        streamOutbox.push(
+          ...deferredToolCallParts(
+            toolCalls.filter(
+              (_, index) =>
+                serializedTools[serializedToolCalls[index].toolName]
+                  ?.hasOwnValidator,
+            ),
           ),
         );
       }
@@ -1033,30 +1079,26 @@ async function repairToolCallInStep({
   });
 }
 
-async function writeDeferredToolCalls(
-  writable: WritableStream<ModelCallStreamPart<ToolSet>>,
+/** The stream parts of tool calls that the model step did not write. */
+function deferredToolCallParts(
   toolCalls: ParsedToolCall[],
-) {
-  'use step';
-  const writer = writable.getWriter();
-  try {
-    for (const toolCall of toolCalls) {
-      await writer.write(toolCall as ModelCallStreamPart<ToolSet>);
-      // Match streamModelCall, which follows an invalid call with a tool-error.
-      if (toolCall.invalid && !toolCall.providerExecuted) {
-        await writer.write({
-          type: 'tool-error',
-          toolCallId: toolCall.toolCallId,
-          toolName: toolCall.toolName,
-          input: toolCall.input,
-          error: getErrorMessage(toolCall.error),
-          dynamic: true,
-        } as ModelCallStreamPart<ToolSet>);
-      }
+): Array<ModelCallStreamPart<ToolSet>> {
+  const parts: Array<ModelCallStreamPart<ToolSet>> = [];
+  for (const toolCall of toolCalls) {
+    parts.push(toolCall as ModelCallStreamPart<ToolSet>);
+    // Match streamModelCall, which follows an invalid call with a tool-error.
+    if (toolCall.invalid && !toolCall.providerExecuted) {
+      parts.push({
+        type: 'tool-error',
+        toolCallId: toolCall.toolCallId,
+        toolName: toolCall.toolName,
+        input: toolCall.input,
+        error: getErrorMessage(toolCall.error),
+        dynamic: true,
+      } as ModelCallStreamPart<ToolSet>);
     }
-  } finally {
-    writer.releaseLock();
   }
+  return parts;
 }
 
 async function invokeToolInputLifecycleCallbacks({
@@ -1185,7 +1227,7 @@ function getAssistantMessageContent(
   for (const part of step.content) {
     switch (part.type) {
       case 'text':
-        if (part.text.length > 0) {
+        if (part.text.length > 0 || part.providerMetadata != null) {
           content.push({
             type: 'text',
             text: part.text,

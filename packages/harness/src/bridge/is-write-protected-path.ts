@@ -1,5 +1,5 @@
 import type { Stats } from 'node:fs';
-import { lstat, readdir, realpath } from 'node:fs/promises';
+import { lstat, readdir, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import {
   WRITE_PROTECTION_SCAN_LIMIT,
@@ -29,6 +29,9 @@ import {
  * written through an unprotected alias. While any protected path exists,
  * writes to files with more than one link match too. Any resolution failure,
  * including dangling or looping symlinks, reports the write as protected.
+ * Existing path components are compared by filesystem identity. Missing names
+ * are matched conservatively, including ASCII case variants and ambiguous
+ * Unicode spellings, even on case-sensitive filesystems.
  */
 export async function isWriteProtectedPath({
   workDir,
@@ -89,14 +92,44 @@ export async function isWriteProtectedPath({
       }
     }
 
+    const protectedPaths = [
+      ...writeProtectedPaths.map(entry =>
+        path.posix.join(canonicalWorkDir, entry),
+      ),
+      ...protection.paths,
+    ];
+    // Reuse prefix identities only within this check, never across tool calls.
+    const pathIdentities = new Map<string, string | null>();
+    for (const filePath of [
+      ...protectedPaths,
+      ...targets.map(target => target.path),
+    ]) {
+      let prefix = filePath;
+      while (!pathIdentities.has(prefix)) {
+        try {
+          const stats = await stat(prefix, { bigint: true });
+          if (stats.ino === 0n) return true;
+          pathIdentities.set(prefix, `${stats.dev}:${stats.ino}`);
+        } catch (error) {
+          if (
+            error == null ||
+            typeof error !== 'object' ||
+            !('code' in error) ||
+            error.code !== 'ENOENT'
+          )
+            throw error;
+          pathIdentities.set(prefix, null);
+        }
+        const parent = path.posix.dirname(prefix);
+        if (parent === prefix) break;
+        prefix = parent;
+      }
+    }
+
     return matchesWriteProtectedPath({
       targets,
-      protectedPaths: [
-        ...writeProtectedPaths.map(entry =>
-          path.posix.join(canonicalWorkDir, entry),
-        ),
-        ...protection.paths,
-      ],
+      protectedPaths,
+      pathIdentities,
       anyProtectedPathExists: protection.anyRootExists,
     });
   } catch {

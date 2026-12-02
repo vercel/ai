@@ -1,5 +1,72 @@
 # @ai-sdk/tool-web-fetch
 
+## 1.0.37
+
+### Patch Changes
+
+- 89d5413: docs(tool-web-fetch): clarify that `requireUrlInUserMessage` validates the initial model-requested URL while HTTP redirects remain subject to domain filters and address validation
+- Updated dependencies [db4d3bd]
+- Updated dependencies [8246e9a]
+- Updated dependencies [f958ef0]
+- Updated dependencies [317a048]
+- Updated dependencies [a13a1da]
+  - ai@7.0.187
+  - @ai-sdk/provider-utils@5.0.87
+
+## 1.0.36
+
+### Patch Changes
+
+- 7c8923b: Promote `createBashTool` (`@ai-sdk/tool-bash`) and `createWebFetchTool` (`@ai-sdk/tool-web-fetch`) to stable exports, with deprecated experimental aliases for backwards compatibility.
+  - ai@7.0.186
+
+## 1.0.35
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - ai@7.0.185
+
+## 1.0.34
+
+### Patch Changes
+
+- ai@7.0.184
+
+## 1.0.33
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+  - ai@7.0.183
+
+## 1.0.32
+
+### Patch Changes
+
+- Updated dependencies [aa7cb79]
+- Updated dependencies [ac22e59]
+  - @ai-sdk/provider-utils@5.0.84
+  - ai@7.0.182
+
+## 1.0.31
+
+### Patch Changes
+
+- Updated dependencies [d834c5b]
+- Updated dependencies [7760e33]
+- Updated dependencies [28d17e6]
+- Updated dependencies [797dc02]
+  - ai@7.0.181
+
+## 1.0.30
+
+### Patch Changes
+
+- ai@7.0.180
+
 ## 1.0.29
 
 ### Patch Changes
