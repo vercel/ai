@@ -280,10 +280,10 @@ export async function generateImage({
       images: callImages,
       providerMetadata: result.providerMetadata,
       response: result.response,
-      warnings: result.warnings,
+      warnings: result.warnings ?? [],
       usage: result.usage,
     });
-    warnings.push(...result.warnings);
+    warnings.push(...(result.warnings ?? []));
 
     if (result.usage != null) {
       totalUsage = addImageModelUsage(totalUsage, result.usage);

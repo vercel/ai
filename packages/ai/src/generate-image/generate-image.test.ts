@@ -260,6 +260,27 @@ describe('generateImage', () => {
     });
   });
 
+  it('should default to empty warnings when model omits warnings', async () => {
+    const result = await generateImage({
+      model: new MockImageModelV4({
+        doGenerate: async () =>
+          createMockResponse({
+            images: [pngBase64],
+            warnings: undefined as unknown as [],
+          }),
+      }),
+      prompt,
+    });
+
+    expect(result.warnings).toEqual([]);
+    expect(logWarningsSpy).toHaveBeenCalledOnce();
+    expect(logWarningsSpy).toHaveBeenCalledWith({
+      warnings: [],
+      provider: 'mock-provider',
+      model: 'mock-model-id',
+    });
+  });
+
   describe('base64 image data', () => {
     it('should return generated images with correct mime types', async () => {
       const result = await generateImage({

@@ -1723,3 +1723,20 @@ it('sanitizes provider request URLs in object results and callbacks', async () =
     );
   }
 });
+
+it('should default to empty warnings when model omits warnings', async () => {
+  const result = await generateObject({
+    model: new MockLanguageModelV4({
+      doGenerate: async () => ({
+        ...dummyResponseValues,
+        content: [{ type: 'text', text: '{"content": "hello"}' }],
+        warnings: undefined as unknown as [],
+      }),
+    }),
+    schema: z.object({ content: z.string() }),
+    prompt: 'hello',
+  });
+
+  expect(result.object).toEqual({ content: 'hello' });
+  expect(result.warnings).toEqual([]);
+});

@@ -557,4 +557,19 @@ describe('generateSpeech', () => {
       error,
     });
   });
+
+  it('should default to empty warnings when model omits warnings', async () => {
+    const result = await generateSpeech({
+      model: new MockSpeechModelV4({
+        doGenerate: async () =>
+          createMockResponse({
+            audio: mockFile,
+            warnings: undefined as unknown as [],
+          }),
+      }),
+      text: sampleText,
+    });
+
+    expect(result.warnings).toEqual([]);
+  });
 });
