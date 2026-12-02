@@ -5339,6 +5339,109 @@ describe('runPrompt host input pauses', () => {
     ).toEqual(['allowed-1']);
   });
 
+  test('pauses for a client-side tool result before waiting for another host result echo', async () => {
+    const allowedExecute = vi.fn(async ({ value }: { value: string }) => ({
+      value,
+    }));
+    const askUser = tool({
+      inputSchema: z.object({ question: z.string() }),
+    });
+    const allowedWrite = tool({
+      inputSchema: z.object({ value: z.string() }),
+      execute: allowedExecute,
+    });
+    const pendingResults: HarnessV1PendingToolResult[] = [];
+    const submittedResults: Array<
+      Parameters<HarnessV1PromptControl['submitToolResult']>[0]
+    > = [];
+    /*
+     * The runtime handles host tools one at a time. It waits on the
+     * client-side tool, so it never echoes the result of the tool behind it.
+     * The timer only ends a turn that did not pause, so that the test fails
+     * on its assertions instead of timing out.
+     */
+    let turnEndedByTimer = false;
+    let endTurnTimer: ReturnType<typeof setTimeout> | undefined;
+    const { result, done } = runPrompt({
+      harness,
+      session: scriptedSession({
+        start: emit => {
+          emit({ type: 'stream-start', modelId: 'fake-model' });
+          emit({
+            type: 'tool-call',
+            toolCallId: 'ask-1',
+            toolName: 'ask_user',
+            input: JSON.stringify({ question: 'Which file?' }),
+          });
+          emit({
+            type: 'tool-call',
+            toolCallId: 'allowed-1',
+            toolName: 'allowed_write',
+            input: JSON.stringify({ value: 'allowed' }),
+          });
+          emit(boundary(6));
+          endTurnTimer = setTimeout(() => {
+            turnEndedByTimer = true;
+            emit(finishEvents[1]!);
+          }, 100);
+        },
+        onSubmitToolResult: submission => {
+          submittedResults.push(submission);
+        },
+      }),
+      prompt: 'go',
+      instructions: undefined,
+      tools: { ask_user: askUser, allowed_write: allowedWrite },
+      toolSpecs: [],
+      sandboxSession,
+      sessionWorkDir: WORK_DIR,
+      runtimeContext: {} as never,
+      abortSignal: undefined,
+      onPendingToolResult: pendingResult => pendingResults.push(pendingResult),
+    });
+
+    const parts: TextStreamPart<ToolSet>[] = [];
+    try {
+      for await (const part of result.fullStream) parts.push(part);
+      await done;
+    } finally {
+      if (endTurnTimer != null) clearTimeout(endTurnTimer);
+    }
+
+    expect(turnEndedByTimer).toBe(false);
+    expect(allowedExecute).toHaveBeenCalledOnce();
+    expect(submittedResults).toEqual([
+      expect.objectContaining({
+        toolCallId: 'allowed-1',
+        output: { value: 'allowed' },
+      }),
+    ]);
+    expect(pendingResults).toEqual([
+      {
+        toolCallId: 'ask-1',
+        toolName: 'ask_user',
+        input: JSON.stringify({ question: 'Which file?' }),
+      },
+      expect.objectContaining({
+        toolCallId: 'allowed-1',
+        toolName: 'allowed_write',
+        input: JSON.stringify({ value: 'allowed' }),
+        completedResult: expect.objectContaining({
+          output: { value: 'allowed' },
+        }),
+      }),
+    ]);
+    expect(
+      parts
+        .filter(part => part.type === 'tool-result')
+        .map(part => part.toolCallId),
+    ).toEqual(['allowed-1']);
+    const steps = await result.steps;
+    expect(steps).toHaveLength(1);
+    expect(steps[0]!.finishReason).toBe('tool-calls');
+    expect(steps[0]!.usage.inputTokens).toBe(6);
+  });
+
   test.each([
     { approved: true, fails: false, replay: false },
     { approved: false, fails: false, replay: false },
