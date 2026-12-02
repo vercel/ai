@@ -104,6 +104,28 @@ export class SpritesApiError extends Error {
   }
 }
 
+/**
+ * Build the error for a control-plane response with a non-success status,
+ * including the response body when there is one.
+ */
+async function createSpritesApiError({
+  method,
+  url,
+  response,
+}: {
+  method: string;
+  url: string;
+  response: Response;
+}): Promise<SpritesApiError> {
+  const body = await response.text().catch(() => '');
+  return new SpritesApiError({
+    message: `Sprites API ${method} ${url} failed: ${response.status} ${response.statusText}${
+      body ? ` — ${body}` : ''
+    }`,
+    status: response.status,
+  });
+}
+
 const WS_FRAME_STDIN = 0x00;
 const WS_FRAME_STDOUT = 0x01;
 const WS_FRAME_STDERR = 0x02;
@@ -152,12 +174,10 @@ export class SpritesApiClient {
   ): Promise<Response> {
     const response = await this.request(url, init);
     if (!response.ok) {
-      const body = await response.text().catch(() => '');
-      throw new SpritesApiError({
-        message: `Sprites API ${init.method ?? 'GET'} ${url} failed: ${response.status} ${response.statusText}${
-          body ? ` — ${body}` : ''
-        }`,
-        status: response.status,
+      throw await createSpritesApiError({
+        method: init.method ?? 'GET',
+        url,
+        response,
       });
     }
     return response;
@@ -196,7 +216,8 @@ export class SpritesApiClient {
     waitForCapacity?: boolean;
     abortSignal?: AbortSignal;
   }): Promise<{ sprite: SpriteResource; created: boolean }> {
-    const response = await this.request(`${this.baseUrl}/v1/sprites`, {
+    const url = `${this.baseUrl}/v1/sprites`;
+    const response = await this.request(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -213,12 +234,10 @@ export class SpritesApiClient {
         created: true,
       };
     }
-    const body = await response.text().catch(() => '');
-    const createError = new SpritesApiError({
-      message: `Sprites API POST ${this.baseUrl}/v1/sprites failed: ${response.status} ${response.statusText}${
-        body ? ` — ${body}` : ''
-      }`,
-      status: response.status,
+    const createError = await createSpritesApiError({
+      method: 'POST',
+      url,
+      response,
     });
     // The platform's "name already taken" status is ambiguous (docs say 400,
     // observed live 409), so probe for the sprite on either status rather than
@@ -237,19 +256,14 @@ export class SpritesApiClient {
   }
 
   async deleteSprite(name: string, abortSignal?: AbortSignal): Promise<void> {
-    const response = await this.request(this.spritePath(name), {
+    const url = this.spritePath(name);
+    const response = await this.request(url, {
       method: 'DELETE',
       abortSignal,
     });
     // Treat a missing sprite as already deleted.
     if (!response.ok && response.status !== 404) {
-      const body = await response.text().catch(() => '');
-      throw new SpritesApiError({
-        message: `Sprites API DELETE ${this.spritePath(name)} failed: ${response.status} ${response.statusText}${
-          body ? ` — ${body}` : ''
-        }`,
-        status: response.status,
-      });
+      throw await createSpritesApiError({ method: 'DELETE', url, response });
     }
     await response.body?.cancel();
   }
@@ -297,13 +311,7 @@ export class SpritesApiClient {
       return null;
     }
     if (!response.ok) {
-      const body = await response.text().catch(() => '');
-      throw new SpritesApiError({
-        message: `Sprites API GET ${url} failed: ${response.status} ${response.statusText}${
-          body ? ` — ${body}` : ''
-        }`,
-        status: response.status,
-      });
+      throw await createSpritesApiError({ method: 'GET', url, response });
     }
     return new Uint8Array(await response.arrayBuffer());
   }
