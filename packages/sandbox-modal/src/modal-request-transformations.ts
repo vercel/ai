@@ -177,11 +177,7 @@ export class ModalRequestTransformationManager {
 export function toModalHeaderReplacements(
   transformations: ReadonlyArray<HarnessV1RequestTransformation>,
 ): ModalHeaderReplacement[] {
-  // Hosts and header names are case-insensitive, so both are compared in
-  // lower case. A header keeps the spelling of the first rule that sets it.
-  const assignments: Array<{ host: string; header: string; value: string }> =
-    [];
-  const headersByHost = new Map<string, Map<string, [string, string]>>();
+  const replacements: ModalHeaderReplacement[] = [];
 
   for (const { match, transform } of transformations) {
     for (const [matcher, value] of Object.entries(match)) {
@@ -192,37 +188,26 @@ export function toModalHeaderReplacements(
       }
     }
 
-    const host = match.host.toLowerCase();
-    for (const [name, value] of Object.entries(transform.headers)) {
-      const header = name.toLowerCase();
-      const conflict = assignments.find(
-        assignment =>
-          assignment.header === header &&
-          assignment.value !== value &&
-          hostPatternsOverlap(assignment.host, host),
-      );
+    // Hosts are case-insensitive, so they are compared in lower case.
+    const domain = match.host.toLowerCase();
+    for (const [header, rawValue] of Object.entries(transform.headers)) {
+      // Modal resolves `$KEY` in a value against a secret; `$$` is a literal.
+      const value = rawValue.split('$').join('$$');
+      const conflict = findHeaderValueConflict(replacements, {
+        domain,
+        header,
+        value,
+      });
       if (conflict != null) {
         throw createRequestTransformationError(
-          `Modal holds one value per host and header for the whole sandbox session and applies it to every request to its host, so one call cannot set the "${name}" header to different values for "${conflict.host}" and "${host}". ${SHARED_VALUE_NOTE}`,
+          `Modal holds one value per host and header for the whole sandbox session and applies it to every request to its host, so one call cannot set the "${header}" header to different values for "${conflict.domain}" and "${domain}". ${SHARED_VALUE_NOTE}`,
         );
       }
-      assignments.push({ host, header, value });
-
-      const headers =
-        headersByHost.get(host) ?? new Map<string, [string, string]>();
-      // Modal resolves `$KEY` in a value against a secret; `$$` is a literal.
-      headers.set(header, [
-        headers.get(header)?.[0] ?? name,
-        value.split('$').join('$$'),
-      ]);
-      headersByHost.set(host, headers);
+      setHeaderValue(replacements, { domain, header, value });
     }
   }
 
-  return Array.from(headersByHost, ([domain, headers]) => ({
-    domain,
-    headers: Object.fromEntries(headers.values()),
-  }));
+  return replacements;
 }
 
 function toModalOutboundPolicy(
@@ -279,35 +264,64 @@ function mergeHeaderReplacements({
     headers: { ...headers },
   }));
   for (const { domain, headers } of incoming) {
-    let replacement = merged.find(candidate => candidate.domain === domain);
-    if (replacement == null) {
-      replacement = { domain, headers: {} };
-      merged.push(replacement);
-    }
-    for (const [name, value] of Object.entries(headers)) {
-      replacement.headers[findHeaderName(replacement.headers, name) ?? name] =
-        value;
+    for (const [header, value] of Object.entries(headers)) {
+      setHeaderValue(merged, { domain, header, value });
     }
   }
+  // After the merge every incoming value is held for its own host pattern, so
+  // a conflict can only come from a different, overlapping pattern.
   for (const { domain, headers } of incoming) {
-    for (const [name, value] of Object.entries(headers)) {
-      const conflict = merged.find(candidate => {
-        const managedName = findHeaderName(candidate.headers, name);
-        return (
-          candidate.domain !== domain &&
-          managedName != null &&
-          candidate.headers[managedName] !== value &&
-          hostPatternsOverlap(candidate.domain, domain)
-        );
+    for (const [header, value] of Object.entries(headers)) {
+      const conflict = findHeaderValueConflict(merged, {
+        domain,
+        header,
+        value,
       });
       if (conflict != null) {
         throw createRequestTransformationError(
-          `Modal holds one value per host and header for the whole sandbox session and applies it to every request to its host, so the "${name}" header for "${domain}" cannot be set to a value that differs from the one held for the overlapping host "${conflict.domain}": which of the two Modal would apply is ambiguous. ${SHARED_VALUE_NOTE}`,
+          `Modal holds one value per host and header for the whole sandbox session and applies it to every request to its host, so the "${header}" header for "${domain}" cannot be set to a value that differs from the one held for the overlapping host "${conflict.domain}": which of the two Modal would apply is ambiguous. ${SHARED_VALUE_NOTE}`,
         );
       }
     }
   }
   return merged;
+}
+
+/**
+ * Finds a replacement whose host pattern overlaps `domain` and that holds a
+ * different value for `header`. Modal holds one value per host and header,
+ * so such a pair leaves open which value a request receives.
+ */
+function findHeaderValueConflict(
+  replacements: ReadonlyArray<ModalHeaderReplacement>,
+  { domain, header, value }: { domain: string; header: string; value: string },
+): ModalHeaderReplacement | undefined {
+  return replacements.find(replacement => {
+    const heldHeader = findHeaderName(replacement.headers, header);
+    return (
+      heldHeader != null &&
+      replacement.headers[heldHeader] !== value &&
+      hostPatternsOverlap(replacement.domain, domain)
+    );
+  });
+}
+
+/**
+ * Sets a header in the replacement for `domain`, adding the replacement when
+ * there is none. Header names are case-insensitive, so a header keeps the
+ * spelling it was first set with.
+ */
+function setHeaderValue(
+  replacements: ModalHeaderReplacement[],
+  { domain, header, value }: { domain: string; header: string; value: string },
+): void {
+  let replacement = replacements.find(candidate => candidate.domain === domain);
+  if (replacement == null) {
+    replacement = { domain, headers: {} };
+    replacements.push(replacement);
+  }
+  replacement.headers[findHeaderName(replacement.headers, header) ?? header] =
+    value;
 }
 
 function findHeaderName(
