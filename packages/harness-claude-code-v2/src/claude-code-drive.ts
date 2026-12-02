@@ -782,6 +782,22 @@ export class ClaudeCodeDrive {
           toolName: hostToolName,
           input: toolInput,
         });
+        if (output.type === 'suspended' && output.reason === 'client-tool') {
+          options.hostToolResults.set({
+            toolUseId,
+            toolName: hostToolName,
+            result: {
+              content: [
+                {
+                  type: 'text',
+                  text: `The ${hostToolName} tool must be executed by the client, which is not supported.`,
+                },
+              ],
+              isError: true,
+            },
+          });
+          return allow();
+        }
         if (output.type === 'suspended') {
           await this.suspendForHostTool({
             turnKey: options.turnKey,

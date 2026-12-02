@@ -8,7 +8,13 @@ import {
   type HarnessV2TrustPolicy,
   type HarnessV2TurnSettings,
 } from '@ai-sdk/harness';
-import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import type {
+  McpSdkServerConfigWithInstance,
+  Options,
+  SDKMessage,
+} from '@anthropic-ai/claude-agent-sdk';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const queryMock = vi.hoisted(() => vi.fn());
@@ -794,6 +800,70 @@ describe('ClaudeCodeDrive', () => {
         },
       ]
     `);
+  });
+
+  test('answers a client-side app tool with an error instead of suspending', async () => {
+    const { context, adapterEvents } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Pick a color.' })],
+    });
+    vi.mocked(context.executeHostTool).mockResolvedValueOnce({
+      type: 'suspended',
+      reason: 'client-tool',
+    } as never);
+    let decision: unknown;
+    let serverResult: unknown;
+    scriptQuery(async function* (options) {
+      yield sessionMessage('session-1');
+      decision = await callHook({
+        options,
+        name: 'PreToolUse',
+        input: {
+          tool_name: 'mcp__harness__weather',
+          tool_use_id: 'toolu_1',
+          tool_input: { city: 'Oslo' },
+        },
+      });
+      const server = options.mcpServers
+        ?.harness as McpSdkServerConfigWithInstance;
+      const [clientTransport, serverTransport] =
+        InMemoryTransport.createLinkedPair();
+      await server.instance.connect(serverTransport);
+      const client = new Client({ name: 'test', version: '1.0.0' });
+      await client.connect(clientTransport);
+      serverResult = await client.callTool({
+        name: 'weather',
+        arguments: { city: 'Oslo' },
+        _meta: { 'claudecode/toolUseId': 'toolu_1' },
+      });
+      await client.close();
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(decision).toEqual({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'allow',
+      },
+    });
+    expect(serverResult).toMatchInlineSnapshot(`
+      {
+        "content": [
+          {
+            "text": "The weather tool must be executed by the client, which is not supported.",
+            "type": "text",
+          },
+        ],
+        "isError": true,
+      }
+    `);
+    expect(
+      adapterEvents.some(
+        event => event.type === 'harness:claude-code-pending-tool',
+      ),
+    ).toBe(false);
+    expect(context.finishTurn).toHaveBeenCalledOnce();
   });
 
   test('suspends at an app tool that waits for approval', async () => {
