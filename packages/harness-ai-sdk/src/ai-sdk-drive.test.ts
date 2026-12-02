@@ -1,6 +1,11 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
-import { tool, type ToolApprovalRequestOutput, type ToolSet } from 'ai';
+import {
+  isStepCount,
+  tool,
+  type ToolApprovalRequestOutput,
+  type ToolSet,
+} from 'ai';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod/v4';
 import { createAiSdk } from './ai-sdk-harness';
@@ -510,6 +515,164 @@ describe('AiSdkDrive integration', () => {
         msg => msg.role === 'tool',
       );
       expect(JSON.stringify(toolMessage)).toContain('Use this workflow.');
+    } finally {
+      restore();
+      await sandboxSession.destroy();
+    }
+  });
+
+  it('continues past 20 tool-calling steps without stopping prematurely', async () => {
+    const stepCount = 22;
+    const steps = Array.from({ length: stepCount }, (_, index) =>
+      toolCallStreamParts({
+        calls: [
+          {
+            toolCallId: `call-step-${index}`,
+            toolName: 'ping',
+            input: { step: index },
+          },
+        ],
+      }),
+    );
+    steps.push(textStreamParts({ text: 'Completed all 22 steps.' }));
+
+    const ping = tool({
+      description: 'Ping tool.',
+      inputSchema: z.object({ step: z.number() }),
+      execute: async ({ step }) => ({ pong: step }),
+    });
+
+    const { calls, restore } = installTestDefaultProvider({ steps });
+    const sandboxSession = await createJustBashNetworkSandboxSession();
+    try {
+      const agent = new HarnessAgent({
+        harness: createAiSdk(),
+        tools: { ping },
+        getSandboxSession: async () => sandboxSession,
+      });
+      const session = await agent.createSession({ sandboxSession });
+      const result = await agent.generate({
+        session,
+        prompt: 'Run 22 pings.',
+      });
+
+      expect(result.text).toBe('Completed all 22 steps.');
+      expect(calls).toHaveLength(stepCount + 1);
+    } finally {
+      restore();
+      await sandboxSession.destroy();
+    }
+  });
+
+  it('honors a custom stopWhen condition and keeps the next turn valid', async () => {
+    const ping = tool({
+      description: 'Ping tool.',
+      inputSchema: z.object({ step: z.number() }),
+      execute: async ({ step }) => ({ pong: step }),
+    });
+
+    const { calls, restore } = installTestDefaultProvider({
+      steps: [
+        toolCallStreamParts({
+          calls: [
+            { toolCallId: 'call-sw-1', toolName: 'ping', input: { step: 1 } },
+          ],
+        }),
+        toolCallStreamParts({
+          calls: [
+            { toolCallId: 'call-sw-2', toolName: 'ping', input: { step: 2 } },
+          ],
+        }),
+        textStreamParts({ text: 'Continued on follow-up turn.' }),
+      ],
+    });
+
+    const sandboxSession = await createJustBashNetworkSandboxSession();
+    try {
+      const agent = new HarnessAgent({
+        harness: createAiSdk({
+          stopWhen: isStepCount(2),
+        }),
+        tools: { ping },
+        getSandboxSession: async () => sandboxSession,
+      });
+      const session = await agent.createSession({ sandboxSession });
+      await agent.generate({
+        session,
+        prompt: 'Keep pinging.',
+      });
+      expect(calls).toHaveLength(2);
+
+      const followUp = await agent.generate({
+        session,
+        prompt: 'Continue.',
+      });
+      expect(followUp.text).toBe('Continued on follow-up turn.');
+      expect(calls).toHaveLength(3);
+    } finally {
+      restore();
+      await sandboxSession.destroy();
+    }
+  });
+
+  it('closes dangling tool calls after mid-step cancellation so the next turn succeeds', async () => {
+    let cancelTurn: (() => Promise<void>) | undefined;
+    const slowTool = tool({
+      description: 'Cancellable tool.',
+      inputSchema: z.object({ id: z.string() }),
+      execute: async () => {
+        if (cancelTurn != null) {
+          const fn = cancelTurn;
+          cancelTurn = undefined;
+          await fn();
+        }
+        return { ok: true };
+      },
+    });
+
+    const { calls, restore } = installTestDefaultProvider({
+      steps: [
+        toolCallStreamParts({
+          calls: [
+            {
+              toolCallId: 'call-cancel-1',
+              toolName: 'slowTool',
+              input: { id: 'a' },
+            },
+          ],
+        }),
+        textStreamParts({ text: 'Recovered on next turn.' }),
+      ],
+    });
+
+    const sandboxSession = await createJustBashNetworkSandboxSession();
+    try {
+      const agent = new HarnessAgent({
+        harness: createAiSdk(),
+        tools: { slowTool },
+        getSandboxSession: async () => sandboxSession,
+      });
+      const session = await agent.createSession({ sandboxSession });
+      cancelTurn = async () => {
+        await agent.cancel({ session });
+      };
+
+      const cancelled = await agent.generate({
+        session,
+        prompt: 'Start slow work.',
+      });
+      expect(cancelled.finishReason).toBe('other');
+
+      const followUp = await agent.generate({
+        session,
+        prompt: 'Why did you stop?',
+      });
+      expect(followUp.text).toBe('Recovered on next turn.');
+      expect(calls).toHaveLength(2);
+      const secondTurnToolMessage = calls[1]?.options.prompt.find(
+        msg => msg.role === 'tool',
+      );
+      expect(JSON.stringify(secondTurnToolMessage)).toContain('call-cancel-1');
     } finally {
       restore();
       await sandboxSession.destroy();

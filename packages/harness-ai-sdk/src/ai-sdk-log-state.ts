@@ -10,7 +10,11 @@ import {
   type HarnessPromptContent,
 } from '@ai-sdk/harness/utils';
 import type { JSONValue } from '@ai-sdk/provider';
-import type { ModelMessage, UserModelMessage } from '@ai-sdk/provider-utils';
+import type {
+  ModelMessage,
+  ToolResultPart,
+  UserModelMessage,
+} from '@ai-sdk/provider-utils';
 
 /**
  * Serializable tool call summary recorded inside each `model:*` effect output.
@@ -224,6 +228,59 @@ export function mergeUserMessages(options: {
 }
 
 /**
+ * Appends synthetic interrupted `tool-result` parts for any assistant
+ * `tool-call` parts that do not have a matching `tool-result` at the end of a
+ * completed turn (for example, when a turn was cancelled mid-step).
+ */
+function closeDanglingToolCalls(options: {
+  /**
+   * Reconstructed messages up to the end of a completed turn.
+   */
+  messages: ModelMessage[];
+}): void {
+  const resolvedToolCallIds = new Set<string>();
+  const pendingCalls: Array<{ toolCallId: string; toolName: string }> = [];
+
+  for (const message of options.messages) {
+    if (message.role === 'tool' && Array.isArray(message.content)) {
+      for (const part of message.content) {
+        if (part.type === 'tool-result') {
+          resolvedToolCallIds.add(part.toolCallId);
+        }
+      }
+    } else if (message.role === 'assistant' && Array.isArray(message.content)) {
+      for (const part of message.content) {
+        if (part.type === 'tool-call') {
+          pendingCalls.push({
+            toolCallId: part.toolCallId,
+            toolName: part.toolName,
+          });
+        }
+      }
+    }
+  }
+
+  const missing: ToolResultPart[] = pendingCalls
+    .filter(call => !resolvedToolCallIds.has(call.toolCallId))
+    .map(call => ({
+      type: 'tool-result',
+      toolCallId: call.toolCallId,
+      toolName: call.toolName,
+      output: {
+        type: 'error-text',
+        value: 'Tool call was interrupted before producing a result.',
+      },
+    }));
+
+  if (missing.length > 0) {
+    options.messages.push({
+      role: 'tool',
+      content: missing,
+    });
+  }
+}
+
+/**
  * Reads `HarnessV2Log` and reconstructs the conversation history, current
  * unfinished turn metadata, and pending submissions.
  */
@@ -283,7 +340,13 @@ export function readAiSdkLogState(options: {
     );
 
   const historyMessages: ModelMessage[] = [];
-  for (const { attempt } of completedEffects) {
+  let previousTurnIndex: number | undefined;
+  for (const { attempt, turnIndex } of completedEffects) {
+    if (previousTurnIndex !== undefined && turnIndex !== previousTurnIndex) {
+      closeDanglingToolCalls({ messages: historyMessages });
+    }
+    previousTurnIndex = turnIndex;
+
     const input = attempt.start.data.input as RecordedAiSdkModelEffectInput;
     if (Array.isArray(input?.appended)) {
       historyMessages.push(...input.appended);
@@ -295,6 +358,9 @@ export function readAiSdkLogState(options: {
         historyMessages.push(...output.responseMessages);
       }
     }
+  }
+  if (completedEffects.length > 0) {
+    closeDanglingToolCalls({ messages: historyMessages });
   }
 
   const undelivered = log.getUndeliveredSubmissions();

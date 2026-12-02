@@ -27,7 +27,14 @@ import {
   type ToolSet,
   type UserModelMessage,
 } from '@ai-sdk/provider-utils';
-import { stepCountIs, ToolLoopAgent, type ToolLoopAgentSettings } from 'ai';
+import {
+  isLoopFinished,
+  isStepCount,
+  ToolLoopAgent,
+  type StepResult,
+  type StopCondition,
+  type ToolLoopAgentSettings,
+} from 'ai';
 import type {
   AiSdkBuiltinToolDefinitionEntry,
   AiSdkBuiltinToolDefinitions,
@@ -71,7 +78,6 @@ import {
 } from './ai-sdk-usage';
 
 const MODEL_ATTEMPTS = 3;
-const DEFAULT_MAX_STEPS = 20;
 
 const CANCELLED_FINISH_REASON: HarnessV2FinishReason = {
   unified: 'cancelled',
@@ -712,7 +718,13 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
         raw: undefined,
       };
 
-      while (stepOrdinal < DEFAULT_MAX_STEPS) {
+      const rawStopWhen = this.baseOptions.stopWhen ?? isLoopFinished();
+      const stopConditions: Array<StopCondition<ToolSet>> = (
+        Array.isArray(rawStopWhen) ? rawStopWhen : [rawStopWhen]
+      ) as Array<StopCondition<ToolSet>>;
+      const completedSteps: Array<StepResult<ToolSet>> = [];
+
+      while (true) {
         if (this.halted || this.context.stopAbortSignal.aborted) {
           return false;
         }
@@ -889,6 +901,23 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           usage: stepOutput.usage,
         });
 
+        const stepSummary: Partial<StepResult<ToolSet>> = {
+          toolCalls: stepOutput.toolCalls as StepResult<ToolSet>['toolCalls'],
+          toolResults: toolResults as StepResult<ToolSet>['toolResults'],
+        };
+        completedSteps.push(stepSummary as StepResult<ToolSet>);
+
+        const stopChecks = await Promise.all(
+          stopConditions.map(condition => condition({ steps: completedSteps })),
+        );
+        if (stopChecks.some(Boolean)) {
+          await this.context.finishTurn({
+            finishReason: lastFinishReason,
+            totalUsage,
+          });
+          return true;
+        }
+
         const nextAppended: ModelMessage[] = [
           {
             role: 'tool',
@@ -917,12 +946,6 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
         pendingDeliveryIds = nextSteerIds;
         stepOrdinal += 1;
       }
-
-      await this.context.finishTurn({
-        finishReason: lastFinishReason,
-        totalUsage,
-      });
-      return true;
     } finally {
       this.turnAbortController = undefined;
       await mcpRuntime?.close();
@@ -1101,7 +1124,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
               providerOptions: withStatelessProviderOptions({
                 providerOptions: baseProviderOptions,
               }),
-              stopWhen: stepCountIs(1),
+              stopWhen: isStepCount(1),
             };
             if (instructions !== undefined) {
               agentSettings.instructions = instructions;
