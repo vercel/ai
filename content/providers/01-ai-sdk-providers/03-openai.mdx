@@ -1569,6 +1569,8 @@ const { text, usage } = await generateText({
 console.log('Cache reads:', usage.cachedInputTokens);
 ```
 
+If the number of cached tokens drops after you load the conversation history from a database, see [Prompt Cache Misses With Stored Messages](/docs/troubleshooting/prompt-cache-misses-with-stored-messages).
+
 To improve cache hit rates, you can manually control caching using the `promptCacheKey` option:
 
 ```ts
