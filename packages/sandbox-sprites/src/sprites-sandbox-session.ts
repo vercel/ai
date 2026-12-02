@@ -6,12 +6,18 @@ import {
   type Experimental_SandboxFileStat as SandboxFileStat,
   type Experimental_SandboxListDirectoryOptions as ListDirectoryOptions,
   type Experimental_SandboxProcess as SandboxProcess,
+  type Experimental_SandboxReadBinaryFileOptions as ReadBinaryFileOptions,
+  type Experimental_SandboxReadFileOptions as ReadFileOptions,
+  type Experimental_SandboxReadTextFileOptions as ReadTextFileOptions,
   type Experimental_SandboxRunOptions as RunOptions,
   type Experimental_SandboxSession as SandboxSession,
   type Experimental_SandboxSpawnOptions as SpawnOptions,
   type Experimental_SandboxSpawnOptionsWithStdin as SpawnOptionsWithStdin,
   type Experimental_SandboxSpawnOptionsWithoutStdin as SpawnOptionsWithoutStdin,
   type Experimental_SandboxStatOptions as StatOptions,
+  type Experimental_SandboxWriteBinaryFileOptions as WriteBinaryFileOptions,
+  type Experimental_SandboxWriteFileOptions as WriteFileOptions,
+  type Experimental_SandboxWriteTextFileOptions as WriteTextFileOptions,
   type Experimental_WritableSandboxProcess as WritableSandboxProcess,
 } from '@ai-sdk/provider-utils';
 import type { SpriteResource, SpritesApiClient } from './sprites-api-client';
@@ -202,10 +208,7 @@ export class SpritesSandboxSession implements SandboxSession {
   async readFile({
     path,
     abortSignal,
-  }: {
-    path: string;
-    abortSignal?: AbortSignal;
-  }): Promise<ReadableStream<Uint8Array> | null> {
+  }: ReadFileOptions): Promise<ReadableStream<Uint8Array> | null> {
     const bytes = await this.readBinaryFile({ path, abortSignal });
     if (bytes == null) return null;
     return bytesToStream(bytes);
@@ -214,10 +217,7 @@ export class SpritesSandboxSession implements SandboxSession {
   async readBinaryFile({
     path,
     abortSignal,
-  }: {
-    path: string;
-    abortSignal?: AbortSignal;
-  }): Promise<Uint8Array | null> {
+  }: ReadBinaryFileOptions): Promise<Uint8Array | null> {
     abortSignal?.throwIfAborted();
     return this.client.readFile({
       name: this.spriteName,
@@ -232,13 +232,7 @@ export class SpritesSandboxSession implements SandboxSession {
     startLine,
     endLine,
     abortSignal,
-  }: {
-    path: string;
-    encoding?: string;
-    startLine?: number;
-    endLine?: number;
-    abortSignal?: AbortSignal;
-  }): Promise<string | null> {
+  }: ReadTextFileOptions): Promise<string | null> {
     const bytes = await this.readBinaryFile({ path, abortSignal });
     if (bytes == null) return null;
     const text = Buffer.from(bytes).toString(encoding as BufferEncoding);
@@ -249,11 +243,7 @@ export class SpritesSandboxSession implements SandboxSession {
     path,
     content,
     abortSignal,
-  }: {
-    path: string;
-    content: ReadableStream<Uint8Array>;
-    abortSignal?: AbortSignal;
-  }): Promise<void> {
+  }: WriteFileOptions): Promise<void> {
     const bytes = await collectBytes(content, abortSignal);
     await this.writeBinaryFile({ path, content: bytes, abortSignal });
   }
@@ -262,11 +252,7 @@ export class SpritesSandboxSession implements SandboxSession {
     path,
     content,
     abortSignal,
-  }: {
-    path: string;
-    content: Uint8Array;
-    abortSignal?: AbortSignal;
-  }): Promise<void> {
+  }: WriteBinaryFileOptions): Promise<void> {
     abortSignal?.throwIfAborted();
     // The filesystem write endpoint creates missing parent directories
     // recursively, satisfying the SandboxSession contract without an extra
@@ -284,12 +270,7 @@ export class SpritesSandboxSession implements SandboxSession {
     content,
     encoding = 'utf-8',
     abortSignal,
-  }: {
-    path: string;
-    content: string;
-    encoding?: string;
-    abortSignal?: AbortSignal;
-  }): Promise<void> {
+  }: WriteTextFileOptions): Promise<void> {
     const buffer = Buffer.from(content, encoding as BufferEncoding);
     await this.writeBinaryFile({
       path,
