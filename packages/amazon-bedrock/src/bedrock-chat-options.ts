@@ -96,6 +96,8 @@ export type BedrockChatModelId =
   | 'us.mistral.pixtral-large-2502-v1:0'
   | 'us.meta.llama4-scout-17b-instruct-v1:0'
   | 'us.meta.llama4-maverick-17b-instruct-v1:0'
+  | 'us.amazon.ergo-1.0'
+  | 'global.amazon.ergo-1.0'
   | (string & {});
 
 export type AmazonBedrockChatModelSettings = {
