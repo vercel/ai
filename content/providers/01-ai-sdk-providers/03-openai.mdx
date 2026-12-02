@@ -3506,6 +3506,17 @@ The following optional provider options are available for OpenAI completion mode
 
 ### Model Capabilities
 
+Use `openaiModelCapabilities(modelId)` to look up a model's capabilities and
+provider options by endpoint. Model IDs have autocomplete, and the lookup requires
+no API call. It returns `undefined` for unknown model IDs.
+
+```ts
+import { openaiModelCapabilities } from '@ai-sdk/openai';
+
+const model = openaiModelCapabilities('gpt-5.6');
+console.log(model?.endpoints.responses);
+```
+
 {/* model-capabilities:openai-language:start */}
 
 | Model                 | Image Input | Audio Input | Object Generation | Tool Usage |

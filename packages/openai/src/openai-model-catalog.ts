@@ -2603,9 +2603,135 @@ function combineModelEntries(
 }
 
 function findModelEntry(modelId: string): OpenAIModelEntry | undefined {
-  return Object.prototype.hasOwnProperty.call(openaiModelCatalog, modelId)
-    ? openaiModelCatalog[modelId]
+  if (Object.prototype.hasOwnProperty.call(openaiModelCatalog, modelId)) {
+    return openaiModelCatalog[modelId];
+  }
+  return Object.prototype.hasOwnProperty.call(imageModelAliases, modelId)
+    ? imageModelAliases[modelId as keyof typeof imageModelAliases]
     : undefined;
+}
+
+/**
+ * Returns endpoint-specific catalog metadata, or `undefined` for unlisted IDs.
+ * Provider options are included where the catalog declares their descriptions
+ * and model support (currently the Responses API).
+ */
+export function openaiModelCapabilities(
+  modelId: OpenAIModelIds[keyof OpenAIModelIds] | (string & {}),
+) {
+  const entry = findModelEntry(modelId);
+  if (entry == null) return undefined;
+
+  const { language, realtime, ...operations } = entry.capabilities;
+  const operationEndpoints = Object.fromEntries(
+    Object.entries(operations).map(([operation, capabilities]) => [
+      operation,
+      { operation, capabilities },
+    ]),
+  ) as {
+    [Operation in keyof typeof operations]?: {
+      operation: Operation;
+      capabilities: NonNullable<(typeof operations)[Operation]>;
+    };
+  };
+  const declaredEndpoints: readonly string[] =
+    Object.prototype.hasOwnProperty.call(openaiModelDefinitions, modelId)
+      ? openaiModelDefinitions[modelId as keyof typeof openaiModelDefinitions]
+          .endpoints
+      : [];
+
+  function languageEndpoint(endpoint: 'responses' | 'chat') {
+    if (language == null || !declaredEndpoints.includes(endpoint)) {
+      return undefined;
+    }
+
+    const { usage, streaming } = language.tools;
+    return {
+      operation: 'language' as const,
+      capabilities: {
+        inputs: language.inputs,
+        objectGeneration: language.objectGeneration,
+        tools: {
+          usage,
+          streaming,
+          withReasoning:
+            usage === true &&
+            language.reasoning.support === true &&
+            (endpoint === 'responses' ||
+              language.endpoints.chat.functionToolsWithReasoning),
+          ...(endpoint === 'responses' ? { async: language.tools.async } : {}),
+        },
+        reasoning: {
+          support: language.reasoning.support,
+          efforts:
+            endpoint === 'chat'
+              ? language.reasoning.efforts?.filter(effort => effort !== 'max')
+              : language.reasoning.efforts,
+        },
+        sampling: {
+          ...language.sampling,
+          ...(endpoint === 'chat' && language.reasoning.support === true
+            ? {
+                logprobs:
+                  language.reasoning.sampling === 'reasoning-effort-none'
+                    ? atReasoningEffortNone
+                    : false,
+              }
+            : {}),
+        },
+        serviceTiers: language.serviceTiers,
+        promptCache: language.promptCache,
+        ...(endpoint === 'responses'
+          ? { configurationUpdates: language.configurationUpdates }
+          : {}),
+      },
+    };
+  }
+
+  const responses = languageEndpoint('responses');
+  const chat = languageEndpoint('chat');
+  return {
+    provider: 'openai' as const,
+    modelId,
+    endpoints: {
+      ...(responses == null
+        ? {}
+        : {
+            responses: {
+              ...responses,
+              providerOptions: Object.fromEntries(
+                Object.entries(openaiProviderOptions.language).map(
+                  ([name, definition]) => [
+                    name,
+                    {
+                      ...definition,
+                      support:
+                        entry.providerOptions?.language?.[
+                          name as OpenAILanguageProviderOption
+                        ] ?? 'unknown',
+                    },
+                  ],
+                ),
+              ) as Record<
+                OpenAILanguageProviderOption,
+                ProviderOptionDefinition & { support: ModelCapability }
+              >,
+            },
+          }),
+      ...(chat == null ? {} : { chat }),
+      ...operationEndpoints,
+      ...(realtime == null
+        ? {}
+        : entry.requestConfig?.realtime?.api === 'live'
+          ? { live: { operation: 'realtime' as const, capabilities: realtime } }
+          : {
+              realtime: {
+                operation: 'realtime' as const,
+                capabilities: realtime,
+              },
+            }),
+    },
+  };
 }
 
 export function getOpenAILanguageModelEntry(
