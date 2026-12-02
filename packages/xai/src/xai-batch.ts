@@ -618,6 +618,19 @@ export class XaiBatch implements BatchV4<XaiBatchModelIds> {
       providerOptions,
       schema: xaiImageModelOptions,
     });
+    if (xaiOptions?.responseFormat === 'url') {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'providerOptions.xai.responseFormat',
+        details: 'Batch image requests always use `b64_json`.',
+      });
+    }
+    if (xaiOptions?.storageOptions != null) {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'providerOptions.xai.storageOptions',
+      });
+    }
     const imageUrls = (files ?? []).map(convertImageModelFileToDataUri);
     const body: Record<string, unknown> = {
       model: request.modelId,

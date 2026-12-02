@@ -1,6 +1,6 @@
 import { posix } from 'node:path';
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
-import { harnessStateDirectoryPath } from '../../v1';
+import { harnessStateDirectoryPath } from '../../utils/harness-state-directory-path';
 import { resolveSandboxHomeDir } from '../../utils/sandbox-home-dir';
 
 export async function onBootstrapMarkerPath({

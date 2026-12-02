@@ -2,7 +2,7 @@ import path from 'node:path';
 import {
   harnessSessionDataDirectoryPath,
   harnessStateDirectoryPath,
-} from '@ai-sdk/harness';
+} from '@ai-sdk/harness/utils';
 import {
   safeParseJSON,
   type Experimental_SandboxSession,

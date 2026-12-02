@@ -1790,7 +1790,7 @@ AI Gateway forwards these provider options, including `azure.api`.
 MAI-Transcribe-2-Streaming is a low-latency streaming speech-to-text model from Microsoft AI.
 `azure.transcription('mai-transcribe-2-streaming')` streams audio to the MAI realtime API
 (`wss://{resourceName}.services.ai.azure.com/mai/v1/realtime`) with
-[`experimental_streamTranscribe`](/docs/ai-sdk-core/transcription#streaming-transcription).
+[`streamTranscription`](/docs/ai-sdk-core/transcription#streaming-transcription).
 The model ID is sent to Azure as the Foundry deployment name, so deploy the model
 as `mai-transcribe-2-streaming`, or set `api: 'mai'` for other deployment names.
 
@@ -1800,7 +1800,7 @@ import {
   type AzureOpenAIProviderSettings,
   type AzureTranscriptionModelOptions,
 } from '@ai-sdk/azure';
-import { experimental_streamTranscribe as streamTranscribe } from 'ai';
+import { streamTranscription } from 'ai';
 import { WebSocket } from 'ws';
 
 const azure = createAzure({
@@ -1808,7 +1808,7 @@ const azure = createAzure({
   webSocket: WebSocket as unknown as AzureOpenAIProviderSettings['webSocket'],
 });
 
-const result = streamTranscribe({
+const result = streamTranscription({
   model: azure.transcription('mai-transcribe-2-streaming'),
   audio, // ReadableStream of 16-bit mono PCM chunks
   inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
@@ -1911,9 +1911,9 @@ The following provider options are available:
 
 | Model                        | Transcription | Streaming | Duration                                                      | Segments  | Language                                           |
 | ---------------------------- | ------------- | --------- | ------------------------------------------------------------- | --------- | -------------------------------------------------- |
-| `whisper-1`                  | <Check />     | <Cross /> | <Check />                                                     | <Check /> | <Check />                                          |
-| `gpt-4o-mini-transcribe`     | <Check />     | <Cross /> | <Cross />                                                     | <Cross /> | <Cross />                                          |
-| `gpt-4o-transcribe`          | <Check />     | <Cross /> | <Cross />                                                     | <Cross /> | <Cross />                                          |
+| `whisper-1`                  | <Check />     | <Check /> | <Check />                                                     | <Check /> | <Check />                                          |
+| `gpt-4o-mini-transcribe`     | <Check />     | <Check /> | <Cross />                                                     | <Cross /> | <Cross />                                          |
+| `gpt-4o-transcribe`          | <Check />     | <Check /> | <Cross />                                                     | <Cross /> | <Cross />                                          |
 | `mai-transcribe-2`           | <Check />     | <Cross /> | <Check />                                                     | <Check /> | <Check />                                          |
 | `mai-transcribe-1.5`         | <Check />     | <Cross /> | <Check />                                                     | <Cross /> | <Check />                                          |
 | `mai-transcribe-2-streaming` | <Cross />     | <Check /> | Conditional: Requires an audio format with a known byte rate. | <Cross /> | Conditional: Reports the configured language hint. |

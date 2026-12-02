@@ -139,6 +139,12 @@ A retry remains part of the same logical step. `onStepStart` runs once for that
 step. `onLanguageModelCallStart` runs for each provider call attempt, while
 `onLanguageModelCallEnd` runs only for attempts that reach a model-call finish.
 
+Before each automatic or callback-directed stream retry, `streamText` waits
+with exponential backoff (2 seconds, then 4 seconds, and so on). When the
+provider sends a reasonable `retry-after-ms` or `retry-after` header (less than
+60 seconds), that delay is used instead. Aborting the call or cancelling the
+stream ends the wait without calling the provider again.
+
 You can also decide dynamically in `onError`. Set `streamRetries` explicitly to
 enable stream recovery; use `0` when a single retry should only be
 callback-directed:
