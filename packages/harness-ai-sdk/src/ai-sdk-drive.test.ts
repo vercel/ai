@@ -1,0 +1,390 @@
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
+import { tool, type ToolApprovalRequestOutput, type ToolSet } from 'ai';
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod/v4';
+import { createAiSdk } from './ai-sdk-harness';
+import { createAiSdkBuiltinTools } from './builtin-tools';
+import {
+  createTestMcpServer,
+  installTestDefaultProvider,
+  textStreamParts,
+  toolCallStreamParts,
+} from './test-helpers';
+
+describe('AiSdkDrive integration', () => {
+  it('reconstructs full history across turns and enforces openai.store = false', async () => {
+    const { calls, restore } = installTestDefaultProvider({
+      steps: [
+        textStreamParts({ text: 'First reply.' }),
+        textStreamParts({ text: 'Second reply.' }),
+      ],
+    });
+
+    const sandboxSession = await createJustBashNetworkSandboxSession();
+    try {
+      const agent = new HarnessAgent({
+        harness: createAiSdk({
+          defaultModel: 'openai/gpt-5',
+          instructions: 'Base harness instructions.',
+          providerOptions: {
+            openai: { store: true, reasoningEffort: 'low' },
+          },
+        }),
+        instructions: 'Agent-level instructions.',
+        getSandboxSession: async () => sandboxSession,
+      });
+
+      const session = await agent.createSession({ sandboxSession });
+      const first = await agent.generate({ session, prompt: 'Turn 1' });
+      expect(first.text).toBe('First reply.');
+
+      const second = await agent.generate({ session, prompt: 'Turn 2' });
+      expect(second.text).toBe('Second reply.');
+
+      expect(calls).toHaveLength(2);
+      expect(calls[0]?.options.providerOptions?.openai).toEqual({
+        store: false,
+        reasoningEffort: 'low',
+      });
+
+      const systemMessage = calls[0]?.options.prompt.find(
+        msg => msg.role === 'system',
+      );
+      expect(systemMessage?.content).toContain('Base harness instructions.');
+      expect(systemMessage?.content).toContain('Agent-level instructions.');
+
+      const secondUserMessages = calls[1]?.options.prompt.filter(
+        msg => msg.role === 'user',
+      );
+      expect(secondUserMessages).toHaveLength(2);
+    } finally {
+      restore();
+      await sandboxSession.destroy();
+    }
+  });
+
+  it('hydrates skills, injects Codex-format instructions between base and agent instructions, and executes loadSkill', async () => {
+    const { calls, restore } = installTestDefaultProvider({
+      steps: [
+        toolCallStreamParts({
+          calls: [
+            {
+              toolCallId: 'call-skill-1',
+              toolName: 'loadSkill',
+              input: { name: 'stock-price-lookup' },
+            },
+          ],
+        }),
+        toolCallStreamParts({
+          calls: [
+            {
+              toolCallId: 'call-read-1',
+              toolName: 'readFile',
+              input: { path: 'notes.txt' },
+            },
+          ],
+        }),
+        textStreamParts({ text: 'AAPL is 345.67 USD.' }),
+      ],
+    });
+
+    const sandboxSession = await createJustBashNetworkSandboxSession();
+    try {
+      await sandboxSession.writeTextFile({
+        path: 'notes.txt',
+        content: 'hello from sandbox\n',
+      });
+
+      const agent = new HarnessAgent({
+        harness: createAiSdk({
+          instructions: 'BASE_INSTRUCTIONS',
+          tools: createAiSdkBuiltinTools(),
+        }),
+        instructions: 'AGENT_INSTRUCTIONS',
+        skills: [
+          {
+            name: 'stock-price-lookup',
+            description: 'Look up stock prices.',
+            content: '# Stock Price Lookup\nRead prices/AAPL.txt.',
+            files: [{ path: 'prices/AAPL.txt', content: 'AAPL: 345.67 USD\n' }],
+          },
+        ],
+        getSandboxSession: async () => sandboxSession,
+      });
+
+      const session = await agent.createSession({ sandboxSession });
+      const result = await agent.generate({
+        session,
+        prompt: 'What is AAPL stock price?',
+      });
+
+      expect(result.text).toBe('AAPL is 345.67 USD.');
+
+      const systemText = String(
+        calls[0]?.options.prompt.find(msg => msg.role === 'system')?.content ??
+          '',
+      );
+      const baseIdx = systemText.indexOf('BASE_INSTRUCTIONS');
+      const skillsIdx = systemText.indexOf('<skills_instructions>');
+      const agentIdx = systemText.indexOf('AGENT_INSTRUCTIONS');
+      expect(baseIdx).toBeGreaterThanOrEqual(0);
+      expect(skillsIdx).toBeGreaterThan(baseIdx);
+      expect(agentIdx).toBeGreaterThan(skillsIdx);
+      expect(systemText).toContain('stock-price-lookup: Look up stock prices.');
+      expect(systemText).toContain('SKILL.md');
+
+      const toolMessage = calls[1]?.options.prompt.find(
+        msg => msg.role === 'tool',
+      );
+      expect(JSON.stringify(toolMessage)).toContain('<skill>');
+      expect(JSON.stringify(toolMessage)).toContain('Read prices/AAPL.txt.');
+    } finally {
+      restore();
+      await sandboxSession.destroy();
+    }
+  });
+
+  it('supports vision prompts with image parts', async () => {
+    const { calls, restore } = installTestDefaultProvider({
+      steps: [textStreamParts({ text: 'I see a tiny PNG.' })],
+    });
+
+    const sandboxSession = await createJustBashNetworkSandboxSession();
+    try {
+      const agent = new HarnessAgent({
+        harness: createAiSdk(),
+        getSandboxSession: async () => sandboxSession,
+      });
+      const session = await agent.createSession({ sandboxSession });
+      const result = await agent.generate({
+        session,
+        prompt: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'What is in this image?' },
+              {
+                type: 'image',
+                image:
+                  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aRX0AAAAASUVORK5CYII=',
+                mediaType: 'image/png',
+              },
+            ],
+          },
+        ],
+      });
+
+      expect(result.text).toBe('I see a tiny PNG.');
+      const userMessage = calls[0]?.options.prompt.find(
+        msg => msg.role === 'user',
+      );
+      expect(Array.isArray(userMessage?.content)).toBe(true);
+    } finally {
+      restore();
+      await sandboxSession.destroy();
+    }
+  });
+
+  it('suspends for host tool approval and resumes cleanly on approval response', async () => {
+    const executed: string[] = [];
+    const weather = tool({
+      description: 'Get weather for a city.',
+      inputSchema: z.object({ city: z.string() }),
+      execute: async ({ city }) => {
+        executed.push(city);
+        return { city, celsius: 12 };
+      },
+    });
+
+    const { restore } = installTestDefaultProvider({
+      steps: [
+        toolCallStreamParts({
+          calls: [
+            {
+              toolCallId: 'call-weather-1',
+              toolName: 'weather',
+              input: { city: 'Paris' },
+            },
+          ],
+        }),
+        textStreamParts({ text: 'Paris is 12C.' }),
+      ],
+    });
+
+    const sandboxSession = await createJustBashNetworkSandboxSession();
+    try {
+      const agent = new HarnessAgent({
+        harness: createAiSdk(),
+        tools: { weather },
+        toolApproval: { weather: 'user-approval' },
+        getSandboxSession: async () => sandboxSession,
+      });
+
+      const session = await agent.createSession({ sandboxSession });
+      const first = await agent.stream({
+        session,
+        prompt: 'Weather in Paris?',
+      });
+
+      let approval: ToolApprovalRequestOutput<ToolSet> | undefined;
+      for await (const part of first.fullStream) {
+        if (part.type === 'tool-approval-request') {
+          approval = part;
+        }
+      }
+
+      expect(approval?.toolCall.toolName).toBe('weather');
+      expect(executed).toEqual([]);
+
+      const second = await agent.stream({
+        session,
+        messages: [
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-approval-response',
+                approvalId: approval!.approvalId,
+                approved: true,
+              },
+            ],
+          },
+        ],
+      });
+
+      expect(await second.text).toBe('Paris is 12C.');
+      expect(executed).toEqual(['Paris']);
+    } finally {
+      restore();
+      await sandboxSession.destroy();
+    }
+  });
+
+  it('discovers and executes MCP tools via @ai-sdk/mcp', async () => {
+    const mcpServer = await createTestMcpServer({
+      instructions: 'Always use echo for greetings.',
+      tools: [
+        {
+          name: 'echo',
+          description: 'Echoes a message.',
+          inputSchema: {
+            type: 'object',
+            properties: { text: { type: 'string' } },
+            required: ['text'],
+          },
+          handler: args => ({
+            content: [{ type: 'text', text: `echoed:${String(args.text)}` }],
+          }),
+        },
+      ],
+    });
+
+    const { calls, restore } = installTestDefaultProvider({
+      steps: [
+        toolCallStreamParts({
+          calls: [
+            {
+              toolCallId: 'call-mcp-1',
+              toolName: 'mcp__demo__echo',
+              input: { text: 'hello' },
+            },
+          ],
+        }),
+        textStreamParts({ text: 'Done echoing.' }),
+      ],
+    });
+
+    const sandboxSession = await createJustBashNetworkSandboxSession();
+    try {
+      const agent = new HarnessAgent({
+        harness: createAiSdk(),
+        mcpServers: { demo: { url: mcpServer.url } },
+        getSandboxSession: async () => sandboxSession,
+      });
+
+      const session = await agent.createSession({ sandboxSession });
+      const result = await agent.generate({
+        session,
+        prompt: 'Echo hello',
+      });
+
+      expect(result.text).toBe('Done echoing.');
+      expect(mcpServer.callCount()).toBe(1);
+      const systemText = String(
+        calls[0]?.options.prompt.find(msg => msg.role === 'system')?.content ??
+          '',
+      );
+      expect(systemText).toContain('Always use echo for greetings.');
+    } finally {
+      restore();
+      await sandboxSession.destroy();
+      await mcpServer.close();
+    }
+  });
+
+  it('delivers steering messages between steps during a running turn', async () => {
+    let steerSent = false;
+    let triggerSteer: (() => Promise<void>) | undefined;
+
+    const slowTool = tool({
+      description: 'Slow tool.',
+      inputSchema: z.object({ value: z.string() }),
+      execute: async ({ value }) => {
+        if (!steerSent && triggerSteer != null) {
+          steerSent = true;
+          await triggerSteer();
+        }
+        return { echoed: value };
+      },
+    });
+
+    const { calls, restore } = installTestDefaultProvider({
+      steps: [
+        toolCallStreamParts({
+          calls: [
+            {
+              toolCallId: 'call-slow-1',
+              toolName: 'slowTool',
+              input: { value: 'step1' },
+            },
+          ],
+        }),
+        textStreamParts({ text: 'Steered response.' }),
+      ],
+    });
+
+    const sandboxSession = await createJustBashNetworkSandboxSession();
+    try {
+      const agent = new HarnessAgent({
+        harness: createAiSdk(),
+        tools: { slowTool },
+        getSandboxSession: async () => sandboxSession,
+      });
+      const session = await agent.createSession({ sandboxSession });
+      triggerSteer = async () => {
+        await agent.steer({
+          session,
+          prompt: 'Actually focus on concise output.',
+        });
+      };
+
+      const result = await agent.generate({
+        session,
+        prompt: 'Run slowTool first.',
+      });
+
+      expect(result.text).toBe('Steered response.');
+      expect(calls).toHaveLength(2);
+      const secondCallUsers = calls[1]?.options.prompt.filter(
+        msg => msg.role === 'user',
+      );
+      expect(JSON.stringify(secondCallUsers)).toContain(
+        'Actually focus on concise output.',
+      );
+    } finally {
+      restore();
+      await sandboxSession.destroy();
+    }
+  });
+});

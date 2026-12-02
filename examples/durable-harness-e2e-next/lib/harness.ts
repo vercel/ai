@@ -4,6 +4,7 @@
 export const HARNESSES = [
   { name: 'pi', label: 'Pi' },
   { name: 'fx', label: 'fx' },
+  { name: 'ai-sdk', label: 'AI SDK' },
 ] as const;
 
 /**

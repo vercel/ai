@@ -1,6 +1,7 @@
 'use client';
 
 import { useChatId } from '@/components/chat-id-provider';
+import AiSdkHarnessChat from '@/components/ai-sdk/ai-sdk-harness-chat';
 import FxHarnessChat from '@/components/fx/fx-harness-chat';
 import PiHarnessChat from '@/components/pi/pi-harness-chat';
 import { AGENT_CONFIGURATIONS } from '@/lib/harness';
@@ -16,5 +17,7 @@ export default function SessionHarnessChat() {
       return <PiHarnessChat exampleLabel={exampleLabel} />;
     case 'fx':
       return <FxHarnessChat exampleLabel={exampleLabel} />;
+    case 'ai-sdk':
+      return <AiSdkHarnessChat exampleLabel={exampleLabel} />;
   }
 }
