@@ -1,0 +1,66 @@
+---
+title: Recallic
+description: Learn how to use Recallic self-hosted memory with the AI SDK.
+---
+
+# Recallic
+
+[Recallic](https://www.recallic.com) is a long-term memory server for AI agents that runs on your own infrastructure (Docker). Storing and recalling make no LLM calls: it uses a local embedding model and a small local reading-comprehension model. When no stored memory answers a question, it returns no memories instead of near-misses.
+
+The [`recallic-ai-sdk`](https://www.npmjs.com/package/recallic-ai-sdk) package provides `recallicMemory()`, a language model middleware. Before each call it recalls the user's relevant memories and adds them as a system message after your own system prompt; afterwards it stores the user's latest message.
+
+## Setup
+
+Run a Recallic server ([quickstart](https://github.com/Recallic/Recallic/blob/main/docs/quickstart.md)) and create a key with role `service`:
+
+```bash
+docker compose exec recallic python -m backend.tools.keys create --user my-ai-app --role service
+```
+
+<InstallPackages packages="recallic-ai-sdk" />
+
+## Usage
+
+```ts
+import { generateText, wrapLanguageModel } from 'ai';
+import { openai } from '@ai-sdk/openai';
+import { recallicMemory } from 'recallic-ai-sdk';
+
+const model = wrapLanguageModel({
+  model: openai('gpt-4.1-mini'),
+  middleware: recallicMemory({
+    apiKey: process.env.RECALLIC_SERVICE_KEY!,
+    baseUrl: 'http://localhost:8000',
+  }),
+});
+
+const { text } = await generateText({
+  model,
+  prompt: 'Which city did I move to?',
+  providerOptions: { recallic: { userId: 'alice' } },
+});
+```
+
+It works the same with `streamText`, tools and multi-step calls; a tool loop recalls once and stores once.
+
+## Options
+
+| Option                 | Default                 | Description                                                              |
+| ---------------------- | ----------------------- | ------------------------------------------------------------------------ |
+| `apiKey`               | required                | Recallic key. Role `service` acts for each `userId`.                     |
+| `baseUrl`              | `http://localhost:8000` | Recallic API URL.                                                        |
+| `userId`               | none                    | Fixed user; otherwise per call in `providerOptions.recallic.userId`.     |
+| `agentId`              | `ai-sdk`                | Memories are kept per user and per agent.                                |
+| `mode`                 | server setting          | `cautious`, `balanced` or `helpful`.                                     |
+| `limit`                | `5`                     | Memories given to the model.                                             |
+| `storeUserMessages`    | `true`                  | Store the user's latest message after recalling.                         |
+| `tellModelOnDecline`   | `true`                  | When nothing answers, tell the model not to guess about the user's past. |
+| `specificationVersion` | `"v4"`                  | `"v4"` for AI SDK 7, `"v3"` for AI SDK 6.                                |
+| `onError`              | `console.warn`          | If Recallic is unreachable, the call continues without memory.           |
+
+Per call, `providerOptions.recallic` accepts `userId`, `agentId`, `mode` and `disabled: true`.
+
+## References
+
+- [Package README](https://github.com/Recallic/Recallic/tree/main/integrations/vercel-ai)
+- [Recallic](https://www.recallic.com)
