@@ -4,6 +4,72 @@
 
 ### Patch Changes
 
+- Updated dependencies [db4d3bd]
+- Updated dependencies [8246e9a]
+- Updated dependencies [f958ef0]
+- Updated dependencies [317a048]
+- Updated dependencies [a13a1da]
+  - ai@7.0.187
+  - @ai-sdk/rsc@3.0.187
+
+## 0.0.1
+
+### Patch Changes
+
+- ai@7.0.186
+- @ai-sdk/rsc@3.0.186
+
+## 0.0.1
+
+### Patch Changes
+
+- ai@7.0.185
+- @ai-sdk/rsc@3.0.185
+
+## 0.0.1
+
+### Patch Changes
+
+- ai@7.0.184
+- @ai-sdk/rsc@3.0.184
+
+## 0.0.1
+
+### Patch Changes
+
+- ai@7.0.183
+- @ai-sdk/rsc@3.0.183
+
+## 0.0.1
+
+### Patch Changes
+
+- Updated dependencies [ac22e59]
+  - ai@7.0.182
+  - @ai-sdk/rsc@3.0.182
+
+## 0.0.1
+
+### Patch Changes
+
+- Updated dependencies [d834c5b]
+- Updated dependencies [7760e33]
+- Updated dependencies [28d17e6]
+- Updated dependencies [797dc02]
+  - ai@7.0.181
+  - @ai-sdk/rsc@3.0.181
+
+## 0.0.1
+
+### Patch Changes
+
+- ai@7.0.180
+- @ai-sdk/rsc@3.0.180
+
+## 0.0.1
+
+### Patch Changes
+
 - Updated dependencies [7e55599]
   - ai@7.0.179
   - @ai-sdk/rsc@3.0.179
