@@ -138,6 +138,85 @@ export function formatAiSdkSkillsInstructions(options: {
 }
 
 /**
+ * Escapes double quotes and angle brackets in XML attribute values.
+ */
+function escapeXmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+/**
+ * Formats work directory instruction files (such as `AGENTS.md`) loaded under
+ * `trustPolicy.workDirAgentInstructions` into a system prompt section.
+ *
+ * Returns `undefined` when no non-empty instruction files were found.
+ */
+export function formatWorkDirInstructions(options: {
+  /**
+   * Map of relative file path to file content from `readWorkDirInstructionsV2`.
+   */
+  files: Readonly<Record<string, string>>;
+}): string | undefined {
+  const entries = Object.entries(options.files)
+    .map(([filePath, content]) => ({
+      filePath: filePath.replace(/\\/g, '/'),
+      content: content.trim(),
+    }))
+    .filter(entry => entry.content.length > 0);
+
+  if (entries.length === 0) {
+    return undefined;
+  }
+
+  const blocks = entries.map(
+    entry =>
+      `<project-rules from="${escapeXmlAttr(entry.filePath)}">\n${entry.content}\n</project-rules>`,
+  );
+
+  return [
+    '<project-instructions-guidance>',
+    'Direct user instructions take precedence over project instructions. When project instructions conflict, follow the narrowest applicable project scope.',
+    '</project-instructions-guidance>',
+    ...blocks,
+  ].join('\n\n');
+}
+
+/**
+ * Merges configured turn skills with work directory skills discovered under
+ * `trustPolicy.workDirAgentSkills`. Configured skills take precedence on name
+ * collision.
+ */
+export function mergeResolvedAiSdkSkills(options: {
+  /**
+   * Explicitly configured skills hydrated from `HarnessV2TurnSettings.skills`.
+   */
+  configured: ReadonlyArray<ResolvedAiSdkSkill>;
+
+  /**
+   * Skills discovered from the sandbox work directory.
+   */
+  workDir: ReadonlyArray<ResolvedAiSdkSkill>;
+}): ReadonlyArray<ResolvedAiSdkSkill> {
+  if (options.workDir.length === 0) {
+    return options.configured;
+  }
+  if (options.configured.length === 0) {
+    return options.workDir;
+  }
+
+  const configuredNames = new Set(
+    options.configured.map(entry => entry.skill.name),
+  );
+  return [
+    ...options.configured,
+    ...options.workDir.filter(entry => !configuredNames.has(entry.skill.name)),
+  ];
+}
+
+/**
  * Formats a loaded skill body for model consumption, mirroring Codex CLI's
  * `<skill>` wrapper so the model sees the skill name, path, and full content.
  */

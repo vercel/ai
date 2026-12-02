@@ -44,6 +44,7 @@
     "@ai-sdk/mcp": "workspace:*",
     "@ai-sdk/provider": "workspace:*",
     "@ai-sdk/provider-utils": "workspace:*",
+    "@ai-sdk/tool-bash": "workspace:*",
     "ai": "workspace:*"
   },
   "peerDependencies": {

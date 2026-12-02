@@ -1,18 +1,25 @@
+import path from 'node:path';
 import {
   HarnessCancellationError,
   type HarnessV2DriveContext,
   type HarnessV2EffectOutput,
   type HarnessV2FinishReason,
   type HarnessV2LogSubmissionEvent,
+  type HarnessV2Skill,
   type HarnessV2ToolExecutionOutput,
   type HarnessV2ToolExecutionValue,
   type HarnessV2TurnSettings,
 } from '@ai-sdk/harness';
-import { sleep } from '@ai-sdk/harness/utils';
+import {
+  readWorkDirInstructionsV2,
+  readWorkDirSkillsV2,
+  sleep,
+} from '@ai-sdk/harness/utils';
 import type { JSONValue } from '@ai-sdk/provider';
 import {
   jsonSchema,
   parseJSON,
+  type Experimental_SandboxSession as SandboxSession,
   type ModelMessage,
   type ProviderOptions,
   type Tool,
@@ -50,7 +57,9 @@ import {
 } from './ai-sdk-mcp';
 import {
   formatAiSdkSkillsInstructions,
+  formatWorkDirInstructions,
   hydrateAiSdkSkills,
+  mergeResolvedAiSdkSkills,
   type ResolvedAiSdkSkill,
 } from './ai-sdk-skills';
 import { translateAiSdkStreamPart } from './ai-sdk-stream-parts';
@@ -122,12 +131,19 @@ function mergeInstructions(options: {
    * Turn instructions from the consuming `HarnessAgent`.
    */
   turnInstructions?: string;
+
+  /**
+   * Project instructions read from the sandbox work directory under
+   * `trustPolicy.workDirAgentInstructions`.
+   */
+  workDirInstructions?: string;
 }): string | undefined {
   const parts = [
     normalizeBaseInstructions(options.baseInstructions),
     options.skillsInstructions,
     options.mcpInstructions,
     options.turnInstructions?.trim() || undefined,
+    options.workDirInstructions,
   ].filter((part): part is string => part != null && part.length > 0);
   return parts.length > 0 ? parts.join('\n\n') : undefined;
 }
@@ -301,6 +317,10 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
   private driveError: unknown;
   private turnCancelled = false;
   private turnAbortController: AbortController | undefined;
+  private workDirTrustResources?: Promise<{
+    readonly instructions?: string;
+    readonly skills: ReadonlyArray<ResolvedAiSdkSkill>;
+  }>;
 
   /**
    * Initializes a per-drive `AiSdkDrive` instance.
@@ -469,6 +489,69 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
   }
 
   /**
+   * Loads trusted work directory instructions (`AGENTS.md`) and skills
+   * (`.agents/skills`) once per drive when permitted by `context.trustPolicy`.
+   *
+   * Skips acquiring a sandbox session when both flags are `false`.
+   */
+  private loadWorkDirTrustResources(): Promise<{
+    readonly instructions?: string;
+    readonly skills: ReadonlyArray<ResolvedAiSdkSkill>;
+  }> {
+    this.workDirTrustResources ??= (async () => {
+      const { workDirAgentInstructions, workDirAgentSkills } =
+        this.context.trustPolicy;
+      if (!workDirAgentInstructions && !workDirAgentSkills) {
+        return { skills: [] };
+      }
+
+      const { session: sandboxSession, workDir } = await this.context.sandbox();
+      const [instructionFiles, skillGroups] = await Promise.all([
+        workDirAgentInstructions
+          ? readWorkDirInstructionsV2({
+              sandboxSession,
+              filePaths: ['AGENTS.md'],
+              abortSignal: this.context.stopAbortSignal,
+            })
+          : Promise.resolve({} as Record<string, string>),
+        workDirAgentSkills
+          ? readWorkDirSkillsV2({
+              sandboxSession,
+              directoryPaths: ['.agents/skills'],
+              abortSignal: this.context.stopAbortSignal,
+            })
+          : Promise.resolve({} as Record<string, HarnessV2Skill[]>),
+      ]);
+
+      const skills: ResolvedAiSdkSkill[] = [];
+      for (const [directoryPath, entries] of Object.entries(skillGroups)) {
+        for (const skill of entries) {
+          skills.push({
+            skill,
+            filePath: path.posix
+              .join(workDir, directoryPath, skill.name, 'SKILL.md')
+              .replace(/\\/g, '/'),
+          });
+        }
+      }
+
+      const instructions = formatWorkDirInstructions({
+        files: instructionFiles,
+      });
+      const result: {
+        instructions?: string;
+        skills: ReadonlyArray<ResolvedAiSdkSkill>;
+      } = { skills };
+      if (instructions !== undefined) {
+        result.instructions = instructions;
+      }
+      return result;
+    })();
+
+    return this.workDirTrustResources;
+  }
+
+  /**
    * Executes or resumes one turn, returning `true` when the turn finished and
    * `false` when the drive should exit early (yield, stop, or suspension).
    */
@@ -579,11 +662,19 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
         }
       }
 
-      const resolvedSkills = await hydrateAiSdkSkills({
-        sessionId: this.sessionId,
-        skills: settings.skills,
-        context: this.context,
-        abortSignal: turnAbortSignal,
+      const [configuredSkills, workDirResources] = await Promise.all([
+        hydrateAiSdkSkills({
+          sessionId: this.sessionId,
+          skills: settings.skills,
+          context: this.context,
+          abortSignal: turnAbortSignal,
+        }),
+        this.loadWorkDirTrustResources(),
+      ]);
+
+      const resolvedSkills = mergeResolvedAiSdkSkills({
+        configured: configuredSkills,
+        workDir: workDirResources.skills,
       });
 
       const mergedInstructions = mergeInstructions({
@@ -596,6 +687,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
             ? formatAiSdkMcpInstructions({ catalog: mcpCatalog })
             : undefined,
         turnInstructions: settings.instructions,
+        workDirInstructions: workDirResources.instructions,
       });
 
       const modelId = settings.model ?? this.defaultModel;
@@ -973,6 +1065,15 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       ...forwardedSettings
     } = this.baseOptions;
 
+    const hasDynamicDescriptions = Object.values(declarationTools).some(
+      tool => typeof tool.description === 'function',
+    );
+    let sandboxSession: SandboxSession | undefined;
+    if (hasDynamicDescriptions) {
+      const { session } = await this.context.sandbox();
+      sandboxSession = session;
+    }
+
     const serializedInput = await toSerializableJson(effectInput);
 
     const outcome = await this.context.effect<JSONValue>({
@@ -1007,10 +1108,18 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
             }
             const agent = new ToolLoopAgent(agentSettings);
 
-            const result = await agent.stream({
+            const streamParams: {
+              messages: ModelMessage[];
+              abortSignal: AbortSignal;
+              experimental_sandbox?: SandboxSession;
+            } = {
               messages,
               abortSignal: signal,
-            });
+            };
+            if (sandboxSession !== undefined) {
+              streamParams.experimental_sandbox = sandboxSession;
+            }
+            const result = await agent.stream(streamParams);
 
             let streamError: unknown;
             for await (const part of result.fullStream) {

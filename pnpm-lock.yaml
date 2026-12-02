@@ -3506,6 +3506,9 @@ importers:
       '@ai-sdk/provider-utils':
         specifier: workspace:*
         version: link:../provider-utils
+      '@ai-sdk/tool-bash':
+        specifier: workspace:*
+        version: link:../tool-bash
       ai:
         specifier: workspace:*
         version: link:../ai

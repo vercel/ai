@@ -387,4 +387,132 @@ describe('AiSdkDrive integration', () => {
       await sandboxSession.destroy();
     }
   });
+
+  it('passes experimental_sandbox when resolving dynamic built-in tool descriptions', async () => {
+    const { calls, restore } = installTestDefaultProvider({
+      steps: [textStreamParts({ text: 'Ready.' })],
+    });
+
+    const sandboxSession = await createJustBashNetworkSandboxSession();
+    try {
+      const agent = new HarnessAgent({
+        harness: createAiSdk({
+          tools: createAiSdkBuiltinTools(),
+        }),
+        getSandboxSession: async () => sandboxSession,
+      });
+
+      const session = await agent.createSession({ sandboxSession });
+      const result = await agent.generate({
+        session,
+        prompt: 'Hi',
+      });
+
+      expect(result.text).toBe('Ready.');
+      const bashToolDef = calls[0]?.options.tools?.find(
+        entry => entry.name === 'bash',
+      );
+      expect(bashToolDef?.type).toBe('function');
+      if (bashToolDef?.type === 'function') {
+        expect(bashToolDef.description).toContain(sandboxSession.description);
+      }
+    } finally {
+      restore();
+      await sandboxSession.destroy();
+    }
+  });
+
+  it('loads workDir instructions and skills only when allowed by trustPolicy', async () => {
+    const { calls, restore } = installTestDefaultProvider({
+      steps: [
+        textStreamParts({ text: 'Untrusted reply.' }),
+        toolCallStreamParts({
+          calls: [
+            {
+              toolCallId: 'call-workdir-skill-1',
+              toolName: 'loadSkill',
+              input: { name: 'repo-helper' },
+            },
+          ],
+        }),
+        textStreamParts({ text: 'Trusted reply.' }),
+      ],
+    });
+
+    const sandboxSession = await createJustBashNetworkSandboxSession();
+    try {
+      await sandboxSession.writeTextFile({
+        path: 'AGENTS.md',
+        content: 'PROJECT_RULE_MARKER: always cite file paths.\n',
+      });
+      await sandboxSession.writeTextFile({
+        path: '.agents/skills/repo-helper/SKILL.md',
+        content:
+          '---\nname: repo-helper\ndescription: Helps with repository tasks.\n---\n# Repo Helper\nUse this workflow.\n',
+      });
+
+      const untrustedAgent = new HarnessAgent({
+        harness: createAiSdk(),
+        sandboxConfig: {
+          workDir: '.',
+        },
+        getSandboxSession: async () => sandboxSession,
+      });
+      const untrustedSession = await untrustedAgent.createSession({
+        sandboxSession,
+      });
+      await untrustedAgent.generate({
+        session: untrustedSession,
+        prompt: 'Hello untrusted',
+      });
+
+      const untrustedSystem = String(
+        calls[0]?.options.prompt.find(msg => msg.role === 'system')?.content ??
+          '',
+      );
+      expect(untrustedSystem).not.toContain('PROJECT_RULE_MARKER');
+      expect(untrustedSystem).not.toContain('repo-helper');
+
+      const trustedAgent = new HarnessAgent({
+        harness: createAiSdk(),
+        sandboxConfig: {
+          workDir: '.',
+          trustPolicy: {
+            workDirAgentInstructions: true,
+            workDirAgentSkills: true,
+          },
+        },
+        getSandboxSession: async () => sandboxSession,
+      });
+      const trustedSession = await trustedAgent.createSession({
+        sandboxSession,
+      });
+      const trustedResult = await trustedAgent.generate({
+        session: trustedSession,
+        prompt: 'Hello trusted',
+      });
+
+      expect(trustedResult.text).toBe('Trusted reply.');
+      const trustedSystem = String(
+        calls[1]?.options.prompt.find(msg => msg.role === 'system')?.content ??
+          '',
+      );
+      expect(trustedSystem).toContain('<project-rules from="AGENTS.md">');
+      expect(trustedSystem).toContain(
+        'PROJECT_RULE_MARKER: always cite file paths.',
+      );
+      expect(trustedSystem).toContain(
+        '- repo-helper: Helps with repository tasks.',
+      );
+      expect(trustedSystem).toContain('.agents/skills/repo-helper/SKILL.md');
+
+      const toolMessage = calls[2]?.options.prompt.find(
+        msg => msg.role === 'tool',
+      );
+      expect(JSON.stringify(toolMessage)).toContain('Use this workflow.');
+    } finally {
+      restore();
+      await sandboxSession.destroy();
+    }
+  });
 });
