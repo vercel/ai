@@ -1,9 +1,4 @@
 export {
-  type JustBashSandboxSettings,
-  createJustBashSandbox,
-  JustBashSandboxProvider,
-} from './just-bash-legacy-sandbox-provider';
-export {
   createJustBashNetworkSandboxSession,
   resumeJustBashNetworkSandboxSession,
   createJustBashSandboxSessionFromNativeSandbox,

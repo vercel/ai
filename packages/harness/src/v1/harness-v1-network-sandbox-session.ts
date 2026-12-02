@@ -50,16 +50,6 @@ export interface HarnessV1NetworkSandboxSession extends SandboxSession {
     protocol?: 'http' | 'https' | 'ws';
   }) => PromiseLike<HarnessV1PortEndpoint>;
 
-  /**
-   * Resolve a publicly-reachable URL for a sandbox-exposed port.
-   *
-   * @deprecated Use `getPortEndpoint` instead.
-   */
-  readonly getPortUrl: (options: {
-    port: number;
-    protocol?: 'http' | 'https' | 'ws';
-  }) => PromiseLike<string>;
-
   /** Stop the sandbox. Idempotent. */
   readonly stop: () => PromiseLike<void>;
 

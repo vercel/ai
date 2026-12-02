@@ -8,7 +8,6 @@ import type {
 import type {
   createVercelNetworkSandboxSessionFromNativeSandbox,
   createVercelSandboxSessionFromNativeSandbox,
-  VercelNativeSandboxSession,
   VercelNetworkSandboxSessionCreateOptions,
   VercelNetworkSandboxSessionResumeOptions,
 } from './vercel-sandbox';
@@ -86,7 +85,6 @@ expectTypeOf<{
   template: HarnessV1SandboxTemplate;
   ports: number[];
 }>().toExtend<Options>();
-expectTypeOf<{ sandbox: VercelNativeSandboxSession }>().not.toExtend<Options>();
 expectTypeOf<{
   source: { type: 'snapshot'; snapshotId: string };
   runtime: 'node24';

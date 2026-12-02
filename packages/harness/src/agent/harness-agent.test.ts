@@ -7,7 +7,6 @@ import type {
   HarnessV1PromptControl,
   HarnessV1PromptTurnOptions,
   HarnessV1ResumeSessionState,
-  HarnessV1SandboxProvider,
   HarnessV1Session,
   HarnessV1StreamPart,
   HarnessV1ToolSpec,
@@ -27,7 +26,6 @@ import { z } from 'zod/v4';
 import { HarnessAgent } from './harness-agent';
 import { HarnessAgentSession } from './harness-agent-session';
 import { HarnessCapabilityUnsupportedError } from '../errors/harness-capability-unsupported-error';
-import { hashHarnessBootstrap } from './internal/bootstrap-recipe';
 
 /**
  * Build a mock harness whose session emits a canned event script. Each
@@ -238,7 +236,6 @@ function makeSandboxSession(
     defaultWorkingDirectory: '/work',
     ports: [],
     getPortEndpoint: async () => ({ url: 'ws://example.test/' }),
-    getPortUrl: async () => 'ws://example.test/',
     run,
     readTextFile,
     writeTextFile,
@@ -335,7 +332,6 @@ function twoStepEvents(): HarnessV1StreamPart[] {
 function makeLifecycleSession(options: {
   underlyingSession?: Partial<HarnessV1Session>;
   sandboxSessionOverrides?: Partial<HarnessV1NetworkSandboxSession>;
-  ownsSandboxLifecycle?: boolean;
   turnState?:
     | 'idle'
     | 'running'
@@ -400,7 +396,6 @@ function makeLifecycleSession(options: {
     defaultWorkingDirectory: '/work',
     ports: [],
     getPortEndpoint: async () => ({ url: 'ws://example.test/' }),
-    getPortUrl: async () => 'ws://example.test/',
     stop: sandboxStop,
     destroy: sandboxDestroy,
     restricted: () => ({}) as never,
@@ -412,7 +407,6 @@ function makeLifecycleSession(options: {
       harness,
       underlyingSession,
       sandboxSession,
-      ownsSandboxLifecycle: options.ownsSandboxLifecycle,
       sessionWorkDir: '/work/mock-lifecycle-session',
       toolApproval: undefined,
       turnState: options.turnState,
@@ -3494,37 +3488,6 @@ describe('HarnessAgent', () => {
     await session.destroy();
   });
 
-  test('deprecated top-level onSandboxSession warns and still runs', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      const { harness, doStart } = mockHarness({ script: () => [] });
-      const onSandboxSession = vi.fn(async () => {});
-      const agent = new HarnessAgent({
-        harness,
-        onSandboxSession,
-      });
-
-      const session = await agent.createSession({
-        sessionId: 's1',
-        sandboxSession: makeSandboxSession(),
-      });
-      await touchStartedSandbox(doStart);
-
-      expect(warn).toHaveBeenCalledWith(
-        'HarnessAgent: `onSandboxSession` is deprecated. Use `sandboxConfig.onSession` instead.',
-      );
-      expect(onSandboxSession).toHaveBeenCalledWith({
-        session: expect.any(Object),
-        sessionWorkDir: '/work/mock-s1',
-        abortSignal: undefined,
-      });
-
-      await session.destroy();
-    } finally {
-      warn.mockRestore();
-    }
-  });
-
   test('validates sandbox bootstrap settings', () => {
     const { harness } = mockHarness({ script: () => [] });
 
@@ -3551,50 +3514,6 @@ describe('HarnessAgent', () => {
           sandboxConfig: { workDir: '../repo' },
         }),
     ).toThrow(/workDir/);
-  });
-
-  test('requires a configured provider or a provided sandbox session', async () => {
-    const { harness } = mockHarness({ script: () => [] });
-    const agent = new HarnessAgent({ harness });
-
-    await expect(agent.createSession()).rejects.toThrow(
-      'HarnessAgent.createSession: configure `sandbox` on HarnessAgent or pass `sandboxSession` to createSession().',
-    );
-  });
-
-  test('deprecated constructor sandbox provider creates and resumes sessions and warns', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      const { harness } = mockHarness({ script: () => [] });
-      const sandboxSession = makeSandboxSession();
-      const createSession = vi.fn(async () => sandboxSession);
-      const resumeSession = vi.fn(async () => sandboxSession);
-      const agent = new HarnessAgent({
-        harness,
-        sandbox: {
-          specificationVersion: 'harness-sandbox-v1',
-          providerId: 'mock-sandbox',
-          createSession,
-          resumeSession,
-        },
-      });
-
-      const first = await agent.createSession({ sessionId: 's1' });
-      const resumeFrom = await first.stop();
-      const resumed = await agent.createSession({
-        sessionId: 's1',
-        resumeFrom,
-      });
-
-      expect(warn).toHaveBeenCalledWith(
-        'HarnessAgent: `sandbox` is deprecated. Supply `sandboxSession` to createSession() instead.',
-      );
-      expect(createSession).toHaveBeenCalledOnce();
-      expect(resumeSession).toHaveBeenCalledOnce();
-      await resumed.destroy();
-    } finally {
-      warn.mockRestore();
-    }
   });
 
   test('uses a provided basic sandbox session, resolves its working directory, and applies the harness bootstrap recipe', async () => {
@@ -3657,29 +3576,6 @@ describe('HarnessAgent', () => {
     await session.destroy();
   });
 
-  test('deprecated constructor sandbox provider is ignored when a sandbox session is provided', async () => {
-    const { harness } = mockHarness({ script: () => [] });
-    const createSession = vi.fn(async () => makeSandboxSession());
-    const resumeSession = vi.fn(async () => makeSandboxSession());
-    const agent = new HarnessAgent({
-      harness,
-      sandbox: {
-        specificationVersion: 'harness-sandbox-v1',
-        providerId: 'mock-sandbox',
-        createSession,
-        resumeSession,
-      },
-    });
-
-    const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
-    });
-
-    expect(createSession).not.toHaveBeenCalled();
-    expect(resumeSession).not.toHaveBeenCalled();
-    await session.destroy();
-  });
-
   test('does not stop a provided sandbox session when harness startup fails', async () => {
     const base = mockHarness({ script: () => [] });
     const harness: HarnessV1 = {
@@ -3701,82 +3597,6 @@ describe('HarnessAgent', () => {
     );
     expect(sandboxStop).not.toHaveBeenCalled();
     expect(sandboxDestroy).not.toHaveBeenCalled();
-  });
-
-  test('deprecated constructor sandbox provider runs sandboxConfig.onBootstrap during onFirstCreate', async () => {
-    const { harness, doStart } = mockHarness({ script: () => [] });
-    const run = vi.fn(async (args: { command: string }) => {
-      if (args.command === 'pwd') {
-        return { exitCode: 0, stdout: '/work\n', stderr: '' };
-      }
-      if (args.command === 'printf "%s" "$HOME"') {
-        return { exitCode: 0, stdout: '/home/agent', stderr: '' };
-      }
-      return { exitCode: 0, stdout: '', stderr: '' };
-    });
-    const files = new Map<string, string>();
-    const restrictedSession = {
-      label: 'restricted',
-      run,
-      readTextFile: vi.fn(
-        async ({ path }: { path: string }) => files.get(path) ?? null,
-      ),
-      writeTextFile: vi.fn(
-        async ({ path, content }: { path: string; content: string }) => {
-          files.set(path, content);
-        },
-      ),
-    };
-    const sandboxSession = makeSandboxSession({
-      run,
-      restricted: () => restrictedSession as never,
-    });
-    const createSession = vi.fn(
-      async (
-        opts: Parameters<HarnessV1SandboxProvider['createSession']>[0],
-      ) => {
-        await opts?.onFirstCreate?.(restrictedSession as never, {});
-        return sandboxSession;
-      },
-    );
-    const onSandboxBootstrap = vi.fn(async () => {});
-    const onSandboxSession = vi.fn(async () => {});
-    const agent = new HarnessAgent({
-      harness,
-      sandbox: {
-        specificationVersion: 'harness-sandbox-v1',
-        providerId: 'mock-sandbox',
-        createSession,
-      },
-      sandboxConfig: {
-        workDir: 'ai-sdk',
-        bootstrapHash: 'repo-v1',
-        onBootstrap: onSandboxBootstrap,
-        onSession: onSandboxSession,
-      },
-    });
-
-    const session = await agent.createSession({ sessionId: 's1' });
-    await touchStartedSandbox(doStart);
-
-    expect(createSession.mock.calls[0]![0]).toEqual({
-      sessionId: 's1',
-      abortSignal: undefined,
-      identity: expect.stringMatching(/^[0-9a-f]{16}$/),
-      onFirstCreate: expect.any(Function),
-    });
-    expect(onSandboxBootstrap).toHaveBeenCalledWith({
-      session: restrictedSession,
-      workDir: '/work/ai-sdk',
-      abortSignal: undefined,
-    });
-    expect(onSandboxSession).toHaveBeenCalledWith({
-      session: restrictedSession,
-      sessionWorkDir: '/work/ai-sdk',
-      abortSignal: undefined,
-    });
-
-    await session.destroy();
   });
 
   test('sandboxConfig.onBootstrap runs for a resumed session missing its marker while onSession still runs', async () => {
@@ -3811,77 +3631,6 @@ describe('HarnessAgent', () => {
       sessionWorkDir: '/work/ai-sdk',
       abortSignal: undefined,
     });
-
-    await session.destroy();
-  });
-
-  test('deprecated constructor sandbox provider uses separate bootstrap and snapshot identities', async () => {
-    const base = mockHarness({ script: () => [] });
-    const recipe: HarnessV1Bootstrap = {
-      harnessId: 'mock',
-      bootstrapDir: '.harness-bootstrap/mock',
-      files: [],
-      commands: [],
-    };
-    const harness: HarnessV1 = {
-      ...base.harness,
-      getBootstrap: vi.fn(async () => recipe),
-    };
-    const readTextFile = vi.fn(async () => null);
-    const writeTextFile = vi.fn(async () => {});
-    const run = vi.fn(async (args: { command: string }) => ({
-      exitCode: 0,
-      stdout:
-        args.command === 'pwd'
-          ? '/work\n'
-          : args.command === 'printf "%s" "$HOME"'
-            ? '/home/agent'
-            : '',
-      stderr: '',
-    }));
-    const restrictedSession = {
-      run,
-      readTextFile,
-      writeTextFile,
-    };
-    const sandboxSession = makeSandboxSession({
-      run,
-      restricted: () => restrictedSession as never,
-    });
-    const createSession = vi.fn(
-      async (
-        opts: Parameters<HarnessV1SandboxProvider['createSession']>[0],
-      ) => {
-        await opts?.onFirstCreate?.(restrictedSession as never, {});
-        return sandboxSession;
-      },
-    );
-    const agent = new HarnessAgent({
-      harness,
-      sandbox: {
-        specificationVersion: 'harness-sandbox-v1',
-        providerId: 'mock-sandbox',
-        createSession,
-      },
-      sandboxConfig: { workDir: 'ai-sdk' },
-    });
-
-    const session = await agent.createSession({ sessionId: 's1' });
-
-    expect(createSession.mock.calls[0]![0]?.identity).toMatch(/^[0-9a-f]{16}$/);
-    expect(createSession.mock.calls[0]![0]?.identity).not.toBe(
-      await hashHarnessBootstrap(recipe),
-    );
-    const writeCalls = writeTextFile.mock.calls as unknown as Array<
-      [{ path: string }]
-    >;
-    const markerWrite = writeCalls.at(-1)?.[0];
-    // Applied by `onFirstCreate`, before a `HarnessV1NetworkSandboxSession`
-    // even exists — resolved straight from the plain `SandboxSession`'s HOME,
-    // never the working directory.
-    expect(markerWrite?.path).toMatch(
-      /^\/home\/agent\/\.ai-sdk-harness\/\.harness-bootstrap\/mock\/\.bootstrap-[0-9a-f]{16}\.ok$/,
-    );
 
     await session.destroy();
   });
@@ -4200,54 +3949,6 @@ describe('HarnessAgent', () => {
     await session.destroy();
   });
 
-  test('createSession() reports a missing sandbox before it asks the harness for a bootstrap recipe', async () => {
-    const harness = withBootstrapRecipe(
-      mockHarness({ script: () => [] }).harness,
-    );
-
-    await expect(new HarnessAgent({ harness }).createSession()).rejects.toThrow(
-      'HarnessAgent.createSession: configure `sandbox` on HarnessAgent or pass `sandboxSession` to createSession().',
-    );
-
-    expect(harness.getBootstrap).not.toHaveBeenCalled();
-  });
-
-  test('for a harness without a bootstrap recipe, a sandbox provider is still called at createSession() while the work dir waits', async () => {
-    const { harness, doStart } = mockHarness({ script: () => [] });
-    const sandboxSession = makeSandboxSession();
-    const run = vi.mocked(sandboxSession.run);
-    const createSession = vi.fn(async () => sandboxSession);
-    const agent = new HarnessAgent({
-      harness,
-      sandbox: {
-        specificationVersion: 'harness-sandbox-v1',
-        providerId: 'mock-sandbox',
-        createSession,
-      },
-    });
-
-    const session = await agent.createSession({ sessionId: 's1' });
-
-    expect(createSession).toHaveBeenCalledTimes(1);
-    expect(run).not.toHaveBeenCalled();
-
-    const startedSandbox = getStartedSandbox(doStart);
-    await startedSandbox.run({ command: 'ls' });
-
-    expect(run.mock.calls).toEqual([
-      [
-        {
-          command: 'mkdir -p "$WORK_DIR"',
-          env: { WORK_DIR: '/work/mock-s1' },
-          abortSignal: undefined,
-        },
-      ],
-      [{ command: 'ls' }],
-    ]);
-
-    await session.destroy();
-  });
-
   test('for a harness without a bootstrap recipe, createSandboxSession runs on the first sandbox operation with setup before it', async () => {
     const { harness, doStart } = mockHarness({ script: () => [] });
     const sandboxSession = makeSandboxSession({ description: 'Test sandbox.' });
@@ -4363,6 +4064,7 @@ describe('HarnessAgent', () => {
 
     await expect(
       agent.createSession({
+        sandboxSession: makeSandboxSession(),
         resumeFrom: {
           type: 'resume-session',
           harnessId: 'mock',
@@ -4380,6 +4082,7 @@ describe('HarnessAgent', () => {
 
     await expect(
       agent.createSession({
+        sandboxSession: makeSandboxSession(),
         resumeFrom: {
           type: 'resume-session',
           harnessId: 'mock',
@@ -5751,7 +5454,7 @@ describe('HarnessAgent', () => {
     expect(doStop).toHaveBeenCalledTimes(1);
   });
 
-  test('session.stop() saves state and stops the sandbox', async () => {
+  test('session.stop() saves state without stopping the caller-owned sandbox', async () => {
     const {
       session,
       resumeState,
@@ -5767,22 +5470,11 @@ describe('HarnessAgent', () => {
     expect(doDetach).not.toHaveBeenCalled();
     expect(doStop).toHaveBeenCalledTimes(1);
     expect(doDestroy).not.toHaveBeenCalled();
-    expect(sandboxStop).toHaveBeenCalledTimes(1);
-    expect(sandboxDestroy).not.toHaveBeenCalled();
-  });
-
-  test('session.stop() does not stop a caller-owned sandbox', async () => {
-    const { session, doStop, sandboxStop, sandboxDestroy } =
-      makeLifecycleSession({ ownsSandboxLifecycle: false });
-
-    await session.stop();
-
-    expect(doStop).toHaveBeenCalledTimes(1);
     expect(sandboxStop).not.toHaveBeenCalled();
     expect(sandboxDestroy).not.toHaveBeenCalled();
   });
 
-  test('session.stop() wraps unfinished turns as nested continuation state and stops the sandbox', async () => {
+  test('session.stop() wraps unfinished turns as nested continuation state without stopping the sandbox', async () => {
     const {
       session,
       continueState,
@@ -5802,7 +5494,7 @@ describe('HarnessAgent', () => {
 
     expect(doStop).not.toHaveBeenCalled();
     expect(doDestroy).not.toHaveBeenCalled();
-    expect(sandboxStop).toHaveBeenCalledTimes(1);
+    expect(sandboxStop).not.toHaveBeenCalled();
     expect(sandboxDestroy).not.toHaveBeenCalled();
   });
 
@@ -5832,7 +5524,7 @@ describe('HarnessAgent', () => {
     }
   });
 
-  test('session.destroy() destroys the sandbox without saving state', async () => {
+  test('session.destroy() destroys the harness session without saving state or destroying the sandbox', async () => {
     const {
       session,
       doDetach,
@@ -5848,7 +5540,7 @@ describe('HarnessAgent', () => {
     expect(doStop).not.toHaveBeenCalled();
     expect(doDestroy).toHaveBeenCalledTimes(1);
     expect(sandboxStop).not.toHaveBeenCalled();
-    expect(sandboxDestroy).toHaveBeenCalledTimes(1);
+    expect(sandboxDestroy).not.toHaveBeenCalled();
   });
 
   test('session.compact() forwards to the harness session doCompact, then throws once ended', async () => {

@@ -1,4 +1,4 @@
-import { createJustBashSandbox } from '@ai-sdk/sandbox-just-bash';
+import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import { describe, expect, it, vi } from 'vitest';
 import { createPiPathMapper } from './pi-paths';
 import { executePiSandboxRead } from './pi-read-operations';
@@ -7,9 +7,9 @@ import { createPiRemoteOps, type PiRemoteOps } from './pi-remote-ops';
 describe('executePiSandboxRead with just-bash', () => {
   it("lets Pi's read tool return a sandbox image as an image block", async () => {
     const sandboxWorkDir = '/sandbox/workspace';
-    const session = await createJustBashSandbox({
+    const session = await createJustBashNetworkSandboxSession({
       cwd: sandboxWorkDir,
-    }).createSession();
+    });
     const sandbox = session.restricted();
 
     try {
@@ -48,9 +48,9 @@ describe('executePiSandboxRead with just-bash', () => {
 
   it('reads a file that only starts like an image as text', async () => {
     const sandboxWorkDir = '/sandbox/workspace';
-    const session = await createJustBashSandbox({
+    const session = await createJustBashNetworkSandboxSession({
       cwd: sandboxWorkDir,
-    }).createSession();
+    });
     const sandbox = session.restricted();
 
     try {
