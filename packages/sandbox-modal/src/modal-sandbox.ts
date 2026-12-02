@@ -14,12 +14,12 @@ import {
   ensureTemplateImage,
   getEncryptedTunnelPorts,
   getRunningSandbox,
-  hasExplicitNetworkSettings,
   isModalError,
   isSandboxFinishedFailure,
   isSandboxUnavailableError,
   resolveSandboxImage,
   resolveSandboxWorkingDirectory,
+  statesOutboundNetwork,
   withDefaultSandboxSettings,
   withModalSandboxAuthenticationError,
   type ModalSandboxCreateParams,
@@ -54,7 +54,11 @@ export type ModalNativeSandboxSession = {
   readonly encryptedPorts?: ReadonlyArray<number>;
 };
 
-type ModalCreationSettings = Omit<
+/**
+ * Settings that creation and resume share: the options of the Modal SDK's
+ * `client.sandboxes.create()` and where the sandbox lives.
+ */
+type ModalSharedSettings = Omit<
   ModalSandboxCreateParams,
   'name' | 'h2Ports'
 > & {
@@ -68,20 +72,13 @@ type ModalCreationSettings = Omit<
   client?: ModalClient;
 
   /**
-   * Name of the Modal App that owns the sandbox. The App is created when it
-   * does not exist. Defaults to `ai-sdk-sandbox`.
+   * Name of the Modal App that owns the sandbox. Starting a sandbox creates
+   * the App when it does not exist. Defaults to `ai-sdk-sandbox`.
    */
   appName?: string;
 
   /**
-   * Container image for the sandbox: a registry tag such as `node:24`, or a
-   * Modal `Image`. Defaults to `node:24` with `pnpm` installed and
-   * `/workspace` as the working directory.
-   */
-  image?: Image | string;
-
-  /**
-   * The sandbox is named with `sandboxId`.
+   * The sandbox is named, and looked up, by `sandboxId`.
    */
   name?: never;
 
@@ -91,6 +88,15 @@ type ModalCreationSettings = Omit<
    * adapters. Use `encryptedPorts` to expose ports.
    */
   h2Ports?: never;
+};
+
+type ModalCreationSettings = ModalSharedSettings & {
+  /**
+   * Container image for the sandbox: a registry tag such as `node:24`, or a
+   * Modal `Image`. Defaults to `node:24` with `pnpm` installed and
+   * `/workspace` as the working directory.
+   */
+  image?: Image | string;
 };
 
 export type ModalNetworkSandboxSessionCreateOptions = Prettify<
@@ -109,33 +115,7 @@ export type ModalNetworkSandboxSessionCreateOptions = Prettify<
  * `outboundDomainAllowlist` is passed. `blockNetwork: false` restores the
  * sandbox with open outbound access.
  */
-type ModalLookupSettings = Omit<
-  ModalSandboxCreateParams,
-  'name' | 'h2Ports'
-> & {
-  /**
-   * Modal client used for every request. Defaults to a new `ModalClient`,
-   * which reads `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` or the active
-   * profile in `~/.modal.toml`.
-   */
-  client?: ModalClient;
-
-  /**
-   * Name of the Modal App that owns the sandbox. Defaults to
-   * `ai-sdk-sandbox`.
-   */
-  appName?: string;
-
-  /**
-   * The sandbox is looked up by `sandboxId`.
-   */
-  name?: never;
-
-  /**
-   * Not supported, as on creation. Use `encryptedPorts` to expose ports.
-   */
-  h2Ports?: never;
-};
+type ModalLookupSettings = ModalSharedSettings;
 
 export type ModalNetworkSandboxSessionResumeOptions = Prettify<
   HarnessV1SandboxSessionResumeOptions<ModalLookupSettings>
@@ -366,7 +346,7 @@ export async function resumeModalNetworkSandboxSession(
       // snapshot, which a new sandbox with the same ID starts from.
       const image = await findStopSnapshot({ ...stopSnapshot, sandboxId });
       if (image == null) throw unavailableError;
-      if (!hasExplicitNetworkSettings(nativeOptions)) {
+      if (!statesOutboundNetwork(nativeOptions)) {
         throw new Error(
           `resumeModalNetworkSandboxSession: Modal sandbox "${sandboxId}" is stopped and has to be restored from its stop snapshot. Modal does not keep the network settings of a stopped sandbox, so pass blockNetwork or the outbound allowlists again, or blockNetwork: false to restore it with open outbound access.`,
         );
