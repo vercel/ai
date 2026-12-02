@@ -85,5 +85,3 @@ export type GatewayEvaluationModelId = GatewayDecisionModelId;
 /** @deprecated Use `DecisionFallbackCondition` instead. */
 export type EvaluationFallbackCondition<QUESTION_ID extends string = string> =
   DecisionFallbackCondition<QUESTION_ID>;
-
-export { gatewayModelCapabilities } from './gateway-model-capabilities';

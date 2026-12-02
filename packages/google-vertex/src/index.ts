@@ -36,5 +36,3 @@ export type {
   GoogleVertexTranscriptionModelGeminiOptions,
 } from './gemini-transcription/google-vertex-gemini-transcription-model-options';
 export { VERSION } from './version';
-
-export { googleVertexModelCapabilities } from './google-vertex-model-capabilities';

@@ -5,10 +5,6 @@ import {
 } from '../chat/deepseek-chat-language-model-options';
 
 export * from '../chat/deepseek-chat-language-model';
-export {
-  getDeepSeekLanguageModelEntry,
-  type DeepSeekEndpointOptions,
-} from '../deepseek-model-catalog';
 export type {
   DeepSeekAssistantMessageProviderOptions,
   DeepSeekChatModelId,

@@ -12,7 +12,6 @@ import {
   openAITranscriptionModelOptionsShape,
 } from '@ai-sdk/openai/internal';
 import { DeepSeekChatLanguageModel } from '@ai-sdk/deepseek/internal';
-import { azureDeepSeekEndpointOptions } from './azure-model-catalog';
 import {
   InvalidArgumentError,
   UnsupportedFunctionalityError,
@@ -419,7 +418,10 @@ export function createAzure(
       url,
       headers: getHeaders,
       fetch,
-      ...azureDeepSeekEndpointOptions,
+      supportsPenaltySampling: true,
+      supportsThinking: false,
+      // json_object with thinking enabled makes Azure return the JSON in reasoning_content with empty content
+      supportsStructuredOutputs: true,
     });
 
   const createCompletionModel = (

@@ -21,5 +21,3 @@ export type {
   /** @deprecated Use `OpenResponsesLanguageModelOptions` instead. */
   OpenResponsesLanguageModelOptions as OpenResponsesOptions,
 } from './responses/open-responses-language-model-options';
-
-export { openResponsesModelCapabilities } from './open-responses-model-capabilities';

@@ -3,21 +3,12 @@ import type {
   ProviderOptionDefinition,
   ProviderOptionDefinitions,
 } from '@ai-sdk/provider';
-import type { DeepSeekEndpointOptions } from '@ai-sdk/deepseek/internal';
 import type { AzureImageModelOptions } from './azure-image-model-options';
 import type { AzureTranscriptionModelMaiOptions } from './azure-mai-transcription-model-options';
 import type { AzureSpeechModelOptions } from './azure-speech-model-options';
 import type { AzureSpeechModelSpeechOptions } from './azure-speech-speech-model-options';
 import type { AzureTranscriptionModelSpeechOptions } from './azure-speech-transcription-model-options';
 import type { AzureTranscriptionModelOptions } from './azure-transcription-model-options';
-
-/** Endpoint policies shared by the Azure adapter and its capability lookup. */
-export const azureDeepSeekEndpointOptions = {
-  supportsPenaltySampling: true,
-  supportsThinking: false,
-  // Thinking with json_object puts JSON in reasoning_content and leaves content empty.
-  supportsStructuredOutputs: true,
-} as const satisfies DeepSeekEndpointOptions;
 
 /**
  * Azure-specific options; OpenAI-backed operations retain OpenAI's options,
@@ -147,7 +138,7 @@ function transcriptionEntry(
  * Azure-owned models. OpenAI and DeepSeek deployments use their adapters' model
  * catalogs; arbitrary deployment names do not declare model-family support.
  */
-export const azureModelCatalog = {
+export const azureModelCatalog: Readonly<Record<string, AzureModelEntry>> = {
   'mai-image-2.5': imageEntry(),
   'mai-image-2.5-flash': imageEntry(),
   'mai-image-2.5-pro': imageEntry(),
@@ -186,13 +177,13 @@ export const azureModelCatalog = {
     },
     requestConfig: { transcription: { api: 'mai' } },
   },
-} satisfies Readonly<Record<string, AzureModelEntry>>;
+};
 
 export function getAzureModelEntry(
   modelId: string,
 ): AzureModelEntry | undefined {
   const id = modelId.toLowerCase();
   return Object.prototype.hasOwnProperty.call(azureModelCatalog, id)
-    ? azureModelCatalog[id as keyof typeof azureModelCatalog]
+    ? azureModelCatalog[id]
     : undefined;
 }
