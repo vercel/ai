@@ -327,6 +327,33 @@ The tools read `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` from the 
 
 See the [Upstash AgentKit provider documentation](/providers/community-providers/upstash-agentkit) for full setup and configuration. It also covers chat history, search tools for RAG, rate limiting, and tool caching.
 
+### PiyAPI
+
+[PiyAPI](https://www.negentro.tech) is a long-term memory API that finds the memories relevant to each message with hybrid search. The [`@piyapi/ai-sdk`](https://www.npmjs.com/package/@piyapi/ai-sdk) package provides `searchMemories` and `saveMemory` tools, and a `piyapiMemory()` middleware that adds the relevant memories to the newest user message before every call, without tool calls.
+
+```bash
+pnpm add @piyapi/ai-sdk
+```
+
+```ts
+__PROVIDER_IMPORT__;
+import { piyapiTools } from '@piyapi/ai-sdk';
+import { ToolLoopAgent } from 'ai';
+
+const agent = new ToolLoopAgent({
+  model: __MODEL__,
+  tools: piyapiTools({ namespace: 'user-123' }),
+});
+
+const result = await agent.generate({
+  prompt: 'Remember that my favorite editor is Neovim',
+});
+```
+
+The tools read `PIYAPI_API_KEY` from the environment by default. Use one namespace per user, taken from your authenticated session. The package requires AI SDK 7.
+
+See the [PiyAPI provider documentation](/providers/community-providers/piyapi) for the middleware and full configuration.
+
 ## Custom Tool
 
 Building your own memory tool from scratch is the most flexible approach. You control the storage format, the interface, and the retrieval logic. This requires the most upfront work but gives you full ownership of how memory works, with no provider lock-in and no external dependencies.
