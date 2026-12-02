@@ -205,24 +205,34 @@ function getSnapshotName(fullName: string): string {
   return tagIndex === -1 ? name : name.slice(0, tagIndex);
 }
 
-const CONNECTION_OPTION_KEYS = [
-  'apiKey',
-  'domain',
-  'apiUrl',
-  'sandboxUrl',
-  'debug',
-  'requestTimeoutMs',
-  'retries',
-  'logger',
-  'headers',
-  'apiHeaders',
-  'proxy',
-] as const satisfies ReadonlyArray<keyof ConnectionOpts>;
+/**
+ * Whether each `e2b` connection option is forwarded to the static `Sandbox`
+ * calls. It is a record of every option so that an `e2b` upgrade that adds
+ * one fails type-check until it is decided here. `signal` is not forwarded
+ * because each call passes its own.
+ */
+const FORWARDED_CONNECTION_OPTIONS = {
+  apiKey: true,
+  validateApiKey: true,
+  domain: true,
+  apiUrl: true,
+  sandboxUrl: true,
+  debug: true,
+  requestTimeoutMs: true,
+  retries: true,
+  logger: true,
+  headers: true,
+  proxy: true,
+  httpVersion: true,
+  apiHeaders: true,
+  signal: false,
+} as const satisfies Record<keyof ConnectionOpts, boolean>;
 
-type E2BSandboxConnectionParams = Pick<
-  ConnectionOpts,
-  (typeof CONNECTION_OPTION_KEYS)[number]
->;
+const CONNECTION_OPTION_KEYS = (
+  Object.keys(FORWARDED_CONNECTION_OPTIONS) as Array<keyof ConnectionOpts>
+).filter(key => FORWARDED_CONNECTION_OPTIONS[key]);
+
+type E2BSandboxConnectionParams = Omit<ConnectionOpts, 'signal'>;
 
 /**
  * Selects the connection settings from the creation options, so the static
