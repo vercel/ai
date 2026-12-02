@@ -1293,6 +1293,82 @@ describe('HarnessAgent turns', () => {
     expect(result.totalUsage.inputTokens).toBe(10);
   });
 
+  test('resolves dynamic tool descriptions with each session sandbox and tool context', async () => {
+    const descriptions: Array<string | undefined> = [];
+    const executions: Array<{ context: string; sandbox: string }> = [];
+    const dynamicTool = tool({
+      inputSchema: z.object({}),
+      contextSchema: z.object({ label: z.string() }),
+      description: ({ context, experimental_sandbox }) =>
+        `${context.label}: ${experimental_sandbox?.description}`,
+      execute: async (_input, { context, experimental_sandbox }) => {
+        const execution = {
+          context: context.label,
+          sandbox: experimental_sandbox?.description ?? 'missing sandbox',
+        };
+        executions.push(execution);
+        return execution;
+      },
+    });
+    const harness = createFakeHarness({
+      modelParts: [
+        {
+          type: 'tool-call',
+          toolCallId: 'call-1',
+          toolName: 'describe',
+          input: '{}',
+        },
+      ],
+      beforeModel: async ({ context }) => {
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt?.data.type === 'prompt') {
+          expect(prompt.data.settings).not.toHaveProperty('toolsContext');
+          descriptions.push(
+            prompt.data.settings.tools.find(tool => tool.name === 'describe')
+              ?.description,
+          );
+        }
+      },
+      afterModel: async ({ context }) => {
+        await context.executeHostTool({
+          toolCallId: 'call-1',
+          toolName: 'describe',
+          input: {},
+        });
+      },
+    });
+    const getSandboxSession = vi.fn(
+      async ({
+        sandboxId,
+      }: {
+        sandboxId: string;
+        abortSignal: AbortSignal;
+      }) => ({ ...createMockSandboxSession(), description: sandboxId }),
+    );
+    const agent = new HarnessAgent({
+      harness,
+      getSandboxSession,
+      tools: { describe: dynamicTool },
+      toolsContext: { describe: { label: 'current context' } },
+    });
+
+    for (const sandboxId of ['first sandbox', 'second sandbox']) {
+      const session = await agent.createSession({ sandboxId });
+      await agent.generate({ prompt: 'describe the sandbox', session });
+    }
+
+    expect(descriptions).toEqual([
+      'current context: first sandbox',
+      'current context: second sandbox',
+    ]);
+    expect(executions).toEqual([
+      { context: 'current context', sandbox: 'first sandbox' },
+      { context: 'current context', sandbox: 'second sandbox' },
+    ]);
+  });
+
   test('queues a prompt call while a call for the session is in progress', async () => {
     const { agent, session } = await setup();
 

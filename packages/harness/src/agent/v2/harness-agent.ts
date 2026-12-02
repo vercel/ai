@@ -8,6 +8,7 @@ import {
   safeParseJSON,
   type Context,
   type Experimental_SandboxSession as SandboxSession,
+  type InferToolSetContext,
   type ModelMessage,
   type ToolSet,
   type UserModelMessage,
@@ -323,6 +324,11 @@ export class HarnessAgent<
   private readonly userTools: ToolSet;
 
   /**
+   * Host-only per-tool context used for descriptions and tool execution.
+   */
+  private readonly toolsContext: InferToolSetContext<TUserTools>;
+
+  /**
    * Independent construction-time copy, persisted with each prompt's settings.
    */
   private readonly mcpServers: HarnessV2TurnSettings['mcpServers'];
@@ -413,6 +419,7 @@ export class HarnessAgent<
         key !== 'instructions' &&
         key !== 'skills' &&
         key !== 'tools' &&
+        key !== 'toolsContext' &&
         key !== 'mcpServers' &&
         key !== 'world' &&
         key !== 'id' &&
@@ -538,6 +545,8 @@ export class HarnessAgent<
       tools: settings.tools ?? {},
     });
     this.userTools = settings.tools ?? {};
+    this.toolsContext = (settings.toolsContext ??
+      {}) as InferToolSetContext<TUserTools>;
     this.toolApproval = normalizeToolApproval({
       harnessId: this.harnessId,
       toolApproval: settings.toolApproval,
@@ -1039,7 +1048,7 @@ export class HarnessAgent<
     const message = resolvePromptMessage({ prompt });
     assertUserMessageSupported({ harness: this.harness, message });
     this.connectQueue();
-    const settings = await this.getTurnSettings();
+    const settings = await this.getTurnSettings({ session });
     const encryption = await this.getStorageEncryption({ session });
     const log = createLog({
       world: this.world,
@@ -1611,11 +1620,12 @@ export class HarnessAgent<
   }
 
   /**
-   * Returns the turn settings for `prompt` submissions, built once: the user
-   * tools as tool specs, configured `skills`, optional `model`, optional
-   * `instructions`, and optional `mcpServers`.
+   * Returns the turn settings for a prompt submission. Static settings and tool
+   * schemas are built once; dynamic descriptions are resolved for each prompt.
    */
-  private getTurnSettings(): Promise<HarnessV2TurnSettings> {
+  private async getTurnSettings(options: {
+    session: HarnessAgentSession;
+  }): Promise<HarnessV2TurnSettings> {
     this.turnSettings ??= createTurnSettings({
       tools: this.userTools,
       skills: this.skills,
@@ -1623,7 +1633,41 @@ export class HarnessAgent<
       instructions: this.instructions,
       mcpServers: this.mcpServers,
     });
-    return this.turnSettings;
+    const settings = await this.turnSettings;
+    const hasDynamicDescriptions = settings.tools.some(
+      spec => typeof this.userTools[spec.name]?.description === 'function',
+    );
+    if (!hasDynamicDescriptions) {
+      return settings;
+    }
+
+    const sandboxSession = await options.session.getSandboxSession();
+    const restrictedSandboxSession =
+      'restricted' in sandboxSession &&
+      typeof sandboxSession.restricted === 'function'
+        ? sandboxSession.restricted()
+        : sandboxSession;
+
+    return {
+      ...settings,
+      tools: settings.tools.map(spec => {
+        const description = this.userTools[spec.name]?.description;
+        if (typeof description !== 'function') {
+          return spec;
+        }
+
+        const context = Object.hasOwn(this.toolsContext, spec.name)
+          ? (this.toolsContext as Record<string, unknown>)[spec.name]
+          : undefined;
+        return {
+          ...spec,
+          description: description({
+            context,
+            experimental_sandbox: restrictedSandboxSession,
+          }),
+        };
+      }),
+    };
   }
 
   /**
@@ -1667,6 +1711,7 @@ export class HarnessAgent<
         scheduleRetry,
         harness: this.harness,
         userTools: this.userTools,
+        toolsContext: this.toolsContext as Readonly<Record<string, unknown>>,
         toolApproval: this.toolApproval,
         workDir: this.sandboxConfig.workDir,
         bootstrapHash: this.sandboxConfig.bootstrapHash,
@@ -1864,6 +1909,11 @@ async function runDrivePass(options: {
   userTools: ToolSet;
 
   /**
+   * Host-only context for the app's own tools.
+   */
+  toolsContext: Readonly<Record<string, unknown>>;
+
+  /**
    * The agent's normalized `toolApproval` setting.
    */
   toolApproval: ToolApprovalPolicy;
@@ -1904,6 +1954,7 @@ async function runDrivePass(options: {
     scheduleRetry,
     harness,
     userTools,
+    toolsContext,
     toolApproval,
     workDir,
     encryption,
@@ -2083,6 +2134,7 @@ async function runDrivePass(options: {
       createExecuteToolFunctions({
         log,
         tools: userTools,
+        toolsContext,
         builtinTools: harness.builtinTools,
         effect,
         writer,
