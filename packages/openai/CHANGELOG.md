@@ -1,5 +1,48 @@
 # @ai-sdk/openai
 
+## 4.0.127
+
+### Patch Changes
+
+- 8246e9a: Promote `streamSpeechTranslation` (formerly `experimental_streamTranslate`), `StreamSpeechTranslationResult`, `SpeechTranslationStreamPart`, the OpenAI and Google speech translation model exports, and the `speechTranslation()` provider shortcut to stable. The experimental names and `translation()` remain as deprecated aliases.
+- f958ef0: Promote `streamTranscription` (formerly `experimental_streamTranscribe`) and the `TranscriptionModelV4Stream*` provider types to stable, with deprecated experimental aliases for backwards compatibility.
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 4.0.126
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+
+## 4.0.125
+
+### Patch Changes
+
+- 80d778a: fix(openai, xai): accept Responses stream events larger than 64 MiB
+
+  `createEventSourceResponseHandler` has a new `maxEventSize` option. The OpenAI and xAI Responses language models use it to accept events of up to 512 MiB, because `response.completed` repeats every output item, including base64 image generation results. Streams with several large generated images exceeded the default limit and failed after all images were delivered.
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+
+## 4.0.124
+
+### Patch Changes
+
+- 47c1403: feat(provider/openai): add an `outputFileExpiresAfter` batch provider option that sets `output_expires_after` on batch creation, and expose the batch output and error file IDs on batch status and list results as `providerMetadata.openai.outputFileId` / `errorFileId`
+- 2c7a5a0: chore(openai): align model catalog capabilities with live OpenAI API results and list discontinued model IDs
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+
+## 4.0.123
+
+### Patch Changes
+
+- c3ee424: refactor(openai): declare language model capabilities per model ID in the model catalog
+
 ## 4.0.122
 
 ### Patch Changes

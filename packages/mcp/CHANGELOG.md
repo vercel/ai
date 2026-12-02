@@ -1,5 +1,50 @@
 # @ai-sdk/mcp
 
+## 2.0.108
+
+### Patch Changes
+
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 2.0.107
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+
+## 2.0.106
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+
+## 2.0.105
+
+### Patch Changes
+
+- cab8529: fix(mcp): align MCP Events with SEP-3415 capability negotiation, `Mcp-Name` routing header, and per-message `webhook-id`
+- 62bcb3e: Fix WebMCP tool aliases and routing in browsers that expose the owning frame as `source` instead of `window`, while preserving compatibility with older browsers.
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+
+## 2.0.104
+
+### Patch Changes
+
+- 38646e7: Add `Experimental_WebMCPTransport` to discover and call browser WebMCP tools through `createMCPClient`, with cancellation, frame-aware tool aliases, and structured results. Export the browser API types as `Experimental_WebMCPModelContext` and `Experimental_WebMCPTool`.
+
+  Add `createMCPTools` to validate forwarded MCP definitions and create model-facing tools without execute functions, sharing schema, metadata, and result conversion with connected MCP clients. Invalid MCP App resource URI metadata is reported as `MCPClientError`, preserving the original validation error as its cause.
+
+## 2.0.103
+
+### Patch Changes
+
+- d55f3cf: fix(mcp): keep the HTTP status, URL, and response body on `MCPClientError` when a failed HTTP response contains a JSON-RPC error body
+
 ## 2.0.102
 
 ### Patch Changes

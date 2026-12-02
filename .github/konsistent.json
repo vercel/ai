@@ -1064,14 +1064,13 @@
           }
         },
         {
-          "name": "tool-package-index-must-export-experimental-factory",
-          "description": "Every tool package index must re-export its factory under the experimental name.",
+          "name": "tool-package-index-must-export-factory",
+          "description": "Every tool package index must re-export its factory.",
           "for": { "files": "src/index.ts" },
           "must": {
             "exportValues": [
               {
                 "name": "create${toolId.toPascalCase()}Tool",
-                "alias": "experimental_create${toolId.toPascalCase()}Tool",
                 "from": "./${toolId}-tool"
               }
             ]
