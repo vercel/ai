@@ -2163,6 +2163,50 @@ describe('MCPClient', () => {
     );
   });
 
+  it('should apply toolCallOptions to tools from tools() and let callTool override them', async () => {
+    vi.useFakeTimers();
+    const transport = new HangingToolCallTransport();
+    client = await createMCPClient({
+      transport,
+      toolCallOptions: { timeout: 100 },
+    });
+    // HangingToolCallTransport lists no tools, so build one from a definition.
+    const tool = client.toolsFromDefinitions({
+      tools: [{ name: 'hanging-tool', inputSchema: { type: 'object' } }],
+    })['hanging-tool'];
+
+    const toolPromise = tool.execute(
+      {},
+      { messages: [], toolCallId: '1', context: {} },
+    );
+    const toolRejection = expect(toolPromise).rejects.toSatisfy(
+      error =>
+        MCPClientError.isInstance(error) &&
+        error.message === 'Request timed out after 100ms',
+    );
+    const overridePromise = client.callTool({
+      name: 'hanging-tool',
+      options: { timeout: 300 },
+    });
+    let overrideSettled = false;
+    overridePromise
+      .catch(() => {})
+      .finally(() => {
+        overrideSettled = true;
+      });
+    const overrideRejection = expect(overridePromise).rejects.toSatisfy(
+      error =>
+        MCPClientError.isInstance(error) &&
+        error.message === 'Request timed out after 300ms',
+    );
+
+    await vi.advanceTimersByTimeAsync(100);
+    await toolRejection;
+    expect(overrideSettled).toBe(false);
+    await vi.advanceTimersByTimeAsync(200);
+    await overrideRejection;
+  });
+
   it('should reject in-flight tool call request when aborted', async () => {
     const transport = new HangingToolCallTransport();
     client = await createMCPClient({ transport });
