@@ -1,5 +1,11 @@
 # @ai-sdk/mcp
 
+## 1.0.108
+
+### Patch Changes
+
+- 5718993: Reject pending HTTP MCP requests when their SSE response stream closes or disconnects before delivering the matching JSON-RPC response, preventing tool calls from hanging indefinitely.
+
 ## 1.0.107
 
 ### Patch Changes
