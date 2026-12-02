@@ -67,6 +67,81 @@ describe('AnthropicLanguageModel', () => {
     };
   }
 
+  describe.each([
+    'claude-opus-4-7',
+    'claude-opus-4-8',
+    'claude-opus-5',
+    'claude-sonnet-5',
+  ])('%s budget thinking', modelId => {
+    it.each(['generate', 'stream'] as const)(
+      'converts rejected budget thinking to adaptive thinking for %s',
+      async mode => {
+        const options = {
+          prompt: TEST_PROMPT,
+          providerOptions: {
+            anthropic: {
+              thinking: { type: 'enabled', budgetTokens: 1024 },
+              effort: 'high',
+            } satisfies AnthropicLanguageModelOptions,
+          },
+        };
+
+        let warnings;
+        if (mode === 'generate') {
+          prepareJsonFixtureResponse('anthropic-text');
+          warnings = (await provider(modelId).doGenerate(options)).warnings;
+        } else {
+          prepareChunksFixtureResponse('anthropic-text');
+          const { stream } = await provider(modelId).doStream(options);
+          const parts = await convertReadableStreamToArray(stream);
+          warnings = parts.find(part => part.type === 'stream-start')?.warnings;
+        }
+
+        const requestBody = await server.calls[0].requestBodyJson;
+        expect(requestBody.thinking).toEqual({ type: 'adaptive' });
+        expect(requestBody.output_config).toEqual({ effort: 'high' });
+        expect(warnings).toEqual([
+          {
+            type: 'unsupported',
+            feature: 'providerOptions.anthropic.thinking',
+            details:
+              `budget-based thinking is not supported by ${modelId}. ` +
+              "Using adaptive thinking instead. Use 'effort' to control how much the model thinks.",
+          },
+        ]);
+      },
+    );
+  });
+
+  describe.each([
+    'claude-opus-4-5',
+    'claude-opus-4-6',
+    'claude-sonnet-4-6',
+    'claude-haiku-4-5',
+    'claude-sonnet-4-5',
+  ])('%s conditional sampling', modelId => {
+    it.each([
+      { parameter: 'temperature', settings: { temperature: 0.3 }, value: 0.3 },
+      { parameter: 'top_p', settings: { topP: 0.8 }, value: 0.8 },
+      { parameter: 'top_k', settings: { topK: 20 }, value: 20 },
+    ])(
+      'forwards $parameter when thinking is disabled',
+      async ({ parameter, settings, value }) => {
+        prepareJsonFixtureResponse('anthropic-text');
+        const result = await provider(modelId).doGenerate({
+          prompt: TEST_PROMPT,
+          ...settings,
+          providerOptions: { anthropic: { thinking: { type: 'disabled' } } },
+        });
+
+        const body = await server.calls[0].requestBodyJson;
+        expect(body[parameter]).toBe(value);
+        expect(body.thinking).toEqual({ type: 'disabled' });
+        expect(result.warnings).toEqual([]);
+      },
+    );
+  });
+
   it('ignores typed ping opt-in for non-streaming requests', async () => {
     prepareJsonFixtureResponse('anthropic-text');
     const result = await model.doGenerate({
@@ -76,6 +151,43 @@ describe('AnthropicLanguageModel', () => {
     expect(result.content.some(part => part.type === 'text')).toBe(true);
     expect(await server.calls[0].requestBodyJson).not.toHaveProperty(
       'includePings',
+    );
+  });
+
+  it('keeps a later system message in messages with midConversationSystemMessages', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+    await model.doGenerate({
+      prompt: [
+        ...TEST_PROMPT,
+        {
+          role: 'system',
+          content: 'Be concise.',
+          providerOptions: {
+            anthropic: { cacheControl: { type: 'ephemeral' } },
+          },
+        },
+      ],
+      providerOptions: { anthropic: { midConversationSystemMessages: true } },
+    });
+
+    const body = await server.calls[0].requestBodyJson;
+    expect(body).not.toHaveProperty('system');
+    expect(body).not.toHaveProperty('midConversationSystemMessages');
+    expect(body.messages).toEqual([
+      { role: 'user', content: [{ type: 'text', text: 'Hello' }] },
+      {
+        role: 'system',
+        content: [
+          {
+            type: 'text',
+            text: 'Be concise.',
+            cache_control: { type: 'ephemeral' },
+          },
+        ],
+      },
+    ]);
+    expect(server.calls[0].requestHeaders['anthropic-beta']).toContain(
+      'mid-conversation-system-2026-04-07',
     );
   });
 
@@ -866,6 +978,7 @@ describe('AnthropicLanguageModel', () => {
       describe.each([false, true])(
         'JSON response tool (thinking %s)',
         useThinking => {
+          // Opus 4.6 supports the budget thinking exercised by these cases.
           const responseFormat = {
             type: 'json' as const,
             schema: { type: 'object' as const, properties: {} },
@@ -932,8 +1045,8 @@ describe('AnthropicLanguageModel', () => {
 
               await expect(
                 method === 'generate'
-                  ? provider('claude-opus-4-8').doGenerate(options)
-                  : provider('claude-opus-4-8').doStream(options),
+                  ? provider('claude-opus-4-6').doGenerate(options)
+                  : provider('claude-opus-4-6').doStream(options),
               ).rejects.toThrow(InvalidArgumentError);
               expect(server.calls).toHaveLength(0);
             },
@@ -993,11 +1106,11 @@ describe('AnthropicLanguageModel', () => {
 
               if (method === 'generate') {
                 prepareJsonFixtureResponse('anthropic-json-tool.1');
-                await provider('claude-opus-4-8').doGenerate(options);
+                await provider('claude-opus-4-6').doGenerate(options);
               } else {
                 prepareChunksFixtureResponse('anthropic-json-tool.1');
                 const result =
-                  await provider('claude-opus-4-8').doStream(options);
+                  await provider('claude-opus-4-6').doStream(options);
                 await convertReadableStreamToArray(result.stream);
               }
 
@@ -14093,7 +14206,7 @@ describe('getModelCapabilities', () => {
       {
         "isKnownModel": true,
         "maxOutputTokens": 128000,
-        "rejectsBudgetThinking": false,
+        "rejectsBudgetThinking": true,
         "rejectsForcedToolUse": false,
         "rejectsSamplingParameters": true,
         "rejectsThinkingDisabled": false,
@@ -14115,7 +14228,7 @@ describe('getModelCapabilities', () => {
         "rejectsForcedToolUse": false,
         "rejectsSamplingParameters": true,
         "rejectsThinkingDisabled": true,
-        "rejectsThinkingDisabledAboveHighEffort": false,
+        "rejectsThinkingDisabledAboveHighEffort": true,
         "supportsAdaptiveThinking": true,
         "supportsBetweenToolsThinking": false,
         "supportsStructuredOutput": true,
@@ -14133,7 +14246,7 @@ describe('getModelCapabilities', () => {
         "rejectsForcedToolUse": true,
         "rejectsSamplingParameters": true,
         "rejectsThinkingDisabled": true,
-        "rejectsThinkingDisabledAboveHighEffort": false,
+        "rejectsThinkingDisabledAboveHighEffort": true,
         "supportsAdaptiveThinking": true,
         "supportsBetweenToolsThinking": false,
         "supportsStructuredOutput": true,
@@ -14151,7 +14264,7 @@ describe('getModelCapabilities', () => {
         "rejectsForcedToolUse": true,
         "rejectsSamplingParameters": true,
         "rejectsThinkingDisabled": true,
-        "rejectsThinkingDisabledAboveHighEffort": false,
+        "rejectsThinkingDisabledAboveHighEffort": true,
         "supportsAdaptiveThinking": true,
         "supportsBetweenToolsThinking": false,
         "supportsStructuredOutput": true,
@@ -14165,7 +14278,7 @@ describe('getModelCapabilities', () => {
       {
         "isKnownModel": true,
         "maxOutputTokens": 128000,
-        "rejectsBudgetThinking": false,
+        "rejectsBudgetThinking": true,
         "rejectsForcedToolUse": false,
         "rejectsSamplingParameters": true,
         "rejectsThinkingDisabled": false,
@@ -14183,7 +14296,7 @@ describe('getModelCapabilities', () => {
       {
         "isKnownModel": true,
         "maxOutputTokens": 128000,
-        "rejectsBudgetThinking": false,
+        "rejectsBudgetThinking": true,
         "rejectsForcedToolUse": false,
         "rejectsSamplingParameters": true,
         "rejectsThinkingDisabled": false,
@@ -14215,7 +14328,7 @@ describe('getModelCapabilities', () => {
       {
         "isKnownModel": true,
         "maxOutputTokens": 128000,
-        "rejectsBudgetThinking": false,
+        "rejectsBudgetThinking": true,
         "rejectsForcedToolUse": false,
         "rejectsSamplingParameters": true,
         "rejectsThinkingDisabled": false,

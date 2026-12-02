@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/provider-utils",
-  "version": "5.0.83",
+  "version": "5.0.87",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -21,8 +21,11 @@
   "scripts": {
     "build": "tsdown",
     "build:watch": "tsdown --watch",
-    "type-check": "tsc --noEmit",
+    "type-check": "tsc6 --noEmit",
     "test": "pnpm test:node && pnpm test:edge",
+    "test:node22": "node ../../tools/with-node.mjs 22 pnpm test",
+    "test:node24": "node ../../tools/with-node.mjs 24 pnpm test",
+    "test:node26": "node ../../tools/with-node.mjs 26 pnpm test",
     "test:update": "pnpm test:node -u",
     "test:watch": "vitest --config vitest.node.config.js",
     "test:edge": "vitest --config vitest.edge.config.js --run",
@@ -60,15 +63,16 @@
     "@ai-sdk/provider": "workspace:*",
     "@standard-schema/spec": "^1.1.0",
     "@workflow/serde": "4.1.0",
-    "eventsource-parser": "^3.0.8"
+    "eventsource-parser": "^3.1.1"
   },
   "devDependencies": {
     "@types/node": "22.19.19",
+    "@typescript/native": "npm:typescript@7.0.2",
     "@vercel/ai-tsconfig": "workspace:*",
     "@vercel/ai-tsdown-config": "workspace:*",
     "msw": "2.7.0",
     "tsdown": "^0.23.0",
-    "typescript": "6.0.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
     "zod": "4.6.7"
   },
   "peerDependencies": {

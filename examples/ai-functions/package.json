@@ -71,6 +71,7 @@
     "@ai-sdk/sandbox-sprites": "workspace:*",
     "@ai-sdk/sandbox-vercel": "workspace:*",
     "@ai-sdk/scaledown": "workspace:*",
+    "@ai-sdk/subquadratic": "workspace:*",
     "@ai-sdk/tencent": "workspace:*",
     "@ai-sdk/togetherai": "workspace:*",
     "@ai-sdk/tool-bash": "workspace:*",
@@ -101,7 +102,7 @@
     "ai": "workspace:*",
     "arktype": "2.1.28",
     "dotenv": "16.4.5",
-    "effect": "3.21.3",
+    "effect": "3.22.1",
     "eventsource": "^4.1.0",
     "google-auth-library": "^9.15.1",
     "guarded-fetch": "^0.3.0",
@@ -110,7 +111,7 @@
     "mathjs": "^15.2.0",
     "sharp": "^0.35.4",
     "terminal-image": "^2.0.0",
-    "undici": "^8.9.0",
+    "undici": "^8.12.3",
     "valibot": "1.1.0",
     "workflow": "5.1.0",
     "ws": "^8.21.0",
@@ -124,7 +125,8 @@
   "devDependencies": {
     "@types/node": "22.19.19",
     "@types/ws": "^8.5.13",
+    "@typescript/native": "npm:typescript@7.0.2",
     "tsx": "4.23.12",
-    "typescript": "6.0.3"
+    "typescript": "npm:@typescript/typescript6@6.0.2"
   }
 }

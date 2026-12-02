@@ -5,6 +5,7 @@ import type {
 } from '@ai-sdk/openai-compatible';
 import type {
   ModelCapabilities,
+  ModelCapability,
   ModelEntry,
   ProviderOptionDefinition,
   ProviderOptionDefinitions,
@@ -12,7 +13,6 @@ import type {
 import type { FireworksLanguageModelOptions } from './fireworks-chat-options';
 import type { FireworksEmbeddingModelOptions } from './fireworks-embedding-options';
 import type { FireworksImageModelOptions } from './fireworks-image-model-options';
-import type { FireworksImageModelId } from './fireworks-image-options';
 const compatiblelanguageProviderOptions = {
   user: {
     description:
@@ -119,244 +119,441 @@ export const fireworksProviderOptions = {
   >,
 } as const satisfies ProviderOptionDefinitions;
 
-const languageDefinitions = {
-  'accounts/fireworks/models/deepseek-v3': { endpoints: ['chat'] },
-  'accounts/fireworks/models/llama-v3p3-70b-instruct': { endpoints: ['chat'] },
-  'accounts/fireworks/models/llama-v3p2-3b-instruct': { endpoints: ['chat'] },
-  'accounts/fireworks/models/llama-v3p1-405b-instruct': { endpoints: ['chat'] },
-  'accounts/fireworks/models/llama-v3p1-8b-instruct': { endpoints: ['chat'] },
-  'accounts/fireworks/models/mixtral-8x7b-instruct': { endpoints: ['chat'] },
-  'accounts/fireworks/models/mixtral-8x22b-instruct': { endpoints: ['chat'] },
-  'accounts/fireworks/models/mixtral-8x7b-instruct-hf': { endpoints: ['chat'] },
-  'accounts/fireworks/models/qwen2p5-coder-32b-instruct': {
-    endpoints: ['chat'],
-  },
-  'accounts/fireworks/models/qwen2p5-72b-instruct': { endpoints: ['chat'] },
-  'accounts/fireworks/models/qwen-qwq-32b-preview': { endpoints: ['chat'] },
-  'accounts/fireworks/models/qwen2-vl-72b-instruct': { endpoints: ['chat'] },
-  'accounts/fireworks/models/llama-v3p2-11b-vision-instruct': {
-    endpoints: ['chat'],
-  },
-  'accounts/fireworks/models/qwq-32b': { endpoints: ['chat'] },
-  'accounts/fireworks/models/yi-large': { endpoints: ['chat'] },
-  'accounts/fireworks/models/kimi-k2-instruct': { endpoints: ['chat'] },
-  'accounts/fireworks/models/kimi-k2-thinking': { endpoints: ['chat'] },
-  'accounts/fireworks/models/kimi-k2p6': { endpoints: ['chat'] },
-  'accounts/fireworks/models/minimax-m2': { endpoints: ['chat'] },
-  'accounts/fireworks/models/llama-v3-8b-instruct': {
-    endpoints: ['completion'],
-  },
-  'accounts/fireworks/models/llama-v2-34b-code': { endpoints: ['completion'] },
-} as const;
-const embeddingModelIds = ['nomic-ai/nomic-embed-text-v1.5'] as const;
-const imageModelIds = [
-  'accounts/fireworks/models/flux-1-dev-fp8',
-  'accounts/fireworks/models/flux-1-schnell-fp8',
-  'accounts/fireworks/models/flux-kontext-pro',
-  'accounts/fireworks/models/flux-kontext-max',
-  'accounts/fireworks/models/playground-v2-5-1024px-aesthetic',
-  'accounts/fireworks/models/japanese-stable-diffusion-xl',
-  'accounts/fireworks/models/playground-v2-1024px-aesthetic',
-  'accounts/fireworks/models/SSD-1B',
-  'accounts/fireworks/models/stable-diffusion-xl-1024-v1-0',
-] as const;
-const documentedLanguageCapabilities: Record<
-  string,
-  NonNullable<ModelCapabilities['language']>
-> = {
-  'accounts/fireworks/models/firefunction-v1': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: true, streaming: true },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  },
-  'accounts/fireworks/models/deepseek-r1': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: false, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  },
-  'accounts/fireworks/models/deepseek-v3': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: true, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  },
-  'accounts/fireworks/models/llama-v3p1-405b-instruct': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: true, streaming: true },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  },
-  'accounts/fireworks/models/llama-v3p1-8b-instruct': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: true, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  },
-  'accounts/fireworks/models/llama-v3p2-3b-instruct': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: true, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  },
-  'accounts/fireworks/models/llama-v3p3-70b-instruct': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: true, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  },
-  'accounts/fireworks/models/mixtral-8x7b-instruct': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: true, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  },
-  'accounts/fireworks/models/mixtral-8x7b-instruct-hf': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: true, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  },
-  'accounts/fireworks/models/mixtral-8x22b-instruct': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: true, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  },
-  'accounts/fireworks/models/qwen2p5-coder-32b-instruct': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: true, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  },
-  'accounts/fireworks/models/qwen2p5-72b-instruct': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: true, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  },
-  'accounts/fireworks/models/qwen-qwq-32b-preview': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: false, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  },
-  'accounts/fireworks/models/qwen2-vl-72b-instruct': {
-    inputs: { image: true, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: false, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  },
-  'accounts/fireworks/models/llama-v3p2-11b-vision-instruct': {
-    inputs: { image: true, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: true, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  },
-  'accounts/fireworks/models/qwq-32b': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: false, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  },
-  'accounts/fireworks/models/yi-large': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: true, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  },
-  'accounts/fireworks/models/kimi-k2-instruct': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: true, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  },
-  'accounts/fireworks/models/kimi-k2-thinking': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: true, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  },
-  'accounts/fireworks/models/kimi-k2p6': {
-    inputs: { image: true, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: true, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  },
-  'accounts/fireworks/models/minimax-m2': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: true, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  },
-};
-const unknownLanguageCapabilities: NonNullable<ModelCapabilities['language']> =
-  {
-    inputs: { image: 'unknown', audio: 'unknown' },
-    objectGeneration: 'unknown',
-    tools: { usage: 'unknown', streaming: 'unknown' },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
+/** A reasoning effort that Fireworks accepts in `reasoning_effort`. */
+type FireworksReasoningEffort =
+  | 'none'
+  | 'minimal'
+  | 'low'
+  | 'medium'
+  | 'high'
+  | 'xhigh'
+  | 'max';
+
+type FireworksLanguageModelEntry = {
+  capabilities: {
+    language: NonNullable<ModelCapabilities['language']> & {
+      structuredOutput: { jsonSchema: boolean };
+    };
   };
-
-// Model families that always reason and reject reasoning effort 'none'.
-const modelsWithoutNoneReasoningEffort = /^(?:gpt-oss|glm-5p3|muse-spark)/;
-
-// Model families that reject reasoning effort 'minimal'.
-const modelsWithoutMinimalReasoningEffort = /^(?:nemotron|inkling)/;
+  providerOptions: { language: Record<string, ModelCapability> };
+  requestConfig: {
+    language: {
+      reasoningEffortMap: Partial<
+        Record<FireworksReasoningEffort, FireworksReasoningEffort>
+      >;
+    };
+  };
+};
 
 /**
- * Fireworks accepts every reasoning effort for most models, so reasoning
- * values are sent directly, except to model families known to reject them.
+ * One row of the language model matrix. Every capability that differs between
+ * models is one flat cell, and every listed model fills in every cell. Nothing
+ * is derived from the model ID.
+ *
+ * Facts that depend on each other share one cell, so a row cannot contradict
+ * itself: a cell is a single value, one of a fixed set of values, or the list
+ * of what the model supports.
  */
-function getFireworksReasoningEffortMap(modelId: string) {
-  const modelName = modelId.slice(modelId.lastIndexOf('/') + 1);
+export type FireworksLanguageModelRow = {
+  /**
+   * The Fireworks APIs whose model ID types list this model ID. Empty: the
+   * model ID is only in the catalog. It does not change a request.
+   */
+  endpoints: readonly ('chat' | 'completion')[];
+  image: ModelCapability;
+  objectGeneration: ModelCapability;
+  /**
+   * `false`: the model does not call function tools. Otherwise it does, and
+   * the list holds what it supports on top of that: `streaming` means it
+   * also calls tools in a streamed response. `'unknown'`: not documented.
+   */
+  functionTools: 'unknown' | false | readonly 'streaming'[];
+  /**
+   * The reasoning efforts the SDK sends for the portable `reasoning`
+   * setting. A level that is not listed is sent as the closest listed effort
+   * below it, or else above it.
+   */
+  reasoningEfforts: readonly FireworksReasoningEffort[];
+};
 
+/**
+ * Language model matrix: model IDs by capability. To add a model, add a row
+ * and fill in every column.
+ */
+const languageModelDefinitions = {
+  'accounts/fireworks/models/deepseek-v3': {
+    endpoints: ['chat'],
+    image: false,
+    objectGeneration: true,
+    functionTools: [],
+    reasoningEfforts: [
+      'none',
+      'minimal',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ],
+  },
+  'accounts/fireworks/models/llama-v3p3-70b-instruct': {
+    endpoints: ['chat'],
+    image: false,
+    objectGeneration: true,
+    functionTools: [],
+    reasoningEfforts: [
+      'none',
+      'minimal',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ],
+  },
+  'accounts/fireworks/models/llama-v3p2-3b-instruct': {
+    endpoints: ['chat'],
+    image: false,
+    objectGeneration: true,
+    functionTools: [],
+    reasoningEfforts: [
+      'none',
+      'minimal',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ],
+  },
+  'accounts/fireworks/models/llama-v3p1-405b-instruct': {
+    endpoints: ['chat'],
+    image: false,
+    objectGeneration: true,
+    functionTools: ['streaming'],
+    reasoningEfforts: [
+      'none',
+      'minimal',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ],
+  },
+  'accounts/fireworks/models/llama-v3p1-8b-instruct': {
+    endpoints: ['chat'],
+    image: false,
+    objectGeneration: true,
+    functionTools: [],
+    reasoningEfforts: [
+      'none',
+      'minimal',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ],
+  },
+  'accounts/fireworks/models/mixtral-8x7b-instruct': {
+    endpoints: ['chat'],
+    image: false,
+    objectGeneration: true,
+    functionTools: [],
+    reasoningEfforts: [
+      'none',
+      'minimal',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ],
+  },
+  'accounts/fireworks/models/mixtral-8x22b-instruct': {
+    endpoints: ['chat'],
+    image: false,
+    objectGeneration: true,
+    functionTools: [],
+    reasoningEfforts: [
+      'none',
+      'minimal',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ],
+  },
+  'accounts/fireworks/models/mixtral-8x7b-instruct-hf': {
+    endpoints: ['chat'],
+    image: false,
+    objectGeneration: true,
+    functionTools: [],
+    reasoningEfforts: [
+      'none',
+      'minimal',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ],
+  },
+  'accounts/fireworks/models/qwen2p5-coder-32b-instruct': {
+    endpoints: ['chat'],
+    image: false,
+    objectGeneration: true,
+    functionTools: [],
+    reasoningEfforts: [
+      'none',
+      'minimal',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ],
+  },
+  'accounts/fireworks/models/qwen2p5-72b-instruct': {
+    endpoints: ['chat'],
+    image: false,
+    objectGeneration: true,
+    functionTools: [],
+    reasoningEfforts: [
+      'none',
+      'minimal',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ],
+  },
+  'accounts/fireworks/models/qwen-qwq-32b-preview': {
+    endpoints: ['chat'],
+    image: false,
+    objectGeneration: true,
+    functionTools: false,
+    reasoningEfforts: [
+      'none',
+      'minimal',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ],
+  },
+  'accounts/fireworks/models/qwen2-vl-72b-instruct': {
+    endpoints: ['chat'],
+    image: true,
+    objectGeneration: true,
+    functionTools: false,
+    reasoningEfforts: [
+      'none',
+      'minimal',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ],
+  },
+  'accounts/fireworks/models/llama-v3p2-11b-vision-instruct': {
+    endpoints: ['chat'],
+    image: true,
+    objectGeneration: true,
+    functionTools: [],
+    reasoningEfforts: [
+      'none',
+      'minimal',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ],
+  },
+  'accounts/fireworks/models/qwq-32b': {
+    endpoints: ['chat'],
+    image: false,
+    objectGeneration: true,
+    functionTools: false,
+    reasoningEfforts: [
+      'none',
+      'minimal',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ],
+  },
+  'accounts/fireworks/models/yi-large': {
+    endpoints: ['chat'],
+    image: false,
+    objectGeneration: true,
+    functionTools: [],
+    reasoningEfforts: [
+      'none',
+      'minimal',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ],
+  },
+  'accounts/fireworks/models/kimi-k2-instruct': {
+    endpoints: ['chat'],
+    image: false,
+    objectGeneration: true,
+    functionTools: [],
+    reasoningEfforts: [
+      'none',
+      'minimal',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ],
+  },
+  'accounts/fireworks/models/kimi-k2-thinking': {
+    endpoints: ['chat'],
+    image: false,
+    objectGeneration: true,
+    functionTools: [],
+    reasoningEfforts: [
+      'none',
+      'minimal',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ],
+  },
+  'accounts/fireworks/models/kimi-k2p6': {
+    endpoints: ['chat'],
+    image: true,
+    objectGeneration: true,
+    functionTools: [],
+    reasoningEfforts: [
+      'none',
+      'minimal',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ],
+  },
+  'accounts/fireworks/models/minimax-m2': {
+    endpoints: ['chat'],
+    image: false,
+    objectGeneration: true,
+    functionTools: [],
+    reasoningEfforts: [
+      'none',
+      'minimal',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ],
+  },
+  'accounts/fireworks/models/llama-v3-8b-instruct': {
+    endpoints: ['completion'],
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    reasoningEfforts: [
+      'none',
+      'minimal',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ],
+  },
+  'accounts/fireworks/models/llama-v2-34b-code': {
+    endpoints: ['completion'],
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    reasoningEfforts: [
+      'none',
+      'minimal',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ],
+  },
+  'accounts/fireworks/models/firefunction-v1': {
+    endpoints: [],
+    image: false,
+    objectGeneration: true,
+    functionTools: ['streaming'],
+    reasoningEfforts: [
+      'none',
+      'minimal',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ],
+  },
+  'accounts/fireworks/models/deepseek-r1': {
+    endpoints: [],
+    image: false,
+    objectGeneration: true,
+    functionTools: false,
+    reasoningEfforts: [
+      'none',
+      'minimal',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ],
+  },
+} as const satisfies Record<string, FireworksLanguageModelRow>;
+
+/** Maps a matrix row to its entry. Nothing here inspects the model ID. */
+function createLanguageModelEntry(
+  row: FireworksLanguageModelRow,
+): FireworksLanguageModelEntry {
   return {
-    ...(!modelsWithoutNoneReasoningEffort.test(modelName) && {
-      none: 'none' as const,
-    }),
-    ...(!modelsWithoutMinimalReasoningEffort.test(modelName) && {
-      minimal: 'minimal' as const,
-    }),
-    low: 'low' as const,
-    medium: 'medium' as const,
-    high: 'high' as const,
-    xhigh: 'xhigh' as const,
-    max: 'max' as const,
-  };
-}
-
-export function getFireworksLanguageModelEntry(modelId: string) {
-  const effortMap = getFireworksReasoningEffortMap(modelId);
-  const entry = {
     capabilities: {
       language: {
-        ...(documentedLanguageCapabilities[modelId] ??
-          unknownLanguageCapabilities),
-        reasoning: { support: 'unknown', efforts: Object.values(effortMap) },
+        inputs: { image: row.image, audio: 'unknown' },
+        objectGeneration: row.objectGeneration,
+        tools: {
+          usage:
+            row.functionTools === 'unknown'
+              ? 'unknown'
+              : row.functionTools !== false,
+          streaming:
+            row.functionTools === 'unknown'
+              ? 'unknown'
+              : row.functionTools !== false &&
+                row.functionTools.includes('streaming'),
+        },
+        reasoning: { support: 'unknown', efforts: [...row.reasoningEfforts] },
+        sampling: {
+          temperature: 'unknown',
+          topP: 'unknown',
+          logprobs: 'unknown',
+        },
         structuredOutput: { jsonSchema: true },
       },
     },
@@ -368,73 +565,175 @@ export function getFireworksLanguageModelEntry(modelId: string) {
         ]),
       ),
     },
-    requestConfig: { language: { reasoningEffortMap: effortMap } },
-  } as const;
-  return entry satisfies ModelEntry<{
-    language: { reasoningEffortMap: typeof effortMap };
-  }>;
-}
-interface FireworksImageModelBackendConfig {
-  urlFormat: 'workflows' | 'workflows_async' | 'image_generation';
-  supportsSize?: boolean;
-  supportsEditing?: boolean;
+    requestConfig: {
+      language: {
+        reasoningEffortMap: Object.fromEntries(
+          row.reasoningEfforts.map(effort => [effort, effort]),
+        ),
+      },
+    },
+  };
 }
 
-const modelToBackendConfig: Partial<
-  Record<FireworksImageModelId, FireworksImageModelBackendConfig>
-> = {
+const listedLanguageModelEntries = Object.fromEntries(
+  Object.entries<FireworksLanguageModelRow>(languageModelDefinitions).map(
+    ([modelId, row]) => [modelId, createLanguageModelEntry(row)],
+  ),
+);
+
+// Family rules, used only for model IDs that are not listed in the matrix.
+// Model families that always reason and reject reasoning effort 'none'.
+const unlistedModelsWithoutNoneReasoningEffort =
+  /^(?:gpt-oss|glm-5p3|muse-spark)/;
+
+// Model families that reject reasoning effort 'minimal'.
+const unlistedModelsWithoutMinimalReasoningEffort = /^(?:nemotron|inkling)/;
+
+/**
+ * Resolves a model ID that is not listed in the matrix to a row. This is the
+ * only place that looks at the model ID. Fireworks accepts every reasoning
+ * effort for most models, so every effort is sent, except to model families
+ * known to reject one.
+ */
+function getUnlistedLanguageModelRow(
+  modelId: string,
+): FireworksLanguageModelRow {
+  const modelName = modelId.slice(modelId.lastIndexOf('/') + 1);
+  return {
+    endpoints: [],
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    reasoningEfforts: [
+      ...(unlistedModelsWithoutNoneReasoningEffort.test(modelName)
+        ? []
+        : ['none' as const]),
+      ...(unlistedModelsWithoutMinimalReasoningEffort.test(modelName)
+        ? []
+        : ['minimal' as const]),
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ],
+  };
+}
+
+/**
+ * Returns the entry of a listed language model ID from its row. Every other
+ * model ID uses the fallback for unlisted IDs.
+ */
+export function getFireworksLanguageModelEntry(modelId: string) {
+  return Object.prototype.hasOwnProperty.call(
+    listedLanguageModelEntries,
+    modelId,
+  )
+    ? listedLanguageModelEntries[modelId]
+    : createLanguageModelEntry(getUnlistedLanguageModelRow(modelId));
+}
+
+/**
+ * The endpoint an image model is called on:
+ *
+ * - `workflows`: `/workflows/{model}/text_to_image`.
+ * - `workflows_async`: `/workflows/{model}`, then polled with `get_result`.
+ * - `image_generation`: `/image_generation/{model}`.
+ */
+type FireworksImageUrlFormat =
+  | 'workflows'
+  | 'workflows_async'
+  | 'image_generation';
+
+/** One row of the image model matrix. Nothing is derived from the model ID. */
+export type FireworksImageModelRow = {
+  urlFormat: FireworksImageUrlFormat;
+  /**
+   * How the output size is set. `true`: an explicit width and height; an
+   * aspect ratio is dropped with a warning. `false`: an aspect ratio; a size
+   * is dropped with a warning.
+   */
+  size: boolean;
+  /** Accepts an input image (image editing). */
+  fileInput: boolean | 'unknown';
+  maskInput: boolean | 'unknown';
+};
+
+/**
+ * Image model matrix: model IDs by capability. To add a model, add a row and
+ * fill in every column.
+ */
+const imageModelDefinitions = {
   'accounts/fireworks/models/flux-1-dev-fp8': {
     urlFormat: 'workflows',
+    size: false,
+    fileInput: false,
+    maskInput: false,
   },
   'accounts/fireworks/models/flux-1-schnell-fp8': {
     urlFormat: 'workflows',
+    size: false,
+    fileInput: false,
+    maskInput: false,
   },
   'accounts/fireworks/models/flux-kontext-pro': {
     urlFormat: 'workflows_async',
-    supportsEditing: true,
+    size: false,
+    fileInput: true,
+    maskInput: false,
   },
   'accounts/fireworks/models/flux-kontext-max': {
     urlFormat: 'workflows_async',
-    supportsEditing: true,
+    size: false,
+    fileInput: true,
+    maskInput: false,
   },
   'accounts/fireworks/models/playground-v2-5-1024px-aesthetic': {
     urlFormat: 'image_generation',
-    supportsSize: true,
+    size: true,
+    fileInput: false,
+    maskInput: false,
   },
   'accounts/fireworks/models/japanese-stable-diffusion-xl': {
     urlFormat: 'image_generation',
-    supportsSize: true,
+    size: true,
+    fileInput: false,
+    maskInput: false,
   },
   'accounts/fireworks/models/playground-v2-1024px-aesthetic': {
     urlFormat: 'image_generation',
-    supportsSize: true,
-  },
-  'accounts/fireworks/models/stable-diffusion-xl-1024-v1-0': {
-    urlFormat: 'image_generation',
-    supportsSize: true,
+    size: true,
+    fileInput: false,
+    maskInput: false,
   },
   'accounts/fireworks/models/SSD-1B': {
     urlFormat: 'image_generation',
-    supportsSize: true,
+    size: true,
+    fileInput: false,
+    maskInput: false,
   },
-};
+  'accounts/fireworks/models/stable-diffusion-xl-1024-v1-0': {
+    urlFormat: 'image_generation',
+    size: true,
+    fileInput: false,
+    maskInput: false,
+  },
+} satisfies Record<string, FireworksImageModelRow>;
 
-export function getFireworksImageModelEntry(modelId: string) {
-  const config = modelToBackendConfig[modelId];
-  const fileInput =
-    config == null ? 'unknown' : config.supportsEditing === true;
+/** Maps a matrix row to its entry. Nothing here inspects the model ID. */
+function createImageModelEntry(row: FireworksImageModelRow) {
   const entry = {
     capabilities: {
       image: {
         sizes: {
-          description: config?.supportsSize
+          description: row.size
             ? 'Explicit width and height.'
             : 'Aspect ratio; explicit sizes are not supported.',
         },
-        fileInput,
-        maskInput: config == null ? 'unknown' : false,
+        fileInput: row.fileInput,
+        maskInput: row.maskInput,
         maxImagesPerCall: 1,
-        size: config?.supportsSize === true,
+        size: row.size,
       },
     },
     providerOptions: {
@@ -445,54 +744,98 @@ export function getFireworksImageModelEntry(modelId: string) {
         ]),
       ),
     },
-    requestConfig: { image: { urlFormat: config?.urlFormat ?? 'workflows' } },
-  } as const;
+    requestConfig: { image: { urlFormat: row.urlFormat } },
+  };
   return entry satisfies ModelEntry<{
-    image: { urlFormat: FireworksImageModelBackendConfig['urlFormat'] };
+    image: { urlFormat: FireworksImageUrlFormat };
   }>;
 }
-export function getFireworksEmbeddingModelEntry(modelId: string) {
+
+/** Row for every image model ID that is not listed in the matrix. */
+const unlistedImageModelRow: FireworksImageModelRow = {
+  urlFormat: 'workflows',
+  size: false,
+  fileInput: 'unknown',
+  maskInput: 'unknown',
+};
+
+export function getFireworksImageModelEntry(modelId: string) {
+  return createImageModelEntry(
+    Object.prototype.hasOwnProperty.call(imageModelDefinitions, modelId)
+      ? imageModelDefinitions[modelId as keyof typeof imageModelDefinitions]
+      : unlistedImageModelRow,
+  );
+}
+
+type EmbeddingCapabilities = NonNullable<ModelCapabilities['embedding']> & {
+  maxTokens: number;
+};
+
+/** One row of the embedding model matrix. */
+export type FireworksEmbeddingModelRow = {
+  defaultDimensions: number;
+  maxTokens: number;
+  customDimensions: ModelCapability;
+};
+
+/**
+ * Embedding model matrix: model IDs by capability. To add a model, add a row
+ * and fill in every column.
+ */
+const embeddingModelDefinitions = {
+  'nomic-ai/nomic-embed-text-v1.5': {
+    defaultDimensions: 768,
+    maxTokens: 8192,
+    customDimensions: 'unknown',
+  },
+} satisfies Record<string, FireworksEmbeddingModelRow>;
+
+const embeddingProviderOptions = Object.fromEntries(
+  Object.keys(fireworksProviderOptions.embedding).map(key => [
+    key,
+    'unknown' as const,
+  ]),
+);
+
+/** Maps a matrix row to its entry. Nothing here inspects the model ID. */
+function createEmbeddingModelEntry(row: FireworksEmbeddingModelRow) {
+  const embedding: EmbeddingCapabilities = {
+    defaultDimensions: row.defaultDimensions,
+    maxTokens: row.maxTokens,
+    customDimensions: row.customDimensions,
+  };
   return {
-    capabilities: {
-      ...(modelId === 'nomic-ai/nomic-embed-text-v1.5'
-        ? {
-            embedding: {
-              defaultDimensions: 768,
-              ...{ maxTokens: 8192 },
-              customDimensions: 'unknown' as const,
-            },
-          }
-        : {}),
-    },
-    providerOptions: {
-      embedding: Object.fromEntries(
-        Object.keys(fireworksProviderOptions.embedding).map(key => [
-          key,
-          'unknown' as const,
-        ]),
-      ),
-    },
+    capabilities: { embedding },
+    providerOptions: { embedding: embeddingProviderOptions },
   } satisfies ModelEntry;
 }
+
+export function getFireworksEmbeddingModelEntry(modelId: string): ModelEntry {
+  return Object.prototype.hasOwnProperty.call(
+    embeddingModelDefinitions,
+    modelId,
+  )
+    ? createEmbeddingModelEntry(
+        embeddingModelDefinitions[
+          modelId as keyof typeof embeddingModelDefinitions
+        ],
+      )
+    : // Unlisted model IDs declare no embedding capabilities.
+      {
+        capabilities: {},
+        providerOptions: { embedding: embeddingProviderOptions },
+      };
+}
+
 export const fireworksModelCatalog = Object.fromEntries([
-  ...Object.keys(languageDefinitions).map(
-    id => [id, getFireworksLanguageModelEntry(id)] as const,
+  ...Object.entries(listedLanguageModelEntries),
+  ...Object.keys(imageModelDefinitions).map(
+    id => [id, getFireworksImageModelEntry(id)] as const,
   ),
-  ...imageModelIds.map(id => [id, getFireworksImageModelEntry(id)] as const),
-  ...embeddingModelIds.map(
+  ...Object.keys(embeddingModelDefinitions).map(
     id => [id, getFireworksEmbeddingModelEntry(id)] as const,
   ),
 ]);
-
-Object.assign(
-  fireworksModelCatalog,
-  Object.fromEntries(
-    Object.keys(documentedLanguageCapabilities).map(id => [
-      id,
-      getFireworksLanguageModelEntry(id),
-    ]),
-  ),
-);
 
 export const fireworksStabilityModelCatalog = Object.fromEntries(
   [
@@ -503,15 +846,15 @@ export const fireworksStabilityModelCatalog = Object.fromEntries(
 );
 
 type FireworksEndpointModelId<Endpoint extends 'chat' | 'completion'> = {
-  [ModelId in keyof typeof languageDefinitions]: Endpoint extends (typeof languageDefinitions)[ModelId]['endpoints'][number]
+  [ModelId in keyof typeof languageModelDefinitions]: Endpoint extends (typeof languageModelDefinitions)[ModelId]['endpoints'][number]
     ? ModelId
     : never;
-}[keyof typeof languageDefinitions];
+}[keyof typeof languageModelDefinitions];
 
 /** Known model IDs, derived from the declarations used to build the catalog. */
 export type FireworksModelIds = {
   chat: FireworksEndpointModelId<'chat'>;
   completion: FireworksEndpointModelId<'completion'>;
-  embedding: (typeof embeddingModelIds)[number];
-  image: (typeof imageModelIds)[number];
+  embedding: keyof typeof embeddingModelDefinitions;
+  image: keyof typeof imageModelDefinitions;
 };

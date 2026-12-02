@@ -94,23 +94,23 @@ telemetry views.
 
 For `generateSpeech`, input telemetry contains the source text and output
 telemetry contains the generated audio byte length, media type, and format.
-For `transcribe` and `experimental_streamTranscribe`, telemetry contains the
+For `transcribe` and `streamTranscription`, telemetry contains the
 input audio byte length and media type plus the output transcript. Raw audio is
 never included in telemetry events. Streaming transcription reports its final
 byte length when the audio stream has been consumed and the transcription
 finishes.
 
 Custom integrations receive stable `generateSpeech` and `transcribe`
-operations through `onStart` and `onEnd`. To keep the experimental API isolated,
-`experimental_streamTranscribe` uses
+operations through `onStart` and `onEnd`. Streaming transcription reports its
+lifecycle through the still experimental
 `experimental_onStreamTranscriptionStart` and
-`experimental_onStreamTranscriptionEnd`; all three operations report failures
-through `onError`.
+`experimental_onStreamTranscriptionEnd` callbacks; all three operations report
+failures through `onError`.
 
 An integration that wraps or delegates to another integration must explicitly
 forward the experimental streaming transcription callbacks. Forwarding only
 the stable `onStart` and `onEnd` callbacks does not observe
-`experimental_streamTranscribe`.
+`streamTranscription`.
 
 The built-in OpenTelemetry integrations record numeric provider usage by
 default, preserving each reported unit. The modern integration uses attributes
@@ -312,9 +312,9 @@ example on a tool approval), using the original event timestamps. The root
 includes the run's prompt and final output, subject to `recordInputs` and
 `recordOutputs`.
 
-A preparation step captures the active parent trace and makes the run's sampling
-decision once. That context is carried to subsequent steps, preserving the trace
-ID, sampling decision, and trace state. By default, the bridge uses parent-based
+The run's first model step captures the active parent trace and makes the run's
+sampling decision once. That context is carried to subsequent steps, preserving
+the trace ID, sampling decision, and trace state. By default, the bridge uses parent-based
 sampling with roots enabled. To use another sampler, pass it through
 `new OpenTelemetryIdGenerator({ sampler: yourSampler })` and keep the bridge as
 the provider's sampler. Unrelated spans use random IDs and the configured sampler.
@@ -470,8 +470,10 @@ For durable workflows, integrations normally receive recorded events after the
 run ends. Events can include `timestamp` (Unix milliseconds); use it for span
 start and end times instead of the current time. Integrations that can reconstruct
 traces across processes can implement the experimental
-`experimental_durable.captureContext(event)` hook. It runs in a preparation step
-and returns a serializable `DurableTelemetryContext`. Live model-start events
+`experimental_durable.captureContext(event)` hook. It runs in the
+run's first model step, before any model call (or in the reporting step when the
+run ends before its first model step), and returns a serializable
+`DurableTelemetryContext`. Live model-start events
 then carry that context in `event.durableContext` with `phase: 'live'`; the
 recorded operation-start event carries it with `phase: 'replay'`. Such integrations
 should skip replayed model events to avoid duplicate spans. Returning `undefined`
@@ -772,7 +774,7 @@ For `rerank`, the integration records spans with `CLIENT` kind:
   - `gen_ai.provider.name`: the provider
   - `gen_ai.request.model`: the model ID
 
-#### generateSpeech / transcribe / experimental_streamTranscribe
+#### generateSpeech / transcribe / streamTranscription
 
 Each call records a single `CLIENT` span named `{operationId} {modelId}`, where
 `operationId` is `ai.generateSpeech`, `ai.transcribe`, or `ai.streamTranscribe`.
