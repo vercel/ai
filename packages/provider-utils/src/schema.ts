@@ -74,7 +74,7 @@ type Zod3Schema<SCHEMA = any> = {
   readonly _output: SCHEMA;
   readonly _input: any;
   readonly _def: z3.ZodTypeDef;
-  safeParseAsync: z3.ZodType<SCHEMA, z3.ZodTypeDef, any>['safeParseAsync'];
+  safeParseAsync: z3.ZodType<SCHEMA, z3.ZodTypeDef, unknown>['safeParseAsync'];
 };
 
 export type ZodSchema<SCHEMA = any> =
