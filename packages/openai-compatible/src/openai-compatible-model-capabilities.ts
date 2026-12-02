@@ -4,16 +4,15 @@ import {
   openaiCompatibleProviderOptions,
 } from './openai-compatible-model-catalog';
 
-const entry = openaiCompatibleModelCatalog['*'];
-const catalog = {
-  '*': {
-    ...entry,
-    capabilities: { ...entry.capabilities, embedding: {} },
-  },
-};
-
 /** Backend-dependent capabilities remain unknown for this configurable protocol. */
 export function openaiCompatibleModelCapabilities(modelId: string) {
+  const entry = openaiCompatibleModelCatalog['*'];
+  const catalog = {
+    '*': {
+      ...entry,
+      capabilities: { ...entry.capabilities, embedding: {} },
+    },
+  };
   const model = getModelCapabilities({
     provider: 'openai-compatible',
     modelId,
