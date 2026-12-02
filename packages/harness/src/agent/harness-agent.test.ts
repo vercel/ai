@@ -4619,6 +4619,69 @@ describe('HarnessAgent', () => {
     await session.destroy();
   });
 
+  test('resolves host tool descriptions with the current context and sandbox', async () => {
+    const onPromptTurn = vi.fn();
+    const { harness, toolResults } = mockHarness({
+      script: () => [
+        {
+          type: 'tool-call',
+          toolCallId: 'c1',
+          toolName: 'echo',
+          input: JSON.stringify({}),
+        },
+        ...finishEvents(),
+      ],
+      onPromptTurn,
+    });
+    const echo = tool({
+      inputSchema: z.object({}),
+      contextSchema: z.object({ label: z.string() }),
+      description: ({ context, experimental_sandbox }) =>
+        `${context.label}: ${experimental_sandbox?.description}`,
+      execute: async (_, { experimental_sandbox }) =>
+        experimental_sandbox?.description,
+    });
+    const agent = new HarnessAgent({
+      harness,
+      tools: { echo },
+      toolsContext: { echo: { label: 'initial' } },
+      prepareCall: options => ({
+        ...options,
+        toolsContext: { echo: { label: 'current' } },
+      }),
+    });
+
+    for (const description of ['first sandbox', 'second sandbox']) {
+      const sandbox = makeSandboxSession({ description });
+      const session = await agent.createSession({
+        sandboxSession: {
+          ...sandbox,
+          restricted: () => ({ ...sandbox.restricted(), description }),
+        },
+      });
+      try {
+        await agent.generate({ session, prompt: 'go' });
+
+        expect(onPromptTurn).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            tools: [
+              expect.objectContaining({
+                name: 'echo',
+                description: `current: ${description}`,
+              }),
+            ],
+          }),
+        );
+        expect(toolResults.at(-1)).toEqual({
+          toolCallId: 'c1',
+          output: description,
+        });
+      } finally {
+        await session.destroy();
+      }
+    }
+  });
+
   test('passes prepareCall tool context to host tools and step results', async () => {
     const { harness, toolResults } = mockHarness({
       script: () => [
@@ -4710,6 +4773,8 @@ describe('HarnessAgent', () => {
     const lookupAccount = tool({
       inputSchema: z.object({}),
       contextSchema: z.object({ userId: z.string() }),
+      description: ({ context }) =>
+        context.userId === 'user-123' ? 'Current user' : 'Other user',
       execute,
     });
     const agent = new HarnessAgent({
@@ -4740,6 +4805,12 @@ describe('HarnessAgent', () => {
 
     // Context remains host-only instead of being serialized with turn state.
     expect(continueFrom.turnSettings).not.toHaveProperty('toolsContext');
+    expect(continueFrom.turnSettings?.tools).toEqual([
+      expect.objectContaining({
+        name: 'lookupAccount',
+        description: 'Current user',
+      }),
+    ]);
 
     session = await agent.createSession({
       sessionId,
@@ -6077,5 +6148,28 @@ describe('HarnessAgent', () => {
     await expect(
       agent.generate({ session, prompt: 'after stop' }),
     ).rejects.toThrow(/has ended/);
+  });
+
+  test('rejects sandboxConfig.trustPolicy with a HarnessV1 adapter', () => {
+    const harness: HarnessV1<Record<string, never>> = {
+      specificationVersion: 'harness-v1',
+      harnessId: 'v1-trust-check',
+      builtinTools: {},
+      doStart: async () => {
+        throw new Error('unused');
+      },
+    };
+
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          sandboxConfig: {
+            trustPolicy: { workDirAgentInstructions: true },
+          },
+        }),
+    ).toThrow(
+      'HarnessAgent: `sandboxConfig.trustPolicy` is only supported with HarnessV2 adapters.',
+    );
   });
 });

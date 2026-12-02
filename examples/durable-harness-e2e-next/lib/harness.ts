@@ -25,6 +25,10 @@ export const AGENT_CONFIGURATIONS = Object.assign(
       name: 'stock-price-skill',
       label: 'Stock Price Skill',
     },
+    'ai-sdk': {
+      name: 'ai-sdk',
+      label: 'AI SDK',
+    },
   } as const,
 );
 

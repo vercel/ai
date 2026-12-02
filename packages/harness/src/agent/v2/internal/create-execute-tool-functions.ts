@@ -400,6 +400,11 @@ export function createExecuteToolFunctions(options: {
   tools: ToolSet;
 
   /**
+   * Host-only context for the agent's own tools.
+   */
+  toolsContext?: Readonly<Record<string, unknown>>;
+
+  /**
    * The harness's built-in tools.
    */
   builtinTools: HarnessV2BuiltinToolSet;
@@ -441,6 +446,7 @@ export function createExecuteToolFunctions(options: {
   const {
     log,
     tools,
+    toolsContext = {},
     builtinTools,
     effect,
     writer,
@@ -734,10 +740,11 @@ export function createExecuteToolFunctions(options: {
 
       let toolContext: unknown;
       try {
-        // TODO: Pass the agent's `toolsContext` once HarnessAgent supports it.
         toolContext = await validateToolContext({
           toolName,
-          context: undefined,
+          context: Object.hasOwn(toolsContext, toolName)
+            ? toolsContext[toolName]
+            : undefined,
           contextSchema: tool.contextSchema,
         });
       } catch {

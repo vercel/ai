@@ -72,4 +72,25 @@ describe('buildPiSystemPrompt', () => {
       "Resolve relative paths against the skill's directory (parent of SKILL.md).",
     );
   });
+
+  test('appends project context files under <project_context> after <addendum>', () => {
+    const prompt = buildPiSystemPrompt({
+      settings: {
+        instructions: 'Explicit agent instructions.',
+        skills: [],
+        tools: [],
+      },
+      projectContextFiles: [
+        { path: 'AGENTS.md', content: 'Repo coding rules.' },
+      ],
+    });
+
+    const addendumIndex = prompt.indexOf('<addendum>');
+    const projectContextIndex = prompt.indexOf('<project_context>');
+    expect(addendumIndex).toBeGreaterThan(-1);
+    expect(projectContextIndex).toBeGreaterThan(addendumIndex);
+    expect(prompt).toContain(
+      '<project_context>\nProject-specific instructions and guidelines:\n\n<project_instructions path="AGENTS.md">\nRepo coding rules.\n</project_instructions>\n</project_context>',
+    );
+  });
 });

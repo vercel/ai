@@ -1,0 +1,114 @@
+import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import { describe, expect, test, vi } from 'vitest';
+import { runSandboxOnBootstrap } from './sandbox-lifecycle';
+
+function createMockSandbox(options?: {
+  homeDir?: string;
+  pwd?: string;
+  initialFiles?: Record<string, string>;
+}) {
+  const files = new Map<string, string>(
+    Object.entries(options?.initialFiles ?? {}),
+  );
+  const run = vi.fn(async ({ command }: { command: string }) => {
+    if (command === 'printf %s "$HOME"') {
+      return { exitCode: 0, stdout: options?.homeDir ?? '/home/u', stderr: '' };
+    }
+    if (command === 'pwd') {
+      return {
+        exitCode: 0,
+        stdout: `${options?.pwd ?? '/workspace'}\n`,
+        stderr: '',
+      };
+    }
+    return { exitCode: 0, stdout: '', stderr: '' };
+  });
+  const writeTextFile = vi.fn(
+    async ({ path, content }: { path: string; content: string }) => {
+      files.set(path, content);
+    },
+  );
+  const readTextFile = vi.fn(async ({ path }: { path: string }) => {
+    return files.get(path) ?? null;
+  });
+
+  const session: SandboxSession = {
+    description: 'mock sandbox',
+    readFile: async () => null,
+    readBinaryFile: async () => null,
+    readTextFile,
+    writeFile: async () => {},
+    writeBinaryFile: async () => {},
+    writeTextFile,
+    stat: async () => null,
+    listDirectory: async () => null,
+    deleteFile: async () => false,
+    spawn: async () => ({
+      stdout: new ReadableStream<Uint8Array>(),
+      stderr: new ReadableStream<Uint8Array>(),
+      stdin: new WritableStream<Uint8Array>(),
+      wait: async () => ({ exitCode: 0 }),
+      kill: async () => {},
+    }),
+    run,
+  };
+
+  return { session, files, run, writeTextFile, readTextFile };
+}
+
+describe('runSandboxOnBootstrap', () => {
+  test('runs onBootstrap with a scoped sandbox session and skips subsequent runs for the same bootstrapHash', async () => {
+    const { session, writeTextFile, run } = createMockSandbox();
+    const onBootstrap = vi.fn(
+      async ({
+        session: scoped,
+        workDir,
+      }: {
+        session: SandboxSession;
+        workDir: string;
+      }) => {
+        expect(workDir).toBe('/workspace/app');
+        await scoped.writeTextFile({ path: 'BOOT.txt', content: 'ready' });
+        await scoped.run({ command: 'echo ok' });
+      },
+    );
+
+    await runSandboxOnBootstrap({
+      session,
+      workDir: 'app',
+      bootstrapHash: 'hash-v1',
+      onBootstrap,
+    });
+    await runSandboxOnBootstrap({
+      session,
+      workDir: 'app',
+      bootstrapHash: 'hash-v1',
+      onBootstrap,
+    });
+
+    expect(onBootstrap).toHaveBeenCalledTimes(1);
+    expect(writeTextFile).toHaveBeenCalledWith({
+      path: '/workspace/app/BOOT.txt',
+      content: 'ready',
+    });
+    expect(run).toHaveBeenCalledWith({
+      command: 'echo ok',
+      workingDirectory: '/workspace/app',
+    });
+  });
+
+  test('uses defaultWorkingDirectory when workDir is omitted', async () => {
+    const { session } = createMockSandbox({ pwd: '/root/default' });
+    let seenWorkDir: string | undefined;
+
+    await runSandboxOnBootstrap({
+      session,
+      bootstrapHash: 'hash-v2',
+      onBootstrap: async ({ workDir }) => {
+        seenWorkDir = workDir;
+      },
+    });
+
+    expect(seenWorkDir).toBe('/root/default');
+  });
+});

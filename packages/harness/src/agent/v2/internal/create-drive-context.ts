@@ -17,6 +17,7 @@ import type {
   HarnessV2LogTurn,
 } from '../../../v2/harness-v2-log';
 import type { HarnessV2NetworkSandboxSession } from '../../../v2/harness-v2-network-sandbox-session';
+import type { HarnessV2TrustPolicy } from '../../../v2/harness-v2-trust-policy';
 import type { HarnessAgentEffectFunction } from './create-effect-function';
 import type {
   HarnessAgentExecuteBuiltinToolFunction,
@@ -272,6 +273,11 @@ export function createDriveContext(options: {
   sandbox: HarnessV2DriveContext['sandbox'];
 
   /**
+   * Normalized work-directory trust policy for this drive.
+   */
+  trustPolicy: HarnessV2TrustPolicy;
+
+  /**
    * Aborts when the drive must stop at once.
    */
   stopAbortSignal: AbortSignal;
@@ -292,6 +298,7 @@ export function createDriveContext(options: {
     executeMcpTool,
     gateBuiltinTool,
     sandbox,
+    trustPolicy,
     stopAbortSignal,
     yieldAbortSignal,
   } = options;
@@ -304,6 +311,7 @@ export function createDriveContext(options: {
     executeMcpTool,
     gateBuiltinTool,
     sandbox,
+    trustPolicy,
     finishStep,
     finishTurn,
     unsafeEmit: part => writer.unsafeEmit(part),

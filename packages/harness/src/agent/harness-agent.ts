@@ -423,6 +423,11 @@ export class HarnessAgent<
       );
     }
     const sandboxConfig = resolveSandboxConfig(settings);
+    if (sandboxConfig.trustPolicy !== undefined) {
+      throw new Error(
+        'HarnessAgent: `sandboxConfig.trustPolicy` is only supported with HarnessV2 adapters.',
+      );
+    }
     validateSandboxBootstrapSettings(sandboxConfig);
     this.settings = settings;
     this.stopConditions =
@@ -494,9 +499,7 @@ export class HarnessAgent<
 
   getSandboxTemplate(): Promise<HarnessSandboxTemplate | undefined> {
     if (this.harnessAgentV2 != null) {
-      throw new Error(
-        'HarnessAgent: getSandboxTemplate() is not supported with HarnessV2.',
-      );
+      return this.harnessAgentV2.getSandboxTemplate();
     }
     return createHarnessSandboxTemplate({
       harnesses: [this.settings.harness],
@@ -1571,7 +1574,7 @@ export class HarnessAgent<
       activeUserTools as Record<string, unknown>,
     )) {
       const t = tool as {
-        description?: string;
+        description?: ToolSet[string]['description'];
         inputSchema?: unknown;
       };
       let inputSchema: HarnessAgentToolSpec['inputSchema'];
@@ -1584,7 +1587,12 @@ export class HarnessAgent<
           // tools without a usable schema are still forwarded by name
         }
       }
-      specs.push({ name, description: t.description, inputSchema });
+      specs.push({
+        name,
+        description:
+          typeof t.description === 'string' ? t.description : undefined,
+        inputSchema,
+      });
     }
     return specs;
   }

@@ -131,6 +131,11 @@ async function setup() {
   const finishStep: HarnessAgentFinishStepFunction = vi.fn();
   const finishTurn: HarnessAgentFinishTurnFunction = vi.fn();
   const sandbox: HarnessV2DriveContext['sandbox'] = vi.fn();
+  const trustPolicy: HarnessV2DriveContext['trustPolicy'] = {
+    workDirAgentInstructions: false,
+    workDirAgentSkills: false,
+    workDirHarnessSettings: false,
+  };
   const context = createDriveContext({
     log,
     effect,
@@ -142,6 +147,7 @@ async function setup() {
     executeMcpTool,
     gateBuiltinTool,
     sandbox,
+    trustPolicy,
     stopAbortSignal: abortController.signal,
     yieldAbortSignal: yieldController.signal,
   });
@@ -157,6 +163,7 @@ async function setup() {
     executeMcpTool,
     gateBuiltinTool,
     sandbox,
+    trustPolicy,
     finishStep,
     finishTurn,
   };
@@ -178,6 +185,7 @@ describe('createDriveContext', () => {
       executeMcpTool,
       gateBuiltinTool,
       sandbox,
+      trustPolicy,
       finishStep,
       finishTurn,
     } = await setup();
@@ -188,6 +196,7 @@ describe('createDriveContext', () => {
     expect(context.executeMcpTool).toBe(executeMcpTool);
     expect(context.gateBuiltinTool).toBe(gateBuiltinTool);
     expect(context.sandbox).toBe(sandbox);
+    expect(context.trustPolicy).toBe(trustPolicy);
     expect(context.finishStep).toBe(finishStep);
     expect(context.finishTurn).toBe(finishTurn);
     expect(context.stopAbortSignal).toBe(abortController.signal);

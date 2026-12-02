@@ -18,6 +18,8 @@ export {
   harnessDataDirectoryPath as harnessDataDirectoryPathV2,
   harnessSessionDataDirectoryPath as harnessSessionDataDirectoryPathV2,
 } from './v2/harness-state-directory';
+export { readWorkDirInstructions as readWorkDirInstructionsV2 } from './v2/read-work-dir-instructions';
+export { readWorkDirSkills as readWorkDirSkillsV2 } from './v2/read-work-dir-skills';
 export { isHarnessAuthenticationEnvironment } from './authentication-environment';
 export { getJwtExpiresAt, parseJwtPayload } from './native-subscription/jwt';
 export { readLinuxSecretServicePassword } from './native-subscription/linux-secret-service';
