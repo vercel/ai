@@ -494,6 +494,33 @@ describe('SpritesSandboxSession.spawn', () => {
     expect(killCall).toBeDefined();
     expect(killCall?.[1]?.method).toBe('POST');
   });
+
+  it('kills the session and rejects wait() with the reason when aborted', async () => {
+    const fetchMock = vi.fn(
+      async (_url: string, _init?: RequestInit) =>
+        new Response(null, { status: 200 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    execMessages = [
+      JSON.stringify({ type: 'session_info', session_id: '906' }),
+    ];
+    execStayOpen = true; // process is "running" until aborted
+
+    const controller = new AbortController();
+    const proc = await makeSession().spawn({
+      command: 'sleep 100',
+      abortSignal: controller.signal,
+    });
+    await FakeWebSocket.emitted; // session_info delivered + parsed
+    const reason = new Error('stopped by caller');
+    controller.abort(reason);
+
+    await expect(proc.wait()).rejects.toBe(reason);
+    const killCall = fetchMock.mock.calls.find(([u]) =>
+      u.endsWith('/exec/906/kill'),
+    );
+    expect(killCall?.[1]?.method).toBe('POST');
+  });
 });
 
 describe('SpritesSandboxSession filesystem', () => {

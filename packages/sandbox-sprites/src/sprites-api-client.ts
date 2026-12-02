@@ -472,233 +472,287 @@ export class SpritesApiClient {
     if (stdin) query.set('stdin', 'true');
 
     const wsBase = this.baseUrl.replace(/^http(s?):\/\//, 'ws$1://');
-    const url = `${wsBase}/v1/sprites/${encodeURIComponent(name)}/exec?${query.toString()}`;
-
-    let stdoutController:
-      | ReadableStreamDefaultController<Uint8Array>
-      | undefined;
-    let stderrController:
-      | ReadableStreamDefaultController<Uint8Array>
-      | undefined;
-    const stdout = new ReadableStream<Uint8Array>({
-      start(controller) {
-        stdoutController = controller;
-      },
-      cancel() {
-        stdoutController = undefined;
-      },
-    });
-    const stderr = new ReadableStream<Uint8Array>({
-      start(controller) {
-        stderrController = controller;
-      },
-      cancel() {
-        stderrController = undefined;
-      },
-    });
-
-    let sessionId: string | undefined;
-    let exitCode: number | undefined;
-    let exitObserved = false;
-    let settled = false;
-    let socketError: Error | undefined;
-    // Promises for in-flight control-message parses. `wait()`/`kill()` drain
-    // these before reading `exitCode`/`sessionId` so a clean exit delivered only
-    // as a JSON `{type:'exit'}` frame is never lost to the close→resolve race.
-    const pendingParses: Array<Promise<void>> = [];
-    let onAbort: (() => void) | undefined;
-    let resolveClosed!: () => void;
-    const closed = new Promise<void>(resolve => {
-      resolveClosed = resolve;
-    });
-    let resolveOpened!: () => void;
-    const opened = new Promise<void>(resolve => {
-      resolveOpened = resolve;
-    });
-
-    // The full `url` carries `cmd`/`dir` (the command text, potentially
+    // The full URL carries `cmd`/`dir` (the command text, potentially
     // sensitive) in its query string; never embed it in a user-facing error.
-    // (Env values are routed through a temp file, never the query — see exec.)
+    // (Env values are routed through a temp file, never the query; see exec.)
     const safeUrl = `${wsBase}/v1/sprites/${encodeURIComponent(name)}/exec`;
 
-    const ws = new WebSocketCtor(url, { headers: this.authHeaders() });
-    ws.binaryType = 'arraybuffer';
-    ws.onopen = () => {
-      resolveOpened();
-    };
-
-    const finish = (): void => {
-      if (settled) return;
-      settled = true;
-      if (onAbort != null && abortSignal != null) {
-        abortSignal.removeEventListener('abort', onAbort);
-      }
-      stdoutController?.close();
-      stderrController?.close();
-      resolveClosed();
-    };
-
-    ws.onmessage = event => {
-      const data = event.data;
-      if (typeof data === 'string') {
-        pendingParses.push(
-          safeParseJSON({ text: data }).then(result => {
-            if (!result.success) return;
-            const message = result.value as {
-              type?: string;
-              [k: string]: unknown;
-            };
-            if (message.type === 'session_info') {
-              const id = message['session_id'];
-              if (typeof id === 'string') sessionId = id;
-            } else if (message.type === 'exit') {
-              const code = message['exit_code'];
-              if (typeof code === 'number') {
-                exitCode = code;
-                exitObserved = true;
-              }
-            } else if (message.type === 'error') {
-              // The server reports a failed exec session this way and then
-              // closes normally without an exit frame. For example, Sprites
-              // keep only the last 64 KiB of output for a client that attaches
-              // late, so output beyond that printed before the socket attached
-              // is gone: "cannot resume output at byte 0: earliest retained
-              // byte is <n>".
-              const error = message['error'];
-              socketError ??= new Error(
-                `Sprites exec failed: ${
-                  typeof error === 'string' ? error : 'unknown error'
-                } (${safeUrl}).`,
-              );
-            }
-          }),
+    const connection = new SpriteExecConnection({
+      socket: new WebSocketCtor(`${safeUrl}?${query.toString()}`, {
+        headers: this.authHeaders(),
+      }),
+      safeUrl,
+      abortSignal,
+      killSession: async sessionId => {
+        const response = await this.request(
+          this.spritePath(name, `/exec/${encodeURIComponent(sessionId)}/kill`),
+          { method: 'POST' },
         );
-        return;
-      }
-      if (data instanceof ArrayBuffer && data.byteLength > 0) {
-        const bytes = new Uint8Array(data);
-        const payload = bytes.subarray(1);
-        switch (bytes[0]) {
-          case WS_FRAME_STDOUT:
-            stdoutController?.enqueue(payload);
-            break;
-          case WS_FRAME_STDERR:
-            stderrController?.enqueue(payload);
-            break;
-          case WS_FRAME_EXIT:
-            exitObserved = true;
-            if (payload.byteLength > 0) exitCode = payload[0];
-            break;
-        }
-      }
-    };
+        await response.body?.cancel();
+      },
+    });
+    return connection.toProcess({ stdin });
+  }
+}
 
-    ws.onerror = event => {
+/**
+ * One process running over the Sprites exec WebSocket. It decodes the
+ * socket's frames into the process's output streams and exit code, kills the
+ * in-Sprite session on `kill()` or abort, and frames what is written to
+ * `stdin`.
+ */
+class SpriteExecConnection {
+  private readonly socket: NodeWebSocket;
+  /** The exec URL without its query string, safe to put in error messages. */
+  private readonly safeUrl: string;
+  private readonly abortSignal: AbortSignal | undefined;
+  private readonly killSession: (sessionId: string) => Promise<void>;
+  private readonly stdout: ReadableStream<Uint8Array>;
+  private readonly stderr: ReadableStream<Uint8Array>;
+  private stdoutController:
+    | ReadableStreamDefaultController<Uint8Array>
+    | undefined;
+  private stderrController:
+    | ReadableStreamDefaultController<Uint8Array>
+    | undefined;
+  private sessionId: string | undefined;
+  private exitCode: number | undefined;
+  private exitObserved = false;
+  private settled = false;
+  private socketError: Error | undefined;
+  /**
+   * Promises for in-flight control-message parses. `wait()` and `kill()`
+   * drain these before reading `exitCode` or `sessionId`, so a clean exit
+   * delivered only as a JSON `{type:'exit'}` frame is never lost to the
+   * close-then-resolve race.
+   */
+  private readonly pendingParses: Array<Promise<void>> = [];
+  private readonly opened: Promise<void>;
+  private readonly closed: Promise<void>;
+  private resolveOpened!: () => void;
+  private resolveClosed!: () => void;
+  private readonly onAbort = (): void => {
+    void this.kill();
+  };
+
+  constructor({
+    socket,
+    safeUrl,
+    abortSignal,
+    killSession,
+  }: {
+    socket: NodeWebSocket;
+    safeUrl: string;
+    abortSignal: AbortSignal | undefined;
+    killSession: (sessionId: string) => Promise<void>;
+  }) {
+    this.socket = socket;
+    this.safeUrl = safeUrl;
+    this.abortSignal = abortSignal;
+    this.killSession = killSession;
+    this.stdout = new ReadableStream<Uint8Array>({
+      start: controller => {
+        this.stdoutController = controller;
+      },
+      cancel: () => {
+        this.stdoutController = undefined;
+      },
+    });
+    this.stderr = new ReadableStream<Uint8Array>({
+      start: controller => {
+        this.stderrController = controller;
+      },
+      cancel: () => {
+        this.stderrController = undefined;
+      },
+    });
+    this.opened = new Promise<void>(resolve => {
+      this.resolveOpened = resolve;
+    });
+    this.closed = new Promise<void>(resolve => {
+      this.resolveClosed = resolve;
+    });
+
+    socket.binaryType = 'arraybuffer';
+    socket.onopen = () => {
+      this.resolveOpened();
+    };
+    socket.onmessage = event => {
+      this.handleMessage(event.data);
+    };
+    socket.onerror = event => {
       // Record on any error (pre- or post-open) so a mid-stream drop is not
       // mistaken for a clean finish. Query string omitted (see safeUrl).
-      socketError ??= new Error(
+      this.socketError ??= new Error(
         `Sprites exec WebSocket error for ${safeUrl}: ${
           event.message ?? event.error?.message ?? 'unknown error'
         }`,
       );
     };
-
-    ws.onclose = () => {
-      finish();
-    };
-
-    const killSession = async (): Promise<void> => {
-      // Ensure session_info has been parsed so we know the session id.
-      await Promise.allSettled(pendingParses);
-      if (sessionId != null) {
-        await this.request(
-          this.spritePath(name, `/exec/${encodeURIComponent(sessionId)}/kill`),
-          { method: 'POST' },
-        )
-          .then(res => res.body?.cancel())
-          .catch(() => {});
-      }
-      try {
-        ws.close();
-      } catch {
-        // already closing/closed
-      }
+    socket.onclose = () => {
+      this.finish();
     };
 
     if (abortSignal != null) {
-      onAbort = (): void => {
-        void killSession();
-      };
       if (abortSignal.aborted) {
-        onAbort();
+        this.onAbort();
       } else {
-        abortSignal.addEventListener('abort', onAbort);
+        abortSignal.addEventListener('abort', this.onAbort);
       }
     }
+  }
 
+  /** The process handle, with a writable `stdin` only when `stdin` is set. */
+  toProcess({
+    stdin,
+  }: {
+    stdin: boolean;
+  }): Experimental_SandboxProcess | Experimental_WritableSandboxProcess {
     const sandboxProcess: Experimental_SandboxProcess = {
-      stdout,
-      stderr,
-      async wait(): Promise<{ exitCode: number }> {
-        await closed;
-        await Promise.allSettled(pendingParses);
-        // A genuine exit (JSON `{type:'exit'}` or the `0x03` frame) wins, even
-        // if an abort raced in at the same instant the process completed.
-        if (exitObserved) {
-          return { exitCode: exitCode ?? 0 };
-        }
-        if (abortSignal?.aborted) {
-          throw abortSignal.reason ?? new DOMException('Aborted', 'AbortError');
-        }
-        // Closed without ever reporting an exit: a dropped/abnormal connection.
-        // Surface it rather than masquerading as a successful `exitCode: 0`.
-        throw (
-          socketError ??
-          new Error(
-            `Sprites exec connection closed before the process reported an exit code (${safeUrl}).`,
-          )
-        );
-      },
-      async kill(): Promise<void> {
-        await killSession();
-      },
+      stdout: this.stdout,
+      stderr: this.stderr,
+      wait: () => this.wait(),
+      kill: () => this.kill(),
     };
     if (!stdin) return sandboxProcess;
+    return { ...sandboxProcess, stdin: this.createStdin() };
+  }
 
-    // A socket throws on `send` while it is still connecting.
-    const waitForSocket = () => Promise.race([opened, closed]);
+  private handleMessage(data: unknown): void {
+    if (typeof data === 'string') {
+      this.pendingParses.push(this.handleControlMessage(data));
+      return;
+    }
+    if (data instanceof ArrayBuffer && data.byteLength > 0) {
+      this.handleBinaryFrame(new Uint8Array(data));
+    }
+  }
 
-    return {
-      ...sandboxProcess,
-      stdin: new WritableStream<Uint8Array>({
-        async write(chunk) {
-          if (chunk.byteLength === 0) return;
-          await waitForSocket();
-          abortSignal?.throwIfAborted();
-          if (settled) {
-            throw (
-              socketError ??
-              new Error(
-                `Sprites exec connection closed before stdin was written (${safeUrl}).`,
-              )
-            );
-          }
-          const frame = new Uint8Array(chunk.byteLength + 1);
-          frame[0] = WS_FRAME_STDIN;
-          frame.set(chunk, 1);
-          ws.send(frame);
-        },
-        // EOF has nothing left to reach once the process is gone.
-        async close() {
-          await waitForSocket();
-          if (!settled) ws.send(Uint8Array.of(WS_FRAME_STDIN_EOF));
-        },
-        async abort() {
-          await waitForSocket();
-          if (!settled) ws.send(Uint8Array.of(WS_FRAME_STDIN_EOF));
-        },
-      }),
+  private async handleControlMessage(text: string): Promise<void> {
+    const result = await safeParseJSON({ text });
+    if (!result.success) return;
+    const message = result.value as {
+      type?: string;
+      [k: string]: unknown;
     };
+    if (message.type === 'session_info') {
+      const id = message['session_id'];
+      if (typeof id === 'string') this.sessionId = id;
+    } else if (message.type === 'exit') {
+      const code = message['exit_code'];
+      if (typeof code === 'number') {
+        this.exitCode = code;
+        this.exitObserved = true;
+      }
+    } else if (message.type === 'error') {
+      // The server reports a failed exec session this way and then closes
+      // normally without an exit frame. For example, Sprites keep only the
+      // last 64 KiB of output for a client that attaches late, so output
+      // beyond that printed before the socket attached is gone: "cannot
+      // resume output at byte 0: earliest retained byte is <n>".
+      const error = message['error'];
+      this.socketError ??= new Error(
+        `Sprites exec failed: ${
+          typeof error === 'string' ? error : 'unknown error'
+        } (${this.safeUrl}).`,
+      );
+    }
+  }
+
+  /** A binary frame is `[type][payload]`. */
+  private handleBinaryFrame(bytes: Uint8Array): void {
+    const payload = bytes.subarray(1);
+    switch (bytes[0]) {
+      case WS_FRAME_STDOUT:
+        this.stdoutController?.enqueue(payload);
+        break;
+      case WS_FRAME_STDERR:
+        this.stderrController?.enqueue(payload);
+        break;
+      case WS_FRAME_EXIT:
+        this.exitObserved = true;
+        if (payload.byteLength > 0) this.exitCode = payload[0];
+        break;
+    }
+  }
+
+  private finish(): void {
+    if (this.settled) return;
+    this.settled = true;
+    this.abortSignal?.removeEventListener('abort', this.onAbort);
+    this.stdoutController?.close();
+    this.stderrController?.close();
+    this.resolveClosed();
+  }
+
+  private async wait(): Promise<{ exitCode: number }> {
+    await this.closed;
+    await Promise.allSettled(this.pendingParses);
+    // A genuine exit (JSON `{type:'exit'}` or the `0x03` frame) wins, even if
+    // an abort raced in at the same instant the process completed.
+    if (this.exitObserved) {
+      return { exitCode: this.exitCode ?? 0 };
+    }
+    if (this.abortSignal?.aborted) {
+      throw (
+        this.abortSignal.reason ?? new DOMException('Aborted', 'AbortError')
+      );
+    }
+    // Closed without ever reporting an exit: a dropped/abnormal connection.
+    // Surface it rather than masquerading as a successful `exitCode: 0`.
+    throw (
+      this.socketError ??
+      new Error(
+        `Sprites exec connection closed before the process reported an exit code (${this.safeUrl}).`,
+      )
+    );
+  }
+
+  private async kill(): Promise<void> {
+    // Ensure session_info has been parsed so we know the session id.
+    await Promise.allSettled(this.pendingParses);
+    if (this.sessionId != null) {
+      await this.killSession(this.sessionId).catch(() => {});
+    }
+    try {
+      this.socket.close();
+    } catch {
+      // already closing/closed
+    }
+  }
+
+  private createStdin(): WritableStream<Uint8Array> {
+    // A socket throws on `send` while it is still connecting.
+    const waitForSocket = () => Promise.race([this.opened, this.closed]);
+
+    return new WritableStream<Uint8Array>({
+      write: async chunk => {
+        if (chunk.byteLength === 0) return;
+        await waitForSocket();
+        this.abortSignal?.throwIfAborted();
+        if (this.settled) {
+          throw (
+            this.socketError ??
+            new Error(
+              `Sprites exec connection closed before stdin was written (${this.safeUrl}).`,
+            )
+          );
+        }
+        const frame = new Uint8Array(chunk.byteLength + 1);
+        frame[0] = WS_FRAME_STDIN;
+        frame.set(chunk, 1);
+        this.socket.send(frame);
+      },
+      // EOF has nothing left to reach once the process is gone.
+      close: async () => {
+        await waitForSocket();
+        if (!this.settled) this.socket.send(Uint8Array.of(WS_FRAME_STDIN_EOF));
+      },
+      abort: async () => {
+        await waitForSocket();
+        if (!this.settled) this.socket.send(Uint8Array.of(WS_FRAME_STDIN_EOF));
+      },
+    });
   }
 }
 
