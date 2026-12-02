@@ -3,6 +3,7 @@ import type {
   HarnessV2FinishReason,
   HarnessV2LogSubmissionEvent,
   HarnessV2LogTurn,
+  HarnessV2Skill,
   HarnessV2ToolExecutionOutput,
   HarnessV2ToolGateOutput,
   HarnessV2TurnSettings,
@@ -54,6 +55,11 @@ import {
 } from './claude-code-messages';
 import { createSandboxSpawn } from './claude-code-process';
 import { prepareClaudeCodeSkills } from './claude-code-skills';
+import {
+  assertSupportedTrustPolicy,
+  loadClaudeCodeWorkDirResources,
+  type ClaudeCodeWorkDirResources,
+} from './claude-code-work-dir';
 import { createClaudeCodeStreamPartTranslator } from './claude-code-stream-parts';
 import {
   addHarnessUsage,
@@ -140,6 +146,12 @@ export class ClaudeCodeDrive {
 
   private readonly sessionId: string;
 
+  /**
+   * Files of the work directory that the trust policy allows, read once per
+   * drive.
+   */
+  private workDirResources: Promise<ClaudeCodeWorkDirResources> | undefined;
+
   private halted = false;
 
   private suspended = false;
@@ -216,6 +228,7 @@ export class ClaudeCodeDrive {
    */
   async run(): Promise<void> {
     const { context } = this;
+    assertSupportedTrustPolicy(context.trustPolicy);
     if (context.stopAbortSignal.aborted) return;
 
     const unsubscribe = context.log.onAppend(() => this.onLogAppend());
@@ -264,6 +277,23 @@ export class ClaudeCodeDrive {
     this.queryAbortController.abort();
     this.query?.close();
     this.query = undefined;
+  }
+
+  /**
+   * Reads the files of the work directory that the trust policy allows, once
+   * per drive.
+   */
+  private getWorkDirResources(options: {
+    sandboxSession: Parameters<
+      typeof loadClaudeCodeWorkDirResources
+    >[0]['sandboxSession'];
+  }): Promise<ClaudeCodeWorkDirResources> {
+    this.workDirResources ??= loadClaudeCodeWorkDirResources({
+      sandboxSession: options.sandboxSession,
+      trustPolicy: this.context.trustPolicy,
+      abortSignal: this.context.stopAbortSignal,
+    });
+    return this.workDirResources;
   }
 
   /**
@@ -431,11 +461,15 @@ export class ClaudeCodeDrive {
       sandbox: sandboxSession,
       abortSignal: context.stopAbortSignal,
     });
+    const workDirResources = await this.getWorkDirResources({ sandboxSession });
     const skills = await prepareClaudeCodeSkills({
       sandboxSession,
       sandboxHomeDir,
       sessionId: this.sessionId,
-      skills: settings.skills,
+      skills: mergeSkills({
+        configured: settings.skills,
+        workDir: workDirResources.skills,
+      }),
       abortSignal: context.stopAbortSignal,
     });
     if (this.halted) return;
@@ -518,6 +552,7 @@ export class ClaudeCodeDrive {
         }),
         systemPrompt: getSystemPrompt({
           instructions: settings.instructions,
+          workDirInstructions: workDirResources.instructions,
           catalog: mcp?.catalog,
         }),
         ...getModelOptions({ model: settings.model, authMode: this.authMode }),
@@ -1205,10 +1240,15 @@ function getMcpServers(options: {
  */
 function getSystemPrompt(options: {
   instructions?: string;
+  workDirInstructions?: ClaudeCodeWorkDirResources['instructions'];
   catalog?: ClaudeCodeMcpCatalog;
 }): Options['systemPrompt'] {
   const append = [
     options.instructions,
+    ...(options.workDirInstructions ?? []).map(
+      file =>
+        `Contents of ${file.path} (instructions of the project in the working directory):\n\n${file.content}`,
+    ),
     ...(options.catalog?.servers ?? []).map(server => server.instructions),
   ]
     .filter((text): text is string => text != null && text.length > 0)
@@ -1318,23 +1358,45 @@ function getMessage(
 function getModelOptions(options: {
   model?: string;
   authMode?: ClaudeCodeAuthMode;
-}): Pick<Options, 'model' | 'settings'> {
+}): { model?: string; settings: ClaudeCodeSettings } {
   const { model } = options;
-  if (model == null) return {};
-  if (!model.startsWith('anthropic/')) return { model };
+  const settings: ClaudeCodeSettings = { autoMemoryEnabled: false };
+  if (model == null) return { settings };
+  if (!model.startsWith('anthropic/')) return { model, settings };
 
   const id = model.slice('anthropic/'.length);
   const dashed = id.replace(/\./g, '-');
   if (options.authMode === 'anthropic' || process.env.ANTHROPIC_API_KEY) {
-    return { model: dashed };
+    return { model: dashed, settings };
   }
-  const modelOptions: Pick<Options, 'model' | 'settings'> = { model };
   if (dashed !== id) {
     const modelOverrides: Record<string, string> = Object.create(null);
     modelOverrides[dashed] = model;
-    modelOptions.settings = { modelOverrides };
+    settings.modelOverrides = modelOverrides;
   }
-  return modelOptions;
+  return { model, settings };
+}
+
+/**
+ * Inline settings of a query. Claude Code's auto memory stays off: it would
+ * read and write memories outside the session's log, shared by every session
+ * that uses the same work directory in the sandbox.
+ */
+type ClaudeCodeSettings = Exclude<NonNullable<Options['settings']>, string>;
+
+/**
+ * Skills of a turn: the agent's own, then the trusted skills of the work
+ * directory whose names the agent's skills do not use.
+ */
+function mergeSkills(options: {
+  configured: ReadonlyArray<HarnessV2Skill>;
+  workDir: ReadonlyArray<HarnessV2Skill>;
+}): HarnessV2Skill[] {
+  const names = new Set(options.configured.map(skill => skill.name));
+  return [
+    ...options.configured,
+    ...options.workDir.filter(skill => !names.has(skill.name)),
+  ];
 }
 
 /**

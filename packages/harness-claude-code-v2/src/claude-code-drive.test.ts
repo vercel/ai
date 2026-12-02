@@ -1,16 +1,26 @@
-import type {
-  HarnessV2DriveContext,
-  HarnessV2LogAdapterEvent,
-  HarnessV2LogSubmissionEvent,
-  HarnessV2LogTurn,
-  HarnessV2StreamPart,
-  HarnessV2TurnSettings,
+import {
+  HarnessCapabilityUnsupportedError,
+  type HarnessV2DriveContext,
+  type HarnessV2LogAdapterEvent,
+  type HarnessV2LogSubmissionEvent,
+  type HarnessV2LogTurn,
+  type HarnessV2StreamPart,
+  type HarnessV2TrustPolicy,
+  type HarnessV2TurnSettings,
 } from '@ai-sdk/harness';
 import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const queryMock = vi.hoisted(() => vi.fn());
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({ query: queryMock }));
+const workDirFiles = vi.hoisted(() => ({
+  readWorkDirInstructionsV2: vi.fn(async () => ({})),
+  readWorkDirSkillsV2: vi.fn(async () => ({})),
+}));
+vi.mock('@ai-sdk/harness/utils', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  ...workDirFiles,
+}));
 
 const { ClaudeCodeDrive } = await import('./claude-code-drive');
 
@@ -44,6 +54,7 @@ function createContext(options: {
   submissions: HarnessV2LogSubmissionEvent[];
   turns?: HarnessV2LogTurn[];
   adapterEvents?: HarnessV2LogAdapterEvent[];
+  trustPolicy?: Partial<HarnessV2TrustPolicy>;
 }) {
   const submissions = [...options.submissions];
   const turns: Array<{
@@ -140,6 +151,12 @@ function createContext(options: {
     unsafeEmit: vi.fn((part: HarnessV2StreamPart) => emitted.push(part)),
     stopAbortSignal: stopController.signal,
     yieldAbortSignal: yieldController.signal,
+    trustPolicy: {
+      workDirAgentInstructions: false,
+      workDirAgentSkills: false,
+      workDirHarnessSettings: false,
+      ...options.trustPolicy,
+    },
   };
 
   return {
@@ -263,6 +280,8 @@ beforeEach(() => {
 
 afterEach(() => {
   queryMock.mockReset();
+  workDirFiles.readWorkDirInstructionsV2.mockClear();
+  workDirFiles.readWorkDirSkillsV2.mockClear();
   vi.unstubAllEnvs();
 });
 
@@ -440,6 +459,151 @@ describe('ClaudeCodeDrive', () => {
     ).toBeGreaterThan(
       vi.mocked(sandboxSession.run).mock.invocationCallOrder[removal],
     );
+  });
+
+  test('keeps the work directory closed by default', async () => {
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Hi.' })],
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    const options: Options = queryMock.mock.calls[0][0].options;
+    expect(workDirFiles.readWorkDirInstructionsV2).not.toHaveBeenCalled();
+    expect(workDirFiles.readWorkDirSkillsV2).not.toHaveBeenCalled();
+    expect({
+      settingSources: options.settingSources,
+      settings: options.settings,
+      systemPrompt: options.systemPrompt,
+    }).toMatchInlineSnapshot(`
+      {
+        "settingSources": [],
+        "settings": {
+          "autoMemoryEnabled": false,
+        },
+        "systemPrompt": {
+          "append": undefined,
+          "preset": "claude_code",
+          "type": "preset",
+        },
+      }
+    `);
+  });
+
+  test('adds trusted work directory instructions to the system prompt', async () => {
+    workDirFiles.readWorkDirInstructionsV2.mockResolvedValueOnce({
+      'CLAUDE.md': 'Use pnpm.',
+      'AGENTS.md': 'Use pnpm.',
+      '.claude/CLAUDE.md': 'Run the tests.',
+    } as never);
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Hi.' })],
+      trustPolicy: { workDirAgentInstructions: true },
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    const options: Options = queryMock.mock.calls[0][0].options;
+    expect(workDirFiles.readWorkDirInstructionsV2).toHaveBeenCalledWith(
+      expect.objectContaining({
+        filePaths: ['CLAUDE.md', '.claude/CLAUDE.md', 'AGENTS.md'],
+      }),
+    );
+    expect(workDirFiles.readWorkDirSkillsV2).not.toHaveBeenCalled();
+    expect(options.settingSources).toEqual([]);
+    expect(options.systemPrompt).toMatchInlineSnapshot(`
+      {
+        "append": "Contents of CLAUDE.md (instructions of the project in the working directory):
+
+      Use pnpm.
+
+      Contents of .claude/CLAUDE.md (instructions of the project in the working directory):
+
+      Run the tests.",
+        "preset": "claude_code",
+        "type": "preset",
+      }
+    `);
+  });
+
+  test('loads trusted work directory skills through the skills plugin', async () => {
+    workDirFiles.readWorkDirSkillsV2.mockResolvedValueOnce({
+      '.claude/skills': [
+        { name: 'deploy', description: 'Deploys.', content: 'Run deploy.' },
+        {
+          name: 'secret-word',
+          description: 'Overridden.',
+          content: 'Work dir copy.',
+        },
+      ],
+      '.agents/skills': [
+        { name: 'deploy', description: 'Duplicate.', content: 'Ignored.' },
+      ],
+    } as never);
+    const { context, sandboxSession } = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Hi.',
+          turnSettings: {
+            ...settings,
+            skills: [
+              {
+                name: 'secret-word',
+                description: 'Tells the secret word.',
+                content: 'The secret word is PELICAN-42.',
+              },
+            ],
+          },
+        }),
+      ],
+      trustPolicy: { workDirAgentSkills: true },
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    const options: Options = queryMock.mock.calls[0][0].options;
+    expect(workDirFiles.readWorkDirSkillsV2).toHaveBeenCalledWith(
+      expect.objectContaining({
+        directoryPaths: ['.claude/skills', '.agents/skills'],
+        includeReferenceFiles: true,
+      }),
+    );
+    expect(options.skills).toEqual(['harness:secret-word', 'harness:deploy']);
+    expect(options.tools).toContain('Skill');
+    const written = vi
+      .mocked(sandboxSession.writeTextFile)
+      .mock.calls.map(([call]) => call.path)
+      .filter(path => path.endsWith('SKILL.md'));
+    expect(written).toEqual([
+      '/home/user/.ai-sdk-harness/agent-runs/session-1/claude-code-plugin/skills/deploy/SKILL.md',
+      '/home/user/.ai-sdk-harness/agent-runs/session-1/claude-code-plugin/skills/secret-word/SKILL.md',
+    ]);
+  });
+
+  test('rejects a trust policy that trusts harness settings files', async () => {
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Hi.' })],
+      trustPolicy: { workDirHarnessSettings: true },
+    });
+
+    await expect(
+      new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run(),
+    ).rejects.toThrow(HarnessCapabilityUnsupportedError);
+    expect(queryMock).not.toHaveBeenCalled();
+    expect(context.sandbox).not.toHaveBeenCalled();
   });
 
   test('leaves out the Skill tool without skills', async () => {
