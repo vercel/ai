@@ -247,9 +247,6 @@ function fakeNetworkSandboxSessionForStartupSuccess({
       return { url: bridgePortUrl, headers: bridgePortHeaders };
     },
     addRequestTransformations,
-    async getPortUrl() {
-      return bridgePortUrl;
-    },
     async stop() {},
     ...session,
   } as unknown as HarnessV1NetworkSandboxSession;
@@ -360,9 +357,6 @@ describe('createCodex adapter', () => {
       ports: [] as ReadonlyArray<number>,
       async getPortEndpoint() {
         return { url: '' };
-      },
-      async getPortUrl() {
-        return '';
       },
       async stop() {},
     } as unknown as HarnessV1NetworkSandboxSession;

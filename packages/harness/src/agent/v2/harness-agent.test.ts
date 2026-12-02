@@ -791,7 +791,7 @@ describe('HarnessAgent', () => {
           harness,
           getSandboxSession,
           onSandboxSession: async () => {},
-        }),
+        } as never),
     ).toThrow('setting `onSandboxSession` is not supported');
   });
 

@@ -1,4 +1,4 @@
-import type { HarnessV1, HarnessV1SandboxProvider } from '../v1';
+import type { HarnessV1 } from '../v1';
 import type { HarnessAgentSettings } from './harness-agent-settings';
 import type { HarnessAgentMcpServerConfig } from './index';
 import { HarnessAgent } from './harness-agent';
@@ -46,8 +46,6 @@ type OptionalContextTools = {
 };
 
 const optionalContextTools = {} as OptionalContextTools;
-
-const sandbox = undefined as never as HarnessV1SandboxProvider;
 
 type Settings = HarnessAgentSettings<typeof harness, typeof userTools>;
 
@@ -375,7 +373,6 @@ describe('HarnessAgentSettings tool filtering types', () => {
       harness,
       tools: userTools,
       activeTools: ['bash', 'echo'],
-      sandbox,
     };
 
     expectTypeOf(settings).toMatchTypeOf<Settings>();
@@ -386,7 +383,6 @@ describe('HarnessAgentSettings tool filtering types', () => {
       harness,
       tools: userTools,
       inactiveTools: ['bash', 'echo'],
-      sandbox,
     };
 
     expectTypeOf(settings).toMatchTypeOf<Settings>();
@@ -398,7 +394,6 @@ describe('HarnessAgentSettings tool filtering types', () => {
       tools: userTools,
       // @ts-expect-error activeTools only accepts configured tool names
       activeTools: ['missing'],
-      sandbox,
     };
 
     expectTypeOf(settings).toMatchTypeOf<Settings>();
@@ -411,7 +406,6 @@ describe('HarnessAgentSettings tool filtering types', () => {
       tools: userTools,
       activeTools: ['echo'],
       inactiveTools: ['bash'],
-      sandbox,
     };
 
     expectTypeOf(settings).toMatchTypeOf<Settings>();
@@ -435,13 +429,11 @@ describe('HarnessAgentSettings tool filtering types', () => {
     const single: RuntimeSettings = {
       harness,
       tools: userTools,
-      sandbox,
       stopWhen: predicate,
     };
     const multiple: RuntimeSettings = {
       harness,
       tools: userTools,
-      sandbox,
       stopWhen: [predicate],
     };
 
