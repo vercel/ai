@@ -556,3 +556,5 @@ export type XaiModelIds = {
   transcription: keyof typeof xaiTranscriptionModelEntries;
   realtime: keyof typeof xaiRealtimeModelEntries;
 };
+
+export { videoModelIds as xaiVideoModelIds };

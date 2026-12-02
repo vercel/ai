@@ -961,3 +961,5 @@ export type TogetherAIModelIds = {
   }[keyof typeof imageModelDefinitions];
   reranking: (typeof rerankingModelIds)[number];
 };
+
+export { languageModelDefinitions as togetherAILanguageModelDefinitions };
