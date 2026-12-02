@@ -22,6 +22,7 @@ export type GatewayModelId =
   | 'alibaba/qwen3.8-max-prime'
   | 'alibaba/qwen3.8-omni-flash'
   | 'alibaba/qwen4-max'
+  | 'amazon/ergo-1.0'
   | 'amazon/nova-2-lite'
   | 'amazon/nova-lite'
   | 'amazon/nova-micro'
@@ -263,7 +264,7 @@ export type GatewayModelId =
   | 'quiverai/arrow-2-telos'
   | 'recursive/flint-v1.0'
   | 'reflection/beam'
-  | 'reflection/beam-free'
+  | 'reflection/beam-contributor'
   | 'sakana/fugu-max'
   | 'sakana/fugu-ultra'
   | 'sakana/fugu-ultra-v2'
@@ -320,5 +321,6 @@ export type GatewayModelId =
   | 'zai/glm-5.3-flash'
   | 'zai/glm-5.3-flashx'
   | 'zai/glm-5.3-flashx-legal'
+  | 'zai/glm-5.4'
   | 'zai/glm-5v-turbo'
   | (string & {});
