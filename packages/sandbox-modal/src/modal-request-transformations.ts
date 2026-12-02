@@ -180,19 +180,12 @@ export function toModalHeaderReplacements(
   const replacements: ModalHeaderReplacement[] = [];
 
   for (const { match, transform } of transformations) {
-    for (const [matcher, value] of Object.entries(match)) {
-      if (value != null && !HOST_WIDE_MATCHERS.has(matcher)) {
-        throw createRequestTransformationError(
-          `Modal applies a request transformation to every request to its host, so the transformation for "${match.host}" cannot be limited with a ${matcher} matcher. Only path and headers matchers are accepted, and they do not narrow the transformation: its headers are attached to every request the sandbox sends to that host, with or without the placeholder. A method or queryString matcher, or any other matcher Modal cannot express, is rejected.`,
-        );
-      }
-    }
+    assertHostWideMatchers(match);
 
     // Hosts are case-insensitive, so they are compared in lower case.
     const domain = match.host.toLowerCase();
     for (const [header, rawValue] of Object.entries(transform.headers)) {
-      // Modal resolves `$KEY` in a value against a secret; `$$` is a literal.
-      const value = rawValue.split('$').join('$$');
+      const value = escapeModalSecretReferences(rawValue);
       const conflict = findHeaderValueConflict(replacements, {
         domain,
         header,
@@ -208,6 +201,31 @@ export function toModalHeaderReplacements(
   }
 
   return replacements;
+}
+
+/**
+ * Rejects a rule limited by a matcher that Modal cannot express. Modal applies
+ * a rule to every request to its host, so `path` and `headers` matchers are
+ * accepted without narrowing the rule, and every other matcher is rejected.
+ */
+function assertHostWideMatchers(
+  match: HarnessV1RequestTransformation['match'],
+): void {
+  for (const [matcher, value] of Object.entries(match)) {
+    if (value != null && !HOST_WIDE_MATCHERS.has(matcher)) {
+      throw createRequestTransformationError(
+        `Modal applies a request transformation to every request to its host, so the transformation for "${match.host}" cannot be limited with a ${matcher} matcher. Only path and headers matchers are accepted, and they do not narrow the transformation: its headers are attached to every request the sandbox sends to that host, with or without the placeholder. A method or queryString matcher, or any other matcher Modal cannot express, is rejected.`,
+      );
+    }
+  }
+}
+
+/**
+ * Modal resolves `$KEY` in a header value against a secret, and `$$` is a
+ * literal `$`, so every `$` of a value is doubled.
+ */
+function escapeModalSecretReferences(value: string): string {
+  return value.split('$').join('$$');
 }
 
 function toModalOutboundPolicy(
