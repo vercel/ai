@@ -476,7 +476,7 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
   // in progress:
   private clearQueueForHistoryChange(): Promise<void> | undefined {
     if (!this.queueEnabled) {
-      return undefined;
+      return;
     }
 
     this.queuedMessageOptions.clear();
@@ -486,8 +486,6 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
     if (this.isRequestInProgress()) {
       return this.stop();
     }
-
-    return undefined;
   }
 
   // a pending sendAutomaticallyWhen decision can still start a request, so the
