@@ -2,10 +2,12 @@ import {
   UnsupportedFunctionalityError,
   type LanguageModelV4FilePart,
   type LanguageModelV4Prompt,
+  type LanguageModelV4ToolResultOutput,
 } from '@ai-sdk/provider';
 import type {
   MistralAssistantMessageContent,
   MistralPrompt,
+  MistralUserMessageContent,
 } from './mistral-chat-prompt';
 import {
   secureJsonParse,
@@ -27,6 +29,73 @@ function formatFileUrl({ part }: { part: LanguageModelV4FilePart }): string {
   throw new UnsupportedFunctionalityError({
     functionality: `file part data type ${part.data.type}`,
   });
+}
+
+function convertFilePart(
+  part: LanguageModelV4FilePart,
+): MistralUserMessageContent {
+  switch (part.data.type) {
+    case 'reference': {
+      throw new UnsupportedFunctionalityError({
+        functionality: 'file parts with provider references',
+      });
+    }
+    case 'text': {
+      throw new UnsupportedFunctionalityError({
+        functionality: 'text file parts',
+      });
+    }
+    case 'url':
+    case 'data': {
+      const topLevel = getTopLevelMediaType(part.mediaType);
+
+      if (topLevel === 'image') {
+        return {
+          type: 'image_url',
+          image_url: formatFileUrl({ part }),
+        };
+      }
+
+      const mediaType =
+        part.data.type === 'data'
+          ? resolveFullMediaType({ part })
+          : part.mediaType;
+
+      if (mediaType !== 'application/pdf') {
+        throw new UnsupportedFunctionalityError({
+          functionality: 'Only images and PDF file parts are supported',
+        });
+      }
+
+      return {
+        type: 'document_url',
+        document_url: formatFileUrl({ part }),
+      };
+    }
+  }
+}
+
+function convertToolResultContentPart(
+  part: Extract<
+    LanguageModelV4ToolResultOutput,
+    { type: 'content' }
+  >['value'][number],
+): MistralUserMessageContent {
+  if (part.type === 'text') {
+    return { type: 'text', text: part.text };
+  }
+
+  if (part.type === 'file') {
+    try {
+      return convertFilePart(part);
+    } catch (error) {
+      if (!UnsupportedFunctionalityError.isInstance(error)) {
+        throw error;
+      }
+    }
+  }
+
+  return { type: 'text', text: stringifyWithBigIntAndCycles(part) };
 }
 
 export function serializeMistralToolCallArguments(input: unknown): string {
@@ -66,49 +135,7 @@ export function convertToMistralChatMessages(
               }
 
               case 'file': {
-                switch (part.data.type) {
-                  case 'reference': {
-                    throw new UnsupportedFunctionalityError({
-                      functionality: 'file parts with provider references',
-                    });
-                  }
-                  case 'text': {
-                    throw new UnsupportedFunctionalityError({
-                      functionality: 'text file parts',
-                    });
-                  }
-                  case 'url':
-                  case 'data': {
-                    const topLevel = getTopLevelMediaType(part.mediaType);
-
-                    if (topLevel === 'image') {
-                      return {
-                        type: 'image_url',
-                        image_url: formatFileUrl({ part }),
-                      };
-                    } else {
-                      if (part.data.type === 'data') {
-                        const fullMediaType = resolveFullMediaType({ part });
-                        if (fullMediaType !== 'application/pdf') {
-                          throw new UnsupportedFunctionalityError({
-                            functionality:
-                              'Only images and PDF file parts are supported',
-                          });
-                        }
-                      } else if (part.mediaType !== 'application/pdf') {
-                        throw new UnsupportedFunctionalityError({
-                          functionality:
-                            'Only images and PDF file parts are supported',
-                        });
-                      }
-
-                      return {
-                        type: 'document_url',
-                        document_url: formatFileUrl({ part }),
-                      };
-                    }
-                  }
-                }
+                return convertFilePart(part);
               }
             }
           }),
@@ -177,7 +204,7 @@ export function convertToMistralChatMessages(
           }
           const output = toolResponse.output;
 
-          let contentValue: string;
+          let contentValue: string | Array<MistralUserMessageContent>;
           switch (output.type) {
             case 'text':
             case 'error-text':
@@ -187,6 +214,8 @@ export function convertToMistralChatMessages(
               contentValue = output.reason ?? 'Tool call execution denied.';
               break;
             case 'content':
+              contentValue = output.value.map(convertToolResultContentPart);
+              break;
             case 'json':
             case 'error-json':
               contentValue = stringifyWithBigIntAndCycles(output.value);

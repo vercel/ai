@@ -347,13 +347,172 @@ describe('tool calls', () => {
           ],
         },
         {
-          "content": "[{"type":"text","text":"Here is the result:"},{"type":"file","data":{"type":"data","data":"base64data"},"mediaType":"image/png"}]",
+          "content": [
+            {
+              "text": "Here is the result:",
+              "type": "text",
+            },
+            {
+              "image_url": "data:image/png;base64,base64data",
+              "type": "image_url",
+            },
+          ],
           "name": "image-tool",
           "role": "tool",
           "tool_call_id": "tool-call-id-3",
         },
       ]
     `);
+  });
+
+  it('should convert PDF and image URLs and data in content tool outputs', () => {
+    const result = convertToMistralChatMessages([
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolCallId: 'tool-call-id-pdf',
+            toolName: 'read-file',
+            output: {
+              type: 'content',
+              value: [
+                {
+                  type: 'file',
+                  data: {
+                    type: 'url',
+                    url: new URL('https://example.com/document.pdf'),
+                  },
+                  mediaType: 'application/pdf',
+                },
+                {
+                  type: 'file',
+                  data: {
+                    type: 'data',
+                    data: new Uint8Array([0, 1, 2, 3]),
+                  },
+                  mediaType: 'application/pdf',
+                },
+                {
+                  type: 'file',
+                  data: {
+                    type: 'url',
+                    url: new URL('https://example.com/image.png'),
+                  },
+                  mediaType: 'image/png',
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ]);
+
+    expect(result).toEqual([
+      {
+        role: 'tool',
+        name: 'read-file',
+        tool_call_id: 'tool-call-id-pdf',
+        content: [
+          {
+            type: 'document_url',
+            document_url: 'https://example.com/document.pdf',
+          },
+          {
+            type: 'document_url',
+            document_url: 'data:application/pdf;base64,AAECAw==',
+          },
+          {
+            type: 'image_url',
+            image_url: 'https://example.com/image.png',
+          },
+        ],
+      },
+    ]);
+  });
+
+  it.each(['text/plain', 'text', 'text/*', 'image'])(
+    'should fall back to text chunk for %s content output files',
+    mediaType => {
+      const filePart = {
+        type: 'file' as const,
+        data: { type: 'data' as const, data: 'aGVsbG8=' },
+        mediaType,
+      };
+
+      const result = convertToMistralChatMessages([
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: 'tool-call-id-fallback',
+              toolName: 'read-file',
+              output: { type: 'content', value: [filePart] },
+            },
+          ],
+        },
+      ]);
+
+      expect(result).toEqual([
+        {
+          role: 'tool',
+          name: 'read-file',
+          tool_call_id: 'tool-call-id-fallback',
+          content: [{ type: 'text', text: JSON.stringify(filePart) }],
+        },
+      ]);
+    },
+  );
+
+  it('should fall back to text chunks for reference, text file, and custom parts in content tool outputs', () => {
+    const referencePart = {
+      type: 'file' as const,
+      data: {
+        type: 'reference' as const,
+        reference: { mistral: 'file-123' },
+      },
+      mediaType: 'application/pdf',
+    };
+    const textFilePart = {
+      type: 'file' as const,
+      data: { type: 'text' as const, text: 'plain text content' },
+      mediaType: 'text/plain',
+    };
+    const customPart = {
+      type: 'custom' as const,
+      providerOptions: { mistral: { custom: true } },
+    };
+
+    const result = convertToMistralChatMessages([
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolCallId: 'tool-call-id-other',
+            toolName: 'read-file',
+            output: {
+              type: 'content',
+              value: [referencePart, textFilePart, customPart],
+            },
+          },
+        ],
+      },
+    ]);
+
+    expect(result).toEqual([
+      {
+        role: 'tool',
+        name: 'read-file',
+        tool_call_id: 'tool-call-id-other',
+        content: [
+          { type: 'text', text: JSON.stringify(referencePart) },
+          { type: 'text', text: JSON.stringify(textFilePart) },
+          { type: 'text', text: JSON.stringify(customPart) },
+        ],
+      },
+    ]);
   });
 
   it('should handle error output format', () => {
