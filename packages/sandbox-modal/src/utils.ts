@@ -119,17 +119,43 @@ export function isModalError(error: unknown, name: string): boolean {
   );
 }
 
+/**
+ * Whether the caller limited the outbound network access of a sandbox. A
+ * sandbox created without a limit gets allowlists that admit everything, so
+ * that its policy can be changed later.
+ */
+export function restrictsOutboundNetwork(
+  createParams: ModalSandboxCreateParams,
+): boolean {
+  return (
+    createParams.blockNetwork === true ||
+    createParams.outboundCidrAllowlist != null ||
+    createParams.outboundDomainAllowlist != null
+  );
+}
+
+/**
+ * Whether the caller stated the outbound network access of a sandbox. Unlike
+ * {@link restrictsOutboundNetwork}, `blockNetwork: false` counts: it is the
+ * explicit choice of open access, which a restore requires before it opens
+ * all outbound access.
+ */
+export function statesOutboundNetwork(
+  createParams: ModalSandboxCreateParams,
+): boolean {
+  return (
+    createParams.blockNetwork === false ||
+    restrictsOutboundNetwork(createParams)
+  );
+}
+
 export function withDefaultSandboxSettings(
   createParams: ModalSandboxCreateParams,
 ): ModalSandboxCreateParams {
-  const hasNetworkSettings =
-    createParams.blockNetwork === true ||
-    createParams.outboundCidrAllowlist != null ||
-    createParams.outboundDomainAllowlist != null;
   return {
     ...createParams,
     timeoutMs: createParams.timeoutMs ?? DEFAULT_SANDBOX_TIMEOUT_MS,
-    ...(hasNetworkSettings
+    ...(restrictsOutboundNetwork(createParams)
       ? {}
       : {
           outboundCidrAllowlist: [
@@ -140,21 +166,6 @@ export function withDefaultSandboxSettings(
           ],
         }),
   };
-}
-
-/**
- * Whether the caller stated the outbound network access of a sandbox. Unlike
- * the creation default, `blockNetwork: false` counts: it is the explicit
- * choice of open access.
- */
-export function hasExplicitNetworkSettings(
-  createParams: ModalSandboxCreateParams,
-): boolean {
-  return (
-    createParams.blockNetwork != null ||
-    createParams.outboundCidrAllowlist != null ||
-    createParams.outboundDomainAllowlist != null
-  );
 }
 
 export function resolveSandboxImage({
