@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import {
   SPRITES_DEFAULT_BASE_URL,
   SpritesApiClient,
+  SpriteNameConflictError,
   SpritesApiError,
   type SpriteUrlAuth,
 } from './sprites-api-client';
@@ -17,7 +18,7 @@ import { SpritesSandboxSession } from './sprites-sandbox-session';
 
 const SPRITES_PROVIDER_ID = 'sprites-sandbox';
 
-const PREWARM_NAME_PREFIX = 'ai-sdk-harness';
+const GENERATED_NAME_PREFIX = 'ai-sdk-harness';
 
 /**
  * Bridge-backed harness adapters install their in-sandbox bridge with `pnpm`.
@@ -147,20 +148,22 @@ export async function createSpritesNetworkSandboxSession(
   const { template, abortSignal, sandboxId, waitForCapacity } = options;
   abortSignal?.throwIfAborted();
   const client = createSpritesApiClient(options);
-  const name = sandboxId ?? `${PREWARM_NAME_PREFIX}-${randomSuffix()}`;
+  const name = sandboxId ?? `${GENERATED_NAME_PREFIX}-${randomSuffix()}`;
 
-  const { sprite, created } = await withSpritesSandboxAuthenticationError(() =>
-    client.getOrCreateSprite({
+  const sprite = await withSpritesSandboxAuthenticationError(() =>
+    client.createSprite({
       name,
       ...(waitForCapacity != null ? { waitForCapacity } : {}),
       ...(abortSignal ? { abortSignal } : {}),
     }),
-  );
-  if (!created) {
-    throw new Error(
-      `createSpritesNetworkSandboxSession: a Sprite named "${name}" already exists. Use resumeSpritesNetworkSandboxSession({ sandboxId }) to reattach to it.`,
-    );
-  }
+  ).catch(error => {
+    if (error instanceof SpriteNameConflictError) {
+      throw new Error(
+        `createSpritesNetworkSandboxSession: a Sprite named "${name}" already exists. Use resumeSpritesNetworkSandboxSession({ sandboxId }) to reattach to it.`,
+      );
+    }
+    throw error;
+  });
 
   try {
     const urlAuth = options.urlAuth ?? 'public';

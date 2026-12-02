@@ -105,6 +105,18 @@ export class SpritesApiError extends Error {
 }
 
 /**
+ * A Sprite with the requested name already exists.
+ * {@link SpritesApiClient.createSprite} rejects with this and leaves that
+ * Sprite as it is.
+ */
+export class SpriteNameConflictError extends Error {
+  constructor({ name, cause }: { name: string; cause: SpritesApiError }) {
+    super(`A Sprite named "${name}" already exists.`, { cause });
+    this.name = 'SpriteNameConflictError';
+  }
+}
+
+/**
  * Build the error for a control-plane response with a non-success status,
  * including the response body when there is one.
  */
@@ -210,15 +222,15 @@ export class SpritesApiClient {
   }
 
   /**
-   * Create a Sprite, or reuse the existing one if a Sprite with the same name
-   * already exists. `created` is `true` only on a fresh create — callers wire
-   * one-time setup (e.g. `onFirstCreate`) to that.
+   * Create a Sprite named `options.name`. If a Sprite with that name already
+   * exists, it rejects with a {@link SpriteNameConflictError} and leaves that
+   * Sprite as it is.
    */
-  async getOrCreateSprite(options: {
+  async createSprite(options: {
     name: string;
     waitForCapacity?: boolean;
     abortSignal?: AbortSignal;
-  }): Promise<{ sprite: SpriteResource; created: boolean }> {
+  }): Promise<SpriteResource> {
     const url = `${this.baseUrl}/v1/sprites`;
     const response = await this.request(url, {
       method: 'POST',
@@ -232,10 +244,7 @@ export class SpritesApiClient {
       abortSignal: options.abortSignal,
     });
     if (response.ok) {
-      return {
-        sprite: await parseSprite(await response.text()),
-        created: true,
-      };
+      return parseSprite(await response.text());
     }
     const createError = await createSpritesApiError({
       method: 'POST',
@@ -244,18 +253,23 @@ export class SpritesApiClient {
     });
     // The platform's "name already taken" status is ambiguous (docs say 400,
     // observed live 409), so probe for the sprite on either status rather than
-    // trusting a single code. Only reuse it if the probe actually finds it —
-    // otherwise surface the original create error, not the probe's, so a real
-    // 4xx/5xx failure is not swallowed by an unrelated getSprite error.
+    // trusting a single code. It is a name conflict only if the probe actually
+    // finds the Sprite; otherwise surface the original create error, not the
+    // probe's, so a real 4xx/5xx failure is not swallowed by an unrelated
+    // getSprite error.
     if (response.status === 400 || response.status === 409) {
-      try {
-        const sprite = await this.getSprite({
+      const exists = await this.getSprite({
+        name: options.name,
+        abortSignal: options.abortSignal,
+      }).then(
+        () => true,
+        () => false,
+      );
+      if (exists) {
+        throw new SpriteNameConflictError({
           name: options.name,
-          abortSignal: options.abortSignal,
+          cause: createError,
         });
-        return { sprite, created: false };
-      } catch {
-        throw createError;
       }
     }
     throw createError;
