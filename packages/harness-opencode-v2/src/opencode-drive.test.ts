@@ -1,0 +1,624 @@
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { tool } from '@ai-sdk/provider-utils';
+import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { z } from 'zod/v4';
+import { createOpenCode } from './opencode-harness';
+
+/**
+ * Formats an Anthropic Messages SSE response (the wire format OpenCode 2.4.2's
+ * native `vercel` provider uses for `anthropic/*` models on `/v1/messages`).
+ */
+function createAnthropicTextSseResponse(options: {
+  id: string;
+  text: string;
+  inputTokens?: number;
+  outputTokens?: number;
+}): Response {
+  const inputTokens = options.inputTokens ?? 12;
+  const outputTokens = options.outputTokens ?? 4;
+  const events: Array<{ event: string; data: unknown }> = [
+    {
+      event: 'message_start',
+      data: {
+        type: 'message_start',
+        message: {
+          id: options.id,
+          type: 'message',
+          role: 'assistant',
+          model: 'anthropic/claude-sonnet-4.6',
+          content: [],
+          stop_reason: null,
+          stop_sequence: null,
+          usage: { input_tokens: inputTokens, output_tokens: 0 },
+        },
+      },
+    },
+    {
+      event: 'content_block_start',
+      data: {
+        type: 'content_block_start',
+        index: 0,
+        content_block: { type: 'text', text: '' },
+      },
+    },
+    {
+      event: 'content_block_delta',
+      data: {
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'text_delta', text: options.text },
+      },
+    },
+    {
+      event: 'content_block_stop',
+      data: { type: 'content_block_stop', index: 0 },
+    },
+    {
+      event: 'message_delta',
+      data: {
+        type: 'message_delta',
+        delta: { stop_reason: 'end_turn', stop_sequence: null },
+        usage: { output_tokens: outputTokens },
+      },
+    },
+    {
+      event: 'message_stop',
+      data: { type: 'message_stop' },
+    },
+  ];
+  const body = events
+    .map(ev => `event: ${ev.event}\ndata: ${JSON.stringify(ev.data)}\n\n`)
+    .join('');
+  return new Response(body, {
+    status: 200,
+    headers: { 'content-type': 'text/event-stream' },
+  });
+}
+
+/**
+ * Formats an Anthropic Messages SSE response requesting one or more tool calls.
+ */
+function createAnthropicToolCallsSseResponse(options: {
+  id: string;
+  toolCalls: ReadonlyArray<{
+    readonly id: string;
+    readonly name: string;
+    readonly input: Record<string, unknown>;
+  }>;
+}): Response {
+  const events: Array<{ event: string; data: unknown }> = [
+    {
+      event: 'message_start',
+      data: {
+        type: 'message_start',
+        message: {
+          id: options.id,
+          type: 'message',
+          role: 'assistant',
+          model: 'anthropic/claude-sonnet-4.6',
+          content: [],
+          stop_reason: null,
+          stop_sequence: null,
+          usage: { input_tokens: 15, output_tokens: 0 },
+        },
+      },
+    },
+  ];
+
+  options.toolCalls.forEach((call, index) => {
+    events.push(
+      {
+        event: 'content_block_start',
+        data: {
+          type: 'content_block_start',
+          index,
+          content_block: {
+            type: 'tool_use',
+            id: call.id,
+            name: call.name,
+            input: {},
+          },
+        },
+      },
+      {
+        event: 'content_block_delta',
+        data: {
+          type: 'content_block_delta',
+          index,
+          delta: {
+            type: 'input_json_delta',
+            partial_json: JSON.stringify(call.input),
+          },
+        },
+      },
+      {
+        event: 'content_block_stop',
+        data: { type: 'content_block_stop', index },
+      },
+    );
+  });
+
+  events.push(
+    {
+      event: 'message_delta',
+      data: {
+        type: 'message_delta',
+        delta: { stop_reason: 'tool_use', stop_sequence: null },
+        usage: { output_tokens: 10 },
+      },
+    },
+    {
+      event: 'message_stop',
+      data: { type: 'message_stop' },
+    },
+  );
+
+  const body = events
+    .map(ev => `event: ${ev.event}\ndata: ${JSON.stringify(ev.data)}\n\n`)
+    .join('');
+  return new Response(body, {
+    status: 200,
+    headers: { 'content-type': 'text/event-stream' },
+  });
+}
+
+describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
+  const originalFetch = globalThis.fetch;
+  const originalGatewayKey = process.env.AI_GATEWAY_API_KEY;
+
+  beforeEach(() => {
+    process.env.AI_GATEWAY_API_KEY = 'test-gateway-key';
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    if (originalGatewayKey === undefined) {
+      delete process.env.AI_GATEWAY_API_KEY;
+    } else {
+      process.env.AI_GATEWAY_API_KEY = originalGatewayKey;
+    }
+  });
+
+  test('streams a basic text turn and sends AI Gateway client headers', async () => {
+    const requests: Array<{ url: string; headers: Headers; body: string }> = [];
+    globalThis.fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = new Request(input, init);
+        const body = await req.clone().text();
+        requests.push({ url: req.url, headers: req.headers, body });
+        return createAnthropicTextSseResponse({
+          id: 'msg_1',
+          text: 'Hello from OpenCode!',
+        });
+      },
+    );
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const agent = new HarnessAgent({
+      harness: createOpenCode(),
+      instructions: 'Be concise.',
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+
+    const result = await agent.generate({
+      session,
+      prompt: 'Say hello.',
+    });
+
+    expect(result.text).toBe('Hello from OpenCode!');
+    expect(requests.length).toBe(1);
+    expect(requests[0].headers.get('x-client-app')).toMatch(
+      /^ai-sdk-harness-opencode-v2\//,
+    );
+    expect(requests[0].body).toContain('Be concise.');
+  });
+
+  test('executes host tools with approval suspension and resume', async () => {
+    let callCount = 0;
+    globalThis.fetch = vi.fn(async () => {
+      callCount += 1;
+      if (callCount === 1) {
+        return createAnthropicToolCallsSseResponse({
+          id: 'msg_tool_1',
+          toolCalls: [
+            {
+              id: 'call_weather_1',
+              name: 'weather',
+              input: { city: 'Berlin' },
+            },
+          ],
+        });
+      }
+      return createAnthropicTextSseResponse({
+        id: 'msg_tool_2',
+        text: 'Berlin is 20C and sunny.',
+      });
+    });
+
+    const executeWeather = vi.fn(async ({ city }: { city: string }) => ({
+      city,
+      temperatureC: 20,
+      condition: 'sunny',
+    }));
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const agent = new HarnessAgent({
+      harness: createOpenCode(),
+      tools: {
+        weather: tool({
+          description: 'Get the weather for a city.',
+          inputSchema: z.object({ city: z.string() }),
+          execute: executeWeather,
+        }),
+      },
+      toolApproval: { weather: 'user-approval' },
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+
+    const turn1 = await agent.generate({
+      session,
+      prompt: 'Check the weather in Berlin.',
+    });
+    expect(executeWeather).not.toHaveBeenCalled();
+
+    const approvalRequest = turn1.content.find(
+      part => part.type === 'tool-approval-request',
+    );
+    expect(approvalRequest).toBeDefined();
+    if (approvalRequest?.type !== 'tool-approval-request') {
+      throw new Error('Expected tool-approval-request');
+    }
+
+    const turn2 = await agent.generate({
+      session,
+      messages: [
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-approval-response',
+              approvalId: approvalRequest.approvalId,
+              approved: true,
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(executeWeather).toHaveBeenCalledTimes(1);
+    expect(executeWeather).toHaveBeenCalledWith(
+      { city: 'Berlin' },
+      expect.anything(),
+    );
+    expect(turn2.text).toBe('Berlin is 20C and sunny.');
+    expect(callCount).toBe(2);
+  });
+
+  test('executes built-in sandbox tools on the session sandbox', async () => {
+    let callCount = 0;
+    const bodies: string[] = [];
+    globalThis.fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = new Request(input, init);
+        bodies.push(await req.clone().text());
+        callCount += 1;
+        if (callCount === 1) {
+          return createAnthropicToolCallsSseResponse({
+            id: 'msg_builtin_1',
+            toolCalls: [
+              {
+                id: 'call_read_1',
+                name: 'read',
+                input: { path: 'greeting.txt' },
+              },
+            ],
+          });
+        }
+        return createAnthropicTextSseResponse({
+          id: 'msg_builtin_2',
+          text: 'The file says hello sandbox.',
+        });
+      },
+    );
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    await sandboxSession.writeTextFile({
+      path: 'greeting.txt',
+      content: 'hello sandbox',
+    });
+    const agent = new HarnessAgent({
+      harness: createOpenCode(),
+      sandboxConfig: {
+        workDir: '.',
+      },
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+
+    const result = await agent.generate({
+      session,
+      prompt: 'Read greeting.txt',
+    });
+
+    expect(result.text).toBe('The file says hello sandbox.');
+    expect(callCount).toBe(2);
+    expect(bodies[1]).toContain('hello sandbox');
+  });
+
+  test('respects sandboxConfig.trustPolicy for AGENTS.md and .agents/skills + .opencode/skills', async () => {
+    const capturedBodies: string[] = [];
+    globalThis.fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = new Request(input, init);
+        capturedBodies.push(await req.clone().text());
+        return createAnthropicTextSseResponse({
+          id: 'msg_trust_1',
+          text: 'OK',
+        });
+      },
+    );
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    await sandboxSession.run({
+      command:
+        'mkdir -p .agents/skills/shared-skill .opencode/skills/shared-skill .opencode/skills/oc-only',
+    });
+    await sandboxSession.writeTextFile({
+      path: 'AGENTS.md',
+      content: 'Always mention TRUSTED_RULE_TOKEN.',
+    });
+    await sandboxSession.writeTextFile({
+      path: '.agents/skills/shared-skill/SKILL.md',
+      content: [
+        '---',
+        'name: shared-skill',
+        'description: From agents dir.',
+        '---',
+        'Agents body.',
+      ].join('\n'),
+    });
+    await sandboxSession.writeTextFile({
+      path: '.opencode/skills/shared-skill/SKILL.md',
+      content: [
+        '---',
+        'name: shared-skill',
+        'description: From opencode dir.',
+        '---',
+        'OpenCode body.',
+      ].join('\n'),
+    });
+    await sandboxSession.writeTextFile({
+      path: '.opencode/skills/oc-only/SKILL.md',
+      content: [
+        '---',
+        'name: oc-only',
+        'description: OpenCode specific skill.',
+        '---',
+        'OpenCode only body.',
+      ].join('\n'),
+    });
+
+    const agent = new HarnessAgent({
+      harness: createOpenCode(),
+      sandboxConfig: {
+        workDir: '.',
+        trustPolicy: {
+          workDirAgentInstructions: true,
+          workDirAgentSkills: true,
+          workDirHarnessSettings: true,
+        },
+      },
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+
+    const result = await agent.generate({
+      session,
+      prompt: 'Hi',
+    });
+    expect(result.text).toBe('OK');
+    expect(capturedBodies[0]).toContain('TRUSTED_RULE_TOKEN');
+    expect(capturedBodies[0]).toContain('From agents dir.');
+    expect(capturedBodies[0]).not.toContain('From opencode dir.');
+    expect(capturedBodies[0]).toContain('OpenCode specific skill.');
+  });
+
+  test('ignores workDir AGENTS.md and skills when trustPolicy flags are false', async () => {
+    const capturedBodies: string[] = [];
+    globalThis.fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = new Request(input, init);
+        capturedBodies.push(await req.clone().text());
+        return createAnthropicTextSseResponse({
+          id: 'msg_untrusted_1',
+          text: 'OK',
+        });
+      },
+    );
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    await sandboxSession.run({
+      command:
+        'mkdir -p .agents/skills/hidden-skill .opencode/skills/oc-hidden',
+    });
+    await sandboxSession.writeTextFile({
+      path: 'AGENTS.md',
+      content: 'UNTRUSTED_RULE_TOKEN',
+    });
+    await sandboxSession.writeTextFile({
+      path: '.agents/skills/hidden-skill/SKILL.md',
+      content: '---\nname: hidden-skill\ndescription: Hidden.\n---\nBody.',
+    });
+    await sandboxSession.writeTextFile({
+      path: '.opencode/skills/oc-hidden/SKILL.md',
+      content: '---\nname: oc-hidden\ndescription: Hidden OC.\n---\nBody.',
+    });
+
+    const agent = new HarnessAgent({
+      harness: createOpenCode(),
+      sandboxConfig: { workDir: '.' },
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+    const result = await agent.generate({ session, prompt: 'Hi' });
+
+    expect(result.text).toBe('OK');
+    expect(capturedBodies[0]).not.toContain('UNTRUSTED_RULE_TOKEN');
+    expect(capturedBodies[0]).not.toContain('hidden-skill');
+    expect(capturedBodies[0]).not.toContain('oc-hidden');
+  });
+
+  test('handles parallel tool approvals in a single step', async () => {
+    let callCount = 0;
+    globalThis.fetch = vi.fn(async () => {
+      callCount += 1;
+      if (callCount === 1) {
+        return createAnthropicToolCallsSseResponse({
+          id: 'msg_parallel_1',
+          toolCalls: [
+            { id: 'call_p1', name: 'weather', input: { city: 'Tokyo' } },
+            { id: 'call_p2', name: 'weather', input: { city: 'Paris' } },
+          ],
+        });
+      }
+      return createAnthropicTextSseResponse({
+        id: 'msg_parallel_2',
+        text: 'Tokyo and Paris checked.',
+      });
+    });
+
+    const executeWeather = vi.fn(async ({ city }: { city: string }) => ({
+      city,
+      temperatureC: 18,
+    }));
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const agent = new HarnessAgent({
+      harness: createOpenCode(),
+      tools: {
+        weather: tool({
+          description: 'Get weather.',
+          inputSchema: z.object({ city: z.string() }),
+          execute: executeWeather,
+        }),
+      },
+      toolApproval: { weather: 'user-approval' },
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+
+    const turn1 = await agent.generate({
+      session,
+      prompt: 'Check Tokyo and Paris.',
+    });
+    const approvals = turn1.content.filter(
+      part => part.type === 'tool-approval-request',
+    );
+    expect(approvals).toHaveLength(2);
+    expect(executeWeather).not.toHaveBeenCalled();
+
+    const turn2 = await agent.generate({
+      session,
+      messages: [
+        {
+          role: 'tool',
+          content: approvals.map(approval => ({
+            type: 'tool-approval-response' as const,
+            approvalId: approval.approvalId,
+            approved: true,
+          })),
+        },
+      ],
+    });
+
+    expect(executeWeather).toHaveBeenCalledTimes(2);
+    expect(turn2.text).toBe('Tokyo and Paris checked.');
+    expect(callCount).toBe(2);
+  });
+
+  test('restores prior turns from checkpoint across multi-turn sessions', async () => {
+    const bodies: string[] = [];
+    let callCount = 0;
+    globalThis.fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = new Request(input, init);
+        bodies.push(await req.clone().text());
+        callCount += 1;
+        return createAnthropicTextSseResponse({
+          id: `msg_multi_${callCount}`,
+          text: callCount === 1 ? 'First reply.' : 'Second reply.',
+        });
+      },
+    );
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const agent = new HarnessAgent({
+      harness: createOpenCode(),
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+
+    const turn1 = await agent.generate({
+      session,
+      prompt: 'Remember ALPHA42.',
+    });
+    expect(turn1.text).toBe('First reply.');
+
+    const turn2 = await agent.generate({
+      session,
+      prompt: 'What did I ask you to remember?',
+    });
+    expect(turn2.text).toBe('Second reply.');
+    expect(callCount).toBe(2);
+    expect(bodies[1]).toContain('Remember ALPHA42.');
+    expect(bodies[1]).toContain('First reply.');
+  });
+
+  test('executes built-in shell tool inside the sandbox', async () => {
+    let callCount = 0;
+    const bodies: string[] = [];
+    globalThis.fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = new Request(input, init);
+        bodies.push(await req.clone().text());
+        callCount += 1;
+        if (callCount === 1) {
+          return createAnthropicToolCallsSseResponse({
+            id: 'msg_shell_1',
+            toolCalls: [
+              {
+                id: 'call_shell_1',
+                name: 'shell',
+                input: { command: 'echo SHELL_OK_99' },
+              },
+            ],
+          });
+        }
+        return createAnthropicTextSseResponse({
+          id: 'msg_shell_2',
+          text: 'Shell output was SHELL_OK_99.',
+        });
+      },
+    );
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const agent = new HarnessAgent({
+      harness: createOpenCode(),
+      sandboxConfig: { workDir: '.' },
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+
+    const result = await agent.generate({
+      session,
+      prompt: 'Echo SHELL_OK_99',
+    });
+
+    expect(result.text).toBe('Shell output was SHELL_OK_99.');
+    expect(callCount).toBe(2);
+    expect(bodies[1]).toContain('SHELL_OK_99');
+  });
+});

@@ -335,6 +335,123 @@ describe('readWorkDirSkills', () => {
     });
   });
 
+  test('deduplicates skills by name across directories with earlier directory winning', async () => {
+    const { sandboxSession } = createVirtualSandbox({
+      workDir: '/workspace/project',
+      files: {
+        '/workspace/project/.agents/skills/shared/SKILL.md': [
+          '---',
+          'name: shared',
+          'description: From .agents/skills.',
+          '---',
+          '',
+          'Agents body.',
+        ].join('\n'),
+        '/workspace/project/.agents/skills/agents-only/SKILL.md': [
+          '---',
+          'name: agents-only',
+          'description: Only in .agents/skills.',
+          '---',
+          '',
+          'Agents only body.',
+        ].join('\n'),
+        '/workspace/project/.agents/skills/fallback/SKILL.md': [
+          '---',
+          'name: fallback',
+          '---',
+          '',
+          'Missing description so invalid.',
+        ].join('\n'),
+        '/workspace/project/.opencode/skills/shared/SKILL.md': [
+          '---',
+          'name: shared',
+          'description: From .opencode/skills.',
+          '---',
+          '',
+          'OpenCode body.',
+        ].join('\n'),
+        '/workspace/project/.opencode/skills/opencode-only/SKILL.md': [
+          '---',
+          'name: opencode-only',
+          'description: Only in .opencode/skills.',
+          '---',
+          '',
+          'OpenCode only body.',
+        ].join('\n'),
+        '/workspace/project/.opencode/skills/fallback/SKILL.md': [
+          '---',
+          'name: fallback',
+          'description: Valid in later directory.',
+          '---',
+          '',
+          'Fallback body.',
+        ].join('\n'),
+      },
+    });
+
+    const agentsFirst = await readWorkDirSkills({
+      sandboxSession,
+      directoryPaths: ['.agents/skills', '.opencode/skills'],
+    });
+    expect(agentsFirst).toEqual({
+      '.agents/skills': [
+        {
+          name: 'agents-only',
+          description: 'Only in .agents/skills.',
+          content: 'Agents only body.',
+        },
+        {
+          name: 'shared',
+          description: 'From .agents/skills.',
+          content: 'Agents body.',
+        },
+      ],
+      '.opencode/skills': [
+        {
+          name: 'fallback',
+          description: 'Valid in later directory.',
+          content: 'Fallback body.',
+        },
+        {
+          name: 'opencode-only',
+          description: 'Only in .opencode/skills.',
+          content: 'OpenCode only body.',
+        },
+      ],
+    });
+
+    const openCodeFirst = await readWorkDirSkills({
+      sandboxSession,
+      directoryPaths: ['.opencode/skills', '.agents/skills'],
+    });
+    expect(openCodeFirst).toEqual({
+      '.opencode/skills': [
+        {
+          name: 'fallback',
+          description: 'Valid in later directory.',
+          content: 'Fallback body.',
+        },
+        {
+          name: 'opencode-only',
+          description: 'Only in .opencode/skills.',
+          content: 'OpenCode only body.',
+        },
+        {
+          name: 'shared',
+          description: 'From .opencode/skills.',
+          content: 'OpenCode body.',
+        },
+      ],
+      '.agents/skills': [
+        {
+          name: 'agents-only',
+          description: 'Only in .agents/skills.',
+          content: 'Agents only body.',
+        },
+      ],
+    });
+  });
+
   test('rejects absolute or escaping directory paths', async () => {
     const { sandboxSession } = createVirtualSandbox({
       workDir: '/workspace/project',

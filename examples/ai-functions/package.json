@@ -44,6 +44,7 @@
     "@ai-sdk/harness-github-copilot": "workspace:*",
     "@ai-sdk/harness-grok-build": "workspace:*",
     "@ai-sdk/harness-opencode": "workspace:*",
+    "@ai-sdk/harness-opencode-v2": "workspace:*",
     "@ai-sdk/harness-pi": "workspace:*",
     "@ai-sdk/harness-pi-v2": "workspace:*",
     "@ai-sdk/workflow-harness": "workspace:*",

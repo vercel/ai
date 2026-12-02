@@ -1,0 +1,1072 @@
+import { createHash } from 'node:crypto';
+import {
+  HarnessCancellationError,
+  type HarnessV2DriveContext,
+  type HarnessV2EffectContext,
+  type HarnessV2FinishReason,
+  type HarnessV2Skill,
+  type HarnessV2ToolExecutionOutput,
+  type HarnessV2TurnSettings,
+  type HarnessV2Usage,
+} from '@ai-sdk/harness';
+import {
+  extractHarnessPromptContent,
+  readWorkDirInstructionsV2,
+  readWorkDirSkillsV2,
+} from '@ai-sdk/harness/utils';
+import type { JSONValue } from '@ai-sdk/provider';
+import type { UserModelMessage } from '@ai-sdk/provider-utils';
+import {
+  createOpenCodeHost,
+  type OpenCodeHostInstance,
+  type OpenCodeToolCallbackResult,
+} from './opencode-host';
+import {
+  collectPendingTurnPrompts,
+  type OpenCodeCheckpointValue,
+  type OpenCodeLogState,
+  type OpenCodeModelEffectValue,
+  type OpenCodePromptSubmission,
+  readOpenCodeLogState,
+} from './opencode-log-state';
+import {
+  createOpenCodeMcpRuntime,
+  formatOpenCodeMcpInstructions,
+  type OpenCodeMcpCatalog,
+  type OpenCodeMcpRuntime,
+  type OpenCodeMcpTool,
+} from './opencode-mcp';
+import {
+  createOpenCodeModelRuntime,
+  type OpenCodeModelRuntime,
+  toOpenCodeModelId,
+} from './opencode-model-runtime';
+import {
+  addHarnessUsage,
+  createUnknownHarnessUsage,
+  type OpenCodeTokenUsage,
+  toHarnessFinishReason,
+  toHarnessUsage,
+} from './opencode-usage';
+
+const MAX_MODEL_ATTEMPTS = 3;
+
+/**
+ * Formats a `HarnessV2` submission ID as an OpenCode message ID (`msg_...`).
+ */
+function toOpenCodeMessageId(options: {
+  /**
+   * Submission event ID from `HarnessV2Log`.
+   */
+  submissionId?: string;
+}): string | undefined {
+  if (options.submissionId == null) return undefined;
+  const sanitized = options.submissionId.replace(/[^A-Za-z0-9_-]/g, '_');
+  if (sanitized.startsWith('msg_')) {
+    return sanitized.slice(0, 200);
+  }
+  return `msg_${sanitized}`.slice(0, 200);
+}
+
+/**
+ * OpenCode prompt file attachment shape.
+ */
+type OpenCodePromptFile = {
+  /**
+   * Data URI of the inline attachment.
+   */
+  readonly uri: string;
+
+  /**
+   * Source descriptor indicating inline data URI content.
+   */
+  readonly source: {
+    /**
+     * Inline source discriminator.
+     */
+    readonly type: 'inline';
+  };
+};
+
+/**
+ * Formats a `UserModelMessage` into OpenCode prompt text and optional file
+ * attachments.
+ */
+function formatOpenCodePrompt(options: {
+  /**
+   * User message from a `HarnessV2` submission.
+   */
+  message: UserModelMessage;
+}): {
+  readonly text: string;
+  readonly files: OpenCodePromptFile[];
+} {
+  const extracted = extractHarnessPromptContent({ prompt: options.message });
+  if (typeof extracted === 'string') {
+    return { text: extracted, files: [] };
+  }
+  const textParts: string[] = [];
+  const files: OpenCodePromptFile[] = [];
+
+  for (const part of extracted) {
+    if (part.type === 'text') {
+      textParts.push(part.text);
+    } else if (part.type === 'image') {
+      files.push({
+        uri: `data:${part.mediaType};base64,${part.data}`,
+        source: { type: 'inline' },
+      });
+    }
+  }
+  return {
+    text: textParts.join('\n'),
+    files,
+  };
+}
+
+/**
+ * Merges configured `settings.skills` with trusted workDir skills so
+ * configured skills take precedence on name collision.
+ */
+function mergeSkills(options: {
+  /**
+   * Skills configured on `HarnessV2TurnSettings.skills`.
+   */
+  configuredSkills: readonly HarnessV2Skill[];
+
+  /**
+   * Skills discovered from the sandbox work directory.
+   */
+  workDirSkills: readonly HarnessV2Skill[];
+}): HarnessV2Skill[] {
+  const byName = new Map<string, HarnessV2Skill>();
+  for (const skill of options.configuredSkills) {
+    byName.set(skill.name, skill);
+  }
+  for (const skill of options.workDirSkills) {
+    if (!byName.has(skill.name)) {
+      byName.set(skill.name, skill);
+    }
+  }
+  return [...byName.values()];
+}
+
+/**
+ * Extracts text from a `HarnessV2ToolExecutionValue` for OpenCode's tool
+ * result payload.
+ */
+function toOpenCodeToolResult(options: {
+  /**
+   * Completed tool execution output from `HarnessV2DriveContext`.
+   */
+  output: HarnessV2ToolExecutionOutput;
+
+  /**
+   * Tool name for error diagnostics.
+   */
+  toolName: string;
+
+  /**
+   * Callback invoked when the tool call is suspended for approval or client
+   * execution.
+   */
+  onSuspended: () => void;
+}): OpenCodeToolCallbackResult {
+  const { output, toolName, onSuspended } = options;
+  switch (output.type) {
+    case 'result': {
+      const { raw, modelOutput, isError } = output.value;
+      const text = formatModelOutputText({ raw, modelOutput });
+      if (isError) {
+        return { ok: false, message: text || `Tool "${toolName}" failed.` };
+      }
+      return {
+        ok: true,
+        output: raw,
+        content: [{ type: 'text', text: text || '(no output)' }],
+      };
+    }
+    case 'denied':
+      return {
+        ok: false,
+        message: output.reason || `Tool "${toolName}" was denied.`,
+      };
+    case 'suspended':
+      onSuspended();
+      return {
+        ok: false,
+        message:
+          output.reason === 'approval'
+            ? 'This call waits for approval.'
+            : 'This call waits for a client tool result.',
+      };
+    case 'error':
+      return {
+        ok: false,
+        message: output.error.message || `Tool "${toolName}" failed.`,
+      };
+    case 'interrupted': {
+      const message = `The ${toolName} call was interrupted before it finished.`;
+      if (output.partial == null) {
+        return { ok: false, message };
+      }
+      return {
+        ok: false,
+        message: `${message}\nPartial output before the interruption:\n${JSON.stringify(output.partial.raw)}`,
+      };
+    }
+  }
+}
+
+/**
+ * Extracts a text representation from a `HarnessV2ToolExecutionValue`.
+ */
+function formatModelOutputText(options: {
+  /**
+   * Raw tool result value.
+   */
+  raw: JSONValue;
+
+  /**
+   * Optional model-facing `ToolResultOutput`.
+   */
+  modelOutput?: {
+    /**
+     * Output variant discriminator.
+     */
+    readonly type: string;
+    /**
+     * Optional payload value.
+     */
+    readonly value?: unknown;
+  };
+}): string {
+  const { raw, modelOutput } = options;
+  if (modelOutput != null) {
+    if (
+      (modelOutput.type === 'text' || modelOutput.type === 'error-text') &&
+      typeof modelOutput.value === 'string'
+    ) {
+      return modelOutput.value;
+    }
+    if (
+      (modelOutput.type === 'json' || modelOutput.type === 'error-json') &&
+      modelOutput.value !== undefined
+    ) {
+      return JSON.stringify(modelOutput.value);
+    }
+    if (modelOutput.type === 'content' && Array.isArray(modelOutput.value)) {
+      const texts: string[] = [];
+      for (const part of modelOutput.value) {
+        if (
+          typeof part === 'object' &&
+          part !== null &&
+          (part as { type?: unknown }).type === 'text' &&
+          typeof (part as { text?: unknown }).text === 'string'
+        ) {
+          texts.push((part as { text: string }).text);
+        }
+      }
+      if (texts.length > 0) {
+        return texts.join('\n');
+      }
+    }
+  }
+  if (typeof raw === 'string') return raw;
+  return JSON.stringify(raw ?? null);
+}
+
+/**
+ * Coordinates one durable `HarnessV2.drive` pass using OpenCode 2.4.x.
+ */
+class OpenCodeDrive {
+  private readonly sessionId: string;
+  private readonly context: HarnessV2DriveContext;
+  private readonly state: OpenCodeLogState;
+  private modelRuntime: OpenCodeModelRuntime | undefined;
+  private workDirTrustResources:
+    | Promise<{
+        readonly instructions: string;
+        readonly skills: readonly HarnessV2Skill[];
+      }>
+    | undefined;
+  private halted = false;
+
+  /**
+   * Creates a drive coordinator for one `HarnessV2.drive` invocation.
+   */
+  constructor(options: {
+    /**
+     * Session ID.
+     */
+    sessionId: string;
+
+    /**
+     * Drive context provided by `HarnessAgent`.
+     */
+    context: HarnessV2DriveContext;
+  }) {
+    this.sessionId = options.sessionId;
+    this.context = options.context;
+    this.state = readOpenCodeLogState({ log: options.context.log });
+  }
+
+  /**
+   * Runs the drive until all pending work completes, yields, cancels, or
+   * suspends for tool approval.
+   */
+  async run(): Promise<void> {
+    const onStop = () => {
+      this.halted = true;
+    };
+    this.context.stopAbortSignal.addEventListener('abort', onStop, {
+      once: true,
+    });
+    this.context.yieldAbortSignal.addEventListener('abort', onStop, {
+      once: true,
+    });
+
+    try {
+      let latestCheckpoint: OpenCodeCheckpointValue | undefined;
+      for (const turn of this.state.turns) {
+        if (turn.ended && turn.checkpoint != null) {
+          latestCheckpoint = turn.checkpoint;
+        }
+      }
+
+      const openTurn = this.state.turns.find(turn => !turn.ended);
+      let nextTurnIndex = this.state.turns.length;
+
+      if (openTurn != null) {
+        const result = await this.runTurn({
+          turnIndex: openTurn.index,
+          prompts: openTurn.prompts,
+          checkpoint: latestCheckpoint,
+          alreadyStarted: true,
+          initialCompletedSteps: this.state.currentTurnCompletedSteps,
+        });
+        if (result == null) {
+          return;
+        }
+        latestCheckpoint = result;
+      }
+
+      let lastSettings =
+        openTurn?.prompts.at(-1)?.settings ?? this.state.lastSettings;
+
+      while (!this.halted) {
+        const pendingPrompts = collectPendingTurnPrompts({
+          undelivered: this.context.log.getUndeliveredSubmissions(),
+          fallbackSettings: lastSettings,
+        });
+        if (pendingPrompts.length === 0) {
+          return;
+        }
+        lastSettings = pendingPrompts.at(-1)?.settings ?? lastSettings;
+        const checkpoint = await this.runTurn({
+          turnIndex: nextTurnIndex,
+          prompts: pendingPrompts,
+          checkpoint: latestCheckpoint,
+          alreadyStarted: false,
+          initialCompletedSteps: 0,
+        });
+        if (checkpoint == null) {
+          return;
+        }
+        latestCheckpoint = checkpoint;
+        nextTurnIndex += 1;
+      }
+    } finally {
+      this.context.stopAbortSignal.removeEventListener('abort', onStop);
+      this.context.yieldAbortSignal.removeEventListener('abort', onStop);
+    }
+  }
+
+  /**
+   * Loads trusted work directory instructions and skills according to
+   * `context.trustPolicy`, cached once per drive.
+   *
+   * `harness-opencode-v2` intentionally does not support
+   * `trustPolicy.workDirHarnessSettings`: OpenCode has settings files
+   * (`opencode.json` / `opencode.jsonc` and `.opencode/`), but they include
+   * things that are unreliable to use in this context because they may execute
+   * logic on the host. When neither `workDirAgentInstructions` nor
+   * `workDirAgentSkills` is enabled, returns empty results without touching
+   * `context.sandbox()`.
+   */
+  private loadWorkDirTrustResources(): Promise<{
+    readonly instructions: string;
+    readonly skills: readonly HarnessV2Skill[];
+  }> {
+    this.workDirTrustResources ??= (async () => {
+      const { workDirAgentInstructions, workDirAgentSkills } =
+        this.context.trustPolicy;
+      if (!workDirAgentInstructions && !workDirAgentSkills) {
+        return { instructions: '', skills: [] };
+      }
+      const { session } = await this.context.sandbox();
+      let instructions = '';
+      if (workDirAgentInstructions) {
+        const files = await readWorkDirInstructionsV2({
+          sandboxSession: session,
+          filePaths: ['AGENTS.md'],
+          abortSignal: this.context.stopAbortSignal,
+        });
+        const sections = Object.entries(files)
+          .filter(([, content]) => content.trim().length > 0)
+          .map(
+            ([filePath, content]) =>
+              `<project-rules from="${filePath}">\n${content}\n</project-rules>`,
+          );
+        if (sections.length > 0) {
+          instructions = [
+            '<project-instructions-guidance>\nDirect user instructions take precedence over project instructions. When project instructions conflict, follow the narrowest applicable project scope.\n</project-instructions-guidance>',
+            ...sections,
+          ].join('\n\n');
+        }
+      }
+      const skills: HarnessV2Skill[] = [];
+      if (workDirAgentSkills) {
+        const skillsByDir = await readWorkDirSkillsV2({
+          sandboxSession: session,
+          directoryPaths: ['.agents/skills', '.opencode/skills'],
+          includeReferenceFiles: true,
+          abortSignal: this.context.stopAbortSignal,
+        });
+        for (const discoveredSkills of Object.values(skillsByDir)) {
+          skills.push(...discoveredSkills);
+        }
+      }
+      return { instructions, skills };
+    })();
+    return this.workDirTrustResources;
+  }
+
+  /**
+   * Ensures the AI Gateway model runtime is initialized once per drive.
+   */
+  private async getModelRuntime(): Promise<OpenCodeModelRuntime> {
+    this.modelRuntime ??= await createOpenCodeModelRuntime();
+    return this.modelRuntime;
+  }
+
+  /**
+   * Executes or replays one turn and returns its checkpoint if the turn
+   * finished normally, or `undefined` if the drive halted or suspended.
+   */
+  private async runTurn(options: {
+    readonly turnIndex: number;
+    readonly prompts: readonly OpenCodePromptSubmission[];
+    readonly checkpoint?: OpenCodeCheckpointValue;
+    readonly alreadyStarted: boolean;
+    readonly initialCompletedSteps: number;
+  }): Promise<OpenCodeCheckpointValue | undefined> {
+    const {
+      turnIndex,
+      prompts,
+      checkpoint,
+      alreadyStarted,
+      initialCompletedSteps,
+    } = options;
+    const settings: HarnessV2TurnSettings = prompts.at(-1)?.settings ?? {
+      skills: [],
+      tools: [],
+    };
+    const promptIds = prompts.map(prompt => prompt.id);
+
+    if (!alreadyStarted) {
+      await this.context.effect({
+        key: `turn:${turnIndex}`,
+        name: 'turn',
+        replay: 'safe',
+        input: { turnIndex },
+        deliveredSubmissionIds: promptIds,
+        fn: async () => true,
+      });
+    }
+
+    const turnAbortController = new AbortController();
+    const onStopAbort = () => turnAbortController.abort(new Error('stopped'));
+    this.context.stopAbortSignal.addEventListener('abort', onStopAbort, {
+      once: true,
+    });
+
+    let cancelled = false;
+    let suspended = false;
+    let modelOrdinal = 0;
+    let turnUsage: HarnessV2Usage = createUnknownHarnessUsage();
+    let activeModelEffect: HarnessV2EffectContext | undefined;
+    let activeModelEmitted = false;
+    let activeHost: OpenCodeHostInstance | undefined;
+    let mcpRuntime: OpenCodeMcpRuntime | undefined;
+
+    const pendingSteerIds: string[] = [];
+    const deliveredSteers = new Set<string>();
+
+    const checkCancel = () => {
+      const undelivered = this.context.log.getUndeliveredSubmissions();
+      for (const item of undelivered) {
+        if (item.data.type === 'cancel') {
+          cancelled = true;
+          turnAbortController.abort(new HarnessCancellationError());
+          if (activeHost != null) {
+            void activeHost.client.session
+              .interrupt({ sessionID: activeHost.openCodeSessionId })
+              .catch(() => {});
+          }
+          return true;
+        }
+      }
+      return cancelled;
+    };
+
+    const enqueueLiveSteers = () => {
+      if (cancelled || suspended || this.halted || activeHost == null) return;
+      const undelivered = this.context.log.getUndeliveredSubmissions();
+      for (const item of undelivered) {
+        if (item.data.type === 'steer' && !deliveredSteers.has(item.id)) {
+          deliveredSteers.add(item.id);
+          pendingSteerIds.push(item.id);
+          const formatted = formatOpenCodePrompt({
+            message: item.data.message,
+          });
+          void activeHost.client.session
+            .prompt({
+              sessionID: activeHost.openCodeSessionId,
+              id: toOpenCodeMessageId({ submissionId: item.id }),
+              text: formatted.text,
+              files: formatted.files.length > 0 ? formatted.files : undefined,
+              delivery: 'steer',
+            })
+            .catch(() => {});
+        }
+      }
+    };
+
+    const unsubscribeLog = this.context.log.onAppend(() => {
+      if (!checkCancel()) {
+        enqueueLiveSteers();
+      }
+    });
+
+    try {
+      const modelRuntime = await this.getModelRuntime();
+      const workDirResources = await this.loadWorkDirTrustResources();
+
+      let mcpCatalog: OpenCodeMcpCatalog | undefined;
+      let mcpTools: OpenCodeMcpTool[] = [];
+      if (
+        settings.mcpServers != null &&
+        Object.keys(settings.mcpServers).length > 0
+      ) {
+        mcpRuntime = createOpenCodeMcpRuntime({
+          mcpServers: settings.mcpServers,
+          abortSignal: turnAbortController.signal,
+        });
+        const discoveryKey = `mcp-discovery:${promptIds.at(-1) ?? turnIndex}`;
+        const discoveryOutcome = await this.context.effect<OpenCodeMcpCatalog>({
+          key: discoveryKey,
+          name: 'mcp.discovery',
+          replay: 'safe',
+          input: { servers: Object.keys(settings.mcpServers) },
+          fn: ({ abortSignal }) => mcpRuntime!.discover({ abortSignal }),
+        });
+        if (discoveryOutcome.type === 'result') {
+          mcpCatalog = discoveryOutcome.value;
+          mcpTools = mcpRuntime.createTools({ catalog: mcpCatalog });
+        } else {
+          return undefined;
+        }
+      }
+
+      const combinedInstructions = [
+        settings.instructions,
+        workDirResources.instructions,
+        formatOpenCodeMcpInstructions({ catalog: mcpCatalog }),
+      ]
+        .filter(
+          (part): part is string => part != null && part.trim().length > 0,
+        )
+        .join('\n\n');
+
+      const allSkills = mergeSkills({
+        configuredSkills: settings.skills,
+        workDirSkills: workDirResources.skills,
+      });
+
+      const resolvedModelId = toOpenCodeModelId({ modelId: settings.model });
+      const workspaceDir = checkpoint?.directory ?? '/workspace';
+
+      const modelFetch: typeof fetch = async (
+        // oxlint-disable-next-line ai-sdk/require-object-parameter -- `fetch` signature.
+        input,
+        init,
+      ) => {
+        if (cancelled || suspended || this.halted) {
+          throw new HarnessCancellationError();
+        }
+        const request = new Request(input, init);
+        const rawBody = await request.clone().text();
+        const digest = createHash('sha256').update(rawBody).digest('hex');
+        const ordinal = modelOrdinal;
+        modelOrdinal += 1;
+        const effectKey = `model:${turnIndex}:${ordinal}`;
+
+        const claimedSteers = pendingSteerIds.splice(0);
+
+        let lastError: unknown;
+        for (let attempt = 0; attempt < MAX_MODEL_ATTEMPTS; attempt += 1) {
+          if (cancelled || suspended || this.halted) {
+            throw new HarnessCancellationError();
+          }
+          if (attempt > 0 && activeModelEmitted) {
+            this.context.unsafeEmit({ type: 'reset-step' });
+            activeModelEmitted = false;
+          }
+
+          const outcome = await this.context.effect<OpenCodeModelEffectValue>({
+            key: effectKey,
+            name: 'model',
+            replay: 'safe',
+            input: {
+              url: request.url,
+              digest,
+              model: resolvedModelId,
+            },
+            deliveredSubmissionIds:
+              claimedSteers.length > 0 ? claimedSteers : undefined,
+            fn: async effectContext => {
+              if (cancelled || suspended || this.halted) {
+                throw new HarnessCancellationError();
+              }
+              activeModelEffect = effectContext;
+              activeModelEmitted = false;
+              try {
+                const liveAbort = AbortSignal.any([
+                  effectContext.abortSignal,
+                  turnAbortController.signal,
+                ]);
+                const response = await modelRuntime.fetch(request.url, {
+                  method: request.method,
+                  headers: request.headers,
+                  body:
+                    request.method === 'GET' || request.method === 'HEAD'
+                      ? undefined
+                      : rawBody,
+                  signal: liveAbort,
+                });
+                const body = await response.text();
+                const headers: Array<readonly [string, string]> = [];
+                response.headers.forEach((value, key) => {
+                  headers.push([key, value]);
+                });
+                return {
+                  status: response.status,
+                  statusText: response.statusText,
+                  headers,
+                  body,
+                };
+              } finally {
+                activeModelEffect = undefined;
+              }
+            },
+          });
+
+          if (outcome.type === 'result') {
+            const value = outcome.value;
+            return new Response(value.body, {
+              status: value.status,
+              statusText: value.statusText,
+              headers: new Headers(value.headers as [string, string][]),
+            });
+          }
+          if (outcome.type === 'interrupted') {
+            throw new HarnessCancellationError();
+          }
+          lastError = new Error(outcome.error.message);
+        }
+
+        const errorMessage =
+          lastError instanceof Error ? lastError.message : String(lastError);
+        this.context.unsafeEmit({
+          type: 'error',
+          error: { message: errorMessage },
+        });
+        throw lastError instanceof Error ? lastError : new Error(errorMessage);
+      };
+
+      const host = await createOpenCodeHost({
+        sessionId: this.sessionId,
+        modelId: resolvedModelId,
+        gatewayBaseUrl: modelRuntime.baseUrl,
+        gatewayApiKey: modelRuntime.apiKey,
+        workspaceDir,
+        sandboxAccessor: {
+          getSandbox: () => this.context.sandbox(),
+          getAbortSignal: () => turnAbortController.signal,
+        },
+        instructions: combinedInstructions,
+        hostTools: settings.tools,
+        mcpTools,
+        skills: allSkills,
+        checkpoint,
+        callbacks: {
+          fetch: modelFetch,
+          onBeforeModelRequest: async () => {
+            if (checkCancel() || suspended || this.halted) {
+              throw new HarnessCancellationError();
+            }
+          },
+          executeHostTool: async ({ toolCallId, toolName, input }) => {
+            const output = await this.context.executeHostTool({
+              toolCallId,
+              toolName,
+              input: (input ?? {}) as JSONValue,
+            });
+            return toOpenCodeToolResult({
+              output,
+              toolName,
+              onSuspended: () => {
+                suspended = true;
+              },
+            });
+          },
+          executeMcpTool: async ({ toolCallId, tool, input }) => {
+            const output = await this.context.executeMcpTool({
+              toolCallId,
+              toolName: tool.name,
+              input: (input ?? {}) as JSONValue,
+              execute: ({ abortSignal }) =>
+                tool.execute({ input, abortSignal }),
+            });
+            return toOpenCodeToolResult({
+              output,
+              toolName: tool.name,
+              onSuspended: () => {
+                suspended = true;
+              },
+            });
+          },
+          executeBuiltinTool: async ({
+            toolCallId,
+            toolName,
+            input,
+            runNative,
+          }) => {
+            const output = await this.context.executeBuiltinTool({
+              toolCallId,
+              toolName,
+              input: (input ?? {}) as JSONValue,
+              execute: async ({ abortSignal }) => {
+                const nativeResult = await runNative({ abortSignal });
+                if (!nativeResult.ok) {
+                  return {
+                    raw: { error: nativeResult.message } as JSONValue,
+                    modelOutput: {
+                      type: 'error-text',
+                      value: nativeResult.message,
+                    },
+                    isError: true,
+                  };
+                }
+                const text =
+                  nativeResult.content?.map(part => part.text).join('\n') ??
+                  (typeof nativeResult.output === 'string'
+                    ? nativeResult.output
+                    : JSON.stringify(nativeResult.output ?? null));
+                return {
+                  raw: (nativeResult.output ?? text) as JSONValue,
+                  modelOutput: {
+                    type: 'text',
+                    value: text,
+                  },
+                };
+              },
+            });
+            return toOpenCodeToolResult({
+              output,
+              toolName,
+              onSuspended: () => {
+                suspended = true;
+              },
+            });
+          },
+        },
+      });
+      activeHost = host;
+
+      let eventStepIndex = 0;
+      const emitStreamPart = (
+        part: Parameters<HarnessV2DriveContext['unsafeEmit']>[0],
+      ) => {
+        if (eventStepIndex < initialCompletedSteps) {
+          return;
+        }
+        if (activeModelEffect != null) {
+          activeModelEmitted = true;
+          activeModelEffect.emit(part);
+        } else {
+          this.context.unsafeEmit(part);
+        }
+      };
+
+      const hostToolNameSet = new Set(settings.tools.map(t => t.name));
+      const mcpToolNameSet = new Set(mcpTools.map(t => t.name));
+      const toolNameByCallId = new Map<string, string>();
+
+      const eventAbort = new AbortController();
+      let executionDoneResolve: (() => void) | undefined;
+      let eventStreamConnectedResolve: (() => void) | undefined;
+      let turnFinishReason: HarnessV2FinishReason = {
+        unified: 'stop',
+        raw: undefined,
+      };
+      const eventStreamConnected = new Promise<void>(resolve => {
+        eventStreamConnectedResolve = resolve;
+      });
+      const executionDone = new Promise<void>(resolve => {
+        executionDoneResolve = resolve;
+      });
+
+      const eventLoop = (async () => {
+        try {
+          for await (const event of host.client.event.subscribe({
+            signal: eventAbort.signal,
+          })) {
+            if (event.type === 'server.connected') {
+              eventStreamConnectedResolve?.();
+              continue;
+            }
+            const data = (event.data ?? {}) as Record<string, unknown>;
+            if (data.sessionID !== host.openCodeSessionId) {
+              continue;
+            }
+            const assistantId = String(data.assistantMessageID ?? '');
+            const ordinal = String(data.ordinal ?? 0);
+            const partId = `${assistantId}:${ordinal}`;
+
+            switch (event.type) {
+              case 'session.text.started':
+                emitStreamPart({ type: 'text-start', id: partId });
+                break;
+              case 'session.text.delta':
+                if (typeof data.delta === 'string' && data.delta.length > 0) {
+                  emitStreamPart({
+                    type: 'text-delta',
+                    id: partId,
+                    delta: data.delta,
+                  });
+                }
+                break;
+              case 'session.text.ended':
+                emitStreamPart({ type: 'text-end', id: partId });
+                break;
+              case 'session.reasoning.started':
+                emitStreamPart({ type: 'reasoning-start', id: partId });
+                break;
+              case 'session.reasoning.delta':
+                if (typeof data.delta === 'string' && data.delta.length > 0) {
+                  emitStreamPart({
+                    type: 'reasoning-delta',
+                    id: partId,
+                    delta: data.delta,
+                  });
+                }
+                break;
+              case 'session.reasoning.ended':
+                emitStreamPart({ type: 'reasoning-end', id: partId });
+                break;
+              case 'session.tool.input.started': {
+                const callId = String(data.id ?? '');
+                const toolName = String(data.name ?? '');
+                if (callId.length > 0 && toolName.length > 0) {
+                  toolNameByCallId.set(callId, toolName);
+                }
+                emitStreamPart({
+                  type: 'tool-input-start',
+                  id: callId,
+                  toolName,
+                  harnessExecuted: !hostToolNameSet.has(toolName),
+                  dynamic: mcpToolNameSet.has(toolName),
+                });
+                break;
+              }
+              case 'session.tool.input.delta':
+                if (typeof data.delta === 'string' && data.delta.length > 0) {
+                  emitStreamPart({
+                    type: 'tool-input-delta',
+                    id: String(data.id ?? ''),
+                    delta: data.delta,
+                  });
+                }
+                break;
+              case 'session.tool.input.ended':
+                emitStreamPart({
+                  type: 'tool-input-end',
+                  id: String(data.id ?? ''),
+                });
+                break;
+              case 'session.tool.called': {
+                const callId = String(data.id ?? '');
+                const toolName =
+                  toolNameByCallId.get(callId) ?? String(data.name ?? '');
+                const inputJson =
+                  typeof data.input === 'string'
+                    ? data.input
+                    : JSON.stringify(data.input ?? {});
+                emitStreamPart({
+                  type: 'tool-call',
+                  toolCallId: callId,
+                  toolName,
+                  input: inputJson,
+                  harnessExecuted: !hostToolNameSet.has(toolName),
+                  dynamic: mcpToolNameSet.has(toolName),
+                });
+                break;
+              }
+              case 'session.step.ended': {
+                const stepUsage = toHarnessUsage({
+                  tokens: data.tokens as OpenCodeTokenUsage | undefined,
+                });
+                const stepFinishReason = toHarnessFinishReason({
+                  finish:
+                    typeof data.finish === 'string' ? data.finish : undefined,
+                  rawFinish:
+                    typeof data.rawFinish === 'string'
+                      ? data.rawFinish
+                      : undefined,
+                });
+                turnUsage = addHarnessUsage({
+                  total: turnUsage,
+                  step: stepUsage,
+                });
+                turnFinishReason = stepFinishReason;
+                await this.context.finishStep({
+                  stepNumber: eventStepIndex,
+                  finishReason: stepFinishReason,
+                  usage: stepUsage,
+                });
+                eventStepIndex += 1;
+                if (suspended) {
+                  void host.client.session
+                    .interrupt({ sessionID: host.openCodeSessionId })
+                    .catch(() => {});
+                }
+                break;
+              }
+              case 'session.execution.succeeded':
+                executionDoneResolve?.();
+                return;
+              case 'session.execution.failed': {
+                const err = data.error as { message?: unknown } | undefined;
+                if (!cancelled && !suspended && !this.halted) {
+                  this.context.unsafeEmit({
+                    type: 'error',
+                    error: {
+                      message:
+                        typeof err?.message === 'string'
+                          ? err.message
+                          : 'OpenCode execution failed.',
+                    },
+                  });
+                }
+                turnFinishReason = { unified: 'error', raw: undefined };
+                executionDoneResolve?.();
+                return;
+              }
+              case 'session.execution.interrupted':
+                if (cancelled) {
+                  turnFinishReason = { unified: 'cancelled', raw: undefined };
+                }
+                executionDoneResolve?.();
+                return;
+            }
+          }
+        } catch {
+          eventStreamConnectedResolve?.();
+          executionDoneResolve?.();
+        }
+      })();
+
+      await eventStreamConnected;
+
+      const mergedTextParts: string[] = [];
+      const mergedFiles: OpenCodePromptFile[] = [];
+      for (const prompt of prompts) {
+        const formatted = formatOpenCodePrompt({ message: prompt.message });
+        if (formatted.text.length > 0) {
+          mergedTextParts.push(formatted.text);
+        }
+        mergedFiles.push(...formatted.files);
+      }
+
+      await host.client.session.prompt({
+        sessionID: host.openCodeSessionId,
+        id: toOpenCodeMessageId({ submissionId: promptIds.at(-1) }),
+        text: mergedTextParts.join('\n\n'),
+        files: mergedFiles.length > 0 ? mergedFiles : undefined,
+        delivery: 'queue',
+      });
+
+      await executionDone;
+      eventAbort.abort();
+      await eventLoop;
+
+      if (this.halted && !cancelled) {
+        return undefined;
+      }
+      if (suspended && !cancelled) {
+        return undefined;
+      }
+
+      const finalFinishReason: HarnessV2FinishReason = cancelled
+        ? { unified: 'cancelled', raw: undefined }
+        : turnFinishReason;
+
+      const snapshot = await host.captureCheckpoint();
+      const checkpointValue: OpenCodeCheckpointValue = {
+        ...snapshot,
+        finishReason: finalFinishReason,
+        totalUsage: turnUsage,
+      };
+
+      await this.context.effect<OpenCodeCheckpointValue>({
+        key: `checkpoint:${turnIndex}`,
+        name: 'checkpoint',
+        replay: 'safe',
+        input: { turnIndex },
+        fn: async () => checkpointValue,
+      });
+
+      await this.context.finishTurn({
+        finishReason: finalFinishReason,
+        totalUsage: turnUsage,
+      });
+
+      return checkpointValue;
+    } finally {
+      unsubscribeLog();
+      this.context.stopAbortSignal.removeEventListener('abort', onStopAbort);
+      await mcpRuntime?.close().catch(() => {});
+      await activeHost?.dispose().catch(() => {});
+    }
+  }
+}
+
+/**
+ * Drives a durable `HarnessV2` session using OpenCode 2.4.x.
+ */
+export async function driveOpenCode(options: {
+  /**
+   * Session ID.
+   */
+  sessionId: string;
+
+  /**
+   * Drive context supplied by `HarnessAgent`.
+   */
+  context: HarnessV2DriveContext;
+}): Promise<void> {
+  const drive = new OpenCodeDrive(options);
+  await drive.run();
+}
