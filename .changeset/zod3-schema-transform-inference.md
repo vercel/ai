@@ -2,4 +2,4 @@
 '@ai-sdk/provider-utils': patch
 ---
 
-fix(provider-utils): infer the output type of Zod 3 schemas with transforms in `zodSchema` on TypeScript 7
+fix(provider-utils): infer the output type in `zodSchema` for Zod 3 schemas whose input and output types differ (e.g. `.transform()`, `.default()`, `z.preprocess()`)
