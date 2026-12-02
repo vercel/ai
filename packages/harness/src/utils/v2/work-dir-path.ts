@@ -1,19 +1,55 @@
 import { posix } from 'node:path';
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 
-const CANONICAL_FRAME = '__AI_SDK_CANONICAL_PATH_END__';
+/**
+ * Shared POSIX shell prelude providing:
+ * - `resolve_canon <path>`: resolves an existing path (following symlinks) to
+ *   its canonical absolute path using `realpath` or `readlink -f`.
+ * - `is_confined <canonical_path>`: returns 0 iff `<canonical_path>` equals or
+ *   is nested inside `$CANONICAL_ROOT`.
+ * - `encode_b64_str <string>` / `encode_b64_file <path>`: single-line base64.
+ */
+export const WORK_DIR_SHELL_PRELUDE = `
+resolve_canon() {
+  [ -e "$1" ] || return 1
+  if command -v realpath >/dev/null 2>&1; then
+    canon=$(realpath "$1" 2>/dev/null) || return 1
+  else
+    canon=$(readlink -f "$1" 2>/dev/null) || return 1
+  fi
+  case "$canon" in
+    /*) ;;
+    *) return 1 ;;
+  esac
+  if [ "$canon" != "/" ]; then
+    canon=\${canon%/}
+  fi
+  printf '%s' "$canon"
+}
 
-const RESOLVE_CANONICAL_PATH_SCRIPT = `
-target=$1
-if [ ! -e "$target" ]; then
-  exit 2
-fi
-if command -v realpath >/dev/null 2>&1; then
-  resolved=$(realpath "$target" 2>/dev/null) || exit 1
+is_confined() {
+  if [ "$1" = "$CANONICAL_ROOT" ]; then
+    return 0
+  fi
+  case "$1" in
+    "$CANONICAL_PREFIX"*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+encode_b64_str() {
+  printf '%s' "$1" | base64 | tr -d '\\r\\n'
+}
+
+encode_b64_file() {
+  base64 < "$1" | tr -d '\\r\\n'
+}
+
+CANONICAL_ROOT=$(resolve_canon .) || exit 0
+if [ "$CANONICAL_ROOT" = "/" ]; then
+  CANONICAL_PREFIX="/"
 else
-  resolved=$(readlink -f "$target" 2>/dev/null) || exit 1
+  CANONICAL_PREFIX="$CANONICAL_ROOT/"
 fi
-printf '%s%s' "$resolved" '${CANONICAL_FRAME}'
 `;
 
 /**
@@ -56,144 +92,36 @@ export function normalizeRelativeWorkDirPath(options: {
 }
 
 /**
- * Resolves a path inside the sandbox to its canonical absolute POSIX path,
- * following all symlinks, or returns `null` if the target does not exist or
- * cannot be resolved.
- */
-async function resolveCanonicalSandboxPath(options: {
-  /**
-   * Sandbox session whose default working directory is `workDir`.
-   */
-  sandboxSession: SandboxSession;
-
-  /**
-   * Relative or absolute path inside the sandbox.
-   */
-  targetPath: string;
-
-  /**
-   * Optional abort signal.
-   */
-  abortSignal?: AbortSignal;
-}): Promise<string | null> {
-  const { sandboxSession, targetPath, abortSignal } = options;
-  const result = await sandboxSession.run({
-    command: `sh -c ${shellQuote({ value: RESOLVE_CANONICAL_PATH_SCRIPT })} -- ${shellQuote({ value: targetPath })}`,
-    abortSignal,
-  });
-  if (result.exitCode !== 0) {
-    return null;
-  }
-  if (!result.stdout.endsWith(CANONICAL_FRAME)) {
-    return null;
-  }
-  const canonical = result.stdout
-    .slice(0, -CANONICAL_FRAME.length)
-    .replace(/\r?\n$/, '');
-  if (!posix.isAbsolute(canonical)) {
-    return null;
-  }
-  return canonical === '/' ? '/' : canonical.replace(/\/+$/, '');
-}
-
-/**
- * Resolves the canonical absolute path of the sandbox session's `workDir`.
- */
-export async function resolveCanonicalWorkDir(options: {
-  /**
-   * Sandbox session whose default working directory is `workDir`.
-   */
-  sandboxSession: SandboxSession;
-
-  /**
-   * Optional abort signal.
-   */
-  abortSignal?: AbortSignal;
-}): Promise<string | null> {
-  return resolveCanonicalSandboxPath({
-    sandboxSession: options.sandboxSession,
-    targetPath: '.',
-    abortSignal: options.abortSignal,
-  });
-}
-
-/**
- * Resolves a `workDir`-relative path inside the sandbox (following symlinks)
- * and returns its canonical absolute path only if it exists and stays within
- * `canonicalWorkDir`. Returns `null` otherwise.
- */
-export async function resolveConfinedWorkDirPath(options: {
-  /**
-   * Sandbox session whose default working directory is `workDir`.
-   */
-  sandboxSession: SandboxSession;
-
-  /**
-   * Canonical absolute path of `workDir`.
-   */
-  canonicalWorkDir: string;
-
-  /**
-   * Normalized relative path within `workDir`.
-   */
-  relativePath: string;
-
-  /**
-   * Optional abort signal.
-   */
-  abortSignal?: AbortSignal;
-}): Promise<string | null> {
-  const { sandboxSession, canonicalWorkDir, relativePath, abortSignal } =
-    options;
-  const resolved = await resolveCanonicalSandboxPath({
-    sandboxSession,
-    targetPath: relativePath,
-    abortSignal,
-  });
-  if (resolved == null) {
-    return null;
-  }
-  if (
-    !isWithinCanonicalRoot({
-      canonicalRoot: canonicalWorkDir,
-      canonicalPath: resolved,
-    })
-  ) {
-    return null;
-  }
-  return resolved;
-}
-
-/**
- * Returns whether `canonicalPath` equals or is nested inside `canonicalRoot`.
- */
-function isWithinCanonicalRoot(options: {
-  /**
-   * Canonical absolute root directory.
-   */
-  canonicalRoot: string;
-
-  /**
-   * Canonical absolute candidate path.
-   */
-  canonicalPath: string;
-}): boolean {
-  const { canonicalRoot, canonicalPath } = options;
-  if (canonicalPath === canonicalRoot) {
-    return true;
-  }
-  const prefix = canonicalRoot === '/' ? '/' : `${canonicalRoot}/`;
-  return canonicalPath.startsWith(prefix);
-}
-
-/**
  * Quotes a string for safe single-quoted POSIX shell interpolation.
  */
-function shellQuote(options: {
+export function shellQuote(options: {
   /**
    * String value to quote.
    */
   value: string;
 }): string {
   return `'${options.value.replace(/'/g, "'\\''")}'`;
+}
+
+const utf8Decoder = new TextDecoder('utf-8');
+
+/**
+ * Decodes a base64-encoded UTF-8 string without relying on Node-only `Buffer`,
+ * so the helper works in both Node.js and Edge runtimes.
+ */
+export function decodeBase64Utf8(options: {
+  /**
+   * Base64-encoded string.
+   */
+  value: string;
+}): string {
+  if (options.value.length === 0) {
+    return '';
+  }
+  const binary = atob(options.value);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return utf8Decoder.decode(bytes);
 }

@@ -1132,73 +1132,88 @@ export class PiDrive {
   }
 
   /**
+   * Cached per-drive work-directory trust resources (`AGENTS.md` and
+   * `.agents/skills/`), resolved at most once per drive.
+   */
+  private workDirTrustResources?: Promise<{
+    projectContextFiles: Array<{
+      readonly path: string;
+      readonly content: string;
+    }>;
+    skills: Skill[];
+  }>;
+
+  /**
    * Discovers trusted project-level instructions (`AGENTS.md`) and skills
    * (`.agents/skills/`) from the session's `workDir` according to
-   * `context.trustPolicy`.
+   * `context.trustPolicy`, cached once per drive.
    *
    * `harness-pi-v2` has no file-based harness settings and therefore ignores
    * `trustPolicy.workDirHarnessSettings`. When neither
    * `workDirAgentInstructions` nor `workDirAgentSkills` is enabled, returns
    * empty results without touching `context.sandbox()`.
    */
-  private async loadWorkDirTrustResources(): Promise<{
+  private loadWorkDirTrustResources(): Promise<{
     projectContextFiles: Array<{
       readonly path: string;
       readonly content: string;
     }>;
     skills: Skill[];
   }> {
-    const { workDirAgentInstructions, workDirAgentSkills } =
-      this.context.trustPolicy;
-    if (!workDirAgentInstructions && !workDirAgentSkills) {
-      return { projectContextFiles: [], skills: [] };
-    }
-    const { session, workDir } = await this.context.sandbox();
-    const projectContextFiles: Array<{
-      readonly path: string;
-      readonly content: string;
-    }> = [];
-    if (workDirAgentInstructions) {
-      const files = await readWorkDirInstructionsV2({
-        sandboxSession: session,
-        filePaths: ['AGENTS.md'],
-        abortSignal: this.context.stopAbortSignal,
-      });
-      for (const [filePath, content] of Object.entries(files)) {
-        if (content.trim().length > 0) {
-          projectContextFiles.push({ path: filePath, content });
+    this.workDirTrustResources ??= (async () => {
+      const { workDirAgentInstructions, workDirAgentSkills } =
+        this.context.trustPolicy;
+      if (!workDirAgentInstructions && !workDirAgentSkills) {
+        return { projectContextFiles: [], skills: [] };
+      }
+      const { session, workDir } = await this.context.sandbox();
+      const projectContextFiles: Array<{
+        readonly path: string;
+        readonly content: string;
+      }> = [];
+      if (workDirAgentInstructions) {
+        const files = await readWorkDirInstructionsV2({
+          sandboxSession: session,
+          filePaths: ['AGENTS.md'],
+          abortSignal: this.context.stopAbortSignal,
+        });
+        for (const [filePath, content] of Object.entries(files)) {
+          if (content.trim().length > 0) {
+            projectContextFiles.push({ path: filePath, content });
+          }
         }
       }
-    }
-    const skills: Skill[] = [];
-    if (workDirAgentSkills) {
-      const skillsByDir = await readWorkDirSkillsV2({
-        sandboxSession: session,
-        directoryPaths: ['.agents/skills'],
-        abortSignal: this.context.stopAbortSignal,
-      });
-      for (const [directoryPath, discoveredSkills] of Object.entries(
-        skillsByDir,
-      )) {
-        for (const skill of discoveredSkills) {
-          const baseDir = posix.join(workDir, directoryPath, skill.name);
-          const filePath = posix.join(baseDir, 'SKILL.md');
-          skills.push({
-            name: skill.name,
-            description: skill.description,
-            filePath,
-            baseDir,
-            sourceInfo: createSyntheticSourceInfo(filePath, {
-              source: 'local',
-              scope: 'project',
+      const skills: Skill[] = [];
+      if (workDirAgentSkills) {
+        const skillsByDir = await readWorkDirSkillsV2({
+          sandboxSession: session,
+          directoryPaths: ['.agents/skills'],
+          abortSignal: this.context.stopAbortSignal,
+        });
+        for (const [directoryPath, discoveredSkills] of Object.entries(
+          skillsByDir,
+        )) {
+          for (const skill of discoveredSkills) {
+            const baseDir = posix.join(workDir, directoryPath, skill.name);
+            const filePath = posix.join(baseDir, 'SKILL.md');
+            skills.push({
+              name: skill.name,
+              description: skill.description,
+              filePath,
               baseDir,
-            }),
-            disableModelInvocation: false,
-          });
+              sourceInfo: createSyntheticSourceInfo(filePath, {
+                source: 'local',
+                scope: 'project',
+                baseDir,
+              }),
+              disableModelInvocation: false,
+            });
+          }
         }
       }
-    }
-    return { projectContextFiles, skills };
+      return { projectContextFiles, skills };
+    })();
+    return this.workDirTrustResources;
   }
 
   /**

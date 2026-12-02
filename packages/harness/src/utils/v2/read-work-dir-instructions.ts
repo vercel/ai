@@ -1,12 +1,32 @@
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import {
+  decodeBase64Utf8,
   normalizeRelativeWorkDirPath,
-  resolveCanonicalWorkDir,
-  resolveConfinedWorkDirPath,
+  shellQuote,
+  WORK_DIR_SHELL_PRELUDE,
 } from './work-dir-path';
 
+/*
+ * Batched shell script used to resolve symlinks, enforce `workDir` confinement,
+ * and read all requested instruction files in a single sandbox round-trip.
+ * This exists because `Experimental_SandboxSession` does not yet support
+ * batch-reading files (nor symlink-target inspection) natively.
+ *
+ * TODO: Migrate to native batch file reading once `Experimental_SandboxSession`
+ * supports it.
+ */
+const READ_INSTRUCTIONS_SCRIPT = `${WORK_DIR_SHELL_PRELUDE}
+for rel in "$@"; do
+  [ -f "$rel" ] || continue
+  canon=$(resolve_canon "$rel") || continue
+  is_confined "$canon" || continue
+  printf '%s\\t%s\\n' "$(encode_b64_str "$rel")" "$(encode_b64_file "$canon")"
+done
+`;
+
 /**
- * Reads instruction files from the sandbox session's `workDir`.
+ * Reads instruction files from the sandbox session's `workDir` in a single
+ * batched sandbox command.
  *
  * Every entry in `filePaths` must be a relative POSIX path inside `workDir`.
  * Symlinks are followed and any file whose canonical target resolves outside
@@ -41,40 +61,25 @@ export async function readWorkDirInstructions(options: {
   }
 
   abortSignal?.throwIfAborted();
-  const canonicalWorkDir = await resolveCanonicalWorkDir({
-    sandboxSession,
+  const args = normalizedPaths
+    .map(filePath => shellQuote({ value: filePath }))
+    .join(' ');
+  const result = await sandboxSession.run({
+    command: `sh -c ${shellQuote({ value: READ_INSTRUCTIONS_SCRIPT })} -- ${args}`,
     abortSignal,
   });
-  if (canonicalWorkDir == null) {
+  if (result.exitCode !== 0 || result.stdout.length === 0) {
     return {};
   }
 
   const instructions: Record<string, string> = {};
-  for (const relativePath of normalizedPaths) {
-    abortSignal?.throwIfAborted();
-    const canonicalPath = await resolveConfinedWorkDirPath({
-      sandboxSession,
-      canonicalWorkDir,
-      relativePath,
-      abortSignal,
-    });
-    if (canonicalPath == null) {
-      continue;
-    }
-    const stat = await sandboxSession.stat({
-      path: canonicalPath,
-      abortSignal,
-    });
-    if (stat?.type !== 'file') {
-      continue;
-    }
-    const content = await sandboxSession.readTextFile({
-      path: canonicalPath,
-      abortSignal,
-    });
-    if (content != null) {
-      instructions[relativePath] = content;
-    }
+  for (const line of result.stdout.split('\n')) {
+    if (line.length === 0) continue;
+    const tabIndex = line.indexOf('\t');
+    if (tabIndex === -1) continue;
+    const relativePath = decodeBase64Utf8({ value: line.slice(0, tabIndex) });
+    const content = decodeBase64Utf8({ value: line.slice(tabIndex + 1) });
+    instructions[relativePath] = content;
   }
   return instructions;
 }

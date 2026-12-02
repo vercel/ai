@@ -1146,62 +1146,75 @@ export class FxDrive {
   }
 
   /**
+   * Cached per-drive work-directory trust resources (`AGENTS.md` and
+   * `.agents/skills/`), resolved at most once per drive.
+   */
+  private workDirTrustResources?: Promise<{
+    instructions: string;
+    skills: HarnessV2TurnSettings['skills'][number][];
+  }>;
+
+  /**
    * Discovers trusted project-level instructions (`AGENTS.md`) and skills
    * (`.agents/skills/`) from the session's `workDir` according to
-   * `context.trustPolicy`.
+   * `context.trustPolicy`, cached once per drive.
    *
    * `harness-fx-v2` has no file-based harness settings and therefore ignores
    * `trustPolicy.workDirHarnessSettings`. When neither
    * `workDirAgentInstructions` nor `workDirAgentSkills` is enabled, returns
    * empty results without touching `context.sandbox()`.
    */
-  private async loadWorkDirTrustResources(): Promise<{
+  private loadWorkDirTrustResources(): Promise<{
     instructions: string;
     skills: HarnessV2TurnSettings['skills'][number][];
   }> {
-    const { workDirAgentInstructions, workDirAgentSkills } =
-      this.context.trustPolicy;
-    if (!workDirAgentInstructions && !workDirAgentSkills) {
-      return { instructions: '', skills: [] };
-    }
-    const { session } = await this.context.sandbox();
-    let instructions = '';
-    if (workDirAgentInstructions) {
-      const files = await readWorkDirInstructionsV2({
-        sandboxSession: session,
-        filePaths: ['AGENTS.md'],
-        abortSignal: this.context.stopAbortSignal,
-      });
-      const sections = Object.entries(files)
-        .filter(([, content]) => content.trim().length > 0)
-        .map(
-          ([filePath, content]) =>
-            `<project-rules from="${escapeFxAttr({ value: filePath })}">\n${content}\n</project-rules>`,
-        );
-      if (sections.length > 0) {
-        /*
-         * Mirrors `project_instruction_guidance` and `<project-rules>` in
-         * `vercel-labs/fx`:
-         * https://github.com/vercel-labs/fx/blob/main/src/builtins/context.zig
-         */
-        instructions = [
-          '<project-instructions-guidance>\nDirect user instructions take precedence over project instructions. When project instructions conflict, follow the narrowest applicable project scope.\n</project-instructions-guidance>',
-          ...sections,
-        ].join('\n\n');
+    this.workDirTrustResources ??= (async () => {
+      const { workDirAgentInstructions, workDirAgentSkills } =
+        this.context.trustPolicy;
+      if (!workDirAgentInstructions && !workDirAgentSkills) {
+        return { instructions: '', skills: [] };
       }
-    }
-    const skills: HarnessV2TurnSettings['skills'][number][] = [];
-    if (workDirAgentSkills) {
-      const skillsByDir = await readWorkDirSkillsV2({
-        sandboxSession: session,
-        directoryPaths: ['.agents/skills'],
-        abortSignal: this.context.stopAbortSignal,
-      });
-      for (const discoveredSkills of Object.values(skillsByDir)) {
-        skills.push(...discoveredSkills);
+      const { session } = await this.context.sandbox();
+      let instructions = '';
+      if (workDirAgentInstructions) {
+        const files = await readWorkDirInstructionsV2({
+          sandboxSession: session,
+          filePaths: ['AGENTS.md'],
+          abortSignal: this.context.stopAbortSignal,
+        });
+        const sections = Object.entries(files)
+          .filter(([, content]) => content.trim().length > 0)
+          .map(
+            ([filePath, content]) =>
+              `<project-rules from="${escapeFxAttr({ value: filePath })}">\n${content}\n</project-rules>`,
+          );
+        if (sections.length > 0) {
+          /*
+           * Mirrors `project_instruction_guidance` and `<project-rules>` in
+           * `vercel-labs/fx`:
+           * https://github.com/vercel-labs/fx/blob/main/src/builtins/context.zig
+           */
+          instructions = [
+            '<project-instructions-guidance>\nDirect user instructions take precedence over project instructions. When project instructions conflict, follow the narrowest applicable project scope.\n</project-instructions-guidance>',
+            ...sections,
+          ].join('\n\n');
+        }
       }
-    }
-    return { instructions, skills };
+      const skills: HarnessV2TurnSettings['skills'][number][] = [];
+      if (workDirAgentSkills) {
+        const skillsByDir = await readWorkDirSkillsV2({
+          sandboxSession: session,
+          directoryPaths: ['.agents/skills'],
+          includeReferenceFiles: true,
+          abortSignal: this.context.stopAbortSignal,
+        });
+        for (const discoveredSkills of Object.values(skillsByDir)) {
+          skills.push(...discoveredSkills);
+        }
+      }
+      return { instructions, skills };
+    })();
+    return this.workDirTrustResources;
   }
 
   /**
