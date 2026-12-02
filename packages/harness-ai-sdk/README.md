@@ -41,3 +41,5 @@ const result = await agent.generate({
 });
 console.log(result.text);
 ```
+
+See the [AI SDK Harnesses documentation](https://ai-sdk.dev/providers/ai-sdk-harnesses) and the [Building Agents guide](https://ai-sdk.dev/docs/agents/building-agents) for more information.
