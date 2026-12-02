@@ -2228,8 +2228,23 @@ describe('MCPClient', () => {
     ).toBe(0);
   });
 
-  it('should not send a cancellation for requests pending when the client closes', async () => {
+  it('should not send a cancellation for requests pending when the client closes (legacy)', async () => {
     const transport = new HangingToolCallTransport();
+    client = await createMCPClient({ transport });
+    const toolCallPromise = client.callTool({
+      name: 'hanging-tool',
+      arguments: {},
+      options: { signal: new AbortController().signal },
+    });
+
+    await client.close();
+
+    await expect(toolCallPromise).rejects.toThrow();
+    expect(transport.sentMessages.some(isCancelledNotification)).toBe(false);
+  });
+
+  it('should not send a cancellation for requests pending when the client closes (modern)', async () => {
+    const transport = new ProtocolDiscoveryTransport();
     client = await createMCPClient({ transport });
     const toolCallPromise = client.callTool({
       name: 'hanging-tool',
