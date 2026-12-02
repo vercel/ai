@@ -348,9 +348,8 @@ export const capabilities: Record<string, Record<string, Case>> = {
         );
         c.behavior(
           'Grounded source observed',
-          r.sources.some(
-            v => v.sourceType === 'url' && /ai-sdk\.dev/.test(v.url),
-          ),
+          // Google may return opaque grounding redirect URLs.
+          r.sources.some(v => v.sourceType === 'url' && v.url.length > 0),
         );
       },
     },
