@@ -73,8 +73,7 @@ export class ToolLoopAgent<
       OUTPUT
     >,
   ) {
-    const { onFinish, onEnd = onFinish } = settings;
-    this._settings = { ...settings, onEnd };
+    this._settings = { ...settings };
   }
 
   /**
@@ -277,7 +276,10 @@ export class ToolLoopAgent<
         this.settings.onStepEnd ?? this.settings.onStepFinish,
         onStepEnd ?? onStepFinish,
       ),
-      onEnd: mergeCallbacks(this.settings.onEnd, onEnd),
+      onEnd: mergeCallbacks(
+        this.settings.onEnd ?? this.settings.onFinish,
+        onEnd,
+      ),
     };
 
     try {
@@ -356,7 +358,10 @@ export class ToolLoopAgent<
         this.settings.onStepEnd ?? this.settings.onStepFinish,
         onStepEnd ?? onStepFinish,
       ),
-      onEnd: mergeCallbacks(this.settings.onEnd, onEnd),
+      onEnd: mergeCallbacks(
+        this.settings.onEnd ?? this.settings.onFinish,
+        onEnd,
+      ),
       onError: this.settings.onError,
       onAbort: this.settings.onAbort,
     };

@@ -46,29 +46,25 @@ describe('ToolLoopAgent', () => {
 
   describe('settings', () => {
     it('should expose the settings that the agent was created with', () => {
-      const model = new MockLanguageModelV4();
-      const tools = {
-        weather: tool({
-          inputSchema: z.object({ city: z.string() }),
-          execute: async ({ city }) => ({ city }),
-        }),
+      const settings = {
+        id: 'test-agent',
+        model: new MockLanguageModelV4(),
+        instructions: 'INSTRUCTIONS',
+        tools: {
+          weather: tool({
+            inputSchema: z.object({ city: z.string() }),
+            execute: async ({ city }) => ({ city }),
+          }),
+        },
+        temperature: 0.5,
+        onFinish: async () => {},
       };
 
-      const agent = new ToolLoopAgent({
-        id: 'test-agent',
-        model,
-        instructions: 'INSTRUCTIONS',
-        tools,
-        temperature: 0.5,
-      });
+      const agent = new ToolLoopAgent(settings);
 
-      expect(agent.settings).toMatchObject({
-        id: 'test-agent',
-        instructions: 'INSTRUCTIONS',
-        temperature: 0.5,
-      });
-      expect(agent.settings.model).toBe(model);
-      expect(agent.settings.tools).toBe(tools);
+      expect(agent.settings).toEqual(settings);
+      expect(agent.settings.model).toBe(settings.model);
+      expect(agent.settings.tools).toBe(settings.tools);
     });
 
     it('should be a read-only accessor', () => {
