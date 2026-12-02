@@ -92,6 +92,13 @@ const PENDING_TOOL_EVENT_TYPE = 'harness:claude-code-pending-tool';
 const PENDING_TOOL_DONE_EVENT_TYPE = 'harness:claude-code-pending-tool-done';
 
 /**
+ * Type of the adapter event that records a call of one of the app's own tools
+ * when it starts, so that a later drive runs it again under its replay policy
+ * if the drive running it stopped before its result reached Claude Code.
+ */
+const HOST_TOOL_EVENT_TYPE = 'harness:claude-code-host-tool';
+
+/**
  * Result Claude Code gets for a call of one of the app's own tools that waits
  * for approval or a client-side result. The outcome follows in the message
  * that resumes the session.
@@ -191,6 +198,12 @@ export class ClaudeCodeDrive {
   private readonly queryAbortController = new AbortController();
 
   private readonly given = new Set<string>();
+
+  /**
+   * Calls of the app's own tools this drive started, until their results are
+   * in Claude Code's session.
+   */
+  private readonly runningHostToolUseIds = new Set<string>();
 
   private readonly gates = new Map<
     string,
@@ -642,6 +655,13 @@ export class ClaudeCodeDrive {
         for (const id of getToolUseIds({ message })) stepToolUseIds.add(id);
         for (const id of getToolResultIds({ message })) {
           stepToolResultIds.add(id);
+          if (this.runningHostToolUseIds.delete(id)) {
+            await context.log.append({
+              type: PENDING_TOOL_DONE_EVENT_TYPE,
+              id: `pending-tool-done:${id}`,
+              data: { toolUseId: id },
+            });
+          }
         }
         if (
           this.waitingForHostTools &&
@@ -780,6 +800,17 @@ export class ClaudeCodeDrive {
 
       const hostToolName = fromClaudeCodeHostToolName(claudeToolName);
       if (hostToolName != null) {
+        await this.context.log.append({
+          type: HOST_TOOL_EVENT_TYPE,
+          id: `host-tool:${toolUseId}`,
+          data: {
+            turnKey: options.turnKey,
+            toolUseId,
+            toolName: hostToolName,
+            input: toolInput,
+          },
+        });
+        this.runningHostToolUseIds.add(toolUseId);
         const output = await this.context.executeHostTool({
           toolCallId: toolUseId,
           toolName: hostToolName,
@@ -927,6 +958,7 @@ export class ClaudeCodeDrive {
   }): Promise<void> {
     this.suspended = true;
     this.waitingForHostTools = true;
+    this.runningHostToolUseIds.delete(options.toolUseId);
     await this.context.log.append({
       type: PENDING_TOOL_EVENT_TYPE,
       id: `pending-tool:${options.toolUseId}`,
@@ -935,22 +967,38 @@ export class ClaudeCodeDrive {
   }
 
   /**
-   * Calls of one of the app's own tools of a turn that wait for their outcomes
-   * to reach Claude Code, in call order.
+   * Calls of one of the app's own tools of a turn whose outcomes did not reach
+   * Claude Code: calls that wait for approval, and calls a stopped drive
+   * started, in call order.
    */
   private getPendingTools(options: { turnKey: string }): PendingTool[] {
+    const { log } = this.context;
     const done = new Set(
-      this.context.log
+      log
         .getAdapterEvents({ type: PENDING_TOOL_DONE_EVENT_TYPE })
         .map(event => (event.data as { toolUseId?: unknown }).toolUseId),
     );
-    return this.context.log
-      .getAdapterEvents({ type: PENDING_TOOL_EVENT_TYPE })
-      .map(event => event.data as PendingTool)
-      .filter(
-        pending =>
-          pending.turnKey === options.turnKey && !done.has(pending.toolUseId),
-      );
+    const waited = new Set(
+      log
+        .getAdapterEvents({ type: PENDING_TOOL_EVENT_TYPE })
+        .map(event => (event.data as { toolUseId?: unknown }).toolUseId),
+    );
+    const pending = new Map<string, PendingTool>();
+    for (const type of [
+      HOST_TOOL_EVENT_TYPE,
+      PENDING_TOOL_EVENT_TYPE,
+    ] as const) {
+      for (const event of log.getAdapterEvents({ type })) {
+        const call = event.data as Omit<PendingTool, 'waited'>;
+        if (call.turnKey !== options.turnKey) continue;
+        if (done.has(call.toolUseId) || pending.has(call.toolUseId)) continue;
+        pending.set(call.toolUseId, {
+          ...call,
+          waited: waited.has(call.toolUseId),
+        });
+      }
+    }
+    return [...pending.values()];
   }
 
   /**
@@ -1303,6 +1351,12 @@ type PendingTool = {
    * Input of the call.
    */
   input: JSONValue;
+
+  /**
+   * Whether the call waited for approval, rather than being cut off by a
+   * drive that stopped.
+   */
+  waited: boolean;
 };
 
 /**
@@ -1314,17 +1368,23 @@ function describePendingToolOutcome(options: {
   output: Exclude<HarnessV2ToolExecutionOutput, { type: 'suspended' }>;
 }): string {
   const { pendingTool, output } = options;
-  const call = `Your ${pendingTool.toolName} call (ID ${pendingTool.toolUseId}) was paused until the user responded.`;
+  const call = pendingTool.waited
+    ? `Your ${pendingTool.toolName} call (ID ${pendingTool.toolUseId}) was paused until the user responded.`
+    : `Your ${pendingTool.toolName} call (ID ${pendingTool.toolUseId}) was interrupted before its result reached you.`;
   if (output.type === 'denied') {
     return `${call} The user denied it: ${output.reason}\nDo not call it again; continue without it.`;
   }
+  if (output.type === 'interrupted') {
+    return `${call} It was not run again, so it may or may not have taken effect. Check whether it did before you call the tool again.`;
+  }
+  const ran = pendingTool.waited ? 'It then ran' : 'It then ran again';
   const result = toCallToolResult(output);
   const text = result.content
     .map(part => (part.type === 'text' ? part.text : JSON.stringify(part)))
     .join('\n');
   return result.isError === true
-    ? `${call} It then ran and failed:\n${text}\nThis is the outcome of that call, so do not call it again just to retry it.`
-    : `${call} It then ran. This is its result:\n${text}\nUse this result and continue; do not call the tool again for it.`;
+    ? `${call} ${ran} and failed:\n${text}\nThis is the outcome of that call, so do not call it again just to retry it.`
+    : `${call} ${ran}. This is its result:\n${text}\nUse this result and continue; do not call the tool again for it.`;
 }
 
 /**

@@ -1119,6 +1119,113 @@ describe('ClaudeCodeDrive', () => {
     expect(context.finishTurn).toHaveBeenCalledOnce();
   });
 
+  test('records an app tool call when it starts and marks it done once its result is in the session', async () => {
+    const { context, adapterEvents } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Weather?' })],
+    });
+    let startedBeforeRun = false;
+    vi.mocked(context.executeHostTool).mockImplementationOnce((async () => {
+      startedBeforeRun = adapterEvents.some(
+        event =>
+          event.type === 'harness:claude-code-host-tool' &&
+          event.id === 'host-tool:toolu_1',
+      );
+      return { type: 'result', value: { raw: { city: 'Oslo' } } };
+    }) as never);
+    scriptQuery(async function* (options) {
+      yield sessionMessage('session-1');
+      await callHook({
+        options,
+        name: 'PreToolUse',
+        input: {
+          tool_name: 'mcp__harness__weather',
+          tool_use_id: 'toolu_1',
+          tool_input: { city: 'Oslo' },
+        },
+      });
+      yield {
+        type: 'user',
+        parent_tool_use_id: null,
+        message: {
+          role: 'user',
+          content: [
+            { type: 'tool_result', tool_use_id: 'toolu_1', content: 'Oslo' },
+          ],
+        },
+      } as SDKMessage;
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(startedBeforeRun).toBe(true);
+    expect(
+      adapterEvents
+        .filter(event => event.type === 'harness:claude-code-pending-tool-done')
+        .map(event => event.id),
+    ).toEqual(['pending-tool-done:toolu_1']);
+  });
+
+  test('runs an app tool call that a crash interrupted again when the turn continues', async () => {
+    const { context, adapterEvents } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Add a note.' })],
+      turns: [
+        { submissions: [prompt({ id: 'p1', text: 'Add a note.' })] } as never,
+      ],
+      adapterEvents: [
+        {
+          type: 'harness:claude-code-session',
+          id: 'session:p1:session-1',
+          data: { turnKey: 'p1', sessionId: 'session-1' },
+        },
+        {
+          type: 'harness:claude-code-host-tool',
+          id: 'host-tool:toolu_1',
+          data: {
+            turnKey: 'p1',
+            toolUseId: 'toolu_1',
+            toolName: 'addNote',
+            input: { noteContent: 'Haiku.' },
+          },
+        },
+      ],
+    });
+    vi.mocked(context.executeHostTool).mockResolvedValueOnce({
+      type: 'result',
+      value: { raw: 'Wrote NOTE.md.' },
+    } as never);
+    let firstMessage: unknown;
+    scriptQuery(async function* (_options, prompt) {
+      firstMessage = await firstContent(prompt);
+      yield* textResponse('Done.');
+      yield {
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: { content: [{ type: 'text', text: 'Done.' }] },
+      } as SDKMessage;
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(context.executeHostTool).toHaveBeenCalledWith({
+      toolCallId: 'toolu_1',
+      toolName: 'addNote',
+      input: { noteContent: 'Haiku.' },
+    });
+    expect(firstMessage).toMatchInlineSnapshot(`
+      "Your addNote call (ID toolu_1) was interrupted before its result reached you. It then ran again. This is its result:
+      Wrote NOTE.md.
+      Use this result and continue; do not call the tool again for it."
+    `);
+    expect(
+      adapterEvents
+        .filter(event => event.type === 'harness:claude-code-pending-tool-done')
+        .map(event => event.id),
+    ).toEqual(['pending-tool-done:toolu_1']);
+    expect(context.finishTurn).toHaveBeenCalledOnce();
+  });
+
   test('continues a turn whose app tool calls waited, with all their outcomes', async () => {
     const pendingTool = ({
       toolUseId,
