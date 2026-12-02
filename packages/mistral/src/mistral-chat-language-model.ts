@@ -498,7 +498,7 @@ function extractTextContent(
   }
 
   if (content == null) {
-    return undefined;
+    return;
   }
 
   const textContent: string[] = [];

@@ -353,7 +353,7 @@ function fakeNetworkSandboxSessionWithRecordedBridge() {
         bridgeRunning = false;
         spawnsWhenStopped = spawns.length;
       }
-      if (!bridgeRunning) return undefined;
+      if (!bridgeRunning) return;
       if (command.includes('/proc/4242/cmdline')) {
         return `node bridge.mjs --bridge-state-dir ${bridgeStateDir}`;
       }

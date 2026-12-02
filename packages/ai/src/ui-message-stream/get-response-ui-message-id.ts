@@ -22,7 +22,7 @@ export function getResponseUIMessageId({
   // when there are no original messages (i.e. no persistence),
   // the assistant message id generation is handled on the client side.
   if (originalMessages == null) {
-    return undefined;
+    return;
   }
 
   const lastMessage = originalMessages[originalMessages.length - 1];
