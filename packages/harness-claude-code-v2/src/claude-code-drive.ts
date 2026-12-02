@@ -590,6 +590,9 @@ export class ClaudeCodeDrive {
 
     let onStart = options.onStart;
     this.acceptingSteers = true;
+    this.steerDeliveries = this.steerDeliveries
+      .then(() => this.deliverSteers())
+      .catch(() => {});
     try {
       for await (const message of claudeQuery) {
         if (this.halted) return;

@@ -1025,6 +1025,100 @@ describe('ClaudeCodeDrive', () => {
     expect(context.finishTurn).not.toHaveBeenCalled();
   });
 
+  test('delivers a steering message sent while the turn waited for approval into the same turn', async () => {
+    const steer: HarnessV2LogSubmissionEvent = {
+      type: 'submission',
+      id: 's1',
+      data: {
+        type: 'steer',
+        message: { role: 'user', content: 'Actually, Paris, Texas.' },
+      },
+    } as HarnessV2LogSubmissionEvent;
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Weather in Paris?' }), steer],
+      turns: [
+        {
+          submissions: [prompt({ id: 'p1', text: 'Weather in Paris?' })],
+        } as never,
+      ],
+      adapterEvents: [
+        {
+          type: 'harness:claude-code-session',
+          id: 'session:p1:session-1',
+          data: { turnKey: 'p1', sessionId: 'session-1' },
+        },
+        {
+          type: 'harness:claude-code-pending-tool',
+          id: 'pending-tool:toolu_1',
+          data: {
+            turnKey: 'p1',
+            toolUseId: 'toolu_1',
+            toolName: 'weather',
+            input: { city: 'Paris' },
+          },
+        },
+      ],
+    });
+    const received: unknown[] = [];
+    scriptQuery(async function* (_options, prompt) {
+      const messages = prompt[Symbol.asyncIterator]();
+      for (let index = 0; index < 2; index++) {
+        const next = await messages.next();
+        received.push(next.value);
+      }
+      // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- command_lifecycle messages are not in the SDK's message types.
+      yield {
+        type: 'command_lifecycle',
+        command_uuid: (received[1] as { uuid: string }).uuid,
+        state: 'started',
+      } as unknown as SDKMessage;
+      yield* textResponse('It is 20 degrees in Paris, Texas.');
+      yield {
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: {
+          content: [
+            { type: 'text', text: 'It is 20 degrees in Paris, Texas.' },
+          ],
+        },
+      } as SDKMessage;
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(
+      received.map(message => {
+        const { message: content, priority } = message as {
+          message: { content: unknown };
+          priority?: string;
+        };
+        return { priority, content: content.content };
+      }),
+    ).toMatchInlineSnapshot(`
+      [
+        {
+          "content": "Your weather call (ID toolu_1) was paused until the user responded. It then ran. This is its result:
+      {"city":"Oslo","temperature":21}
+      Use this result and continue; do not call the tool again for it.",
+          "priority": undefined,
+        },
+        {
+          "content": "Actually, Paris, Texas.",
+          "priority": "next",
+        },
+      ]
+    `);
+    expect(context.effect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: 'steer:s1',
+        deliveredSubmissionIds: ['s1'],
+      }),
+    );
+    expect(queryMock).toHaveBeenCalledOnce();
+    expect(context.finishTurn).toHaveBeenCalledOnce();
+  });
+
   test('continues a turn whose app tool calls waited, with all their outcomes', async () => {
     const pendingTool = ({
       toolUseId,
