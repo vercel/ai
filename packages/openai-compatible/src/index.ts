@@ -32,3 +32,5 @@ export type {
   OpenAICompatibleProviderSettings,
 } from './openai-compatible-provider';
 export { VERSION } from './version';
+
+export { openaiCompatibleModelCapabilities } from './openai-compatible-model-capabilities';

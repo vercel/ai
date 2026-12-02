@@ -33,3 +33,5 @@ export type { AzureImageModelOptions } from './azure-image-model-options';
 export type { AzureSpeechModelOptions } from './azure-speech-model-options';
 export type { AzureTranscriptionModelOptions } from './azure-transcription-model-options';
 export type { AzureTranscriptionProviderMetadata } from './azure-transcription-provider-metadata';
+
+export { azureModelCapabilities } from './azure-model-capabilities';

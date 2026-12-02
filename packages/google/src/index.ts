@@ -142,3 +142,5 @@ export type Experimental_GoogleSpeechTranslationModelOptions =
  */
 export type Experimental_GoogleTranslationModelOptions =
   GoogleSpeechTranslationModelOptions;
+
+export { googleModelCapabilities } from './google-model-capabilities-lookup';

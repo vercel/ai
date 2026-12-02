@@ -138,7 +138,7 @@ function transcriptionEntry(
  * Azure-owned models. OpenAI and DeepSeek deployments use their adapters' model
  * catalogs; arbitrary deployment names do not declare model-family support.
  */
-export const azureModelCatalog: Readonly<Record<string, AzureModelEntry>> = {
+export const azureModelCatalog = {
   'mai-image-2.5': imageEntry(),
   'mai-image-2.5-flash': imageEntry(),
   'mai-image-2.5-pro': imageEntry(),
@@ -177,13 +177,13 @@ export const azureModelCatalog: Readonly<Record<string, AzureModelEntry>> = {
     },
     requestConfig: { transcription: { api: 'mai' } },
   },
-};
+} satisfies Readonly<Record<string, AzureModelEntry>>;
 
 export function getAzureModelEntry(
   modelId: string,
 ): AzureModelEntry | undefined {
   const id = modelId.toLowerCase();
   return Object.prototype.hasOwnProperty.call(azureModelCatalog, id)
-    ? azureModelCatalog[id]
+    ? azureModelCatalog[id as keyof typeof azureModelCatalog]
     : undefined;
 }

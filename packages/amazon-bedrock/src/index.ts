@@ -29,3 +29,5 @@ export type {
   AmazonBedrockRerankingModelOptions as BedrockRerankingOptions,
 } from './reranking/amazon-bedrock-reranking-model-options';
 export { VERSION } from './version';
+
+export { amazonBedrockModelCapabilities } from './amazon-bedrock-model-capabilities';

@@ -200,6 +200,11 @@ const openAIResponses = createOpenResponses({
 You can use the same setup with another compatible service by changing the
 `name`, `url`, authentication, and model ID.
 
+## Model Capabilities
+
+Use `openResponsesModelCapabilities(modelId)` from `@ai-sdk/open-responses` to look up a model's
+declared capabilities and provider options, grouped by endpoint.
+
 ## Language Models
 
 The Open Responses provider instance is a function that you can invoke to create a language model:

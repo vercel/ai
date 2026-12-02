@@ -858,3 +858,5 @@ export type FireworksModelIds = {
   embedding: keyof typeof embeddingModelDefinitions;
   image: keyof typeof imageModelDefinitions;
 };
+
+export { languageModelDefinitions as fireworksLanguageModelDefinitions };

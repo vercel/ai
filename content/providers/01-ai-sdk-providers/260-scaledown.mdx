@@ -29,6 +29,11 @@ const scaledown = createScaleDown({ apiKey: 'your-api-key' });
 `createScaleDown` also accepts `baseURL` (default `https://api.scaledown.xyz`),
 `headers`, and a custom `fetch` implementation. Authentication uses `x-api-key`.
 
+## Model Capabilities
+
+Use `scaleDownModelCapabilities(modelId)` from `@ai-sdk/scaledown` to look up a model's
+declared operations. Capability details absent from the local catalog are omitted.
+
 ## Decision Models
 
 ```ts
