@@ -382,6 +382,8 @@ const result = await generateText({
 
 Checkpointing only `step.response.messages` inside `onStepEnd` risks losing the pre-step approved tool result if a subsequent tool in Step 0 crashes the process before `onStepEnd` is reached.
 
+Errors thrown in `onStepStart` and `onStepEnd` are silently caught, so a failed save does not stop the run. If the run must not continue without a checkpoint, save `messages` in `prepareStep` instead. It is awaited before each step's model call, its `messages` include the approved tool results, and an error thrown there stops the run before that model call. Make the save idempotent, because `prepareStep` can run more than once for the same step, and append `result.finalStep.response.messages` after the call finishes, because no `prepareStep` follows the last step. The approved tool has already run by then, so if the save fails, treat its outcome as unknown, as described below.
+
 ### Distributed Safety and Idempotency
 
 In-process lifecycle callbacks—and durable execution engines like [`WorkflowAgent`](/docs/agents/workflow-agent) that automate step checkpointing—cannot prevent duplicate external writes if a process terminates (`SIGKILL` or hardware failure) _after_ an external service processes a request but _before_ the tool completion is durably recorded.
