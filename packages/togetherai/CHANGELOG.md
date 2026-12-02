@@ -1,5 +1,11 @@
 # @ai-sdk/togetherai
 
+## 3.0.101
+
+### Patch Changes
+
+- 000eb29: refactor(togetherai): declare model capabilities per model ID
+
 ## 3.0.100
 
 ### Patch Changes

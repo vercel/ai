@@ -1,5 +1,13 @@
 # @ai-sdk/harness-claude-code
 
+## 1.0.204
+
+### Patch Changes
+
+- Updated dependencies [d085810]
+- Updated dependencies [6adfd2d]
+  - @ai-sdk/harness@1.0.200
+
 ## 1.0.203
 
 ### Patch Changes
