@@ -1507,22 +1507,100 @@ describe('OpenAIResponsesLanguageModel', () => {
         ]);
       });
 
-      it('should keep logprob settings for GPT-5 reasoning models', async () => {
-        const { warnings } = await createModel('gpt-5.5').doGenerate({
-          prompt: TEST_PROMPT,
-          providerOptions: {
-            openai: {
-              reasoningEffort: 'low',
-              logprobs: 5,
-            } satisfies OpenAILanguageModelResponsesOptions,
-          },
-        });
+      it.each([
+        'gpt-5',
+        'gpt-5-mini',
+        'gpt-5-nano',
+        'gpt-5-pro',
+        'gpt-5.1',
+        'gpt-5.2',
+        'gpt-5.2-pro',
+        'gpt-5.4',
+        'gpt-5.4-mini',
+        'gpt-5.4-nano',
+        'gpt-5.4-pro',
+        'gpt-5.5',
+        'gpt-5.6',
+        'gpt-5.6-luna',
+        'gpt-5.6-sol',
+        'gpt-5.6-terra',
+      ])(
+        'should strip logprob settings while reasoning for %s',
+        async modelId => {
+          const { warnings } = await createModel(modelId).doGenerate({
+            prompt: TEST_PROMPT,
+            providerOptions: {
+              openai: {
+                reasoningEffort: 'high',
+                logprobs: 5,
+                include: [
+                  'message.output_text.logprobs',
+                  'reasoning.encrypted_content',
+                ],
+              } satisfies OpenAILanguageModelResponsesOptions,
+            },
+          });
 
-        const body = await server.calls[0].requestBodyJson;
-        expect(body.top_logprobs).toBe(5);
-        expect(body.include).toStrictEqual(['message.output_text.logprobs']);
-        expect(warnings).toStrictEqual([]);
-      });
+          const body = await server.calls[0].requestBodyJson;
+          expect(body.top_logprobs).toBeUndefined();
+          expect(body.include).toStrictEqual(['reasoning.encrypted_content']);
+          expect(warnings).toStrictEqual([
+            {
+              type: 'unsupported',
+              feature: 'logprobs',
+              details: 'logprobs is not supported for reasoning models',
+            },
+          ]);
+        },
+      );
+
+      it.each([
+        'gpt-5.1',
+        'gpt-5.2',
+        'gpt-5.4',
+        'gpt-5.4-mini',
+        'gpt-5.4-nano',
+        'gpt-5.5',
+        'gpt-5.6',
+        'gpt-5.6-luna',
+        'gpt-5.6-sol',
+        'gpt-5.6-terra',
+      ])(
+        'should keep logprob settings at effort none for %s',
+        async modelId => {
+          const { warnings } = await createModel(modelId).doGenerate({
+            prompt: TEST_PROMPT,
+            providerOptions: {
+              openai: { reasoningEffort: 'none', logprobs: 5 },
+            },
+          });
+
+          const body = await server.calls[0].requestBodyJson;
+          expect(body.top_logprobs).toBe(5);
+          expect(body.include).toStrictEqual(['message.output_text.logprobs']);
+          expect(warnings).toStrictEqual([]);
+        },
+      );
+
+      it.each(['gpt-5-pro', 'gpt-5.4-pro'])(
+        'should omit unsupported flex processing for %s',
+        async modelId => {
+          const { warnings } = await createModel(modelId).doGenerate({
+            prompt: TEST_PROMPT,
+            providerOptions: { openai: { serviceTier: 'flex' } },
+          });
+
+          expect(
+            (await server.calls[0].requestBodyJson).service_tier,
+          ).toBeUndefined();
+          expect(warnings).toContainEqual(
+            expect.objectContaining({
+              type: 'unsupported',
+              feature: 'serviceTier',
+            }),
+          );
+        },
+      );
 
       it.each([
         ['gpt-5.5', 'minimal', 'low'],
@@ -2386,7 +2464,7 @@ describe('OpenAIResponsesLanguageModel', () => {
       });
 
       it('should send serviceTier ultrafast provider option', async () => {
-        const { warnings } = await createModel('gpt-5.6-sol').doGenerate({
+        const { warnings } = await createModel('gpt-6.2-sol').doGenerate({
           prompt: TEST_PROMPT,
           providerOptions: {
             openai: {
@@ -2396,7 +2474,7 @@ describe('OpenAIResponsesLanguageModel', () => {
         });
 
         expect(await server.calls[0].requestBodyJson).toStrictEqual({
-          model: 'gpt-5.6-sol',
+          model: 'gpt-6.2-sol',
           input: [
             { role: 'user', content: [{ type: 'input_text', text: 'Hello' }] },
           ],
@@ -2464,7 +2542,7 @@ describe('OpenAIResponsesLanguageModel', () => {
       });
 
       it('should send logprobs provider option', async () => {
-        const { warnings } = await createModel('gpt-5').doGenerate({
+        const { warnings } = await createModel('gpt-4o').doGenerate({
           prompt: TEST_PROMPT,
           providerOptions: {
             openai: {
@@ -2474,7 +2552,7 @@ describe('OpenAIResponsesLanguageModel', () => {
         });
 
         expect(await server.calls[0].requestBodyJson).toStrictEqual({
-          model: 'gpt-5',
+          model: 'gpt-4o',
           input: [
             { role: 'user', content: [{ type: 'input_text', text: 'Hello' }] },
           ],
