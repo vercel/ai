@@ -58,7 +58,7 @@ export class ToolLoopAgent<
 > implements Agent<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT, OUTPUT> {
   readonly version = 'agent-v1';
 
-  private readonly settings: ToolLoopAgentSettings<
+  private readonly _settings: ToolLoopAgentSettings<
     CALL_OPTIONS,
     TOOLS,
     RUNTIME_CONTEXT,
@@ -74,7 +74,16 @@ export class ToolLoopAgent<
     >,
   ) {
     const { onFinish, onEnd = onFinish } = settings;
-    this.settings = { ...settings, onEnd };
+    this._settings = { ...settings, onEnd };
+  }
+
+  /**
+   * The settings that the agent was created with. Read-only.
+   */
+  get settings(): Readonly<
+    ToolLoopAgentSettings<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT, OUTPUT>
+  > {
+    return this._settings;
   }
 
   /**

@@ -44,6 +44,47 @@ describe('ToolLoopAgent', () => {
     mockNow.mockReturnValue(0);
   });
 
+  describe('settings', () => {
+    it('should expose the settings that the agent was created with', () => {
+      const model = new MockLanguageModelV4();
+      const tools = {
+        weather: tool({
+          inputSchema: z.object({ city: z.string() }),
+          execute: async ({ city }) => ({ city }),
+        }),
+      };
+
+      const agent = new ToolLoopAgent({
+        id: 'test-agent',
+        model,
+        instructions: 'INSTRUCTIONS',
+        tools,
+        temperature: 0.5,
+      });
+
+      expect(agent.settings).toMatchObject({
+        id: 'test-agent',
+        instructions: 'INSTRUCTIONS',
+        temperature: 0.5,
+      });
+      expect(agent.settings.model).toBe(model);
+      expect(agent.settings.tools).toBe(tools);
+    });
+
+    it('should be a read-only accessor', () => {
+      const agent = new ToolLoopAgent({ model: new MockLanguageModelV4() });
+
+      expect(
+        Object.getOwnPropertyDescriptor(ToolLoopAgent.prototype, 'settings')
+          ?.get,
+      ).toBeTypeOf('function');
+      expect(() => {
+        // @ts-expect-error settings is read-only
+        agent.settings = { model: new MockLanguageModelV4() };
+      }).toThrow(TypeError);
+    });
+  });
+
   describe('generate', () => {
     let doGenerateOptions: LanguageModelV4CallOptions | undefined;
     let mockModel: MockLanguageModelV4;
