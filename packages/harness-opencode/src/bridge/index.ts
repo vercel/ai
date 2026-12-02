@@ -1199,7 +1199,7 @@ async function consumeEvents({
       const source =
         asOpenCodeObject(props.tool) ?? asOpenCodeObject(props.source);
       const callID = stringValue(source?.callID);
-      if (!callID) return undefined;
+      if (!callID) return;
       const key = JSON.stringify([sourceSessionId, callID]);
       const observed = observedCalls.get(key);
       if (observed) return observed;
@@ -1532,10 +1532,10 @@ type WaitForHostInput = (input: {
 function getSubagentStepId(event: OpenCodeEvent | undefined) {
   if (event?.type === 'message.part.updated') {
     const part = asOpenCodeObject(event.properties?.part);
-    if (part?.type !== 'step-finish') return undefined;
+    if (part?.type !== 'step-finish') return;
     return stringValue(part.id) ?? stringValue(part.messageID) ?? event.id;
   }
-  if (event?.type !== 'session.next.step.ended') return undefined;
+  if (event?.type !== 'session.next.step.ended') return;
   return stringValue(event.properties?.stepID) ?? event.id;
 }
 

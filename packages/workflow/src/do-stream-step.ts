@@ -229,10 +229,14 @@ async function streamModelCallToOutput(
               'WorkflowAgent does not use streamModelCall output parsing.',
             );
           },
+          // Explicit `undefined` keeps the inferred return types compatible
+          // with the Output interface (an empty body would infer `void`).
           async parsePartialOutput() {
+            // oxlint-disable-next-line unicorn/no-useless-undefined
             return undefined;
           },
           createElementStreamTransform() {
+            // oxlint-disable-next-line unicorn/no-useless-undefined
             return undefined;
           },
         };
@@ -286,7 +290,7 @@ async function streamModelCallToOutput(
       // An abort reason is an ordinary error, so the aborted signal decides
       // whether the failure is an abort.
       if (abortSignal?.aborted) {
-        return undefined;
+        return;
       }
 
       throw error;
