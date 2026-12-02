@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { HarnessV1Bootstrap } from '../../v1';
 import { hashHarnessBootstrap } from './bootstrap-recipe';
 import {
-  createSandboxBootstrapPlan,
   normalizeSandboxWorkDir,
   resolveSessionWorkDir,
   runSandboxBootstrap,
@@ -86,49 +85,6 @@ describe('validateSandboxBootstrapSettings', () => {
     expect(normalizeSandboxWorkDir('repo/../ai-sdk')).toBe('ai-sdk');
     expect(normalizeSandboxWorkDir('./ai-sdk')).toBe('ai-sdk');
     expect(normalizeSandboxWorkDir('.')).toBe('.');
-  });
-});
-
-describe('createSandboxBootstrapPlan', () => {
-  it('preserves the built-in bootstrap identity when no new settings are used', async () => {
-    const plan = await createSandboxBootstrapPlan({
-      recipe,
-      settings: {},
-    });
-
-    expect(plan.identity).toBe(await hashHarnessBootstrap(recipe));
-  });
-
-  it('changes identity when caller bootstrap hash changes', async () => {
-    const a = await createSandboxBootstrapPlan({
-      recipe,
-      settings: {
-        bootstrapHash: 'repo-v1',
-        onBootstrap: async () => {},
-      },
-    });
-    const b = await createSandboxBootstrapPlan({
-      recipe,
-      settings: {
-        bootstrapHash: 'repo-v2',
-        onBootstrap: async () => {},
-      },
-    });
-
-    expect(a.identity).not.toBe(b.identity);
-  });
-
-  it('changes identity when workDir changes', async () => {
-    const a = await createSandboxBootstrapPlan({
-      recipe,
-      settings: { workDir: 'repo-a' },
-    });
-    const b = await createSandboxBootstrapPlan({
-      recipe,
-      settings: { workDir: 'repo-b' },
-    });
-
-    expect(a.identity).not.toBe(b.identity);
   });
 });
 

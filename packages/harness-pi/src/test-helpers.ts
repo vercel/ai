@@ -199,7 +199,6 @@ export const createEmptyRepositorySandboxSession =
       stop: untouchable(),
       destroy: untouchable(),
       getPortEndpoint: untouchable(),
-      getPortUrl: untouchable(),
       restricted: () => sandbox,
     };
     return sandbox;

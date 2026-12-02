@@ -209,9 +209,6 @@ function fakeSandboxSession({
     async getPortEndpoint() {
       return bridgePortEndpoint;
     },
-    async getPortUrl() {
-      return 'ws://127.0.0.1:4319';
-    },
     async stop() {},
     ...session,
   } as unknown as HarnessV1NetworkSandboxSession;
