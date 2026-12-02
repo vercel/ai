@@ -115,12 +115,11 @@ function makeSession(): SpritesSandboxSession {
     apiKey: 'tok',
     baseUrl: 'https://api.test',
   });
-  return new SpritesSandboxSession(
+  return new SpritesSandboxSession({
     client,
-    'my-sprite',
-    'https://my-sprite-x.sprites.app',
-    '/home/sprite',
-  );
+    sprite: { name: 'my-sprite', url: 'https://my-sprite-x.sprites.app' },
+    workingDirectory: '/home/sprite',
+  });
 }
 
 describe('SpritesSandboxSession.run', () => {
@@ -756,7 +755,11 @@ describe('SpritesSandboxSession relative paths', () => {
       apiKey: 'tok',
       baseUrl: 'https://api.test',
     });
-    await new SpritesSandboxSession(client, 's', 'https://s', '/').stat({
+    await new SpritesSandboxSession({
+      client,
+      sprite: { name: 's', url: 'https://s' },
+      workingDirectory: '/',
+    }).stat({
       path: 'file',
     });
 
@@ -908,12 +911,11 @@ describe('SpritesSandboxSession path methods', () => {
 
   beforeEach(async () => {
     directory = await mkdtemp(join(tmpdir(), 'sprites-sandbox-session-'));
-    session = new SpritesSandboxSession(
-      createLocalClient(directory),
-      's',
-      'https://s',
-      directory,
-    );
+    session = new SpritesSandboxSession({
+      client: createLocalClient(directory),
+      sprite: { name: 's', url: 'https://s' },
+      workingDirectory: directory,
+    });
 
     await writeFile(join(directory, 'file.txt'), 'hello');
     await mkdir(join(directory, 'dir'));

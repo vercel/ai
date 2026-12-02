@@ -195,10 +195,13 @@ export class SpritesApiClient {
     await response.body?.cancel();
   }
 
-  async getSprite(
-    name: string,
-    abortSignal?: AbortSignal,
-  ): Promise<SpriteResource> {
+  async getSprite({
+    name,
+    abortSignal,
+  }: {
+    name: string;
+    abortSignal?: AbortSignal;
+  }): Promise<SpriteResource> {
     const response = await this.requestOk(this.spritePath(name), {
       method: 'GET',
       abortSignal,
@@ -246,7 +249,10 @@ export class SpritesApiClient {
     // 4xx/5xx failure is not swallowed by an unrelated getSprite error.
     if (response.status === 400 || response.status === 409) {
       try {
-        const sprite = await this.getSprite(options.name, options.abortSignal);
+        const sprite = await this.getSprite({
+          name: options.name,
+          abortSignal: options.abortSignal,
+        });
         return { sprite, created: false };
       } catch {
         throw createError;
@@ -255,7 +261,13 @@ export class SpritesApiClient {
     throw createError;
   }
 
-  async deleteSprite(name: string, abortSignal?: AbortSignal): Promise<void> {
+  async deleteSprite({
+    name,
+    abortSignal,
+  }: {
+    name: string;
+    abortSignal?: AbortSignal;
+  }): Promise<void> {
     const url = this.spritePath(name);
     const response = await this.request(url, {
       method: 'DELETE',
@@ -268,11 +280,15 @@ export class SpritesApiClient {
     await response.body?.cancel();
   }
 
-  async setUrlAuth(
-    name: string,
-    auth: SpriteUrlAuth,
-    abortSignal?: AbortSignal,
-  ): Promise<void> {
+  async setUrlAuth({
+    name,
+    auth,
+    abortSignal,
+  }: {
+    name: string;
+    auth: SpriteUrlAuth;
+    abortSignal?: AbortSignal;
+  }): Promise<void> {
     await this.requestVoid(this.spritePath(name), {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
@@ -281,11 +297,15 @@ export class SpritesApiClient {
     });
   }
 
-  async setNetworkPolicy(
-    name: string,
-    rules: ReadonlyArray<SpriteNetworkRule>,
-    abortSignal?: AbortSignal,
-  ): Promise<void> {
+  async setNetworkPolicy({
+    name,
+    rules,
+    abortSignal,
+  }: {
+    name: string;
+    rules: ReadonlyArray<SpriteNetworkRule>;
+    abortSignal?: AbortSignal;
+  }): Promise<void> {
     await this.requestVoid(this.spritePath(name, '/policy/network'), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -294,11 +314,15 @@ export class SpritesApiClient {
     });
   }
 
-  async readFile(
-    name: string,
-    path: string,
-    abortSignal?: AbortSignal,
-  ): Promise<Uint8Array | null> {
+  async readFile({
+    name,
+    path,
+    abortSignal,
+  }: {
+    name: string;
+    path: string;
+    abortSignal?: AbortSignal;
+  }): Promise<Uint8Array | null> {
     const url = this.spritePath(
       name,
       // `workingDir` is required by the fs endpoints per the platform docs;
@@ -316,12 +340,17 @@ export class SpritesApiClient {
     return new Uint8Array(await response.arrayBuffer());
   }
 
-  async writeFile(
-    name: string,
-    path: string,
-    content: Uint8Array,
-    abortSignal?: AbortSignal,
-  ): Promise<void> {
+  async writeFile({
+    name,
+    path,
+    content,
+    abortSignal,
+  }: {
+    name: string;
+    path: string;
+    content: Uint8Array;
+    abortSignal?: AbortSignal;
+  }): Promise<void> {
     const url = this.spritePath(
       name,
       // See the comment in readFile: `workingDir` is required by the fs
@@ -377,12 +406,12 @@ export class SpritesApiClient {
       }
       // Random filename so concurrent execs never clobber each other's env.
       const envPath = `/tmp/.ai-sdk-env-${randomUUID()}`;
-      await this.writeFile(
+      await this.writeFile({
         name,
-        envPath,
-        encodeEnvFile(options.env),
-        options.abortSignal,
-      );
+        path: envPath,
+        content: encodeEnvFile(options.env),
+        abortSignal: options.abortSignal,
+      });
       // `set -a; . f; set +a` merges the vars into (rather than replacing) the
       // Sprite's default environment, matching the platform's live behavior.
       // `rm -f` runs *before* the payload, so even a crashing or killed
@@ -399,22 +428,28 @@ export class SpritesApiClient {
       ];
     }
 
-    return this.connectExec(
+    return this.connectExec({
       name,
       argv,
-      options.cwd,
-      options.stdin === true,
-      options.abortSignal,
-    );
+      cwd: options.cwd,
+      stdin: options.stdin === true,
+      abortSignal: options.abortSignal,
+    });
   }
 
-  private connectExec(
-    name: string,
-    argv: ReadonlyArray<string>,
-    cwd: string | undefined,
-    stdin: boolean,
-    abortSignal: AbortSignal | undefined,
-  ): Experimental_SandboxProcess | Experimental_WritableSandboxProcess {
+  private connectExec({
+    name,
+    argv,
+    cwd,
+    stdin,
+    abortSignal,
+  }: {
+    name: string;
+    argv: ReadonlyArray<string>;
+    cwd: string | undefined;
+    stdin: boolean;
+    abortSignal: AbortSignal | undefined;
+  }): Experimental_SandboxProcess | Experimental_WritableSandboxProcess {
     const WebSocketCtor = getWebSocketCtor();
 
     const query = new URLSearchParams();

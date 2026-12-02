@@ -166,7 +166,7 @@ export async function createSpritesNetworkSandboxSession(
     const urlAuth = options.urlAuth ?? 'public';
     if (sprite.urlAuth !== urlAuth) {
       await withSpritesSandboxAuthenticationError(() =>
-        client.setUrlAuth(sprite.name, urlAuth, abortSignal),
+        client.setUrlAuth({ name: sprite.name, auth: urlAuth, abortSignal }),
       );
     }
     const session = new SpritesNetworkSandboxSession({
@@ -189,7 +189,7 @@ export async function createSpritesNetworkSandboxSession(
     });
     return session;
   } catch (error) {
-    await client.deleteSprite(sprite.name).catch(() => {});
+    await client.deleteSprite({ name: sprite.name }).catch(() => {});
     throw error;
   }
 }
@@ -207,11 +207,11 @@ export async function resumeSpritesNetworkSandboxSession(
   const client = createSpritesApiClient(options);
 
   const sprite = await withSpritesSandboxAuthenticationError(() =>
-    client.getSprite(sandboxId, abortSignal),
+    client.getSprite({ name: sandboxId, abortSignal }),
   );
   if (urlAuth != null && sprite.urlAuth !== urlAuth) {
     await withSpritesSandboxAuthenticationError(() =>
-      client.setUrlAuth(sprite.name, urlAuth, abortSignal),
+      client.setUrlAuth({ name: sprite.name, auth: urlAuth, abortSignal }),
     );
   }
   return new SpritesNetworkSandboxSession({
@@ -234,12 +234,11 @@ export async function resumeSpritesNetworkSandboxSession(
 export function createSpritesSandboxSessionFromNativeSandbox(
   nativeSandbox: SpritesNativeSandboxSession,
 ): SandboxSession {
-  return new SpritesSandboxSession(
-    createSpritesApiClient(nativeSandbox),
-    nativeSandbox.sprite.name,
-    nativeSandbox.sprite.url,
-    nativeSandbox.workingDirectory,
-  );
+  return new SpritesSandboxSession({
+    client: createSpritesApiClient(nativeSandbox),
+    sprite: nativeSandbox.sprite,
+    workingDirectory: nativeSandbox.workingDirectory,
+  });
 }
 
 /**

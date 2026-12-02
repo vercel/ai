@@ -14,7 +14,7 @@ import {
   type Experimental_SandboxStatOptions as StatOptions,
   type Experimental_WritableSandboxProcess as WritableSandboxProcess,
 } from '@ai-sdk/provider-utils';
-import type { SpritesApiClient } from './sprites-api-client';
+import type { SpriteResource, SpritesApiClient } from './sprites-api-client';
 
 // Distinct from the exit codes bash and coreutils use for their own errors.
 const NOT_FOUND_EXIT_CODE = 3;
@@ -90,12 +90,25 @@ rm -f -- "$1"
  * network sandbox session can delete the underlying Sprite.
  */
 export class SpritesSandboxSession implements SandboxSession {
-  constructor(
-    protected readonly client: SpritesApiClient,
-    protected readonly spriteName: string,
-    protected readonly spritePublicUrl: string,
-    protected readonly workingDirectory: string,
-  ) {}
+  protected readonly client: SpritesApiClient;
+  protected readonly spriteName: string;
+  protected readonly spritePublicUrl: string;
+  protected readonly workingDirectory: string;
+
+  constructor({
+    client,
+    sprite,
+    workingDirectory,
+  }: {
+    client: SpritesApiClient;
+    sprite: Pick<SpriteResource, 'name' | 'url'>;
+    workingDirectory: string;
+  }) {
+    this.client = client;
+    this.spriteName = sprite.name;
+    this.spritePublicUrl = sprite.url;
+    this.workingDirectory = workingDirectory;
+  }
 
   get description(): string {
     return [
@@ -206,11 +219,11 @@ export class SpritesSandboxSession implements SandboxSession {
     abortSignal?: AbortSignal;
   }): Promise<Uint8Array | null> {
     abortSignal?.throwIfAborted();
-    return this.client.readFile(
-      this.spriteName,
-      this.resolvePath(path),
+    return this.client.readFile({
+      name: this.spriteName,
+      path: this.resolvePath(path),
       abortSignal,
-    );
+    });
   }
 
   async readTextFile({
@@ -258,12 +271,12 @@ export class SpritesSandboxSession implements SandboxSession {
     // The filesystem write endpoint creates missing parent directories
     // recursively, satisfying the SandboxSession contract without an extra
     // round-trip.
-    await this.client.writeFile(
-      this.spriteName,
-      this.resolvePath(path),
+    await this.client.writeFile({
+      name: this.spriteName,
+      path: this.resolvePath(path),
       content,
       abortSignal,
-    );
+    });
   }
 
   async writeTextFile({

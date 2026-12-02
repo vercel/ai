@@ -49,12 +49,7 @@ export class SpritesNetworkSandboxSession
     sprite: Pick<SpriteResource, 'name' | 'url' | 'urlAuth'>;
     workingDirectory: string;
   }) {
-    super(
-      input.client,
-      input.sprite.name,
-      input.sprite.url,
-      input.workingDirectory,
-    );
+    super(input);
     // The Sprite name is the durable lookup key a caller persists for
     // cross-process resume: resumeSpritesNetworkSandboxSession({ sandboxId })
     // looks the Sprite up by it.
@@ -68,12 +63,11 @@ export class SpritesNetworkSandboxSession
   }
 
   restricted(): SandboxSession {
-    return new SpritesSandboxSession(
-      this.client,
-      this.spriteName,
-      this.spritePublicUrl,
-      this.workingDirectory,
-    );
+    return new SpritesSandboxSession({
+      client: this.client,
+      sprite: { name: this.spriteName, url: this.spritePublicUrl },
+      workingDirectory: this.workingDirectory,
+    });
   }
 
   getPortEndpoint = async (options: {
@@ -125,7 +119,10 @@ export class SpritesNetworkSandboxSession
   };
 
   setNetworkPolicy = async (policy: HarnessV1NetworkPolicy): Promise<void> => {
-    await this.client.setNetworkPolicy(this.spriteName, toSpriteRules(policy));
+    await this.client.setNetworkPolicy({
+      name: this.spriteName,
+      rules: toSpriteRules(policy),
+    });
   };
 
   stop = async (): Promise<void> => {
@@ -137,7 +134,7 @@ export class SpritesNetworkSandboxSession
   };
 
   destroy = async (): Promise<void> => {
-    await this.client.deleteSprite(this.spriteName);
+    await this.client.deleteSprite({ name: this.spriteName });
   };
 }
 
