@@ -155,10 +155,11 @@ The following optional provider options are available for Alibaba models:
 
 - **reasoningEffort** _'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'_
 
-  Reasoning effort level, sent as Alibaba `reasoning_effort`. Alibaba maps the
-  value to the levels a model supports, and `none` disables thinking. Some
-  models reject `reasoningEffort` together with `thinkingBudget`. When set, it
-  takes precedence over the top-level `reasoning` option.
+  Reasoning effort level, sent as Alibaba `reasoning_effort` as given. Some
+  models reject values they do not support (for example, `glm-5.3` accepts only
+  `low`, `high`, and `max`), and some reject `reasoningEffort` together with
+  `thinkingBudget`. `none` disables thinking on models that can turn it off.
+  When set, it takes precedence over the top-level `reasoning` option.
 
 - **promptCacheOptions** _object_
 
@@ -229,10 +230,13 @@ const { text, reasoning } = await generateText({
 ```
 
 The top-level `reasoning` option is sent as `reasoning_effort`. For models with
-known effort levels (for example, `glm-5.3` accepts only `low`, `high`, and
-`max`), an unsupported value is mapped to the nearest accepted one with a
-warning. Older Qwen models that ignore `reasoning_effort`, such as `qwen-plus`
-and `qwen-flash`, receive `enable_thinking` and `thinking_budget` instead.
+known effort levels, an unsupported value is mapped to the nearest accepted one
+with a warning: `glm-5.3` accepts only `low`, `high`, and `max`, and Qwen 3.5
+to 3.7 models, including their dated snapshots, map `max` to `xhigh`. Older
+Qwen models that ignore `reasoning_effort`, such as `qwen-plus` and
+`qwen-flash`, receive `enable_thinking` and `thinking_budget` instead. When
+`enableThinking`, `thinkingBudget`, or `reasoningEffort` is set, those provider
+options are sent instead of the top-level `reasoning` option.
 
 ### Preserved Thinking in Multi-Turn Conversations
 
@@ -848,7 +852,7 @@ The following option definitions are generated from the provider catalog.
 | --------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | language  | `enableThinking`     | Enable thinking/reasoning mode for supported models. When enabled, the model generates reasoning content before the response.                                                                                                                                                                                                                                                                                                                                                 |
 | language  | `thinkingBudget`     | Maximum number of reasoning tokens to generate.                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| language  | `reasoningEffort`    | Reasoning effort level, sent as `reasoning_effort`: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. Alibaba maps the value to the levels a model supports, and `none` disables thinking. Some models reject it together with `thinkingBudget`.                                                                                                                                                                                                                 |
+| language  | `reasoningEffort`    | Reasoning effort level, sent as `reasoning_effort` as given: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. Some models reject values they do not support, and some reject it together with `thinkingBudget`. `none` disables thinking on models that can turn it off.                                                                                                                                                                                        |
 | language  | `promptCacheOptions` | Request-level prompt cache settings, sent as `prompt_cache_options`. `mode: implicit` places an automatic cache breakpoint at the end of the input; `mode: explicit` caches only at `cacheControl` breakpoints. `ttl` (`5m` or `1h`, default `5m`) applies to every breakpoint in the request.                                                                                                                                                                                |
 | language  | `preserveThinking`   | Whether to preserve reasoning from previous assistant messages. When enabled, historical reasoning is sent separately as `reasoning_content` and Alibaba receives `preserve_thinking: true`. Defaults to `true` for models that support preserved thinking; set to `false` to opt out.                                                                                                                                                                                        |
 | language  | `parallelToolCalls`  | Whether to enable parallel function calling during tool use.                                                                                                                                                                                                                                                                                                                                                                                                                  |

@@ -359,6 +359,7 @@ describe('doGenerate', () => {
       ['qwen4-max', 'high'],
       ['deepseek-v4-pro-0813', 'max'],
       ['kimi-k3.1-pro', 'none'],
+      ['qwen3.7-max', 'none'],
     ] as const)(
       'should send top-level reasoning as reasoning_effort for %s (%s)',
       async (modelId, reasoning) => {
@@ -379,6 +380,7 @@ describe('doGenerate', () => {
       ['glm-5.3', 'none', 'low'],
       ['glm-5.3', 'xhigh', 'high'],
       ['qwen3.7-max', 'max', 'xhigh'],
+      ['qwen3.7-max-2026-09-01', 'max', 'xhigh'],
     ] as const)(
       'should map top-level reasoning to an effort %s accepts (%s -> %s)',
       async (modelId, reasoning, expected) => {
@@ -409,6 +411,19 @@ describe('doGenerate', () => {
       expect(body.enable_thinking).toBe(true);
       expect(body.thinking_budget).toBeGreaterThan(0);
       expect(body.reasoning_effort).toBeUndefined();
+    });
+
+    it('should send reasoningEffort and thinkingBudget together when both are set', async () => {
+      await provider.chatModel('qwen4-max').doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          alibaba: { reasoningEffort: 'low', thinkingBudget: 2048 },
+        },
+      });
+
+      const body = await server.calls[0].requestBodyJson;
+      expect(body.reasoning_effort).toBe('low');
+      expect(body.thinking_budget).toBe(2048);
     });
 
     it('should prefer thinking providerOptions over top-level reasoning for reasoning_effort models', async () => {
@@ -876,6 +891,24 @@ describe('doStream', () => {
   describe('text', () => {
     beforeEach(() => {
       prepareChunksFixtureResponse('alibaba-text');
+    });
+
+    it('should send reasoning_effort and prompt_cache_options when streaming', async () => {
+      await provider.chatModel('qwen4-max').doStream({
+        prompt: TEST_PROMPT,
+        reasoning: 'high',
+        providerOptions: {
+          alibaba: { promptCacheOptions: { mode: 'implicit', ttl: '1h' } },
+        },
+      });
+
+      const body = await server.calls[0].requestBodyJson;
+      expect(body.stream).toBe(true);
+      expect(body.reasoning_effort).toBe('high');
+      expect(body.prompt_cache_options).toStrictEqual({
+        mode: 'implicit',
+        ttl: '1h',
+      });
     });
 
     it('should stream text', async () => {

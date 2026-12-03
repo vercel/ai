@@ -8,7 +8,9 @@ import { run } from '../../lib/run';
 
 /**
  * Demonstrates a 1-hour explicit cache with automatic caching. The cached
- * prefix must contain at least 1,024 tokens.
+ * prefix must contain at least 1,024 tokens. `mode: 'implicit'` only places
+ * the breakpoint automatically at the end of the input; the cache entry it
+ * writes is an explicit cache entry with the requested TTL.
  */
 
 run(async () => {

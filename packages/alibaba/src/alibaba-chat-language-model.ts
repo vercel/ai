@@ -502,7 +502,7 @@ function resolveAlibabaThinking({
   warnings,
 }: {
   reasoning: LanguageModelV4CallOptions['reasoning'];
-  reasoningCapabilities: { readonly efforts?: readonly string[] };
+  reasoningCapabilities: { readonly portableEfforts?: readonly string[] };
   alibabaOptions:
     | InferSchema<typeof alibabaLanguageModelChatOptions>
     | undefined;
@@ -534,7 +534,7 @@ function resolveAlibabaThinking({
     return {};
   }
 
-  const { efforts } = reasoningCapabilities;
+  const { portableEfforts: efforts } = reasoningCapabilities;
 
   if (efforts == null) {
     return { reasoning_effort: reasoning };

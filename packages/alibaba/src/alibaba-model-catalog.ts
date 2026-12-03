@@ -24,7 +24,7 @@ export const alibabaProviderOptions = {
     },
     reasoningEffort: {
       description:
-        'Reasoning effort level, sent as `reasoning_effort`: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. Alibaba maps the value to the levels a model supports, and `none` disables thinking. Some models reject it together with `thinkingBudget`.',
+        'Reasoning effort level, sent as `reasoning_effort` as given: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. Some models reject values they do not support, and some reject it together with `thinkingBudget`. `none` disables thinking on models that can turn it off.',
     },
     promptCacheOptions: {
       description:
@@ -174,9 +174,10 @@ const reasoningEffortsUpToXhigh = [
  * and fill in every column.
  *
  * Reasoning efforts: requests to the international endpoint (2026-12-03).
- * Qwen 3.6 and 3.7 reject `max`, `glm-5.3` accepts only `low`, `high`, and
- * `max`, and `qwen-plus` and `qwen-flash` ignore `reasoning_effort`.
- * `kimi-k2.7-code` keeps thinking with `none`, so it keeps the budget.
+ * Qwen 3.5 to 3.7 reject `max` and turn thinking off with `none`, `glm-5.3`
+ * accepts only `low`, `high`, and `max`, and `qwen-plus` and `qwen-flash`
+ * ignore `reasoning_effort`. `kimi-k2.7-code` keeps thinking with `none`, so
+ * it keeps the budget.
  */
 const languageModelDefinitions = {
   'qwen4-max': {
@@ -420,9 +421,15 @@ function createLanguageModelEntry(row: AlibabaLanguageModelRow) {
         reasoning: {
           support: 'unknown',
           preserved: row.preservedThinking,
-          ...(row.reasoningEfforts != null
+          ...(row.reasoningEfforts != null && row.reasoningEfforts.length > 0
             ? { efforts: row.reasoningEfforts }
             : {}),
+          /**
+           * How the SDK sends the top-level `reasoning` option, from the row's
+           * `reasoningEfforts`. Unlike `efforts`, an empty list is kept: it
+           * selects `enable_thinking` and `thinking_budget`.
+           */
+          portableEfforts: row.reasoningEfforts,
         },
         sampling: { temperature: true, topP: true, logprobs: false },
         structuredOutput: { jsonSchema: row.jsonSchema },
@@ -481,6 +488,14 @@ const unlistedJsonSchemaModelPrefixes = [
 // matrix; every other unlisted model is sent `reasoning_effort`.
 const unlistedThinkingBudgetModelPrefixes = ['qwen-', 'qwen2', 'qwen3-', 'qwq'];
 
+// Model families that reject a `max` effort, so unlisted IDs such as dated
+// snapshots map `max` to `xhigh` instead of passing it through.
+const unlistedReasoningEffortsUpToXhighModelPrefixes = [
+  'qwen3.5',
+  'qwen3.6',
+  'qwen3.7',
+];
+
 /** Resolves a language model ID that is not listed in the matrix to a row. */
 function getUnlistedLanguageModelRow(modelId: string): AlibabaLanguageModelRow {
   return {
@@ -493,7 +508,11 @@ function getUnlistedLanguageModelRow(modelId: string): AlibabaLanguageModelRow {
       modelId.startsWith(prefix),
     )
       ? []
-      : undefined,
+      : unlistedReasoningEffortsUpToXhighModelPrefixes.some(
+            prefix => modelId === prefix || modelId.startsWith(`${prefix}-`),
+          )
+        ? reasoningEffortsUpToXhigh
+        : undefined,
   };
 }
 
