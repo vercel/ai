@@ -315,6 +315,12 @@ export type AnthropicLanguageModelConfig = {
   supportsTemperatureAndTopPWithThinking?: boolean;
   /** Cache option namespace for compatible providers. Defaults to anthropic. */
   cacheControlProviderOptionsName?: string;
+  /** Request constraints declared by an API-compatible provider for its model. */
+  modelCapabilityOverrides?: Partial<
+    ReturnType<typeof getAnthropicModelCapabilities>
+  >;
+  supportsCacheControl?: boolean;
+  supportsServiceTier?: boolean;
 };
 
 /**
@@ -528,7 +534,20 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       customProviderOptions ?? {},
     );
 
-    if (anthropicOptions.serviceTier != null) {
+    if (
+      anthropicOptions.cacheControl != null &&
+      config.supportsCacheControl === false
+    ) {
+      warnings.push({ type: 'unsupported', feature: 'cacheControl' });
+      anthropicOptions.cacheControl = undefined;
+    }
+    if (
+      anthropicOptions.serviceTier != null &&
+      config.supportsServiceTier === false
+    ) {
+      warnings.push({ type: 'unsupported', feature: 'serviceTier' });
+      anthropicOptions.serviceTier = undefined;
+    } else if (anthropicOptions.serviceTier != null) {
       const supportedTiers =
         providerOptionsName === 'anthropic'
           ? ['auto', 'standard_only']
@@ -560,7 +579,10 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       rejectsForcedToolUse,
       supportsBetweenToolsThinking,
       isKnownModel,
-    } = getAnthropicModelCapabilities(modelId);
+    } = {
+      ...getAnthropicModelCapabilities(modelId),
+      ...config.modelCapabilityOverrides,
+    };
 
     if (!isKnownModel && maxOutputTokens == null) {
       warnings.push({
@@ -706,6 +728,7 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
     const cacheControlValidator = new CacheControlValidator(
       config.cacheControlProviderOptionsName,
       thread != null && anthropicOptions?.cacheControl != null ? 1 : 0,
+      config.supportsCacheControl,
     );
 
     const defaultEagerInputStreaming =
