@@ -119,6 +119,22 @@ const customOpenaiSubstringGenerateUrl = `${baseUrl}/model/${encodeURIComponent(
   customOpenaiSubstringModelId,
 )}/converse`;
 
+const usErgoModelId = 'us.amazon.ergo-1.0';
+const usErgoGenerateUrl = `${baseUrl}/model/${encodeURIComponent(
+  usErgoModelId,
+)}/converse`;
+
+const globalErgoModelId = 'global.amazon.ergo-1.0';
+const globalErgoGenerateUrl = `${baseUrl}/model/${encodeURIComponent(
+  globalErgoModelId,
+)}/converse`;
+
+const ergoProfileArnModelId =
+  'arn:aws:bedrock:us-east-1:123456789012:inference-profile/global.amazon.ergo-1.0';
+const ergoProfileArnGenerateUrl = `${baseUrl}/model/${encodeURIComponent(
+  ergoProfileArnModelId,
+)}/converse`;
+
 const newerAnthropicModelId = 'anthropic.claude-sonnet-4-6-v1';
 const newerAnthropicGenerateUrl = `${baseUrl}/model/${encodeURIComponent(
   newerAnthropicModelId,
@@ -189,6 +205,9 @@ const server = createTestServer({
   [usOpenaiGenerateUrl]: {},
   [globalOpenaiGenerateUrl]: {},
   [customOpenaiSubstringGenerateUrl]: {},
+  [usErgoGenerateUrl]: {},
+  [globalErgoGenerateUrl]: {},
+  [ergoProfileArnGenerateUrl]: {},
   [newerAnthropicGenerateUrl]: {},
   [haiku45AnthropicGenerateUrl]: {},
   [nativeStructuredOutputAnthropicGenerateUrl]: {},
@@ -5656,6 +5675,169 @@ describe('doGenerate', () => {
     expect(
       requestBody.additionalModelRequestFields?.reasoning_effort,
     ).toBeUndefined();
+  });
+
+  describe.each([
+    [usErgoModelId, usErgoGenerateUrl],
+    [globalErgoModelId, globalErgoGenerateUrl],
+    [ergoProfileArnModelId, ergoProfileArnGenerateUrl],
+  ])('Amazon Ergo model %s', (ergoModelId, ergoGenerateUrl) => {
+    const ergoModel = new BedrockChatLanguageModel(ergoModelId, {
+      baseUrl: () => baseUrl,
+      headers: {},
+      fetch: fakeFetchWithAuth,
+      generateId: () => 'test-id',
+    });
+
+    beforeEach(() => {
+      server.urls[ergoGenerateUrl].response = {
+        type: 'json-value',
+        body: {
+          output: {
+            message: { content: [{ text: 'Hello' }], role: 'assistant' },
+          },
+          stopReason: 'end_turn',
+          usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+        },
+      };
+    });
+
+    it.each(['low', 'medium', 'high', 'xhigh', 'max'] as const)(
+      'maps maxReasoningEffort "%s" to nested reasoning.effort',
+      async maxReasoningEffort => {
+        const result = await ergoModel.doGenerate({
+          prompt: TEST_PROMPT,
+          providerOptions: {
+            bedrock: { reasoningConfig: { maxReasoningEffort } },
+          },
+        });
+
+        const requestBody = await server.calls[0].requestBodyJson;
+        expect(requestBody.additionalModelRequestFields).toStrictEqual({
+          reasoning: { effort: maxReasoningEffort },
+        });
+        expect(result.warnings).toStrictEqual([]);
+      },
+    );
+
+    it('does not send the reasoningConfig type with the reasoning effort', async () => {
+      await ergoModel.doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          bedrock: {
+            reasoningConfig: { type: 'enabled', maxReasoningEffort: 'high' },
+          },
+        },
+      });
+
+      const requestBody = await server.calls[0].requestBodyJson;
+      expect(requestBody.additionalModelRequestFields).toStrictEqual({
+        reasoning: { effort: 'high' },
+      });
+    });
+
+    it('keeps a requested reasoning summary when mapping maxReasoningEffort', async () => {
+      await ergoModel.doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          bedrock: {
+            reasoningConfig: { maxReasoningEffort: 'high' },
+            additionalModelRequestFields: { reasoning: { summary: 'auto' } },
+          },
+        },
+      });
+
+      const requestBody = await server.calls[0].requestBodyJson;
+      expect(requestBody.additionalModelRequestFields).toStrictEqual({
+        reasoning: { summary: 'auto', effort: 'high' },
+      });
+    });
+
+    it('does not send a reasoning effort without maxReasoningEffort', async () => {
+      const result = await ergoModel.doGenerate({ prompt: TEST_PROMPT });
+
+      const requestBody = await server.calls[0].requestBodyJson;
+      expect(requestBody.additionalModelRequestFields).toBeUndefined();
+      expect(result.warnings).toStrictEqual([]);
+    });
+
+    it('strips unsupported sampling settings', async () => {
+      const result = await ergoModel.doGenerate({
+        prompt: TEST_PROMPT,
+        temperature: 0.5,
+        topP: 0.5,
+        stopSequences: ['END'],
+        maxOutputTokens: 8192,
+      });
+
+      const requestBody = await server.calls[0].requestBodyJson;
+      expect(requestBody.inferenceConfig).toStrictEqual({ maxTokens: 8192 });
+      expect(result.warnings).toStrictEqual([
+        {
+          type: 'unsupported',
+          feature: 'temperature',
+          details:
+            'temperature is not supported by this model on the Converse API',
+        },
+        {
+          type: 'unsupported',
+          feature: 'topP',
+          details: 'topP is not supported by this model on the Converse API',
+        },
+        {
+          type: 'unsupported',
+          feature: 'stopSequences',
+          details:
+            'stopSequences is not supported by this model on the Converse API',
+        },
+      ]);
+    });
+
+    it('does not warn about clamping an unsupported temperature', async () => {
+      const result = await ergoModel.doGenerate({
+        prompt: TEST_PROMPT,
+        temperature: 2,
+      });
+
+      const requestBody = await server.calls[0].requestBodyJson;
+      expect(requestBody.inferenceConfig).toBeUndefined();
+      expect(result.warnings).toStrictEqual([
+        {
+          type: 'unsupported',
+          feature: 'temperature',
+          details:
+            'temperature is not supported by this model on the Converse API',
+        },
+      ]);
+    });
+  });
+
+  it('keeps sampling settings for other Amazon models', async () => {
+    server.urls[novaGenerateUrl].response = {
+      type: 'json-value',
+      body: {
+        output: {
+          message: { content: [{ text: 'Hello' }], role: 'assistant' },
+        },
+        stopReason: 'end_turn',
+        usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+      },
+    };
+
+    const result = await novaModel.doGenerate({
+      prompt: TEST_PROMPT,
+      temperature: 0.5,
+      topP: 0.5,
+      stopSequences: ['END'],
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.inferenceConfig).toStrictEqual({
+      temperature: 0.5,
+      topP: 0.5,
+      stopSequences: ['END'],
+    });
+    expect(result.warnings).toStrictEqual([]);
   });
 
   it('should pass maxReasoningEffort as output_config.effort for Anthropic models (generate)', async () => {

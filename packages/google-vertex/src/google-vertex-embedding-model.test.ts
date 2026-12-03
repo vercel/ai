@@ -1,4 +1,5 @@
 import { TooManyEmbeddingValuesForCallError } from '@ai-sdk/provider';
+import { EXPERIMENTAL_EMBEDDING_MODEL_PROVIDER_OPTIONS_TRANSFORMER } from '@ai-sdk/provider-utils';
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
 import * as fs from 'node:fs';
 import { GoogleVertexEmbeddingModel } from './google-vertex-embedding-model';
@@ -255,6 +256,109 @@ describe('GoogleVertexEmbeddingModel', () => {
       `);
       expect(result.embeddings).toStrictEqual([[0.1, 0.2, 0.3]]);
       expect(result.usage).toStrictEqual({ tokens: 4 });
+    });
+
+    describe('multimodal content', () => {
+      const geminiEmbeddingModel = new GoogleVertexEmbeddingModel(
+        'gemini-embedding-2',
+        mockConfig,
+      );
+      const imagePart = {
+        inlineData: { mimeType: 'image/png', data: 'aW1hZ2U=' },
+      };
+
+      beforeEach(() => {
+        server.urls[GEMINI_EMBEDDING_2_URL].response = {
+          type: 'json-value',
+          body: {
+            embedding: { values: [0.1, 0.2, 0.3] },
+            usageMetadata: {
+              promptTokenCount: 261,
+              promptTokensDetails: [
+                { modality: 'IMAGE', tokenCount: 258 },
+                { modality: 'TEXT', tokenCount: 3 },
+              ],
+            },
+          },
+        };
+      });
+
+      it.each([
+        {
+          value: 'a red ball',
+          expectedParts: [{ text: 'a red ball' }, imagePart],
+        },
+        { value: '', expectedParts: [imagePart] },
+      ])(
+        'should merge content parts with the value "$value"',
+        async ({ value, expectedParts }) => {
+          await geminiEmbeddingModel.doEmbed({
+            values: [value],
+            providerOptions: { google: { content: [[imagePart]] } },
+          });
+
+          const body = await server.calls[0].requestBodyJson;
+          expect(body.content).toStrictEqual({ parts: expectedParts });
+        },
+      );
+
+      it('should expose per-modality token counts as provider metadata', async () => {
+        const result = await geminiEmbeddingModel.doEmbed({
+          values: ['a red ball'],
+          providerOptions: { vertex: { content: [[imagePart]] } },
+        });
+
+        const usageMetadata = {
+          promptTokenCount: 261,
+          promptTokensDetails: [
+            { modality: 'IMAGE', tokenCount: 258 },
+            { modality: 'TEXT', tokenCount: 3 },
+          ],
+        };
+        expect(result.usage).toStrictEqual({ tokens: 261 });
+        expect(result.providerMetadata).toStrictEqual({
+          vertex: { usageMetadata },
+        });
+      });
+
+      it('should warn and send text only when the model uses the predict endpoint', async () => {
+        const result = await model.doEmbed({
+          values: [testValues[0]],
+          providerOptions: { vertex: { content: [[imagePart]] } },
+        });
+
+        expect(result.warnings).toStrictEqual([
+          {
+            type: 'unsupported',
+            feature: 'content',
+            details:
+              'Multimodal content is only supported by embedding models that use the embedContent endpoint, such as gemini-embedding-2.',
+          },
+        ]);
+        expect((await server.calls[0].requestBodyJson).instances).toStrictEqual(
+          [{ content: testValues[0] }],
+        );
+      });
+
+      it('should slice per-value content for automatic batches', async () => {
+        expect(
+          await geminiEmbeddingModel[
+            EXPERIMENTAL_EMBEDDING_MODEL_PROVIDER_OPTIONS_TRANSFORMER
+          ]({
+            providerOptions: {
+              vertex: {
+                outputDimensionality: 128,
+                content: [[{ text: 'context 0' }], null, [imagePart]],
+              },
+            },
+            values: ['value 0', 'value 1', 'value 2'],
+            startIndex: 2,
+            endIndex: 3,
+          }),
+        ).toStrictEqual({
+          vertex: { outputDimensionality: 128, content: [[imagePart]] },
+        });
+      });
     });
 
     it('should limit gemini-embedding-2 to one value per call', () => {

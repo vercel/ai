@@ -1,5 +1,34 @@
 # @ai-sdk/deepgram
 
+## 2.0.77
+
+### Patch Changes
+
+- 8dc90f7: fix(deepgram): keep caller-controlled warning values on one log line
+
+  Warnings echoed caller-controlled strings verbatim, so a voice or language preference (or a provider option value such as the container or bit rate) containing a line break could add forged lines to plain-text warning logs. Control characters in warning text are now rendered as visible escapes (`\n`, `\r`, `\u2028`), while plain values are unchanged.
+
+## 2.0.76
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+
+## 2.0.75
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+
+## 2.0.74
+
+### Patch Changes
+
+- Updated dependencies [d59eee0]
+  - @ai-sdk/provider-utils@4.0.67
+
 ## 2.0.73
 
 ### Patch Changes

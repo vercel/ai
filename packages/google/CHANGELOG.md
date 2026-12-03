@@ -1,5 +1,50 @@
 # @ai-sdk/google
 
+## 3.0.152
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+
+## 3.0.151
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+
+## 3.0.150
+
+### Patch Changes
+
+- 7840e5c: fix(google): remove the file processing early access model IDs from the model ID suggestions
+
+  File slicing works with the regular Gemini 3 and Gemini 4 model IDs, such as `gemini-4-hydrogen`. Other model IDs can still be passed as strings.
+
+## 3.0.149
+
+### Patch Changes
+
+- a2a26b8: Add Extended Multimodal File Inspection options for Gemini documents, spreadsheets, audio, and video, including per-file rendering resolution. Add the `gemini-4-argon-file-processing-eap` and `gemini-3.8-flash-file-processing-eap` model IDs for early-access evaluation.
+
+  Send Interactions tool results as top-level `function_result` inputs so file selections remain inside their tool result and are accepted by the EAP API.
+
+## 3.0.148
+
+### Patch Changes
+
+- 85637dc: Backport: fix(google): serialize JSON Schema references in function responses
+- 8a9bcc8: feat(google): add the `gemini-4-neon` model ID
+
+## 3.0.147
+
+### Patch Changes
+
+- ccd2caa: Limit the size of Google Vertex tool result file downloads with `toolResultDownloads.maxBytes`, which defaults to 7 MiB. This is lower than the previous 2 GiB default for these downloads; raise `toolResultDownloads.maxBytes` for larger files.
+- Updated dependencies [d59eee0]
+  - @ai-sdk/provider-utils@4.0.67
+
 ## 3.0.146
 
 ### Patch Changes

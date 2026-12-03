@@ -187,6 +187,90 @@ describe('google-vertex-provider', () => {
     );
   });
 
+  it('should not use the provider fetch for tool result downloads', () => {
+    const providerFetch = vi.fn();
+    const provider = createVertex({
+      project: 'test-project',
+      location: 'test-location',
+      fetch: providerFetch,
+    });
+    provider('test-model-id');
+
+    expect(GoogleGenerativeAILanguageModel).toHaveBeenCalledWith(
+      'test-model-id',
+      expect.objectContaining({
+        fetch: providerFetch,
+        downloadToolResultFiles: {
+          maxBytes: 7 * 1024 * 1024,
+          fetch: undefined,
+        },
+      }),
+    );
+  });
+
+  it('should use toolResultDownloads.fetch for tool result downloads', () => {
+    const providerFetch = vi.fn();
+    const downloadFetch = vi.fn();
+    const provider = createVertex({
+      project: 'test-project',
+      location: 'test-location',
+      fetch: providerFetch,
+      toolResultDownloads: { fetch: downloadFetch },
+    });
+    provider('test-model-id');
+
+    expect(GoogleGenerativeAILanguageModel).toHaveBeenCalledWith(
+      'test-model-id',
+      expect.objectContaining({
+        fetch: providerFetch,
+        downloadToolResultFiles: {
+          maxBytes: 7 * 1024 * 1024,
+          fetch: downloadFetch,
+        },
+      }),
+    );
+  });
+
+  it('should allow overriding the tool result download limit', () => {
+    const provider = createVertex({
+      project: 'test-project',
+      location: 'test-location',
+      toolResultDownloads: { maxBytes: 1024 },
+    });
+    provider('test-model-id');
+
+    expect(GoogleGenerativeAILanguageModel).toHaveBeenCalledWith(
+      'test-model-id',
+      expect.objectContaining({
+        downloadToolResultFiles: expect.objectContaining({ maxBytes: 1024 }),
+      }),
+    );
+  });
+
+  it('should not attach the Express Mode API key to tool result downloads', () => {
+    const providerFetch = vi.fn();
+    const downloadFetch = vi.fn();
+    const provider = createVertex({
+      apiKey: 'test-api-key',
+      baseURL: 'https://vertex.example.com',
+      fetch: providerFetch,
+      toolResultDownloads: { fetch: downloadFetch },
+    });
+    provider('test-model-id');
+
+    const [, config] = vi.mocked(GoogleGenerativeAILanguageModel).mock
+      .calls[0] as [string, any];
+
+    // API requests use a wrapper that adds the API key header ...
+    expect(config.fetch).toEqual(expect.any(Function));
+    expect(config.fetch).not.toBe(providerFetch);
+    // ... while tool result downloads use only the explicit download transport.
+    expect(config.downloadToolResultFiles).toEqual({
+      maxBytes: 7 * 1024 * 1024,
+      fetch: downloadFetch,
+    });
+  });
+
   it('should use languageModel method to create a model', () => {
     const provider = createVertex({
       project: 'test-project',

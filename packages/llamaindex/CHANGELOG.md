@@ -1,5 +1,67 @@
 # @ai-sdk/llamaindex
 
+## 2.0.342
+
+### Patch Changes
+
+- ai@6.0.342
+
+## 2.0.341
+
+### Patch Changes
+
+- ai@6.0.341
+
+## 2.0.340
+
+### Patch Changes
+
+- ai@6.0.340
+
+## 2.0.339
+
+### Patch Changes
+
+- ai@6.0.339
+
+## 2.0.338
+
+### Patch Changes
+
+- ai@6.0.338
+
+## 2.0.337
+
+### Patch Changes
+
+- ai@6.0.337
+
+## 2.0.336
+
+### Patch Changes
+
+- ai@6.0.336
+
+## 2.0.335
+
+### Patch Changes
+
+- Updated dependencies [a6d5850]
+  - ai@6.0.335
+
+## 2.0.334
+
+### Patch Changes
+
+- ai@6.0.334
+
+## 2.0.333
+
+### Patch Changes
+
+- Updated dependencies [2771b61]
+  - ai@6.0.333
+
 ## 2.0.332
 
 ### Patch Changes

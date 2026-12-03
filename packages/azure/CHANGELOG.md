@@ -1,5 +1,41 @@
 # @ai-sdk/azure
 
+## 3.0.158
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+  - @ai-sdk/openai@3.0.147
+  - @ai-sdk/deepseek@2.0.84
+
+## 3.0.157
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+  - @ai-sdk/deepseek@2.0.83
+  - @ai-sdk/openai@3.0.146
+
+## 3.0.156
+
+### Patch Changes
+
+- Updated dependencies [4acbcc9]
+  - @ai-sdk/openai@3.0.145
+
+## 3.0.155
+
+### Patch Changes
+
+- 0bf4ade: feat(azure): support MAI-Image-2.7 and MAI-Image-2.7-Flash with the `background` option
+- Updated dependencies [7be5eed]
+- Updated dependencies [d59eee0]
+  - @ai-sdk/openai@3.0.144
+  - @ai-sdk/provider-utils@4.0.67
+  - @ai-sdk/deepseek@2.0.82
+
 ## 3.0.154
 
 ### Patch Changes

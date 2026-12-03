@@ -1,5 +1,40 @@
 # @ai-sdk/openai
 
+## 3.0.147
+
+### Patch Changes
+
+- 9e7f32b: fix(openai): accept OpenAI Responses stream events larger than 64 MiB
+
+  `createEventSourceResponseHandler` has a new `maxEventSize` option. The OpenAI Responses language model uses it to accept events of up to 512 MiB, because `response.completed` repeats every output item, including base64 image generation results. Streams with several large generated images exceeded the default limit and failed after all images were delivered.
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+
+## 3.0.146
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+
+## 3.0.145
+
+### Patch Changes
+
+- 4acbcc9: feat(openai): add GPT-6.2 Astra and GPT-6.2 Sol model support
+
+## 3.0.144
+
+### Patch Changes
+
+- 7be5eed: fix(openai): send `additionalTools` definitions only for tools registered in the request
+
+  `additionalTools` entries can come from replayed, client-supplied conversation history. The Responses provider now uses an entry only to select a tool registered in the call's `tools` and sends the definition derived from that tool: its description, input schema, `strict` setting, and `deferLoading` option instead of the values in the history. Entries for tools that are not registered are dropped with a warning, and a namespace entry loads only the registered tools it names.
+
+- Updated dependencies [d59eee0]
+  - @ai-sdk/provider-utils@4.0.67
+
 ## 3.0.143
 
 ### Patch Changes

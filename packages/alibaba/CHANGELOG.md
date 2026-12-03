@@ -1,5 +1,37 @@
 # @ai-sdk/alibaba
 
+## 1.0.79
+
+### Patch Changes
+
+- a60e55b: fix(provider/alibaba): accept video resolution tiers in any letter case
+
+  A resolution tier written in lowercase (`720p`, `1080p`, and `480p` on wan3) was not recognized. On wan2.6 image-to-video it was sent unchanged, and the API failed the task with `resolution 720p is not supported, available ones are ['720P', '1080P']`. On wan2.7 and wan3 it was dropped with an unsupported warning, and the video was generated at the model's default resolution. A tier that differs from a supported one only by letter case is now sent in the API's form. `WIDTHxHEIGHT` values and unsupported tiers behave as before.
+
+## 1.0.78
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+  - @ai-sdk/openai-compatible@2.0.96
+
+## 1.0.77
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+  - @ai-sdk/openai-compatible@2.0.95
+
+## 1.0.76
+
+### Patch Changes
+
+- Updated dependencies [d59eee0]
+  - @ai-sdk/provider-utils@4.0.67
+  - @ai-sdk/openai-compatible@2.0.94
+
 ## 1.0.75
 
 ### Patch Changes

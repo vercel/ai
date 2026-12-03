@@ -152,6 +152,42 @@ export class BedrockChatLanguageModel implements LanguageModelV3 {
       });
     }
 
+    // Amazon Ergo is called with an inference profile ID or ARN.
+    const isAmazonErgoModel = this.modelId.includes('amazon.ergo-1.0');
+
+    // Amazon Ergo rejects these settings on the Converse API. They are removed
+    // before the temperature is clamped, so that it is not clamped.
+    if (isAmazonErgoModel) {
+      if (temperature != null) {
+        warnings.push({
+          type: 'unsupported',
+          feature: 'temperature',
+          details:
+            'temperature is not supported by this model on the Converse API',
+        });
+        temperature = undefined;
+      }
+
+      if (topP != null) {
+        warnings.push({
+          type: 'unsupported',
+          feature: 'topP',
+          details: 'topP is not supported by this model on the Converse API',
+        });
+        topP = undefined;
+      }
+
+      if (stopSequences != null) {
+        warnings.push({
+          type: 'unsupported',
+          feature: 'stopSequences',
+          details:
+            'stopSequences is not supported by this model on the Converse API',
+        });
+        stopSequences = undefined;
+      }
+    }
+
     if (temperature != null && temperature > 1) {
       warnings.push({
         type: 'unsupported',
@@ -451,9 +487,10 @@ export class BedrockChatLanguageModel implements LanguageModelV3 {
             effort: maxReasoningEffort,
           },
         };
-      } else if (isOpenAIModel) {
+      } else if (isOpenAIModel || isAmazonErgoModel) {
         // gpt-oss models expect `reasoning_effort` as a flat value, while
-        // GPT-5.x models expect a nested `reasoning.effort` object.
+        // GPT-5.x models and Amazon Ergo expect a nested `reasoning.effort`
+        // object.
         bedrockOptions.additionalModelRequestFields = isOpenAIGptOssModel
           ? {
               ...bedrockOptions.additionalModelRequestFields,

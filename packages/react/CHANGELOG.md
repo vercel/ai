@@ -1,5 +1,79 @@
 # @ai-sdk/react
 
+## 3.0.345
+
+### Patch Changes
+
+- ai@6.0.342
+
+## 3.0.344
+
+### Patch Changes
+
+- ai@6.0.341
+
+## 3.0.343
+
+### Patch Changes
+
+- 380f2e1: fix(react): abort chats when their `useChat` id changes during a stream
+
+  The hook now stops the chat it created when that chat is replaced (for example
+  after an `id` change) or when the hook unmounts, which aborts its in-flight
+  request. Pass a `chat` instance to keep a stream alive across unmounts.
+
+  - ai@6.0.340
+
+## 3.0.342
+
+### Patch Changes
+
+- ai@6.0.339
+
+## 3.0.341
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+  - ai@6.0.338
+
+## 3.0.340
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+  - ai@6.0.337
+
+## 3.0.339
+
+### Patch Changes
+
+- ai@6.0.336
+
+## 3.0.338
+
+### Patch Changes
+
+- Updated dependencies [a6d5850]
+  - ai@6.0.335
+
+## 3.0.337
+
+### Patch Changes
+
+- ai@6.0.334
+
+## 3.0.336
+
+### Patch Changes
+
+- Updated dependencies [2771b61]
+- Updated dependencies [d59eee0]
+  - ai@6.0.333
+  - @ai-sdk/provider-utils@4.0.67
+
 ## 3.0.335
 
 ### Patch Changes

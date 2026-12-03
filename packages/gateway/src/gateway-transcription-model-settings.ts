@@ -1,4 +1,6 @@
 export type GatewayTranscriptionModelId =
+  | 'assemblyai/stt-3.7'
+  | 'assemblyai/universal-2'
   | 'elevenlabs/scribe-v2'
   | 'elevenlabs/scribe-v2-realtime'
   | 'fish-audio/transcribe-1'

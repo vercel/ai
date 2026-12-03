@@ -1,5 +1,81 @@
 # @ai-sdk/gateway
 
+## 3.0.247
+
+### Patch Changes
+
+- 16d18b9: Backport: chore(provider/gateway): update gateway model settings files
+- 12d1873: feat(provider/gateway): add Tako Contents tool
+
+## 3.0.246
+
+### Patch Changes
+
+- 929eba0: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.245
+
+### Patch Changes
+
+- 0e66e3e: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.244
+
+### Patch Changes
+
+- 0ba4941: Backport: chore(provider/gateway): update gateway model settings files
+- 2b42bf5: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.243
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+
+## 3.0.242
+
+### Patch Changes
+
+- ca77a27: fix(provider-utils): limit the size of a single server-sent event
+
+  `parseJsonEventStream` and `createEventSourceResponseHandler` buffered an event until it was complete, without a limit. A streaming response that never completed an event could exhaust the memory and crash the process. A single event is now limited to 67,108,864 characters (64 MiB of ASCII text). A stream that exceeds the limit fails with an error and the response body is cancelled.
+
+  The limit also applies to the streams that `useChat` and `useCompletion` read. `parseJsonEventStream` has a new `maxEventSize` option to change it. The gateway video model uses it to accept a result event of up to 536,870,912 characters, because that event contains the generated videos.
+
+- 3b63291: Backport: chore(provider/gateway): update gateway model settings files
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+
+## 3.0.241
+
+### Patch Changes
+
+- b2e515b: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.240
+
+### Patch Changes
+
+- eec7bd8: Backport: chore(provider/gateway): update gateway model settings files
+- 8a9bcc8: feat(google): add the `gemini-4-neon` model ID
+- e1a5663: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.239
+
+### Patch Changes
+
+- 4acbcc9: feat(openai): add GPT-6.2 Astra and GPT-6.2 Sol model support
+
+## 3.0.238
+
+### Patch Changes
+
+- 9faffa5: Map AI Gateway `access_policy_denied` error responses (HTTP 403) to the new `GatewayAccessPolicyDeniedError` instead of `GatewayInternalServerError`. Use `GatewayAccessPolicyDeniedError.isInstance(error)` to tell an access policy denial from other 403 errors. When the response includes them, the error exposes the denying policy IDs (`policyIds`) and the models and providers the policies removed (`removedModels`, `removedProviders`).
+- 3cf16af: Backport: chore(provider/gateway): update gateway model settings files
+- Updated dependencies [d59eee0]
+  - @ai-sdk/provider-utils@4.0.67
+
 ## 3.0.237
 
 ### Patch Changes

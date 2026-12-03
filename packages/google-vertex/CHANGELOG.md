@@ -1,5 +1,79 @@
 # @ai-sdk/google-vertex
 
+## 4.0.241
+
+### Patch Changes
+
+- 8d3a562: feat(google-vertex): support multimodal embedding content
+
+  Embedding models that use the `:embedContent` endpoint, such as `gemini-embedding-2`, now accept a per-value `content` provider option with image, video, PDF and audio parts, merged with the text value like the Google provider. Previously only the text value was sent. The response's `usageMetadata`, including the per-modality `promptTokensDetails`, is returned as provider metadata. Models on the `:predict` endpoint ignore `content` and return an `unsupported` warning.
+
+## 4.0.240
+
+### Patch Changes
+
+- Updated dependencies [dcfd6e6]
+  - @ai-sdk/anthropic@3.0.146
+
+## 4.0.239
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+  - @ai-sdk/anthropic@3.0.145
+  - @ai-sdk/google@3.0.152
+  - @ai-sdk/openai-compatible@2.0.96
+
+## 4.0.238
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+  - @ai-sdk/anthropic@3.0.144
+  - @ai-sdk/google@3.0.151
+  - @ai-sdk/openai-compatible@2.0.95
+
+## 4.0.237
+
+### Patch Changes
+
+- Updated dependencies [7840e5c]
+  - @ai-sdk/google@3.0.150
+
+## 4.0.236
+
+### Patch Changes
+
+- Updated dependencies [a2a26b8]
+  - @ai-sdk/google@3.0.149
+
+## 4.0.235
+
+### Patch Changes
+
+- 8a9bcc8: feat(google): add the `gemini-4-neon` model ID
+- Updated dependencies [85637dc]
+- Updated dependencies [8a9bcc8]
+  - @ai-sdk/google@3.0.148
+
+## 4.0.234
+
+### Patch Changes
+
+- ccd2caa: Limit the size of Google Vertex tool result file downloads with `toolResultDownloads.maxBytes`, which defaults to 7 MiB. This is lower than the previous 2 GiB default for these downloads; raise `toolResultDownloads.maxBytes` for larger files.
+- 578c141: Keep Google Vertex tool result downloads on the built-in validated transport and stop using the provider `fetch` option for them. Set `toolResultDownloads.fetch` to choose another transport for those downloads.
+
+  The built-in transport resolves every hostname through a validating lookup hook and pins the connection to the resolved address on Node.js. Reusing the provider `fetch` option for downloads would adopt a logging, tracing, or proxy wrapper that does not validate DNS results, so tool result URLs whose hostnames resolve to private addresses could reach internal hosts. A transport set with `toolResultDownloads.fetch` must perform equivalent connect-time DNS validation, for example a guarded fetch on Bun or Deno.
+
+- Updated dependencies [d59eee0]
+- Updated dependencies [ccd2caa]
+  - @ai-sdk/provider-utils@4.0.67
+  - @ai-sdk/google@3.0.147
+  - @ai-sdk/anthropic@3.0.143
+  - @ai-sdk/openai-compatible@2.0.94
+
 ## 4.0.233
 
 ### Patch Changes

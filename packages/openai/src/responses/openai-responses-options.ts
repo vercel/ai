@@ -61,6 +61,8 @@ export const openaiResponsesReasoningModelIds = [
   'gpt-6-astra',
   'gpt-6.1-sol',
   'gpt-6.1-terra',
+  'gpt-6.2-astra',
+  'gpt-6.2-sol',
   'gpt-6-luna',
   'gpt-6-sol',
 ] as const;
@@ -138,6 +140,8 @@ export type OpenAIResponsesModelId =
   | 'gpt-6-astra'
   | 'gpt-6.1-sol'
   | 'gpt-6.1-terra'
+  | 'gpt-6.2-astra'
+  | 'gpt-6.2-sol'
   | 'gpt-6-luna'
   | 'gpt-6-sol'
   | 'gpt-5-2025-08-07'
@@ -472,6 +476,17 @@ export const openaiResponsesToolResultOptionsSchema = lazySchema(() =>
 export type OpenAIResponsesToolResultOptions = InferSchema<
   typeof openaiResponsesToolResultOptionsSchema
 >;
+
+/**
+ * A single OpenAI-format tool definition that can be loaded at a position in
+ * the conversation. Conversation history is replayable, so these definitions
+ * are treated as references to tools registered for the current request: the
+ * provider sends its own definition for the registered tool instead of the
+ * text supplied in the history.
+ */
+export type OpenAIResponsesAdditionalTool = NonNullable<
+  OpenAIResponsesToolResultOptions['additionalTools']
+>[number];
 
 function openaiResponsesFunctionToolDefinitionSchema() {
   return z.strictObject({

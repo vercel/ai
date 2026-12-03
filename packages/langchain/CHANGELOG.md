@@ -1,5 +1,73 @@
 # @ai-sdk/langchain
 
+## 2.0.350
+
+### Patch Changes
+
+- ai@6.0.342
+
+## 2.0.349
+
+### Patch Changes
+
+- ai@6.0.341
+
+## 2.0.348
+
+### Patch Changes
+
+- ai@6.0.340
+
+## 2.0.347
+
+### Patch Changes
+
+- ai@6.0.339
+
+## 2.0.346
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+  - ai@6.0.338
+
+## 2.0.345
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+  - ai@6.0.337
+
+## 2.0.344
+
+### Patch Changes
+
+- ai@6.0.336
+
+## 2.0.343
+
+### Patch Changes
+
+- Updated dependencies [a6d5850]
+  - ai@6.0.335
+
+## 2.0.342
+
+### Patch Changes
+
+- ai@6.0.334
+
+## 2.0.341
+
+### Patch Changes
+
+- Updated dependencies [2771b61]
+- Updated dependencies [d59eee0]
+  - ai@6.0.333
+  - @ai-sdk/provider-utils@4.0.67
+
 ## 2.0.340
 
 ### Patch Changes

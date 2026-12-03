@@ -19,6 +19,23 @@ export type GoogleVertexEmbeddingModelId =
   | 'gemini-embedding-2-preview'
   | (string & {});
 
+const googleVertexEmbeddingContentPartSchema = () =>
+  z.union([
+    z.object({ text: z.string() }),
+    z.object({
+      inlineData: z.object({
+        mimeType: z.string(),
+        data: z.string(),
+      }),
+    }),
+    z.object({
+      fileData: z.object({
+        fileUri: z.string(),
+        mimeType: z.string(),
+      }),
+    }),
+  ]);
+
 export const googleVertexEmbeddingModelOptions = lazySchema(() =>
   zodSchema(
     z.object({
@@ -65,6 +82,22 @@ export const googleVertexEmbeddingModelOptions = lazySchema(() =>
        * an error is returned if the input text is longer than the maximum length supported by the model. Defaults to true.
        */
       autoTruncate: z.boolean().optional(),
+
+      /**
+       * Optional. Per-value multimodal content parts for embedding non-text
+       * content (images, video, PDF, audio). Each entry corresponds to the
+       * embedding value at the same index and its parts are merged with the
+       * text value in the request. Use `null` for entries that are text-only.
+       *
+       * The array length must match the number of values being embedded.
+       * Only supported by models that use the `:embedContent` endpoint, such
+       * as `gemini-embedding-2`.
+       */
+      content: z
+        .array(
+          z.array(googleVertexEmbeddingContentPartSchema()).min(1).nullable(),
+        )
+        .optional(),
     }),
   ),
 );

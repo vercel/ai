@@ -1,3 +1,5 @@
+import { googleFilesUrlPattern } from './google-supported-file-url';
+import { getGoogleFilePartOptions } from './google-file-part-options';
 import {
   type JSONValue,
   UnsupportedFunctionalityError,
@@ -11,7 +13,6 @@ import {
   secureJsonParse,
 } from '@ai-sdk/provider-utils';
 import {
-  googleVideoMetadataSchema,
   type GoogleGenerativeAIContent,
   type GoogleGenerativeAIContentPart,
   type GoogleGenerativeAIFunctionResponsePart,
@@ -38,6 +39,9 @@ type GoogleProviderOptions = {
   serverToolCallId?: unknown;
   serverToolType?: unknown;
   videoMetadata?: unknown;
+  documentMetadata?: unknown;
+  spreadsheetMetadata?: unknown;
+  audioMetadata?: unknown;
 };
 
 function getGoogleProviderOptions(
@@ -112,9 +116,31 @@ function serializeFunctionResponseContent(
 ): JSONValue | string {
   // Keep Google's structured response for ordinary JSON, but normalize values
   // that would otherwise fail when the final request body is serialized.
-  return containsNonJsonValue(value)
+  const normalizedValue: JSONValue = containsNonJsonValue(value)
     ? secureJsonParse(stringifyWithBigIntAndCycles(value))
     : value;
+
+  // Google reserves { $ref: displayName } in structured function responses for
+  // multimodal parts. This conflicts with JSON Schema $ref, so serialize the
+  // result to preserve it without triggering Google's reference handling.
+  return containsJSONSchemaReference(normalizedValue)
+    ? JSON.stringify(normalizedValue)
+    : normalizedValue;
+}
+
+function containsJSONSchemaReference(value: JSONValue | undefined): boolean {
+  if (Array.isArray(value)) {
+    return value.some(containsJSONSchemaReference);
+  }
+
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+
+  return Object.entries(value).some(
+    ([key, nestedValue]) =>
+      key === '$ref' || containsJSONSchemaReference(nestedValue),
+  );
 }
 
 function containsNonJsonValue(
@@ -158,6 +184,7 @@ function appendToolResultParts(
   toolCallId?: string,
   includeFunctionCallIds = true,
   supportedFunctionResponseUrls: Record<string, RegExp[]> = {},
+  providerOptionsName = 'google',
 ): void {
   const functionResponseParts: GoogleGenerativeAIFunctionResponsePart[] = [];
   const responseTextParts: string[] = [];
@@ -175,6 +202,14 @@ function appendToolResultParts(
             mimeType: contentPart.mediaType as string,
             data: contentPart.data as string,
           },
+          ...getGoogleFilePartOptions(
+            getGoogleProviderOptions(
+              contentPart.providerOptions as
+                | Record<string, GoogleProviderOptions>
+                | undefined,
+              providerOptionsName,
+            ),
+          ),
         });
         break;
       }
@@ -187,7 +222,17 @@ function appendToolResultParts(
         );
 
         if (functionResponsePart != null) {
-          functionResponseParts.push(functionResponsePart);
+          functionResponseParts.push({
+            ...functionResponsePart,
+            ...getGoogleFilePartOptions(
+              getGoogleProviderOptions(
+                contentPart.providerOptions as
+                  | Record<string, GoogleProviderOptions>
+                  | undefined,
+                providerOptionsName,
+              ),
+            ),
+          });
         } else {
           responseTextParts.push(stringifyWithBigIntAndCycles(contentPart));
         }
@@ -313,7 +358,7 @@ export function convertToGoogleGenerativeAIMessages(
   const onWarning = options?.onWarning;
   const includeFunctionCallIds = options?.includeFunctionCallIds ?? true;
   const supportedFunctionResponseUrls =
-    options?.supportedFunctionResponseUrls ?? {};
+    options?.supportedFunctionResponseUrls ?? { '*': [googleFilesUrlPattern] };
 
   let sentinelInjected = false;
   const missingSignatureToolNames: string[] = [];
@@ -353,14 +398,12 @@ export function convertToGoogleGenerativeAIMessages(
               // default to image/jpeg for unknown image/* types
               const mediaType =
                 part.mediaType === 'image/*' ? 'image/jpeg' : part.mediaType;
-              const rawVideoMetadata = getGoogleProviderOptions(
-                part.providerOptions,
-                providerOptionsName,
-              )?.videoMetadata;
-              const videoMetadata =
-                rawVideoMetadata == null
-                  ? undefined
-                  : googleVideoMetadataSchema.parse(rawVideoMetadata);
+              const fileOptions = getGoogleFilePartOptions(
+                getGoogleProviderOptions(
+                  part.providerOptions,
+                  providerOptionsName,
+                ),
+              );
 
               parts.push(
                 part.data instanceof URL
@@ -373,14 +416,14 @@ export function convertToGoogleGenerativeAIMessages(
                             ? part.originalUrl
                             : part.data.toString(),
                       },
-                      ...(videoMetadata != null ? { videoMetadata } : {}),
+                      ...fileOptions,
                     }
                   : {
                       inlineData: {
                         mimeType: mediaType,
                         data: convertToBase64(part.data),
                       },
-                      ...(videoMetadata != null ? { videoMetadata } : {}),
+                      ...fileOptions,
                     },
               );
 
@@ -595,6 +638,7 @@ export function convertToGoogleGenerativeAIMessages(
                 part.toolCallId,
                 includeFunctionCallIds,
                 supportedFunctionResponseUrls,
+                providerOptionsName,
               );
             } else {
               appendLegacyToolResultParts(

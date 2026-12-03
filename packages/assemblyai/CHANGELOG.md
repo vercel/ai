@@ -1,5 +1,52 @@
 # @ai-sdk/assemblyai
 
+## 2.0.80
+
+### Patch Changes
+
+- 7ea736a: fix(assemblyai): escape control characters in speech warnings that repeat caller values
+
+  The text-to-speech warnings for an unknown `outputFormat` or `language` repeated the caller's value verbatim, so a value containing control characters could add text to the AI SDK's warning log output. Control characters are now escaped in those messages.
+
+## 2.0.79
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+
+## 2.0.78
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+
+## 2.0.77
+
+### Patch Changes
+
+- d83c69c: fix(assemblyai): decode base64 audio before uploading it for transcription
+
+## 2.0.76
+
+### Patch Changes
+
+- c8b54bd: feat(assemblyai): add the `assemblyai-stt-3-7` transcription model and the `assemblyai-tts-1` speech model
+
+  - Add `assemblyai-stt-3-7`, AssemblyAI's latest pre-recorded transcription model, with prompting, keyterms, temperature, and `removeAudioTags` support.
+  - Warn that `universal-3-5-pro` is deprecated by AssemblyAI and point the `universal-2` notice to `assemblyai-stt-3-7`.
+  - Stop listing `universal-3-pro`, which AssemblyAI has deprecated and no longer includes in its accepted models.
+  - Remove the `best` model and the singular `speech_model` request parameter it used, which AssemblyAI now rejects. `best` and `slam-1` are sent through `speech_models` like any other ID, so AssemblyAI's error lists the accepted models.
+  - Add `assemblyai.speech()` for the AssemblyAI text-to-speech API (`assemblyai-tts-1`), with `voice`, `language`, and `outputFormat` mapping, `encoding`/`container`/`sampleRate`/`bitRate` provider options, and billed characters reported in `providerMetadata`.
+
+## 2.0.75
+
+### Patch Changes
+
+- Updated dependencies [d59eee0]
+  - @ai-sdk/provider-utils@4.0.67
+
 ## 2.0.74
 
 ### Patch Changes
