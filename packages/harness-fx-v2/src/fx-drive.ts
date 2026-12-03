@@ -23,11 +23,11 @@ import {
 import {
   createFxEngine,
   type FxEngine,
+  type FxEngineOptions,
   type FxEngineTurn,
-  type FxNodeEngineOptions,
   type FxPromptInput,
   type FxHostTool,
-} from 'libfx/node';
+} from 'libfx';
 import { createSkillsAdapter } from 'libfx/skills';
 import { createHash } from 'node:crypto';
 import {
@@ -1075,7 +1075,7 @@ export class FxDrive {
   }): Promise<FxEngine> {
     const { run, base } = options;
     const workDirResources = await this.loadWorkDirTrustResources();
-    const engineOptions: FxNodeEngineOptions = {
+    const engineOptions: FxEngineOptions = {
       apiKey: this.runtime.apiKey,
       model: run.settings.model ?? DEFAULT_FX_MODEL_ID,
       tools: [
