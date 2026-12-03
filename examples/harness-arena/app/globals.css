@@ -1,0 +1,98 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans:
+    var(--font-geist-sans), "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), "Geist Mono", ui-monospace, monospace;
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+}
+
+:root {
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --radius: 0.625rem;
+  --shadow-composer:
+    0 1px 3px oklch(0 0 0 / 8%), inset 0 1px 0 oklch(1 0 0 / 55%);
+  --shadow-float:
+    0 0 0 1px oklch(0 0 0 / 4%), 0 16px 48px -6px oklch(0 0 0 / 12%),
+    0 6px 12px -2px oklch(0 0 0 / 8%);
+}
+
+.dark {
+  --background: lab(6.69783% 0 0);
+  --foreground: lab(93.04% 0 0);
+  --card: lab(10.1% 0 0);
+  --card-foreground: lab(93.04% 0 0);
+  --popover: lab(10.1% 0 0);
+  --popover-foreground: lab(93.04% 0 0);
+  --primary: lab(93.04% 0 0);
+  --primary-foreground: lab(6.69783% 0 0);
+  --secondary: lab(14.16% 0 0);
+  --secondary-foreground: lab(93.04% 0 0);
+  --muted: lab(4.05772% 0 0);
+  --muted-foreground: lab(53.6% 0 0);
+  --accent: lab(14.16% 0 0);
+  --accent-foreground: lab(93.04% 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: lab(15.32% 0 0);
+  --input: lab(15.32% 0 0);
+  --ring: lab(36.2% 0 0);
+  --shadow-composer:
+    0 1px 3px lab(0% 0 0 / 20%), inset 0 1px 0 lab(100% 0 0 / 3%);
+  --shadow-float:
+    0 0 0 1px lab(100% 0 0 / 6%), 0 16px 48px -6px lab(0% 0 0 / 35%),
+    0 6px 12px -2px lab(0% 0 0 / 20%);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
+  }
+}

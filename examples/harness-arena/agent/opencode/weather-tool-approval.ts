@@ -1,0 +1,18 @@
+import { getSandboxSession } from '@/lib/sandbox';
+import { weatherTool } from '@/lib/weather-tool';
+import { getWorld } from '@/lib/world';
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { openCode } from '@ai-sdk/harness-opencode-v2';
+
+export const agent = new HarnessAgent({
+  id: 'opencode-weather-tool-approval',
+  harness: openCode,
+  world: getWorld(),
+  getSandboxSession,
+  tools: {
+    weather: weatherTool,
+  },
+  toolApproval: {
+    weather: 'user-approval',
+  },
+});

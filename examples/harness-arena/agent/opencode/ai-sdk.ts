@@ -1,0 +1,29 @@
+import {
+  aiSdkInstructions,
+  aiSdkSandboxBootstrapHash,
+  aiSdkSandboxWorkDir,
+  bootstrapAiSdkRepo,
+  refreshAiSdkRepo,
+} from '@/lib/ai-sdk-repo';
+import { getSandboxSession } from '@/lib/sandbox';
+import { getWorld } from '@/lib/world';
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { openCode } from '@ai-sdk/harness-opencode-v2';
+
+export const agent = new HarnessAgent({
+  id: 'opencode-ai-sdk',
+  harness: openCode,
+  world: getWorld(),
+  getSandboxSession,
+  instructions: aiSdkInstructions,
+  sandboxConfig: {
+    workDir: aiSdkSandboxWorkDir,
+    bootstrapHash: aiSdkSandboxBootstrapHash,
+    onBootstrap: bootstrapAiSdkRepo,
+    onSession: refreshAiSdkRepo,
+    trustPolicy: {
+      workDirAgentInstructions: true,
+      workDirAgentSkills: true,
+    },
+  },
+});
