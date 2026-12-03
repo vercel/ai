@@ -231,7 +231,7 @@ describe('FishAudioSpeechModel', () => {
           type: 'unsupported',
           feature: 'providerOptions.fishAudio.normalizeLoudness',
           details:
-            'Fish Audio ignores normalizeLoudness on s1. It is supported by the S2 family (s2-pro, s2.1-pro).',
+            'Fish Audio ignores normalizeLoudness on s1. It is supported by s3-pro and the S2 family (s2-pro, s2.1-pro).',
         },
       ]);
     });
