@@ -9,6 +9,7 @@ import {
 } from '@/components/ui/tooltip';
 import { isCrashEnabled } from '@/lib/crash-config';
 import { getScenarioOption, type ScenarioId } from '@/lib/harness-config';
+import type { WorldName } from '@/lib/world';
 import {
   Rows3Icon,
   SettingsIcon,
@@ -18,30 +19,39 @@ import {
 
 export function ArenaHeader({
   scenario,
+  worldName,
   onNewChat,
   onOpenSettings,
   onCrash,
 }: {
   scenario: ScenarioId;
+  worldName: WorldName;
   onNewChat: () => void;
   onOpenSettings: () => void;
   onCrash?: () => void;
 }) {
   const scenarioOption = getScenarioOption({ id: scenario });
   const crashEnabled = isCrashEnabled();
+  const worldLabel = worldName === 'vercel' ? 'Vercel' : 'local';
 
   return (
-    <header className="fixed inset-x-0 top-0 z-30 flex h-14 items-center justify-between border-b border-border/70 bg-background/90 px-4 backdrop-blur-xl">
-      <div className="flex min-w-0 items-center gap-3">
-        <div className="flex items-center gap-2">
-          <Rows3Icon className="size-4 text-foreground" />
-          <h1 className="text-sm font-semibold tracking-tight text-foreground">
-            Harness Arena
-          </h1>
+    <header className="fixed inset-x-0 top-0 z-30 flex h-16 items-center justify-between border-b border-border/70 bg-background/90 px-4 backdrop-blur-xl">
+      <div className="flex min-w-0 flex-col justify-center gap-0.5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex items-center gap-2">
+            <Rows3Icon className="size-4 text-foreground" />
+            <h1 className="text-base font-semibold tracking-tight text-foreground">
+              Harness Arena
+            </h1>
+          </div>
+          <Badge className="text-xs" variant="secondary">
+            {scenarioOption.label}
+          </Badge>
         </div>
-        <Badge className="text-[11px]" variant="secondary">
-          {scenarioOption.label}
-        </Badge>
+        <p className="truncate text-sm text-muted-foreground">
+          Compare durable harnesses on a {worldLabel} world, operating on a
+          Vercel Sandbox.
+        </p>
       </div>
 
       <div className="flex items-center gap-1.5">

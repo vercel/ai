@@ -35,11 +35,12 @@ import {
   type StoredArenaState,
 } from '@/lib/stored-arena-state';
 import { clearStoredChatState } from '@/lib/stored-chat-state';
+import type { WorldName } from '@/lib/world';
 import type { FileUIPart, TextUIPart } from 'ai';
 import { PlusIcon } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-export function HarnessArena() {
+export function HarnessArena({ worldName }: { worldName: WorldName }) {
   const [arenaState, setArenaState] = useState<StoredArenaState | undefined>(
     undefined,
   );
@@ -324,9 +325,10 @@ export function HarnessArena() {
           onNewChat={handleNewChat}
           onOpenSettings={() => setSettingsOpen(true)}
           scenario={scenario}
+          worldName={worldName}
         />
 
-        <main className="flex min-h-0 flex-1 items-stretch overflow-x-auto pt-14">
+        <main className="flex min-h-0 flex-1 items-stretch overflow-x-auto pt-16">
           {columns.map((column, index) => (
             <HarnessColumn
               canRemove={columns.length > MIN_COLUMNS}
