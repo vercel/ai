@@ -1,5 +1,13 @@
 # @ai-sdk/otel
 
+## 1.0.190
+
+### Patch Changes
+
+- Updated dependencies [0a479ef]
+- Updated dependencies [38fc845]
+  - ai@7.1.0
+
 ## 1.0.189
 
 ### Patch Changes

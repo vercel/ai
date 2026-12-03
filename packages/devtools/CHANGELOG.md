@@ -1,5 +1,13 @@
 # @ai-sdk/devtools
 
+## 1.0.94
+
+### Patch Changes
+
+- Updated dependencies [0a479ef]
+- Updated dependencies [38fc845]
+  - ai@7.1.0
+
 ## 1.0.93
 
 ### Patch Changes
