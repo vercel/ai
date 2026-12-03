@@ -1,0 +1,85 @@
+---
+title: traceroot
+description: Trace, evaluate and debug AI SDK agents with traceroot
+---
+
+# traceroot Observability
+
+[traceroot](https://traceroot.ai) is an open-source observability and evaluation platform for AI agents. It reads the OpenTelemetry spans the AI SDK emits and shows each agent run as a trace. Detectors then check production traces for failures and hallucinations, and an agent can analyze a finding and open a fix pull request on GitHub. With the AI SDK, traceroot captures:
+
+- Every `generateText`, `streamText` and `ToolLoopAgent` run, with the model, input messages and generated output
+- Each tool call with its input and output, and each step of a tool loop as a child span
+- Token usage and latency per span, and cost when the model is in traceroot's pricing table
+
+## Setup
+
+traceroot works with the AI SDK's OpenTelemetry integration. You initialize the traceroot SDK once and register telemetry; no per-call configuration is needed.
+
+Install the packages:
+
+<InstallPackages packages="ai @ai-sdk/otel @ai-sdk/openai @traceroot-ai/traceroot zod" />
+
+Create a project in [traceroot Cloud](https://app.traceroot.ai) or on a [self-hosted instance](https://traceroot.ai/docs/developer/self-hosting), copy the project API key from the project settings, and set it in your environment:
+
+```bash filename=".env"
+TRACEROOT_API_KEY="..."
+# Only for a self-hosted instance:
+# TRACEROOT_HOST_URL="https://traceroot.example.com"
+```
+
+Initialize traceroot and register the AI SDK's OpenTelemetry integration before your first model call:
+
+```ts
+import { TraceRoot } from '@traceroot-ai/traceroot';
+import { registerTelemetry } from 'ai';
+import { OpenTelemetry } from '@ai-sdk/otel';
+
+TraceRoot.initialize();
+
+registerTelemetry(new OpenTelemetry({ usage: true }));
+```
+
+## Tracing AI SDK calls
+
+After setup, model calls and tool executions are traced automatically. Use `functionId` to label a run:
+
+```ts
+import { TraceRoot } from '@traceroot-ai/traceroot';
+import { generateText, tool, isStepCount } from 'ai';
+import { openai } from '@ai-sdk/openai';
+import { z } from 'zod';
+
+const result = await generateText({
+  model: openai('gpt-4o-mini'),
+  instructions: 'You are a concise weather assistant.',
+  prompt: 'What is the weather in Tokyo?',
+  stopWhen: isStepCount(5),
+  telemetry: { functionId: 'weather_agent' },
+  tools: {
+    getWeather: tool({
+      description: 'Get current weather for a city',
+      inputSchema: z.object({ city: z.string() }),
+      execute: async ({ city }) => ({ city, temp: 72, condition: 'sunny' }),
+    }),
+  },
+});
+
+console.log(result.text);
+
+// Send pending spans before a short-lived process exits.
+await TraceRoot.flush();
+```
+
+Open **Tracing > Traces** in traceroot to see the run: a root span `ai.generateText` with both model calls and the `getWeather` tool call underneath. You can also list recent traces from the terminal with `traceroot traces list`.
+
+## Requirements
+
+- AI SDK 7 with Node.js 22 or newer
+- `@ai-sdk/otel` 1.0.76 or newer for correct embedding usage
+
+## Resources
+
+- [traceroot AI SDK integration guide](https://traceroot.ai/docs/integrations/vercel-ai)
+- [TypeScript SDK reference](https://traceroot.ai/docs/tracing/typescript-sdk)
+- [Runnable example](https://github.com/traceroot-ai/traceroot/tree/main/examples/typescript/vercel-ai)
+- [traceroot on GitHub](https://github.com/traceroot-ai/traceroot)
