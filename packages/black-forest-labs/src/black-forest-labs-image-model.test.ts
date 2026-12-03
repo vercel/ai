@@ -66,6 +66,30 @@ describe('BlackForestLabsImageModel', () => {
         body: { id: 'req-123', polling_url: 'https://api.example.com/poll' },
       },
     },
+    'https://api.example.com/v1/flux-3.2-image': {
+      response: {
+        type: 'json-value',
+        body: { id: 'req-123', polling_url: 'https://api.example.com/poll' },
+      },
+    },
+    'https://api.example.com/v1/flux-4': {
+      response: {
+        type: 'json-value',
+        body: { id: 'req-123', polling_url: 'https://api.example.com/poll' },
+      },
+    },
+    'https://api.example.com/v1/flux-4-image': {
+      response: {
+        type: 'json-value',
+        body: { id: 'req-123', polling_url: 'https://api.example.com/poll' },
+      },
+    },
+    'https://api.example.com/v1/flux-3-image-klein-2': {
+      response: {
+        type: 'json-value',
+        body: { id: 'req-123', polling_url: 'https://api.example.com/poll' },
+      },
+    },
     'https://api.example.com/v1/flux-3-image-klein': {
       response: {
         type: 'json-value',
@@ -1738,6 +1762,50 @@ describe('BlackForestLabsImageModel', () => {
         expect(server.calls).toHaveLength(0);
       },
     );
+
+    it.each(['flux-3.2-image', 'flux-4', 'flux-4-image'])(
+      'uses the FLUX 3.1 Image format for unknown model ID %s',
+      async unknownModelId => {
+        const result = await createBasicModel({
+          modelId: unknownModelId,
+        }).doGenerate({
+          ...callOptions,
+          seed: 42,
+          providerOptions: {
+            blackForestLabs: { mode: 'fast', resolution: '2MP' },
+          },
+        });
+        expect(server.calls[0].requestUrl).toBe(
+          `https://api.example.com/v1/${unknownModelId}`,
+        );
+        expect(await server.calls[0].requestBodyJson).toEqual({
+          prompt,
+          resolution: '2MP',
+          mode: 'fast',
+        });
+        expect(result.warnings).toEqual([
+          { type: 'unsupported', feature: 'seed' },
+        ]);
+      },
+    );
+
+    it('keeps the Klein format for flux-3-image-klein variants', async () => {
+      const result = await createBasicModel({
+        modelId: 'flux-3-image-klein-2',
+      }).doGenerate({
+        ...callOptions,
+        seed: 42,
+        providerOptions: { blackForestLabs: { steps: 8, mode: 'fast' } },
+      });
+      expect(await server.calls[0].requestBodyJson).toEqual({
+        prompt,
+        seed: 42,
+        steps: 8,
+      });
+      expect(result.warnings).toEqual([
+        { type: 'unsupported', feature: 'blackForestLabs.mode' },
+      ]);
+    });
 
     it('warns that mode is unsupported on flux-3-image', async () => {
       const result = await createBasicModel({

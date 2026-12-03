@@ -159,10 +159,11 @@ Black Forest Labs offers many models optimized for different use cases. Here are
 
 {/* model-capabilities:black-forest-labs-image:end */}
 
-Unknown image model IDs use FLUX 3 Image Klein's request format and options. Known older families (`flux-pro-*`,
-`flux-kontext-*`, `flux-1-*`, and `flux-2-*`) retain the legacy format.
-The original `flux-3-image` retains its distinct grounding and version controls,
-and `flux-3.1-image` has its own mode and resolution options.
+Unknown image model IDs use the latest supported image API, currently FLUX 3.1
+Image's request format and options. Known older families (`flux-pro-*`,
+`flux-kontext-*`, `flux-1-*`, and `flux-2-*`) retain the legacy format, and
+`flux-3-image-klein` IDs retain Klein's format. The original `flux-3-image`
+retains its distinct grounding and version controls.
 
 FLUX.1 and FLUX.2 models support aspect ratios from 3:7 (portrait) to 7:3 (landscape).
 FLUX 3 accepts only `21:9`, `2:1`, `16:9`, `3:2`, `7:5`, `4:3`, `5:4`,
@@ -270,9 +271,9 @@ Provider dimensions override `size`; exact dimensions override `resolution` and
 
 #### FLUX 3.1 Image
 
-`flux-3.1-image` generates and edits images up to 4K. Set `mode` to `'fast'` for
-high-volume generation and editing, or leave it unset for the endpoint's default
-`'quality'` mode:
+`flux-3.1-image` generates and edits images up to 4K, and unknown model IDs use
+the same request format. Set `mode` to `'fast'` for high-volume generation and
+editing, or leave it unset for the endpoint's default `'quality'` mode:
 
 ```ts
 const { image } = await generateImage({

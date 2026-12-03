@@ -32,9 +32,9 @@ import {
 } from './black-forest-labs-api';
 import {
   blackForestLabsFlux3ImageModelOptionsSchema,
-  blackForestLabsFlux31ImageModelOptionsSchema,
-  blackForestLabsImageModelOptionsSchema,
   blackForestLabsLatestImageModelOptionsSchema,
+  blackForestLabsImageModelOptionsSchema,
+  blackForestLabsKleinImageModelOptionsSchema,
 } from './black-forest-labs-image-model-options';
 import type {
   BlackForestLabsAspectRatio,
@@ -77,8 +77,8 @@ export class BlackForestLabsImageModel implements ImageModelV4 {
   private get modelApi():
     | 'legacy'
     | 'flux-3-image'
-    | 'flux-3.1-image'
-    | 'latest' {
+    | 'latest'
+    | 'flux-3-image-klein' {
     return getBlackForestLabsImageModelEntry(this.modelId).requestConfig.image
       .modelApi;
   }
@@ -130,7 +130,7 @@ export class BlackForestLabsImageModel implements ImageModelV4 {
     const warnings: Array<SharedV4Warning> = [];
     const modelApi = this.modelApi;
     const acceptsDimensions =
-      modelApi === 'latest' || modelApi === 'flux-3.1-image';
+      modelApi === 'flux-3-image-klein' || modelApi === 'latest';
 
     const finalAspectRatio =
       aspectRatio ?? (size ? convertSizeToAspectRatio(size) : undefined);
@@ -171,10 +171,10 @@ export class BlackForestLabsImageModel implements ImageModelV4 {
             }
           : providerOptions,
       schema:
-        modelApi === 'latest'
-          ? blackForestLabsLatestImageModelOptionsSchema
-          : modelApi === 'flux-3.1-image'
-            ? blackForestLabsFlux31ImageModelOptionsSchema
+        modelApi === 'flux-3-image-klein'
+          ? blackForestLabsKleinImageModelOptionsSchema
+          : modelApi === 'latest'
+            ? blackForestLabsLatestImageModelOptionsSchema
             : modelApi === 'flux-3-image'
               ? blackForestLabsFlux3ImageModelOptionsSchema
               : blackForestLabsImageModelOptionsSchema,
@@ -239,11 +239,11 @@ export class BlackForestLabsImageModel implements ImageModelV4 {
           functionality: 'FLUX 3 image masks',
         });
       }
-      if (seed != null && modelApi !== 'latest') {
+      if (seed != null && modelApi !== 'flux-3-image-klein') {
         warnings.push({ type: 'unsupported', feature: 'seed' });
       }
       const supportedOptions =
-        modelApi === 'flux-3.1-image'
+        modelApi === 'latest'
           ? [
               'height',
               'mode',
@@ -254,7 +254,7 @@ export class BlackForestLabsImageModel implements ImageModelV4 {
               'safetyTolerance',
               'width',
             ]
-          : modelApi === 'latest'
+          : modelApi === 'flux-3-image-klein'
             ? [
                 'height',
                 'outputFormat',
@@ -289,14 +289,14 @@ export class BlackForestLabsImageModel implements ImageModelV4 {
           images: inputImages.length > 0 ? inputImages : undefined,
           resolution: hasDimensions ? undefined : bflOptions?.resolution,
           safety_tolerance: bflOptions?.safetyTolerance,
-          ...(modelApi === 'flux-3.1-image'
+          ...(modelApi === 'latest'
             ? {
                 width: bflOptions?.width,
                 height: bflOptions?.height,
                 mode: bflOptions?.mode,
                 output_format: bflOptions?.outputFormat,
               }
-            : modelApi === 'latest'
+            : modelApi === 'flux-3-image-klein'
               ? {
                   width: bflOptions?.width,
                   height: bflOptions?.height,

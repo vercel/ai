@@ -84,7 +84,7 @@ export const blackForestLabsFlux3ImageModelOptionsSchema = lazySchema(() =>
   ),
 );
 
-export const blackForestLabsFlux31ImageModelOptionsSchema = lazySchema(() =>
+export const blackForestLabsLatestImageModelOptionsSchema = lazySchema(() =>
   zodSchema(
     blackForestLabsImageProviderOptions()
       .extend({
@@ -108,7 +108,7 @@ export const blackForestLabsFlux31ImageModelOptionsSchema = lazySchema(() =>
   ),
 );
 
-export const blackForestLabsLatestImageModelOptionsSchema = lazySchema(() =>
+export const blackForestLabsKleinImageModelOptionsSchema = lazySchema(() =>
   zodSchema(
     blackForestLabsImageProviderOptions()
       .extend({

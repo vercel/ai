@@ -149,7 +149,7 @@ export function getBlackForestLabsImageModelEntry(modelId: string) {
   const modelApi = (():
     | 'legacy'
     | 'flux-3-image'
-    | 'flux-3.1-image'
+    | 'flux-3-image-klein'
     | 'latest' => {
     if (
       modelId === 'flux-pro' ||
@@ -165,11 +165,11 @@ export function getBlackForestLabsImageModelEntry(modelId: string) {
       return 'flux-3-image';
     }
 
-    if (modelId === 'flux-3.1-image') {
-      return 'flux-3.1-image';
+    if (modelId.startsWith('flux-3-image-klein')) {
+      return 'flux-3-image-klein';
     }
 
-    // Unknown model IDs inherit the latest supported image API.
+    // FLUX 3.1 Image and unknown model IDs inherit the latest supported image API.
     return 'latest';
   })();
   const supportsFileInputs = ((): boolean | undefined => {
@@ -227,7 +227,7 @@ export function getBlackForestLabsImageModelEntry(modelId: string) {
   } as const;
   return entry satisfies ModelEntry<{
     image: {
-      modelApi: 'legacy' | 'flux-3-image' | 'flux-3.1-image' | 'latest';
+      modelApi: 'legacy' | 'flux-3-image' | 'flux-3-image-klein' | 'latest';
     };
   }>;
 }
