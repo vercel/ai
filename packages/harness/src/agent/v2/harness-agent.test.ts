@@ -18,6 +18,7 @@ import type { HarnessV2Capabilities } from '../../v2/harness-v2-capabilities';
 import type { HarnessV2DriveContext } from '../../v2/harness-v2-drive-context';
 import type { HarnessV2StreamPart } from '../../v2/harness-v2-stream-part';
 import type { HarnessAgentSettings } from '../harness-agent-settings';
+import { Output } from 'ai';
 import { describe, expect, test, vi } from 'vitest';
 import { z } from 'zod/v4';
 import {
@@ -4406,5 +4407,304 @@ describe('HarnessV2Capabilities and user message boundary checks', () => {
     expect(HarnessCapabilityUnsupportedError.isInstance(error)).toBe(true);
     expect(error.harnessId).toBe('fake-v2');
     expect(await readLogEvents({ world, runId: session.runId })).toEqual([]);
+  });
+});
+
+describe('HarnessAgent v2 structured output', () => {
+  test('sets hasOutput based on whether output is configured', () => {
+    const withoutOutput = new HarnessAgent({
+      harness: createFakeHarness({ capabilities: { structuredOutput: true } }),
+      getSandboxSession,
+    });
+    const withOutput = new HarnessAgent({
+      harness: createFakeHarness({ capabilities: { structuredOutput: true } }),
+      output: Output.object({
+        schema: z.object({ answer: z.string() }),
+      }),
+      getSandboxSession,
+    });
+
+    expect(withoutOutput.hasOutput).toBe(false);
+    expect(withOutput.hasOutput).toBe(true);
+  });
+
+  test('rejects JSON output when capabilities.structuredOutput is false without writing to the log', async () => {
+    const world = new InMemoryWorld();
+    const agent = new HarnessAgent({
+      harness: createFakeHarness({ capabilities: { structuredOutput: false } }),
+      output: Output.object({
+        schema: z.object({ answer: z.string() }),
+      }),
+      world,
+      getSandboxSession,
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    for (const invoke of [
+      () => agent.prompt({ session, prompt: 'hello' }),
+      () => agent.generate({ session, prompt: 'hello' }),
+      () => agent.stream({ session, prompt: 'hello' }),
+    ]) {
+      const error = await invoke().catch(err => err);
+      expect(HarnessCapabilityUnsupportedError.isInstance(error)).toBe(true);
+      expect(error.harnessId).toBe('fake-v2');
+      expect(error.message).toContain('structured output');
+    }
+
+    expect(await readLogEvents({ world, runId: session.runId })).toEqual([]);
+  });
+
+  test('allows Output.text() even when capabilities.structuredOutput is false', async () => {
+    const world = new InMemoryWorld();
+    const observedSettings: Array<unknown> = [];
+    const customHarness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'text-only-v2',
+      builtinTools: {},
+      capabilities: { ...defaultCapabilities, structuredOutput: false },
+      async drive({ context }) {
+        const prompts = context.log
+          .getUndeliveredSubmissions()
+          .filter(s => s.data.type === 'prompt');
+        if (prompts.length === 0) return;
+        const prompt = prompts.at(-1)!;
+        if (prompt.data.type === 'prompt') {
+          observedSettings.push(prompt.data.settings);
+        }
+        await context.effect({
+          key: 'model-0',
+          name: 'model',
+          replay: 'safe',
+          input: {},
+          deliveredSubmissionIds: prompts.map(p => p.id),
+          fn: async ({ emit }) => {
+            emit({ type: 'text-start', id: 'text-1' });
+            emit({ type: 'text-delta', id: 'text-1', delta: 'plain text' });
+            emit({ type: 'text-end', id: 'text-1' });
+            return 'ok';
+          },
+        });
+        const usage = {
+          inputTokens: {
+            total: 1,
+            noCache: 1,
+            cacheRead: 0,
+            cacheWrite: 0,
+          },
+          outputTokens: { total: 1, text: 1, reasoning: 0 },
+        };
+        await context.finishStep({
+          stepNumber: 0,
+          finishReason: { unified: 'stop', raw: 'stop' },
+          usage,
+        });
+        await context.finishTurn({
+          finishReason: { unified: 'stop', raw: 'stop' },
+          totalUsage: usage,
+        });
+      },
+    };
+    const agent = new HarnessAgent({
+      harness: customHarness,
+      output: Output.text(),
+      world,
+      getSandboxSession,
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    const result = await agent.generate({ session, prompt: 'hello' });
+    expect(result.text).toBe('plain text');
+    expect(result.output).toBe('plain text');
+    expect(observedSettings[0]).toMatchObject({
+      responseFormat: { type: 'text' },
+    });
+  });
+
+  test('persists responseFormat on turn settings and parses output, partialOutputStream, and generate() output', async () => {
+    const world = new InMemoryWorld();
+    const observedSettings: Array<unknown> = [];
+    const output = Output.object({
+      name: 'recipe',
+      description: 'A recipe object',
+      schema: z.object({
+        name: z.string(),
+        servings: z.number(),
+      }),
+    });
+    const customHarness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'structured-v2',
+      builtinTools: {},
+      capabilities: { ...defaultCapabilities, structuredOutput: true },
+      async drive({ context }) {
+        const prompts = context.log
+          .getUndeliveredSubmissions()
+          .filter(s => s.data.type === 'prompt');
+        if (prompts.length === 0) return;
+        const prompt = prompts.at(-1)!;
+        if (prompt.data.type === 'prompt') {
+          observedSettings.push(prompt.data.settings);
+        }
+        await context.effect({
+          key: 'model-0',
+          name: 'model',
+          replay: 'safe',
+          input: {},
+          deliveredSubmissionIds: prompts.map(p => p.id),
+          fn: async ({ emit }) => {
+            emit({ type: 'text-start', id: 'text-1' });
+            emit({
+              type: 'text-delta',
+              id: 'text-1',
+              delta: '{"name":"Lasagna",',
+            });
+            emit({
+              type: 'text-delta',
+              id: 'text-1',
+              delta: '"servings":6}',
+            });
+            emit({ type: 'text-end', id: 'text-1' });
+            return 'ok';
+          },
+        });
+        const usage = {
+          inputTokens: {
+            total: 10,
+            noCache: 10,
+            cacheRead: 0,
+            cacheWrite: 0,
+          },
+          outputTokens: { total: 5, text: 5, reasoning: 0 },
+        };
+        await context.finishStep({
+          stepNumber: 0,
+          finishReason: { unified: 'stop', raw: 'stop' },
+          usage,
+        });
+        await context.finishTurn({
+          finishReason: { unified: 'stop', raw: 'stop' },
+          totalUsage: usage,
+        });
+      },
+    };
+    const agent = new HarnessAgent({
+      harness: customHarness,
+      output,
+      world,
+      getSandboxSession,
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    const streamResult = await agent.stream({ session, prompt: 'recipe' });
+    const partials: Array<unknown> = [];
+    for await (const partial of streamResult.partialOutputStream) {
+      partials.push(partial);
+    }
+
+    expect(partials.length).toBeGreaterThan(0);
+    expect(partials.at(-1)).toEqual({ name: 'Lasagna', servings: 6 });
+    await expect(streamResult.output).resolves.toEqual({
+      name: 'Lasagna',
+      servings: 6,
+    });
+    expect(observedSettings[0]).toMatchObject({
+      responseFormat: {
+        type: 'json',
+        name: 'recipe',
+        description: 'A recipe object',
+        schema: expect.objectContaining({
+          type: 'object',
+          properties: expect.objectContaining({
+            name: expect.objectContaining({ type: 'string' }),
+            servings: expect.objectContaining({ type: 'number' }),
+          }),
+        }),
+      },
+    });
+
+    const session2 = await agent.createSession({ sandboxId: 'sandbox-2' });
+    const genResult = await agent.generate({
+      session: session2,
+      prompt: 'recipe',
+    });
+    expect(genResult.output).toEqual({ name: 'Lasagna', servings: 6 });
+  });
+
+  test('streams elementStream when using Output.array()', async () => {
+    const world = new InMemoryWorld();
+    const output = Output.array({
+      element: z.object({ title: z.string() }),
+    });
+    const customHarness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'array-v2',
+      builtinTools: {},
+      capabilities: { ...defaultCapabilities, structuredOutput: true },
+      async drive({ context }) {
+        const prompts = context.log
+          .getUndeliveredSubmissions()
+          .filter(s => s.data.type === 'prompt');
+        if (prompts.length === 0) return;
+        await context.effect({
+          key: 'model-0',
+          name: 'model',
+          replay: 'safe',
+          input: {},
+          deliveredSubmissionIds: prompts.map(p => p.id),
+          fn: async ({ emit }) => {
+            emit({ type: 'text-start', id: 'text-1' });
+            emit({
+              type: 'text-delta',
+              id: 'text-1',
+              delta: '{"elements":[{"title":"One"},',
+            });
+            emit({
+              type: 'text-delta',
+              id: 'text-1',
+              delta: '{"title":"Two"}]}',
+            });
+            emit({ type: 'text-end', id: 'text-1' });
+            return 'ok';
+          },
+        });
+        const usage = {
+          inputTokens: {
+            total: 10,
+            noCache: 10,
+            cacheRead: 0,
+            cacheWrite: 0,
+          },
+          outputTokens: { total: 5, text: 5, reasoning: 0 },
+        };
+        await context.finishStep({
+          stepNumber: 0,
+          finishReason: { unified: 'stop', raw: 'stop' },
+          usage,
+        });
+        await context.finishTurn({
+          finishReason: { unified: 'stop', raw: 'stop' },
+          totalUsage: usage,
+        });
+      },
+    };
+    const agent = new HarnessAgent({
+      harness: customHarness,
+      output,
+      world,
+      getSandboxSession,
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    const streamResult = await agent.stream({ session, prompt: 'list items' });
+    const elements: Array<{ title: string }> = [];
+    for await (const element of streamResult.elementStream) {
+      elements.push(element);
+    }
+
+    expect(elements).toEqual([{ title: 'One' }, { title: 'Two' }]);
+    await expect(streamResult.output).resolves.toEqual([
+      { title: 'One' },
+      { title: 'Two' },
+    ]);
   });
 });

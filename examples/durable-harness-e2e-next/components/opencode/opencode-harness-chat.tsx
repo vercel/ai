@@ -3,6 +3,7 @@
 import type { OpenCodeHarnessAgentMessage as OpenCodeAiSdkHarnessAgentMessage } from '@/agent/opencode/ai-sdk';
 import type { OpenCodeHarnessAgentMessage as OpenCodeBasicHarnessAgentMessage } from '@/agent/opencode/basic';
 import type { OpenCodeHarnessAgentMessage as OpenCodeMcpContext7HarnessAgentMessage } from '@/agent/opencode/mcp-context7';
+import type { OpenCodeHarnessAgentMessage as OpenCodeRecipeStructuredOutputHarnessAgentMessage } from '@/agent/opencode/recipe-structured-output';
 import type { OpenCodeHarnessAgentMessage as OpenCodeStockPriceSkillHarnessAgentMessage } from '@/agent/opencode/stock-price-skill';
 import type { OpenCodeHarnessAgentMessage as OpenCodeWeatherToolApprovalHarnessAgentMessage } from '@/agent/opencode/weather-tool-approval';
 import HarnessChat, { CommonPartView } from '@/components/harness-chat';
@@ -22,6 +23,7 @@ type OpenCodeHarnessAgentMessage = {
   'weather-tool-approval': OpenCodeWeatherToolApprovalHarnessAgentMessage;
   'stock-price-skill': OpenCodeStockPriceSkillHarnessAgentMessage;
   'ai-sdk': OpenCodeAiSdkHarnessAgentMessage;
+  'recipe-structured-output': OpenCodeRecipeStructuredOutputHarnessAgentMessage;
 }[AgentConfigurationName];
 
 /**

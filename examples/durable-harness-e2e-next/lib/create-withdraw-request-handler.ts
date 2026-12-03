@@ -10,7 +10,7 @@ import type { ToolSet } from 'ai';
 export function createWithdrawRequestHandler<
   THarness extends HarnessV2,
   TUserTools extends ToolSet,
->({ agent }: { agent: HarnessAgent<THarness, TUserTools> }) {
+>({ agent }: { agent: HarnessAgent<THarness, TUserTools, any, any, never> }) {
   return async function POST(request: Request) {
     const body: { runId?: unknown; submissionId?: unknown } =
       await request.json();

@@ -3,6 +3,7 @@ import type {
   ContentPart,
   FinishReason,
   GenerateTextResult,
+  InferGenerateOutput,
   LanguageModelUsage,
   OutputInterface as Output,
   ReasoningFileOutput,
@@ -44,6 +45,9 @@ export class HarnessGenerateTextResult<
    */
   readonly rawFinishReason: string | undefined;
 
+  private readonly _output: InferGenerateOutput<OUTPUT> | undefined;
+  private readonly hasOutput: boolean;
+
   /**
    * Creates the result from the turn's steps and finish data.
    */
@@ -67,11 +71,24 @@ export class HarnessGenerateTextResult<
      * Raw reason the turn finished with, if reported.
      */
     rawFinishReason?: string;
+
+    /**
+     * Parsed structured output of the turn, if an output specification was
+     * configured.
+     */
+    output?: InferGenerateOutput<OUTPUT>;
+
+    /**
+     * Whether an output specification was configured for this result.
+     */
+    hasOutput?: boolean;
   }) {
     this.steps = options.steps;
     this.totalUsage = options.totalUsage;
     this.finishReason = options.finishReason;
     this.rawFinishReason = options.rawFinishReason;
+    this._output = options.output;
+    this.hasOutput = options.hasOutput ?? false;
   }
 
   /**
@@ -209,10 +226,15 @@ export class HarnessGenerateTextResult<
   }
 
   /**
-   * Not implemented yet.
+   * Parsed structured output of the turn.
    */
-  get output(): never {
-    throw new Error('HarnessAgent: `output` is not implemented yet.');
+  get output(): InferGenerateOutput<OUTPUT> {
+    if (!this.hasOutput) {
+      throw new Error(
+        'HarnessAgent: `output` requires an `output` specification on the agent.',
+      );
+    }
+    return this._output as InferGenerateOutput<OUTPUT>;
   }
 }
 

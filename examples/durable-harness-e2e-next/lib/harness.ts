@@ -31,6 +31,10 @@ export const AGENT_CONFIGURATIONS = Object.assign(
       name: 'ai-sdk',
       label: 'AI SDK',
     },
+    'recipe-structured-output': {
+      name: 'recipe-structured-output',
+      label: 'Recipe Structured Output',
+    },
   } as const,
 );
 

@@ -13,6 +13,8 @@ import {
   type AsyncIterableStream,
   type ContentPart,
   type FinishReason,
+  type InferGenerateOutput,
+  type InferStreamOutput,
   type InferUIMessageChunk,
   type LanguageModelUsage,
   type OutputInterface as Output,
@@ -217,6 +219,7 @@ export class HarnessStreamTextResult<
 
   private readonly tools: TOOLS;
   private readonly builtinTools?: HarnessV2BuiltinToolSet;
+  private readonly outputSpecification: OUTPUT | undefined;
   private readonly providerName: string;
   private readonly callId: string;
   private modelId: string;
@@ -294,9 +297,15 @@ export class HarnessStreamTextResult<
      * initial `start-turn` (because the caller already owns that prompt).
      */
     excludeInitialTurnPrompts?: boolean;
+
+    /**
+     * Optional output specification for parsing structured output.
+     */
+    output?: OUTPUT;
   }) {
     this.tools = options.tools;
     this.builtinTools = options.builtinTools;
+    this.outputSpecification = options.output;
     this.providerName = `harness:${options.harnessId}`;
     this.modelId = options.harnessId;
     this.callId = options.callId;
@@ -937,31 +946,105 @@ export class HarnessStreamTextResult<
   }
 
   /**
-   * Not implemented yet.
+   * Parsed structured output of the final recorded step.
    */
   get output(): StreamTextResult<TOOLS, RUNTIME_CONTEXT, OUTPUT>['output'] {
-    return Promise.reject(notImplemented({ feature: 'output' }));
+    return this.finalStepPromise.then(step => {
+      if (this.outputSpecification == null) {
+        throw new Error(
+          'HarnessAgent: `output` requires an `output` specification on the agent.',
+        );
+      }
+      return this.outputSpecification.parseCompleteOutput(
+        { text: step.text },
+        {
+          response: step.response,
+          usage: step.usage,
+          finishReason: step.finishReason,
+        },
+      ) as Promise<InferGenerateOutput<OUTPUT>>;
+    }) as StreamTextResult<TOOLS, RUNTIME_CONTEXT, OUTPUT>['output'];
   }
 
   /**
-   * Not implemented yet.
+   * Stream of partial structured output values as text deltas arrive.
    */
-  get experimental_partialOutputStream(): never {
-    throw notImplemented({ feature: 'experimental_partialOutputStream' });
+  get experimental_partialOutputStream(): StreamTextResult<
+    TOOLS,
+    RUNTIME_CONTEXT,
+    OUTPUT
+  >['experimental_partialOutputStream'] {
+    return this.partialOutputStream;
   }
 
   /**
-   * Not implemented yet.
+   * Stream of partial structured output values as text deltas arrive.
    */
-  get partialOutputStream(): never {
-    throw notImplemented({ feature: 'partialOutputStream' });
+  get partialOutputStream(): StreamTextResult<
+    TOOLS,
+    RUNTIME_CONTEXT,
+    OUTPUT
+  >['partialOutputStream'] {
+    if (this.outputSpecification == null) {
+      throw new Error(
+        'HarnessAgent: `partialOutputStream` requires an `output` specification on the agent.',
+      );
+    }
+    return createAsyncIterableStream(
+      this.teeOutputStream({ output: this.outputSpecification }).pipeThrough(
+        new TransformStream<
+          EnrichedStreamPart<TOOLS, InferStreamOutput<OUTPUT>>,
+          InferStreamOutput<OUTPUT>
+        >({
+          // oxlint-disable-next-line ai-sdk/require-object-parameter -- `TransformStream` transformer signature.
+          transform({ partialOutput }, controller) {
+            if (partialOutput != null) {
+              controller.enqueue(partialOutput);
+            }
+          },
+        }),
+      ),
+    ) as StreamTextResult<
+      TOOLS,
+      RUNTIME_CONTEXT,
+      OUTPUT
+    >['partialOutputStream'];
   }
 
   /**
-   * Not implemented yet.
+   * Stream of complete elements when using an array output specification.
    */
-  get elementStream(): never {
-    throw notImplemented({ feature: 'elementStream' });
+  get elementStream(): StreamTextResult<
+    TOOLS,
+    RUNTIME_CONTEXT,
+    OUTPUT
+  >['elementStream'] {
+    const transform = this.outputSpecification?.createElementStreamTransform();
+    if (transform == null || this.outputSpecification == null) {
+      throw new Error(
+        `HarnessAgent: element streams are not supported in ${this.outputSpecification?.name ?? 'text'} mode.`,
+      );
+    }
+    return createAsyncIterableStream(
+      this.teeOutputStream({ output: this.outputSpecification }).pipeThrough(
+        transform as ReadableWritablePair<
+          unknown,
+          EnrichedStreamPart<TOOLS, InferStreamOutput<OUTPUT>>
+        >,
+      ),
+    ) as StreamTextResult<TOOLS, RUNTIME_CONTEXT, OUTPUT>['elementStream'];
+  }
+
+  /**
+   * Splits off an independent copy of the stream enriched with partial
+   * structured output values.
+   */
+  private teeOutputStream(options: {
+    output: OUTPUT;
+  }): ReadableStream<EnrichedStreamPart<TOOLS, InferStreamOutput<OUTPUT>>> {
+    return this.teeStream().pipeThrough(
+      createOutputTransformStream<TOOLS, OUTPUT>({ output: options.output }),
+    );
   }
 
   /**
@@ -1139,6 +1222,144 @@ export class HarnessStreamTextResult<
   toTextStreamResponse(): never {
     throw notImplemented({ feature: 'toTextStreamResponse' });
   }
+}
+
+/**
+ * Translated stream part paired with any partial structured output parsed from
+ * the current step's text deltas.
+ */
+type EnrichedStreamPart<TOOLS extends ToolSet, PARTIAL_OUTPUT> = {
+  /**
+   * Translated AI SDK stream part.
+   */
+  part: TextStreamPart<TOOLS>;
+
+  /**
+   * Partial structured output value parsed from accumulated text, if any.
+   */
+  partialOutput?: PARTIAL_OUTPUT;
+};
+
+/**
+ * Enriches a stream of `TextStreamPart` chunks with partial structured output
+ * values parsed from the first text block of each step.
+ */
+function createOutputTransformStream<
+  TOOLS extends ToolSet,
+  OUTPUT extends Output,
+>(options: {
+  output: OUTPUT;
+}): TransformStream<
+  TextStreamPart<TOOLS>,
+  EnrichedStreamPart<TOOLS, InferStreamOutput<OUTPUT>>
+> {
+  const { output } = options;
+  let firstTextChunkId: string | undefined;
+  let text = '';
+  let textChunk = '';
+  let textProviderMetadata: ProviderMetadata | undefined;
+  let lastPublishedValue = '';
+
+  const resetStep = (): void => {
+    firstTextChunkId = undefined;
+    text = '';
+    textChunk = '';
+    textProviderMetadata = undefined;
+    lastPublishedValue = '';
+  };
+
+  const publishTextChunk = (publishOptions: {
+    controller: TransformStreamDefaultController<
+      EnrichedStreamPart<TOOLS, InferStreamOutput<OUTPUT>>
+    >;
+    partialOutput?: InferStreamOutput<OUTPUT>;
+  }): void => {
+    publishOptions.controller.enqueue({
+      part: {
+        type: 'text-delta',
+        id: firstTextChunkId!,
+        text: textChunk,
+        providerMetadata: textProviderMetadata,
+      },
+      partialOutput: publishOptions.partialOutput,
+    });
+    textChunk = '';
+  };
+
+  return new TransformStream({
+    // oxlint-disable-next-line ai-sdk/require-object-parameter -- `TransformStream` transformer signature.
+    async transform(chunk, controller) {
+      if (chunk.type === 'start-step') {
+        resetStep();
+        controller.enqueue({ part: chunk, partialOutput: undefined });
+        return;
+      }
+
+      if (chunk.type === 'finish-step') {
+        if (textChunk.length > 0) {
+          publishTextChunk({ controller });
+        }
+        resetStep();
+        controller.enqueue({ part: chunk, partialOutput: undefined });
+        return;
+      }
+
+      if (
+        chunk.type !== 'text-delta' &&
+        chunk.type !== 'text-start' &&
+        chunk.type !== 'text-end'
+      ) {
+        controller.enqueue({ part: chunk, partialOutput: undefined });
+        return;
+      }
+
+      if (firstTextChunkId == null) {
+        firstTextChunkId = chunk.id;
+      } else if (chunk.id !== firstTextChunkId) {
+        controller.enqueue({ part: chunk, partialOutput: undefined });
+        return;
+      }
+
+      if (chunk.type === 'text-start') {
+        controller.enqueue({ part: chunk, partialOutput: undefined });
+        return;
+      }
+
+      if (chunk.type === 'text-end') {
+        if (textChunk.length > 0) {
+          publishTextChunk({ controller });
+        }
+        controller.enqueue({ part: chunk, partialOutput: undefined });
+        return;
+      }
+
+      text += chunk.text;
+      textChunk += chunk.text;
+      textProviderMetadata = chunk.providerMetadata ?? textProviderMetadata;
+
+      if (chunk.text.length === 0 && chunk.providerMetadata != null) {
+        controller.enqueue({ part: chunk, partialOutput: undefined });
+        return;
+      }
+
+      const result = await output.parsePartialOutput({ text });
+      if (result === undefined) {
+        return;
+      }
+
+      const currentValue =
+        typeof result.partial === 'string'
+          ? result.partial
+          : JSON.stringify(result.partial);
+      if (currentValue !== lastPublishedValue) {
+        publishTextChunk({
+          controller,
+          partialOutput: result.partial,
+        });
+        lastPublishedValue = currentValue;
+      }
+    },
+  });
 }
 
 /**

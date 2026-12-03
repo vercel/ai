@@ -24,7 +24,7 @@ import { createUIMessageStreamResponse, type ToolSet } from 'ai';
 export function createChatStreamRequestHandler<
   THarness extends HarnessV2,
   TUserTools extends ToolSet,
->({ agent }: { agent: HarnessAgent<THarness, TUserTools> }) {
+>({ agent }: { agent: HarnessAgent<THarness, TUserTools, any, any, never> }) {
   return async function GET(request: Request) {
     const runId = new URL(request.url).searchParams.get('runId');
     if (!runId) {

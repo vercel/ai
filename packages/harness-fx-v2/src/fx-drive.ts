@@ -4,6 +4,7 @@ import {
   type HarnessV2DriveContext,
   type HarnessV2EffectContext,
   type HarnessV2FinishReason,
+  type HarnessV2ResponseFormat,
   type HarnessV2ToolExecutionValue,
   type HarnessV2TurnSettings,
 } from '@ai-sdk/harness';
@@ -13,7 +14,11 @@ import {
   readWorkDirSkillsV2,
 } from '@ai-sdk/harness/utils';
 import type { JSONValue, SerializableValue } from '@ai-sdk/provider';
-import { safeParseJSON, type UserModelMessage } from '@ai-sdk/provider-utils';
+import {
+  parseJSON,
+  safeParseJSON,
+  type UserModelMessage,
+} from '@ai-sdk/provider-utils';
 import {
   createFxEngine,
   type FxEngine,
@@ -196,6 +201,25 @@ export function toFxSteeringInput(options: {
     });
   }
   return text;
+}
+
+/**
+ * Injects a JSON `responseFormat` into an AI Gateway language-model request
+ * body when the turn requests structured output.
+ */
+async function injectResponseFormat(options: {
+  body: string;
+  responseFormat?: HarnessV2ResponseFormat;
+}): Promise<string> {
+  if (options.responseFormat?.type !== 'json') return options.body;
+  const parsed = (await parseJSON({ text: options.body })) as Record<
+    string,
+    unknown
+  >;
+  return JSON.stringify({
+    ...parsed,
+    responseFormat: options.responseFormat,
+  });
 }
 
 /**
@@ -1320,7 +1344,11 @@ export class FxDrive {
       }
 
       const ordinal = run.nextOrdinal++;
-      const body = await readRequestBody(init);
+      const rawBody = await readRequestBody(init);
+      const body = await injectResponseFormat({
+        body: rawBody,
+        responseFormat: run.settings.responseFormat,
+      });
       const digest = createHash('sha256').update(body).digest('hex');
       const key = getFxModelEffectKey({ turnIndex: run.index, ordinal });
       const recorded = this.state.modelEffects.get(key);

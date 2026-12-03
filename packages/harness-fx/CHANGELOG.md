@@ -1,5 +1,15 @@
 # @ai-sdk/harness-fx
 
+## 1.0.118
+
+### Patch Changes
+
+- 5d700b3: chore(harness): update underlying SDKs and CLIs to their latest versions
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+  - @ai-sdk/harness@1.0.201
+  - @ai-sdk/mcp@2.0.110
+
 ## 1.0.117
 
 ### Patch Changes

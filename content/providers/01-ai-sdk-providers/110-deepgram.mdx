@@ -289,7 +289,49 @@ the batch-only `encoding`, `container`, `sampleRate`, and `bitRate` options
 are ignored with a warning. A stream speaks a single voice. `result.usage`
 reports Deepgram's billable character count. The connection is kept alive
 while the text input is idle and while the last audio is synthesized after the
-end of the text. Aura models do not support streaming speech.
+end of the text.
+
+Aura models stream over Deepgram's
+[`/v1/speak` WebSocket API](https://developers.deepgram.com/reference/text-to-speech/speak-streaming),
+with the same call:
+
+```ts
+const result = streamSpeech({
+  model: deepgram.speech('aura-2'),
+  voice: 'thalia',
+  text: textStream,
+  outputFormat: { type: 'audio/pcm', rate: 24000 },
+});
+```
+
+The model ID is composed from the family, `voice`, and `language` as for
+`generateSpeech` (`aura-2` with `voice: 'thalia'` is `aura-2-thalia-en`), and
+full voice IDs such as `aura-2-helena-en` or the Aura-1 `aura-asteria-en` pass
+through. Other model IDs throw before connecting. The Aura socket emits
+`audio/pcm` (16-bit little-endian at `8000`, `16000`, `24000`, `32000`, or
+`48000` Hz; default `24000`), `audio/pcmu`, or `audio/pcma` (`8000` or `16000`
+Hz; default `8000`). Text parts are sent as they arrive, and Deepgram starts
+speaking complete sentences before the text ends; the end of the text flushes
+the rest.
+
+`mipOptOut` and `tag` are sent on the connection URL; Deepgram's
+[tagging guide](https://developers.deepgram.com/docs/tts-tagging) covers the
+streaming API, and several tags are sent as repeated `tag` parameters. `speed`
+is sent too: Deepgram documents it for Aura-2 voices in English and Spanish,
+from `0.7` to `1.5`
+([voice controls](https://developers.deepgram.com/docs/tts-voice-controls)),
+and validates the value itself. `expressivity` is a Flux option and is ignored
+with a warning. Deepgram warnings during the stream are reported as non-fatal
+`error` parts, and an `Error` message from Deepgram fails the stream.
+
+Deepgram documents these
+[limits](https://developers.deepgram.com/docs/streaming-text-to-speech#limits)
+for the Aura socket: 2,000 characters per text payload, 2,400 characters per
+minute sent to the socket, 20 `Flush` messages per 60 seconds (the provider
+sends one per stream), and 60 minutes per connection. The provider sends text
+as it arrives and does not throttle it. Deepgram reports no character count on
+this socket, so `result.usage` is the number of characters (Unicode code
+points) of the text sent.
 
 ### Model Capabilities
 

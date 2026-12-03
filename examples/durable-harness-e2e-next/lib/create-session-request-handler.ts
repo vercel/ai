@@ -11,7 +11,7 @@ import type { ToolSet } from 'ai';
 export function createSessionRequestHandler<
   THarness extends HarnessV2,
   TUserTools extends ToolSet,
->({ agent }: { agent: HarnessAgent<THarness, TUserTools> }) {
+>({ agent }: { agent: HarnessAgent<THarness, TUserTools, any, any, never> }) {
   return async function POST(request: Request) {
     const body: { chatId?: string } = await request.json();
     if (!body.chatId) {

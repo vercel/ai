@@ -1,5 +1,12 @@
 # @ai-sdk/openai-compatible
 
+## 3.0.99
+
+### Patch Changes
+
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
 ## 3.0.98
 
 ### Patch Changes
