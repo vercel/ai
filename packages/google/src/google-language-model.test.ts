@@ -6044,6 +6044,26 @@ describe('doGenerate', () => {
           expectedThinkingLevel: 'high',
         },
         {
+          modelId: 'gemini-4-argon',
+          reasoning: 'minimal' as const,
+          expectedThinkingLevel: 'low',
+        },
+        {
+          modelId: 'gemini-4-carbon',
+          reasoning: 'none' as const,
+          expectedThinkingLevel: 'low',
+        },
+        {
+          modelId: 'gemini-nano-banana-2.1',
+          reasoning: 'low' as const,
+          expectedThinkingLevel: 'minimal',
+        },
+        {
+          modelId: 'gemini-3.1-flash-image-preview',
+          reasoning: 'medium' as const,
+          expectedThinkingLevel: 'minimal',
+        },
+        {
           modelId: 'gemini-4-carbon',
           reasoning: 'xhigh' as const,
           expectedThinkingLevel: 'high',
