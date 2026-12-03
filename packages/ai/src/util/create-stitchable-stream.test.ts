@@ -236,6 +236,36 @@ describe('createStitchableStream', () => {
       expect(() => close()).not.toThrow();
     });
 
+    it('should forward the cancellation reason to inner and late-added streams', async () => {
+      const { stream, addStream } = createStitchableStream<number>();
+      const reason = new Error('stop reading');
+      let innerReason: unknown;
+      let lateReason: unknown;
+
+      addStream(
+        new ReadableStream({
+          cancel(cancelReason) {
+            innerReason = cancelReason;
+          },
+        }),
+      );
+
+      await stream.cancel(reason);
+
+      addStream(
+        new ReadableStream({
+          cancel(cancelReason) {
+            lateReason = cancelReason;
+          },
+        }),
+      );
+
+      await new Promise(resolve => setTimeout(resolve, 0));
+
+      expect(innerReason).toBe(reason);
+      expect(lateReason).toBe(reason);
+    });
+
     it('should throw an error when adding a stream after closing', async () => {
       const { addStream, close } = createStitchableStream<number>();
 
