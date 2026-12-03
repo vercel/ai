@@ -1,0 +1,23 @@
+# @ai-sdk/subquadratic
+
+## 3.0.1
+
+### Patch Changes
+
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+  - @ai-sdk/openai-compatible@3.0.99
+
+## 3.0.0
+
+### Major Changes
+
+- 5af5999: feat(subquadratic): add SubQ provider with language and decision models
+
+### Patch Changes
+
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+  - @ai-sdk/openai-compatible@3.0.98

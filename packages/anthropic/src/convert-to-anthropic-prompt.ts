@@ -2,12 +2,16 @@ import {
   UnsupportedFunctionalityError,
   type JSONObject,
   type JSONValue,
+  type LanguageModelV4FilePart,
+  type LanguageModelV4FunctionTool,
+  type LanguageModelV4ProviderTool,
   type SharedV4Warning,
   type LanguageModelV4Message,
   type LanguageModelV4Prompt,
   type SharedV4ProviderMetadata,
 } from '@ai-sdk/provider';
 import {
+  stringifyWithBigIntAndCycles,
   convertBase64ToUint8Array,
   convertToBase64,
   getTopLevelMediaType,
@@ -21,16 +25,19 @@ import {
   type ToolNameMapping,
 } from '@ai-sdk/provider-utils';
 import {
-  anthropicFallbackContentSchema,
+  anthropicFallbackContentSchemaValidator,
   anthropicReasoningMetadataSchema,
   type AnthropicAssistantMessage,
+  type AnthropicImageContent,
   type AnthropicPrompt,
   type AnthropicSystemMessage,
   type AnthropicTextContent,
+  type AnthropicTool,
   type AnthropicToolChangeContent,
   type AnthropicToolCallCaller,
   type AnthropicToolResultContent,
   type AnthropicUserMessage,
+  type AnthropicVideoContent,
   type AnthropicWebFetchToolResultContent,
   type Citation,
 } from './anthropic-api';
@@ -77,6 +84,74 @@ function extractErrorValue(value: unknown): { errorCode?: string } {
   return {};
 }
 
+/** Return undefined to use the default file conversion. */
+export type AnthropicMediaPartConverter = (
+  part: LanguageModelV4FilePart,
+) => PromiseLike<
+  | Omit<AnthropicImageContent | AnthropicVideoContent, 'cache_control'>
+  | undefined
+>;
+
+// The computer use tools cannot be defined in a message (the API rejects
+// them), they must be declared in `tools` and added by reference.
+function isComputerTool(
+  tool: LanguageModelV4FunctionTool | LanguageModelV4ProviderTool,
+): boolean {
+  return tool.type === 'provider' && tool.id.startsWith('anthropic.computer_');
+}
+
+/**
+ * Collects the tools that mid-conversation tool changes add by value, so they
+ * can take part in tool name mapping like the tools of the `tools` option.
+ * Tools that cannot be added by value are left out because they are ignored.
+ */
+export async function getInlineToolsFromPrompt(
+  prompt: LanguageModelV4Prompt,
+): Promise<Array<LanguageModelV4FunctionTool | LanguageModelV4ProviderTool>> {
+  const inlineTools: Array<
+    LanguageModelV4FunctionTool | LanguageModelV4ProviderTool
+  > = [];
+
+  for (const message of prompt) {
+    if (message.role !== 'system' || message.providerOptions == null) {
+      continue;
+    }
+
+    const options = await parseProviderOptions({
+      provider: 'anthropic',
+      providerOptions: message.providerOptions,
+      schema: anthropicSystemMessageProviderOptions,
+    });
+
+    for (const toolChange of options?.toolChanges ?? []) {
+      if ('tool' in toolChange) {
+        const tool = toolChange.tool as
+          | LanguageModelV4FunctionTool
+          | LanguageModelV4ProviderTool;
+
+        if (!isComputerTool(tool)) {
+          inlineTools.push(tool);
+        }
+      }
+    }
+  }
+
+  return inlineTools;
+}
+
+/**
+ * Converts a tool that is defined by value in a mid-conversation tool change
+ * into the Anthropic tool definition, the same way entries of the top-level
+ * `tools` option are converted.
+ */
+export type AnthropicInlineToolConverter = (
+  tool: LanguageModelV4FunctionTool | LanguageModelV4ProviderTool,
+) => Promise<{
+  definition: AnthropicTool | undefined;
+  warnings: SharedV4Warning[];
+  betas: Set<string>;
+}>;
+
 export async function convertToAnthropicPrompt({
   prompt,
   sendReasoning,
@@ -84,12 +159,16 @@ export async function convertToAnthropicPrompt({
   cacheControlValidator,
   toolNameMapping,
   toolsetNames = {},
+  convertMediaPart,
+  convertInlineTool,
+  keepMidConversationSystemMessages = false,
 }: {
   prompt: LanguageModelV4Prompt;
   sendReasoning: boolean;
   warnings: SharedV4Warning[];
   cacheControlValidator?: CacheControlValidator;
   toolNameMapping: ToolNameMapping;
+  convertMediaPart?: AnthropicMediaPartConverter;
 
   /**
    * Maps custom tool names of toolset tools (e.g. the computer toolset) to
@@ -97,6 +176,19 @@ export async function convertToAnthropicPrompt({
    * serialized as toolset member calls.
    */
   toolsetNames?: Record<string, string>;
+
+  /**
+   * Converts tools that are added by value in mid-conversation tool changes.
+   * Required when the prompt contains such additions.
+   */
+  convertInlineTool?: AnthropicInlineToolConverter;
+
+  /**
+   * Keeps a system message that follows other messages in `messages` even
+   * when no system message comes before it, instead of making it the
+   * top-level `system` prompt.
+   */
+  keepMidConversationSystemMessages?: boolean;
 }): Promise<{
   prompt: AnthropicPrompt;
   betas: Set<string>;
@@ -160,6 +252,7 @@ export async function convertToAnthropicPrompt({
           clearAt?: 'next_user_message';
           effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
           toolChangeCount: number;
+          hasInlineToolDefinition: boolean;
         }> = [];
 
         for (const { content: text, providerOptions } of block.messages) {
@@ -173,12 +266,12 @@ export async function convertToAnthropicPrompt({
 
           // A system message that only carries message-level controls may have
           // empty text; do not emit an empty text block for it.
-          if (
+          const emitsText =
             text !== '' ||
             (toolChanges.length === 0 &&
               systemMessageOptions?.clearAt == null &&
-              systemMessageOptions?.effort == null)
-          ) {
+              systemMessageOptions?.effort == null);
+          if (emitsText) {
             content.push({
               type: 'text' as const,
               text,
@@ -189,7 +282,56 @@ export async function convertToAnthropicPrompt({
             });
           }
 
+          let toolChangeCount = 0;
+          let hasInlineToolDefinition = false;
+
           for (const toolChange of toolChanges) {
+            if ('tool' in toolChange) {
+              if (convertInlineTool == null) {
+                throw new UnsupportedFunctionalityError({
+                  functionality:
+                    'tool additions by value in mid-conversation tool changes',
+                });
+              }
+
+              const tool = toolChange.tool as
+                | LanguageModelV4FunctionTool
+                | LanguageModelV4ProviderTool;
+
+              if (isComputerTool(tool)) {
+                warnings.push({
+                  type: 'other',
+                  message:
+                    `The tool '${tool.name}' cannot be added by value in a tool change. ` +
+                    'Declare it in the tools option and add it by reference with toolName. ' +
+                    'The tool change has been ignored.',
+                });
+                continue;
+              }
+
+              const {
+                definition,
+                warnings: toolWarnings,
+                betas: toolBetas,
+              } = await convertInlineTool(tool);
+              warnings.push(...toolWarnings);
+              for (const beta of toolBetas) {
+                betas.add(beta);
+              }
+
+              if (definition == null) {
+                continue;
+              }
+
+              content.push({
+                type: 'tool_addition',
+                tool: { type: 'tool_definition', definition },
+              } satisfies AnthropicToolChangeContent);
+              toolChangeCount++;
+              hasInlineToolDefinition = true;
+              continue;
+            }
+
             content.push({
               type: toolChange.type,
               tool: {
@@ -197,13 +339,44 @@ export async function convertToAnthropicPrompt({
                 name: toolNameMapping.toProviderToolName(toolChange.toolName),
               },
             } satisfies AnthropicToolChangeContent);
+            toolChangeCount++;
+          }
+
+          // Without a text block, the message's cache control marks its last
+          // tool change, so the cached prefix ends where this message ends.
+          // A definition with its own cache control already ends the prefix
+          // there, and Anthropic rejects a marker in both places.
+          const lastToolChange = content.at(-1);
+          const definesOwnCacheControl =
+            lastToolChange?.type === 'tool_addition' &&
+            lastToolChange.tool.type === 'tool_definition' &&
+            'cache_control' in lastToolChange.tool.definition &&
+            lastToolChange.tool.definition.cache_control != null;
+          if (!emitsText && lastToolChange != null && !definesOwnCacheControl) {
+            const cacheControl = validator.getCacheControl(providerOptions, {
+              type: 'system message',
+              canCache: true,
+            });
+            if (cacheControl != null) {
+              lastToolChange.cache_control = cacheControl;
+            }
+          }
+
+          // Every change was ignored and nothing else is left to send.
+          if (
+            content.length === 0 &&
+            systemMessageOptions?.clearAt == null &&
+            systemMessageOptions?.effort == null
+          ) {
+            continue;
           }
 
           convertedMessages.push({
             content,
             clearAt: systemMessageOptions?.clearAt,
             effort: systemMessageOptions?.effort,
-            toolChangeCount: toolChanges.length,
+            toolChangeCount,
+            hasInlineToolDefinition,
           });
         }
 
@@ -216,7 +389,10 @@ export async function convertToAnthropicPrompt({
         );
         if (
           i === 0 ||
-          (system == null && toolChangeCount === 0 && !hasInlineSystemOptions)
+          (!keepMidConversationSystemMessages &&
+            system == null &&
+            toolChangeCount === 0 &&
+            !hasInlineSystemOptions)
         ) {
           if (toolChangeCount > 0) {
             warnings.push({
@@ -271,7 +447,10 @@ export async function convertToAnthropicPrompt({
               }),
             });
 
-            if (message.toolChangeCount > 0) {
+            // The inline tools beta also covers changes by reference.
+            if (message.hasInlineToolDefinition) {
+              betas.add('inline-tools-2026-09-15');
+            } else if (message.toolChangeCount > 0) {
               betas.add('mid-conversation-tool-changes-2026-07-01');
             }
             if (message.clearAt != null) {
@@ -329,6 +508,15 @@ export async function convertToAnthropicPrompt({
                   }
 
                   case 'file': {
+                    const convertedPart = await convertMediaPart?.(part);
+                    if (convertedPart != null) {
+                      anthropicContent.push({
+                        ...convertedPart,
+                        cache_control: cacheControl,
+                      });
+                      break;
+                    }
+
                     switch (part.data.type) {
                       case 'reference': {
                         const fileId = resolveProviderReference({
@@ -550,6 +738,31 @@ export async function convertToAnthropicPrompt({
                               contentPart.mediaType,
                             );
 
+                            if (contentPart.data.type === 'reference') {
+                              const fileId = resolveProviderReference({
+                                reference: contentPart.data.reference,
+                                provider: 'anthropic',
+                              });
+                              betas.add('files-api-2025-04-14');
+
+                              if (topLevel === 'image') {
+                                return {
+                                  type: 'image' as const,
+                                  source: {
+                                    type: 'file' as const,
+                                    file_id: fileId,
+                                  },
+                                };
+                              }
+                              return {
+                                type: 'document' as const,
+                                source: {
+                                  type: 'file' as const,
+                                  file_id: fileId,
+                                },
+                              };
+                            }
+
                             if (contentPart.data.type === 'url') {
                               if (topLevel === 'image') {
                                 return {
@@ -606,7 +819,7 @@ export async function convertToAnthropicPrompt({
                                 message: `unsupported tool content part type: ${contentPart.type} with media type: ${contentPart.mediaType}`,
                               });
 
-                              return undefined;
+                              return;
                             }
 
                             warnings.push({
@@ -614,7 +827,7 @@ export async function convertToAnthropicPrompt({
                               message: `unsupported tool content part type: ${contentPart.type} with data type: ${contentPart.data.type}`,
                             });
 
-                            return undefined;
+                            return;
                           }
                           case 'custom': {
                             const anthropicOptions = contentPart.providerOptions
@@ -631,15 +844,13 @@ export async function convertToAnthropicPrompt({
                               type: 'other',
                               message: `unsupported custom tool content part`,
                             });
-                            return undefined;
+                            return;
                           }
                           default: {
                             warnings.push({
                               type: 'other',
                               message: `unsupported tool content part type: ${(contentPart as { type: string }).type}`,
                             });
-
-                            return undefined;
                           }
                         }
                       })
@@ -656,7 +867,7 @@ export async function convertToAnthropicPrompt({
                   case 'json':
                   case 'error-json':
                   default:
-                    contentValue = JSON.stringify(output.value);
+                    contentValue = stringifyWithBigIntAndCycles(output.value);
                     break;
                 }
 
@@ -702,7 +913,11 @@ export async function convertToAnthropicPrompt({
         for (let j = 0; j < block.messages.length; j++) {
           const message = block.messages[j];
           const isLastMessage = j === block.messages.length - 1;
-          const { content } = message;
+          // Filter before calculating the last part so message cache control
+          // and assistant prefill trimming apply to content actually sent.
+          const content = message.content.filter(
+            part => part.type !== 'text' || part.text.length > 0,
+          );
 
           for (let k = 0; k < content.length; k++) {
             const part = content[k];
@@ -833,7 +1048,7 @@ export async function convertToAnthropicPrompt({
 
                 const fallbackMetadata = await safeValidateTypes({
                   value: part.providerOptions?.anthropic,
-                  schema: anthropicFallbackContentSchema,
+                  schema: anthropicFallbackContentSchemaValidator,
                 });
 
                 if (!fallbackMetadata.success) {
@@ -1692,6 +1907,21 @@ function getAnthropicCaller(
 
 // wrap invalid tool call input because Anthropic requires it to be an object
 function toAnthropicToolInput(input: unknown): JSONObject {
+  if (typeof input === 'string') {
+    try {
+      const parsed = secureJsonParse(input);
+      if (
+        typeof parsed === 'object' &&
+        parsed !== null &&
+        !Array.isArray(parsed)
+      ) {
+        return parsed as JSONObject;
+      }
+    } catch {
+      // malformed JSON falls through to rawInvalidInput wrapper
+    }
+  }
+
   return typeof input === 'object' && input !== null && !Array.isArray(input)
     ? (input as JSONObject)
     : { rawInvalidInput: input as JSONValue };

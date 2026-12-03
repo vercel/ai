@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/code-mode",
-  "version": "1.0.98",
+  "version": "1.0.146",
   "description": "QuickJS-backed code mode tool for AI SDK",
   "keywords": [
     "ai",
@@ -38,23 +38,28 @@
   ],
   "scripts": {
     "build": "pnpm clean && tsdown",
-    "clean": "del-cli build *.tsbuildinfo",
-    "type-check": "tsc --build && tsc -p src/tsconfig.json",
+    "clean": "del-cli build",
+    "type-check": "tsc --noEmit && tsc --noEmit -p src/tsconfig.json",
     "test": "pnpm test:node",
+    "test:node22": "node ../../tools/with-node.mjs 22 pnpm test",
+    "test:node24": "node ../../tools/with-node.mjs 24 pnpm test",
+    "test:node26": "node ../../tools/with-node.mjs 26 pnpm test",
     "test:watch": "vitest --config vitest.node.config.js",
     "test:node": "vitest --config vitest.node.config.js --run",
-    "test:e2e": "pnpm build && vitest --config vitest.e2e.config.ts --run"
+    "test:e2e": "vitest --config vitest.e2e.config.ts --run"
   },
   "peerDependencies": {
     "ai": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "22.19.19",
+    "@typescript/native": "npm:typescript@7.0.2",
     "@vercel/ai-tsconfig": "workspace:*",
+    "@vercel/ai-tsdown-config": "workspace:*",
     "ai": "workspace:*",
     "tsdown": "^0.23.0",
-    "typescript": "6.0.3",
-    "zod": "3.25.76"
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "zod": "4.6.7"
   },
   "engines": {
     "node": ">=22.13.0"
@@ -73,6 +78,6 @@
     "url": "https://github.com/vercel/ai/issues"
   },
   "dependencies": {
-    "run": "^2.0.0"
+    "run": "^2.1.8"
   }
 }

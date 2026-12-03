@@ -504,7 +504,7 @@ function resolveRef(
     .map(part => part.replace(/~1/g, '/').replace(/~0/g, '~'))
     .reduce<unknown>((current, part) => {
       if (!isRecord(current)) {
-        return undefined;
+        return;
       }
       return current[part];
     }, root);
@@ -555,7 +555,7 @@ function formatObjectKey(key: string): string {
   return isIdentifier(key) ? key : JSON.stringify(key);
 }
 
-function formatPropertyAccess(key: string): string {
+export function formatPropertyAccess(key: string): string {
   return isIdentifier(key) ? `.${key}` : `[${JSON.stringify(key)}]`;
 }
 

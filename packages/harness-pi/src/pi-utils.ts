@@ -3,35 +3,47 @@ import {
   type HarnessV1Prompt,
   type HarnessV1Skill,
 } from '@ai-sdk/harness';
+import { extractHarnessPromptContent } from '@ai-sdk/harness/utils';
 
 const HARNESS_ID = 'pi';
 
-/**
- * Extract a single user text string from a `HarnessV1Prompt`. Pi's
- * `session.prompt(text)` accepts a string; multimodal user content
- * is not supported in this foundational version.
- */
-export function extractUserText(prompt: HarnessV1Prompt): string {
-  if (typeof prompt === 'string') {
-    return prompt;
-  }
+export type PiPromptContent = {
+  text: string;
+  images: Array<{ type: 'image'; data: string; mimeType: string }>;
+};
 
-  const { content } = prompt;
+export function extractPiPromptContent({
+  prompt,
+}: {
+  prompt: HarnessV1Prompt;
+}): PiPromptContent {
+  const content = extractHarnessPromptContent({ prompt });
   if (typeof content === 'string') {
-    return content;
+    return { text: content, images: [] };
   }
 
-  const parts: string[] = [];
+  const textParts: string[] = [];
+  const images: PiPromptContent['images'] = [];
   for (const part of content) {
-    if (part.type !== 'text') {
-      throw new HarnessCapabilityUnsupportedError({
-        message: `pi: only text user-message parts are supported; got '${part.type}'.`,
-        harnessId: HARNESS_ID,
+    if (part.type === 'text') {
+      if (images.length > 0) {
+        throw new HarnessCapabilityUnsupportedError({
+          message:
+            "Harness 'pi' cannot preserve text that follows an inline image in a user message.",
+          harnessId: HARNESS_ID,
+        });
+      }
+      textParts.push(part.text);
+    } else {
+      images.push({
+        type: 'image',
+        data: part.data,
+        mimeType: part.mediaType,
       });
     }
-    parts.push(part.text);
   }
-  return parts.join('\n\n');
+
+  return { text: textParts.join('\n\n'), images };
 }
 
 /*
@@ -83,4 +95,23 @@ export function safePiMetadataSegment(name: string, label: string): string {
 /** Frontmatter renderer for `.pi/skills/<name>/SKILL.md`. */
 export function renderPiSkillFile(skill: HarnessV1Skill): string {
   return `---\nname: ${skill.name}\ndescription: ${skill.description}\n---\n\n${skill.content}`;
+}
+
+/** Encode a literal for Pi's shell-command / environment-template resolver. */
+export function escapePiConfigValue(value: string): string {
+  // Escape existing dollars first, including Pi's own literal escape syntax.
+  const escaped = value.replaceAll('$', () => '$$');
+  return escaped.startsWith('!') ? `$${escaped}` : escaped;
+}
+
+/** Copy string-valued settings without turning their values into Pi templates. */
+export function escapePiConfigValues(
+  values: Readonly<Record<string, string>>,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(values).map(([name, value]) => [
+      name,
+      escapePiConfigValue(value),
+    ]),
+  );
 }

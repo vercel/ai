@@ -1,3 +1,4 @@
+import { sanitizeRequestMetadata } from '../telemetry/get-request-origin';
 import type {
   JSONValue,
   LanguageModelV4FinishReason,
@@ -664,10 +665,13 @@ class DefaultStreamObjectResult<
       };
 
       const startTimestampMs = now();
-      const { stream, response, request } = await retry(() =>
-        model.doStream(callOptions),
-      );
+      const {
+        stream,
+        response,
+        request: rawRequest,
+      } = await retry(() => model.doStream(callOptions));
 
+      const request = sanitizeRequestMetadata(rawRequest);
       self._request.resolve(request ?? {});
 
       let warnings: SharedV4Warning[] | undefined;
@@ -677,8 +681,9 @@ class DefaultStreamObjectResult<
       let object: RESULT | undefined;
       let error: unknown | undefined;
       let terminalError: { error: unknown } | undefined;
-      let msToFirstChunk: number | undefined = undefined;
+      let msToFirstChunk: number | undefined;
 
+      let arrayStreamParser = outputStrategy.createArrayStreamParser?.();
       let accumulatedText = '';
       let textDelta = '';
       let fullResponse: {
@@ -691,8 +696,8 @@ class DefaultStreamObjectResult<
         modelId: model.modelId,
       };
 
-      let latestObjectJson: JSONValue | undefined = undefined;
-      let latestObject: PARTIAL | undefined = undefined;
+      let latestObjectJson: JSONValue | undefined;
+      let latestObject: PARTIAL | undefined;
       let isFirstChunk = true;
       let isFirstDelta = true;
 
@@ -717,6 +722,27 @@ class DefaultStreamObjectResult<
               if (typeof chunk === 'string') {
                 accumulatedText += chunk;
                 textDelta += chunk;
+
+                if (arrayStreamParser != null) {
+                  const result = await arrayStreamParser(chunk);
+                  if (result !== 'fallback') {
+                    if (result != null) {
+                      latestObject = result.partial as PARTIAL;
+                      controller.enqueue({
+                        type: 'object',
+                        object: latestObject,
+                      });
+                      controller.enqueue({
+                        type: 'text-delta',
+                        textDelta: result.textDelta,
+                      });
+                      textDelta = '';
+                      isFirstDelta = false;
+                    }
+                    return;
+                  }
+                  arrayStreamParser = undefined;
+                }
 
                 const { value: currentObjectJson, state: parseState } =
                   await parsePartialJson(accumulatedText);

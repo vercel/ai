@@ -5,7 +5,7 @@
   "private": true,
   "scripts": {
     "dev": "tsx src/server.ts",
-    "type-check": "tsc --build"
+    "type-check": "tsc --noEmit"
   },
   "dependencies": {
     "@ai-sdk/openai": "workspace:*",
@@ -16,7 +16,8 @@
   "devDependencies": {
     "@types/express": "5.0.0",
     "@types/node": "22.19.19",
+    "@typescript/native": "npm:typescript@7.0.2",
     "tsx": "4.23.12",
-    "typescript": "6.0.3"
+    "typescript": "npm:@typescript/typescript6@6.0.2"
   }
 }

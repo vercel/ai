@@ -14,3 +14,5 @@ export type {
 } from './responses/huggingface-responses-settings';
 export type { OpenAICompatibleErrorData as HuggingFaceErrorData } from '@ai-sdk/openai-compatible';
 export { VERSION } from './version';
+
+export { huggingFaceModelCapabilities } from './huggingface-model-capabilities';

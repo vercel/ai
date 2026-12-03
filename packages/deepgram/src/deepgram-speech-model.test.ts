@@ -1,5 +1,5 @@
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
-import { APICallError } from '@ai-sdk/provider';
+import { APICallError, InvalidArgumentError } from '@ai-sdk/provider';
 import { createDeepgram } from './deepgram-provider';
 import { DeepgramSpeechModel } from './deepgram-speech-model';
 import { describe, it, expect, vi } from 'vitest';
@@ -13,6 +13,7 @@ const model = provider.speech('aura-2');
 
 const server = createTestServer({
   'https://api.deepgram.com/v1/speak': {},
+  'https://api.deepgram.com/v2/speak': {},
 });
 
 describe('doGenerate', () => {
@@ -170,6 +171,33 @@ describe('doGenerate', () => {
     `);
   });
 
+  it('keeps caller-controlled warning values on a single line', async () => {
+    prepareAudioResponse();
+
+    const result = await provider.speech('aura-2-helena-en').doGenerate({
+      text: 'Hello, welcome to Deepgram!',
+      voice: 'thalia\nAI SDK Warning: forged',
+      providerOptions: {
+        deepgram: { encoding: 'mp3', container: 'wav\r\u2028forged' },
+      },
+    });
+
+    expect(result.warnings).toEqual([
+      {
+        type: 'unsupported',
+        feature: 'providerOptions',
+        details:
+          'Encoding "mp3" does not support container parameter. Container "wav\\r\\u2028forged" was ignored.',
+      },
+      {
+        type: 'unsupported',
+        feature: 'voice',
+        details:
+          'Deepgram TTS models embed the voice in the model ID. The voice parameter "thalia\\nAI SDK Warning: forged" was ignored. Use the model ID to select a voice (e.g., "aura-2-helena-en").',
+      },
+    ]);
+  });
+
   it('should warn about language parameter with full voice model IDs', async () => {
     prepareAudioResponse();
 
@@ -248,8 +276,6 @@ describe('doGenerate', () => {
           encoding: 'mp3',
           bitRate: 48000,
           container: 'wav',
-          callback: 'https://example.com/callback',
-          callbackMethod: 'POST',
           mipOptOut: true,
           tag: 'test-tag',
         },
@@ -261,12 +287,80 @@ describe('doGenerate', () => {
     expect(url.searchParams.get('bit_rate')).toBe('48000');
     // mp3 doesn't support container, so it should be removed
     expect(url.searchParams.get('container')).toBeNull();
-    expect(url.searchParams.get('callback')).toBe(
-      'https://example.com/callback',
-    );
-    expect(url.searchParams.get('callback_method')).toBe('POST');
     expect(url.searchParams.get('mip_opt_out')).toBe('true');
     expect(url.searchParams.get('tag')).toBe('test-tag');
+  });
+
+  it('should reject the callback provider option because Deepgram returns a JSON acknowledgement instead of audio', async () => {
+    await expect(
+      model.doGenerate({
+        text: 'Hello, welcome to Deepgram!',
+        voice: 'helena',
+        providerOptions: {
+          deepgram: { callback: 'https://example.com/callback' },
+        },
+      }),
+    ).rejects.toSatisfy((error: unknown) => {
+      expect(InvalidArgumentError.isInstance(error)).toBe(true);
+      expect((error as InvalidArgumentError).argument).toBe(
+        'providerOptions.deepgram.callback',
+      );
+      expect((error as Error).message).toContain(
+        'returns a JSON acknowledgement instead of audio',
+      );
+      return true;
+    });
+
+    // the request is rejected before any API call is made
+    expect(server.calls).toHaveLength(0);
+  });
+
+  it('should reject the callback provider option when callbackMethod is also set', async () => {
+    await expect(
+      model.doGenerate({
+        text: 'Hello, welcome to Deepgram!',
+        voice: 'helena',
+        providerOptions: {
+          deepgram: {
+            callback: 'https://example.com/callback',
+            callbackMethod: 'PUT',
+          },
+        },
+      }),
+    ).rejects.toSatisfy((error: unknown) => {
+      expect(InvalidArgumentError.isInstance(error)).toBe(true);
+      expect((error as InvalidArgumentError).argument).toBe(
+        'providerOptions.deepgram.callback',
+      );
+      return true;
+    });
+
+    // the request is rejected before any API call is made
+    expect(server.calls).toHaveLength(0);
+  });
+
+  it('should warn about a callbackMethod without callback', async () => {
+    prepareAudioResponse();
+
+    const result = await model.doGenerate({
+      text: 'Hello, welcome to Deepgram!',
+      voice: 'helena',
+      providerOptions: {
+        deepgram: { callbackMethod: 'PUT' },
+      },
+    });
+
+    const url = new URL(server.calls[0].requestUrl);
+    expect(url.searchParams.get('callback_method')).toBeNull();
+    expect(result.warnings).toMatchInlineSnapshot(`
+      [
+        {
+          "details": "providerOptions.deepgram.callbackMethod is only used together with \`callback\`, which is not supported by the AI SDK. Callback method was ignored.",
+          "feature": "providerOptions.deepgram.callbackMethod",
+          "type": "unsupported",
+        },
+      ]
+    `);
   });
 
   it('should handle array tag', async () => {
@@ -532,5 +626,143 @@ describe('doGenerate', () => {
     expect(url.searchParams.get('encoding')).toBe('opus');
     expect(url.searchParams.get('container')).toBe('ogg');
     expect(url.searchParams.get('sample_rate')).toBeNull(); // Should be removed (opus has fixed sample rate)
+  });
+});
+
+describe('doGenerate with Flux TTS', () => {
+  const fluxModel = provider.speech('flux');
+
+  function prepareAudioResponse() {
+    server.urls['https://api.deepgram.com/v2/speak'].response = {
+      type: 'binary',
+      headers: {
+        'content-type': 'audio/mpeg',
+        'dg-char-count': '12',
+        'dg-model-name': 'haley',
+        'dg-request-id': 'request-id',
+      },
+      body: Buffer.from(new Uint8Array(100)),
+    };
+  }
+
+  it('should compose the Flux voice model ID and call the /v2/speak endpoint', async () => {
+    prepareAudioResponse();
+
+    const result = await fluxModel.doGenerate({
+      text: 'Hello there.',
+      voice: 'haley',
+    });
+
+    const url = new URL(server.calls[0].requestUrl);
+    expect(url.pathname).toBe('/v2/speak');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      model: 'flux-haley-en',
+      encoding: 'mp3',
+    });
+    expect(await server.calls[0].requestBodyJson).toEqual({
+      text: 'Hello there.',
+    });
+    expect(result.warnings).toEqual([]);
+    expect(result.usage).toEqual({ characters: 12 });
+    expect(result.providerMetadata).toEqual({
+      deepgram: { modelName: 'haley', charCount: 12, requestId: 'request-id' },
+    });
+  });
+
+  it('should compose the language into the Flux voice model ID', async () => {
+    prepareAudioResponse();
+
+    await fluxModel.doGenerate({
+      text: 'Hola desde Deepgram!',
+      voice: 'carmen',
+      language: 'es',
+    });
+
+    const url = new URL(server.calls[0].requestUrl);
+    expect(url.searchParams.get('model')).toBe('flux-carmen-es');
+  });
+
+  it('should route full Flux voice model IDs to the /v2/speak endpoint', async () => {
+    prepareAudioResponse();
+
+    await provider.speech('flux-kit-en').doGenerate({ text: 'Hello there.' });
+
+    const url = new URL(server.calls[0].requestUrl);
+    expect(url.pathname).toBe('/v2/speak');
+    expect(url.searchParams.get('model')).toBe('flux-kit-en');
+  });
+
+  it('should throw when no voice is provided', async () => {
+    await expect(
+      fluxModel.doGenerate({ text: 'Hello there.' }),
+    ).rejects.toThrow('requires a `voice` to be set');
+  });
+
+  it('should pass speed, expressivity, and the Flux-only output settings', async () => {
+    prepareAudioResponse();
+
+    const mp3 = await fluxModel.doGenerate({
+      text: 'Hello there.',
+      voice: 'haley',
+      speed: 1.25,
+      providerOptions: {
+        deepgram: { expressivity: -1, encoding: 'mp3', bitRate: 24000 },
+      },
+    });
+    const wav = await fluxModel.doGenerate({
+      text: 'Hello there.',
+      voice: 'haley',
+      outputFormat: 'linear16_44100',
+    });
+
+    expect(mp3.warnings).toEqual([]);
+    expect(
+      Object.fromEntries(new URL(server.calls[0].requestUrl).searchParams),
+    ).toEqual({
+      model: 'flux-haley-en',
+      encoding: 'mp3',
+      bit_rate: '24000',
+      speed: '1.25',
+      expressivity: '-1',
+    });
+    expect(wav.warnings).toEqual([]);
+    expect(
+      new URL(server.calls[1].requestUrl).searchParams.get('sample_rate'),
+    ).toBe('44100');
+  });
+
+  it('should keep the Aura output limits and ignore expressivity for Aura models', async () => {
+    server.urls['https://api.deepgram.com/v1/speak'].response = {
+      type: 'binary',
+      headers: { 'content-type': 'audio/mpeg' },
+      body: Buffer.from(new Uint8Array(100)),
+    };
+
+    const result = await model.doGenerate({
+      text: 'Hello there.',
+      voice: 'helena',
+      providerOptions: {
+        deepgram: { expressivity: 1, encoding: 'mp3', bitRate: 24000 },
+      },
+    });
+
+    const url = new URL(server.calls[0].requestUrl);
+    expect(url.pathname).toBe('/v1/speak');
+    expect(url.searchParams.has('expressivity')).toBe(false);
+    expect(url.searchParams.has('bit_rate')).toBe(false);
+    expect(result.warnings).toEqual([
+      {
+        type: 'unsupported',
+        feature: 'providerOptions',
+        details:
+          'Encoding "mp3" only supports bit rates: 32000, 48000. Bit rate 24000 was ignored.',
+      },
+      {
+        type: 'unsupported',
+        feature: 'providerOptions.deepgram.expressivity',
+        details:
+          'Expressivity is only supported by Flux TTS models and was ignored for "aura-2".',
+      },
+    ]);
   });
 });
