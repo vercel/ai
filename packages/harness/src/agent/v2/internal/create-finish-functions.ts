@@ -132,7 +132,7 @@ export function createFinishFunctions(options: {
       }
     },
 
-    async finishTurn({ finishReason, totalUsage, harnessMetadata }) {
+    async finishTurn({ finishReason, totalUsage, harnessMetadata, error }) {
       if (abortSignal.aborted) return;
       const turn = log.getCurrentTurn();
       if (turn == null) {
@@ -161,6 +161,12 @@ export function createFinishFunctions(options: {
       }
       const appended = await log.append({ type: 'finish-turn', id, data });
       if (appended) {
+        if (error != null) {
+          writer.emit({
+            part: { type: 'error', error },
+            key: `error:${turnId}`,
+          });
+        }
         writer.emit({ part, key: id });
       }
     },
