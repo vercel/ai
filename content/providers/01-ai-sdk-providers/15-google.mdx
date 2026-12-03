@@ -931,11 +931,11 @@ const urlContextMetadata = metadata?.urlContextMetadata;
 
 The URL context metadata includes detailed information about how the model used the URL context to generate the response. Here are the available fields:
 
-- **`urlMetadata`** (`{ retrievedUrl: string; urlRetrievalStatus: string; }[] | null`)
+- **`urlMetadata`** (`{ retrievedUrl: string; urlRetrievalStatus?: string | null; }[] | null`)
   - Array of URL context metadata
   - Each object includes:
     - **`retrievedUrl`**: The URL of the context
-    - **`urlRetrievalStatus`**: The status of the URL retrieval
+    - **`urlRetrievalStatus`**: Optional status of the URL retrieval
 
 Example response:
 

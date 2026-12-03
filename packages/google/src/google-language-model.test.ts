@@ -823,6 +823,35 @@ describe('urlContextMetadata', () => {
     const result = urlContextMetadataSchema.safeParse(output);
     expect(result.success).toBe(true);
   });
+
+  it('validates url context output without urlRetrievalStatus', () => {
+    const output = {
+      urlMetadata: [
+        {
+          retrievedUrl: 'https://example.com/weather',
+        },
+      ],
+    };
+
+    const result = urlContextMetadataSchema.safeParse(output);
+    expect(result.success).toBe(true);
+    expect(result.data).toEqual(output);
+  });
+
+  it('validates url context output with null urlRetrievalStatus', () => {
+    const output = {
+      urlMetadata: [
+        {
+          retrievedUrl: 'https://example.com/weather',
+          urlRetrievalStatus: null,
+        },
+      ],
+    };
+
+    const result = urlContextMetadataSchema.safeParse(output);
+    expect(result.success).toBe(true);
+    expect(result.data).toEqual(output);
+  });
 });
 
 describe('doGenerate', () => {
@@ -4800,6 +4829,59 @@ describe('doGenerate', () => {
         tools: [{ urlContext: {} }],
       });
     });
+
+    it('should parse urlContextMetadata when urlRetrievalStatus is omitted', async () => {
+      server.urls[TEST_URL_GEMINI_2_0_PRO].response = {
+        type: 'json-value',
+        body: {
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [{ text: 'Unable to retrieve the page.' }],
+              },
+              finishReason: 'STOP',
+              urlContextMetadata: {
+                urlMetadata: [
+                  {
+                    retrievedUrl: 'https://example.com/weather',
+                  },
+                ],
+              },
+            },
+          ],
+          usageMetadata: {
+            promptTokenCount: 10,
+            candidatesTokenCount: 5,
+            totalTokenCount: 15,
+          },
+        },
+      };
+
+      const gemini2Pro = provider.languageModel('gemini-2.0-pro');
+      const result = await gemini2Pro.doGenerate({
+        prompt: TEST_PROMPT,
+        tools: [
+          {
+            type: 'provider',
+            id: 'google.url_context',
+            name: 'url_context',
+            args: {},
+          },
+        ],
+      });
+
+      expect(result.content).toEqual([
+        { type: 'text', text: 'Unable to retrieve the page.' },
+      ]);
+      expect(result.providerMetadata?.google.urlContextMetadata).toEqual({
+        urlMetadata: [
+          {
+            retrievedUrl: 'https://example.com/weather',
+          },
+        ],
+      });
+    });
     it('should use vertexRagStore for gemini-2.0-pro', async () => {
       prepareJsonFixtureResponse('google-text', {
         url: TEST_URL_GEMINI_2_0_PRO,
@@ -7814,6 +7896,38 @@ describe('doStream', () => {
         ],
       }
     `);
+  });
+
+  it('should expose url context metadata when urlRetrievalStatus is omitted', async () => {
+    prepareStreamResponse({
+      content: ['test'],
+      urlContextMetadata: {
+        urlMetadata: [
+          {
+            retrievedUrl: 'https://example.com/weather',
+          },
+        ],
+      },
+    });
+
+    const { stream } = await model.doStream({
+      prompt: TEST_PROMPT,
+      includeRawChunks: false,
+    });
+
+    const events = await convertReadableStreamToArray(stream);
+    const finishEvent = events.find(event => event.type === 'finish');
+
+    expect(
+      finishEvent?.type === 'finish' &&
+        finishEvent.providerMetadata?.google.urlContextMetadata,
+    ).toEqual({
+      urlMetadata: [
+        {
+          retrievedUrl: 'https://example.com/weather',
+        },
+      ],
+    });
   });
 
   it('should expose safety ratings in provider metadata on finish', async () => {
