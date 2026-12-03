@@ -77,6 +77,8 @@ export const amazonBedrockProviderOptions = {
  * The request field that carries a reasoning effort:
  *
  * - `reasoning.effort`: sent as a nested `reasoning.effort`, with any effort.
+ * - `reasoning.effort:low-max`: sent as a nested `reasoning.effort` of low,
+ *   medium, high, xhigh, or max. Reasoning cannot be turned off.
  * - `reasoning_effort`: sent as a flat `reasoning_effort` of low, medium, or
  *   high.
  * - `reasoningConfig`: sent as `reasoningConfig.maxReasoningEffort` of low,
@@ -87,6 +89,7 @@ export const amazonBedrockProviderOptions = {
  */
 export type AmazonBedrockReasoningEffortField =
   | 'reasoning.effort'
+  | 'reasoning.effort:low-max'
   | 'reasoning_effort'
   | 'reasoningConfig'
   | 'unknown';
@@ -1045,6 +1048,24 @@ const languageModelDefinitions = {
     rejectedSettings: [],
     toolCallIdFormat: 'any',
   },
+  'us.amazon.ergo-1.0': {
+    image: false,
+    objectGeneration: true,
+    functionTools: ['streaming'],
+    claude: false,
+    reasoningEffort: 'reasoning.effort:low-max',
+    rejectedSettings: ['temperature', 'topP', 'stopSequences'],
+    toolCallIdFormat: 'any',
+  },
+  'global.amazon.ergo-1.0': {
+    image: false,
+    objectGeneration: true,
+    functionTools: ['streaming'],
+    claude: false,
+    reasoningEffort: 'reasoning.effort:low-max',
+    rejectedSettings: ['temperature', 'topP', 'stopSequences'],
+    toolCallIdFormat: 'any',
+  },
 } satisfies Record<string, AmazonBedrockLanguageModelRow>;
 
 type LanguageRequestConfig = Pick<
@@ -1114,7 +1135,13 @@ function createLanguageModelEntry(
         reasoning: {
           support: converse.reasoningEffort === 'unknown' ? 'unknown' : true,
         },
-        sampling: { temperature: sampling, topP: sampling, logprobs: false },
+        sampling: {
+          temperature: converse.rejectedSettings.includes('temperature')
+            ? false
+            : sampling,
+          topP: converse.rejectedSettings.includes('topP') ? false : sampling,
+          logprobs: false,
+        },
         structuredOutput: { native: claude.nativeStructuredOutput },
       },
     },
@@ -1174,6 +1201,8 @@ function getUnlistedLanguageModelRow(
 
   const openaiModelId = /^(?:[^.]+\.)?(openai\..+)$/.exec(modelId)?.[1];
   const openaiGptOss = openaiModelId?.startsWith('openai.gpt-oss-') ?? false;
+  // Covers IDs that are not listed, such as inference profile ARNs.
+  const amazonErgo = modelId.includes('amazon.ergo-1.0');
   return {
     ...undocumented,
     claude: modelId.includes(':application-inference-profile/')
@@ -1184,12 +1213,16 @@ function getUnlistedLanguageModelRow(
         ? openaiGptOss
           ? 'reasoning_effort'
           : 'reasoning.effort'
-        : modelId.includes('amazon.nova-2-lite-v1:0')
-          ? 'reasoningConfig'
-          : 'unknown',
+        : amazonErgo
+          ? 'reasoning.effort:low-max'
+          : modelId.includes('amazon.nova-2-lite-v1:0')
+            ? 'reasoningConfig'
+            : 'unknown',
     rejectedSettings:
       openaiModelId == null
-        ? []
+        ? amazonErgo
+          ? ['temperature', 'topP', 'stopSequences']
+          : []
         : openaiGptOss
           ? ['stopSequences']
           : ['temperature', 'topP', 'stopSequences'],

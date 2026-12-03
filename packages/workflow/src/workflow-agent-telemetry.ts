@@ -143,7 +143,6 @@ export async function captureWorkflowAgentTelemetryContexts({
         } as never);
       } catch {
         // Preserve live model tracing if an integration cannot capture context.
-        return undefined;
       }
     }),
   );

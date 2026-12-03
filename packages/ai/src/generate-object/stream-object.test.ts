@@ -72,8 +72,8 @@ function createTestModel({
       },
     },
   ]),
-  request = undefined,
-  response = undefined,
+  request,
+  response,
 }: {
   stream?: ReadableStream<LanguageModelV4StreamPart>;
   request?: { body: string };

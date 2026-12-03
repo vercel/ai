@@ -1514,3 +1514,5 @@ type GoogleModelIdFor<Type extends GoogleModelType> = {
 export type GoogleModelIds = {
   [Type in GoogleModelType]: GoogleModelIdFor<Type>;
 };
+
+export { modelDefinitions as googleModelDefinitions };

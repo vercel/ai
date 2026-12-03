@@ -509,7 +509,7 @@ const resolveCursorHostToolCall: ACPResolveHostToolCall = ({
     !toolNames.includes(rawInput.toolName) ||
     !isRecord(rawInput.args)
   ) {
-    return undefined;
+    return;
   }
   return { toolName: rawInput.toolName, input: rawInput.args };
 };

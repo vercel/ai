@@ -574,7 +574,10 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
           ...amazonBedrockOptions.additionalModelRequestFields,
           reasoning_effort: maxReasoningEffort,
         };
-      } else if (reasoningEffortField === 'reasoning.effort') {
+      } else if (
+        reasoningEffortField === 'reasoning.effort' ||
+        reasoningEffortField === 'reasoning.effort:low-max'
+      ) {
         amazonBedrockOptions.additionalModelRequestFields = {
           ...amazonBedrockOptions.additionalModelRequestFields,
           reasoning: {
@@ -658,7 +661,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
         warnings.push({
           type: 'unsupported',
           feature,
-          details: `${feature} is not supported by this OpenAI model on the Converse API`,
+          details: `${feature} is not supported by this model on the Converse API`,
         });
       }
     }
@@ -1748,9 +1751,19 @@ const openAIReasoningEffortMap = {
   max: 'max',
 } as const;
 
+// Amazon Ergo always reasons, so it has no 'none' or 'minimal' effort.
+const amazonErgoReasoningEffortMap = {
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+  xhigh: 'xhigh',
+  max: 'max',
+} as const;
+
 /** The efforts accepted by each request field that carries the effort. */
 const reasoningEffortMaps = {
   'reasoning.effort': openAIReasoningEffortMap,
+  'reasoning.effort:low-max': amazonErgoReasoningEffortMap,
   reasoning_effort: openAIGptOssReasoningEffortMap,
   reasoningConfig: amazonNovaReasoningEffortMap,
   unknown: amazonBedrockReasoningEffortMap,
