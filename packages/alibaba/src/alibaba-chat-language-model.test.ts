@@ -345,6 +345,80 @@ describe('doGenerate', () => {
       expect(body.enable_thinking).toBeUndefined();
       expect(body.thinking_budget).toBeUndefined();
     });
+
+    it.each([
+      ['qwen4-max', 'high'],
+      ['deepseek-v4-pro-0813', 'max'],
+      ['kimi-k3.1-pro', 'none'],
+    ] as const)(
+      'should send top-level reasoning as reasoning_effort for %s (%s)',
+      async (modelId, reasoning) => {
+        const { warnings } = await provider.chatModel(modelId).doGenerate({
+          prompt: TEST_PROMPT,
+          reasoning,
+        });
+
+        const body = await server.calls[0].requestBodyJson;
+        expect(body.reasoning_effort).toBe(reasoning);
+        expect(body.enable_thinking).toBeUndefined();
+        expect(body.thinking_budget).toBeUndefined();
+        expect(warnings).toStrictEqual([]);
+      },
+    );
+
+    it.each([
+      ['glm-5.3', 'none', 'low'],
+      ['glm-5.3', 'xhigh', 'high'],
+      ['qwen3.7-max', 'max', 'xhigh'],
+    ] as const)(
+      'should map top-level reasoning to an effort %s accepts (%s -> %s)',
+      async (modelId, reasoning, expected) => {
+        const { warnings } = await provider.chatModel(modelId).doGenerate({
+          prompt: TEST_PROMPT,
+          reasoning,
+        });
+
+        const body = await server.calls[0].requestBodyJson;
+        expect(body.reasoning_effort).toBe(expected);
+        expect(warnings).toStrictEqual([
+          {
+            type: 'compatibility',
+            feature: 'reasoning',
+            details: `reasoning "${reasoning}" is not directly supported by this model. mapped to effort "${expected}".`,
+          },
+        ]);
+      },
+    );
+
+    it('should send a thinking budget for unlisted older Qwen models', async () => {
+      await provider.chatModel('qwen3-max-2026-01-23').doGenerate({
+        prompt: TEST_PROMPT,
+        reasoning: 'high',
+      });
+
+      const body = await server.calls[0].requestBodyJson;
+      expect(body.enable_thinking).toBe(true);
+      expect(body.thinking_budget).toBeGreaterThan(0);
+      expect(body.reasoning_effort).toBeUndefined();
+    });
+
+    it('should prefer thinking providerOptions over top-level reasoning for reasoning_effort models', async () => {
+      await provider.chatModel('qwen4-max').doGenerate({
+        prompt: TEST_PROMPT,
+        reasoning: 'high',
+        providerOptions: {
+          alibaba: {
+            enableThinking: true,
+            thinkingBudget: 2048,
+          },
+        },
+      });
+
+      const body = await server.calls[0].requestBodyJson;
+      expect(body.enable_thinking).toBe(true);
+      expect(body.thinking_budget).toBe(2048);
+      expect(body.reasoning_effort).toBeUndefined();
+    });
   });
 
   it('should extract usage with cache tokens', async () => {

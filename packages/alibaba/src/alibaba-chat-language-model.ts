@@ -20,6 +20,7 @@ import {
   injectJsonInstructionIntoMessages,
   isCustomReasoning,
   mapReasoningToProviderBudget,
+  mapReasoningToProviderEffort,
   parseProviderOptions,
   postJsonToApi,
   serializeModelOptions,
@@ -36,6 +37,7 @@ import {
 } from './alibaba-chat-language-model-options';
 import type { AlibabaConfig } from './alibaba-config';
 import { alibabaFailedResponseHandler } from './alibaba-error';
+import { getAlibabaLanguageModelEntry } from './alibaba-model-catalog';
 import { prepareTools } from './alibaba-prepare-tools';
 import { convertAlibabaUsage } from './convert-alibaba-usage';
 import { convertToAlibabaChatMessages } from './convert-to-alibaba-chat-messages';
@@ -178,6 +180,8 @@ export class AlibabaChatLanguageModel implements LanguageModelV4 {
 
       ...resolveAlibabaThinking({
         reasoning,
+        reasoningCapabilities: getAlibabaLanguageModelEntry(this.modelId)
+          .capabilities.language.reasoning,
         alibabaOptions,
         warnings,
       }),
@@ -492,10 +496,12 @@ export class AlibabaChatLanguageModel implements LanguageModelV4 {
 
 function resolveAlibabaThinking({
   reasoning,
+  reasoningCapabilities,
   alibabaOptions,
   warnings,
 }: {
   reasoning: LanguageModelV4CallOptions['reasoning'];
+  reasoningCapabilities: { readonly efforts?: readonly string[] };
   alibabaOptions:
     | InferSchema<typeof alibabaLanguageModelChatOptions>
     | undefined;
@@ -525,6 +531,21 @@ function resolveAlibabaThinking({
 
   if (!isCustomReasoning(reasoning)) {
     return {};
+  }
+
+  const { efforts } = reasoningCapabilities;
+
+  if (efforts == null) {
+    return { reasoning_effort: reasoning };
+  }
+
+  if (efforts.length > 0) {
+    const reasoningEffort = mapReasoningToProviderEffort({
+      reasoning,
+      effortMap: Object.fromEntries(efforts.map(effort => [effort, effort])),
+      warnings,
+    });
+    return reasoningEffort != null ? { reasoning_effort: reasoningEffort } : {};
   }
 
   if (reasoning === 'none') {

@@ -228,6 +228,12 @@ const { text, reasoning } = await generateText({
 });
 ```
 
+The top-level `reasoning` option is sent as `reasoning_effort`. For models with
+known effort levels (for example, `glm-5.3` accepts only `low`, `high`, and
+`max`), an unsupported value is mapped to the nearest accepted one with a
+warning. Older Qwen models that ignore `reasoning_effort`, such as `qwen-plus`
+and `qwen-flash`, receive `enable_thinking` and `thinking_budget` instead.
+
 ### Preserved Thinking in Multi-Turn Conversations
 
 For models that support preserved thinking, the AI SDK replays reasoning from
