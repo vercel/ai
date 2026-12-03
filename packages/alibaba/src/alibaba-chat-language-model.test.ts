@@ -26,6 +26,15 @@ const provider = createAlibaba({ apiKey: 'test-api-key' });
 const model = provider.chatModel('qwen-plus');
 const server = createTestServer({ [CHAT_COMPLETIONS_URL]: {} });
 
+describe('supportedUrls', () => {
+  it('should pass http(s) URLs for image and video parts to Alibaba', () => {
+    expect(model.supportedUrls).toEqual({
+      'image/*': [/^https?:\/\/.*$/],
+      'video/*': [/^https?:\/\/.*$/],
+    });
+  });
+});
+
 describe('doGenerate', () => {
   function prepareJsonFixtureResponse(filename: string) {
     server.urls[CHAT_COMPLETIONS_URL].response = {
