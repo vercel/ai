@@ -3,6 +3,7 @@
 import type { FxHarnessAgentMessage as FxAiSdkHarnessAgentMessage } from '@/agent/fx/ai-sdk';
 import type { FxHarnessAgentMessage as FxBasicHarnessAgentMessage } from '@/agent/fx/basic';
 import type { FxHarnessAgentMessage as FxMcpContext7HarnessAgentMessage } from '@/agent/fx/mcp-context7';
+import type { FxHarnessAgentMessage as FxRecipeStructuredOutputHarnessAgentMessage } from '@/agent/fx/recipe-structured-output';
 import type { FxHarnessAgentMessage as FxStockPriceSkillHarnessAgentMessage } from '@/agent/fx/stock-price-skill';
 import type { FxHarnessAgentMessage as FxWeatherToolApprovalHarnessAgentMessage } from '@/agent/fx/weather-tool-approval';
 import HarnessChat, { CommonPartView } from '@/components/harness-chat';
@@ -22,6 +23,7 @@ type FxHarnessAgentMessage = {
   'weather-tool-approval': FxWeatherToolApprovalHarnessAgentMessage;
   'stock-price-skill': FxStockPriceSkillHarnessAgentMessage;
   'ai-sdk': FxAiSdkHarnessAgentMessage;
+  'recipe-structured-output': FxRecipeStructuredOutputHarnessAgentMessage;
 }[AgentConfigurationName];
 
 /**

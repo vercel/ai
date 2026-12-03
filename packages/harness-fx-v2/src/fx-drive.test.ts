@@ -40,6 +40,9 @@ async function setup(
     responses?: TestModelResponse[];
     mcpServers?: HarnessV2TurnSettings['mcpServers'];
     toolApproval?: Record<string, 'user-approval' | 'approved' | 'denied'>;
+    output?: NonNullable<
+      ConstructorParameters<typeof HarnessAgent>[0]['output']
+    >;
   } = {},
 ) {
   const runtime = createTestModelRuntime({ responses: options.responses });
@@ -54,7 +57,7 @@ async function setup(
     capabilities: {
       vision: true,
       steering: true,
-      structuredOutput: false,
+      structuredOutput: true,
       manualCompaction: false,
     },
     async drive({ sessionId, context }) {
@@ -74,6 +77,7 @@ async function setup(
     tools: options.tools ?? {},
     mcpServers: options.mcpServers,
     toolApproval: options.toolApproval,
+    output: options.output,
     sandboxConfig: {
       workDir: 'project',
       ...(options.trustPolicy != null && { trustPolicy: options.trustPolicy }),
@@ -1611,6 +1615,65 @@ describe('FxDrive', () => {
       expect(runtime.requests[1].headers.get('ai-language-model-id')).toBe(
         'anthropic/claude-haiku-4.5',
       );
+    });
+  });
+
+  describe('structured output', () => {
+    test('injects responseFormat into AI Gateway model request bodies and parses output', async () => {
+      const sseBody = [
+        'data: {"type":"stream-start","warnings":[]}',
+        'data: {"type":"text-start","id":"text-1"}',
+        'data: {"type":"text-delta","id":"text-1","delta":"{\\"name\\":\\"Lasagna\\",\\"servings\\":6}"}',
+        'data: {"type":"text-end","id":"text-1"}',
+        'data: {"type":"finish","finishReason":{"unified":"stop","raw":"stop"},"usage":{"inputTokens":{"total":10,"noCache":10,"cacheRead":0,"cacheWrite":0},"outputTokens":{"total":5,"text":5,"reasoning":0}}}',
+        '',
+      ].join('\n\n');
+
+      const recipeSchema = {
+        type: 'object' as const,
+        properties: {
+          name: { type: 'string' as const },
+          servings: { type: 'number' as const },
+        },
+        required: ['name', 'servings'],
+        additionalProperties: false,
+      };
+      const { agent, session, runtime } = await setup({
+        output: {
+          name: 'recipe',
+          responseFormat: Promise.resolve({
+            type: 'json' as const,
+            name: 'recipe',
+            description: 'A recipe object',
+            schema: recipeSchema,
+          }),
+          parseCompleteOutput: async ({ text }) => JSON.parse(text),
+          parsePartialOutput: async () => undefined,
+          createElementStreamTransform: () => undefined,
+        },
+        responses: [sseBody],
+      });
+
+      const result = await agent.generate({
+        prompt: 'Give me a lasagna recipe.',
+        session,
+      });
+
+      expect(result.output).toEqual({ name: 'Lasagna', servings: 6 });
+      expect(runtime.requests).toHaveLength(1);
+      const sentBody = JSON.parse(runtime.requests[0].body);
+      expect(sentBody.responseFormat).toMatchObject({
+        type: 'json',
+        name: 'recipe',
+        description: 'A recipe object',
+        schema: expect.objectContaining({
+          type: 'object',
+          properties: expect.objectContaining({
+            name: expect.objectContaining({ type: 'string' }),
+            servings: expect.objectContaining({ type: 'number' }),
+          }),
+        }),
+      });
     });
   });
 });

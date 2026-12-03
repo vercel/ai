@@ -3,6 +3,7 @@
 import type { AiSdkHarnessAgentMessage as AiSdkAiSdkHarnessAgentMessage } from '@/agent/ai-sdk/ai-sdk';
 import type { AiSdkHarnessAgentMessage as AiSdkBasicHarnessAgentMessage } from '@/agent/ai-sdk/basic';
 import type { AiSdkHarnessAgentMessage as AiSdkMcpContext7HarnessAgentMessage } from '@/agent/ai-sdk/mcp-context7';
+import type { AiSdkHarnessAgentMessage as AiSdkRecipeStructuredOutputHarnessAgentMessage } from '@/agent/ai-sdk/recipe-structured-output';
 import type { AiSdkHarnessAgentMessage as AiSdkStockPriceSkillHarnessAgentMessage } from '@/agent/ai-sdk/stock-price-skill';
 import type { AiSdkHarnessAgentMessage as AiSdkWeatherToolApprovalHarnessAgentMessage } from '@/agent/ai-sdk/weather-tool-approval';
 import HarnessChat, { CommonPartView } from '@/components/harness-chat';
@@ -22,6 +23,7 @@ type AiSdkHarnessAgentMessage = {
   'weather-tool-approval': AiSdkWeatherToolApprovalHarnessAgentMessage;
   'stock-price-skill': AiSdkStockPriceSkillHarnessAgentMessage;
   'ai-sdk': AiSdkAiSdkHarnessAgentMessage;
+  'recipe-structured-output': AiSdkRecipeStructuredOutputHarnessAgentMessage;
 }[AgentConfigurationName];
 
 function AiSdkPartView({

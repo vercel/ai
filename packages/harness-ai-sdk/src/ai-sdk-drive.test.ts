@@ -1,6 +1,7 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import {
+  Output,
   isStepCount,
   tool,
   type ToolApprovalRequestOutput,
@@ -673,6 +674,51 @@ describe('AiSdkDrive integration', () => {
         msg => msg.role === 'tool',
       );
       expect(JSON.stringify(secondTurnToolMessage)).toContain('call-cancel-1');
+    } finally {
+      restore();
+      await sandboxSession.destroy();
+    }
+  });
+
+  it('forwards responseFormat to the language model and parses structured output', async () => {
+    const { calls, restore } = installTestDefaultProvider({
+      steps: [textStreamParts({ text: '{"name":"Lasagna","servings":6}' })],
+    });
+
+    const sandboxSession = await createJustBashNetworkSandboxSession();
+    try {
+      const agent = new HarnessAgent({
+        harness: createAiSdk(),
+        output: Output.object({
+          name: 'recipe',
+          description: 'A recipe object',
+          schema: z.object({
+            name: z.string(),
+            servings: z.number(),
+          }),
+        }),
+        getSandboxSession: async () => sandboxSession,
+      });
+      const session = await agent.createSession({ sandboxSession });
+      const result = await agent.generate({
+        session,
+        prompt: 'Give me a lasagna recipe.',
+      });
+
+      expect(result.output).toEqual({ name: 'Lasagna', servings: 6 });
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.options.responseFormat).toMatchObject({
+        type: 'json',
+        name: 'recipe',
+        description: 'A recipe object',
+        schema: expect.objectContaining({
+          type: 'object',
+          properties: expect.objectContaining({
+            name: expect.objectContaining({ type: 'string' }),
+            servings: expect.objectContaining({ type: 'number' }),
+          }),
+        }),
+      });
     } finally {
       restore();
       await sandboxSession.destroy();

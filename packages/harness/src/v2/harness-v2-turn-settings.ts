@@ -80,6 +80,39 @@ export type HarnessV2Skill = {
 };
 
 /**
+ * Response format requested for a turn, derived from the agent's `output`
+ * specification.
+ */
+export type HarnessV2ResponseFormat =
+  | {
+      /**
+       * Plain text response.
+       */
+      readonly type: 'text';
+    }
+  | {
+      /**
+       * JSON response, optionally constrained to a JSON Schema.
+       */
+      readonly type: 'json';
+
+      /**
+       * Optional JSON Schema constraining the generated JSON output.
+       */
+      readonly schema?: JSONSchema7;
+
+      /**
+       * Optional name for the structured output schema.
+       */
+      readonly name?: string;
+
+      /**
+       * Optional description of the expected structured output.
+       */
+      readonly description?: string;
+    };
+
+/**
  * Adapter-facing configuration carried by a prompt submission. When multiple
  * queued prompts are delivered together as a single turn, the adapter must use
  * the turn settings from the latest queued prompt among them.
@@ -110,4 +143,10 @@ export type HarnessV2TurnSettings = {
    * Tools exposed to the harness for this turn.
    */
   readonly tools: ReadonlyArray<HarnessV2ToolSpec>;
+
+  /**
+   * Optional response format derived from the agent's construction-time
+   * `output` specification. This is not a public per-turn override.
+   */
+  readonly responseFormat?: HarnessV2ResponseFormat;
 };

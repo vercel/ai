@@ -5,6 +5,7 @@ import {
   type HarnessV2EffectOutput,
   type HarnessV2FinishReason,
   type HarnessV2LogSubmissionEvent,
+  type HarnessV2ResponseFormat,
   type HarnessV2Skill,
   type HarnessV2ToolExecutionOutput,
   type HarnessV2ToolExecutionValue,
@@ -19,6 +20,7 @@ import type { JSONValue } from '@ai-sdk/provider';
 import {
   jsonSchema,
   parseJSON,
+  type Context,
   type Experimental_SandboxSession as SandboxSession,
   type ModelMessage,
   type ProviderOptions,
@@ -31,6 +33,7 @@ import {
   isLoopFinished,
   isStepCount,
   ToolLoopAgent,
+  type OutputInterface,
   type StepResult,
   type StopCondition,
   type ToolLoopAgentSettings,
@@ -796,6 +799,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           messages: stepMessages,
           hostToolNames,
           mcpTools,
+          responseFormat: settings.responseFormat,
           turnAbortSignal,
         });
 
@@ -1056,6 +1060,11 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
     mcpTools: ReadonlyMap<string, ResolvedAiSdkMcpTool>;
 
     /**
+     * Optional response format for this turn.
+     */
+    responseFormat?: HarnessV2ResponseFormat;
+
+    /**
      * Abort signal scoped to the current turn.
      */
     turnAbortSignal: AbortSignal;
@@ -1070,6 +1079,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       messages,
       hostToolNames,
       mcpTools,
+      responseFormat,
       turnAbortSignal,
     } = options;
 
@@ -1115,9 +1125,14 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
         for (let attempt = 1; attempt <= MODEL_ATTEMPTS; attempt++) {
           let emittedAny = false;
           try {
-            const agentSettings: ToolLoopAgentSettings<never, ToolSet> = {
+            const agentSettings: ToolLoopAgentSettings<
+              never,
+              ToolSet,
+              Context,
+              OutputInterface
+            > = {
               ...(forwardedSettings as Partial<
-                ToolLoopAgentSettings<never, ToolSet>
+                ToolLoopAgentSettings<never, ToolSet, Context, OutputInterface>
               >),
               model: modelId,
               tools: declarationTools,
@@ -1128,6 +1143,9 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
             };
             if (instructions !== undefined) {
               agentSettings.instructions = instructions;
+            }
+            if (responseFormat !== undefined) {
+              agentSettings.output = toAiSdkOutput({ responseFormat });
             }
             const agent = new ToolLoopAgent(agentSettings);
 
@@ -1375,4 +1393,23 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       },
     };
   }
+}
+
+/**
+ * Wraps a `HarnessV2ResponseFormat` as a minimal `OutputInterface` so
+ * `ToolLoopAgent` forwards `responseFormat` directly to the language model
+ * without re-wrapping schemas or parsing intermediate steps.
+ */
+function toAiSdkOutput(options: {
+  responseFormat: HarnessV2ResponseFormat;
+}): OutputInterface {
+  const { responseFormat } = options;
+  return {
+    name:
+      responseFormat.type === 'json' ? (responseFormat.name ?? 'json') : 'text',
+    responseFormat: Promise.resolve(responseFormat),
+    parseCompleteOutput: async ({ text }) => text,
+    parsePartialOutput: async ({ text }) => ({ partial: text }),
+    createElementStreamTransform: () => undefined,
+  };
 }

@@ -11,7 +11,7 @@ import type { ToolSet } from 'ai';
 export function createCrashRequestHandler<
   THarness extends HarnessV2,
   TUserTools extends ToolSet,
->({ agent }: { agent: HarnessAgent<THarness, TUserTools> }) {
+>({ agent }: { agent: HarnessAgent<THarness, TUserTools, any, any, never> }) {
   return async function POST(request: Request) {
     const body: { runId?: unknown } = await request.json();
     if (typeof body.runId !== 'string') {

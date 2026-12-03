@@ -14,7 +14,7 @@ import {
 export function createChatRequestHandler<
   THarness extends HarnessV2,
   TUserTools extends ToolSet,
->({ agent }: { agent: HarnessAgent<THarness, TUserTools> }) {
+>({ agent }: { agent: HarnessAgent<THarness, TUserTools, any, any, never> }) {
   type MESSAGE = UIMessage<unknown, never, InferUITools<typeof agent.tools>>;
 
   return async function POST(request: Request) {

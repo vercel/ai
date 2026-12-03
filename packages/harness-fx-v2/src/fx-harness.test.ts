@@ -25,7 +25,7 @@ describe('createFx', () => {
     expect(harness.capabilities).toEqual({
       vision: true,
       steering: true,
-      structuredOutput: false,
+      structuredOutput: true,
       manualCompaction: false,
     });
     expect(fx.harnessId).toBe('fx');
