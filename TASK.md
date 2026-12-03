@@ -160,7 +160,7 @@ The steps are below:
 - This replaces the `permissionMode` setting of the v1 `HarnessAgent`, which is too simplistic.
 - The policy must cater for granular opt-in read and write locations.
 
-32. [ ] Implement `packages/harness-claude-code-v2`, a new from-scratch reimplementation of the Claude Code harness. Keep it minimal, but follow the key harness requirements. For now, the only thing that it will support is custom `tools`, `instructions`, and `skills`.
+32. [x] Implement `packages/harness-claude-code-v2`, a new from-scratch reimplementation of the Claude Code harness. Keep it minimal, but follow the key harness requirements. For now, the only thing that it will support is custom `tools`, `instructions`, and `skills`.
 
 - Ignore existing harnesses' code structure and architectural conventions. We'll want to build this as ideal as it is for the new architecture.
 - As part of this, ensure the new `HarnessAgent` class properly supports a harness's bootstrap recipe.
