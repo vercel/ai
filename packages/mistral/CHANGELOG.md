@@ -1,5 +1,14 @@
 # @ai-sdk/mistral
 
+## 4.0.94
+
+### Patch Changes
+
+- beee8e8: fix(mistral): send images and PDFs in tool results as structured content chunks instead of JSON strings
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
 ## 4.0.93
 
 ### Patch Changes

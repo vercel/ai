@@ -148,6 +148,7 @@ Black Forest Labs offers many models optimized for different use cases. Here are
 
 | Model                | Description                                                                                                                | Sizes                                                             | Image Editing | Mask Input | Max Images Per Call |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ------------- | ---------- | ------------------- |
+| `flux-3.1-image`     | FLUX 3.1 Image for text-to-image and editing with up to ten reference images, in fast or quality mode, up to 4K            | Accepted size or aspect ratio depends on the model and operation. | <Check />     | <Cross />  | 1                   |
 | `flux-3-image`       | FLUX 3 for text-to-image and editing with up to ten reference images and optional web grounding                            | Accepted size or aspect ratio depends on the model and operation. | <Check />     | <Cross />  | 1                   |
 | `flux-3-image-klein` | FLUX 3 Image Klein for fast generation and editing, with open weights and exact output dimensions                          | Accepted size or aspect ratio depends on the model and operation. | <Check />     | <Cross />  | 1                   |
 | `flux-kontext-pro`   | FLUX.1 Kontext [pro] handles both text and reference images as inputs, enabling targeted edits and complex transformations | Accepted size or aspect ratio depends on the model and operation. | <Check />     | <Cross />  | 1                   |
@@ -158,10 +159,11 @@ Black Forest Labs offers many models optimized for different use cases. Here are
 
 {/* model-capabilities:black-forest-labs-image:end */}
 
-Unknown image model IDs use the latest supported image API, currently FLUX 3
-Image Klein's request format and options. Known older families (`flux-pro-*`,
-`flux-kontext-*`, `flux-1-*`, and `flux-2-*`) retain the legacy format.
-The original `flux-3-image` retains its distinct grounding and version controls.
+Unknown image model IDs use the latest supported image API, currently FLUX 3.1
+Image's request format and options. Known older families (`flux-pro-*`,
+`flux-kontext-*`, `flux-1-*`, and `flux-2-*`) retain the legacy format, and
+`flux-3-image-klein` IDs retain Klein's format. The original `flux-3-image`
+retains its distinct grounding and version controls.
 
 FLUX.1 and FLUX.2 models support aspect ratios from 3:7 (portrait) to 7:3 (landscape).
 FLUX 3 accepts only `21:9`, `2:1`, `16:9`, `3:2`, `7:5`, `4:3`, `5:4`,
@@ -266,6 +268,36 @@ To request exact dimensions, pass `size` (for example, `'2048x2048'`) or set bot
 integer from 64 to 6256, and their product must not exceed 16,822,272 pixels.
 Provider dimensions override `size`; exact dimensions override `resolution` and
 `aspectRatio`. Klein does not accept masks, `grounding`, or `version`.
+
+#### FLUX 3.1 Image
+
+`flux-3.1-image` generates and edits images up to 4K, and unknown model IDs use
+the same request format. Set `mode` to `'fast'` for high-volume generation and
+editing, or leave it unset for the endpoint's default `'quality'` mode:
+
+```ts
+const { image } = await generateImage({
+  model: blackForestLabs.image('flux-3.1-image'),
+  prompt:
+    'A botanical field notebook with pressed edelweiss and handwritten notes',
+  aspectRatio: '3:2',
+  providerOptions: {
+    blackForestLabs: {
+      mode: 'fast',
+      resolution: '2MP',
+      outputFormat: 'png',
+    } satisfies BlackForestLabsImageModelOptions,
+  },
+});
+```
+
+FLUX 3.1 Image accepts the resolutions `'1MP'`, `'2MP'`, `'4MP'`, `'8MP'`,
+`'12MP'`, `'16MP'`, `'1k'`, `'2k'`, `'4k'`, `'hd'`, `'fhd'`, `'qhd'`, `'uhd'`,
+`'match_first_image'`, and `'auto'`, but not `'768sq'` or `'1.5k'`. Exact
+dimensions from `size` or `width`/`height` must cover 250,000 to 16,822,272
+pixels and override `resolution` and `aspectRatio`. It accepts up to ten
+reference images through `prompt.images`. The endpoint rejects `seed` and
+`steps`, so they are omitted with warnings. Masks are rejected.
 
 The provider polls through `Pending`, `Reasoning`, and `Generating` until the
 image is ready. Increase `pollTimeoutMillis` for requests that exceed the default
@@ -397,10 +429,12 @@ The mask image should be a grayscale image where white areas indicate regions to
 Black Forest Labs image models support flexible provider options through the `providerOptions.blackForestLabs` object. The supported parameters depend on the used model ID:
 
 - **resolution** _"768sq" | "1k" | "1.5k" | "2k" | "4k"_ - FLUX 3 Image output resolution class. Defaults to `"1k"` for generation; Klein edits default to the first reference image's size. Exact dimensions vary with aspect ratio.
+  FLUX 3.1 Image instead accepts `"1MP"`, `"2MP"`, `"4MP"`, `"8MP"`, `"12MP"`, `"16MP"`, `"1k"`, `"2k"`, `"4k"`, `"hd"`, `"fhd"`, `"qhd"`, `"uhd"`, `"match_first_image"`, or `"auto"` (the default).
+- **mode** _"fast" | "quality"_ - FLUX 3.1 Image speed and quality trade-off. Defaults to `"quality"`; unsupported on other models.
 - **grounding** _boolean_ - `flux-3-image` web and image search grounding. Defaults to `true`; unavailable on Klein.
 - **version** _"latest"_ - `flux-3-image` endpoint version. Only `"latest"` is currently available; unavailable on Klein.
-- **width** _number_ - Output width in pixels (256–1920 for legacy models, 64–6256 for Klein; unsupported on `flux-3-image`). When set, this overrides any width derived from `size`.
-- **height** _number_ - Output height in pixels (256–1920 for legacy models, 64–6256 for Klein; unsupported on `flux-3-image`). When set, this overrides any height derived from `size`.
+- **width** _number_ - Output width in pixels (256–1920 for legacy models, 64–6256 for Klein and FLUX 3.1 Image; unsupported on `flux-3-image`). When set, this overrides any width derived from `size`.
+- **height** _number_ - Output height in pixels (256–1920 for legacy models, 64–6256 for Klein and FLUX 3.1 Image; unsupported on `flux-3-image`). When set, this overrides any height derived from `size`.
 - **outputFormat** _string_ - Desired format of the output image (`"jpeg"` or `"png"`).
 - **steps** _number_ - Number of inference steps. Klein accepts 1–16 (default 16). Higher values may improve quality but increase generation time.
 - **guidance** _number_ - Guidance scale for generation. Higher values follow the prompt more closely.
@@ -721,6 +755,7 @@ The following option definitions are generated from the provider catalog.
 | image     | `resolution`          | resolution                                                                                                                                                                                                                                                                                                                                                                          |
 | image     | `grounding`           | grounding                                                                                                                                                                                                                                                                                                                                                                           |
 | image     | `version`             | version                                                                                                                                                                                                                                                                                                                                                                             |
+| image     | `mode`                | FLUX 3.1 Image speed and quality trade-off: `fast` or `quality`. Defaults to `quality`.                                                                                                                                                                                                                                                                                             |
 | image     | `imagePrompt`         | imagePrompt                                                                                                                                                                                                                                                                                                                                                                         |
 | image     | `imagePromptStrength` | imagePromptStrength                                                                                                                                                                                                                                                                                                                                                                 |
 | image     | `inputImage`          | inputImage                                                                                                                                                                                                                                                                                                                                                                          |
