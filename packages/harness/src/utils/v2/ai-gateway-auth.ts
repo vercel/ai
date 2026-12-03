@@ -16,10 +16,13 @@ export async function getAiGatewayAuthFromEnv(): Promise<{
   apiKey: string | undefined;
   baseUrl: string;
 }> {
+  const env = typeof process !== 'undefined' ? process.env : undefined;
   return {
     apiKey:
-      process.env.AI_GATEWAY_API_KEY ||
-      (process.env.VERCEL_OIDC_TOKEN ? await getVercelOidcToken() : undefined),
-    baseUrl: process.env.AI_GATEWAY_BASE_URL ?? DEFAULT_AI_GATEWAY_BASE_URL,
+      env?.AI_GATEWAY_API_KEY ||
+      (env?.VERCEL_OIDC_TOKEN
+        ? (await getVercelOidcToken()) || env.VERCEL_OIDC_TOKEN
+        : undefined),
+    baseUrl: env?.AI_GATEWAY_BASE_URL ?? DEFAULT_AI_GATEWAY_BASE_URL,
   };
 }

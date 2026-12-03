@@ -94,7 +94,7 @@ export function createAiSdkWriteFileTool(): AiSdkBuiltinToolDefinition<
 
       return {
         path,
-        bytesWritten: Buffer.byteLength(content, 'utf8'),
+        bytesWritten: new TextEncoder().encode(content).byteLength,
       };
     },
   };

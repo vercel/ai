@@ -6,6 +6,7 @@ import {
   type HarnessV2EffectContext,
   type HarnessV2FinishReason,
   type HarnessV2Skill,
+  type HarnessV2StreamPart,
   type HarnessV2ToolExecutionOutput,
   type HarnessV2TurnSettings,
   type HarnessV2Usage,
@@ -498,7 +499,34 @@ class OpenCodeDrive {
     let suspended = false;
     let modelOrdinal = 0;
     let turnUsage: HarnessV2Usage = createUnknownHarnessUsage();
-    let activeModelEffect: HarnessV2EffectContext | undefined;
+    /**
+     * Live model effect kept open until OpenCode finishes emitting stream parts
+     * for its step.
+     */
+    type ActiveModelEffectEntry = {
+      /**
+       * Effect context used to emit stream parts for this step.
+       */
+      effectContext: HarnessV2EffectContext;
+
+      /**
+       * Resolves the step's completion barrier so the effect can commit.
+       */
+      resolveStepDone: () => void;
+
+      /**
+       * Promise that settles once the effect's committed output is handled.
+       */
+      promise?: Promise<void>;
+    };
+    const activeModelEffects: ActiveModelEffectEntry[] = [];
+    const drainActiveModelEffects = async () => {
+      while (activeModelEffects.length > 0) {
+        const entry = activeModelEffects.shift()!;
+        entry.resolveStepDone();
+        await entry.promise;
+      }
+    };
     let modelEffectFailed = false;
     let executionErrorMessage: string | undefined;
     let activeHost: OpenCodeHostInstance | undefined;
@@ -622,7 +650,24 @@ class OpenCodeDrive {
           throw new HarnessCancellationError();
         }
 
-        const outcome = await this.context.effect<OpenCodeModelEffectValue>({
+        let resolveResponse!: (response: Response) => void;
+        let rejectResponse!: (error: unknown) => void;
+        let responseSettled = false;
+        const responsePromise = new Promise<Response>((resolve, reject) => {
+          resolveResponse = response => {
+            if (responseSettled) return;
+            responseSettled = true;
+            resolve(response);
+          };
+          rejectResponse = error => {
+            if (responseSettled) return;
+            responseSettled = true;
+            reject(error);
+          };
+        });
+
+        let entry: ActiveModelEffectEntry | undefined;
+        const effectPromise = this.context.effect<OpenCodeModelEffectValue>({
           key: effectKey,
           name: 'model',
           replay: 'safe',
@@ -637,66 +682,106 @@ class OpenCodeDrive {
             if (cancelled || suspended || this.halted) {
               throw new HarnessCancellationError();
             }
-            activeModelEffect = effectContext;
-            try {
-              const liveAbort = AbortSignal.any([
-                effectContext.abortSignal,
-                turnAbortController.signal,
-              ]);
-              const response = await modelRuntime.fetch(request.url, {
-                method: request.method,
-                headers: request.headers,
-                body:
-                  request.method === 'GET' || request.method === 'HEAD'
-                    ? undefined
-                    : rawBody,
-                signal: liveAbort,
+            const liveAbort = AbortSignal.any([
+              effectContext.abortSignal,
+              turnAbortController.signal,
+            ]);
+            const response = await modelRuntime.fetch(request.url, {
+              method: request.method,
+              headers: request.headers,
+              body:
+                request.method === 'GET' || request.method === 'HEAD'
+                  ? undefined
+                  : rawBody,
+              signal: liveAbort,
+            });
+            const body = await response.text();
+            if (!response.ok) {
+              const message = `AI Gateway request failed with HTTP ${response.status}${body ? `: ${body.slice(0, 1000)}` : ''}`;
+              throw new HarnessEffectError({
+                message,
+                isRetryable: response.status === 429 || response.status >= 500,
               });
-              const body = await response.text();
-              if (!response.ok) {
-                const message = `AI Gateway request failed with HTTP ${response.status}${body ? `: ${body.slice(0, 1000)}` : ''}`;
-                throw new HarnessEffectError({
-                  message,
-                  isRetryable:
-                    response.status === 429 || response.status >= 500,
-                });
-              }
-              const sseError = await extractOpenCodeSseError({ body });
-              if (sseError != null) {
-                throw new HarnessEffectError({
-                  message: sseError,
-                  isRetryable: true,
-                });
-              }
-              const headers: Array<readonly [string, string]> = [];
-              response.headers.forEach((value, key) => {
-                headers.push([key, value]);
-              });
-              return {
-                status: response.status,
-                statusText: response.statusText,
-                headers,
-                body,
-              };
-            } finally {
-              activeModelEffect = undefined;
             }
+            const sseError = await extractOpenCodeSseError({ body });
+            if (sseError != null) {
+              throw new HarnessEffectError({
+                message: sseError,
+                isRetryable: true,
+              });
+            }
+            const headers: Array<readonly [string, string]> = [];
+            response.headers.forEach((value, key) => {
+              headers.push([key, value]);
+            });
+            const value: OpenCodeModelEffectValue = {
+              status: response.status,
+              statusText: response.statusText,
+              headers,
+              body,
+            };
+
+            let resolveStepDone!: () => void;
+            const stepDone = new Promise<void>(resolve => {
+              resolveStepDone = resolve;
+            });
+            const currentEntry: ActiveModelEffectEntry = {
+              effectContext,
+              resolveStepDone,
+            };
+            entry = currentEntry;
+            activeModelEffects.push(currentEntry);
+            const onAbort = () => resolveStepDone();
+            liveAbort.addEventListener('abort', onAbort, { once: true });
+            try {
+              resolveResponse(
+                new Response(value.body, {
+                  status: value.status,
+                  statusText: value.statusText,
+                  headers: new Headers(value.headers as [string, string][]),
+                }),
+              );
+              await stepDone;
+            } finally {
+              liveAbort.removeEventListener('abort', onAbort);
+              const index = activeModelEffects.indexOf(currentEntry);
+              if (index !== -1) {
+                activeModelEffects.splice(index, 1);
+              }
+            }
+            return value;
           },
         });
 
-        if (outcome.type === 'result') {
-          const value = outcome.value;
-          return new Response(value.body, {
-            status: value.status,
-            statusText: value.statusText,
-            headers: new Headers(value.headers as [string, string][]),
-          });
+        const settledPromise = effectPromise.then(
+          outcome => {
+            if (outcome.type === 'result') {
+              const value = outcome.value;
+              resolveResponse(
+                new Response(value.body, {
+                  status: value.status,
+                  statusText: value.statusText,
+                  headers: new Headers(value.headers as [string, string][]),
+                }),
+              );
+              return;
+            }
+            if (outcome.type === 'interrupted') {
+              rejectResponse(new HarnessCancellationError());
+              return;
+            }
+            modelEffectFailed = true;
+            rejectResponse(new Error(outcome.error.message));
+          },
+          error => {
+            rejectResponse(error);
+          },
+        );
+        if (entry != null) {
+          entry.promise = settledPromise;
         }
-        if (outcome.type === 'interrupted') {
-          throw new HarnessCancellationError();
-        }
-        modelEffectFailed = true;
-        throw new Error(outcome.error.message);
+
+        return responsePromise;
       };
 
       const host = await createOpenCodeHost({
@@ -800,17 +885,11 @@ class OpenCodeDrive {
       activeHost = host;
 
       let eventStepIndex = 0;
-      const emitStreamPart = (
-        part: Parameters<HarnessV2DriveContext['unsafeEmit']>[0],
-      ) => {
+      const emitStreamPart = (part: HarnessV2StreamPart) => {
         if (eventStepIndex < initialCompletedSteps) {
           return;
         }
-        if (activeModelEffect != null) {
-          activeModelEffect.emit(part);
-        } else {
-          this.context.unsafeEmit(part);
-        }
+        activeModelEffects[0]?.effectContext.emit(part);
       };
 
       const hostToolNameSet = new Set(settings.tools.map(t => t.name));
@@ -944,6 +1023,11 @@ class OpenCodeDrive {
                   step: stepUsage,
                 });
                 turnFinishReason = stepFinishReason;
+                if (eventStepIndex >= initialCompletedSteps) {
+                  const finishedEffect = activeModelEffects.shift();
+                  finishedEffect?.resolveStepDone();
+                  await finishedEffect?.promise;
+                }
                 await this.context.finishStep({
                   stepNumber: eventStepIndex,
                   finishReason: stepFinishReason,
@@ -958,6 +1042,7 @@ class OpenCodeDrive {
                 break;
               }
               case 'session.execution.succeeded':
+                await drainActiveModelEffects();
                 executionDoneResolve?.();
                 return;
               case 'session.execution.failed': {
@@ -969,6 +1054,7 @@ class OpenCodeDrive {
                       : 'OpenCode execution failed.';
                 }
                 turnFinishReason = { unified: 'error', raw: undefined };
+                await drainActiveModelEffects();
                 executionDoneResolve?.();
                 return;
               }
@@ -976,6 +1062,7 @@ class OpenCodeDrive {
                 if (cancelled) {
                   turnFinishReason = { unified: 'cancelled', raw: undefined };
                 }
+                await drainActiveModelEffects();
                 executionDoneResolve?.();
                 return;
             }
@@ -1017,12 +1104,7 @@ class OpenCodeDrive {
         return undefined;
       }
 
-      if (executionErrorMessage != null && !modelEffectFailed) {
-        throw new HarnessEffectError({
-          message: executionErrorMessage,
-          isRetryable: false,
-        });
-      }
+      await drainActiveModelEffects();
 
       const finalFinishReason: HarnessV2FinishReason = cancelled
         ? { unified: 'cancelled', raw: undefined }
@@ -1046,6 +1128,10 @@ class OpenCodeDrive {
       await this.context.finishTurn({
         finishReason: finalFinishReason,
         totalUsage: turnUsage,
+        ...(executionErrorMessage != null &&
+          !modelEffectFailed && {
+            error: { message: executionErrorMessage },
+          }),
       });
 
       return checkpointValue;

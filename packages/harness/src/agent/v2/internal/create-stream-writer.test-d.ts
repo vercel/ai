@@ -105,7 +105,10 @@ test('derives agent finish parts from the finish function options', () => {
     >
   >().toMatchTypeOf<Extract<HarnessAgentStreamPart, { type: 'finish-step' }>>();
   expectTypeOf<
-    { type: 'finish-turn' } & Parameters<HarnessV2DriveContext['finishTurn']>[0]
+    { type: 'finish-turn' } & Omit<
+      Parameters<HarnessV2DriveContext['finishTurn']>[0],
+      'error'
+    >
   >().toMatchTypeOf<Extract<HarnessAgentStreamPart, { type: 'finish-turn' }>>();
 });
 
