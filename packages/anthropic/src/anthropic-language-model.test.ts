@@ -12507,6 +12507,104 @@ describe('AnthropicLanguageModel', () => {
     });
 
     describe('programmatic tool calling', () => {
+      it('should emit tool calls, search results, and sources from message_start content', async () => {
+        const events = [
+          {
+            type: 'message_start',
+            message: {
+              id: 'msg_resumed',
+              model: 'claude-opus-5-5',
+              usage: { input_tokens: 1, output_tokens: 1 },
+              stop_reason: 'tool_use',
+              content: [
+                {
+                  type: 'tool_use',
+                  id: 'toolu_file',
+                  name: 'get_file',
+                  input: { path: 'notes.txt' },
+                  caller: {
+                    type: 'code_execution_20260120',
+                    tool_id: 'srvtoolu_code',
+                  },
+                },
+                {
+                  type: 'web_search_tool_result',
+                  tool_use_id: 'srvtoolu_search',
+                  content: [
+                    {
+                      type: 'web_search_result',
+                      url: 'https://example.com',
+                      title: 'Example',
+                      encrypted_content: 'encrypted-result',
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+          { type: 'message_stop' },
+        ];
+        server.urls['https://api.anthropic.com/v1/messages'].response = {
+          type: 'stream-chunks',
+          chunks: events.map(event => `data: ${JSON.stringify(event)}\n\n`),
+        };
+
+        const { stream } = await createAnthropic({
+          apiKey: 'test-api-key',
+          generateId: () => 'source-1',
+        })('claude-opus-5-5').doStream({
+          prompt: TEST_PROMPT,
+          includeRawChunks: true,
+        });
+        const parts = await convertReadableStreamToArray(stream);
+
+        expect(
+          parts.filter(part =>
+            ['tool-call', 'tool-result', 'source', 'error'].includes(part.type),
+          ),
+        ).toEqual([
+          {
+            type: 'tool-call',
+            toolCallId: 'toolu_file',
+            toolName: 'get_file',
+            input: '{"path":"notes.txt"}',
+            providerMetadata: {
+              anthropic: {
+                caller: {
+                  type: 'code_execution_20260120',
+                  toolId: 'srvtoolu_code',
+                },
+              },
+            },
+          },
+          {
+            type: 'tool-result',
+            toolCallId: 'srvtoolu_search',
+            toolName: 'web_search',
+            result: [
+              {
+                type: 'web_search_result',
+                url: 'https://example.com',
+                title: 'Example',
+                pageAge: null,
+                encryptedContent: 'encrypted-result',
+              },
+            ],
+          },
+          {
+            type: 'source',
+            sourceType: 'url',
+            id: 'source-1',
+            url: 'https://example.com',
+            title: 'Example',
+            providerMetadata: { anthropic: { pageAge: null } },
+          },
+        ]);
+        expect(parts.filter(part => part.type === 'raw')).toEqual(
+          events.map(rawValue => ({ type: 'raw', rawValue })),
+        );
+      });
+
       it('should include caller info when tool_use has caller field from code_execution', async () => {
         server.urls['https://api.anthropic.com/v1/messages'].response = {
           type: 'stream-chunks',
