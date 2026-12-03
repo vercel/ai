@@ -20,7 +20,7 @@ pnpm tsx src/model-capabilities/xai/audit.ts --dry-run \
 pnpm tsx src/model-capabilities/xai/audit.ts --show-code \
   --case responses-native-json-schema
 
-# LIVE: configure XAI_API_KEY in the operator's environment first.
+# LIVE: set XAI_API_KEY in .env or export it in your environment first.
 pnpm tsx src/model-capabilities/xai/audit.ts
 pnpm tsx src/model-capabilities/xai/audit.ts --model grok-4.7 \
   --capability capabilities.language.objectGeneration
@@ -42,11 +42,13 @@ tool, and creates image Files API output with a one-hour expiration. Use preview
 and selectors first. Access failures and ZDR-related storage restrictions are
 evidence to review, not proof of unsupported capabilities.
 
+The audit loads `.env` from the working directory through `dotenv/config`, like
+the other AI Functions examples. Existing environment variables take precedence.
 Credentials are read by `createXai` normally from `XAI_API_KEY`, without a
-pre-check. No dotenv loader or example wrapper is imported. The recorder does
-not retain headers. STT uses the installed header-capable `ws` transport; its
-query parameters are recorded without authentication headers. Stream probes
-have a two-minute abort deadline and do not print events/errors to the terminal.
+pre-check. The recorder does not retain headers. STT uses the installed
+header-capable `ws` transport; its query parameters are recorded without
+authentication headers. Stream probes have a two-minute abort deadline and do
+not print events/errors to the terminal.
 
 ## Organization and methodology
 

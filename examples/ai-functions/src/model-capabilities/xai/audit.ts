@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import { xaiModelCapabilities } from '@ai-sdk/xai';
 import { access, mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
