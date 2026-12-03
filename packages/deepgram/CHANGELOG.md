@@ -1,5 +1,17 @@
 # @ai-sdk/deepgram
 
+## 3.1.61
+
+### Patch Changes
+
+- 978ec93: feat(deepgram): add streaming speech for Aura models
+
+  `experimental_streamSpeech` now streams Aura and Aura-2 voices over Deepgram's `/v1/speak` WebSocket, in addition to Flux TTS. The model ID is composed from the family, voice and language as for `generateSpeech`, and model IDs that are neither Flux nor Aura voices still throw before connecting. Text parts are sent as `Speak` messages, the end of the text flushes, and usage reports the number of characters sent, since the Aura socket reports none.
+
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
 ## 3.1.60
 
 ### Patch Changes
