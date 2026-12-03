@@ -9,8 +9,9 @@ import {
   truncateLine,
   type GrepToolDetails,
   type GrepToolInput,
-} from '@earendil-works/pi-coding-agent';
+} from './pi-coding-agent-compat.node';
 import path from 'node:path';
+import { utf8ByteLength } from './pi-utf8';
 
 const DEFAULT_LIMIT = 100;
 const GREP_MAX_LINE_LENGTH = 500;
@@ -295,7 +296,7 @@ async function readLineRanges(options: {
   if (
     result.exitCode !== 0 &&
     result.exitCode !== 141 &&
-    Buffer.byteLength(result.stdout, 'utf-8') <= maxBytes
+    utf8ByteLength(result.stdout) <= maxBytes
   ) {
     return null;
   }
@@ -306,7 +307,7 @@ async function readLineRanges(options: {
     if (match == null) continue;
     lines.set(Number.parseInt(match[1] ?? '', 10), match[2] ?? '');
   }
-  const bytes = Buffer.byteLength(result.stdout, 'utf-8');
+  const bytes = utf8ByteLength(result.stdout);
   const truncated = bytes > maxBytes;
   if (truncated && !result.stdout.endsWith('\n')) {
     // The cut split the last line, so it cannot be placed in the file.
@@ -544,7 +545,7 @@ async function executeGrep(options: {
 
   const pushLine = (line: string) => {
     outputLines.push(line);
-    renderedBytes += Buffer.byteLength(line, 'utf-8') + 1;
+    renderedBytes += utf8ByteLength(line) + 1;
     return renderedBytes < MAX_RENDERED_BYTES;
   };
 

@@ -21,7 +21,7 @@ import type { UserModelMessage } from '@ai-sdk/provider-utils';
 import {
   createSyntheticSourceInfo,
   type Skill,
-} from '@earendil-works/pi-coding-agent';
+} from './pi-coding-agent-compat.node';
 import { posix } from 'node:path';
 import {
   Agent,

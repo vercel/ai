@@ -30,7 +30,7 @@ import {
   type LsToolInput,
   type ReadToolInput,
   type WriteToolInput,
-} from '@earendil-works/pi-coding-agent';
+} from './pi-coding-agent-compat.node';
 import { createPiBashTool } from './pi-bash-tool';
 import { createPiGrepTool } from './pi-grep-tool';
 import {

@@ -12,7 +12,8 @@ import {
   type BashToolDetails,
   type BashToolInput,
   type TruncationResult,
-} from '@earendil-works/pi-coding-agent';
+} from './pi-coding-agent-compat.node';
+import { utf8ByteLength } from './pi-utf8';
 
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const UPDATE_THROTTLE_MS = 500;
@@ -165,7 +166,7 @@ export class RetainedOutput {
   append(text: string): void {
     if (text.length === 0) return;
 
-    const bytes = Buffer.byteLength(text, 'utf-8');
+    const bytes = utf8ByteLength(text);
     this.totalBytes += bytes;
     this.tail += text;
     this.tailBytes += bytes;
@@ -187,7 +188,7 @@ export class RetainedOutput {
     } else {
       this.completedLines += newlines;
       const lastLine = text.slice(lastNewline + 1);
-      this.currentLineBytes = Buffer.byteLength(lastLine, 'utf-8');
+      this.currentLineBytes = utf8ByteLength(lastLine);
       this.hasOpenLine = lastLine.length > 0;
     }
     this.totalLines = this.completedLines + (this.hasOpenLine ? 1 : 0);
@@ -247,7 +248,7 @@ export class RetainedOutput {
    * character boundary.
    */
   private trimTail(): void {
-    const buffer = Buffer.from(this.tail, 'utf-8');
+    const buffer = new TextEncoder().encode(this.tail);
     if (buffer.length <= TARGET_RETAINED_OUTPUT_BYTES) {
       this.tailBytes = buffer.length;
       return;
@@ -258,8 +259,8 @@ export class RetainedOutput {
 
     this.tailStartsAtLineBoundary =
       start > 0 ? buffer[start - 1] === 0x0a : this.tailStartsAtLineBoundary;
-    this.tail = buffer.subarray(start).toString('utf-8');
-    this.tailBytes = Buffer.byteLength(this.tail, 'utf-8');
+    this.tail = new TextDecoder().decode(buffer.subarray(start));
+    this.tailBytes = utf8ByteLength(this.tail);
   }
 
   /**
@@ -424,7 +425,7 @@ async function executeBash(options: {
       content: retained,
       abortSignal,
     });
-    const retainedBytes = Buffer.byteLength(retained, 'utf-8');
+    const retainedBytes = utf8ByteLength(retained);
     // The file holds everything only when the retained tail is the whole output.
     const saved =
       retainedBytes < truncation.totalBytes

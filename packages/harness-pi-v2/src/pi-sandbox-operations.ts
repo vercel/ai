@@ -7,8 +7,9 @@ import {
   type LsOperations,
   type ReadOperations,
   type WriteOperations,
-} from '@earendil-works/pi-coding-agent';
+} from './pi-coding-agent-compat.node';
 import path from 'node:path';
+import { base64ToUint8Array, utf8ByteLength } from './pi-utf8';
 
 /**
  * Bytes of a file that the host reads into memory at once. Pi's read tool
@@ -134,7 +135,7 @@ async function readFileBytes(options: {
         ? { status: 'changed' }
         : { status: 'refused' };
     }
-    const chunk = Buffer.from(encoded, 'base64');
+    const chunk = base64ToUint8Array(encoded);
     if (chunk.byteLength === 0) return { status: 'changed' };
     chunks.push(chunk);
     total += chunk.byteLength;
@@ -284,7 +285,7 @@ export async function findSandboxFiles(options: {
   let entries = result.stdout.split('\n').filter(line => line.length > 0);
   const reachedBudget =
     entries.length > MAX_FIND_ENTRIES ||
-    Buffer.byteLength(result.stdout, 'utf-8') > MAX_FIND_BYTES;
+    utf8ByteLength(result.stdout) > MAX_FIND_BYTES;
   /*
    * A sandbox whose command runner ignores SIGPIPE reports the closed pipe as a
    * write error, so a result that reached the budget is accepted whatever its
@@ -376,7 +377,7 @@ export async function listSandboxDirectory(options: {
   let entries = result.stdout.split('\n').filter(line => line.length > 0);
   const reachedBudget =
     entries.length > MAX_LIST_ENTRIES ||
-    Buffer.byteLength(result.stdout, 'utf-8') > MAX_LIST_BYTES;
+    utf8ByteLength(result.stdout) > MAX_LIST_BYTES;
   /*
    * A sandbox whose command runner ignores SIGPIPE reports the closed pipe as a
    * write error, so a listing that reached the budget is accepted whatever its
@@ -499,7 +500,10 @@ export function createPiSandboxOperations(options: {
 
   return {
     async readFile(filePath) {
-      return Buffer.from(await readBytes(filePath));
+      const bytes = await readBytes(filePath);
+      return typeof Buffer !== 'undefined'
+        ? Buffer.from(bytes)
+        : (bytes as Buffer);
     },
     async access(filePath) {
       /*

@@ -2,7 +2,7 @@ import type { HarnessV2TurnSettings } from '@ai-sdk/harness';
 import {
   formatSkillsForPrompt,
   type Skill,
-} from '@earendil-works/pi-coding-agent';
+} from './pi-coding-agent-compat.node';
 import {
   PI_BUILTIN_TOOL_DEFINITIONS,
   type PiBuiltinToolName,
