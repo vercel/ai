@@ -11,7 +11,6 @@ import {
   type HarnessV1Skill,
   type HarnessV1StreamPart,
   type HarnessV1ToolSpec,
-  harnessStateDirectoryPath,
 } from '@ai-sdk/harness';
 import { HarnessBridgeCapabilityUnsupportedError } from '@ai-sdk/harness/bridge';
 import {
@@ -26,6 +25,7 @@ import {
   drainBridgeProcessStream,
   forwardBridgeProcessStream,
   getRestrictedSandboxSession,
+  harnessStateDirectoryPath,
   markBridgeStarting,
   resolveBridgeEndpoint,
   resolveBridgePort,
@@ -136,6 +136,7 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
   startupTimeoutMs,
   hostDisconnectTimeoutMs,
   reconnect,
+  keepAliveMs,
   clientApp,
   lifecycleStateSchema,
 }: {
@@ -146,6 +147,7 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
   startupTimeoutMs?: number;
   hostDisconnectTimeoutMs?: number;
   reconnect?: SandboxChannelReconnectOptions;
+  keepAliveMs?: number;
   clientApp: ACPClientApp;
   lifecycleStateSchema: NonNullable<
     HarnessV1<TBuiltinTools>['lifecycleStateSchema']
@@ -421,6 +423,7 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
               onDiagnostic,
               onBridgeError,
               reconnect,
+              keepAliveMs,
             });
             await attachChannel.open(isContinue ? { resume: true } : undefined);
             return createSession({
@@ -629,6 +632,7 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
             clientCapabilities: settings.clientCapabilities,
             askUserQuestionsRequestMethod:
               settings.askUserQuestions?.requestMethod,
+            customExtensionMethods: settings.customExtensionMethods,
             hostToolMcpTransport: settings.hostToolMcpTransport,
             nonTextContentTypes: settings.nonTextContentTypes,
             writeProtectedPaths: settings.writeProtectedPaths,
@@ -698,6 +702,7 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
         onDiagnostic,
         onBridgeError,
         reconnect,
+        keepAliveMs,
       });
       await channel.open(
         respawnStrategy?.mode === 'disk-replay' ? { resume: true } : undefined,

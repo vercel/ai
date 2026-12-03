@@ -1,11 +1,11 @@
 import { getCartesiaTranscriptionModelEntry } from './cartesia-model-catalog';
 import {
   InvalidArgumentError,
-  UnsupportedFunctionalityError,
-  type Experimental_TranscriptionModelV4StreamOptions as TranscriptionModelV4StreamOptions,
-  type Experimental_TranscriptionModelV4StreamPart as TranscriptionModelV4StreamPart,
   type SharedV4Warning,
   type TranscriptionModelV4,
+  type TranscriptionModelV4StreamOptions,
+  type TranscriptionModelV4StreamPart,
+  UnsupportedFunctionalityError,
 } from '@ai-sdk/provider';
 import {
   resolve,

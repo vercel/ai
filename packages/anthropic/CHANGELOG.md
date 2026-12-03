@@ -1,5 +1,68 @@
 # @ai-sdk/anthropic
 
+## 4.0.113
+
+### Patch Changes
+
+- 13b242c: Correct audited Claude capabilities: convert rejected budget thinking to adaptive thinking for Opus 4.7, Opus 4.8, Opus 5, and Sonnet 5; declare verified effort levels and fast-mode support; document computer protocol and structured-output restrictions; and correct sampling, compaction, task-budget, inference-geography, and mid-conversation system-message support.
+
+  Hide unavailable Opus 4.0, Opus 4.1, and Sonnet 4.0 IDs from the advertised catalog while retaining their request settings. Note that their historical capabilities could not be revalidated and may be outdated.
+
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 4.0.112
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+
+## 4.0.111
+
+### Patch Changes
+
+- 55d9909: fix(anthropic): keep the cache control of mid-conversation system messages that carry only tool changes, and add the `midConversationSystemMessages` option to keep a later system message in place when no system message comes before it
+
+## 4.0.110
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+
+## 4.0.109
+
+### Patch Changes
+
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+
+## 4.0.108
+
+### Patch Changes
+
+- ad5f2ad: refactor(anthropic): declare language model capabilities per model ID in the model catalog
+
+## 4.0.107
+
+### Patch Changes
+
+- 1d2c2ff: Bound bash tool output collection before returning it from supporting sandbox adapters, and copy retained prefixes so truncated results do not keep large source strings alive. Preserve output text, omission counts, command completion, exit codes, and timeout behavior. Custom sandbox implementations remain compatible; just-bash's interpreter buffering remains subject to its native execution limits.
+- Updated dependencies [1d2c2ff]
+  - @ai-sdk/provider-utils@5.0.83
+
+## 4.0.106
+
+### Patch Changes
+
+- Updated dependencies [10ff0b1]
+- Updated dependencies [e878ab3]
+- Updated dependencies [d99098a]
+  - @ai-sdk/provider@4.0.39
+  - @ai-sdk/provider-utils@5.0.82
+
 ## 4.0.105
 
 ### Patch Changes

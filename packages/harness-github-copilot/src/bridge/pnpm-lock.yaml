@@ -10,19 +10,19 @@ importers:
     dependencies:
       '@agentclientprotocol/sdk':
         specifier: 1.9.0
-        version: 1.9.0(zod@4.4.3)
+        version: 1.9.0(zod@4.6.7)
       '@github/copilot':
-        specifier: 1.0.106
-        version: 1.0.106
+        specifier: 1.0.117
+        version: 1.0.117
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
-        version: 1.32.2(zod@4.4.3)
+        version: 1.32.2(zod@4.6.7)
       ws:
         specifier: 8.21.0
         version: 8.21.0
       zod:
-        specifier: 4.4.3
-        version: 4.4.3
+        specifier: 4.6.7
+        version: 4.6.7
 
 packages:
 
@@ -31,60 +31,60 @@ packages:
     peerDependencies:
       zod: ^3.25.0 || ^4.0.0
 
-  '@github/copilot-darwin-arm64@1.0.106':
-    resolution: {integrity: sha512-JSKJY75xTyEtzKKBfAEEyNCb0nDRdYdLt1dllwuDnAAVoPTjQ1gX8GKDlsscaHWSBxqsqxxIT+eM3C32+GFr8Q==}
+  '@github/copilot-darwin-arm64@1.0.117':
+    resolution: {integrity: sha512-lGmBYo1kShv8vgNTyF+RJ40Bbeqbw4pnb5gZcV9N8emfNe7mfJpLxMrPxftorHoNjVDTaIFdjaXvlFZBbdYiVg==}
     cpu: [arm64]
     os: [darwin]
     hasBin: true
 
-  '@github/copilot-darwin-x64@1.0.106':
-    resolution: {integrity: sha512-FBy2t6tbBWOgZcSx7vxMccIe7QrWpjZQtJDlpAAtwVzIaQ+q25KKiZ1VUW3I9V8myMxwq11cMH43MW+4T1ddGw==}
+  '@github/copilot-darwin-x64@1.0.117':
+    resolution: {integrity: sha512-tp9ZNxNBna713uwc1oypzc3AhtPI2HHB3bd4h3wkd6x5kZKG+3jkn1ByO5r01NP29Po0w7eA01XqvINTxYPOcA==}
     cpu: [x64]
     os: [darwin]
     hasBin: true
 
-  '@github/copilot-linux-arm64@1.0.106':
-    resolution: {integrity: sha512-xnWkKd31o5voYzP2M3KYKUezRY02lRfpQxGnDlvP67TTIi/eJR3qasLlB/GLtvoi4UEkc7uFd9wiNC6iMSflBA==}
+  '@github/copilot-linux-arm64@1.0.117':
+    resolution: {integrity: sha512-LvIfnFTJFVcwN6jwxwWh7Z5rxwYBwfjamKe+q6/Ho8xQubgWLDDSXyzLWnN1n8nssUs1xfOmaTSnVZvrytsOsg==}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
     hasBin: true
 
-  '@github/copilot-linux-x64@1.0.106':
-    resolution: {integrity: sha512-tX4ctlo5MFEpjapCccNjxPLaEkM31VAC4smbVIM6N7MDY/OrfENmKMPU8yp3JWwsLO74dBucztp9VOcQtYK8YQ==}
+  '@github/copilot-linux-x64@1.0.117':
+    resolution: {integrity: sha512-Q6BeoEK6HMqWjKgeA1npVrGT4CCZeECRR2e1ifbSXNu0lZK+V+vUeFYisx+hJjXzH2GtNr2dy9OsP8ktq9vBsA==}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
     hasBin: true
 
-  '@github/copilot-linuxmusl-arm64@1.0.106':
-    resolution: {integrity: sha512-HPmhUNpNxMkHkC5E0Wr8X/5jwL9iuYcTSMT1sHr3RP9BJm9xwiLB+bmwhKRIkrHf1hVE+pC/eytJofT0KPK6kg==}
+  '@github/copilot-linuxmusl-arm64@1.0.117':
+    resolution: {integrity: sha512-Pr2SdBBtOP2rriqcokejO9hj/Y2FGraCtq97UD78yJQ1qLnxuVTHpU9kyK0ZQxtnLFijj82HXjSzlkFtjpijTA==}
     cpu: [arm64]
     os: [linux]
     libc: [musl]
     hasBin: true
 
-  '@github/copilot-linuxmusl-x64@1.0.106':
-    resolution: {integrity: sha512-Qk5EoNCUKa+6WlgWxx2zCirS8Q41vAp8cwZLW2OapN/+H1T2DQapDgkSHaTcvJnb7w+5JUvIC4ES41o8p+sxKg==}
+  '@github/copilot-linuxmusl-x64@1.0.117':
+    resolution: {integrity: sha512-hhQmbxQDTgmz5KrMuFF6Mc2IRkJLs8DietNX1gwCnZG84aWavpJWUyRKRoTnMUIBwuUTu8HeQnjSAPSIKgZZUA==}
     cpu: [x64]
     os: [linux]
     libc: [musl]
     hasBin: true
 
-  '@github/copilot-win32-arm64@1.0.106':
-    resolution: {integrity: sha512-ZZzUqfmNA1h0dnZMolISWsT8/iXkiANBYmbYMGZC9SKBgMKdyrtqqVD+0+nxgmEZxPRmbfyotcJ2YnlF/jq89Q==}
+  '@github/copilot-win32-arm64@1.0.117':
+    resolution: {integrity: sha512-V+D8DSecffvghvt36foYCt/f4Q78LsVo3yr6jYYrRmBEbFRIlAeDqeUQWBe5b7U4HiYXnrj2tj2LYwghRantKA==}
     cpu: [arm64]
     os: [win32]
     hasBin: true
 
-  '@github/copilot-win32-x64@1.0.106':
-    resolution: {integrity: sha512-+QYKrTAX8E+hFyQfc+QV4eDfqfx+uYHS0seQejEJ+J55qaXzMlt+3lXVBDfdzIrsUHhflAj76GrMrZJXVzWj3A==}
+  '@github/copilot-win32-x64@1.0.117':
+    resolution: {integrity: sha512-Dimmc/wXwYQw9L6kt31lefZXcUCT9wPB8gePz2+jVt4IDP8qdVoLpo5FPzExEZR0Is69hiaTezPZmhjj758D3w==}
     cpu: [x64]
     os: [win32]
     hasBin: true
 
-  '@github/copilot@1.0.106':
-    resolution: {integrity: sha512-7m++uTuIIwyS7RTCd1SY34RQNkvT4bj/hXZoChORzyrn14Gq05oL81hSk4LOp1BuZokeiefJT98SgXx7wr0hTQ==}
+  '@github/copilot@1.0.117':
+    resolution: {integrity: sha512-MinXoLfGW1fmLNGNWo6AgVxqmMT/FTGYrKnNBlhjOwGLh8fjYfcIGMevr5tRR35C/LQwl3BXC5uz9ib3PidAog==}
     hasBin: true
 
   '@hono/node-server@2.1.6':
@@ -470,57 +470,57 @@ packages:
     peerDependencies:
       zod: ^3.25.28 || ^4
 
-  zod@4.4.3:
-    resolution: {integrity: sha512-ytENFjIJFl2UwYglde2jchW2Hwm4GJFLDiSXWdTrJQBIN9Fcyp7n4DhxJEiWNAJMV1/BqWfW/kkg71UDcHJyTQ==}
+  zod@4.6.7:
+    resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
 
 snapshots:
 
-  '@agentclientprotocol/sdk@1.9.0(zod@4.4.3)':
+  '@agentclientprotocol/sdk@1.9.0(zod@4.6.7)':
     dependencies:
-      zod: 4.4.3
+      zod: 4.6.7
 
-  '@github/copilot-darwin-arm64@1.0.106':
+  '@github/copilot-darwin-arm64@1.0.117':
     optional: true
 
-  '@github/copilot-darwin-x64@1.0.106':
+  '@github/copilot-darwin-x64@1.0.117':
     optional: true
 
-  '@github/copilot-linux-arm64@1.0.106':
+  '@github/copilot-linux-arm64@1.0.117':
     optional: true
 
-  '@github/copilot-linux-x64@1.0.106':
+  '@github/copilot-linux-x64@1.0.117':
     optional: true
 
-  '@github/copilot-linuxmusl-arm64@1.0.106':
+  '@github/copilot-linuxmusl-arm64@1.0.117':
     optional: true
 
-  '@github/copilot-linuxmusl-x64@1.0.106':
+  '@github/copilot-linuxmusl-x64@1.0.117':
     optional: true
 
-  '@github/copilot-win32-arm64@1.0.106':
+  '@github/copilot-win32-arm64@1.0.117':
     optional: true
 
-  '@github/copilot-win32-x64@1.0.106':
+  '@github/copilot-win32-x64@1.0.117':
     optional: true
 
-  '@github/copilot@1.0.106':
+  '@github/copilot@1.0.117':
     dependencies:
       detect-libc: 2.1.2
     optionalDependencies:
-      '@github/copilot-darwin-arm64': 1.0.106
-      '@github/copilot-darwin-x64': 1.0.106
-      '@github/copilot-linux-arm64': 1.0.106
-      '@github/copilot-linux-x64': 1.0.106
-      '@github/copilot-linuxmusl-arm64': 1.0.106
-      '@github/copilot-linuxmusl-x64': 1.0.106
-      '@github/copilot-win32-arm64': 1.0.106
-      '@github/copilot-win32-x64': 1.0.106
+      '@github/copilot-darwin-arm64': 1.0.117
+      '@github/copilot-darwin-x64': 1.0.117
+      '@github/copilot-linux-arm64': 1.0.117
+      '@github/copilot-linux-x64': 1.0.117
+      '@github/copilot-linuxmusl-arm64': 1.0.117
+      '@github/copilot-linuxmusl-x64': 1.0.117
+      '@github/copilot-win32-arm64': 1.0.117
+      '@github/copilot-win32-x64': 1.0.117
 
   '@hono/node-server@2.1.6(hono@4.13.16)':
     dependencies:
       hono: 4.13.16
 
-  '@modelcontextprotocol/sdk@1.32.2(zod@4.4.3)':
+  '@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)':
     dependencies:
       '@hono/node-server': 2.1.6(hono@4.13.16)
       ajv: 8.20.0
@@ -537,8 +537,8 @@ snapshots:
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.1
       raw-body: 3.0.2
-      zod: 4.4.3
-      zod-to-json-schema: 3.25.2(zod@4.4.3)
+      zod: 4.6.7
+      zod-to-json-schema: 3.25.2(zod@4.6.7)
     transitivePeerDependencies:
       - supports-color
 
@@ -913,8 +913,8 @@ snapshots:
 
   ws@8.21.0: {}
 
-  zod-to-json-schema@3.25.2(zod@4.4.3):
+  zod-to-json-schema@3.25.2(zod@4.6.7):
     dependencies:
-      zod: 4.4.3
+      zod: 4.6.7
 
-  zod@4.4.3: {}
+  zod@4.6.7: {}

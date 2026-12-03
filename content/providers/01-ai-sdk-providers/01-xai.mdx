@@ -377,6 +377,8 @@ const { text, sources } = await generateText({
 });
 ```
 
+The `input` of an X search tool call contains the search arguments as xAI sent them, for example `query`, `limit` and `mode`. The fields and their types are not fixed.
+
 #### X Search Parameters
 
 - **allowedXHandles** _string[]_
@@ -505,6 +507,8 @@ const { text } = await generateText({
   },
 });
 ```
+
+The `input` of an MCP server tool call contains the arguments that the model passed to the MCP tool, for example `{ city: 'San Francisco' }`. The fields depend on the MCP tool that was called.
 
 #### MCP Server Parameters
 
@@ -713,6 +717,9 @@ text models within the same batch.
 
 ## Model Capabilities
 
+Use `xaiModelCapabilities(modelId)` from `@ai-sdk/xai` to look up a model's
+declared capabilities and provider options, grouped by endpoint.
+
 {/* model-capabilities:xai-language:start */}
 
 | Model                         | Image Input | Object Generation | Tool Usage | Tool Streaming | Reasoning |
@@ -723,14 +730,14 @@ text models within the same batch.
 | `grok-4.20-reasoning`         | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> |
 | `grok-4.20-non-reasoning`     | <Check />   | <Check />         | <Check />  | <Check />      | <Cross /> |
 | `grok-4-1-fast-reasoning`     | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> |
-| `grok-4-1-fast-non-reasoning` | <Check />   | <Check />         | <Check />  | <Check />      | <Cross /> |
-| `grok-4-1`                    | <Cross />   | <Check />         | <Check />  | <Check />      | <Cross /> |
+| `grok-4-1-fast-non-reasoning` | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> |
+| `grok-4-1`                    | <Cross />   | <Check />         | <Check />  | <Check />      | <Check /> |
 | `grok-4-fast-reasoning`       | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> |
-| `grok-4-fast-non-reasoning`   | <Check />   | <Check />         | <Check />  | <Check />      | <Cross /> |
+| `grok-4-fast-non-reasoning`   | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> |
 | `grok-code-fast-1`            | <Cross />   | <Check />         | <Check />  | <Check />      | <Check /> |
-| `grok-4`                      | <Cross />   | <Check />         | <Check />  | <Check />      | <Check /> |
-| `grok-3`                      | <Cross />   | <Check />         | <Check />  | <Check />      | <Cross /> |
-| `grok-3-mini`                 | <Cross />   | <Check />         | <Check />  | <Check />      | <Check /> |
+| `grok-4`                      | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> |
+| `grok-3`                      | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> |
+| `grok-3-mini`                 | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> |
 
 {/* model-capabilities:xai-language:end */}
 
@@ -989,7 +996,7 @@ const result = await transcribe({
 
 - **streaming** _object_
 
-  Options for streaming speech-to-text over WebSocket. Use with `experimental_streamTranscribe`.
+  Options for streaming speech-to-text over WebSocket. Use with `streamTranscription`.
   - **interimResults** _boolean_
 
     Emits partial transcripts while speech is being processed.
@@ -1020,7 +1027,7 @@ const result = await transcribe({
 <Note>
   Word timestamps, diarization results, and segments are only returned on the
   request/response path (`transcribe`). Streaming transcription
-  (`experimental_streamTranscribe`) emits partial and final transcript text with
+  (`streamTranscription`) emits partial and final transcript text with
   utterance-level timing, but does not surface per-word timestamps, speaker
   labels, or segments.
 </Note>
@@ -1151,6 +1158,102 @@ const { images } = await generateImage({
   `low` for generation and `medium` for editing, billed at the quality served.
   `high` is not documented by xAI but is still accepted by older models, and is
   kept for backward compatibility.
+
+- **responseFormat** _'url' | 'b64_json'_
+
+  Format in which xAI returns the generated images. Defaults to `b64_json`.
+  With `url`, xAI returns a temporary hosted URL for each image. The image is
+  still downloaded, so `image.base64` and `image.uint8Array` work as usual, and
+  the URL is available in the provider metadata. Batch image requests always
+  use `b64_json`.
+
+- **storageOptions** _object_
+
+  Stores each generated image in the xAI Files API. Works for generation and
+  editing, with either `responseFormat`. Set `filename` and optionally
+  `expiresAfter` (seconds, 1 hour to 30 days; omit to keep the file) and
+  `publicUrl` (`true`, or `{ expiresAfter }` in seconds, 1 hour to 30 days and
+  not longer than the file's `expiresAfter`). Stored-file details and storage
+  errors are returned per image in the provider metadata. Not supported for
+  batch image requests.
+
+### Image URLs
+
+Set `responseFormat` to `url` to get the xAI-hosted URL of each generated image in `providerMetadata.xai.images`:
+
+```ts
+import { xai, type XaiImageModelOptions } from '@ai-sdk/xai';
+import { generateImage } from 'ai';
+
+const { image, providerMetadata } = await generateImage({
+  model: xai.image('grok-imagine-image'),
+  prompt: 'A futuristic cityscape at sunset',
+  providerOptions: {
+    xai: {
+      responseFormat: 'url',
+    } satisfies XaiImageModelOptions,
+  },
+});
+
+const imageUrl = providerMetadata.xai.images[0].url;
+```
+
+<Note>
+  The URLs are temporary. Download the image or use `image.uint8Array` if you
+  need to keep it.
+</Note>
+
+### Storing Images in xAI Files
+
+Set `storageOptions` to keep a copy of each generated image in the
+[xAI Files API](https://docs.x.ai/developers/model-capabilities/imagine/files/outputs),
+optionally with a public URL:
+
+```ts
+import { xai, type XaiImageModelOptions } from '@ai-sdk/xai';
+import { generateImage } from 'ai';
+
+const { image, providerMetadata } = await generateImage({
+  model: xai.image('grok-imagine-image'),
+  prompt: 'A futuristic cityscape at sunset',
+  providerOptions: {
+    xai: {
+      storageOptions: {
+        filename: 'cityscape.jpg',
+        expiresAfter: 86400, // 24 hours
+        publicUrl: true,
+      },
+    } satisfies XaiImageModelOptions,
+  },
+});
+
+const { fileOutput, storageError } = providerMetadata.xai.images[0];
+console.log(fileOutput?.fileId, fileOutput?.publicUrl, storageError);
+```
+
+The image is returned as usual. If xAI cannot store it, the call still
+succeeds and `storageError` explains why. If only the public URL could not be
+created, `fileOutput.publicUrlError` is set and the file is still stored.
+
+<Note>
+  xAI does not store outputs for Zero Data Retention teams, so `storageOptions`
+  and `responseFormat: 'url'` are not available to them.
+</Note>
+
+### Image Provider Metadata
+
+`providerMetadata.xai.images` has one entry per generated image. Each entry
+may contain:
+
+- **revisedPrompt** _string_ - The prompt xAI used when it rewrote the original.
+- **url** _string_ - The temporary xAI-hosted URL, when xAI returned one
+  (`responseFormat: 'url'`).
+- **fileOutput** _object_ - The stored file when `storageOptions` was set and
+  storage succeeded: `fileId`, `filename`, and when present `expiresAt` (Unix
+  seconds), `publicUrl`, `publicUrlExpiresAt` (Unix seconds) and
+  `publicUrlError`.
+- **storageError** _string_ - Why the image could not be stored when
+  `storageOptions` was set.
 
 ### Image Model Capabilities
 

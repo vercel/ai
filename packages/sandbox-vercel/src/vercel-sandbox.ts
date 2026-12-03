@@ -23,19 +23,18 @@ const TEMPLATE_VERSION = 3;
 
 export type VercelNativeSandboxSession = Sandbox;
 
-type VercelSandboxCreationSettings = VercelSandboxCreateParams & {
-  sandbox?: never;
+type VercelCreationSettings = VercelSandboxCreateParams & {
   name?: string;
+  /**
+   * Name of the reusable template. Defaults to a name derived from the
+   * template's identity and the sandbox source. A template that already
+   * exists under this name is reused as is, so change the name when the
+   * template's identity or source changes. Has no effect without `template`.
+   */
+  templateName?: string;
 };
-
-type VercelCreationSettings = DistributiveOmit<
-  VercelSandboxCreationSettings,
-  'sandbox'
->;
 export type VercelNetworkSandboxSessionCreateOptions = Prettify<
-  HarnessV1SandboxSessionCreateOptions<VercelCreationSettings> & {
-    sandbox?: never;
-  }
+  HarnessV1SandboxSessionCreateOptions<VercelCreationSettings>
 >;
 
 type VercelLookupSettings = DistributiveOmit<
@@ -64,18 +63,8 @@ export type { BaseCreateSandboxParams } from './utils';
 export async function createVercelNetworkSandboxSession(
   options: VercelNetworkSandboxSessionCreateOptions = {},
 ): Promise<HarnessV1NetworkSandboxSession> {
-  if ('sandbox' in options) {
-    throw new Error(
-      'createVercelNetworkSandboxSession: use createVercelNetworkSandboxSessionFromNativeSandbox for an existing sandbox.',
-    );
-  }
-  const {
-    template,
-    abortSignal,
-    sandboxId,
-    sandbox: _sandbox,
-    ...nativeOptions
-  } = options;
+  const { template, templateName, abortSignal, sandboxId, ...nativeOptions } =
+    options;
   const effectiveSignal = abortSignal ?? nativeOptions.signal;
   effectiveSignal?.throwIfAborted();
   const { name, ...creationOptions } = nativeOptions;
@@ -116,13 +105,13 @@ export async function createVercelNetworkSandboxSession(
   const digest = new Uint8Array(
     await crypto.subtle.digest('SHA-256', new TextEncoder().encode(material)),
   );
-  const templateName = `ai-sdk-harness-v${TEMPLATE_VERSION}-${Array.from(digest.slice(0, 12), byte => byte.toString(16).padStart(2, '0')).join('')}`;
+  const derivedTemplateName = `ai-sdk-harness-v${TEMPLATE_VERSION}-${Array.from(digest.slice(0, 12), byte => byte.toString(16).padStart(2, '0')).join('')}`;
   const snapshotId = await withVercelSandboxAuthenticationError({
     settings,
     operation: () =>
       ensureTemplateSnapshot({
         baseParams,
-        templateName,
+        templateName: templateName ?? derivedTemplateName,
         lookupParams: getSandboxLookupParams(baseParams),
         abortSignal: effectiveSignal,
         onCreate: async sandbox => {
@@ -182,6 +171,5 @@ export function createVercelNetworkSandboxSessionFromNativeSandbox(
 ): HarnessV1NetworkSandboxSession {
   return new VercelNetworkSandboxSession({
     sandbox: nativeSandbox,
-    ownsLifecycle: true,
   });
 }

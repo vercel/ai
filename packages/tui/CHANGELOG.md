@@ -1,5 +1,122 @@
 # @ai-sdk/tui
 
+## 1.0.189
+
+### Patch Changes
+
+- ai@7.0.188
+
+## 1.0.188
+
+### Patch Changes
+
+- Updated dependencies [db4d3bd]
+- Updated dependencies [8246e9a]
+- Updated dependencies [f958ef0]
+- Updated dependencies [317a048]
+- Updated dependencies [a13a1da]
+  - ai@7.0.187
+
+## 1.0.187
+
+### Patch Changes
+
+- ai@7.0.186
+
+## 1.0.186
+
+### Patch Changes
+
+- ai@7.0.185
+
+## 1.0.185
+
+### Patch Changes
+
+- ai@7.0.184
+
+## 1.0.184
+
+### Patch Changes
+
+- ai@7.0.183
+
+## 1.0.183
+
+### Patch Changes
+
+- Updated dependencies [ac22e59]
+  - ai@7.0.182
+
+## 1.0.182
+
+### Patch Changes
+
+- 2d2fc46: fix(tui): show the input of the tool call that an approval decision applies to
+- 25972d7: fix(tui): show tool input and output exactly and require scrolling to the end of a tool input before approving it
+- Updated dependencies [d834c5b]
+- Updated dependencies [7760e33]
+- Updated dependencies [28d17e6]
+- Updated dependencies [797dc02]
+  - ai@7.0.181
+
+## 1.0.181
+
+### Patch Changes
+
+- ai@7.0.180
+
+## 1.0.180
+
+### Patch Changes
+
+- Updated dependencies [7e55599]
+  - ai@7.0.179
+
+## 1.0.179
+
+### Patch Changes
+
+- Updated dependencies [0b8cbfa]
+- Updated dependencies [6815153]
+- Updated dependencies [15bfd6b]
+- Updated dependencies [15bfd6b]
+- Updated dependencies [2613bb4]
+- Updated dependencies [63593a7]
+  - ai@7.0.178
+
+## 1.0.178
+
+### Patch Changes
+
+- Updated dependencies [e403988]
+- Updated dependencies [b792b56]
+  - ai@7.0.177
+
+## 1.0.177
+
+### Patch Changes
+
+- ai@7.0.176
+
+## 1.0.176
+
+### Patch Changes
+
+- ai@7.0.175
+
+## 1.0.175
+
+### Patch Changes
+
+- Updated dependencies [3bea041]
+- Updated dependencies [30d35eb]
+- Updated dependencies [fab7478]
+- Updated dependencies [10ff0b1]
+- Updated dependencies [718824c]
+- Updated dependencies [d99098a]
+  - ai@7.0.174
+
 ## 1.0.174
 
 ### Patch Changes

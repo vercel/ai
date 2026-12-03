@@ -79,6 +79,8 @@ and Node.js `ai:telemetry` subscribers. Raw provider bodies and provider metadat
 are omitted when either recording option is disabled. Raw tracing span results
 are also omitted in that case because they can contain both inputs and outputs.
 Tracing span errors use a generic failure message.
+File download errors are always sent with the file URL redacted, because the URL
+can be a signed link to a private file.
 Application lifecycle callbacks and returned results retain their full content.
 
 OpenAI Code Interpreter and shell domain secrets, and MCP authorization and
@@ -92,23 +94,23 @@ telemetry views.
 
 For `generateSpeech`, input telemetry contains the source text and output
 telemetry contains the generated audio byte length, media type, and format.
-For `transcribe` and `experimental_streamTranscribe`, telemetry contains the
+For `transcribe` and `streamTranscription`, telemetry contains the
 input audio byte length and media type plus the output transcript. Raw audio is
 never included in telemetry events. Streaming transcription reports its final
 byte length when the audio stream has been consumed and the transcription
 finishes.
 
 Custom integrations receive stable `generateSpeech` and `transcribe`
-operations through `onStart` and `onEnd`. To keep the experimental API isolated,
-`experimental_streamTranscribe` uses
+operations through `onStart` and `onEnd`. Streaming transcription reports its
+lifecycle through the still experimental
 `experimental_onStreamTranscriptionStart` and
-`experimental_onStreamTranscriptionEnd`; all three operations report failures
-through `onError`.
+`experimental_onStreamTranscriptionEnd` callbacks; all three operations report
+failures through `onError`.
 
 An integration that wraps or delegates to another integration must explicitly
 forward the experimental streaming transcription callbacks. Forwarding only
 the stable `onStart` and `onEnd` callbacks does not observe
-`experimental_streamTranscribe`.
+`streamTranscription`.
 
 The built-in OpenTelemetry integrations record numeric provider usage by
 default, preserving each reported unit. The modern integration uses attributes
@@ -310,9 +312,9 @@ example on a tool approval), using the original event timestamps. The root
 includes the run's prompt and final output, subject to `recordInputs` and
 `recordOutputs`.
 
-A preparation step captures the active parent trace and makes the run's sampling
-decision once. That context is carried to subsequent steps, preserving the trace
-ID, sampling decision, and trace state. By default, the bridge uses parent-based
+The run's first model step captures the active parent trace and makes the run's
+sampling decision once. That context is carried to subsequent steps, preserving
+the trace ID, sampling decision, and trace state. By default, the bridge uses parent-based
 sampling with roots enabled. To use another sampler, pass it through
 `new OpenTelemetryIdGenerator({ sampler: yourSampler })` and keep the bridge as
 the provider's sampler. Unrelated spans use random IDs and the configured sampler.
@@ -468,8 +470,10 @@ For durable workflows, integrations normally receive recorded events after the
 run ends. Events can include `timestamp` (Unix milliseconds); use it for span
 start and end times instead of the current time. Integrations that can reconstruct
 traces across processes can implement the experimental
-`experimental_durable.captureContext(event)` hook. It runs in a preparation step
-and returns a serializable `DurableTelemetryContext`. Live model-start events
+`experimental_durable.captureContext(event)` hook. It runs in the
+run's first model step, before any model call (or in the reporting step when the
+run ends before its first model step), and returns a serializable
+`DurableTelemetryContext`. Live model-start events
 then carry that context in `event.durableContext` with `phase: 'live'`; the
 recorded operation-start event carries it with `phase: 'replay'`. Such integrations
 should skip replayed model events to avoid duplicate spans. Returning `undefined`
@@ -558,6 +562,29 @@ integration.
       description: 'Called when an experimental decision operation completes.',
     },
     {
+      name: 'experimental_onExtractStart',
+      type: '(event: Experimental_ExtractStartEvent) => void | PromiseLike<void>',
+      description: 'Called when an experimental extraction operation begins.',
+    },
+    {
+      name: 'experimental_onExtractionModelCallStart',
+      type: '(event: Experimental_ExtractionModelCallStartEvent) => void | PromiseLike<void>',
+      description:
+        'Called when the logical extraction model call begins. The call includes any provider retries.',
+    },
+    {
+      name: 'experimental_onExtractionModelCallEnd',
+      type: '(event: Experimental_ExtractionModelCallEndEvent) => void | PromiseLike<void>',
+      description:
+        'Called when the logical extraction model call, including any retries, completes.',
+    },
+    {
+      name: 'experimental_onExtractEnd',
+      type: '(event: Experimental_ExtractEndEvent) => void | PromiseLike<void>',
+      description:
+        'Called when an experimental extraction operation completes.',
+    },
+    {
       name: 'onEnd',
       type: '(event: GenerateTextEndEvent) => void | PromiseLike<void>',
       description:
@@ -578,8 +605,8 @@ integration.
   ]}
 />
 
-Experimental decision events use the four `experimental_*` callbacks above.
-They are not included in the stable `onStart` and `onEnd` event unions.
+Experimental decision and extraction events use the `experimental_*` callbacks
+above. They are not included in the stable `onStart` and `onEnd` event unions.
 
 The event types for each method are the same as the corresponding [lifecycle callbacks](/docs/ai-sdk-core/lifecycle-callbacks). See the lifecycle callbacks documentation for the full property reference of each event.
 
@@ -747,7 +774,7 @@ For `rerank`, the integration records spans with `CLIENT` kind:
   - `gen_ai.provider.name`: the provider
   - `gen_ai.request.model`: the model ID
 
-#### generateSpeech / transcribe / experimental_streamTranscribe
+#### generateSpeech / transcribe / streamTranscription
 
 Each call records a single `CLIENT` span named `{operationId} {modelId}`, where
 `operationId` is `ai.generateSpeech`, `ai.transcribe`, or `ai.streamTranscribe`.
@@ -788,6 +815,27 @@ Decision state, questions, and answers also do not have applicable GenAI
 semantic-convention attributes. Enable the `experimental_decision`
 supplemental option to record them under AI SDK-specific
 `ai.decision.*` attributes.
+
+#### experimental_extract
+
+For `experimental_extract`, the integration records two spans with `CLIENT`
+kind: an **`extract {modelId}`** root span for the whole operation and one
+**`extract {modelId}`** child span for extraction model work, including
+retries. Both include the provider and requested model with
+`gen_ai.operation.name: "extract"`. Token usage is recorded on the child span.
+When extraction attributes are enabled, answers are recorded on both spans so
+the operation span contains its output.
+
+`extract` is an AI SDK-defined custom operation name, like `decide`.
+Extraction state, fields, reference date, and answers do not have applicable
+GenAI semantic-convention attributes. Enable the `experimental_extraction`
+supplemental option to record them under AI SDK-specific `ai.extraction.*`
+attributes. Request headers and provider options can contain credentials, so
+they are not sent to telemetry integrations or `ai:telemetry` subscribers for
+extraction, and extraction spans do not record request headers. File URLs and
+provider file references in extraction state are replaced with `[redacted]`,
+and extraction spans do not record provider metadata, which can contain document
+content such as OCR text.
 
 #### GenAI span details
 
@@ -844,10 +892,10 @@ registerTelemetry(
 
 The callback runs when each span is created and receives:
 
-- `spanType`: the type of span being created (`operation`, `step`, `languageModel`, `tool`, `embedding`, `reranking`, or `experimental_decision`).
+- `spanType`: the type of span being created (`operation`, `step`, `languageModel`, `tool`, `embedding`, `reranking`, `experimental_decision`, or `experimental_extraction`).
 - `operationId`: the AI SDK operation ID for the current call, such as `ai.generateText` or `ai.streamText`.
 - `callId`: the unique ID for the current AI SDK call.
-- `runtimeContext`: the telemetry-filtered runtime context for text generation, embedding, reranking, and decision spans. Text generation spans also reflect updates from `prepareStep`.
+- `runtimeContext`: the telemetry-filtered runtime context for text generation, embedding, reranking, decision, and extraction spans. Text generation spans also reflect updates from `prepareStep`.
 
 Custom attributes are merged with AI SDK attributes on the span. AI SDK-owned
 attributes take precedence when a custom attribute uses the same key.
@@ -908,6 +956,7 @@ registerTelemetry(
     embedding: true,
     reranking: true,
     experimental_decision: true,
+    experimental_extraction: true,
     runtimeContext: true,
     headers: true,
     toolChoice: true,
@@ -923,6 +972,7 @@ The available options are:
 - `embedding`: embedding inputs and outputs.
 - `reranking`: rerank input documents and ranking output.
 - `experimental_decision`: experimental decision state, questions, and answers.
+- `experimental_extraction`: experimental extraction state, fields, reference date, and answers.
 - `runtimeContext`: `ai.settings.context.*`.
 - `headers`: `ai.request.headers.*`.
 - `toolChoice`: `ai.prompt.toolChoice`.

@@ -157,7 +157,7 @@ export function mockCanonicalPathResolution({ command }: { command: string }) {
   const targets = [...command.matchAll(/target='([^']+)'/g)].map(
     match => match[1]!,
   );
-  if (frame == null || targets.length === 0) return undefined;
+  if (frame == null || targets.length === 0) return;
 
   return {
     exitCode: 0,
@@ -199,7 +199,6 @@ export const createEmptyRepositorySandboxSession =
       stop: untouchable(),
       destroy: untouchable(),
       getPortEndpoint: untouchable(),
-      getPortUrl: untouchable(),
       restricted: () => sandbox,
     };
     return sandbox;

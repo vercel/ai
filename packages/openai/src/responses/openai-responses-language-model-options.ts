@@ -129,9 +129,9 @@ export const openaiLanguageModelResponsesOptionsSchema = lazySchema(() =>
        * The retention policy for the prompt cache.
        * - 'in_memory': Default. Standard prompt caching behavior.
        * - '24h': Extended prompt caching that keeps cached prefixes active for up to 24 hours.
-       *          Available for models before GPT-5.6 that support extended caching.
+       *          GPT-5.5 and GPT-5.6 models accept only this value.
        *
-       * @deprecated For GPT-5.6 and later models, use `promptCacheOptions.ttl`.
+       * @deprecated Prefer `promptCacheOptions.ttl` for GPT-5.6 and later models.
        *
        * @default 'in_memory'
        */
@@ -190,7 +190,7 @@ export const openaiLanguageModelResponsesOptionsSchema = lazySchema(() =>
        * Set to 'flex' for 50% cheaper processing at the cost of increased latency (available for o3, o4-mini, and gpt-5 models).
        * Set to 'priority' for faster processing with Enterprise access (available for gpt-4, gpt-5, gpt-5-mini, o3, o4-mini; gpt-5-nano is not supported).
        * Set to 'fast' for the same tier as 'priority' (OpenAI's newer name for it).
-       * Set to 'ultrafast' for access-controlled Ultrafast processing (available only for gpt-5.6-sol).
+       * Set to 'ultrafast' for access-controlled Ultrafast processing on gpt-6-astra, gpt-6.1-sol, gpt-6.2-astra, and gpt-6.2-sol.
        *
        * Defaults to 'auto'.
        */
@@ -353,6 +353,17 @@ export const openaiResponsesToolResultOptionsSchema = lazySchema(() =>
 export type OpenAIResponsesToolResultOptions = InferSchema<
   typeof openaiResponsesToolResultOptionsSchema
 >;
+
+/**
+ * A single OpenAI-format tool definition that can be loaded at a position in
+ * the conversation. Conversation history is replayable, so these definitions
+ * are treated as references to tools registered for the current request: the
+ * provider sends its own definition for the registered tool instead of the
+ * text supplied in the history.
+ */
+export type OpenAIResponsesAdditionalTool = NonNullable<
+  OpenAIResponsesToolResultOptions['additionalTools']
+>[number];
 
 function openaiResponsesFunctionToolDefinitionSchema() {
   return z.strictObject({

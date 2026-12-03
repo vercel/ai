@@ -61,6 +61,11 @@ export type CursorHarnessSettings = {
    */
   readonly reconnect?: SandboxChannelReconnectOptions;
   /**
+   * WebSocket ping interval in milliseconds. Defaults to 20_000. Set to 0 to
+   * disable. Two unanswered pings terminate the socket and trigger reconnect.
+   */
+  readonly keepAliveMs?: number;
+  /**
    * MCP server definitions keyed by server name. Each definition uses the
    * underlying runtime's native MCP server configuration format.
    */
@@ -386,6 +391,7 @@ export function createCursor(
     startupTimeoutMs: settings.startupTimeoutMs,
     hostDisconnectTimeoutMs: settings.hostDisconnectTimeoutMs,
     reconnect: settings.reconnect,
+    keepAliveMs: settings.keepAliveMs,
     mcpServers: settings.mcpServers,
     resolveHostToolCall: resolveCursorHostToolCall,
     isMcpToolCall: toolCall => {
@@ -417,8 +423,19 @@ export function createCursor(
       path: 'model',
     },
     clientCapabilities: {
-      _meta: { parameterizedModelPicker: true },
+      /*
+       * Cursor enables background subagent draining during `session/prompt`
+       * when either top-level `subagents` or `_meta.subagents` is advertised.
+       * Both are sent so Cursor enables the behavior regardless of whether a
+       * release reads the top-level field or the ACP `_meta` extension map.
+       */
+      subagents: true,
+      _meta: {
+        parameterizedModelPicker: true,
+        subagents: true,
+      },
     },
+    customExtensionMethods: ['cursor/task'],
     credentialEnv: ['CURSOR_API_KEY'],
     credentialBrokering: ({ env, sandboxEnv, headers }) => {
       const transformations = [];
@@ -492,7 +509,7 @@ const resolveCursorHostToolCall: ACPResolveHostToolCall = ({
     !toolNames.includes(rawInput.toolName) ||
     !isRecord(rawInput.args)
   ) {
-    return undefined;
+    return;
   }
   return { toolName: rawInput.toolName, input: rawInput.args };
 };

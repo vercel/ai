@@ -12,3 +12,5 @@ export type {
 export type { DeepgramSpeechModelId } from './deepgram-speech-options';
 export type { DeepgramTranscriptionModelOptions } from './deepgram-transcription-model-options';
 export { VERSION } from './version';
+
+export { deepgramModelCapabilities } from './deepgram-model-capabilities';
