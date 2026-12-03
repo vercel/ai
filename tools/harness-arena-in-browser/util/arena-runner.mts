@@ -21,13 +21,15 @@ export type ScenarioId =
   | 'basic'
   | 'weather-tool-approval'
   | 'stock-price-skill'
-  | 'recipe-structured-output';
+  | 'recipe-structured-output'
+  | 'mcp-context7';
 
 const SCENARIO_LABELS: Record<ScenarioId, string> = {
   basic: 'Basic',
   'weather-tool-approval': 'Weather Tool Approval',
   'stock-price-skill': 'Stock Price Skill',
   'recipe-structured-output': 'Recipe Structured Output',
+  'mcp-context7': 'MCP (context7)',
 };
 
 export type DevServer = {
@@ -35,6 +37,16 @@ export type DevServer = {
   logPath: string;
   exited: Promise<void>;
   hasExited: () => boolean;
+};
+
+export type ToolPart = {
+  type: string;
+  toolName?: string;
+  toolCallId: string;
+  state: string;
+  output?: unknown;
+  errorText?: string;
+  toolMetadata?: Record<string, unknown>;
 };
 
 export type WeatherPart = {
@@ -70,9 +82,12 @@ export type ColumnState = {
   steeringMessageTexts: string[];
   deliveredPromptCount: number;
   queuedPromptCount: number;
+  tools: ToolPart[];
   weatherParts: WeatherPart[];
   approveButtons: number;
   recipeCardCount: number;
+  userImageCount: number;
+  renderedImageCount: number;
   alertMessage?: string;
 };
 
@@ -262,6 +277,15 @@ const READ_ARENA_STATE_SCRIPT = `(() => {
         steeringMessageTexts.push(text);
       }
     }
+    const userImageCount = messages
+      .filter(message => message.role === 'user')
+      .flatMap(message => message.parts ?? [])
+      .filter(
+        part =>
+          part.type === 'file' &&
+          typeof part.mediaType === 'string' &&
+          part.mediaType.startsWith('image/'),
+      ).length;
     const section = document.querySelector('section[data-column-id="' + column.id + '"]');
     const alertEl = section?.querySelector('[role="alert"]');
     return {
@@ -289,12 +313,19 @@ const READ_ARENA_STATE_SCRIPT = `(() => {
       queuedPromptCount: section
         ? section.querySelectorAll('[data-queued-prompt="true"]').length
         : 0,
+      tools: parts.filter(
+        part => part.type === 'dynamic-tool' || part.type.startsWith('tool-'),
+      ),
       weatherParts: parts.filter(part => part.type === 'tool-weather'),
       approveButtons: section
         ? section.querySelectorAll('[data-approval-response="approve"]').length
         : 0,
       recipeCardCount: section
         ? section.querySelectorAll('[data-recipe-card="true"]').length
+        : 0,
+      userImageCount,
+      renderedImageCount: section
+        ? section.querySelectorAll('img[src^="data:image/"]').length
         : 0,
       alertMessage: alertEl?.textContent ?? undefined,
     };

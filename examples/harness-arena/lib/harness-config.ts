@@ -61,6 +61,11 @@ export const SCENARIO_OPTIONS = [
     label: 'Recipe Structured Output',
     description: 'Streams structured recipe JSON rendered as a recipe card.',
   },
+  {
+    id: 'mcp-context7',
+    label: 'MCP (context7)',
+    description: 'Connects to the remote Context7 MCP documentation server.',
+  },
 ] as const;
 
 export type ScenarioOption = (typeof SCENARIO_OPTIONS)[number];

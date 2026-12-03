@@ -1,5 +1,6 @@
 'use client';
 
+import path from 'node:path';
 import type { HarnessId, ScenarioId } from '@/lib/harness-config';
 import { ensureClientGatewayAuth } from '@/lib/oidc-env';
 import { recipeStructuredOutput } from '@/lib/recipe-structured-output';
@@ -12,6 +13,26 @@ import { createAiSdk } from '@ai-sdk/harness-ai-sdk';
 import { createAiSdkBuiltinTools } from '@ai-sdk/harness-ai-sdk/builtin-tools';
 import { fx } from '@ai-sdk/harness-fx-v2';
 import { pi } from '@ai-sdk/harness-pi-v2';
+
+/*
+ * Next.js's built-in `path-browserify` polyfill sets `path.win32 = null`,
+ * which breaks `writeSkills` (`path.win32.isAbsolute(...)`). Populate `win32`
+ * on the shared module object once on client load.
+ */
+const mutablePath = path as unknown as {
+  win32?: { isAbsolute: (value: string) => boolean };
+};
+if (mutablePath.win32 == null) {
+  mutablePath.win32 = {
+    isAbsolute(value: string): boolean {
+      return (
+        value.startsWith('/') ||
+        value.startsWith('\\') ||
+        /^[A-Za-z]:[\\/]/.test(value)
+      );
+    },
+  };
+}
 
 function createAgentFor({
   harness,
@@ -62,6 +83,18 @@ function createAgentFor({
         world,
         getSandboxSession: getUnkernelSandboxSession,
         output: recipeStructuredOutput,
+      });
+    case 'mcp-context7':
+      return new HarnessAgent({
+        id,
+        harness: harnessImpl,
+        world,
+        getSandboxSession: getUnkernelSandboxSession,
+        mcpServers: {
+          context7: {
+            url: 'https://mcp.context7.com/mcp',
+          },
+        },
       });
   }
 }

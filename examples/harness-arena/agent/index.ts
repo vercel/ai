@@ -1,20 +1,24 @@
 import { agent as aiSdkAiSdkAgent } from '@/agent/ai-sdk/ai-sdk';
 import { agent as aiSdkBasicAgent } from '@/agent/ai-sdk/basic';
+import { agent as aiSdkMcpContext7Agent } from '@/agent/ai-sdk/mcp-context7';
 import { agent as aiSdkRecipeStructuredOutputAgent } from '@/agent/ai-sdk/recipe-structured-output';
 import { agent as aiSdkStockPriceSkillAgent } from '@/agent/ai-sdk/stock-price-skill';
 import { agent as aiSdkWeatherToolApprovalAgent } from '@/agent/ai-sdk/weather-tool-approval';
 import { agent as fxAiSdkAgent } from '@/agent/fx/ai-sdk';
 import { agent as fxBasicAgent } from '@/agent/fx/basic';
+import { agent as fxMcpContext7Agent } from '@/agent/fx/mcp-context7';
 import { agent as fxRecipeStructuredOutputAgent } from '@/agent/fx/recipe-structured-output';
 import { agent as fxStockPriceSkillAgent } from '@/agent/fx/stock-price-skill';
 import { agent as fxWeatherToolApprovalAgent } from '@/agent/fx/weather-tool-approval';
 import { agent as opencodeAiSdkAgent } from '@/agent/opencode/ai-sdk';
 import { agent as opencodeBasicAgent } from '@/agent/opencode/basic';
+import { agent as opencodeMcpContext7Agent } from '@/agent/opencode/mcp-context7';
 import { agent as opencodeRecipeStructuredOutputAgent } from '@/agent/opencode/recipe-structured-output';
 import { agent as opencodeStockPriceSkillAgent } from '@/agent/opencode/stock-price-skill';
 import { agent as opencodeWeatherToolApprovalAgent } from '@/agent/opencode/weather-tool-approval';
 import { agent as piAiSdkAgent } from '@/agent/pi/ai-sdk';
 import { agent as piBasicAgent } from '@/agent/pi/basic';
+import { agent as piMcpContext7Agent } from '@/agent/pi/mcp-context7';
 import { agent as piRecipeStructuredOutputAgent } from '@/agent/pi/recipe-structured-output';
 import { agent as piStockPriceSkillAgent } from '@/agent/pi/stock-price-skill';
 import { agent as piWeatherToolApprovalAgent } from '@/agent/pi/weather-tool-approval';
@@ -31,21 +35,25 @@ export type AnyDurableHarnessAgent =
   | typeof fxStockPriceSkillAgent
   | typeof fxAiSdkAgent
   | typeof fxRecipeStructuredOutputAgent
+  | typeof fxMcpContext7Agent
   | typeof piBasicAgent
   | typeof piWeatherToolApprovalAgent
   | typeof piStockPriceSkillAgent
   | typeof piAiSdkAgent
   | typeof piRecipeStructuredOutputAgent
+  | typeof piMcpContext7Agent
   | typeof aiSdkBasicAgent
   | typeof aiSdkWeatherToolApprovalAgent
   | typeof aiSdkStockPriceSkillAgent
   | typeof aiSdkAiSdkAgent
   | typeof aiSdkRecipeStructuredOutputAgent
+  | typeof aiSdkMcpContext7Agent
   | typeof opencodeBasicAgent
   | typeof opencodeWeatherToolApprovalAgent
   | typeof opencodeStockPriceSkillAgent
   | typeof opencodeAiSdkAgent
-  | typeof opencodeRecipeStructuredOutputAgent;
+  | typeof opencodeRecipeStructuredOutputAgent
+  | typeof opencodeMcpContext7Agent;
 
 const AGENTS: Record<HarnessId, Record<ScenarioId, AnyDurableHarnessAgent>> = {
   fx: {
@@ -54,6 +62,7 @@ const AGENTS: Record<HarnessId, Record<ScenarioId, AnyDurableHarnessAgent>> = {
     'stock-price-skill': fxStockPriceSkillAgent,
     'ai-sdk': fxAiSdkAgent,
     'recipe-structured-output': fxRecipeStructuredOutputAgent,
+    'mcp-context7': fxMcpContext7Agent,
   },
   pi: {
     basic: piBasicAgent,
@@ -61,6 +70,7 @@ const AGENTS: Record<HarnessId, Record<ScenarioId, AnyDurableHarnessAgent>> = {
     'stock-price-skill': piStockPriceSkillAgent,
     'ai-sdk': piAiSdkAgent,
     'recipe-structured-output': piRecipeStructuredOutputAgent,
+    'mcp-context7': piMcpContext7Agent,
   },
   'ai-sdk': {
     basic: aiSdkBasicAgent,
@@ -68,6 +78,7 @@ const AGENTS: Record<HarnessId, Record<ScenarioId, AnyDurableHarnessAgent>> = {
     'stock-price-skill': aiSdkStockPriceSkillAgent,
     'ai-sdk': aiSdkAiSdkAgent,
     'recipe-structured-output': aiSdkRecipeStructuredOutputAgent,
+    'mcp-context7': aiSdkMcpContext7Agent,
   },
   opencode: {
     basic: opencodeBasicAgent,
@@ -75,6 +86,7 @@ const AGENTS: Record<HarnessId, Record<ScenarioId, AnyDurableHarnessAgent>> = {
     'stock-price-skill': opencodeStockPriceSkillAgent,
     'ai-sdk': opencodeAiSdkAgent,
     'recipe-structured-output': opencodeRecipeStructuredOutputAgent,
+    'mcp-context7': opencodeMcpContext7Agent,
   },
 };
 
