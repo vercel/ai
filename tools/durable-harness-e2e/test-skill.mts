@@ -159,9 +159,7 @@ async function startDevServer(): Promise<DevServer> {
         });
         await response.body?.cancel();
         return response.ok ? true : undefined;
-      } catch {
-        return undefined;
-      }
+      } catch {}
     },
   });
   return server;

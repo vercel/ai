@@ -1676,4 +1676,42 @@ describe('FxDrive', () => {
       });
     });
   });
+
+  describe('mid-stream SSE error retries', () => {
+    test('retries transient SSE error parts via the engine without emitting error stream parts on recovery', async () => {
+      const failingSse = [
+        'data: {"type":"stream-start","warnings":[]}',
+        'data: {"type":"text-start","id":"text-1"}',
+        'data: {"type":"text-delta","id":"text-1","delta":"partial text"}',
+        'data: {"type":"error","error":"Internal error during token generation"}',
+        'data: {"type":"finish","finishReason":{"unified":"error","raw":"error"},"usage":{"inputTokens":{"total":10,"noCache":10,"cacheRead":0,"cacheWrite":0},"outputTokens":{"total":2,"text":2,"reasoning":0}}}',
+        '',
+      ].join('\n\n');
+      const recoveredSse = [
+        'data: {"type":"stream-start","warnings":[]}',
+        'data: {"type":"text-start","id":"text-2"}',
+        'data: {"type":"text-delta","id":"text-2","delta":"Recovered answer."}',
+        'data: {"type":"text-end","id":"text-2"}',
+        'data: {"type":"finish","finishReason":{"unified":"stop","raw":"stop"},"usage":{"inputTokens":{"total":10,"noCache":10,"cacheRead":0,"cacheWrite":0},"outputTokens":{"total":4,"text":4,"reasoning":0}}}',
+        '',
+      ].join('\n\n');
+
+      const { agent, session, runtime } = await setup({
+        responses: [failingSse, recoveredSse],
+      });
+
+      const streamResult = await agent.stream({
+        prompt: 'hello',
+        session,
+      });
+      const parts: Array<{ type: string }> = [];
+      for await (const part of streamResult.fullStream) {
+        parts.push({ type: part.type });
+      }
+
+      expect(runtime.requests).toHaveLength(2);
+      expect(parts.some(part => part.type === 'error')).toBe(false);
+      expect(await streamResult.text).toBe('Recovered answer.');
+    });
+  });
 });

@@ -216,7 +216,6 @@ describe('createPiBashTool', () => {
           if (sent > 20 * 1024 * 1024) return new Promise(() => {});
           controller.enqueue(chunk);
           sent += chunk.length;
-          return undefined;
         },
       }),
       stderr: new ReadableStream<Uint8Array>({

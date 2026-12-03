@@ -80,12 +80,34 @@ function getState(): DriveProcessState {
   return holder[STATE_KEY];
 }
 
+const BROWSER_TAB_HOST_PREFIX = 'browser-tab:';
+const BROWSER_TAB_ID_STORAGE_KEY = 'ai-sdk.harness-agent.tab-id';
+
+/**
+ * Returns a stable host identifier scoped to the current browser tab via
+ * `sessionStorage`, or `undefined` outside a browser or when storage is
+ * unavailable.
+ */
+function getBrowserTabHost(): string | undefined {
+  if (typeof window === 'undefined') return undefined;
+  try {
+    let tabId = window.sessionStorage.getItem(BROWSER_TAB_ID_STORAGE_KEY);
+    if (!tabId) {
+      tabId = generateId();
+      window.sessionStorage.setItem(BROWSER_TAB_ID_STORAGE_KEY, tabId);
+    }
+    return `${BROWSER_TAB_HOST_PREFIX}${tabId}`;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Returns the identity of this process, computed once per process, or
  * `undefined` where processes cannot be identified and checked: outside
- * Node, and on Vercel, where a function instance's process cannot be checked
- * from another instance and recovery relies on queue redelivery and the
- * runtime deadline instead.
+ * Node/browsers, and on Vercel, where a function instance's process cannot be
+ * checked from another instance and recovery relies on queue redelivery and
+ * the runtime deadline instead.
  */
 export function getDriveProcess(): HarnessAgentDriveProcess | undefined {
   const state = getState();
@@ -95,21 +117,32 @@ export function getDriveProcess(): HarnessAgentDriveProcess | undefined {
   const nodeProcess = getNodeProcess();
   const os = nodeProcess?.getBuiltinModule?.('node:os');
   if (
-    nodeProcess?.env?.VERCEL ||
-    typeof nodeProcess?.pid !== 'number' ||
-    typeof nodeProcess.uptime !== 'function' ||
-    os == null
+    !nodeProcess?.env?.VERCEL &&
+    typeof nodeProcess?.pid === 'number' &&
+    typeof nodeProcess.uptime === 'function' &&
+    os != null
   ) {
-    return undefined;
+    state.identity = {
+      pid: nodeProcess.pid,
+      bootId: generateId(),
+      hostname: os.hostname(),
+      startedAt: Math.round(Date.now() - nodeProcess.uptime() * 1000),
+    };
+    return state.identity;
   }
 
-  state.identity = {
-    pid: nodeProcess.pid,
-    bootId: generateId(),
-    hostname: os.hostname(),
-    startedAt: Math.round(Date.now() - nodeProcess.uptime() * 1000),
-  };
-  return state.identity;
+  const browserTabHost = getBrowserTabHost();
+  if (browserTabHost != null) {
+    state.identity = {
+      pid: 0,
+      bootId: generateId(),
+      hostname: browserTabHost,
+      startedAt: Date.now(),
+    };
+    return state.identity;
+  }
+
+  return undefined;
 }
 
 /**
@@ -156,6 +189,9 @@ export function isDriveProcessGone(options: {
   if (self == null || driveProcess.hostname !== self.hostname) return false;
   if (driveProcess.bootId === self.bootId) {
     return !getState().runningDriveIds.has(driveId);
+  }
+  if (driveProcess.hostname.startsWith(BROWSER_TAB_HOST_PREFIX)) {
+    return true;
   }
   return isProcessGone({ process: driveProcess });
 }

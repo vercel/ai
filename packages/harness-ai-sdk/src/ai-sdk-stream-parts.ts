@@ -197,14 +197,6 @@ export function translateAiSdkStreamPart(options: {
       }
       return translated;
     }
-    case 'error': {
-      const message =
-        part.error instanceof Error ? part.error.message : String(part.error);
-      return {
-        type: 'error',
-        error: { message },
-      };
-    }
     default:
       return undefined;
   }

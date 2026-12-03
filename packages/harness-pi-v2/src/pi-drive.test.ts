@@ -517,7 +517,7 @@ describe('PiDrive', () => {
     expect(await result.finishReason).toBe('error');
     expect(readState().modelEffects[0].output).toEqual({
       type: 'error',
-      error: { message: 'Error: provider unavailable' },
+      error: { message: 'provider unavailable' },
     });
   });
 

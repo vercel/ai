@@ -398,6 +398,12 @@ export type HarnessV2FinishTurnFunction = (options: {
    * Optional provider metadata associated with the turn.
    */
   harnessMetadata?: HarnessV2Metadata;
+
+  /**
+   * Optional terminal error for a turn finishing with `unified: 'error'` when
+   * no effect already emitted an error stream part (e.g. a closed runtime).
+   */
+  error?: HarnessV2EffectError;
 }) => Promise<void>;
 
 /**

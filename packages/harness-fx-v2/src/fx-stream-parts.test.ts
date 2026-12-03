@@ -99,12 +99,12 @@ describe('translateFxStreamPart', () => {
     `);
   });
 
-  test('translates an error part', () => {
+  test('ignores error parts so the effect retry layer handles them', () => {
     expect(
       translateFxStreamPart({
         part: { type: 'error', error: { message: 'overloaded' } },
         isBuiltinTool: () => false,
       }),
-    ).toEqual([{ type: 'error', error: { message: 'overloaded' } }]);
+    ).toEqual([]);
   });
 });
