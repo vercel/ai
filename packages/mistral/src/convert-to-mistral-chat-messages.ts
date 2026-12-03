@@ -3,6 +3,7 @@ import {
   type LanguageModelV4FilePart,
   type LanguageModelV4Prompt,
   type LanguageModelV4ToolResultOutput,
+  type SharedV4Warning,
 } from '@ai-sdk/provider';
 import type {
   MistralAssistantMessageContent,
@@ -80,22 +81,45 @@ function convertToolResultContentPart(
     LanguageModelV4ToolResultOutput,
     { type: 'content' }
   >['value'][number],
-): MistralUserMessageContent {
-  if (part.type === 'text') {
-    return { type: 'text', text: part.text };
-  }
-
-  if (part.type === 'file') {
-    try {
-      return convertFilePart(part);
-    } catch (error) {
-      if (!UnsupportedFunctionalityError.isInstance(error)) {
-        throw error;
+  warnings: SharedV4Warning[],
+): MistralUserMessageContent | undefined {
+  switch (part.type) {
+    case 'text': {
+      return { type: 'text', text: part.text };
+    }
+    case 'file': {
+      try {
+        return convertFilePart(part);
+      } catch (error) {
+        if (!UnsupportedFunctionalityError.isInstance(error)) {
+          throw error;
+        }
+        warnings.push({
+          type: 'other',
+          message:
+            part.data.type !== 'url' && part.data.type !== 'data'
+              ? `unsupported tool content part type: ${part.type} with data type: ${part.data.type}`
+              : `unsupported tool content part type: ${part.type} with media type: ${part.mediaType}`,
+        });
+        return undefined;
       }
     }
+    case 'custom': {
+      warnings.push({
+        type: 'other',
+        message: 'unsupported custom tool content part',
+      });
+      return undefined;
+    }
+    default: {
+      const _exhaustiveCheck: never = part;
+      warnings.push({
+        type: 'other',
+        message: `unsupported tool content part type: ${(_exhaustiveCheck as { type: string }).type}`,
+      });
+      return undefined;
+    }
   }
-
-  return { type: 'text', text: stringifyWithBigIntAndCycles(part) };
 }
 
 export function serializeMistralToolCallArguments(input: unknown): string {
@@ -110,10 +134,12 @@ export function serializeMistralToolCallArguments(input: unknown): string {
   return stringifyWithBigIntAndCycles(input);
 }
 
-export function convertToMistralChatMessages(
-  prompt: LanguageModelV4Prompt,
-): MistralPrompt {
+export function convertToMistralChatMessages(prompt: LanguageModelV4Prompt): {
+  messages: MistralPrompt;
+  warnings: SharedV4Warning[];
+} {
   const messages: MistralPrompt = [];
+  const warnings: SharedV4Warning[] = [];
 
   for (let i = 0; i < prompt.length; i++) {
     const { role, content } = prompt[i];
@@ -214,7 +240,11 @@ export function convertToMistralChatMessages(
               contentValue = output.reason ?? 'Tool call execution denied.';
               break;
             case 'content':
-              contentValue = output.value.map(convertToolResultContentPart);
+              contentValue = output.value
+                .map(part => convertToolResultContentPart(part, warnings))
+                .filter(
+                  (part): part is MistralUserMessageContent => part != null,
+                );
               break;
             case 'json':
             case 'error-json':
@@ -238,5 +268,5 @@ export function convertToMistralChatMessages(
     }
   }
 
-  return messages;
+  return { messages, warnings };
 }

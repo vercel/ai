@@ -74,7 +74,7 @@ export function convertToMistralConversationInputs(
     }
     const converted = convertToMistralChatMessages([
       { role: 'tool', content: [part] },
-    ])[0] as MistralToolMessage;
+    ]).messages[0] as MistralToolMessage;
     inputs.push({
       type: 'function.result',
       tool_call_id: part.toolCallId,
@@ -91,7 +91,7 @@ export function convertToMistralConversationInputs(
         instructions.push(message.content);
         break;
       case 'user': {
-        const converted = convertToMistralChatMessages([message])[0];
+        const converted = convertToMistralChatMessages([message]).messages[0];
         if (converted.role === 'user') {
           inputs.push({
             type: 'message.input',
