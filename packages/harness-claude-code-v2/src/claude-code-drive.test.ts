@@ -403,6 +403,7 @@ describe('ClaudeCodeDrive', () => {
         "plugins": [
           {
             "path": "/home/user/.ai-sdk-harness/agent-runs/session-1/claude-code-plugin",
+            "skipMcpDiscovery": true,
             "type": "local",
           },
         ],
@@ -477,6 +478,7 @@ describe('ClaudeCodeDrive', () => {
     expect(workDirFiles.readWorkDirSkillsV2).not.toHaveBeenCalled();
     expect({
       settingSources: options.settingSources,
+      strictMcpConfig: options.strictMcpConfig,
       settings: options.settings,
       systemPrompt: options.systemPrompt,
     }).toMatchInlineSnapshot(`
@@ -485,6 +487,7 @@ describe('ClaudeCodeDrive', () => {
         "settings": {
           "autoMemoryEnabled": false,
         },
+        "strictMcpConfig": true,
         "systemPrompt": {
           "append": undefined,
           "preset": "claude_code",

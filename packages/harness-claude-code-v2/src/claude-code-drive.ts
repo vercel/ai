@@ -553,13 +553,22 @@ export class ClaudeCodeDrive {
         abortController: this.queryAbortController,
         includePartialMessages: true,
         settingSources: [],
+        strictMcpConfig: true,
         permissionMode: 'default',
         tools: { type: 'preset', preset: 'claude_code' },
         outputFormat: getOutputFormat({
           responseFormat: settings.responseFormat,
         }),
         plugins:
-          skills == null ? [] : [{ type: 'local', path: skills.pluginPath }],
+          skills == null
+            ? []
+            : [
+                {
+                  type: 'local',
+                  path: skills.pluginPath,
+                  skipMcpDiscovery: true,
+                },
+              ],
         mcpServers: getMcpServers({
           tools: settings.tools,
           hostToolResults,
