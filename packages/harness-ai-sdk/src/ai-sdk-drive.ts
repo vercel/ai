@@ -14,7 +14,6 @@ import {
 import {
   readWorkDirInstructionsV2,
   readWorkDirSkillsV2,
-  sleep,
 } from '@ai-sdk/harness/utils';
 import type { JSONValue } from '@ai-sdk/provider';
 import {
@@ -79,8 +78,6 @@ import {
   toHarnessFinishReason,
   toHarnessUsage,
 } from './ai-sdk-usage';
-
-const MODEL_ATTEMPTS = 3;
 
 const CANCELLED_FINISH_REASON: HarnessV2FinishReason = {
   unified: 'cancelled',
@@ -815,7 +812,11 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
         }
 
         if (modelOutcome.type === 'error') {
-          throw new Error(modelOutcome.error.message);
+          await this.context.finishTurn({
+            finishReason: { unified: 'error', raw: undefined },
+            totalUsage,
+          });
+          return true;
         }
 
         const stepOutput = modelOutcome.value;
@@ -1120,128 +1121,108 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           effectContext.abortSignal,
           turnAbortSignal,
         ]);
-        let lastError: unknown;
 
-        for (let attempt = 1; attempt <= MODEL_ATTEMPTS; attempt++) {
-          let emittedAny = false;
-          try {
-            const agentSettings: ToolLoopAgentSettings<
-              never,
-              ToolSet,
-              Context,
-              OutputInterface
-            > = {
-              ...(forwardedSettings as Partial<
-                ToolLoopAgentSettings<never, ToolSet, Context, OutputInterface>
-              >),
-              model: modelId,
-              tools: declarationTools,
-              providerOptions: withStatelessProviderOptions({
-                providerOptions: baseProviderOptions,
-              }),
-              stopWhen: isStepCount(1),
-            };
-            if (instructions !== undefined) {
-              agentSettings.instructions = instructions;
-            }
-            if (responseFormat !== undefined) {
-              agentSettings.output = toAiSdkOutput({ responseFormat });
-            }
-            const agent = new ToolLoopAgent(agentSettings);
+        try {
+          const agentSettings: ToolLoopAgentSettings<
+            never,
+            ToolSet,
+            Context,
+            OutputInterface
+          > = {
+            ...(forwardedSettings as Partial<
+              ToolLoopAgentSettings<never, ToolSet, Context, OutputInterface>
+            >),
+            model: modelId,
+            tools: declarationTools,
+            providerOptions: withStatelessProviderOptions({
+              providerOptions: baseProviderOptions,
+            }),
+            stopWhen: isStepCount(1),
+          };
+          if (instructions !== undefined) {
+            agentSettings.instructions = instructions;
+          }
+          if (responseFormat !== undefined) {
+            agentSettings.output = toAiSdkOutput({ responseFormat });
+          }
+          const agent = new ToolLoopAgent(agentSettings);
 
-            const streamParams: {
-              messages: ModelMessage[];
-              abortSignal: AbortSignal;
-              experimental_sandbox?: SandboxSession;
-            } = {
-              messages,
-              abortSignal: signal,
-            };
-            if (sandboxSession !== undefined) {
-              streamParams.experimental_sandbox = sandboxSession;
-            }
-            const result = await agent.stream(streamParams);
+          const streamParams: {
+            messages: ModelMessage[];
+            abortSignal: AbortSignal;
+            experimental_sandbox?: SandboxSession;
+          } = {
+            messages,
+            abortSignal: signal,
+          };
+          if (sandboxSession !== undefined) {
+            streamParams.experimental_sandbox = sandboxSession;
+          }
+          const result = await agent.stream(streamParams);
 
-            let streamError: unknown;
-            for await (const part of result.fullStream) {
-              if (part.type === 'error') {
-                streamError = part.error;
-                continue;
-              }
-              const translated = translateAiSdkStreamPart({
-                part,
-                isBuiltinTool,
-                isMcpTool,
-              });
-              if (translated !== undefined) {
-                emittedAny = true;
-                effectContext.emit(translated);
-              }
-            }
-
-            if (streamError !== undefined) {
-              throw streamError;
-            }
-
-            const [response, finishReason, rawFinishReason, usage, toolCalls] =
-              await Promise.all([
-                result.response,
-                result.finishReason,
-                result.rawFinishReason,
-                result.usage,
-                result.toolCalls,
-              ]);
-
-            const recordedToolCalls: RecordedAiSdkToolCall[] = [];
-            for (const call of toolCalls) {
-              recordedToolCalls.push({
-                toolCallId: call.toolCallId,
-                toolName: call.toolName,
-                input: await toSerializableJson(call.input),
-              });
-            }
-
-            const stepOutput: RecordedAiSdkModelEffectOutput = {
-              responseMessages: response.messages as ModelMessage[],
-              toolCalls: recordedToolCalls,
-              finishReason: toHarnessFinishReason({
-                finishReason,
-                rawFinishReason,
-              }),
-              usage: toHarnessUsage({ usage }),
-            };
-            return await toSerializableJson(stepOutput);
-          } catch (error) {
-            if (this.turnCancelled || isAbortError(error)) {
-              throw new HarnessCancellationError({
-                message: 'Model step cancelled.',
-                cause: error,
-              });
-            }
-            if (signal.aborted) {
-              throw new HarnessCancellationError({
-                message: 'Model step aborted.',
-                cause: error,
-              });
-            }
-
-            lastError = error;
-            if (attempt < MODEL_ATTEMPTS) {
-              if (emittedAny) {
-                effectContext.emit({ type: 'reset-step' });
-              }
-              await sleep({ ms: 500 * attempt, abortSignal: signal });
+          let streamError: unknown;
+          for await (const part of result.fullStream) {
+            if (part.type === 'error') {
+              streamError = part.error;
               continue;
             }
-
-            const message =
-              error instanceof Error ? error.message : String(error);
-            effectContext.emit({ type: 'error', error: { message } });
-            throw error;
+            const translated = translateAiSdkStreamPart({
+              part,
+              isBuiltinTool,
+              isMcpTool,
+            });
+            if (translated !== undefined) {
+              effectContext.emit(translated);
+            }
           }
-        }
 
-        throw lastError ?? new Error('Model step failed.');
+          if (streamError !== undefined) {
+            throw streamError;
+          }
+
+          const [response, finishReason, rawFinishReason, usage, toolCalls] =
+            await Promise.all([
+              result.response,
+              result.finishReason,
+              result.rawFinishReason,
+              result.usage,
+              result.toolCalls,
+            ]);
+
+          const recordedToolCalls: RecordedAiSdkToolCall[] = [];
+          for (const call of toolCalls) {
+            recordedToolCalls.push({
+              toolCallId: call.toolCallId,
+              toolName: call.toolName,
+              input: await toSerializableJson(call.input),
+            });
+          }
+
+          const stepOutput: RecordedAiSdkModelEffectOutput = {
+            responseMessages: response.messages as ModelMessage[],
+            toolCalls: recordedToolCalls,
+            finishReason: toHarnessFinishReason({
+              finishReason,
+              rawFinishReason,
+            }),
+            usage: toHarnessUsage({ usage }),
+          };
+          return await toSerializableJson(stepOutput);
+        } catch (error) {
+          if (this.turnCancelled || isAbortError(error)) {
+            throw new HarnessCancellationError({
+              message: 'Model step cancelled.',
+              cause: error,
+            });
+          }
+          if (signal.aborted) {
+            throw new HarnessCancellationError({
+              message: 'Model step aborted.',
+              cause: error,
+            });
+          }
+          throw error;
+        }
       },
     });
     return outcome as HarnessV2EffectOutput<RecordedAiSdkModelEffectOutput>;

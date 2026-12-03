@@ -523,6 +523,7 @@ describe('createEffectFunction', () => {
       await effect({
         key: 'promise',
         ...effectOptions,
+        replay: 'never',
         fn: async () => {
           throw new Error('promise failed');
         },
@@ -532,6 +533,7 @@ describe('createEffectFunction', () => {
       await effect({
         key: 'iterator',
         ...effectOptions,
+        replay: 'never',
         fn: async function* () {
           yield 'partial';
           throw new Error('iterator failed');
@@ -543,6 +545,66 @@ describe('createEffectFunction', () => {
         event => event.data,
       ),
     ).toEqual([{ startId: expect.any(String), partial: 'partial' }]);
+  });
+
+  test('retries transient errors on replay: safe effects with reset-step and emits no error part on recovery', async () => {
+    const { effect, world, runId } = await setup();
+    let calls = 0;
+    const output = await effect({
+      key: 'transient-recovery',
+      ...effectOptions,
+      replay: 'safe',
+      fn: async ({ emit }) => {
+        calls++;
+        if (calls === 1) {
+          emit({ type: 'text-start', id: 'text-1' });
+          emit({ type: 'text-delta', id: 'text-1', delta: 'partial' });
+          throw new HarnessEffectError({
+            message: 'Internal error during token generation',
+            isRetryable: true,
+          });
+        }
+        emit({ type: 'text-start', id: 'text-2' });
+        emit({ type: 'text-delta', id: 'text-2', delta: 'recovered' });
+        emit({ type: 'text-end', id: 'text-2' });
+        return 'ok';
+      },
+    });
+    expect(calls).toBe(2);
+    expect(output).toEqual({ type: 'result', value: 'ok' });
+    const parts = (await readStream({ world, runId })).map(
+      record => record.part,
+    );
+    expect(parts.some(part => part.type === 'reset-step')).toBe(true);
+    expect(parts.some(part => part.type === 'error')).toBe(false);
+  });
+
+  test('does not retry permanent HarnessEffectError and emits one error stream part', async () => {
+    const { effect, world, runId } = await setup();
+    let calls = 0;
+    const output = await effect({
+      key: 'permanent-error',
+      ...effectOptions,
+      replay: 'safe',
+      fn: async () => {
+        calls++;
+        throw new HarnessEffectError({
+          message: 'HTTP 401 unauthorized',
+          isRetryable: false,
+        });
+      },
+    });
+    expect(calls).toBe(1);
+    expect(output).toEqual({
+      type: 'error',
+      error: { message: 'HTTP 401 unauthorized' },
+    });
+    const parts = (await readStream({ world, runId })).map(
+      record => record.part,
+    );
+    expect(parts).toEqual([
+      { type: 'error', error: { message: 'HTTP 401 unauthorized' } },
+    ]);
   });
 
   test('records the message of a thrown HarnessEffectError unchanged', async () => {

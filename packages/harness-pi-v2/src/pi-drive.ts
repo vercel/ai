@@ -1,5 +1,6 @@
 import {
   HarnessCancellationError,
+  HarnessEffectError,
   type HarnessV2DriveContext,
   type HarnessV2EffectContext,
   type HarnessV2EffectOutput,
@@ -82,8 +83,6 @@ import {
 } from './pi-usage';
 import { toJSONValue } from './to-json-value';
 
-const MODEL_ATTEMPTS = 3;
-
 /**
  * Finish reason of a turn the user cancelled, and of the step whose model
  * call the cancel cut off.
@@ -92,43 +91,6 @@ const CANCELLED_FINISH_REASON: HarnessV2FinishReason = {
   unified: 'cancelled',
   raw: undefined,
 };
-
-/**
- * Waits before retrying a failed model request, resolving early when the
- * signal aborts. The timer keeps the process alive, since the retry is
- * pending work of the drive: a process with nothing else to do must not exit
- * while a turn waits to retry.
- */
-function waitBeforeRetry(options: {
-  /**
-   * Time to wait in milliseconds.
-   */
-  ms: number;
-
-  /**
-   * Ends the wait early.
-   */
-  abortSignal: AbortSignal;
-}): Promise<void> {
-  const { ms, abortSignal } = options;
-  if (abortSignal.aborted) return Promise.resolve();
-  return new Promise(resolve => {
-    let settled = false;
-    let onAbort = () => {};
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      abortSignal.removeEventListener('abort', onAbort);
-      resolve();
-    };
-    const timer = setTimeout(finish, ms);
-    onAbort = () => {
-      clearTimeout(timer);
-      finish();
-    };
-    abortSignal.addEventListener('abort', onAbort, { once: true });
-  });
-}
 
 /**
  * Converts a prompt's user message into a Pi user message. Text parts become
@@ -1483,6 +1445,7 @@ export class PiDrive {
 
     void (async () => {
       let output: HarnessV2EffectOutput<PiRecorded<AssistantMessage>>;
+      let isFirstAttempt = true;
       try {
         output = await this.context.effect({
           key,
@@ -1490,10 +1453,20 @@ export class PiDrive {
           replay: 'safe',
           input: toJSONValue({ value: input }),
           deliveredSubmissionIds,
-          fn: effectContext =>
-            this.translateCancel(() =>
-              this.callModel({ model, context, options, effectContext, out }),
-            ),
+          fn: effectContext => {
+            const forwardToOut = isFirstAttempt;
+            isFirstAttempt = false;
+            return this.translateCancel(() =>
+              this.callModel({
+                model,
+                context,
+                options,
+                effectContext,
+                out,
+                forwardToOut,
+              }),
+            );
+          },
         });
       } catch (error) {
         this.halt({ error });
@@ -1611,45 +1584,45 @@ export class PiDrive {
      * Stream returned to Pi for this model call.
      */
     out: AssistantMessageEventStream;
+
+    /**
+     * Whether to forward intermediate events to Pi's stream (only on the first
+     * attempt so retries do not open a second partial response).
+     */
+    forwardToOut: boolean;
   }): Promise<PiRecorded<AssistantMessage>> {
-    const { model, context, effectContext, out } = options;
+    const { model, context, effectContext, out, forwardToOut } = options;
     const signal =
       options.options?.signal == null
         ? effectContext.abortSignal
         : AbortSignal.any([options.options.signal, effectContext.abortSignal]);
-    let errorMessage = 'The model call failed.';
 
-    for (let attempt = 1; attempt <= MODEL_ATTEMPTS; attempt++) {
-      if (attempt > 1) effectContext.emit({ type: 'reset-step' });
-      const translator = createPiStreamPartTranslator({
-        isBuiltinTool: toolName => this.isBuiltinTool(toolName),
-      });
-      const response = await this.runtime.streamFn(model, context, {
-        ...options.options,
-        signal,
-      });
-      for await (const event of response) {
-        for (const part of translator.translate(event)) {
-          effectContext.emit(part);
-        }
-        if (attempt === 1 && event.type !== 'done' && event.type !== 'error') {
-          out.push(event);
-        }
+    const translator = createPiStreamPartTranslator({
+      isBuiltinTool: toolName => this.isBuiltinTool(toolName),
+    });
+    const response = await this.runtime.streamFn(model, context, {
+      ...options.options,
+      signal,
+    });
+    for await (const event of response) {
+      for (const part of translator.translate(event)) {
+        effectContext.emit(part);
       }
-      const message = await response.result();
-      if (signal.aborted || message.stopReason === 'aborted') {
-        throw new Error(message.errorMessage ?? 'The model call was aborted.');
+      if (forwardToOut && event.type !== 'done' && event.type !== 'error') {
+        out.push(event);
       }
-      if (message.stopReason !== 'error') {
-        return message;
-      }
-      errorMessage = message.errorMessage ?? errorMessage;
-      if (attempt < MODEL_ATTEMPTS)
-        await waitBeforeRetry({ ms: 500 * attempt, abortSignal: signal });
     }
-
-    effectContext.emit({ type: 'error', error: { message: errorMessage } });
-    throw new Error(errorMessage);
+    const message = await response.result();
+    if (signal.aborted || message.stopReason === 'aborted') {
+      throw new Error(message.errorMessage ?? 'The model call was aborted.');
+    }
+    if (message.stopReason !== 'error') {
+      return message;
+    }
+    throw new HarnessEffectError({
+      message: message.errorMessage ?? 'The model call failed.',
+      isRetryable: true,
+    });
   }
 }
 

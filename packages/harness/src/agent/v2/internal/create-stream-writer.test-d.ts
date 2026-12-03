@@ -61,17 +61,18 @@ test('copies every adapter stream part into the agent stream parts', () => {
           | 'tool-approval-response'
           | 'tool-output-denied'
           | 'tool-result'
-          | 'tool-error';
+          | 'tool-error'
+          | 'error';
       }
     >
   >().toEqualTypeOf<HarnessV2StreamPart>();
 });
 
-test('keeps engine-emitted tool parts out of the adapter stream parts', () => {
+test('keeps engine-emitted tool and error parts out of the adapter stream parts', () => {
   expectTypeOf<
     Extract<
       HarnessV2StreamPart,
-      { type: 'tool-approval-request' | 'tool-result' | 'tool-error' }
+      { type: 'tool-approval-request' | 'tool-result' | 'tool-error' | 'error' }
     >
   >().toBeNever();
 });
@@ -109,9 +110,6 @@ test('derives agent finish parts from the finish function options', () => {
 });
 
 test('carries only serializable error and raw payloads', () => {
-  expectTypeOf<
-    Extract<HarnessV2StreamPart, { type: 'error' }>['error']
-  >().toEqualTypeOf<HarnessV2EffectError>();
   expectTypeOf<
     Extract<HarnessAgentStreamPart, { type: 'error' }>['error']
   >().toEqualTypeOf<HarnessV2EffectError>();

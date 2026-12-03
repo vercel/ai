@@ -14,9 +14,24 @@ const symbol = Symbol.for(marker);
 export class HarnessEffectError extends HarnessError {
   private readonly [symbol] = true;
 
-  constructor({ message, cause }: { message: string; cause?: unknown }) {
+  /**
+   * Optional explicit retryability classification for the engine's effect
+   * retry policy: `true` marks the error as transient, `false` as permanent.
+   */
+  readonly isRetryable?: boolean;
+
+  constructor({
+    message,
+    cause,
+    isRetryable,
+  }: {
+    message: string;
+    cause?: unknown;
+    isRetryable?: boolean;
+  }) {
     super({ message, cause });
     Object.defineProperty(this, 'name', { value: name });
+    this.isRetryable = isRetryable;
   }
 
   static isInstance(error: unknown): error is HarnessEffectError {

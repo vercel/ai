@@ -1,5 +1,7 @@
+import { APICallError } from '@ai-sdk/provider';
 import { HarnessAdapterContractError } from '../../../errors/harness-adapter-contract-error';
 import { HarnessCapabilityUnsupportedError } from '../../../errors/harness-capability-unsupported-error';
+import { HarnessEffectError } from '../../../errors/harness-effect-error';
 import { HarnessSandboxAuthenticationError } from '../../../errors/harness-sandbox-authentication-error';
 
 /**
@@ -100,4 +102,29 @@ export function classifyDriveError(options: {
   }
 
   return 'transient';
+}
+
+/**
+ * Classifies an error thrown inside an effect callback as `'permanent'` or
+ * `'transient'` for the engine's effect retry policy.
+ *
+ * Explicit `HarnessEffectError.isRetryable` and `APICallError.isRetryable`
+ * flags take precedence over the drive-level permanent error checks.
+ */
+export function classifyEffectError(options: {
+  /**
+   * Error thrown by an effect callback.
+   */
+  error: unknown;
+}): HarnessAgentDriveErrorKind {
+  for (const node of collectCauseChain({ error: options.error })) {
+    if (HarnessEffectError.isInstance(node) && node.isRetryable !== undefined) {
+      return node.isRetryable ? 'transient' : 'permanent';
+    }
+    if (APICallError.isInstance(node)) {
+      return node.isRetryable ? 'transient' : 'permanent';
+    }
+  }
+
+  return classifyDriveError({ error: options.error });
 }

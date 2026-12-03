@@ -12,21 +12,6 @@ function asMetadata(value: unknown): Record<string, JSONObject> | undefined {
 }
 
 /**
- * Returns the message of an error stream part's error.
- */
-function getErrorMessage(error: unknown): string {
-  if (typeof error === 'string') return error;
-  if (
-    typeof error === 'object' &&
-    error !== null &&
-    typeof (error as { message?: unknown }).message === 'string'
-  ) {
-    return (error as { message: string }).message;
-  }
-  return JSON.stringify(error) ?? 'The model stream failed.';
-}
-
-/**
  * Translates one language model stream part of an AI Gateway model
  * response into harness stream parts.
  *
@@ -114,10 +99,6 @@ export function translateFxStreamPart(options: {
       if (isBuiltinTool(part.toolName)) call.harnessExecuted = true;
       return [call];
     }
-    case 'error':
-      return [
-        { type: 'error', error: { message: getErrorMessage(part.error) } },
-      ];
     default:
       return [];
   }

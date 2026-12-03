@@ -15,6 +15,7 @@ import type {
   HarnessV2EffectContext,
   HarnessV2EffectOutput,
 } from '../../../v2/harness-v2-effect';
+import { classifyEffectError } from './classify-drive-error';
 import type {
   HarnessAgentLog,
   HarnessAgentLogEffectAttempt,
@@ -67,6 +68,45 @@ export type HarnessAgentEffectFunction = <
 ) => Promise<HarnessV2EffectOutput<T>>;
 
 /**
+ * Maximum attempts for a `replay: 'safe'` effect whose callback throws a
+ * transient error before the engine commits the error and emits an `error`
+ * stream part.
+ */
+const MAX_TRANSIENT_EFFECT_ATTEMPTS = 3;
+
+/**
+ * Base backoff delay in milliseconds between transient effect retries.
+ */
+const EFFECT_RETRY_BACKOFF_MS = 500;
+
+/**
+ * Waits for `ms` milliseconds, resolving immediately if `abortSignal` aborts.
+ */
+function waitBeforeEffectRetry(options: {
+  ms: number;
+  abortSignal: AbortSignal;
+}): Promise<void> {
+  const { ms, abortSignal } = options;
+  if (abortSignal.aborted || ms <= 0) return Promise.resolve();
+  return new Promise(resolve => {
+    let settled = false;
+    let onAbort = () => {};
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      abortSignal.removeEventListener('abort', onAbort);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    onAbort = () => {
+      clearTimeout(timer);
+      finish();
+    };
+    abortSignal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/**
  * Callback outcome and an optional drive-rebuild error to propagate after
  * recording the attempt's interruption.
  */
@@ -75,6 +115,10 @@ type CallbackOutput = {
    * Result, serialized callback error, or interruption to commit.
    */
   output: HarnessV2EffectOutput;
+  /**
+   * Original error thrown by the callback, used to classify retryability.
+   */
+  rawError?: unknown;
   /**
    * Original drive-level error that must not become an effect error output.
    */
@@ -167,7 +211,10 @@ async function executeCallback(options: {
     }
     if (abortSignal.aborted) return { output: interruption(attempt) };
     if (HarnessEffectError.isInstance(error)) {
-      return { output: { type: 'error', error: { message: error.message } } };
+      return {
+        output: { type: 'error', error: { message: error.message } },
+        rawError: error,
+      };
     }
     let message: string;
     try {
@@ -175,7 +222,7 @@ async function executeCallback(options: {
     } catch {
       message = 'Unknown effect error';
     }
-    return { output: { type: 'error', error: { message } } };
+    return { output: { type: 'error', error: { message } }, rawError: error };
   }
 
   if (abortSignal.aborted) return { output: interruption(attempt) };
@@ -569,21 +616,74 @@ export function createEffectFunction(options: {
        * settled are dropped, and the writer is flushed before the end commits:
        * a committed end therefore implies the attempt's parts were written or
        * failed, never still buffered in a process that may die.
+       *
+       * For `replay: 'safe'` effects, transient callback errors are retried up
+       * to `MAX_TRANSIENT_EFFECT_ATTEMPTS` times (emitting `reset-step` if the
+       * failed attempt emitted parts). Terminal error outcomes emit an `error`
+       * stream part before committing.
        */
-      let emitting = true;
-      let result: CallbackOutput;
-      try {
-        result = await executeCallback({
-          log,
-          abortSignal: stopAbortSignal,
-          attempt,
-          emit: part => {
-            if (emitting) writer.emit({ part, startId: start.id });
-          },
-          fn,
+      let result!: CallbackOutput;
+      let emittedToolError = false;
+      const maxAttempts =
+        start.data.replay === 'safe' ? MAX_TRANSIENT_EFFECT_ATTEMPTS : 1;
+      for (
+        let attemptNumber = 1;
+        attemptNumber <= maxAttempts;
+        attemptNumber++
+      ) {
+        let emitting = true;
+        let emittedAny = false;
+        emittedToolError = false;
+        try {
+          result = await executeCallback({
+            log,
+            abortSignal: stopAbortSignal,
+            attempt,
+            emit: part => {
+              if (emitting) {
+                emittedAny = true;
+                if (part.type === 'tool-error') {
+                  emittedToolError = true;
+                }
+                writer.emit({ part, startId: start.id });
+              }
+            },
+            fn,
+          });
+        } finally {
+          emitting = false;
+        }
+        if (
+          result.output.type === 'error' &&
+          !emittedToolError &&
+          attemptNumber < maxAttempts &&
+          !stopAbortSignal.aborted &&
+          classifyEffectError({ error: result.rawError }) === 'transient'
+        ) {
+          if (emittedAny) {
+            writer.emit({ part: { type: 'reset-step' }, startId: start.id });
+          }
+          await waitBeforeEffectRetry({
+            ms: EFFECT_RETRY_BACKOFF_MS * attemptNumber,
+            abortSignal: stopAbortSignal,
+          });
+          if (stopAbortSignal.aborted) {
+            result = { output: interruption(attempt) };
+            break;
+          }
+          continue;
+        }
+        break;
+      }
+      if (
+        result.output.type === 'error' &&
+        !emittedToolError &&
+        !stopAbortSignal.aborted
+      ) {
+        writer.emit({
+          part: { type: 'error', error: result.output.error },
+          startId: start.id,
         });
-      } finally {
-        emitting = false;
       }
       await writer.flush();
       const output = await finishAttempt({
