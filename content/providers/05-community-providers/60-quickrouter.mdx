@@ -1,0 +1,70 @@
+---
+title: QuickRouter
+description: Learn how to call QuickRouter chat models with the AI SDK.
+---
+
+# QuickRouter Provider
+
+The [QuickRouter](https://quickrouter.ai) community provider uses the OpenAI-compatible Chat Completions endpoint. Its [source code](https://github.com/YunSongMax/quickrouter-ai-sdk-provider) is maintained by QuickRouter.
+
+## Setup
+
+The `quickrouter-ai-sdk-provider` package uses AI SDK 7 and requires Node.js 22.13 or later.
+
+<InstallPackages packages="quickrouter-ai-sdk-provider ai@^7.0.188 zod" />
+
+Create an API key in the [QuickRouter console](https://api.quickrouter.ai/console/token) and set `QUICKROUTER_API_KEY` in your server environment.
+
+## Provider Instance
+
+Import the default provider instance `quickrouter`:
+
+```ts
+import { quickrouter } from 'quickrouter-ai-sdk-provider';
+```
+
+Use `createQuickRouter` to supply custom settings:
+
+```ts
+import { createQuickRouter } from 'quickrouter-ai-sdk-provider';
+
+const quickrouter = createQuickRouter({
+  baseURL: 'https://api.quickrouter.ai/v1',
+});
+```
+
+| Option                      | Behavior                                                                                        |
+| --------------------------- | ----------------------------------------------------------------------------------------------- |
+| `apiKey`                    | Overrides the `QUICKROUTER_API_KEY` environment variable.                                       |
+| `baseURL`                   | Defaults to `https://api.quickrouter.ai/v1`.                                                    |
+| `headers`                   | Adds request headers.                                                                           |
+| `fetch`                     | Sets a custom fetch implementation.                                                             |
+| `name`                      | Sets the provider name used in AI SDK metadata.                                                 |
+| `supportsStructuredOutputs` | Defaults to `true`. Set it to `false` for routes that accept JSON object mode without a schema. |
+
+## Language Models
+
+Pass the QuickRouter model ID to the provider, then use it with [`generateText`](/docs/reference/ai-sdk-core/generate-text):
+
+```ts
+import { generateText } from 'ai';
+import { quickrouter } from 'quickrouter-ai-sdk-provider';
+
+const { text } = await generateText({
+  model: quickrouter('claude-sonnet-5-5'),
+  prompt: 'Explain what a reverse proxy does in one sentence.',
+  maxOutputTokens: 64,
+});
+```
+
+You can use the same model constructor with [`streamText`](/docs/reference/ai-sdk-core/stream-text). Tool calling and JSON Schema support depend on the model route.
+
+| Family   | Example model IDs                                                              |
+| -------- | ------------------------------------------------------------------------------ |
+| GPT      | `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-terra`                                |
+| Claude   | `claude-opus-5-5`, `claude-fable-5-2`, `claude-sonnet-5-5`, `claude-haiku-5-5` |
+| Gemini   | `gemini-4-carbon`, `gemini-4-hydrogen`, `gemini-4-neon`                        |
+| DeepSeek | `deepseek-v4.1-flash`, `deepseek-v4-pro`                                       |
+| Grok     | `grok-4.7`                                                                     |
+
+You can also pass other model IDs available to your key. See [QuickRouter pricing](https://quickrouter.ai/pricing) for the current model catalog and API routes.
