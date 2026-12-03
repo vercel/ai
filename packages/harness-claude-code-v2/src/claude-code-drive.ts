@@ -26,6 +26,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import {
   prepareClaudeCodeAuth,
+  resolveClaudeCodeAuthMode,
   type ClaudeCodeAuthMode,
 } from './claude-code-auth';
 import { getClaudeCodeExecutablePath } from './claude-code-binary';
@@ -1445,7 +1446,7 @@ function getModelOptions(options: {
 
   const id = model.slice('anthropic/'.length);
   const dashed = id.replace(/\./g, '-');
-  if (options.authMode === 'anthropic' || process.env.ANTHROPIC_API_KEY) {
+  if (resolveClaudeCodeAuthMode({ mode: options.authMode }) === 'anthropic') {
     return { model: dashed, settings };
   }
   if (dashed !== id) {

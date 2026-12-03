@@ -647,6 +647,41 @@ describe('ClaudeCodeDrive', () => {
     ]);
   });
 
+  test('keeps the AI Gateway model ID when AI Gateway is forced while ANTHROPIC_API_KEY is set', async () => {
+    vi.stubEnv('AI_GATEWAY_API_KEY', 'gateway-test-key');
+    const { context } = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Hi.',
+          turnSettings: { ...settings, model: 'anthropic/claude-opus-5.5' },
+        }),
+      ],
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      authMode: 'ai-gateway',
+    }).run();
+
+    const options: Options = queryMock.mock.calls[0][0].options;
+    expect(options.env?.ANTHROPIC_BASE_URL).not.toContain('anthropic.com');
+    expect(options.model).toBe('anthropic/claude-opus-5.5');
+    expect(options.settings).toMatchInlineSnapshot(`
+      {
+        "autoMemoryEnabled": false,
+        "modelOverrides": {
+          "claude-opus-5-5": "anthropic/claude-opus-5.5",
+        },
+      }
+    `);
+  });
+
   test('resumes the Claude Code session of the previous turn', async () => {
     const { context } = createContext({
       submissions: [

@@ -40,6 +40,23 @@ export const CLAUDE_CODE_CREDENTIAL_EVENT_TYPE =
 const DEFAULT_ANTHROPIC_BASE_URL = 'https://api.anthropic.com';
 
 /**
+ * Returns the mode a drive uses: the forced mode, otherwise the Anthropic API
+ * when `ANTHROPIC_API_KEY` is set and AI Gateway when it is not.
+ */
+export function resolveClaudeCodeAuthMode(options: {
+  /**
+   * Forces a mode instead of choosing by the available keys.
+   */
+  mode?: ClaudeCodeAuthMode;
+}): ClaudeCodeAuthMode {
+  if (options.mode != null) return options.mode;
+  const anthropicApiKey = process.env.ANTHROPIC_API_KEY;
+  return anthropicApiKey != null && anthropicApiKey !== ''
+    ? 'anthropic'
+    : 'ai-gateway';
+}
+
+/**
  * Resolves the API endpoint and key from the host environment:
  * `ANTHROPIC_API_KEY` for the Anthropic API, otherwise AI Gateway
  * (`AI_GATEWAY_API_KEY` or `VERCEL_OIDC_TOKEN`).
@@ -51,10 +68,7 @@ export async function resolveClaudeCodeCredential(options: {
   mode?: ClaudeCodeAuthMode;
 }): Promise<ClaudeCodeCredential> {
   const anthropicApiKey = process.env.ANTHROPIC_API_KEY;
-  if (
-    options.mode === 'anthropic' ||
-    (options.mode == null && anthropicApiKey != null && anthropicApiKey !== '')
-  ) {
+  if (resolveClaudeCodeAuthMode(options) === 'anthropic') {
     if (anthropicApiKey == null || anthropicApiKey === '') {
       throw new Error(
         'Claude Code needs ANTHROPIC_API_KEY to reach the Anthropic API.',
