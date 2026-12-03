@@ -22,13 +22,15 @@ export type ScenarioId =
   | 'basic'
   | 'weather-tool-approval'
   | 'stock-price-skill'
-  | 'ai-sdk';
+  | 'ai-sdk'
+  | 'recipe-structured-output';
 
 const SCENARIO_LABELS: Record<ScenarioId, string> = {
   basic: 'Basic',
   'weather-tool-approval': 'Weather Tool Approval',
   'stock-price-skill': 'Stock Price Skill',
   'ai-sdk': 'AI SDK',
+  'recipe-structured-output': 'Recipe Structured Output',
 };
 
 export type DevServer = {
@@ -59,6 +61,7 @@ export type ColumnState = {
   };
   turnInProgress: boolean;
   roles: string[];
+  assistantTexts: string[];
   assistantText: string;
   assistantTextLength: number;
   assistantTextTail: string;
@@ -72,6 +75,7 @@ export type ColumnState = {
   queuedPromptCount: number;
   weatherParts: WeatherPart[];
   approveButtons: number;
+  recipeCardCount: number;
   alertMessage?: string;
 };
 
@@ -195,9 +199,7 @@ export async function startDevServer({
         });
         await response.body?.cancel();
         return response.ok ? true : undefined;
-      } catch {
-        return;
-      }
+      } catch {}
     },
   });
   log('The dev server is ready.');
@@ -288,6 +290,14 @@ const READ_ARENA_STATE_SCRIPT = `(() => {
     const session = rawSession ? JSON.parse(rawSession) : undefined;
     const chat = rawChat ? JSON.parse(rawChat) : undefined;
     const messages = chat?.messages ?? [];
+    const assistantTexts = messages
+      .filter(message => message.role === 'assistant')
+      .map(message =>
+        (message.parts ?? [])
+          .filter(part => part.type === 'text')
+          .map(part => part.text)
+          .join(''),
+      );
     const last = messages.at(-1);
     const parts = last?.role === 'assistant' ? last.parts : [];
     const assistantText = parts
@@ -335,6 +345,7 @@ const READ_ARENA_STATE_SCRIPT = `(() => {
       session,
       turnInProgress: chat?.turnInProgress ?? false,
       roles: messages.map(message => message.role),
+      assistantTexts,
       assistantText,
       assistantTextLength: assistantText.length,
       assistantTextTail: assistantText.slice(-120),
@@ -355,6 +366,9 @@ const READ_ARENA_STATE_SCRIPT = `(() => {
       weatherParts: parts.filter(part => part.type === 'tool-weather'),
       approveButtons: section
         ? section.querySelectorAll('[data-approval-response="approve"]').length
+        : 0,
+      recipeCardCount: section
+        ? section.querySelectorAll('[data-recipe-card="true"]').length
         : 0,
       alertMessage: alertEl?.textContent ?? undefined,
     };

@@ -560,6 +560,7 @@ export function HarnessColumn({
                 }
                 key={message.id}
                 message={message}
+                scenario={scenario}
               />
             ))
           )}

@@ -1,6 +1,7 @@
 'use client';
 
 import { MarkdownResponse } from '@/components/arena/markdown-response';
+import { RecipeCard } from '@/components/arena/recipe-card';
 import {
   ToolView,
   type AddToolApprovalResponse,
@@ -10,7 +11,8 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible';
-import type { HarnessId } from '@/lib/harness-config';
+import type { HarnessId, ScenarioId } from '@/lib/harness-config';
+import { parsePartialRecipe } from '@/lib/parse-partial-json';
 import { cn } from '@/lib/utils';
 import { isToolUIPart, type UIMessage } from 'ai';
 import { BrainIcon, ChevronRightIcon, CornerDownRightIcon } from 'lucide-react';
@@ -51,11 +53,13 @@ function ReasoningBlock({
 
 export function MessageRenderer({
   harness,
+  scenario,
   message,
   isStreaming,
   addToolApprovalResponse,
 }: {
   harness: HarnessId;
+  scenario: ScenarioId;
   message: UIMessage;
   isStreaming: boolean;
   addToolApprovalResponse: AddToolApprovalResponse;
@@ -94,6 +98,21 @@ export function MessageRenderer({
       {message.parts.map((part, index) => {
         if (part.type === 'text') {
           if (!part.text) return null;
+          if (scenario === 'recipe-structured-output') {
+            const partialRecipe = parsePartialRecipe({ text: part.text });
+            if (partialRecipe != null) {
+              return (
+                <RecipeCard
+                  isStreaming={isStreaming}
+                  key={index}
+                  recipe={partialRecipe}
+                />
+              );
+            }
+            if (isStreaming && part.text.trimStart().startsWith('{')) {
+              return <RecipeCard isStreaming key={index} recipe={{}} />;
+            }
+          }
           return <MarkdownResponse key={index}>{part.text}</MarkdownResponse>;
         }
 

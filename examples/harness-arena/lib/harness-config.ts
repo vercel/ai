@@ -56,6 +56,11 @@ export const SCENARIO_OPTIONS = [
     label: 'AI SDK',
     description: 'Clones vercel/ai into the sandbox with repo instructions.',
   },
+  {
+    id: 'recipe-structured-output',
+    label: 'Recipe Structured Output',
+    description: 'Streams structured recipe JSON rendered as a recipe card.',
+  },
 ] as const;
 
 export type ScenarioOption = (typeof SCENARIO_OPTIONS)[number];
