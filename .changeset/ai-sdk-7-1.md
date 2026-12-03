@@ -10,15 +10,15 @@
 - [Code mode and tool search](#code-mode-and-tool-search)
 - [Async video generation](#async-video-generation)
 - [Agent and streaming controls](#agent-and-streaming-controls)
-- [Durable workflow tracing](#durable-workflow-tracing)
+- [Durable agents](#durable-agents)
 
 ## Harnesses and tools
 
-New harness adapters connect `HarnessAgent` to Cline, Cursor, Deep Agents, fx, GitHub Copilot, and Grok Build. The Codex adapter now uses the app server and supports steering during a turn. `@ai-sdk/tool-bash` and `@ai-sdk/tool-web-fetch` add provider-independent tools for shell commands and web content. Learn more: [harness adapters](https://ai-sdk.dev/docs/ai-sdk-harnesses/harness-adapters), [tools](https://ai-sdk.dev/docs/ai-sdk-core/tools).
+New harness adapters connect `HarnessAgent` to Cline, Cursor, fx, GitHub Copilot, and Grok Build. The Codex adapter now uses the app server and supports steering during a turn. `@ai-sdk/tool-bash` and `@ai-sdk/tool-web-fetch` add provider-independent tools for shell commands and web content. The bash tool runs commands in the sandbox session you pass as `experimental_sandbox`. Learn more: [harness adapters](https://ai-sdk.dev/docs/ai-sdk-harnesses/harness-adapters), [tools](https://ai-sdk.dev/docs/ai-sdk-core/tools).
 
 ## Typed decisions
 
-`experimental_decide` answers typed choice, score, boolean, and bounding-box questions against shared text, JSON, or multimodal state. Native models can return probability distributions for choice and score answers. Use native decision providers or language-model adapters, with reasoning and token limits where supported. Learn more: [decisions](https://ai-sdk.dev/docs/ai-sdk-core/decisions).
+`experimental_decide` answers typed choice, score, boolean, and bounding-box questions against shared text, JSON, or multimodal state. Boolean answers include a probability you can route on, and native models can return probability distributions for choice and score answers. Use native decision providers or language-model adapters, with reasoning and token limits where supported. Learn more: [decisions](https://ai-sdk.dev/docs/ai-sdk-core/decisions).
 
 ## Batch processing
 
@@ -30,9 +30,9 @@ Send corrections to a running agent with `experimental_createSteering()`. `steer
 
 ## Realtime and streaming audio
 
-`experimental_streamSpeech` turns text, including a `streamText` text stream, into audio as it arrives. `experimental_streamTranscribe` produces live transcripts; `experimental_streamTranslate` translates live speech into audio and text. Transcription also adds separate word timings and requests for word or segment timestamps.
+`experimental_streamSpeech` turns text, including a `streamText` text stream, into audio as it arrives. `streamTranscription` produces live transcripts; `streamSpeechTranslation` translates live speech into audio and text. `transcribe` also returns separate word timings in `words` and accepts `timestampGranularities` to request word or segment timestamps.
 
-Realtime adds continuous OpenAI Live sessions over WebSockets or browser WebRTC, server-owned connections, and provider-managed transports. A persistent WebSocket chat transport adds cancellation and sequence-based resume. Learn more: [realtime](https://ai-sdk.dev/docs/ai-sdk-core/realtime), [speech](https://ai-sdk.dev/docs/ai-sdk-core/speech#streaming-speech), [transcription](https://ai-sdk.dev/docs/ai-sdk-core/transcription#streaming-transcription), [translation](https://ai-sdk.dev/docs/ai-sdk-core/translation).
+Realtime adds continuous OpenAI Live sessions over WebSockets or browser WebRTC, server-owned connections, and provider-managed transports. `WebSocketChatTransport` runs `useChat` over one persistent WebSocket connection, with cancellation and sequence-based resume. Learn more: [realtime](https://ai-sdk.dev/docs/ai-sdk-core/realtime), [speech](https://ai-sdk.dev/docs/ai-sdk-core/speech#streaming-speech), [transcription](https://ai-sdk.dev/docs/ai-sdk-core/transcription#streaming-transcription), [translation](https://ai-sdk.dev/docs/ai-sdk-core/translation), [WebSocketChatTransport](https://ai-sdk.dev/docs/reference/ai-sdk-ui/websocket-chat-transport).
 
 ## Code mode and tool search
 
@@ -46,10 +46,10 @@ Realtime adds continuous OpenAI Live sessions over WebSockets or browser WebRTC,
 
 ## Agent and streaming controls
 
-Limit concurrent tool execution with `toolCallConcurrency`, including sequential execution with `1`. `prepareStep` can override model call settings per step. `onStepError` reports failed steps, and a first-content timeout catches streams that open but never produce content.
+Limit concurrent tool execution with `toolCallConcurrency`, including sequential execution with `1`. `prepareStep` can override model call settings per step. `onStepError` reports failed steps, and the `firstChunkMs` timeout catches streams that open but never produce content.
 
-Opt into `streamRetries` to recover from provider failures during streaming while preserving completed steps. Already emitted partial output remains in the stream. For long streams, `experimental_streamTextLowMemory` avoids replay buffering and retained final content. Learn more: [tool concurrency](https://ai-sdk.dev/docs/ai-sdk-core/tools-and-tool-calling#tool-call-execution-concurrency), [loop control](https://ai-sdk.dev/docs/agents/loop-control), [streamText](https://ai-sdk.dev/docs/reference/ai-sdk-core/stream-text).
+Opt into `streamRetries` to recover from provider failures during streaming while preserving completed steps. Already emitted partial output remains in the stream. For long streams, `experimental_streamTextLowMemory` avoids replay buffering and retained final content. Learn more: [tool concurrency](https://ai-sdk.dev/docs/ai-sdk-core/tools-and-tool-calling#tool-call-execution-concurrency), [per-step call settings](https://ai-sdk.dev/docs/agents/loop-control#model-call-settings), [lifecycle callbacks](https://ai-sdk.dev/docs/ai-sdk-core/lifecycle-callbacks), [timeouts](https://ai-sdk.dev/docs/ai-sdk-core/settings#timeout), [stream retries](https://ai-sdk.dev/docs/ai-sdk-core/error-handling#retrying-provider-errors-after-streaming-starts), [low-memory streaming](https://ai-sdk.dev/docs/reference/ai-sdk-core/stream-text-low-memory).
 
-## Durable workflow tracing
+## Durable agents
 
 `WorkflowAgent.generate()` adds durable execution without streaming. With the durable OpenTelemetry bridge, a workflow run appears as one agent operation across suspension and resumption, with model and tool spans and their original timestamps. Learn more: [WorkflowAgent](https://ai-sdk.dev/docs/agents/workflow-agent), [durable tracing](https://ai-sdk.dev/docs/ai-sdk-core/telemetry#durable-workflowagent-runs).
