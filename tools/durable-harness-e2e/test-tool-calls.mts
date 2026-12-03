@@ -96,7 +96,7 @@ type ChatState = {
   stepTexts: string[];
   /**
    * How many steps from the start of the response finished with the result
-   * of their bash tool call (`shell` on fx).
+   * of their shell tool call.
    */
   finishedToolSteps: number;
   /**
@@ -252,7 +252,7 @@ const readChatStateScript = `(() => {
     step.empty = false;
     if (part.type === 'text') step.text += part.text;
     if (
-      (part.type === 'tool-bash' || part.type === 'tool-shell') &&
+      part.toolMetadata?.canonicalTool?.kind === 'shell' &&
       part.state === 'output-available'
     ) {
       step.toolResult = true;
