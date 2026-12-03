@@ -12,6 +12,7 @@ import type { InstructionBuiltIns } from '@opencode/core/instructions/builtins';
 import type { SdkPlugins } from '@opencode/core/plugin/sdk';
 import type { ProjectTable } from '@opencode/core/project/sql';
 import type { Pty } from '@opencode/core/pty';
+import type { Ripgrep } from '@opencode/core/ripgrep';
 import type { RipgrepBinary } from '@opencode/core/ripgrep/binary';
 import type { InstructionBlobTable } from '@opencode/core/session/sql';
 import type { ShellSelect } from '@opencode/core/shell/select';
@@ -157,6 +158,11 @@ export type OpenCodeModules = {
    * `@opencode/core/pty` `Pty`.
    */
   readonly Pty: typeof Pty;
+
+  /**
+   * `@opencode/core/ripgrep` `Ripgrep`.
+   */
+  readonly Ripgrep: typeof Ripgrep;
 
   /**
    * `@opencode/core/ripgrep/binary` `RipgrepBinary`.
@@ -309,6 +315,7 @@ async function importOpenCodeModules(): Promise<OpenCodeModules> {
     sdkPlugins,
     projectSql,
     pty,
+    ripgrep,
     ripgrepBinary,
     sessionSql,
     shellSelect,
@@ -338,6 +345,7 @@ async function importOpenCodeModules(): Promise<OpenCodeModules> {
     import('@opencode/core/plugin/sdk'),
     import('@opencode/core/project/sql'),
     import('@opencode/core/pty'),
+    import('@opencode/core/ripgrep'),
     import('@opencode/core/ripgrep/binary'),
     import('@opencode/core/session/sql'),
     import('@opencode/core/shell/select'),
@@ -369,6 +377,7 @@ async function importOpenCodeModules(): Promise<OpenCodeModules> {
     SdkPlugins: sdkPlugins.SdkPlugins,
     ProjectTable: projectSql.ProjectTable,
     Pty: pty.Pty,
+    Ripgrep: ripgrep.Ripgrep,
     RipgrepBinary: ripgrepBinary.RipgrepBinary,
     InstructionBlobTable: sessionSql.InstructionBlobTable,
     ShellSelect: shellSelect.ShellSelect,

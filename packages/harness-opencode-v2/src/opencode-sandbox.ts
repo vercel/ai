@@ -2,6 +2,8 @@ import { posix } from 'node:path';
 import { shellQuote } from '@ai-sdk/harness/utils';
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import type { Environment } from '@opencode/core/environment/index';
+import type { Ripgrep } from '@opencode/core/ripgrep';
+import type { Entry, Match } from '@opencode/schema/filesystem';
 import type { Effect } from 'effect';
 import type { OpenCodeBuiltinToolName } from './opencode-builtin-tools';
 import type { OpenCodeModules } from './opencode-loader';
@@ -659,6 +661,348 @@ export function createOpenCodeSandboxEnvironment(options: {
     {
       path: posix,
       shell: 'bash',
+      searchable: true,
     },
   );
+}
+
+/**
+ * Converts a glob pattern (`*`, `**`, `?`, `{a,b}`) into a `RegExp` matching
+ * relative POSIX file paths.
+ */
+function globToRegExp(options: {
+  /**
+   * Glob pattern to compile.
+   */
+  pattern: string;
+}): RegExp {
+  const { pattern } = options;
+  let source = '^';
+  let index = 0;
+  while (index < pattern.length) {
+    const ch = pattern[index];
+    if (ch === '*') {
+      if (pattern[index + 1] === '*') {
+        if (pattern[index + 2] === '/') {
+          source += '(?:.*/)?';
+          index += 3;
+        } else {
+          source += '.*';
+          index += 2;
+        }
+      } else {
+        source += '[^/]*';
+        index += 1;
+      }
+    } else if (ch === '?') {
+      source += '[^/]';
+      index += 1;
+    } else if (ch === '{') {
+      const close = pattern.indexOf('}', index + 1);
+      if (close !== -1) {
+        const alternatives = pattern
+          .slice(index + 1, close)
+          .split(',')
+          .map(item => item.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+        source += `(?:${alternatives.join('|')})`;
+        index = close + 1;
+      } else {
+        source += '\\{';
+        index += 1;
+      }
+    } else {
+      source += ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      index += 1;
+    }
+  }
+  source += '$';
+  return new RegExp(source);
+}
+
+/**
+ * Computes byte-offset submatches for a single matched line.
+ */
+function findLineSubmatches(options: {
+  /**
+   * Line text returned by `grep`.
+   */
+  text: string;
+
+  /**
+   * Search pattern.
+   */
+  pattern: string;
+
+  /**
+   * Whether the pattern is a literal string.
+   */
+  literal?: boolean;
+
+  /**
+   * Whether matching is case-sensitive.
+   */
+  caseSensitive?: boolean;
+}): Array<{
+  /**
+   * Matched substring.
+   */
+  readonly text: string;
+  /**
+   * Start character index.
+   */
+  readonly start: number;
+  /**
+   * End character index.
+   */
+  readonly end: number;
+}> {
+  const { text, pattern, literal = false, caseSensitive = true } = options;
+  const submatches: Array<{
+    readonly text: string;
+    readonly start: number;
+    readonly end: number;
+  }> = [];
+
+  if (literal) {
+    const haystack = caseSensitive ? text : text.toLowerCase();
+    const needle = caseSensitive ? pattern : pattern.toLowerCase();
+    if (needle.length === 0) return submatches;
+    let pos = 0;
+    while (pos <= haystack.length - needle.length) {
+      const found = haystack.indexOf(needle, pos);
+      if (found === -1) break;
+      submatches.push({
+        text: text.slice(found, found + needle.length),
+        start: found,
+        end: found + needle.length,
+      });
+      pos = found + needle.length;
+    }
+    return submatches;
+  }
+
+  try {
+    const regex = new RegExp(pattern, caseSensitive ? 'g' : 'gi');
+    let match: RegExpExecArray | null;
+    while ((match = regex.exec(text)) !== null) {
+      if (match[0].length === 0) {
+        regex.lastIndex += 1;
+        continue;
+      }
+      submatches.push({
+        text: match[0],
+        start: match.index,
+        end: match.index + match[0].length,
+      });
+    }
+  } catch {
+    return submatches;
+  }
+  return submatches;
+}
+
+/**
+ * Wraps OpenCode's `Ripgrep.Interface` so that when `rg` is not installed in
+ * the sandbox (e.g. minimal Linux/Node sandboxes), `grep`, `glob`, and `find`
+ * transparently fall back to standard POSIX `grep` and `find` inside the
+ * sandbox.
+ */
+export function wrapRipgrepWithSandboxFallback(options: {
+  /**
+   * Dynamically loaded OpenCode and Effect modules.
+   */
+  modules: OpenCodeModules;
+
+  /**
+   * Native `Ripgrep.Service` implementation.
+   */
+  service: Ripgrep.Interface;
+
+  /**
+   * Lazy sandbox accessor.
+   */
+  accessor: OpenCodeSandboxAccessor;
+
+  /**
+   * Virtual workspace directory reported to OpenCode.
+   */
+  workspaceDir: string;
+}): Ripgrep.Interface {
+  const { modules, service, accessor, workspaceDir } = options;
+  const { Effect, Ripgrep } = modules;
+
+  const listFilesInSandbox = async (params: {
+    cwd: string;
+    pattern: string;
+    limit: number;
+    hidden?: boolean;
+    abortSignal?: AbortSignal;
+  }) => {
+    const { session, workDir } = await accessor.getSandbox();
+    const resolvedCwd = resolveSandboxWorkDirPath({
+      targetPath: params.cwd,
+      workDir,
+      workspaceDir,
+    });
+    const abortSignal =
+      params.abortSignal == null
+        ? accessor.getAbortSignal()
+        : AbortSignal.any([accessor.getAbortSignal(), params.abortSignal]);
+    const hiddenFilter = params.hidden ? '' : " ! -path '*/.*'";
+    const result = await session.run({
+      command: `find . \\( -name .git -o -name node_modules \\) -prune -o -type f${hiddenFilter} -print`,
+      workingDirectory: resolvedCwd,
+      abortSignal,
+    });
+    if (result.exitCode !== 0 && result.stdout.length === 0) {
+      throw new Error(result.stderr || `find exited with ${result.exitCode}`);
+    }
+    const matcher = globToRegExp({ pattern: params.pattern });
+    const entries: Entry[] = [];
+    for (const rawLine of result.stdout.split('\n')) {
+      const trimmed = rawLine.trim();
+      if (trimmed.length === 0) continue;
+      const relative = trimmed.startsWith('./') ? trimmed.slice(2) : trimmed;
+      if (matcher.test(relative) || matcher.test(posix.basename(relative))) {
+        entries.push({ path: relative as never, type: 'file' });
+        if (entries.length >= params.limit) break;
+      }
+    }
+    return entries;
+  };
+
+  const grepInSandbox = async (params: Ripgrep.GrepInput) => {
+    const { session, workDir } = await accessor.getSandbox();
+    const resolvedCwd = resolveSandboxWorkDirPath({
+      targetPath: params.cwd,
+      workDir,
+      workspaceDir,
+    });
+    const abortSignal =
+      params.signal == null
+        ? accessor.getAbortSignal()
+        : AbortSignal.any([accessor.getAbortSignal(), params.signal]);
+    const grepFlags = ['-n', params.literal ? '-F' : '-E'];
+    if (params.caseSensitive === false) {
+      grepFlags.push('-i');
+    }
+    const grepCmd = [
+      'grep',
+      ...grepFlags.map(flag => shellQuote(flag)),
+      '-e',
+      shellQuote(params.pattern),
+    ].join(' ');
+    let command: string;
+    if (params.file != null && params.file.length > 0) {
+      command = `${grepCmd} -- ${shellQuote(params.file)} /dev/null`;
+    } else {
+      const includeClause =
+        params.include != null && params.include.length > 0
+          ? ` -name ${shellQuote(params.include)}`
+          : '';
+      command = `find . \\( -name .git -o -name node_modules \\) -prune -o -type f${includeClause} -exec ${grepCmd} /dev/null {} +`;
+    }
+
+    const result = await session.run({
+      command,
+      workingDirectory: resolvedCwd,
+      abortSignal,
+    });
+    if (result.exitCode === 1) {
+      return [];
+    }
+    if (result.exitCode !== 0 && result.stdout.length === 0) {
+      throw new Error(result.stderr || `grep exited with ${result.exitCode}`);
+    }
+
+    const matches: Match[] = [];
+
+    for (const rawLine of result.stdout.split('\n')) {
+      if (rawLine.length === 0) continue;
+      const firstColon = rawLine.indexOf(':');
+      if (firstColon <= 0) continue;
+      const secondColon = rawLine.indexOf(':', firstColon + 1);
+      if (secondColon <= firstColon + 1) continue;
+      const rawPath = rawLine.slice(0, firstColon);
+      const lineNumber = Number(rawLine.slice(firstColon + 1, secondColon));
+      if (!Number.isInteger(lineNumber) || lineNumber < 1) continue;
+      const text = rawLine.slice(secondColon + 1);
+      const relativePath = rawPath.startsWith('./')
+        ? rawPath.slice(2)
+        : rawPath;
+      matches.push({
+        entry: { path: relativePath as never, type: 'file' },
+        line: lineNumber,
+        offset: 0,
+        text,
+        submatches: findLineSubmatches({
+          text,
+          pattern: params.pattern,
+          literal: params.literal,
+          caseSensitive: params.caseSensitive,
+        }),
+      });
+      if (matches.length >= params.limit) break;
+    }
+
+    return matches;
+  };
+
+  return Ripgrep.Service.of({
+    find: input =>
+      service.find(input).pipe(
+        Effect.catch(() =>
+          Effect.tryPromise({
+            try: async () => {
+              const entries = await listFilesInSandbox({
+                cwd: input.cwd,
+                pattern: input.pattern,
+                limit: input.limit,
+                hidden: input.hidden,
+                abortSignal: input.signal,
+              });
+              return entries;
+            },
+            catch: cause =>
+              new Ripgrep.Error({
+                message: `Unable to find files matching ${input.pattern}`,
+                cause,
+              }),
+          }),
+        ),
+      ),
+    glob: input =>
+      service.glob(input).pipe(
+        Effect.catch(() =>
+          Effect.tryPromise({
+            try: () =>
+              listFilesInSandbox({
+                cwd: input.cwd,
+                pattern: input.pattern,
+                limit: input.limit,
+                hidden: input.hidden,
+                abortSignal: input.signal,
+              }),
+            catch: cause =>
+              new Ripgrep.Error({
+                message: `Unable to glob for ${input.pattern}`,
+                cause,
+              }),
+          }),
+        ),
+      ),
+    grep: input =>
+      service.grep(input).pipe(
+        Effect.catchTag('Ripgrep.Error', () =>
+          Effect.tryPromise({
+            try: () => grepInSandbox(input),
+            catch: cause =>
+              new Ripgrep.Error({
+                message: `Unable to grep for ${input.pattern}`,
+                cause,
+              }),
+          }),
+        ),
+      ),
+  });
 }

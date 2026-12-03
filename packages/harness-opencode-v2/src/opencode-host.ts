@@ -28,6 +28,7 @@ import {
   type OpenCodeSandboxAccessor,
   SAVED_OUTPUT_PATTERN,
   SAVED_OUTPUT_REPLACEMENT,
+  wrapRipgrepWithSandboxFallback,
 } from './opencode-sandbox';
 
 /**
@@ -289,6 +290,7 @@ export async function createOpenCodeHost(options: {
     SdkPlugins,
     ProjectTable,
     Pty,
+    Ripgrep,
     RipgrepBinary,
     InstructionBlobTable,
     ShellSelect,
@@ -520,6 +522,21 @@ export async function createOpenCodeHost(options: {
         Layer.effect(
           PlatformFileSystem.FileSystem,
           Effect.map(PlatformFileSystem.FileSystem, confineFs),
+        ).pipe(Layer.provide(layer)),
+      ),
+    ),
+    Ripgrep.node.replace(
+      Ripgrep.node.mapLayer(layer =>
+        Layer.effect(
+          Ripgrep.Service,
+          Effect.map(Ripgrep.Service, service =>
+            wrapRipgrepWithSandboxFallback({
+              modules,
+              service,
+              accessor: options.sandboxAccessor,
+              workspaceDir: options.workspaceDir,
+            }),
+          ),
         ).pipe(Layer.provide(layer)),
       ),
     ),

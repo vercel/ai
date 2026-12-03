@@ -621,4 +621,133 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
     expect(callCount).toBe(2);
     expect(bodies[1]).toContain('SHELL_OK_99');
   });
+
+  test('executes built-in grep and glob tools inside the sandbox', async () => {
+    let callCount = 0;
+    const bodies: string[] = [];
+    globalThis.fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = new Request(input, init);
+        bodies.push(await req.clone().text());
+        callCount += 1;
+        if (callCount === 1) {
+          return createAnthropicToolCallsSseResponse({
+            id: 'msg_grep_1',
+            toolCalls: [
+              {
+                id: 'call_grep_1',
+                name: 'grep',
+                input: { pattern: 'gemini-2\\.5-flash' },
+              },
+              {
+                id: 'call_glob_1',
+                name: 'glob',
+                input: { pattern: '*.ts' },
+              },
+            ],
+          });
+        }
+        return createAnthropicTextSseResponse({
+          id: 'msg_grep_2',
+          text: 'Found gemini-2.5-flash in models.ts.',
+        });
+      },
+    );
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    await sandboxSession.writeTextFile({
+      path: 'models.ts',
+      content: "export const MODEL = 'gemini-2.5-flash';\n",
+    });
+
+    const agent = new HarnessAgent({
+      harness: createOpenCode(),
+      sandboxConfig: { workDir: '.' },
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+
+    const result = await agent.generate({
+      session,
+      prompt: 'Search for gemini-2.5-flash and list ts files.',
+    });
+
+    expect(result.text).toBe('Found gemini-2.5-flash in models.ts.');
+    expect(callCount).toBe(2);
+    expect(bodies[1]).toContain('submatches');
+    expect(bodies[1]).toContain('models.ts');
+    expect(bodies[1]).toContain('gemini-2.5-flash');
+    expect(bodies[1]).not.toContain('"is_error":true');
+    expect(bodies[1]).not.toContain('Search is not available on sandbox yet.');
+  });
+
+  test('falls back to POSIX grep and find when rg is unavailable in the sandbox', async () => {
+    let callCount = 0;
+    const bodies: string[] = [];
+    globalThis.fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = new Request(input, init);
+        bodies.push(await req.clone().text());
+        callCount += 1;
+        if (callCount === 1) {
+          return createAnthropicToolCallsSseResponse({
+            id: 'msg_grep_fb_1',
+            toolCalls: [
+              {
+                id: 'call_grep_fb_1',
+                name: 'grep',
+                input: { pattern: 'gemini-2\\.5-flash' },
+              },
+              {
+                id: 'call_glob_fb_1',
+                name: 'glob',
+                input: { pattern: '*.ts' },
+              },
+            ],
+          });
+        }
+        return createAnthropicTextSseResponse({
+          id: 'msg_grep_fb_2',
+          text: 'Found via fallback.',
+        });
+      },
+    );
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    await sandboxSession.writeTextFile({
+      path: 'models.ts',
+      content: "export const MODEL = 'gemini-2.5-flash';\n",
+    });
+
+    const originalRun = sandboxSession.run.bind(sandboxSession);
+    vi.spyOn(sandboxSession, 'run').mockImplementation(async options => {
+      if (/^'?rg'?\b/.test(options.command.trim())) {
+        return {
+          exitCode: 127,
+          stdout: '',
+          stderr: 'bash: rg: command not found\n',
+        };
+      }
+      return originalRun(options);
+    });
+
+    const agent = new HarnessAgent({
+      harness: createOpenCode(),
+      sandboxConfig: { workDir: '.' },
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+
+    const result = await agent.generate({
+      session,
+      prompt: 'Search without rg.',
+    });
+
+    expect(result.text).toBe('Found via fallback.');
+    expect(callCount).toBe(2);
+    expect(bodies[1]).toContain('submatches');
+    expect(bodies[1]).toContain('models.ts');
+    expect(bodies[1]).toContain('gemini-2.5-flash');
+    expect(bodies[1]).not.toContain('"is_error":true');
+  });
 });
