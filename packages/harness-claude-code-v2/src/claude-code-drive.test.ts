@@ -618,11 +618,13 @@ describe('ClaudeCodeDrive', () => {
 
     const options: Options = queryMock.mock.calls[0][0].options;
     expect({
+      outputFormat: options.outputFormat,
       plugins: options.plugins,
       skills: options.skills,
       tools: options.tools,
     }).toMatchInlineSnapshot(`
       {
+        "outputFormat": undefined,
         "plugins": [],
         "skills": undefined,
         "tools": {
@@ -631,6 +633,175 @@ describe('ClaudeCodeDrive', () => {
         },
       }
     `);
+  });
+
+  test('asks Claude Code for structured output and ends the turn with it', async () => {
+    const schema = {
+      type: 'object' as const,
+      properties: { name: { type: 'string' as const } },
+      required: ['name'],
+    };
+    const { context, emitted } = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Give me a recipe.',
+          turnSettings: {
+            ...settings,
+            responseFormat: { type: 'json', name: 'recipe', schema },
+          },
+        }),
+      ],
+    });
+    let decision: unknown;
+    scriptQuery(async function* (options) {
+      yield sessionMessage('session-1');
+      yield streamEvent({
+        type: 'message_start',
+        message: { id: 'msg_1', usage: { input_tokens: 3, output_tokens: 0 } },
+      });
+      yield streamEvent({
+        type: 'content_block_start',
+        index: 0,
+        content_block: { type: 'text', text: '' },
+      });
+      yield streamEvent({
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'text_delta', text: 'Here is the recipe.' },
+      });
+      yield streamEvent({ type: 'content_block_stop', index: 0 });
+      yield streamEvent({
+        type: 'content_block_start',
+        index: 1,
+        content_block: {
+          type: 'tool_use',
+          id: 'toolu_1',
+          name: 'StructuredOutput',
+          input: {},
+        },
+      });
+      yield streamEvent({
+        type: 'content_block_delta',
+        index: 1,
+        delta: {
+          type: 'input_json_delta',
+          partial_json: '{"name": "Pancakes"}',
+        },
+      });
+      yield {
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: {
+          content: [
+            {
+              type: 'tool_use',
+              id: 'toolu_1',
+              name: 'StructuredOutput',
+              input: { name: 'Pancakes' },
+            },
+          ],
+        },
+      } as SDKMessage;
+      decision = await callHook({
+        options,
+        name: 'PreToolUse',
+        input: {
+          tool_name: 'StructuredOutput',
+          tool_use_id: 'toolu_1',
+          tool_input: { name: 'Pancakes' },
+        },
+      });
+      yield streamEvent({ type: 'content_block_stop', index: 1 });
+      yield streamEvent({
+        type: 'message_delta',
+        delta: { stop_reason: 'tool_use' },
+        usage: { output_tokens: 5 },
+      });
+      yield streamEvent({ type: 'message_stop' });
+      yield {
+        type: 'user',
+        parent_tool_use_id: null,
+        message: {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'toolu_1',
+              content: 'Structured output provided successfully',
+            },
+          ],
+        },
+      } as SDKMessage;
+      yield result({
+        result: '{"name":"Pancakes"}',
+        structured_output: { name: 'Pancakes' },
+      });
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    const options: Options = queryMock.mock.calls[0][0].options;
+    expect(options.outputFormat).toEqual({ type: 'json_schema', schema });
+    expect(decision).toEqual({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'allow',
+      },
+    });
+    expect(context.gateBuiltinTool).not.toHaveBeenCalled();
+    expect(emitted).toMatchInlineSnapshot(`
+      [
+        {
+          "id": "msg_1:1",
+          "type": "text-start",
+        },
+        {
+          "delta": "{"name": "Pancakes"}",
+          "id": "msg_1:1",
+          "type": "text-delta",
+        },
+        {
+          "id": "msg_1:1",
+          "type": "text-end",
+        },
+      ]
+    `);
+    expect(context.finishStep).toHaveBeenCalledOnce();
+    expect(context.finishStep).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'stop', raw: 'tool_use' },
+      }),
+    );
+    expect(context.finishTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'stop', raw: 'tool_use' },
+      }),
+    );
+  });
+
+  test('asks Claude Code for any JSON object when the structured output has no schema', async () => {
+    const { context } = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Give me JSON.',
+          turnSettings: { ...settings, responseFormat: { type: 'json' } },
+        }),
+      ],
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    const options: Options = queryMock.mock.calls[0][0].options;
+    expect(options.outputFormat).toEqual({
+      type: 'json_schema',
+      schema: { type: 'object' },
+    });
   });
 
   test('starts Claude Code without the host environment', async () => {

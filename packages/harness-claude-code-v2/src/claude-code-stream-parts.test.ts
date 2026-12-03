@@ -7,11 +7,12 @@ import { isClaudeCodeBuiltinToolName } from './claude-code-builtin-tools';
 import { fromClaudeCodeHostToolName } from './claude-code-host-tools';
 import { createClaudeCodeStreamPartTranslator } from './claude-code-stream-parts';
 
-function createTranslator() {
+function createTranslator(options: { structuredOutput?: boolean } = {}) {
   return createClaudeCodeStreamPartTranslator({
     toToolName: claudeToolName =>
       fromClaudeCodeHostToolName(claudeToolName) ?? claudeToolName,
     isBuiltinTool: isClaudeCodeBuiltinToolName,
+    structuredOutput: options.structuredOutput,
   });
 }
 
@@ -186,6 +187,155 @@ describe('createClaudeCodeStreamPartTranslator', () => {
         },
       ]
     `);
+  });
+
+  test('turns the structured output call into text and drops the text before it', () => {
+    const translator = createTranslator({ structuredOutput: true });
+    const parts = [
+      messageStart,
+      streamEvent({
+        type: 'content_block_start',
+        index: 0,
+        content_block: { type: 'text', text: '' },
+      }),
+      streamEvent({
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'text_delta', text: 'Here is the recipe.' },
+      }),
+      streamEvent({ type: 'content_block_stop', index: 0 }),
+      streamEvent({
+        type: 'content_block_start',
+        index: 1,
+        content_block: {
+          type: 'tool_use',
+          id: 'toolu_1',
+          name: 'StructuredOutput',
+          input: {},
+        },
+      }),
+      streamEvent({
+        type: 'content_block_delta',
+        index: 1,
+        delta: { type: 'input_json_delta', partial_json: '{"name": ' },
+      }),
+      streamEvent({
+        type: 'content_block_delta',
+        index: 1,
+        delta: { type: 'input_json_delta', partial_json: '"Pancakes"}' },
+      }),
+      assistant([
+        {
+          type: 'tool_use',
+          id: 'toolu_1',
+          name: 'StructuredOutput',
+          input: { name: 'Pancakes' },
+        },
+      ]),
+      streamEvent({ type: 'content_block_stop', index: 1 }),
+      streamEvent({
+        type: 'message_delta',
+        delta: { stop_reason: 'tool_use' },
+      }),
+      streamEvent({ type: 'message_stop' }),
+    ].flatMap(message => translator.translate(message));
+
+    expect(parts).toMatchInlineSnapshot(`
+      [
+        {
+          "id": "msg_1:1",
+          "type": "text-start",
+        },
+        {
+          "delta": "{"name": ",
+          "id": "msg_1:1",
+          "type": "text-delta",
+        },
+        {
+          "delta": ""Pancakes"}",
+          "id": "msg_1:1",
+          "type": "text-delta",
+        },
+        {
+          "id": "msg_1:1",
+          "type": "text-end",
+        },
+      ]
+    `);
+  });
+
+  test('keeps the text that ends a message without a tool call when structured output is on', () => {
+    const translator = createTranslator({ structuredOutput: true });
+    const parts = [
+      messageStart,
+      streamEvent({
+        type: 'content_block_start',
+        index: 0,
+        content_block: { type: 'text', text: '' },
+      }),
+      streamEvent({
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'text_delta', text: '{"name": "Pancakes"}' },
+      }),
+      streamEvent({ type: 'content_block_stop', index: 0 }),
+      streamEvent({
+        type: 'message_delta',
+        delta: { stop_reason: 'end_turn' },
+      }),
+      streamEvent({ type: 'message_stop' }),
+    ].flatMap(message => translator.translate(message));
+
+    expect(parts).toMatchInlineSnapshot(`
+      [
+        {
+          "id": "msg_1:0",
+          "type": "text-start",
+        },
+        {
+          "delta": "{"name": "Pancakes"}",
+          "id": "msg_1:0",
+          "type": "text-delta",
+        },
+        {
+          "id": "msg_1:0",
+          "type": "text-end",
+        },
+      ]
+    `);
+  });
+
+  test('drops the text of a message that calls a tool when structured output is on', () => {
+    const translator = createTranslator({ structuredOutput: true });
+    const parts = [
+      messageStart,
+      streamEvent({
+        type: 'content_block_start',
+        index: 0,
+        content_block: { type: 'text', text: '' },
+      }),
+      streamEvent({
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'text_delta', text: 'Let me check.' },
+      }),
+      streamEvent({ type: 'content_block_stop', index: 0 }),
+      assistant([
+        {
+          type: 'tool_use',
+          id: 'toolu_1',
+          name: 'Bash',
+          input: { command: 'ls' },
+        },
+      ]),
+      streamEvent({
+        type: 'message_delta',
+        delta: { stop_reason: 'tool_use' },
+      }),
+      streamEvent({ type: 'message_stop' }),
+    ].flatMap(message => translator.translate(message));
+
+    expect(parts.map(part => part.type)).toEqual(['tool-call']);
   });
 
   test('skips the messages of subagents', () => {

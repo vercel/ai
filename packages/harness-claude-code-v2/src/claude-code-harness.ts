@@ -39,7 +39,7 @@ export function createClaudeCode(
     capabilities: {
       vision: true,
       steering: true,
-      structuredOutput: false,
+      structuredOutput: true,
       manualCompaction: false,
     },
     async getBootstrap() {

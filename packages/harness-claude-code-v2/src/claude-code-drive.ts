@@ -3,6 +3,7 @@ import type {
   HarnessV2FinishReason,
   HarnessV2LogSubmissionEvent,
   HarnessV2LogTurn,
+  HarnessV2ResponseFormat,
   HarnessV2Skill,
   HarnessV2ToolExecutionOutput,
   HarnessV2ToolGateOutput,
@@ -60,6 +61,7 @@ import {
   type ClaudeCodeWorkDirResources,
 } from './claude-code-work-dir';
 import {
+  CLAUDE_CODE_STRUCTURED_OUTPUT_TOOL_NAME,
   createClaudeCodeStreamPartTranslator,
   type ClaudeCodeStreamPartTranslator,
 } from './claude-code-stream-parts';
@@ -147,6 +149,12 @@ type Step = {
    * Stop reason of the step's model response, once known.
    */
   stopReason?: string;
+
+  /**
+   * Whether the step's model response calls the structured output tool, which
+   * ends the turn with its output.
+   */
+  structuredOutput?: boolean;
 };
 
 /**
@@ -522,6 +530,7 @@ export class ClaudeCodeDrive {
       toToolName: claudeToolName =>
         fromClaudeCodeHostToolName(claudeToolName) ?? claudeToolName,
       isBuiltinTool: isClaudeCodeBuiltinToolName,
+      structuredOutput: settings.responseFormat?.type === 'json',
     });
     const executablePath = getClaudeCodeExecutablePath({ sandboxHomeDir });
     const claudeQuery = query({
@@ -545,6 +554,9 @@ export class ClaudeCodeDrive {
         settingSources: [],
         permissionMode: 'default',
         tools: { type: 'preset', preset: 'claude_code' },
+        outputFormat: getOutputFormat({
+          responseFormat: settings.responseFormat,
+        }),
         plugins:
           skills == null ? [] : [{ type: 'local', path: skills.pluginPath }],
         mcpServers: getMcpServers({
@@ -649,7 +661,14 @@ export class ClaudeCodeDrive {
             event.type === 'content_block_start' &&
             event.content_block.type === 'tool_use'
           ) {
-            stepToolUseIds.add(event.content_block.id);
+            if (
+              event.content_block.name ===
+              CLAUDE_CODE_STRUCTURED_OUTPUT_TOOL_NAME
+            ) {
+              if (step != null) step.structuredOutput = true;
+            } else {
+              stepToolUseIds.add(event.content_block.id);
+            }
           } else if (event.type === 'message_stop') {
             stepResponseEnded = true;
           } else if (event.type === 'message_delta' && step != null) {
@@ -737,8 +756,15 @@ export class ClaudeCodeDrive {
           continue;
         }
 
-        const finishReason = toHarnessFinishReason(step?.stopReason);
-        await finishOpenStep();
+        /*
+         * A turn that ends with a call of the structured output tool stops
+         * with its output, though Claude Code reports a tool use.
+         */
+        const finishReason: HarnessV2FinishReason =
+          step?.structuredOutput === true
+            ? { unified: 'stop', raw: step.stopReason }
+            : toHarnessFinishReason(step?.stopReason);
+        await finishOpenStep(finishReason);
         await this.finishTurn({ turn, finishReason });
         return;
       }
@@ -777,7 +803,9 @@ export class ClaudeCodeDrive {
    * Gates each tool call at Claude Code's permission point: runs the app's
    * own tools and MCP tools, gates Claude Code's own tools, and defers calls
    * that wait for approval. The calls of subagents get their tool call part
-   * here, since the stream skips the messages of subagents.
+   * here, since the stream skips the messages of subagents. The call of the
+   * structured output tool is the turn's output, not a tool call, so it runs
+   * ungated.
    */
   private createPreToolUseHook(options: {
     turnKey: string;
@@ -792,6 +820,9 @@ export class ClaudeCodeDrive {
         tool_input,
         agent_id: agentId,
       } = input as PreToolUseHookInput;
+      if (claudeToolName === CLAUDE_CODE_STRUCTURED_OUTPUT_TOOL_NAME) {
+        return allow();
+      }
       const toolInput = (tool_input ?? {}) as JSONValue;
       if (agentId != null) {
         this.context.unsafeEmit(
@@ -1544,6 +1575,22 @@ function getModelOptions(options: {
 }
 
 /**
+ * Output format of a query for the turn's response format. Claude Code needs
+ * a schema: the output is the input of a tool call, so JSON without a schema
+ * is any object.
+ */
+function getOutputFormat(options: {
+  responseFormat?: HarnessV2ResponseFormat;
+}): Options['outputFormat'] {
+  const { responseFormat } = options;
+  if (responseFormat?.type !== 'json') return undefined;
+  return {
+    type: 'json_schema',
+    schema: { ...(responseFormat.schema ?? { type: 'object' }) },
+  };
+}
+
+/**
  * Inline settings of a query. Claude Code's auto memory stays off: it would
  * read and write memories outside the session's log, shared by every session
  * that uses the same work directory in the sandbox.
@@ -1584,7 +1631,8 @@ function mergeUsage(options: {
 }
 
 /**
- * IDs of the tool calls in an assistant message of Claude Code's own agent.
+ * IDs of the tool calls in an assistant message of Claude Code's own agent,
+ * without the call of the structured output tool, which is the turn's output.
  */
 function getToolUseIds(options: { message: SDKMessage }): string[] {
   const { message } = options;
@@ -1592,7 +1640,10 @@ function getToolUseIds(options: { message: SDKMessage }): string[] {
     return [];
   }
   return message.message.content.flatMap(block =>
-    block.type === 'tool_use' ? [block.id] : [],
+    block.type === 'tool_use' &&
+    block.name !== CLAUDE_CODE_STRUCTURED_OUTPUT_TOOL_NAME
+      ? [block.id]
+      : [],
   );
 }
 
