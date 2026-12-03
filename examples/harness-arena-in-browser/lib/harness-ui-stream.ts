@@ -4,8 +4,6 @@ import { getErrorMessage } from '@ai-sdk/provider-utils';
 const genericHarnessErrorMessage = getHarnessErrorMessage(undefined);
 
 export function getHarnessArenaErrorMessage(error: unknown): string {
-  console.error(error);
-
   const safeMessage = getHarnessErrorMessage(error);
   if (safeMessage !== genericHarnessErrorMessage) {
     return safeMessage;

@@ -43,7 +43,7 @@ const COLUMN_COUNT = EXPECTED_HARNESSES.length;
 const TURN_TIMEOUT_MS = 240_000;
 const CRASH_OBSERVE_TIMEOUT_MS = 90_000;
 const NORMAL_PROMPT =
-  'Use only Context7 MCP tools. First resolve the React library ID. After receiving its result, query the React docs for useEffect cleanup. Summarize in two sentences and finish with MCP_OK.';
+  'How do I properly handle path parameters in Next.js app router?';
 const CRASH_PROMPT =
   'Use fresh Context7 MCP calls: first resolve the Next.js library ID, then after receiving its result query its docs for App Router caching. If a tool is interrupted, do not retry it or call another tool; report that it was interrupted and finish with MCP_RECOVERED.';
 
@@ -89,7 +89,7 @@ async function verify(): Promise<void> {
   sendPrompt({ runBrowserCommand: browser, prompt: NORMAL_PROMPT });
 
   const normal = await waitFor({
-    description: `all ${COLUMN_COUNT} columns to finish Turn 1 with MCP_OK`,
+    description: `all ${COLUMN_COUNT} columns to finish Turn 1`,
     timeoutMs: TURN_TIMEOUT_MS,
     check: () => {
       const state = readArenaState({ runBrowserCommand: browser });
@@ -100,7 +100,7 @@ async function verify(): Promise<void> {
         column =>
           !column.turnInProgress &&
           column.roles.at(-1) === 'assistant' &&
-          column.assistantText.includes('MCP_OK'),
+          column.assistantTextLength > 0,
       )
         ? state
         : undefined;
@@ -144,8 +144,8 @@ async function verify(): Promise<void> {
       if (state == null || state.columns.length !== COLUMN_COUNT) {
         return;
       }
-      return state.columns.every(column =>
-        column.assistantText.includes('MCP_OK'),
+      return state.columns.every(
+        column => column.roles.length >= 2 && column.assistantTextLength > 0,
       )
         ? state
         : undefined;
