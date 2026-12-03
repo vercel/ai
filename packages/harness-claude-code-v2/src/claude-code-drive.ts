@@ -15,6 +15,7 @@ import {
   query,
   type HookCallback,
   type Options,
+  type PermissionResult,
   type PostToolUseFailureHookInput,
   type PostToolUseHookInput,
   type PreToolUseHookInput,
@@ -575,10 +576,8 @@ export class ClaudeCodeDrive {
             },
           ],
         },
-        canUseTool: async () => ({
-          behavior: 'deny',
-          message: 'The host did not approve this tool call.',
-        }),
+        canUseTool: async (toolName, _input, { toolUseID }) =>
+          this.denyUserInteraction({ toolName, toolUseId: toolUseID }),
         systemPrompt: getSystemPrompt({
           instructions: settings.instructions,
           workDirInstructions: workDirResources.instructions,
@@ -895,6 +894,30 @@ export class ClaudeCodeDrive {
           return this.defer();
       }
     };
+  }
+
+  /**
+   * Answers Claude Code's permission prompt. The `PreToolUse` hook decides
+   * every tool call, so Claude Code asks here only for calls that the hook
+   * allowed but that still need the user: `AskUserQuestion` needs the user's
+   * answers and `ExitPlanMode` the user's approval of the plan. The drive
+   * context cannot ask the user, so the call is denied. Claude Code reports
+   * no failure for a denied call, so its gate ends here.
+   *
+   * TODO: Forward these calls to the user once the drive context can ask the
+   * user.
+   */
+  private async denyUserInteraction(options: {
+    toolName: string;
+    toolUseId: string;
+  }): Promise<PermissionResult> {
+    const message = `The ${options.toolName} tool needs an answer from the user, which this session cannot ask for. Ask the user in your reply instead.`;
+    const gate = this.gates.get(options.toolUseId);
+    if (gate != null) {
+      this.gates.delete(options.toolUseId);
+      await gate.error({ message });
+    }
+    return { behavior: 'deny', message };
   }
 
   /**

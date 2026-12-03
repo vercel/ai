@@ -943,6 +943,52 @@ describe('ClaudeCodeDrive', () => {
     `);
   });
 
+  test('denies tools that need an answer from the user and ends their gate', async () => {
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Ask me.' })],
+    });
+    const gate = {
+      type: 'approved',
+      partial: vi.fn(),
+      result: vi.fn(),
+      error: vi.fn(),
+    };
+    vi.mocked(context.gateBuiltinTool).mockResolvedValueOnce(gate as never);
+    let permission: unknown;
+    scriptQuery(async function* (options) {
+      yield sessionMessage('session-1');
+      const input = {
+        questions: [{ question: 'Red or blue?', header: 'Color' }],
+      };
+      await callHook({
+        options,
+        name: 'PreToolUse',
+        input: {
+          tool_name: 'AskUserQuestion',
+          tool_use_id: 'toolu_1',
+          tool_input: input,
+        },
+      });
+      permission = await options.canUseTool?.('AskUserQuestion', input, {
+        signal: new AbortController().signal,
+        toolUseID: 'toolu_1',
+      } as never);
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(permission).toMatchInlineSnapshot(`
+      {
+        "behavior": "deny",
+        "message": "The AskUserQuestion tool needs an answer from the user, which this session cannot ask for. Ask the user in your reply instead.",
+      }
+    `);
+    expect(gate.error).toHaveBeenCalledWith({
+      message: (permission as { message: string }).message,
+    });
+  });
+
   test('answers a client-side app tool with an error instead of suspending', async () => {
     const { context, adapterEvents } = createContext({
       submissions: [prompt({ id: 'p1', text: 'Pick a color.' })],
