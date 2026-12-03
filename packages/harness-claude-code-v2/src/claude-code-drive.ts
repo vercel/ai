@@ -676,13 +676,22 @@ export class ClaudeCodeDrive {
             });
           }
         }
+        /*
+         * A step ends once its response ended and all its tool calls have
+         * results. Finishing it then, not when the next model call starts,
+         * keeps it apart from the next step when the drive stops in between.
+         * Steps without tool calls finish with the turn instead.
+         */
         if (
-          this.waitingForHostTools &&
           stepResponseEnded &&
+          stepToolUseIds.size > 0 &&
           [...stepToolUseIds].every(id => stepToolResultIds.has(id))
         ) {
-          await stopForHostTools();
-          return;
+          if (this.waitingForHostTools) {
+            await stopForHostTools();
+            return;
+          }
+          await finishOpenStep();
         }
 
         if (message.type !== 'result') continue;

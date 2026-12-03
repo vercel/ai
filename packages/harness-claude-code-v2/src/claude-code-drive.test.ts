@@ -1038,6 +1038,98 @@ describe('ClaudeCodeDrive', () => {
     });
   });
 
+  test('finishes a step once all its tool calls have results, before the next model call', async () => {
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'List the files.' })],
+    });
+    vi.mocked(context.gateBuiltinTool).mockResolvedValueOnce({
+      type: 'approved',
+      partial: vi.fn(),
+      result: vi.fn(),
+      error: vi.fn(),
+    } as never);
+    let finishedStepsBeforeNextCall: number | undefined;
+    scriptQuery(async function* (options) {
+      yield sessionMessage('session-1');
+      yield streamEvent({
+        type: 'message_start',
+        message: { id: 'msg_1', usage: { input_tokens: 3, output_tokens: 0 } },
+      });
+      yield streamEvent({
+        type: 'content_block_start',
+        index: 0,
+        content_block: {
+          type: 'tool_use',
+          id: 'toolu_1',
+          name: 'Bash',
+          input: {},
+        },
+      });
+      yield streamEvent({ type: 'content_block_stop', index: 0 });
+      yield streamEvent({
+        type: 'message_delta',
+        delta: { stop_reason: 'tool_use' },
+        usage: { output_tokens: 5 },
+      });
+      yield streamEvent({ type: 'message_stop' });
+      await callHook({
+        options,
+        name: 'PreToolUse',
+        input: {
+          tool_name: 'Bash',
+          tool_use_id: 'toolu_1',
+          tool_input: { command: 'ls' },
+        },
+      });
+      await callHook({
+        options,
+        name: 'PostToolUse',
+        input: {
+          tool_name: 'Bash',
+          tool_use_id: 'toolu_1',
+          tool_response: { stdout: 'a.txt' },
+        },
+      });
+      yield {
+        type: 'user',
+        parent_tool_use_id: null,
+        message: {
+          role: 'user',
+          content: [
+            { type: 'tool_result', tool_use_id: 'toolu_1', content: 'a.txt' },
+          ],
+        },
+      } as SDKMessage;
+      finishedStepsBeforeNextCall = vi.mocked(context.finishStep).mock.calls
+        .length;
+      yield* textResponse('Done.');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(finishedStepsBeforeNextCall).toBe(1);
+    expect(context.finishStep).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        stepNumber: 0,
+        finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+      }),
+    );
+    expect(context.finishStep).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        stepNumber: 1,
+        finishReason: { unified: 'stop', raw: 'end_turn' },
+      }),
+    );
+    expect(context.finishTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'stop', raw: 'end_turn' },
+      }),
+    );
+  });
+
   test('answers a client-side app tool with an error instead of suspending', async () => {
     const { context, adapterEvents } = createContext({
       submissions: [prompt({ id: 'p1', text: 'Pick a color.' })],
