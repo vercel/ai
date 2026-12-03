@@ -30,7 +30,13 @@ import {
   type TextUIPart,
   type UIMessage,
 } from 'ai';
-import { useEffect, useState, type ComponentType } from 'react';
+import { useEffect, useRef, useState, type ComponentType } from 'react';
+
+/**
+ * Distance from the bottom of the page, in pixels, within which auto-scroll
+ * stays active as new chat content appears.
+ */
+const AUTO_SCROLL_THRESHOLD_PX = 80;
 
 /**
  * Delay before reconnecting to a turn after its stream disconnected.
@@ -81,6 +87,8 @@ export default function HarnessChat<MESSAGE extends UIMessage>({
   const apiBase = `/api/harness/${harness}/${configuration}`;
   const [newSessionDialogOpen, setNewSessionDialogOpen] = useState(false);
   const [alertMessage, setAlertMessage] = useState<string | undefined>();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const shouldAutoScrollRef = useRef(true);
   const [restored] = useState(() => readStoredChatState<MESSAGE>({ chatId }));
   /*
    * An API response that was in progress before a reload is read again from
@@ -417,8 +425,39 @@ export default function HarnessChat<MESSAGE extends UIMessage>({
     return submitFollowUp({ kind: 'steer', parts });
   }
 
+  useEffect(() => {
+    const scrollToBottom = () => {
+      if (!shouldAutoScrollRef.current) return;
+      window.scrollTo({ top: document.documentElement.scrollHeight });
+    };
+
+    const handleScroll = () => {
+      const distanceFromBottom =
+        document.documentElement.scrollHeight -
+        (window.innerHeight + window.scrollY);
+      shouldAutoScrollRef.current =
+        distanceFromBottom <= AUTO_SCROLL_THRESHOLD_PX;
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    const container = containerRef.current;
+    const observer =
+      container != null ? new ResizeObserver(scrollToBottom) : undefined;
+    if (container != null) {
+      observer?.observe(container);
+    }
+
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      observer?.disconnect();
+    };
+  }, []);
+
   return (
-    <div className="flex flex-col pt-12 pb-24 mx-auto w-full max-w-5xl stretch">
+    <div
+      ref={containerRef}
+      className="flex flex-col pt-12 pb-24 mx-auto w-full max-w-5xl stretch"
+    >
       <h1 className="mb-2 text-xl font-bold">
         {getHarnessLabel({ harness })} — {exampleLabel}
       </h1>
@@ -538,15 +577,22 @@ export default function HarnessChat<MESSAGE extends UIMessage>({
         maxWidth="5xl"
         isTurnOpen={isTurnOpen}
         cancel={() => void cancel()}
-        onQueue={parts => queue(parts)}
-        onSteer={parts => steer(parts)}
-        onSubmit={parts =>
+        onQueue={parts => {
+          shouldAutoScrollRef.current = true;
+          return queue(parts);
+        }}
+        onSteer={parts => {
+          shouldAutoScrollRef.current = true;
+          return steer(parts);
+        }}
+        onSubmit={parts => {
+          shouldAutoScrollRef.current = true;
           /*
            * Text and file parts belong to every message type, which
            * TypeScript cannot prove for the generic message type.
            */
-          sendMessage({ parts } as Parameters<typeof sendMessage>[0])
-        }
+          return sendMessage({ parts } as Parameters<typeof sendMessage>[0]);
+        }}
       />
     </div>
   );
