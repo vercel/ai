@@ -30,10 +30,7 @@ import {
   type ClaudeCodeAuthMode,
 } from './claude-code-auth';
 import { getClaudeCodeExecutablePath } from './claude-code-binary';
-import {
-  CLAUDE_CODE_BUILTIN_TOOLS,
-  isClaudeCodeBuiltinToolName,
-} from './claude-code-builtin-tools';
+import { isClaudeCodeBuiltinToolName } from './claude-code-builtin-tools';
 import {
   createToolServer,
   fromClaudeCodeHostToolName,
@@ -61,7 +58,10 @@ import {
   loadClaudeCodeWorkDirResources,
   type ClaudeCodeWorkDirResources,
 } from './claude-code-work-dir';
-import { createClaudeCodeStreamPartTranslator } from './claude-code-stream-parts';
+import {
+  createClaudeCodeStreamPartTranslator,
+  type ClaudeCodeStreamPartTranslator,
+} from './claude-code-stream-parts';
 import {
   addHarnessUsage,
   emptyHarnessUsage,
@@ -107,6 +107,13 @@ const HOST_TOOL_EVENT_TYPE = 'harness:claude-code-host-tool';
  */
 const PENDING_TOOL_REASON =
   "This call waits for the user's response. Stop here; its outcome follows once the user responds.";
+
+/**
+ * Result Claude Code gets for a call of a subagent that waits for approval,
+ * since Claude Code cannot defer calls of subagents.
+ */
+const SUBAGENT_APPROVAL_REASON =
+  'This call needs approval, which calls of a subagent cannot wait for. Leave it to the main agent.';
 
 /**
  * How long Claude Code gets to stop after an interrupt before its process is
@@ -510,6 +517,11 @@ export class ClaudeCodeDrive {
     this.input = input;
 
     const hostToolResults = new HostToolResults();
+    const translator = createClaudeCodeStreamPartTranslator({
+      toToolName: claudeToolName =>
+        fromClaudeCodeHostToolName(claudeToolName) ?? claudeToolName,
+      isBuiltinTool: isClaudeCodeBuiltinToolName,
+    });
     const executablePath = getClaudeCodeExecutablePath({ sandboxHomeDir });
     const claudeQuery = query({
       prompt: input,
@@ -531,12 +543,9 @@ export class ClaudeCodeDrive {
         includePartialMessages: true,
         settingSources: [],
         permissionMode: 'default',
-        tools: Object.keys(CLAUDE_CODE_BUILTIN_TOOLS).filter(
-          name => name !== 'Skill' || skills != null,
-        ),
+        tools: { type: 'preset', preset: 'claude_code' },
         plugins:
           skills == null ? [] : [{ type: 'local', path: skills.pluginPath }],
-        skills: skills?.skillNames,
         mcpServers: getMcpServers({
           tools: settings.tools,
           hostToolResults,
@@ -546,7 +555,12 @@ export class ClaudeCodeDrive {
           PreToolUse: [
             {
               hooks: [
-                this.createPreToolUseHook({ turnKey, hostToolResults, mcp }),
+                this.createPreToolUseHook({
+                  turnKey,
+                  hostToolResults,
+                  mcp,
+                  translator,
+                }),
               ],
               timeout: HOOK_TIMEOUT_SECONDS,
             },
@@ -575,12 +589,6 @@ export class ClaudeCodeDrive {
       } satisfies Options,
     });
     this.query = claudeQuery;
-
-    const translator = createClaudeCodeStreamPartTranslator({
-      toToolName: claudeToolName =>
-        fromClaudeCodeHostToolName(claudeToolName) ?? claudeToolName,
-      isBuiltinTool: isClaudeCodeBuiltinToolName,
-    });
 
     let step: Step | undefined;
     const finishOpenStep = async (finishReason?: HarnessV2FinishReason) => {
@@ -755,20 +763,33 @@ export class ClaudeCodeDrive {
 
   /**
    * Gates each tool call at Claude Code's permission point: runs the app's
-   * own tools, gates built-in tools, and defers calls that wait for approval.
+   * own tools and MCP tools, gates Claude Code's own tools, and defers calls
+   * that wait for approval. The calls of subagents get their tool call part
+   * here, since the stream skips the messages of subagents.
    */
   private createPreToolUseHook(options: {
     turnKey: string;
     hostToolResults: HostToolResults;
     mcp?: TurnMcp;
+    translator: ClaudeCodeStreamPartTranslator;
   }): HookCallback {
     return async input => {
       const {
         tool_name: claudeToolName,
         tool_use_id: toolUseId,
         tool_input,
+        agent_id: agentId,
       } = input as PreToolUseHookInput;
       const toolInput = (tool_input ?? {}) as JSONValue;
+      if (agentId != null) {
+        this.context.unsafeEmit(
+          options.translator.toolCall({
+            toolCallId: toolUseId,
+            claudeToolName,
+            input: tool_input,
+          }),
+        );
+      }
 
       const mcpTool =
         options.mcp == null
@@ -851,24 +872,28 @@ export class ClaudeCodeDrive {
         return allow();
       }
 
-      if (isClaudeCodeBuiltinToolName(claudeToolName)) {
-        const gate = await this.context.gateBuiltinTool({
-          toolCallId: toolUseId,
-          toolName: claudeToolName,
-          input: toolInput,
-        });
-        switch (gate.type) {
-          case 'approved':
-            this.gates.set(toolUseId, gate);
-            return allow();
-          case 'denied':
-            return deny(gate.reason);
-          case 'suspended':
-            return this.defer();
-        }
+      const gate = await this.context.gateBuiltinTool({
+        toolCallId: toolUseId,
+        toolName: claudeToolName,
+        input: toolInput,
+      });
+      switch (gate.type) {
+        case 'approved':
+          this.gates.set(toolUseId, gate);
+          return allow();
+        case 'denied':
+          return deny(gate.reason);
+        case 'suspended':
+          /*
+           * Claude Code cannot defer a call of a subagent: the subagent ends
+           * instead, and the query goes on.
+           *
+           * TODO: Let calls of subagents wait for approval once the drive
+           * context can approve built-in tools while the runtime runs.
+           */
+          if (agentId != null) return deny(SUBAGENT_APPROVAL_REASON);
+          return this.defer();
       }
-
-      return deny(`The tool '${claudeToolName}' is not available.`);
     };
   }
 

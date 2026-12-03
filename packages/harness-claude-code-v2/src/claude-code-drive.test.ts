@@ -114,7 +114,9 @@ function createContext(options: {
       stderr: '',
     })),
     readTextFile: vi.fn(async () => null),
-    writeTextFile: vi.fn(async (_options: { path: string }) => {}),
+    writeTextFile: vi.fn(
+      async (_options: { path: string; content?: string }) => {},
+    ),
     addRequestTransformations: vi.fn(async () => {}),
   };
 
@@ -404,19 +406,11 @@ describe('ClaudeCodeDrive', () => {
             "type": "local",
           },
         ],
-        "skills": [
-          "harness:secret-word",
-        ],
-        "tools": [
-          "Bash",
-          "Read",
-          "Write",
-          "Edit",
-          "Glob",
-          "Grep",
-          "TodoWrite",
-          "Skill",
-        ],
+        "skills": undefined,
+        "tools": {
+          "preset": "claude_code",
+          "type": "preset",
+        },
         "written": [
           "/home/user/.ai-sdk-harness/agent-runs/session-1/claude-code-plugin/skills/.ai-sdk-harness-skills.json.tmp",
           "/home/user/.ai-sdk-harness/agent-runs/session-1/claude-code-plugin/skills/secret-word/SKILL.md",
@@ -587,16 +581,15 @@ describe('ClaudeCodeDrive', () => {
         includeReferenceFiles: true,
       }),
     );
-    expect(options.skills).toEqual(['harness:secret-word', 'harness:deploy']);
-    expect(options.tools).toContain('Skill');
     const written = vi
       .mocked(sandboxSession.writeTextFile)
-      .mock.calls.map(([call]) => call.path)
-      .filter(path => path.endsWith('SKILL.md'));
-    expect(written).toEqual([
+      .mock.calls.map(([call]) => call)
+      .filter(call => call.path.endsWith('SKILL.md'));
+    expect(written.map(call => call.path)).toEqual([
       '/home/user/.ai-sdk-harness/agent-runs/session-1/claude-code-plugin/skills/deploy/SKILL.md',
       '/home/user/.ai-sdk-harness/agent-runs/session-1/claude-code-plugin/skills/secret-word/SKILL.md',
     ]);
+    expect(written[1].content).toContain('PELICAN-42');
   });
 
   test('rejects a trust policy that trusts harness settings files', async () => {
@@ -612,7 +605,7 @@ describe('ClaudeCodeDrive', () => {
     expect(context.sandbox).not.toHaveBeenCalled();
   });
 
-  test('leaves out the Skill tool without skills', async () => {
+  test("keeps Claude Code's default tools and bundled skills", async () => {
     const { context } = createContext({
       submissions: [prompt({ id: 'p1', text: 'Hi.' })],
     });
@@ -624,8 +617,20 @@ describe('ClaudeCodeDrive', () => {
     await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
 
     const options: Options = queryMock.mock.calls[0][0].options;
-    expect(options.plugins).toEqual([]);
-    expect(options.tools).not.toContain('Skill');
+    expect({
+      plugins: options.plugins,
+      skills: options.skills,
+      tools: options.tools,
+    }).toMatchInlineSnapshot(`
+      {
+        "plugins": [],
+        "skills": undefined,
+        "tools": {
+          "preset": "claude_code",
+          "type": "preset",
+        },
+      }
+    `);
   });
 
   test('starts Claude Code without the host environment', async () => {
@@ -747,7 +752,7 @@ describe('ClaudeCodeDrive', () => {
   });
 
   test('gates built-in tools and records their results', async () => {
-    const { context } = createContext({
+    const { context, emitted } = createContext({
       submissions: [prompt({ id: 'p1', text: 'Write.' })],
     });
     const gate = {
@@ -760,6 +765,11 @@ describe('ClaudeCodeDrive', () => {
     vi.mocked(context.gateBuiltinTool).mockResolvedValueOnce({
       type: 'denied',
       reason: 'Not allowed.',
+    } as never);
+    vi.mocked(context.gateBuiltinTool).mockResolvedValueOnce(gate as never);
+    vi.mocked(context.gateBuiltinTool).mockResolvedValueOnce({
+      type: 'denied',
+      reason: "Model tried to call unavailable tool 'FutureTool'.",
     } as never);
     const decisions: unknown[] = [];
     scriptQuery(async function* (options) {
@@ -802,6 +812,17 @@ describe('ClaudeCodeDrive', () => {
           input: {
             tool_name: 'WebFetch',
             tool_use_id: 'toolu_3',
+            tool_input: { url: 'https://example.com', prompt: 'Summarize.' },
+          },
+        }),
+      );
+      decisions.push(
+        await callHook({
+          options,
+          name: 'PreToolUse',
+          input: {
+            tool_name: 'FutureTool',
+            tool_use_id: 'toolu_4',
             tool_input: {},
           },
         }),
@@ -812,6 +833,12 @@ describe('ClaudeCodeDrive', () => {
     await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
 
     expect(gate.result).toHaveBeenCalledWith({ raw: { type: 'create' } });
+    expect(
+      vi
+        .mocked(context.gateBuiltinTool)
+        .mock.calls.map(([call]) => call.toolName),
+    ).toEqual(['Write', 'Bash', 'WebFetch', 'FutureTool']);
+    expect(emitted.filter(part => part.type === 'tool-call')).toEqual([]);
     expect(
       decisions.map(
         decision =>
@@ -830,8 +857,87 @@ describe('ClaudeCodeDrive', () => {
         },
         {
           "hookEventName": "PreToolUse",
+          "permissionDecision": "allow",
+        },
+        {
+          "hookEventName": "PreToolUse",
           "permissionDecision": "deny",
-          "permissionDecisionReason": "The tool 'WebFetch' is not available.",
+          "permissionDecisionReason": "Model tried to call unavailable tool 'FutureTool'.",
+        },
+      ]
+    `);
+  });
+
+  test('gates the tool calls of subagents and adds their tool call parts, which the stream skips', async () => {
+    const { context, emitted } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Delegate.' })],
+    });
+    vi.mocked(context.gateBuiltinTool).mockResolvedValueOnce({
+      type: 'approved',
+      partial: vi.fn(),
+      result: vi.fn(),
+      error: vi.fn(),
+    } as never);
+    vi.mocked(context.gateBuiltinTool).mockResolvedValueOnce({
+      type: 'suspended',
+      reason: 'approval',
+    } as never);
+    const decisions: unknown[] = [];
+    scriptQuery(async function* (options) {
+      yield sessionMessage('session-1');
+      for (const toolUseId of ['toolu_sub_1', 'toolu_sub_2']) {
+        decisions.push(
+          await callHook({
+            options,
+            name: 'PreToolUse',
+            input: {
+              tool_name: 'Bash',
+              tool_use_id: toolUseId,
+              tool_input: { command: 'echo hi' },
+              agent_id: 'agent-1',
+            },
+          }),
+        );
+      }
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(emitted.filter(part => part.type === 'tool-call'))
+      .toMatchInlineSnapshot(`
+        [
+          {
+            "harnessExecuted": true,
+            "input": "{"command":"echo hi"}",
+            "toolCallId": "toolu_sub_1",
+            "toolName": "Bash",
+            "type": "tool-call",
+          },
+          {
+            "harnessExecuted": true,
+            "input": "{"command":"echo hi"}",
+            "toolCallId": "toolu_sub_2",
+            "toolName": "Bash",
+            "type": "tool-call",
+          },
+        ]
+      `);
+    expect(
+      decisions.map(
+        decision =>
+          (decision as { hookSpecificOutput: object }).hookSpecificOutput,
+      ),
+    ).toMatchInlineSnapshot(`
+      [
+        {
+          "hookEventName": "PreToolUse",
+          "permissionDecision": "allow",
+        },
+        {
+          "hookEventName": "PreToolUse",
+          "permissionDecision": "deny",
+          "permissionDecisionReason": "This call needs approval, which calls of a subagent cannot wait for. Leave it to the main agent.",
         },
       ]
     `);

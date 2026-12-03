@@ -10,6 +10,27 @@ export type ClaudeCodeStreamPartTranslator = {
    * a stream part counterpart return none.
    */
   translate(message: SDKMessage): HarnessV2StreamPart[];
+
+  /**
+   * Returns the tool call part for a tool call of Claude Code that no
+   * translated message carries, e.g. a call of a subagent.
+   */
+  toolCall(options: {
+    /**
+     * ID of the tool call.
+     */
+    toolCallId: string;
+
+    /**
+     * Tool name of Claude Code.
+     */
+    claudeToolName: string;
+
+    /**
+     * Tool input.
+     */
+    input: unknown;
+  }): Extract<HarnessV2StreamPart, { type: 'tool-call' }>;
 };
 
 /**
@@ -46,6 +67,22 @@ export function createClaudeCodeStreamPartTranslator(options: {
   const { toToolName, isBuiltinTool } = options;
   const openBlocks = new Map<number, OpenBlock>();
   let messageId = '';
+
+  function toolCall(call: {
+    toolCallId: string;
+    claudeToolName: string;
+    input: unknown;
+  }): Extract<HarnessV2StreamPart, { type: 'tool-call' }> {
+    const toolName = toToolName(call.claudeToolName);
+    const part: Extract<HarnessV2StreamPart, { type: 'tool-call' }> = {
+      type: 'tool-call',
+      toolCallId: call.toolCallId,
+      toolName,
+      input: JSON.stringify(call.input ?? {}),
+    };
+    if (isBuiltinTool(toolName)) part.harnessExecuted = true;
+    return part;
+  }
 
   function translateStreamEvent(
     event: Extract<SDKMessage, { type: 'stream_event' }>['event'],
@@ -146,19 +183,19 @@ export function createClaudeCodeStreamPartTranslator(options: {
         return message.message.content.flatMap(
           (block): HarnessV2StreamPart[] => {
             if (block.type !== 'tool_use') return [];
-            const toolName = toToolName(block.name);
-            const part: Extract<HarnessV2StreamPart, { type: 'tool-call' }> = {
-              type: 'tool-call',
-              toolCallId: block.id,
-              toolName,
-              input: JSON.stringify(block.input ?? {}),
-            };
-            if (isBuiltinTool(toolName)) part.harnessExecuted = true;
-            return [...closeToolInput(block.id), part];
+            return [
+              ...closeToolInput(block.id),
+              toolCall({
+                toolCallId: block.id,
+                claudeToolName: block.name,
+                input: block.input,
+              }),
+            ];
           },
         );
       }
       return [];
     },
+    toolCall,
   };
 }

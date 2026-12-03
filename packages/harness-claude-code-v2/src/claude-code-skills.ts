@@ -21,11 +21,6 @@ export type ClaudeCodeSkills = {
    * Absolute path of the plugin directory in the sandbox.
    */
   pluginPath: string;
-
-  /**
-   * Claude Code's names of the skills, which enable them in the query.
-   */
-  skillNames: string[];
 };
 
 /**
@@ -101,8 +96,5 @@ export async function prepareClaudeCodeSkills(options: {
     abortSignal,
   });
 
-  return {
-    pluginPath,
-    skillNames: skills.map(skill => `${SKILLS_PLUGIN_NAME}:${skill.name}`),
-  };
+  return { pluginPath };
 }
