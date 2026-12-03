@@ -1,5 +1,44 @@
 # @ai-sdk/gmicloud
 
+## 3.0.71
+
+### Patch Changes
+
+- b2903d8: refactor(gmicloud): declare model capabilities per model ID
+
+## 3.0.70
+
+### Patch Changes
+
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+  - @ai-sdk/openai-compatible@3.0.98
+
+## 3.0.69
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - @ai-sdk/openai-compatible@3.0.97
+
+## 3.0.68
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+  - @ai-sdk/openai-compatible@3.0.96
+
+## 3.0.67
+
+### Patch Changes
+
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+  - @ai-sdk/openai-compatible@3.0.95
+
 ## 3.0.66
 
 ### Patch Changes

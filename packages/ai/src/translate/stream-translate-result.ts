@@ -8,13 +8,13 @@ import type { Warning } from '../types/warning';
 import type { AsyncIterableStream } from '../util/async-iterable-stream';
 
 /**
- * Stream parts emitted by `experimental_streamTranslate`.
+ * Stream parts emitted by `streamSpeechTranslation`.
  *
  * Speech translation model stream parts are passed through unchanged, except
  * for `stream-start`, `response-metadata`, and `finish`, which are consumed
  * internally and surfaced via the result promises.
  */
-export type TranslationStreamPart =
+export type SpeechTranslationStreamPart =
   | {
       /**
        * Translated audio chunk in the target language.
@@ -93,7 +93,7 @@ export type TranslationStreamPart =
       error: unknown;
     };
 
-export interface StreamTranslationResult {
+export interface StreamSpeechTranslationResult {
   /**
    * The final source-language transcript of the input audio.
    */
@@ -142,5 +142,5 @@ export interface StreamTranslationResult {
    * results are needed; accessing a result promise first consumes the stream
    * internally and makes `fullStream` unavailable.
    */
-  readonly fullStream: AsyncIterableStream<TranslationStreamPart>;
+  readonly fullStream: AsyncIterableStream<SpeechTranslationStreamPart>;
 }

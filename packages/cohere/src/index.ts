@@ -14,3 +14,5 @@ export type {
   CohereRerankingModelOptions as CohereRerankingOptions,
 } from './reranking/cohere-reranking-model-options';
 export { VERSION } from './version';
+
+export { cohereModelCapabilities } from './cohere-model-capabilities';

@@ -4,7 +4,13 @@ import type {
   LanguageModelV4,
 } from '@ai-sdk/provider';
 import { expectTypeOf, it } from 'vitest';
-import { openai, type OpenAILanguageModelResponsesOptions } from './index';
+import {
+  Experimental_OpenAISpeechTranslationModel,
+  Experimental_OpenAITranslationModel,
+  openai,
+  type OpenAILanguageModelResponsesOptions,
+  type OpenAISpeechTranslationModel,
+} from './index';
 import type { OpenAIResponsesModelId } from './responses/openai-responses-language-model-options';
 
 it('types batch support on the OpenAI provider', () => {
@@ -41,4 +47,15 @@ it('types the explicit compaction trigger option', () => {
   expectTypeOf<
     OpenAILanguageModelResponsesOptions['compactionTrigger']
   >().toEqualTypeOf<boolean | undefined>();
+});
+
+it('keeps the deprecated speech translation model aliases usable as values and types', () => {
+  expectTypeOf<Experimental_OpenAISpeechTranslationModel>().toEqualTypeOf<OpenAISpeechTranslationModel>();
+  expectTypeOf<Experimental_OpenAITranslationModel>().toEqualTypeOf<OpenAISpeechTranslationModel>();
+  expectTypeOf(Experimental_OpenAISpeechTranslationModel).toEqualTypeOf<
+    typeof OpenAISpeechTranslationModel
+  >();
+  expectTypeOf(Experimental_OpenAITranslationModel).toEqualTypeOf<
+    typeof OpenAISpeechTranslationModel
+  >();
 });

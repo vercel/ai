@@ -1,5 +1,81 @@
 # @ai-sdk/policy
 
+## 1.0.188
+
+### Patch Changes
+
+- ai@7.0.188
+
+## 1.0.187
+
+### Patch Changes
+
+- Updated dependencies [db4d3bd]
+- Updated dependencies [8246e9a]
+- Updated dependencies [f958ef0]
+- Updated dependencies [317a048]
+- Updated dependencies [a13a1da]
+  - ai@7.0.187
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 1.0.186
+
+### Patch Changes
+
+- ai@7.0.186
+
+## 1.0.185
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - ai@7.0.185
+
+## 1.0.184
+
+### Patch Changes
+
+- ai@7.0.184
+
+## 1.0.183
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+  - ai@7.0.183
+
+## 1.0.182
+
+### Patch Changes
+
+- Updated dependencies [aa7cb79]
+- Updated dependencies [ac22e59]
+  - @ai-sdk/provider-utils@5.0.84
+  - ai@7.0.182
+
+## 1.0.181
+
+### Patch Changes
+
+- Updated dependencies [d834c5b]
+- Updated dependencies [7760e33]
+- Updated dependencies [28d17e6]
+- Updated dependencies [797dc02]
+  - ai@7.0.181
+
+## 1.0.180
+
+### Patch Changes
+
+- fac1d6a: fix(policy-opa): apply the `wrapMcpTools` fallback to every OPA evaluation
+
+  With `wrapMcpTools(tools, opaPolicy(...), { default: 'denied' })`, a tool call that the policy did not match could still become approvable when the evaluation with the earlier tool calls of the same response asked for user approval. The fallback now applies to each evaluation before the decisions are compared, so hard allowlist mode denies such a call.
+
+  - ai@7.0.180
+
 ## 1.0.179
 
 ### Patch Changes

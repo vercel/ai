@@ -1,5 +1,90 @@
 # ai
 
+## 7.0.188
+
+### Patch Changes
+
+- Updated dependencies [8fa7bee]
+- Updated dependencies [42a41f2]
+  - @ai-sdk/gateway@4.0.161
+
+## 7.0.187
+
+### Patch Changes
+
+- db4d3bd: fix(ai): call speech translation, video, and reranking model factories with the default provider as their receiver when resolving model IDs, so class-based providers that read instance state no longer fail
+- 8246e9a: Promote `streamSpeechTranslation` (formerly `experimental_streamTranslate`), `StreamSpeechTranslationResult`, `SpeechTranslationStreamPart`, the OpenAI and Google speech translation model exports, and the `speechTranslation()` provider shortcut to stable. The experimental names and `translation()` remain as deprecated aliases.
+- f958ef0: Promote `streamTranscription` (formerly `experimental_streamTranscribe`) and the `TranscriptionModelV4Stream*` provider types to stable, with deprecated experimental aliases for backwards compatibility.
+- 317a048: fix(ai): attach the provider error as the `cause` of `NoTranscriptGeneratedError` and `NoTranslationGeneratedError` when a streaming transcription or translation ends without a result after an error part, so result promise consumers can tell a provider failure from audio that produced no output
+- a13a1da: fix(ai): Apply exponential backoff and respect retry headers for stream retries, including callback-directed retries. Abort retry waits when the request or stream is cancelled.
+- Updated dependencies [7b2769c]
+- Updated dependencies [f958ef0]
+  - @ai-sdk/gateway@4.0.160
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 7.0.186
+
+### Patch Changes
+
+- Updated dependencies [a94c76e]
+  - @ai-sdk/gateway@4.0.159
+
+## 7.0.185
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - @ai-sdk/gateway@4.0.158
+
+## 7.0.184
+
+### Patch Changes
+
+- Updated dependencies [3d45b09]
+- Updated dependencies [c39dedf]
+  - @ai-sdk/gateway@4.0.157
+
+## 7.0.183
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+  - @ai-sdk/gateway@4.0.156
+
+## 7.0.182
+
+### Patch Changes
+
+- ac22e59: fix(ai): truncate the realtime audio item that is actually playing when the user interrupts
+
+  On barge-in, WebSocket realtime sessions sent `conversation-item-truncate` for the most recently received audio item, with an offset measured from when playback started rather than from the start of that item. When a short spoken preamble was queued ahead of the answer (for example before a tool call), interrupting near the end of the answer was rejected by the provider (`Audio content of 12950ms is already shorter than 13957ms`), and other interruptions silently cut the wrong item or at the wrong position. Playback now tracks the item and in-item position of each scheduled audio chunk, including across playback underruns, and truncates that item at the position the user heard.
+
+- Updated dependencies [ff3b865]
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/gateway@4.0.155
+  - @ai-sdk/provider-utils@5.0.84
+
+## 7.0.181
+
+### Patch Changes
+
+- d834c5b: add per-call `onWarning` callback and include prompt conversion warnings in the step warnings
+- 7760e33: add stoppedBy to generateText and streamText results, onEnd, and the finish part to tell why the tool loop stopped
+- 28d17e6: report why the run ended for steering messages sent after it, and count steering messages as delivered when prepareStep turns their text into parts or adds provider options
+- 797dc02: Strip provider options from text and file parts in extraction telemetry while preserving arbitrary JSON state and the options sent to the provider.
+- Updated dependencies [f2732a6]
+  - @ai-sdk/gateway@4.0.154
+
+## 7.0.180
+
+### Patch Changes
+
+- Updated dependencies [83026e8]
+  - @ai-sdk/gateway@4.0.153
+
 ## 7.0.179
 
 ### Patch Changes

@@ -296,7 +296,7 @@ async function convertFunctionToolResultOutput({
                 type: 'other',
                 message: `unsupported tool content part type: ${item.type} with data type: ${item.data.type}`,
               });
-              return undefined;
+              return;
             }
 
             default: {
@@ -304,7 +304,6 @@ async function convertFunctionToolResultOutput({
                 type: 'other',
                 message: `unsupported tool content part type: ${item.type}`,
               });
-              return undefined;
             }
           }
         })
@@ -1850,14 +1849,13 @@ export async function convertToOpenAIResponsesInput({
                           type: 'other',
                           message: `unsupported custom tool content part type: ${item.type} with data type: ${item.data.type}`,
                         });
-                        return undefined;
+                        return;
                       }
                       default:
                         warnings.push({
                           type: 'other',
                           message: `unsupported custom tool content part type: ${item.type}`,
                         });
-                        return undefined;
                     }
                   })
                   .filter(isNonNullable);

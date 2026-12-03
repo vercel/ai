@@ -1,5 +1,74 @@
 # @ai-sdk/workflow-harness
 
+## 1.0.200
+
+### Patch Changes
+
+- d085810: chore(harness): remove deprecated harness sandbox API surfaces
+- Updated dependencies [d085810]
+- Updated dependencies [6adfd2d]
+  - @ai-sdk/harness@1.0.200
+
+## 1.0.199
+
+### Patch Changes
+
+- Updated dependencies [8c87146]
+  - @ai-sdk/harness@1.0.199
+
+## 1.0.198
+
+### Patch Changes
+
+- Updated dependencies [0f4f233]
+  - @ai-sdk/harness@1.0.198
+
+## 1.0.197
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.197
+
+## 1.0.196
+
+### Patch Changes
+
+- Updated dependencies [974e80e]
+  - @ai-sdk/harness@1.0.196
+
+## 1.0.195
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.195
+
+## 1.0.194
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.194
+
+## 1.0.193
+
+### Patch Changes
+
+- Updated dependencies [7fffff9]
+- Updated dependencies [3334b4d]
+- Updated dependencies [d84bf24]
+  - @ai-sdk/harness@1.0.193
+
+## 1.0.192
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.192
+
+## 1.0.191
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.191
+
 ## 1.0.190
 
 ### Patch Changes

@@ -163,11 +163,9 @@ it('infers managed event operations and rejects mixing direct and managed APIs',
   const mixed = { transport, experimental_events: { adapter, store } };
   // @ts-expect-error Reject mixed configuration even through a variable.
   createMCPClient(mixed);
+  const validating = { adapter, validateArguments: () => {} };
   // @ts-expect-error Managed adapters own argument validation.
-  createMCPClient({
-    transport,
-    experimental_events: { adapter, validateArguments: () => {} },
-  });
+  createMCPClient({ transport, experimental_events: validating });
   // @ts-expect-error The unreleased configuration must use the experimental prefix.
   createMCPClient({ transport, events: { store } });
   const direct = await createMCPClient({

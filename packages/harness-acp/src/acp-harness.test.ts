@@ -383,7 +383,6 @@ function fakeSandbox({
     ports: [4319],
     restricted: () => restricted,
     getPortEndpoint: async () => bridgePortEndpoint,
-    getPortUrl: async () => 'ws://127.0.0.1:4319',
     stop,
     ...(addRequestTransformations == null ? {} : { addRequestTransformations }),
     ...restricted,

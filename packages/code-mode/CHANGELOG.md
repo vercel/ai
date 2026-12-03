@@ -1,5 +1,69 @@
 # @ai-sdk/code-mode
 
+## 1.0.145
+
+### Patch Changes
+
+- ai@7.0.188
+
+## 1.0.144
+
+### Patch Changes
+
+- Updated dependencies [db4d3bd]
+- Updated dependencies [8246e9a]
+- Updated dependencies [f958ef0]
+- Updated dependencies [317a048]
+- Updated dependencies [a13a1da]
+  - ai@7.0.187
+
+## 1.0.143
+
+### Patch Changes
+
+- ai@7.0.186
+
+## 1.0.142
+
+### Patch Changes
+
+- ai@7.0.185
+
+## 1.0.141
+
+### Patch Changes
+
+- ai@7.0.184
+
+## 1.0.140
+
+### Patch Changes
+
+- ai@7.0.183
+
+## 1.0.139
+
+### Patch Changes
+
+- Updated dependencies [ac22e59]
+  - ai@7.0.182
+
+## 1.0.138
+
+### Patch Changes
+
+- Updated dependencies [d834c5b]
+- Updated dependencies [7760e33]
+- Updated dependencies [28d17e6]
+- Updated dependencies [797dc02]
+  - ai@7.0.181
+
+## 1.0.137
+
+### Patch Changes
+
+- ai@7.0.180
+
 ## 1.0.136
 
 ### Patch Changes

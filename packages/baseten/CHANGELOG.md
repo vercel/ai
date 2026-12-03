@@ -1,5 +1,50 @@
 # @ai-sdk/baseten
 
+## 2.1.79
+
+### Patch Changes
+
+- cbf0983: refactor(baseten): declare model capabilities per model ID
+
+## 2.1.78
+
+### Patch Changes
+
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+  - @ai-sdk/openai-compatible@3.0.98
+
+## 2.1.77
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - @ai-sdk/openai-compatible@3.0.97
+
+## 2.1.76
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+  - @ai-sdk/openai-compatible@3.0.96
+
+## 2.1.75
+
+### Patch Changes
+
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+  - @ai-sdk/openai-compatible@3.0.95
+
+## 2.1.74
+
+### Patch Changes
+
+- 3b7c1c3: feat(baseten): add experimental decision models with image input
+
 ## 2.1.73
 
 ### Patch Changes
