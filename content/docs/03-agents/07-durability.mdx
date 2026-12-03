@@ -85,10 +85,10 @@ by default. The extension supplies separate checkpointing, retry policies,
 persistent decision stores, and stream adapters. Wrapping an agent returns a new
 durable agent; it does not make calls on the original instance durable.
 
-The Azure extension is available as `ai-sdk-azure-durable-task@preview`. When
-wrapping an existing agent, `attachDurability` inherits supported settings from a
-public `ToolLoopAgent.settings` getter, when present. Older AI SDK releases
-require passing the original settings explicitly. The
+The Azure extension is available on npm as `ai-sdk-azure-durable-task` and is in
+public preview. When wrapping an existing agent, `attachDurability` inherits
+supported settings from a public `ToolLoopAgent.settings` getter, when present.
+Older AI SDK releases require passing the original settings explicitly. The
 [Azure Durable Task guide](/cookbook/guides/durable-agent-dts#wrap-an-existing-toolloopagent-instead)
 shows both cases.
 

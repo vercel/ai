@@ -16,10 +16,8 @@ with [WorkflowAgent](/docs/agents/workflow-agent). For a complete application,
 follow the [Next.js cookbook](/cookbook/guides/durable-agent-dts).
 
 <Note>
-  This extension is in public preview. Install the `preview` dist-tag
-  explicitly; the untagged `latest` release is not the preview. Durable
-  activities execute at least once, not exactly once. Make external mutations
-  idempotent.
+  This extension is in public preview. Durable activities execute at least once,
+  not exactly once. Make external mutations idempotent.
 </Note>
 
 ## Installation
@@ -28,7 +26,7 @@ Use Node.js 22.15 or later. The extension supports AI SDK 6 and 7
 (`ai >=6.0.303 <8.0.0`).
 
 ```bash
-npm install ai-sdk-azure-durable-task@preview ai @microsoft/durabletask-js @microsoft/durabletask-js-azuremanaged
+npm install ai-sdk-azure-durable-task ai @microsoft/durabletask-js @microsoft/durabletask-js-azuremanaged
 ```
 
 Install your chosen model provider separately. Examples using Zod also require

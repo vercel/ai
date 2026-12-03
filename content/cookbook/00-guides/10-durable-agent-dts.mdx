@@ -31,15 +31,13 @@ on compatible majors.
 
 ```bash
 npm install ai@6 @ai-sdk/react@3 @ai-sdk/openai@3 zod pg@8 redis@5 server-only \
-  ai-sdk-azure-durable-task@preview \
+  ai-sdk-azure-durable-task \
   @microsoft/durabletask-js @microsoft/durabletask-js-azuremanaged
 npm install --save-dev tsx typescript @types/node @types/pg
 ```
 
-The extension is published under the `preview` dist-tag, currently version
-`1.0.0`. Use `@preview` explicitly: the untagged package resolves to `latest`,
-currently `0.0.0`, not the preview release. A `1.0.0` version number does not make
-this a General Availability release.
+The extension is in public preview, currently version `1.0.1`. A `1.x` version
+number does not make this a General Availability release.
 
 ## 1. Start the local services
 
