@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/harness-codex",
-  "version": "1.0.201",
+  "version": "1.0.202",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -47,7 +47,7 @@
     "zod": "^3.25.76 || ^4.1.8"
   },
   "devDependencies": {
-    "@openai/codex": "0.167.0",
+    "@openai/codex": "0.172.0",
     "@types/node": "22.19.19",
     "@types/ws": "^8.5.13",
     "@typescript/native": "npm:typescript@7.0.2",

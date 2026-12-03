@@ -272,10 +272,13 @@ The following provider options are available:
   while GPT-6 Astra does not.
 
 - **reasoningMode** _'standard' | 'pro'_
-  Controls how much model work GPT-5.6 performs before returning a final answer. `'standard'` is the default. Use `'pro'` for difficult tasks where quality matters more than latency and token usage.
+  Controls how much model work is performed before returning a final answer. Use `'pro'` for difficult tasks where quality matters more than latency and token usage.
+  GPT-5, GPT-5 mini/nano, GPT-5.1, GPT-5.2, GPT-5.4, GPT-5.4 mini/nano, and GPT-5.5 accept only `'standard'`.
+  GPT-5.2 Pro and GPT-5.4 Pro accept only `'pro'`. GPT-5.6 and GPT-6 models accept both values.
 
 - **reasoningContext** _'auto' | 'current_turn' | 'all_turns'_
   Controls which available reasoning items GPT-5.6 can reuse. `'auto'` uses the model default, `'current_turn'` excludes reasoning from earlier turns, and `'all_turns'` makes compatible earlier reasoning available. The effective context is returned as `providerMetadata.openai.reasoningContext`.
+  GPT-5, GPT-5 mini/nano, GPT-5.1, GPT-5.2, and GPT-5.2 Pro accept only `'auto'` and `'current_turn'`.
 
 - **reasoningSummary** _'auto' | 'detailed' | null_
   Controls whether the model returns its reasoning process. Set to `'auto'` for a condensed summary, `'detailed'` for more comprehensive reasoning, or `null` to omit reasoning summaries. Defaults to `'detailed'` when `reasoningEffort` is set to a value other than `'none'`, and to no reasoning summaries otherwise. When enabled, reasoning summaries appear in the stream as events with type `'reasoning'` and in non-streaming responses within the `reasoning` field.
@@ -299,13 +302,15 @@ The following provider options are available:
   Set to 'priority' for faster processing with Enterprise access (available for gpt-4, gpt-5, gpt-5-mini, o3, o4-mini; gpt-5-nano is not supported).
   'fast' is OpenAI's newer name for the 'priority' tier; the two are interchangeable, and responses from
   gpt-5.6 and earlier report `serviceTier: 'priority'` for either.
-  Set to 'ultrafast' for access-controlled Ultrafast processing (available only for gpt-5.6-sol).
+  Set to 'ultrafast' for access-controlled Ultrafast processing on `gpt-6-astra`,
+  `gpt-6.1-sol`, `gpt-6.2-astra`, and `gpt-6.2-sol`. `gpt-5.6-sol` does not accept this tier.
 
   Defaults to 'auto'.
 
 - **textVerbosity** _'low' | 'medium' | 'high'_
   Controls the verbosity of the model's response. Lower values result in more concise responses,
   while higher values result in more verbose responses. Defaults to `'medium'`.
+  GPT-4.1, GPT-4.1 mini/nano, GPT-4o, and GPT-4o mini accept only `'medium'`.
 
 - **textFormat** _object_
   Overrides the request-level `text.format` while keeping `Output` parsing and
@@ -335,7 +340,7 @@ The following provider options are available:
   a comparison; it does not load the earlier conversation or change caching.
 
 - **promptCacheRetention** _'in_memory' | '24h'_
-  The legacy retention policy for models before GPT-5.6. Set to `'24h'` to enable extended prompt caching on supported models. For GPT-5.6 and later models, use `promptCacheOptions.ttl` instead.
+  The legacy prompt cache retention policy. GPT-5.5 and GPT-5.6 models accept only `'24h'`; `'in_memory'` is not supported on those models. GPT-5.6 also supports `promptCacheOptions.ttl`. For GPT-6 models, use `promptCacheOptions.ttl` instead.
 
 - **safetyIdentifier** _string_
   A stable identifier used to help detect users of your application that may be violating OpenAI's usage policies. The IDs should be a string that uniquely identifies each user.
@@ -2825,7 +2830,8 @@ The following optional provider options are available for OpenAI chat models:
   Set to 'priority' for faster processing with Enterprise access (available for gpt-4, gpt-5, gpt-5-mini, o3, o4-mini; gpt-5-nano is not supported).
   'fast' is OpenAI's newer name for the 'priority' tier; the two are interchangeable, and responses from
   gpt-5.6 and earlier report `serviceTier: 'priority'` for either.
-  Set to 'ultrafast' for access-controlled Ultrafast processing (available only for gpt-5.6-sol).
+  Set to 'ultrafast' for access-controlled Ultrafast processing on `gpt-6-astra`,
+  `gpt-6.1-sol`, `gpt-6.2-astra`, and `gpt-6.2-sol`. `gpt-5.6-sol` does not accept this tier.
 
   Defaults to 'auto'.
 
@@ -2837,6 +2843,7 @@ The following optional provider options are available for OpenAI chat models:
 - **textVerbosity** _'low' | 'medium' | 'high'_
 
   Controls the verbosity of the model's responses. Lower values will result in more concise responses, while higher values will result in more verbose responses.
+  GPT-4.1, GPT-4.1 mini/nano, GPT-4o, and GPT-4o mini accept only `'medium'`.
 
 - **promptCacheKey** _string_
 
@@ -2848,7 +2855,7 @@ The following optional provider options are available for OpenAI chat models:
 
 - **promptCacheRetention** _'in_memory' | '24h'_
 
-  The legacy retention policy for models before GPT-5.6. Set to `'24h'` to enable extended prompt caching on supported models. For GPT-5.6 and later models, use `promptCacheOptions.ttl` instead.
+  The legacy prompt cache retention policy. GPT-5.5 and GPT-5.6 models accept only `'24h'`; `'in_memory'` is not supported on those models. GPT-5.6 also supports `promptCacheOptions.ttl`. For GPT-6 models, use `promptCacheOptions.ttl` instead.
 
 - **safetyIdentifier** _string_
 
@@ -3312,6 +3319,8 @@ const { text, usage } = await generateText({
 console.log('Cached tokens:', usage.inputTokenDetails.cacheReadTokens);
 ```
 
+If the number of cached tokens drops after you load the conversation history from a database, see [Prompt Cache Misses With Stored Messages](/docs/troubleshooting/prompt-cache-misses-with-stored-messages).
+
 To improve cache hit rates, you can manually control caching using the `promptCacheKey` option:
 
 ```ts highlight="7-11"
@@ -3499,6 +3508,17 @@ The following optional provider options are available for OpenAI completion mode
 
 ### Model Capabilities
 
+Use `openaiModelCapabilities(modelId)` to look up a model's capabilities and
+provider options by endpoint. Model IDs have autocomplete, and the lookup requires
+no API call. It returns `undefined` for unknown model IDs.
+
+```ts
+import { openaiModelCapabilities } from '@ai-sdk/openai';
+
+const model = openaiModelCapabilities('gpt-5.6');
+console.log(model?.endpoints.responses);
+```
+
 {/* model-capabilities:openai-language:start */}
 
 | Model                 | Image Input | Audio Input | Object Generation | Tool Usage |
@@ -3596,6 +3616,20 @@ reason.
 | `gpt-4o-mini`         | <Cross /> | Not declared                                    | <Check />                                        | <Check />                                        |
 
 {/* model-capabilities:openai-language-request:end */}
+
+GPT-5 Pro, GPT-5.2 Pro, and GPT-5.4 Pro use the Responses API. GPT-5 Pro
+and GPT-5.4 Pro do not support flex processing. GPT-5.2 Pro flex processing
+can be limited by available capacity.
+
+For GPT-5.1, GPT-5.2, GPT-5.4 (including mini/nano), GPT-5.5, and GPT-5.6
+models, logprobs require reasoning effort `'none'`. GPT-5, GPT-5 mini/nano,
+GPT-5 Pro, GPT-5.2 Pro, and GPT-5.4 Pro do not support logprobs. Unsupported
+logprobs settings are removed with a warning.
+
+The catalog retains discontinued model IDs for compatibility. These include
+GPT-4.1 nano, GPT-5 chat-latest, GPT-5 Codex, GPT-5.1 chat-latest/Codex/Codex mini,
+GPT-5.2 and GPT-5.3 chat-latest, GPT-image-1, GPT-image-1 mini, GPT-image-1.5,
+and DALL-E 2/3; their historical capability entries do not indicate API availability.
 
 ## Realtime Models
 
@@ -3926,7 +3960,7 @@ const { images } = await generateImage({
 | `gpt-image-2.6-sunburst` | Standard presets and custom dimensions |
 | `gpt-image-2.5-flare`    | Standard presets and custom dimensions |
 | `gpt-image-2.5-sunburst` | Standard presets and custom dimensions |
-| `gpt-image-2`            | 1024x1024, 1536x1024, 1024x1536        |
+| `gpt-image-2`            | Standard presets and custom dimensions |
 | `gpt-image-1.5`          | 1024x1024, 1536x1024, 1024x1536        |
 | `gpt-image-1-mini`       | 1024x1024, 1536x1024, 1024x1536        |
 | `gpt-image-1`            | 1024x1024, 1536x1024, 1024x1536        |
@@ -4161,7 +4195,7 @@ The following provider options are available:
 | `gpt-4o-mini-transcribe`    | <Check />     | <Check /> | <Cross /> | <Cross /> | <Cross /> |
 | `gpt-4o-transcribe`         | <Check />     | <Check /> | <Cross /> | <Cross /> | <Cross /> |
 | `gpt-4o-transcribe-diarize` | <Check />     | <Cross /> | <Check /> | <Check /> | <Cross /> |
-| `gpt-transcribe`            | <Check />     | <Check /> | <Cross /> | <Cross /> | <Check /> |
+| `gpt-transcribe`            | <Check />     | <Check /> | <Check /> | <Cross /> | <Check /> |
 | `gpt-live-transcribe`       | <Cross />     | <Check /> | <Cross /> | <Cross /> | <Cross /> |
 | `gpt-realtime-whisper`      | <Cross />     | <Check /> | <Cross /> | <Cross /> | <Cross /> |
 

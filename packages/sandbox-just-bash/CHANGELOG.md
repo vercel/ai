@@ -1,5 +1,14 @@
 # @ai-sdk/sandbox-just-bash
 
+## 1.0.200
+
+### Patch Changes
+
+- d085810: chore(harness): remove deprecated harness sandbox API surfaces
+- Updated dependencies [d085810]
+- Updated dependencies [6adfd2d]
+  - @ai-sdk/harness@1.0.200
+
 ## 1.0.199
 
 ### Patch Changes

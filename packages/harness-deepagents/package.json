@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/harness-deepagents",
-  "version": "1.0.199",
+  "version": "1.0.200",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -46,9 +46,9 @@
     "zod": "^3.25.76 || ^4.1.8"
   },
   "devDependencies": {
-    "@langchain/anthropic": "^1.6.0",
-    "@langchain/core": "^1.3.5",
-    "@langchain/langgraph": "^1.7.1",
+    "@langchain/anthropic": "^1.6.6",
+    "@langchain/core": "^1.5.1",
+    "@langchain/langgraph": "^1.7.5",
     "@langchain/mcp-adapters": "1.1.3",
     "@types/node": "22.19.19",
     "@types/ws": "^8.5.13",
@@ -56,9 +56,9 @@
     "@vercel/ai-tsconfig": "workspace:*",
     "@vercel/ai-tsdown-config": "workspace:*",
     "@vscode/ripgrep": "1.18.0",
-    "deepagents": "1.16.2",
-    "langchain": "^1.6.2",
-    "langsmith": "^0.9.0",
+    "deepagents": "1.17.1",
+    "langchain": "^1.6.8",
+    "langsmith": "^0.14.0",
     "tsdown": "^0.23.0",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "zod": "4.6.7"

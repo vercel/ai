@@ -218,7 +218,7 @@ async function streamModelCallToOutput(
   // streamModelCall derives the model responseFormat from its output spec.
   // WorkflowAgent parses output outside the model-call helper, so this minimal
   // output spec only carries the responseFormat across the step boundary.
-  const outputSpec =
+  const outputSpec: Parameters<typeof streamModelCall>[0]['output'] =
     options?.responseFormat == null
       ? undefined
       : {
@@ -229,12 +229,8 @@ async function streamModelCallToOutput(
               'WorkflowAgent does not use streamModelCall output parsing.',
             );
           },
-          async parsePartialOutput() {
-            return undefined;
-          },
-          createElementStreamTransform() {
-            return undefined;
-          },
+          async parsePartialOutput() {},
+          createElementStreamTransform() {},
         };
 
   // streamModelCall handles prompt standardization, tool preparation,
@@ -286,7 +282,7 @@ async function streamModelCallToOutput(
       // An abort reason is an ordinary error, so the aborted signal decides
       // whether the failure is an abort.
       if (abortSignal?.aborted) {
-        return undefined;
+        return;
       }
 
       throw error;

@@ -4,6 +4,7 @@ import { createAgentSession } from '@/lib/create-agent-session';
 import {
   clearChatHarness,
   readChatHarness,
+  readConfigurationPreference,
   readHarnessPreference,
   writeChatHarness,
   type AgentConfigurationName,
@@ -46,8 +47,8 @@ export function useChatId(): ChatIdContextValue {
 /**
  * Provides the chat ID of the current browser tab and the harness its
  * session runs on, both kept in session storage. The chat ID doubles as the
- * agent's session ID. A chat without a stored harness uses the harness
- * preference from local storage.
+ * agent's session ID. A chat without a stored harness or session uses the
+ * harness and configuration preferences from local storage.
  */
 export default function ChatIdProvider({
   storageKey,
@@ -76,8 +77,10 @@ export default function ChatIdProvider({
       harness = readHarnessPreference();
       writeChatHarness({ chatId, harness });
     }
+    const storedSession = readStoredAgentSession({ chatId });
     const configuration =
-      readStoredAgentSession({ chatId })?.configuration ?? 'basic';
+      storedSession?.configuration ??
+      (storedSession != null ? 'basic' : readConfigurationPreference());
     setChat({ chatId, harness, configuration });
   }, [storageKey]);
 

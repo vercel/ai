@@ -1587,6 +1587,8 @@ Shorter prompts cannot be cached, even if marked with `cacheControl`. Any reques
 
 For more on prompt caching with Anthropic, see [Anthropic's Cache Control documentation](https://docs.anthropic.com/en/docs/build-with-claude/prompt-caching).
 
+If the number of cached tokens drops after you load the conversation history from a database, see [Prompt Cache Misses With Stored Messages](/docs/troubleshooting/prompt-cache-misses-with-stored-messages).
+
 <Note type="warning">
   Because the `UIMessage` type (used by AI SDK UI hooks like `useChat`) does not
   support the `providerOptions` property, you can use `convertToModelMessages`
@@ -2835,6 +2837,17 @@ The PDF file should be passed using the `data` field,
 and the `mediaType` should be set to `'application/pdf'`.
 
 ### Model Capabilities
+
+Use `anthropicModelCapabilities(modelId)` to look up a model's capabilities and
+provider options for the Messages API. Model IDs have autocomplete, and the lookup
+requires no API call. It returns `undefined` for unknown model IDs.
+
+```ts
+import { anthropicModelCapabilities } from '@ai-sdk/anthropic';
+
+const model = anthropicModelCapabilities('claude-sonnet-5-5');
+console.log(model?.endpoints.messages);
+```
 
 <Note>
   `claude-opus-4-0`, `claude-opus-4-1`, and `claude-sonnet-4-0` are hidden from
