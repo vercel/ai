@@ -681,7 +681,7 @@ class DefaultStreamObjectResult<
       let object: RESULT | undefined;
       let error: unknown | undefined;
       let terminalError: { error: unknown } | undefined;
-      let msToFirstChunk: number | undefined = undefined;
+      let msToFirstChunk: number | undefined;
 
       let arrayStreamParser = outputStrategy.createArrayStreamParser?.();
       let accumulatedText = '';
@@ -696,8 +696,8 @@ class DefaultStreamObjectResult<
         modelId: model.modelId,
       };
 
-      let latestObjectJson: JSONValue | undefined = undefined;
-      let latestObject: PARTIAL | undefined = undefined;
+      let latestObjectJson: JSONValue | undefined;
+      let latestObject: PARTIAL | undefined;
       let isFirstChunk = true;
       let isFirstDelta = true;
 

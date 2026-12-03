@@ -6,7 +6,9 @@ import {
   AGENT_CONFIGURATIONS,
   isAgentConfigurationName,
   isHarnessName,
+  readConfigurationPreference,
   readHarnessPreference,
+  writeConfigurationPreference,
   writeHarnessPreference,
   type HarnessName,
   type AgentConfigurationName,
@@ -14,14 +16,16 @@ import {
 import { useEffect, useState, type FormEvent } from 'react';
 
 /**
- * Dialog that starts a new session on the selected harness. The selection
- * is saved as the default for later sessions as soon as it changes.
+ * Dialog that starts a new session on the selected harness and configuration.
+ * Both selections are saved as defaults for later sessions as soon as they
+ * change.
  */
 export default function NewSessionDialog({ onClose }: { onClose: () => void }) {
   const { startNewSession } = useChatId();
   const [harness, setHarness] = useState<HarnessName>(readHarnessPreference);
-  const [configuration, setConfiguration] =
-    useState<AgentConfigurationName>('basic');
+  const [configuration, setConfiguration] = useState<AgentConfigurationName>(
+    readConfigurationPreference,
+  );
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | undefined>();
 
@@ -104,7 +108,9 @@ export default function NewSessionDialog({ onClose }: { onClose: () => void }) {
           disabled={starting}
           onChange={event => {
             const value = event.target.value;
-            if (isAgentConfigurationName(value)) setConfiguration(value);
+            if (!isAgentConfigurationName(value)) return;
+            setConfiguration(value);
+            writeConfigurationPreference({ configuration: value });
           }}
         >
           {Object.values(AGENT_CONFIGURATIONS).map(({ name, label }) => (

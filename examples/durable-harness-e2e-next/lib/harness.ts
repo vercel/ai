@@ -2,10 +2,11 @@
  * Harnesses a chat can run on, in the order the app offers them.
  */
 export const HARNESSES = [
-  { name: 'pi', label: 'Pi' },
-  { name: 'fx', label: 'fx' },
-  { name: 'claude-code', label: 'Claude Code' },
   { name: 'ai-sdk', label: 'AI SDK' },
+  { name: 'claude-code', label: 'Claude Code' },
+  { name: 'fx', label: 'fx' },
+  { name: 'opencode', label: 'OpenCode' },
+  { name: 'pi', label: 'Pi' },
 ] as const;
 
 /**
@@ -43,9 +44,14 @@ export function isAgentConfigurationName(
   );
 }
 
-const DEFAULT_HARNESS: HarnessName = 'pi';
+const DEFAULT_HARNESS: HarnessName = 'fx';
 
-const PREFERENCE_STORAGE_KEY = 'durable-harness-preferred-harness';
+const DEFAULT_CONFIGURATION: AgentConfigurationName = 'basic';
+
+const HARNESS_PREFERENCE_STORAGE_KEY = 'durable-harness-preferred-harness';
+
+const CONFIGURATION_PREFERENCE_STORAGE_KEY =
+  'durable-harness-preferred-configuration';
 
 function chatHarnessStorageKeyFor({ chatId }: { chatId: string }): string {
   return `durable-harness-chat-harness:${chatId}`;
@@ -70,7 +76,7 @@ export function getHarnessLabel({ harness }: { harness: HarnessName }): string {
  * that the choice persists across browser sessions.
  */
 export function readHarnessPreference(): HarnessName {
-  const value = window.localStorage.getItem(PREFERENCE_STORAGE_KEY);
+  const value = window.localStorage.getItem(HARNESS_PREFERENCE_STORAGE_KEY);
   return isHarnessName(value) ? value : DEFAULT_HARNESS;
 }
 
@@ -82,7 +88,33 @@ export function writeHarnessPreference({
 }: {
   harness: HarnessName;
 }): void {
-  window.localStorage.setItem(PREFERENCE_STORAGE_KEY, harness);
+  window.localStorage.setItem(HARNESS_PREFERENCE_STORAGE_KEY, harness);
+}
+
+/**
+ * Reads the agent configuration that new sessions use by default from local
+ * storage, so that the choice persists across browser sessions.
+ */
+export function readConfigurationPreference(): AgentConfigurationName {
+  const value = window.localStorage.getItem(
+    CONFIGURATION_PREFERENCE_STORAGE_KEY,
+  );
+  return isAgentConfigurationName(value) ? value : DEFAULT_CONFIGURATION;
+}
+
+/**
+ * Writes the agent configuration that new sessions use by default to local
+ * storage.
+ */
+export function writeConfigurationPreference({
+  configuration,
+}: {
+  configuration: AgentConfigurationName;
+}): void {
+  window.localStorage.setItem(
+    CONFIGURATION_PREFERENCE_STORAGE_KEY,
+    configuration,
+  );
 }
 
 /**

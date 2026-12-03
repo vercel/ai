@@ -1154,7 +1154,6 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
                     type: 'other',
                     message: `Unknown context management strategy: ${strategy}`,
                   });
-                  return undefined;
               }
             })
             .filter(edit => edit !== undefined),

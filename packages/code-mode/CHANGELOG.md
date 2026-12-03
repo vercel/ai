@@ -1,5 +1,11 @@
 # @ai-sdk/code-mode
 
+## 1.0.145
+
+### Patch Changes
+
+- ai@7.0.188
+
 ## 1.0.144
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # @ai-sdk/baseten
 
+## 2.1.79
+
+### Patch Changes
+
+- cbf0983: refactor(baseten): declare model capabilities per model ID
+
 ## 2.1.78
 
 ### Patch Changes

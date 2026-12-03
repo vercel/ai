@@ -1,5 +1,11 @@
 # @ai-sdk/deepinfra
 
+## 3.0.100
+
+### Patch Changes
+
+- 51d114b: refactor(deepinfra): declare model capabilities per model ID
+
 ## 3.0.99
 
 ### Patch Changes

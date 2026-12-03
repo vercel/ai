@@ -3,7 +3,7 @@ import type {
   OpenAICompatibleLanguageModelCompletionOptions,
 } from '@ai-sdk/openai-compatible';
 import type {
-  ModelCapabilities,
+  ModelCapability,
   ModelEntry,
   ProviderOptionDefinition,
   ProviderOptionDefinitions,
@@ -50,30 +50,85 @@ export const gmicloudProviderOptions = {
   >,
 } as const satisfies ProviderOptionDefinitions;
 
-const languageModelIds = [
-  'deepseek-ai/DeepSeek-V4-Flash-0731',
-  'Qwen/Qwen3.8-Max',
-  'moonshotai/kimi-k3',
-  'zai-org/GLM-5.2-FP8',
-  'MiniMaxAI/MiniMax-M3',
-] as const;
-const documentedLanguageCapabilities: Record<
-  string,
-  NonNullable<ModelCapabilities['language']>
-> = {};
-const unknownLanguageCapabilities: NonNullable<ModelCapabilities['language']> =
-  {
-    inputs: { image: 'unknown', audio: 'unknown' },
+type FunctionTools = 'unknown' | false | readonly 'streaming'[];
+
+/**
+ * One row of the language model matrix. Every capability that differs between
+ * models is one flat cell, and every listed model fills in every cell. Nothing
+ * is derived from the model ID.
+ *
+ * Facts that depend on each other share one cell, so a row cannot contradict
+ * itself: a cell is a single value, one of a fixed set of values, or the list
+ * of what the model supports.
+ */
+export type GmicloudLanguageModelRow = {
+  image: ModelCapability;
+  objectGeneration: ModelCapability;
+  /**
+   * `false`: the model does not call function tools. Otherwise it does, and
+   * the list holds what it supports on top of that: `streaming` means it
+   * also calls tools in a streamed response. `'unknown'`: not documented.
+   */
+  functionTools: FunctionTools;
+};
+
+/**
+ * Language model matrix: model IDs by capability. To add a model, add a row
+ * and fill in every column.
+ */
+const languageModelDefinitions = {
+  'deepseek-ai/DeepSeek-V4-Flash-0731': {
+    image: 'unknown',
     objectGeneration: 'unknown',
-    tools: { usage: 'unknown', streaming: 'unknown' },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  };
-export function getGmicloudLanguageModelEntry(modelId: string) {
-  return {
+    functionTools: 'unknown',
+  },
+  'Qwen/Qwen3.8-Max': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'moonshotai/kimi-k3': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'zai-org/GLM-5.2-FP8': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'MiniMaxAI/MiniMax-M3': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+} satisfies Record<string, GmicloudLanguageModelRow>;
+
+/** Maps a matrix row to its entry. Nothing here inspects the model ID. */
+function createLanguageModelEntry(row: GmicloudLanguageModelRow) {
+  const entry = {
     capabilities: {
-      language:
-        documentedLanguageCapabilities[modelId] ?? unknownLanguageCapabilities,
+      language: {
+        inputs: { image: row.image, audio: 'unknown' },
+        objectGeneration: row.objectGeneration,
+        tools: {
+          usage:
+            row.functionTools === 'unknown'
+              ? 'unknown'
+              : row.functionTools !== false,
+          streaming:
+            row.functionTools === 'unknown'
+              ? 'unknown'
+              : row.functionTools !== false &&
+                row.functionTools.includes('streaming'),
+        },
+        reasoning: { support: 'unknown' },
+        sampling: {
+          temperature: 'unknown',
+          topP: 'unknown',
+          logprobs: 'unknown',
+        },
+      },
     },
     providerOptions: {
       language: Object.fromEntries(
@@ -83,13 +138,34 @@ export function getGmicloudLanguageModelEntry(modelId: string) {
         ]),
       ),
     },
-  } satisfies ModelEntry;
+  } as const;
+  return entry satisfies ModelEntry;
 }
-export const gmicloudModelCatalog = Object.fromEntries(
-  languageModelIds.map(id => [id, getGmicloudLanguageModelEntry(id)]),
+
+const listedLanguageModelEntries = Object.fromEntries(
+  Object.entries<GmicloudLanguageModelRow>(languageModelDefinitions).map(
+    ([modelId, row]) => [modelId, createLanguageModelEntry(row)],
+  ),
 );
+
+/** Row for every language model ID that is not listed in the matrix. */
+const unlistedLanguageModelRow: GmicloudLanguageModelRow = {
+  image: 'unknown',
+  objectGeneration: 'unknown',
+  functionTools: 'unknown',
+};
+
+export function getGmicloudLanguageModelEntry(modelId: string) {
+  return Object.prototype.hasOwnProperty.call(
+    listedLanguageModelEntries,
+    modelId,
+  )
+    ? listedLanguageModelEntries[modelId]
+    : createLanguageModelEntry(unlistedLanguageModelRow);
+}
+export const gmicloudModelCatalog = listedLanguageModelEntries;
 
 /** Known model IDs, derived from the declarations used to build the catalog. */
 export type GmicloudModelIds = {
-  language: (typeof languageModelIds)[number];
+  language: keyof typeof languageModelDefinitions;
 };

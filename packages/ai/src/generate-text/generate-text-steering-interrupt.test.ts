@@ -383,7 +383,6 @@ describe('generateText experimental_steering interrupt', () => {
         outcome ??= steering.steer('Use Paris, Texas instead.', {
           interrupt: true,
         });
-        return undefined;
       },
     });
 

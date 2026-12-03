@@ -14,6 +14,7 @@
     "@ai-sdk/harness-ai-sdk": "workspace:*",
     "@ai-sdk/harness-claude-code-v2": "workspace:*",
     "@ai-sdk/harness-fx-v2": "workspace:*",
+    "@ai-sdk/harness-opencode-v2": "workspace:*",
     "@ai-sdk/harness-pi-v2": "workspace:*",
     "@ai-sdk/provider-utils": "workspace:*",
     "@ai-sdk/react": "workspace:*",

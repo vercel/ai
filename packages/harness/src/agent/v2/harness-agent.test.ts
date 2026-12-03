@@ -791,7 +791,7 @@ describe('HarnessAgent', () => {
           harness,
           getSandboxSession,
           onSandboxSession: async () => {},
-        }),
+        } as never),
     ).toThrow('setting `onSandboxSession` is not supported');
   });
 
@@ -2151,7 +2151,7 @@ describe('HarnessAgent turns', () => {
       // oxlint-disable-next-line ai-sdk/require-object-parameter -- Proxy handler signature.
       get(target, key, receiver) {
         if (key === Symbol.for('@ai-sdk/harness//in-memory-world')) {
-          return undefined;
+          return;
         }
         if (key === 'queue') return queueSpy;
         if (key === 'registerHandler') return vi.fn();
@@ -2813,7 +2813,7 @@ describe('HarnessAgent durability', () => {
       // oxlint-disable-next-line ai-sdk/require-object-parameter -- Proxy handler signature.
       get(target, key, receiver) {
         if (key === Symbol.for('@ai-sdk/harness//in-memory-world')) {
-          return undefined;
+          return;
         }
         if (Object.hasOwn(overrides, key)) return overrides[key];
         return Reflect.get(target, key, receiver);

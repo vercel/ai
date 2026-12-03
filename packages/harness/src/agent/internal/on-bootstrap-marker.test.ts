@@ -32,7 +32,6 @@ describe('onBootstrap marker', () => {
         workDir,
         bootstrapHash: 'v1',
         onBootstrap: hook,
-        skipOnBootstrapIfMarked: true,
       });
     }
     expect(hook).toHaveBeenCalledOnce();
@@ -66,7 +65,6 @@ describe('onBootstrap marker', () => {
         onBootstrap: async () => {
           throw new Error('failed');
         },
-        skipOnBootstrapIfMarked: true,
       }),
     ).rejects.toThrow('failed');
     expect(writeTextFile).not.toHaveBeenCalled();

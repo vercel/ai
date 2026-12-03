@@ -96,6 +96,11 @@ done
  * supporting reference file whose canonical target resolves outside `workDir`
  * is skipped.
  *
+ * No skill with the same `name` is returned in more than one list within the
+ * returned record. When multiple directories in `directoryPaths` contain a
+ * valid skill with the same `name`, the directory passed earlier in
+ * `directoryPaths` wins.
+ *
  * Supporting reference files inside each skill directory are only read when
  * `includeReferenceFiles` is `true` (default `false`).
  */
@@ -183,18 +188,29 @@ export async function readWorkDirSkills(options: {
     }
   }
 
+  const directoryOrder = new Map<string, number>();
+  for (const directoryPath of normalizedDirectories) {
+    if (!directoryOrder.has(directoryPath)) {
+      directoryOrder.set(directoryPath, directoryOrder.size);
+    }
+  }
+
   const skillsByDirectory: Record<string, HarnessV2Skill[]> = {};
+  const seenSkillNames = new Set<string>();
   const sortedEntries = [...rawSkills.values()].sort(
-    (a, b) => a.dir.localeCompare(b.dir) || a.folder.localeCompare(b.folder),
+    (a, b) =>
+      (directoryOrder.get(a.dir) ?? 0) - (directoryOrder.get(b.dir) ?? 0) ||
+      a.folder.localeCompare(b.folder),
   );
   for (const entry of sortedEntries) {
     const parsed = parseSkillMarkdown({
       source: entry.source,
       folderName: entry.folder,
     });
-    if (parsed == null) {
+    if (parsed == null || seenSkillNames.has(parsed.name)) {
       continue;
     }
+    seenSkillNames.add(parsed.name);
     const sortedFiles = [...entry.files].sort((a, b) =>
       a.path.localeCompare(b.path),
     );

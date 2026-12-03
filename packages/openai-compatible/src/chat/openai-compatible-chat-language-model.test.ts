@@ -4874,7 +4874,7 @@ describe('metadata extraction', () => {
         !parsedBody ||
         !('test_field' in parsedBody)
       ) {
-        return undefined;
+        return;
       }
       return {
         'test-provider': {

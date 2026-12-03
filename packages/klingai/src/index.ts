@@ -10,3 +10,5 @@ export type {
   KlingAIVideoModelOptions as KlingAIVideoProviderOptions,
 } from './klingai-video-model-options';
 export { VERSION } from './version';
+
+export { klingaiModelCapabilities } from './klingai-model-capabilities';

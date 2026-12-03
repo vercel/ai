@@ -1,5 +1,11 @@
 # @ai-sdk/xai
 
+## 5.0.55
+
+### Patch Changes
+
+- cb13b44: feat(xai): add the `responseFormat` and `storageOptions` image provider options and expose image URLs and stored-file details in `providerMetadata.xai.images`
+
 ## 5.0.54
 
 ### Patch Changes

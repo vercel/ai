@@ -16,6 +16,12 @@ const nextConfig = {
     '@earendil-works/pi-ai',
     '@earendil-works/pi-agent-core',
     '@earendil-works/pi-coding-agent',
+    '@opencode/client',
+    '@opencode/core',
+    '@opencode/plugin',
+    '@opencode/schema',
+    '@opencode/server',
+    '@opencode/util',
     'libfx',
   ],
 } satisfies NextConfig;

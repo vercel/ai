@@ -97,6 +97,11 @@ The following settings are optional:
 - **headers** _Record&lt;string, string&gt;_: Additional request headers.
 - **fetch** _typeof fetch_: A custom fetch implementation.
 
+## Model Capabilities
+
+Use `liquidModelCapabilities(modelId)` from `@ai-sdk/liquid` to look up a model's
+declared capabilities and provider options, grouped by endpoint.
+
 ## Decision Models
 
 Use `liquid.decisionModel()` with

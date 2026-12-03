@@ -687,8 +687,6 @@ export function convertToGoogleMessages(
                       thoughtSignature,
                     };
                   }
-
-                  return undefined;
                 }
               }
             })

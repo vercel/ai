@@ -29,7 +29,8 @@ export type HarnessSelection = {
    */
   harnessId: string;
   /**
-   * Name of the harness's package, `packages/harness-<id>-v2`.
+   * Name of the harness's package, `packages/harness-<id>-v2` (or
+   * `packages/harness-ai-sdk` for `ai-sdk`).
    */
   packageName: string;
 };
@@ -37,7 +38,7 @@ export type HarnessSelection = {
 /**
  * Returns the harness given with `--harness <id>`, or `undefined` if the
  * flag was not passed. Throws if there is no `packages/harness-<id>-v2`
- * package for the given ID.
+ * package for the given ID (or `packages/harness-ai-sdk` for `ai-sdk`).
  */
 export function parseHarnessArg(): HarnessSelection | undefined {
   const args = process.argv.slice(2);
@@ -47,10 +48,12 @@ export function parseHarnessArg(): HarnessSelection | undefined {
   if (harnessId == null || harnessId.startsWith('--')) {
     throw new Error('`--harness` must be followed by a harness ID, e.g. `pi`.');
   }
-  const packageJsonPath = `${packagesDir}harness-${harnessId}-v2/package.json`;
+  const packageDirName =
+    harnessId === 'ai-sdk' ? 'harness-ai-sdk' : `harness-${harnessId}-v2`;
+  const packageJsonPath = `${packagesDir}${packageDirName}/package.json`;
   if (!existsSync(packageJsonPath)) {
     throw new Error(
-      `Unknown harness \`${harnessId}\`: there is no packages/harness-${harnessId}-v2 package.`,
+      `Unknown harness \`${harnessId}\`: there is no packages/${packageDirName} package.`,
     );
   }
   const { name } = JSON.parse(readFileSync(packageJsonPath, 'utf8')) as {
