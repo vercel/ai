@@ -1,5 +1,12 @@
 # @ai-sdk/azure
 
+## 4.0.136
+
+### Patch Changes
+
+- Updated dependencies [968673e]
+  - @ai-sdk/openai@4.0.128
+
 ## 4.0.135
 
 ### Patch Changes

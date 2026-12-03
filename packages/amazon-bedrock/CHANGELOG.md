@@ -1,5 +1,13 @@
 # @ai-sdk/amazon-bedrock
 
+## 5.0.153
+
+### Patch Changes
+
+- f82fe83: feat(amazon-bedrock): add Amazon Ergo 1.0 (`us.amazon.ergo-1.0`, `global.amazon.ergo-1.0`) on the Converse API. The `reasoning` setting is sent as `reasoning.effort`, and the `temperature`, `topP`, and `stopSequences` settings that the model rejects are removed with a warning.
+- Updated dependencies [968673e]
+  - @ai-sdk/openai@4.0.128
+
 ## 5.0.152
 
 ### Patch Changes

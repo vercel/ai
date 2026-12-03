@@ -1,5 +1,11 @@
 # @ai-sdk/huggingface
 
+## 2.0.100
+
+### Patch Changes
+
+- 882ba35: refactor(huggingface): declare model capabilities per model ID
+
 ## 2.0.99
 
 ### Patch Changes

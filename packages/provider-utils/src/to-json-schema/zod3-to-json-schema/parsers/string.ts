@@ -1,7 +1,7 @@
 import type { ZodStringDef } from 'zod/v3';
 import type { Refs } from '../refs';
 
-let emojiRegex: RegExp | undefined = undefined;
+let emojiRegex: RegExp | undefined;
 
 /**
  * Generated from the regular expressions found here as of 2024-05-22:

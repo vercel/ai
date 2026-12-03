@@ -81,9 +81,7 @@ export const text = (): Output<string, string, never> => ({
     return { partial: text };
   },
 
-  createElementStreamTransform() {
-    return undefined;
-  },
+  createElementStreamTransform() {},
 });
 
 // pass through explicit `any` types for backward compat
@@ -200,7 +198,7 @@ export function object<OBJECT>({
       switch (result.state) {
         case 'failed-parse':
         case 'undefined-input': {
-          return undefined;
+          return;
         }
 
         case 'repaired-parse':
@@ -213,9 +211,7 @@ export function object<OBJECT>({
       }
     },
 
-    createElementStreamTransform() {
-      return undefined;
-    },
+    createElementStreamTransform() {},
   };
 }
 
@@ -409,7 +405,7 @@ export function array<ELEMENT>({
       switch (result.state) {
         case 'failed-parse':
         case 'undefined-input': {
-          return undefined;
+          return;
         }
 
         case 'repaired-parse':
@@ -423,7 +419,7 @@ export function array<ELEMENT>({
             !('elements' in outerValue) ||
             !Array.isArray(outerValue.elements)
           ) {
-            return undefined;
+            return;
           }
 
           const rawElements =
@@ -636,7 +632,7 @@ export const choice = <CHOICE extends string>({
       switch (result.state) {
         case 'failed-parse':
         case 'undefined-input': {
-          return undefined;
+          return;
         }
 
         case 'repaired-parse':
@@ -649,7 +645,7 @@ export const choice = <CHOICE extends string>({
             !('result' in outerValue) ||
             typeof outerValue.result !== 'string'
           ) {
-            return undefined;
+            return;
           }
 
           // list of potential matches.
@@ -672,9 +668,7 @@ export const choice = <CHOICE extends string>({
       }
     },
 
-    createElementStreamTransform() {
-      return undefined;
-    },
+    createElementStreamTransform() {},
   };
 };
 
@@ -739,7 +733,7 @@ export const json = ({
       switch (result.state) {
         case 'failed-parse':
         case 'undefined-input': {
-          return undefined;
+          return;
         }
 
         case 'repaired-parse':
@@ -751,8 +745,6 @@ export const json = ({
       }
     },
 
-    createElementStreamTransform() {
-      return undefined;
-    },
+    createElementStreamTransform() {},
   };
 };

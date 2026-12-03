@@ -1,5 +1,11 @@
 # @ai-sdk/policy
 
+## 1.0.188
+
+### Patch Changes
+
+- ai@7.0.188
+
 ## 1.0.187
 
 ### Patch Changes
