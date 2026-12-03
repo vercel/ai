@@ -63,7 +63,10 @@ export type DurableHarnessAgentQueueDelivery = 'handler' | 'route' | 'both';
  * `withDurableHarnessAgent` does through Next.js's `env` config).
  */
 export function getDurableHarnessAgentQueueDelivery(): DurableHarnessAgentQueueDelivery {
-  const delivery = process.env.AI_SDK_DURABLE_HARNESS_AGENT_QUEUE_DELIVERY;
+  const delivery =
+    typeof process !== 'undefined'
+      ? process.env.AI_SDK_DURABLE_HARNESS_AGENT_QUEUE_DELIVERY
+      : undefined;
   if (delivery == null || delivery === '') return 'handler';
   if (delivery === 'handler' || delivery === 'route' || delivery === 'both') {
     return delivery;
@@ -80,8 +83,9 @@ export function getDurableHarnessAgentQueueDelivery(): DurableHarnessAgentQueueD
  */
 export function getDurableHarnessAgentQueueHandlerRoute(): string {
   return (
-    process.env.AI_SDK_DURABLE_HARNESS_AGENT_QUEUE_HANDLER_ROUTE ||
-    DURABLE_HARNESS_AGENT_QUEUE_HANDLER_ROUTE
+    (typeof process !== 'undefined'
+      ? process.env.AI_SDK_DURABLE_HARNESS_AGENT_QUEUE_HANDLER_ROUTE
+      : undefined) || DURABLE_HARNESS_AGENT_QUEUE_HANDLER_ROUTE
   );
 }
 
