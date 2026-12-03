@@ -3,6 +3,7 @@
 import type { ClaudeCodeHarnessAgentMessage as ClaudeCodeAiSdkHarnessAgentMessage } from '@/agent/claude-code/ai-sdk';
 import type { ClaudeCodeHarnessAgentMessage as ClaudeCodeBasicHarnessAgentMessage } from '@/agent/claude-code/basic';
 import type { ClaudeCodeHarnessAgentMessage as ClaudeCodeMcpContext7HarnessAgentMessage } from '@/agent/claude-code/mcp-context7';
+import type { ClaudeCodeHarnessAgentMessage as ClaudeCodeRecipeStructuredOutputHarnessAgentMessage } from '@/agent/claude-code/recipe-structured-output';
 import type { ClaudeCodeHarnessAgentMessage as ClaudeCodeStockPriceSkillHarnessAgentMessage } from '@/agent/claude-code/stock-price-skill';
 import type { ClaudeCodeHarnessAgentMessage as ClaudeCodeWeatherToolApprovalHarnessAgentMessage } from '@/agent/claude-code/weather-tool-approval';
 import HarnessChat, { CommonPartView } from '@/components/harness-chat';
@@ -22,6 +23,7 @@ type ClaudeCodeHarnessAgentMessage = {
   'stock-price-skill': ClaudeCodeStockPriceSkillHarnessAgentMessage;
   'ai-sdk': ClaudeCodeAiSdkHarnessAgentMessage;
   'weather-tool-approval': ClaudeCodeWeatherToolApprovalHarnessAgentMessage;
+  'recipe-structured-output': ClaudeCodeRecipeStructuredOutputHarnessAgentMessage;
 }[AgentConfigurationName];
 
 /**
