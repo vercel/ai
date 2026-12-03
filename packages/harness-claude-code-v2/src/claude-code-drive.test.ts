@@ -981,11 +981,60 @@ describe('ClaudeCodeDrive', () => {
     expect(permission).toMatchInlineSnapshot(`
       {
         "behavior": "deny",
-        "message": "The AskUserQuestion tool needs an answer from the user, which this session cannot ask for. Ask the user in your reply instead.",
+        "message": "The AskUserQuestion call needs a response from the user, which this session cannot ask for. Ask the user in your reply instead.",
       }
     `);
     expect(gate.error).toHaveBeenCalledWith({
       message: (permission as { message: string }).message,
+    });
+  });
+
+  test('leaves plan mode once the host approved the ExitPlanMode call', async () => {
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Plan it.' })],
+    });
+    const gate = {
+      type: 'approved',
+      partial: vi.fn(),
+      result: vi.fn(),
+      error: vi.fn(),
+    };
+    vi.mocked(context.gateBuiltinTool).mockResolvedValueOnce(gate as never);
+    const input = { plan: 'Create notes.txt.' };
+    let permission: unknown;
+    scriptQuery(async function* (options) {
+      yield sessionMessage('session-1');
+      await callHook({
+        options,
+        name: 'PreToolUse',
+        input: {
+          tool_name: 'ExitPlanMode',
+          tool_use_id: 'toolu_1',
+          tool_input: input,
+        },
+      });
+      permission = await options.canUseTool?.('ExitPlanMode', input, {
+        signal: new AbortController().signal,
+        toolUseID: 'toolu_1',
+      } as never);
+      await callHook({
+        options,
+        name: 'PostToolUse',
+        input: {
+          tool_name: 'ExitPlanMode',
+          tool_use_id: 'toolu_1',
+          tool_response: { plan: 'Create notes.txt.' },
+        },
+      });
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(permission).toEqual({ behavior: 'allow', updatedInput: input });
+    expect(gate.error).not.toHaveBeenCalled();
+    expect(gate.result).toHaveBeenCalledWith({
+      raw: { plan: 'Create notes.txt.' },
     });
   });
 

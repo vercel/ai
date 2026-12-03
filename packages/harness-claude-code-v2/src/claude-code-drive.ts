@@ -576,8 +576,12 @@ export class ClaudeCodeDrive {
             },
           ],
         },
-        canUseTool: async (toolName, _input, { toolUseID }) =>
-          this.denyUserInteraction({ toolName, toolUseId: toolUseID }),
+        canUseTool: async (toolName, toolInput, { toolUseID }) =>
+          this.answerPermissionPrompt({
+            toolName,
+            input: toolInput,
+            toolUseId: toolUseID,
+          }),
         systemPrompt: getSystemPrompt({
           instructions: settings.instructions,
           workDirInstructions: workDirResources.instructions,
@@ -900,21 +904,31 @@ export class ClaudeCodeDrive {
    * Answers Claude Code's permission prompt. The `PreToolUse` hook decides
    * every tool call, so Claude Code asks here only for calls that the hook
    * allowed but that still need the user: `AskUserQuestion` needs the user's
-   * answers and `ExitPlanMode` the user's approval of the plan. The drive
-   * context cannot ask the user, so the call is denied. Claude Code reports
+   * answers, `ExitPlanMode` the user's approval of the plan, and in plan mode
+   * Claude Code asks before every call that changes something.
+   *
+   * The host approved an `ExitPlanMode` call through its gate, which is the
+   * approval of the plan, so Claude Code leaves plan mode. The drive context
+   * cannot ask the user, so every other call is denied. Claude Code reports
    * no failure for a denied call, so its gate ends here.
    *
    * TODO: Forward these calls to the user once the drive context can ask the
    * user.
    */
-  private async denyUserInteraction(options: {
+  private async answerPermissionPrompt(options: {
     toolName: string;
+    input: Record<string, unknown>;
     toolUseId: string;
   }): Promise<PermissionResult> {
-    const message = `The ${options.toolName} tool needs an answer from the user, which this session cannot ask for. Ask the user in your reply instead.`;
-    const gate = this.gates.get(options.toolUseId);
+    const { toolName, input, toolUseId } = options;
+    const gate = this.gates.get(toolUseId);
+    if (toolName === 'ExitPlanMode' && gate != null) {
+      return { behavior: 'allow', updatedInput: input };
+    }
+
+    const message = `The ${toolName} call needs a response from the user, which this session cannot ask for. Ask the user in your reply instead.`;
     if (gate != null) {
-      this.gates.delete(options.toolUseId);
+      this.gates.delete(toolUseId);
       await gate.error({ message });
     }
     return { behavior: 'deny', message };
