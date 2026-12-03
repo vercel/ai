@@ -51,12 +51,17 @@ export class GoogleJSONAccumulator {
     let delta = '';
 
     for (const arg of partialArgs) {
-      // Vertex terminates an array with a value-less `$.path[]` entry. For an
-      // empty array, that terminator is the only entry sent for the path.
-      const isArrayTerminator = arg.jsonPath.endsWith('[]');
-      const jsonPath = isArrayTerminator
-        ? arg.jsonPath.slice(0, -2)
-        : arg.jsonPath;
+      const resolved = resolvePartialArgValue(arg);
+      // Vertex terminates an array with a value-less `$.path[]` entry and an
+      // object with a value-less `$.path{}` entry. For an empty container,
+      // that terminator is the only entry sent for the path.
+      const isArrayTerminator = resolved == null && arg.jsonPath.endsWith('[]');
+      const isObjectTerminator =
+        resolved == null && arg.jsonPath.endsWith('{}');
+      const jsonPath =
+        isArrayTerminator || isObjectTerminator
+          ? arg.jsonPath.slice(0, -2)
+          : arg.jsonPath;
       const rawPath = jsonPath.replace(/^\$\./, '');
       if (!rawPath || rawPath === '$') continue;
 
@@ -81,12 +86,11 @@ export class GoogleJSONAccumulator {
         continue;
       }
 
-      const resolved = resolvePartialArgValue(arg);
       if (resolved == null) {
         // A value-less entry for a path without a value is an empty container
         // (an empty container has no leaves to stream). Value-less entries for
-        // existing paths are string or array terminators. A string terminator
-        // closes the open string, an array terminator is ignored.
+        // existing paths are string, array, or object terminators. A string
+        // terminator closes the open string; container terminators are ignored.
         if (existingValue !== undefined) {
           if (typeof existingValue === 'string' && arg.willContinue !== true) {
             delta += this.closeOpenString();
