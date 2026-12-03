@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/harness-pi",
-  "version": "1.0.202",
+  "version": "1.0.204",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -40,7 +40,7 @@
   "dependencies": {
     "@ai-sdk/harness": "workspace:*",
     "@ai-sdk/provider-utils": "workspace:*",
-    "@earendil-works/pi-coding-agent": "^1.5.0",
+    "@earendil-works/pi-coding-agent": "^1.7.0",
     "typebox": "^1.1.38"
   },
   "peerDependencies": {

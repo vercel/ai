@@ -1567,7 +1567,7 @@ export async function createPiSession(
          * before the Pi session builds its transcript from it.
          */
         const replayBatch = (() => {
-          if (turnOpts.replay == null || piSession != null) return undefined;
+          if (turnOpts.replay == null || piSession != null) return;
           if (seededEntries == null) {
             throw new Error(
               'Pi session journal is missing for the parked tool batch.',

@@ -1,5 +1,14 @@
 # @ai-sdk/minimax
 
+## 3.0.91
+
+### Patch Changes
+
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/anthropic@4.0.114
+  - @ai-sdk/provider-utils@5.0.88
+
 ## 3.0.90
 
 ### Patch Changes

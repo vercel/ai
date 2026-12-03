@@ -33,14 +33,6 @@ export type {
 export { HarnessAgentSession } from './harness-agent-session';
 export { collectHarnessAgentToolApprovalContinuations } from './harness-agent-tool-approval-continuation';
 export { collectHarnessAgentToolResultContinuations } from './harness-agent-tool-result-continuation';
-export {
-  prepareHarnessSandboxTemplate,
-  prewarmHarness,
-} from './prepare-harness-sandbox-template';
-export {
-  prepareSandboxForHarness,
-  type PrepareSandboxForHarnessResult,
-} from './prepare-sandbox-for-harness';
 export type {
   HarnessDebugConfig,
   HarnessDebugLevel,

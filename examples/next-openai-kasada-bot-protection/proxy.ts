@@ -4,7 +4,7 @@ import { kasadaHandler } from './kasada/kasada-server';
 export async function proxy(req: NextRequest, ev: NextFetchEvent) {
   if (req.method === 'POST') {
     if (process.env.NODE_ENV === 'development') {
-      return undefined;
+      return;
     }
     return kasadaHandler(req, ev);
   }

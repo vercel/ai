@@ -1,5 +1,19 @@
 # @ai-sdk/gateway
 
+## 4.0.162
+
+### Patch Changes
+
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
+## 4.0.161
+
+### Patch Changes
+
+- 8fa7bee: chore(provider/gateway): update gateway model settings files
+- 42a41f2: feat(provider/gateway): add Tako Contents tool
+
 ## 4.0.160
 
 ### Patch Changes

@@ -918,7 +918,7 @@
               "${sandboxId.toPascalCase()}NativeSandboxSession",
               {
                 "name": "${sandboxId.toPascalCase()}NetworkSandboxSessionCreateOptions",
-                "type": "Prettify<HarnessV1SandboxSessionCreateOptions<${sandboxId.toPascalCase()}CreationSettings> & { sandbox?: never; }>"
+                "type": "Prettify<HarnessV1SandboxSessionCreateOptions<${sandboxId.toPascalCase()}CreationSettings>>"
               },
               {
                 "name": "${sandboxId.toPascalCase()}NetworkSandboxSessionResumeOptions",

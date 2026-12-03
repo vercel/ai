@@ -298,7 +298,7 @@ export function createHostToolCorrelation({
         observedBeforeResolution?.status === 'failed' ||
         observedBeforeResolution?.rawInput === null
       ) {
-        return undefined;
+        return;
       }
       const [observedHostCall, permissionCall] = await Promise.all([
         hostToolCallResolver.getResolution({
@@ -318,7 +318,7 @@ export function createHostToolCorrelation({
             serverName: hostToolServerName,
           })
         ) {
-          return undefined;
+          return;
         }
         suppressToolCallUpdate({ toolCallId: toolCall.toolCallId });
         return observedHostCall;
@@ -352,7 +352,7 @@ export function createHostToolCorrelation({
           });
         }
       }
-      if (matches.length !== 1) return undefined;
+      if (matches.length !== 1) return;
       suppressToolCallUpdate({ toolCallId: toolCall.toolCallId });
       return matches[0];
     },

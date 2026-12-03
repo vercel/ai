@@ -282,3 +282,5 @@ export type DeepSeekModelIds = {
   chat: DeepSeekEndpointModelId<'chat'>;
   responses: DeepSeekEndpointModelId<'responses'>;
 };
+
+export { languageModelDefinitions as deepseekModelDefinitions };

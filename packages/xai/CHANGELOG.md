@@ -1,5 +1,19 @@
 # @ai-sdk/xai
 
+## 5.0.56
+
+### Patch Changes
+
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
+## 5.0.55
+
+### Patch Changes
+
+- cb13b44: feat(xai): add the `responseFormat` and `storageOptions` image provider options and expose image URLs and stored-file details in `providerMetadata.xai.images`
+
 ## 5.0.54
 
 ### Patch Changes
