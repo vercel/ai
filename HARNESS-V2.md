@@ -1103,6 +1103,70 @@ A closed runtime (e.g. Claude Code) runs its built-in tools itself, so the engin
 
 ## Scratchpad
 
+### Built-in tool approval policy draft
+
+```ts
+import type { ToolApprovalStatus } from 'ai';
+
+type RegexBashCommandPattern = `^${string}`;
+
+type AbsoluteFilePathGlobPattern =
+  | `/${string}`
+  | `$WORKDIR/${string}`
+  | `$HOME/${string}`;
+
+type BuiltinToolApprovalMode<KEY extends string = string> = {
+  status: ToolApprovalStatus;
+  overrides?: Record<KEY, ToolApprovalStatus>;
+};
+
+export type BuiltinToolPolicy = {
+  status: ToolApprovalStatus;
+  overrides?: {
+    bashCommands?: BuiltinToolApprovalMode<RegexBashCommandPattern>;
+    fileEdits?: BuiltinToolApprovalMode<AbsoluteFilePathGlobPattern>;
+    fileReads?: BuiltinToolApprovalMode<AbsoluteFilePathGlobPattern>;
+  };
+};
+
+// Basic example:
+export const autoAllowEverythingPolicy: BuiltinToolPolicy = {
+  status: 'approved',
+};
+
+// Complex example:
+export const autoAllowWorkDirWritesAndReadsPolicy: BuiltinToolPolicy = {
+  status: 'user-approval',
+  overrides: {
+    bashCommands: {
+      status: 'user-approval',
+      overrides: {
+        '^git commit .*$': 'denied',
+        '^git diff .*$': 'approved',
+        '^git status .*$': 'approved',
+        '^pnpm check .*$': 'approved',
+      },
+    },
+    fileEdits: {
+      status: 'user-approval',
+      overrides: {
+        '$WORKDIR/**': 'approved',
+        '$WORKDIR/**/AGENTS.md': 'user-approval',
+        '$WORKDIR/**/skills/**': 'user-approval',
+        '/**/.env*': 'denied',
+      },
+    },
+    fileReads: {
+      status: 'user-approval',
+      overrides: {
+        '$WORKDIR/**': 'approved',
+        '/**/.env*': 'denied',
+      },
+    },
+  },
+};
+```
+
 ### HarnessAgent with durability API sketch
 
 Suppose a session is a simple serializable type like this:
