@@ -1,5 +1,5 @@
 import type { HarnessV2FinishReason, HarnessV2Usage } from '@ai-sdk/harness';
-import type { JSONObject } from '@ai-sdk/provider';
+import { toJSONObject } from './to-json-value';
 
 /**
  * Token usage of one Anthropic Messages API response, as Claude Code reports
@@ -38,7 +38,7 @@ export function toHarnessUsage(usage: ClaudeCodeMessageUsage): HarnessV2Usage {
       cacheWrite,
     },
     outputTokens: { total: output, text: undefined, reasoning: undefined },
-    raw: JSON.parse(JSON.stringify(usage)) as JSONObject,
+    raw: toJSONObject({ value: usage }),
   };
 }
 

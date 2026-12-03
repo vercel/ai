@@ -8,6 +8,7 @@ import { createMCPClient, type MCPClient } from '@ai-sdk/mcp';
 import type { JSONSchema7, JSONValue } from '@ai-sdk/provider';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { HOST_TOOL_SERVER_NAME } from './claude-code-host-tools';
+import { toJSONValue } from './to-json-value';
 
 /**
  * Tools of the session's MCP servers, as recorded by the discovery effect.
@@ -149,7 +150,7 @@ export function createClaudeCodeMcpRuntime(options: {
         options: { signal: AbortSignal.any([abortSignal, callAbortSignal]) },
       })) as CallToolResult;
       return {
-        raw: JSON.parse(JSON.stringify(result)) as JSONValue,
+        raw: toJSONValue({ value: result }),
         modelOutput: toToolResultOutput(result),
         isError: result.isError === true,
       };

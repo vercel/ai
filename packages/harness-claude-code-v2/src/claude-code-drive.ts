@@ -69,6 +69,7 @@ import {
   toHarnessUsage,
   type ClaudeCodeMessageUsage,
 } from './claude-code-usage';
+import { toJSONValue } from './to-json-value';
 
 /**
  * Type of the adapter event that records the Claude Code session of a turn.
@@ -880,7 +881,7 @@ export class ClaudeCodeDrive {
     const gate = this.gates.get(toolUseId);
     if (gate != null) {
       this.gates.delete(toolUseId);
-      await gate.result({ raw: toJSONValue(tool_response) });
+      await gate.result({ raw: toJSONValue({ value: tool_response }) });
     }
     return {};
   };
@@ -1558,12 +1559,4 @@ function deny(reason: string) {
       permissionDecisionReason: reason,
     },
   };
-}
-
-/**
- * Converts a value of Claude Code into a JSON value.
- */
-function toJSONValue(value: unknown): JSONValue {
-  if (value === undefined) return null;
-  return JSON.parse(JSON.stringify(value)) as JSONValue;
 }
