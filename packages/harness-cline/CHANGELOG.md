@@ -1,5 +1,11 @@
 # @ai-sdk/harness-cline
 
+## 1.0.130
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.202
+
 ## 1.0.129
 
 ### Patch Changes
