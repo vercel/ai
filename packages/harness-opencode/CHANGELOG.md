@@ -1,5 +1,11 @@
 # @ai-sdk/harness-opencode
 
+## 1.0.205
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.202
+
 ## 1.0.204
 
 ### Patch Changes
