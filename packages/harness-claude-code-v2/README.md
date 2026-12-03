@@ -1,6 +1,6 @@
 # AI SDK - Claude Code Harness (HarnessV2)
 
-`HarnessV2` adapter that drives durable `HarnessAgent` sessions with [Claude Code](https://code.claude.com), whose `claude` binary the adapter installs and runs in the session's sandbox while the Claude Agent SDK runs in the host process. Claude Code reaches the model through the Anthropic API (`ANTHROPIC_API_KEY`) or AI Gateway (`AI_GATEWAY_API_KEY` or `VERCEL_OIDC_TOKEN`) with the key added by the sandbox proxy, so the sandbox must support request transformations, as Vercel Sandbox does.
+`HarnessV2` adapter that drives durable `HarnessAgent` sessions with [Claude Code](https://code.claude.com), whose `claude` binary the adapter installs from Claude Code's npm package and runs in the session's sandbox while the Claude Agent SDK runs in the host process, so the sandbox needs Node.js 22 or later with npm. Claude Code reaches the model through the Anthropic API (`ANTHROPIC_API_KEY`) or AI Gateway (`AI_GATEWAY_API_KEY` or `VERCEL_OIDC_TOKEN`) with the key added by the sandbox proxy, so the sandbox must support request transformations, as Vercel Sandbox does.
 
 -> **Note**: This package is experimental.
 
