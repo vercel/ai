@@ -169,7 +169,7 @@ export const DEFAULT_AI_SDK_MODEL_ID: AiSdkModelId =
 const AI_SDK_CAPABILITIES: HarnessV2Capabilities = {
   vision: true,
   steering: true,
-  structuredOutput: false,
+  structuredOutput: true,
   manualCompaction: false,
 };
 

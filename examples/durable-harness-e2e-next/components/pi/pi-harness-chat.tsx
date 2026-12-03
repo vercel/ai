@@ -3,6 +3,7 @@
 import type { PiHarnessAgentMessage as PiAiSdkHarnessAgentMessage } from '@/agent/pi/ai-sdk';
 import type { PiHarnessAgentMessage as PiBasicHarnessAgentMessage } from '@/agent/pi/basic';
 import type { PiHarnessAgentMessage as PiMcpContext7HarnessAgentMessage } from '@/agent/pi/mcp-context7';
+import type { PiHarnessAgentMessage as PiRecipeStructuredOutputHarnessAgentMessage } from '@/agent/pi/recipe-structured-output';
 import type { PiHarnessAgentMessage as PiStockPriceSkillHarnessAgentMessage } from '@/agent/pi/stock-price-skill';
 import type { PiHarnessAgentMessage as PiWeatherToolApprovalHarnessAgentMessage } from '@/agent/pi/weather-tool-approval';
 import HarnessChat, { CommonPartView } from '@/components/harness-chat';
@@ -22,6 +23,7 @@ type PiHarnessAgentMessage = {
   'weather-tool-approval': PiWeatherToolApprovalHarnessAgentMessage;
   'stock-price-skill': PiStockPriceSkillHarnessAgentMessage;
   'ai-sdk': PiAiSdkHarnessAgentMessage;
+  'recipe-structured-output': PiRecipeStructuredOutputHarnessAgentMessage;
 }[AgentConfigurationName];
 
 /**

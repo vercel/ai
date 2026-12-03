@@ -24,7 +24,7 @@ export function createFx(): HarnessV2<typeof FX_BUILTIN_TOOLS> {
     capabilities: {
       vision: true,
       steering: true,
-      structuredOutput: false,
+      structuredOutput: true,
       manualCompaction: false,
     },
     async drive({ sessionId, context }) {

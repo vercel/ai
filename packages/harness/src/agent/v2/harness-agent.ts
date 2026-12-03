@@ -112,6 +112,7 @@ import type { HarnessV2NetworkSandboxSession } from '../../v2/harness-v2-network
 import type { HarnessV2TrustPolicy } from '../../v2/harness-v2-trust-policy';
 import type { HarnessV2Usage } from '../../v2/harness-v2-stream-part';
 import type {
+  HarnessV2ResponseFormat,
   HarnessV2Skill,
   HarnessV2ToolSpec,
   HarnessV2TurnSettings,
@@ -297,7 +298,9 @@ export class HarnessAgent<
   /**
    * Whether this agent produces structured output.
    */
-  readonly hasOutput = false;
+  readonly hasOutput: boolean;
+
+  private readonly output: OUTPUT | undefined;
 
   private readonly harness: HarnessV2<THarness['builtinTools']>;
   private readonly world: World;
@@ -425,7 +428,8 @@ export class HarnessAgent<
         key !== 'getSandboxSession' &&
         key !== 'sandboxConfig' &&
         key !== 'permissionMode' &&
-        key !== 'toolApproval',
+        key !== 'toolApproval' &&
+        key !== 'output',
     );
     if (unsupportedSetting !== undefined) {
       throw new Error(
@@ -539,6 +543,8 @@ export class HarnessAgent<
     this.getSandboxSession = settings.getSandboxSession;
     this.id = id;
     this.harnessId = this.harness.harnessId;
+    this.output = settings.output;
+    this.hasOutput = settings.output != null;
     assertNoToolApprovalRequirements({
       harnessId: this.harnessId,
       tools: settings.tools ?? {},
@@ -843,12 +849,15 @@ export class HarnessAgent<
     if (end.reason === 'failed' || end.reason === 'incomplete') {
       throw unsuccessful();
     }
-    const [steps, finishReason, rawFinishReason, totalUsage] =
+    const [steps, finishReason, rawFinishReason, totalUsage, output] =
       await Promise.all([
         result.steps,
         result.finishReason,
         result.rawFinishReason,
         result.totalUsage,
+        this.output != null
+          ? result.output
+          : Promise.resolve(undefined as never),
       ]).catch(error => {
         throw end.error ?? error;
       });
@@ -860,6 +869,8 @@ export class HarnessAgent<
       totalUsage,
       finishReason,
       rawFinishReason,
+      output,
+      hasOutput: this.output != null,
     });
   }
 
@@ -1198,6 +1209,7 @@ export class HarnessAgent<
       harnessId: this.harnessId,
       callId: generateId(),
       excludeInitialTurnPrompts: start.type !== 'local-drive',
+      output: this.output,
     });
   }
 
@@ -1625,14 +1637,24 @@ export class HarnessAgent<
   private async getTurnSettings(options: {
     session: HarnessAgentSession;
   }): Promise<HarnessV2TurnSettings> {
-    this.turnSettings ??= createTurnSettings({
-      tools: this.userTools,
-      skills: this.skills,
-      model: this.model,
-      instructions: this.instructions,
-      mcpServers: this.mcpServers,
-    });
-    const settings = await this.turnSettings;
+    if (this.turnSettings == null) {
+      this.turnSettings = createTurnSettings({
+        harness: this.harness,
+        tools: this.userTools,
+        skills: this.skills,
+        model: this.model,
+        instructions: this.instructions,
+        mcpServers: this.mcpServers,
+        output: this.output,
+      });
+    }
+    let settings: HarnessV2TurnSettings;
+    try {
+      settings = await this.turnSettings;
+    } catch (error) {
+      this.turnSettings = undefined;
+      throw error;
+    }
     const hasDynamicDescriptions = settings.tools.some(
       spec => typeof this.userTools[spec.name]?.description === 'function',
     );
@@ -2440,6 +2462,11 @@ async function appendToolApprovalResponses(options: {
  */
 async function createTurnSettings(options: {
   /**
+   * Harness adapter used to validate declared capabilities.
+   */
+  harness: HarnessV2;
+
+  /**
    * The app's own tools.
    */
   tools: ToolSet;
@@ -2463,7 +2490,16 @@ async function createTurnSettings(options: {
    * Optional top-level MCP server configurations.
    */
   mcpServers?: HarnessV2TurnSettings['mcpServers'];
+
+  /**
+   * Optional structured output specification.
+   */
+  output?: Output;
 }): Promise<HarnessV2TurnSettings> {
+  const responseFormat = await resolveResponseFormat({
+    harness: options.harness,
+    output: options.output,
+  });
   const tools: HarnessV2ToolSpec[] = [];
   for (const [name, tool] of Object.entries(options.tools)) {
     const spec: {
@@ -2491,6 +2527,35 @@ async function createTurnSettings(options: {
       instructions: options.instructions,
     }),
     ...(options.mcpServers !== undefined && { mcpServers: options.mcpServers }),
+    ...(responseFormat !== undefined && { responseFormat }),
+  };
+}
+
+/**
+ * Resolves the agent's `output` specification into a log-serializable
+ * `HarnessV2ResponseFormat`, checking `harness.capabilities.structuredOutput`
+ * for JSON response formats.
+ */
+async function resolveResponseFormat(options: {
+  harness: HarnessV2;
+  output?: Output;
+}): Promise<HarnessV2ResponseFormat | undefined> {
+  const raw = await options.output?.responseFormat;
+  if (raw == null) return undefined;
+  if (raw.type === 'text') return { type: 'text' };
+  if (!options.harness.capabilities.structuredOutput) {
+    throw new HarnessCapabilityUnsupportedError({
+      harnessId: options.harness.harnessId,
+      message: `Harness '${options.harness.harnessId}' does not support structured output.`,
+    });
+  }
+  return {
+    type: 'json',
+    ...(raw.schema != null && {
+      schema: structuredClone(raw.schema) as JSONSchema7,
+    }),
+    ...(raw.name != null && { name: raw.name }),
+    ...(raw.description != null && { description: raw.description }),
   };
 }
 

@@ -1,4 +1,5 @@
 import { tool } from '@ai-sdk/provider-utils';
+import { Output } from 'ai';
 import { describe, expectTypeOf, test } from 'vitest';
 import { z } from 'zod/v4';
 import type { HarnessV2 } from '../../v2/harness-v2';
@@ -68,5 +69,22 @@ describe('HarnessAgent v2 tool types', () => {
     expectTypeOf<Parameters<typeof agent.readStream>[0]['end']>().toEqualTypeOf<
       HarnessAgentReadStreamEnd | undefined
     >();
+  });
+
+  test('infers structured output types on generate() and stream()', () => {
+    const agent = new HarnessAgent({
+      harness,
+      getSandboxSession,
+      output: Output.object({
+        schema: z.object({ name: z.string(), servings: z.number() }),
+      }),
+    });
+
+    expectTypeOf<
+      Awaited<ReturnType<typeof agent.generate>>['output']
+    >().toEqualTypeOf<{ name: string; servings: number }>();
+    expectTypeOf<
+      Awaited<ReturnType<typeof agent.stream>>['output']
+    >().toEqualTypeOf<PromiseLike<{ name: string; servings: number }>>();
   });
 });
