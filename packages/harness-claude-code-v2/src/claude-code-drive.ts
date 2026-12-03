@@ -429,7 +429,7 @@ export class ClaudeCodeDrive {
         toolName: pendingTool.toolName,
         input: pendingTool.input,
       });
-      if (output.type === 'suspended') {
+      if (output.type === 'suspended' && output.reason === 'approval') {
         this.suspended = true;
         return;
       }
@@ -859,7 +859,7 @@ export class ClaudeCodeDrive {
               content: [
                 {
                   type: 'text',
-                  text: `The ${hostToolName} tool must be executed by the client, which is not supported.`,
+                  text: getClientToolError({ toolName: hostToolName }),
                 },
               ],
               isError: true,
@@ -1434,16 +1434,22 @@ type PendingTool = {
 
 /**
  * Describes the outcome of a call that waited for approval or a client-side
- * result, for the message that resumes Claude Code.
+ * result, for the message that resumes Claude Code. A call that is suspended
+ * again needs a client-side result, which is not supported, so it gets the
+ * error it gets in a running drive; a call that waits for approval again
+ * suspends the turn instead.
  */
 function describePendingToolOutcome(options: {
   pendingTool: PendingTool;
-  output: Exclude<HarnessV2ToolExecutionOutput, { type: 'suspended' }>;
+  output: HarnessV2ToolExecutionOutput;
 }): string {
   const { pendingTool, output } = options;
   const call = pendingTool.waited
     ? `Your ${pendingTool.toolName} call (ID ${pendingTool.toolUseId}) was paused until the user responded.`
     : `Your ${pendingTool.toolName} call (ID ${pendingTool.toolUseId}) was interrupted before its result reached you.`;
+  if (output.type === 'suspended') {
+    return `${call} ${getClientToolError({ toolName: pendingTool.toolName })}\nDo not call it again; continue without it.`;
+  }
   if (output.type === 'denied') {
     return `${call} The user denied it: ${output.reason}\nDo not call it again; continue without it.`;
   }
@@ -1458,6 +1464,14 @@ function describePendingToolOutcome(options: {
   return result.isError === true
     ? `${call} ${ran} and failed:\n${text}\nThis is the outcome of that call, so do not call it again just to retry it.`
     : `${call} ${ran}. This is its result:\n${text}\nUse this result and continue; do not call the tool again for it.`;
+}
+
+/**
+ * Error for a call of an app tool that the client must execute, which is not
+ * supported.
+ */
+function getClientToolError(options: { toolName: string }): string {
+  return `The ${options.toolName} tool must be executed by the client, which is not supported.`;
 }
 
 /**

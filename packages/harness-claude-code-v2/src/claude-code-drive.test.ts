@@ -1554,6 +1554,60 @@ describe('ClaudeCodeDrive', () => {
     expect(context.finishTurn).toHaveBeenCalledOnce();
   });
 
+  test('answers a client-side app tool call that a crash interrupted with an error when the turn continues', async () => {
+    const { context, adapterEvents } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Pick a color.' })],
+      turns: [
+        { submissions: [prompt({ id: 'p1', text: 'Pick a color.' })] } as never,
+      ],
+      adapterEvents: [
+        {
+          type: 'harness:claude-code-session',
+          id: 'session:p1:session-1',
+          data: { turnKey: 'p1', sessionId: 'session-1' },
+        },
+        {
+          type: 'harness:claude-code-host-tool',
+          id: 'host-tool:toolu_1',
+          data: {
+            turnKey: 'p1',
+            toolUseId: 'toolu_1',
+            toolName: 'pickColor',
+            input: {},
+          },
+        },
+      ],
+    });
+    vi.mocked(context.executeHostTool).mockResolvedValueOnce({
+      type: 'suspended',
+      reason: 'client-tool',
+    } as never);
+    let firstMessage: unknown;
+    scriptQuery(async function* (_options, prompt) {
+      firstMessage = await firstContent(prompt);
+      yield* textResponse('Blue.');
+      yield {
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: { content: [{ type: 'text', text: 'Blue.' }] },
+      } as SDKMessage;
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(firstMessage).toMatchInlineSnapshot(`
+      "Your pickColor call (ID toolu_1) was interrupted before its result reached you. The pickColor tool must be executed by the client, which is not supported.
+      Do not call it again; continue without it."
+    `);
+    expect(
+      adapterEvents
+        .filter(event => event.type === 'harness:claude-code-pending-tool-done')
+        .map(event => event.id),
+    ).toEqual(['pending-tool-done:toolu_1']);
+    expect(context.finishTurn).toHaveBeenCalledOnce();
+  });
+
   test('continues a turn whose app tool calls waited, with all their outcomes', async () => {
     const pendingTool = ({
       toolUseId,
