@@ -10,8 +10,7 @@ description: Learn how to use the SaladCloud AI Gateway provider for the AI SDK.
 The provider supports text generation, streaming, tool calling, structured output, reasoning, and image input.
 
 <Note>
-  SaladCloud AI Gateway is currently in closed beta. You can request access from
-  the [AI Gateway page](https://salad.com/ai-gateway).
+  SaladCloud AI Gateway is in beta. Pay-per-token access is self-service.
 </Note>
 
 ## Setup
@@ -20,13 +19,11 @@ Install the SaladCloud provider alongside AI SDK 7 and Zod:
 
 <InstallPackages packages="ai@beta zod @saladtechnologies-oss/ai-sdk-provider" />
 
-Set your SaladCloud API key:
+Follow the [Salad AI Gateway setup guide](https://docs.salad.com/ai-gateway/tutorials/getting-started) to fund your organization and create an AI Gateway API key. Set your organization-specific key:
 
 ```bash
 export SALAD_CLOUD_API_KEY="your-api-key"
 ```
-
-You can get an API key from the [SaladCloud portal](https://portal.salad.com).
 
 ## Provider Instance
 
@@ -61,7 +58,7 @@ This integration lists the following model:
 
 | Model ID          | Context window | Input price | Output price |
 | ----------------- | -------------- | ----------- | ------------ |
-| `qwen3.6-35b-a3b` | 262,144 tokens | $0.09 / 1M  | $0.60 / 1M   |
+| `qwen3.6-35b-a3b` | 262,144 tokens | $0.06 / 1M  | $0.95 / 1M   |
 
 The model accepts text and image input and produces text output. SaladCloud bills it per token at the per-million rates shown above. Input prices apply to prompts, image inputs, tool definitions, and conversation history. See the [SaladCloud model reference](https://docs.salad.com/ai-gateway/reference/models) and [pricing reference](https://docs.salad.com/ai-gateway/reference/pricing) for details.
 
