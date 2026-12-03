@@ -1,5 +1,6 @@
 import type {
   HarnessV2DriveContext,
+  HarnessV2EffectError,
   HarnessV2FinishReason,
   HarnessV2LogSubmissionEvent,
   HarnessV2LogTurn,
@@ -735,14 +736,11 @@ export class ClaudeCodeDrive {
             message.subtype === 'success'
               ? message.result
               : message.errors.join('\n') || message.subtype;
-          context.unsafeEmit({
-            type: 'error',
-            error: { message: errorMessage || 'Claude Code failed.' },
-          });
           await finishOpenStep({ unified: 'error', raw: message.subtype });
           await this.finishTurn({
             turn,
             finishReason: { unified: 'error', raw: message.subtype },
+            error: { message: errorMessage || 'Claude Code failed.' },
           });
           return;
         }
@@ -1344,6 +1342,7 @@ export class ClaudeCodeDrive {
   private async finishTurn(options: {
     turn: HarnessV2LogTurn;
     finishReason: HarnessV2FinishReason;
+    error?: HarnessV2EffectError;
   }): Promise<void> {
     const totalUsage = this.getSteps({ turnKey: getTurnKey(options) }).reduce(
       (total, step) => addHarnessUsage({ total, usage: step.usage }),
@@ -1352,6 +1351,7 @@ export class ClaudeCodeDrive {
     await this.context.finishTurn({
       finishReason: options.finishReason,
       totalUsage,
+      ...(options.error != null && { error: options.error }),
     });
   }
 }
