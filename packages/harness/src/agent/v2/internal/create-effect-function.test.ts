@@ -613,7 +613,7 @@ describe('createEffectFunction', () => {
         key: 'yield',
         ...effectOptions,
         fn: async function* () {
-          yield undefined;
+          yield;
           return 'ignored';
         },
       }),
@@ -845,7 +845,7 @@ describe('createEffectFunction', () => {
           key: 'key',
           ...effectOptions,
           fn: async function* () {
-            if (hasProgress) yield undefined;
+            if (hasProgress) yield;
             abortController.abort();
           },
         }),

@@ -213,9 +213,7 @@ async function startDevServer(): Promise<DevServer> {
         });
         await response.body?.cancel();
         return response.ok ? true : undefined;
-      } catch {
-        return undefined;
-      }
+      } catch {}
     },
   });
   log('The dev server is ready.');
@@ -429,7 +427,7 @@ async function verify(): Promise<void> {
     timeoutMs: APPROVAL_REQUEST_TIMEOUT_MS,
     check: () => {
       const current = readChatState();
-      if (current == null || current.turnInProgress) return undefined;
+      if (current == null || current.turnInProgress) return;
       const paris = current.weatherParts.find(
         part =>
           part.input?.city === 'Paris' && part.state === 'approval-requested',
@@ -456,7 +454,7 @@ async function verify(): Promise<void> {
     timeoutMs: APPROVAL_REQUEST_TIMEOUT_MS,
     check: () => {
       const current = readChatState();
-      if (current == null || current.turnInProgress) return undefined;
+      if (current == null || current.turnInProgress) return;
       const texas = current.weatherParts.find(
         part =>
           part.toolCallId !== parisPart.toolCallId &&
@@ -495,8 +493,8 @@ async function verify(): Promise<void> {
     timeoutMs: TURN_END_TIMEOUT_MS,
     check: () => {
       const current = readChatState();
-      if (current == null || current.turnInProgress) return undefined;
-      if (current.approveButtons !== 0) return undefined;
+      if (current == null || current.turnInProgress) return;
+      if (current.approveButtons !== 0) return;
       const doneTexas = current.weatherParts.find(
         part =>
           part.toolCallId === texasPart.toolCallId &&

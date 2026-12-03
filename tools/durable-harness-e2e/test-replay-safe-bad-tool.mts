@@ -203,9 +203,7 @@ async function startDevServer({
       try {
         const response = await fetch(baseUrl);
         return response.ok ? true : undefined;
-      } catch {
-        return undefined;
-      }
+      } catch {}
     },
   });
   log(
@@ -364,7 +362,7 @@ async function waitForCrashOrTurnEnd({
     check: () => {
       if (server.hasExited()) return { crashed: true } as const;
       const state = readChatState();
-      if (state == null) return undefined;
+      if (state == null) return;
       const summary = JSON.stringify(state.toolParts);
       if (summary !== lastToolSummary && state.toolParts.length > 0) {
         lastToolSummary = summary;
