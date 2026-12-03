@@ -31,8 +31,11 @@ const { video } = await generateVideo({
     image: image.uint8Array,
     text: 'A slow camera push toward the mug',
   },
+  providerOptions: { magichour: { resolution: '480p' } },
 });
 ```
+
+Use `480p` on the Free plan. With `ltx-2.5` selected explicitly, leaving out the resolution defaults to `720p`. [See the resolution rules](https://docs.magichour.ai/api-reference/video-projects/image-to-video#body-resolution).
 
 To edit an existing image, pass its bytes with the instruction as `prompt: { text, images }` to `generateImage`. For text-to-video, pass a string as the video prompt.
 
