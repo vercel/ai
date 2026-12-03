@@ -432,6 +432,63 @@ test('public streamText SSE assembly and native structured-output encoding', asy
   assert.equal(at(c.response, 'text'), '{"answer":7}');
 });
 
+test('language streaming probes abort stalled Responses streams and allow the next probe', async t => {
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  for (const [capability, name] of [
+    [
+      'capabilities.language.objectGeneration',
+      'responses-stream-native-json-schema',
+    ],
+    ['capabilities.language.tools.streaming', 'responses-stream-function-call'],
+    [
+      'capabilities.language.reasoning.support',
+      'responses-stream-default-reasoning',
+    ],
+  ]) {
+    await t.test(name, { timeout: 1000 }, async t => {
+      const deadline = t.mock.method(
+        AbortSignal,
+        'timeout',
+        (milliseconds: number) => {
+          assert.equal(milliseconds, 120000);
+          return timeout(20);
+        },
+      );
+      // Keep the event loop alive for the unref'ed AbortSignal timeout.
+      const keepAlive = setTimeout(() => {}, 2000);
+      t.after(() => clearTimeout(keepAlive));
+      const c = new Context(
+        'grok-4.7',
+        async () =>
+          new Response(new ReadableStream(), {
+            headers: { 'content-type': 'text/event-stream' },
+          }),
+        'offline-test-key',
+      );
+      const observation = await mapping[capability][name].run!(c).catch(error =>
+        failure(error, c),
+      );
+      assert.equal(deadline.mock.callCount(), 1);
+      assert.equal(observation.status, 'inconclusive');
+      assert.match(observation.reason ?? '', /timeout/i);
+
+      const next = new Context(
+        'grok-4.7',
+        async () => response('{"answer":7}'),
+        'offline-test-key',
+      );
+      assert.equal(
+        (
+          await mapping['capabilities.language.objectGeneration'][
+            'responses-native-json-schema'
+          ].run!(next)
+        ).status,
+        'supported',
+      );
+    });
+  }
+});
+
 test('image fixture is decodable; output format request is checked against actual decoded bytes', async () => {
   const png = await fixture('comic-cat.png');
   const m = await sharp(png).metadata();

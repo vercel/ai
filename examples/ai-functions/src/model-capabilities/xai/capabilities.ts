@@ -152,6 +152,7 @@ export const mapping: Mapping = {
       async run(c) {
         const r = streamText({
           model: c.provider.responses(c.model),
+          abortSignal: AbortSignal.timeout(120000),
           onError: () => {},
           prompt: 'Return the number 7 as the value of answer.',
           output: Output.object({ schema: z.object({ answer: z.literal(7) }) }),
@@ -226,6 +227,7 @@ export const mapping: Mapping = {
       async run(c) {
         const r = streamText({
           model: c.provider.responses(c.model),
+          abortSignal: AbortSignal.timeout(120000),
           onError: () => {},
           prompt: 'Call echo with value 7.',
           toolChoice: { type: 'tool', toolName: 'echo' },
@@ -298,6 +300,7 @@ export const mapping: Mapping = {
       async run(c) {
         const r = streamText({
           model: c.provider.responses(c.model),
+          abortSignal: AbortSignal.timeout(120000),
           onError: () => {},
           prompt:
             'Find the smallest positive integer divisible by 12, 15 and 28. Work it out carefully.',
