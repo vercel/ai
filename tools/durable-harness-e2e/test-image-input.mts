@@ -171,9 +171,7 @@ async function startDevServer(): Promise<DevServer> {
         });
         await response.body?.cancel();
         return response.ok ? true : undefined;
-      } catch {
-        return undefined;
-      }
+      } catch {}
     },
   });
   log('The dev server is ready.');
@@ -293,7 +291,7 @@ async function verify(): Promise<void> {
     timeoutMs: TURN_END_TIMEOUT_MS,
     check: () => {
       const state = readChatState();
-      if (state == null) return undefined;
+      if (state == null) return;
       if (state.errorText != null) {
         fail(`Chat displayed an error: ${state.errorText}`);
       }
@@ -378,7 +376,7 @@ async function verify(): Promise<void> {
     timeoutMs: TURN_END_TIMEOUT_MS,
     check: () => {
       const state = readChatState();
-      if (state == null) return undefined;
+      if (state == null) return;
       if (state.errorText != null && !state.reconnecting) {
         fail(`Chat displayed an error after recovery: ${state.errorText}`);
       }

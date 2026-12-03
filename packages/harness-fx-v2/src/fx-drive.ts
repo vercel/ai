@@ -1,6 +1,7 @@
 import {
   HarnessCancellationError,
   HarnessCapabilityUnsupportedError,
+  HarnessEffectError,
   type HarnessV2DriveContext,
   type HarnessV2EffectContext,
   type HarnessV2FinishReason,
@@ -29,7 +30,6 @@ import {
 } from 'libfx/node';
 import { createSkillsAdapter } from 'libfx/skills';
 import { createHash } from 'node:crypto';
-import { setTimeout as delay } from 'node:timers/promises';
 import {
   createFxBuiltinToolExecutors,
   isFxBuiltinToolName,
@@ -75,7 +75,6 @@ import {
   type FxStepSummary,
 } from './fx-usage';
 
-const MODEL_ATTEMPTS = 3;
 const MAX_FX_STEERING_BYTES = 64 * 1024;
 const textEncoder = new TextEncoder();
 
@@ -264,26 +263,6 @@ async function countModelResponseToolCalls(options: {
     }
   }
   return count;
-}
-
-/**
- * Waits before retrying a failed model request, resolving early when the
- * signal aborts. The timer keeps the process alive, since the retry is
- * pending work of the drive.
- */
-async function waitBeforeRetry(options: {
-  /**
-   * Time to wait in milliseconds.
-   */
-  ms: number;
-
-  /**
-   * Ends the wait early.
-   */
-  abortSignal: AbortSignal;
-}): Promise<void> {
-  const { ms, abortSignal } = options;
-  await delay(ms, undefined, { signal: abortSignal }).catch(() => {});
 }
 
 /**
@@ -1508,17 +1487,27 @@ export class FxDrive {
               this.translateCancel({
                 run,
                 work: async () => {
-                  const response = await this.runtime.fetch(input, {
-                    ...init,
-                    signal: AbortSignal.any([
-                      abortSignal,
-                      run.abortController.signal,
-                    ]),
-                  });
-                  return {
-                    status: response.status,
-                    body: await response.text(),
-                  };
+                  try {
+                    const response = await this.runtime.fetch(input, {
+                      ...init,
+                      signal: AbortSignal.any([
+                        abortSignal,
+                        run.abortController.signal,
+                      ]),
+                    });
+                    return {
+                      status: response.status,
+                      body: await response.text(),
+                    };
+                  } catch (error) {
+                    if (
+                      abortSignal.aborted ||
+                      run.abortController.signal.aborted
+                    ) {
+                      throw error;
+                    }
+                    return { status: 502, body: '' };
+                  }
                 },
               }),
           }),
@@ -1578,56 +1567,50 @@ export class FxDrive {
       effectContext.abortSignal,
       run.abortController.signal,
     ]);
-    let errorMessage = 'The model call failed.';
-    let emitted = false;
-
-    for (let attempt = 1; attempt <= MODEL_ATTEMPTS; attempt++) {
-      if (emitted) {
-        effectContext.emit({ type: 'reset-step' });
-        emitted = false;
-      }
-      let retryable = true;
-      try {
-        const response = await this.runtime.fetch(input, {
-          method: 'POST',
-          headers: init.headers,
-          body,
-          signal,
-        });
-        if (response.ok) {
-          const read = await readFxModelResponse({
-            response,
-            onPart: part => {
-              for (const translated of translateFxStreamPart({
-                part,
-                isBuiltinTool: toolName =>
-                  this.isBuiltinTool({ run, toolName }),
-              })) {
-                effectContext.emit(translated);
-                emitted = true;
-              }
-            },
-          });
-          if (read.summary != null) {
-            return { body: read.body, ...read.summary };
-          }
-          errorMessage = 'The model response ended before it finished.';
-        } else {
-          const text = await response.text().catch(() => '');
-          errorMessage = `AI Gateway request failed with HTTP ${response.status}${text ? `: ${text.slice(0, 1000)}` : ''}`;
-          retryable = response.status === 429 || response.status >= 500;
-        }
-      } catch (error) {
-        if (signal.aborted) throw error;
-        errorMessage = getErrorMessage(error);
-      }
-      if (!retryable || attempt === MODEL_ATTEMPTS) break;
-      await waitBeforeRetry({ ms: 500 * attempt, abortSignal: signal });
-      if (signal.aborted) throw new Error('The model call was aborted.');
+    const response = await this.runtime.fetch(input, {
+      method: 'POST',
+      headers: init.headers,
+      body,
+      signal,
+    });
+    if (!response.ok) {
+      const text = await response.text().catch(() => '');
+      const message = `AI Gateway request failed with HTTP ${response.status}${text ? `: ${text.slice(0, 1000)}` : ''}`;
+      throw new HarnessEffectError({
+        message,
+        isRetryable: response.status === 429 || response.status >= 500,
+      });
     }
 
-    effectContext.emit({ type: 'error', error: { message: errorMessage } });
-    throw new Error(errorMessage);
+    let sseErrorMessage: string | undefined;
+    const read = await readFxModelResponse({
+      response,
+      onPart: part => {
+        if (part.type === 'error') {
+          sseErrorMessage ??= getErrorMessage(part.error);
+          return;
+        }
+        for (const translated of translateFxStreamPart({
+          part,
+          isBuiltinTool: toolName => this.isBuiltinTool({ run, toolName }),
+        })) {
+          effectContext.emit(translated);
+        }
+      },
+    });
+    if (sseErrorMessage != null) {
+      throw new HarnessEffectError({
+        message: sseErrorMessage,
+        isRetryable: true,
+      });
+    }
+    if (read.summary != null) {
+      return { body: read.body, ...read.summary };
+    }
+    throw new HarnessEffectError({
+      message: 'The model response ended before it finished.',
+      isRetryable: true,
+    });
   }
 
   /**

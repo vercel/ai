@@ -189,9 +189,7 @@ async function startDevServer(): Promise<DevServer> {
       try {
         const response = await fetch(baseUrl);
         return response.ok ? true : undefined;
-      } catch {
-        return undefined;
-      }
+      } catch {}
     },
   });
   log('The dev server is ready.');
@@ -323,7 +321,7 @@ async function crashAndRecover({
     timeoutMs: RESPONSE_START_TIMEOUT_MS,
     check: () => {
       const state = readChatState();
-      if (state == null) return undefined;
+      if (state == null) return;
       if (!state.turnInProgress) return state;
       return state.finishedToolSteps >= crashNumber ? state : undefined;
     },
@@ -445,7 +443,7 @@ async function verify(): Promise<void> {
     timeoutMs: TURN_END_TIMEOUT_MS,
     check: () => {
       const state = readChatState();
-      if (state == null) return undefined;
+      if (state == null) return;
       if (state.assistantTextLength !== lastLength) {
         lastLength = state.assistantTextLength;
         log(`  ... ${lastLength} characters`);

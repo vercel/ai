@@ -3,7 +3,6 @@ import type {
   JSONValue,
   SerializableValue,
 } from '@ai-sdk/provider';
-import type { HarnessV2EffectError } from './harness-v2-effect';
 
 /**
  * Provider-scoped metadata emitted with harness stream events.
@@ -471,18 +470,6 @@ export type HarnessV2StreamPart =
        * Optional provider metadata associated with compaction.
        */
       harnessMetadata?: HarnessV2Metadata;
-    }
-  | {
-      /**
-       * Reports an error surfaced by the harness.
-       */
-      type: 'error';
-
-      /**
-       * Serializable error data, normalized by the adapter from whatever its
-       * runtime threw.
-       */
-      error: HarnessV2EffectError;
     }
   | {
       /**

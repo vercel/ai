@@ -159,23 +159,25 @@ The AI SDK option accepts these values, but each xAI model supports a subset:
 - `'high'` — More reasoning tokens for deeper thinking. Suited for very
   challenging problems, complex math, multi-step logic, and competition-level
   tasks.
-- `'xhigh'` — Uses the most reasoning tokens for the most challenging tasks.
-  This level is supported by `grok-4.6` and `grok-4.7`.
+- `'xhigh'` — The highest configurable reasoning effort. The capability audit
+  observed acceptance on `grok-4.5`, `grok-4.6`, `grok-4.7`, the Grok 4 fast
+  variants, `grok-4`, `grok-3`, and `grok-3-mini`.
 
 <Note>
   Support and defaults are model-specific. `grok-4.3` supports `'none'`,
-  `'low'`, `'medium'`, and `'high'`. `grok-4.5` supports `'low'`, `'medium'`,
-  and `'high'`, defaults to `'high'`, and cannot disable reasoning. `grok-4.6`
-  and `grok-4.7` support `'low'`, `'medium'`, `'high'`, and `'xhigh'`, and
-  default to `'high'`. The `grok-4.20-reasoning` and `grok-4.20-non-reasoning`
-  variants do not accept this option. For `grok-4.20-multi-agent`, `'low'`,
-  `'medium'`, and `'high'` control the number of agents instead of reasoning
-  depth. See xAI's [reasoning
+  `'low'`, `'medium'`, and `'high'`. `grok-4.5`, `grok-4.6`, and `grok-4.7`
+  accept `'low'`, `'medium'`, `'high'`, and `'xhigh'`, and reject `'none'`. The
+  fast non-reasoning models (`grok-4-fast-non-reasoning` and
+  `grok-4-1-fast-non-reasoning`) return reasoning only when an explicit `'low'`,
+  `'medium'`, `'high'`, or `'xhigh'` effort enables it. The
+  `grok-4.20-reasoning` and `grok-4.20-non-reasoning` variants do not accept
+  this option. For `grok-4.20-multi-agent`, `'low'`, `'medium'`, and `'high'`
+  control the number of agents instead of reasoning depth. See xAI's [reasoning
   docs](https://docs.x.ai/developers/model-capabilities/text/reasoning) and
   [Grok 4.6 model page](https://docs.x.ai/developers/models/grok-4.6) for
-  current details. The SDK currently maps the portable `reasoning: 'xhigh'`
-  setting directly only for `grok-4.6`; use
-  `providerOptions.xai.reasoningEffort: 'xhigh'` to request it on `grok-4.7`.
+  current details. The SDK maps portable reasoning settings to the efforts
+  declared in the model catalog, including `'xhigh'` for the audited
+  configurable models above.
 </Note>
 
 ### Priority Processing
@@ -644,11 +646,15 @@ The following provider options are available:
 
 - **logprobs** _boolean_
 
-  Return log probabilities for output tokens. This is silently ignored by `grok-4.20` and newer models.
+  Request log probabilities for output tokens. The capability audit observed
+  no token probabilities in Responses API output, including on older models,
+  so catalog support is `unknown`.
 
 - **topLogprobs** _number_
 
-  Number of most likely tokens to return per token position (0-8). When set, `logprobs` is automatically enabled. This is silently ignored by `grok-4.20` and newer models.
+  Number of most likely tokens to request per token position (0-8). When set,
+  `logprobs` is automatically enabled. The audit observed no token
+  probabilities for this setting, so catalog support is `unknown`.
 
 - **minP** _number_
 
@@ -722,22 +728,22 @@ declared capabilities and provider options, grouped by endpoint.
 
 {/* model-capabilities:xai-language:start */}
 
-| Model                         | Image Input | Object Generation | Tool Usage | Tool Streaming | Reasoning |
-| ----------------------------- | ----------- | ----------------- | ---------- | -------------- | --------- |
-| `grok-4.7`                    | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> |
-| `grok-4.6`                    | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> |
-| `grok-4.5`                    | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> |
-| `grok-4.20-reasoning`         | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> |
-| `grok-4.20-non-reasoning`     | <Check />   | <Check />         | <Check />  | <Check />      | <Cross /> |
-| `grok-4-1-fast-reasoning`     | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> |
-| `grok-4-1-fast-non-reasoning` | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> |
-| `grok-4-1`                    | <Cross />   | <Check />         | <Check />  | <Check />      | <Check /> |
-| `grok-4-fast-reasoning`       | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> |
-| `grok-4-fast-non-reasoning`   | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> |
-| `grok-code-fast-1`            | <Cross />   | <Check />         | <Check />  | <Check />      | <Check /> |
-| `grok-4`                      | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> |
-| `grok-3`                      | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> |
-| `grok-3-mini`                 | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> |
+| Model                         | Image Input | Object Generation | Tool Usage | Tool Streaming | Reasoning                                                                                            |
+| ----------------------------- | ----------- | ----------------- | ---------- | -------------- | ---------------------------------------------------------------------------------------------------- |
+| `grok-4.7`                    | <Check />   | <Check />         | <Check />  | <Check />      | <Check />                                                                                            |
+| `grok-4.6`                    | <Check />   | <Check />         | <Check />  | <Check />      | <Check />                                                                                            |
+| `grok-4.5`                    | <Check />   | <Check />         | <Check />  | <Check />      | <Check />                                                                                            |
+| `grok-4.20-reasoning`         | <Check />   | <Check />         | <Check />  | <Check />      | <Check />                                                                                            |
+| `grok-4.20-non-reasoning`     | <Check />   | <Check />         | <Check />  | <Check />      | <Cross />                                                                                            |
+| `grok-4-1-fast-reasoning`     | <Check />   | <Check />         | <Check />  | <Check />      | <Check />                                                                                            |
+| `grok-4-1-fast-non-reasoning` | <Check />   | <Check />         | <Check />  | <Check />      | Conditional: Requires an explicit low, medium, high, or xhigh reasoning effort; disabled by default. |
+| `grok-4-1`                    | <Cross />   | <Check />         | <Check />  | <Check />      | <Check />                                                                                            |
+| `grok-4-fast-reasoning`       | <Check />   | <Check />         | <Check />  | <Check />      | <Check />                                                                                            |
+| `grok-4-fast-non-reasoning`   | <Check />   | <Check />         | <Check />  | <Check />      | Conditional: Requires an explicit low, medium, high, or xhigh reasoning effort; disabled by default. |
+| `grok-code-fast-1`            | <Cross />   | <Check />         | <Check />  | <Check />      | <Check />                                                                                            |
+| `grok-4`                      | <Check />   | <Check />         | <Check />  | <Check />      | <Check />                                                                                            |
+| `grok-3`                      | <Check />   | <Check />         | <Check />  | <Check />      | <Check />                                                                                            |
+| `grok-3-mini`                 | <Check />   | <Check />         | <Check />  | <Check />      | <Check />                                                                                            |
 
 {/* model-capabilities:xai-language:end */}
 
@@ -1153,11 +1159,19 @@ const { images } = await generateImage({
 
 - **quality** _'low' | 'medium' | 'high' | 'auto'_
 
-  Image quality level. Only supported by `grok-imagine-image-2.0`, which accepts
-  `low`, `medium`, and `auto`. `auto` is the default when omitted: it serves
-  `low` for generation and `medium` for editing, billed at the quality served.
-  `high` is not documented by xAI but is still accepted by older models, and is
-  kept for backward compatibility.
+  `grok-imagine-image-2.0` accepts `low`, `medium`, and `auto`, and rejects
+  `high`. `auto` is the default when omitted: it serves `low` for generation
+  and `medium` for editing, billed at the quality served. The older
+  `grok-imagine-image` and `grok-imagine-image-pro` accept `low`, `medium`,
+  and `high`, and reject `auto`. The audit verified parameter acceptance,
+  without evaluating visual quality differences.
+
+- **output_format** _string_
+
+  Requests an image encoding. At the default resolution, the audit verified
+  JPEG output for `jpeg`, but `png` also returned JPEG on all three image
+  models. The separate `2k` resolution probes returned PNG. Do not rely on
+  this option alone to guarantee PNG output.
 
 - **responseFormat** _'url' | 'b64_json'_
 
@@ -1262,8 +1276,8 @@ may contain:
 | Model                    | Resolution         | Aspect Ratios                                                                                                              | Image Editing |
 | ------------------------ | ------------------ | -------------------------------------------------------------------------------------------------------------------------- | ------------- |
 | `grok-imagine-image-2.0` | `1k`, `1.5k`, `2k` | `1:1`, `16:9`, `9:16`, `4:3`, `3:4`, `3:2`, `2:3`, `2:1`, `1:2`, `19.5:9`, `9:19.5`, `20:9`, `9:20`, `21:9`, `5:2`, `auto` | <Check />     |
-| `grok-imagine-image-pro` | `1k`, `1.5k`, `2k` | `1:1`, `16:9`, `9:16`, `4:3`, `3:4`, `3:2`, `2:3`, `2:1`, `1:2`, `19.5:9`, `9:19.5`, `20:9`, `9:20`, `auto`                | <Check />     |
-| `grok-imagine-image`     | `1k`               | `1:1`, `16:9`, `9:16`, `4:3`, `3:4`, `3:2`, `2:3`, `2:1`, `1:2`, `19.5:9`, `9:19.5`, `20:9`, `9:20`, `auto`                | <Check />     |
+| `grok-imagine-image-pro` | `1k`, `1.5k`, `2k` | `1:1`, `16:9`, `9:16`, `4:3`, `3:4`, `3:2`, `2:3`, `2:1`, `1:2`, `19.5:9`, `9:19.5`, `20:9`, `9:20`, `21:9`, `5:2`, `auto` | <Check />     |
+| `grok-imagine-image`     | `1k`, `2k`         | `1:1`, `16:9`, `9:16`, `4:3`, `3:4`, `3:2`, `2:3`, `2:1`, `1:2`, `19.5:9`, `9:19.5`, `20:9`, `9:20`, `21:9`, `5:2`, `auto` | <Check />     |
 
 {/* model-capabilities:xai-image:end */}
 

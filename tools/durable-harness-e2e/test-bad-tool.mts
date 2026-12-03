@@ -185,9 +185,7 @@ async function startDevServer(): Promise<DevServer> {
       try {
         const response = await fetch(baseUrl);
         return response.ok ? true : undefined;
-      } catch {
-        return undefined;
-      }
+      } catch {}
     },
   });
   log('The dev server is ready.');
@@ -310,7 +308,7 @@ async function waitForCrashOrTurnEnd({
     check: () => {
       if (server.hasExited()) return { crashed: true } as const;
       const state = readChatState();
-      if (state == null) return undefined;
+      if (state == null) return;
       const summary = JSON.stringify(state.badMarkerParts);
       if (summary !== lastBadMarkerSummary && state.badMarkerParts.length > 0) {
         lastBadMarkerSummary = summary;

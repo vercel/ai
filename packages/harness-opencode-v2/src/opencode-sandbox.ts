@@ -405,7 +405,6 @@ export function createOpenCodeSandboxEnvironment(options: {
               actual: toFileType(actual),
             });
           }
-          return;
         },
       }),
 
@@ -482,7 +481,6 @@ export function createOpenCodeSandboxEnvironment(options: {
               actual: toFileType(actual),
             });
           }
-          return;
         },
       }),
 

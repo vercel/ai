@@ -166,9 +166,7 @@ async function startDevServer(): Promise<DevServer> {
       try {
         const response = await fetch(baseUrl);
         return response.ok ? true : undefined;
-      } catch {
-        return undefined;
-      }
+      } catch {}
     },
   });
   log('The dev server is ready.');
