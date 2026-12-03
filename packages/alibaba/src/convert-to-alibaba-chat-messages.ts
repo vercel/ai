@@ -104,13 +104,13 @@ export function convertToAlibabaChatMessages({
                 }
 
                 if (part.mediaType.startsWith('video/')) {
+                  const mediaType =
+                    part.mediaType === 'video/*' ? 'video/mp4' : part.mediaType;
+
                   return {
                     type: 'video_url',
                     video_url: {
-                      url: formatFileUrl({
-                        data: part.data,
-                        mediaType: part.mediaType,
-                      }),
+                      url: formatFileUrl({ data: part.data, mediaType }),
                     },
                     ...(partCacheControl
                       ? { cache_control: partCacheControl }

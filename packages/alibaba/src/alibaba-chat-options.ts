@@ -52,11 +52,11 @@ export const alibabaLanguageModelOptions = lazySchema(() =>
       thinkingBudget: z.number().positive().optional(),
 
       /**
-       * Reasoning effort level, sent as `reasoning_effort`. Alibaba maps the
-       * value to the levels a model supports (for example, `qwen4-max` treats
-       * `medium` as `high` and `max` as `xhigh`), and `none` disables
-       * thinking. Some models reject `reasoning_effort` together with
-       * `thinkingBudget`.
+       * Reasoning effort level, sent as `reasoning_effort` as given. Some
+       * models reject values they do not support (for example, `glm-5.3`
+       * accepts only `low`, `high`, and `max`), and some reject
+       * `reasoning_effort` together with `thinkingBudget`. `none` disables
+       * thinking on models that can turn it off.
        */
       reasoningEffort: z
         .enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])

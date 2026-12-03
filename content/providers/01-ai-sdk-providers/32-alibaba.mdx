@@ -119,6 +119,23 @@ The following optional provider options are available for Alibaba models:
 
   Maximum number of reasoning tokens to generate. Limits the length of thinking content.
 
+- **reasoningEffort** _'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'_
+
+  Reasoning effort level, sent as Alibaba `reasoning_effort` as given. Some
+  models reject values they do not support (for example, `glm-5.3` accepts only
+  `low`, `high`, and `max`), and some reject `reasoningEffort` together with
+  `thinkingBudget`. `none` disables thinking on models that can turn it off.
+
+- **promptCacheOptions** _object_
+
+  Request-level prompt cache settings, sent as Alibaba `prompt_cache_options`.
+  See [Cache TTL and automatic caching](#cache-ttl-and-automatic-caching).
+  - **mode** _'implicit' | 'explicit'_: `implicit` places an automatic cache
+    breakpoint at the end of the input; `explicit` caches only at
+    `cacheControl` breakpoints.
+  - **ttl** _'5m' | '1h'_: cache lifetime for every breakpoint in the request.
+    Defaults to `5m`.
+
 - **preserveThinking** _boolean_
 
   Preserve reasoning from previous assistant messages for supported models.
@@ -158,6 +175,24 @@ console.log('Answer:', text);
 ```
 
 For models that are thinking-only (like `qwen3-235b-a22b-thinking-2507`), thinking mode is enabled by default.
+
+Models that accept Alibaba's `reasoning_effort` parameter, such as `qwen4-max`,
+can take a named effort level with `reasoningEffort` instead of a token budget:
+
+```ts
+import { alibaba, type AlibabaLanguageModelOptions } from '@ai-sdk/alibaba';
+import { generateText } from 'ai';
+
+const { text, reasoning } = await generateText({
+  model: alibaba('qwen4-max'),
+  providerOptions: {
+    alibaba: {
+      reasoningEffort: 'xhigh',
+    } satisfies AlibabaLanguageModelOptions,
+  },
+  prompt: 'How many "r"s are in the word "strawberry"?',
+});
+```
 
 ### Preserved Thinking in Multi-Turn Conversations
 
@@ -216,6 +251,38 @@ discarded before the provider can serialize them as `reasoning_content`. Set
 - Preserved reasoning increases input token usage and billing.
 - Historical reasoning remains separate from visible assistant text; it is never
   merged into `content`.
+
+### Image and Video Input
+
+Multimodal Qwen models accept image and video file parts. Images are sent as
+Alibaba `image_url` content and videos as `video_url` content. Both accept a
+public URL or inline data, which is sent as a base64 data URL:
+
+```ts
+import { alibaba } from '@ai-sdk/alibaba';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: alibaba('qwen4-max'),
+  messages: [
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Describe what happens in this video.' },
+        {
+          type: 'file',
+          mediaType: 'video/mp4',
+          data: new URL('https://example.com/clip.mp4'),
+        },
+      ],
+    },
+  ],
+});
+```
+
+Other file types, such as PDFs, are not supported. Video input requires a
+model that accepts video; see Alibaba's
+[visual understanding documentation](https://www.alibabacloud.com/help/en/model-studio/vision).
 
 ### Tool Calling
 
@@ -306,6 +373,34 @@ const { text, usage } = await generateText({
 ```
 
 **Note:** The minimum content length for a cache block is 1,024 tokens.
+
+### Cache TTL and automatic caching
+
+Models that support Alibaba's cache TTL, such as `qwen4-max`, keep explicit
+cache entries for 5 minutes by default. Set `ttl: '1h'` on a `cacheControl`
+breakpoint, or set `promptCacheOptions.ttl` to apply one TTL to every
+breakpoint in the request. `promptCacheOptions.mode: 'implicit'` adds an
+automatic breakpoint at the end of the input, so multi-turn conversations do
+not need to move breakpoints by hand:
+
+```ts
+import { alibaba, type AlibabaLanguageModelOptions } from '@ai-sdk/alibaba';
+import { generateText } from 'ai';
+
+const { text, usage } = await generateText({
+  model: alibaba('qwen4-max'),
+  providerOptions: {
+    alibaba: {
+      promptCacheOptions: { mode: 'implicit', ttl: '1h' },
+    } satisfies AlibabaLanguageModelOptions,
+  },
+  prompt: 'Summarize this document: [... long document ...]',
+});
+```
+
+1-hour cache writes are priced differently from 5-minute writes. The split is
+available in `usage.raw.prompt_tokens_details.cache_creation`
+(`ephemeral_5m_input_tokens` and `ephemeral_1h_input_tokens`).
 
 ## Embedding Models
 
