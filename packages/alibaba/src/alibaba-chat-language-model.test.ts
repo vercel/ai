@@ -26,6 +26,15 @@ const provider = createAlibaba({ apiKey: 'test-api-key' });
 const model = provider.chatModel('qwen-plus');
 const server = createTestServer({ [CHAT_COMPLETIONS_URL]: {} });
 
+describe('supportedUrls', () => {
+  it('should pass http(s) URLs for image and video parts to Alibaba', () => {
+    expect(model.supportedUrls).toEqual({
+      'image/*': [/^https?:\/\/.*$/],
+      'video/*': [/^https?:\/\/.*$/],
+    });
+  });
+});
+
 describe('doGenerate', () => {
   function prepareJsonFixtureResponse(filename: string) {
     server.urls[CHAT_COMPLETIONS_URL].response = {
@@ -241,6 +250,10 @@ describe('doGenerate', () => {
           prompt_tokens_details: {
             cached_tokens: 80,
             cache_creation_input_tokens: 20,
+            cache_creation: {
+              ephemeral_5m_input_tokens: 5,
+              ephemeral_1h_input_tokens: 15,
+            },
           },
           completion_tokens_details: {
             reasoning_tokens: 10,
@@ -273,6 +286,10 @@ describe('doGenerate', () => {
           },
           "prompt_tokens": 100,
           "prompt_tokens_details": {
+            "cache_creation": {
+              "ephemeral_1h_input_tokens": 15,
+              "ephemeral_5m_input_tokens": 5,
+            },
             "cache_creation_input_tokens": 20,
             "cached_tokens": 80,
           },
@@ -280,6 +297,117 @@ describe('doGenerate', () => {
         },
       }
     `);
+  });
+
+  it('should send promptCacheOptions and cache control ttl', async () => {
+    prepareJsonFixtureResponse('alibaba-text');
+
+    await model.doGenerate({
+      prompt: [
+        {
+          role: 'system',
+          content: 'You are a helpful assistant.',
+          providerOptions: {
+            alibaba: { cacheControl: { type: 'ephemeral', ttl: '1h' } },
+          },
+        },
+        { role: 'user', content: [{ type: 'text', text: 'Hello' }] },
+      ],
+      providerOptions: {
+        alibaba: {
+          promptCacheOptions: { mode: 'implicit', ttl: '1h' },
+        },
+      },
+    });
+
+    const body = await server.calls[0].requestBodyJson;
+    expect(body.prompt_cache_options).toEqual({ mode: 'implicit', ttl: '1h' });
+    expect(body.messages[0].content[0].cache_control).toEqual({
+      type: 'ephemeral',
+      ttl: '1h',
+    });
+  });
+
+  it('should send reasoningEffort as reasoning_effort', async () => {
+    prepareJsonFixtureResponse('alibaba-text');
+
+    await model.doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        alibaba: {
+          reasoningEffort: 'xhigh',
+        },
+      },
+    });
+
+    const body = await server.calls[0].requestBodyJson;
+    expect(body.reasoning_effort).toBe('xhigh');
+    expect(body.enable_thinking).toBeUndefined();
+    expect(body.thinking_budget).toBeUndefined();
+  });
+
+  it('should send reasoningEffort together with enableThinking and thinkingBudget', async () => {
+    prepareJsonFixtureResponse('alibaba-text');
+
+    await model.doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        alibaba: {
+          enableThinking: true,
+          thinkingBudget: 2048,
+          reasoningEffort: 'low',
+        },
+      },
+    });
+
+    expect(await server.calls[0].requestBodyJson).toMatchObject({
+      enable_thinking: true,
+      thinking_budget: 2048,
+      reasoning_effort: 'low',
+    });
+  });
+
+  it('should preserve unmapped usage fields through raw', async () => {
+    server.urls[CHAT_COMPLETIONS_URL].response = {
+      type: 'json-value',
+      body: {
+        id: 'chatcmpl-cache-type-test',
+        object: 'chat.completion',
+        created: 1770764844,
+        model: 'qwen-plus',
+        choices: [
+          {
+            index: 0,
+            message: { role: 'assistant', content: 'Hello' },
+            finish_reason: 'stop',
+          },
+        ],
+        usage: {
+          prompt_tokens: 100,
+          completion_tokens: 50,
+          total_tokens: 150,
+          prompt_tokens_details: {
+            cached_tokens: 80,
+            cache_creation_input_tokens: 0,
+            // Alibaba sends this only under explicit context caching. A strict
+            // nested schema would drop it before it reached `raw`.
+            cache_type: 'ephemeral',
+          },
+          completion_tokens_details: {
+            reasoning_tokens: 10,
+          },
+        },
+      },
+    };
+
+    const { usage } = await model.doGenerate({
+      prompt: TEST_PROMPT,
+    });
+
+    expect(
+      (usage.raw as { prompt_tokens_details: { cache_type?: string } })
+        .prompt_tokens_details.cache_type,
+    ).toBe('ephemeral');
   });
 
   it('should send enable_thinking in request body', async () => {
@@ -542,6 +670,56 @@ describe('doStream', () => {
   describe('text', () => {
     beforeEach(() => {
       prepareChunksFixtureResponse('alibaba-text');
+    });
+
+    it('should send reasoning_effort and prompt_cache_options when streaming', async () => {
+      await model.doStream({
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          alibaba: {
+            reasoningEffort: 'high',
+            promptCacheOptions: { mode: 'implicit', ttl: '1h' },
+          },
+        },
+      });
+
+      const body = await server.calls[0].requestBodyJson;
+      expect(body.stream).toBe(true);
+      expect(body.reasoning_effort).toBe('high');
+      expect(body.prompt_cache_options).toStrictEqual({
+        mode: 'implicit',
+        ttl: '1h',
+      });
+    });
+
+    it('should keep the cache write TTL split in streamed usage', async () => {
+      server.urls[CHAT_COMPLETIONS_URL].response = {
+        type: 'stream-chunks',
+        chunks: [
+          `data: ${JSON.stringify({ id: 'chatcmpl-1', object: 'chat.completion.chunk', created: 1, model: 'qwen4-max', choices: [{ index: 0, delta: { content: 'Hi' }, finish_reason: null }] })}\n\n`,
+          `data: ${JSON.stringify({ id: 'chatcmpl-1', object: 'chat.completion.chunk', created: 1, model: 'qwen4-max', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 3000, completion_tokens: 2, total_tokens: 3002, prompt_tokens_details: { cached_tokens: 0, cache_creation_input_tokens: 2861, cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 2861 } } } })}\n\n`,
+          'data: [DONE]\n\n',
+        ],
+      };
+
+      const { stream } = await model.doStream({ prompt: TEST_PROMPT });
+      const finish = (await convertReadableStreamToArray(stream)).find(
+        part => part.type === 'finish',
+      );
+
+      expect(finish).toMatchObject({
+        usage: {
+          inputTokens: { cacheWrite: 2861 },
+          raw: {
+            prompt_tokens_details: {
+              cache_creation: {
+                ephemeral_5m_input_tokens: 0,
+                ephemeral_1h_input_tokens: 2861,
+              },
+            },
+          },
+        },
+      });
     });
 
     it('should stream text', async () => {
