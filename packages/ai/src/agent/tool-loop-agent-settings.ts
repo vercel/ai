@@ -24,6 +24,7 @@ import type {
 } from '../generate-text/language-model-events';
 import type { Output } from '../generate-text/output';
 import type { PrepareStepFunction } from '../generate-text/prepare-step';
+import type { PrepareRetryFunction } from '../generate-text/prepare-retry';
 import type { StopCondition } from '../generate-text/stop-condition';
 import type {
   StreamTextInclude,
@@ -170,6 +171,11 @@ export type ToolLoopAgentSettings<
      * Optional function that you can use to provide different settings for a step.
      */
     prepareStep?: PrepareStepFunction<NoInfer<TOOLS>, RUNTIME_CONTEXT>;
+
+    /**
+     * Optional function that controls retries of a step after an attempt fails.
+     */
+    prepareRetry?: PrepareRetryFunction<NoInfer<TOOLS>, RUNTIME_CONTEXT>;
 
     /**
      * A function that attempts to repair a tool call that failed to parse.
@@ -431,6 +437,7 @@ export type ToolLoopAgentSettings<
           | 'experimental_toolCallers'
           | 'experimental_toolApprovalSecret'
           | 'prepareStep'
+          | 'prepareRetry'
           | 'repairToolCall'
           | 'experimental_repairToolCall'
           | 'providerOptions'
@@ -474,6 +481,7 @@ export type ToolLoopAgentSettings<
         | 'experimental_toolCallers'
         | 'experimental_toolApprovalSecret'
         | 'prepareStep'
+        | 'prepareRetry'
         | 'repairToolCall'
         | 'experimental_repairToolCall'
         | 'providerOptions'
