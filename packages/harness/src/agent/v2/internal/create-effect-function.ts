@@ -253,8 +253,14 @@ async function executeCallback(options: {
     };
   }
 
+  const MAX_EFFECT_PROGRESS_EVENTS = 64;
+  const MAX_EFFECT_PROGRESS_SINGLE_BYTES = 128 * 1024;
+  const MAX_EFFECT_PROGRESS_TOTAL_BYTES = 1 * 1024 * 1024;
+
   let done = false;
   let lastValue: SerializableValue;
+  let persistedCount = 0;
+  let persistedBytes = 0;
   try {
     for (;;) {
       if (abortSignal.aborted) return { output: interruption(attempt) };
@@ -268,16 +274,25 @@ async function executeCallback(options: {
       if (abortSignal.aborted) return { output: interruption(attempt) };
       if (done) return { output: { type: 'result', value: lastValue } };
 
-      const partial = jsonDecodeSerializableValue({
-        value: jsonEncodeSerializableValue({ value: next.value }),
-      });
-      const progress: HarnessAgentLogEffectProgressEvent = {
-        type: 'effect-progress',
-        id: generateId(),
-        data: { startId: attempt.start.id, partial },
-      };
-      await log.append(progress);
+      const encoded = jsonEncodeSerializableValue({ value: next.value });
+      const serialized = JSON.stringify(encoded);
+      const partial = jsonDecodeSerializableValue({ value: encoded });
       lastValue = partial;
+
+      if (
+        persistedCount < MAX_EFFECT_PROGRESS_EVENTS &&
+        serialized.length <= MAX_EFFECT_PROGRESS_SINGLE_BYTES &&
+        persistedBytes + serialized.length <= MAX_EFFECT_PROGRESS_TOTAL_BYTES
+      ) {
+        const progress: HarnessAgentLogEffectProgressEvent = {
+          type: 'effect-progress',
+          id: generateId(),
+          data: { startId: attempt.start.id, partial },
+        };
+        await log.append(progress);
+        persistedCount += 1;
+        persistedBytes += serialized.length;
+      }
     }
   } finally {
     if (!done) {

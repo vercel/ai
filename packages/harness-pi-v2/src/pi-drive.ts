@@ -1024,7 +1024,9 @@ export class PiDrive {
     abortSignal: AbortSignal;
   }): AsyncIterable<HarnessV2ToolExecutionValue> {
     const executors = await this.getBuiltinToolExecutors();
-    const partials: HarnessV2ToolExecutionValue[] = [];
+    const MIN_PROGRESS_YIELD_INTERVAL_MS = 2000;
+    let pendingPartial: HarnessV2ToolExecutionValue | undefined;
+    let lastYieldedAt = 0;
     let notify: (() => void) | undefined;
     let settled = false;
     let outcome:
@@ -1038,7 +1040,7 @@ export class PiDrive {
         options.input,
         options.abortSignal,
         partial => {
-          partials.push(toBuiltinToolValue({ result: partial }));
+          pendingPartial = toBuiltinToolValue({ result: partial });
           notify?.();
         },
       )
@@ -1056,7 +1058,18 @@ export class PiDrive {
       });
 
     for (;;) {
-      while (partials.length > 0) yield partials.shift()!;
+      if (pendingPartial !== undefined) {
+        const now = Date.now();
+        if (
+          lastYieldedAt === 0 ||
+          now - lastYieldedAt >= MIN_PROGRESS_YIELD_INTERVAL_MS
+        ) {
+          const nextPartial = pendingPartial;
+          pendingPartial = undefined;
+          lastYieldedAt = now;
+          yield nextPartial;
+        }
+      }
       if (settled) break;
       await new Promise<void>(resolve => {
         notify = resolve;

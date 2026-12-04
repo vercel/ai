@@ -789,6 +789,25 @@ describe('createEffectFunction', () => {
     expect(await readLogEvents({ world, runId })).toEqual(records);
   });
 
+  test('caps persisted effect-progress records while still returning the latest yielded value', async () => {
+    const { effect, world, runId } = await setup();
+    const result = await effect({
+      key: 'many-progress',
+      ...effectOptions,
+      fn: async function* () {
+        for (let i = 0; i < 100; i += 1) {
+          yield { step: i };
+        }
+      },
+    });
+    expect(result).toEqual({ type: 'result', value: { step: 99 } });
+    const records = await readLogEvents({ world, runId });
+    const progressRecords = records.filter(
+      record => record.type === 'effect-progress',
+    );
+    expect(progressRecords).toHaveLength(64);
+  });
+
   test.each(['safe', 'never'] as const)(
     'does not consume an attempt when already aborted: %s',
     async replay => {

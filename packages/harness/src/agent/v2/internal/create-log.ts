@@ -1105,6 +1105,7 @@ export function createLog({
 }: CreateLogOptions): HarnessAgentLog {
   const listeners = new Set<LogListener>();
   const byId = new Map<string, LogRecord>();
+  const evictedProgressIds = new Set<string>();
   const hintStreamName = runId + '_harness_agent_log_hints';
   let position = 0;
   let cursor: string | undefined;
@@ -1271,13 +1272,26 @@ export function createLog({
 
       case 'effect-progress': {
         const attempt = getOpenAttempt({ startId: event.data.startId });
-        if (attempt != null) attempt.progress = event;
+        if (attempt != null) {
+          if (attempt.progress != null && attempt.progress.id !== event.id) {
+            byId.delete(attempt.progress.id);
+            evictedProgressIds.add(attempt.progress.id);
+          }
+          attempt.progress = event;
+        } else {
+          byId.delete(event.id);
+          evictedProgressIds.add(event.id);
+        }
         return;
       }
 
       case 'effect-end': {
         const attempt = getOpenAttempt({ startId: event.data.startId });
         if (attempt != null) {
+          if (attempt.progress != null) {
+            byId.delete(attempt.progress.id);
+            evictedProgressIds.add(attempt.progress.id);
+          }
           attempt.end = event;
           if (event.data.output.type !== 'interrupted') {
             const turnId = attemptTurns.get(attempt.start.id);
@@ -1527,7 +1541,12 @@ export function createLog({
     }
     const fresh: LogRecord[] = [];
     for (const record of decoded) {
-      if (byId.has(record.event.id)) continue;
+      if (
+        byId.has(record.event.id) ||
+        evictedProgressIds.has(record.event.id)
+      ) {
+        continue;
+      }
       byId.set(record.event.id, record);
       fresh.push(record);
     }
@@ -1592,6 +1611,7 @@ export function createLog({
      */
     event: HarnessAgentLogEvent;
   }): boolean {
+    if (evictedProgressIds.has(options.event.id)) return true;
     const canonical = byId.get(options.event.id);
     if (!canonical) return false;
     if (
