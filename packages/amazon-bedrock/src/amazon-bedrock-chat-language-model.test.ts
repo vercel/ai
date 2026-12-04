@@ -577,6 +577,85 @@ describe('application inference profile structured output', () => {
       });
     },
   );
+
+  it('uses config.modelId for capability detection while keeping ARN in request URL and taking precedence over modelFamily', async () => {
+    const applicationProfileArn =
+      'arn:aws:bedrock:ap-northeast-1:123456789012:application-inference-profile/x22wi1wctngi';
+    let requestUrl = '';
+    let requestBody: Record<string, any> = {};
+
+    const model = new AmazonBedrockChatLanguageModel(applicationProfileArn, {
+      baseUrl: () => 'https://bedrock-runtime.ap-northeast-1.amazonaws.com',
+      headers: {},
+      generateId: () => 'test-id',
+      modelFamily: 'anthropic',
+      modelId: 'mistral.mistral-large-3-675b-instruct',
+      fetch: async (input, init) => {
+        requestUrl = String(input);
+        requestBody = JSON.parse(String(init?.body));
+        return new Response(
+          JSON.stringify({
+            output: {
+              message: {
+                role: 'assistant',
+                content: [{ text: 'ok' }],
+              },
+            },
+            stopReason: 'end_turn',
+            usage: {
+              inputTokens: 1,
+              outputTokens: 1,
+              totalTokens: 2,
+            },
+          }),
+          {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          },
+        );
+      },
+    });
+
+    const toolCallId = 'tooluse_bpe71yCfRu2b5i-nKGDr5g';
+    const result = await model.doGenerate({
+      prompt: [
+        { role: 'user', content: [{ type: 'text', text: 'hi' }] },
+        {
+          role: 'assistant',
+          content: [
+            { type: 'tool-call', toolCallId, toolName: 'echo', input: {} },
+          ],
+        },
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId,
+              toolName: 'echo',
+              output: { type: 'text', value: 'ok' },
+            },
+          ],
+        },
+      ],
+      tools: [
+        {
+          type: 'function',
+          name: 'echo',
+          inputSchema: { type: 'object' },
+        },
+      ],
+    });
+
+    expect(requestUrl).toContain(encodeURIComponent(applicationProfileArn));
+    expect(result.response?.modelId).toBe(applicationProfileArn);
+    // Mistral normalizes toolUseId to 9 alphanumeric characters
+    expect(requestBody.messages[1].content[0].toolUse.toolUseId).toMatch(
+      /^[a-zA-Z0-9]{9}$/,
+    );
+    // modelId takes precedence over modelFamily: 'anthropic'
+    expect(requestBody.additionalModelRequestFields).toBeUndefined();
+  });
 });
 
 let mockOptions: {
