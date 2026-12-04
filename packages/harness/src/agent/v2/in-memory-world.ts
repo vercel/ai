@@ -35,6 +35,7 @@ import {
   type World,
   type WorldCapabilities,
 } from '@workflow/world';
+import { monotonicFactory } from 'ulid';
 import { z } from 'zod/v4';
 import {
   isSerializableValue,
@@ -1977,28 +1978,7 @@ function cloneValue<T>(value: T): T {
   return cloneSerializableValue({ value: value as SerializableValue }) as T;
 }
 
-/**
- * Generates a 26-character ULID from the current millisecond and random suffix.
- *
- * The timestamp occupies the first 10 Crockford Base32 characters; the
- * remaining 16 are selected with `Math.random`, so this helper is for local
- * identifiers and must not be used to create security tokens.
- */
-function createUlid(): string {
-  const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-  let timestamp = Date.now();
-  let time = '';
-  for (let index = 0; index < 10; index++) {
-    time = alphabet[timestamp % 32] + time;
-    timestamp = Math.floor(timestamp / 32);
-  }
-
-  let randomness = '';
-  for (let index = 0; index < 16; index++) {
-    randomness += alphabet[Math.floor(Math.random() * alphabet.length)];
-  }
-  return `${time}${randomness}`;
-}
+const createUlid = monotonicFactory();
 
 /**
  * Creates a Workflow-compatible not-found error for the named entity.

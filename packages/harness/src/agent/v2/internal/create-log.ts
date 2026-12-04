@@ -1,7 +1,6 @@
 import {
   cloneSerializableValue,
   DelayedPromise,
-  generateId,
   jsonDecodeSerializableValue,
   jsonEncodeSerializableValue,
   parseJSON,
@@ -12,6 +11,7 @@ import {
   type EventResult,
   type World,
 } from '@workflow/world';
+import { monotonicFactory } from 'ulid';
 import type { JSONValue, SerializableValue } from '@ai-sdk/provider';
 import { decodeJSONRecordValue, encodeJSONRecord } from './encode-json-record';
 import { isValidHarnessAgentLogEvent } from './is-valid-harness-agent-log-event';
@@ -1722,7 +1722,7 @@ export function createLog({
             {
               eventType: 'step_created',
               specVersion: world.specVersion,
-              correlationId: 'step_' + generateId(),
+              correlationId: `step_${createUlid()}`,
               eventData: {
                 stepName: LOG_STEP_NAME,
                 input: options.bytes.slice(),
@@ -1987,3 +1987,5 @@ export function createLog({
     },
   };
 }
+
+const createUlid = monotonicFactory();

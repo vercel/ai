@@ -74,7 +74,8 @@
     "@vercel/oidc": "3.2.0",
     "@workflow/core": "5.1.0",
     "@workflow/world": "^5.0.4",
-    "ai": "workspace:*"
+    "ai": "workspace:*",
+    "ulid": "^3.0.2"
   },
   "peerDependencies": {
     "next": "^15.0.0 || ^16.0.0",

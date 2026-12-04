@@ -95,6 +95,9 @@ describe('createLog', () => {
       expect(call[1]).toEqual(
         expect.objectContaining({
           specVersion: world.specVersion,
+          correlationId: expect.stringMatching(
+            /^step_[0-7][0-9A-HJKMNP-TV-Z]{25}$/,
+          ),
           eventData: {
             stepName: 'harness-agent-log',
             input: await encrypt.mock.results[0].value,
