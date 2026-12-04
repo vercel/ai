@@ -946,15 +946,21 @@ UI message chunks are not one-to-one, so do not pass a UI chunk index to
 `getReadable`. Negative tail indexes require a durable stream that already
 stores `UIMessageChunk` objects.
 
-### `toUIMessageChunk()`
+Also accepts the per-part options from AI SDK Core's `toUIMessageChunk`:
+`sendReasoning` (default `true`), `sendSources` (default `false`), `onError`,
+and `redactToolErrors`.
 
-Converts a single `ModelCallStreamPart` to a `UIMessageChunk`. Returns `undefined` for parts that don't map to UI chunks.
+### `toUIMessageChunk(part, options?)`
+
+Converts a single `ModelCallStreamPart` to a `UIMessageChunk` using AI SDK Core's `toUIMessageChunk`. Returns `undefined` for parts that don't map to UI chunks.
 
 ```ts
 import { toUIMessageChunk } from '@ai-sdk/workflow';
 
-const uiChunk = toUIMessageChunk(modelCallPart);
+const uiChunk = toUIMessageChunk(modelCallPart, { sendSources: true });
 ```
+
+Accepts optional `sendReasoning`, `sendSources`, `onError`, and `redactToolErrors` options (matching AI SDK Core defaults).
 
 ## Types
 
