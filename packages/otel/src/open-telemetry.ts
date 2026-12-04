@@ -189,7 +189,7 @@ export class OpenTelemetry implements Telemetry {
     Telemetry['experimental_durable']
   > = {
     captureContext: event => {
-      if (this.durable == null) return undefined;
+      if (this.durable == null) return;
       const { spanName, rootSpanOptions } = this.prepareGenerateStart(event);
       return {
         ...this.durable.captureContext(

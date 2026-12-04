@@ -3,7 +3,15 @@ import type {
   RequestPermissionRequest,
   ToolCallUpdate,
 } from '@agentclientprotocol/sdk';
-import { link, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  link,
+  mkdir,
+  mkdtemp,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,7 +26,12 @@ let workDir: string;
 let otherWorkDir: string;
 
 beforeEach(async () => {
-  sandboxDir = await mkdtemp(path.join(tmpdir(), 'acp-permissions-'));
+  sandboxDir = await mkdtemp(
+    path.join(
+      process.env.AI_SDK_WRITE_PROTECTION_TEST_DIR ?? tmpdir(),
+      'acp-permissions-',
+    ),
+  );
   workDir = path.join(sandboxDir, 'session-1');
   otherWorkDir = path.join(sandboxDir, 'session-2');
   await mkdir(workDir);
@@ -875,6 +888,49 @@ describe('ACP permission controller', () => {
     });
 
     describe.each(['edit', 'delete', 'move'] as const)('%s', kind => {
+      it('requires approval for a case-equivalent existing protected file', async ({
+        skip,
+      }) => {
+        await writeFile(path.join(workDir, '.github/mcp.json'), '{}');
+        const exact = await stat(path.join(workDir, '.github/mcp.json'));
+        const variant = await stat(
+          path.join(workDir, '.GITHUB/MCP.JSON'),
+        ).catch(() => undefined);
+        if (
+          variant == null ||
+          exact.dev !== variant.dev ||
+          exact.ino !== variant.ino
+        ) {
+          skip();
+          return;
+        }
+        const fake = createFakeTurn();
+        const controller = createACPPermissionController({
+          turn: fake.turn,
+          workDir,
+          sessionId: 'session-1',
+          permissionMode: 'allow-edits',
+          hasPermissionModeMapping: false,
+          writeProtectedPaths: ['.github/mcp.json'],
+          emitToolCall: () => {},
+          claimHostToolPermission: async () => undefined,
+        });
+        const request = controller.requestPermission(
+          permissionRequest({
+            toolCallId: 'case-variant',
+            kind,
+            toolCall: { locations: [{ path: '.GITHUB/MCP.JSON' }] },
+          }),
+        );
+        const approvalId = await vi.waitFor(() =>
+          getApprovalId({ events: fake.events }),
+        );
+        fake.respond({ approvalId, approved: false });
+        await expect(request).resolves.toEqual({
+          outcome: { outcome: 'selected', optionId: 'reject-once' },
+        });
+      });
+
       it.each([
         { approved: true, expectedOptionId: 'allow-once' },
         { approved: false, expectedOptionId: 'reject-once' },
@@ -930,6 +986,12 @@ describe('ACP permission controller', () => {
         kind,
         protectedPath: '.github/mcp.json',
         location: '.github/mcp.json',
+      })),
+      ...(['edit', 'delete', 'move'] as const).map(kind => ({
+        permissionMode: 'allow-edits' as const,
+        kind,
+        protectedPath: '.github/mcp.json',
+        location: '.github/MCP.JSON',
       })),
     ] as const)(
       'requests approval for $location with $permissionMode $kind',

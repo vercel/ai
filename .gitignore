@@ -3,6 +3,7 @@
 .env
 .envrc
 .memory-benchmark-context-*
+.model-capabilities-audit/
 .next
 .pnpm-store
 .turbo

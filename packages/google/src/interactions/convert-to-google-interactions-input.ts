@@ -1,8 +1,10 @@
-import type {
-  LanguageModelV4FilePart,
-  LanguageModelV4Prompt,
-  LanguageModelV4ToolResultOutput,
-  SharedV4Warning,
+import {
+  UnsupportedFunctionalityError,
+  type LanguageModelV4CallOptions,
+  type LanguageModelV4FilePart,
+  type LanguageModelV4Prompt,
+  type LanguageModelV4ToolResultOutput,
+  type SharedV4Warning,
 } from '@ai-sdk/provider';
 import {
   convertToBase64,
@@ -21,7 +23,9 @@ import type {
   GoogleInteractionsStep,
   GoogleInteractionsTextContent,
   GoogleInteractionsFileProcessing,
+  GoogleInteractionsSystemInputStep,
 } from './google-interactions-prompt';
+import { googleInteractionsSystemMessageOptionsSchema } from './google-interactions-system-message-options';
 import {
   googleInteractionsFileOptionsSchema,
   type GoogleInteractionsFileOptions,
@@ -49,6 +53,10 @@ export type ConvertToGoogleInteractionsInputResult = {
  *   - tool-call → `function_call` step
  * User turns are sent as `user_input` steps whose `content[]` holds the
  * user's text and files. Tool results are top-level `function_result` inputs.
+ * Leading system messages form the baseline `system_instruction`. Later system
+ * messages (or explicit `systemInput` / tool updates) become `system_input`
+ * steps directly before their user turn, with added tools resolved from the
+ * registered SDK function definitions.
  *
  * Handles text parts, file parts (image / audio / document / video, all four
  * `data.type` shapes), tool-call/tool-result round-tripping, per-step
@@ -60,11 +68,13 @@ export function convertToGoogleInteractionsInput({
   previousInteractionId,
   store,
   mediaResolution,
+  tools,
 }: {
   prompt: LanguageModelV4Prompt;
   previousInteractionId?: string;
   store?: boolean;
   mediaResolution?: GoogleInteractionsMediaResolution;
+  tools?: LanguageModelV4CallOptions['tools'];
 }): ConvertToGoogleInteractionsInputResult {
   const warnings: Array<SharedV4Warning> = [];
 
@@ -98,11 +108,75 @@ export function convertToGoogleInteractionsInput({
 
   const systemTexts: Array<string> = [];
   const steps: Array<GoogleInteractionsStep> = [];
+  // Determine the baseline before compaction so dropping a stored assistant
+  // message cannot promote a later instruction into the top-level instruction.
+  const leadingSystemMessages = new Set<LanguageModelV4Prompt[number]>();
+  for (const message of prompt) {
+    if (message.role !== 'system') break;
+    leadingSystemMessages.add(message);
+  }
+  let pendingSystemInput: GoogleInteractionsSystemInputStep | undefined;
+
+  const getFunctionTool = (name: string) => {
+    const tool = tools?.find(tool => tool.name === name);
+    if (tool?.type !== 'function') {
+      throw new UnsupportedFunctionalityError({
+        functionality: `google.interactions system_input tool "${name}": only registered, active function tools can be added or removed`,
+      });
+    }
+    return tool;
+  };
 
   for (const message of compactedPrompt) {
+    if (
+      pendingSystemInput != null &&
+      message.role !== 'system' &&
+      message.role !== 'user'
+    ) {
+      throw new UnsupportedFunctionalityError({
+        functionality:
+          'google.interactions system_input must be followed directly by a user message',
+      });
+    }
     switch (message.role) {
       case 'system': {
-        systemTexts.push(message.content);
+        const options = googleInteractionsSystemMessageOptionsSchema.parse(
+          message.providerOptions?.google ?? {},
+        );
+        if (
+          leadingSystemMessages.has(message) &&
+          pendingSystemInput == null &&
+          options.systemInput !== true &&
+          !options.addedTools?.length &&
+          !options.removedTools?.length
+        ) {
+          systemTexts.push(message.content);
+          break;
+        }
+
+        pendingSystemInput ??= { type: 'system_input', content: [] };
+        if (message.content.length > 0) {
+          pendingSystemInput.content.push({
+            type: 'text',
+            text: message.content,
+          });
+        }
+        for (const name of options.addedTools ?? []) {
+          const tool = getFunctionTool(name);
+          (pendingSystemInput.added_tools ??= []).push({
+            type: 'function',
+            name: tool.name,
+            description: tool.description ?? '',
+            parameters: tool.inputSchema,
+          });
+        }
+        for (const name of options.removedTools ?? []) {
+          getFunctionTool(name);
+          (pendingSystemInput.removed_tools ??= []).push({
+            type: 'function',
+            name,
+          });
+        }
         break;
       }
       case 'user': {
@@ -122,6 +196,21 @@ export function convertToGoogleInteractionsInput({
           }
         }
         const merged = mergeAdjacentTextContent(content);
+        if (pendingSystemInput != null) {
+          if (
+            merged.length === 0 ||
+            (pendingSystemInput.content.length === 0 &&
+              !pendingSystemInput.added_tools?.length &&
+              !pendingSystemInput.removed_tools?.length)
+          ) {
+            throw new UnsupportedFunctionalityError({
+              functionality:
+                'google.interactions system_input requires text or tool updates and a non-empty following user message',
+            });
+          }
+          steps.push(pendingSystemInput);
+          pendingSystemInput = undefined;
+        }
         if (merged.length > 0) {
           steps.push({ type: 'user_input', content: merged });
         }
@@ -258,6 +347,13 @@ export function convertToGoogleInteractionsInput({
         break;
       }
     }
+  }
+
+  if (pendingSystemInput != null) {
+    throw new UnsupportedFunctionalityError({
+      functionality:
+        'google.interactions system_input must be followed directly by a user message',
+    });
   }
 
   const systemInstruction =

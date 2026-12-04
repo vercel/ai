@@ -1,5 +1,82 @@
 # @ai-sdk/devtools
 
+## 1.0.95
+
+### Patch Changes
+
+- Updated dependencies [b039b9a]
+  - ai@7.1.1
+
+## 1.0.94
+
+### Patch Changes
+
+- Updated dependencies [0a479ef]
+- Updated dependencies [38fc845]
+  - ai@7.1.0
+
+## 1.0.93
+
+### Patch Changes
+
+- ai@7.0.189
+
+## 1.0.92
+
+### Patch Changes
+
+- ai@7.0.188
+
+## 1.0.91
+
+### Patch Changes
+
+- Updated dependencies [db4d3bd]
+- Updated dependencies [8246e9a]
+- Updated dependencies [f958ef0]
+- Updated dependencies [317a048]
+- Updated dependencies [a13a1da]
+  - ai@7.0.187
+  - @ai-sdk/provider@4.0.40
+
+## 1.0.90
+
+### Patch Changes
+
+- ai@7.0.186
+
+## 1.0.89
+
+### Patch Changes
+
+- ai@7.0.185
+
+## 1.0.88
+
+### Patch Changes
+
+- ai@7.0.184
+
+## 1.0.87
+
+### Patch Changes
+
+- ai@7.0.183
+
+## 1.0.86
+
+### Patch Changes
+
+- Updated dependencies [ac22e59]
+  - ai@7.0.182
+
+## 1.0.85
+
+### Patch Changes
+
+- d644053: fix(devtools): update @hono/node-server dependency from 1.19.15 to 2.1.6 to address GHSA-rmxm-3fg6-px4f
+  - ai@7.0.181
+
 ## 1.0.84
 
 ### Patch Changes

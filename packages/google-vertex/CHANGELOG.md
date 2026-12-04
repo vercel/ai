@@ -1,5 +1,108 @@
 # @ai-sdk/google-vertex
 
+## 5.0.155
+
+### Patch Changes
+
+- Updated dependencies [d48a06c]
+- Updated dependencies [dd11904]
+- Updated dependencies [710c9e5]
+- Updated dependencies [4296b45]
+- Updated dependencies [67f696f]
+  - @ai-sdk/google@4.0.133
+  - @ai-sdk/openai-compatible@3.0.100
+  - @ai-sdk/anthropic@4.0.115
+
+## 5.0.154
+
+### Patch Changes
+
+- Updated dependencies [36df944]
+- Updated dependencies [ad56690]
+  - @ai-sdk/google@4.0.132
+
+## 5.0.153
+
+### Patch Changes
+
+- Updated dependencies [5741663]
+- Updated dependencies [52a423f]
+  - @ai-sdk/google@4.0.131
+  - @ai-sdk/anthropic@4.0.114
+  - @ai-sdk/provider-utils@5.0.88
+  - @ai-sdk/openai-compatible@3.0.99
+
+## 5.0.152
+
+### Patch Changes
+
+- ef46867: feat(google-vertex): support multimodal embedding content
+
+  Embedding models that use the `:embedContent` endpoint, such as `gemini-embedding-2`, now accept a per-value `content` provider option with image, video, PDF and audio parts, merged with the text value like the Google provider. Previously only the text value was sent. The response's `usageMetadata`, including the per-modality `promptTokensDetails`, is returned as provider metadata. Models on the `:predict` endpoint ignore `content` and return an `unsupported` warning.
+
+## 5.0.151
+
+### Patch Changes
+
+- f958ef0: Promote `streamTranscription` (formerly `experimental_streamTranscribe`) and the `TranscriptionModelV4Stream*` provider types to stable, with deprecated experimental aliases for backwards compatibility.
+- Updated dependencies [13b242c]
+- Updated dependencies [07a3cc2]
+- Updated dependencies [8246e9a]
+- Updated dependencies [f958ef0]
+  - @ai-sdk/anthropic@4.0.113
+  - @ai-sdk/google@4.0.130
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+  - @ai-sdk/openai-compatible@3.0.98
+
+## 5.0.150
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - @ai-sdk/anthropic@4.0.112
+  - @ai-sdk/google@4.0.129
+  - @ai-sdk/openai-compatible@3.0.97
+
+## 5.0.149
+
+### Patch Changes
+
+- Updated dependencies [55d9909]
+  - @ai-sdk/anthropic@4.0.111
+
+## 5.0.148
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+  - @ai-sdk/anthropic@4.0.110
+  - @ai-sdk/google@4.0.128
+  - @ai-sdk/openai-compatible@3.0.96
+
+## 5.0.147
+
+### Patch Changes
+
+- b21f9e1: refactor(google-vertex): declare model capabilities per model ID
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+  - @ai-sdk/anthropic@4.0.109
+  - @ai-sdk/google@4.0.127
+  - @ai-sdk/openai-compatible@3.0.95
+
+## 5.0.146
+
+### Patch Changes
+
+- Updated dependencies [ad5f2ad]
+- Updated dependencies [1145cd5]
+- Updated dependencies [6e2e4ff]
+  - @ai-sdk/anthropic@4.0.108
+  - @ai-sdk/google@4.0.126
+
 ## 5.0.145
 
 ### Patch Changes

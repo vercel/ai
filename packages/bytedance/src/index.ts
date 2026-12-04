@@ -13,3 +13,5 @@ export type {
 } from './bytedance-video-model-options';
 export type { ByteDanceVideoModelId } from './bytedance-video-settings';
 export { VERSION } from './version';
+
+export { byteDanceModelCapabilities } from './bytedance-model-capabilities';

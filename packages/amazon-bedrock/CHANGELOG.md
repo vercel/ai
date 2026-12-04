@@ -1,5 +1,89 @@
 # @ai-sdk/amazon-bedrock
 
+## 5.0.155
+
+### Patch Changes
+
+- Updated dependencies [710c9e5]
+- Updated dependencies [67f696f]
+  - @ai-sdk/openai@4.0.130
+  - @ai-sdk/anthropic@4.0.115
+
+## 5.0.154
+
+### Patch Changes
+
+- Updated dependencies [52a423f]
+  - @ai-sdk/anthropic@4.0.114
+  - @ai-sdk/openai@4.0.129
+  - @ai-sdk/provider-utils@5.0.88
+
+## 5.0.153
+
+### Patch Changes
+
+- f82fe83: feat(amazon-bedrock): add Amazon Ergo 1.0 (`us.amazon.ergo-1.0`, `global.amazon.ergo-1.0`) on the Converse API. The `reasoning` setting is sent as `reasoning.effort`, and the `temperature`, `topP`, and `stopSequences` settings that the model rejects are removed with a warning.
+- Updated dependencies [968673e]
+  - @ai-sdk/openai@4.0.128
+
+## 5.0.152
+
+### Patch Changes
+
+- Updated dependencies [13b242c]
+- Updated dependencies [8246e9a]
+- Updated dependencies [f958ef0]
+  - @ai-sdk/anthropic@4.0.113
+  - @ai-sdk/openai@4.0.127
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 5.0.151
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - @ai-sdk/anthropic@4.0.112
+  - @ai-sdk/openai@4.0.126
+
+## 5.0.150
+
+### Patch Changes
+
+- da02251: refactor(amazon-bedrock): declare model capabilities per model ID
+- Updated dependencies [55d9909]
+  - @ai-sdk/anthropic@4.0.111
+
+## 5.0.149
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+  - @ai-sdk/openai@4.0.125
+  - @ai-sdk/anthropic@4.0.110
+
+## 5.0.148
+
+### Patch Changes
+
+- Updated dependencies [aa7cb79]
+- Updated dependencies [47c1403]
+- Updated dependencies [2c7a5a0]
+  - @ai-sdk/provider-utils@5.0.84
+  - @ai-sdk/openai@4.0.124
+  - @ai-sdk/anthropic@4.0.109
+
+## 5.0.147
+
+### Patch Changes
+
+- Updated dependencies [ad5f2ad]
+- Updated dependencies [c3ee424]
+  - @ai-sdk/anthropic@4.0.108
+  - @ai-sdk/openai@4.0.123
+
 ## 5.0.146
 
 ### Patch Changes

@@ -4753,7 +4753,9 @@ describe('streamText', () => {
         onStepError,
       });
 
-      await result.consumeStream();
+      const consuming = result.consumeStream();
+      await vi.advanceTimersByTimeAsync(6000);
+      await consuming;
 
       expect(attempts).toBe(3);
       expect(onStepStart).toHaveBeenCalledTimes(1);
@@ -26806,7 +26808,6 @@ describe('streamText', () => {
         runtimeContext: { myData: 'test-value' },
         prepareStep: async ({ runtimeContext }) => {
           capturedContext = runtimeContext;
-          return undefined;
         },
         prompt: 'test',
       });
@@ -26846,7 +26847,6 @@ describe('streamText', () => {
         experimental_sandbox: sandbox,
         prepareStep: async ({ experimental_sandbox: sandbox }) => {
           capturedSandbox = sandbox;
-          return undefined;
         },
         prompt: 'test',
       });
@@ -32220,7 +32220,6 @@ describe('streamText', () => {
           ],
           prepareStep: ({ responseMessages }) => {
             prepareStepResponseMessages.push([...responseMessages]);
-            return undefined;
           },
         });
 

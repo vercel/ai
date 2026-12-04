@@ -1,9 +1,14 @@
-import type { SharedV4Warning, TranscriptionModelV4 } from '@ai-sdk/provider';
+import {
+  UnsupportedFunctionalityError,
+  type SharedV4Warning,
+  type TranscriptionModelV4,
+} from '@ai-sdk/provider';
 import {
   resolve,
   lazySchema,
   zodSchema,
   combineHeaders,
+  convertBase64ToUint8Array,
   createJsonResponseHandler,
   parseProviderOptions,
   postToApi,
@@ -15,6 +20,7 @@ import { z } from 'zod/v4';
 import type { DeepgramTranscriptionAPITypes } from './deepgram-api-types';
 import type { DeepgramConfig } from './deepgram-config';
 import { deepgramFailedResponseHandler } from './deepgram-error';
+import { isDeepgramFluxTranscriptionModelId } from './deepgram-flux-streaming-transcription';
 import { deepgramTranscriptionModelOptionsSchema } from './deepgram-transcription-model-options';
 import type { DeepgramTranscriptionModelId } from './deepgram-transcription-options';
 import { streamDeepgramTranscription } from './deepgram-streaming-transcription';
@@ -85,6 +91,7 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV4 {
       body.intents = deepgramOptions.intents ?? undefined;
       body.keyterm = deepgramOptions.keyterm ?? undefined;
       body.language = deepgramOptions.language ?? undefined;
+      body.mip_opt_out = deepgramOptions.mipOptOut ?? undefined;
       body.paragraphs = deepgramOptions.paragraphs ?? undefined;
       body.punctuate = deepgramOptions.punctuate ?? undefined;
       body.redact = deepgramOptions.redact ?? undefined;
@@ -98,11 +105,13 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV4 {
       body.utt_split = deepgramOptions.uttSplit ?? undefined;
     }
 
-    // Convert body to URL query parameters
+    // Convert body to URL query parameters. Deepgram takes several values of
+    // a list option (`redact`) as a repeated parameter, not a comma-joined one.
     const queryParams = new URLSearchParams();
     for (const [key, value] of Object.entries(body)) {
-      if (value !== undefined) {
-        queryParams.append(key, String(value));
+      if (value === undefined) continue;
+      for (const entry of Array.isArray(value) ? value : [value]) {
+        queryParams.append(key, String(entry));
       }
     }
 
@@ -123,8 +132,20 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV4 {
   async doGenerate(
     options: Parameters<TranscriptionModelV4['doGenerate']>[0],
   ): Promise<Awaited<ReturnType<TranscriptionModelV4['doGenerate']>>> {
+    if (isDeepgramFluxTranscriptionModelId(this.modelId)) {
+      throw new UnsupportedFunctionalityError({
+        functionality: `non-streaming transcription with ${this.modelId}`,
+        message: `Deepgram ${this.modelId} is a streaming-only model; use streamTranscription instead.`,
+      });
+    }
+
     const currentDate = this.config._internal?.currentDate?.() ?? new Date();
     const { queryParams, warnings } = await this.getArgs(options);
+    // The listen endpoint takes the raw file, so a base64 string is decoded.
+    const audio =
+      typeof options.audio === 'string'
+        ? convertBase64ToUint8Array(options.audio)
+        : options.audio;
 
     const {
       value: response,
@@ -143,8 +164,8 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV4 {
         'Content-Type': options.mediaType,
       },
       body: {
-        content: options.audio,
-        values: options.audio,
+        content: audio,
+        values: audio,
       },
       failedResponseHandler: deepgramFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(
@@ -158,12 +179,16 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV4 {
     return {
       text:
         response.results?.channels.at(0)?.alternatives.at(0)?.transcript ?? '',
+      // Audio without samples comes back with no channels.
       segments:
-        response.results?.channels[0].alternatives[0].words?.map(word => ({
-          text: word.word,
-          startSecond: word.start,
-          endSecond: word.end,
-        })) ?? [],
+        response.results?.channels
+          .at(0)
+          ?.alternatives.at(0)
+          ?.words.map(word => ({
+            text: word.word,
+            startSecond: word.start,
+            endSecond: word.end,
+          })) ?? [],
       language:
         response.results?.channels.at(0)?.detected_language ?? undefined,
       durationInSeconds,
