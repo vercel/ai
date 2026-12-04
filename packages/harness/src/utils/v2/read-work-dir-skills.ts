@@ -10,6 +10,11 @@ import {
   WORK_DIR_SHELL_PRELUDE,
 } from './work-dir-path';
 
+const DEFAULT_MAX_FILE_BYTES = 256 * 1024;
+const DEFAULT_MAX_TOTAL_BYTES = 4 * 1024 * 1024;
+const DEFAULT_MAX_FILES = 200;
+const DEFAULT_MAX_DEPTH = 8;
+
 /*
  * Batched shell script used to walk skill directories, resolve symlinks,
  * enforce `workDir` confinement, and read `SKILL.md` (plus optional reference
@@ -21,7 +26,21 @@ import {
  * TODO: Migrate to native batch file reading once `Experimental_SandboxSession`
  * supports it.
  */
-const READ_SKILLS_SCRIPT = `${WORK_DIR_SHELL_PRELUDE}
+function buildReadSkillsScript(options: {
+  maxFileBytes: number;
+  maxTotalBytes: number;
+  maxFiles: number;
+  maxDepth: number;
+}): string {
+  return `${WORK_DIR_SHELL_PRELUDE}
+MAX_FILE_BYTES=${options.maxFileBytes}
+MAX_TOTAL_BYTES=${options.maxTotalBytes}
+MAX_FILES=${options.maxFiles}
+MAX_DEPTH=${options.maxDepth}
+TOTAL_BYTES=0
+TOTAL_FILES=0
+NL='
+'
 include_refs=$1
 shift
 
@@ -30,7 +49,14 @@ walk_refs() {
   walk_prefix=$2
   walk_skill_dir=$3
   walk_folder=$4
+  walk_depth=$5
+  if [ "$walk_depth" -ge "$MAX_DEPTH" ]; then
+    return 0
+  fi
   for item in "$walk_dir"/*; do
+    if [ "$TOTAL_FILES" -ge "$MAX_FILES" ] || [ "$TOTAL_BYTES" -ge "$MAX_TOTAL_BYTES" ]; then
+      return 0
+    fi
     [ -e "$item" ] || continue
     item_name=\${item##*/}
     [ "$item_name" != "node_modules" ] || continue
@@ -46,25 +72,46 @@ walk_refs() {
     is_confined "$item_canon" || continue
     if [ -d "$item_canon" ]; then
       case "$VISITED_DIRS" in
-        *"|$item_canon|"*) continue ;;
+        *"\${NL}\${item_canon}\${NL}"*) continue ;;
       esac
-      VISITED_DIRS="$VISITED_DIRS$item_canon|"
-      walk_refs "$item_canon" "$rel_item" "$walk_skill_dir" "$walk_folder"
+      VISITED_DIRS="\${VISITED_DIRS}\${item_canon}\${NL}"
+      walk_refs "$item_canon" "$rel_item" "$walk_skill_dir" "$walk_folder" "$((walk_depth + 1))"
     elif [ -f "$item_canon" ]; then
+      remaining=$((MAX_TOTAL_BYTES - TOTAL_BYTES))
+      if [ "$remaining" -le 0 ]; then
+        return 0
+      fi
+      file_limit=$MAX_FILE_BYTES
+      if [ "$remaining" -lt "$file_limit" ]; then
+        file_limit=$remaining
+      fi
+      raw_len=$(file_byte_size_bounded "$item_canon" "$file_limit") || continue
+      if [ "$raw_len" -gt "$file_limit" ]; then
+        continue
+      fi
+      encoded=$(encode_b64_file_bounded "$item_canon" "$file_limit") || continue
+      TOTAL_BYTES=$((TOTAL_BYTES + raw_len))
+      TOTAL_FILES=$((TOTAL_FILES + 1))
       printf 'F\\t%s\\t%s\\t%s\\t%s\\n' \\
         "$(encode_b64_str "$walk_skill_dir")" \\
         "$(encode_b64_str "$walk_folder")" \\
         "$(encode_b64_str "$rel_item")" \\
-        "$(encode_b64_file "$item_canon")"
+        "$encoded"
     fi
   done
 }
 
 for dir in "$@"; do
+  if [ "$TOTAL_FILES" -ge "$MAX_FILES" ] || [ "$TOTAL_BYTES" -ge "$MAX_TOTAL_BYTES" ]; then
+    break
+  fi
   [ -d "$dir" ] || continue
   dir_canon=$(resolve_canon "$dir") || continue
   is_confined "$dir_canon" || continue
   for entry in "$dir_canon"/*; do
+    if [ "$TOTAL_FILES" -ge "$MAX_FILES" ] || [ "$TOTAL_BYTES" -ge "$MAX_TOTAL_BYTES" ]; then
+      break
+    fi
     [ -e "$entry" ] || continue
     folder=\${entry##*/}
     [ "$folder" != "node_modules" ] || continue
@@ -75,17 +122,33 @@ for dir in "$@"; do
     [ -f "$skill_md" ] || continue
     skill_md_canon=$(resolve_canon "$skill_md") || continue
     is_confined "$skill_md_canon" || continue
+    remaining=$((MAX_TOTAL_BYTES - TOTAL_BYTES))
+    if [ "$remaining" -le 0 ]; then
+      break
+    fi
+    file_limit=$MAX_FILE_BYTES
+    if [ "$remaining" -lt "$file_limit" ]; then
+      file_limit=$remaining
+    fi
+    raw_len=$(file_byte_size_bounded "$skill_md_canon" "$file_limit") || continue
+    if [ "$raw_len" -gt "$file_limit" ]; then
+      continue
+    fi
+    encoded=$(encode_b64_file_bounded "$skill_md_canon" "$file_limit") || continue
+    TOTAL_BYTES=$((TOTAL_BYTES + raw_len))
+    TOTAL_FILES=$((TOTAL_FILES + 1))
     printf 'S\\t%s\\t%s\\t%s\\n' \\
       "$(encode_b64_str "$dir")" \\
       "$(encode_b64_str "$folder")" \\
-      "$(encode_b64_file "$skill_md_canon")"
+      "$encoded"
     if [ "$include_refs" = "1" ]; then
-      VISITED_DIRS="|$skill_canon|"
-      walk_refs "$skill_canon" "" "$dir" "$folder"
+      VISITED_DIRS="\${NL}\${skill_canon}\${NL}"
+      walk_refs "$skill_canon" "" "$dir" "$folder" 0
     fi
   done
 done
 `;
+}
 
 /**
  * Reads skills from direct subdirectories (`<directoryPath>/<skillName>/SKILL.md`)
@@ -123,6 +186,26 @@ export async function readWorkDirSkills(options: {
   includeReferenceFiles?: boolean;
 
   /**
+   * Maximum bytes to read per skill or reference file. Defaults to 256 KiB.
+   */
+  maxFileBytes?: number;
+
+  /**
+   * Maximum total bytes to read across all discovered skill files. Defaults to 4 MiB.
+   */
+  maxTotalBytes?: number;
+
+  /**
+   * Maximum number of files (`SKILL.md` + reference files) to read. Defaults to 200.
+   */
+  maxFiles?: number;
+
+  /**
+   * Maximum subdirectory recursion depth for reference files. Defaults to 8.
+   */
+  maxDepth?: number;
+
+  /**
    * Optional abort signal for sandbox operations.
    */
   abortSignal?: AbortSignal;
@@ -131,8 +214,16 @@ export async function readWorkDirSkills(options: {
     sandboxSession,
     directoryPaths,
     includeReferenceFiles = false,
+    maxFileBytes = DEFAULT_MAX_FILE_BYTES,
+    maxTotalBytes = DEFAULT_MAX_TOTAL_BYTES,
+    maxFiles = DEFAULT_MAX_FILES,
+    maxDepth = DEFAULT_MAX_DEPTH,
     abortSignal,
   } = options;
+  const safeMaxFileBytes = Math.max(0, Math.floor(maxFileBytes));
+  const safeMaxTotalBytes = Math.max(0, Math.floor(maxTotalBytes));
+  const safeMaxFiles = Math.max(0, Math.floor(maxFiles));
+  const safeMaxDepth = Math.max(0, Math.floor(maxDepth));
   const normalizedDirectories = directoryPaths.map(directoryPath =>
     normalizeRelativeWorkDirPath({
       relativePath: directoryPath,
@@ -144,14 +235,22 @@ export async function readWorkDirSkills(options: {
   }
 
   abortSignal?.throwIfAborted();
+  const script = buildReadSkillsScript({
+    maxFileBytes: safeMaxFileBytes,
+    maxTotalBytes: safeMaxTotalBytes,
+    maxFiles: safeMaxFiles,
+    maxDepth: safeMaxDepth,
+  });
   const args = [
     shellQuote({ value: includeReferenceFiles ? '1' : '0' }),
     ...normalizedDirectories.map(directoryPath =>
       shellQuote({ value: directoryPath }),
     ),
   ].join(' ');
+  const maxOutputLength = Math.ceil(safeMaxTotalBytes / 3) * 4 + 128 * 1024;
   const result = await sandboxSession.run({
-    command: `sh -c ${shellQuote({ value: READ_SKILLS_SCRIPT })} -- ${args}`,
+    command: `sh -c ${shellQuote({ value: script })} -- ${args}`,
+    maxOutputLength,
     abortSignal,
   });
   if (result.exitCode !== 0 || result.stdout.length === 0) {
@@ -170,21 +269,25 @@ export async function readWorkDirSkills(options: {
     if (line.length === 0) continue;
     const parts = line.split('\t');
     const kind = parts[0];
-    if (kind === 'S' && parts.length === 4) {
-      const dir = decodeBase64Utf8({ value: parts[1] });
-      const folder = decodeBase64Utf8({ value: parts[2] });
-      const source = decodeBase64Utf8({ value: parts[3] });
-      rawSkills.set(`${dir}\0${folder}`, { dir, folder, source, files: [] });
-    } else if (kind === 'F' && parts.length === 5) {
-      const dir = decodeBase64Utf8({ value: parts[1] });
-      const folder = decodeBase64Utf8({ value: parts[2] });
-      const entry = rawSkills.get(`${dir}\0${folder}`);
-      if (entry != null) {
-        entry.files.push({
-          path: decodeBase64Utf8({ value: parts[3] }),
-          content: decodeBase64Utf8({ value: parts[4] }),
-        });
+    try {
+      if (kind === 'S' && parts.length === 4) {
+        const dir = decodeBase64Utf8({ value: parts[1] });
+        const folder = decodeBase64Utf8({ value: parts[2] });
+        const source = decodeBase64Utf8({ value: parts[3] });
+        rawSkills.set(`${dir}\0${folder}`, { dir, folder, source, files: [] });
+      } else if (kind === 'F' && parts.length === 5) {
+        const dir = decodeBase64Utf8({ value: parts[1] });
+        const folder = decodeBase64Utf8({ value: parts[2] });
+        const entry = rawSkills.get(`${dir}\0${folder}`);
+        if (entry != null) {
+          entry.files.push({
+            path: decodeBase64Utf8({ value: parts[3] }),
+            content: decodeBase64Utf8({ value: parts[4] }),
+          });
+        }
       }
+    } catch {
+      continue;
     }
   }
 
