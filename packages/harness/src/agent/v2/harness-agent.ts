@@ -22,6 +22,7 @@ import {
   type OutputInterface as Output,
   type StreamTextResult,
 } from 'ai';
+import { monotonicFactory } from 'ulid';
 import {
   DefaultHarnessAgentSession,
   type HarnessAgentSession,
@@ -1815,26 +1816,7 @@ async function parseRunInput(options: {
     : undefined;
 }
 
-/**
- * Generates a 26-character ULID from the current millisecond and a random
- * suffix, for Worlds that do not mint run IDs themselves. Not suitable for
- * security tokens, since the suffix comes from `Math.random`.
- */
-function createUlid(): string {
-  const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-  let timestamp = Date.now();
-  let time = '';
-  for (let index = 0; index < 10; index++) {
-    time = alphabet[timestamp % 32] + time;
-    timestamp = Math.floor(timestamp / 32);
-  }
-
-  let randomness = '';
-  for (let index = 0; index < 16; index++) {
-    randomness += alphabet[Math.floor(Math.random() * alphabet.length)];
-  }
-  return `${time}${randomness}`;
-}
+const createUlid = monotonicFactory();
 
 /**
  * Usage reported for a turn the engine finishes itself, when nothing is known.
