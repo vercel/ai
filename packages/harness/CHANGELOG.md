@@ -1,5 +1,12 @@
 # @ai-sdk/harness
 
+## 1.0.203
+
+### Patch Changes
+
+- Updated dependencies [b039b9a]
+  - ai@7.1.1
+
 ## 1.0.202
 
 ### Patch Changes
