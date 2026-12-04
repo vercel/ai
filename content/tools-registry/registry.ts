@@ -1032,4 +1032,44 @@ console.log(text);`,
     websiteUrl: 'https://upstash.com',
     npmUrl: 'https://www.npmjs.com/package/@upstash/agentkit-ai-sdk',
   },
+  {
+    slug: 'veo-by-acedatacloud',
+    name: 'Veo by Ace Data Cloud',
+    description:
+      'Veo tools for video generation from text or frames, with original task lookup.',
+    packageName: '@acedatacloud/ai-sdk-veo',
+    tags: ['veo', 'video', 'mcp'],
+    apiKeyEnvName: 'ACEDATACLOUD_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @acedatacloud/ai-sdk-veo ai zod',
+      npm: 'npm install @acedatacloud/ai-sdk-veo ai zod',
+      yarn: 'yarn add @acedatacloud/ai-sdk-veo ai zod',
+      bun: 'bun add @acedatacloud/ai-sdk-veo ai zod',
+    },
+    codeExample: `import { generateText, gateway, isStepCount } from 'ai';
+import { createVeoTools } from '@acedatacloud/ai-sdk-veo';
+
+const taskId = process.env.ACE_TASK_ID;
+if (!taskId) throw new Error('Set ACE_TASK_ID to your existing task ID.');
+
+const connection = await createVeoTools({ tools: ['veo_get_task'] });
+try {
+  const { text } = await generateText({
+    model: gateway('openai/gpt-5-mini'),
+    prompt: "Check the status of the existing task ID " + taskId,
+    tools: connection.tools,
+    stopWhen: isStepCount(2),
+    maxRetries: 0,
+  });
+  console.log(text);
+} finally {
+  await connection.close();
+}`,
+    docsUrl: 'https://acedatacloud.github.io/AISDK/veo.html',
+    apiKeyUrl:
+      'https://platform.acedata.cloud/console/applications?utm_source=vercel_ai_sdk&utm_medium=integration&utm_campaign=evergreen',
+    websiteUrl:
+      'https://platform.acedata.cloud?utm_source=vercel_ai_sdk&utm_medium=integration&utm_campaign=evergreen',
+    npmUrl: 'https://www.npmjs.com/package/@acedatacloud/ai-sdk-veo',
+  },
 ];
