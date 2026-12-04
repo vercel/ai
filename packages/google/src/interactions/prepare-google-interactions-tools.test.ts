@@ -19,6 +19,23 @@ const FUNCTION_TOOL: LanguageModelV4FunctionTool = {
 };
 
 describe('prepareGoogleInteractionsTools', () => {
+  it('keeps functions added through history out of the top-level tools list', () => {
+    const result = prepareGoogleInteractionsTools({
+      tools: [
+        FUNCTION_TOOL,
+        {
+          ...FUNCTION_TOOL,
+          name: 'escalate',
+          providerOptions: { google: { omitFromRequestTools: true } },
+        },
+      ],
+    });
+    expect(
+      result.tools?.map(tool => ('name' in tool ? tool.name : undefined)),
+    ).toEqual(['getWeather']);
+    expect(result.toolWarnings).toEqual([]);
+  });
+
   it('returns undefined tools/toolChoice and no warnings when no tools are provided', () => {
     const result = prepareGoogleInteractionsTools({ tools: undefined });
     expect(result).toEqual({

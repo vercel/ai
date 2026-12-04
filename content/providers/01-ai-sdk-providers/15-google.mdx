@@ -1875,6 +1875,48 @@ const turn2 = await generateText({
 });
 ```
 
+### Mid-conversation system instructions
+
+The [Interactions API](https://ai.google.dev/gemini-api/docs/mid-conversation-instructions)
+supports adding instructions without changing the cached prefix on
+`gemini-4-carbon`, `gemini-4-neon`, and `gemini-4-hydrogen` model interactions.
+Place a trusted system message directly before a user message:
+
+```ts
+import { google } from '@ai-sdk/google';
+import { generateText } from 'ai';
+
+const result = await generateText({
+  model: google.interactions('gemini-4-hydrogen'),
+  instructions: 'Answer briefly.',
+  allowSystemInMessages: true,
+  messages: [
+    { role: 'user', content: 'Say hello.' },
+    { role: 'assistant', content: 'Hello!' },
+    { role: 'system', content: 'From now on, answer only in Spanish.' },
+    { role: 'user', content: 'Say hello again.' },
+  ],
+});
+```
+
+Later system messages become `system_input` steps; baseline `instructions` stay
+separate. With `previousInteractionId` and only the new turn, mark the system
+message with `providerOptions: { google: { systemInput: true } }`. These message
+options are typed as `GoogleInteractionsSystemMessageOptions`.
+
+To update function tools, set `addedTools: ['escalate']` and
+`removedTools: ['refund']` in the same message's Google provider options. Keep
+all referenced functions registered and active in the SDK. Set
+`providerOptions.google.omitFromRequestTools: true` on newly introduced tools
+(typed with `GoogleInteractionsToolOptions`) and keep the original top-level
+tools list unchanged on later requests. Use automatic tool choice; Google's
+`tool_choice` only controls the original tools, and `toolChoice: 'none'` rejects
+updates.
+
+Updates require text or tool changes and a following non-empty user message;
+consecutive updates are combined. This preview is limited to `v1beta` model
+interactions and supports only function tool updates.
+
 ### File slicing
 
 Gemini can load only the part of a file that a prompt needs. File slicing

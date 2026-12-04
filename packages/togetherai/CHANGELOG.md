@@ -1,5 +1,13 @@
 # @ai-sdk/togetherai
 
+## 3.0.103
+
+### Patch Changes
+
+- 2eb4c4c: Align provider model capability and availability metadata with the December 2026 audits, including unavailable model IDs and verified feature restrictions.
+- Updated dependencies [4296b45]
+  - @ai-sdk/openai-compatible@3.0.100
+
 ## 3.0.102
 
 ### Patch Changes
