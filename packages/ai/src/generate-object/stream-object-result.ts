@@ -1,4 +1,5 @@
 import type { ServerResponse } from 'http';
+import type { ConsumeStreamOptions } from '../generate-text/stream-text-result';
 import type { AsyncIterableStream } from '../util/async-iterable-stream';
 import type {
   CallWarning,
@@ -76,6 +77,16 @@ export interface StreamObjectResult<PARTIAL, RESULT, ELEMENT_STREAM> {
    * Only errors that stop the stream, such as network errors, are thrown.
    */
   readonly fullStream: AsyncIterableStream<ObjectStreamPart<PARTIAL>>;
+
+  /**
+   * Consumes the stream without processing the parts.
+   * This is useful to force the stream to finish.
+   * It effectively removes the backpressure and allows the stream to finish,
+   * triggering the `onFinish` callback and the promise resolution.
+   *
+   * If an error occurs, it is passed to the optional `onError` callback.
+   */
+  consumeStream(options?: ConsumeStreamOptions): Promise<void>;
 
   /**
    * Writes text delta output to a Node.js response-like object.

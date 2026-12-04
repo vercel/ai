@@ -47,11 +47,13 @@ import {
   type AsyncIterableStream,
 } from '../util/async-iterable-stream';
 import type { Callback } from '../util/callback';
+import { consumeStream } from '../util/consume-stream';
 import { createStitchableStream } from '../util/create-stitchable-stream';
 import type { DownloadFunction } from '../util/download/download-function';
 import { notify } from '../util/notify';
 import { now as originalNow } from '../util/now';
 import { prepareRetries } from '../util/prepare-retries';
+import type { ConsumeStreamOptions } from '../generate-text/stream-text-result';
 import type {
   GenerateObjectEndEvent,
   GenerateObjectStartEvent,
@@ -470,7 +472,9 @@ class DefaultStreamObjectResult<
   >();
   private readonly _finishReason = new DelayedPromise<FinishReason>();
 
-  private readonly baseStream: ReadableStream<ObjectStreamPart<PARTIAL>>;
+  private baseStream: ReadableStream<ObjectStreamPart<PARTIAL>>;
+  private activeStreamConsumers = 0;
+  private isAutoConsuming = false;
 
   private readonly outputStrategy: OutputStrategy<
     PARTIAL,
@@ -988,19 +992,112 @@ class DefaultStreamObjectResult<
     }
   }
 
+  private ensureConsuming() {
+    if (!this.isAutoConsuming) {
+      this.isAutoConsuming = true;
+      void this.consumeStream();
+    }
+  }
+
+  /**
+   * Split out a new stream from the original stream.
+   * The original stream is replaced to allow for further splitting,
+   * since we do not know how many times the stream will be split.
+   *
+   * When the last active consumer cancels, the remaining replay branch is also
+   * cancelled so upstream provider streams are properly torn down.
+   */
+  private teeStream(): ReadableStream<ObjectStreamPart<PARTIAL>> {
+    const [stream1, stream2] = this.baseStream.tee();
+    this.baseStream = stream2;
+    this.activeStreamConsumers++;
+
+    const reader = stream1.getReader();
+    let settled = false;
+    let cancelled = false;
+
+    const finishConsumer = () => {
+      if (!settled) {
+        settled = true;
+        this.activeStreamConsumers--;
+      }
+    };
+
+    return new ReadableStream<ObjectStreamPart<PARTIAL>>(
+      {
+        async pull(controller) {
+          try {
+            const { done, value } = await reader.read();
+            if (cancelled) {
+              return;
+            }
+            if (done) {
+              finishConsumer();
+              reader.releaseLock();
+              controller.close();
+            } else {
+              controller.enqueue(value);
+            }
+          } catch (error) {
+            finishConsumer();
+            reader.releaseLock();
+            if (!cancelled) {
+              controller.error(error);
+            }
+          }
+        },
+        cancel: async reason => {
+          cancelled = true;
+          finishConsumer();
+
+          if (this.activeStreamConsumers === 0) {
+            try {
+              await Promise.all([
+                reader.cancel(reason).catch(() => {}),
+                this.baseStream.cancel(reason).catch(() => {}),
+              ]);
+            } finally {
+              reader.releaseLock();
+            }
+          } else {
+            void reader
+              .cancel(reason)
+              .catch(() => {})
+              .finally(() => {
+                reader.releaseLock();
+              });
+          }
+        },
+      },
+      { highWaterMark: 0 },
+    );
+  }
+
   get object() {
+    if (this._object.isPending()) {
+      this.ensureConsuming();
+    }
     return this._object.promise;
   }
 
   get usage() {
+    if (this._usage.isPending()) {
+      this.ensureConsuming();
+    }
     return this._usage.promise;
   }
 
   get providerMetadata() {
+    if (this._providerMetadata.isPending()) {
+      this.ensureConsuming();
+    }
     return this._providerMetadata.promise;
   }
 
   get warnings() {
+    if (this._warnings.isPending()) {
+      this.ensureConsuming();
+    }
     return this._warnings.promise;
   }
 
@@ -1009,16 +1106,37 @@ class DefaultStreamObjectResult<
   }
 
   get response() {
+    if (this._response.isPending()) {
+      this.ensureConsuming();
+    }
     return this._response.promise;
   }
 
   get finishReason() {
+    if (this._finishReason.isPending()) {
+      this.ensureConsuming();
+    }
     return this._finishReason.promise;
+  }
+
+  async consumeStream(options?: ConsumeStreamOptions): Promise<void> {
+    try {
+      await consumeStream({
+        stream: this.teeStream(),
+        onError: error => {
+          this.rejectResultPromises(error);
+          options?.onError?.(error);
+        },
+      });
+    } catch (error) {
+      this.rejectResultPromises(error);
+      options?.onError?.(error);
+    }
   }
 
   get partialObjectStream(): AsyncIterableStream<PARTIAL> {
     return createAsyncIterableStream(
-      this.baseStream.pipeThrough(
+      this.teeStream().pipeThrough(
         new TransformStream<ObjectStreamPart<PARTIAL>, PARTIAL>({
           transform(chunk, controller) {
             switch (chunk.type) {
@@ -1043,12 +1161,14 @@ class DefaultStreamObjectResult<
   }
 
   get elementStream(): ELEMENT_STREAM {
-    return this.outputStrategy.createElementStream(this.baseStream);
+    return this.outputStrategy.createElementStream(
+      this.outputStrategy.type === 'array' ? this.teeStream() : this.baseStream,
+    );
   }
 
   get textStream(): AsyncIterableStream<string> {
     return createAsyncIterableStream(
-      this.baseStream.pipeThrough(
+      this.teeStream().pipeThrough(
         new TransformStream<ObjectStreamPart<PARTIAL>, string>({
           transform(chunk, controller) {
             switch (chunk.type) {
@@ -1073,7 +1193,7 @@ class DefaultStreamObjectResult<
   }
 
   get fullStream(): AsyncIterableStream<ObjectStreamPart<PARTIAL>> {
-    return createAsyncIterableStream(this.baseStream);
+    return createAsyncIterableStream(this.teeStream());
   }
 
   pipeTextStreamToResponse(response: ServerResponse, init?: ResponseInit) {
