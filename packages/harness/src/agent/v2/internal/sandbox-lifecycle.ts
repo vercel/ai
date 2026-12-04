@@ -2,16 +2,19 @@ import { posix } from 'node:path';
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import type { HarnessV2NetworkSandboxSession } from '../../../v2/harness-v2-network-sandbox-session';
 import type { HarnessAgentSandboxConfig } from '../../harness-agent-settings';
-import { createScopedSandboxSession } from './create-scoped-sandbox-session';
+import {
+  createScopedSandboxSession,
+  restrictSandboxSession,
+} from './create-scoped-sandbox-session';
 
 /**
  * Runs the caller-supplied `sandboxConfig.onBootstrap` callback against a
  * sandbox once per `bootstrapHash`, skipping execution when the marker file
  * written by a prior run (or by `createHarnessSandboxTemplate`) already exists.
  *
- * The callback receives a `SandboxSession` scoped to `bootstrapWorkDir` (the
- * sandbox's default working directory, or `sandboxConfig.workDir` relative to
- * it when configured).
+ * The callback receives the sandbox's restricted `SandboxSession` scoped to
+ * `bootstrapWorkDir` (the sandbox's default working directory, or
+ * `sandboxConfig.workDir` relative to it when configured).
  */
 export async function runSandboxOnBootstrap(options: {
   /**
@@ -75,7 +78,7 @@ export async function runSandboxOnBootstrap(options: {
   }
 
   const scopedSession = createScopedSandboxSession({
-    session,
+    session: restrictSandboxSession({ session }),
     workDir: bootstrapWorkDir,
   });
   await onBootstrap({

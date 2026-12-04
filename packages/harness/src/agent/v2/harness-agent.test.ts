@@ -16,6 +16,7 @@ import type { HarnessV2 } from '../../v2/harness-v2';
 import type { HarnessV2BuiltinToolSet } from '../../v2/harness-v2-builtin-tool';
 import type { HarnessV2Capabilities } from '../../v2/harness-v2-capabilities';
 import type { HarnessV2DriveContext } from '../../v2/harness-v2-drive-context';
+import type { HarnessV2NetworkSandboxSession } from '../../v2/harness-v2-network-sandbox-session';
 import type { HarnessV2StreamPart } from '../../v2/harness-v2-stream-part';
 import type { HarnessAgentSettings } from '../harness-agent-settings';
 import { Output } from 'ai';
@@ -1817,6 +1818,110 @@ describe('HarnessAgent turns', () => {
     expect(run).toHaveBeenCalledWith({
       command: 'ls',
       workingDirectory: '/workspace/project',
+    });
+  });
+
+  test('hands the adapter a scoped network sandbox and user code its restricted view', async () => {
+    const run = vi.fn(async ({ command }: { command: string }) => ({
+      exitCode: 0,
+      stdout: command.includes('$HOME') ? '/home/u' : '',
+      stderr: '',
+    }));
+    const writeTextFile = vi.fn(async () => {});
+    const restricted = { ...createMockSandboxSession(), run, writeTextFile };
+    const networkSandbox: HarnessV2NetworkSandboxSession = {
+      ...createMockSandboxSession(),
+      run,
+      id: 'sb-1',
+      defaultWorkingDirectory: '/workspace',
+      ports: [],
+      getPortEndpoint: async () => ({ url: 'https://sandbox.test' }),
+      getPortUrl: async () => 'https://sandbox.test',
+      stop: async () => {},
+      destroy: async () => {},
+      addRequestTransformations: async () => {},
+      restricted: () => restricted,
+    };
+    const received: Array<{ name: string; session: SandboxSession }> = [];
+    const tools = {
+      addNote: tool({
+        inputSchema: z.object({}),
+        execute: async (_input, { experimental_sandbox }) => {
+          received.push({ name: 'tool', session: experimental_sandbox! });
+          await experimental_sandbox!.writeTextFile({
+            path: 'NOTE.md',
+            content: 'hello',
+          });
+          return { ok: true };
+        },
+      }),
+    };
+    const agent = new HarnessAgent({
+      harness: createFakeHarness({
+        modelParts: [
+          {
+            type: 'tool-call',
+            toolCallId: 'call-1',
+            toolName: 'addNote',
+            input: '{}',
+          },
+        ],
+        afterModel: async ({ context }) => {
+          const { session } = await context.sandbox();
+          received.push({ name: 'adapter', session });
+          await context.executeHostTool({
+            toolCallId: 'call-1',
+            toolName: 'addNote',
+            input: {},
+          });
+        },
+      }),
+      tools,
+      getSandboxSession: async () => networkSandbox,
+      sandboxConfig: {
+        workDir: 'project',
+        bootstrapHash: 'v1',
+        onBootstrap: async ({ session }) => {
+          received.push({ name: 'onBootstrap', session });
+        },
+        onSession: async ({ session }) => {
+          received.push({ name: 'onSession', session });
+        },
+      },
+    });
+
+    const template = await agent.getSandboxTemplate();
+    await template!.prepare({ session: networkSandbox });
+    const session = await agent.createSession({ sandboxId: 'sb-1' });
+    await agent.generate({ prompt: 'add a note', session });
+
+    expect(
+      received.map(
+        ({ name, session }) =>
+          `${name}: ${
+            [
+              'restricted',
+              'stop',
+              'destroy',
+              'addRequestTransformations',
+              'defaultWorkingDirectory',
+            ]
+              .filter(member => Object.hasOwn(session, member))
+              .join(', ') || 'plain'
+          }`,
+      ),
+    ).toMatchInlineSnapshot(`
+      [
+        "onBootstrap: plain",
+        "onBootstrap: plain",
+        "onSession: plain",
+        "adapter: restricted, stop, destroy, addRequestTransformations, defaultWorkingDirectory",
+        "tool: plain",
+      ]
+    `);
+    expect(writeTextFile).toHaveBeenCalledWith({
+      path: '/workspace/project/NOTE.md',
+      content: 'hello',
     });
   });
 

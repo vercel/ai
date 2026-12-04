@@ -450,13 +450,13 @@ export interface HarnessV2DriveContext {
    * it, and `run` / `spawn` default `workingDirectory` to it, so adapters do
    * not need to pass `workDir` to sandbox calls. Resolution happens lazily on
    * the first call and once per drive: every call returns the same session and
-   * working directory, and the directory exists once this resolves. The
-   * session has the sandbox's `addRequestTransformations()` when the sandbox
-   * supports request transformations.
+   * working directory, and the directory exists once this resolves. A
+   * network sandbox session stays one, with `workDir` as its
+   * `defaultWorkingDirectory`. Adapters must not stop or destroy the sandbox
+   * themselves.
    */
   sandbox(): Promise<{
-    session: SandboxSession &
-      Pick<HarnessV2NetworkSandboxSession, 'addRequestTransformations'>;
+    session: SandboxSession | HarnessV2NetworkSandboxSession;
     workDir: string;
   }>;
 

@@ -30,20 +30,19 @@ export type ScopedSandboxSessionOptions = {
 };
 
 /**
- * Sandbox session that `createScopedSandboxSession()` returns: the plain
- * `SandboxSession` surface, plus the sandbox's request transformations when
- * it supports them.
+ * Returns the restricted session of a network sandbox session, and a plain
+ * sandbox session as is, so that the code it is handed to gets no network or
+ * lifecycle methods.
  */
-export type ScopedSandboxSession = SandboxSession & {
+export function restrictSandboxSession(options: {
   /**
-   * Adds request transformations to the underlying sandbox, e.g. so that an
-   * adapter whose runtime calls a model API from inside the sandbox can keep
-   * the credential outside of it.
+   * Sandbox session to restrict.
    */
-  addRequestTransformations?: NonNullable<
-    HarnessV2NetworkSandboxSession['addRequestTransformations']
-  >;
-};
+  session: SandboxSession | HarnessV2NetworkSandboxSession;
+}): SandboxSession {
+  const { session } = options;
+  return 'restricted' in session ? session.restricted() : session;
+}
 
 /**
  * Resolves a file path or command `workingDirectory` against `workDir`:
@@ -73,14 +72,16 @@ function resolveScopedPath(options: {
  * layers (scoping relative file paths and command working directories to
  * `workDir`).
  *
- * Returns a plain `SandboxSession` (`description`, the 9 file/path methods,
- * `run`, and `spawn`), without exposing network-sandbox lifecycle methods such
- * as `stop()` or `destroy()`. A sandbox's `addRequestTransformations()` is
- * forwarded as is when it has one.
+ * Returns the same kind of session it is given. A plain `SandboxSession`
+ * stays plain (`description`, the 9 file/path methods, `run`, and `spawn`),
+ * without exposing any other members of the underlying session. A
+ * `HarnessV2NetworkSandboxSession` stays one: its network and lifecycle
+ * members are forwarded, `defaultWorkingDirectory` is `workDir`, and
+ * `restricted()` returns its restricted session scoped to `workDir`.
  */
 export function createScopedSandboxSession(
   options: ScopedSandboxSessionOptions,
-): ScopedSandboxSession {
+): SandboxSession | HarnessV2NetworkSandboxSession {
   const { session, workDir } = options;
   if (!posix.isAbsolute(workDir)) {
     throw new Error(
@@ -109,7 +110,7 @@ export function createScopedSandboxSession(
     });
   }
 
-  const scoped: ScopedSandboxSession = {
+  const scoped: SandboxSession = {
     get description() {
       return session.description;
     },
@@ -168,13 +169,37 @@ export function createScopedSandboxSession(
         }),
       }),
   };
-  const addRequestTransformations =
-    'addRequestTransformations' in session
-      ? session.addRequestTransformations
-      : undefined;
-  if (typeof addRequestTransformations === 'function') {
-    scoped.addRequestTransformations = transformations =>
-      addRequestTransformations.call(session, transformations);
+  if (!('restricted' in session)) {
+    return scoped;
   }
-  return scoped;
+
+  const setNetworkPolicy = session.setNetworkPolicy?.bind(session);
+  const setRequestTransformations =
+    session.setRequestTransformations?.bind(session);
+  const addRequestTransformations =
+    session.addRequestTransformations?.bind(session);
+  const setPorts = session.setPorts?.bind(session);
+  return {
+    ...scoped,
+    get description() {
+      return session.description;
+    },
+    get id() {
+      return session.id;
+    },
+    defaultWorkingDirectory: workDir,
+    get ports() {
+      return session.ports;
+    },
+    getPortEndpoint: opts => session.getPortEndpoint(opts),
+    getPortUrl: opts => session.getPortUrl(opts),
+    stop: () => session.stop(),
+    destroy: () => session.destroy(),
+    ...(setNetworkPolicy != null && { setNetworkPolicy }),
+    ...(setRequestTransformations != null && { setRequestTransformations }),
+    ...(addRequestTransformations != null && { addRequestTransformations }),
+    ...(setPorts != null && { setPorts }),
+    restricted: () =>
+      createScopedSandboxSession({ session: session.restricted(), workDir }),
+  };
 }

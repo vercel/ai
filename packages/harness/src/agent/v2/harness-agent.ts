@@ -37,7 +37,7 @@ import { createExecuteToolFunctions } from './internal/create-execute-tool-funct
 import { bootstrapSandbox } from './internal/bootstrap-sandbox';
 import {
   createScopedSandboxSession,
-  type ScopedSandboxSession,
+  restrictSandboxSession,
 } from './internal/create-scoped-sandbox-session';
 import { runSandboxOnBootstrap } from './internal/sandbox-lifecycle';
 import {
@@ -667,7 +667,10 @@ export class HarnessAgent<
         ...(onBootstrap != null && {
           onBootstrap: async ({ session, workDir, abortSignal }) => {
             await onBootstrap({
-              session: createScopedSandboxSession({ session, workDir }),
+              session: createScopedSandboxSession({
+                session: restrictSandboxSession({ session }),
+                workDir,
+              }),
               workDir,
               abortSignal,
             });
@@ -2112,8 +2115,12 @@ async function runDrivePass(options: {
       }
       return sessionWorkDirPromise;
     };
-    let scopedSandboxSession: Promise<ScopedSandboxSession> | undefined;
-    const getSandboxSession = (): Promise<ScopedSandboxSession> => {
+    let scopedSandboxSession:
+      | Promise<SandboxSession | HarnessV2NetworkSandboxSession>
+      | undefined;
+    const getSandboxSession = (): Promise<
+      SandboxSession | HarnessV2NetworkSandboxSession
+    > => {
       if (scopedSandboxSession == null) {
         const resolution = (async () => {
           const sandboxSession = await session.getSandboxSession();
@@ -2144,7 +2151,7 @@ async function runDrivePass(options: {
           });
           if (options.onSession != null) {
             await options.onSession({
-              session: scoped,
+              session: restrictSandboxSession({ session: scoped }),
               sessionWorkDir,
               abortSignal: stopAbortSignal,
             });
