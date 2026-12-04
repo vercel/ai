@@ -4325,6 +4325,63 @@ describe('OpenAIResponsesLanguageModel', () => {
           ]
         `);
       });
+
+      it('should report stop finishReason for hosted-only tool search call and output', async () => {
+        server.urls['https://api.openai.com/v1/responses'].response = {
+          type: 'json-value',
+          body: {
+            id: 'resp_hosted_tool_search_stop',
+            object: 'response',
+            created_at: 1772775573,
+            status: 'completed',
+            incomplete_details: null,
+            model: 'gpt-5.4-2026-03-05',
+            output: [
+              {
+                id: 'tsc_hosted_1',
+                type: 'tool_search_call',
+                status: 'completed',
+                arguments: { paths: ['get_weather'] },
+                call_id: null,
+                execution: 'server',
+              },
+              {
+                id: 'tso_hosted_1',
+                type: 'tool_search_output',
+                status: 'completed',
+                call_id: null,
+                execution: 'server',
+                tools: [],
+              },
+              {
+                id: 'msg_hosted_1',
+                type: 'message',
+                role: 'assistant',
+                status: 'completed',
+                content: [
+                  { type: 'output_text', text: 'Done.', annotations: [] },
+                ],
+              },
+            ],
+            usage: {
+              input_tokens: 10,
+              input_tokens_details: { cached_tokens: 0 },
+              output_tokens: 5,
+              output_tokens_details: { reasoning_tokens: 0 },
+            },
+          },
+        };
+
+        const hostedResult = await createModel('gpt-5.4').doGenerate({
+          prompt: TEST_PROMPT,
+          tools: HOSTED_TOOL_SEARCH_TOOLS,
+        });
+
+        expect(hostedResult.finishReason).toEqual({
+          unified: 'stop',
+          raw: undefined,
+        });
+      });
     });
 
     describe('client tool search tool', () => {
@@ -4410,6 +4467,21 @@ describe('OpenAIResponsesLanguageModel', () => {
         expect(JSON.parse(toolCallPart!.input).call_id).toBe(
           'call_AEvXZ1rvYpxHh8QZb7wGlTGH',
         );
+      });
+
+      it('should report tool-calls finishReason for client tool search call', async () => {
+        prepareJsonFixtureResponse('openai-client-tool-search.1');
+
+        const result = await createModel('gpt-5.4').doGenerate({
+          prompt: TEST_PROMPT,
+          tools: CLIENT_TOOL_SEARCH_TOOLS,
+          providerOptions: { openai: { store: false } },
+        });
+
+        expect(result.finishReason).toEqual({
+          unified: 'tool-calls',
+          raw: undefined,
+        });
       });
     });
 
@@ -10586,6 +10658,36 @@ describe('OpenAIResponsesLanguageModel', () => {
           ]
         `);
       });
+
+      it('should stream stop finishReason for hosted-only tool search call and output', async () => {
+        server.urls['https://api.openai.com/v1/responses'].response = {
+          type: 'stream-chunks',
+          chunks: [
+            `data:{"type":"response.created","response":{"id":"resp_tool_search_hosted_stop","object":"response","created_at":1741362087,"status":"in_progress","error":null,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"model":"gpt-5.4","output":[],"parallel_tool_calls":true,"previous_response_id":null,"reasoning":{"effort":null,"summary":null},"store":true,"temperature":0,"text":{"format":{"type":"text"}},"tool_choice":"auto","tools":[],"top_p":1,"truncation":"disabled","usage":null,"user":null,"metadata":{}}}\n\n`,
+            `data:{"type":"response.output_item.added","output_index":0,"item":{"type":"tool_search_call","id":"tsc_hosted_1","execution":"server","call_id":null,"status":"in_progress","arguments":{}}}\n\n`,
+            `data:{"type":"response.output_item.done","output_index":0,"item":{"type":"tool_search_call","id":"tsc_hosted_1","execution":"server","call_id":null,"status":"completed","arguments":{"paths":["get_weather"]}}}\n\n`,
+            `data:{"type":"response.output_item.added","output_index":1,"item":{"type":"tool_search_output","id":"tso_hosted_1","execution":"server","call_id":null,"status":"completed","tools":[]}}\n\n`,
+            `data:{"type":"response.output_item.done","output_index":1,"item":{"type":"tool_search_output","id":"tso_hosted_1","execution":"server","call_id":null,"status":"completed","tools":[]}}\n\n`,
+            `data:{"type":"response.output_item.added","output_index":2,"item":{"type":"message","id":"msg_hosted_1"}}\n\n`,
+            `data:{"type":"response.output_text.delta","item_id":"msg_hosted_1","output_index":2,"delta":"Done."}\n\n`,
+            `data:{"type":"response.output_item.done","output_index":2,"item":{"type":"message","id":"msg_hosted_1"}}\n\n`,
+            `data:{"type":"response.completed","response":{"incomplete_details":null,"usage":{"input_tokens":1,"input_tokens_details":{"cached_tokens":0},"output_tokens":1,"output_tokens_details":{"reasoning_tokens":0}}}}\n\n`,
+          ],
+        };
+
+        const { stream } = await createModel('gpt-5.4').doStream({
+          prompt: TEST_PROMPT,
+          tools: HOSTED_TOOL_SEARCH_TOOLS,
+        });
+
+        const allParts = await convertReadableStreamToArray(stream);
+        const finishPart = allParts.find(part => part.type === 'finish');
+
+        expect(finishPart?.finishReason).toEqual({
+          unified: 'stop',
+          raw: undefined,
+        });
+      });
     });
 
     describe('client tool search tool', () => {
@@ -10739,6 +10841,23 @@ describe('OpenAIResponsesLanguageModel', () => {
         expect(JSON.parse(functionCallPart!.input)).toEqual({
           location: 'San Francisco, CA',
           unit: 'fahrenheit',
+        });
+      });
+
+      it('should stream tool-calls finishReason for client tool search call', async () => {
+        prepareChunksFixtureResponse('openai-client-tool-search.1');
+
+        const { stream } = await createModel('gpt-5.4').doStream({
+          prompt: TEST_PROMPT,
+          tools: CLIENT_TOOL_SEARCH_TOOLS,
+        });
+
+        const allParts = await convertReadableStreamToArray(stream);
+        const finishPart = allParts.find(part => part.type === 'finish');
+
+        expect(finishPart?.finishReason).toEqual({
+          unified: 'tool-calls',
+          raw: undefined,
         });
       });
     });
