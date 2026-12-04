@@ -247,6 +247,13 @@ export interface MCPClientConfig {
    */
   maxRetries?: number;
   /**
+   * Default `timeout` and `maxTotalTimeout` for `tools/call` requests, used by
+   * the tools from `tools()` and by `callTool` when the call does not set them.
+   * Without it, a tool call waits until the server answers or the call's
+   * signal aborts. With `maxRetries`, the timeouts apply to each attempt.
+   */
+  toolCallOptions?: Pick<RequestOptions, 'timeout' | 'maxTotalTimeout'>;
+  /**
    * Initialize result from a previous MCP session. When provided, the client
    * starts the transport and reuses this metadata without sending a new
    * initialize request.
@@ -429,6 +436,7 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
   private protocolVersionDiscovery: boolean;
   private onUncaughtError?: (error: unknown) => void;
   private maxRetries: number;
+  private toolCallOptions?: Pick<RequestOptions, 'timeout' | 'maxTotalTimeout'>;
   private clientInfo: ClientConfiguration;
   private clientCapabilities: ClientCapabilities;
   private initialInitializeResult?: InitializeResult;
@@ -463,6 +471,7 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
     version = CLIENT_VERSION,
     onUncaughtError,
     maxRetries,
+    toolCallOptions,
     capabilities,
     initialInitializeResult,
     initializationOptions,
@@ -497,6 +506,7 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
 
     this.onUncaughtError = onUncaughtError;
     this.maxRetries = prepareMaxRetries(maxRetries);
+    this.toolCallOptions = toolCallOptions;
     this.clientCapabilities = capabilities ?? {};
     this.initialInitializeResult = initialInitializeResult;
     this.initializationOptions = initializationOptions;
@@ -1262,8 +1272,14 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
     arguments?: Record<string, unknown>;
     options?: RequestOptions;
   }): Promise<CallToolResult> {
+    const requestOptions: RequestOptions = {
+      ...options,
+      timeout: options?.timeout ?? this.toolCallOptions?.timeout,
+      maxTotalTimeout:
+        options?.maxTotalTimeout ?? this.toolCallOptions?.maxTotalTimeout,
+    };
     return this.callToolWithRetry({
-      options,
+      options: requestOptions,
       execute: () =>
         this.request({
           request: {
@@ -1271,7 +1287,7 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
             params: { name, arguments: args },
           },
           resultSchema: CallToolResultSchema,
-          options,
+          options: requestOptions,
         }),
     });
   }
