@@ -534,6 +534,43 @@ class OpenCodeDrive {
 
     const pendingSteerIds: string[] = [];
     const deliveredSteers = new Set<string>();
+    let steerQueue: Promise<void> = Promise.resolve();
+
+    const sendSteerToHost = (steerOptions: {
+      readonly host: OpenCodeHostInstance;
+      readonly id: string;
+      readonly message: UserModelMessage;
+    }): Promise<void> => {
+      const formatted = formatOpenCodePrompt({ message: steerOptions.message });
+      const next = steerQueue.then(() =>
+        steerOptions.host.client.session
+          .prompt({
+            sessionID: steerOptions.host.openCodeSessionId,
+            id: toOpenCodeMessageId({ submissionId: steerOptions.id }),
+            text: formatted.text,
+            files: formatted.files.length > 0 ? formatted.files : undefined,
+            delivery: 'steer',
+          })
+          .then(() => undefined)
+          .catch(() => undefined),
+      );
+      steerQueue = next;
+      return next;
+    };
+
+    const injectRecordedSteers = async (steerOptions: {
+      readonly steerIds: readonly string[];
+    }): Promise<void> => {
+      if (activeHost == null) return;
+      for (const id of steerOptions.steerIds) {
+        if (deliveredSteers.has(id)) continue;
+        const steer = this.state.steersById.get(id);
+        if (steer == null) continue;
+        deliveredSteers.add(id);
+        sendSteerToHost({ host: activeHost, id, message: steer.message });
+      }
+      await steerQueue;
+    };
 
     const checkCancel = () => {
       const undelivered = this.context.log.getUndeliveredSubmissions();
@@ -552,32 +589,32 @@ class OpenCodeDrive {
       return cancelled;
     };
 
-    const enqueueLiveSteers = () => {
-      if (cancelled || suspended || this.halted || activeHost == null) return;
+    const enqueueLiveSteers = (): Promise<void> => {
+      if (cancelled || suspended || this.halted || activeHost == null) {
+        return steerQueue;
+      }
+      const nextEffectKey = `model:${turnIndex}:${modelOrdinal}`;
+      if (this.state.completedModelEffects.has(nextEffectKey)) {
+        return steerQueue;
+      }
       const undelivered = this.context.log.getUndeliveredSubmissions();
       for (const item of undelivered) {
         if (item.data.type === 'steer' && !deliveredSteers.has(item.id)) {
           deliveredSteers.add(item.id);
           pendingSteerIds.push(item.id);
-          const formatted = formatOpenCodePrompt({
+          sendSteerToHost({
+            host: activeHost,
+            id: item.id,
             message: item.data.message,
           });
-          void activeHost.client.session
-            .prompt({
-              sessionID: activeHost.openCodeSessionId,
-              id: toOpenCodeMessageId({ submissionId: item.id }),
-              text: formatted.text,
-              files: formatted.files.length > 0 ? formatted.files : undefined,
-              delivery: 'steer',
-            })
-            .catch(() => {});
         }
       }
+      return steerQueue;
     };
 
     const unsubscribeLog = this.context.log.onAppend(() => {
       if (!checkCancel()) {
-        enqueueLiveSteers();
+        void enqueueLiveSteers();
       }
     });
 
@@ -754,8 +791,26 @@ class OpenCodeDrive {
         });
 
         const settledPromise = effectPromise.then(
-          outcome => {
+          async outcome => {
             if (outcome.type === 'result') {
+              /*
+               * During replay, OpenCode's inbox does not hold steering messages
+               * that were already delivered to the next recorded model step.
+               * Inject them before resolving this step's response so OpenCode
+               * promotes them at the next step boundary instead of ending the
+               * turn early.
+               */
+              const nextEffectKey = `model:${turnIndex}:${ordinal + 1}`;
+              const nextRecorded =
+                this.state.completedModelEffects.get(nextEffectKey);
+              if (
+                nextRecorded != null &&
+                nextRecorded.deliveredSubmissionIds.length > 0
+              ) {
+                await injectRecordedSteers({
+                  steerIds: nextRecorded.deliveredSubmissionIds,
+                });
+              }
               const value = outcome.value;
               resolveResponse(
                 new Response(value.body, {
@@ -812,13 +867,17 @@ class OpenCodeDrive {
               toolName,
               input: (input ?? {}) as JSONValue,
             });
-            return toOpenCodeToolResult({
+            const result = toOpenCodeToolResult({
               output,
               toolName,
               onSuspended: () => {
                 suspended = true;
               },
             });
+            if (!suspended) {
+              await enqueueLiveSteers();
+            }
+            return result;
           },
           executeMcpTool: async ({ toolCallId, tool, input }) => {
             const output = await this.context.executeMcpTool({
@@ -828,13 +887,17 @@ class OpenCodeDrive {
               execute: ({ abortSignal }) =>
                 tool.execute({ input, abortSignal }),
             });
-            return toOpenCodeToolResult({
+            const result = toOpenCodeToolResult({
               output,
               toolName: tool.name,
               onSuspended: () => {
                 suspended = true;
               },
             });
+            if (!suspended) {
+              await enqueueLiveSteers();
+            }
+            return result;
           },
           executeBuiltinTool: async ({
             toolCallId,
@@ -872,13 +935,17 @@ class OpenCodeDrive {
                 };
               },
             });
-            return toOpenCodeToolResult({
+            const result = toOpenCodeToolResult({
               output,
               toolName,
               onSuspended: () => {
                 suspended = true;
               },
             });
+            if (!suspended) {
+              await enqueueLiveSteers();
+            }
+            return result;
           },
         },
       });

@@ -750,4 +750,133 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
     expect(bodies[1]).toContain('gemini-2.5-flash');
     expect(bodies[1]).not.toContain('"is_error":true');
   });
+
+  test('delivers a steer submitted during tool approval, then replays it across a second approval', async () => {
+    let callCount = 0;
+    const bodies: string[] = [];
+    globalThis.fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = new Request(input, init);
+        const body = await req.clone().text();
+        bodies.push(body);
+        callCount += 1;
+        if (callCount === 1) {
+          return createAnthropicToolCallsSseResponse({
+            id: 'msg_steer_1',
+            toolCalls: [
+              {
+                id: 'call_paris_fr',
+                name: 'weather',
+                input: { city: 'Paris' },
+              },
+            ],
+          });
+        }
+        if (callCount === 2) {
+          return createAnthropicToolCallsSseResponse({
+            id: 'msg_steer_2',
+            toolCalls: [
+              {
+                id: 'call_paris_tx',
+                name: 'weather',
+                input: { city: 'Paris, Texas' },
+              },
+            ],
+          });
+        }
+        return createAnthropicTextSseResponse({
+          id: 'msg_steer_3',
+          text: 'Paris, Texas is 25C and sunny.',
+        });
+      },
+    );
+
+    const executeWeather = vi.fn(async ({ city }: { city: string }) => ({
+      city,
+      temperatureC: 25,
+      condition: 'sunny',
+    }));
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const agent = new HarnessAgent({
+      harness: createOpenCode(),
+      tools: {
+        weather: tool({
+          description: 'Get the weather for a city.',
+          inputSchema: z.object({ city: z.string() }),
+          execute: executeWeather,
+        }),
+      },
+      toolApproval: { weather: 'user-approval' },
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+
+    const step1 = await agent.generate({
+      session,
+      prompt: "What's the weather in Paris?",
+    });
+    const firstApproval = step1.content.find(
+      part => part.type === 'tool-approval-request',
+    );
+    expect(firstApproval).toBeDefined();
+    if (firstApproval?.type !== 'tool-approval-request') {
+      throw new Error('Expected first tool-approval-request');
+    }
+
+    await agent.steer({
+      session,
+      prompt: 'Actually I meant Paris, Texas.',
+    });
+
+    const step2 = await agent.generate({
+      session,
+      messages: [
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-approval-response',
+              approvalId: firstApproval.approvalId,
+              approved: false,
+            },
+          ],
+        },
+      ],
+    });
+    expect(executeWeather).not.toHaveBeenCalled();
+    expect(bodies[1]).toContain('Actually I meant Paris, Texas.');
+
+    const secondApproval = step2.content.find(
+      part => part.type === 'tool-approval-request',
+    );
+    expect(secondApproval).toBeDefined();
+    if (secondApproval?.type !== 'tool-approval-request') {
+      throw new Error('Expected second tool-approval-request');
+    }
+
+    const step3 = await agent.generate({
+      session,
+      messages: [
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-approval-response',
+              approvalId: secondApproval.approvalId,
+              approved: true,
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(executeWeather).toHaveBeenCalledTimes(1);
+    expect(executeWeather).toHaveBeenCalledWith(
+      { city: 'Paris, Texas' },
+      expect.anything(),
+    );
+    expect(step3.text).toBe('Paris, Texas is 25C and sunny.');
+    expect(callCount).toBe(3);
+  });
 });
