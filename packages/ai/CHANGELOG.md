@@ -1,5 +1,14 @@
 # ai
 
+## 7.1.1
+
+### Patch Changes
+
+- b039b9a: feat(ai): add read-only `settings` getter to `ToolLoopAgent`
+- Updated dependencies [64f28b9]
+- Updated dependencies [31eea5b]
+  - @ai-sdk/gateway@4.0.163
+
 ## 7.1.0
 
 ### Minor Changes

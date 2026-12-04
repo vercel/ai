@@ -1,5 +1,11 @@
 # @ai-sdk/anthropic
 
+## 4.0.115
+
+### Patch Changes
+
+- 67f696f: Fix streaming failures when resumed Anthropic responses include server tool results in `message_start` content. Process these results like standalone content blocks, preserving tool results and sources.
+
 ## 4.0.114
 
 ### Patch Changes
