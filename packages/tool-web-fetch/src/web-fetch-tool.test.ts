@@ -577,6 +577,15 @@ describe('createWebFetchTool', () => {
         ['https://example.com/docs', '(see https://example.com/docs)'],
         ['https://example.com/docs#intro', 'Read https://example.com/docs'],
         ['https://example.com/a?b=1', '<https://example.com/a?b=1>'],
+        ['https://example.com/a_(b)', 'See https://example.com/a_(b).'],
+        ['https://example.com/a_(b)', '(see https://example.com/a_(b))'],
+        ['https://example.com/a_(b)', '[a](https://example.com/a_(b))'],
+        ['https://example.com/docs', '请总结 https://example.com/docs。'],
+        ['https://example.com/docs', '请看 https://example.com/docs，然后回答'],
+        ['https://example.com/docs', '（https://example.com/docs）'],
+        ['https://example.com/佐々木', 'See https://example.com/佐々木'],
+        ['https://example.com/佐々木', '请看 https://example.com/佐々木。'],
+        ['https://例え.テスト/', '見て https://例え。テスト/'],
       ]) {
         expect(await check(url, text)).toMatchObject({ type: 'document' });
       }
