@@ -3,11 +3,8 @@ import type {
   HarnessV2ToolExecutionValue,
   HarnessV2TurnSettings,
 } from '@ai-sdk/harness';
-import {
-  createMCPClient,
-  type ListToolsResult,
-  type MCPClient,
-} from '@ai-sdk/mcp';
+import { listMcpToolsBoundedV2 } from '@ai-sdk/harness/utils';
+import { createMCPClient, type MCPClient } from '@ai-sdk/mcp';
 import type { JSONValue } from '@ai-sdk/provider';
 
 /**
@@ -285,16 +282,15 @@ export function createOpenCodeMcpRuntime(options: {
         const servers: OpenCodeMcpCatalog['servers'] = [];
         for (const serverName of Object.keys(options.mcpServers)) {
           const client = await connect(serverName);
-          const definitions: ListToolsResult['tools'] = [];
-          let cursor: string | undefined;
-          do {
-            const page = await client.listTools({
-              params: cursor === undefined ? undefined : { cursor },
-              options: { signal: abortSignal },
-            });
-            definitions.push(...page.tools);
-            cursor = page.nextCursor;
-          } while (cursor != null);
+          const definitions = await listMcpToolsBoundedV2({
+            serverName,
+            abortSignal,
+            listPage: ({ cursor, abortSignal: signal }) =>
+              client.listTools({
+                params: cursor === undefined ? undefined : { cursor },
+                options: { signal },
+              }),
+          });
 
           servers.push({
             name: serverName,
