@@ -73,6 +73,7 @@ const defaultCapabilities: HarnessV2Capabilities = {
   steering: true,
   structuredOutput: false,
   manualCompaction: false,
+  browserRuntime: false,
 };
 
 const harness: HarnessV2 = {

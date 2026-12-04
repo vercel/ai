@@ -41,6 +41,7 @@ export function createClaudeCode(
       steering: true,
       structuredOutput: true,
       manualCompaction: false,
+      browserRuntime: false,
     },
     async getBootstrap() {
       return getClaudeCodeBootstrap();

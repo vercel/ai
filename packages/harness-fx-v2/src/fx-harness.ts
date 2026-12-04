@@ -26,6 +26,7 @@ export function createFx(): HarnessV2<typeof FX_BUILTIN_TOOLS> {
       steering: true,
       structuredOutput: true,
       manualCompaction: false,
+      browserRuntime: true,
     },
     async drive({ sessionId, context }) {
       const runtime = await createFxModelRuntime();
