@@ -1,8 +1,9 @@
-import type {
-  HarnessV2,
-  HarnessV2BuiltinTool,
-  HarnessV2CanonicalTool,
-  HarnessV2Capabilities,
+import {
+  HarnessCapabilityUnsupportedError,
+  type HarnessV2,
+  type HarnessV2BuiltinTool,
+  type HarnessV2CanonicalTool,
+  type HarnessV2Capabilities,
 } from '@ai-sdk/harness';
 import type {
   FlexibleSchema,
@@ -179,6 +180,11 @@ const AI_SDK_CAPABILITIES: HarnessV2Capabilities = {
  */
 function buildBuiltinTools<TOOLS extends AiSdkBuiltinToolDefinitions>(options: {
   /**
+   * Harness identifier recorded on capability errors.
+   */
+  harnessId: string;
+
+  /**
    * User-provided built-in tool definitions.
    */
   tools?: TOOLS;
@@ -191,6 +197,15 @@ function buildBuiltinTools<TOOLS extends AiSdkBuiltinToolDefinitions>(options: {
         throw new Error(
           `Built-in tool "${LOAD_SKILL_TOOL_NAME}" is reserved by @ai-sdk/harness-ai-sdk and cannot be overwritten.`,
         );
+      }
+      if (
+        definition.needsApproval !== undefined &&
+        definition.needsApproval !== false
+      ) {
+        throw new HarnessCapabilityUnsupportedError({
+          message: `Built-in tool "${name}" cannot set \`needsApproval\`: \`needsApproval\` is not supported in HarnessV2.`,
+          harnessId: options.harnessId,
+        });
       }
 
       const {
@@ -249,8 +264,11 @@ export function createAiSdk<TOOLS extends AiSdkBuiltinToolDefinitions = {}>(
   options?: CreateAiSdkOptions<TOOLS>,
 ): HarnessV2<AiSdkBuiltinTools<TOOLS>> {
   const baseOptions = (options ?? {}) as CreateAiSdkOptions<TOOLS>;
-  const builtinTools = buildBuiltinTools({ tools: baseOptions.tools });
   const harnessId = baseOptions.harnessId ?? 'ai-sdk';
+  const builtinTools = buildBuiltinTools({
+    harnessId,
+    tools: baseOptions.tools,
+  });
   const defaultModel = baseOptions.defaultModel ?? DEFAULT_AI_SDK_MODEL_ID;
 
   return {

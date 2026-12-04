@@ -174,4 +174,49 @@ describe('readWorkDirInstructions', () => {
       }),
     ).rejects.toThrow('POSIX path separators');
   });
+
+  test('passes bounded maxOutputLength and embeds file/total byte limits in the script', async () => {
+    const { sandboxSession, run } = createVirtualSandbox({
+      workDir: '/workspace/project',
+      files: { '/workspace/project/AGENTS.md': 'hello' },
+    });
+
+    await readWorkDirInstructions({
+      sandboxSession,
+      filePaths: ['AGENTS.md'],
+      maxFileBytes: 1024,
+      maxTotalBytes: 4096,
+    });
+
+    expect(run).toHaveBeenCalledTimes(1);
+    const call = run.mock.calls[0][0] as {
+      command: string;
+      maxOutputLength?: number;
+    };
+    expect(call.maxOutputLength).toBe(Math.ceil(4096 / 3) * 4 + 64 * 1024);
+    expect(call.command).toContain('MAX_FILE_BYTES=1024');
+    expect(call.command).toContain('MAX_TOTAL_BYTES=4096');
+    expect(call.command).toContain('encode_b64_file_bounded');
+  });
+
+  test('skips truncated or malformed base64 lines without throwing', async () => {
+    const { sandboxSession, run } = createVirtualSandbox({
+      workDir: '/workspace/project',
+      files: {},
+    });
+    run.mockResolvedValueOnce({
+      exitCode: 0,
+      stdout: `${encodeBase64('AGENTS.md')}\t${encodeBase64('ok')}\n${encodeBase64('BROKEN.md')}\t!!!not-base64!!!\n`,
+      stderr: '',
+    });
+
+    expect(
+      await readWorkDirInstructions({
+        sandboxSession,
+        filePaths: ['AGENTS.md', 'BROKEN.md'],
+      }),
+    ).toEqual({
+      'AGENTS.md': 'ok',
+    });
+  });
 });

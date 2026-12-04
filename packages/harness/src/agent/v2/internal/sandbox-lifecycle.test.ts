@@ -91,10 +91,12 @@ describe('runSandboxOnBootstrap', () => {
       path: '/workspace/app/BOOT.txt',
       content: 'ready',
     });
-    expect(run).toHaveBeenCalledWith({
-      command: 'echo ok',
-      workingDirectory: '/workspace/app',
-    });
+    expect(run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        command: 'echo ok',
+        workingDirectory: '/workspace/app',
+      }),
+    );
   });
 
   test('uses defaultWorkingDirectory when workDir is omitted', async () => {

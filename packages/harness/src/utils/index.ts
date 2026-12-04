@@ -20,6 +20,11 @@ export {
 } from './v2/harness-state-directory';
 export { readWorkDirInstructions as readWorkDirInstructionsV2 } from './v2/read-work-dir-instructions';
 export { readWorkDirSkills as readWorkDirSkillsV2 } from './v2/read-work-dir-skills';
+export {
+  createGlobMatcher as createGlobMatcherV2,
+  type GlobMatcher as GlobMatcherV2,
+  type GlobMatcherOptions as GlobMatcherOptionsV2,
+} from './v2/glob-matcher';
 export { isHarnessAuthenticationEnvironment } from './authentication-environment';
 export { getJwtExpiresAt, parseJwtPayload } from './native-subscription/jwt';
 export { readLinuxSecretServicePassword } from './native-subscription/linux-secret-service';

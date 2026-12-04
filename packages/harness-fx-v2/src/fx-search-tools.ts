@@ -1,4 +1,8 @@
-import { shellQuote } from '@ai-sdk/harness/utils';
+import {
+  createGlobMatcherV2,
+  shellQuote,
+  type GlobMatcherV2,
+} from '@ai-sdk/harness/utils';
 import type {
   FxGlobFilesInput,
   FxGrepFilesInput,
@@ -229,51 +233,6 @@ const IGNORED_DIRECTORIES = [
 ];
 
 /**
- * Returns whether one path segment matches one glob segment: `*` matches
- * any run of characters and `?` any single character, both within the
- * segment.
- */
-function matchesGlobSegment(options: {
-  /**
-   * Glob segment.
-   */
-  pattern: string;
-
-  /**
-   * Path segment.
-   */
-  candidate: string;
-}): boolean {
-  const { pattern, candidate } = options;
-  let p = 0;
-  let c = 0;
-  let starP = -1;
-  let starC = 0;
-  while (c < candidate.length) {
-    if (p < pattern.length) {
-      if (pattern[p] === '*') {
-        while (p < pattern.length && pattern[p] === '*') p++;
-        if (p === pattern.length) return true;
-        starP = p;
-        starC = c;
-        continue;
-      }
-      if (pattern[p] === '?' || pattern[p] === candidate[c]) {
-        p++;
-        c++;
-        continue;
-      }
-    }
-    if (starP === -1) return false;
-    starC++;
-    c = starC;
-    p = starP;
-  }
-  while (p < pattern.length && pattern[p] === '*') p++;
-  return p === pattern.length;
-}
-
-/**
  * Returns whether a relative path matches a glob pattern with fx's rules
  * (`glob_pattern.zig`): `*` and `?` match within a segment, a `**` segment
  * matches any number of segments, and nothing else is special. A pattern
@@ -291,38 +250,9 @@ export function matchesFxGlob(options: {
   path: string;
 }): boolean {
   const { pattern, path } = options;
-  if (!pattern.includes('/')) {
-    return matchesGlobSegment({
-      pattern,
-      candidate: path.slice(path.lastIndexOf('/') + 1),
-    });
-  }
-  const segments = pattern
-    .split('/')
-    .filter((segment, index, all) => segment !== '' || index < all.length - 1);
-  const parts = path === '' ? [] : path.split('/');
-
-  /*
-   * `previous[i]` tells whether the first `i` pattern segments match the
-   * path segments seen so far; a `**` segment may match none of them.
-   */
-  let previous = [...segments.map(() => false), false];
-  previous[0] = true;
-  for (let i = 0; i < segments.length; i++) {
-    previous[i + 1] = previous[i] && segments[i] === '**';
-  }
-  for (const part of parts) {
-    const current = [...segments.map(() => false), false];
-    for (let i = 0; i < segments.length; i++) {
-      current[i + 1] =
-        segments[i] === '**'
-          ? current[i] || previous[i + 1]
-          : previous[i] &&
-            matchesGlobSegment({ pattern: segments[i], candidate: part });
-    }
-    previous = current;
-  }
-  return previous[segments.length];
+  return createGlobMatcherV2({ pattern, braceExpansion: false }).match({
+    path,
+  });
 }
 
 /**
@@ -384,9 +314,10 @@ async function listFiles(options: {
   includeHidden: boolean;
 
   /**
-   * Whether a file relative to the root is part of the listing.
+   * Compiled glob matcher used to filter listed paths within a cumulative work
+   * budget.
    */
-  matches: (relative: string) => boolean;
+  matcher: GlobMatcherV2;
 
   /**
    * Aborts the listing.
@@ -403,7 +334,7 @@ async function listFiles(options: {
    */
   cutOff?: 'bytes' | 'entries';
 }> {
-  const { sandbox, root, includeHidden, matches, abortSignal } = options;
+  const { sandbox, root, includeHidden, matcher, abortSignal } = options;
   const names = [...IGNORED_DIRECTORIES, ...(includeHidden ? [] : ['.*'])];
   const nameExpression = names
     .map(name => `-name ${shellQuote(name)}`)
@@ -427,7 +358,11 @@ async function listFiles(options: {
     at = end === -1 ? stdout.length : end + 1;
     if (!line.startsWith(prefix)) continue;
     const relative = line.slice(prefix.length);
-    if (!matches(relative)) continue;
+    const matched = matcher.match({ path: relative });
+    if (matcher.isBudgetExceeded()) {
+      return { files: files.sort(), cutOff: 'entries' };
+    }
+    if (!matched) continue;
     if (files.length >= MAX_LIST_ENTRIES) {
       return { files: files.sort(), cutOff: 'entries' };
     }
@@ -494,13 +429,22 @@ export async function globFxFiles(options: {
     });
   }
 
+  let matcher: GlobMatcherV2;
+  try {
+    matcher = createGlobMatcherV2({ pattern, braceExpansion: false });
+  } catch (error) {
+    return toFxToolError({
+      text: `Invalid glob pattern: ${error instanceof Error ? error.message : String(error)}`,
+    });
+  }
+
   const matches: string[] = [];
   let count = 0;
   let truncated = false;
   let listingCutOff: 'bytes' | 'entries' | undefined;
   if (stat.type === 'file') {
     const basename = root.rel.slice(root.rel.lastIndexOf('/') + 1);
-    if (matchesFxGlob({ pattern, path: basename })) {
+    if (matcher.match({ path: basename })) {
       count = 1;
       matches.push(root.rel);
     }
@@ -511,7 +455,7 @@ export async function globFxFiles(options: {
       includeHidden:
         hasHiddenDirectory({ segments: root.rel.split('/') }) ||
         hasHiddenDirectory({ segments: pattern.split('/').slice(0, -1) }),
-      matches: relative => matchesFxGlob({ pattern, path: relative }),
+      matcher,
       abortSignal,
     });
     listingCutOff = listing.cutOff;
@@ -853,6 +797,20 @@ export async function grepFxFiles(options: {
     };
   };
 
+  let includeMatcher: GlobMatcherV2 | undefined;
+  if (include !== undefined) {
+    try {
+      includeMatcher = createGlobMatcherV2({
+        pattern: include,
+        braceExpansion: false,
+      });
+    } catch (error) {
+      return toFxToolError({
+        text: `Invalid include glob pattern: ${error instanceof Error ? error.message : String(error)}`,
+      });
+    }
+  }
+
   const matches: GrepMatch[] = [];
   const paths = new Set<string>();
   let counted = 0;
@@ -867,11 +825,15 @@ export async function grepFxFiles(options: {
    * false once the limit is reached.
    */
   const record = (match: GrepMatch): boolean => {
-    if (
-      include !== undefined &&
-      !matchesFxGlob({ pattern: include, path: match.relative })
-    ) {
-      return true;
+    if (includeMatcher !== undefined) {
+      const matched = includeMatcher.match({ path: match.relative });
+      if (includeMatcher.isBudgetExceeded()) {
+        matchesCapped = true;
+        return false;
+      }
+      if (!matched) {
+        return true;
+      }
     }
     counted++;
     paths.add(match.path);

@@ -58,6 +58,47 @@ describe('createAiSdk', () => {
     ).toThrow(/loadSkill/);
   });
 
+  it('throws if a custom built-in tool sets needsApproval', () => {
+    expect(() =>
+      createAiSdk({
+        tools: {
+          danger: {
+            type: 'function',
+            inputSchema: jsonSchema<{ cmd: string }>({ type: 'object' }),
+            needsApproval: true,
+            execute: async () => 'nope',
+          },
+        },
+      }),
+    ).toThrow(/needsApproval/);
+
+    expect(() =>
+      createAiSdk({
+        tools: {
+          danger: {
+            type: 'function',
+            inputSchema: jsonSchema<{ cmd: string }>({ type: 'object' }),
+            needsApproval: async () => true,
+            execute: async () => 'nope',
+          },
+        },
+      }),
+    ).toThrow(/needsApproval/);
+
+    expect(() =>
+      createAiSdk({
+        tools: {
+          safe: {
+            type: 'function',
+            inputSchema: jsonSchema<{ cmd: string }>({ type: 'object' }),
+            needsApproval: false,
+            execute: async () => 'ok',
+          },
+        },
+      }),
+    ).not.toThrow();
+  });
+
   it('uses defaultModel and lets HarnessAgent model override it', async () => {
     const { calls, restore } = installTestDefaultProvider({
       steps: [

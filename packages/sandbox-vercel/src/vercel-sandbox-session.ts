@@ -279,9 +279,18 @@ export class VercelSandboxSession implements SandboxSession {
     path,
     abortSignal,
   }: ReadFileOptions): Promise<ReadableStream<Uint8Array> | null> {
-    const bytes = await this.readBinaryFile({ path, abortSignal });
-    if (bytes == null) return null;
-    return bytesToStream(bytes);
+    abortSignal?.throwIfAborted();
+    try {
+      const stream = await this.sandbox.readFile(
+        { path },
+        abortSignal ? { signal: abortSignal } : undefined,
+      );
+      if (stream == null) return null;
+      return nodeStreamToWebStream({ stream, abortSignal });
+    } catch (error) {
+      if (isFileNotFoundError(error)) return null;
+      throw error;
+    }
   }
 
   async readBinaryFile({
@@ -433,22 +442,50 @@ export class VercelSandboxSession implements SandboxSession {
     script,
     path,
     abortSignal,
+    maxOutputLength = 8 * 1024 * 1024,
   }: {
     script: string;
     path: string;
     abortSignal?: AbortSignal;
+    maxOutputLength?: number;
   }): Promise<{ exitCode: number; stdout: string; stderr: string }> {
     abortSignal?.throwIfAborted();
-    const finished = await this.sandbox.runCommand({
+    const stdout = createTextOutputCapture({ maxLength: maxOutputLength });
+    const stderr = createTextOutputCapture({ maxLength: 64 * 1024 });
+    const commandHandle = await this.sandbox.runCommand({
       cmd: 'bash',
       args: ['-c', script, 'bash', path],
+      detached: true,
       ...(abortSignal !== undefined ? { signal: abortSignal } : {}),
     });
-    const [stdout, stderr] = await Promise.all([
-      finished.stdout(),
-      finished.stderr(),
-    ]);
-    return { exitCode: finished.exitCode, stdout, stderr };
+    const reads = new AbortController();
+    const signal =
+      abortSignal === undefined
+        ? reads.signal
+        : AbortSignal.any([abortSignal, reads.signal]);
+    const onAbort = () => {
+      void commandHandle.kill().catch(() => {});
+    };
+    if (abortSignal?.aborted) onAbort();
+    else abortSignal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      const [finished] = await Promise.all([
+        commandHandle.wait({ signal }),
+        (async () => {
+          for await (const log of commandHandle.logs({ signal })) {
+            (log.stream === 'stdout' ? stdout : stderr).append(log.data);
+          }
+        })(),
+      ]);
+      return {
+        exitCode: finished.exitCode,
+        stdout: stdout.text,
+        stderr: stderr.text,
+      };
+    } finally {
+      abortSignal?.removeEventListener('abort', onAbort);
+      reads.abort();
+    }
   }
 }
 
@@ -580,11 +617,66 @@ function createStdinStream({
   });
 }
 
-function bytesToStream(bytes: Uint8Array): ReadableStream<Uint8Array> {
+function destroyNodeStream(stream: NodeJS.ReadableStream): void {
+  if ('destroy' in stream && typeof stream.destroy === 'function') {
+    stream.destroy();
+  }
+}
+
+function nodeStreamToWebStream(options: {
+  stream: NodeJS.ReadableStream;
+  abortSignal?: AbortSignal;
+}): ReadableStream<Uint8Array> {
+  const { stream, abortSignal } = options;
+  const encoder = new TextEncoder();
+  let cleanup = () => {};
+
   return new ReadableStream<Uint8Array>({
     start(controller) {
-      controller.enqueue(bytes);
-      controller.close();
+      const onData = (chunk: Buffer | Uint8Array | string) => {
+        const bytes =
+          typeof chunk === 'string'
+            ? encoder.encode(chunk)
+            : new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+        controller.enqueue(bytes);
+        if ((controller.desiredSize ?? 0) <= 0) {
+          stream.pause();
+        }
+      };
+      const onEnd = () => {
+        cleanup();
+        controller.close();
+      };
+      const onError = (error: unknown) => {
+        cleanup();
+        controller.error(error);
+      };
+      const onAbort = () => {
+        cleanup();
+        destroyNodeStream(stream);
+        controller.error(abortSignal?.reason);
+      };
+      cleanup = () => {
+        stream.off('data', onData);
+        stream.off('end', onEnd);
+        stream.off('error', onError);
+        abortSignal?.removeEventListener('abort', onAbort);
+      };
+      stream.on('data', onData);
+      stream.on('end', onEnd);
+      stream.on('error', onError);
+      if (abortSignal?.aborted) {
+        onAbort();
+      } else {
+        abortSignal?.addEventListener('abort', onAbort, { once: true });
+      }
+    },
+    pull() {
+      stream.resume();
+    },
+    cancel() {
+      cleanup();
+      destroyNodeStream(stream);
     },
   });
 }

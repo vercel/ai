@@ -86,14 +86,17 @@ export function bootstrapMarkerPath({
 }
 
 /**
- * Apply a bootstrap recipe to a sandbox session idempotently. Reads the
+ * Apply a bootstrap recipe to a sandbox session idempotently. Checks for the
  * marker file; if it exists, returns immediately. Otherwise creates the
  * bootstrap directory, writes the recipe's files, runs its commands
  * sequentially, and writes the marker on success.
  *
+ * The marker is checked with `stat` and never read: code in the sandbox can
+ * write to it, and its contents carry no information.
+ *
  * Safe to call multiple times. For sandboxes that already contain the
  * recipe (resumed from snapshot, reused across sessions, or applied by
- * an earlier process) this is a single fast read.
+ * an earlier process) this is a single fast check.
  */
 export async function applyBootstrapRecipe({
   session,
@@ -114,7 +117,7 @@ export async function applyBootstrapRecipe({
     stateDirectory,
   });
 
-  const existingMarker = await session.readTextFile({
+  const existingMarker = await session.stat({
     path: markerPath,
     abortSignal,
   });

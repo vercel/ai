@@ -1,5 +1,6 @@
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import { describe, expect, test, vi } from 'vitest';
+import type { HarnessV2NetworkSandboxSession } from '../../../v2/harness-v2-network-sandbox-session';
 import { createScopedSandboxSession } from './create-scoped-sandbox-session';
 
 function createMockSandboxSession() {
@@ -70,19 +71,18 @@ describe('createScopedSandboxSession', () => {
     await scoped.listDirectory({ path: '../sibling' });
     await scoped.deleteFile({ path: 'tmp.txt' });
 
-    expect(base.readFile).toHaveBeenCalledWith({
+    expect(base.readFile).toHaveBeenNthCalledWith(1, {
       path: '/workspace/pi-session-1/a.txt',
       abortSignal,
     });
-    expect(base.readBinaryFile).toHaveBeenCalledWith({
+    expect(base.readFile).toHaveBeenNthCalledWith(2, {
       path: '/workspace/pi-session-1/sub/b.bin',
     });
-    expect(base.readTextFile).toHaveBeenCalledWith({
+    expect(base.readFile).toHaveBeenNthCalledWith(3, {
       path: '/workspace/pi-session-1/NOTE.md',
-      encoding: 'utf-8',
-      startLine: 1,
-      endLine: 5,
     });
+    expect(base.readBinaryFile).not.toHaveBeenCalled();
+    expect(base.readTextFile).not.toHaveBeenCalled();
     expect(base.writeFile).toHaveBeenCalledWith({
       path: '/workspace/pi-session-1/out.bin',
       content: stream,
@@ -128,14 +128,17 @@ describe('createScopedSandboxSession', () => {
       command: 'pwd',
       env: { FOO: '1' },
       workingDirectory: '/workspace/pi-session-1',
+      maxOutputLength: 8 * 1024 * 1024,
     });
     expect(base.run).toHaveBeenNthCalledWith(2, {
       command: 'ls',
       workingDirectory: '/workspace/pi-session-1/nested',
+      maxOutputLength: 8 * 1024 * 1024,
     });
     expect(base.run).toHaveBeenNthCalledWith(3, {
       command: 'ls',
       workingDirectory: '/tmp',
+      maxOutputLength: 8 * 1024 * 1024,
     });
     expect(base.spawn).toHaveBeenNthCalledWith(1, {
       command: 'sleep 1',
@@ -159,5 +162,192 @@ describe('createScopedSandboxSession', () => {
     expect('stop' in scoped).toBe(false);
     expect('destroy' in scoped).toBe(false);
     expect('defaultWorkingDirectory' in scoped).toBe(false);
+  });
+
+  test('keeps a network sandbox a network sandbox scoped to workDir', async () => {
+    const restrictedBase = createMockSandboxSession();
+    const base: HarnessV2NetworkSandboxSession = {
+      ...createMockSandboxSession(),
+      id: 'sandbox-1',
+      ports: [3000],
+      getPortEndpoint: async ({ port }) => ({
+        url: `https://${port}.sandbox.test`,
+      }),
+      getPortUrl: async ({ port }) => `https://${port}.sandbox.test`,
+      setNetworkPolicy: vi.fn(async () => {}),
+      addRequestTransformations: vi.fn(async () => {}),
+      restricted: () => restrictedBase,
+    };
+    const scoped = createScopedSandboxSession({
+      session: base,
+      workDir: '/workspace/claude-code-session-1',
+    });
+    const transformations = [
+      {
+        match: { host: 'api.anthropic.com' },
+        transform: { headers: { 'x-api-key': 'key' } },
+      },
+    ];
+
+    await scoped.writeTextFile({ path: 'a.txt', content: 'a' });
+    await scoped.setNetworkPolicy?.({ mode: 'deny-all' });
+    await scoped.addRequestTransformations?.(transformations);
+    await scoped.stop();
+    await scoped.destroy();
+    const restricted = scoped.restricted();
+    await restricted.writeTextFile({ path: 'b.txt', content: 'b' });
+
+    expect({
+      id: scoped.id,
+      defaultWorkingDirectory: scoped.defaultWorkingDirectory,
+      ports: scoped.ports,
+      endpoint: await scoped.getPortEndpoint({ port: 3000 }),
+      url: await scoped.getPortUrl({ port: 3000 }),
+      optionalMembers: [
+        'setNetworkPolicy',
+        'setRequestTransformations',
+        'addRequestTransformations',
+        'setPorts',
+      ].filter(name => Object.hasOwn(scoped, name)),
+      restrictedMembers: [
+        'restricted',
+        'stop',
+        'destroy',
+        'addRequestTransformations',
+        'defaultWorkingDirectory',
+      ].filter(name => Object.hasOwn(restricted, name)),
+    }).toMatchInlineSnapshot(`
+      {
+        "defaultWorkingDirectory": "/workspace/claude-code-session-1",
+        "endpoint": {
+          "url": "https://3000.sandbox.test",
+        },
+        "id": "sandbox-1",
+        "optionalMembers": [
+          "setNetworkPolicy",
+          "addRequestTransformations",
+        ],
+        "ports": [
+          3000,
+        ],
+        "restrictedMembers": [],
+        "url": "https://3000.sandbox.test",
+      }
+    `);
+    expect(base.writeTextFile).toHaveBeenCalledWith({
+      path: '/workspace/claude-code-session-1/a.txt',
+      content: 'a',
+    });
+    expect(base.setNetworkPolicy).toHaveBeenCalledWith({ mode: 'deny-all' });
+    expect(base.addRequestTransformations).toHaveBeenCalledWith(
+      transformations,
+    );
+    expect(base.stop).toHaveBeenCalledTimes(1);
+    expect(base.destroy).toHaveBeenCalledTimes(1);
+    expect(restrictedBase.writeTextFile).toHaveBeenCalledWith({
+      path: '/workspace/claude-code-session-1/b.txt',
+      content: 'b',
+    });
+  });
+
+  test('enforces default and ceiling maxOutputLength on run()', async () => {
+    const base = createMockSandboxSession();
+    const scoped = createScopedSandboxSession({
+      session: base,
+      workDir: '/workspace',
+      limits: { maxRunOutputLength: 1024 },
+    });
+
+    await scoped.run({ command: 'echo default' });
+    await scoped.run({ command: 'echo small', maxOutputLength: 100 });
+    await scoped.run({ command: 'echo huge', maxOutputLength: 10_000 });
+
+    expect(base.run).toHaveBeenNthCalledWith(1, {
+      command: 'echo default',
+      workingDirectory: '/workspace',
+      maxOutputLength: 1024,
+    });
+    expect(base.run).toHaveBeenNthCalledWith(2, {
+      command: 'echo small',
+      workingDirectory: '/workspace',
+      maxOutputLength: 100,
+    });
+    expect(base.run).toHaveBeenNthCalledWith(3, {
+      command: 'echo huge',
+      workingDirectory: '/workspace',
+      maxOutputLength: 1024,
+    });
+  });
+
+  test('bounds readFile, readBinaryFile, and readTextFile via streaming readFile and cancels on overflow', async () => {
+    const base = createMockSandboxSession();
+    const cancelSpy = vi.fn();
+    const encoder = new TextEncoder();
+    const makeStream = (chunks: string[]) => {
+      let index = 0;
+      return new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (index < chunks.length) {
+            controller.enqueue(encoder.encode(chunks[index++]));
+          } else {
+            controller.close();
+          }
+        },
+        cancel() {
+          cancelSpy();
+        },
+      });
+    };
+
+    vi.mocked(base.readFile)
+      .mockResolvedValueOnce(makeStream(['a\nb\nc\nd']))
+      .mockResolvedValueOnce(makeStream(['1234', '5678', '9012']))
+      .mockResolvedValueOnce(makeStream(['1234', '5678', '9012']));
+
+    const scoped = createScopedSandboxSession({
+      session: base,
+      workDir: '/workspace',
+      limits: { maxReadBytes: 7 },
+    });
+
+    const text = await scoped.readTextFile({
+      path: 'ok.txt',
+      startLine: 2,
+      endLine: 3,
+    });
+    expect(text).toBe('b\nc');
+
+    await expect(
+      scoped.readBinaryFile({ path: 'too-big.bin' }),
+    ).rejects.toThrow('exceeds the maximum readable size of 7 bytes');
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+
+    const stream = await scoped.readFile({ path: 'too-big-stream.bin' });
+    expect(stream).not.toBeNull();
+    const reader = stream!.getReader();
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe('1234');
+    await expect(reader.read()).rejects.toThrow(
+      'exceeds the maximum readable size of 7 bytes',
+    );
+    expect(cancelSpy).toHaveBeenCalledTimes(2);
+  });
+
+  test('caps listDirectory entries to maxDirectoryEntries', async () => {
+    const base = createMockSandboxSession();
+    vi.mocked(base.listDirectory).mockResolvedValueOnce([
+      { name: 'a', type: 'file' },
+      { name: 'b', type: 'file' },
+      { name: 'c', type: 'file' },
+    ]);
+    const scoped = createScopedSandboxSession({
+      session: base,
+      workDir: '/workspace',
+      limits: { maxDirectoryEntries: 2 },
+    });
+
+    expect(await scoped.listDirectory({ path: '.' })).toEqual([
+      { name: 'a', type: 'file' },
+      { name: 'b', type: 'file' },
+    ]);
   });
 });

@@ -28,6 +28,7 @@ import type {
 } from '../../../v2/harness-v2-drive-context';
 import type { HarnessV2NetworkSandboxSession } from '../../../v2/harness-v2-network-sandbox-session';
 import { resolveToolMetadata } from './builtin-tools';
+import { restrictSandboxSession } from './create-scoped-sandbox-session';
 import { isPlainJSONValue } from './utils';
 import {
   createToolApprovalRequestPart,
@@ -769,7 +770,9 @@ export function createExecuteToolFunctions(options: {
           messages: [],
           abortSignal: context.abortSignal,
           context: toolContext as never,
-          experimental_sandbox: sandboxSession,
+          experimental_sandbox: restrictSandboxSession({
+            session: sandboxSession,
+          }),
         },
       })) {
         if (part.type === 'preliminary') {

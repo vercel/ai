@@ -471,4 +471,33 @@ describe('readWorkDirSkills', () => {
       }),
     ).rejects.toThrow('must stay inside workDir');
   });
+
+  test('passes bounded maxOutputLength and embeds file, total, count, and depth limits in the script', async () => {
+    const { sandboxSession, run } = createVirtualSandbox({
+      workDir: '/workspace/project',
+      files: {},
+    });
+
+    await readWorkDirSkills({
+      sandboxSession,
+      directoryPaths: ['.agents/skills'],
+      includeReferenceFiles: true,
+      maxFileBytes: 2048,
+      maxTotalBytes: 8192,
+      maxFiles: 25,
+      maxDepth: 3,
+    });
+
+    expect(run).toHaveBeenCalledTimes(1);
+    const call = run.mock.calls[0][0] as {
+      command: string;
+      maxOutputLength?: number;
+    };
+    expect(call.maxOutputLength).toBe(Math.ceil(8192 / 3) * 4 + 128 * 1024);
+    expect(call.command).toContain('MAX_FILE_BYTES=2048');
+    expect(call.command).toContain('MAX_TOTAL_BYTES=8192');
+    expect(call.command).toContain('MAX_FILES=25');
+    expect(call.command).toContain('MAX_DEPTH=3');
+    expect(call.command).toContain('encode_b64_file_bounded');
+  });
 });

@@ -38,6 +38,9 @@ function sandbox() {
     readTextFile: vi.fn(
       async ({ path }: { path: string }) => files.get(path) ?? null,
     ),
+    stat: vi.fn(async ({ path }: { path: string }) =>
+      files.has(path) ? { type: 'file', size: files.get(path)!.length } : null,
+    ),
     writeTextFile: vi.fn(
       async ({ path, content }: { path: string; content: string }) => {
         files.set(path, content);

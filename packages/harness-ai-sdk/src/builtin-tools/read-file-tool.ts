@@ -2,6 +2,7 @@ import { jsonSchema } from '@ai-sdk/provider-utils';
 import type { AiSdkBuiltinToolDefinition } from '../ai-sdk-harness';
 
 const DEFAULT_LINE_COUNT = 400;
+const MAX_LINE_COUNT = 2000;
 const MAX_LINE_LENGTH = 2000;
 
 /**
@@ -74,7 +75,8 @@ const READ_FILE_INPUT_SCHEMA = jsonSchema<ReadFileToolInput>({
     lineCount: {
       type: 'integer',
       minimum: 1,
-      description: 'Number of lines to return. Defaults to 400.',
+      maximum: MAX_LINE_COUNT,
+      description: `Number of lines to return. Defaults to ${DEFAULT_LINE_COUNT} (maximum ${MAX_LINE_COUNT}).`,
     },
   },
   required: ['path'],
@@ -143,7 +145,10 @@ export function createAiSdkReadFileTool(): AiSdkBuiltinToolDefinition<
       const allLines = rawText.split(/\r?\n/);
       const totalLines = allLines.length;
       const safeStart = Math.max(1, Math.floor(startLine));
-      const safeCount = Math.max(1, Math.floor(lineCount));
+      const safeCount = Math.min(
+        MAX_LINE_COUNT,
+        Math.max(1, Math.floor(lineCount)),
+      );
       const slice = allLines.slice(safeStart - 1, safeStart - 1 + safeCount);
       const endLine =
         slice.length === 0 ? safeStart - 1 : safeStart + slice.length - 1;

@@ -40,8 +40,22 @@ encode_b64_str() {
   printf '%s' "$1" | base64 | tr -d '\\r\\n'
 }
 
-encode_b64_file() {
-  base64 < "$1" | tr -d '\\r\\n'
+encode_b64_file_bounded() {
+  _path=$1
+  _limit=$2
+  _probe_limit=$((_limit + 1))
+  _raw_len=$(head -c "$_probe_limit" < "$_path" 2>/dev/null | wc -c | tr -d '[:space:]') || return 1
+  if [ "$_raw_len" -gt "$_limit" ]; then
+    return 2
+  fi
+  head -c "$_limit" < "$_path" 2>/dev/null | base64 | tr -d '\\r\\n'
+}
+
+file_byte_size_bounded() {
+  _path=$1
+  _limit=$2
+  _probe_limit=$((_limit + 1))
+  head -c "$_probe_limit" < "$_path" 2>/dev/null | wc -c | tr -d '[:space:]'
 }
 
 CANONICAL_ROOT=$(resolve_canon .) || exit 0
