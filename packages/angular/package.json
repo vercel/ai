@@ -1,17 +1,19 @@
 {
   "name": "@ai-sdk/angular",
-  "version": "3.0.176",
+  "version": "3.0.190",
   "type": "module",
   "description": "Angular implementation of ai-sdk.",
   "license": "Apache-2.0",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
-    "build": "pnpm clean && tsdown",
-    "build:watch": "pnpm clean && tsdown --watch",
-    "clean": "del-cli *.tsbuildinfo",
-    "type-check": "tsc --build",
+    "build": "tsdown",
+    "build:watch": "tsdown --watch",
+    "type-check": "tsc --noEmit",
     "test": "vitest --config vitest.config.ts --run",
+    "test:node22": "node ../../tools/with-node.mjs 22 pnpm test",
+    "test:node24": "node ../../tools/with-node.mjs 24 pnpm test",
+    "test:node26": "node ../../tools/with-node.mjs 26 pnpm test",
     "test:update": "vitest --config vitest.config.ts --run -u",
     "test:watch": "vitest --config vitest.config.ts"
   },
@@ -40,11 +42,12 @@
   "devDependencies": {
     "@ai-sdk/test-server": "workspace:*",
     "@types/node": "22.19.19",
+    "@typescript/native": "npm:typescript@7.0.2",
     "@vercel/ai-tsconfig": "workspace:*",
     "@vercel/ai-tsdown-config": "workspace:*",
     "jsdom": "^24.1.3",
     "tsdown": "^0.23.0",
-    "typescript": "6.0.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
     "vitest": "^4.1.11",
     "zod": "4.6.7"
   },

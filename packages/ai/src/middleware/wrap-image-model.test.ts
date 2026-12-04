@@ -312,7 +312,7 @@ describe('wrapImageModel', () => {
   });
 
   it('should support models that use "this" context in maxImagesPerCall', async () => {
-    let maxImagesPerCallThis: unknown = undefined;
+    let maxImagesPerCallThis: unknown;
 
     class MockImageModelWithThisContext extends MockImageModelV4 {
       readonly value = 42;

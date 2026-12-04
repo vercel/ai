@@ -1395,7 +1395,6 @@ function createSandboxSession(): HarnessV1NetworkSandboxSession {
     defaultWorkingDirectory: '/sandbox',
     description: 'Test sandbox',
     destroy: vi.fn(async () => {}),
-    getPortUrl: vi.fn(),
     readBinaryFile: vi.fn(async () => undefined),
     readTextFile: vi.fn(async () => undefined),
     restricted: vi.fn(() => sandbox),

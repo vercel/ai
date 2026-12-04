@@ -1,5 +1,61 @@
 # @ai-sdk/togetherai
 
+## 3.0.102
+
+### Patch Changes
+
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+  - @ai-sdk/openai-compatible@3.0.99
+
+## 3.0.101
+
+### Patch Changes
+
+- 000eb29: refactor(togetherai): declare model capabilities per model ID
+
+## 3.0.100
+
+### Patch Changes
+
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+  - @ai-sdk/openai-compatible@3.0.98
+
+## 3.0.99
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - @ai-sdk/openai-compatible@3.0.97
+
+## 3.0.98
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+  - @ai-sdk/openai-compatible@3.0.96
+
+## 3.0.97
+
+### Patch Changes
+
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+  - @ai-sdk/openai-compatible@3.0.95
+
+## 3.0.96
+
+### Patch Changes
+
+- Updated dependencies [1d2c2ff]
+  - @ai-sdk/provider-utils@5.0.83
+  - @ai-sdk/openai-compatible@3.0.94
+
 ## 3.0.95
 
 ### Patch Changes

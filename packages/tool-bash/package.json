@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/tool-bash",
-  "version": "1.0.30",
+  "version": "2.0.0",
   "description": "Provider-independent bash tool for the AI SDK",
   "type": "module",
   "license": "Apache-2.0",
@@ -25,11 +25,13 @@
     }
   },
   "scripts": {
-    "build": "pnpm clean && tsdown",
+    "build": "tsdown",
     "build:watch": "tsdown --watch",
-    "clean": "del-cli *.tsbuildinfo",
-    "type-check": "tsc --build",
+    "type-check": "tsc --noEmit",
     "test": "pnpm test:node",
+    "test:node22": "node ../../tools/with-node.mjs 22 pnpm test",
+    "test:node24": "node ../../tools/with-node.mjs 24 pnpm test",
+    "test:node26": "node ../../tools/with-node.mjs 26 pnpm test",
     "test:node": "vitest --config vitest.node.config.js --run",
     "test:watch": "vitest --config vitest.node.config.js"
   },
@@ -43,11 +45,12 @@
     "@ai-sdk/sandbox-just-bash": "workspace:*",
     "@ai-sdk/sandbox-vercel": "workspace:*",
     "@types/node": "22.19.19",
+    "@typescript/native": "npm:typescript@7.0.2",
     "@vercel/ai-tsconfig": "workspace:*",
     "@vercel/ai-tsdown-config": "workspace:*",
     "ai": "workspace:*",
     "tsdown": "^0.23.0",
-    "typescript": "6.0.3"
+    "typescript": "npm:@typescript/typescript6@6.0.2"
   },
   "engines": {
     "node": ">=22.13.0"

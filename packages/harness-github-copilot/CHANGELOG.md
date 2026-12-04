@@ -1,5 +1,139 @@
 # @ai-sdk/harness-github-copilot
 
+## 1.0.99
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.202
+- @ai-sdk/harness-acp@1.0.142
+
+## 1.0.98
+
+### Patch Changes
+
+- 5d700b3: chore(harness): update underlying SDKs and CLIs to their latest versions
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+  - @ai-sdk/harness@1.0.201
+  - @ai-sdk/harness-acp@1.0.141
+
+## 1.0.97
+
+### Patch Changes
+
+- Updated dependencies [d085810]
+- Updated dependencies [6adfd2d]
+  - @ai-sdk/harness@1.0.200
+  - @ai-sdk/harness-acp@1.0.140
+
+## 1.0.96
+
+### Patch Changes
+
+- Updated dependencies [f234951]
+- Updated dependencies [f958ef0]
+- Updated dependencies [8c87146]
+  - @ai-sdk/harness-acp@1.0.139
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+  - @ai-sdk/harness@1.0.199
+
+## 1.0.95
+
+### Patch Changes
+
+- Updated dependencies [0f4f233]
+  - @ai-sdk/harness@1.0.198
+  - @ai-sdk/harness-acp@1.0.138
+
+## 1.0.94
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - @ai-sdk/harness@1.0.197
+  - @ai-sdk/harness-acp@1.0.137
+
+## 1.0.93
+
+### Patch Changes
+
+- Updated dependencies [974e80e]
+  - @ai-sdk/harness@1.0.196
+  - @ai-sdk/harness-acp@1.0.136
+
+## 1.0.92
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+  - @ai-sdk/harness@1.0.195
+  - @ai-sdk/harness-acp@1.0.135
+
+## 1.0.91
+
+### Patch Changes
+
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+  - @ai-sdk/harness@1.0.194
+  - @ai-sdk/harness-acp@1.0.134
+
+## 1.0.90
+
+### Patch Changes
+
+- Updated dependencies [7fffff9]
+- Updated dependencies [3334b4d]
+- Updated dependencies [d84bf24]
+  - @ai-sdk/harness@1.0.193
+  - @ai-sdk/harness-acp@1.0.133
+
+## 1.0.89
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.192
+- @ai-sdk/harness-acp@1.0.132
+
+## 1.0.88
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.191
+- @ai-sdk/harness-acp@1.0.131
+
+## 1.0.87
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.190
+- @ai-sdk/harness-acp@1.0.130
+
+## 1.0.86
+
+### Patch Changes
+
+- 04a8f38: fix(harness): keep silent sandbox bridge connections alive with WebSocket pings and reconnect when a peer stops responding, controllable via `keepAliveMs` option for bridge-backed harness adapters
+- Updated dependencies [1d2c2ff]
+- Updated dependencies [04a8f38]
+- Updated dependencies [b5e2f7d]
+  - @ai-sdk/provider-utils@5.0.83
+  - @ai-sdk/harness@1.0.189
+  - @ai-sdk/harness-acp@1.0.129
+
+## 1.0.85
+
+### Patch Changes
+
+- 7acc5a3: fix(harness-github-copilot): require approval for `.github/mcp.json` changes under `allow-edits`
+- Updated dependencies [679b5b5]
+- Updated dependencies [e845694]
+  - @ai-sdk/harness@1.0.188
+  - @ai-sdk/harness-acp@1.0.128
+
 ## 1.0.84
 
 ### Patch Changes

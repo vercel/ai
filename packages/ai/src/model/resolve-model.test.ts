@@ -8,6 +8,7 @@ import { MockLanguageModelV3 } from '../test/mock-language-model-v3';
 import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
 import { MockRerankingModelV3 } from '../test/mock-reranking-model-v3';
 import { MockRerankingModelV4 } from '../test/mock-reranking-model-v4';
+import { MockSpeechTranslationModelV4 } from '../test/mock-speech-translation-model-v4';
 import { MockSpeechModelV3 } from '../test/mock-speech-model-v3';
 import { MockSpeechModelV4 } from '../test/mock-speech-model-v4';
 import { MockTranscriptionModelV3 } from '../test/mock-transcription-model-v3';
@@ -22,9 +23,46 @@ import {
   resolveLanguageModel,
   resolveRerankingModel,
   resolveSpeechModel,
+  resolveSpeechTranslationModel,
   resolveTranscriptionModel,
   resolveVideoModel,
 } from './resolve-model';
+
+/**
+ * A class-based provider whose factories read private instance state, so they
+ * only work when called with the provider as their receiver.
+ */
+class ClassBasedProvider {
+  readonly specificationVersion = 'v4' as const;
+  readonly #providerName = 'class-based-provider';
+
+  languageModel(): never {
+    throw new Error('not implemented');
+  }
+
+  embeddingModel(): never {
+    throw new Error('not implemented');
+  }
+
+  imageModel(): never {
+    throw new Error('not implemented');
+  }
+
+  speechTranslationModel(modelId: string) {
+    return new MockSpeechTranslationModelV4({
+      provider: this.#providerName,
+      modelId,
+    });
+  }
+
+  videoModel(modelId: string) {
+    return new MockVideoModelV4({ provider: this.#providerName, modelId });
+  }
+
+  rerankingModel(modelId: string) {
+    return new MockRerankingModelV4({ provider: this.#providerName, modelId });
+  }
+}
 
 let mockProcessEmitWarning: ReturnType<typeof vi.spyOn>;
 
@@ -603,6 +641,23 @@ describe('resolveVideoModel', () => {
     });
   });
 
+  describe('when a string is provided and the global default provider is a class instance', () => {
+    beforeEach(() => {
+      globalThis.AI_SDK_DEFAULT_PROVIDER = new ClassBasedProvider();
+    });
+
+    afterEach(() => {
+      delete globalThis.AI_SDK_DEFAULT_PROVIDER;
+    });
+
+    it('should call the video model factory with the provider as its receiver', () => {
+      const resolvedModel = resolveVideoModel('test-model-id');
+
+      expect(resolvedModel.provider).toBe('class-based-provider');
+      expect(resolvedModel.modelId).toBe('test-model-id');
+    });
+  });
+
   describe('when a string is provided and the provider does not support video models', () => {
     beforeEach(() => {
       globalThis.AI_SDK_DEFAULT_PROVIDER = {
@@ -729,6 +784,23 @@ describe('resolveRerankingModel', () => {
     });
   });
 
+  describe('when a string is provided and the global default provider is a class instance', () => {
+    beforeEach(() => {
+      globalThis.AI_SDK_DEFAULT_PROVIDER = new ClassBasedProvider();
+    });
+
+    afterEach(() => {
+      delete globalThis.AI_SDK_DEFAULT_PROVIDER;
+    });
+
+    it('should call the reranking model factory with the provider as its receiver', () => {
+      const resolvedModel = resolveRerankingModel('test-model-id');
+
+      expect(resolvedModel.provider).toBe('class-based-provider');
+      expect(resolvedModel.modelId).toBe('test-model-id');
+    });
+  });
+
   describe('when a string is provided and the provider does not support reranking models', () => {
     beforeEach(() => {
       globalThis.AI_SDK_DEFAULT_PROVIDER = {
@@ -775,6 +847,36 @@ describe('resolveRerankingModel', () => {
       } as any;
 
       expect(() => resolveRerankingModel(v2Model)).toThrow();
+    });
+  });
+});
+
+describe('resolveSpeechTranslationModel', () => {
+  describe('when a speech translation model v4 is provided', () => {
+    it('should return it as-is', () => {
+      const originalModel = new MockSpeechTranslationModelV4({
+        provider: 'test-provider',
+        modelId: 'test-model-id',
+      });
+
+      expect(resolveSpeechTranslationModel(originalModel)).toBe(originalModel);
+    });
+  });
+
+  describe('when a string is provided and the global default provider is a class instance', () => {
+    beforeEach(() => {
+      globalThis.AI_SDK_DEFAULT_PROVIDER = new ClassBasedProvider();
+    });
+
+    afterEach(() => {
+      delete globalThis.AI_SDK_DEFAULT_PROVIDER;
+    });
+
+    it('should call the speech translation model factory with the provider as its receiver', () => {
+      const resolvedModel = resolveSpeechTranslationModel('test-model-id');
+
+      expect(resolvedModel.provider).toBe('class-based-provider');
+      expect(resolvedModel.modelId).toBe('test-model-id');
     });
   });
 });

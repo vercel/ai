@@ -1,5 +1,141 @@
 # @ai-sdk/react
 
+## 4.0.195
+
+### Patch Changes
+
+- Updated dependencies [0a479ef]
+- Updated dependencies [38fc845]
+  - ai@7.1.0
+
+## 4.0.194
+
+### Patch Changes
+
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+  - ai@7.0.189
+  - @ai-sdk/mcp@2.0.110
+
+## 4.0.193
+
+### Patch Changes
+
+- Updated dependencies [e63004b]
+  - @ai-sdk/mcp@2.0.109
+  - ai@7.0.188
+
+## 4.0.192
+
+### Patch Changes
+
+- Updated dependencies [db4d3bd]
+- Updated dependencies [8246e9a]
+- Updated dependencies [f958ef0]
+- Updated dependencies [317a048]
+- Updated dependencies [a13a1da]
+  - ai@7.0.187
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+  - @ai-sdk/mcp@2.0.108
+
+## 4.0.191
+
+### Patch Changes
+
+- ai@7.0.186
+
+## 4.0.190
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - ai@7.0.185
+  - @ai-sdk/mcp@2.0.107
+
+## 4.0.189
+
+### Patch Changes
+
+- ai@7.0.184
+
+## 4.0.188
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+  - ai@7.0.183
+  - @ai-sdk/mcp@2.0.106
+
+## 4.0.187
+
+### Patch Changes
+
+- Updated dependencies [aa7cb79]
+- Updated dependencies [cab8529]
+- Updated dependencies [ac22e59]
+- Updated dependencies [62bcb3e]
+  - @ai-sdk/provider-utils@5.0.84
+  - @ai-sdk/mcp@2.0.105
+  - ai@7.0.182
+
+## 4.0.186
+
+### Patch Changes
+
+- Updated dependencies [d834c5b]
+- Updated dependencies [7760e33]
+- Updated dependencies [28d17e6]
+- Updated dependencies [797dc02]
+  - ai@7.0.181
+
+## 4.0.185
+
+### Patch Changes
+
+- Updated dependencies [38646e7]
+  - @ai-sdk/mcp@2.0.104
+  - ai@7.0.180
+
+## 4.0.184
+
+### Patch Changes
+
+- Updated dependencies [d55f3cf]
+  - @ai-sdk/mcp@2.0.103
+
+## 4.0.183
+
+### Patch Changes
+
+- Updated dependencies [7e55599]
+  - ai@7.0.179
+
+## 4.0.182
+
+### Patch Changes
+
+- Updated dependencies [0b8cbfa]
+- Updated dependencies [1d2c2ff]
+- Updated dependencies [6815153]
+- Updated dependencies [15bfd6b]
+- Updated dependencies [15bfd6b]
+- Updated dependencies [2613bb4]
+- Updated dependencies [63593a7]
+  - ai@7.0.178
+  - @ai-sdk/provider-utils@5.0.83
+  - @ai-sdk/mcp@2.0.102
+
+## 4.0.181
+
+### Patch Changes
+
+- Updated dependencies [e403988]
+- Updated dependencies [b792b56]
+  - ai@7.0.177
+
 ## 4.0.180
 
 ### Patch Changes

@@ -1,5 +1,82 @@
 # @ai-sdk/assemblyai
 
+## 3.0.92
+
+### Patch Changes
+
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
+## 3.0.91
+
+### Patch Changes
+
+- f958ef0: Promote `streamTranscription` (formerly `experimental_streamTranscribe`) and the `TranscriptionModelV4Stream*` provider types to stable, with deprecated experimental aliases for backwards compatibility.
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 3.0.90
+
+### Patch Changes
+
+- 0ebc3a9: fix(assemblyai): escape control characters in speech warnings that repeat caller values
+
+  The text-to-speech warnings for an unknown `outputFormat` or `language` repeated the caller's value verbatim, so a value containing control characters could add text to the AI SDK's warning log output. Control characters are now escaped in those messages.
+
+- 0ebc3a9: fix(assemblyai): stop echoing unknown provider option names in streaming transcription warnings
+
+  Streaming transcription warned about every non-streaming provider option by repeating its raw key, so a caller-supplied option name could add arbitrary text, including newlines, to the AI SDK's warning log output. The warnings are now built from the parsed provider options, which only contain the option names the provider defines.
+
+## 3.0.89
+
+### Patch Changes
+
+- 5e76af8: feat(assemblyai): add streaming transcription for `assemblyai-stt-3-7-realtime`, `assemblyai-stt-3-7-realtime-agent`, and `universal-3-6-pro` through `experimental_streamTranscribe`
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+
+## 3.0.88
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+
+## 3.0.87
+
+### Patch Changes
+
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+
+## 3.0.86
+
+### Patch Changes
+
+- dd89e17: fix(assemblyai): decode base64 audio before uploading it for transcription
+
+## 3.0.85
+
+### Patch Changes
+
+- e6ad386: feat(assemblyai): add the `assemblyai-stt-3-7` transcription model and the `assemblyai-tts-1` speech model
+
+  - Add `assemblyai-stt-3-7`, AssemblyAI's latest pre-recorded transcription model, with prompting, keyterms, temperature, and `removeAudioTags` support.
+  - Emit a deprecation warning for `universal-3-5-pro`, which AssemblyAI has deprecated, and point the `universal-2` notice to `assemblyai-stt-3-7`.
+  - Stop listing `universal-3-pro`, which AssemblyAI has deprecated and no longer includes in its accepted models.
+  - Remove the `best` model and the singular `speech_model` request parameter it used, which AssemblyAI now rejects. `best` and `slam-1` are sent through `speech_models` like any other ID, so AssemblyAI's error lists the accepted models.
+  - Add `assemblyai.speech()` for the AssemblyAI text-to-speech API (`assemblyai-tts-1`), with `voice`, `language`, and `outputFormat` mapping, `encoding`/`container`/`sampleRate`/`bitRate` provider options, and billed characters reported as speech usage and in `providerMetadata`.
+
+## 3.0.84
+
+### Patch Changes
+
+- f2e49dc: Derive deprecated transcription model IDs from the model catalog while preserving the legacy model policy.
+- Updated dependencies [1d2c2ff]
+  - @ai-sdk/provider-utils@5.0.83
+
 ## 3.0.83
 
 ### Patch Changes

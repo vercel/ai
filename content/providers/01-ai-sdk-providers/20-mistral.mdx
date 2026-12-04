@@ -494,6 +494,9 @@ For `streamText`, consume the stream before appending
 
 ### Model Capabilities
 
+Use `mistralModelCapabilities(modelId)` from `@ai-sdk/mistral` to look up a model's
+declared capabilities and provider options, grouped by endpoint.
+
 {/* model-capabilities:mistral-language:start */}
 
 | Model                     | Image Input | Tool Usage |
@@ -611,7 +614,7 @@ speaker IDs from diarization are available under
 
 ### Realtime Transcription
 
-Use [`experimental_streamTranscribe`](/docs/reference/ai-sdk-core/stream-transcribe)
+Use [`streamTranscription`](/docs/reference/ai-sdk-core/stream-transcription)
 with `voxtral-mini-transcribe-realtime-3` or `voxtral-mini-transcribe-realtime-3-0`.
 The realtime model uses a WebSocket connection instead of the file upload endpoint.
 
@@ -621,14 +624,14 @@ import {
   type MistralProviderSettings,
   type MistralTranscriptionModelOptions,
 } from '@ai-sdk/mistral';
-import { experimental_streamTranscribe as streamTranscribe } from 'ai';
+import { streamTranscription } from 'ai';
 import { WebSocket } from 'ws';
 
 const mistral = createMistral({
   webSocket: WebSocket as unknown as MistralProviderSettings['webSocket'],
 });
 
-const result = streamTranscribe({
+const result = streamTranscription({
   model: mistral.transcription('voxtral-mini-transcribe-realtime-3'),
   audio, // ReadableStream<Uint8Array | string> from your audio source
   inputAudioFormat: { type: 'audio/pcm', rate: 24000 },

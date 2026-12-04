@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/svelte",
-  "version": "5.0.176",
+  "version": "5.0.190",
   "license": "Apache-2.0",
   "scripts": {
     "build": "pnpm prepack",
@@ -11,9 +11,12 @@
     "type-check": "svelte-check --tsconfig ./tsconfig.json",
     "type-check:watch": "svelte-check --tsconfig ./tsconfig.json --watch",
     "test": "vitest --run",
+    "test:node22": "node ../../tools/with-node.mjs 22 pnpm test",
+    "test:node24": "node ../../tools/with-node.mjs 24 pnpm test",
+    "test:node26": "node ../../tools/with-node.mjs 26 pnpm test",
     "test:update": "vitest --run -u",
     "test:watch": "vitest",
-    "clean": "del-cli dist *.tsbuildinfo"
+    "clean": "del-cli dist"
   },
   "files": [
     "dist",
@@ -62,7 +65,7 @@
     "publint": "^0.3.21",
     "svelte": "^5.55.7",
     "svelte-check": "^4.4.8",
-    "typescript": "6.0.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
     "vite": "^7.3.7",
     "vitest": "^4.1.11",
     "zod": "4.6.7"

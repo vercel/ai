@@ -441,7 +441,8 @@
                     "port": { "type": "number" },
                     "portEndpoint": "HarnessV1PortEndpoint",
                     "reconnect": "SandboxChannelReconnectOptions",
-                    "startupTimeoutMs": { "type": "number" }
+                    "startupTimeoutMs": { "type": "number" },
+                    "keepAliveMs": { "type": "number" }
                   }
                 }
               }
@@ -477,7 +478,8 @@
                     "port": { "type": "number" },
                     "portEndpoint": "HarnessV1PortEndpoint",
                     "reconnect": "SandboxChannelReconnectOptions",
-                    "startupTimeoutMs": { "type": "number" }
+                    "startupTimeoutMs": { "type": "number" },
+                    "keepAliveMs": { "type": "number" }
                   }
                 }
               }
@@ -508,7 +510,8 @@
                     "port": { "type": "number" },
                     "portEndpoint": "HarnessV1PortEndpoint",
                     "reconnect": "SandboxChannelReconnectOptions",
-                    "startupTimeoutMs": { "type": "number" }
+                    "startupTimeoutMs": { "type": "number" },
+                    "keepAliveMs": { "type": "number" }
                   }
                 }
               }
@@ -915,7 +918,7 @@
               "${sandboxId.toPascalCase()}NativeSandboxSession",
               {
                 "name": "${sandboxId.toPascalCase()}NetworkSandboxSessionCreateOptions",
-                "type": "Prettify<HarnessV1SandboxSessionCreateOptions<${sandboxId.toPascalCase()}CreationSettings> & { sandbox?: never; }>"
+                "type": "Prettify<HarnessV1SandboxSessionCreateOptions<${sandboxId.toPascalCase()}CreationSettings>>"
               },
               {
                 "name": "${sandboxId.toPascalCase()}NetworkSandboxSessionResumeOptions",
@@ -1061,14 +1064,13 @@
           }
         },
         {
-          "name": "tool-package-index-must-export-experimental-factory",
-          "description": "Every tool package index must re-export its factory under the experimental name.",
+          "name": "tool-package-index-must-export-factory",
+          "description": "Every tool package index must re-export its factory.",
           "for": { "files": "src/index.ts" },
           "must": {
             "exportValues": [
               {
                 "name": "create${toolId.toPascalCase()}Tool",
-                "alias": "experimental_create${toolId.toPascalCase()}Tool",
                 "from": "./${toolId}-tool"
               }
             ]

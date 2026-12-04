@@ -58,6 +58,7 @@ export {
   type WaitForBridgeReadyOptions,
   type WaitForBridgeReadyResult,
 } from './bridge-ready';
+export { stopPreviousBridge } from './stop-previous-bridge';
 export { BRIDGE_AUTH_PUBLIC_KEY_ENV } from './bridge-auth-protocol';
 export { createBridgeAuthKeyPair, type BridgeAuthKeyPair } from './bridge-auth';
 export {
@@ -95,4 +96,8 @@ export {
   convertHarnessToolModelOutput,
   type HarnessToolModelOutputContent,
 } from './convert-harness-tool-model-output';
-export { encodeHarnessPathSegment } from '../v1/harness-session-data-directory-path';
+export {
+  encodeHarnessPathSegment,
+  harnessSessionDataDirectoryPath,
+  harnessStateDirectoryPath,
+} from './harness-state-directory-path';

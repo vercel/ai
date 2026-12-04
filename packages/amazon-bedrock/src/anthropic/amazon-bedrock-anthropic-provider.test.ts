@@ -14,7 +14,7 @@ vi.mock('@ai-sdk/provider-utils', async importOriginal => {
     ...actual,
     loadOptionalSetting: vi.fn().mockImplementation(({ settingValue }) => {
       // Return undefined for API key to test SigV4 flow
-      if (settingValue === undefined) return undefined;
+      if (settingValue === undefined) return;
       return settingValue;
     }),
     loadSetting: vi.fn().mockImplementation(({ settingValue, settingName }) => {
@@ -65,7 +65,7 @@ describe('amazon-bedrock-anthropic-provider', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockLoadOptionalSetting.mockImplementation(({ settingValue }) => {
-      if (settingValue === undefined) return undefined;
+      if (settingValue === undefined) return;
       return settingValue;
     });
     mockLoadSetting.mockImplementation(({ settingValue, settingName }) => {

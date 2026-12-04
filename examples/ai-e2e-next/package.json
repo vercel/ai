@@ -5,6 +5,10 @@
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1",
     "build": "next build",
+    "test": "pnpm test:mcp-auth && pnpm test:mcp-elicitation",
+    "test:node22": "node ../../tools/with-node.mjs 22 pnpm test",
+    "test:node24": "node ../../tools/with-node.mjs 24 pnpm test",
+    "test:node26": "node ../../tools/with-node.mjs 26 pnpm test",
     "start": "next start",
     "lint": "ultracite check",
     "dev:websocket": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx scripts/websocket-chat-server.ts",
@@ -36,11 +40,12 @@
     "@ai-sdk/react": "workspace:*",
     "@ai-sdk/rsc": "workspace:*",
     "@ai-sdk/sandbox-vercel": "workspace:*",
+    "@ai-sdk/subquadratic": "workspace:*",
     "@ai-sdk/valibot": "workspace:*",
     "@ai-sdk/xai": "workspace:*",
     "@langfuse/otel": "^4.6.1",
     "@langfuse/tracing": "^5.3.0",
-    "@modelcontextprotocol/sdk": "^1.32.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@opentelemetry/sdk-trace-node": "^2.7.1",
     "@radix-ui/react-collapsible": "^1.1.12",
     "@radix-ui/react-use-controllable-state": "^1.2.2",
@@ -75,6 +80,6 @@
     "postcss": "^8.5.14",
     "tailwindcss": "^3.4.19",
     "tsx": "4.23.12",
-    "typescript": "6.0.3"
+    "typescript": "npm:@typescript/typescript6@6.0.2"
   }
 }

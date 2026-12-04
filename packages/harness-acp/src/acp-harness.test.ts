@@ -97,6 +97,7 @@ const harnessUtilsMocks = vi.hoisted(() => {
         abortSignal: AbortSignal;
         reason: 'open' | 'reconnect';
       }) => Promise<unknown>;
+      keepAliveMs?: number;
       reconnect?: {
         readonly maxElapsedMs?: number;
         readonly initialDelayMs?: number;
@@ -123,6 +124,7 @@ const harnessUtilsMocks = vi.hoisted(() => {
         abortSignal: AbortSignal;
         reason: 'open' | 'reconnect';
       }) => Promise<unknown>;
+      keepAliveMs?: number;
       reconnect?: {
         readonly maxElapsedMs?: number;
         readonly initialDelayMs?: number;
@@ -381,7 +383,6 @@ function fakeSandbox({
     ports: [4319],
     restricted: () => restricted,
     getPortEndpoint: async () => bridgePortEndpoint,
-    getPortUrl: async () => 'ws://127.0.0.1:4319',
     stop,
     ...(addRequestTransformations == null ? {} : { addRequestTransformations }),
     ...restricted,
@@ -2507,6 +2508,7 @@ describe('createACP', () => {
       ...agentSettings,
       portEndpoint,
       reconnect,
+      keepAliveMs: 100,
     });
     const sandboxSession = fakeSandbox({
       runs: [],
@@ -2538,6 +2540,9 @@ describe('createACP', () => {
     expect(
       harnessUtilsMocks.channels.map(channel => channel.options.reconnect),
     ).toEqual([reconnect, reconnect]);
+    expect(
+      harnessUtilsMocks.channels.map(channel => channel.options.keepAliveMs),
+    ).toEqual([100, 100]);
     expect(webSocketMocks.calls).toEqual([
       {
         url: 'wss://sandbox.example/bridge?existing=value',
