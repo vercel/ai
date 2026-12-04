@@ -94,6 +94,7 @@ describe('createLog', () => {
     for (const call of writes.mock.calls) {
       expect(call[1]).toEqual(
         expect.objectContaining({
+          specVersion: world.specVersion,
           eventData: {
             stepName: 'harness-agent-log',
             input: await encrypt.mock.results[0].value,

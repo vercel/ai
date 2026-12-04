@@ -1721,6 +1721,7 @@ export function createLog({
             runId,
             {
               eventType: 'step_created',
+              specVersion: world.specVersion,
               correlationId: 'step_' + generateId(),
               eventData: {
                 stepName: LOG_STEP_NAME,
