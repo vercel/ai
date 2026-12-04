@@ -180,9 +180,6 @@ describe('createScopedSandboxSession', () => {
       session: base,
       workDir: '/workspace/claude-code-session-1',
     });
-    if (!('restricted' in scoped)) {
-      throw new Error('expected a network sandbox session');
-    }
     const transformations = [
       {
         match: { host: 'api.anthropic.com' },

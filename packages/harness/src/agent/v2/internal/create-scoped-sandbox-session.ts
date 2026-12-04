@@ -16,11 +16,15 @@ import type { HarnessV2NetworkSandboxSession } from '../../../v2/harness-v2-netw
  * as path restrictions or fencing) can be added alongside `workDir` without
  * changing call sites.
  */
-export type ScopedSandboxSessionOptions = {
+export type ScopedSandboxSessionOptions<
+  TSession extends SandboxSession | HarnessV2NetworkSandboxSession =
+    | SandboxSession
+    | HarnessV2NetworkSandboxSession,
+> = {
   /**
    * Underlying sandbox session to delegate operations to.
    */
-  session: SandboxSession | HarnessV2NetworkSandboxSession;
+  session: TSession;
 
   /**
    * Absolute POSIX directory used as the base for resolving relative paths in
@@ -68,6 +72,16 @@ function resolveScopedPath(options: {
 }
 
 /**
+ * Return type of `createScopedSandboxSession`, preserving whether the input was
+ * a `HarnessV2NetworkSandboxSession` or a plain `SandboxSession`.
+ */
+export type ScopedSandboxSession<
+  TSession extends SandboxSession | HarnessV2NetworkSandboxSession,
+> = TSession extends HarnessV2NetworkSandboxSession
+  ? HarnessV2NetworkSandboxSession
+  : SandboxSession;
+
+/**
  * Wraps a `SandboxSession` in a decorator that enforces the configured control
  * layers (scoping relative file paths and command working directories to
  * `workDir`).
@@ -79,9 +93,11 @@ function resolveScopedPath(options: {
  * members are forwarded, `defaultWorkingDirectory` is `workDir`, and
  * `restricted()` returns its restricted session scoped to `workDir`.
  */
-export function createScopedSandboxSession(
-  options: ScopedSandboxSessionOptions,
-): SandboxSession | HarnessV2NetworkSandboxSession {
+export function createScopedSandboxSession<
+  TSession extends SandboxSession | HarnessV2NetworkSandboxSession,
+>(
+  options: ScopedSandboxSessionOptions<TSession>,
+): ScopedSandboxSession<TSession> {
   const { session, workDir } = options;
   if (!posix.isAbsolute(workDir)) {
     throw new Error(
@@ -170,7 +186,7 @@ export function createScopedSandboxSession(
       }),
   };
   if (!('restricted' in session)) {
-    return scoped;
+    return scoped as ScopedSandboxSession<TSession>;
   }
 
   const setNetworkPolicy = session.setNetworkPolicy?.bind(session);
@@ -179,7 +195,7 @@ export function createScopedSandboxSession(
   const addRequestTransformations =
     session.addRequestTransformations?.bind(session);
   const setPorts = session.setPorts?.bind(session);
-  return {
+  const scopedNetworkSession: HarnessV2NetworkSandboxSession = {
     ...scoped,
     get description() {
       return session.description;
@@ -202,4 +218,5 @@ export function createScopedSandboxSession(
     restricted: () =>
       createScopedSandboxSession({ session: session.restricted(), workDir }),
   };
+  return scopedNetworkSession as ScopedSandboxSession<TSession>;
 }
