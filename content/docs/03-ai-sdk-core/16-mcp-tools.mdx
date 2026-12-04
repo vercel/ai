@@ -491,6 +491,20 @@ invalid tool arguments, are surfaced immediately without retrying. Successful
 MCP tool responses with `isError: true` are also returned to the model without
 retrying.
 
+A failed request may already have run on the server. For example, a gateway
+timeout can arrive after a tool has issued a refund. To avoid running such a tool
+twice, transient failures are retried only if the tool's
+[MCP annotations](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations)
+include `readOnlyHint: true` or `idempotentHint: true`. Other tools are retried
+only when the error shows that the request never reached the server, such as a
+refused connection (an error whose `code` is `ECONNREFUSED`,
+`ConnectionRefused`, or `FailedToOpenSocket`).
+
+Annotations are read from the definitions used by `tools()` and
+`toolsFromDefinitions()`. Direct `callTool()` calls have no tool definition, so
+they are only retried when the request never reached the server. Annotations are
+hints reported by the server, so only rely on them for servers you trust.
+
 `maxRetries` applies to `tools/call` requests, not to client initialization.
 The following example identifies potentially transient HTTP initialization
 failures using the exported `MCPClientError` type guard:
@@ -531,9 +545,9 @@ retries require a separate application policy. OAuth errors such as
 `UnauthorizedError` and `MCPClientOAuthError` are rethrown by this example.
 
 <Note type="warning">
-  Only enable retries for MCP tools where retrying is safe. Retrying
-  non-idempotent tools, such as tools that send emails or create records, can
-  duplicate side effects.
+  An annotation that marks a tool as read-only or idempotent allows the call to
+  be sent again. If a tool that sends emails or creates records is annotated
+  incorrectly, retries can duplicate side effects.
 </Note>
 
 ### Closing the MCP Client

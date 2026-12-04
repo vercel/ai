@@ -245,7 +245,7 @@ experimental webhook delivery, see the [MCP Events guide](/docs/ai-sdk-core/mcp-
               type: 'number',
               isOptional: true,
               description:
-                'Maximum number of retries for transient MCP tool call failures. Set to 0 to disable retries. Defaults to 0. Retries are opt-in and apply to tools/call requests.',
+                'Maximum number of retries for transient MCP tool call failures. Set to 0 to disable retries. Defaults to 0. Retries are opt-in and apply to tools/call requests. Because a failed call may already have run, only tools annotated with readOnlyHint or idempotentHint are retried after transient failures. Other tools, and direct callTool() calls, are retried only when the connection could not be opened.',
             },
             {
               name: 'initialInitializeResult',
