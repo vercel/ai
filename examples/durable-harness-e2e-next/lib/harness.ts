@@ -3,6 +3,7 @@
  */
 export const HARNESSES = [
   { name: 'ai-sdk', label: 'AI SDK' },
+  { name: 'claude-code', label: 'Claude Code' },
   { name: 'fx', label: 'fx' },
   { name: 'opencode', label: 'OpenCode' },
   { name: 'pi', label: 'Pi' },

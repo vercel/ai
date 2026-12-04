@@ -35,7 +35,11 @@ import {
 } from './internal/create-drive-context';
 import { createEffectFunction } from './internal/create-effect-function';
 import { createExecuteToolFunctions } from './internal/create-execute-tool-functions';
-import { createScopedSandboxSession } from './internal/create-scoped-sandbox-session';
+import { bootstrapSandbox } from './internal/bootstrap-sandbox';
+import {
+  createScopedSandboxSession,
+  restrictSandboxSession,
+} from './internal/create-scoped-sandbox-session';
 import { runSandboxOnBootstrap } from './internal/sandbox-lifecycle';
 import {
   createFinishFunctions,
@@ -664,7 +668,10 @@ export class HarnessAgent<
         ...(onBootstrap != null && {
           onBootstrap: async ({ session, workDir, abortSignal }) => {
             await onBootstrap({
-              session: createScopedSandboxSession({ session, workDir }),
+              session: createScopedSandboxSession({
+                session: restrictSandboxSession({ session }),
+                workDir,
+              }),
               workDir,
               abortSignal,
             });
@@ -2090,11 +2097,20 @@ async function runDrivePass(options: {
       }
       return sessionWorkDirPromise;
     };
-    let scopedSandboxSession: Promise<SandboxSession> | undefined;
-    const getSandboxSession = (): Promise<SandboxSession> => {
+    let scopedSandboxSession:
+      | Promise<SandboxSession | HarnessV2NetworkSandboxSession>
+      | undefined;
+    const getSandboxSession = (): Promise<
+      SandboxSession | HarnessV2NetworkSandboxSession
+    > => {
       if (scopedSandboxSession == null) {
         const resolution = (async () => {
           const sandboxSession = await session.getSandboxSession();
+          await bootstrapSandbox({
+            sandboxSession,
+            getBootstrap: options => harness.getBootstrap?.(options),
+            abortSignal: stopAbortSignal,
+          });
           if (options.onBootstrap != null && options.bootstrapHash != null) {
             await runSandboxOnBootstrap({
               session: sandboxSession,
@@ -2117,7 +2133,7 @@ async function runDrivePass(options: {
           });
           if (options.onSession != null) {
             await options.onSession({
-              session: scoped,
+              session: restrictSandboxSession({ session: scoped }),
               sessionWorkDir,
               abortSignal: stopAbortSignal,
             });

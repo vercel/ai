@@ -10,6 +10,7 @@ import type {
   HarnessV2EffectOutput,
 } from './harness-v2-effect';
 import type { HarnessV2Log } from './harness-v2-log';
+import type { HarnessV2NetworkSandboxSession } from './harness-v2-network-sandbox-session';
 import type {
   HarnessV2FinishReason,
   HarnessV2Metadata,
@@ -449,10 +450,13 @@ export interface HarnessV2DriveContext {
    * it, and `run` / `spawn` default `workingDirectory` to it, so adapters do
    * not need to pass `workDir` to sandbox calls. Resolution happens lazily on
    * the first call and once per drive: every call returns the same session and
-   * working directory, and the directory exists once this resolves.
+   * working directory, and the directory exists once this resolves. A
+   * network sandbox session stays one, with `workDir` as its
+   * `defaultWorkingDirectory`. Adapters must not stop or destroy the sandbox
+   * themselves.
    */
   sandbox(): Promise<{
-    session: SandboxSession;
+    session: SandboxSession | HarnessV2NetworkSandboxSession;
     workDir: string;
   }>;
 

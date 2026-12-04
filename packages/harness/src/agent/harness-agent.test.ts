@@ -237,6 +237,9 @@ function makeSandboxSession(
   const readTextFile = vi.fn(
     async ({ path }: { path: string }) => files.get(path) ?? null,
   );
+  const stat = vi.fn(async ({ path }: { path: string }) =>
+    files.has(path) ? { type: 'file', size: files.get(path)!.length } : null,
+  );
   const writeTextFile = vi.fn(
     async ({ path, content }: { path: string; content: string }) => {
       files.set(path, content);
@@ -249,10 +252,11 @@ function makeSandboxSession(
     getPortEndpoint: async () => ({ url: 'ws://example.test/' }),
     run,
     readTextFile,
+    stat,
     writeTextFile,
     stop: vi.fn(async () => {}),
     destroy: vi.fn(async () => {}),
-    restricted: () => ({ run, readTextFile, writeTextFile }) as never,
+    restricted: () => ({ run, readTextFile, stat, writeTextFile }) as never,
     ...options,
   } as unknown as HarnessV1NetworkSandboxSession;
   return sandboxSession;
@@ -3695,7 +3699,7 @@ describe('HarnessAgent', () => {
       ...base.harness,
       getBootstrap: vi.fn(async () => recipe),
     };
-    const readTextFile = vi.fn(async () => null);
+    const stat = vi.fn(async () => null);
     const writeTextFile = vi.fn(async () => {});
     const run = vi.fn(async (args: { command: string }) => ({
       exitCode: 0,
@@ -3708,7 +3712,7 @@ describe('HarnessAgent', () => {
       stderr: '',
     }));
     const restrictedSession = {
-      readTextFile,
+      stat,
       writeTextFile,
       run,
     } as unknown as SandboxSession;
@@ -3893,7 +3897,7 @@ describe('HarnessAgent', () => {
       getBootstrap: vi.fn(async () => recipe),
     };
     // No marker: the sandbox was bootstrapped by an older recipe, or never.
-    const readTextFile = vi.fn(async (_options: { path: string }) => null);
+    const stat = vi.fn(async (_options: { path: string }) => null);
     const writeTextFile = vi.fn(async () => {});
     const run = vi.fn(async (args: { command: string }) => ({
       exitCode: 0,
@@ -3905,7 +3909,7 @@ describe('HarnessAgent', () => {
             : '',
       stderr: '',
     }));
-    const restrictedSession = { run, readTextFile, writeTextFile };
+    const restrictedSession = { run, stat, writeTextFile };
     const sandboxSession = makeSandboxSession({
       run,
       restricted: () => restrictedSession as never,
@@ -3926,7 +3930,7 @@ describe('HarnessAgent', () => {
       },
     });
 
-    expect(readTextFile.mock.calls[0]![0]).toEqual(
+    expect(stat.mock.calls[0]![0]).toEqual(
       expect.objectContaining({
         path: expect.stringMatching(
           /^\/home\/agent\/\.ai-sdk-harness\/\.harness-bootstrap\/mock\/\.bootstrap-[0-9a-f]{16}\.ok$/,

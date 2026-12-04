@@ -1,5 +1,6 @@
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import { describe, expect, test, vi } from 'vitest';
+import type { HarnessV2NetworkSandboxSession } from '../../../v2/harness-v2-network-sandbox-session';
 import { createScopedSandboxSession } from './create-scoped-sandbox-session';
 
 function createMockSandboxSession() {
@@ -159,5 +160,94 @@ describe('createScopedSandboxSession', () => {
     expect('stop' in scoped).toBe(false);
     expect('destroy' in scoped).toBe(false);
     expect('defaultWorkingDirectory' in scoped).toBe(false);
+  });
+
+  test('keeps a network sandbox a network sandbox scoped to workDir', async () => {
+    const restrictedBase = createMockSandboxSession();
+    const base: HarnessV2NetworkSandboxSession = {
+      ...createMockSandboxSession(),
+      id: 'sandbox-1',
+      ports: [3000],
+      getPortEndpoint: async ({ port }) => ({
+        url: `https://${port}.sandbox.test`,
+      }),
+      getPortUrl: async ({ port }) => `https://${port}.sandbox.test`,
+      setNetworkPolicy: vi.fn(async () => {}),
+      addRequestTransformations: vi.fn(async () => {}),
+      restricted: () => restrictedBase,
+    };
+    const scoped = createScopedSandboxSession({
+      session: base,
+      workDir: '/workspace/claude-code-session-1',
+    });
+    if (!('restricted' in scoped)) {
+      throw new Error('expected a network sandbox session');
+    }
+    const transformations = [
+      {
+        match: { host: 'api.anthropic.com' },
+        transform: { headers: { 'x-api-key': 'key' } },
+      },
+    ];
+
+    await scoped.writeTextFile({ path: 'a.txt', content: 'a' });
+    await scoped.setNetworkPolicy?.({ mode: 'deny-all' });
+    await scoped.addRequestTransformations?.(transformations);
+    await scoped.stop();
+    await scoped.destroy();
+    const restricted = scoped.restricted();
+    await restricted.writeTextFile({ path: 'b.txt', content: 'b' });
+
+    expect({
+      id: scoped.id,
+      defaultWorkingDirectory: scoped.defaultWorkingDirectory,
+      ports: scoped.ports,
+      endpoint: await scoped.getPortEndpoint({ port: 3000 }),
+      url: await scoped.getPortUrl({ port: 3000 }),
+      optionalMembers: [
+        'setNetworkPolicy',
+        'setRequestTransformations',
+        'addRequestTransformations',
+        'setPorts',
+      ].filter(name => Object.hasOwn(scoped, name)),
+      restrictedMembers: [
+        'restricted',
+        'stop',
+        'destroy',
+        'addRequestTransformations',
+        'defaultWorkingDirectory',
+      ].filter(name => Object.hasOwn(restricted, name)),
+    }).toMatchInlineSnapshot(`
+      {
+        "defaultWorkingDirectory": "/workspace/claude-code-session-1",
+        "endpoint": {
+          "url": "https://3000.sandbox.test",
+        },
+        "id": "sandbox-1",
+        "optionalMembers": [
+          "setNetworkPolicy",
+          "addRequestTransformations",
+        ],
+        "ports": [
+          3000,
+        ],
+        "restrictedMembers": [],
+        "url": "https://3000.sandbox.test",
+      }
+    `);
+    expect(base.writeTextFile).toHaveBeenCalledWith({
+      path: '/workspace/claude-code-session-1/a.txt',
+      content: 'a',
+    });
+    expect(base.setNetworkPolicy).toHaveBeenCalledWith({ mode: 'deny-all' });
+    expect(base.addRequestTransformations).toHaveBeenCalledWith(
+      transformations,
+    );
+    expect(base.stop).toHaveBeenCalledTimes(1);
+    expect(base.destroy).toHaveBeenCalledTimes(1);
+    expect(restrictedBase.writeTextFile).toHaveBeenCalledWith({
+      path: '/workspace/claude-code-session-1/b.txt',
+      content: 'b',
+    });
   });
 });

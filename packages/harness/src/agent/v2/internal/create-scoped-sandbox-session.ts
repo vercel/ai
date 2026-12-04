@@ -7,6 +7,7 @@ import type {
   Experimental_SandboxSpawnOptionsWithStdin as SandboxSpawnOptionsWithStdin,
   Experimental_WritableSandboxProcess as WritableSandboxProcess,
 } from '@ai-sdk/provider-utils';
+import type { HarnessV2NetworkSandboxSession } from '../../../v2/harness-v2-network-sandbox-session';
 
 /**
  * Options for decorating a `SandboxSession` with HarnessAgent control layers.
@@ -19,7 +20,7 @@ export type ScopedSandboxSessionOptions = {
   /**
    * Underlying sandbox session to delegate operations to.
    */
-  session: SandboxSession;
+  session: SandboxSession | HarnessV2NetworkSandboxSession;
 
   /**
    * Absolute POSIX directory used as the base for resolving relative paths in
@@ -27,6 +28,21 @@ export type ScopedSandboxSessionOptions = {
    */
   workDir: string;
 };
+
+/**
+ * Returns the restricted session of a network sandbox session, and a plain
+ * sandbox session as is, so that the code it is handed to gets no network or
+ * lifecycle methods.
+ */
+export function restrictSandboxSession(options: {
+  /**
+   * Sandbox session to restrict.
+   */
+  session: SandboxSession | HarnessV2NetworkSandboxSession;
+}): SandboxSession {
+  const { session } = options;
+  return 'restricted' in session ? session.restricted() : session;
+}
 
 /**
  * Resolves a file path or command `workingDirectory` against `workDir`:
@@ -56,13 +72,16 @@ function resolveScopedPath(options: {
  * layers (scoping relative file paths and command working directories to
  * `workDir`).
  *
- * Returns a plain `SandboxSession` (`description`, the 9 file/path methods,
- * `run`, and `spawn`), without exposing network-sandbox lifecycle methods such
- * as `stop()` or `destroy()`.
+ * Returns the same kind of session it is given. A plain `SandboxSession`
+ * stays plain (`description`, the 9 file/path methods, `run`, and `spawn`),
+ * without exposing any other members of the underlying session. A
+ * `HarnessV2NetworkSandboxSession` stays one: its network and lifecycle
+ * members are forwarded, `defaultWorkingDirectory` is `workDir`, and
+ * `restricted()` returns its restricted session scoped to `workDir`.
  */
 export function createScopedSandboxSession(
   options: ScopedSandboxSessionOptions,
-): SandboxSession {
+): SandboxSession | HarnessV2NetworkSandboxSession {
   const { session, workDir } = options;
   if (!posix.isAbsolute(workDir)) {
     throw new Error(
@@ -91,7 +110,7 @@ export function createScopedSandboxSession(
     });
   }
 
-  return {
+  const scoped: SandboxSession = {
     get description() {
       return session.description;
     },
@@ -149,5 +168,38 @@ export function createScopedSandboxSession(
           path: opts.workingDirectory,
         }),
       }),
+  };
+  if (!('restricted' in session)) {
+    return scoped;
+  }
+
+  const setNetworkPolicy = session.setNetworkPolicy?.bind(session);
+  const setRequestTransformations =
+    session.setRequestTransformations?.bind(session);
+  const addRequestTransformations =
+    session.addRequestTransformations?.bind(session);
+  const setPorts = session.setPorts?.bind(session);
+  return {
+    ...scoped,
+    get description() {
+      return session.description;
+    },
+    get id() {
+      return session.id;
+    },
+    defaultWorkingDirectory: workDir,
+    get ports() {
+      return session.ports;
+    },
+    getPortEndpoint: opts => session.getPortEndpoint(opts),
+    getPortUrl: opts => session.getPortUrl(opts),
+    stop: () => session.stop(),
+    destroy: () => session.destroy(),
+    ...(setNetworkPolicy != null && { setNetworkPolicy }),
+    ...(setRequestTransformations != null && { setRequestTransformations }),
+    ...(addRequestTransformations != null && { addRequestTransformations }),
+    ...(setPorts != null && { setPorts }),
+    restricted: () =>
+      createScopedSandboxSession({ session: session.restricted(), workDir }),
   };
 }
