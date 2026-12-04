@@ -436,9 +436,9 @@ export function runPrompt<
      * An approval request or a pending client tool result does not end the
      * response right away: the rest of the step (other tool calls, native
      * results, host tool executions) still has to be surfaced. The pause
-     * happens at the next `finish-step`. A pending approval can block the
-     * runtime from handling other host tools, so do not wait for their echoes
-     * while any approval remains pending.
+     * happens at the next `finish-step`. A pending approval or client tool
+     * result can block the runtime from handling other host tools, so do not
+     * wait for their echoes while either remains pending.
      */
     let hostInputPauseRequested = false;
     let deferredPauseFinishStep: FinishStepPart | undefined;
@@ -450,6 +450,7 @@ export function runPrompt<
      */
     let ignoredFinishStep: FinishStepPart | undefined;
     const hostToolCallIdsAwaitingEcho = new Set<string>();
+    const clientToolCallIdsAwaitingResult = new Set<string>();
     const submittedHostToolResults = new Map<
       string,
       Parameters<HarnessV1PromptControl['submitToolResult']>[0]
@@ -637,6 +638,7 @@ export function runPrompt<
             : {}),
         } satisfies HarnessV1PendingToolResult);
       pendingResultsByToolCallId.set(pendingResult.toolCallId, pendingResult);
+      clientToolCallIdsAwaitingResult.add(pendingResult.toolCallId);
       onPendingToolResult(pendingResult);
       return pendingResult;
     };
@@ -1002,6 +1004,7 @@ export function runPrompt<
           hostToolCallIdsAwaitingEcho.delete(value.toolCallId);
           submittedHostToolResults.delete(value.toolCallId);
           pendingResultsByToolCallId.delete(value.toolCallId);
+          clientToolCallIdsAwaitingResult.delete(value.toolCallId);
         }
 
         if (pendingStopBoundary != null) {
@@ -1098,7 +1101,8 @@ export function runPrompt<
             await waitForOutstandingHostToolExecutions();
             if (
               hostToolCallIdsAwaitingEcho.size === 0 ||
-              pendingApprovalsByApprovalId.size > 0
+              pendingApprovalsByApprovalId.size > 0 ||
+              clientToolCallIdsAwaitingResult.size > 0
             ) {
               await pauseForHostInput(value);
               return;
