@@ -1,8 +1,8 @@
 import {
   InvalidArgumentError,
-  type Experimental_TranscriptionModelV4StreamOptions as TranscriptionModelV4StreamOptions,
-  type Experimental_TranscriptionModelV4StreamPart as TranscriptionModelV4StreamPart,
   type SharedV4Warning,
+  type TranscriptionModelV4StreamOptions,
+  type TranscriptionModelV4StreamPart,
 } from '@ai-sdk/provider';
 import {
   connectToWebSocket,

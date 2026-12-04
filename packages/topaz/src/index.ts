@@ -9,3 +9,5 @@ export type {
   TopazVideoSource,
 } from './topaz-video-model-options';
 export { VERSION } from './version';
+
+export { topazModelCapabilities } from './topaz-model-capabilities';

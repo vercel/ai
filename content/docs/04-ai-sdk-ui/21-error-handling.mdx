@@ -86,6 +86,27 @@ fields. If AI SDK 5 is also installed, include its
 handle its warning array before accessing the options object used by AI SDK 6
 and 7.
 
+#### Per-Call Warning Handler
+
+You can pass `onWarning` to `generateText`, `streamText`, or `ToolLoopAgent` to
+handle the warnings of a single call, e.g. to show them in a terminal UI instead
+of writing them to stderr. When `onWarning` is set, the warnings of that call are
+not sent to the global warning logger.
+
+```ts
+const result = streamText({
+  model: __MODEL__,
+  prompt: 'Hello, world!',
+  onWarning: ({ warnings, provider, model }) => {
+    // Show the warnings in your UI
+  },
+});
+```
+
+`onWarning` receives the warnings of each step, including prompt deprecations
+such as the legacy `image` content part. These are the same warnings as in
+`step.warnings`, `result.warnings`, and the `start-step` stream part.
+
 ### Deprecation Warnings
 
 The default logger emits each deprecation code once per loaded SDK instance.
@@ -93,15 +114,17 @@ In Node.js, these warnings have the type `DeprecationWarning` and a stable
 `AISDK_DEP_*` code, available as `warning.code` on `process.on('warning', handler)`.
 Browser/edge console messages include the code in brackets.
 
-| Code                                     | Deprecated usage / replacement                                             |
-| ---------------------------------------- | -------------------------------------------------------------------------- |
-| `AISDK_DEP_GENERATE_OBJECT`              | Use `generateText` with `output` instead of `generateObject`.              |
-| `AISDK_DEP_STREAM_OBJECT`                | Use `streamText` with `output` instead of `streamObject`.                  |
-| `AISDK_DEP_EXPERIMENTAL_GENERATE_SPEECH` | Use `generateSpeech` instead of `experimental_generateSpeech`.             |
-| `AISDK_DEP_EXPERIMENTAL_TRANSCRIBE`      | Use `transcribe` instead of `experimental_transcribe`.                     |
-| `AISDK_DEP_TOOL_RESULT_*`                | Use `file` with tagged `data` instead of legacy tool-result content types. |
-| `AISDK_DEP_UI_MESSAGE_RAW_INPUT`         | Use `input` instead of `rawInput` in UI tool parts.                        |
-| `AISDK_DEP_IMAGE_CONTENT_PART`           | Use `file` with an image `mediaType` instead of `image` message parts.     |
+| Code                                       | Deprecated usage / replacement                                             |
+| ------------------------------------------ | -------------------------------------------------------------------------- |
+| `AISDK_DEP_GENERATE_OBJECT`                | Use `generateText` with `output` instead of `generateObject`.              |
+| `AISDK_DEP_STREAM_OBJECT`                  | Use `streamText` with `output` instead of `streamObject`.                  |
+| `AISDK_DEP_EXPERIMENTAL_GENERATE_SPEECH`   | Use `generateSpeech` instead of `experimental_generateSpeech`.             |
+| `AISDK_DEP_EXPERIMENTAL_TRANSCRIBE`        | Use `transcribe` instead of `experimental_transcribe`.                     |
+| `AISDK_DEP_EXPERIMENTAL_STREAM_TRANSCRIBE` | Use `streamTranscription` instead of `experimental_streamTranscribe`.      |
+| `AISDK_DEP_EXPERIMENTAL_STREAM_TRANSLATE`  | Use `streamSpeechTranslation` instead of `experimental_streamTranslate`.   |
+| `AISDK_DEP_TOOL_RESULT_*`                  | Use `file` with tagged `data` instead of legacy tool-result content types. |
+| `AISDK_DEP_UI_MESSAGE_RAW_INPUT`           | Use `input` instead of `rawInput` in UI tool parts.                        |
+| `AISDK_DEP_IMAGE_CONTENT_PART`             | Use `file` with an image `mediaType` instead of `image` message parts.     |
 
 Run Node.js with `--throw-deprecation` to fail on deprecated usage,
 `--no-deprecation` to suppress deprecations, or `--trace-deprecation` for stack

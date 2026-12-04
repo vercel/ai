@@ -2,7 +2,6 @@ import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/prov
 import { describe, expect, it, vi } from 'vitest';
 import type { HarnessV1, HarnessV1Bootstrap } from '../v1';
 import { createHarnessSandboxTemplate } from './create-harness-sandbox-template';
-import { prepareSandboxForHarness } from './prepare-sandbox-for-harness';
 
 function harness(harnessId: string, command?: string): HarnessV1 {
   const recipe: HarnessV1Bootstrap = {
@@ -49,7 +48,7 @@ function sandbox() {
 }
 
 describe('createHarnessSandboxTemplate', () => {
-  it('shares manual aggregate identity, sorts harnesses, and captures recipes', async () => {
+  it('sorts harnesses deterministically and captures recipes', async () => {
     const alpha = harness('alpha', 'echo alpha');
     const beta = harness('beta', 'echo beta');
     const settings = {
@@ -65,12 +64,7 @@ describe('createHarnessSandboxTemplate', () => {
       harnesses: [alpha, beta],
       sandboxConfig: settings,
     });
-    const manual = await prepareSandboxForHarness({
-      session: sandbox().session,
-      harnesses: [alpha, beta],
-      sandboxConfig: settings,
-    });
-    expect(template?.identity).toBe(manual.identity);
+    expect(template?.identity).toBeDefined();
     expect(reversed?.identity).toBe(template?.identity);
 
     const { session, run } = sandbox();
@@ -81,7 +75,7 @@ describe('createHarnessSandboxTemplate', () => {
         .map(([args]) => args.command)
         .filter(command => command.startsWith('echo')),
     ).toEqual(['echo alpha', 'echo beta']);
-    expect(settings.onBootstrap).toHaveBeenCalledTimes(2);
+    expect(settings.onBootstrap).toHaveBeenCalledTimes(1);
   });
 
   it('uses the last adapter for a repeated ID and resolves recipes only during creation', async () => {

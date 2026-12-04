@@ -56,7 +56,6 @@ export function deferSandboxSetup({
       return original.ports;
     },
     getPortEndpoint: options => original.getPortEndpoint(options),
-    getPortUrl: options => original.getPortUrl(options),
     stop: () => original.stop(),
     destroy: () => original.destroy(),
     ...(setNetworkPolicy != null ? { setNetworkPolicy } : {}),

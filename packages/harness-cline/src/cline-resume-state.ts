@@ -2,7 +2,7 @@ import path from 'node:path';
 import {
   harnessSessionDataDirectoryPath,
   harnessStateDirectoryPath,
-} from '@ai-sdk/harness';
+} from '@ai-sdk/harness/utils';
 import {
   safeParseJSON,
   type Experimental_SandboxSession,
@@ -94,8 +94,7 @@ function resolveContainedSandboxPath(input: {
 
 /**
  * Persist the runtime's conversation history into private sandbox state so a
- * future process can resume the session after
- * `HarnessV1SandboxProvider.resume?.({ sessionId })` reattaches the sandbox.
+ * future process can resume the session after reattaching the sandbox.
  */
 export async function persistHistoryToSandbox(args: {
   readonly sandbox: Experimental_SandboxSession;

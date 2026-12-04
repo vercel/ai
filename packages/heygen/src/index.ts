@@ -10,3 +10,5 @@ export type {
 } from './heygen-video-model-options';
 export type { HeyGenVideoModelId } from './heygen-video-settings';
 export { VERSION } from './version';
+
+export { heygenModelCapabilities } from './heygen-model-capabilities';

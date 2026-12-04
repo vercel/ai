@@ -320,6 +320,111 @@ describe('xAI batch', () => {
     }
   });
 
+  it('keeps b64_json and warns when an image request sets responseFormat url', async () => {
+    server.urls[urls.files].response = {
+      type: 'json-value',
+      body: { id: 'file_123', filename: 'batch.jsonl' },
+    };
+    server.urls[urls.batches].response = {
+      type: 'json-value',
+      body: batchResponse(),
+    };
+    const batch = createXai({ apiKey: 'test-api-key' }).experimental_batch();
+
+    const result = await batch.doStartBatch({
+      requests: [
+        {
+          id: 'image-1',
+          type: 'image',
+          modelId: 'grok-imagine-image',
+          options: {
+            prompt: 'A red panda',
+            n: 1,
+            size: undefined,
+            aspectRatio: undefined,
+            seed: undefined,
+            files: undefined,
+            mask: undefined,
+            providerOptions: { xai: { responseFormat: 'url' } },
+          },
+        },
+      ],
+    });
+
+    const multipart = await server.calls[0].requestBodyMultipart;
+    const file = multipart?.file as File;
+    expect(JSON.parse((await file.text()).trim()).body).toEqual({
+      model: 'grok-imagine-image',
+      prompt: 'A red panda',
+      n: 1,
+      response_format: 'b64_json',
+    });
+    expect(result.warnings).toStrictEqual([
+      {
+        requestId: 'image-1',
+        warning: {
+          type: 'unsupported',
+          feature: 'providerOptions.xai.responseFormat',
+          details: 'Batch image requests always use `b64_json`.',
+        },
+      },
+    ]);
+  });
+
+  it('warns about and does not send storageOptions for image requests', async () => {
+    server.urls[urls.files].response = {
+      type: 'json-value',
+      body: { id: 'file_123', filename: 'batch.jsonl' },
+    };
+    server.urls[urls.batches].response = {
+      type: 'json-value',
+      body: batchResponse(),
+    };
+    const batch = createXai({ apiKey: 'test-api-key' }).experimental_batch();
+
+    const result = await batch.doStartBatch({
+      requests: [
+        {
+          id: 'image-1',
+          type: 'image',
+          modelId: 'grok-imagine-image',
+          options: {
+            prompt: 'A red panda',
+            n: 1,
+            size: undefined,
+            aspectRatio: undefined,
+            seed: undefined,
+            files: undefined,
+            mask: undefined,
+            providerOptions: {
+              xai: {
+                storageOptions: { filename: 'panda.jpg', publicUrl: true },
+              },
+            },
+          },
+        },
+      ],
+    });
+
+    const multipart = await server.calls[0].requestBodyMultipart;
+    const file = multipart?.file as File;
+    expect(JSON.parse((await file.text()).trim()).body).toEqual({
+      model: 'grok-imagine-image',
+      prompt: 'A red panda',
+      n: 1,
+      response_format: 'b64_json',
+    });
+    expect(result.warnings).toStrictEqual([
+      {
+        requestId: 'image-1',
+        warning: {
+          type: 'unsupported',
+          feature: 'providerOptions.xai.storageOptions',
+        },
+      },
+    ]);
+  });
+
   it('appends inputFileExpiresAfter as expires_after before the file part', async () => {
     server.urls[urls.files].response = {
       type: 'json-value',
