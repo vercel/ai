@@ -51,6 +51,8 @@ export const googleProviderOptions = {
 } as const satisfies ProviderOptionDefinitions;
 
 type GoogleLanguageCapabilities = NonNullable<ModelCapabilities['language']> & {
+  /** The generateContent endpoint does not accept system_input steps. */
+  systemInput: false;
   inputs: NonNullable<ModelCapabilities['language']>['inputs'] & {
     /** Accepts public HTTPS URLs for file inputs. */
     externalFileUrls: boolean;
@@ -93,6 +95,7 @@ type GoogleLanguageRequestConfig = {
 export type GoogleLanguageModelEntry = ModelEntry<{
   language: GoogleLanguageRequestConfig;
 }> & {
+  discontinued?: boolean;
   capabilities: { language: GoogleLanguageCapabilities };
   providerOptions: {
     language: Record<GoogleLanguageProviderOption, ModelCapability>;
@@ -134,6 +137,7 @@ export type GoogleLanguageModelRow = {
    * are then reported as `'unknown'`.
    */
   documented: boolean;
+  discontinued?: boolean;
   image: ModelCapability;
   audio: ModelCapability;
   /** Accepts public HTTPS URLs for file inputs. */
@@ -263,6 +267,7 @@ const modelDefinitions = {
   },
   'gemini-4-carbon': {
     types: ['language', 'interactions'],
+    interactions: { systemInput: true },
     language: {
       documented: true,
       image: true,
@@ -297,6 +302,7 @@ const modelDefinitions = {
   },
   'gemini-4-hydrogen': {
     types: ['language', 'interactions'],
+    interactions: { systemInput: true },
     language: {
       documented: true,
       image: true,
@@ -331,6 +337,7 @@ const modelDefinitions = {
   },
   'gemini-4-neon': {
     types: ['language', 'interactions'],
+    interactions: { systemInput: true },
     language: {
       documented: true,
       image: true,
@@ -643,12 +650,13 @@ const modelDefinitions = {
       },
     },
   },
-  // Discontinued: the 2026-12-02 Gemini API audit returned "no longer available".
   // Google recommends gemini-3.1-pro-preview. Retain the historical row for compatibility.
   'gemini-3-pro-preview': {
     types: ['language', 'interactions'],
     language: {
       documented: false,
+      // 2026-12-02 Gemini API audit: "no longer available".
+      discontinued: true,
       image: true,
       audio: 'unknown',
       externalFileUrls: true,
@@ -855,12 +863,13 @@ const modelDefinitions = {
       providerOptions: {},
     },
   },
-  // Discontinued: the 2026-12-02 Gemini API audit returned "no longer available".
   // Google recommends gemini-3.8-flash. Retain the historical row for compatibility.
   'gemini-2.0-flash': {
     types: ['language'],
     language: {
       documented: false,
+      // 2026-12-02 Gemini API audit: "no longer available".
+      discontinued: true,
       image: true,
       audio: 'unknown',
       externalFileUrls: false,
@@ -1630,7 +1639,20 @@ type GoogleModelDefinition = {
   types: readonly string[];
   /** Declared by every listed model ID whose `types` include `'language'`. */
   language?: GoogleLanguageModelRow;
+  /** Interactions-only features; system_input requires explicit support. */
+  interactions?: { systemInput: boolean };
 };
+
+/** Only the models documented to accept system_input enable this preview. */
+export function getGoogleInteractionsModelCapabilities(modelId: string): {
+  systemInput: boolean;
+} {
+  const definition: GoogleModelDefinition | undefined =
+    Object.prototype.hasOwnProperty.call(modelDefinitions, modelId)
+      ? modelDefinitions[modelId as keyof typeof modelDefinitions]
+      : undefined;
+  return { systemInput: definition?.interactions?.systemInput ?? false };
+}
 
 const googleLanguageModelRows = Object.entries<GoogleModelDefinition>(
   modelDefinitions,
@@ -1677,6 +1699,7 @@ function createGoogleLanguageModelEntry(
 ): GoogleLanguageModelEntry {
   const functionTools = row.functionTools === false ? [] : row.functionTools;
   const language: GoogleLanguageCapabilities = {
+    systemInput: false,
     inputs: {
       image: row.image,
       audio: row.audio,
@@ -1716,6 +1739,7 @@ function createGoogleLanguageModelEntry(
   };
 
   return {
+    ...(row.discontinued ? { discontinued: true } : {}),
     capabilities: { language },
     providerOptions: {
       language: declareProviderOptions(row.documented ? true : 'unknown', {

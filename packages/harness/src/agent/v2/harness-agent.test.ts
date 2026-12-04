@@ -73,6 +73,7 @@ const defaultCapabilities: HarnessV2Capabilities = {
   steering: true,
   structuredOutput: false,
   manualCompaction: false,
+  browserRuntime: false,
 };
 
 const harness: HarnessV2 = {
@@ -3108,7 +3109,7 @@ describe('HarnessAgent durability', () => {
     expect(queueOptions.delaySeconds).toBeLessThanOrEqual(60 * 60 + 5);
   });
 
-  test('sends a backstop before a drive', async () => {
+  test('sends a backstop before a drive with pending work, and skips backstops on idle sessions', async () => {
     const deadline = new Date(Date.now() + 60 * 60 * 1000);
     const { world, queue } = createDurableWorld({ deadline });
     const agent = new HarnessAgent({
@@ -3119,10 +3120,17 @@ describe('HarnessAgent durability', () => {
     });
     const session = await agent.createSession({ sandboxId: 'sandbox-id' });
 
-    await agent.drive({ session, queueJobId: 'job' });
+    await agent.drive({ session, queueJobId: 'idle-job' });
+    expect(queue).not.toHaveBeenCalled();
+
+    await agent.prompt({ session, prompt: 'hello' });
+    await agent.drive({ session, queueJobId: 'pending-job' });
 
     expect(queue).toHaveBeenCalledTimes(1);
     expect(queue.mock.calls[0][1]).toEqual({ runId: session.runId });
+
+    await agent.drive({ session, queueJobId: 'after-finish-backstop' });
+    expect(queue).toHaveBeenCalledTimes(1);
   });
 
   test('sends no backstop without a runtime deadline', async () => {

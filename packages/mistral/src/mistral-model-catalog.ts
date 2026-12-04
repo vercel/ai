@@ -96,6 +96,7 @@ type LanguageCapabilities = NonNullable<ModelCapabilities['language']> & {
 };
 
 export type MistralLanguageModelEntry = {
+  discontinued?: boolean;
   capabilities: { language: LanguageCapabilities };
   providerOptions: {
     language: Record<keyof MistralLanguageModelChatOptions, ModelCapability>;
@@ -120,6 +121,7 @@ type SpeechCapabilities = NonNullable<ModelCapabilities['speech']> & {
 };
 
 type MistralModelEntry = ModelEntry & {
+  discontinued?: boolean;
   availability: {
     status: 'active' | 'deprecated';
     reason: string;
@@ -153,6 +155,7 @@ export type MistralLanguageModelRow = {
    * are reported as `'unknown'`.
    */
   documented: boolean;
+  discontinued?: boolean;
   image: ModelCapability;
   /**
    * The reasoning efforts the Chat API accepts for the model. Empty: the
@@ -180,6 +183,8 @@ export type MistralLanguageModelRow = {
 const languageModelDefinitions = {
   'labs-leanstral-1-5': {
     documented: true,
+    // 2026-12-03 audit: invalid-model and model-not-in-use errors.
+    discontinued: true,
     image: true,
     reasoningEfforts: ['none', 'high'],
     conversationReasoningEfforts: ['none', 'high'],
@@ -240,6 +245,8 @@ const languageModelDefinitions = {
   },
   'zai-glm-5-2': {
     documented: true,
+    // 2026-12-03 audit: invalid-model and model-not-in-use errors.
+    discontinued: true,
     image: false,
     reasoningEfforts: ['none', 'high'],
     conversationReasoningEfforts: ['none', 'high'],
@@ -408,12 +415,6 @@ const languageModelDefinitions = {
   },
 } satisfies Record<string, MistralLanguageModelRow>;
 
-/** The 2026-12-03 audit returned invalid-model and model-not-in-use errors. */
-export const mistralDiscontinuedModelIds = [
-  'labs-leanstral-1-5',
-  'zai-glm-5-2',
-] satisfies (keyof typeof languageModelDefinitions)[];
-
 function reasoningCapabilities(
   efforts: readonly ReasoningEffort[],
 ): ReasoningCapabilities {
@@ -437,6 +438,7 @@ function createLanguageModelEntry(
       }
     : 'unknown';
   return {
+    ...(row.discontinued ? { discontinued: true } : {}),
     capabilities: {
       language: {
         inputs: { image: row.image, audio: false },
@@ -707,7 +709,7 @@ const mistralSpeechModelEntries = {
 
 export const mistralModelCatalog: Readonly<Record<string, MistralModelEntry>> =
   Object.fromEntries(
-    Object.entries({
+    Object.entries<Omit<MistralModelEntry, 'availability'> | undefined>({
       ...Object.fromEntries(
         languageModelRows
           .filter(([, row]) => row.documented)
@@ -733,9 +735,7 @@ export const mistralModelCatalog: Readonly<Record<string, MistralModelEntry>> =
               modelId,
               {
                 ...entry,
-                availability: (
-                  mistralDiscontinuedModelIds as readonly string[]
-                ).includes(modelId)
+                availability: entry.discontinued
                   ? {
                       status: 'deprecated',
                       reason:

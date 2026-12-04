@@ -28,6 +28,7 @@ describe('createPi', () => {
       steering: true,
       structuredOutput: false,
       manualCompaction: false,
+      browserRuntime: false,
     });
     expect(pi.harnessId).toBe('pi');
   });

@@ -1,5 +1,12 @@
 # @ai-sdk/harness-cursor
 
+## 1.0.118
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.203
+- @ai-sdk/harness-acp@1.0.143
+
 ## 1.0.117
 
 ### Patch Changes

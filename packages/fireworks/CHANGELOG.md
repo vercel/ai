@@ -1,5 +1,12 @@
 # @ai-sdk/fireworks
 
+## 3.0.104
+
+### Patch Changes
+
+- Updated dependencies [4296b45]
+  - @ai-sdk/openai-compatible@3.0.100
+
 ## 3.0.103
 
 ### Patch Changes

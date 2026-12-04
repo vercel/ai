@@ -145,6 +145,12 @@ export async function startDrive(options: {
    * stream.
    */
   builtinTools: HarnessV2BuiltinToolSet;
+
+  /**
+   * Called right before appending `drive-start`, only after `log.refresh()`
+   * confirms this drive will actually start or repair work.
+   */
+  onBeforeStart?: () => Promise<void>;
 }): Promise<boolean> {
   const {
     log,
@@ -155,6 +161,7 @@ export async function startDrive(options: {
     encryption,
     tools,
     builtinTools,
+    onBeforeStart,
   } = options;
   await log.refresh();
 
@@ -185,6 +192,7 @@ export async function startDrive(options: {
       requestPositions.some(position => position! > records.lastIdle);
     if (!repair) return false;
 
+    await onBeforeStart?.();
     await log.append({
       type: 'drive-start',
       id: `drive-start:${driveIdentity.driveId}`,
@@ -212,6 +220,7 @@ export async function startDrive(options: {
     return false;
   }
 
+  await onBeforeStart?.();
   await log.append({
     type: 'drive-start',
     id: `drive-start:${driveIdentity.driveId}`,

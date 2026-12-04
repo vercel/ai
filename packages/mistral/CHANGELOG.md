@@ -1,5 +1,12 @@
 # @ai-sdk/mistral
 
+## 4.0.95
+
+### Patch Changes
+
+- 710c9e5: Declare discontinued models directly in their catalog entries instead of separate model ID lists or comments, retaining historical capabilities and model ID compatibility.
+- 2eb4c4c: Align provider model capability and availability metadata with the December 2026 audits, including unavailable model IDs and verified feature restrictions.
+
 ## 4.0.94
 
 ### Patch Changes

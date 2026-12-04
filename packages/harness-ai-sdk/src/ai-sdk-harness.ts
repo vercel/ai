@@ -172,6 +172,7 @@ const AI_SDK_CAPABILITIES: HarnessV2Capabilities = {
   steering: true,
   structuredOutput: true,
   manualCompaction: false,
+  browserRuntime: true,
 };
 
 /**

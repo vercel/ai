@@ -27,6 +27,7 @@ describe('createFx', () => {
       steering: true,
       structuredOutput: true,
       manualCompaction: false,
+      browserRuntime: true,
     });
     expect(fx.harnessId).toBe('fx');
   });

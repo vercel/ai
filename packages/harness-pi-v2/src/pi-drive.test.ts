@@ -54,6 +54,7 @@ async function setup(
       steering: true,
       structuredOutput: false,
       manualCompaction: false,
+      browserRuntime: false,
     },
     async drive({ sessionId, context }) {
       const driveContext = hooks.wrapContext?.(context) ?? context;

@@ -16,6 +16,7 @@ export function createOpenCode(): HarnessV2<typeof OPENCODE_BUILTIN_TOOLS> {
       steering: true,
       structuredOutput: false,
       manualCompaction: false,
+      browserRuntime: false,
     },
     drive(options) {
       return driveOpenCode(options);

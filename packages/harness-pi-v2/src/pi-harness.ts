@@ -26,6 +26,7 @@ export function createPi(): HarnessV2<typeof PI_BUILTIN_TOOLS> {
       steering: true,
       structuredOutput: false,
       manualCompaction: false,
+      browserRuntime: false,
     },
     async drive({ sessionId, context }) {
       const runtime = await createPiModelRuntime();

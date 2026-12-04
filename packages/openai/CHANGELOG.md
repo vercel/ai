@@ -1,5 +1,11 @@
 # @ai-sdk/openai
 
+## 4.0.130
+
+### Patch Changes
+
+- 710c9e5: Declare discontinued models directly in their catalog entries instead of separate model ID lists or comments, retaining historical capabilities and model ID compatibility.
+
 ## 4.0.129
 
 ### Patch Changes

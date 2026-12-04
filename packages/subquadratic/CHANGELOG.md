@@ -1,5 +1,12 @@
 # @ai-sdk/subquadratic
 
+## 3.0.2
+
+### Patch Changes
+
+- Updated dependencies [4296b45]
+  - @ai-sdk/openai-compatible@3.0.100
+
 ## 3.0.1
 
 ### Patch Changes

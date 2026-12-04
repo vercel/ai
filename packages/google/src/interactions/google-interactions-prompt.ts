@@ -282,6 +282,13 @@ export type GoogleInteractionsUserInputStep = {
   content?: Array<GoogleInteractionsContentBlock>;
 };
 
+export type GoogleInteractionsSystemInputStep = {
+  type: 'system_input';
+  content: Array<GoogleInteractionsTextContent>;
+  added_tools?: Array<Extract<GoogleInteractionsTool, { type: 'function' }>>;
+  removed_tools?: Array<{ type: 'function'; name: string }>;
+};
+
 export type GoogleInteractionsFunctionCallStep = {
   type: 'function_call';
 } & GoogleInteractionsFunctionCallStepPayload;
@@ -334,6 +341,7 @@ export type GoogleInteractionsBuiltinToolResultStep =
 
 export type GoogleInteractionsStep =
   | GoogleInteractionsFunctionResultContent
+  | GoogleInteractionsSystemInputStep
   | GoogleInteractionsUserInputStep
   | GoogleInteractionsModelOutputStep
   | GoogleInteractionsFunctionCallStep

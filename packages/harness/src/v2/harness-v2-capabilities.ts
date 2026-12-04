@@ -24,4 +24,9 @@ export type HarnessV2Capabilities = {
    * Whether the harness supports manually triggered context compaction.
    */
   readonly manualCompaction: boolean;
+
+  /**
+   * Whether the harness is compatible with running in a browser runtime.
+   */
+  readonly browserRuntime: boolean;
 };

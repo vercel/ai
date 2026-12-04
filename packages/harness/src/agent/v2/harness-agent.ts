@@ -1031,7 +1031,6 @@ export class HarnessAgent<
     const drivePromise = (async (): Promise<HarnessAgentDriveOutcome> => {
       try {
         await startIndexPromise;
-        await this.sendBackstop({ runId });
         return await this.runDrive({ session, queueJobId });
       } finally {
         releaseSessionDrive({ world: this.world, session });
@@ -1738,6 +1737,12 @@ export class HarnessAgent<
     const encryption = await this.getStorageEncryption({
       session: options.session,
     });
+    let backstopScheduled = false;
+    const onBeforeStart = async (): Promise<void> => {
+      if (backstopScheduled) return;
+      backstopScheduled = true;
+      await this.sendBackstop({ runId: options.session.runId });
+    };
     let ran = false;
     for (;;) {
       const pass = await runDrivePass({
@@ -1746,6 +1751,7 @@ export class HarnessAgent<
         session: options.session,
         queueJobId: options.queueJobId,
         scheduleRetry,
+        onBeforeStart,
         harness: this.harness,
         userTools: this.userTools,
         toolsContext: this.toolsContext as Readonly<Record<string, unknown>>,
@@ -1917,6 +1923,12 @@ async function runDrivePass(options: {
   scheduleRetry?: () => Promise<void>;
 
   /**
+   * Called right before `startDrive` appends `drive-start` when open work is
+   * confirmed, so backstops are never scheduled for idle sessions.
+   */
+  onBeforeStart?: () => Promise<void>;
+
+  /**
    * Harness adapter that drives the session.
    */
   harness: HarnessV2;
@@ -2058,6 +2070,7 @@ async function runDrivePass(options: {
         session,
         tools: userTools,
         builtinTools: harness.builtinTools,
+        onBeforeStart: options.onBeforeStart,
         driveIdentity: {
           driveId,
           ...(runtimeDeadline != null && {
