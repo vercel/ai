@@ -4,6 +4,12 @@ import { agent as aiSdkMcpContext7Agent } from '@/agent/ai-sdk/mcp-context7';
 import { agent as aiSdkRecipeStructuredOutputAgent } from '@/agent/ai-sdk/recipe-structured-output';
 import { agent as aiSdkStockPriceSkillAgent } from '@/agent/ai-sdk/stock-price-skill';
 import { agent as aiSdkWeatherToolApprovalAgent } from '@/agent/ai-sdk/weather-tool-approval';
+import { agent as claudeCodeAiSdkAgent } from '@/agent/claude-code/ai-sdk';
+import { agent as claudeCodeBasicAgent } from '@/agent/claude-code/basic';
+import { agent as claudeCodeMcpContext7Agent } from '@/agent/claude-code/mcp-context7';
+import { agent as claudeCodeRecipeStructuredOutputAgent } from '@/agent/claude-code/recipe-structured-output';
+import { agent as claudeCodeStockPriceSkillAgent } from '@/agent/claude-code/stock-price-skill';
+import { agent as claudeCodeWeatherToolApprovalAgent } from '@/agent/claude-code/weather-tool-approval';
 import { agent as fxAiSdkAgent } from '@/agent/fx/ai-sdk';
 import { agent as fxBasicAgent } from '@/agent/fx/basic';
 import { agent as fxMcpContext7Agent } from '@/agent/fx/mcp-context7';
@@ -53,7 +59,13 @@ export type AnyDurableHarnessAgent =
   | typeof opencodeStockPriceSkillAgent
   | typeof opencodeAiSdkAgent
   | typeof opencodeRecipeStructuredOutputAgent
-  | typeof opencodeMcpContext7Agent;
+  | typeof opencodeMcpContext7Agent
+  | typeof claudeCodeBasicAgent
+  | typeof claudeCodeWeatherToolApprovalAgent
+  | typeof claudeCodeStockPriceSkillAgent
+  | typeof claudeCodeAiSdkAgent
+  | typeof claudeCodeRecipeStructuredOutputAgent
+  | typeof claudeCodeMcpContext7Agent;
 
 const AGENTS: Record<HarnessId, Record<ScenarioId, AnyDurableHarnessAgent>> = {
   fx: {
@@ -87,6 +99,14 @@ const AGENTS: Record<HarnessId, Record<ScenarioId, AnyDurableHarnessAgent>> = {
     'ai-sdk': opencodeAiSdkAgent,
     'recipe-structured-output': opencodeRecipeStructuredOutputAgent,
     'mcp-context7': opencodeMcpContext7Agent,
+  },
+  'claude-code': {
+    basic: claudeCodeBasicAgent,
+    'weather-tool-approval': claudeCodeWeatherToolApprovalAgent,
+    'stock-price-skill': claudeCodeStockPriceSkillAgent,
+    'ai-sdk': claudeCodeAiSdkAgent,
+    'recipe-structured-output': claudeCodeRecipeStructuredOutputAgent,
+    'mcp-context7': claudeCodeMcpContext7Agent,
   },
 };
 

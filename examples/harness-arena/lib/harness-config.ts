@@ -30,6 +30,13 @@ export const HARNESS_OPTIONS = [
     invertInDark: false,
     wide: false,
   },
+  {
+    id: 'claude-code',
+    label: 'Claude Code',
+    iconSrc: '/harness-icons/claude-code.svg',
+    invertInDark: true,
+    wide: false,
+  },
 ] as const;
 
 export type HarnessOption = (typeof HARNESS_OPTIONS)[number];

@@ -1113,6 +1113,9 @@ importers:
       '@ai-sdk/harness-ai-sdk':
         specifier: workspace:*
         version: link:../../packages/harness-ai-sdk
+      '@ai-sdk/harness-claude-code-v2':
+        specifier: workspace:*
+        version: link:../../packages/harness-claude-code-v2
       '@ai-sdk/harness-fx-v2':
         specifier: workspace:*
         version: link:../../packages/harness-fx-v2

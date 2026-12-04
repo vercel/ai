@@ -1,0 +1,14 @@
+import { recipeStructuredOutput } from '@/lib/recipe-structured-output';
+import { getSandboxSession } from '@/lib/sandbox';
+import { getWorld } from '@/lib/world';
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { claudeCode } from '@ai-sdk/harness-claude-code-v2';
+
+export const agent = new HarnessAgent({
+  id: 'claude-code-recipe-structured-output',
+  harness: claudeCode,
+  model: 'anthropic/claude-sonnet-5.5',
+  world: getWorld(),
+  getSandboxSession,
+  output: recipeStructuredOutput,
+});
