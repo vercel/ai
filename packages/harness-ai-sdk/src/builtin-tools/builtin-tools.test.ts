@@ -58,4 +58,35 @@ describe('createAiSdkBuiltinTools', () => {
       await sandbox.destroy();
     }
   });
+
+  it('clamps readFile lineCount to the maximum cap', async () => {
+    const tools = createAiSdkBuiltinTools();
+    const sandbox = await createJustBashNetworkSandboxSession();
+    try {
+      const content = Array.from(
+        { length: 2100 },
+        (_, i) => `line ${i + 1}`,
+      ).join('\n');
+      await sandbox.writeTextFile({ path: 'many.txt', content });
+      const readResult = await tools.readFile.execute!(
+        { path: 'many.txt', startLine: 1, lineCount: 5000 },
+        {
+          toolCallId: 'tc-read-cap',
+          messages: [],
+          context: {},
+          experimental_sandbox: sandbox,
+        },
+      );
+      expect(readResult).toEqual(
+        expect.objectContaining({
+          totalLines: 2100,
+          startLine: 1,
+          endLine: 2000,
+          truncated: true,
+        }),
+      );
+    } finally {
+      await sandbox.destroy();
+    }
+  });
 });

@@ -71,11 +71,13 @@ export async function prepareClaudeCodeSkills(options: {
   });
   const removal = await sandboxSession.run({
     command: `rm -rf -- ${shellQuote(pluginPath)}`,
+    maxOutputLength: 8192,
     abortSignal,
   });
   if (removal.exitCode !== 0) {
+    const detail = (removal.stderr || removal.stdout).slice(0, 1024);
     throw new Error(
-      `Failed to reset the Claude Code skills plugin (exit ${removal.exitCode}): ${removal.stderr || removal.stdout}`,
+      `Failed to reset the Claude Code skills plugin (exit ${removal.exitCode}): ${detail}`,
     );
   }
   await writeSkills({

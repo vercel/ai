@@ -24,6 +24,120 @@ export const SAVED_OUTPUT_REPLACEMENT = '; the rest is not shown]';
  * the sandbox.
  */
 const SHELL_BINARIES = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh']);
+const MAX_OPENCODE_READ_BYTES = 10 * 1024 * 1024;
+const MAX_SHELL_OUTPUT_BYTES = 16 * 1024 * 1024;
+const MAX_SEARCH_OUTPUT_LENGTH = 4 * 1024 * 1024;
+
+/**
+ * Reads only the requested byte range `[offset, offset + length)` from a
+ * sandbox file stream, cancelling the reader as soon as `offset + length`
+ * bytes have been seen and rejecting ranges past `maxBytes`.
+ */
+async function readRangeFromStream(options: {
+  stream: ReadableStream<Uint8Array>;
+  offset: number;
+  length: number;
+  maxBytes: number;
+  path: string;
+}): Promise<Uint8Array> {
+  const safeOffset = Math.max(0, Math.floor(options.offset));
+  const safeLength = Math.max(0, Math.floor(options.length));
+  const end = safeOffset + safeLength;
+  if (end > options.maxBytes) {
+    const reader = options.stream.getReader();
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+    throw new Error(
+      `Sandbox file ${JSON.stringify(options.path)} range [${safeOffset}, ${end}) exceeds the maximum readable size of ${options.maxBytes} bytes.`,
+    );
+  }
+  if (safeLength === 0) {
+    const reader = options.stream.getReader();
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+    return new Uint8Array(0);
+  }
+
+  const reader = options.stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let seen = 0;
+  let collected = 0;
+  try {
+    while (seen < end) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (value == null || value.byteLength === 0) continue;
+      const chunkStart = seen;
+      const chunkEnd = seen + value.byteLength;
+      seen = chunkEnd;
+      if (chunkEnd <= safeOffset) continue;
+      const sliceStart = Math.max(0, safeOffset - chunkStart);
+      const sliceEnd = Math.min(value.byteLength, end - chunkStart);
+      if (sliceEnd > sliceStart) {
+        const piece = value.subarray(sliceStart, sliceEnd);
+        chunks.push(piece);
+        collected += piece.byteLength;
+      }
+      if (seen >= end) {
+        await reader.cancel().catch(() => {});
+        break;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const out = new Uint8Array(collected);
+  let writeOffset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, writeOffset);
+    writeOffset += chunk.byteLength;
+  }
+  return out;
+}
+
+/**
+ * Iterates a spawned process output stream while enforcing a shared byte
+ * budget across stdout and stderr, triggering `onOverflow` and cancelling the
+ * reader when the budget is exhausted.
+ *
+ * @yields Chunks of output bytes within the configured budget.
+ */
+async function* iterateBoundedStream(options: {
+  stream: ReadableStream<Uint8Array>;
+  budget: { totalBytes: number; overflowed: boolean };
+  maxBytes: number;
+  onOverflow: () => void;
+}): AsyncGenerator<Uint8Array, void, undefined> {
+  const reader = options.stream.getReader();
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (value == null || value.byteLength === 0) continue;
+      const remaining = options.maxBytes - options.budget.totalBytes;
+      if (remaining <= 0) {
+        options.budget.overflowed = true;
+        options.onOverflow();
+        await reader.cancel().catch(() => {});
+        break;
+      }
+      if (value.byteLength > remaining) {
+        options.budget.totalBytes += remaining;
+        options.budget.overflowed = true;
+        yield value.subarray(0, remaining);
+        options.onOverflow();
+        await reader.cancel().catch(() => {});
+        break;
+      }
+      options.budget.totalBytes += value.byteLength;
+      yield value;
+    }
+  } catch {
+  } finally {
+    reader.releaseLock();
+  }
+}
 
 /**
  * Fixed allowlist of environment variables forwarded to sandbox commands so
@@ -371,6 +485,30 @@ export function createOpenCodeSandboxEnvironment(options: {
               actual: stat.type,
             });
           }
+          if (range != null) {
+            const stream = await session.readFile({
+              path: resolvedPath,
+              abortSignal,
+            });
+            if (stream == null) {
+              throw Object.assign(new Error('not found'), { code: 'ENOENT' });
+            }
+            const bytes = await readRangeFromStream({
+              stream,
+              offset: range.offset,
+              length: range.length,
+              maxBytes: MAX_OPENCODE_READ_BYTES,
+              path: filePath,
+            });
+            return {
+              info: {
+                type: 'file' as const,
+                size: stat.size,
+                mtimeMs: 0,
+              },
+              bytes,
+            };
+          }
           const bytes = await session.readBinaryFile({
             path: resolvedPath,
             abortSignal,
@@ -384,10 +522,7 @@ export function createOpenCodeSandboxEnvironment(options: {
               size: bytes.length,
               mtimeMs: 0,
             },
-            bytes:
-              range == null
-                ? bytes
-                : bytes.subarray(range.offset, range.offset + range.length),
+            bytes,
           };
         },
         mapError: error => {
@@ -547,10 +682,13 @@ export function createOpenCodeSandboxEnvironment(options: {
             path: resolvedPath,
             abortSignal,
           });
-          const combined =
-            existing == null
-              ? bytes
-              : new Uint8Array(existing.length + bytes.length);
+          const totalSize = (existing?.length ?? 0) + bytes.length;
+          if (totalSize > MAX_OPENCODE_READ_BYTES) {
+            throw new Error(
+              `Sandbox file ${JSON.stringify(filePath)} append size (${totalSize} bytes) exceeds the maximum size of ${MAX_OPENCODE_READ_BYTES} bytes.`,
+            );
+          }
+          const combined = existing == null ? bytes : new Uint8Array(totalSize);
           if (existing != null) {
             combined.set(existing, 0);
             combined.set(bytes, existing.length);
@@ -568,15 +706,35 @@ export function createOpenCodeSandboxEnvironment(options: {
     Effect.suspend(() => {
       const commandAbort = new AbortController();
       const standard = command._tag === 'StandardCommand';
-      const runPromise: Promise<{
-        exitCode: number;
-        stdout: string;
-        stderr: string;
-      }> = (async () => {
+      const budget = { totalBytes: 0, overflowed: false };
+      let spawnedProcess:
+        | Awaited<ReturnType<SandboxSession['spawn']>>
+        | undefined;
+      let running = true;
+
+      const killProcess = () => {
+        commandAbort.abort();
+        if (spawnedProcess != null) {
+          void Promise.resolve(spawnedProcess.kill()).catch(() => {});
+        }
+      };
+
+      const startPromise: Promise<
+        | {
+            kind: 'spawned';
+            process: Awaited<ReturnType<SandboxSession['spawn']>>;
+          }
+        | {
+            kind: 'fallback';
+            exitCode: number;
+            stderr: string;
+          }
+      > = (async () => {
         if (!standard) {
+          running = false;
           return {
+            kind: 'fallback',
             exitCode: 127,
-            stdout: '',
             stderr: 'Pipelines of commands are not supported in the sandbox.\n',
           };
         }
@@ -598,7 +756,7 @@ export function createOpenCodeSandboxEnvironment(options: {
           commandAbort.signal,
         ]);
         try {
-          return await session.run({
+          const proc = await session.spawn({
             command: script,
             workingDirectory: cwd,
             env: buildSandboxCommandEnv({
@@ -608,39 +766,80 @@ export function createOpenCodeSandboxEnvironment(options: {
             }),
             abortSignal,
           });
+          spawnedProcess = proc;
+          if (commandAbort.signal.aborted) {
+            void Promise.resolve(proc.kill()).catch(() => {});
+          }
+          return { kind: 'spawned', process: proc };
         } catch (error) {
+          running = false;
           return {
+            kind: 'fallback',
             exitCode: 124,
-            stdout: '',
             stderr: `${error instanceof Error ? error.message : String(error)}\n`,
           };
         }
       })();
-      runPromise.catch(() => {});
+      startPromise.catch(() => {});
 
-      let running = true;
-      void runPromise.finally(() => {
-        running = false;
+      const exitCodePromise = startPromise.then(async started => {
+        if (started.kind === 'fallback') {
+          return started.exitCode;
+        }
+        try {
+          const result = await started.process.wait();
+          return result.exitCode;
+        } catch {
+          return 124;
+        } finally {
+          running = false;
+        }
       });
+      exitCodePromise.catch(() => {});
 
-      const stdout = Stream.fromEffect(
-        Effect.promise(() => runPromise.then(r => encoder.encode(r.stdout))),
+      const stdout = Stream.unwrap(
+        Effect.promise(async () => {
+          const started = await startPromise;
+          if (started.kind === 'fallback') {
+            return Stream.empty;
+          }
+          return Stream.fromAsyncIterable(
+            iterateBoundedStream({
+              stream: started.process.stdout,
+              budget,
+              maxBytes: MAX_SHELL_OUTPUT_BYTES,
+              onOverflow: killProcess,
+            }),
+            error => error as never,
+          );
+        }),
       );
-      const stderr = Stream.fromEffect(
-        Effect.promise(() => runPromise.then(r => encoder.encode(r.stderr))),
+      const stderr = Stream.unwrap(
+        Effect.promise(async () => {
+          const started = await startPromise;
+          if (started.kind === 'fallback') {
+            return Stream.make(encoder.encode(started.stderr));
+          }
+          return Stream.fromAsyncIterable(
+            iterateBoundedStream({
+              stream: started.process.stderr,
+              budget,
+              maxBytes: MAX_SHELL_OUTPUT_BYTES,
+              onOverflow: killProcess,
+            }),
+            error => error as never,
+          );
+        }),
       );
 
       return Effect.succeed(
         ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(1),
           exitCode: Effect.promise(() =>
-            runPromise.then(r => ChildProcessSpawner.ExitCode(r.exitCode)),
+            exitCodePromise.then(code => ChildProcessSpawner.ExitCode(code)),
           ),
           isRunning: Effect.sync(() => running),
-          kill: () =>
-            Effect.sync(() => {
-              commandAbort.abort();
-            }),
+          kill: () => Effect.sync(killProcess),
           stdin: Sink.drain,
           stdout,
           stderr,
@@ -848,8 +1047,9 @@ export function wrapRipgrepWithSandboxFallback(options: {
         : AbortSignal.any([accessor.getAbortSignal(), params.abortSignal]);
     const hiddenFilter = params.hidden ? '' : " ! -path '*/.*'";
     const result = await session.run({
-      command: `find . \\( -name .git -o -name node_modules \\) -prune -o -type f${hiddenFilter} -print`,
+      command: `find . \\( -name .git -o -name node_modules \\) -prune -o -type f${hiddenFilter} -print 2>/dev/null | head -c ${MAX_SEARCH_OUTPUT_LENGTH}`,
       workingDirectory: resolvedCwd,
+      maxOutputLength: MAX_SEARCH_OUTPUT_LENGTH,
       abortSignal,
     });
     if (result.exitCode !== 0 && result.stdout.length === 0) {
@@ -902,8 +1102,9 @@ export function wrapRipgrepWithSandboxFallback(options: {
     }
 
     const result = await session.run({
-      command,
+      command: `${command} 2>/dev/null | head -c ${MAX_SEARCH_OUTPUT_LENGTH}`,
       workingDirectory: resolvedCwd,
+      maxOutputLength: MAX_SEARCH_OUTPUT_LENGTH,
       abortSignal,
     });
     if (result.exitCode === 1) {

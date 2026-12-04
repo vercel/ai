@@ -1815,10 +1815,12 @@ describe('HarnessAgent turns', () => {
       path: '/workspace/project/DRIVE.md',
       content: 'ok',
     });
-    expect(run).toHaveBeenCalledWith({
-      command: 'ls',
-      workingDirectory: '/workspace/project',
-    });
+    expect(run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        command: 'ls',
+        workingDirectory: '/workspace/project',
+      }),
+    );
   });
 
   test('hands the adapter a scoped network sandbox and user code its restricted view', async () => {

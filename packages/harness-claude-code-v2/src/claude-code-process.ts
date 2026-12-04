@@ -8,7 +8,7 @@ import type {
   SpawnOptions,
 } from '@anthropic-ai/claude-agent-sdk';
 import { EventEmitter } from 'node:events';
-import { PassThrough, Readable } from 'node:stream';
+import { PassThrough, Readable, Transform } from 'node:stream';
 import { finished } from 'node:stream/promises';
 
 /**
@@ -33,6 +33,17 @@ const BLOCKED_SDK_ENVIRONMENT_VARIABLES = new Set([
  * Maximum number of stderr characters kept for error messages.
  */
 const MAX_STDERR_LENGTH = 8192;
+
+/**
+ * Maximum total stderr bytes consumed before stopping stderr collection.
+ */
+const MAX_STDERR_TOTAL_BYTES = 16 * 1024 * 1024;
+
+/**
+ * Maximum size in bytes of a single NDJSON line read from Claude Code's stdout
+ * protocol stream before the process is killed.
+ */
+const MAX_STDOUT_LINE_BYTES = 16 * 1024 * 1024;
 
 /**
  * Longest time the handle waits for the rest of the stdout of a process that
@@ -99,9 +110,21 @@ export function createSandboxSpawn(options: {
    * Called with each started process, e.g. to kill it at once.
    */
   onSpawn?: (process: SpawnedProcess) => void;
+
+  /**
+   * Maximum size in bytes of a single stdout protocol line before the process
+   * is terminated. Defaults to 16 MiB.
+   */
+  maxStdoutLineBytes?: number;
 }): (spawnOptions: SpawnOptions) => SpawnedProcess {
-  const { sandboxSession, executablePath, workDir, environment, onSpawn } =
-    options;
+  const {
+    sandboxSession,
+    executablePath,
+    workDir,
+    environment,
+    onSpawn,
+    maxStdoutLineBytes = MAX_STDOUT_LINE_BYTES,
+  } = options;
   return spawnOptions => {
     const command = [executablePath, ...spawnOptions.args]
       .map(argument => shellQuote(argument))
@@ -118,6 +141,7 @@ export function createSandboxSpawn(options: {
           stdin: true,
         }),
       abortSignal: spawnOptions.signal,
+      maxStdoutLineBytes,
     });
     onSpawn?.(spawned);
     return spawned;
@@ -141,7 +165,11 @@ class SandboxSpawnedProcess extends EventEmitter implements SpawnedProcess {
 
   private source: Readable | undefined;
 
+  private lineGuard: Transform | undefined;
+
   private stderr = '';
+
+  private readonly maxStdoutLineBytes: number;
 
   /**
    * Starts the sandbox process. The handle is usable before it started.
@@ -156,8 +184,14 @@ class SandboxSpawnedProcess extends EventEmitter implements SpawnedProcess {
      * Kills the process when aborted.
      */
     abortSignal?: AbortSignal;
+
+    /**
+     * Maximum bytes allowed in a single stdout NDJSON line.
+     */
+    maxStdoutLineBytes: number;
   }) {
     super();
+    this.maxStdoutLineBytes = options.maxStdoutLineBytes;
     options.abortSignal?.addEventListener('abort', () => this.kill(), {
       once: true,
     });
@@ -201,7 +235,48 @@ class SandboxSpawnedProcess extends EventEmitter implements SpawnedProcess {
 
     const source = Readable.fromWeb(process.stdout as never);
     this.source = source;
-    source.pipe(this.stdout);
+    let currentLineBytes = 0;
+    const maxLineBytes = this.maxStdoutLineBytes;
+    const lineGuard = new Transform({
+      transform: (chunk: Buffer, _encoding, callback) => {
+        let offset = 0;
+        while (offset < chunk.byteLength) {
+          const newlineIndex = chunk.indexOf(0x0a, offset);
+          if (newlineIndex === -1) {
+            currentLineBytes += chunk.byteLength - offset;
+            if (currentLineBytes > maxLineBytes) {
+              this.kill();
+              source.unpipe(lineGuard);
+              source.destroy();
+              const error = new Error(
+                `Claude Code stdout line exceeded the maximum size of ${maxLineBytes} bytes.`,
+              );
+              this.fail(error);
+              callback();
+              return;
+            }
+            break;
+          }
+          currentLineBytes += newlineIndex - offset;
+          if (currentLineBytes > maxLineBytes) {
+            this.kill();
+            source.unpipe(lineGuard);
+            source.destroy();
+            const error = new Error(
+              `Claude Code stdout line exceeded the maximum size of ${maxLineBytes} bytes.`,
+            );
+            this.fail(error);
+            callback();
+            return;
+          }
+          currentLineBytes = 0;
+          offset = newlineIndex + 1;
+        }
+        callback(null, chunk);
+      },
+    });
+    this.lineGuard = lineGuard;
+    source.pipe(lineGuard).pipe(this.stdout);
     void this.collectStderr(process.stderr);
 
     Promise.resolve(process.wait())
@@ -214,14 +289,27 @@ class SandboxSpawnedProcess extends EventEmitter implements SpawnedProcess {
    */
   private async collectStderr(stream: ReadableStream<Uint8Array>) {
     const decoder = new TextDecoder();
+    const reader = stream.getReader();
+    let totalBytes = 0;
     try {
-      for await (const chunk of stream as AsyncIterable<Uint8Array>) {
+      while (true) {
+        const { value: chunk, done } = await reader.read();
+        if (done) break;
+        if (chunk == null) continue;
+        totalBytes += chunk.byteLength;
+        if (totalBytes > MAX_STDERR_TOTAL_BYTES) {
+          await reader.cancel().catch(() => {});
+          break;
+        }
         this.stderr =
           `${this.stderr}${decoder.decode(chunk, { stream: true })}`.slice(
             -MAX_STDERR_LENGTH,
           );
       }
-    } catch {}
+    } catch {
+    } finally {
+      reader.releaseLock();
+    }
   }
 
   /**
@@ -248,18 +336,25 @@ class SandboxSpawnedProcess extends EventEmitter implements SpawnedProcess {
    * handle's stdout.
    */
   private async drainStdout(): Promise<void> {
-    const { source } = this;
-    if (source != null) {
+    const { source, lineGuard } = this;
+    const tail = lineGuard ?? source;
+    if (tail != null) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       await Promise.race([
-        finished(source).catch(() => {}),
+        finished(tail).catch(() => {}),
         new Promise<void>(resolve => {
           timer = setTimeout(resolve, STDOUT_DRAIN_MS);
         }),
       ]);
       clearTimeout(timer);
-      source.unpipe(this.stdout);
-      source.destroy();
+      if (lineGuard != null) {
+        source?.unpipe(lineGuard);
+        lineGuard.unpipe(this.stdout);
+        lineGuard.destroy();
+      } else {
+        source?.unpipe(this.stdout);
+      }
+      source?.destroy();
     }
     if (!this.stdout.writableEnded) this.stdout.end();
   }

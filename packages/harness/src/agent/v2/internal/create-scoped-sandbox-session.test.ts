@@ -71,19 +71,18 @@ describe('createScopedSandboxSession', () => {
     await scoped.listDirectory({ path: '../sibling' });
     await scoped.deleteFile({ path: 'tmp.txt' });
 
-    expect(base.readFile).toHaveBeenCalledWith({
+    expect(base.readFile).toHaveBeenNthCalledWith(1, {
       path: '/workspace/pi-session-1/a.txt',
       abortSignal,
     });
-    expect(base.readBinaryFile).toHaveBeenCalledWith({
+    expect(base.readFile).toHaveBeenNthCalledWith(2, {
       path: '/workspace/pi-session-1/sub/b.bin',
     });
-    expect(base.readTextFile).toHaveBeenCalledWith({
+    expect(base.readFile).toHaveBeenNthCalledWith(3, {
       path: '/workspace/pi-session-1/NOTE.md',
-      encoding: 'utf-8',
-      startLine: 1,
-      endLine: 5,
     });
+    expect(base.readBinaryFile).not.toHaveBeenCalled();
+    expect(base.readTextFile).not.toHaveBeenCalled();
     expect(base.writeFile).toHaveBeenCalledWith({
       path: '/workspace/pi-session-1/out.bin',
       content: stream,
@@ -129,14 +128,17 @@ describe('createScopedSandboxSession', () => {
       command: 'pwd',
       env: { FOO: '1' },
       workingDirectory: '/workspace/pi-session-1',
+      maxOutputLength: 8 * 1024 * 1024,
     });
     expect(base.run).toHaveBeenNthCalledWith(2, {
       command: 'ls',
       workingDirectory: '/workspace/pi-session-1/nested',
+      maxOutputLength: 8 * 1024 * 1024,
     });
     expect(base.run).toHaveBeenNthCalledWith(3, {
       command: 'ls',
       workingDirectory: '/tmp',
+      maxOutputLength: 8 * 1024 * 1024,
     });
     expect(base.spawn).toHaveBeenNthCalledWith(1, {
       command: 'sleep 1',
@@ -246,5 +248,106 @@ describe('createScopedSandboxSession', () => {
       path: '/workspace/claude-code-session-1/b.txt',
       content: 'b',
     });
+  });
+
+  test('enforces default and ceiling maxOutputLength on run()', async () => {
+    const base = createMockSandboxSession();
+    const scoped = createScopedSandboxSession({
+      session: base,
+      workDir: '/workspace',
+      limits: { maxRunOutputLength: 1024 },
+    });
+
+    await scoped.run({ command: 'echo default' });
+    await scoped.run({ command: 'echo small', maxOutputLength: 100 });
+    await scoped.run({ command: 'echo huge', maxOutputLength: 10_000 });
+
+    expect(base.run).toHaveBeenNthCalledWith(1, {
+      command: 'echo default',
+      workingDirectory: '/workspace',
+      maxOutputLength: 1024,
+    });
+    expect(base.run).toHaveBeenNthCalledWith(2, {
+      command: 'echo small',
+      workingDirectory: '/workspace',
+      maxOutputLength: 100,
+    });
+    expect(base.run).toHaveBeenNthCalledWith(3, {
+      command: 'echo huge',
+      workingDirectory: '/workspace',
+      maxOutputLength: 1024,
+    });
+  });
+
+  test('bounds readFile, readBinaryFile, and readTextFile via streaming readFile and cancels on overflow', async () => {
+    const base = createMockSandboxSession();
+    const cancelSpy = vi.fn();
+    const encoder = new TextEncoder();
+    const makeStream = (chunks: string[]) => {
+      let index = 0;
+      return new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (index < chunks.length) {
+            controller.enqueue(encoder.encode(chunks[index++]));
+          } else {
+            controller.close();
+          }
+        },
+        cancel() {
+          cancelSpy();
+        },
+      });
+    };
+
+    vi.mocked(base.readFile)
+      .mockResolvedValueOnce(makeStream(['a\nb\nc\nd']))
+      .mockResolvedValueOnce(makeStream(['1234', '5678', '9012']))
+      .mockResolvedValueOnce(makeStream(['1234', '5678', '9012']));
+
+    const scoped = createScopedSandboxSession({
+      session: base,
+      workDir: '/workspace',
+      limits: { maxReadBytes: 7 },
+    });
+
+    const text = await scoped.readTextFile({
+      path: 'ok.txt',
+      startLine: 2,
+      endLine: 3,
+    });
+    expect(text).toBe('b\nc');
+
+    await expect(
+      scoped.readBinaryFile({ path: 'too-big.bin' }),
+    ).rejects.toThrow('exceeds the maximum readable size of 7 bytes');
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+
+    const stream = await scoped.readFile({ path: 'too-big-stream.bin' });
+    expect(stream).not.toBeNull();
+    const reader = stream!.getReader();
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe('1234');
+    await expect(reader.read()).rejects.toThrow(
+      'exceeds the maximum readable size of 7 bytes',
+    );
+    expect(cancelSpy).toHaveBeenCalledTimes(2);
+  });
+
+  test('caps listDirectory entries to maxDirectoryEntries', async () => {
+    const base = createMockSandboxSession();
+    vi.mocked(base.listDirectory).mockResolvedValueOnce([
+      { name: 'a', type: 'file' },
+      { name: 'b', type: 'file' },
+      { name: 'c', type: 'file' },
+    ]);
+    const scoped = createScopedSandboxSession({
+      session: base,
+      workDir: '/workspace',
+      limits: { maxDirectoryEntries: 2 },
+    });
+
+    expect(await scoped.listDirectory({ path: '.' })).toEqual([
+      { name: 'a', type: 'file' },
+      { name: 'b', type: 'file' },
+    ]);
   });
 });

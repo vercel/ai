@@ -1671,11 +1671,19 @@ export class HarnessAgent<
     }
 
     const sandboxSession = await options.session.getSandboxSession();
-    const restrictedSandboxSession =
-      'restricted' in sandboxSession &&
-      typeof sandboxSession.restricted === 'function'
-        ? sandboxSession.restricted()
-        : sandboxSession;
+    const sessionWorkDir = await resolveSessionWorkDir({
+      sandboxSession,
+      harnessId: this.harness.harnessId,
+      sessionId: options.session.sessionId,
+      workDir: this.sandboxConfig.workDir,
+      abortSignal: new AbortController().signal,
+    });
+    const restrictedSandboxSession = restrictSandboxSession({
+      session: createScopedSandboxSession({
+        session: sandboxSession,
+        workDir: sessionWorkDir,
+      }),
+    });
 
     return {
       ...settings,

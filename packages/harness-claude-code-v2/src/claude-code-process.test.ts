@@ -298,4 +298,39 @@ describe('createSandboxSpawn after the process exited', () => {
     expect(sandboxProcess.process.kill).not.toHaveBeenCalled();
     expect(unhandled).not.toHaveBeenCalled();
   });
+
+  test('kills the sandbox process and emits an error when a stdout line exceeds maxStdoutLineBytes', async () => {
+    const sandboxProcess = createSandboxProcess();
+    const spawn = createSandboxSpawn({
+      sandboxSession: createSandboxSession(sandboxProcess.process),
+      executablePath: '/claude',
+      workDir: '/work',
+      environment: {},
+      maxStdoutLineBytes: 16,
+    });
+    const spawned = spawn({
+      command: '/claude',
+      args: [],
+      env: {},
+      signal: new AbortController().signal,
+    });
+    const error = new Promise<Error>(resolve =>
+      spawned.once('error', err => resolve(err)),
+    );
+    const exit = new Promise<number | null>(resolve =>
+      spawned.once('exit', code => resolve(code)),
+    );
+    spawned.stdout.resume();
+    await vi.waitFor(() =>
+      expect(sandboxProcess.process.wait).toHaveBeenCalled(),
+    );
+
+    sandboxProcess.writeStdout('12345678901234567890');
+
+    expect((await error).message).toContain(
+      'Claude Code stdout line exceeded the maximum size of 16 bytes',
+    );
+    expect(await exit).toBe(1);
+    expect(sandboxProcess.process.kill).toHaveBeenCalledTimes(1);
+  });
 });
