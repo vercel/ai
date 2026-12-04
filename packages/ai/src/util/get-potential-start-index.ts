@@ -27,8 +27,9 @@ export function getPotentialStartIndex(
   }
 
   // Otherwise, look for the largest suffix of "text" that matches
-  // a prefix of "searchedText". We go from the end of text inward.
-  for (let i = text.length - 1; i >= 0; i--) {
+  // a prefix of "searchedText". Scan from longest candidate suffix to shortest.
+  const start = Math.max(0, text.length - searchedText.length + 1);
+  for (let i = start; i < text.length; i++) {
     const suffix = text.substring(i);
     if (searchedText.startsWith(suffix)) {
       return i;

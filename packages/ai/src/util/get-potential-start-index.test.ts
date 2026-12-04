@@ -31,4 +31,11 @@ describe('getPotentialStartIndex', () => {
     const result = getPotentialStartIndex('1234567890', '890123');
     expect(result).toBe(7);
   });
+
+  it('should return the longest matching suffix when searchedText starts with repeated characters', () => {
+    expect(getPotentialStartIndex('[[', '[[think]]')).toBe(0);
+    expect(getPotentialStartIndex('abc[[[', '[[think]]')).toBe(4);
+    expect(getPotentialStartIndex('abab', 'ababx')).toBe(0);
+    expect(getPotentialStartIndex('fooab', 'aba')).toBe(3);
+  });
 });
