@@ -6,11 +6,12 @@ import {
   type HarnessV2Capabilities,
 } from '@ai-sdk/harness';
 import type {
+  Context,
   FlexibleSchema,
   FunctionTool,
   ToolSet,
 } from '@ai-sdk/provider-utils';
-import type { ToolLoopAgentSettings } from 'ai';
+import type { ToolLoopAgent, ToolLoopAgentSettings } from 'ai';
 import { AiSdkDrive } from './ai-sdk-drive';
 import {
   LOAD_SKILL_BUILTIN_TOOL,
@@ -75,43 +76,84 @@ export type AiSdkBuiltinToolDefinitions = Record<
 >;
 
 /**
- * Settings accepted by `createAiSdk(options)`.
+ * Settings-based options accepted by `createAiSdk(options)`.
  *
  * Derived from `ToolLoopAgentSettings`, replacing `model` with `defaultModel`
  * (resolved through AI Gateway and overridden by `HarnessAgent`'s `model`)
  * and extending `tools` to accept `AiSdkBuiltinToolDefinitions`.
  */
-export type CreateAiSdkOptions<TOOLS extends AiSdkBuiltinToolDefinitions = {}> =
-  Omit<
-    ToolLoopAgentSettings<never, TOOLS>,
-    | 'model'
-    | 'tools'
-    | 'output'
-    | 'callOptionsSchema'
-    | 'prepareCall'
-    | 'runtimeContext'
-    | 'toolApproval'
-    | 'experimental_toolApprovalSecret'
-    | '_internal'
-  > & {
-    /**
-     * Optional custom harness identifier. Defaults to `'ai-sdk'`.
-     */
-    readonly harnessId?: string;
+export type CreateAiSdkSettingsOptions<
+  TOOLS extends AiSdkBuiltinToolDefinitions = {},
+> = Omit<
+  ToolLoopAgentSettings<never, TOOLS>,
+  | 'model'
+  | 'tools'
+  | 'output'
+  | 'callOptionsSchema'
+  | 'prepareCall'
+  | 'runtimeContext'
+  | 'toolApproval'
+  | 'experimental_toolApprovalSecret'
+  | '_internal'
+> & {
+  /**
+   * Disallows mixing settings options with a pre-configured `ToolLoopAgent`.
+   */
+  readonly agent?: never;
 
-    /**
-     * Default AI Gateway model slug used when the consuming `HarnessAgent`
-     * does not specify a `model`. Defaults to `'anthropic/claude-sonnet-4.6'`.
-     */
-    readonly defaultModel?: AiSdkModelId;
+  /**
+   * Optional custom harness identifier. Defaults to `'ai-sdk'`.
+   */
+  readonly harnessId?: string;
 
-    /**
-     * Built-in tools provided by this custom harness.
-     *
-     * Cannot overwrite the enforced `loadSkill` built-in tool.
-     */
-    readonly tools?: TOOLS;
-  };
+  /**
+   * Default AI Gateway model slug used when the consuming `HarnessAgent`
+   * does not specify a `model`. Defaults to `'anthropic/claude-sonnet-4.6'`.
+   */
+  readonly defaultModel?: AiSdkModelId;
+
+  /**
+   * Built-in tools provided by this custom harness.
+   *
+   * Cannot overwrite the enforced `loadSkill` built-in tool.
+   */
+  readonly tools?: TOOLS;
+};
+
+/**
+ * Agent-based options accepted by `createAiSdk(options)`.
+ *
+ * Extracts supported settings from a pre-configured `ToolLoopAgent` instance.
+ */
+export type CreateAiSdkAgentOptions<TOOLS extends ToolSet = {}> = {
+  /**
+   * Pre-configured `ToolLoopAgent` instance whose supported settings are
+   * extracted to configure this harness.
+   */
+  readonly agent: ToolLoopAgent<never, TOOLS, Context, never>;
+
+  /**
+   * Optional custom harness identifier. Defaults to `'ai-sdk-<agent.id>'`
+   * when `agent.id` is set, or `'ai-sdk'` otherwise.
+   */
+  readonly harnessId?: string;
+
+  /**
+   * Default AI Gateway model slug used when the consuming `HarnessAgent`
+   * does not specify a `model`. Overrides `agent.settings.model` when set,
+   * and is used when `agent.settings.model` is not an AI Gateway model slug.
+   */
+  readonly defaultModel?: AiSdkModelId;
+};
+
+/**
+ * Options accepted by `createAiSdk(options)`.
+ */
+export type CreateAiSdkOptions<TOOLS extends ToolSet = {}> =
+  | (TOOLS extends AiSdkBuiltinToolDefinitions
+      ? CreateAiSdkSettingsOptions<TOOLS>
+      : never)
+  | CreateAiSdkAgentOptions<TOOLS>;
 
 /**
  * Translates one `AiSdkBuiltinToolDefinition` into a `HarnessV2BuiltinTool`,
@@ -141,24 +183,23 @@ export type ToAiSdkHarnessBuiltinTool<T> = T extends {
  * harness, combining user-configured built-in tools with the enforced
  * `loadSkill` built-in tool.
  */
-export type AiSdkBuiltinTools<TOOLS extends AiSdkBuiltinToolDefinitions = {}> =
-  {
-    readonly [K in Exclude<
-      keyof TOOLS,
-      'loadSkill'
-    >]: ToAiSdkHarnessBuiltinTool<TOOLS[K]>;
-  } & {
-    /**
-     * Always-on built-in tool for loading available skills on demand.
-     */
-    readonly loadSkill: typeof LOAD_SKILL_BUILTIN_TOOL;
-  };
+export type AiSdkBuiltinTools<TOOLS extends ToolSet = {}> = {
+  readonly [K in Exclude<keyof TOOLS, 'loadSkill'>]: ToAiSdkHarnessBuiltinTool<
+    TOOLS[K]
+  >;
+} & {
+  /**
+   * Always-on built-in tool for loading available skills on demand.
+   */
+  readonly loadSkill: typeof LOAD_SKILL_BUILTIN_TOOL;
+};
 
 /**
  * `HarnessV2` type returned by `createAiSdk(options)`.
  */
-export type AiSdkHarness<TOOLS extends AiSdkBuiltinToolDefinitions = {}> =
-  HarnessV2<AiSdkBuiltinTools<TOOLS>>;
+export type AiSdkHarness<TOOLS extends ToolSet = {}> = HarnessV2<
+  AiSdkBuiltinTools<TOOLS>
+>;
 
 /**
  * Default AI Gateway model slug used when neither `createAiSdk({ defaultModel })`
@@ -179,7 +220,7 @@ const AI_SDK_CAPABILITIES: HarnessV2Capabilities = {
  * Converts user-provided built-in tool definitions into `HarnessV2BuiltinTool`
  * declarations and attaches the enforced `loadSkill` built-in tool.
  */
-function buildBuiltinTools<TOOLS extends AiSdkBuiltinToolDefinitions>(options: {
+function buildBuiltinTools<TOOLS extends ToolSet>(options: {
   /**
    * Harness identifier recorded on capability errors.
    */
@@ -193,7 +234,8 @@ function buildBuiltinTools<TOOLS extends AiSdkBuiltinToolDefinitions>(options: {
   const result = Object.create(null) as Record<string, unknown>;
 
   if (options.tools != null) {
-    for (const [name, definition] of Object.entries(options.tools)) {
+    for (const [name, rawDefinition] of Object.entries(options.tools)) {
+      const definition = rawDefinition as AiSdkBuiltinToolDefinitionEntry;
       if (name === LOAD_SKILL_TOOL_NAME) {
         throw new Error(
           `Built-in tool "${LOAD_SKILL_TOOL_NAME}" is reserved by @ai-sdk/harness-ai-sdk and cannot be overwritten.`,
@@ -238,12 +280,65 @@ function buildBuiltinTools<TOOLS extends AiSdkBuiltinToolDefinitions>(options: {
 }
 
 /**
+ * Returns whether a value is an AI Gateway model slug (`<provider>/<model>`).
+ */
+function isAiSdkModelId(value: unknown): value is AiSdkModelId {
+  if (typeof value !== 'string') {
+    return false;
+  }
+  const slashIndex = value.indexOf('/');
+  return slashIndex > 0 && slashIndex < value.length - 1;
+}
+
+/**
+ * Type guard distinguishing `CreateAiSdkAgentOptions` from
+ * `CreateAiSdkSettingsOptions`.
+ */
+function isCreateAiSdkAgentOptions<TOOLS extends ToolSet>(
+  options: CreateAiSdkOptions<TOOLS>,
+): options is CreateAiSdkAgentOptions<TOOLS> {
+  return 'agent' in options && options.agent != null;
+}
+
+/**
+ * Extracts supported `CreateAiSdkSettingsOptions` from a pre-configured
+ * `ToolLoopAgent` instance.
+ */
+function extractOptionsFromAgent<TOOLS extends ToolSet>(
+  options: CreateAiSdkAgentOptions<TOOLS>,
+): CreateAiSdkSettingsOptions<AiSdkBuiltinToolDefinitions> {
+  const { agent, defaultModel } = options;
+  const {
+    model,
+    output: _output,
+    callOptionsSchema: _callOptionsSchema,
+    prepareCall: _prepareCall,
+    runtimeContext: _runtimeContext,
+    toolApproval: _toolApproval,
+    experimental_toolApprovalSecret: _experimental_toolApprovalSecret,
+    _internal: _internalSettings,
+    ...supportedSettings
+  } = agent.settings;
+
+  const resolvedDefaultModel =
+    defaultModel ?? (isAiSdkModelId(model) ? model : DEFAULT_AI_SDK_MODEL_ID);
+  const harnessId =
+    options.harnessId ?? (agent.id ? `ai-sdk-${agent.id}` : 'ai-sdk');
+
+  return {
+    ...supportedSettings,
+    harnessId,
+    defaultModel: resolvedDefaultModel,
+  } as CreateAiSdkSettingsOptions<AiSdkBuiltinToolDefinitions>;
+}
+
+/**
  * Creates a configurable `HarnessV2` adapter powered by AI SDK's `ToolLoopAgent`.
  *
- * Options mirror `ToolLoopAgentSettings`, replacing `model` with `defaultModel`
- * (always routed through AI Gateway and overridable by the consuming
- * `HarnessAgent`'s `model`). Built-in tools passed via `options.tools` are
- * typed onto `HarnessV2['builtinTools']` alongside the enforced `loadSkill`
+ * Accepts either settings mirroring `ToolLoopAgentSettings` (replacing `model`
+ * with `defaultModel`), or `{ agent, harnessId?, defaultModel? }` to extract
+ * supported settings from an existing `ToolLoopAgent` instance. Built-in tools
+ * are typed onto `HarnessV2['builtinTools']` alongside the enforced `loadSkill`
  * built-in tool.
  *
  * @example
@@ -262,13 +357,30 @@ function buildBuiltinTools<TOOLS extends AiSdkBuiltinToolDefinitions>(options: {
  * ```
  */
 export function createAiSdk<TOOLS extends AiSdkBuiltinToolDefinitions = {}>(
+  options?: CreateAiSdkSettingsOptions<TOOLS>,
+): HarnessV2<AiSdkBuiltinTools<TOOLS>>;
+/**
+ * Creates a configurable `HarnessV2` adapter powered by AI SDK's `ToolLoopAgent`
+ * by extracting supported settings from an existing `ToolLoopAgent` instance.
+ */
+export function createAiSdk<TOOLS extends ToolSet = {}>(
+  options: CreateAiSdkAgentOptions<TOOLS>,
+): HarnessV2<AiSdkBuiltinTools<TOOLS>>;
+/**
+ * Implementation of `createAiSdk()`.
+ */
+export function createAiSdk<TOOLS extends ToolSet = {}>(
   options?: CreateAiSdkOptions<TOOLS>,
 ): HarnessV2<AiSdkBuiltinTools<TOOLS>> {
-  const baseOptions = (options ?? {}) as CreateAiSdkOptions<TOOLS>;
+  const baseOptions =
+    options != null && isCreateAiSdkAgentOptions(options)
+      ? extractOptionsFromAgent(options)
+      : ((options ??
+          {}) as CreateAiSdkSettingsOptions<AiSdkBuiltinToolDefinitions>);
   const harnessId = baseOptions.harnessId ?? 'ai-sdk';
-  const builtinTools = buildBuiltinTools({
+  const builtinTools = buildBuiltinTools<TOOLS>({
     harnessId,
-    tools: baseOptions.tools,
+    tools: baseOptions.tools as TOOLS | undefined,
   });
   const defaultModel = baseOptions.defaultModel ?? DEFAULT_AI_SDK_MODEL_ID;
 
@@ -278,7 +390,7 @@ export function createAiSdk<TOOLS extends AiSdkBuiltinToolDefinitions = {}>(
     builtinTools,
     capabilities: AI_SDK_CAPABILITIES,
     async drive({ sessionId, context }) {
-      await new AiSdkDrive<TOOLS>({
+      await new AiSdkDrive({
         sessionId,
         context,
         defaultModel,

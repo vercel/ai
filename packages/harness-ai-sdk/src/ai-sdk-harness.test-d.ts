@@ -1,6 +1,8 @@
 import type { HarnessV2BuiltinTool } from '@ai-sdk/harness';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { Output, tool, ToolLoopAgent } from 'ai';
 import { describe, expectTypeOf, it } from 'vitest';
+import { z } from 'zod/v4';
 import { aiSdk, createAiSdk } from './ai-sdk-harness';
 import type {
   LoadSkillToolInput,
@@ -52,5 +54,88 @@ describe('createAiSdk type inference', () => {
     expectTypeOf(agent.tools).toHaveProperty('readFile');
     expectTypeOf(agent.tools).toHaveProperty('writeFile');
     expectTypeOf(agent.tools).toHaveProperty('loadSkill');
+  });
+
+  it('infers loadSkill when created from a ToolLoopAgent without tools', () => {
+    const sourceAgent = new ToolLoopAgent({
+      model: 'openai/gpt-5',
+    });
+    const harness = createAiSdk({ agent: sourceAgent });
+
+    expectTypeOf(harness.builtinTools.loadSkill).toMatchTypeOf<
+      HarnessV2BuiltinTool<LoadSkillToolInput, LoadSkillToolOutput>
+    >();
+  });
+
+  it('infers built-in tools from a ToolLoopAgent instance', () => {
+    const sourceAgent = new ToolLoopAgent({
+      id: 'coder',
+      model: 'openai/gpt-5',
+      tools: {
+        ...createAiSdkBuiltinTools(),
+        greet: tool({
+          inputSchema: z.object({ name: z.string() }),
+          outputSchema: z.object({ message: z.string() }),
+          execute: async ({ name }) => ({ message: `Hello ${name}` }),
+        }),
+      },
+    });
+
+    const harness = createAiSdk({
+      agent: sourceAgent,
+      harnessId: 'custom-coder',
+      defaultModel: 'anthropic/claude-sonnet-4.6',
+    });
+
+    expectTypeOf(harness.builtinTools.bash).toMatchTypeOf<
+      HarnessV2BuiltinTool<BashToolInput, BashToolOutput>
+    >();
+    expectTypeOf(harness.builtinTools.greet).toMatchTypeOf<
+      HarnessV2BuiltinTool<{ name: string }, { message: string }>
+    >();
+    expectTypeOf(harness.builtinTools.loadSkill).toMatchTypeOf<
+      HarnessV2BuiltinTool<LoadSkillToolInput, LoadSkillToolOutput>
+    >();
+
+    const durableAgent = new HarnessAgent({
+      harness,
+      getSandboxSession: async () => {
+        throw new Error('unused');
+      },
+    });
+
+    expectTypeOf(durableAgent.tools).toHaveProperty('bash');
+    expectTypeOf(durableAgent.tools).toHaveProperty('greet');
+    expectTypeOf(durableAgent.tools).toHaveProperty('loadSkill');
+  });
+
+  it('rejects mixing agent with settings options and rejects incompatible ToolLoopAgent generics', () => {
+    const sourceAgent = new ToolLoopAgent({
+      model: 'openai/gpt-5',
+    });
+
+    // @ts-expect-error - cannot mix agent with settings options
+    createAiSdk({
+      agent: sourceAgent,
+      instructions: 'not allowed',
+    });
+
+    const agentWithCallOptions = new ToolLoopAgent({
+      model: 'openai/gpt-5',
+      callOptionsSchema: z.object({ userId: z.string() }),
+    });
+    createAiSdk({
+      // @ts-expect-error - ToolLoopAgent with callOptionsSchema is not supported
+      agent: agentWithCallOptions,
+    });
+
+    const agentWithOutput = new ToolLoopAgent({
+      model: 'openai/gpt-5',
+      output: Output.object({ schema: z.object({ answer: z.string() }) }),
+    });
+    createAiSdk({
+      // @ts-expect-error - ToolLoopAgent with structured output is not supported
+      agent: agentWithOutput,
+    });
   });
 });
