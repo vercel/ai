@@ -32,6 +32,13 @@ function createMockSandbox(options?: {
     return files.get(path) ?? null;
   });
 
+  const stat = vi.fn(async ({ path }: { path: string }) => {
+    const content = files.get(path);
+    return content === undefined
+      ? null
+      : { type: 'file' as const, size: content.length };
+  });
+
   const session: SandboxSession = {
     description: 'mock sandbox',
     readFile: async () => null,
@@ -40,7 +47,7 @@ function createMockSandbox(options?: {
     writeFile: async () => {},
     writeBinaryFile: async () => {},
     writeTextFile,
-    stat: async () => null,
+    stat,
     listDirectory: async () => null,
     deleteFile: async () => false,
     spawn: async () => ({
@@ -53,12 +60,13 @@ function createMockSandbox(options?: {
     run,
   };
 
-  return { session, files, run, writeTextFile, readTextFile };
+  return { session, files, run, writeTextFile, readTextFile, stat };
 }
 
 describe('runSandboxOnBootstrap', () => {
   test('runs onBootstrap with a scoped sandbox session and skips subsequent runs for the same bootstrapHash', async () => {
-    const { session, writeTextFile, run } = createMockSandbox();
+    const { session, writeTextFile, readTextFile, stat, run } =
+      createMockSandbox();
     const onBootstrap = vi.fn(
       async ({
         session: scoped,
@@ -87,6 +95,8 @@ describe('runSandboxOnBootstrap', () => {
     });
 
     expect(onBootstrap).toHaveBeenCalledTimes(1);
+    expect(stat).toHaveBeenCalledTimes(2);
+    expect(readTextFile).not.toHaveBeenCalled();
     expect(writeTextFile).toHaveBeenCalledWith({
       path: '/workspace/app/BOOT.txt',
       content: 'ready',
