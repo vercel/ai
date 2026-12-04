@@ -412,7 +412,7 @@ const languageModelDefinitions = {
 export const mistralDiscontinuedModelIds = [
   'labs-leanstral-1-5',
   'zai-glm-5-2',
-] as const satisfies readonly (keyof typeof languageModelDefinitions)[];
+] satisfies (keyof typeof languageModelDefinitions)[];
 
 function reasoningCapabilities(
   efforts: readonly ReasoningEffort[],
