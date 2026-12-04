@@ -1,11 +1,12 @@
-import type {
-  LanguageModelV4,
-  LanguageModelV4CallOptions,
-  LanguageModelV4FinishReason,
-  LanguageModelV4GenerateResult,
-  LanguageModelV4StreamResult,
-  SharedV4ProviderMetadata,
-  SharedV4Warning,
+import {
+  UnsupportedFunctionalityError,
+  type LanguageModelV4,
+  type LanguageModelV4CallOptions,
+  type LanguageModelV4FinishReason,
+  type LanguageModelV4GenerateResult,
+  type LanguageModelV4StreamResult,
+  type SharedV4ProviderMetadata,
+  type SharedV4Warning,
 } from '@ai-sdk/provider';
 import {
   combineHeaders,
@@ -276,7 +277,15 @@ export class GoogleInteractionsLanguageModel implements LanguageModelV4 {
       previousInteractionId: googleOptions?.previousInteractionId ?? undefined,
       store: googleOptions?.store ?? undefined,
       mediaResolution: googleOptions?.mediaResolution ?? undefined,
+      tools: options.toolChoice?.type === 'none' ? undefined : options.tools,
     });
+
+    if (isAgent && input.some(step => step.type === 'system_input')) {
+      throw new UnsupportedFunctionalityError({
+        functionality:
+          'google.interactions system_input for agent interactions',
+      });
+    }
 
     warnings.push(...convWarnings);
 
