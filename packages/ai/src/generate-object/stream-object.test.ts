@@ -20,6 +20,7 @@ import * as logWarningsModule from '../logger/log-warnings';
 import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
 import { createMockServerResponse } from '../test/mock-server-response';
 import type { AsyncIterableStream } from '../util/async-iterable-stream';
+import { createResolvablePromise } from '../util/create-resolvable-promise';
 import { streamObject } from './stream-object';
 import type { StreamObjectResult } from './stream-object-result';
 import {
@@ -2011,6 +2012,169 @@ describe('streamObject', () => {
   });
 
   describe('options.repairText', () => {
+    const createRepairModel = () =>
+      createTestModel({
+        response: { headers: { 'x-test': 'value' } },
+        stream: convertArrayToReadableStream([
+          { type: 'stream-start', warnings: [] },
+          {
+            type: 'response-metadata',
+            id: 'id-0',
+            modelId: 'mock-model-id',
+            timestamp: new Date(0),
+          },
+          { type: 'text-start', id: '1' },
+          {
+            type: 'text-delta',
+            id: '1',
+            delta: '{ "content": "repaired"',
+          },
+          { type: 'text-end', id: '1' },
+          {
+            type: 'finish',
+            finishReason: { unified: 'stop', raw: 'stop' },
+            usage: testUsage,
+            providerMetadata: { testProvider: { testKey: 'testValue' } },
+          },
+        ]),
+      });
+
+    it('should allow repairText to await finish metadata', async () => {
+      const onStepFinish = vitest.fn();
+      const onFinish = vitest.fn();
+      const onError = vitest.fn();
+      const result = streamObject({
+        model: createRepairModel(),
+        schema: z.object({ content: z.string() }),
+        prompt: 'prompt',
+        repairText: async ({ text }): Promise<string> => {
+          const [usage, providerMetadata, warnings, response, finishReason] =
+            await Promise.all([
+              result.usage,
+              result.providerMetadata,
+              result.warnings,
+              result.response,
+              result.finishReason,
+            ]);
+
+          expect(usage).toStrictEqual(asLanguageModelUsage(testUsage));
+          expect(providerMetadata).toStrictEqual({
+            testProvider: { testKey: 'testValue' },
+          });
+          expect(warnings).toStrictEqual([]);
+          expect(response).toStrictEqual({
+            id: 'id-0',
+            modelId: 'mock-model-id',
+            timestamp: new Date(0),
+            headers: { 'x-test': 'value' },
+          });
+          expect(finishReason).toBe('stop');
+          return text + '}';
+        },
+        onStepFinish,
+        onFinish,
+        onError,
+      });
+
+      await convertAsyncIterableToArray(result.fullStream);
+
+      await expect(result.object).resolves.toStrictEqual({
+        content: 'repaired',
+      });
+      expect(onStepFinish).toHaveBeenCalledOnce();
+      expect(onFinish).toHaveBeenCalledOnce();
+      expect(onFinish).toHaveBeenCalledWith(
+        expect.objectContaining({ object: { content: 'repaired' } }),
+      );
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('should preserve finish metadata when cancelled during repairText', async () => {
+      const repairStarted = createResolvablePromise<void>();
+      const repairGate = createResolvablePromise<void>();
+      const onError = vitest.fn();
+      const onStepFinish = vitest.fn();
+      const onFinish = vitest.fn();
+      const telemetryOnError = vitest.fn();
+      const telemetryOnEnd = vitest.fn();
+      const reason = new Error('cancel during repair');
+      const result = streamObject({
+        model: createRepairModel(),
+        schema: z.object({ content: z.string() }),
+        prompt: 'prompt',
+        repairText: async ({ text }) => {
+          repairStarted.resolve();
+          await repairGate.promise;
+          return text + '}';
+        },
+        onError,
+        onStepFinish,
+        onFinish,
+        telemetry: {
+          integrations: {
+            onError: telemetryOnError,
+            onEnd: telemetryOnEnd,
+          },
+        },
+      });
+
+      const reader = result.fullStream.getReader();
+      const consume = (async () => {
+        let done = false;
+        while (!done) {
+          ({ done } = await reader.read());
+        }
+      })();
+
+      try {
+        await repairStarted.promise;
+        const objectRejected = expect(result.object).rejects.toBe(reason);
+        await reader.cancel(reason);
+        await objectRejected;
+
+        await expect(result.usage).resolves.toStrictEqual(
+          asLanguageModelUsage(testUsage),
+        );
+        await expect(result.providerMetadata).resolves.toStrictEqual({
+          testProvider: { testKey: 'testValue' },
+        });
+        await expect(result.warnings).resolves.toStrictEqual([]);
+        await expect(result.response).resolves.toMatchObject({
+          id: 'id-0',
+          headers: { 'x-test': 'value' },
+        });
+        await expect(result.finishReason).resolves.toBe('stop');
+        await expect(result.request).resolves.toStrictEqual({});
+      } finally {
+        repairGate.resolve();
+        await consume;
+        reader.releaseLock();
+      }
+
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(onError).toHaveBeenCalledExactlyOnceWith({ error: reason });
+      expect(telemetryOnError).toHaveBeenCalledOnce();
+      expect(onStepFinish).not.toHaveBeenCalled();
+      expect(onFinish).not.toHaveBeenCalled();
+      expect(telemetryOnEnd).not.toHaveBeenCalled();
+    });
+
+    it('should reject the object when repairText rejects without a reason', async () => {
+      const result = streamObject({
+        model: createRepairModel(),
+        schema: z.object({ content: z.string() }),
+        prompt: 'prompt',
+        repairText: vitest.fn().mockRejectedValue(undefined),
+      });
+
+      await convertAsyncIterableToArray(result.fullStream);
+
+      await expect(result.object).rejects.toBeUndefined();
+      await expect(result.usage).resolves.toStrictEqual(
+        asLanguageModelUsage(testUsage),
+      );
+    });
+
     it('should be able to repair a JSONParseError', async () => {
       const result = streamObject({
         model: new MockLanguageModelV4({
