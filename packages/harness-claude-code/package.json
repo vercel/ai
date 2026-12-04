@@ -41,7 +41,7 @@
     "@ai-sdk/harness": "workspace:*",
     "@ai-sdk/provider": "workspace:*",
     "@ai-sdk/provider-utils": "workspace:*",
-    "ws": "^8.21.0"
+    "ws": "^8.23.0"
   },
   "peerDependencies": {
     "zod": "^3.25.76 || ^4.1.8"
