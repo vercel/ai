@@ -65,6 +65,13 @@ export interface MCPTransport {
   waitsForProtocolVersionDiscovery?: boolean;
 
   /**
+   * Whether aborting a request's `send` signal closes that request's stream,
+   * which modern MCP servers treat as cancellation (Streamable HTTP). The
+   * client then skips `notifications/cancelled` on modern protocol versions.
+   */
+  cancelsRequestOnAbort?: boolean;
+
+  /**
    * Whether this transport mirrors x-mcp-header tool parameters into request
    * headers.
    */

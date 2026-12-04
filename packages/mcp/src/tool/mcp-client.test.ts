@@ -472,6 +472,7 @@ class SignalAwareHangingRequestTransport implements MCPTransport {
 
 class HangingInitializationTransport implements MCPTransport {
   closeCalled = false;
+  readonly sentMessages: JSONRPCMessage[] = [];
 
   onmessage?: (message: JSONRPCMessage) => void;
   onclose?: () => void;
@@ -484,8 +485,17 @@ class HangingInitializationTransport implements MCPTransport {
     this.onclose?.();
   }
 
-  async send(_message: JSONRPCMessage): Promise<void> {}
+  async send(message: JSONRPCMessage): Promise<void> {
+    this.sentMessages.push(message);
+  }
 }
+
+class StreamCancellingDiscoveryTransport extends ProtocolDiscoveryTransport {
+  readonly cancelsRequestOnAbort = true;
+}
+
+const isCancelledNotification = (message: JSONRPCMessage) =>
+  'method' in message && message.method === 'notifications/cancelled';
 
 vi.mock('./mcp-transport.ts', async importOriginal => {
   const actual = await importOriginal<typeof McpTransportModule>();
@@ -2092,6 +2102,7 @@ describe('MCPClient', () => {
         error.cause === abortReason,
     );
     expect(transport.closeCalled).toBe(true);
+    expect(transport.sentMessages.some(isCancelledNotification)).toBe(false);
   });
 
   it.each([
@@ -2118,6 +2129,17 @@ describe('MCPClient', () => {
         }
       ).responseHandlers.size,
     ).toBe(0);
+    const listRequest = transport.sentMessages.find(
+      message => 'method' in message && message.method === 'tools/list',
+    ) as JSONRPCRequest;
+    expect(transport.sentMessages).toContainEqual({
+      jsonrpc: '2.0',
+      method: 'notifications/cancelled',
+      params: {
+        requestId: listRequest.id,
+        reason: 'Request timed out after 100ms',
+      },
+    });
   });
 
   it('should pass request deadline signals to custom transports', async () => {
@@ -2189,6 +2211,14 @@ describe('MCPClient', () => {
         error.message === 'Request was aborted' &&
         error.cause === abortReason,
     );
+    const toolCall = transport.sentMessages.find(
+      message => 'method' in message && message.method === 'tools/call',
+    ) as JSONRPCRequest;
+    expect(transport.sentMessages).toContainEqual({
+      jsonrpc: '2.0',
+      method: 'notifications/cancelled',
+      params: { requestId: toolCall.id, reason: 'abort after send' },
+    });
     expect(
       (
         client as unknown as {
@@ -2197,6 +2227,59 @@ describe('MCPClient', () => {
       ).responseHandlers.size,
     ).toBe(0);
   });
+
+  it('should not send a cancellation for requests pending when the client closes (legacy)', async () => {
+    const transport = new HangingToolCallTransport();
+    client = await createMCPClient({ transport });
+    const toolCallPromise = client.callTool({
+      name: 'hanging-tool',
+      arguments: {},
+      options: { signal: new AbortController().signal },
+    });
+
+    await client.close();
+
+    await expect(toolCallPromise).rejects.toThrow();
+    expect(transport.sentMessages.some(isCancelledNotification)).toBe(false);
+  });
+
+  it('should not send a cancellation for requests pending when the client closes (modern)', async () => {
+    const transport = new ProtocolDiscoveryTransport();
+    client = await createMCPClient({ transport });
+    const toolCallPromise = client.callTool({
+      name: 'hanging-tool',
+      arguments: {},
+      options: { signal: new AbortController().signal },
+    });
+
+    await client.close();
+
+    await expect(toolCallPromise).rejects.toThrow();
+    expect(transport.sentMessages.some(isCancelledNotification)).toBe(false);
+  });
+
+  it.each([
+    ['sends', new ProtocolDiscoveryTransport(), true],
+    ['skips', new StreamCancellingDiscoveryTransport(), false],
+  ])(
+    '%s notifications/cancelled on modern protocol versions depending on the transport',
+    async (_, transport, expected) => {
+      client = await createMCPClient({ transport });
+      const abortController = new AbortController();
+      const toolCallPromise = client.callTool({
+        name: 'hanging-tool',
+        arguments: {},
+        options: { signal: abortController.signal },
+      });
+
+      abortController.abort();
+
+      await expect(toolCallPromise).rejects.toThrow('Request was aborted');
+      expect(transport.sentMessages.some(isCancelledNotification)).toBe(
+        expected,
+      );
+    },
+  );
 
   describe('elicitation support', () => {
     it('should handle elicitation requests from the server', async () => {
