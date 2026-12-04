@@ -6,6 +6,7 @@ import { fx } from '@ai-sdk/harness-fx-v2';
 export const agent = new HarnessAgent({
   id: 'fx-mcp-context7',
   harness: fx,
+  model: 'anthropic/claude-sonnet-5.5',
   world: getWorld(),
   getSandboxSession,
   mcpServers: {

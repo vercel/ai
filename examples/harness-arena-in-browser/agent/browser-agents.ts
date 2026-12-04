@@ -34,6 +34,8 @@ if (mutablePath.win32 == null) {
   };
 }
 
+const MODEL = 'anthropic/claude-sonnet-5.5';
+
 function createAgentFor({
   harness,
   scenario,
@@ -56,6 +58,7 @@ function createAgentFor({
       return new HarnessAgent({
         id,
         harness: harnessImpl,
+        model: MODEL,
         world,
         getSandboxSession: getUnkernelSandboxSession,
       });
@@ -63,6 +66,7 @@ function createAgentFor({
       return new HarnessAgent({
         id,
         harness: harnessImpl,
+        model: MODEL,
         world,
         getSandboxSession: getUnkernelSandboxSession,
         tools: { weather: weatherTool },
@@ -72,6 +76,7 @@ function createAgentFor({
       return new HarnessAgent({
         id,
         harness: harnessImpl,
+        model: MODEL,
         world,
         getSandboxSession: getUnkernelSandboxSession,
         skills: [stockPriceLookupSkill],
@@ -80,6 +85,7 @@ function createAgentFor({
       return new HarnessAgent({
         id,
         harness: harnessImpl,
+        model: MODEL,
         world,
         getSandboxSession: getUnkernelSandboxSession,
         output: recipeStructuredOutput,
@@ -88,6 +94,7 @@ function createAgentFor({
       return new HarnessAgent({
         id,
         harness: harnessImpl,
+        model: MODEL,
         world,
         getSandboxSession: getUnkernelSandboxSession,
         mcpServers: {

@@ -7,6 +7,7 @@ import { pi } from '@ai-sdk/harness-pi-v2';
 export const agent = new HarnessAgent({
   id: 'pi-weather-tool-approval',
   harness: pi,
+  model: 'anthropic/claude-sonnet-5.5',
   world: getWorld(),
   getSandboxSession,
   tools: {

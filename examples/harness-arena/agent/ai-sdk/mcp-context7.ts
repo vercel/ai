@@ -7,6 +7,7 @@ import { createAiSdkBuiltinTools } from '@ai-sdk/harness-ai-sdk/builtin-tools';
 export const agent = new HarnessAgent({
   id: 'ai-sdk-mcp-context7',
   harness: createAiSdk({ tools: createAiSdkBuiltinTools() }),
+  model: 'anthropic/claude-sonnet-5.5',
   world: getWorld(),
   getSandboxSession,
   mcpServers: {

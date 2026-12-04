@@ -13,6 +13,7 @@ import { fx } from '@ai-sdk/harness-fx-v2';
 export const agent = new HarnessAgent({
   id: 'fx-ai-sdk',
   harness: fx,
+  model: 'anthropic/claude-sonnet-5.5',
   world: getWorld(),
   getSandboxSession,
   instructions: aiSdkInstructions,

@@ -6,6 +6,7 @@ import { pi } from '@ai-sdk/harness-pi-v2';
 export const agent = new HarnessAgent({
   id: 'pi-mcp-context7',
   harness: pi,
+  model: 'anthropic/claude-sonnet-5.5',
   world: getWorld(),
   getSandboxSession,
   mcpServers: {

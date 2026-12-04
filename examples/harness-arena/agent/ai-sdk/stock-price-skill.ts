@@ -10,6 +10,7 @@ export const agent = new HarnessAgent({
   harness: createAiSdk({
     tools: createAiSdkBuiltinTools(),
   }),
+  model: 'anthropic/claude-sonnet-5.5',
   world: getWorld(),
   getSandboxSession,
   skills: [stockPriceLookupSkill],
