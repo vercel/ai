@@ -59,6 +59,7 @@ export const openaiProviderOptions = {
 } as const satisfies ProviderOptionDefinitions;
 
 export type OpenAILanguageModelEntry = {
+  discontinued?: boolean;
   capabilities: {
     language: NonNullable<ModelCapabilities['language']> & {
       serviceTiers: {
@@ -111,6 +112,7 @@ export type OpenAILanguageModelRow = {
    * options are then reported as `'unknown'`.
    */
   documented: boolean;
+  discontinued?: boolean;
   /**
    * Reasoning efforts the model accepts. `undefined` means the model does not
    * reason. Every reasoning model declares its list.
@@ -562,6 +564,8 @@ export const openaiModelDefinitions = {
   'gpt-5.3-chat-latest': {
     endpoints: ['chat', 'responses'],
     documented: true,
+    // API audit: model-not-found. Historical capabilities are retained.
+    discontinued: true,
     reasoningEfforts: ['medium'],
     samplingAtReasoningEffortNone: false,
     temperature: false,
@@ -606,6 +610,8 @@ export const openaiModelDefinitions = {
   'gpt-5.2-chat-latest': {
     endpoints: ['chat', 'responses'],
     documented: true,
+    // API audit: model-not-found. Historical capabilities are retained.
+    discontinued: true,
     reasoningEfforts: ['medium'],
     samplingAtReasoningEffortNone: false,
     temperature: false,
@@ -653,6 +659,8 @@ export const openaiModelDefinitions = {
   'gpt-5.1-codex-mini': {
     endpoints: ['responses'],
     documented: true,
+    // API audit: model-not-found. Historical capabilities are retained.
+    discontinued: true,
     reasoningEfforts: ['none', 'low', 'medium', 'high'],
     samplingAtReasoningEffortNone: true,
     temperature: atReasoningEffortNone,
@@ -672,6 +680,8 @@ export const openaiModelDefinitions = {
   'gpt-5.1-codex': {
     endpoints: ['responses'],
     documented: true,
+    // API audit: model-not-found. Historical capabilities are retained.
+    discontinued: true,
     reasoningEfforts: ['none', 'low', 'medium', 'high'],
     samplingAtReasoningEffortNone: true,
     temperature: atReasoningEffortNone,
@@ -691,6 +701,8 @@ export const openaiModelDefinitions = {
   'gpt-5.1-chat-latest': {
     endpoints: ['chat', 'responses'],
     documented: true,
+    // API audit: model-not-found. Historical capabilities are retained.
+    discontinued: true,
     reasoningEfforts: ['medium'],
     samplingAtReasoningEffortNone: false,
     temperature: false,
@@ -836,6 +848,8 @@ export const openaiModelDefinitions = {
   'gpt-5-codex': {
     endpoints: ['responses'],
     documented: true,
+    // API audit: model-not-found. Historical capabilities are retained.
+    discontinued: true,
     reasoningEfforts: ['low', 'medium', 'high'],
     samplingAtReasoningEffortNone: false,
     temperature: false,
@@ -855,6 +869,8 @@ export const openaiModelDefinitions = {
   'gpt-5-chat-latest': {
     endpoints: ['chat', 'responses'],
     documented: true,
+    // API audit: model-not-found. Historical capabilities are retained.
+    discontinued: true,
     reasoningEfforts: undefined,
     samplingAtReasoningEffortNone: false,
     temperature: true,
@@ -922,6 +938,8 @@ export const openaiModelDefinitions = {
   'gpt-4.1-nano': {
     endpoints: ['chat', 'responses'],
     documented: true,
+    // API audit: model-not-found. Historical capabilities are retained.
+    discontinued: true,
     reasoningEfforts: undefined,
     samplingAtReasoningEffortNone: false,
     temperature: true,
@@ -1873,6 +1891,7 @@ function createOpenAILanguageModelEntry(
 
   return withProviderOptions(
     {
+      ...(row.discontinued ? { discontinued: true } : {}),
       capabilities: {
         language: {
           inputs: {
@@ -2059,6 +2078,7 @@ type OperationModelEntry<Section extends keyof ModelCapabilities> = {
 };
 
 export type OpenAIImageModelEntry = OperationModelEntry<'image'> & {
+  readonly discontinued?: boolean;
   readonly requestConfig: {
     readonly image: {
       readonly responseFormat: 'provider-default' | 'b64_json';
@@ -2157,6 +2177,8 @@ const openaiImageModelEntries = {
     requestConfig: { image: { responseFormat: 'provider-default' } },
   },
   'gpt-image-1.5': {
+    // API audit: model-not-found. Historical capabilities are retained.
+    discontinued: true,
     capabilities: {
       image: {
         sizes: gptImageSizes,
@@ -2168,6 +2190,8 @@ const openaiImageModelEntries = {
     requestConfig: { image: { responseFormat: 'provider-default' } },
   },
   'gpt-image-1-mini': {
+    // API audit: model-not-found. Historical capabilities are retained.
+    discontinued: true,
     capabilities: {
       image: {
         sizes: gptImageSizes,
@@ -2179,6 +2203,8 @@ const openaiImageModelEntries = {
     requestConfig: { image: { responseFormat: 'provider-default' } },
   },
   'gpt-image-1': {
+    // API audit: model-not-found. Historical capabilities are retained.
+    discontinued: true,
     capabilities: {
       image: {
         sizes: gptImageSizes,
@@ -2190,6 +2216,8 @@ const openaiImageModelEntries = {
     requestConfig: { image: { responseFormat: 'provider-default' } },
   },
   'dall-e-3': {
+    // API audit: model-not-found. Historical capabilities are retained.
+    discontinued: true,
     capabilities: {
       image: {
         sizes: ['1024x1024', '1792x1024', '1024x1792'],
@@ -2201,6 +2229,8 @@ const openaiImageModelEntries = {
     requestConfig: { image: { responseFormat: 'b64_json' } },
   },
   'dall-e-2': {
+    // API audit: model-not-found. Historical capabilities are retained.
+    discontinued: true,
     capabilities: {
       image: {
         sizes: ['256x256', '512x512', '1024x1024'],
@@ -2230,31 +2260,6 @@ const imageModelAliases = {
     requestConfig: { image: { responseFormat: 'provider-default' } },
   },
 } satisfies Readonly<Record<string, OpenAIImageModelEntry>>;
-
-/**
- * Discontinued models: listed model IDs that the OpenAI API no longer serves
- * (requests fail with a model-not-found error). They stay in the catalog so
- * existing model IDs keep type-checking, but their capabilities can no longer
- * be verified against the API.
- */
-export const openaiDiscontinuedModelIds = [
-  'gpt-4.1-nano',
-  'gpt-image-1-mini',
-  'gpt-image-1.5',
-  'gpt-5.3-chat-latest',
-  'gpt-5.2-chat-latest',
-  'gpt-5.1-codex-mini',
-  'gpt-5.1-codex',
-  'gpt-5.1-chat-latest',
-  'gpt-5-codex',
-  'gpt-5-chat-latest',
-  'gpt-image-1',
-  'dall-e-3',
-  'dall-e-2',
-] as const satisfies readonly (
-  | keyof typeof openaiModelDefinitions
-  | keyof typeof openaiImageModelEntries
-)[];
 
 function resolveOpenAIImageModelEntry(modelId: string): OpenAIImageModelEntry {
   if (Object.prototype.hasOwnProperty.call(openaiImageModelEntries, modelId)) {
@@ -2515,6 +2520,7 @@ type OpenAIRequestConfig = {
 };
 
 type OpenAIModelEntry = ModelEntry<OpenAIRequestConfig> & {
+  discontinued?: boolean;
   capabilities: ModelCapabilities & {
     language?: OpenAILanguageModelEntry['capabilities']['language'];
   };
@@ -2603,6 +2609,9 @@ function combineModelEntries(
       if (entry == null) continue;
       const previous = entries.get(modelId);
       entries.set(modelId, {
+        ...(previous?.discontinued || entry.discontinued
+          ? { discontinued: true }
+          : {}),
         capabilities: { ...previous?.capabilities, ...entry.capabilities },
         ...(previous?.providerOptions != null || entry.providerOptions != null
           ? {
