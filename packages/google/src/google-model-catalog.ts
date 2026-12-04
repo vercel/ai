@@ -93,6 +93,7 @@ type GoogleLanguageRequestConfig = {
 export type GoogleLanguageModelEntry = ModelEntry<{
   language: GoogleLanguageRequestConfig;
 }> & {
+  discontinued?: boolean;
   capabilities: { language: GoogleLanguageCapabilities };
   providerOptions: {
     language: Record<GoogleLanguageProviderOption, ModelCapability>;
@@ -134,6 +135,7 @@ export type GoogleLanguageModelRow = {
    * are then reported as `'unknown'`.
    */
   documented: boolean;
+  discontinued?: boolean;
   image: ModelCapability;
   audio: ModelCapability;
   /** Accepts public HTTPS URLs for file inputs. */
@@ -643,12 +645,13 @@ const modelDefinitions = {
       },
     },
   },
-  // Discontinued: the 2026-12-02 Gemini API audit returned "no longer available".
   // Google recommends gemini-3.1-pro-preview. Retain the historical row for compatibility.
   'gemini-3-pro-preview': {
     types: ['language', 'interactions'],
     language: {
       documented: false,
+      // 2026-12-02 Gemini API audit: "no longer available".
+      discontinued: true,
       image: true,
       audio: 'unknown',
       externalFileUrls: true,
@@ -855,12 +858,13 @@ const modelDefinitions = {
       providerOptions: {},
     },
   },
-  // Discontinued: the 2026-12-02 Gemini API audit returned "no longer available".
   // Google recommends gemini-3.8-flash. Retain the historical row for compatibility.
   'gemini-2.0-flash': {
     types: ['language'],
     language: {
       documented: false,
+      // 2026-12-02 Gemini API audit: "no longer available".
+      discontinued: true,
       image: true,
       audio: 'unknown',
       externalFileUrls: false,
@@ -1716,6 +1720,7 @@ function createGoogleLanguageModelEntry(
   };
 
   return {
+    ...(row.discontinued ? { discontinued: true } : {}),
     capabilities: { language },
     providerOptions: {
       language: declareProviderOptions(row.documented ? true : 'unknown', {
