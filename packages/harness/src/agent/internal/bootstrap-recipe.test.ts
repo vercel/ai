@@ -120,6 +120,7 @@ describe('applyBootstrapRecipe', () => {
   }): {
     session: SandboxSession;
     readTextFile: ReturnType<typeof vi.fn>;
+    stat: ReturnType<typeof vi.fn>;
     writeTextFile: ReturnType<typeof vi.fn>;
     run: ReturnType<typeof vi.fn>;
   } {
@@ -130,6 +131,12 @@ describe('applyBootstrapRecipe', () => {
     });
     const readTextFile = vi.fn(async (args: { path: string }) => {
       if (args.path === markerPath && opts?.markerExists) return '';
+      return null;
+    });
+    const stat = vi.fn(async (args: { path: string }) => {
+      if (args.path === markerPath && opts?.markerExists) {
+        return { type: 'file', size: 0 };
+      }
       return null;
     });
     const writeTextFile = vi.fn(async (_args: { path: string }) => {});
@@ -153,14 +160,15 @@ describe('applyBootstrapRecipe', () => {
     const session = {
       description: 'mock',
       readTextFile,
+      stat,
       writeTextFile,
       run,
     } as unknown as SandboxSession;
-    return { session, readTextFile, writeTextFile, run };
+    return { session, readTextFile, stat, writeTextFile, run };
   }
 
   it('skips when the marker file is present', async () => {
-    const { session, readTextFile, writeTextFile, run } = makeMockSession({
+    const { session, stat, writeTextFile, run } = makeMockSession({
       markerExists: true,
     });
     await applyBootstrapRecipe({
@@ -169,9 +177,30 @@ describe('applyBootstrapRecipe', () => {
       identity,
       stateDirectory,
     });
-    expect(readTextFile).toHaveBeenCalledTimes(1);
+    expect(stat).toHaveBeenCalledTimes(1);
     expect(writeTextFile).not.toHaveBeenCalled();
     expect(run).not.toHaveBeenCalled();
+  });
+
+  it('checks the marker without reading its contents', async () => {
+    const { session, readTextFile, stat } = makeMockSession({
+      markerExists: true,
+    });
+    await applyBootstrapRecipe({
+      session,
+      recipe: baseRecipe,
+      identity,
+      stateDirectory,
+    });
+    expect(stat).toHaveBeenCalledWith({
+      path: bootstrapMarkerPath({
+        recipe: baseRecipe,
+        identity,
+        stateDirectory,
+      }),
+      abortSignal: undefined,
+    });
+    expect(readTextFile).not.toHaveBeenCalled();
   });
 
   it('creates the bootstrap directory, writes files, runs commands there, and writes the marker', async () => {
@@ -189,6 +218,7 @@ describe('applyBootstrapRecipe', () => {
     expect(run).toHaveBeenNthCalledWith(1, {
       command: 'mkdir -p "$BOOTSTRAP_DIR"',
       env: { BOOTSTRAP_DIR: '/tmp/harness/demo' },
+      maxOutputLength: 8192,
       abortSignal: undefined,
     });
     expect(run.mock.calls.map(([args]) => args.workingDirectory)).toEqual([
@@ -221,7 +251,7 @@ describe('applyBootstrapRecipe', () => {
       ],
       commands: [{ command: 'echo first' }, { command: 'echo second' }],
     };
-    const { session, readTextFile, writeTextFile, run } = makeMockSession();
+    const { session, stat, writeTextFile, run } = makeMockSession();
 
     await applyBootstrapRecipe({
       session,
@@ -230,7 +260,7 @@ describe('applyBootstrapRecipe', () => {
       stateDirectory,
     });
 
-    expect(readTextFile).toHaveBeenCalledWith({
+    expect(stat).toHaveBeenCalledWith({
       path: '/work/.harness-bootstrap/demo/.bootstrap-idtest1234567890.ok',
       abortSignal: undefined,
     });

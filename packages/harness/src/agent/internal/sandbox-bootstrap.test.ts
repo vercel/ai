@@ -19,7 +19,7 @@ const recipe: HarnessV1Bootstrap = {
 function makeSession(): {
   session: SandboxSession;
   run: ReturnType<typeof vi.fn>;
-  readTextFile: ReturnType<typeof vi.fn>;
+  stat: ReturnType<typeof vi.fn>;
   writeTextFile: ReturnType<typeof vi.fn>;
 } {
   const run = vi.fn(
@@ -33,17 +33,17 @@ function makeSession(): {
       return { exitCode: 0, stdout: '', stderr: '' };
     },
   );
-  const readTextFile = vi.fn(async () => null);
+  const stat = vi.fn(async () => null);
   const writeTextFile = vi.fn(async () => {});
   return {
     session: {
       description: 'mock',
       run,
-      readTextFile,
+      stat,
       writeTextFile,
     } as unknown as SandboxSession,
     run,
-    readTextFile,
+    stat,
     writeTextFile,
   };
 }
@@ -141,7 +141,7 @@ describe('resolveSessionWorkDir', () => {
 
 describe('runSandboxBootstrap', () => {
   it('runs built-in bootstrap before caller bootstrap', async () => {
-    const { session, run, readTextFile, writeTextFile } = makeSession();
+    const { session, run, stat, writeTextFile } = makeSession();
     const onSandboxBootstrap = vi.fn(async () => {});
     const recipeIdentity = await hashHarnessBootstrap(recipe);
 
@@ -165,7 +165,7 @@ describe('runSandboxBootstrap', () => {
       'pwd',
       'mkdir -p "$WORK_DIR"',
     ]);
-    expect(readTextFile).toHaveBeenCalledWith({
+    expect(stat).toHaveBeenCalledWith({
       path: expect.stringMatching(
         /^\/home\/agent\/\.ai-sdk-harness\/\.harness-bootstrap\/demo\/\.bootstrap-[0-9a-f]{16}\.ok$/,
       ),

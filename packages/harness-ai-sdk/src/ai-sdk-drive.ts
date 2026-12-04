@@ -1,0 +1,1406 @@
+import path from 'node:path';
+import {
+  HarnessCancellationError,
+  HarnessCapabilityUnsupportedError,
+  type HarnessV2DriveContext,
+  type HarnessV2EffectOutput,
+  type HarnessV2FinishReason,
+  type HarnessV2LogSubmissionEvent,
+  type HarnessV2ResponseFormat,
+  type HarnessV2Skill,
+  type HarnessV2ToolExecutionOutput,
+  type HarnessV2ToolExecutionValue,
+  type HarnessV2TurnSettings,
+} from '@ai-sdk/harness';
+import {
+  readWorkDirInstructionsV2,
+  readWorkDirSkillsV2,
+} from '@ai-sdk/harness/utils';
+import type { JSONValue } from '@ai-sdk/provider';
+import {
+  jsonSchema,
+  parseJSON,
+  type Context,
+  type Experimental_SandboxSession as SandboxSession,
+  type ModelMessage,
+  type ProviderOptions,
+  type Tool,
+  type ToolResultPart,
+  type ToolSet,
+  type UserModelMessage,
+} from '@ai-sdk/provider-utils';
+import {
+  isLoopFinished,
+  isStepCount,
+  ToolLoopAgent,
+  type OutputInterface,
+  type StepResult,
+  type StopCondition,
+  type ToolLoopAgentSettings,
+} from 'ai';
+import type {
+  AiSdkBuiltinToolDefinitionEntry,
+  AiSdkBuiltinToolDefinitions,
+  CreateAiSdkSettingsOptions,
+} from './ai-sdk-harness';
+import {
+  executeLoadSkillTool,
+  LOAD_SKILL_BUILTIN_TOOL,
+  LOAD_SKILL_TOOL_NAME,
+  type LoadSkillToolInput,
+} from './ai-sdk-load-skill-tool';
+import {
+  formatModelEffectKey,
+  mergeUserMessages,
+  readAiSdkLogState,
+  type RecordedAiSdkModelEffectInput,
+  type RecordedAiSdkModelEffectOutput,
+  type RecordedAiSdkToolCall,
+} from './ai-sdk-log-state';
+import {
+  createAiSdkMcpRuntime,
+  formatAiSdkMcpInstructions,
+  resolveAiSdkMcpTools,
+  type AiSdkMcpCatalog,
+  type AiSdkMcpRuntime,
+  type ResolvedAiSdkMcpTool,
+} from './ai-sdk-mcp';
+import {
+  formatAiSdkSkillsInstructions,
+  formatWorkDirInstructions,
+  hydrateAiSdkSkills,
+  mergeResolvedAiSdkSkills,
+  type ResolvedAiSdkSkill,
+} from './ai-sdk-skills';
+import { translateAiSdkStreamPart } from './ai-sdk-stream-parts';
+import {
+  addHarnessUsage,
+  emptyAiSdkUsage,
+  toHarnessFinishReason,
+  toHarnessUsage,
+} from './ai-sdk-usage';
+
+const CANCELLED_FINISH_REASON: HarnessV2FinishReason = {
+  unified: 'cancelled',
+  raw: undefined,
+};
+
+/**
+ * Extracts trimmed plain text from `createAiSdk` base instructions.
+ */
+function normalizeBaseInstructions(
+  instructions: CreateAiSdkSettingsOptions['instructions'],
+): string | undefined {
+  if (instructions == null) {
+    return undefined;
+  }
+  if (typeof instructions === 'string') {
+    const trimmed = instructions.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  }
+  if (Array.isArray(instructions)) {
+    const joined = instructions
+      .map(message =>
+        typeof message.content === 'string' ? message.content.trim() : '',
+      )
+      .filter(text => text.length > 0)
+      .join('\n\n');
+    return joined.length > 0 ? joined : undefined;
+  }
+  if (typeof instructions.content === 'string') {
+    const trimmed = instructions.content.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * Merges base harness instructions, skills instructions, MCP server
+ * instructions, and consuming `HarnessAgent` instructions in order.
+ */
+function mergeInstructions(options: {
+  /**
+   * Base instructions configured on `createAiSdk(options)`.
+   */
+  baseInstructions?: CreateAiSdkSettingsOptions['instructions'];
+
+  /**
+   * Formatted `<skills_instructions>` block, if skills are present.
+   */
+  skillsInstructions?: string;
+
+  /**
+   * Combined MCP server instructions, if any MCP server returned instructions.
+   */
+  mcpInstructions?: string;
+
+  /**
+   * Turn instructions from the consuming `HarnessAgent`.
+   */
+  turnInstructions?: string;
+
+  /**
+   * Project instructions read from the sandbox work directory under
+   * `trustPolicy.workDirAgentInstructions`.
+   */
+  workDirInstructions?: string;
+}): string | undefined {
+  const parts = [
+    normalizeBaseInstructions(options.baseInstructions),
+    options.skillsInstructions,
+    options.mcpInstructions,
+    options.turnInstructions?.trim() || undefined,
+    options.workDirInstructions,
+  ].filter((part): part is string => part != null && part.length > 0);
+  return parts.length > 0 ? parts.join('\n\n') : undefined;
+}
+
+/**
+ * Converts a `HarnessV2ToolExecutionOutput` into an AI SDK `ToolResultPart`
+ * suitable for appending to the conversation history.
+ */
+function toToolResultPart(options: {
+  /**
+   * Recorded tool call metadata.
+   */
+  toolCall: RecordedAiSdkToolCall;
+
+  /**
+   * Execution outcome from `HarnessV2DriveContext`.
+   */
+  outcome: HarnessV2ToolExecutionOutput;
+}): ToolResultPart {
+  const { toolCall, outcome } = options;
+
+  if (outcome.type === 'result') {
+    const value = outcome.value;
+    if (value.modelOutput !== undefined) {
+      return {
+        type: 'tool-result',
+        toolCallId: toolCall.toolCallId,
+        toolName: toolCall.toolName,
+        output: value.modelOutput,
+      };
+    }
+    return {
+      type: 'tool-result',
+      toolCallId: toolCall.toolCallId,
+      toolName: toolCall.toolName,
+      output: value.isError
+        ? { type: 'error-json', value: value.raw }
+        : { type: 'json', value: value.raw },
+    };
+  }
+
+  if (outcome.type === 'denied') {
+    return {
+      type: 'tool-result',
+      toolCallId: toolCall.toolCallId,
+      toolName: toolCall.toolName,
+      output: {
+        type: 'error-text',
+        value: `Tool call denied: ${outcome.reason}`,
+      },
+    };
+  }
+
+  if (outcome.type === 'error') {
+    return {
+      type: 'tool-result',
+      toolCallId: toolCall.toolCallId,
+      toolName: toolCall.toolName,
+      output: {
+        type: 'error-text',
+        value: outcome.error.message,
+      },
+    };
+  }
+
+  return {
+    type: 'tool-result',
+    toolCallId: toolCall.toolCallId,
+    toolName: toolCall.toolName,
+    output: {
+      type: 'error-text',
+      value: 'Tool call was interrupted before producing a result.',
+    },
+  };
+}
+
+/**
+ * Normalizes an arbitrary value into a JSON-serializable `JSONValue` for effect
+ * recording and tool result persistence.
+ */
+async function toSerializableJson(value: unknown): Promise<JSONValue> {
+  if (value === undefined) {
+    return null;
+  }
+  return (await parseJSON({ text: JSON.stringify(value) })) as JSONValue;
+}
+
+/**
+ * Returns whether an error represents cancellation or an AbortError.
+ */
+function isAbortError(error: unknown): boolean {
+  return (
+    error instanceof HarnessCancellationError ||
+    (error instanceof Error && error.name === 'AbortError')
+  );
+}
+
+/**
+ * Converts a built-in tool's execution return value into a
+ * `HarnessV2ToolExecutionValue`, applying `toModelOutput` when declared.
+ */
+async function toToolExecutionValue(options: {
+  /**
+   * Built-in tool definition that produced the output.
+   */
+  definition: AiSdkBuiltinToolDefinitionEntry;
+
+  /**
+   * Tool call metadata.
+   */
+  toolCall: RecordedAiSdkToolCall;
+
+  /**
+   * Raw value returned by the tool's `execute` function.
+   */
+  output: unknown;
+}): Promise<HarnessV2ToolExecutionValue> {
+  const { definition, toolCall, output } = options;
+  const raw = await toSerializableJson(output);
+  if (definition.toModelOutput != null) {
+    const modelOutput = await definition.toModelOutput({
+      toolCallId: toolCall.toolCallId,
+      input: toolCall.input as never,
+      output: output as never,
+    });
+    return { raw, modelOutput };
+  }
+  return { raw };
+}
+
+/**
+ * Merges base `providerOptions` while enforcing `openai.store = false` so
+ * OpenAI Responses and Chat models never rely on server-side stored history
+ * and always receive the complete log-reconstructed message history.
+ */
+function withStatelessProviderOptions(options: {
+  /**
+   * Base provider options configured on `createAiSdk(options)`.
+   */
+  providerOptions?: ProviderOptions;
+}): ProviderOptions {
+  const base = options.providerOptions;
+  const baseOpenai =
+    base?.openai != null && typeof base.openai === 'object' ? base.openai : {};
+  return {
+    ...base,
+    openai: {
+      ...baseOpenai,
+      store: false,
+    },
+  };
+}
+
+/**
+ * Executes one `HarnessV2.drive()` pass for `@ai-sdk/harness-ai-sdk`, driving
+ * lazily instantiated `ToolLoopAgent` steps through `HarnessV2DriveContext`
+ * effects with full log-based history reconstruction.
+ */
+export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
+  private readonly sessionId: string;
+  private readonly context: HarnessV2DriveContext;
+  private readonly defaultModel: string;
+  private readonly baseOptions: CreateAiSdkSettingsOptions<TOOLS>;
+  private readonly builtinToolDefinitions: ReadonlyMap<
+    string,
+    AiSdkBuiltinToolDefinitionEntry
+  >;
+  private readonly builtinToolNames: ReadonlySet<string>;
+
+  private halted = false;
+  private driveError: unknown;
+  private turnCancelled = false;
+  private turnAbortController: AbortController | undefined;
+  private workDirTrustResources?: Promise<{
+    readonly instructions?: string;
+    readonly skills: ReadonlyArray<ResolvedAiSdkSkill>;
+  }>;
+
+  /**
+   * Initializes a per-drive `AiSdkDrive` instance.
+   */
+  constructor(options: {
+    /**
+     * Current session identifier.
+     */
+    sessionId: string;
+
+    /**
+     * Engine-provided drive context.
+     */
+    context: HarnessV2DriveContext;
+
+    /**
+     * Default AI Gateway model slug.
+     */
+    defaultModel: string;
+
+    /**
+     * Base options passed to `createAiSdk(options)`.
+     */
+    baseOptions: CreateAiSdkSettingsOptions<TOOLS>;
+  }) {
+    this.sessionId = options.sessionId;
+    this.context = options.context;
+    this.defaultModel = options.defaultModel;
+    this.baseOptions = options.baseOptions;
+
+    const definitions = new Map<string, AiSdkBuiltinToolDefinitionEntry>();
+    if (options.baseOptions.tools != null) {
+      for (const [name, definition] of Object.entries(
+        options.baseOptions.tools,
+      )) {
+        if (name === LOAD_SKILL_TOOL_NAME) {
+          continue;
+        }
+        definitions.set(name, definition);
+      }
+    }
+    this.builtinToolDefinitions = definitions;
+
+    const names = new Set<string>(definitions.keys());
+    names.add(LOAD_SKILL_TOOL_NAME);
+    this.builtinToolNames = names;
+  }
+
+  /**
+   * Runs the drive loop until no work remains, the drive yields, a tool call
+   * suspends for approval/client result, or `stopAbortSignal` fires.
+   */
+  async run(): Promise<void> {
+    if (this.context.stopAbortSignal.aborted) {
+      return;
+    }
+
+    const onStop = () => {
+      this.halt();
+    };
+    this.context.stopAbortSignal.addEventListener('abort', onStop, {
+      once: true,
+    });
+    const unsubscribeLog = this.context.log.onAppend(() => {
+      this.checkCancel();
+    });
+
+    try {
+      while (!this.halted && !this.context.yieldAbortSignal.aborted) {
+        const state = readAiSdkLogState({ log: this.context.log });
+
+        if (state.hasUnfinishedTurn) {
+          if (state.currentTurnSettings == null) {
+            throw new Error(
+              'Cannot resume unfinished turn without turn settings in log.',
+            );
+          }
+          const completed = await this.runTurn({
+            turnIndex: state.completedTurnCount,
+            historyMessages: state.historyMessages,
+            settings: state.currentTurnSettings,
+            initialSubmissions: state.currentTurnSubmissions,
+            isResume: true,
+          });
+          if (!completed) {
+            break;
+          }
+          continue;
+        }
+
+        if (state.pendingPrompts.length > 0) {
+          const latestPrompt = state.pendingPrompts.at(-1)!;
+          if (latestPrompt.data.type !== 'prompt') {
+            break;
+          }
+          const submissionsToDeliver: HarnessV2LogSubmissionEvent[] = [
+            ...state.pendingPrompts,
+            ...state.pendingSteers,
+          ];
+          const completed = await this.runTurn({
+            turnIndex: state.completedTurnCount,
+            historyMessages: state.historyMessages,
+            settings: latestPrompt.data.settings,
+            initialSubmissions: submissionsToDeliver,
+            isResume: false,
+          });
+          if (!completed) {
+            break;
+          }
+          continue;
+        }
+
+        if (state.pendingSteers.length > 0 && state.lastSettings != null) {
+          const completed = await this.runTurn({
+            turnIndex: state.completedTurnCount,
+            historyMessages: state.historyMessages,
+            settings: state.lastSettings,
+            initialSubmissions: state.pendingSteers,
+            isResume: false,
+          });
+          if (!completed) {
+            break;
+          }
+          continue;
+        }
+
+        break;
+      }
+    } finally {
+      unsubscribeLog();
+      this.context.stopAbortSignal.removeEventListener('abort', onStop);
+    }
+
+    if (this.driveError !== undefined) {
+      throw this.driveError;
+    }
+  }
+
+  /**
+   * Halts the drive immediately and aborts any active turn work.
+   */
+  private halt(options?: {
+    /**
+     * Fatal error that triggered the halt, if any.
+     */
+    error?: unknown;
+  }): void {
+    this.halted = true;
+    if (options?.error !== undefined && this.driveError === undefined) {
+      this.driveError = options.error;
+    }
+    this.turnAbortController?.abort();
+  }
+
+  /**
+   * Checks for an undelivered `cancel` submission and aborts the active turn.
+   */
+  private checkCancel(): void {
+    const undelivered = this.context.log.getUndeliveredSubmissions();
+    if (undelivered.some(submission => submission.data.type === 'cancel')) {
+      this.turnCancelled = true;
+      this.turnAbortController?.abort(
+        new HarnessCancellationError({ message: 'Turn cancelled.' }),
+      );
+    }
+  }
+
+  /**
+   * Loads trusted work directory instructions (`AGENTS.md`) and skills
+   * (`.agents/skills`) once per drive when permitted by `context.trustPolicy`.
+   *
+   * Skips acquiring a sandbox session when both flags are `false`.
+   */
+  private loadWorkDirTrustResources(): Promise<{
+    readonly instructions?: string;
+    readonly skills: ReadonlyArray<ResolvedAiSdkSkill>;
+  }> {
+    this.workDirTrustResources ??= (async () => {
+      const { workDirAgentInstructions, workDirAgentSkills } =
+        this.context.trustPolicy;
+      if (!workDirAgentInstructions && !workDirAgentSkills) {
+        return { skills: [] };
+      }
+
+      const { session: sandboxSession, workDir } = await this.context.sandbox();
+      const [instructionFiles, skillGroups] = await Promise.all([
+        workDirAgentInstructions
+          ? readWorkDirInstructionsV2({
+              sandboxSession,
+              filePaths: ['AGENTS.md'],
+              abortSignal: this.context.stopAbortSignal,
+            })
+          : Promise.resolve({} as Record<string, string>),
+        workDirAgentSkills
+          ? readWorkDirSkillsV2({
+              sandboxSession,
+              directoryPaths: ['.agents/skills'],
+              abortSignal: this.context.stopAbortSignal,
+            })
+          : Promise.resolve({} as Record<string, HarnessV2Skill[]>),
+      ]);
+
+      const skills: ResolvedAiSdkSkill[] = [];
+      for (const [directoryPath, entries] of Object.entries(skillGroups)) {
+        for (const skill of entries) {
+          skills.push({
+            skill,
+            filePath: path.posix
+              .join(workDir, directoryPath, skill.name, 'SKILL.md')
+              .replace(/\\/g, '/'),
+          });
+        }
+      }
+
+      const instructions = formatWorkDirInstructions({
+        files: instructionFiles,
+      });
+      const result: {
+        instructions?: string;
+        skills: ReadonlyArray<ResolvedAiSdkSkill>;
+      } = { skills };
+      if (instructions !== undefined) {
+        result.instructions = instructions;
+      }
+      return result;
+    })();
+
+    return this.workDirTrustResources;
+  }
+
+  /**
+   * Executes or resumes one turn, returning `true` when the turn finished and
+   * `false` when the drive should exit early (yield, stop, or suspension).
+   */
+  private async runTurn(options: {
+    /**
+     * Zero-based turn index.
+     */
+    turnIndex: number;
+
+    /**
+     * Messages reconstructed from completed earlier turns.
+     */
+    historyMessages: ModelMessage[];
+
+    /**
+     * Turn settings for this turn.
+     */
+    settings: HarnessV2TurnSettings;
+
+    /**
+     * Submissions that start (or started) this turn.
+     */
+    initialSubmissions: ReadonlyArray<HarnessV2LogSubmissionEvent>;
+
+    /**
+     * Whether this call is resuming an already-open turn.
+     */
+    isResume: boolean;
+  }): Promise<boolean> {
+    const {
+      turnIndex,
+      historyMessages,
+      settings,
+      initialSubmissions,
+      isResume,
+    } = options;
+
+    this.turnCancelled = false;
+    this.turnAbortController = new AbortController();
+    const turnAbortSignal = AbortSignal.any([
+      this.context.stopAbortSignal,
+      this.turnAbortController.signal,
+    ]);
+
+    this.checkCancel();
+
+    const hostToolNames = new Set(settings.tools.map(spec => spec.name));
+    let mcpRuntime: AiSdkMcpRuntime | undefined;
+    let mcpCatalog: AiSdkMcpCatalog | undefined;
+    let mcpTools: ReadonlyMap<string, ResolvedAiSdkMcpTool> = new Map();
+    let initialDelivered = isResume;
+
+    const initialSubmissionIds = initialSubmissions.map(s => s.id);
+    const initialUserMessages: UserModelMessage[] = [];
+    for (const submission of initialSubmissions) {
+      if (
+        submission.data.type === 'prompt' ||
+        submission.data.type === 'steer'
+      ) {
+        initialUserMessages.push(submission.data.message);
+      }
+    }
+
+    try {
+      const hasMcpServers =
+        settings.mcpServers != null &&
+        Object.keys(settings.mcpServers).length > 0;
+
+      if (hasMcpServers) {
+        mcpRuntime = createAiSdkMcpRuntime({
+          mcpServers: settings.mcpServers!,
+          abortSignal: turnAbortSignal,
+        });
+        const anchorId = initialSubmissionIds.at(-1) ?? `turn-${turnIndex}`;
+        const discoveryOutcome = await this.context.effect<JSONValue>({
+          key: `mcp-discovery:${anchorId}`,
+          name: 'mcp.discovery',
+          replay: 'safe',
+          input: { servers: Object.keys(settings.mcpServers!) },
+          deliveredSubmissionIds: initialDelivered ? [] : initialSubmissionIds,
+          fn: async ({ abortSignal }) =>
+            toSerializableJson(
+              await mcpRuntime!.discover({
+                abortSignal: AbortSignal.any([abortSignal, turnAbortSignal]),
+              }),
+            ),
+        });
+        initialDelivered = true;
+
+        if (discoveryOutcome.type === 'result') {
+          mcpCatalog = discoveryOutcome.value as AiSdkMcpCatalog;
+          mcpTools = resolveAiSdkMcpTools({
+            catalog: mcpCatalog,
+            hostToolNames,
+            builtinToolNames: this.builtinToolNames,
+          });
+        } else if (discoveryOutcome.type === 'error') {
+          throw new Error(discoveryOutcome.error.message);
+        } else {
+          if (this.turnCancelled) {
+            await this.context.finishTurn({
+              finishReason: CANCELLED_FINISH_REASON,
+              totalUsage: emptyAiSdkUsage(),
+            });
+            return true;
+          }
+          return false;
+        }
+      }
+
+      const [configuredSkills, workDirResources] = await Promise.all([
+        hydrateAiSdkSkills({
+          sessionId: this.sessionId,
+          skills: settings.skills,
+          context: this.context,
+          abortSignal: turnAbortSignal,
+        }),
+        this.loadWorkDirTrustResources(),
+      ]);
+
+      const resolvedSkills = mergeResolvedAiSdkSkills({
+        configured: configuredSkills,
+        workDir: workDirResources.skills,
+      });
+
+      const mergedInstructions = mergeInstructions({
+        baseInstructions: this.baseOptions.instructions,
+        skillsInstructions: formatAiSdkSkillsInstructions({
+          skills: resolvedSkills,
+        }),
+        mcpInstructions:
+          mcpCatalog != null
+            ? formatAiSdkMcpInstructions({ catalog: mcpCatalog })
+            : undefined,
+        turnInstructions: settings.instructions,
+        workDirInstructions: workDirResources.instructions,
+      });
+
+      const modelId = settings.model ?? this.defaultModel;
+      const declarationTools = this.buildDeclarationTools({
+        settings,
+        mcpTools,
+      });
+
+      const messages: ModelMessage[] = [...historyMessages];
+      let pendingAppended: ModelMessage[] =
+        initialUserMessages.length > 0
+          ? [mergeUserMessages({ messages: initialUserMessages })]
+          : [];
+      let pendingDeliveryIds: string[] = initialDelivered
+        ? []
+        : [...initialSubmissionIds];
+
+      let stepOrdinal = 0;
+      let totalUsage = emptyAiSdkUsage();
+      let lastFinishReason: HarnessV2FinishReason = {
+        unified: 'stop',
+        raw: undefined,
+      };
+
+      const rawStopWhen = this.baseOptions.stopWhen ?? isLoopFinished();
+      const stopConditions: Array<StopCondition<ToolSet>> = (
+        Array.isArray(rawStopWhen) ? rawStopWhen : [rawStopWhen]
+      ) as Array<StopCondition<ToolSet>>;
+      const completedSteps: Array<StepResult<ToolSet>> = [];
+
+      while (true) {
+        if (this.halted || this.context.stopAbortSignal.aborted) {
+          return false;
+        }
+
+        if (this.turnCancelled) {
+          await this.context.finishTurn({
+            finishReason: CANCELLED_FINISH_REASON,
+            totalUsage,
+          });
+          return true;
+        }
+
+        const effectKey = formatModelEffectKey({ turnIndex, stepOrdinal });
+        const recorded = this.context.log.getEffect({ key: effectKey });
+
+        /*
+         * If yielding and this step has not started yet, stop cleanly before
+         * issuing a new model request so a subsequent drive continues here.
+         */
+        if (recorded == null && this.context.yieldAbortSignal.aborted) {
+          return false;
+        }
+
+        /*
+         * When replaying an already-recorded step, use the exact appended
+         * messages and delivered submission IDs recorded on that step so
+         * steering messages stay aligned to their original step boundary.
+         */
+        if (recorded != null) {
+          const recordedInput = recorded.start.data
+            .input as RecordedAiSdkModelEffectInput;
+          const expectedMessages = [...messages, ...pendingAppended];
+          if (
+            recordedInput.messageCount !== expectedMessages.length &&
+            Array.isArray(recordedInput.appended)
+          ) {
+            pendingAppended = [...recordedInput.appended];
+          }
+          pendingDeliveryIds = [...recorded.start.data.deliveredSubmissionIds];
+        }
+
+        const stepMessages: ModelMessage[] = [...messages, ...pendingAppended];
+        const stepEffectInput: RecordedAiSdkModelEffectInput = {
+          model: modelId,
+          messageCount: stepMessages.length,
+          appended: pendingAppended,
+        };
+
+        if (recorded != null) {
+          const recordedInput = recorded.start.data
+            .input as RecordedAiSdkModelEffectInput;
+          if (
+            recordedInput.messageCount !== stepEffectInput.messageCount ||
+            recordedInput.model !== stepEffectInput.model
+          ) {
+            throw new Error(
+              `Replay divergence at ${effectKey}: expected model=${recordedInput.model} messages=${recordedInput.messageCount}, got model=${stepEffectInput.model} messages=${stepEffectInput.messageCount}.`,
+            );
+          }
+        }
+
+        const modelOutcome = await this.executeModelStep({
+          effectKey,
+          effectInput: stepEffectInput,
+          deliveredSubmissionIds: pendingDeliveryIds,
+          modelId,
+          instructions: mergedInstructions,
+          declarationTools,
+          messages: stepMessages,
+          hostToolNames,
+          mcpTools,
+          responseFormat: settings.responseFormat,
+          turnAbortSignal,
+        });
+
+        if (modelOutcome.type === 'interrupted') {
+          if (this.turnCancelled) {
+            await this.context.finishTurn({
+              finishReason: CANCELLED_FINISH_REASON,
+              totalUsage,
+            });
+            return true;
+          }
+          return false;
+        }
+
+        if (modelOutcome.type === 'error') {
+          await this.context.finishTurn({
+            finishReason: { unified: 'error', raw: undefined },
+            totalUsage,
+          });
+          return true;
+        }
+
+        const stepOutput = modelOutcome.value;
+        messages.push(...pendingAppended, ...stepOutput.responseMessages);
+        pendingAppended = [];
+        pendingDeliveryIds = [];
+
+        totalUsage = addHarnessUsage({
+          total: totalUsage,
+          delta: stepOutput.usage,
+        });
+        lastFinishReason = stepOutput.finishReason;
+
+        if (stepOutput.toolCalls.length === 0) {
+          await this.context.finishStep({
+            stepNumber: stepOrdinal,
+            finishReason: stepOutput.finishReason,
+            usage: stepOutput.usage,
+          });
+          await this.context.finishTurn({
+            finishReason: lastFinishReason,
+            totalUsage,
+          });
+          return true;
+        }
+
+        const toolResults: ToolResultPart[] = [];
+        let turnSuspended = false;
+        let toolInterrupted = false;
+
+        for (const toolCall of stepOutput.toolCalls) {
+          if (this.halted || this.context.stopAbortSignal.aborted) {
+            return false;
+          }
+
+          const outcome = await this.executeToolCall({
+            toolCall,
+            messages,
+            hostToolNames,
+            mcpTools,
+            mcpRuntime,
+            resolvedSkills,
+            turnAbortSignal,
+          });
+
+          if (outcome.type === 'suspended') {
+            turnSuspended = true;
+            continue;
+          }
+
+          if (outcome.type === 'interrupted') {
+            toolInterrupted = true;
+            if (this.turnCancelled) {
+              break;
+            }
+            if (
+              this.context.stopAbortSignal.aborted ||
+              this.context.yieldAbortSignal.aborted
+            ) {
+              return false;
+            }
+          }
+
+          toolResults.push(toToolResultPart({ toolCall, outcome }));
+        }
+
+        if (this.turnCancelled && toolInterrupted) {
+          await this.context.finishStep({
+            stepNumber: stepOrdinal,
+            finishReason: CANCELLED_FINISH_REASON,
+            usage: stepOutput.usage,
+          });
+          await this.context.finishTurn({
+            finishReason: CANCELLED_FINISH_REASON,
+            totalUsage,
+          });
+          return true;
+        }
+
+        if (turnSuspended) {
+          return false;
+        }
+
+        await this.context.finishStep({
+          stepNumber: stepOrdinal,
+          finishReason: stepOutput.finishReason,
+          usage: stepOutput.usage,
+        });
+
+        const stepSummary: Partial<StepResult<ToolSet>> = {
+          toolCalls: stepOutput.toolCalls as StepResult<ToolSet>['toolCalls'],
+          toolResults: toolResults as StepResult<ToolSet>['toolResults'],
+        };
+        completedSteps.push(stepSummary as StepResult<ToolSet>);
+
+        const stopChecks = await Promise.all(
+          stopConditions.map(condition => condition({ steps: completedSteps })),
+        );
+        if (stopChecks.some(Boolean)) {
+          await this.context.finishTurn({
+            finishReason: lastFinishReason,
+            totalUsage,
+          });
+          return true;
+        }
+
+        const nextAppended: ModelMessage[] = [
+          {
+            role: 'tool',
+            content: toolResults,
+          },
+        ];
+
+        const nextSteers = this.context.log
+          .getUndeliveredSubmissions()
+          .filter(submission => submission.data.type === 'steer');
+        const nextSteerIds: string[] = [];
+        if (nextSteers.length > 0) {
+          const steerMessages: UserModelMessage[] = [];
+          for (const steer of nextSteers) {
+            if (steer.data.type === 'steer') {
+              steerMessages.push(steer.data.message);
+              nextSteerIds.push(steer.id);
+            }
+          }
+          if (steerMessages.length > 0) {
+            nextAppended.push(mergeUserMessages({ messages: steerMessages }));
+          }
+        }
+
+        pendingAppended = nextAppended;
+        pendingDeliveryIds = nextSteerIds;
+        stepOrdinal += 1;
+      }
+    } finally {
+      this.turnAbortController = undefined;
+      await mcpRuntime?.close();
+    }
+  }
+
+  /**
+   * Builds the merged AI SDK `ToolSet` passed to `ToolLoopAgent` for a step,
+   * with all `execute` functions stripped so tool calls route through
+   * `HarnessV2DriveContext`.
+   */
+  private buildDeclarationTools(options: {
+    /**
+     * Turn settings containing host tool specifications.
+     */
+    settings: HarnessV2TurnSettings;
+
+    /**
+     * Resolved MCP tools for the turn.
+     */
+    mcpTools: ReadonlyMap<string, ResolvedAiSdkMcpTool>;
+  }): ToolSet {
+    const { settings, mcpTools } = options;
+    const tools: ToolSet = {};
+
+    for (const [name, definition] of this.builtinToolDefinitions) {
+      const {
+        execute: _execute,
+        needsApproval: _needsApproval,
+        canonicalTool: _canonicalTool,
+        replay: _replay,
+        ...declaration
+      } = definition;
+      tools[name] = declaration as Tool;
+    }
+
+    tools[LOAD_SKILL_TOOL_NAME] = {
+      type: 'function',
+      description: LOAD_SKILL_BUILTIN_TOOL.description,
+      inputSchema: LOAD_SKILL_BUILTIN_TOOL.inputSchema,
+      outputSchema: LOAD_SKILL_BUILTIN_TOOL.outputSchema,
+    };
+
+    for (const [name, mcpTool] of mcpTools) {
+      tools[name] = mcpTool.declaration;
+    }
+
+    for (const hostTool of settings.tools) {
+      tools[hostTool.name] = {
+        type: 'function',
+        description: hostTool.description,
+        inputSchema: jsonSchema(
+          hostTool.inputSchema ?? { type: 'object', properties: {} },
+        ),
+      };
+    }
+
+    return tools;
+  }
+
+  /**
+   * Runs one `ToolLoopAgent` step inside a replay-safe `model:*` effect.
+   */
+  private async executeModelStep(options: {
+    /**
+     * Effect key (`model:<turnIndex>:<stepOrdinal>`).
+     */
+    effectKey: string;
+
+    /**
+     * Serializable effect input recorded in the log.
+     */
+    effectInput: RecordedAiSdkModelEffectInput;
+
+    /**
+     * Submission IDs delivered by this step.
+     */
+    deliveredSubmissionIds: ReadonlyArray<string>;
+
+    /**
+     * AI Gateway model slug for this step.
+     */
+    modelId: string;
+
+    /**
+     * Merged system instructions for this turn.
+     */
+    instructions?: string;
+
+    /**
+     * Tool declarations (without `execute`) exposed to `ToolLoopAgent`.
+     */
+    declarationTools: ToolSet;
+
+    /**
+     * Full message history sent to `ToolLoopAgent`.
+     */
+    messages: ModelMessage[];
+
+    /**
+     * Set of host tool names.
+     */
+    hostToolNames: ReadonlySet<string>;
+
+    /**
+     * Map of discovered MCP tools.
+     */
+    mcpTools: ReadonlyMap<string, ResolvedAiSdkMcpTool>;
+
+    /**
+     * Optional response format for this turn.
+     */
+    responseFormat?: HarnessV2ResponseFormat;
+
+    /**
+     * Abort signal scoped to the current turn.
+     */
+    turnAbortSignal: AbortSignal;
+  }): Promise<HarnessV2EffectOutput<RecordedAiSdkModelEffectOutput>> {
+    const {
+      effectKey,
+      effectInput,
+      deliveredSubmissionIds,
+      modelId,
+      instructions,
+      declarationTools,
+      messages,
+      hostToolNames,
+      mcpTools,
+      responseFormat,
+      turnAbortSignal,
+    } = options;
+
+    const isBuiltinTool = (toolName: string) =>
+      this.builtinToolNames.has(toolName) && !hostToolNames.has(toolName);
+    const isMcpTool = (toolName: string) =>
+      mcpTools.has(toolName) && !hostToolNames.has(toolName);
+
+    const {
+      harnessId: _harnessId,
+      defaultModel: _defaultModel,
+      tools: _tools,
+      instructions: _instructions,
+      providerOptions: baseProviderOptions,
+      stopWhen: _stopWhen,
+      ...forwardedSettings
+    } = this.baseOptions;
+
+    const hasDynamicDescriptions = Object.values(declarationTools).some(
+      tool => typeof tool.description === 'function',
+    );
+    let sandboxSession: SandboxSession | undefined;
+    if (hasDynamicDescriptions) {
+      const { session } = await this.context.sandbox();
+      sandboxSession = session;
+    }
+
+    const serializedInput = await toSerializableJson(effectInput);
+
+    const outcome = await this.context.effect<JSONValue>({
+      key: effectKey,
+      name: 'model',
+      replay: 'safe',
+      input: serializedInput,
+      deliveredSubmissionIds,
+      fn: async effectContext => {
+        const signal = AbortSignal.any([
+          effectContext.abortSignal,
+          turnAbortSignal,
+        ]);
+
+        try {
+          const agentSettings: ToolLoopAgentSettings<
+            never,
+            ToolSet,
+            Context,
+            OutputInterface
+          > = {
+            ...(forwardedSettings as Partial<
+              ToolLoopAgentSettings<never, ToolSet, Context, OutputInterface>
+            >),
+            model: modelId,
+            tools: declarationTools,
+            providerOptions: withStatelessProviderOptions({
+              providerOptions: baseProviderOptions,
+            }),
+            stopWhen: isStepCount(1),
+          };
+          if (instructions !== undefined) {
+            agentSettings.instructions = instructions;
+          }
+          if (responseFormat !== undefined) {
+            agentSettings.output = toAiSdkOutput({ responseFormat });
+          }
+          const agent = new ToolLoopAgent(agentSettings);
+
+          const streamParams: {
+            messages: ModelMessage[];
+            abortSignal: AbortSignal;
+            experimental_sandbox?: SandboxSession;
+          } = {
+            messages,
+            abortSignal: signal,
+          };
+          if (sandboxSession !== undefined) {
+            streamParams.experimental_sandbox = sandboxSession;
+          }
+          const result = await agent.stream(streamParams);
+
+          let streamError: unknown;
+          for await (const part of result.fullStream) {
+            if (part.type === 'error') {
+              streamError = part.error;
+              continue;
+            }
+            const translated = translateAiSdkStreamPart({
+              part,
+              isBuiltinTool,
+              isMcpTool,
+            });
+            if (translated !== undefined) {
+              effectContext.emit(translated);
+            }
+          }
+
+          if (streamError !== undefined) {
+            throw streamError;
+          }
+
+          const [response, finishReason, rawFinishReason, usage, toolCalls] =
+            await Promise.all([
+              result.response,
+              result.finishReason,
+              result.rawFinishReason,
+              result.usage,
+              result.toolCalls,
+            ]);
+
+          const recordedToolCalls: RecordedAiSdkToolCall[] = [];
+          for (const call of toolCalls) {
+            recordedToolCalls.push({
+              toolCallId: call.toolCallId,
+              toolName: call.toolName,
+              input: await toSerializableJson(call.input),
+            });
+          }
+
+          const stepOutput: RecordedAiSdkModelEffectOutput = {
+            responseMessages: response.messages as ModelMessage[],
+            toolCalls: recordedToolCalls,
+            finishReason: toHarnessFinishReason({
+              finishReason,
+              rawFinishReason,
+            }),
+            usage: toHarnessUsage({ usage }),
+          };
+          return await toSerializableJson(stepOutput);
+        } catch (error) {
+          if (this.turnCancelled || isAbortError(error)) {
+            throw new HarnessCancellationError({
+              message: 'Model step cancelled.',
+              cause: error,
+            });
+          }
+          if (signal.aborted) {
+            throw new HarnessCancellationError({
+              message: 'Model step aborted.',
+              cause: error,
+            });
+          }
+          throw error;
+        }
+      },
+    });
+    return outcome as HarnessV2EffectOutput<RecordedAiSdkModelEffectOutput>;
+  }
+
+  /**
+   * Dispatches a single tool call to `executeHostTool`, `executeBuiltinTool`,
+   * or `executeMcpTool` according to `HarnessV2` precedence rules.
+   */
+  private async executeToolCall(options: {
+    /**
+     * Tool call requested by the model.
+     */
+    toolCall: RecordedAiSdkToolCall;
+
+    /**
+     * Conversation history up to this step.
+     */
+    messages: ModelMessage[];
+
+    /**
+     * Set of host tool names.
+     */
+    hostToolNames: ReadonlySet<string>;
+
+    /**
+     * Map of discovered MCP tools.
+     */
+    mcpTools: ReadonlyMap<string, ResolvedAiSdkMcpTool>;
+
+    /**
+     * Active turn-local MCP runtime, if MCP servers are configured.
+     */
+    mcpRuntime?: AiSdkMcpRuntime;
+
+    /**
+     * Resolved skills available for `loadSkill`.
+     */
+    resolvedSkills: ReadonlyArray<ResolvedAiSdkSkill>;
+
+    /**
+     * Abort signal scoped to the current turn.
+     */
+    turnAbortSignal: AbortSignal;
+  }): Promise<HarnessV2ToolExecutionOutput> {
+    const {
+      toolCall,
+      messages,
+      hostToolNames,
+      mcpTools,
+      mcpRuntime,
+      resolvedSkills,
+      turnAbortSignal,
+    } = options;
+
+    if (hostToolNames.has(toolCall.toolName)) {
+      return this.context.executeHostTool({
+        toolCallId: toolCall.toolCallId,
+        toolName: toolCall.toolName,
+        input: toolCall.input,
+      });
+    }
+
+    if (toolCall.toolName === LOAD_SKILL_TOOL_NAME) {
+      return this.context.executeBuiltinTool({
+        toolCallId: toolCall.toolCallId,
+        toolName: toolCall.toolName,
+        input: toolCall.input,
+        execute: async () =>
+          executeLoadSkillTool({
+            input: toolCall.input as LoadSkillToolInput,
+            skills: resolvedSkills,
+          }),
+      });
+    }
+
+    const builtinDefinition = this.builtinToolDefinitions.get(
+      toolCall.toolName,
+    );
+    if (builtinDefinition != null) {
+      return this.context.executeBuiltinTool({
+        toolCallId: toolCall.toolCallId,
+        toolName: toolCall.toolName,
+        input: toolCall.input,
+        execute: async ({ abortSignal }) => {
+          const signal = AbortSignal.any([abortSignal, turnAbortSignal]);
+          if (
+            builtinDefinition.needsApproval !== undefined &&
+            builtinDefinition.needsApproval !== false
+          ) {
+            throw new HarnessCapabilityUnsupportedError({
+              message: `Built-in tool "${toolCall.toolName}" cannot set \`needsApproval\`: \`needsApproval\` is not supported in HarnessV2.`,
+              harnessId: this.baseOptions.harnessId ?? 'ai-sdk',
+            });
+          }
+          if (builtinDefinition.execute == null) {
+            throw new Error(
+              `Built-in tool "${toolCall.toolName}" has no execute function.`,
+            );
+          }
+          const { session: sandbox } = await this.context.sandbox();
+          const output = await builtinDefinition.execute(
+            toolCall.input as never,
+            {
+              toolCallId: toolCall.toolCallId,
+              messages,
+              abortSignal: signal,
+              context: {},
+              experimental_sandbox: sandbox,
+            },
+          );
+
+          if (
+            output != null &&
+            typeof output === 'object' &&
+            Symbol.asyncIterator in output
+          ) {
+            let finalValue: unknown;
+            for await (const chunk of output as AsyncIterable<unknown>) {
+              finalValue = chunk;
+            }
+            return toToolExecutionValue({
+              definition: builtinDefinition,
+              toolCall,
+              output: finalValue,
+            });
+          }
+
+          return toToolExecutionValue({
+            definition: builtinDefinition,
+            toolCall,
+            output,
+          });
+        },
+      });
+    }
+
+    const mcpTool = mcpTools.get(toolCall.toolName);
+    if (mcpTool != null && mcpRuntime != null) {
+      return this.context.executeMcpTool({
+        toolCallId: toolCall.toolCallId,
+        toolName: toolCall.toolName,
+        input: toolCall.input,
+        execute: async ({ abortSignal }) =>
+          mcpRuntime.callTool({
+            serverName: mcpTool.serverName,
+            originalName: mcpTool.originalName,
+            input: toolCall.input,
+            abortSignal: AbortSignal.any([abortSignal, turnAbortSignal]),
+          }),
+      });
+    }
+
+    return {
+      type: 'error',
+      error: {
+        message: `Unknown tool "${toolCall.toolName}".`,
+      },
+    };
+  }
+}
+
+/**
+ * Wraps a `HarnessV2ResponseFormat` as a minimal `OutputInterface` so
+ * `ToolLoopAgent` forwards `responseFormat` directly to the language model
+ * without re-wrapping schemas or parsing intermediate steps.
+ */
+function toAiSdkOutput(options: {
+  responseFormat: HarnessV2ResponseFormat;
+}): OutputInterface {
+  const { responseFormat } = options;
+  return {
+    name:
+      responseFormat.type === 'json' ? (responseFormat.name ?? 'json') : 'text',
+    responseFormat: Promise.resolve(responseFormat),
+    parseCompleteOutput: async ({ text }) => text,
+    parsePartialOutput: async ({ text }) => ({ partial: text }),
+    createElementStreamTransform: () => undefined,
+  };
+}

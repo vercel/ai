@@ -13,6 +13,8 @@
     "agent",
     "utils",
     "bridge",
+    "next",
+    "vercel",
     "!src/**/*.test.ts",
     "!src/**/*.test-d.ts",
     "!src/**/__snapshots__",
@@ -53,18 +55,37 @@
       "types": "./dist/bridge/index.d.ts",
       "import": "./dist/bridge/index.js",
       "default": "./dist/bridge/index.js"
+    },
+    "./next": {
+      "types": "./dist/next/index.d.ts",
+      "import": "./dist/next/index.js",
+      "default": "./dist/next/index.js"
+    },
+    "./vercel": {
+      "types": "./dist/vercel/index.d.ts",
+      "import": "./dist/vercel/index.js",
+      "default": "./dist/vercel/index.js"
     }
   },
   "dependencies": {
     "@ai-sdk/provider": "workspace:*",
     "@ai-sdk/provider-utils": "workspace:*",
-    "ai": "workspace:*"
+    "@babel/parser": "^7.29.0",
+    "@vercel/oidc": "3.2.0",
+    "@workflow/core": "5.1.0",
+    "@workflow/world": "^5.0.4",
+    "ai": "workspace:*",
+    "ulid": "^3.0.2"
   },
   "peerDependencies": {
+    "next": "^15.0.0 || ^16.0.0",
     "ws": "^8.21.0",
     "zod": "^3.25.76 || ^4.1.8"
   },
   "peerDependenciesMeta": {
+    "next": {
+      "optional": true
+    },
     "ws": {
       "optional": true
     }
@@ -77,6 +98,7 @@
     "@typescript/native": "npm:typescript@7.0.2",
     "@vercel/ai-tsconfig": "workspace:*",
     "@vercel/ai-tsdown-config": "workspace:*",
+    "next": "^16.4.6",
     "tsdown": "^0.23.0",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "ws": "^8.21.0",

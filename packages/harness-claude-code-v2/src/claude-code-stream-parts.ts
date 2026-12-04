@@ -1,0 +1,308 @@
+import type { HarnessV2StreamPart } from '@ai-sdk/harness';
+import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+
+/**
+ * Translates Claude Code's messages into stream parts.
+ */
+export type ClaudeCodeStreamPartTranslator = {
+  /**
+   * Returns the stream parts for one message, in emit order. Messages without
+   * a stream part counterpart return none.
+   */
+  translate(message: SDKMessage): HarnessV2StreamPart[];
+
+  /**
+   * Returns the tool call part for a tool call of Claude Code that no
+   * translated message carries, e.g. a call of a subagent.
+   */
+  toolCall(options: {
+    /**
+     * ID of the tool call.
+     */
+    toolCallId: string;
+
+    /**
+     * Tool name of Claude Code.
+     */
+    claudeToolName: string;
+
+    /**
+     * Tool input.
+     */
+    input: unknown;
+  }): Extract<HarnessV2StreamPart, { type: 'tool-call' }>;
+};
+
+/**
+ * Name of the tool that Claude Code gives the model when a query asks for
+ * structured output. The model ends the turn with a call of it, whose input
+ * is the output.
+ */
+export const CLAUDE_CODE_STRUCTURED_OUTPUT_TOOL_NAME = 'StructuredOutput';
+
+/**
+ * Kind of an open content block of the streamed assistant message.
+ */
+type OpenBlock = {
+  /**
+   * Kind of the block. `output` is a call of the structured output tool,
+   * whose input is streamed as text.
+   */
+  type: 'text' | 'reasoning' | 'tool' | 'output';
+
+  /**
+   * Stream part ID of the block: the tool call ID for tool calls.
+   */
+  id: string;
+};
+
+/**
+ * Text block that is held back until its message ends.
+ */
+type HeldBackText = {
+  /**
+   * Stream part ID of the block.
+   */
+  id: string;
+
+  /**
+   * Text of the block so far.
+   */
+  text: string;
+};
+
+/**
+ * Creates a translator for one Claude Code query. Text and reasoning come from
+ * the streamed events (`includePartialMessages`); complete tool calls come
+ * from the assistant messages. Messages of subagents are skipped.
+ */
+export function createClaudeCodeStreamPartTranslator(options: {
+  /**
+   * Returns the tool name the host knows for a tool name of Claude Code.
+   */
+  toToolName: (claudeToolName: string) => string;
+
+  /**
+   * Whether a host tool name refers to one of the harness's built-in tools.
+   */
+  isBuiltinTool: (toolName: string) => boolean;
+
+  /**
+   * Whether the query asks for structured output. The call of the structured
+   * output tool then becomes the text, and other text is held back until its
+   * message ends: a message that hands off to a tool is not the answer, so
+   * its text is dropped, the way the Anthropic provider treats the text
+   * around its JSON response tool.
+   */
+  structuredOutput?: boolean;
+}): ClaudeCodeStreamPartTranslator {
+  const { toToolName, isBuiltinTool, structuredOutput = false } = options;
+  const MAX_OPEN_BLOCKS = 1024;
+  const openBlocks = new Map<number, OpenBlock>();
+  const openToolBlockIndexById = new Map<string, number>();
+  const heldBackText: HeldBackText[] = [];
+  const heldBackTextByIndex = new Map<number, HeldBackText>();
+  let messageId = '';
+  let stopReason: string | null | undefined;
+
+  function toolCall(call: {
+    toolCallId: string;
+    claudeToolName: string;
+    input: unknown;
+  }): Extract<HarnessV2StreamPart, { type: 'tool-call' }> {
+    const toolName = toToolName(call.claudeToolName);
+    const part: Extract<HarnessV2StreamPart, { type: 'tool-call' }> = {
+      type: 'tool-call',
+      toolCallId: call.toolCallId,
+      toolName,
+      input: JSON.stringify(call.input ?? {}),
+    };
+    if (isBuiltinTool(toolName)) part.harnessExecuted = true;
+    return part;
+  }
+
+  function translateStreamEvent(
+    event: Extract<SDKMessage, { type: 'stream_event' }>['event'],
+  ): HarnessV2StreamPart[] {
+    switch (event.type) {
+      case 'message_start': {
+        messageId = event.message.id;
+        openBlocks.clear();
+        openToolBlockIndexById.clear();
+        heldBackText.length = 0;
+        heldBackTextByIndex.clear();
+        stopReason = undefined;
+        return [];
+      }
+      case 'content_block_start': {
+        if (
+          openBlocks.size >= MAX_OPEN_BLOCKS &&
+          !openBlocks.has(event.index)
+        ) {
+          return [];
+        }
+        const block = event.content_block;
+        const id = `${messageId}:${event.index}`;
+        if (
+          structuredOutput &&
+          block.type !== 'text' &&
+          block.type !== 'thinking' &&
+          block.type !== 'redacted_thinking'
+        ) {
+          heldBackText.length = 0;
+          heldBackTextByIndex.clear();
+        }
+        if (block.type === 'text') {
+          openBlocks.set(event.index, { type: 'text', id });
+          if (structuredOutput) {
+            const held = { id, text: '' };
+            heldBackText.push(held);
+            heldBackTextByIndex.set(event.index, held);
+            return [];
+          }
+          return [{ type: 'text-start', id }];
+        }
+        if (block.type === 'thinking') {
+          openBlocks.set(event.index, { type: 'reasoning', id });
+          return [{ type: 'reasoning-start', id }];
+        }
+        if (
+          block.type === 'tool_use' &&
+          block.name === CLAUDE_CODE_STRUCTURED_OUTPUT_TOOL_NAME
+        ) {
+          openBlocks.set(event.index, { type: 'output', id });
+          return [{ type: 'text-start', id }];
+        }
+        if (block.type === 'tool_use') {
+          const toolName = toToolName(block.name);
+          openBlocks.set(event.index, { type: 'tool', id: block.id });
+          openToolBlockIndexById.set(block.id, event.index);
+          const part: Extract<
+            HarnessV2StreamPart,
+            { type: 'tool-input-start' }
+          > = { type: 'tool-input-start', id: block.id, toolName };
+          if (isBuiltinTool(toolName)) part.harnessExecuted = true;
+          return [part];
+        }
+        return [];
+      }
+      case 'content_block_delta': {
+        const block = openBlocks.get(event.index);
+        if (block == null) return [];
+        const delta = event.delta;
+        if (delta.type === 'text_delta' && block.type === 'text') {
+          const held = heldBackTextByIndex.get(event.index);
+          if (held != null) {
+            held.text += delta.text;
+            return [];
+          }
+          return [{ type: 'text-delta', id: block.id, delta: delta.text }];
+        }
+        if (delta.type === 'input_json_delta' && block.type === 'output') {
+          return [
+            { type: 'text-delta', id: block.id, delta: delta.partial_json },
+          ];
+        }
+        if (delta.type === 'thinking_delta' && block.type === 'reasoning') {
+          return [
+            { type: 'reasoning-delta', id: block.id, delta: delta.thinking },
+          ];
+        }
+        if (delta.type === 'input_json_delta' && block.type === 'tool') {
+          return [
+            {
+              type: 'tool-input-delta',
+              id: block.id,
+              delta: delta.partial_json,
+            },
+          ];
+        }
+        return [];
+      }
+      case 'content_block_stop': {
+        const block = openBlocks.get(event.index);
+        if (block == null) return [];
+        openBlocks.delete(event.index);
+        if (block.type === 'tool') {
+          openToolBlockIndexById.delete(block.id);
+        }
+        switch (block.type) {
+          case 'text':
+            return heldBackTextByIndex.has(event.index)
+              ? []
+              : [{ type: 'text-end', id: block.id }];
+          case 'reasoning':
+            return [{ type: 'reasoning-end', id: block.id }];
+          case 'tool':
+            return [{ type: 'tool-input-end', id: block.id }];
+          case 'output':
+            return [{ type: 'text-end', id: block.id }];
+        }
+      }
+      case 'message_delta': {
+        stopReason = event.delta.stop_reason;
+        return [];
+      }
+      case 'message_stop': {
+        const answer =
+          stopReason === 'tool_use' || stopReason === 'pause_turn'
+            ? []
+            : heldBackText.filter(held => held.text.length > 0);
+        heldBackText.length = 0;
+        heldBackTextByIndex.clear();
+        return answer.flatMap(({ id, text }): HarnessV2StreamPart[] => [
+          { type: 'text-start', id },
+          { type: 'text-delta', id, delta: text },
+          { type: 'text-end', id },
+        ]);
+      }
+      default:
+        return [];
+    }
+  }
+
+  /**
+   * Ends the input stream of a tool call that Claude Code reports complete.
+   * Claude Code runs the call before it streams the block's end, so the end
+   * is emitted here and the later block end is ignored.
+   */
+  function closeToolInput(toolCallId: string): HarnessV2StreamPart[] {
+    const index = openToolBlockIndexById.get(toolCallId);
+    if (index === undefined) return [];
+    openToolBlockIndexById.delete(toolCallId);
+    openBlocks.delete(index);
+    return [{ type: 'tool-input-end', id: toolCallId }];
+  }
+
+  return {
+    translate(message) {
+      if (message.type === 'stream_event') {
+        return message.parent_tool_use_id == null
+          ? translateStreamEvent(message.event)
+          : [];
+      }
+      if (message.type === 'assistant' && message.parent_tool_use_id == null) {
+        return message.message.content.flatMap(
+          (block): HarnessV2StreamPart[] => {
+            if (
+              block.type !== 'tool_use' ||
+              block.name === CLAUDE_CODE_STRUCTURED_OUTPUT_TOOL_NAME
+            ) {
+              return [];
+            }
+            return [
+              ...closeToolInput(block.id),
+              toolCall({
+                toolCallId: block.id,
+                claudeToolName: block.name,
+                input: block.input,
+              }),
+            ];
+          },
+        );
+      }
+      return [];
+    },
+    toolCall,
+  };
+}
