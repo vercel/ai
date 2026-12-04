@@ -17,7 +17,7 @@ export function togetheraiModelCapabilities(
   )
     ? definitions[modelId as keyof typeof definitions].endpoints
     : [];
-  const model = getModelCapabilities({
+  const metadata = getModelCapabilities({
     provider: 'togetherai',
     modelId,
     catalog: togetheraiModelCatalog,
@@ -28,6 +28,13 @@ export function togetheraiModelCapabilities(
       ) as ('chat' | 'completion')[],
     },
   });
+  const model =
+    metadata == null
+      ? undefined
+      : {
+          ...metadata,
+          availability: togetheraiModelCatalog[modelId].availability,
+        };
 
   const completion = model?.endpoints.completion;
   if (model == null || completion == null) return model;

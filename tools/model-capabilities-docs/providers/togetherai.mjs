@@ -5,6 +5,15 @@ export const togetheraiDocs = {
   docsPath: 'content/providers/01-ai-sdk-providers/24-togetherai.mdx',
   tables: [
     {
+      id: 'togetherai-availability',
+      catalogExport: 'togetheraiAvailabilityCatalog',
+      capability: 'availability',
+      columns: [
+        ['Status', 'status', String],
+        ['Audit Result', 'reason', String],
+      ],
+    },
+    {
       id: 'togetherai-language',
       capability: 'language',
       columns: [

@@ -4,6 +4,7 @@ import type {
   OpenAICompatibleEmbeddingModelOptions,
 } from '@ai-sdk/openai-compatible';
 import type {
+  ModelCapabilities,
   ModelCapability,
   ModelEntry,
   ProviderOptionDefinition,
@@ -101,9 +102,9 @@ function toolCapabilities(functionTools: FunctionTools) {
 // Language models
 
 /**
- * One row of the language model matrix. Every capability that differs between
- * models is one flat cell, and every listed model fills in every cell. Nothing
- * is derived from the model ID.
+ * One row of the language model matrix. Core capability cells are required;
+ * optional audit fields remain undeclared when access prevented verification.
+ * Nothing is derived from the model ID.
  *
  * Facts that depend on each other share one cell, so a row cannot contradict
  * itself: a cell is a single value, one of a fixed set of values, or the list
@@ -134,11 +135,23 @@ export type TogetherAILanguageModelRow = {
    * model with a schema-only enum value before setting this to `true`.
    */
   jsonSchema: boolean;
+  /** Audit overrides; omitted fields retain undeclared historical metadata. */
+  audio?: ModelCapability;
+  reasoning?: ModelCapability;
+  sampling?: NonNullable<ModelCapabilities['language']>['sampling'];
+  providerOptions?: Partial<
+    Record<keyof typeof togetherAIProviderOptions.language, ModelCapability>
+  >;
 };
+
+const acceptedSetting = {
+  condition:
+    'The API accepts this setting; its effect was not independently verified by the audit.',
+} as const;
 
 /**
  * Language model matrix: model IDs by capability. To add a model, add a row
- * and fill in every column.
+ * with its core capabilities and any verified audit fields.
  */
 const languageModelDefinitions = {
   'moonshotai/Kimi-K2.5': {
@@ -188,6 +201,25 @@ const languageModelDefinitions = {
     objectGeneration: true,
     functionTools: ['streaming'],
     jsonSchema: true,
+    audio: false,
+    reasoning: true,
+    sampling: {
+      temperature: acceptedSetting,
+      topP: acceptedSetting,
+      logprobs: {
+        condition:
+          'Set boolean logprobs through providerOptions.togetherai.logprobs; integer values are rejected.',
+      },
+    },
+    providerOptions: {
+      user: acceptedSetting,
+      reasoningEffort: acceptedSetting,
+      textVerbosity: acceptedSetting,
+      strictJsonSchema: true,
+      echo: false,
+      logitBias: false,
+      suffix: false,
+    },
   },
   'openai/gpt-oss-20b': {
     endpoints: ['chat'],
@@ -572,11 +604,11 @@ function createLanguageModelEntry(row: TogetherAILanguageModelRow) {
   const entry = {
     capabilities: {
       language: {
-        inputs: { image: row.image, audio: 'unknown' },
+        inputs: { image: row.image, audio: row.audio ?? 'unknown' },
         objectGeneration: row.objectGeneration,
         tools: toolCapabilities(row.functionTools),
-        reasoning: { support: 'unknown' },
-        sampling: {
+        reasoning: { support: row.reasoning ?? 'unknown' },
+        sampling: row.sampling ?? {
           temperature: 'unknown',
           topP: 'unknown',
           logprobs: 'unknown',
@@ -586,10 +618,11 @@ function createLanguageModelEntry(row: TogetherAILanguageModelRow) {
     },
     providerOptions: {
       language: Object.fromEntries(
-        Object.keys(togetherAIProviderOptions.language).map(key => [
-          key,
-          'unknown' as const,
-        ]),
+        (
+          Object.keys(
+            togetherAIProviderOptions.language,
+          ) as (keyof typeof togetherAIProviderOptions.language)[]
+        ).map(key => [key, row.providerOptions?.[key] ?? 'unknown']),
       ),
     },
   } as const;
@@ -926,22 +959,180 @@ export function getTogetherAIRerankingModelEntry(_modelId: string) {
     },
   } satisfies ModelEntry;
 }
-export const togetheraiModelCatalog = Object.fromEntries([
-  ...languageModelRows
-    .filter(([, row]) => row.inCatalog)
-    .map(
-      ([modelId]) => [modelId, listedLanguageModelEntries[modelId]] as const,
+/** Availability observed by provider-audit-run-togetherai-20261203235310002397. */
+const auditedAvailability = {
+  active: {
+    status: 'active',
+    reason: 'The model accepted requests in the December 3, 2026 audit.',
+  },
+  deprecated: {
+    status: 'deprecated',
+    reason:
+      'The audit returned HTTP 404 model_not_available. Historical capabilities are retained for compatibility.',
+  },
+  dedicatedRequired: {
+    status: 'dedicated',
+    reason: 'Not available serverless; create and start a dedicated endpoint.',
+  },
+  dedicatedStopped: {
+    status: 'dedicated',
+    reason: 'The dedicated endpoint was not running during the audit.',
+  },
+  privacyBlocked: {
+    status: 'access-restricted',
+    reason:
+      'The audit was blocked by the organization third-party data sharing setting.',
+  },
+  serviceUnavailable: {
+    status: 'unavailable',
+    reason:
+      'The audit returned HTTP 503 Service unavailable; retirement was not established.',
+  },
+  endpointUnconfigured: {
+    status: 'unavailable',
+    reason:
+      'The endpoint had no deployments configured for routing during the audit.',
+  },
+} as const;
+
+type TogetherAIModelAvailability =
+  (typeof auditedAvailability)[keyof typeof auditedAvailability];
+
+export const togetheraiModelAvailability: Readonly<
+  Record<string, TogetherAIModelAvailability>
+> = {
+  'moonshotai/Kimi-K2.5': auditedAvailability.dedicatedRequired,
+  'Qwen/Qwen3.5-397B-A17B': auditedAvailability.dedicatedRequired,
+  'MiniMaxAI/MiniMax-M2.5': auditedAvailability.dedicatedRequired,
+  'zai-org/GLM-5': auditedAvailability.dedicatedRequired,
+  'deepseek-ai/DeepSeek-V3.1': auditedAvailability.dedicatedRequired,
+  'openai/gpt-oss-120b': auditedAvailability.active,
+  'openai/gpt-oss-20b': auditedAvailability.dedicatedRequired,
+  'meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8':
+    auditedAvailability.dedicatedRequired,
+  'meta-llama/Llama-3.3-70B-Instruct-Turbo':
+    auditedAvailability.dedicatedRequired,
+  'meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo':
+    auditedAvailability.dedicatedRequired,
+  'meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo':
+    auditedAvailability.dedicatedRequired,
+  'meta-llama/Meta-Llama-3.1-405B-Instruct-Turbo':
+    auditedAvailability.dedicatedRequired,
+  'meta-llama/Meta-Llama-3-8B-Instruct-Turbo': auditedAvailability.deprecated,
+  'meta-llama/Meta-Llama-3-70B-Instruct-Turbo':
+    auditedAvailability.dedicatedRequired,
+  'meta-llama/Llama-3.2-3B-Instruct-Turbo':
+    auditedAvailability.dedicatedRequired,
+  'meta-llama/Meta-Llama-3-8B-Instruct-Lite':
+    auditedAvailability.dedicatedRequired,
+  'meta-llama/Meta-Llama-3-70B-Instruct-Lite':
+    auditedAvailability.dedicatedRequired,
+  'meta-llama/Llama-3-8b-chat-hf': auditedAvailability.dedicatedRequired,
+  'meta-llama/Llama-3-70b-chat-hf': auditedAvailability.dedicatedRequired,
+  'nvidia/Llama-3.1-Nemotron-70B-Instruct-HF':
+    auditedAvailability.dedicatedRequired,
+  'Qwen/Qwen2.5-Coder-32B-Instruct': auditedAvailability.dedicatedRequired,
+  'Qwen/QwQ-32B-Preview': auditedAvailability.dedicatedRequired,
+  'microsoft/WizardLM-2-8x22B': auditedAvailability.dedicatedRequired,
+  'google/gemma-2-27b-it': auditedAvailability.dedicatedRequired,
+  'google/gemma-2-9b-it': auditedAvailability.dedicatedStopped,
+  'databricks/dbrx-instruct': auditedAvailability.deprecated,
+  'deepseek-ai/deepseek-llm-67b-chat': auditedAvailability.dedicatedRequired,
+  'deepseek-ai/DeepSeek-V3': auditedAvailability.serviceUnavailable,
+  'deepseek-ai/DeepSeek-V4-Flash-0731':
+    auditedAvailability.endpointUnconfigured,
+  'google/gemma-2b-it': auditedAvailability.dedicatedRequired,
+  'Gryphe/MythoMax-L2-13b': auditedAvailability.dedicatedRequired,
+  'meta-llama/Llama-2-13b-chat-hf': auditedAvailability.dedicatedRequired,
+  'mistralai/Mistral-7B-Instruct-v0.1': auditedAvailability.dedicatedRequired,
+  'mistralai/Mistral-7B-Instruct-v0.2': auditedAvailability.dedicatedRequired,
+  'mistralai/Mistral-7B-Instruct-v0.3': auditedAvailability.dedicatedRequired,
+  'mistralai/Mixtral-8x7B-Instruct-v0.1': auditedAvailability.dedicatedRequired,
+  'mistralai/Mixtral-8x22B-Instruct-v0.1': auditedAvailability.dedicatedStopped,
+  'NousResearch/Nous-Hermes-2-Mixtral-8x7B-DPO':
+    auditedAvailability.dedicatedRequired,
+  'Qwen/Qwen2.5-7B-Instruct-Turbo': auditedAvailability.dedicatedRequired,
+  'Qwen/Qwen2.5-72B-Instruct-Turbo': auditedAvailability.dedicatedRequired,
+  'Qwen/Qwen2-72B-Instruct': auditedAvailability.dedicatedRequired,
+  'upstage/SOLAR-10.7B-Instruct-v1.0': auditedAvailability.dedicatedRequired,
+  'meta-llama/Llama-2-70b-hf': auditedAvailability.dedicatedRequired,
+  'mistralai/Mistral-7B-v0.1': auditedAvailability.dedicatedRequired,
+  'mistralai/Mixtral-8x7B-v0.1': auditedAvailability.dedicatedRequired,
+  'Meta-Llama/Llama-Guard-7b': auditedAvailability.dedicatedRequired,
+  'codellama/CodeLlama-34b-Instruct-hf': auditedAvailability.dedicatedRequired,
+  'stabilityai/stable-diffusion-xl-base-1.0':
+    auditedAvailability.privacyBlocked,
+  'black-forest-labs/FLUX.1-dev': auditedAvailability.dedicatedRequired,
+  'black-forest-labs/FLUX.1-dev-lora': auditedAvailability.dedicatedRequired,
+  'black-forest-labs/FLUX.1-schnell': auditedAvailability.dedicatedRequired,
+  'black-forest-labs/FLUX.1-canny': auditedAvailability.dedicatedRequired,
+  'black-forest-labs/FLUX.1-depth': auditedAvailability.dedicatedRequired,
+  'black-forest-labs/FLUX.1-redux': auditedAvailability.dedicatedRequired,
+  'black-forest-labs/FLUX.1.1-pro': auditedAvailability.privacyBlocked,
+  'black-forest-labs/FLUX.1-pro': auditedAvailability.deprecated,
+  'black-forest-labs/FLUX.1-schnell-Free':
+    auditedAvailability.dedicatedRequired,
+  'black-forest-labs/FLUX.1-kontext-pro': auditedAvailability.privacyBlocked,
+  'black-forest-labs/FLUX.1-kontext-max': auditedAvailability.privacyBlocked,
+  'black-forest-labs/FLUX.1-kontext-dev': auditedAvailability.dedicatedRequired,
+  'togethercomputer/m2-bert-80M-2k-retrieval':
+    auditedAvailability.dedicatedRequired,
+  'togethercomputer/m2-bert-80M-32k-retrieval':
+    auditedAvailability.dedicatedRequired,
+  'togethercomputer/m2-bert-80M-8k-retrieval':
+    auditedAvailability.dedicatedRequired,
+  'WhereIsAI/UAE-Large-V1': auditedAvailability.dedicatedRequired,
+  'BAAI/bge-large-en-v1.5': auditedAvailability.dedicatedRequired,
+  'Alibaba-NLP/gte-modernbert-base': auditedAvailability.dedicatedRequired,
+  'intfloat/multilingual-e5-large-instruct':
+    auditedAvailability.dedicatedRequired,
+  'BAAI/bge-base-en-v1.5': auditedAvailability.dedicatedRequired,
+  'sentence-transformers/msmarco-bert-base-dot-v5':
+    auditedAvailability.dedicatedRequired,
+  'bert-base-uncased': auditedAvailability.dedicatedRequired,
+  'Salesforce/Llama-Rank-v1': auditedAvailability.dedicatedRequired,
+  'mixedbread-ai/Mxbai-Rerank-Large-V2': auditedAvailability.dedicatedRequired,
+  'black-forest-labs/FLUX.2-pro': auditedAvailability.privacyBlocked,
+  'black-forest-labs/FLUX.2-flex': auditedAvailability.privacyBlocked,
+  'black-forest-labs/FLUX.2-dev': auditedAvailability.privacyBlocked,
+  'google/gemini-3-pro-image': auditedAvailability.privacyBlocked,
+};
+
+/** Availability table generated alongside the capability documentation. */
+export const togetheraiAvailabilityCatalog = Object.fromEntries(
+  Object.entries(togetheraiModelAvailability).map(([id, availability]) => [
+    id,
+    { capabilities: { availability } },
+  ]),
+);
+
+export const togetheraiModelCatalog = Object.fromEntries(
+  [
+    ...languageModelRows
+      .filter(([, row]) => row.inCatalog)
+      .map(
+        ([modelId]) => [modelId, listedLanguageModelEntries[modelId]] as const,
+      ),
+    ...Object.keys(imageModelDefinitions).map(
+      id => [id, getTogetherAIImageModelEntry(id)] as const,
     ),
-  ...Object.keys(imageModelDefinitions).map(
-    id => [id, getTogetherAIImageModelEntry(id)] as const,
+    ...Object.keys(embeddingModelDefinitions).map(
+      id => [id, getTogetherAIEmbeddingModelEntry(id)] as const,
+    ),
+    ...rerankingModelIds.map(
+      id => [id, getTogetherAIRerankingModelEntry(id)] as const,
+    ),
+  ].map(
+    ([modelId, entry]) =>
+      [
+        modelId,
+        {
+          ...entry,
+          availability: togetheraiModelAvailability[modelId],
+        },
+      ] as const,
   ),
-  ...Object.keys(embeddingModelDefinitions).map(
-    id => [id, getTogetherAIEmbeddingModelEntry(id)] as const,
-  ),
-  ...rerankingModelIds.map(
-    id => [id, getTogetherAIRerankingModelEntry(id)] as const,
-  ),
-]);
+);
 
 type TogetherAIEndpointModelId<Endpoint extends 'chat' | 'completion'> = {
   [ModelId in keyof typeof languageModelDefinitions]: Endpoint extends (typeof languageModelDefinitions)[ModelId]['endpoints'][number]

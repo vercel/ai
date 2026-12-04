@@ -154,6 +154,108 @@ The Together.ai provider also supports [completion models](https://docs.together
 Use `togetheraiModelCapabilities(modelId)` from `@ai-sdk/togetherai` to look up a model's
 declared capabilities and provider options, grouped by endpoint.
 
+The December 3, 2026 audit reached `openai/gpt-oss-120b`. It verified structured
+output, function tools (including streaming), and reasoning. Audio input was
+rejected, and the image probe returned a response saying the model could not
+view images. Sampling, user, reasoning-effort, and verbosity settings were
+accepted, but their effects were not independently verified. Logprobs require
+a boolean `providerOptions.togetherai.logprobs`; integer values were rejected.
+
+The lookup also returns `availability.status` and `availability.reason` for every
+audited catalog ID. Three missing IDs are marked `deprecated`; 62 require a
+running dedicated endpoint, eight were blocked by the account's third-party data
+sharing setting, and two had service or deployment configuration failures.
+Historical capability entries are retained for compatibility. Unreachable models'
+unknown capabilities remain unverified; an access or service failure does not
+establish that a feature is unsupported.
+
+### Audited Model Availability
+
+{/* model-capabilities:togetherai-availability:start */}
+
+| Model                                               | Status            | Audit Result                                                                                             |
+| --------------------------------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------- |
+| `moonshotai/Kimi-K2.5`                              | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `Qwen/Qwen3.5-397B-A17B`                            | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `MiniMaxAI/MiniMax-M2.5`                            | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `zai-org/GLM-5`                                     | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `deepseek-ai/DeepSeek-V3.1`                         | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `openai/gpt-oss-120b`                               | active            | The model accepted requests in the December 3, 2026 audit.                                               |
+| `openai/gpt-oss-20b`                                | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8` | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `meta-llama/Llama-3.3-70B-Instruct-Turbo`           | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo`       | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo`      | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `meta-llama/Meta-Llama-3.1-405B-Instruct-Turbo`     | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `meta-llama/Meta-Llama-3-8B-Instruct-Turbo`         | deprecated        | The audit returned HTTP 404 model_not_available. Historical capabilities are retained for compatibility. |
+| `meta-llama/Meta-Llama-3-70B-Instruct-Turbo`        | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `meta-llama/Llama-3.2-3B-Instruct-Turbo`            | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `meta-llama/Meta-Llama-3-8B-Instruct-Lite`          | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `meta-llama/Meta-Llama-3-70B-Instruct-Lite`         | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `meta-llama/Llama-3-8b-chat-hf`                     | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `meta-llama/Llama-3-70b-chat-hf`                    | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `nvidia/Llama-3.1-Nemotron-70B-Instruct-HF`         | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `Qwen/Qwen2.5-Coder-32B-Instruct`                   | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `Qwen/QwQ-32B-Preview`                              | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `microsoft/WizardLM-2-8x22B`                        | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `google/gemma-2-27b-it`                             | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `google/gemma-2-9b-it`                              | dedicated         | The dedicated endpoint was not running during the audit.                                                 |
+| `databricks/dbrx-instruct`                          | deprecated        | The audit returned HTTP 404 model_not_available. Historical capabilities are retained for compatibility. |
+| `deepseek-ai/deepseek-llm-67b-chat`                 | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `deepseek-ai/DeepSeek-V3`                           | unavailable       | The audit returned HTTP 503 Service unavailable; retirement was not established.                         |
+| `deepseek-ai/DeepSeek-V4-Flash-0731`                | unavailable       | The endpoint had no deployments configured for routing during the audit.                                 |
+| `google/gemma-2b-it`                                | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `Gryphe/MythoMax-L2-13b`                            | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `meta-llama/Llama-2-13b-chat-hf`                    | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `mistralai/Mistral-7B-Instruct-v0.1`                | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `mistralai/Mistral-7B-Instruct-v0.2`                | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `mistralai/Mistral-7B-Instruct-v0.3`                | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `mistralai/Mixtral-8x7B-Instruct-v0.1`              | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `mistralai/Mixtral-8x22B-Instruct-v0.1`             | dedicated         | The dedicated endpoint was not running during the audit.                                                 |
+| `NousResearch/Nous-Hermes-2-Mixtral-8x7B-DPO`       | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `Qwen/Qwen2.5-7B-Instruct-Turbo`                    | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `Qwen/Qwen2.5-72B-Instruct-Turbo`                   | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `Qwen/Qwen2-72B-Instruct`                           | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `upstage/SOLAR-10.7B-Instruct-v1.0`                 | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `meta-llama/Llama-2-70b-hf`                         | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `mistralai/Mistral-7B-v0.1`                         | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `mistralai/Mixtral-8x7B-v0.1`                       | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `Meta-Llama/Llama-Guard-7b`                         | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `codellama/CodeLlama-34b-Instruct-hf`               | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `stabilityai/stable-diffusion-xl-base-1.0`          | access-restricted | The audit was blocked by the organization third-party data sharing setting.                              |
+| `black-forest-labs/FLUX.1-dev`                      | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `black-forest-labs/FLUX.1-dev-lora`                 | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `black-forest-labs/FLUX.1-schnell`                  | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `black-forest-labs/FLUX.1-canny`                    | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `black-forest-labs/FLUX.1-depth`                    | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `black-forest-labs/FLUX.1-redux`                    | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `black-forest-labs/FLUX.1.1-pro`                    | access-restricted | The audit was blocked by the organization third-party data sharing setting.                              |
+| `black-forest-labs/FLUX.1-pro`                      | deprecated        | The audit returned HTTP 404 model_not_available. Historical capabilities are retained for compatibility. |
+| `black-forest-labs/FLUX.1-schnell-Free`             | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `black-forest-labs/FLUX.1-kontext-pro`              | access-restricted | The audit was blocked by the organization third-party data sharing setting.                              |
+| `black-forest-labs/FLUX.1-kontext-max`              | access-restricted | The audit was blocked by the organization third-party data sharing setting.                              |
+| `black-forest-labs/FLUX.1-kontext-dev`              | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `togethercomputer/m2-bert-80M-2k-retrieval`         | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `togethercomputer/m2-bert-80M-32k-retrieval`        | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `togethercomputer/m2-bert-80M-8k-retrieval`         | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `WhereIsAI/UAE-Large-V1`                            | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `BAAI/bge-large-en-v1.5`                            | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `Alibaba-NLP/gte-modernbert-base`                   | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `intfloat/multilingual-e5-large-instruct`           | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `BAAI/bge-base-en-v1.5`                             | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `sentence-transformers/msmarco-bert-base-dot-v5`    | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `bert-base-uncased`                                 | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `Salesforce/Llama-Rank-v1`                          | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `mixedbread-ai/Mxbai-Rerank-Large-V2`               | dedicated         | Not available serverless; create and start a dedicated endpoint.                                         |
+| `black-forest-labs/FLUX.2-pro`                      | access-restricted | The audit was blocked by the organization third-party data sharing setting.                              |
+| `black-forest-labs/FLUX.2-flex`                     | access-restricted | The audit was blocked by the organization third-party data sharing setting.                              |
+| `black-forest-labs/FLUX.2-dev`                      | access-restricted | The audit was blocked by the organization third-party data sharing setting.                              |
+| `google/gemini-3-pro-image`                         | access-restricted | The audit was blocked by the organization third-party data sharing setting.                              |
+
+{/* model-capabilities:togetherai-availability:end */}
+
+### Language Capabilities
+
 {/* model-capabilities:togetherai-language:start */}
 
 | Model                                               | Image Input | Object Generation | Tool Usage | Tool Streaming |
@@ -170,10 +272,11 @@ declared capabilities and provider options, grouped by endpoint.
 {/* model-capabilities:togetherai-language:end */}
 
 <Note>
-  The table above lists popular models. Please see the [Together.ai
-  docs](https://docs.together.ai/docs/serverless-models) for a full list of
-  available models. You can also pass any available provider model ID as a
-  string if needed.
+  The table above retains historical capabilities for popular model IDs. Check
+  their audited availability above before using them. Please see the
+  [Together.ai docs](https://docs.together.ai/docs/serverless-models) for a full
+  list of available models. You can also pass any available provider model ID as
+  a string if needed.
 </Note>
 
 ## Image Models
