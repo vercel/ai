@@ -27,12 +27,64 @@ describe('devtools db', () => {
 
   afterEach(() => {
     process.chdir(originalCwd);
+    vi.restoreAllMocks();
     vi.resetModules();
 
     for (const tempDir of tempDirs) {
       fs.rmSync(tempDir, { recursive: true, force: true });
     }
     tempDirs = [];
+  });
+
+  it.fails('completes a step without synchronously rewriting unrelated trace history', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(null, { status: 204 }),
+    );
+    const previousInput = 'historical prompt '.repeat(1024);
+    const step = {
+      step_number: 0,
+      type: 'generate' as const,
+      model_id: 'test-model',
+      provider: null,
+      started_at: '2026-06-11T00:00:00.000Z',
+      provider_options: null,
+    };
+
+    await db.createRun('previous-run');
+    await db.createStep({
+      ...step,
+      id: 'previous-step',
+      run_id: 'previous-run',
+      input: previousInput,
+    });
+    await db.createRun('current-run');
+    await db.createStep({
+      ...step,
+      id: 'current-step',
+      run_id: 'current-run',
+      input: 'current prompt',
+    });
+
+    const writeFile = vi.spyOn(fs, 'writeFileSync');
+    await db.updateStepResult('current-step', {
+      duration_ms: 1,
+      output: 'current result',
+      usage: null,
+      error: null,
+    });
+
+    await db.reloadDb();
+    await expect(db.getStepsForRun('previous-run')).resolves.toMatchObject([
+      { input: previousInput },
+    ]);
+    await expect(db.getStepsForRun('current-run')).resolves.toMatchObject([
+      { output: 'current result' },
+    ]);
+
+    const rewrotePreviousInput = writeFile.mock.calls.some(
+      ([, data]) => typeof data === 'string' && data.includes(previousInput),
+    );
+    expect(rewrotePreviousInput).toBe(false);
   });
 
   describe.skipIf(process.platform === 'win32')('storage permissions', () => {
