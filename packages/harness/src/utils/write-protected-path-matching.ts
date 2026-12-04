@@ -32,11 +32,12 @@ export type WriteProtectionPathIdentities = ReadonlyMap<string, string | null>;
 /*
  * realpath need not preserve the on-disk spelling on case-insensitive filesystems.
  * Compare existing prefixes by device/inode, not by JavaScript case conversion.
- * When an identity is missing or unavailable, conservatively protect ASCII
- * case variants and require approval for ambiguous Unicode names.
+ * When an identity is missing or unavailable, conservatively protect every
+ * case and Unicode variant of an ASCII name and require approval for any two
+ * different non-ASCII names.
  * This deliberately also protects case-variant creations on case-sensitive disks.
- * Without identities (while deciding which symlink targets to scan), use that
- * same conservative comparison rather than skipping a possibly protected tree.
+ * Without identities (while deciding which symlink targets to scan), only
+ * distinct ASCII names differ, so no possibly protected tree is skipped.
  */
 export function isInsideWriteProtectionPath({
   parent,
@@ -77,13 +78,15 @@ export function isInsideWriteProtectionPath({
       }
     }
 
-    // Unicode folding/normalization rules vary by filesystem. Do not guess them
-    // for names that do not exist yet. Only distinct ASCII names prove a mismatch.
-    if (
-      isAsciiSegment(parentSegment) &&
-      isAsciiSegment(candidateSegment) &&
-      parentSegment.toLowerCase() !== candidateSegment.toLowerCase()
-    ) {
+    // Unicode folding/normalization rules vary by filesystem, but every case,
+    // normalization or ignorable-character spelling of an ASCII name folds to
+    // it. Two non-ASCII names can still be one entry where foldName separates
+    // them.
+    const comparable =
+      pathIdentities == null
+        ? isAsciiSegment(parentSegment) && isAsciiSegment(candidateSegment)
+        : isAsciiSegment(parentSegment) || isAsciiSegment(candidateSegment);
+    if (comparable && foldName(parentSegment) !== foldName(candidateSegment)) {
       return false;
     }
   }
@@ -95,6 +98,23 @@ function isAsciiSegment(segment: string): boolean {
     if (character.charCodeAt(0) > 0x7f) return false;
   }
   return true;
+}
+
+/*
+ * Folds away what filesystems ignore in names: canonical and compatibility
+ * equivalence, default-ignorable code points (which HFS+ skips), and case,
+ * through a lowercase/uppercase round trip that merges what full case folding
+ * and upper-casing merge (ß, ẞ and SS fold alike). An ASCII name folds to its
+ * lowercase form.
+ */
+function foldName(segment: string): string {
+  return segment
+    .normalize('NFKD')
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
+    .toLowerCase()
+    .toUpperCase()
+    .toLowerCase()
+    .normalize('NFKC');
 }
 
 /*
