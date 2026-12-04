@@ -9,6 +9,7 @@ export type GatewayTranscriptionModelId =
   | 'google/gemini-3.5-transcribe-live'
   | 'microsoft/mai-transcribe-2'
   | 'microsoft/mai-transcribe-2-streaming'
+  | 'microsoft/mai-transcribe-2.5'
   | 'mistral/voxtral-mini-transcribe-3'
   | 'mistral/voxtral-small-transcribe-3'
   | 'openai/gpt-4o-mini-transcribe'
