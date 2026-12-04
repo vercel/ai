@@ -31,4 +31,15 @@ describe('getPotentialStartIndex', () => {
     const result = getPotentialStartIndex('1234567890', '890123');
     expect(result).toBe(7);
   });
+
+  it.each([
+    { text: '[[', searchedText: '[[think]]', expected: 0 },
+    { text: '[[', searchedText: '[[/think]]', expected: 0 },
+    { text: '[[[', searchedText: '[[think]]', expected: 1 },
+  ])(
+    'should return the longest partial match for $text and $searchedText',
+    ({ text, searchedText, expected }) => {
+      expect(getPotentialStartIndex(text, searchedText)).toBe(expected);
+    },
+  );
 });
