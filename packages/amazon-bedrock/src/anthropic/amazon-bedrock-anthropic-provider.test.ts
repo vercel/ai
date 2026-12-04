@@ -856,4 +856,82 @@ describe('amazon-bedrock-anthropic-provider', () => {
       'https://bedrock-runtime.us-east-1.amazonaws.com/model/us.anthropic.claude-3-5-sonnet-20240620-v1%3A0/invoke',
     );
   });
+
+  it('should use mantle endpoint correctly', () => {
+    const provider = createAmazonBedrockAnthropic({
+      region: 'us-east-1',
+      accessKeyId: 'test-key',
+      secretAccessKey: 'test-secret',
+      endpoint: 'mantle',
+    });
+    provider('test-model-id');
+
+    const constructorCall = vi.mocked(AnthropicLanguageModel).mock.calls[
+      vi.mocked(AnthropicLanguageModel).mock.calls.length - 1
+    ];
+    const config = constructorCall[1];
+
+    const url = config.buildRequestUrl?.(
+      'https://bedrock-mantle.us-east-1.api.aws/anthropic',
+      false,
+    );
+    expect(url).toBe(
+      'https://bedrock-mantle.us-east-1.api.aws/anthropic/v1/messages',
+    );
+
+    const transformedBody = config.transformRequestBody?.(
+      {
+        model: 'test-model-id',
+        messages: [{ role: 'user', content: 'Hello' }],
+        max_tokens: 1024,
+      },
+      new Set(),
+    );
+
+    expect(transformedBody).toHaveProperty('model', 'test-model-id');
+    expect(transformedBody).not.toHaveProperty('anthropic_version');
+  });
+
+  it('should include default anthropic-version header on mantle without mutating options.headers and allow overrides', async () => {
+    const frozenHeaders = Object.freeze({ 'x-custom': 'value' });
+    const defaultProvider = createAmazonBedrockAnthropic({
+      region: 'us-east-1',
+      accessKeyId: 'test-key',
+      secretAccessKey: 'test-secret',
+      endpoint: 'mantle',
+      headers: frozenHeaders,
+    });
+    defaultProvider('test-model-id');
+
+    const defaultConfig = vi.mocked(AnthropicLanguageModel).mock.calls[
+      vi.mocked(AnthropicLanguageModel).mock.calls.length - 1
+    ][1];
+
+    const resolvedDefaultHeaders =
+      typeof defaultConfig.headers === 'function'
+        ? await defaultConfig.headers()
+        : await defaultConfig.headers;
+    expect(resolvedDefaultHeaders?.['anthropic-version']).toBe('2023-06-01');
+    expect(resolvedDefaultHeaders?.['x-custom']).toBe('value');
+    expect(frozenHeaders).toEqual({ 'x-custom': 'value' });
+
+    const overrideProvider = createAmazonBedrockAnthropic({
+      region: 'us-east-1',
+      accessKeyId: 'test-key',
+      secretAccessKey: 'test-secret',
+      endpoint: 'mantle',
+      headers: { 'anthropic-version': '2024-01-01' },
+    });
+    overrideProvider('test-model-id');
+
+    const overrideConfig = vi.mocked(AnthropicLanguageModel).mock.calls[
+      vi.mocked(AnthropicLanguageModel).mock.calls.length - 1
+    ][1];
+
+    const resolvedOverrideHeaders =
+      typeof overrideConfig.headers === 'function'
+        ? await overrideConfig.headers()
+        : await overrideConfig.headers;
+    expect(resolvedOverrideHeaders?.['anthropic-version']).toBe('2024-01-01');
+  });
 });
