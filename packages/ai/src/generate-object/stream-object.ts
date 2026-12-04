@@ -938,30 +938,8 @@ class DefaultStreamObjectResult<
                     break;
                   }
 
-                  let parsedObject: RESULT | undefined;
-                  let parseError: unknown | undefined;
-
-                  try {
-                    parsedObject = await parseAndValidateObjectResultWithRepair(
-                      accumulatedText,
-                      outputStrategy,
-                      repairText,
-                      {
-                        response: fullResponse,
-                        usage,
-                        finishReason,
-                      },
-                    );
-                  } catch (e) {
-                    parseError = e;
-                  }
-
-                  if (isCancelled) {
-                    break;
-                  }
-
-                  hasFinished = true;
-
+                  // Finish metadata must be available to repairText and
+                  // schema validation.
                   self._usage.resolve(usage);
                   self._providerMetadata.resolve(providerMetadata);
                   self._warnings.resolve(warnings);
@@ -971,13 +949,34 @@ class DefaultStreamObjectResult<
                   });
                   self._finishReason.resolve(finishReason ?? 'other');
 
-                  if (parseError !== undefined) {
-                    error = parseError;
-                    self._object.reject(parseError);
-                  } else {
+                  try {
+                    const parsedObject = await parseAndValidateObjectResultWithRepair(
+                      accumulatedText,
+                      outputStrategy,
+                      repairText,
+                      {
+                        response: fullResponse,
+                        usage,
+                        finishReason,
+                      },
+                    );
+                    if (isCancelled) {
+                      break;
+                    }
                     object = parsedObject;
-                    self._object.resolve(object as RESULT);
+                    self._object.resolve(parsedObject);
+                  } catch (e) {
+                    if (isCancelled) {
+                      break;
+                    }
+                    error = e;
+                    self.rejectResultPromise({
+                      delayedPromise: self._object,
+                      error: e,
+                    });
                   }
+
+                  hasFinished = true;
 
                   controller.enqueue({
                     ...chunk,
