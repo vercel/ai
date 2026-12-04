@@ -263,11 +263,15 @@ describe('generateImage', () => {
   it('should default to empty warnings when model omits warnings', async () => {
     const result = await generateImage({
       model: new MockImageModelV4({
-        doGenerate: async () =>
-          createMockResponse({
-            images: [pngBase64],
-            warnings: undefined as unknown as [],
-          }),
+        doGenerate: async () => ({
+          images: [pngBase64],
+          warnings: undefined as unknown as [],
+          response: {
+            timestamp: new Date(),
+            modelId: 'mock-model-id',
+            headers: undefined,
+          },
+        }),
       }),
       prompt,
     });

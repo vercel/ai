@@ -561,11 +561,14 @@ describe('generateSpeech', () => {
   it('should default to empty warnings when model omits warnings', async () => {
     const result = await generateSpeech({
       model: new MockSpeechModelV4({
-        doGenerate: async () =>
-          createMockResponse({
-            audio: mockFile,
-            warnings: undefined as unknown as [],
-          }),
+        doGenerate: async () => ({
+          audio: mockFile,
+          warnings: undefined as unknown as [],
+          response: {
+            timestamp: testDate,
+            modelId: 'test-model',
+          },
+        }),
       }),
       text: sampleText,
     });
