@@ -5,11 +5,12 @@ import { normalizeUIMessageStreamParts } from './normalize-ui-message-stream.js'
 import {
   createModelCallToUIChunkTransform,
   toUIMessageChunk,
+  type CreateModelCallToUIChunkTransformOptions,
 } from './to-ui-message-chunk.js';
 
 async function transform(
   parts: ModelCallStreamPart[],
-  options?: { uiStartIndex?: number },
+  options?: CreateModelCallToUIChunkTransformOptions,
 ) {
   const stream = new ReadableStream<ModelCallStreamPart>({
     start(controller) {
@@ -515,7 +516,7 @@ describe('model step executions in createModelCallToUIChunkTransform', () => {
       ...first,
       { type: 'error', error: new Error('model failed'), attemptId: 'a' },
     ];
-    const error = { type: 'error', errorText: 'model failed' };
+    const error = { type: 'error', errorText: 'An error occurred.' };
 
     // Named by the workflow, on the part that closes the stream.
     expect(
@@ -523,6 +524,12 @@ describe('model step executions in createModelCallToUIChunkTransform', () => {
     ).toContainEqual(error);
     // Named by nothing before the stream ends.
     expect(await transform(failed)).toContainEqual(error);
+    // Custom onError formats the error text.
+    expect(
+      await transform(failed, {
+        onError: err => (err instanceof Error ? err.message : String(err)),
+      }),
+    ).toContainEqual({ type: 'error', errorText: 'model failed' });
   });
 
   it('removes the write and execution ids from step boundaries', async () => {
@@ -569,5 +576,176 @@ describe('model step executions in createModelCallToUIChunkTransform', () => {
         ...(await transform(parts, { uiStartIndex: cursor })),
       ]).toEqual(canonical);
     }
+  });
+});
+
+describe('toUIMessageChunk delegation to AI SDK Core', () => {
+  it('forwards custom parts with and without providerMetadata', async () => {
+    expect(
+      toUIMessageChunk({
+        type: 'custom',
+        kind: 'openai.compaction',
+        providerMetadata: { openai: { itemId: 'cmp_1' } },
+      }),
+    ).toEqual({
+      type: 'custom',
+      kind: 'openai.compaction',
+      providerMetadata: { openai: { itemId: 'cmp_1' } },
+    });
+
+    expect(
+      toUIMessageChunk({
+        type: 'custom',
+        kind: 'x.y',
+      }),
+    ).toEqual({
+      type: 'custom',
+      kind: 'x.y',
+    });
+
+    const chunks = await transform([
+      { type: 'text-start', id: '0' },
+      { type: 'text-delta', id: '0', text: 'hi' },
+      { type: 'text-end', id: '0' },
+      {
+        type: 'custom',
+        kind: 'openai.compaction',
+        providerMetadata: { openai: { itemId: 'cmp_1' } },
+      },
+    ]);
+
+    expect(chunks).toContainEqual({
+      type: 'custom',
+      kind: 'openai.compaction',
+      providerMetadata: { openai: { itemId: 'cmp_1' } },
+    });
+  });
+
+  it('preserves provider tool-result and tool-error metadata', () => {
+    expect(
+      toUIMessageChunk({
+        type: 'tool-result',
+        toolCallId: 'ig_1',
+        toolName: 'image_generation',
+        input: {},
+        output: { result: 'partial' },
+        providerExecuted: true,
+        preliminary: true,
+        providerMetadata: { openai: { itemId: 'ig_1' } },
+        dynamic: true,
+      } as ModelCallStreamPart),
+    ).toEqual({
+      type: 'tool-output-available',
+      toolCallId: 'ig_1',
+      output: { result: 'partial' },
+      providerExecuted: true,
+      preliminary: true,
+      providerMetadata: { openai: { itemId: 'ig_1' } },
+      dynamic: true,
+    });
+
+    expect(
+      toUIMessageChunk({
+        type: 'tool-result',
+        toolCallId: 'call_1',
+        toolName: 'noop',
+        input: {},
+        output: undefined,
+      } as ModelCallStreamPart),
+    ).toEqual({
+      type: 'tool-output-available',
+      toolCallId: 'call_1',
+      output: null,
+    });
+
+    expect(
+      toUIMessageChunk({
+        type: 'tool-error',
+        toolCallId: 'call_2',
+        toolName: 'provider_tool',
+        input: {},
+        error: { code: 'rate_limited' },
+        providerExecuted: true,
+        providerMetadata: { openai: { itemId: 'pt_1' } },
+      } as ModelCallStreamPart),
+    ).toEqual({
+      type: 'tool-output-error',
+      toolCallId: 'call_2',
+      errorText: '{"code":"rate_limited"}',
+      providerExecuted: true,
+      providerMetadata: { openai: { itemId: 'pt_1' } },
+    });
+  });
+
+  it('forwards sendSources, sendReasoning, onError, and redactToolErrors options', async () => {
+    const sourcePart = {
+      type: 'source',
+      sourceType: 'url',
+      id: 'src-1',
+      url: 'https://example.com',
+      title: 'Example',
+    } as ModelCallStreamPart;
+
+    // Matches core default: sources are omitted unless sendSources is true.
+    expect(toUIMessageChunk(sourcePart)).toBeUndefined();
+    expect(toUIMessageChunk(sourcePart, { sendSources: true })).toEqual({
+      type: 'source-url',
+      sourceId: 'src-1',
+      url: 'https://example.com',
+      title: 'Example',
+    });
+
+    expect(await transform([sourcePart], { sendSources: true })).toContainEqual(
+      {
+        type: 'source-url',
+        sourceId: 'src-1',
+        url: 'https://example.com',
+        title: 'Example',
+      },
+    );
+
+    // Reasoning is sent by default and omitted when sendReasoning is false.
+    const reasoningPart: ModelCallStreamPart = {
+      type: 'reasoning-delta',
+      id: 'r-1',
+      text: 'thinking',
+    };
+    expect(toUIMessageChunk(reasoningPart)).toEqual({
+      type: 'reasoning-delta',
+      id: 'r-1',
+      delta: 'thinking',
+    });
+    expect(
+      toUIMessageChunk(reasoningPart, { sendReasoning: false }),
+    ).toBeUndefined();
+
+    // Tool errors preserve model error text by default, or redact via redactToolErrors.
+    const toolErrorPart = {
+      type: 'tool-error',
+      toolCallId: 'call-1',
+      toolName: 'weather',
+      input: {},
+      error: new Error('timeout'),
+    } as ModelCallStreamPart;
+    expect(toUIMessageChunk(toolErrorPart)).toEqual({
+      type: 'tool-output-error',
+      toolCallId: 'call-1',
+      errorText: 'Error: timeout',
+    });
+    expect(toUIMessageChunk(toolErrorPart, { redactToolErrors: true })).toEqual(
+      {
+        type: 'tool-output-error',
+        toolCallId: 'call-1',
+        errorText: 'An error occurred.',
+      },
+    );
+  });
+
+  it('returns undefined for raw workflow finish and non-UI parts', () => {
+    expect(toUIMessageChunk({ type: 'finish' })).toBeUndefined();
+    expect(
+      toUIMessageChunk({ type: 'commit-step', commitAttemptId: 'a' }),
+    ).toBeUndefined();
+    expect(toUIMessageChunk({ type: 'ping' })).toBeUndefined();
   });
 });

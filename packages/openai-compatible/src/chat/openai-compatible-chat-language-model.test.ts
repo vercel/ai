@@ -193,6 +193,7 @@ describe('doGenerate', () => {
       completion_tokens?: number;
       prompt_tokens_details?: {
         cached_tokens?: number;
+        cache_write_tokens?: number;
       };
       completion_tokens_details?: {
         reasoning_tokens?: number;
@@ -2281,6 +2282,49 @@ describe('doGenerate', () => {
               "cached_tokens": 5,
             },
             "total_tokens": 50,
+          },
+        }
+      `);
+    });
+
+    it('should extract cache_write_tokens from prompt_tokens_details', async () => {
+      prepareJsonResponse({
+        usage: {
+          prompt_tokens: 2000,
+          completion_tokens: 20,
+          total_tokens: 2020,
+          prompt_tokens_details: {
+            cached_tokens: 1152,
+            cache_write_tokens: 256,
+          },
+        },
+      });
+
+      const result = await model.doGenerate({
+        prompt: TEST_PROMPT,
+      });
+
+      expect(result.usage).toMatchInlineSnapshot(`
+        {
+          "inputTokens": {
+            "cacheRead": 1152,
+            "cacheWrite": 256,
+            "noCache": 592,
+            "total": 2000,
+          },
+          "outputTokens": {
+            "reasoning": 0,
+            "text": 20,
+            "total": 20,
+          },
+          "raw": {
+            "completion_tokens": 20,
+            "prompt_tokens": 2000,
+            "prompt_tokens_details": {
+              "cache_write_tokens": 256,
+              "cached_tokens": 1152,
+            },
+            "total_tokens": 2020,
           },
         }
       `);
@@ -4840,6 +4884,63 @@ describe('doStream', () => {
                 "cached_tokens": 5,
               },
               "total_tokens": 50,
+            },
+          },
+        }
+      `);
+    });
+
+    it('should extract cache_write_tokens from stream finish', async () => {
+      server.urls['https://my.api.com/v1/chat/completions'].response = {
+        type: 'stream-chunks',
+        chunks: [
+          `data: {"id":"chat-id","choices":[{"delta":{"content":"Hello"}}]}\n\n`,
+          `data: {"choices":[{"delta":{},"finish_reason":"stop"}],` +
+            `"usage":{"prompt_tokens":2000,"completion_tokens":20,` +
+            `"total_tokens":2020,` +
+            `"prompt_tokens_details":{"cached_tokens":1152,"cache_write_tokens":256}}}\n\n`,
+          'data: [DONE]\n\n',
+        ],
+      };
+
+      const { stream } = await model.doStream({
+        prompt: TEST_PROMPT,
+        includeRawChunks: false,
+      });
+
+      const parts = await convertReadableStreamToArray(stream);
+      const finishPart = parts.find(part => part.type === 'finish');
+
+      expect(finishPart).toMatchInlineSnapshot(`
+        {
+          "finishReason": {
+            "raw": "stop",
+            "unified": "stop",
+          },
+          "providerMetadata": {
+            "test-provider": {},
+          },
+          "type": "finish",
+          "usage": {
+            "inputTokens": {
+              "cacheRead": 1152,
+              "cacheWrite": 256,
+              "noCache": 592,
+              "total": 2000,
+            },
+            "outputTokens": {
+              "reasoning": 0,
+              "text": 20,
+              "total": 20,
+            },
+            "raw": {
+              "completion_tokens": 20,
+              "prompt_tokens": 2000,
+              "prompt_tokens_details": {
+                "cache_write_tokens": 256,
+                "cached_tokens": 1152,
+              },
+              "total_tokens": 2020,
             },
           },
         }
