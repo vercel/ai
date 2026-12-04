@@ -117,6 +117,39 @@ it('decides answers to mixed questions in one call and preserves distributions a
   });
 });
 
+it('forwards inputTokenDetails in decision usage when provided by the model', async () => {
+  const { model } = setup({
+    answers,
+    usage: {
+      inputTokens: 100,
+      outputTokens: 10,
+      inputTokenDetails: {
+        noCache: 20,
+        cacheRead: 70,
+        cacheWrite: 10,
+      },
+    },
+    warnings: [],
+  });
+
+  const result = await decide({
+    model,
+    state: 'state',
+    questions,
+  });
+
+  expect(result.usage).toEqual({
+    inputTokens: 100,
+    outputTokens: 10,
+    totalTokens: 110,
+    inputTokenDetails: {
+      noCache: 20,
+      cacheRead: 70,
+      cacheWrite: 10,
+    },
+  });
+});
+
 it('allows choice and score without distributions, with unknown usage left unknown', async () => {
   const result = await decide({
     ...setup({
