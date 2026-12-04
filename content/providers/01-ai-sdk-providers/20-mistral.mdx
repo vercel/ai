@@ -497,22 +497,6 @@ For `streamText`, consume the stream before appending
 Use `mistralModelCapabilities(modelId)` from `@ai-sdk/mistral` to look up a model's
 declared capabilities and provider options, grouped by endpoint.
 
-The December 3, 2026 audit found `labs-leanstral-1-5` and `zai-glm-5-2`
-unavailable: Chat returned “Invalid model” and Conversations returned “currently
-not in use”. Their catalog entries retain historical capabilities for compatibility
-and report `availability.status: 'deprecated'`. Other audited catalog entries report
-`availability.status: 'active'`.
-
-Function tools worked on Chat. The audited Conversations function-tool requests
-failed with HTTP 422, so that endpoint reports tool usage and streaming as
-unsupported through the current SDK. Audio input is also unsupported through
-both SDK language endpoints. Sampling settings were accepted; their metadata
-records that the sampling effect was not independently verified.
-
-Image requests for `magistral-small-latest` and `mistral-small-latest` were
-accepted, but neither model reliably identified the audit image. Their image
-capability records this limitation instead of claiming verified recognition.
-
 {/* model-capabilities:mistral-language:start */}
 
 | Model                     | Image Input                                                                                      | Tool Usage |
