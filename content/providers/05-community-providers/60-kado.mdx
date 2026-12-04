@@ -1,0 +1,113 @@
+---
+title: Kado
+description: Kado provider for AI SDK 7
+---
+
+# Kado
+
+[Kado](https://kado.so) is an ad-subsidized, OpenAI-compatible LLM gateway built for end-user applications such as consumer chat, Q&A, search, and product assistants.
+
+The `@kado-so/ai-sdk-provider` community provider connects the [Vercel AI SDK](https://ai-sdk.dev) to Kado's gateway with built-in support for `safety_identifier`, user locality `metadata`, and pool routing.
+
+Learn more in the [Kado documentation](https://kado.so/docs).
+
+## Setup
+
+The `@kado-so/ai-sdk-provider` package supports AI SDK 7 and the Provider V4 specification.
+
+Install it alongside AI SDK 7:
+
+<Tabs items={['pnpm', 'npm', 'yarn', 'bun']}>
+  <Tab>
+    <Snippet text="pnpm add @kado-so/ai-sdk-provider ai@^7" dark />
+  </Tab>
+  <Tab>
+    <Snippet text="npm install @kado-so/ai-sdk-provider ai@^7" dark />
+  </Tab>
+  <Tab>
+    <Snippet text="yarn add @kado-so/ai-sdk-provider ai@^7" dark />
+  </Tab>
+  <Tab>
+    <Snippet text="bun add @kado-so/ai-sdk-provider ai@^7" dark />
+  </Tab>
+</Tabs>
+
+Set your Kado API key as an environment variable:
+
+```bash
+export KADO_API_KEY="kado_live_..."
+```
+
+## Provider Instance
+
+You can use the default `kado` export when `KADO_API_KEY` is set in your environment:
+
+```typescript
+import { kado } from '@kado-so/ai-sdk-provider';
+```
+
+For production applications, create a per-request instance with `createKado` to pass a stable, opaque `safetyIdentifier` (a hash or UUID for the end user, never raw PII) and optional `metadata`:
+
+```typescript
+import { createKado } from '@kado-so/ai-sdk-provider';
+
+const kado = createKado({
+  apiKey: process.env.KADO_API_KEY,
+  safetyIdentifier: user.opaqueId,
+  metadata: {
+    user_ip: req.userIp,
+  },
+});
+```
+
+### Configuration Options
+
+- **apiKey** _string | () => string | Promise\<string\>_ — Kado API key. Defaults to the `KADO_API_KEY` environment variable.
+- **baseURL** _string_ — Custom gateway base URL. Defaults to `https://api.kado.so/v1`.
+- **pool** _string_ — Optional Kado pool slug. Routes to `https://api.kado.so/p/<pool>/v1` when `baseURL` is not set.
+- **safetyIdentifier** _string_ — Stable, opaque end-user identifier forwarded as `safety_identifier`.
+- **metadata** _Record\<string, unknown\>_ — Optional metadata forwarded in the request body (for example, `{ user_ip }`).
+- **headers** _Record\<string, string\>_ — Optional custom HTTP headers.
+
+## Examples
+
+### `generateText`
+
+```typescript
+import { kado } from '@kado-so/ai-sdk-provider';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: kado('kado'),
+  prompt: 'Plan a 3-night trip to Lisbon with a boutique hotel in Chiado.',
+});
+
+console.log(text);
+```
+
+### `streamText`
+
+```typescript
+import { createKado } from '@kado-so/ai-sdk-provider';
+import { streamText } from 'ai';
+
+const kado = createKado({
+  safetyIdentifier: user.opaqueId,
+  metadata: { user_ip: req.userIp },
+});
+
+const result = streamText({
+  model: kado('kado'),
+  prompt: 'Compare the best carry-on suitcases under $300.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+## Resources
+
+- [Kado Provider Repository](https://github.com/kado-so/ai-sdk-provider)
+- [NPM Package](https://www.npmjs.com/package/@kado-so/ai-sdk-provider)
+- [Kado Documentation](https://kado.so/docs)
