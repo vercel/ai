@@ -1,0 +1,106 @@
+---
+title: PiyAPI
+description: Learn how to use PiyAPI memory with the AI SDK.
+---
+
+# PiyAPI
+
+[PiyAPI](https://www.negentro.tech) is a long-term memory API for AI agents. It stores what users tell your application and retrieves the memories relevant to each new message with hybrid search.
+The [`@piyapi/ai-sdk`](https://www.npmjs.com/package/@piyapi/ai-sdk) package, maintained by Negentro, adds it to the AI SDK in two ways:
+
+- **Memory middleware**: wraps a model you have already configured. Before each call it looks up the memories relevant to the newest user message and adds them to that message. With `remember: true` it also stores each finished exchange. The model has no memory tools.
+- **Memory tools**: `searchMemories` and `saveMemory` tools, for agents that decide for themselves when to read and write memory.
+
+The package requires AI SDK 7 and Node.js 22 or later.
+
+## Setup
+
+```bash
+pnpm add @piyapi/ai-sdk
+```
+
+Get an API key at [piyapi.cloud](https://piyapi.cloud) and set it on your server:
+
+```bash
+PIYAPI_API_KEY=your-api-key
+```
+
+Both the middleware and the tools read `PIYAPI_API_KEY` by default. You can pass `apiKey` instead.
+
+## Memory Middleware
+
+```ts
+import { openai } from '@ai-sdk/openai';
+import { generateText, wrapLanguageModel } from 'ai';
+import { piyapiMemory } from '@piyapi/ai-sdk';
+
+const model = wrapLanguageModel({
+  model: openai('gpt-5-mini'),
+  middleware: piyapiMemory({ namespace: 'user-123', remember: true }),
+});
+
+const { text } = await generateText({
+  model,
+  prompt: 'Remember that my favorite editor is Neovim.',
+});
+```
+
+On each call the middleware:
+
+1. Takes the text of the newest user message and asks PiyAPI for the relevant memories. This is a retrieval-only request; no model runs on PiyAPI's side.
+2. Adds the memories at the start of that user message. The system prompt and earlier messages stay unchanged, so the provider's prompt cache keeps matching.
+3. With `remember: true`, stores the finished exchange in the background. Retrieved memories are not written back. On serverless platforms, pass `waitUntil` (for example from `@vercel/functions`) so the write completes.
+
+The middleware fails open: a timeout (`timeoutMs`, 4 seconds by default), a network error or a missing key lets the call go ahead without memories, and `onError` receives the error.
+
+`streamText` and agents (`ToolLoopAgent`, tool loops with `stopWhen`) go through the wrapped model the same way.
+
+### Per-User Namespace
+
+`namespace` can also be a function of the call parameters, so one wrapped model can serve many users:
+
+```ts
+const model = wrapLanguageModel({
+  model: openai('gpt-5-mini'),
+  middleware: piyapiMemory({
+    namespace: params => `user-${params.headers?.['x-user-id']}`,
+    remember: true,
+  }),
+});
+
+await generateText({
+  model,
+  prompt: question,
+  headers: { 'x-user-id': userId },
+});
+```
+
+Headers passed to `generateText` are also sent to the model provider. To avoid that, create the middleware per request with a fixed namespace.
+
+## Memory Tools
+
+```ts
+import { openai } from '@ai-sdk/openai';
+import { generateText, stepCountIs } from 'ai';
+import { piyapiTools } from '@piyapi/ai-sdk';
+
+const { text } = await generateText({
+  model: openai('gpt-5-mini'),
+  tools: piyapiTools({ namespace: 'user-123' }),
+  stopWhen: stepCountIs(5),
+  prompt:
+    'Remember that I prefer window seats, then tell me what you know about me.',
+});
+```
+
+- `searchMemories` takes a `query` (and an optional `limit`) and returns the relevant memories as context, with their sources.
+- `saveMemory` takes the `content` to store and returns the new memory's `id`.
+
+Unlike the middleware, the tools do not fail open: a failed request becomes a tool error, so the agent knows the read or write did not happen.
+
+To combine both, use the middleware without `remember` for automatic recall and the `saveMemory` tool for deliberate writes.
+
+## More Resources
+
+- [`@piyapi/ai-sdk` README](https://github.com/Negentro-ai/piyapi-sdks/tree/main/packages/ai-sdk)
+- [PiyAPI documentation](https://docs.negentro.tech/integrations/vercel-ai)
