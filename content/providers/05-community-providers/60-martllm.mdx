@@ -1,0 +1,208 @@
+---
+title: MartLLM
+description: Learn how to use the MartLLM provider for the AI SDK.
+---
+
+# MartLLM
+
+[MartLLM](https://martllm.com) is an AI model marketplace with an OpenAI-compatible API: one API key reaches chat, embedding, image and video models from many makers, billed from prepaid credit.
+
+The MartLLM provider for the AI SDK supports:
+
+- **Text generation**: streaming, tool calling and structured output
+- **Embeddings**: `embed` and `embedMany`
+- **Image generation**: `generateImage`, including image editing
+- **Video generation**: `experimental_generateVideo`, using the start/status flow (polling or webhooks)
+
+Learn more in the [MartLLM documentation](https://martllm.com/docs/ai-sdk).
+
+## Setup
+
+The MartLLM provider is available in the `@martllm/ai-sdk-provider` module. You can install it with:
+
+<InstallPackages packages="@martllm/ai-sdk-provider" />
+
+Create an API key in the [MartLLM dashboard](https://martllm.com/dashboard/keys) and set it as an environment variable:
+
+```bash
+MARTLLM_API_KEY=your-api-key
+```
+
+## Provider Instance
+
+You can import the default provider instance `martllm` from `@martllm/ai-sdk-provider`:
+
+```ts
+import { martllm } from '@martllm/ai-sdk-provider';
+```
+
+If you need a customized setup, you can use `createMartLLM` and create a provider instance with your settings:
+
+```ts
+import { createMartLLM } from '@martllm/ai-sdk-provider';
+
+const martllm = createMartLLM({
+  apiKey: process.env.MARTLLM_API_KEY ?? '',
+});
+```
+
+You can use the following optional settings to customize the MartLLM provider instance:
+
+- **baseURL** _string_
+
+  Use a different URL prefix for API calls, e.g. to use proxy servers.
+  The default prefix is `https://api.martllm.com/v1`.
+
+- **apiKey** _string_
+
+  API key that is being sent using the `Authorization` header.
+  It defaults to the `MARTLLM_API_KEY` environment variable.
+
+- **appName** _string_
+
+  Your app's name, sent as the `X-Title` header.
+
+- **appUrl** _string_
+
+  Your app's URL, sent as the `HTTP-Referer` header.
+
+- **headers** _Record&lt;string,string&gt;_
+
+  Custom headers to include in the requests.
+
+- **supportsStructuredOutputs** _boolean_
+
+  Send JSON schemas as `response_format: json_schema` for structured output. Defaults to `true`.
+
+- **fetch** _(input: RequestInfo, init?: RequestInit) => Promise&lt;Response&gt;_
+
+  Custom [fetch](https://developer.mozilla.org/en-US/docs/Web/API/fetch) implementation.
+  You can use it as a middleware to intercept requests,
+  or to provide a custom fetch implementation for e.g. testing.
+
+## Language Models
+
+You can create language models using a provider instance.
+The first argument is the model ID, for example:
+
+```ts
+const model = martllm('deepseek/deepseek-v4-flash');
+```
+
+Model IDs have the maker in front (`anthropic/…`, `google/…`, `deepseek/…`). The full list is on [martllm.com/models](https://martllm.com/models).
+
+### Example
+
+```ts
+import { martllm } from '@martllm/ai-sdk-provider';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: martllm('deepseek/deepseek-v4-flash'),
+  prompt: 'Write a vegetarian lasagna recipe for 4 people.',
+});
+```
+
+MartLLM language models can also be used in the `streamText` function
+and support tool calling and structured output
+(see [AI SDK Core](/docs/ai-sdk-core)).
+
+## Embedding Models
+
+You can create embedding models using the `.embeddingModel()` factory method:
+
+```ts
+import { martllm } from '@martllm/ai-sdk-provider';
+import { embed } from 'ai';
+
+const { embedding } = await embed({
+  model: martllm.embeddingModel('openai/text-embedding-3-small'),
+  value: 'sunny day at the beach',
+});
+```
+
+## Image Models
+
+You can create image models using the `.imageModel()` factory method:
+
+```ts
+import { martllm } from '@martllm/ai-sdk-provider';
+import { generateImage } from 'ai';
+
+const { image } = await generateImage({
+  model: martllm.imageModel('venice/z-image-turbo'),
+  prompt: 'A red bicycle on a white background',
+  size: '1024x1024',
+});
+```
+
+To edit an image, use an editing model and pass the source image in the prompt:
+
+```ts
+const { image: edited } = await generateImage({
+  model: martllm.imageModel('venice/gpt-image-2-edit'),
+  prompt: { text: 'Make the sky a sunset', images: [image.uint8Array] },
+});
+```
+
+## Video Models
+
+You can create video models using the `.videoModel()` factory method.
+The provider implements the start/status flow: the AI SDK starts a MartLLM video job, then polls it (or waits for a webhook) and returns the video file.
+
+```ts
+import { martllm } from '@martllm/ai-sdk-provider';
+import { experimental_generateVideo as generateVideo } from 'ai';
+
+const { video } = await generateVideo({
+  model: martllm.videoModel('meta-llama/muse-video'),
+  prompt: 'A red ball bouncing on green grass',
+  duration: 5,
+  resolution: '1280x720',
+  aspectRatio: '16:9',
+  generateAudio: true,
+});
+```
+
+The provider maps `duration`, `resolution`, `aspectRatio`, `generateAudio`, image prompts, `frameImages` and `inputReferences` to the MartLLM job.
+Each model supports its own durations, resolutions and aspect ratios; a request a model can't make is rejected before it starts.
+
+### Provider Options
+
+Other MartLLM video job fields can be passed through `providerOptions.martllm`, for example fallback models and a cost limit:
+
+```ts
+const { video } = await generateVideo({
+  model: martllm.videoModel('bytedance/seedance-2-0-fast-image-to-video'),
+  prompt: {
+    image: 'https://example.com/first-frame.png',
+    text: 'Slow push-in as the waves roll',
+  },
+  providerOptions: {
+    martllm: {
+      models: ['kling/kling-2-5-turbo-pro-image-to-video'],
+      max_cost: 1.5,
+    },
+  },
+});
+```
+
+The following provider options are available:
+
+- **models** _string[]_
+
+  Fallback model IDs, tried in order only when the requested model can't be served.
+
+- **max_cost** _number_
+
+  The most the request may cost, in US dollars. A request that can cost more is rejected before it starts.
+
+- **metadata** _Record&lt;string,string&gt;_
+
+  Your own tags, returned with the job.
+
+## Additional Resources
+
+- [MartLLM AI SDK documentation](https://martllm.com/docs/ai-sdk)
+- [Provider source code](https://github.com/al-global-tech/ai-sdk-provider-martllm)
+- [Models](https://martllm.com/models)
