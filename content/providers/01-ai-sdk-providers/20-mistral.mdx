@@ -497,20 +497,36 @@ For `streamText`, consume the stream before appending
 Use `mistralModelCapabilities(modelId)` from `@ai-sdk/mistral` to look up a model's
 declared capabilities and provider options, grouped by endpoint.
 
+The December 3, 2026 audit found `labs-leanstral-1-5` and `zai-glm-5-2`
+unavailable: Chat returned “Invalid model” and Conversations returned “currently
+not in use”. Their catalog entries retain historical capabilities for compatibility
+and report `availability.status: 'deprecated'`. Other audited catalog entries report
+`availability.status: 'active'`.
+
+Function tools worked on Chat. The audited Conversations function-tool requests
+failed with HTTP 422, so that endpoint reports tool usage and streaming as
+unsupported through the current SDK. Audio input is also unsupported through
+both SDK language endpoints. Sampling settings were accepted; their metadata
+records that the sampling effect was not independently verified.
+
+Image requests for `magistral-small-latest` and `mistral-small-latest` were
+accepted, but neither model reliably identified the audit image. Their image
+capability records this limitation instead of claiming verified recognition.
+
 {/* model-capabilities:mistral-language:start */}
 
-| Model                     | Image Input | Tool Usage |
-| ------------------------- | ----------- | ---------- |
-| `labs-leanstral-1-5`      | <Check />   | <Check />  |
-| `magistral-medium-latest` | <Check />   | <Check />  |
-| `magistral-small-latest`  | <Check />   | <Check />  |
-| `ministral-14b-latest`    | <Check />   | <Check />  |
-| `ministral-8b-latest`     | <Check />   | <Check />  |
-| `mistral-large-latest`    | <Check />   | <Check />  |
-| `mistral-medium-latest`   | <Check />   | <Check />  |
-| `mistral-small-latest`    | <Check />   | <Check />  |
-| `voxtral-small-latest`    | <Cross />   | <Check />  |
-| `zai-glm-5-2`             | <Cross />   | <Check />  |
+| Model                     | Image Input                                                                                      | Tool Usage |
+| ------------------------- | ------------------------------------------------------------------------------------------------ | ---------- |
+| `labs-leanstral-1-5`      | <Check />                                                                                        | <Check />  |
+| `magistral-medium-latest` | <Check />                                                                                        | <Check />  |
+| `magistral-small-latest`  | Conditional: Image requests were accepted, but visual recognition was not verified by the audit. | <Check />  |
+| `ministral-14b-latest`    | <Check />                                                                                        | <Check />  |
+| `ministral-8b-latest`     | <Check />                                                                                        | <Check />  |
+| `mistral-large-latest`    | <Check />                                                                                        | <Check />  |
+| `mistral-medium-latest`   | <Check />                                                                                        | <Check />  |
+| `mistral-small-latest`    | Conditional: Image requests were accepted, but visual recognition was not verified by the audit. | <Check />  |
+| `voxtral-small-latest`    | <Cross />                                                                                        | <Check />  |
+| `zai-glm-5-2`             | <Cross />                                                                                        | <Check />  |
 
 {/* model-capabilities:mistral-language:end */}
 
@@ -725,13 +741,17 @@ The following table covers offline models. The realtime models listed above
 support streaming transcription, diarization, context bias, and turn detection;
 realtime timestamps can be absent.
 
+Voxtral 3 transcription models accept segment timestamps only; the audit rejected
+word timestamps. `voxtral-mini-latest` accepts both, but its context bias entries
+must not contain commas or whitespace.
+
 {/* model-capabilities:mistral-transcription:start */}
 
-| Model                          | Timestamps | Diarization | Context Bias |
-| ------------------------------ | ---------- | ----------- | ------------ |
-| `voxtral-mini-transcribe-3-0`  | <Check />  | <Check />   | <Check />    |
-| `voxtral-small-transcribe-3-0` | <Check />  | <Check />   | <Check />    |
-| `voxtral-mini-latest`          | <Check />  | <Check />   | <Check />    |
+| Model                          | Timestamps | Diarization | Context Bias                                                             |
+| ------------------------------ | ---------- | ----------- | ------------------------------------------------------------------------ |
+| `voxtral-mini-transcribe-3-0`  | <Check />  | <Check />   | <Check />                                                                |
+| `voxtral-small-transcribe-3-0` | <Check />  | <Check />   | <Check />                                                                |
+| `voxtral-mini-latest`          | <Check />  | <Check />   | Conditional: Context bias entries must not contain commas or whitespace. |
 
 {/* model-capabilities:mistral-transcription:end */}
 
@@ -831,12 +851,16 @@ is redacted from request metadata and API call errors returned by the provider.
 
 ### Model Capabilities
 
+`voxtral-mini-tts-2603` rejects the `expressiveness` and `phonemeHints` provider
+options. `voxtral-mini-tts-3-0` accepts those settings and requires reference audio
+to be at most 30 seconds long.
+
 {/* model-capabilities:mistral-speech:start */}
 
-| Model                   | Saved Voices | Reference Audio | Non-Streaming |
-| ----------------------- | ------------ | --------------- | ------------- |
-| `voxtral-mini-tts-3-0`  | <Check />    | <Check />       | <Check />     |
-| `voxtral-mini-tts-2603` | <Check />    | <Check />       | <Check />     |
+| Model                   | Saved Voices | Reference Audio                                               | Non-Streaming |
+| ----------------------- | ------------ | ------------------------------------------------------------- | ------------- |
+| `voxtral-mini-tts-3-0`  | <Check />    | Conditional: Reference audio must be at most 30 seconds long. | <Check />     |
+| `voxtral-mini-tts-2603` | <Check />    | <Check />                                                     | <Check />     |
 
 {/* model-capabilities:mistral-speech:end */}
 

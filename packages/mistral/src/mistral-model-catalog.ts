@@ -90,6 +90,7 @@ type LanguageCapabilities = NonNullable<ModelCapabilities['language']> & {
   endpoints: {
     conversation: {
       reasoning: ReasoningCapabilities;
+      tools: { usage: false; streaming: false };
     };
   };
 };
@@ -108,6 +109,7 @@ type TranscriptionCapabilities = NonNullable<
   timestamps: ModelCapability;
   diarization: ModelCapability;
   contextBias: ModelCapability;
+  timestampGranularities?: readonly ('segment' | 'word')[];
 };
 
 type SpeechCapabilities = NonNullable<ModelCapabilities['speech']> & {
@@ -118,6 +120,10 @@ type SpeechCapabilities = NonNullable<ModelCapabilities['speech']> & {
 };
 
 type MistralModelEntry = ModelEntry & {
+  availability: {
+    status: 'active' | 'deprecated';
+    reason: string;
+  };
   providerOptions?: {
     [Section in keyof typeof mistralProviderOptions]?: Record<
       keyof (typeof mistralProviderOptions)[Section],
@@ -186,7 +192,10 @@ const languageModelDefinitions = {
   },
   'magistral-small-latest': {
     documented: true,
-    image: true,
+    image: {
+      condition:
+        'Image requests were accepted, but visual recognition was not verified by the audit.',
+    },
     reasoningEfforts: ['none', 'high'],
     conversationReasoningEfforts: ['none', 'high'],
   },
@@ -216,7 +225,10 @@ const languageModelDefinitions = {
   },
   'mistral-small-latest': {
     documented: true,
-    image: true,
+    image: {
+      condition:
+        'Image requests were accepted, but visual recognition was not verified by the audit.',
+    },
     reasoningEfforts: ['none', 'high'],
     conversationReasoningEfforts: ['none', 'high'],
   },
@@ -396,6 +408,12 @@ const languageModelDefinitions = {
   },
 } satisfies Record<string, MistralLanguageModelRow>;
 
+/** The 2026-12-03 audit returned invalid-model and model-not-in-use errors. */
+export const mistralDiscontinuedModelIds = [
+  'labs-leanstral-1-5',
+  'zai-glm-5-2',
+] as const satisfies readonly (keyof typeof languageModelDefinitions)[];
+
 function reasoningCapabilities(
   efforts: readonly ReasoningEffort[],
 ): ReasoningCapabilities {
@@ -412,15 +430,27 @@ function createLanguageModelEntry(
     row.conversationReasoningEfforts,
   );
   const chatOnly = { condition: 'Only supported on the Chat API.' };
+  const sampling: ModelCapability = row.documented
+    ? {
+        condition:
+          'The API accepts this setting; its effect on sampling was not independently verified.',
+      }
+    : 'unknown';
   return {
     capabilities: {
       language: {
-        inputs: { image: row.image, audio: 'unknown' },
+        inputs: { image: row.image, audio: false },
         objectGeneration: support,
         tools: { usage: support, streaming: support },
         reasoning,
-        sampling: { temperature: 'unknown', topP: 'unknown', logprobs: false },
-        endpoints: { conversation: { reasoning: conversationReasoning } },
+        sampling: { temperature: sampling, topP: sampling, logprobs: false },
+        endpoints: {
+          conversation: {
+            reasoning: conversationReasoning,
+            // The audited SDK function-tool requests fail with HTTP 422.
+            tools: { usage: false, streaming: false },
+          },
+        },
       },
     },
     providerOptions: {
@@ -481,6 +511,10 @@ export type MistralTranscriptionModelRow = {
    * `false`: the request is rejected when both are set.
    */
   languageWithTimestamps: boolean;
+  /** Timestamp granularities verified by the audit, when declared. */
+  timestampGranularities?: readonly ('segment' | 'word')[];
+  /** Restrictions on context bias entries, when declared. */
+  contextBias?: ModelCapability;
 };
 
 /**
@@ -491,14 +525,20 @@ const transcriptionModelDefinitions = {
   'voxtral-mini-transcribe-3-0': {
     documented: true,
     languageWithTimestamps: true,
+    timestampGranularities: ['segment'],
   },
   'voxtral-small-transcribe-3-0': {
     documented: true,
     languageWithTimestamps: true,
+    timestampGranularities: ['segment'],
   },
   'voxtral-mini-latest': {
     documented: true,
     languageWithTimestamps: false,
+    timestampGranularities: ['segment', 'word'],
+    contextBias: {
+      condition: 'Context bias entries must not contain commas or whitespace.',
+    },
   },
   'voxtral-mini-2602': {
     documented: false,
@@ -543,7 +583,8 @@ function createTranscriptionModelEntry(row: MistralTranscriptionModelRow) {
     languageWithTimestamps,
     timestamps: support,
     diarization: support,
-    contextBias: support,
+    contextBias: row.contextBias ?? support,
+    timestampGranularities: row.timestampGranularities,
   };
   return {
     capabilities: { transcription: capabilities },
@@ -555,11 +596,16 @@ function createTranscriptionModelEntry(row: MistralTranscriptionModelRow) {
           targetStreamingDelayMs: false,
           speakerReferences: false,
           turnDetection: false,
+          contextBias: row.contextBias ?? support,
           returnLanguage: {
             condition: 'Only supported when language is not pinned.',
           },
           timestampGranularities: languageWithTimestamps
-            ? support
+            ? row.timestampGranularities != null
+              ? {
+                  condition: `Supported granularities: ${row.timestampGranularities.join(', ')}.`,
+                }
+              : support
             : {
                 condition: 'Only supported when language is not pinned.',
               },
@@ -598,23 +644,27 @@ const listedTranscriptionModelEntries = Object.fromEntries(
   ).map(([modelId, row]) => [modelId, createTranscriptionModelEntry(row)]),
 );
 
-function createSpeechModelEntry(declared: boolean) {
+function createSpeechModelEntry(declared: boolean, legacy = false) {
   const support = declared ? true : 'unknown';
+  const referenceAudio: ModelCapability =
+    declared && !legacy
+      ? { condition: 'Reference audio must be at most 30 seconds long.' }
+      : support;
   const capabilities: SpeechCapabilities = {
     instructions: false,
     savedVoices: support,
-    referenceAudio: support,
+    referenceAudio,
     nonStreaming: true,
     outputFormats: ['pcm', 'wav', 'mp3', 'flac', 'opus'],
   };
   return {
     capabilities: { speech: capabilities },
     providerOptions: {
-      speech: declareProviderOptions(
-        mistralProviderOptions.speech,
-        support,
-        {},
-      ),
+      speech: declareProviderOptions(mistralProviderOptions.speech, support, {
+        refAudio: referenceAudio,
+        expressiveness: legacy ? false : support,
+        phonemeHints: legacy ? false : support,
+      }),
     },
   };
 }
@@ -649,7 +699,7 @@ const mistralEmbeddingModelEntries = {
 
 const mistralSpeechModelEntries = {
   'voxtral-mini-tts-3-0': createSpeechModelEntry(true),
-  'voxtral-mini-tts-2603': createSpeechModelEntry(true),
+  'voxtral-mini-tts-2603': createSpeechModelEntry(true, true),
   // Known IDs without declared capabilities retain the custom-model fallback.
   'voxtral-mini-tts-3': undefined,
   'voxtral-mini-tts-latest': undefined,
@@ -677,7 +727,29 @@ export const mistralModelCatalog: Readonly<Record<string, MistralModelEntry>> =
 
       ...mistralEmbeddingModelEntries,
     }).flatMap(([modelId, entry]) =>
-      entry != null ? [[modelId, entry] as const] : [],
+      entry != null
+        ? [
+            [
+              modelId,
+              {
+                ...entry,
+                availability: (
+                  mistralDiscontinuedModelIds as readonly string[]
+                ).includes(modelId)
+                  ? {
+                      status: 'deprecated',
+                      reason:
+                        'The audit returned Invalid model on Chat and model currently not in use on Conversations. Historical capabilities are retained for compatibility.',
+                    }
+                  : {
+                      status: 'active',
+                      reason:
+                        'The model accepted requests in the 2026-12-03 audit.',
+                    },
+              },
+            ] as const,
+          ]
+        : [],
     ),
   );
 
