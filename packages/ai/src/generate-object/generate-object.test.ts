@@ -1723,3 +1723,32 @@ it('sanitizes provider request URLs in object results and callbacks', async () =
     );
   }
 });
+
+it('defaults missing warnings to an empty array', async () => {
+  const onStepEnd = vi.fn();
+  const onFinish = vi.fn();
+  const { warnings: _omitted, ...responseWithoutWarnings } =
+    dummyResponseValues;
+
+  const result = await generateObject({
+    model: new MockLanguageModelV4({
+      doGenerate: {
+        ...responseWithoutWarnings,
+        content: [{ type: 'text', text: '{"value":"hello"}' }],
+      } as any,
+    }),
+    schema: z.object({ value: z.string() }),
+    prompt: 'hello',
+    onStepEnd,
+    onFinish,
+  });
+
+  expect(result.object).toEqual({ value: 'hello' });
+  expect(result.warnings).toEqual([]);
+  expect(onStepEnd).toHaveBeenCalledWith(
+    expect.objectContaining({ warnings: [] }),
+  );
+  expect(onFinish).toHaveBeenCalledWith(
+    expect.objectContaining({ warnings: [] }),
+  );
+});
