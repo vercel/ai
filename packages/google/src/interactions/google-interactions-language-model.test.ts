@@ -333,34 +333,64 @@ describe('GoogleInteractionsLanguageModel.doGenerate', () => {
       prepareJsonFixtureResponse('basic');
     });
 
-    it('serializes a stateful system update without changing the baseline instructions', async () => {
-      await model.doGenerate({
-        prompt: [
-          { role: 'system', content: 'Baseline' },
-          {
-            role: 'system',
-            content: 'Use Spanish',
-            providerOptions: { google: { systemInput: true } },
-          },
-          ...TEST_PROMPT,
-        ],
-        providerOptions: { google: { previousInteractionId: 'prior' } },
-      });
-      expect(await server.calls[0].requestBodyJson).toMatchObject({
-        system_instruction: 'Baseline',
-        previous_interaction_id: 'prior',
-        input: [
-          {
-            type: 'system_input',
-            content: [{ type: 'text', text: 'Use Spanish' }],
-          },
-          {
-            type: 'user_input',
-            content: [{ type: 'text', text: 'Hello, how are you?' }],
-          },
-        ],
-      });
-    });
+    it.each(['gemini-4-carbon', 'gemini-4-neon', 'gemini-4-hydrogen'])(
+      'serializes a stateful system update for %s without changing the baseline instructions',
+      async modelId => {
+        await provider.interactions(modelId).doGenerate({
+          prompt: [
+            { role: 'system', content: 'Baseline' },
+            {
+              role: 'system',
+              content: 'Use Spanish',
+              providerOptions: { google: { systemInput: true } },
+            },
+            ...TEST_PROMPT,
+          ],
+          providerOptions: { google: { previousInteractionId: 'prior' } },
+        });
+        expect(await server.calls[0].requestBodyJson).toMatchObject({
+          system_instruction: 'Baseline',
+          previous_interaction_id: 'prior',
+          input: [
+            {
+              type: 'system_input',
+              content: [{ type: 'text', text: 'Use Spanish' }],
+            },
+            {
+              type: 'user_input',
+              content: [{ type: 'text', text: 'Hello, how are you?' }],
+            },
+          ],
+        });
+      },
+    );
+
+    it.each([
+      'gemini-2.5-flash',
+      'gemini-4-argon',
+      'gemini-99-pro-preview',
+      'gemini-4-hydrogen-preview',
+    ])(
+      'rejects system_input for %s before generating or streaming a request',
+      async modelId => {
+        const unsupportedModel = provider.interactions(modelId);
+        for (const method of ['doGenerate', 'doStream'] as const) {
+          await expect(
+            unsupportedModel[method]({
+              prompt: [
+                {
+                  role: 'system',
+                  content: 'Use Spanish',
+                  providerOptions: { google: { systemInput: true } },
+                },
+                ...TEST_PROMPT,
+              ],
+            }),
+          ).rejects.toThrow(`system_input for model "${modelId}"`);
+        }
+        expect(server.calls).toHaveLength(0);
+      },
+    );
 
     it('rejects system_input for agents before sending a request', async () => {
       await expect(
@@ -2597,72 +2627,75 @@ describe('GoogleInteractionsLanguageModel.doStream', () => {
     };
   }
 
-  it('sends mid-conversation instructions and tools as a system_input step', async () => {
-    prepareChunksFixtureResponse('basic');
-    const { stream } = await model.doStream({
-      prompt: [
-        { role: 'system', content: 'Baseline' },
-        {
-          role: 'system',
-          content: 'Use the escalation tool',
-          providerOptions: {
-            google: { addedTools: ['escalate'], removedTools: ['refund'] },
-          },
-        },
-        ...TEST_PROMPT,
-      ],
-      tools: [
-        {
-          type: 'function',
-          name: 'refund',
-          inputSchema: { type: 'object', properties: {} },
-        },
-        {
-          type: 'function',
-          name: 'escalate',
-          description: 'Escalate an issue',
-          inputSchema: { type: 'object', properties: {} },
-          providerOptions: { google: { omitFromRequestTools: true } },
-        },
-      ],
-      providerOptions: { google: { previousInteractionId: 'prior' } },
-    });
-    await convertReadableStreamToArray(stream);
-
-    expect(await server.calls[0].requestBodyJson).toEqual({
-      model: 'gemini-2.5-flash',
-      stream: true,
-      system_instruction: 'Baseline',
-      previous_interaction_id: 'prior',
-      tools: [
-        {
-          type: 'function',
-          name: 'refund',
-          description: '',
-          parameters: { type: 'object', properties: {} },
-        },
-      ],
-      input: [
-        {
-          type: 'system_input',
-          content: [{ type: 'text', text: 'Use the escalation tool' }],
-          added_tools: [
-            {
-              type: 'function',
-              name: 'escalate',
-              description: 'Escalate an issue',
-              parameters: { type: 'object', properties: {} },
+  it.each(['gemini-4-carbon', 'gemini-4-neon', 'gemini-4-hydrogen'])(
+    'sends mid-conversation instructions and tools as a system_input step for %s',
+    async modelId => {
+      prepareChunksFixtureResponse('basic');
+      const { stream } = await provider.interactions(modelId).doStream({
+        prompt: [
+          { role: 'system', content: 'Baseline' },
+          {
+            role: 'system',
+            content: 'Use the escalation tool',
+            providerOptions: {
+              google: { addedTools: ['escalate'], removedTools: ['refund'] },
             },
-          ],
-          removed_tools: [{ type: 'function', name: 'refund' }],
-        },
-        {
-          type: 'user_input',
-          content: [{ type: 'text', text: 'Hello, how are you?' }],
-        },
-      ],
-    });
-  });
+          },
+          ...TEST_PROMPT,
+        ],
+        tools: [
+          {
+            type: 'function',
+            name: 'refund',
+            inputSchema: { type: 'object', properties: {} },
+          },
+          {
+            type: 'function',
+            name: 'escalate',
+            description: 'Escalate an issue',
+            inputSchema: { type: 'object', properties: {} },
+            providerOptions: { google: { omitFromRequestTools: true } },
+          },
+        ],
+        providerOptions: { google: { previousInteractionId: 'prior' } },
+      });
+      await convertReadableStreamToArray(stream);
+
+      expect(await server.calls[0].requestBodyJson).toEqual({
+        model: modelId,
+        stream: true,
+        system_instruction: 'Baseline',
+        previous_interaction_id: 'prior',
+        tools: [
+          {
+            type: 'function',
+            name: 'refund',
+            description: '',
+            parameters: { type: 'object', properties: {} },
+          },
+        ],
+        input: [
+          {
+            type: 'system_input',
+            content: [{ type: 'text', text: 'Use the escalation tool' }],
+            added_tools: [
+              {
+                type: 'function',
+                name: 'escalate',
+                description: 'Escalate an issue',
+                parameters: { type: 'object', properties: {} },
+              },
+            ],
+            removed_tools: [{ type: 'function', name: 'refund' }],
+          },
+          {
+            type: 'user_input',
+            content: [{ type: 'text', text: 'Hello, how are you?' }],
+          },
+        ],
+      });
+    },
+  );
 
   it('maps top-level reasoning on streaming requests', async () => {
     prepareChunksFixtureResponse('basic');

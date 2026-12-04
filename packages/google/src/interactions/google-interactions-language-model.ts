@@ -25,7 +25,10 @@ import {
   type Resolvable,
 } from '@ai-sdk/provider-utils';
 import { googleFailedResponseHandler } from '../google-error';
-import { getGoogleLanguageModelEntry } from '../google-model-catalog';
+import {
+  getGoogleInteractionsModelCapabilities,
+  getGoogleLanguageModelEntry,
+} from '../google-model-catalog';
 import { withGoogleInteractionsRequestRedaction } from '../redact-google-tool-credentials';
 import { googleFilesUrlPattern } from '../google-supported-file-url';
 import { buildGoogleInteractionsStreamTransform } from './build-google-interactions-stream-transform';
@@ -280,11 +283,18 @@ export class GoogleInteractionsLanguageModel implements LanguageModelV4 {
       tools: options.toolChoice?.type === 'none' ? undefined : options.tools,
     });
 
-    if (isAgent && input.some(step => step.type === 'system_input')) {
-      throw new UnsupportedFunctionalityError({
-        functionality:
-          'google.interactions system_input for agent interactions',
-      });
+    if (input.some(step => step.type === 'system_input')) {
+      if (isAgent) {
+        throw new UnsupportedFunctionalityError({
+          functionality:
+            'google.interactions system_input for agent interactions',
+        });
+      }
+      if (!getGoogleInteractionsModelCapabilities(this.modelId).systemInput) {
+        throw new UnsupportedFunctionalityError({
+          functionality: `google.interactions system_input for model "${this.modelId}"`,
+        });
+      }
     }
 
     warnings.push(...convWarnings);
