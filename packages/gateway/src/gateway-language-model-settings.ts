@@ -21,6 +21,7 @@ export type GatewayModelId =
   | 'alibaba/qwen3.8-max-0902'
   | 'alibaba/qwen3.8-max-prime'
   | 'alibaba/qwen3.8-omni-flash'
+  | 'alibaba/qwen4-35b-a3b'
   | 'alibaba/qwen4-max'
   | 'amazon/ergo-1.0'
   | 'amazon/nova-2-lite'
