@@ -1032,4 +1032,36 @@ console.log(text);`,
     websiteUrl: 'https://upstash.com',
     npmUrl: 'https://www.npmjs.com/package/@upstash/agentkit-ai-sdk',
   },
+  {
+    slug: 'slice',
+    name: 'Slice',
+    description:
+      'Run model-written JavaScript and TypeScript in a Slice sandbox, locally during development or on Slice Cloud. Each call gets a fresh isolate with no network, file system or environment access unless you grant it, and hard fuel, memory and time limits. Returns the result, console output and any files the code wrote; images go back to the model.',
+    packageName: '@slicevm/ai-sdk',
+    tags: ['code-execution', 'sandbox'],
+    apiKeyEnvName: 'SLICE_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @slicevm/ai-sdk',
+      npm: 'npm install @slicevm/ai-sdk',
+      yarn: 'yarn add @slicevm/ai-sdk',
+      bun: 'bun add @slicevm/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { executeCode } from '@slicevm/ai-sdk';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-5.5',
+  prompt: 'What is the 50th Fibonacci number? Compute it.',
+  tools: {
+    executeCode: executeCode(),
+  },
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://slicevm.com/docs/integrations/ai-sdk/',
+    apiKeyUrl: 'https://slicevm.com/console/',
+    websiteUrl: 'https://slicevm.com',
+    npmUrl: 'https://www.npmjs.com/package/@slicevm/ai-sdk',
+  },
 ];
