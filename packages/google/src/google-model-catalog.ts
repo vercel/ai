@@ -51,6 +51,8 @@ export const googleProviderOptions = {
 } as const satisfies ProviderOptionDefinitions;
 
 type GoogleLanguageCapabilities = NonNullable<ModelCapabilities['language']> & {
+  /** The generateContent endpoint does not accept system_input steps. */
+  systemInput: false;
   inputs: NonNullable<ModelCapabilities['language']>['inputs'] & {
     /** Accepts public HTTPS URLs for file inputs. */
     externalFileUrls: boolean;
@@ -263,6 +265,7 @@ const modelDefinitions = {
   },
   'gemini-4-carbon': {
     types: ['language', 'interactions'],
+    interactions: { systemInput: true },
     language: {
       documented: true,
       image: true,
@@ -297,6 +300,7 @@ const modelDefinitions = {
   },
   'gemini-4-hydrogen': {
     types: ['language', 'interactions'],
+    interactions: { systemInput: true },
     language: {
       documented: true,
       image: true,
@@ -331,6 +335,7 @@ const modelDefinitions = {
   },
   'gemini-4-neon': {
     types: ['language', 'interactions'],
+    interactions: { systemInput: true },
     language: {
       documented: true,
       image: true,
@@ -1630,7 +1635,20 @@ type GoogleModelDefinition = {
   types: readonly string[];
   /** Declared by every listed model ID whose `types` include `'language'`. */
   language?: GoogleLanguageModelRow;
+  /** Interactions-only features; system_input requires explicit support. */
+  interactions?: { systemInput: boolean };
 };
+
+/** Only the models documented to accept system_input enable this preview. */
+export function getGoogleInteractionsModelCapabilities(modelId: string): {
+  systemInput: boolean;
+} {
+  const definition: GoogleModelDefinition | undefined =
+    Object.prototype.hasOwnProperty.call(modelDefinitions, modelId)
+      ? modelDefinitions[modelId as keyof typeof modelDefinitions]
+      : undefined;
+  return { systemInput: definition?.interactions?.systemInput ?? false };
+}
 
 const googleLanguageModelRows = Object.entries<GoogleModelDefinition>(
   modelDefinitions,
@@ -1677,6 +1695,7 @@ function createGoogleLanguageModelEntry(
 ): GoogleLanguageModelEntry {
   const functionTools = row.functionTools === false ? [] : row.functionTools;
   const language: GoogleLanguageCapabilities = {
+    systemInput: false,
     inputs: {
       image: row.image,
       audio: row.audio,

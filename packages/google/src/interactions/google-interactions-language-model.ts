@@ -1,11 +1,12 @@
-import type {
-  LanguageModelV4,
-  LanguageModelV4CallOptions,
-  LanguageModelV4FinishReason,
-  LanguageModelV4GenerateResult,
-  LanguageModelV4StreamResult,
-  SharedV4ProviderMetadata,
-  SharedV4Warning,
+import {
+  UnsupportedFunctionalityError,
+  type LanguageModelV4,
+  type LanguageModelV4CallOptions,
+  type LanguageModelV4FinishReason,
+  type LanguageModelV4GenerateResult,
+  type LanguageModelV4StreamResult,
+  type SharedV4ProviderMetadata,
+  type SharedV4Warning,
 } from '@ai-sdk/provider';
 import {
   combineHeaders,
@@ -24,7 +25,10 @@ import {
   type Resolvable,
 } from '@ai-sdk/provider-utils';
 import { googleFailedResponseHandler } from '../google-error';
-import { getGoogleLanguageModelEntry } from '../google-model-catalog';
+import {
+  getGoogleInteractionsModelCapabilities,
+  getGoogleLanguageModelEntry,
+} from '../google-model-catalog';
 import { withGoogleInteractionsRequestRedaction } from '../redact-google-tool-credentials';
 import { googleFilesUrlPattern } from '../google-supported-file-url';
 import { buildGoogleInteractionsStreamTransform } from './build-google-interactions-stream-transform';
@@ -276,7 +280,22 @@ export class GoogleInteractionsLanguageModel implements LanguageModelV4 {
       previousInteractionId: googleOptions?.previousInteractionId ?? undefined,
       store: googleOptions?.store ?? undefined,
       mediaResolution: googleOptions?.mediaResolution ?? undefined,
+      tools: options.toolChoice?.type === 'none' ? undefined : options.tools,
     });
+
+    if (input.some(step => step.type === 'system_input')) {
+      if (isAgent) {
+        throw new UnsupportedFunctionalityError({
+          functionality:
+            'google.interactions system_input for agent interactions',
+        });
+      }
+      if (!getGoogleInteractionsModelCapabilities(this.modelId).systemInput) {
+        throw new UnsupportedFunctionalityError({
+          functionality: `google.interactions system_input for model "${this.modelId}"`,
+        });
+      }
+    }
 
     warnings.push(...convWarnings);
 
