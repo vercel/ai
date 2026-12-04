@@ -371,6 +371,61 @@ describe('createPiBashTool', () => {
     expect(failed).toMatchObject({ isError: true });
     expect(text(failed)).toBe('bye\n\n\nCommand exited with code 4');
   });
+
+  test('caps cumulative onUpdate progress snapshot bytes during slow-dripping output', async () => {
+    const encoder = new TextEncoder();
+    const session = await createJustBashNetworkSandboxSession();
+    const updates: string[] = [];
+    let now = 1_000_000;
+    const dateNowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      vi.spyOn(session, 'spawn').mockImplementation(async () => {
+        const stdout = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode(`${'a'.repeat(40 * 1024)}\n`));
+            for (let i = 0; i < 100; i += 1) {
+              now += 1000;
+              controller.enqueue(encoder.encode(`${i}\n`));
+            }
+            controller.close();
+          },
+        });
+        return {
+          stdout,
+          stderr: new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.close();
+            },
+          }),
+          wait: async () => ({ exitCode: 0 }),
+          kill: async () => {},
+        };
+      });
+
+      const tool = createPiBashTool({ session, workDir: '/workspace' });
+      const result = await tool.execute(
+        'call-drip',
+        { command: 'drip' },
+        new AbortController().signal,
+        partial => {
+          const chunk = partial.content[0];
+          if (chunk?.type === 'text') updates.push(chunk.text);
+        },
+      );
+
+      expect(result.isError).toBeUndefined();
+      const totalBytes = updates.reduce(
+        (sum, item) => sum + Buffer.byteLength(item, 'utf-8'),
+        0,
+      );
+      expect(updates.length).toBeGreaterThan(0);
+      expect(updates.length).toBeLessThanOrEqual(64);
+      expect(totalBytes).toBeLessThanOrEqual(1 * 1024 * 1024);
+    } finally {
+      dateNowSpy.mockRestore();
+      await session.destroy();
+    }
+  });
 });
 
 describe('RetainedOutput', () => {
