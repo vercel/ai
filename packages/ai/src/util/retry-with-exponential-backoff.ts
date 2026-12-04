@@ -7,6 +7,9 @@ import {
 } from '@ai-sdk/provider-utils';
 import { RetryError } from './retry-error';
 
+export const DEFAULT_INITIAL_RETRY_DELAY_IN_MS = 2000;
+export const DEFAULT_RETRY_BACKOFF_FACTOR = 2;
+
 export function getRetryDelayInMs({
   error,
   responseHeaders,
@@ -69,8 +72,8 @@ export function getRetryDelayInMs({
  */
 export const retryWithExponentialBackoffRespectingRetryHeaders = ({
   maxRetries = 2,
-  initialDelayInMs = 2000,
-  backoffFactor = 2,
+  initialDelayInMs = DEFAULT_INITIAL_RETRY_DELAY_IN_MS,
+  backoffFactor = DEFAULT_RETRY_BACKOFF_FACTOR,
   abortSignal,
   additionalRetryableError,
 }: {
