@@ -35,6 +35,7 @@
     "@ai-sdk/harness-acp": "workspace:*",
     "@ai-sdk/harness-ai-sdk": "workspace:*",
     "@ai-sdk/harness-claude-code": "workspace:*",
+    "@ai-sdk/harness-claude-code-v2": "workspace:*",
     "@ai-sdk/harness-cline": "workspace:*",
     "@ai-sdk/harness-codex": "workspace:*",
     "@ai-sdk/harness-cursor": "workspace:*",

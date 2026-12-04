@@ -601,6 +601,9 @@ importers:
       '@ai-sdk/harness-claude-code':
         specifier: workspace:*
         version: link:../../packages/harness-claude-code
+      '@ai-sdk/harness-claude-code-v2':
+        specifier: workspace:*
+        version: link:../../packages/harness-claude-code-v2
       '@ai-sdk/harness-cline':
         specifier: workspace:*
         version: link:../../packages/harness-cline
