@@ -25,7 +25,7 @@ export type MiniMaxLanguageModelChatOptions = z.infer<
 
 export type MiniMaxLanguageModelOptions = MiniMaxLanguageModelChatOptions;
 
-/** Cache options for M3.1 and later models system messages and text parts. */
+/** Cache options for models that accept explicit cache breakpoints. */
 export type MiniMaxCacheControlOptions = {
   /** Mark a stable prompt prefix for caching. A cache hit is not guaranteed. */
   cacheControl?: { type: 'ephemeral' };

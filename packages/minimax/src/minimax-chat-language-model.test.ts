@@ -18,6 +18,7 @@ import {
 } from './minimax-chat-language-model-options';
 import { createMiniMax } from './minimax-provider';
 import { MiniMaxChatLanguageModel } from './minimax-chat-language-model';
+import { minimaxModelCapabilities } from './minimax-model-capabilities';
 
 // MiniMax-specific behavior: the provider delegates to the Anthropic message
 // protocol, so `thinking` must flow through the `minimax` provider-options
@@ -34,6 +35,126 @@ const url = 'https://api.minimax.io/anthropic/v1/messages';
 describe('MiniMax reasoning', () => {
   const server = createTestServer({
     'https://api.minimax.io/anthropic/v1/messages': {},
+  });
+
+  describe('MiniMax-M4', () => {
+    const model = provider('MiniMax-M4');
+    beforeEach(() => {
+      server.urls[url].response = {
+        type: 'json-value',
+        body: {
+          type: 'message',
+          content: [{ type: 'text', text: 'Hello!' }],
+          stop_reason: 'end_turn',
+          usage: { input_tokens: 4, output_tokens: 10 },
+        },
+      };
+    });
+
+    it('publishes the documented capabilities under the API model ID', () => {
+      expect(
+        minimaxModelCapabilities('MiniMax-M4')?.endpoints.chat,
+      ).toMatchObject({
+        capabilities: {
+          inputs: { image: true },
+          tools: { usage: true, streaming: true },
+          reasoning: {
+            support: true,
+            efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+          },
+          sampling: { temperature: false, topP: false },
+        },
+        providerOptions: { serviceTier: { support: false } },
+      });
+    });
+
+    it.each(['low', 'medium', 'high', 'xhigh', 'max'] as const)(
+      'sends %s as effort alongside media and tools',
+      async reasoning => {
+        await model.doGenerate({
+          reasoning,
+          prompt: [
+            {
+              role: 'user',
+              content: [
+                {
+                  type: 'file',
+                  mediaType: 'image/png',
+                  data: {
+                    type: 'url',
+                    url: new URL('https://example.test/p.png'),
+                  },
+                },
+                {
+                  type: 'file',
+                  mediaType: 'video/mp4',
+                  data: {
+                    type: 'url',
+                    url: new URL('https://example.test/v.mp4'),
+                  },
+                },
+              ],
+            },
+          ],
+          tools: [
+            {
+              type: 'function',
+              name: 'lookup',
+              inputSchema: { type: 'object' },
+            },
+          ],
+          toolChoice: { type: 'tool', toolName: 'lookup' },
+        });
+        expect(await server.calls[0].requestBodyJson).toMatchObject({
+          model: 'MiniMax-M4',
+          output_config: { effort: reasoning },
+          max_tokens: 262144,
+          messages: [
+            { role: 'user', content: [{ type: 'image' }, { type: 'video' }] },
+          ],
+          tools: [{ name: 'lookup' }],
+          tool_choice: { type: 'auto' },
+        });
+      },
+    );
+
+    it('preserves adaptive defaults and omits unsupported options', async () => {
+      const providerOptions = {
+        minimax: { cacheControl: { type: 'ephemeral' } },
+      };
+      const result = await model.doGenerate({
+        maxOutputTokens: 262145,
+        temperature: 0.7,
+        topP: 0.8,
+        providerOptions: {
+          minimax: {
+            ...providerOptions.minimax,
+            thinking: { type: 'disabled' },
+            serviceTier: 'priority',
+          },
+        },
+        prompt: [
+          { role: 'system', content: 'System', providerOptions },
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'Hello!', providerOptions }],
+          },
+        ],
+      });
+      const body = await server.calls[0].requestBodyJson;
+      expect(body.max_tokens).toBe(262144);
+      expect(body.thinking).toBeUndefined();
+      expect(body.output_config).toBeUndefined();
+      expect(body.service_tier).toBeUndefined();
+      expect(body.cache_control).toBeUndefined();
+      expect(body.temperature).toBeUndefined();
+      expect(body.top_p).toBeUndefined();
+      expect(body.system[0].cache_control).toBeUndefined();
+      expect(body.messages[0].content[0].cache_control).toBeUndefined();
+      expect(result.warnings.map(warning => warning.type)).toContain(
+        'unsupported',
+      );
+    });
   });
 
   describe('M3.1 Flash top-level reasoning', () => {

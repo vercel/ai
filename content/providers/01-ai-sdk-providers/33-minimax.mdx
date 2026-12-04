@@ -119,6 +119,13 @@ You can use the following optional settings to customize the MiniMax provider in
 
 ## Language Models
 
+Use `minimax('MiniMax-M4')` for a 1,000,000-token context window and up to
+262,144 output tokens. M4 accepts text, images, videos and function tools. Its
+adaptive thinking is always on. Set `reasoning` to `'low'`, `'medium'`, `'high'`,
+`'xhigh'` or `'max'`. Omit it to use the model default, `'max'`.
+The API manages caching automatically and does not accept manual cache
+breakpoints or a service tier for this model.
+
 You can create language models using a provider instance:
 
 ```ts
@@ -144,7 +151,7 @@ MiniMax language models can be used in the `streamText` function
 
 ### Sampling Parameters
 
-For MiniMax M3.1 and later model IDs, `temperature` accepts values from `0` to `2`, and
+For MiniMax M3.1 Flash, `temperature` accepts values from `0` to `2`, and
 `topP` accepts values from `0` to `1`. Both are forwarded when adaptive thinking
 is explicitly enabled or when using the top-level `reasoning` setting.
 Omit them to use MiniMax's defaults.
@@ -162,7 +169,7 @@ const { text } = await generateText({
 
 ### Prompt Caching
 
-For MiniMax M3.1 and later model IDs, mark stable text with
+For MiniMax M3.1 Flash, mark stable text with
 `providerOptions.minimax.cacheControl`. The provider forwards it as
 `cache_control` on the corresponding API content block. You can also set it on
 a system message, or on a user message to mark its final content block.
@@ -354,12 +361,14 @@ The following optional provider options are available for MiniMax language model
 
   Controls reasoning depth for MiniMax M3.1 and later model IDs. Higher levels can use more
   reasoning tokens and increase latency. Maps to `output_config.effort` in the
-  MiniMax API. When omitted, the server uses its default (`'max'` for M3.1 Flash).
+  MiniMax API. When omitted, the server uses its default (`'max'` for M4 and M3.1 Flash).
 
 - **serviceTier** _'standard' | 'priority'_
 
   Request admission tier, sent as `service_tier`. Priority admission is billed
   at 1.5x the standard price. Omit this option to use the API's default tier.
+  M4 does not accept a service tier. The SDK omits the option with an
+  unsupported-setting warning on M4.
   Anthropic-only tier values are omitted with an unsupported-setting warning.
   See [MiniMax Messages](https://platform.minimax.io/docs/api-reference/messages-create#body-service-tier).
 
@@ -689,17 +698,18 @@ declared capabilities and provider options, grouped by endpoint.
 
 {/* model-capabilities:minimax-language:start */}
 
-| Model                    | Image Input | Object Generation | Tool Usage | Tool Streaming |
-| ------------------------ | ----------- | ----------------- | ---------- | -------------- |
-| `minimax-m3.1-flash`     | <Check />   | <Check />         | <Check />  | <Check />      |
-| `minimax-m3`             | <Cross />   | <Check />         | <Check />  | <Check />      |
-| `minimax-m2.7`           | <Cross />   | <Check />         | <Check />  | <Check />      |
-| `minimax-m2.7-highspeed` | <Cross />   | <Check />         | <Check />  | <Check />      |
-| `minimax-m2.5`           | <Cross />   | <Check />         | <Check />  | <Check />      |
-| `minimax-m2.5-highspeed` | <Cross />   | <Check />         | <Check />  | <Check />      |
-| `minimax-m2.1`           | <Cross />   | <Check />         | <Check />  | <Check />      |
-| `minimax-m2.1-highspeed` | <Cross />   | <Check />         | <Check />  | <Check />      |
-| `minimax-m2`             | <Cross />   | <Check />         | <Check />  | <Check />      |
+| Model                    | Image Input | Object Generation                                                    | Tool Usage | Tool Streaming |
+| ------------------------ | ----------- | -------------------------------------------------------------------- | ---------- | -------------- |
+| `MiniMax-M4`             | <Check />   | Conditional: The model selects the JSON response tool automatically. | <Check />  | <Check />      |
+| `minimax-m3.1-flash`     | <Check />   | <Check />                                                            | <Check />  | <Check />      |
+| `minimax-m3`             | <Cross />   | <Check />                                                            | <Check />  | <Check />      |
+| `minimax-m2.7`           | <Cross />   | <Check />                                                            | <Check />  | <Check />      |
+| `minimax-m2.7-highspeed` | <Cross />   | <Check />                                                            | <Check />  | <Check />      |
+| `minimax-m2.5`           | <Cross />   | <Check />                                                            | <Check />  | <Check />      |
+| `minimax-m2.5-highspeed` | <Cross />   | <Check />                                                            | <Check />  | <Check />      |
+| `minimax-m2.1`           | <Cross />   | <Check />                                                            | <Check />  | <Check />      |
+| `minimax-m2.1-highspeed` | <Cross />   | <Check />                                                            | <Check />  | <Check />      |
+| `minimax-m2`             | <Cross />   | <Check />                                                            | <Check />  | <Check />      |
 
 {/* model-capabilities:minimax-language:end */}
 
