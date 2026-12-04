@@ -1032,4 +1032,35 @@ console.log(text);`,
     websiteUrl: 'https://upstash.com',
     npmUrl: 'https://www.npmjs.com/package/@upstash/agentkit-ai-sdk',
   },
+  {
+    slug: 'noderings',
+    name: 'NodeRings',
+    description:
+      'Manage NodeRings cloud infrastructure from an agent: search the server marketplace, order, start, stop and reinstall virtual machines, take snapshots, and manage SSH keys and DNS. Read-only by default; write and billed tools are opt-in, with tool approval, tag scoping and dry-run support.',
+    packageName: '@noderings/ai-sdk',
+    tags: ['infrastructure', 'cloud', 'devops', 'dns'],
+    apiKeyEnvName: 'NODERINGS_TOKEN',
+    installCommand: {
+      pnpm: 'pnpm add @noderings/ai-sdk',
+      npm: 'npm install @noderings/ai-sdk',
+      yarn: 'yarn add @noderings/ai-sdk',
+      bun: 'bun add @noderings/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { nodeRingsTools } from '@noderings/ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt: 'List my virtual machines and their status.',
+  tools: nodeRingsTools(),
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://docs.noderings.com/docs/client-guides/vercel-ai-sdk',
+    apiKeyUrl:
+      'https://docs.noderings.com/docs/client-guides/organisation/access-control',
+    websiteUrl: 'https://noderings.com',
+    npmUrl: 'https://www.npmjs.com/package/@noderings/ai-sdk',
+  },
 ];
