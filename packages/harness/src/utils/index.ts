@@ -25,6 +25,11 @@ export {
   type GlobMatcher as GlobMatcherV2,
   type GlobMatcherOptions as GlobMatcherOptionsV2,
 } from './v2/glob-matcher';
+export {
+  listMcpToolsBounded as listMcpToolsBoundedV2,
+  type ListMcpToolsBoundedOptions as ListMcpToolsBoundedOptionsV2,
+  type ListMcpToolsPage as ListMcpToolsPageV2,
+} from './v2/list-mcp-tools-bounded';
 export { isHarnessAuthenticationEnvironment } from './authentication-environment';
 export { getJwtExpiresAt, parseJwtPayload } from './native-subscription/jwt';
 export { readLinuxSecretServicePassword } from './native-subscription/linux-secret-service';

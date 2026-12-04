@@ -132,6 +132,7 @@ export async function applyBootstrapRecipe({
   const mkdirResult = await session.run({
     command: 'mkdir -p "$BOOTSTRAP_DIR"',
     env: { BOOTSTRAP_DIR: bootstrapDir },
+    maxOutputLength: 8192,
     abortSignal,
   });
   if (mkdirResult.exitCode !== 0) {
@@ -155,6 +156,7 @@ export async function applyBootstrapRecipe({
     const result = await session.run({
       command: cmd.command,
       workingDirectory: bootstrapDir,
+      maxOutputLength: 64 * 1024,
       abortSignal,
     });
     if (result.exitCode !== 0) {

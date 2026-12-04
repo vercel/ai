@@ -4,6 +4,7 @@ import type {
   HarnessV2ToolSpec,
   HarnessV2TurnSettings,
 } from '@ai-sdk/harness';
+import { listMcpToolsBoundedV2 } from '@ai-sdk/harness/utils';
 import { createMCPClient, type MCPClient } from '@ai-sdk/mcp';
 import type { JSONSchema7, JSONValue } from '@ai-sdk/provider';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -120,38 +121,21 @@ export function createClaudeCodeMcpRuntime(options: {
       const servers: ClaudeCodeMcpCatalog['servers'] = [];
       for (const name of Object.keys(mcpServers)) {
         const client = await connect(name);
-        const MAX_MCP_TOOL_PAGES = 100;
-        const MAX_MCP_TOOLS_PER_SERVER = 2000;
-        const tools: ClaudeCodeMcpCatalog['servers'][number]['tools'] = [];
-        const seenCursors = new Set<string>();
-        let cursor: string | undefined;
-        let pages = 0;
-        do {
-          pages += 1;
-          const page = await client.listTools({
-            params: cursor == null ? undefined : { cursor },
-            options: { signal: abortSignal },
-          });
-          for (const tool of page.tools) {
-            if (tools.length >= MAX_MCP_TOOLS_PER_SERVER) break;
-            tools.push({
-              name: tool.name,
-              description: tool.description,
-              inputSchema: tool.inputSchema as JSONSchema7,
-            });
-          }
-          if (tools.length >= MAX_MCP_TOOLS_PER_SERVER) break;
-          const nextCursor = page.nextCursor;
-          if (
-            nextCursor == null ||
-            pages >= MAX_MCP_TOOL_PAGES ||
-            seenCursors.has(nextCursor)
-          ) {
-            break;
-          }
-          seenCursors.add(nextCursor);
-          cursor = nextCursor;
-        } while (cursor != null);
+        const definitions = await listMcpToolsBoundedV2({
+          serverName: name,
+          abortSignal,
+          listPage: ({ cursor, abortSignal: signal }) =>
+            client.listTools({
+              params: cursor == null ? undefined : { cursor },
+              options: { signal },
+            }),
+        });
+        const tools: ClaudeCodeMcpCatalog['servers'][number]['tools'] =
+          definitions.map(tool => ({
+            name: tool.name,
+            description: tool.description,
+            inputSchema: tool.inputSchema as JSONSchema7,
+          }));
         servers.push({ name, instructions: client.instructions, tools });
       }
       return { servers };

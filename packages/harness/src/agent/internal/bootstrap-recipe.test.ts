@@ -218,6 +218,7 @@ describe('applyBootstrapRecipe', () => {
     expect(run).toHaveBeenNthCalledWith(1, {
       command: 'mkdir -p "$BOOTSTRAP_DIR"',
       env: { BOOTSTRAP_DIR: '/tmp/harness/demo' },
+      maxOutputLength: 8192,
       abortSignal: undefined,
     });
     expect(run.mock.calls.map(([args]) => args.workingDirectory)).toEqual([

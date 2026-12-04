@@ -7,6 +7,8 @@ import {
   restrictSandboxSession,
 } from './create-scoped-sandbox-session';
 
+const BOOTSTRAP_COMMAND_MAX_OUTPUT_LENGTH = 8192;
+
 /**
  * Runs the caller-supplied `sandboxConfig.onBootstrap` callback against a
  * sandbox once per `bootstrapHash`, skipping execution when the marker file
@@ -49,7 +51,7 @@ export async function runSandboxOnBootstrap(options: {
     bootstrapHash,
     abortSignal,
   });
-  const existingMarker = await session.readTextFile({
+  const existingMarker = await session.stat({
     path: markerPath,
     abortSignal,
   });
@@ -69,6 +71,7 @@ export async function runSandboxOnBootstrap(options: {
   const mkdirResult = await session.run({
     command: 'mkdir -p "$WORK_DIR"',
     env: { WORK_DIR: bootstrapWorkDir },
+    maxOutputLength: BOOTSTRAP_COMMAND_MAX_OUTPUT_LENGTH,
     abortSignal,
   });
   if (mkdirResult.exitCode !== 0) {
@@ -90,6 +93,7 @@ export async function runSandboxOnBootstrap(options: {
   const markerDirResult = await session.run({
     command: 'mkdir -p "$MARKER_DIR"',
     env: { MARKER_DIR: posix.dirname(markerPath) },
+    maxOutputLength: BOOTSTRAP_COMMAND_MAX_OUTPUT_LENGTH,
     abortSignal,
   });
   if (markerDirResult.exitCode !== 0) {
@@ -162,6 +166,7 @@ async function resolveSandboxHomeDir(options: {
 }): Promise<string> {
   const result = await options.session.run({
     command: 'printf %s "$HOME"',
+    maxOutputLength: BOOTSTRAP_COMMAND_MAX_OUTPUT_LENGTH,
     abortSignal: options.abortSignal,
   });
   if (result.exitCode !== 0) {
@@ -196,7 +201,11 @@ async function resolveDefaultWorkingDirectory(options: {
   if ('defaultWorkingDirectory' in session) {
     return session.defaultWorkingDirectory;
   }
-  const result = await session.run({ command: 'pwd', abortSignal });
+  const result = await session.run({
+    command: 'pwd',
+    maxOutputLength: BOOTSTRAP_COMMAND_MAX_OUTPUT_LENGTH,
+    abortSignal,
+  });
   if (result.exitCode !== 0) {
     throw new Error(
       `Failed to resolve sandbox default working directory (exit ${result.exitCode}): ${result.stderr || result.stdout}`,

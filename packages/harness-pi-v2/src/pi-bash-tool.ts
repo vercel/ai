@@ -17,6 +17,8 @@ import { utf8ByteLength } from './pi-utf8';
 
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const UPDATE_THROTTLE_MS = 500;
+const MAX_PROGRESS_UPDATES = 64;
+const MAX_PROGRESS_UPDATE_BYTES = 1 * 1024 * 1024;
 
 /**
  * Bytes of command output that the host keeps for the displayed result. Pi
@@ -328,11 +330,31 @@ async function executeBash(options: {
   let stopCommand: (() => void) | undefined;
   let lastUpdateAt = 0;
   let updateTimer: ReturnType<typeof setTimeout> | undefined;
+  let progressUpdatesEmitted = 0;
+  let progressBytesEmitted = 0;
+  let lastEmittedContent: string | undefined;
   const emitUpdate = () => {
     updateTimer = undefined;
+    if (
+      onUpdate == null ||
+      progressUpdatesEmitted >= MAX_PROGRESS_UPDATES ||
+      progressBytesEmitted >= MAX_PROGRESS_UPDATE_BYTES
+    ) {
+      return;
+    }
+    const content = output.snapshot().content;
+    if (content === lastEmittedContent) return;
+    const contentBytes = Buffer.byteLength(content, 'utf-8');
+    if (progressBytesEmitted + contentBytes > MAX_PROGRESS_UPDATE_BYTES) {
+      progressBytesEmitted = MAX_PROGRESS_UPDATE_BYTES;
+      return;
+    }
     lastUpdateAt = Date.now();
-    onUpdate?.({
-      content: [{ type: 'text', text: output.snapshot().content }],
+    lastEmittedContent = content;
+    progressUpdatesEmitted += 1;
+    progressBytesEmitted += contentBytes;
+    onUpdate({
+      content: [{ type: 'text', text: content }],
       details: undefined,
     });
   };
@@ -340,7 +362,14 @@ async function executeBash(options: {
     if (text.length === 0) return;
     output.append(text);
     if (output.bytesReceived > MAX_COMMAND_OUTPUT_BYTES) stopCommand?.();
-    if (onUpdate == null || updateTimer != null) return;
+    if (
+      onUpdate == null ||
+      updateTimer != null ||
+      progressUpdatesEmitted >= MAX_PROGRESS_UPDATES ||
+      progressBytesEmitted >= MAX_PROGRESS_UPDATE_BYTES
+    ) {
+      return;
+    }
     const delay = UPDATE_THROTTLE_MS - (Date.now() - lastUpdateAt);
     if (delay <= 0) emitUpdate();
     else updateTimer = setTimeout(emitUpdate, delay);

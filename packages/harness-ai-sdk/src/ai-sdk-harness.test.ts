@@ -1,10 +1,17 @@
+import { HarnessCapabilityUnsupportedError } from '@ai-sdk/harness';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import { jsonSchema } from '@ai-sdk/provider-utils';
-import { describe, expect, it } from 'vitest';
+import { isStepCount, tool, ToolLoopAgent } from 'ai';
+import { MockLanguageModelV4 } from 'ai/test';
+import { describe, expect, it, vi } from 'vitest';
 import { aiSdk, createAiSdk, DEFAULT_AI_SDK_MODEL_ID } from './ai-sdk-harness';
 import { createAiSdkBuiltinTools } from './builtin-tools';
-import { installTestDefaultProvider, textStreamParts } from './test-helpers';
+import {
+  installTestDefaultProvider,
+  textStreamParts,
+  toolCallStreamParts,
+} from './test-helpers';
 
 describe('createAiSdk', () => {
   it('exposes HarnessV2 metadata, capabilities, and enforced loadSkill tool', () => {
@@ -144,5 +151,239 @@ describe('createAiSdk', () => {
       restore();
       await sandboxSession.destroy();
     }
+  });
+
+  describe('with ToolLoopAgent instance', () => {
+    it('derives harnessId from agent.id or defaults to ai-sdk, and allows explicit harnessId override', () => {
+      const withoutId = createAiSdk({
+        agent: new ToolLoopAgent({
+          model: 'openai/gpt-5',
+        }),
+      });
+      expect(withoutId.harnessId).toBe('ai-sdk');
+
+      const withEmptyId = createAiSdk({
+        agent: new ToolLoopAgent({
+          id: '',
+          model: 'openai/gpt-5',
+        }),
+      });
+      expect(withEmptyId.harnessId).toBe('ai-sdk');
+
+      const withId = createAiSdk({
+        agent: new ToolLoopAgent({
+          id: 'coder',
+          model: 'openai/gpt-5',
+        }),
+      });
+      expect(withId.harnessId).toBe('ai-sdk-coder');
+
+      const withExplicitHarnessId = createAiSdk({
+        agent: new ToolLoopAgent({
+          id: 'coder',
+          model: 'openai/gpt-5',
+        }),
+        harnessId: 'custom-harness-id',
+      });
+      expect(withExplicitHarnessId.harnessId).toBe('custom-harness-id');
+    });
+
+    it('resolves defaultModel from explicit option, agent string model slug, or DEFAULT_AI_SDK_MODEL_ID', async () => {
+      const { calls, restore } = installTestDefaultProvider({
+        steps: [
+          textStreamParts({ text: 'from agent slug' }),
+          textStreamParts({ text: 'from fallback for model object' }),
+          textStreamParts({ text: 'from fallback for non-slug string' }),
+          textStreamParts({ text: 'from explicit defaultModel' }),
+          textStreamParts({ text: 'from HarnessAgent model override' }),
+        ],
+      });
+
+      const sandboxSession = await createJustBashNetworkSandboxSession();
+      try {
+        const cases = [
+          {
+            harness: createAiSdk({
+              agent: new ToolLoopAgent({ model: 'openai/gpt-5' }),
+            }),
+            expectedModelId: 'openai/gpt-5',
+            expectedText: 'from agent slug',
+          },
+          {
+            harness: createAiSdk({
+              agent: new ToolLoopAgent({ model: new MockLanguageModelV4() }),
+            }),
+            expectedModelId: DEFAULT_AI_SDK_MODEL_ID,
+            expectedText: 'from fallback for model object',
+          },
+          {
+            harness: createAiSdk({
+              agent: new ToolLoopAgent({
+                model: 'custom:model',
+              }),
+            }),
+            expectedModelId: DEFAULT_AI_SDK_MODEL_ID,
+            expectedText: 'from fallback for non-slug string',
+          },
+          {
+            harness: createAiSdk({
+              agent: new ToolLoopAgent({ model: 'openai/gpt-5' }),
+              defaultModel: 'anthropic/claude-opus-4.5',
+            }),
+            expectedModelId: 'anthropic/claude-opus-4.5',
+            expectedText: 'from explicit defaultModel',
+          },
+          {
+            harness: createAiSdk({
+              agent: new ToolLoopAgent({ model: 'openai/gpt-5' }),
+              defaultModel: 'anthropic/claude-opus-4.5',
+            }),
+            model: 'google/gemini-2.5-pro' as const,
+            expectedModelId: 'google/gemini-2.5-pro',
+            expectedText: 'from HarnessAgent model override',
+          },
+        ];
+
+        for (let index = 0; index < cases.length; index += 1) {
+          const entry = cases[index]!;
+          const agent =
+            entry.model !== undefined
+              ? new HarnessAgent({
+                  harness: entry.harness,
+                  model: entry.model,
+                  getSandboxSession: async () => sandboxSession,
+                })
+              : new HarnessAgent({
+                  harness: entry.harness,
+                  getSandboxSession: async () => sandboxSession,
+                });
+          const session = await agent.createSession({ sandboxSession });
+          const result = await agent.generate({ session, prompt: 'hi' });
+          expect(result.text).toBe(entry.expectedText);
+          expect(calls[index]?.modelId).toBe(entry.expectedModelId);
+        }
+      } finally {
+        restore();
+        await sandboxSession.destroy();
+      }
+    });
+
+    it('extracts instructions, tools, temperature, providerOptions, and stopWhen while stripping omitted settings', async () => {
+      const prepareCallSpy = vi.fn(options => options);
+      const greetExecute = vi.fn(
+        async ({ name }: { name: string }) => `hello ${name}`,
+      );
+
+      const sourceAgent = new ToolLoopAgent({
+        id: 'greeter',
+        model: 'openai/gpt-5',
+        instructions: 'Always greet politely.',
+        temperature: 0.2,
+        providerOptions: {
+          openai: { store: true, reasoningEffort: 'low' },
+          anthropic: { cacheControl: { type: 'ephemeral' } },
+        },
+        stopWhen: isStepCount(2),
+        prepareCall: prepareCallSpy,
+        tools: {
+          greet: tool({
+            description: 'Greet a person by name',
+            inputSchema: jsonSchema<{ name: string }>({
+              type: 'object',
+              properties: { name: { type: 'string' } },
+              required: ['name'],
+            }),
+            execute: greetExecute,
+          }),
+        },
+      });
+
+      const harness = createAiSdk({ agent: sourceAgent });
+      expect(harness.harnessId).toBe('ai-sdk-greeter');
+      expect(Object.keys(harness.builtinTools).sort()).toEqual([
+        'greet',
+        'loadSkill',
+      ]);
+
+      const { calls, restore } = installTestDefaultProvider({
+        steps: [
+          toolCallStreamParts({
+            calls: [
+              {
+                toolCallId: 'call-1',
+                toolName: 'greet',
+                input: { name: 'Ada' },
+              },
+            ],
+          }),
+          textStreamParts({ text: 'Done greeting Ada.' }),
+        ],
+      });
+
+      const sandboxSession = await createJustBashNetworkSandboxSession();
+      try {
+        const durableAgent = new HarnessAgent({
+          harness,
+          getSandboxSession: async () => sandboxSession,
+        });
+        const session = await durableAgent.createSession({ sandboxSession });
+        const result = await durableAgent.generate({
+          session,
+          prompt: 'Greet Ada',
+        });
+
+        expect(result.text).toBe('Done greeting Ada.');
+        expect(greetExecute).toHaveBeenCalledTimes(1);
+        expect(prepareCallSpy).not.toHaveBeenCalled();
+        expect(calls).toHaveLength(2);
+        expect(calls[0]?.modelId).toBe('openai/gpt-5');
+        expect(calls[0]?.options.temperature).toBe(0.2);
+        expect(calls[0]?.options.providerOptions).toMatchObject({
+          openai: { store: false, reasoningEffort: 'low' },
+          anthropic: { cacheControl: { type: 'ephemeral' } },
+        });
+        const systemMessage = calls[0]?.options.prompt.find(
+          message => message.role === 'system',
+        );
+        expect(systemMessage?.content).toContain('Always greet politely.');
+      } finally {
+        restore();
+        await sandboxSession.destroy();
+      }
+    });
+
+    it('rejects agent tools that overwrite loadSkill or set needsApproval', () => {
+      const withLoadSkill = new ToolLoopAgent({
+        model: 'openai/gpt-5',
+        tools: {
+          loadSkill: tool({
+            inputSchema: jsonSchema<{ name: string }>({ type: 'object' }),
+            execute: async () => 'nope',
+          }),
+        },
+      });
+      expect(() => createAiSdk({ agent: withLoadSkill })).toThrow(/loadSkill/);
+
+      const withNeedsApproval = new ToolLoopAgent({
+        id: 'guarded',
+        model: 'openai/gpt-5',
+        tools: {
+          danger: tool({
+            inputSchema: jsonSchema<{ cmd: string }>({ type: 'object' }),
+            needsApproval: true,
+            execute: async () => 'nope',
+          }),
+        },
+      });
+      try {
+        createAiSdk({ agent: withNeedsApproval });
+        expect.unreachable('Expected createAiSdk to throw');
+      } catch (error) {
+        expect(error).toBeInstanceOf(HarnessCapabilityUnsupportedError);
+        expect((error as HarnessCapabilityUnsupportedError).harnessId).toBe(
+          'ai-sdk-guarded',
+        );
+      }
+    });
   });
 });

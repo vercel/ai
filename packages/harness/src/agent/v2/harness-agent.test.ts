@@ -495,7 +495,12 @@ describe('HarnessAgent', () => {
       writeFile: async () => {},
       writeBinaryFile: async () => {},
       writeTextFile,
-      stat: async () => null,
+      stat: async ({ path }) => {
+        const content = files.get(path);
+        return content === undefined
+          ? null
+          : { type: 'file' as const, size: content.length };
+      },
       listDirectory: async () => null,
       deleteFile: async () => false,
       spawn: async () => ({

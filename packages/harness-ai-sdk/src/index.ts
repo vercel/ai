@@ -7,7 +7,9 @@ export {
   type AiSdkBuiltinTools,
   type AiSdkHarness,
   type AiSdkModelId,
+  type CreateAiSdkAgentOptions,
   type CreateAiSdkOptions,
+  type CreateAiSdkSettingsOptions,
   type ToAiSdkHarnessBuiltinTool,
 } from './ai-sdk-harness';
 export {
