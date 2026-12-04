@@ -1,0 +1,223 @@
+---
+title: Gab AI
+description: Use Gab AI's OpenAI-compatible Chat Completions API with the AI SDK.
+---
+
+# Gab AI
+
+[Gab AI](https://gab.ai/) provides access to Arya and other models through an
+OpenAI-compatible API. This guide uses the AI SDK's existing
+`@ai-sdk/openai-compatible` package with the Chat Completions endpoint.
+
+## Setup
+
+Install the AI SDK and its OpenAI Compatible provider:
+
+<InstallPackages packages="ai @ai-sdk/openai-compatible" />
+
+Create a key in [Gab AI API Settings](https://gab.ai/settings?tab=api) and set
+`GAB_API_KEY` in your server-side environment. Authenticated API use requires
+Plus and applicable credits; see the [API quickstart](https://gab.ai/docs/api)
+and [pricing](https://gab.ai/pricing) for current access and billing details.
+
+<Note>
+  Keep the key on your server. Do not place it in client-side code, a public
+  environment variable or a shared example. API requests consume credits; an
+  output-token limit is not a credit spending limit.
+</Note>
+
+## Provider Instance
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const apiKey = process.env.GAB_API_KEY?.trim();
+if (!apiKey) {
+  throw new Error('Set GAB_API_KEY in your server-side environment.');
+}
+
+const gab = createOpenAICompatible({
+  name: 'gab',
+  baseURL: 'https://gab.ai/v1',
+  apiKey,
+  includeUsage: true,
+});
+
+const model = gab.chatModel('arya');
+```
+
+`includeUsage: true` requests usage information in streaming responses.
+`gab.chatModel('arya')` selects the `arya` model ID. For current model IDs and
+capabilities, consult [Gab AI's model catalog](https://gab.ai/v1/models).
+Availability and supported features depend on the selected model.
+
+## Generate Text
+
+After creating `model` above, call `generateText`:
+
+```ts
+import { generateText } from 'ai';
+
+const result = await generateText({
+  model,
+  prompt:
+    'For a fictional workshop, income is USD 480 and base cost is USD 370. Calculate the remaining amount and return it as a USD amount.',
+  maxOutputTokens: 128,
+  maxRetries: 0,
+  abortSignal: AbortSignal.timeout(60_000),
+});
+
+console.log(result.text);
+console.log(result.usage);
+console.log(result.finishReason);
+```
+
+The supplied figures leave USD 110. Wording can vary between responses.
+Inspect `finishReason` as well as the text; `length` means the output limit
+was reached. `usage` reports token consumption rather than a credit balance.
+
+## Stream Text
+
+Use the same provider instance with `streamText`:
+
+```ts
+import { streamText } from 'ai';
+
+const result = streamText({
+  model,
+  prompt:
+    'For a fictional workshop, income is USD 480 and base cost is USD 370. Calculate the remaining amount and return it as a USD amount.',
+  maxOutputTokens: 128,
+  maxRetries: 0,
+  abortSignal: AbortSignal.timeout(60_000),
+});
+
+for await (const part of result.fullStream) {
+  if (part.type === 'error') {
+    throw part.error;
+  }
+  if (part.type === 'text-delta') {
+    process.stdout.write(part.text);
+  }
+}
+
+process.stdout.write('\n');
+console.log(await result.usage);
+console.log(await result.finishReason);
+```
+
+The `error` branch makes stream failures visible. Usage is available after
+consuming the stream. The examples disable automatic retries and request at
+most 128 output tokens, with a 60-second client timeout.
+
+## Tool Calls and Continuation
+
+This example asks Arya for a function call, supplies a local result and
+continues using the actual returned call ID and arguments. It makes **two**
+model requests. It defines no automatic tool executor or repeated agent loop.
+
+Use `model` from the provider setup above:
+
+```ts
+import { generateText, jsonSchema, tool } from 'ai';
+
+const tools = {
+  get_workshop_totals: tool({
+    description:
+      'Read fictional workshop totals from the supplied test fixture.',
+    inputSchema: jsonSchema({
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    }),
+  }),
+};
+
+const first = await generateText({
+  model,
+  tools,
+  toolChoice: { type: 'tool', toolName: 'get_workshop_totals' },
+  prompt:
+    'Use get_workshop_totals to obtain income and cost for the fictional workshop.',
+  maxOutputTokens: 128,
+  maxRetries: 0,
+  abortSignal: AbortSignal.timeout(60_000),
+});
+
+const call = first.toolCalls[0];
+if (
+  first.finishReason !== 'tool-calls' ||
+  call?.toolName !== 'get_workshop_totals'
+) {
+  throw new Error('Expected a get_workshop_totals tool call.');
+}
+
+// The application supplies this local, fictional result.
+// The model does not execute code or access external data in this example.
+const totals = { income: 480, cost: 370, currency: 'USD' };
+
+const second = await generateText({
+  model,
+  tools,
+  messages: [
+    {
+      role: 'user',
+      content:
+        'Use get_workshop_totals to obtain income and cost for the fictional workshop, then calculate the remaining amount.',
+    },
+    {
+      role: 'assistant',
+      content: [
+        {
+          type: 'tool-call',
+          toolCallId: call.toolCallId,
+          toolName: call.toolName,
+          input: call.input,
+        },
+      ],
+    },
+    {
+      role: 'tool',
+      content: [
+        {
+          type: 'tool-result',
+          toolCallId: call.toolCallId,
+          toolName: call.toolName,
+          output: { type: 'json', value: totals },
+        },
+      ],
+    },
+  ],
+  maxOutputTokens: 128,
+  maxRetries: 0,
+  abortSignal: AbortSignal.timeout(60_000),
+});
+
+console.log(second.text);
+console.log(first.usage, second.usage);
+console.log(second.finishReason);
+```
+
+Only supply results for tools your application authorizes. Keep the returned
+tool-call ID when submitting the corresponding result.
+
+## Compatibility and Errors
+
+The examples were live-tested with `ai@7.0.188`,
+`@ai-sdk/openai-compatible@3.0.98` and Arya on December 2, 2026. Verified
+behavior covers text generation, SSE streaming, token usage, function-call
+parsing, caller-managed tool continuation and authentication errors. An
+invalid key produces an `APICallError` with HTTP status 401; use
+`APICallError.isInstance(error)` from `ai` to identify it.
+
+These examples cover Chat Completions. They do not establish Responses,
+Messages, image, audio or other model compatibility through this connector.
+
+## Resources
+
+- [Gab AI API overview](https://gab.ai/api)
+- [Gab AI API quickstart](https://gab.ai/docs/api)
+- [Gab AI model catalog](https://gab.ai/v1/models)
+- [OpenAI Compatible provider](/providers/openai-compatible-providers)
+
+For Gab AI account or API support, contact [help@gab.ai](mailto:help@gab.ai).
