@@ -1,6 +1,7 @@
 import path from 'node:path';
 import {
   HarnessCancellationError,
+  HarnessCapabilityUnsupportedError,
   type HarnessV2DriveContext,
   type HarnessV2EffectOutput,
   type HarnessV2FinishReason,
@@ -1309,6 +1310,15 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
         input: toolCall.input,
         execute: async ({ abortSignal }) => {
           const signal = AbortSignal.any([abortSignal, turnAbortSignal]);
+          if (
+            builtinDefinition.needsApproval !== undefined &&
+            builtinDefinition.needsApproval !== false
+          ) {
+            throw new HarnessCapabilityUnsupportedError({
+              message: `Built-in tool "${toolCall.toolName}" cannot set \`needsApproval\`: \`needsApproval\` is not supported in HarnessV2.`,
+              harnessId: this.baseOptions.harnessId ?? 'ai-sdk',
+            });
+          }
           if (builtinDefinition.execute == null) {
             throw new Error(
               `Built-in tool "${toolCall.toolName}" has no execute function.`,
