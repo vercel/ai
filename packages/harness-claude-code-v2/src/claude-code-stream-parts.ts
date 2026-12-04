@@ -97,7 +97,9 @@ export function createClaudeCodeStreamPartTranslator(options: {
   structuredOutput?: boolean;
 }): ClaudeCodeStreamPartTranslator {
   const { toToolName, isBuiltinTool, structuredOutput = false } = options;
+  const MAX_OPEN_BLOCKS = 1024;
   const openBlocks = new Map<number, OpenBlock>();
+  const openToolBlockIndexById = new Map<string, number>();
   const heldBackText: HeldBackText[] = [];
   const heldBackTextByIndex = new Map<number, HeldBackText>();
   let messageId = '';
@@ -126,12 +128,19 @@ export function createClaudeCodeStreamPartTranslator(options: {
       case 'message_start': {
         messageId = event.message.id;
         openBlocks.clear();
+        openToolBlockIndexById.clear();
         heldBackText.length = 0;
         heldBackTextByIndex.clear();
         stopReason = undefined;
         return [];
       }
       case 'content_block_start': {
+        if (
+          openBlocks.size >= MAX_OPEN_BLOCKS &&
+          !openBlocks.has(event.index)
+        ) {
+          return [];
+        }
         const block = event.content_block;
         const id = `${messageId}:${event.index}`;
         if (
@@ -167,6 +176,7 @@ export function createClaudeCodeStreamPartTranslator(options: {
         if (block.type === 'tool_use') {
           const toolName = toToolName(block.name);
           openBlocks.set(event.index, { type: 'tool', id: block.id });
+          openToolBlockIndexById.set(block.id, event.index);
           const part: Extract<
             HarnessV2StreamPart,
             { type: 'tool-input-start' }
@@ -213,6 +223,9 @@ export function createClaudeCodeStreamPartTranslator(options: {
         const block = openBlocks.get(event.index);
         if (block == null) return [];
         openBlocks.delete(event.index);
+        if (block.type === 'tool') {
+          openToolBlockIndexById.delete(block.id);
+        }
         switch (block.type) {
           case 'text':
             return heldBackTextByIndex.has(event.index)
@@ -254,13 +267,11 @@ export function createClaudeCodeStreamPartTranslator(options: {
    * is emitted here and the later block end is ignored.
    */
   function closeToolInput(toolCallId: string): HarnessV2StreamPart[] {
-    for (const [index, block] of openBlocks) {
-      if (block.type === 'tool' && block.id === toolCallId) {
-        openBlocks.delete(index);
-        return [{ type: 'tool-input-end', id: toolCallId }];
-      }
-    }
-    return [];
+    const index = openToolBlockIndexById.get(toolCallId);
+    if (index === undefined) return [];
+    openToolBlockIndexById.delete(toolCallId);
+    openBlocks.delete(index);
+    return [{ type: 'tool-input-end', id: toolCallId }];
   }
 
   return {

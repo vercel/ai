@@ -1,5 +1,5 @@
 import { posix } from 'node:path';
-import { shellQuote } from '@ai-sdk/harness/utils';
+import { createGlobMatcherV2, shellQuote } from '@ai-sdk/harness/utils';
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import type { Environment } from '@opencode/core/environment/index';
 import type { Ripgrep } from '@opencode/core/ripgrep';
@@ -863,61 +863,14 @@ export function createOpenCodeSandboxEnvironment(options: {
   );
 }
 
-/**
- * Converts a glob pattern (`*`, `**`, `?`, `{a,b}`) into a `RegExp` matching
- * relative POSIX file paths.
- */
-function globToRegExp(options: {
-  /**
-   * Glob pattern to compile.
-   */
-  pattern: string;
-}): RegExp {
-  const { pattern } = options;
-  let source = '^';
-  let index = 0;
-  while (index < pattern.length) {
-    const ch = pattern[index];
-    if (ch === '*') {
-      if (pattern[index + 1] === '*') {
-        if (pattern[index + 2] === '/') {
-          source += '(?:.*/)?';
-          index += 3;
-        } else {
-          source += '.*';
-          index += 2;
-        }
-      } else {
-        source += '[^/]*';
-        index += 1;
-      }
-    } else if (ch === '?') {
-      source += '[^/]';
-      index += 1;
-    } else if (ch === '{') {
-      const close = pattern.indexOf('}', index + 1);
-      if (close !== -1) {
-        const alternatives = pattern
-          .slice(index + 1, close)
-          .split(',')
-          .map(item => item.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-        source += `(?:${alternatives.join('|')})`;
-        index = close + 1;
-      } else {
-        source += '\\{';
-        index += 1;
-      }
-    } else {
-      source += ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      index += 1;
-    }
-  }
-  source += '$';
-  return new RegExp(source);
-}
+const MAX_SUBMATCHES_PER_LINE = 64;
 
 /**
  * Computes byte-offset submatches for a single matched line.
+ *
+ * Only runs linear-time literal matching on the host; regex patterns are
+ * already matched inside the sandbox by `grep -E` and never compiled with
+ * JavaScript's backtracking `RegExp` engine on the host.
  */
 function findLineSubmatches(options: {
   /**
@@ -960,40 +913,26 @@ function findLineSubmatches(options: {
     readonly end: number;
   }> = [];
 
-  if (literal) {
-    const haystack = caseSensitive ? text : text.toLowerCase();
-    const needle = caseSensitive ? pattern : pattern.toLowerCase();
-    if (needle.length === 0) return submatches;
-    let pos = 0;
-    while (pos <= haystack.length - needle.length) {
-      const found = haystack.indexOf(needle, pos);
-      if (found === -1) break;
-      submatches.push({
-        text: text.slice(found, found + needle.length),
-        start: found,
-        end: found + needle.length,
-      });
-      pos = found + needle.length;
-    }
+  if (!literal) {
     return submatches;
   }
 
-  try {
-    const regex = new RegExp(pattern, caseSensitive ? 'g' : 'gi');
-    let match: RegExpExecArray | null;
-    while ((match = regex.exec(text)) !== null) {
-      if (match[0].length === 0) {
-        regex.lastIndex += 1;
-        continue;
-      }
-      submatches.push({
-        text: match[0],
-        start: match.index,
-        end: match.index + match[0].length,
-      });
-    }
-  } catch {
-    return submatches;
+  const haystack = caseSensitive ? text : text.toLowerCase();
+  const needle = caseSensitive ? pattern : pattern.toLowerCase();
+  if (needle.length === 0) return submatches;
+  let pos = 0;
+  while (
+    pos <= haystack.length - needle.length &&
+    submatches.length < MAX_SUBMATCHES_PER_LINE
+  ) {
+    const found = haystack.indexOf(needle, pos);
+    if (found === -1) break;
+    submatches.push({
+      text: text.slice(found, found + needle.length),
+      start: found,
+      end: found + needle.length,
+    });
+    pos = found + needle.length;
   }
   return submatches;
 }
@@ -1055,13 +994,20 @@ export function wrapRipgrepWithSandboxFallback(options: {
     if (result.exitCode !== 0 && result.stdout.length === 0) {
       throw new Error(result.stderr || `find exited with ${result.exitCode}`);
     }
-    const matcher = globToRegExp({ pattern: params.pattern });
+    const matcher = createGlobMatcherV2({
+      pattern: params.pattern,
+      braceExpansion: true,
+    });
     const entries: Entry[] = [];
     for (const rawLine of result.stdout.split('\n')) {
+      if (matcher.isBudgetExceeded()) break;
       const trimmed = rawLine.trim();
       if (trimmed.length === 0) continue;
       const relative = trimmed.startsWith('./') ? trimmed.slice(2) : trimmed;
-      if (matcher.test(relative) || matcher.test(posix.basename(relative))) {
+      if (
+        matcher.match({ path: relative }) ||
+        matcher.match({ path: posix.basename(relative) })
+      ) {
         entries.push({ path: relative as never, type: 'file' });
         if (entries.length >= params.limit) break;
       }

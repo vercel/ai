@@ -1221,6 +1221,10 @@ export class ClaudeCodeDrive {
       .some(submission => submission.data.type === 'cancel');
   }
 
+  private recordedSessionKeys: Set<string> | undefined;
+
+  private readonly recordedSessionCountByTurn = new Map<string, number>();
+
   /**
    * Records the Claude Code session of a turn when a message first reports it.
    */
@@ -1230,13 +1234,30 @@ export class ClaudeCodeDrive {
   }): Promise<void> {
     const sessionId = (options.message as { session_id?: unknown }).session_id;
     if (typeof sessionId !== 'string' || sessionId.length === 0) return;
-    const recorded = this.context.log
-      .getAdapterEvents({ type: SESSION_EVENT_TYPE })
-      .some(event => {
+    if (this.recordedSessionKeys == null) {
+      this.recordedSessionKeys = new Set();
+      for (const event of this.context.log.getAdapterEvents({
+        type: SESSION_EVENT_TYPE,
+      })) {
         const data = event.data as { turnKey?: unknown; sessionId?: unknown };
-        return data.turnKey === options.turnKey && data.sessionId === sessionId;
-      });
-    if (recorded) return;
+        if (
+          typeof data.turnKey === 'string' &&
+          typeof data.sessionId === 'string'
+        ) {
+          this.recordedSessionKeys.add(`${data.turnKey}\0${data.sessionId}`);
+          this.recordedSessionCountByTurn.set(
+            data.turnKey,
+            (this.recordedSessionCountByTurn.get(data.turnKey) ?? 0) + 1,
+          );
+        }
+      }
+    }
+    const key = `${options.turnKey}\0${sessionId}`;
+    if (this.recordedSessionKeys.has(key)) return;
+    const turnCount = this.recordedSessionCountByTurn.get(options.turnKey) ?? 0;
+    if (turnCount >= 8) return;
+    this.recordedSessionKeys.add(key);
+    this.recordedSessionCountByTurn.set(options.turnKey, turnCount + 1);
     await this.context.log.append({
       type: SESSION_EVENT_TYPE,
       id: `session:${options.turnKey}:${sessionId}`,

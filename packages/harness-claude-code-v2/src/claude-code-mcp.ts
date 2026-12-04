@@ -120,21 +120,37 @@ export function createClaudeCodeMcpRuntime(options: {
       const servers: ClaudeCodeMcpCatalog['servers'] = [];
       for (const name of Object.keys(mcpServers)) {
         const client = await connect(name);
+        const MAX_MCP_TOOL_PAGES = 100;
+        const MAX_MCP_TOOLS_PER_SERVER = 2000;
         const tools: ClaudeCodeMcpCatalog['servers'][number]['tools'] = [];
+        const seenCursors = new Set<string>();
         let cursor: string | undefined;
+        let pages = 0;
         do {
+          pages += 1;
           const page = await client.listTools({
             params: cursor == null ? undefined : { cursor },
             options: { signal: abortSignal },
           });
           for (const tool of page.tools) {
+            if (tools.length >= MAX_MCP_TOOLS_PER_SERVER) break;
             tools.push({
               name: tool.name,
               description: tool.description,
               inputSchema: tool.inputSchema as JSONSchema7,
             });
           }
-          cursor = page.nextCursor;
+          if (tools.length >= MAX_MCP_TOOLS_PER_SERVER) break;
+          const nextCursor = page.nextCursor;
+          if (
+            nextCursor == null ||
+            pages >= MAX_MCP_TOOL_PAGES ||
+            seenCursors.has(nextCursor)
+          ) {
+            break;
+          }
+          seenCursors.add(nextCursor);
+          cursor = nextCursor;
         } while (cursor != null);
         servers.push({ name, instructions: client.instructions, tools });
       }
