@@ -23,6 +23,7 @@ import {
   mapReasoningToProviderEffort,
   parseProviderOptions,
   postJsonToApi,
+  serializeJsonBody,
   serializeModelOptions,
   StreamingToolCallTracker,
   WORKFLOW_SERIALIZE,
@@ -287,7 +288,7 @@ export class AlibabaChatLanguageModel implements LanguageModelV4 {
         raw: choice.finish_reason ?? undefined,
       },
       usage: convertAlibabaUsage(response.usage),
-      request: { body: JSON.stringify(args) },
+      request: { body: stringifyRequestBody(args) },
       response: {
         ...getResponseMetadata(response),
         headers: responseHeaders,
@@ -489,7 +490,7 @@ export class AlibabaChatLanguageModel implements LanguageModelV4 {
           },
         }),
       ),
-      request: { body: JSON.stringify(body) },
+      request: { body: stringifyRequestBody(body) },
       response: { headers: responseHeaders },
     };
   }
@@ -665,3 +666,12 @@ const alibabaChatChunkSchema = lazySchema(() =>
     }),
   ),
 );
+
+// Request bodies with very large strings are not passed to JSON.stringify,
+// which can abort the process on them (nodejs/node#66489).
+function stringifyRequestBody(body: unknown): string {
+  const serialized = serializeJsonBody(body);
+  return typeof serialized === 'string'
+    ? serialized
+    : new TextDecoder().decode(serialized);
+}

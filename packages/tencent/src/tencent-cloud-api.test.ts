@@ -1,5 +1,9 @@
 import { APICallError } from '@ai-sdk/provider';
-import { lazySchema, zodSchema } from '@ai-sdk/provider-utils';
+import {
+  LARGE_JSON_BODY_THRESHOLD,
+  lazySchema,
+  zodSchema,
+} from '@ai-sdk/provider-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
 import {
@@ -19,6 +23,12 @@ describe('buildTc3CanonicalRequest', () => {
   it('hashes the payload as documented', async () => {
     expect(await sha256Hex(payload)).toBe(
       '99d58dfbc6745f6747f36bfca17dee5e6881dc0428a0a36f96199342bc5b4907',
+    );
+  });
+
+  it('hashes a byte payload like the equivalent string', async () => {
+    expect(await sha256Hex(new TextEncoder().encode(payload))).toBe(
+      await sha256Hex(payload),
     );
   });
 
@@ -144,6 +154,44 @@ describe('postTencentCloudApi', () => {
       'TC3-HMAC-SHA256 Credential=AKIDEXAMPLEEXAMPLEEXAMPLE/2026-11-08/vod/tc3_request, ' +
         'SignedHeaders=content-type;host;x-tc-action, ' +
         'Signature=20bd5603a92b091b44b53c95c55b2e5f7687cf779aff39688d83229b7252409f',
+    );
+  });
+
+  it('signs the bytes it sends for large payloads', async () => {
+    const largeBody = { ...body, Data: 'A'.repeat(LARGE_JSON_BODY_THRESHOLD) };
+    const args = {
+      url: 'https://vod.intl.tencentcloudapi.com',
+      service: 'vod',
+      action: 'CreateAigcVideoTask',
+      version: '2018-07-17',
+      credentials,
+      body: largeBody,
+      responseSchema,
+      timestamp: 1794120000,
+    };
+    const fetch = mockFetch({
+      Response: { TaskId: 'task-1', RequestId: 'req-1' },
+    });
+
+    await postTencentCloudApi({ ...args, fetch });
+
+    const [, init] = fetch.mock.calls[0];
+    expect(init.body).toBeInstanceOf(Uint8Array);
+    const sent = new TextDecoder().decode(init.body);
+    expect(sent === JSON.stringify(largeBody)).toBe(true);
+    expect(new Headers(init.headers).get('authorization')).toBe(
+      await createTc3Authorization({
+        secretId: credentials.secretId,
+        secretKey: credentials.secretKey,
+        service: 'vod',
+        timestamp: 1794120000,
+        payload: sent,
+        headers: {
+          'content-type': 'application/json; charset=utf-8',
+          host: 'vod.intl.tencentcloudapi.com',
+          'x-tc-action': 'createaigcvideotask',
+        },
+      }),
     );
   });
 

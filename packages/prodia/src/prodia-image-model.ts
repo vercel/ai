@@ -10,6 +10,7 @@ import {
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
   zodSchema,
+  serializeJsonBody,
 } from '@ai-sdk/provider-utils';
 import {
   buildProdiaProviderMetadata,
@@ -153,7 +154,7 @@ export class ProdiaImageModel implements ImageModelV4 {
         'Content-Type': 'application/json',
       },
       body: {
-        content: JSON.stringify(body),
+        content: serializeJsonBody(body),
         values: body,
       },
       failedResponseHandler: prodiaFailedResponseHandler,
