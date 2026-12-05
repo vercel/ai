@@ -8,7 +8,7 @@ import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/prov
 import { Sandbox } from 'just-bash';
 import { JustBashNetworkSandboxSession } from './just-bash-network-sandbox-session';
 import { JustBashSandboxSession } from './just-bash-sandbox-session';
-import { ensureRealpath } from './utils';
+import { ensureRealpath, type JustBashSandboxCreateParams } from './utils';
 
 /**
  * Flattens an intersection of object types into a single object type so the
@@ -19,21 +19,10 @@ type Prettify<T> = { [K in keyof T]: T[K] } & {};
 
 export type JustBashNativeSandboxSession = Sandbox;
 
-/**
- * Parameters forwarded to `just-bash`'s `Sandbox.create` when creating a
- * sandbox from scratch. Aliased directly from the underlying SDK so the full
- * surface is available without us re-declaring it.
- */
-type JustBashSandboxCreateParams = NonNullable<
-  Parameters<typeof Sandbox.create>[0]
->;
-
-type JustBashCreationSettings = Omit<JustBashSandboxCreateParams, 'sandbox'>;
+type JustBashCreationSettings = JustBashSandboxCreateParams;
 
 export type JustBashNetworkSandboxSessionCreateOptions = Prettify<
-  HarnessV1SandboxSessionCreateOptions<JustBashCreationSettings> & {
-    sandbox?: never;
-  }
+  HarnessV1SandboxSessionCreateOptions<JustBashCreationSettings>
 >;
 
 type JustBashLookupSettings = Record<never, never>;
@@ -45,18 +34,7 @@ export type JustBashNetworkSandboxSessionResumeOptions = Prettify<
 export async function createJustBashNetworkSandboxSession(
   options: JustBashNetworkSandboxSessionCreateOptions = {},
 ): Promise<HarnessV1NetworkSandboxSession> {
-  if ('sandbox' in options) {
-    throw new Error(
-      'createJustBashNetworkSandboxSession: use createJustBashNetworkSandboxSessionFromNativeSandbox for an existing sandbox.',
-    );
-  }
-  const {
-    template,
-    abortSignal,
-    sandboxId,
-    sandbox: _sandbox,
-    ...nativeOptions
-  } = options;
+  const { template, abortSignal, sandboxId, ...nativeOptions } = options;
   abortSignal?.throwIfAborted();
   const nativeSandbox = await Sandbox.create(nativeOptions);
   try {

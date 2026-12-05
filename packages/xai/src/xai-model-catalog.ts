@@ -49,6 +49,12 @@ export const xaiProviderOptions = {
     resolution: { description: 'Output image resolution.' },
     quality: { description: 'Output image quality.' },
     user: { description: 'End-user identifier.' },
+    responseFormat: {
+      description: 'Format in which xAI returns the generated images.',
+    },
+    storageOptions: {
+      description: 'Store the generated images in the xAI Files API.',
+    },
   } satisfies Record<keyof XaiImageModelOptions, ProviderOptionDefinition>,
   speech: {
     sampleRate: { description: 'Output audio sample rate.' },
@@ -89,12 +95,11 @@ type LanguageCapabilities = NonNullable<ModelCapabilities['language']> & {
   reasoning: {
     support: ModelCapability;
     efforts?: readonly XaiReasoningEffort[];
-    /** Preserve the existing SDK portable-reasoning policy independently of native support. */
-    portable: {
-      configurable: boolean;
-      none: boolean;
-      xhigh: boolean;
-    };
+    /**
+     * Reasoning efforts the SDK sends for portable reasoning. Empty: portable
+     * reasoning is not sent.
+     */
+    portableEfforts: readonly XaiReasoningEffort[];
   };
 };
 type ImageCapabilities = NonNullable<ModelCapabilities['image']> & {
@@ -133,75 +138,156 @@ type XaiModelEntry = ModelEntry<XaiRequestConfig> & {
   };
 };
 
-type LanguageDefinition = {
-  image: boolean;
-  reasoning: boolean;
-  efforts?: readonly XaiReasoningEffort[];
+/**
+ * One row of the language model matrix. Every capability that differs between
+ * models is one flat cell, and every listed model fills in every cell. Nothing
+ * is derived from the model ID.
+ *
+ * Reasoning support and accepted effort values are separate: some models
+ * disable reasoning by default but enable it for an explicit effort.
+ */
+export type XaiLanguageModelRow = {
+  /**
+   * `false` keeps a known model ID out of the exported catalog and the
+   * generated documentation. Its object generation, tools, and provider
+   * options are then reported as `'unknown'`.
+   */
+  documented: boolean;
+  image: ModelCapability;
+  /** Whether reasoning is returned, including any opt-in requirement. */
+  reasoningSupport: ModelCapability;
+  /**
+   * `false`: the model rejects a reasoning effort.
+   * Otherwise the list holds the reasoning efforts it accepts. An empty list
+   * means its effort cannot be set; reasoning support is declared separately.
+   */
+  reasoningEfforts: false | readonly XaiReasoningEffort[];
 };
 
-// Preserve the model capabilities already declared in the provider page and
-// shared overview. This migration does not reinterpret retired model aliases.
-const languageDefinitions = {
+/**
+ * Language model matrix: model IDs by capability. To add a model, add a row and
+ * fill in every column.
+ */
+const languageModelDefinitions = {
   'grok-4.7': {
+    documented: true,
     image: true,
-    reasoning: true,
-    efforts: ['low', 'medium', 'high', 'xhigh'],
+    reasoningSupport: true,
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
   },
   'grok-4.6': {
+    documented: true,
     image: true,
-    reasoning: true,
-    efforts: ['low', 'medium', 'high', 'xhigh'],
+    reasoningSupport: true,
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
   },
   'grok-4.5': {
+    documented: true,
     image: true,
-    reasoning: true,
-    efforts: ['low', 'medium', 'high'],
+    reasoningSupport: true,
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
   },
-  'grok-4.20-reasoning': { image: true, reasoning: true },
-  'grok-4.20-non-reasoning': { image: true, reasoning: false },
-  'grok-4-1-fast-reasoning': { image: true, reasoning: true },
-  'grok-4-1-fast-non-reasoning': { image: true, reasoning: false },
-  'grok-4-1': { image: false, reasoning: false },
-  'grok-4-fast-reasoning': { image: true, reasoning: true },
-  'grok-4-fast-non-reasoning': { image: true, reasoning: false },
-  'grok-code-fast-1': { image: false, reasoning: true },
-  'grok-4': { image: false, reasoning: true },
-  'grok-3': { image: false, reasoning: false },
-  'grok-3-mini': { image: false, reasoning: true },
-  // Known IDs without declared capabilities retain the custom-model fallback.
-  'grok-4.3': undefined,
-  'grok-latest': undefined,
-} satisfies Record<string, LanguageDefinition | undefined>;
+  'grok-4.20-reasoning': {
+    documented: true,
+    image: true,
+    reasoningSupport: true,
+    reasoningEfforts: [],
+  },
+  'grok-4.20-non-reasoning': {
+    documented: true,
+    image: true,
+    reasoningSupport: false,
+    reasoningEfforts: false,
+  },
+  'grok-4-1-fast-reasoning': {
+    documented: true,
+    image: true,
+    reasoningSupport: true,
+    reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'],
+  },
+  'grok-4-1-fast-non-reasoning': {
+    documented: true,
+    image: true,
+    reasoningSupport: {
+      condition:
+        'Requires an explicit low, medium, high, or xhigh reasoning effort; disabled by default.',
+    },
+    reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'],
+  },
+  'grok-4-1': {
+    documented: true,
+    image: false,
+    reasoningSupport: true,
+    reasoningEfforts: ['none', 'low', 'medium', 'high'],
+  },
+  'grok-4-fast-reasoning': {
+    documented: true,
+    image: true,
+    reasoningSupport: true,
+    reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'],
+  },
+  'grok-4-fast-non-reasoning': {
+    documented: true,
+    image: true,
+    reasoningSupport: {
+      condition:
+        'Requires an explicit low, medium, high, or xhigh reasoning effort; disabled by default.',
+    },
+    reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'],
+  },
+  'grok-code-fast-1': {
+    documented: true,
+    image: false,
+    reasoningSupport: true,
+    reasoningEfforts: ['none', 'low', 'medium', 'high'],
+  },
+  'grok-4': {
+    documented: true,
+    image: true,
+    reasoningSupport: true,
+    reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'],
+  },
+  'grok-3': {
+    documented: true,
+    image: true,
+    reasoningSupport: true,
+    reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'],
+  },
+  'grok-3-mini': {
+    documented: true,
+    image: true,
+    reasoningSupport: true,
+    reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'],
+  },
+  'grok-4.3': {
+    documented: false,
+    image: 'unknown',
+    reasoningSupport: 'unknown',
+    reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'],
+  },
+  'grok-latest': {
+    documented: false,
+    image: 'unknown',
+    reasoningSupport: 'unknown',
+    reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'],
+  },
+} satisfies Record<string, XaiLanguageModelRow>;
 
-// These variants reject reasoning effort, including `none`. Multi-agent
-// variants deliberately retain the existing configurable-effort fallback.
-const modelsWithoutReasoningEffort = /^grok-4\.20(-\d{4})?-(non-)?reasoning$/;
-// 4.20 predates 4.5 despite its version number. Preserve this distinction.
-const modelsWithoutNoneReasoningEffort =
-  /^grok-(?:4\.[5-9](?!\d)|(?:[5-9]|[1-9]\d+)(?:[.-]|$))/;
-
-function createLanguageModelEntry(
-  modelId: string,
-  definition?: LanguageDefinition,
-) {
-  const configurable = !modelsWithoutReasoningEffort.test(modelId);
+function createLanguageModelEntry(row: XaiLanguageModelRow) {
+  const documentedSupport: ModelCapability = row.documented ? true : 'unknown';
+  const reasoningEfforts =
+    row.reasoningEfforts === false ? [] : row.reasoningEfforts;
   const language: LanguageCapabilities = {
-    inputs: { image: definition?.image ?? 'unknown', audio: 'unknown' },
-    objectGeneration: definition != null ? true : 'unknown',
+    inputs: { image: row.image, audio: 'unknown' },
+    objectGeneration: documentedSupport,
     tools: {
-      usage: definition != null ? true : 'unknown',
-      streaming: definition != null ? true : 'unknown',
+      usage: documentedSupport,
+      streaming: documentedSupport,
     },
     reasoning: {
-      support: definition?.reasoning ?? 'unknown',
-      efforts: definition?.efforts,
-      portable: {
-        configurable,
-        none: !modelsWithoutNoneReasoningEffort.test(modelId),
-        // Keep the existing exact-ID exception. Native Grok 4.7 accepts xhigh,
-        // but portable reasoning currently maps it to high on that model.
-        xhigh: modelId === 'grok-4.6',
-      },
+      support: row.reasoningSupport,
+      efforts: reasoningEfforts.length > 0 ? reasoningEfforts : undefined,
+      portableEfforts: reasoningEfforts,
     },
     sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
   };
@@ -210,17 +296,61 @@ function createLanguageModelEntry(
     providerOptions: {
       language: declareProviderOptions(
         xaiProviderOptions.language,
-        definition != null ? true : 'unknown',
+        documentedSupport,
         {
-          reasoningEffort: !configurable
-            ? false
-            : definition != null
-              ? true
-              : 'unknown',
+          reasoningEffort:
+            reasoningEfforts.length > 0 ? documentedSupport : false,
           reasoningSummary: false,
+          // Successful audit probes accepted these settings but returned no
+          // token probabilities. Acceptance alone does not establish support.
+          logprobs: 'unknown',
+          topLogprobs: 'unknown',
+          include: row.documented
+            ? {
+                condition:
+                  row.reasoningSupport === false
+                    ? 'Tool output data requires the corresponding tool; encrypted reasoning is unavailable.'
+                    : 'Encrypted reasoning requires reasoning to be enabled; tool output data requires the corresponding tool.',
+              }
+            : 'unknown',
         },
       ),
     },
+  };
+}
+
+const languageModelRows = Object.entries<XaiLanguageModelRow>(
+  languageModelDefinitions,
+);
+
+/** Entries for every listed model ID, documented or not. */
+const listedLanguageModelEntries = Object.fromEntries(
+  languageModelRows.map(([modelId, row]) => [
+    modelId,
+    createLanguageModelEntry(row),
+  ]),
+);
+
+// Family rules, used only for model IDs that are not listed in the matrix.
+// These 4.20 variants reject reasoning effort, including `none`. Multi-agent
+// variants deliberately retain the configurable-effort fallback.
+const unlistedModelsWithoutReasoningEffort =
+  /^grok-4\.20(-\d{4})?-(non-)?reasoning$/;
+// 4.20 predates 4.5 despite its version number.
+const unlistedModelsWithoutNoneReasoningEffort =
+  /^grok-(?:4\.[5-9](?!\d)|(?:[5-9]|[1-9]\d+)(?:[.-]|$))/;
+
+/** Resolves a model ID that is not listed in the matrix to a row. */
+function getUnlistedModelRow(modelId: string): XaiLanguageModelRow {
+  return {
+    documented: false,
+    image: 'unknown',
+    reasoningSupport: 'unknown',
+    reasoningEfforts: unlistedModelsWithoutReasoningEffort.test(modelId)
+      ? []
+      : unlistedModelsWithoutNoneReasoningEffort.test(modelId)
+        ? ['low', 'medium', 'high']
+        : ['none', 'low', 'medium', 'high'],
   };
 }
 
@@ -238,6 +368,9 @@ const commonAspectRatios = [
   '9:19.5',
   '20:9',
   '9:20',
+  '21:9',
+  '5:2',
+  'auto',
 ];
 
 function createImageModelEntry(definition?: {
@@ -264,6 +397,13 @@ function createImageModelEntry(definition?: {
         definition != null ? true : 'unknown',
         {
           quality: definition?.quality ?? 'unknown',
+          output_format:
+            definition != null
+              ? {
+                  condition:
+                    'jpeg output is verified at the default resolution; requesting png there still returns JPEG.',
+                }
+              : 'unknown',
         },
       ),
     },
@@ -295,7 +435,12 @@ function createTranscriptionModelEntry(modelId: string, declared: boolean) {
     transcription: support,
     streaming: support,
     duration: support,
-    segments: support,
+    segments: declared
+      ? {
+          condition:
+            'Word-level timings only; separate caption segments are not supported.',
+        }
+      : 'unknown',
     language: support,
     wordTimestamps: support,
     diarization: support,
@@ -331,18 +476,27 @@ const defaultTranscriptionModelEntry = createTranscriptionModelEntry('', true);
 const xaiImageModelEntries = {
   'grok-imagine-image-2.0': createImageModelEntry({
     resolutions: ['1k', '1.5k', '2k'],
-    aspectRatios: [...commonAspectRatios, '21:9', '5:2', 'auto'],
-    quality: true,
+    aspectRatios: commonAspectRatios,
+    quality: {
+      condition:
+        'Accepts low, medium, and auto; high is rejected. Quality differences were not verified.',
+    },
   }),
   'grok-imagine-image-pro': createImageModelEntry({
     resolutions: ['1k', '1.5k', '2k'],
-    aspectRatios: [...commonAspectRatios, 'auto'],
-    quality: 'unknown',
+    aspectRatios: commonAspectRatios,
+    quality: {
+      condition:
+        'Accepts low, medium, and high; auto is rejected. Quality differences were not verified.',
+    },
   }),
   'grok-imagine-image': createImageModelEntry({
-    resolutions: ['1k'],
-    aspectRatios: [...commonAspectRatios, 'auto'],
-    quality: 'unknown',
+    resolutions: ['1k', '2k'],
+    aspectRatios: commonAspectRatios,
+    quality: {
+      condition:
+        'Accepts low, medium, and high; auto is rejected. Quality differences were not verified.',
+    },
   }),
 };
 
@@ -371,12 +525,9 @@ export const xaiDefaultAudioModelId = '';
 
 export const xaiModelCatalog: Readonly<Record<string, XaiModelEntry>> = {
   ...Object.fromEntries(
-    Object.entries(languageDefinitions)
-      .filter(([, definition]) => definition != null)
-      .map(([modelId, definition]) => [
-        modelId,
-        createLanguageModelEntry(modelId, definition),
-      ]),
+    languageModelRows
+      .filter(([, row]) => row.documented)
+      .map(([modelId]) => [modelId, listedLanguageModelEntries[modelId]]),
   ),
   ...xaiImageModelEntries,
 
@@ -407,14 +558,12 @@ function findModelEntry(modelId: string) {
 }
 
 export function getXaiLanguageModelEntry(modelId: string) {
-  const entry = findModelEntry(modelId);
-  return entry?.capabilities.language != null &&
-    entry.providerOptions?.language != null
-    ? {
-        capabilities: { language: entry.capabilities.language },
-        providerOptions: { language: entry.providerOptions.language },
-      }
-    : createLanguageModelEntry(modelId);
+  return Object.prototype.hasOwnProperty.call(
+    listedLanguageModelEntries,
+    modelId,
+  )
+    ? listedLanguageModelEntries[modelId]
+    : createLanguageModelEntry(getUnlistedModelRow(modelId));
 }
 
 export function getXaiImageModelEntry(modelId: string) {
@@ -462,8 +611,10 @@ function declareProviderOptions<Option extends string>(
 export type XaiModelIds = {
   video: (typeof videoModelIds)[number];
   speech: typeof xaiDefaultAudioModelId;
-  language: keyof typeof languageDefinitions;
+  language: keyof typeof languageModelDefinitions;
   image: keyof typeof xaiImageModelEntries;
   transcription: keyof typeof xaiTranscriptionModelEntries;
   realtime: keyof typeof xaiRealtimeModelEntries;
 };
+
+export { videoModelIds as xaiVideoModelIds };

@@ -225,6 +225,9 @@ The following provider options are available:
 
 ### Model Capabilities
 
+Use `cartesiaModelCapabilities(modelId)` from `@ai-sdk/cartesia` to look up a model's
+declared capabilities and provider options, grouped by endpoint.
+
 {/* model-capabilities:cartesia-speech:start */}
 
 | Model          | Instructions |
@@ -284,16 +287,14 @@ setup.
 
 ## Streaming Transcription Models
 
-<Note type="warning">Streaming transcription is an experimental feature.</Note>
-
 Ink 2 is also available through the transcription streaming API. Create the
-model with `.transcription()` and pass it to `experimental_streamTranscribe`:
+model with `.transcription()` and pass it to `streamTranscription`:
 
 ```ts
 import { cartesia } from '@ai-sdk/cartesia';
-import { experimental_streamTranscribe as streamTranscribe } from 'ai';
+import { streamTranscription } from 'ai';
 
-const result = streamTranscribe({
+const result = streamTranscription({
   model: cartesia.transcription('ink-2'),
   audio, // ReadableStream<Uint8Array | string> containing raw audio chunks
   inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
@@ -330,7 +331,7 @@ PCM representation, set `providerOptions.cartesia.streaming.encoding` to
 `pcm_s32le`, `pcm_f16le`, or `pcm_f32le`. For example:
 
 ```ts
-const result = streamTranscribe({
+const result = streamTranscription({
   model: cartesia.transcription('ink-2'),
   audio,
   inputAudioFormat: { type: 'audio/pcm', rate: 48000 },
@@ -353,7 +354,7 @@ To bias recognition toward product names or jargon, pass up to 100 terms
 for the accepted ranges.
 
 ```ts
-const result = streamTranscribe({
+const result = streamTranscription({
   model: cartesia.transcription('ink-2'),
   audio,
   inputAudioFormat: { type: 'audio/pcm', rate: 24000 },

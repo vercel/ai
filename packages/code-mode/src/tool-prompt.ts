@@ -504,7 +504,7 @@ function resolveRef(
     .map(part => part.replace(/~1/g, '/').replace(/~0/g, '~'))
     .reduce<unknown>((current, part) => {
       if (!isRecord(current)) {
-        return undefined;
+        return;
       }
       return current[part];
     }, root);

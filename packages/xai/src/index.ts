@@ -37,3 +37,5 @@ export {
   xaiTools,
 } from './tool';
 export { VERSION } from './version';
+
+export { xaiModelCapabilities } from './xai-model-capabilities';

@@ -596,7 +596,7 @@ const resolveGitHubCopilotHostToolCall: ACPResolveHostToolCall = ({
   toolNames,
 }) => {
   const rawInput = toolCall.rawInput;
-  if (toolCall.name != null || !isRecord(rawInput)) return undefined;
+  if (toolCall.name != null || !isRecord(rawInput)) return;
   const toolName = toolNames.find(
     name => toolCall.title === `${serverName}-${name}`,
   );

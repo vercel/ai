@@ -84,7 +84,7 @@ function buildModel({
   effort: StartMessage['effort'];
   headers: StartMessage['headers'];
 }) {
-  if (!rawModel) return undefined;
+  if (!rawModel) return;
   const baseUrl = procEnv.ANTHROPIC_BASE_URL;
   const model = baseUrl ? rawModel : rawModel.replace(/^anthropic[/:]/, '');
   return new ChatAnthropic({
