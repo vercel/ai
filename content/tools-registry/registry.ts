@@ -1032,4 +1032,36 @@ console.log(text);`,
     websiteUrl: 'https://upstash.com',
     npmUrl: 'https://www.npmjs.com/package/@upstash/agentkit-ai-sdk',
   },
+  {
+    slug: 'agent402-check402',
+    name: 'Agent402 check402',
+    description:
+      'Check an x402 paid API before your agent pays it. One request without a payment header reads the HTTP 402 answer and returns findings on payment format, network and asset, price, payTo and resource URL, plus the USDC amount asked. Nothing is signed or paid, and no API key or wallet is needed.',
+    packageName: '@agent402-dev/ai-sdk-tools',
+    tags: ['x402', 'payments', 'verification'],
+    installCommand: {
+      pnpm: 'pnpm add @agent402-dev/ai-sdk-tools ai zod',
+      npm: 'npm install @agent402-dev/ai-sdk-tools ai zod',
+      yarn: 'yarn add @agent402-dev/ai-sdk-tools ai zod',
+      bun: 'bun add @agent402-dev/ai-sdk-tools ai zod',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { check402Tool } from '@agent402-dev/ai-sdk-tools';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt:
+    'Check https://api.example.com/x402/report before paying and tell me what it costs.',
+  tools: {
+    check402: check402Tool(),
+  },
+  stopWhen: isStepCount(3),
+});
+
+console.log(text);`,
+    docsUrl:
+      'https://github.com/agent402-dev/agent402-toolkit/tree/main/packages/ai-sdk-tools',
+    websiteUrl: 'https://github.com/agent402-dev/agent402-toolkit',
+    npmUrl: 'https://www.npmjs.com/package/@agent402-dev/ai-sdk-tools',
+  },
 ];
