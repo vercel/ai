@@ -3222,6 +3222,91 @@ describe('assistant messages', () => {
     expect(warnings).toMatchInlineSnapshot(`[]`);
   });
 
+  it('should accept web_search results with null or omitted title when replaying history', async () => {
+    const warnings: SharedV4Warning[] = [];
+    const result = await convertToAnthropicPrompt({
+      prompt: [
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool-call',
+              toolCallId: 'srvtoolu_1',
+              toolName: 'web_search',
+              providerExecuted: true,
+              input: {
+                query: 'news',
+              },
+            },
+            {
+              type: 'tool-result',
+              output: {
+                type: 'json',
+                value: [
+                  {
+                    url: 'https://example.com/a',
+                    pageAge: null,
+                    encryptedContent: 'ENC_1',
+                    type: 'web_search_result',
+                  },
+                  {
+                    url: 'https://example.com/b',
+                    title: null,
+                    pageAge: null,
+                    encryptedContent: 'ENC_2',
+                    type: 'web_search_result',
+                  },
+                ],
+              },
+              toolCallId: 'srvtoolu_1',
+              toolName: 'web_search',
+            },
+          ],
+        },
+      ],
+      sendReasoning: false,
+      warnings,
+      toolNameMapping: defaultToolNameMapping,
+    });
+
+    expect(result.prompt.messages).toEqual([
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'server_tool_use',
+            id: 'srvtoolu_1',
+            name: 'web_search',
+            input: { query: 'news' },
+            cache_control: undefined,
+          },
+          {
+            type: 'web_search_tool_result',
+            tool_use_id: 'srvtoolu_1',
+            content: [
+              {
+                url: 'https://example.com/a',
+                title: null,
+                page_age: null,
+                encrypted_content: 'ENC_1',
+                type: 'web_search_result',
+              },
+              {
+                url: 'https://example.com/b',
+                title: null,
+                page_age: null,
+                encrypted_content: 'ENC_2',
+                type: 'web_search_result',
+              },
+            ],
+            cache_control: undefined,
+          },
+        ],
+      },
+    ]);
+    expect(warnings).toEqual([]);
+  });
+
   it('should move regular tool_use blocks after provider-executed web_search results', async () => {
     const warnings: SharedV4Warning[] = [];
     const result = await convertToAnthropicPrompt({
