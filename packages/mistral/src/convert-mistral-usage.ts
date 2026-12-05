@@ -46,14 +46,13 @@ export function convertMistralUsage(
   const cacheReadTokens =
     usage.num_cached_tokens ??
     usage.prompt_tokens_details?.cached_tokens ??
-    usage.prompt_token_details?.cached_tokens ??
-    0;
+    usage.prompt_token_details?.cached_tokens;
 
   return {
     inputTokens: {
       total: promptTokens,
-      noCache: promptTokens - cacheReadTokens,
-      cacheRead: cacheReadTokens || undefined,
+      noCache: promptTokens - (cacheReadTokens ?? 0),
+      cacheRead: cacheReadTokens ?? undefined,
       cacheWrite: undefined,
     },
     outputTokens: {
