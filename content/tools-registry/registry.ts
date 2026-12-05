@@ -1032,4 +1032,35 @@ console.log(text);`,
     websiteUrl: 'https://upstash.com',
     npmUrl: 'https://www.npmjs.com/package/@upstash/agentkit-ai-sdk',
   },
+  {
+    slug: 'hirebase',
+    name: 'Hirebase',
+    description:
+      'Live job postings gathered from company career sites. Search jobs by title, skills, location, remote, salary or a plain-language description, read a posting in full, and get salary percentiles, top hiring companies and other job-market numbers in one call.',
+    packageName: 'hirebase-ai-sdk',
+    tags: ['jobs', 'search', 'data', 'hiring'],
+    apiKeyEnvName: 'HIREBASE_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add hirebase-ai-sdk',
+      npm: 'npm install hirebase-ai-sdk',
+      yarn: 'yarn add hirebase-ai-sdk',
+      bun: 'bun add hirebase-ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { hirebaseTools } from 'hirebase-ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt:
+    'Find remote senior data engineer jobs posted this week that pay over $180k.',
+  tools: hirebaseTools(),
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://www.hirebase.org/docs/ai-sdk',
+    apiKeyUrl: 'https://app.hirebase.org/user/settings?section=api',
+    websiteUrl: 'https://www.hirebase.org',
+    npmUrl: 'https://www.npmjs.com/package/hirebase-ai-sdk',
+  },
 ];
