@@ -133,10 +133,17 @@ export function MCPAppFrame({
     };
 
     window.addEventListener('message', onMessage);
+    // Assign src only after the message listener is attached so a fast or
+    // cached proxy cannot post `sandbox-proxy-ready` before we are listening.
+    if (iframe.getAttribute('src') != null) {
+      iframe.removeAttribute('src');
+    }
+    iframe.src = sandboxUrl;
 
     return () => {
       initializedRef.current = false;
       window.removeEventListener('message', onMessage);
+      iframe.removeAttribute('src');
       void bridge.teardownResource().catch(() => {});
       bridge.close();
       bridgeRef.current = undefined;
@@ -178,7 +185,6 @@ export function MCPAppFrame({
       ref={iframeRef}
       title="MCP App"
       aria-label={sandbox.title ?? app.resourceUri}
-      src={sandboxUrl}
       className={sandbox.className}
       style={sandbox.style}
       // Permissions Policy is hierarchical: the outer frame must delegate a
