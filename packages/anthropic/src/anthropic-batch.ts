@@ -957,7 +957,7 @@ function convertAnthropicBatchResponse(
                 result: part.content.map(result => ({
                   encryptedContent: result.encrypted_content,
                   pageAge: result.page_age ?? null,
-                  ...(result.title != null ? { title: result.title } : {}),
+                  title: result.title ?? null,
                   type: result.type,
                   url: result.url,
                 })),
