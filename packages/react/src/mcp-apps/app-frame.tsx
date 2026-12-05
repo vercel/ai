@@ -95,7 +95,7 @@ export function MCPAppFrame({
   useEffect(() => {
     const iframe = iframeRef.current;
     const targetWindow = iframe?.contentWindow;
-    if (targetWindow == null) {
+    if (iframe == null || targetWindow == null) {
       return;
     }
 
