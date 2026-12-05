@@ -1,0 +1,112 @@
+---
+title: GenMagic
+description: GenMagic Provider for the AI SDK
+---
+
+# GenMagic
+
+[GenMagic](https://genmagic.co) is a pay-as-you-go multi-model AI gateway exposing more than 450 text, image, speech, and video models through a single API key and balance, including Veo 3.1, Seedance 2.5, Wan 3.0, FLUX, Nano Banana, and GPT Image.
+
+The community provider `genmagic-ai-provider` works with `generateText`, `streamText`, `generateImage`, `generateSpeech`, and `experimental_generateVideo`.
+
+Learn more in the [GenMagic API documentation](https://genmagic.co/developers).
+
+## Setup
+
+The GenMagic provider is available in the `genmagic-ai-provider` npm package. You can install it with:
+
+<InstallPackages packages="genmagic-ai-provider" />
+
+## Provider Instance
+
+Import the default `genmagic` instance (which reads `GENMAGIC_API_KEY` from the environment), or create a custom instance with `createGenMagic`:
+
+```ts
+import { createGenMagic, genmagic } from 'genmagic-ai-provider';
+
+const defaultModel = genmagic('anthropic/claude-haiku-5.5');
+
+const custom = createGenMagic({
+  apiKey: process.env.MY_GENMAGIC_API_KEY,
+});
+```
+
+You can create an API key at [genmagic.co/get-api-key](https://genmagic.co/get-api-key).
+
+## Language Models
+
+Use `genmagic('<model-id>')` with `generateText` or `streamText`:
+
+```ts
+import { generateText } from 'ai';
+import { genmagic } from 'genmagic-ai-provider';
+
+const { text } = await generateText({
+  model: genmagic('anthropic/claude-haiku-5.5'),
+  prompt: 'Write a one-line tagline for a coffee subscription.',
+});
+```
+
+Text requests route through GenMagic's OpenAI-compatible `/api/v1/chat/completions` endpoint, supporting streaming, tool calling, reasoning, and structured outputs (`Output.object`).
+
+## Image Models
+
+Use `genmagic.image('<model-id>')` with `generateImage`:
+
+```ts
+import { writeFile } from 'node:fs/promises';
+import { generateImage } from 'ai';
+import { genmagic } from 'genmagic-ai-provider';
+
+const { image } = await generateImage({
+  model: genmagic.image('google/gemini-nano-banana-2.1'),
+  prompt: 'A red fox in snow, 35mm photo',
+  aspectRatio: '16:9',
+});
+
+await writeFile('fox.png', image.uint8Array);
+```
+
+## Speech Models
+
+Use `genmagic.speech('<model-id>')` with `generateSpeech`:
+
+```ts
+import { writeFile } from 'node:fs/promises';
+import { generateSpeech } from 'ai';
+import { genmagic } from 'genmagic-ai-provider';
+
+const { audio } = await generateSpeech({
+  model: genmagic.speech('openai/gpt-audio-mini'),
+  text: 'Welcome to the show.',
+  voice: 'alloy',
+});
+
+await writeFile(`welcome.${audio.format}`, audio.uint8Array);
+```
+
+## Video Models
+
+Use `genmagic.video('<model-id>')` with `experimental_generateVideo`:
+
+```ts
+import { writeFile } from 'node:fs/promises';
+import { experimental_generateVideo as generateVideo } from 'ai';
+import { genmagic } from 'genmagic-ai-provider';
+
+const { video } = await generateVideo({
+  model: genmagic.video('alibaba/wan-3.0'),
+  prompt: 'Waves at sunset, slow drone shot',
+  aspectRatio: '16:9',
+  duration: 5,
+  poll: { intervalMs: 5000, timeoutMs: 15 * 60_000 },
+});
+
+await writeFile('waves.mp4', video.uint8Array);
+```
+
+Video jobs start asynchronously (`POST /api/v1/videos`) and are polled until completion; nothing is billed if generation fails.
+
+## Model Catalog
+
+Browse available models and live per-unit prices at [genmagic.co/models](https://genmagic.co/models) or query the public catalog endpoint (`GET https://genmagic.co/api/v1/models?category=video`, `image`, `audio`, or `text`).
