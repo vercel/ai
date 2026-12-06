@@ -15,7 +15,6 @@ import {
   type InferSchema,
   combineHeaders,
   convertImageModelFileToDataUri,
-  convertUint8ArrayToBase64,
   createJsonErrorResponseHandler,
   createJsonResponseHandler,
   encodePathSegment,
@@ -151,13 +150,17 @@ function deriveRatioFromResolution(
   return supportedRatios.has(ratio) ? ratio : undefined;
 }
 
+// img_url takes a URL or a data URL, not bare base64. A string that is
+// already a data URL is sent as given.
 function fileToImageString(file: VideoModelV4File): string {
-  if (file.type === 'url') {
-    return file.url;
+  if (
+    file.type === 'file' &&
+    typeof file.data === 'string' &&
+    file.data.startsWith('data:')
+  ) {
+    return file.data;
   }
-  return typeof file.data === 'string'
-    ? file.data
-    : convertUint8ArrayToBase64(file.data);
+  return convertImageModelFileToDataUri(file);
 }
 
 function getFirstFrameImage(
