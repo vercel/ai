@@ -1299,7 +1299,11 @@ describe('MCPClient', () => {
       transport: mockTransport,
     });
 
-    await client.listResourceTemplates({ params: { cursor: 'page-2' } });
+    const result = await client.listResourceTemplates({
+      params: { cursor: 'page-2' },
+    });
+
+    expectTypeOf(result.nextCursor).toEqualTypeOf<string | undefined>();
 
     expect(sendSpy).toHaveBeenCalledWith(
       expect.objectContaining({

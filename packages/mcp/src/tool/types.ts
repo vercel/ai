@@ -354,7 +354,7 @@ const ResourceTemplateSchema = z
   })
   .loose();
 
-export const ListResourceTemplatesResultSchema = ResultSchema.extend({
+export const ListResourceTemplatesResultSchema = PaginatedResultSchema.extend({
   resourceTemplates: z.array(ResourceTemplateSchema),
 });
 export type ListResourceTemplatesResult = z.infer<
