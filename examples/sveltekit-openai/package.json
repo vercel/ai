@@ -8,6 +8,7 @@
     "preview": "vite preview",
     "prepare": "svelte-kit sync || echo ''",
     "type-check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "lint:types": "cd ../.. && oxlint --type-aware examples/sveltekit-openai",
     "type-check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
     "clean": "del-cli .svelte-kit && del-cli .vercel"
   },
