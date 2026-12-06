@@ -354,23 +354,63 @@ describe('AlibabaVideoModel', () => {
           },
         );
 
-        it('should send string data that is already a data URL as given', async () => {
+        it.each([
+          'data:image/png;base64,iVBORw==',
+          'DATA:image/png;base64,iVBORw==',
+          '  data:image/png;base64,iVBORw==',
+          'https://example.com/image.png',
+          'http://example.com/image.png',
+          'HTTPS://example.com/image.png',
+        ])('should send string data %j as given', async data => {
+          const model = createModel({ modelId: 'wan2.6-i2v-flash' });
+
+          await model.doStart({
+            ...defaultOptions,
+            image: { type: 'file', data, mediaType: 'image/png' },
+          });
+
+          const body = await server.calls[0].requestBodyJson;
+          expect(body.input.img_url).toBe(data);
+        });
+
+        it('should send a data URL for an unlisted image-to-video model ID', async () => {
+          const model = createModel({ modelId: 'wan2.5-i2v-preview' });
+
+          await model.doStart({
+            ...defaultOptions,
+            image: {
+              type: 'file',
+              data: new Uint8Array([137, 80, 78, 71]),
+              mediaType: 'image/png',
+            },
+          });
+
+          const body = await server.calls[0].requestBodyJson;
+          expect(body).toMatchObject({
+            model: 'wan2.5-i2v-preview',
+            input: { img_url: 'data:image/png;base64,iVBORw==' },
+          });
+        });
+
+        it('should keep media type parameters in the data URL', async () => {
           const model = createModel({ modelId: 'wan2.6-i2v-flash' });
 
           await model.doStart({
             ...defaultOptions,
             image: {
               type: 'file',
-              data: 'data:image/png;base64,iVBORw==',
-              mediaType: 'image/png',
+              data: new Uint8Array([137, 80, 78, 71]),
+              mediaType: 'image/png; charset=binary',
             },
           });
 
           const body = await server.calls[0].requestBodyJson;
-          expect(body.input.img_url).toBe('data:image/png;base64,iVBORw==');
+          expect(body.input.img_url).toBe(
+            'data:image/png; charset=binary;base64,iVBORw==',
+          );
         });
 
-        it('should build img_url for a file without mediaType the way input.media builds a frame URL', async () => {
+        it('should send data:undefined for a file without mediaType, as input.media does', async () => {
           const file = {
             type: 'file',
             data: new Uint8Array([137, 80, 78, 71]),
@@ -387,7 +427,12 @@ describe('AlibabaVideoModel', () => {
 
           const legacyBody = await server.calls[0].requestBodyJson;
           const wan3Body = await server.calls[1].requestBodyJson;
-          expect(legacyBody.input.img_url).toBe(wan3Body.input.media[0].url);
+          expect(legacyBody.input.img_url).toBe(
+            'data:undefined;base64,iVBORw==',
+          );
+          expect(wan3Body.input.media[0].url).toBe(
+            'data:undefined;base64,iVBORw==',
+          );
         });
       });
 

@@ -150,13 +150,16 @@ function deriveRatioFromResolution(
   return supportedRatios.has(ratio) ? ratio : undefined;
 }
 
-// img_url takes a URL or a data URL, not bare base64. A string that is
-// already a data URL is sent as given.
+// img_url takes a URL or a data URL, not bare base64. String data that is
+// already a data URL or an http(s) URL is sent as given, as before; base64
+// never contains ':', so such a string cannot be base64 data.
+const URL_OR_DATA_URL_PREFIX = /^\s*(?:data:|https?:\/\/)/i;
+
 function fileToImageString(file: VideoModelV4File): string {
   if (
     file.type === 'file' &&
     typeof file.data === 'string' &&
-    file.data.startsWith('data:')
+    URL_OR_DATA_URL_PREFIX.test(file.data)
   ) {
     return file.data;
   }
