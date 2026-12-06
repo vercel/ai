@@ -95,16 +95,6 @@ export class ModalNetworkSandboxSession
     return { url: url.toString() };
   };
 
-  /**
-   * @deprecated Use `getPortEndpoint` instead.
-   */
-  getPortUrl = async (options: {
-    port: number;
-    protocol?: 'http' | 'https' | 'ws';
-  }): Promise<string> => {
-    return (await this.getPortEndpoint(options)).url;
-  };
-
   setNetworkPolicy = async (policy: HarnessV1NetworkPolicy): Promise<void> => {
     await setModalNetworkPolicy({ sandbox: this.sandbox, policy });
   };

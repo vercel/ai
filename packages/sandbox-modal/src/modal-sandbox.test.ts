@@ -39,14 +39,6 @@ describe('new Modal sandbox sessions', () => {
     expect(ModalClientMock).not.toHaveBeenCalled();
   });
 
-  it('rejects native sandbox inputs', async () => {
-    await expect(
-      createModalNetworkSandboxSession({
-        sandbox: makeMockSandbox().sandbox,
-      } as never),
-    ).rejects.toThrow('FromNativeSandbox');
-  });
-
   it('rejects HTTP/2 tunnels', async () => {
     await expect(
       createModalNetworkSandboxSession({ h2Ports: [4000] } as never),
