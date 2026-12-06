@@ -1,5 +1,38 @@
 # @ai-sdk/workflow
 
+## 2.0.123
+
+### Patch Changes
+
+- aa4ab3b: fix(workflow): delegate `toUIMessageChunk` to AI SDK Core so `custom` parts and metadata are preserved
+
+  `toUIMessageChunk` in `@ai-sdk/workflow` now delegates standard stream parts to `ai`'s `toUIMessageChunk` instead of maintaining a separate switch statement. This preserves provider `custom` parts (such as `openai.compaction`), tool result/error metadata (`preliminary`, `providerExecuted`, `providerMetadata`, `toolMetadata`, `dynamic`), `reasoning-file`, `tool-approval-response`, and citations, and aligns error redaction and `sendSources` defaults (`false`) with AI SDK Core. Both `toUIMessageChunk` and `createModelCallToUIChunkTransform` now accept and forward `sendReasoning`, `sendSources`, `onError`, and `redactToolErrors`.
+
+- Updated dependencies [b039b9a]
+  - ai@7.1.1
+
+## 2.0.122
+
+### Patch Changes
+
+- Updated dependencies [0a479ef]
+- Updated dependencies [38fc845]
+  - ai@7.1.0
+
+## 2.0.121
+
+### Patch Changes
+
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+  - ai@7.0.189
+
+## 2.0.120
+
+### Patch Changes
+
+- ai@7.0.188
+
 ## 2.0.119
 
 ### Patch Changes

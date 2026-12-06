@@ -22,6 +22,14 @@ export const alibabaProviderOptions = {
     thinkingBudget: {
       description: 'Maximum number of reasoning tokens to generate.',
     },
+    reasoningEffort: {
+      description:
+        'Reasoning effort level, sent as `reasoning_effort` as given: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. Some models reject values they do not support, and some reject it together with `thinkingBudget`. `none` disables thinking on models that can turn it off.',
+    },
+    promptCacheOptions: {
+      description:
+        'Request-level prompt cache settings, sent as `prompt_cache_options`. `mode: implicit` places an automatic cache breakpoint at the end of the input; `mode: explicit` caches only at `cacheControl` breakpoints. `ttl` (`5m` or `1h`, default `5m`) applies to every breakpoint in the request.',
+    },
     preserveThinking: {
       description:
         'Whether to preserve reasoning from previous assistant messages. When enabled, historical reasoning is sent separately as `reasoning_content` and Alibaba receives `preserve_thinking: true`. Defaults to `true` for models that support preserved thinking; set to `false` to opt out.',
@@ -128,192 +136,277 @@ export type AlibabaLanguageModelRow = {
    * https://www.alibabacloud.com/help/en/model-studio/qwen-structured-output#supported-models
    */
   jsonSchema: boolean;
+  /**
+   * The `reasoning_effort` values the model accepts. The top-level `reasoning`
+   * option is sent as `reasoning_effort`, mapped to the nearest listed value.
+   * Empty: the model ignores `reasoning_effort`, so `reasoning` is sent as
+   * `enable_thinking` and `thinking_budget`. `undefined`: not documented, and
+   * `reasoning` is sent as `reasoning_effort` unchanged.
+   */
+  reasoningEfforts: readonly AlibabaReasoningEffort[] | undefined;
 };
+
+type AlibabaReasoningEffort = NonNullable<
+  AlibabaLanguageModelChatOptions['reasoningEffort']
+>;
+
+const allReasoningEfforts = [
+  'none',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+] as const satisfies readonly AlibabaReasoningEffort[];
+
+const reasoningEffortsUpToXhigh = [
+  'none',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+] as const satisfies readonly AlibabaReasoningEffort[];
 
 /**
  * Language model matrix: model IDs by capability. To add a model, add a row
  * and fill in every column.
+ *
+ * Reasoning efforts: requests to the international endpoint (2026-12-03).
+ * Qwen 3.5 to 3.7 reject `max` and turn thinking off with `none`, `glm-5.3`
+ * accepts only `low`, `high`, and `max`, and `qwen-plus` and `qwen-flash`
+ * ignore `reasoning_effort`. `kimi-k2.7-code` keeps thinking with `none`, so
+ * it keeps the budget.
  */
 const languageModelDefinitions = {
+  'qwen4-max': {
+    documented: true,
+    preservedThinking: true,
+    jsonSchema: true,
+    reasoningEfforts: allReasoningEfforts,
+  },
   'qwen3.7-max': {
     documented: true,
     preservedThinking: true,
     jsonSchema: true,
+    reasoningEfforts: reasoningEffortsUpToXhigh,
   },
   'qwen3-max': {
     documented: true,
     preservedThinking: false,
     jsonSchema: false,
+    reasoningEfforts: [],
   },
   'qwen3-max-preview': {
     documented: true,
     preservedThinking: false,
     jsonSchema: false,
+    reasoningEfforts: [],
   },
   'qwen-plus': {
     documented: true,
     preservedThinking: false,
     jsonSchema: false,
+    reasoningEfforts: [],
   },
   'qwen-plus-latest': {
     documented: true,
     preservedThinking: false,
     jsonSchema: false,
+    reasoningEfforts: [],
   },
   'qwen-flash': {
     documented: true,
     preservedThinking: false,
     jsonSchema: false,
+    reasoningEfforts: [],
   },
   'qwen-turbo': {
     documented: true,
     preservedThinking: false,
     jsonSchema: false,
+    reasoningEfforts: [],
   },
   'qwen-turbo-latest': {
     documented: true,
     preservedThinking: false,
     jsonSchema: false,
+    reasoningEfforts: [],
   },
   'qwen3-235b-a22b': {
     documented: true,
     preservedThinking: false,
     jsonSchema: false,
+    reasoningEfforts: [],
   },
   'qwen3-32b': {
     documented: true,
     preservedThinking: false,
     jsonSchema: false,
+    reasoningEfforts: [],
   },
   'qwen3-30b-a3b': {
     documented: true,
     preservedThinking: false,
     jsonSchema: false,
+    reasoningEfforts: [],
   },
   'qwen3-14b': {
     documented: true,
     preservedThinking: false,
     jsonSchema: false,
+    reasoningEfforts: [],
   },
   'qwen3-next-80b-a3b-thinking': {
     documented: true,
     preservedThinking: false,
     jsonSchema: false,
+    reasoningEfforts: [],
   },
   'qwen3-235b-a22b-thinking-2507': {
     documented: true,
     preservedThinking: false,
     jsonSchema: false,
+    reasoningEfforts: [],
   },
   'qwen3-30b-a3b-thinking-2507': {
     documented: true,
     preservedThinking: false,
     jsonSchema: false,
+    reasoningEfforts: [],
   },
   'qwq-plus': {
     documented: true,
     preservedThinking: false,
     jsonSchema: false,
+    reasoningEfforts: [],
   },
   'qwq-plus-latest': {
     documented: true,
     preservedThinking: false,
     jsonSchema: false,
+    reasoningEfforts: [],
   },
   'qwq-32b': {
     documented: true,
     preservedThinking: false,
     jsonSchema: false,
+    reasoningEfforts: [],
   },
   'qwen-coder': {
     documented: true,
     preservedThinking: false,
     jsonSchema: false,
+    reasoningEfforts: [],
   },
   'qwen3-coder-plus': {
     documented: true,
     preservedThinking: false,
     jsonSchema: false,
+    reasoningEfforts: [],
   },
   'qwen3-coder-flash': {
     documented: true,
     preservedThinking: false,
     jsonSchema: false,
+    reasoningEfforts: [],
   },
   'kimi-k2.7-code': {
     documented: false,
     preservedThinking: true,
     jsonSchema: false,
+    reasoningEfforts: [],
   },
   'qwen3.6-max-preview': {
     documented: false,
     preservedThinking: true,
     jsonSchema: false,
+    reasoningEfforts: reasoningEffortsUpToXhigh,
   },
   'qwen3.6-plus': {
     documented: false,
     preservedThinking: true,
     jsonSchema: false,
+    reasoningEfforts: reasoningEffortsUpToXhigh,
   },
   'qwen3.6-plus-2026-04-02': {
     documented: false,
     preservedThinking: true,
     jsonSchema: false,
+    reasoningEfforts: reasoningEffortsUpToXhigh,
   },
   'qwen3.7-flash': {
     documented: false,
     preservedThinking: true,
     jsonSchema: true,
+    reasoningEfforts: reasoningEffortsUpToXhigh,
   },
   'qwen3.7-flash-2026-07-15': {
     documented: false,
     preservedThinking: true,
     jsonSchema: true,
+    reasoningEfforts: reasoningEffortsUpToXhigh,
   },
   'qwen3.7-max-2026-05-17': {
     documented: false,
     preservedThinking: true,
     jsonSchema: true,
+    reasoningEfforts: reasoningEffortsUpToXhigh,
   },
   'qwen3.7-max-2026-05-20': {
     documented: false,
     preservedThinking: true,
     jsonSchema: true,
+    reasoningEfforts: reasoningEffortsUpToXhigh,
   },
   'qwen3.7-max-2026-06-08': {
     documented: false,
     preservedThinking: true,
     jsonSchema: true,
+    reasoningEfforts: reasoningEffortsUpToXhigh,
   },
   'qwen3.7-max-preview': {
     documented: false,
     preservedThinking: true,
     jsonSchema: true,
+    reasoningEfforts: reasoningEffortsUpToXhigh,
   },
   'qwen3.7-plus': {
     documented: false,
     preservedThinking: true,
     jsonSchema: true,
+    reasoningEfforts: reasoningEffortsUpToXhigh,
   },
   'qwen3.7-plus-2026-05-26': {
     documented: false,
     preservedThinking: true,
     jsonSchema: true,
+    reasoningEfforts: reasoningEffortsUpToXhigh,
   },
   'qwen3.8-flash': {
     documented: false,
     preservedThinking: true,
     jsonSchema: true,
+    reasoningEfforts: allReasoningEfforts,
   },
   'qwen3.8-max': {
     documented: false,
     preservedThinking: true,
     jsonSchema: true,
+    reasoningEfforts: allReasoningEfforts,
   },
   'qwen3.8-max-0902': {
     documented: false,
     preservedThinking: true,
     jsonSchema: true,
+    reasoningEfforts: allReasoningEfforts,
+  },
+  'glm-5.3': {
+    documented: false,
+    preservedThinking: false,
+    jsonSchema: false,
+    reasoningEfforts: ['low', 'high', 'max'],
   },
 } satisfies Record<string, AlibabaLanguageModelRow>;
 
@@ -325,7 +418,19 @@ function createLanguageModelEntry(row: AlibabaLanguageModelRow) {
         inputs: { image: 'unknown', audio: false },
         objectGeneration: true,
         tools: { usage: true, streaming: true },
-        reasoning: { support: 'unknown', preserved: row.preservedThinking },
+        reasoning: {
+          support: 'unknown',
+          preserved: row.preservedThinking,
+          ...(row.reasoningEfforts != null && row.reasoningEfforts.length > 0
+            ? { efforts: row.reasoningEfforts }
+            : {}),
+          /**
+           * How the SDK sends the top-level `reasoning` option, from the row's
+           * `reasoningEfforts`. Unlike `efforts`, an empty list is kept: it
+           * selects `enable_thinking` and `thinking_budget`.
+           */
+          portableEfforts: row.reasoningEfforts,
+        },
         sampling: { temperature: true, topP: true, logprobs: false },
         structuredOutput: { jsonSchema: row.jsonSchema },
       },
@@ -375,6 +480,20 @@ const unlistedJsonSchemaModelPrefixes = [
   'qwen3.7-max',
   'qwen3.8-max',
   'qwen3.8-flash',
+  'qwen4-max',
+];
+
+// Older Qwen families that take a thinking budget and ignore
+// `reasoning_effort`. Used only for model IDs that are not listed in the
+// matrix; every other unlisted model is sent `reasoning_effort`.
+const unlistedThinkingBudgetModelPrefixes = ['qwen-', 'qwen2', 'qwen3-', 'qwq'];
+
+// Model families that reject a `max` effort, so unlisted IDs such as dated
+// snapshots map `max` to `xhigh` instead of passing it through.
+const unlistedReasoningEffortsUpToXhighModelPrefixes = [
+  'qwen3.5',
+  'qwen3.6',
+  'qwen3.7',
 ];
 
 /** Resolves a language model ID that is not listed in the matrix to a row. */
@@ -385,6 +504,15 @@ function getUnlistedLanguageModelRow(modelId: string): AlibabaLanguageModelRow {
     jsonSchema: unlistedJsonSchemaModelPrefixes.some(
       prefix => modelId === prefix || modelId.startsWith(`${prefix}-`),
     ),
+    reasoningEfforts: unlistedThinkingBudgetModelPrefixes.some(prefix =>
+      modelId.startsWith(prefix),
+    )
+      ? []
+      : unlistedReasoningEffortsUpToXhighModelPrefixes.some(
+            prefix => modelId === prefix || modelId.startsWith(`${prefix}-`),
+          )
+        ? reasoningEffortsUpToXhigh
+        : undefined,
   };
 }
 

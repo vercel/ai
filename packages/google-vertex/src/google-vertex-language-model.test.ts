@@ -160,3 +160,50 @@ it('should preserve local JSON Schema references in tool requests', async () => 
     },
   });
 });
+
+it.each([
+  'HARM_CATEGORY_IMAGE_HATE',
+  'HARM_CATEGORY_IMAGE_DANGEROUS_CONTENT',
+  'HARM_CATEGORY_IMAGE_HARASSMENT',
+  'HARM_CATEGORY_IMAGE_SEXUALLY_EXPLICIT',
+  'HARM_CATEGORY_JAILBREAK',
+] as const)(
+  'should pass the %s safety category through Vertex',
+  async category => {
+    server.urls[TEST_URL].response = {
+      type: 'json-value',
+      body: {
+        candidates: [
+          {
+            content: { parts: [{ text: 'Done' }], role: 'model' },
+            finishReason: 'STOP',
+            index: 0,
+          },
+        ],
+      },
+    };
+
+    const provider = createGoogleVertex({ apiKey: 'test-api-key' });
+
+    await provider('gemini-2.5-flash').doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        googleVertex: {
+          safetySettings: [
+            {
+              category,
+              threshold: 'BLOCK_ONLY_HIGH',
+            },
+          ],
+        },
+      },
+    });
+
+    expect((await server.calls[0].requestBodyJson).safetySettings).toEqual([
+      {
+        category,
+        threshold: 'BLOCK_ONLY_HIGH',
+      },
+    ]);
+  },
+);

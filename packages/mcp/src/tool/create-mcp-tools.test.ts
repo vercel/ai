@@ -94,6 +94,123 @@ describe('createMCPTools', () => {
   });
 
   it.each([
+    {
+      name: 'single text part',
+      output: {
+        content: [{ type: 'text', text: 'Payment failed: card declined' }],
+        isError: true,
+      },
+      expected: {
+        type: 'error-text',
+        value: 'Payment failed: card declined',
+      },
+    },
+    {
+      name: 'multiple text parts',
+      output: {
+        content: [
+          { type: 'text', text: 'Payment failed' },
+          { type: 'text', text: 'Card declined' },
+        ],
+        isError: true,
+      },
+      expected: {
+        type: 'error-text',
+        value: 'Payment failed\nCard declined',
+      },
+    },
+    {
+      name: 'mixed content parts',
+      output: {
+        content: [
+          { type: 'text', text: 'Render failed' },
+          { type: 'image', data: 'aGVsbG8=', mimeType: 'image/png' },
+        ],
+        _meta: { requestId: 'r-1' },
+        isError: true,
+      },
+      expected: {
+        type: 'error-json',
+        value: [
+          { type: 'text', text: 'Render failed' },
+          { type: 'image', data: 'aGVsbG8=', mimeType: 'image/png' },
+        ],
+      },
+    },
+    {
+      name: 'empty content with structuredContent',
+      output: {
+        content: [],
+        structuredContent: { error: 'city not found' },
+        isError: true,
+      },
+      expected: {
+        type: 'error-json',
+        value: { error: 'city not found' },
+      },
+    },
+    {
+      name: 'empty content without structuredContent',
+      output: { content: [], isError: true },
+      expected: { type: 'error-json', value: null },
+    },
+    {
+      name: 'structuredContent without content',
+      output: {
+        structuredContent: { code: 'CARD_DECLINED' },
+        isError: true,
+      },
+      expected: {
+        type: 'error-json',
+        value: { code: 'CARD_DECLINED' },
+      },
+    },
+    {
+      name: 'legacy toolResult',
+      output: {
+        toolResult: { message: 'legacy failure' },
+        isError: true,
+      },
+      expected: {
+        type: 'error-json',
+        value: { message: 'legacy failure' },
+      },
+    },
+  ])(
+    'converts an MCP error result with $name into error model output',
+    async ({ output, expected }) => {
+      const { charge } = createMCPTools([
+        { name: 'charge', inputSchema: { type: 'object' } },
+      ]);
+
+      expect(
+        await charge.toModelOutput!({
+          toolCallId: 'call-1',
+          input: {},
+          output,
+        }),
+      ).toEqual(expected);
+    },
+  );
+
+  it('does not treat a non-MCP domain object with isError: true as an MCP error', async () => {
+    const { checkHealth } = createMCPTools([
+      { name: 'checkHealth', inputSchema: { type: 'object' } },
+    ]);
+
+    expect(
+      await checkHealth.toModelOutput!({
+        toolCallId: 'call-1',
+        input: {},
+        output: { isError: true, code: 42 },
+      }),
+    ).toEqual({
+      type: 'json',
+      value: { isError: true, code: 42 },
+    });
+  });
+
+  it.each([
     undefined,
     {},
     [null],

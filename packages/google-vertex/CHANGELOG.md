@@ -1,5 +1,45 @@
 # @ai-sdk/google-vertex
 
+## 5.0.155
+
+### Patch Changes
+
+- Updated dependencies [d48a06c]
+- Updated dependencies [dd11904]
+- Updated dependencies [710c9e5]
+- Updated dependencies [4296b45]
+- Updated dependencies [67f696f]
+  - @ai-sdk/google@4.0.133
+  - @ai-sdk/openai-compatible@3.0.100
+  - @ai-sdk/anthropic@4.0.115
+
+## 5.0.154
+
+### Patch Changes
+
+- Updated dependencies [36df944]
+- Updated dependencies [ad56690]
+  - @ai-sdk/google@4.0.132
+
+## 5.0.153
+
+### Patch Changes
+
+- Updated dependencies [5741663]
+- Updated dependencies [52a423f]
+  - @ai-sdk/google@4.0.131
+  - @ai-sdk/anthropic@4.0.114
+  - @ai-sdk/provider-utils@5.0.88
+  - @ai-sdk/openai-compatible@3.0.99
+
+## 5.0.152
+
+### Patch Changes
+
+- ef46867: feat(google-vertex): support multimodal embedding content
+
+  Embedding models that use the `:embedContent` endpoint, such as `gemini-embedding-2`, now accept a per-value `content` provider option with image, video, PDF and audio parts, merged with the text value like the Google provider. Previously only the text value was sent. The response's `usageMetadata`, including the per-modality `promptTokensDetails`, is returned as provider metadata. Models on the `:predict` endpoint ignore `content` and return an `unsupported` warning.
+
 ## 5.0.151
 
 ### Patch Changes

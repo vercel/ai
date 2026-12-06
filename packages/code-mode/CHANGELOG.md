@@ -1,5 +1,32 @@
 # @ai-sdk/code-mode
 
+## 2.0.1
+
+### Patch Changes
+
+- Updated dependencies [b039b9a]
+  - ai@7.1.1
+
+## 2.0.0
+
+### Patch Changes
+
+- Updated dependencies [0a479ef]
+- Updated dependencies [38fc845]
+  - ai@7.1.0
+
+## 1.0.146
+
+### Patch Changes
+
+- ai@7.0.189
+
+## 1.0.145
+
+### Patch Changes
+
+- ai@7.0.188
+
 ## 1.0.144
 
 ### Patch Changes

@@ -158,6 +158,9 @@ export class MistralChatLanguageModel implements LanguageModelV4 {
       });
     }
 
+    const { messages, warnings: messageWarnings } =
+      convertToMistralChatMessages(prompt);
+
     const baseArgs = {
       // model id:
       model: this.modelId,
@@ -201,7 +204,7 @@ export class MistralChatLanguageModel implements LanguageModelV4 {
         : {}),
 
       // messages:
-      messages: convertToMistralChatMessages(prompt),
+      messages,
     };
 
     const {
@@ -222,7 +225,7 @@ export class MistralChatLanguageModel implements LanguageModelV4 {
           ? { parallel_tool_calls: options.parallelToolCalls }
           : {}),
       },
-      warnings: [...warnings, ...toolWarnings],
+      warnings: [...warnings, ...messageWarnings, ...toolWarnings],
     };
   }
 
@@ -498,7 +501,7 @@ function extractTextContent(
   }
 
   if (content == null) {
-    return undefined;
+    return;
   }
 
   const textContent: string[] = [];

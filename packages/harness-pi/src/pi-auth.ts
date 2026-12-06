@@ -72,9 +72,7 @@ function createIsolatedPiCredentialStore(): {
     async list() {
       return [];
     },
-    async modify(..._input: Parameters<PiCredentialStore['modify']>) {
-      return undefined;
-    },
+    async modify(..._input: Parameters<PiCredentialStore['modify']>) {},
     async delete() {},
   };
 
@@ -183,15 +181,11 @@ export async function createPiModelRuntime({
 
 function createEmptyPiCredentialStore(): PiCredentialStore {
   return {
-    async read() {
-      return undefined;
-    },
+    async read() {},
     async list() {
       return [];
     },
-    async modify(..._input: Parameters<PiCredentialStore['modify']>) {
-      return undefined;
-    },
+    async modify(..._input: Parameters<PiCredentialStore['modify']>) {},
     async delete() {},
   };
 }

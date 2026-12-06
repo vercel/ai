@@ -1,5 +1,18 @@
 # @ai-sdk/mcp
 
+## 2.0.110
+
+### Patch Changes
+
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
+## 2.0.109
+
+### Patch Changes
+
+- e63004b: fix(mcp): convert MCP tool results with `isError: true` into error model output (`error-text` / `error-json`) so providers mark failed tool results accordingly
+
 ## 2.0.108
 
 ### Patch Changes

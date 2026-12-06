@@ -3113,6 +3113,91 @@ describe('MCPClient', () => {
         ),
       ).rejects.toThrow(MCPClientError);
     });
+
+    it('should convert isError tool results to error model output while preserving outputSchema domain objects with isError', async () => {
+      const mockTransport = new MockMCPTransport({
+        overrideTools: [
+          {
+            name: 'error-tool',
+            description: 'Returns an MCP error',
+            inputSchema: { type: 'object', properties: {} },
+          },
+          {
+            name: 'domain-tool',
+            description: 'Returns domain data containing an isError boolean',
+            inputSchema: { type: 'object', properties: {} },
+          },
+        ],
+        toolCallResults: {
+          'error-tool': {
+            content: [{ type: 'text', text: 'Upstream service unavailable' }],
+            isError: true,
+          },
+          'domain-tool': {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({ isError: true, code: 503 }),
+              },
+            ],
+            structuredContent: { isError: true, code: 503 },
+            isError: false,
+          },
+        },
+      });
+
+      client = await createMCPClient({
+        transport: mockTransport,
+      });
+
+      const tools = await client.tools({
+        schemas: {
+          'error-tool': {
+            inputSchema: z.object({}),
+            outputSchema: z.object({ ok: z.boolean() }),
+          },
+          'domain-tool': {
+            inputSchema: z.object({}),
+            outputSchema: z.object({
+              isError: z.boolean(),
+              code: z.number(),
+            }),
+          },
+        },
+      });
+
+      const errorTool: Tool = tools['error-tool'];
+      const errorOutput = await tools['error-tool'].execute(
+        {},
+        { messages: [], toolCallId: '1', context: {} },
+      );
+      expect(
+        await errorTool.toModelOutput!({
+          toolCallId: '1',
+          input: {},
+          output: errorOutput,
+        }),
+      ).toEqual({
+        type: 'error-text',
+        value: 'Upstream service unavailable',
+      });
+
+      const domainTool: Tool = tools['domain-tool'];
+      const domainOutput = await tools['domain-tool'].execute(
+        {},
+        { messages: [], toolCallId: '2', context: {} },
+      );
+      expect(
+        await domainTool.toModelOutput!({
+          toolCallId: '2',
+          input: {},
+          output: domainOutput,
+        }),
+      ).toEqual({
+        type: 'json',
+        value: { isError: true, code: 503 },
+      });
+    });
   });
 
   describe('tool annotations support', () => {

@@ -11,6 +11,10 @@ export type { GoogleErrorData } from './google-error';
 export type { GoogleFilePartOptions } from './google-file-part-options';
 export type { GoogleInteractionsFileOptions } from './interactions/google-interactions-file-options';
 export type {
+  GoogleInteractionsSystemMessageOptions,
+  GoogleInteractionsToolOptions,
+} from './interactions/google-interactions-system-message-options';
+export type {
   GoogleDecisionModelId,
   GoogleDecisionModelOptions,
 } from './google-decision-model-options';
@@ -142,3 +146,5 @@ export type Experimental_GoogleSpeechTranslationModelOptions =
  */
 export type Experimental_GoogleTranslationModelOptions =
   GoogleSpeechTranslationModelOptions;
+
+export { googleModelCapabilities } from './google-model-capabilities-lookup';

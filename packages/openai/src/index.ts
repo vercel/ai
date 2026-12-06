@@ -5,6 +5,7 @@ import type {
 } from './speech-translation/openai-speech-translation-model-options';
 
 export { createOpenAI, openai } from './openai-provider';
+export { openaiModelCapabilities } from './openai-model-catalog';
 export type { OpenAIProvider, OpenAIProviderSettings } from './openai-provider';
 export type {
   OpenAIRealtimeFactory as Experimental_OpenAIRealtimeFactory,
