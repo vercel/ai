@@ -501,6 +501,7 @@ Returns a Promise that resolves to an `MCPClient` with the following properties 
     {
       name: 'listResourceTemplates',
       type: `async (options?: {
+        params?: PaginatedRequest['params'];
         options?: RequestOptions;
       }) => Promise<ListResourceTemplatesResult>`,
       description:
@@ -509,6 +510,12 @@ Returns a Promise that resolves to an `MCPClient` with the following properties 
         {
           type: 'options',
           parameters: [
+            {
+              name: 'params',
+              type: "PaginatedRequest['params']",
+              isOptional: true,
+              description: 'Optional pagination parameters including cursor.',
+            },
             {
               name: 'options',
               type: 'RequestOptions',

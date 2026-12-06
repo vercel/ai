@@ -1291,6 +1291,24 @@ describe('MCPClient', () => {
     `);
   });
 
+  it('should pass the cursor when listing resource templates', async () => {
+    const mockTransport = new MockMCPTransport();
+    const sendSpy = vi.spyOn(mockTransport, 'send');
+
+    client = await createMCPClient({
+      transport: mockTransport,
+    });
+
+    await client.listResourceTemplates({ params: { cursor: 'page-2' } });
+
+    expect(sendSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: 'resources/templates/list',
+        params: { cursor: 'page-2' },
+      }),
+    );
+  });
+
   it('should request completions from the server', async () => {
     const mockTransport = new MockMCPTransport({
       completionResult: {
