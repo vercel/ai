@@ -885,6 +885,7 @@ export class HarnessAgent<
         schema: this.settings.callOptionsSchema,
         context: { field: 'options' },
       });
+      // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- False positive: tsc rejects this assignment without the cast.
       callOptions = {
         ...options,
         options: validatedOptions,

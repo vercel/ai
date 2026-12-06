@@ -356,9 +356,9 @@ async function runWriteProtectionScript({
   const records: WriteProtectionRecord[] = [];
   for (const line of lines.slice(0, -1)) {
     const [type, ...fields] = line.split(' ');
-    const flagCount = RECORD_PATH_FIELD_COUNT[type!];
+    const flagCount = RECORD_PATH_FIELD_COUNT[type];
     if (flagCount == null) {
-      if (type === 'C' && fields.length === 1 && /^\d+$/.test(fields[0]!)) {
+      if (type === 'C' && fields.length === 1 && /^\d+$/.test(fields[0])) {
         records.push({ type, flags: fields });
         continue;
       }
@@ -375,16 +375,16 @@ async function runWriteProtectionScript({
         !(
           (flags[0] === '0' && flags[1] === '0' && flags[2] === '0') ||
           (flags[0] === '1' &&
-            /^\d+$/.test(flags[1]!) &&
-            /^[1-9]\d*$/.test(flags[2]!))
+            /^\d+$/.test(flags[1]) &&
+            /^[1-9]\d*$/.test(flags[2]))
         )
       )
         return undefined;
     } else if (!flags.every(flag => flag === '0' || flag === '1'))
       return undefined;
-    const decoded = decodeRecordPath(fields[flagCount]!);
+    const decoded = decodeRecordPath(fields[flagCount]);
     if (decoded == null || !path.posix.isAbsolute(decoded)) return undefined;
-    records.push({ type: type!, flags, path: decoded });
+    records.push({ type: type, flags, path: decoded });
   }
   return records;
 }

@@ -1540,9 +1540,7 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       }
 
       const anthropic = part.providerOptions?.anthropic;
-      const citationsConfig = anthropic?.citations as
-        | { enabled?: boolean }
-        | undefined;
+      const citationsConfig = anthropic?.citations;
       return citationsConfig?.enabled ?? false;
     };
 

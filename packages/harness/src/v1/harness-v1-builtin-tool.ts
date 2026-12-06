@@ -131,7 +131,7 @@ export function commonTool<TName extends HarnessV1BuiltinToolName, TInput>(
   return {
     ...tool({
       description: opts.description,
-      inputSchema: opts.inputSchema as FlexibleSchema<TInput>,
+      inputSchema: opts.inputSchema,
     }),
     nativeName: opts.nativeName,
     commonName,

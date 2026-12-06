@@ -376,7 +376,7 @@ describe('stopPreviousBridge', () => {
       run => run.slice('kill -TERM '.length).split(' ').length,
     );
     expect(batchSizes).toEqual([500, 500, 201]);
-    expect(killRuns[0]!.startsWith('kill -TERM 42 ')).toBe(true);
+    expect(killRuns[0].startsWith('kill -TERM 42 ')).toBe(true);
   });
 
   it('handles parent-child cycles without looping', async () => {
@@ -440,7 +440,7 @@ describe('stopPreviousBridge', () => {
       bridgeStateDir,
       bridgeType: 'claude-code',
     });
-    const listingCommand = runs[1]!;
+    const listingCommand = runs[1];
 
     const workDir = await mkdtemp(path.join(tmpdir(), 'proc-glob-test-'));
     try {

@@ -42,7 +42,7 @@ export default function Chat() {
               }
 
               if (isToolUIPart(part)) {
-                const toolPart = part as ToolUIPart<any> | DynamicToolUIPart;
+                const toolPart = part;
                 const toolName = getToolName(toolPart);
                 const mcpMetadata = toolPart.toolMetadata as
                   | McpProviderMetadata

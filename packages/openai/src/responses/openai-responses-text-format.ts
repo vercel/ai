@@ -1,4 +1,4 @@
-import type { JSONSchema7, JSONValue, SharedV4Warning } from '@ai-sdk/provider';
+import type { JSONValue, SharedV4Warning } from '@ai-sdk/provider';
 import { z } from 'zod/v4';
 import { normalizeOpenAIJsonSchema } from '../normalize-openai-json-schema';
 
@@ -30,7 +30,7 @@ export function normalizeOpenAIResponsesTextFormat(
     return format;
   }
 
-  const normalized = normalizeOpenAIJsonSchema(format.schema as JSONSchema7);
+  const normalized = normalizeOpenAIJsonSchema(format.schema);
   warnings.push(...normalized.warnings);
   return {
     ...format,

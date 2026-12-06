@@ -176,8 +176,8 @@ describe('runSandboxBootstrap', () => {
       content: 'one',
       abortSignal: undefined,
     });
-    expect(run.mock.invocationCallOrder[2]!).toBeLessThan(
-      onSandboxBootstrap.mock.invocationCallOrder[0]!,
+    expect(run.mock.invocationCallOrder[2]).toBeLessThan(
+      onSandboxBootstrap.mock.invocationCallOrder[0],
     );
   });
 

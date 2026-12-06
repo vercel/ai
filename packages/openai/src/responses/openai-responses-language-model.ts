@@ -275,7 +275,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
     config: Parameters<typeof prepareOpenAIConfigForWorkflowDeserialize>[0];
   }) {
     return new OpenAIResponsesLanguageModel(
-      options.modelId as OpenAIResponsesModelId,
+      options.modelId,
       prepareOpenAIConfigForWorkflowDeserialize(options.config),
     );
   }

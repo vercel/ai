@@ -11,9 +11,9 @@ const decodePayload = (token: string) =>
 
 describe('resolveKlingAIAuthToken', () => {
   beforeEach(() => {
-    vi.stubEnv('KLINGAI_API_KEY', undefined as unknown as string);
-    vi.stubEnv('KLINGAI_ACCESS_KEY', undefined as unknown as string);
-    vi.stubEnv('KLINGAI_SECRET_KEY', undefined as unknown as string);
+    vi.stubEnv('KLINGAI_API_KEY', undefined);
+    vi.stubEnv('KLINGAI_ACCESS_KEY', undefined);
+    vi.stubEnv('KLINGAI_SECRET_KEY', undefined);
   });
 
   afterEach(() => {
@@ -113,8 +113,8 @@ describe('resolveKlingAIAuthToken', () => {
 
 describe('generateKlingAIAuthToken', () => {
   beforeEach(() => {
-    vi.stubEnv('KLINGAI_ACCESS_KEY', undefined as unknown as string);
-    vi.stubEnv('KLINGAI_SECRET_KEY', undefined as unknown as string);
+    vi.stubEnv('KLINGAI_ACCESS_KEY', undefined);
+    vi.stubEnv('KLINGAI_SECRET_KEY', undefined);
   });
 
   afterEach(() => {

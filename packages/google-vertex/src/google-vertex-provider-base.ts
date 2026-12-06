@@ -5,7 +5,6 @@ import {
   GoogleSpeechModel,
   type GoogleInteractionsAgentName,
   type GoogleInteractionsModelId,
-  type GoogleInteractionsModelInput,
 } from '@ai-sdk/google/internal';
 import {
   InvalidArgumentError,
@@ -352,17 +351,14 @@ export function createGoogleVertex(
       );
     }
 
-    return new GoogleInteractionsLanguageModel(
-      modelIdOrAgent as GoogleInteractionsModelInput,
-      {
-        // The Interactions API is a location-scoped resource
-        // (`.../locations/{region}/interactions`), so it uses the
-        // endpoint-style base URL without the `/publishers/google` suffix that
-        // the base-model paths carry.
-        ...createConfig('interactions', { endpoint: true }),
-        generateId: options.generateId ?? generateId,
-      },
-    );
+    return new GoogleInteractionsLanguageModel(modelIdOrAgent, {
+      // The Interactions API is a location-scoped resource
+      // (`.../locations/{region}/interactions`), so it uses the
+      // endpoint-style base URL without the `/publishers/google` suffix that
+      // the base-model paths carry.
+      ...createConfig('interactions', { endpoint: true }),
+      generateId: options.generateId ?? generateId,
+    });
   };
 
   const createEmbeddingModel = (modelId: GoogleVertexEmbeddingModelId) =>

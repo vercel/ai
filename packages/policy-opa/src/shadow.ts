@@ -141,10 +141,7 @@ export function shadow<
 
   // `wrapped` is typed against the erased `GenericApprovalArgs`; TS can't prove
   // that matches the SDK's per-tool-set function arm, so bridge it here.
-  return wrapped as unknown as ToolApprovalConfiguration<
-    TOOLS & ToolSet,
-    RUNTIME_CONTEXT
-  >;
+  return wrapped;
 }
 
 async function evaluateApproval(
@@ -203,7 +200,7 @@ function normalizePolicyDecision(status: unknown): PolicyDecision {
     }
     return { type: 'not-applicable' };
   }
-  if (typeof status === 'object' && 'type' in (status as object)) {
+  if (typeof status === 'object' && 'type' in status) {
     return status as PolicyDecision;
   }
   return { type: 'not-applicable' };

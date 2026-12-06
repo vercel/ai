@@ -830,7 +830,7 @@ describe('MCPClient', () => {
     const tool = tools['get-image'];
 
     expect(
-      await tool.execute!({}, { messages: [], toolCallId: '1', context: {} }),
+      await tool.execute({}, { messages: [], toolCallId: '1', context: {} }),
     ).toMatchInlineSnapshot(`
       {
         "content": [
@@ -910,7 +910,7 @@ describe('MCPClient', () => {
     const tool = tools['get-text'];
 
     expect(
-      await tool.execute!({}, { messages: [], toolCallId: '1', context: {} }),
+      await tool.execute({}, { messages: [], toolCallId: '1', context: {} }),
     ).toMatchInlineSnapshot(`
       {
         "content": [
@@ -977,7 +977,7 @@ describe('MCPClient', () => {
     const tool = tools['get-mixed'];
 
     expect(
-      await tool.execute!({}, { messages: [], toolCallId: '1', context: {} }),
+      await tool.execute({}, { messages: [], toolCallId: '1', context: {} }),
     ).toMatchInlineSnapshot(`
         {
           "content": [
@@ -1057,7 +1057,7 @@ describe('MCPClient', () => {
     const tool = tools['get-unknown'];
 
     expect(
-      await tool.execute!({}, { messages: [], toolCallId: '1', context: {} }),
+      await tool.execute({}, { messages: [], toolCallId: '1', context: {} }),
     ).toMatchInlineSnapshot(`
         {
           "content": [
@@ -1123,7 +1123,7 @@ describe('MCPClient', () => {
     const tool = tools['get-raw'];
 
     expect(
-      await tool.execute!({}, { messages: [], toolCallId: '1', context: {} }),
+      await tool.execute({}, { messages: [], toolCallId: '1', context: {} }),
     ).toMatchInlineSnapshot(`
         {
           "isError": false,

@@ -437,7 +437,7 @@ describe('LegacyOpenTelemetry', () => {
         tracer: configuredTracer,
       });
 
-      configuredIntegration.onStart!(makeOnStartEvent());
+      configuredIntegration.onStart(makeOnStartEvent());
 
       expect(configuredTracer.startSpan).toHaveBeenCalledTimes(1);
     });
@@ -934,7 +934,7 @@ describe('LegacyOpenTelemetry', () => {
       otelIntegration.onStepStart!(makeStepStartEvent());
 
       const error = new Error('step failed');
-      otelIntegration.onStepError!({ ...makeStepStartEvent(), error } as any);
+      otelIntegration.onStepError!({ ...makeStepStartEvent(), error });
 
       const [rootSpan, stepSpan] = tracer.spans;
       expect(stepSpan.recordException).toHaveBeenCalledWith(

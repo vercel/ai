@@ -292,13 +292,13 @@ function startLegacyPart({
 export function openCodeMessageInfoFromValue(
   value: unknown,
 ): OpenCodeMessageInfo | undefined {
-  return asOpenCodeObject(value) as OpenCodeMessageInfo | undefined;
+  return asOpenCodeObject(value);
 }
 
 function openCodeEventPropertiesFromValue(
   value: unknown,
 ): OpenCodeEventProperties | undefined {
-  return asOpenCodeObject(value) as OpenCodeEventProperties | undefined;
+  return asOpenCodeObject(value);
 }
 
 type LegacyTextPart = {

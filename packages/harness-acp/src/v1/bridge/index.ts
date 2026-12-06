@@ -1,7 +1,6 @@
 import {
   HarnessBridgeCapabilityUnsupportedError,
   runBridge,
-  type BridgeEvent,
   type BridgeTurn,
 } from '@ai-sdk/harness/bridge';
 import * as acp from '@agentclientprotocol/sdk';
@@ -276,7 +275,7 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
     ...(streamStartModelId ? { modelId: streamStartModelId } : {}),
   });
   const emitStreamEvent = createEmitStreamEvent({
-    emit: event => turn.emit(event as BridgeEvent),
+    emit: event => turn.emit(event),
     emitToolCallCandidate: ({ toolCall }) => {
       const requestId = crypto.randomUUID();
       turn.emit({
@@ -977,10 +976,10 @@ function createOutputSchemaPromptMeta({
   const path = start.outputSchemaMapping.path;
   for (let index = 0; index < path.length - 1; index++) {
     const child: Record<string, unknown> = {};
-    target[path[index]!] = child;
+    target[path[index]] = child;
     target = child;
   }
-  target[path[path.length - 1]!] = start.responseFormat.schema;
+  target[path[path.length - 1]] = start.responseFormat.schema;
   return root;
 }
 

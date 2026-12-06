@@ -82,7 +82,7 @@ function createMockFinish(
 function createMockDoStreamStepResult({
   toolCalls = [] as ParsedToolCall[],
   toolInputLifecycleEvents = [],
-  finishReason = 'stop' as 'stop' | 'tool-calls',
+  finishReason = 'stop',
   finishRaw = 'stop',
   providerMetadata,
   rawOverrides = {},
@@ -154,7 +154,7 @@ describe('modelCallIterator', () => {
             properties: { query: { type: 'string' } },
           }),
           onInputStart: ({ context }) => {
-            callbacks.push(`start:${String((context as any).requestId)}`);
+            callbacks.push(`start:${String(context.requestId)}`);
           },
           onInputDelta: ({ inputTextDelta }) => {
             callbacks.push(`delta:${inputTextDelta}`);
@@ -528,7 +528,7 @@ describe('modelCallIterator', () => {
           onInputStart: callback,
         }),
       },
-      toolsContext: { search: { requestId: 123 } as any },
+      toolsContext: { search: { requestId: 123 } },
       model: vi.fn() as any,
     });
 
@@ -2300,7 +2300,7 @@ describe('modelCallIterator', () => {
 
       const iterator = modelCallIterator({
         prompt: [{ role: 'user', content: [{ type: 'text', text: 'test' }] }],
-        tools: {} as ToolSet,
+        tools: {},
         writable: createMockWritable(),
         model: vi.fn() as any,
         runtimeContext,

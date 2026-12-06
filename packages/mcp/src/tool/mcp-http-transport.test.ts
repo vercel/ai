@@ -1144,7 +1144,7 @@ describe('HttpMCPTransport', () => {
 
     transport = new HttpMCPTransport({
       url: 'http://localhost:4000/mcp',
-      headers: customHeaders as unknown as Record<string, string>,
+      headers: customHeaders,
     });
 
     // Avoid reusing the same stream across GET (start) and POST (send)
