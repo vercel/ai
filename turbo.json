@@ -107,7 +107,9 @@
         "$TURBO_ROOT$/package.json",
         "$TURBO_ROOT$/tools/oxlint-plugin-ai-sdk/**"
       ],
-      "tags": ["ci"]
+      // With JS plugins, oxlint reserves ~4 GiB of memory per thread up front,
+      // which fails on the default 4 GB machines (2 GB per CPU).
+      "tags": ["ci", "ci:cpus:4"]
     },
     // Runs on whatever Node.js you have. CI runs the `test:node*` tasks instead.
     "test": {
