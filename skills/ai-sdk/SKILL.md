@@ -73,6 +73,14 @@ Outdated installs are the most common source of errors. Compare the installed ve
 
 If the installed version is a major version (or more) behind the latest, tell the user they are on an old release, and recommend upgrading before continuing. Migration guides are at https://ai-sdk.dev/docs/migration-guides.
 
+## Provider Features in the AI SDK Repository
+
+When implementing a provider feature whose support varies by model or endpoint in the `ai` repository, use the provider's model catalog as the source of truth:
+
+- Declare support in the catalog for the relevant models and endpoints.
+- Drive runtime support checks and the public capability lookup from those declarations instead of maintaining separate model lists or model-name checks in request code. Follow the catalog's existing policy for unlisted model IDs.
+- Test both the exposed capability metadata and request behavior for supported and unsupported models, including rejection before an HTTP request when applicable.
+
 ## After Making Changes
 
 Run the project's type checker. Be minimal — only set options that differ from the defaults, checking docs or source for the defaults rather than over-specifying. Most type errors come from remembered, now-changed APIs; re-check the current docs and source when they occur.

@@ -519,7 +519,7 @@ const resolveGrokBuildHostToolCall: ACPResolveHostToolCall = ({
   toolNames,
 }) => {
   const rawInput = toolCall.rawInput;
-  if (!isRecord(rawInput) || !isRecord(rawInput.tool_input)) return undefined;
+  if (!isRecord(rawInput) || !isRecord(rawInput.tool_input)) return;
   const toolName = toolNames.find(
     name => rawInput.tool_name === `${serverName}__${name}`,
   );

@@ -1,5 +1,21 @@
 # @ai-sdk/mistral
 
+## 4.0.95
+
+### Patch Changes
+
+- 710c9e5: Declare discontinued models directly in their catalog entries instead of separate model ID lists or comments, retaining historical capabilities and model ID compatibility.
+- 2eb4c4c: Align provider model capability and availability metadata with the December 2026 audits, including unavailable model IDs and verified feature restrictions.
+
+## 4.0.94
+
+### Patch Changes
+
+- beee8e8: fix(mistral): send images and PDFs in tool results as structured content chunks instead of JSON strings
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
 ## 4.0.93
 
 ### Patch Changes

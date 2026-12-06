@@ -51,6 +51,8 @@ export const googleProviderOptions = {
 } as const satisfies ProviderOptionDefinitions;
 
 type GoogleLanguageCapabilities = NonNullable<ModelCapabilities['language']> & {
+  /** The generateContent endpoint does not accept system_input steps. */
+  systemInput: false;
   inputs: NonNullable<ModelCapabilities['language']>['inputs'] & {
     /** Accepts public HTTPS URLs for file inputs. */
     externalFileUrls: boolean;
@@ -58,6 +60,7 @@ type GoogleLanguageCapabilities = NonNullable<ModelCapabilities['language']> & {
   tools: NonNullable<ModelCapabilities['language']>['tools'] & {
     /** Accepts provider-defined tools. */
     providerTools: boolean;
+    codeExecution: ModelCapability;
     googleSearch: ModelCapability;
     urlContext: ModelCapability;
     fileSearch: boolean;
@@ -69,7 +72,8 @@ type GoogleLanguageCapabilities = NonNullable<ModelCapabilities['language']> & {
     thoughtSignatures: boolean;
   };
   reasoning: NonNullable<ModelCapabilities['language']>['reasoning'] & {
-    minBudget: number;
+    /** Undefined when the audit did not establish a minimum. */
+    minBudget: number | undefined;
     maxBudget: number;
   };
   sampling: NonNullable<ModelCapabilities['language']>['sampling'] & {
@@ -91,6 +95,7 @@ type GoogleLanguageRequestConfig = {
 export type GoogleLanguageModelEntry = ModelEntry<{
   language: GoogleLanguageRequestConfig;
 }> & {
+  discontinued?: boolean;
   capabilities: { language: GoogleLanguageCapabilities };
   providerOptions: {
     language: Record<GoogleLanguageProviderOption, ModelCapability>;
@@ -132,7 +137,9 @@ export type GoogleLanguageModelRow = {
    * are then reported as `'unknown'`.
    */
   documented: boolean;
+  discontinued?: boolean;
   image: ModelCapability;
+  audio: ModelCapability;
   /** Accepts public HTTPS URLs for file inputs. */
   externalFileUrls: boolean;
   objectGeneration: ModelCapability;
@@ -148,22 +155,45 @@ export type GoogleLanguageModelRow = {
    * execution. `false`: none.
    */
   providerTools: false | 'without-file-search' | 'with-file-search';
+  codeExecution: ModelCapability;
+  /** Whether thought content was observed, rather than just accepted. */
+  reasoning: ModelCapability;
   /**
-   * Thinking levels the model accepts. `undefined`: thinking is configured
-   * with a thinking budget instead.
+   * Thinking levels the model accepts. `undefined`: no exhaustive list is
+   * declared. Request encoding is selected independently by thinkingFormat.
    */
   thinkingLevels: readonly string[] | undefined;
-  minThinkingBudget: number;
+  thinkingFormat: GoogleLanguageRequestConfig['thinkingFormat'];
+  /** Undefined when the audit did not establish a minimum. */
+  minThinkingBudget: number | undefined;
   maxThinkingBudget: number;
+  /** Temperature, top-p, and top-k request support. */
+  sampling: ModelCapability;
   /** Presence and frequency penalties. */
   penalties: ModelCapability;
   /** Where the system prompt is sent. */
   systemInstruction: GoogleLanguageRequestConfig['systemInstruction'];
+  providerOptions: Partial<
+    Record<GoogleLanguageProviderOption, ModelCapability>
+  >;
 };
 
 // Conditional support, used as a cell value in the matrix below.
 const vertexOnly = {
   condition: 'Only supported on the Vertex AI API.',
+} as const;
+
+// The 2026-12-02 audit exercised the Gemini API. Keep existing Vertex support
+// conditional where the Gemini API rejected a setting, without claiming that
+// these runs verified Vertex. Blocked and inconclusive probes are not failures.
+const imageSizeOnly = {
+  condition:
+    'The Gemini API accepts imageSize, but does not support aspectRatio for this model. Image generation was not verified.',
+} as const;
+
+const textAndImageOutput = {
+  condition:
+    'Supports TEXT, IMAGE, or TEXT and IMAGE together. AUDIO output is not supported.',
 } as const;
 
 /**
@@ -176,17 +206,29 @@ const modelDefinitions = {
     language: {
       documented: true,
       image: true,
+      audio: 'unknown',
       externalFileUrls: true,
-      objectGeneration: false,
+      objectGeneration: true,
       googleSearch: true,
       urlContext: false,
-      functionTools: false,
+      functionTools: ['streaming'],
       providerTools: 'with-file-search',
-      thinkingLevels: ['minimal', 'low', 'medium', 'high'],
+      codeExecution: false,
+      reasoning: true,
+      thinkingLevels: ['minimal', 'medium', 'high'],
+      thinkingFormat: 'level',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
-      penalties: true,
+      sampling: true,
+      penalties: vertexOnly,
       systemInstruction: 'system',
+      providerOptions: {
+        audioTimestamp: vertexOnly,
+        responseModalities: {
+          condition:
+            'Supports IMAGE or TEXT and IMAGE together. TEXT-only output was not confirmed; AUDIO output is not supported.',
+        },
+      },
     },
   },
   'gemini-4-argon': {
@@ -194,6 +236,7 @@ const modelDefinitions = {
     language: {
       documented: true,
       image: true,
+      audio: true,
       externalFileUrls: true,
       objectGeneration: true,
       googleSearch: true,
@@ -207,18 +250,28 @@ const modelDefinitions = {
         'json-response-tool',
       ],
       providerTools: 'with-file-search',
-      thinkingLevels: ['minimal', 'low', 'medium', 'high'],
+      codeExecution: true,
+      reasoning: 'unknown',
+      thinkingLevels: ['low', 'medium', 'high'],
+      thinkingFormat: 'level',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
-      penalties: true,
+      sampling: true,
+      penalties: vertexOnly,
       systemInstruction: 'system',
+      providerOptions: {
+        audioTimestamp: vertexOnly,
+        imageConfig: imageSizeOnly,
+      },
     },
   },
   'gemini-4-carbon': {
     types: ['language', 'interactions'],
+    interactions: { systemInput: true },
     language: {
       documented: true,
       image: true,
+      audio: true,
       externalFileUrls: true,
       objectGeneration: true,
       googleSearch: true,
@@ -232,18 +285,28 @@ const modelDefinitions = {
         'json-response-tool',
       ],
       providerTools: 'with-file-search',
-      thinkingLevels: ['minimal', 'low', 'medium', 'high'],
+      codeExecution: true,
+      reasoning: true,
+      thinkingLevels: ['low', 'medium', 'high'],
+      thinkingFormat: 'level',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
-      penalties: true,
+      sampling: true,
+      penalties: vertexOnly,
       systemInstruction: 'system',
+      providerOptions: {
+        audioTimestamp: vertexOnly,
+        imageConfig: imageSizeOnly,
+      },
     },
   },
   'gemini-4-hydrogen': {
     types: ['language', 'interactions'],
+    interactions: { systemInput: true },
     language: {
       documented: true,
       image: true,
+      audio: true,
       externalFileUrls: true,
       objectGeneration: true,
       googleSearch: true,
@@ -257,18 +320,28 @@ const modelDefinitions = {
         'json-response-tool',
       ],
       providerTools: 'with-file-search',
+      codeExecution: true,
+      reasoning: true,
       thinkingLevels: ['low', 'medium', 'high', 'xhigh'],
+      thinkingFormat: 'level',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
-      penalties: true,
+      sampling: true,
+      penalties: vertexOnly,
       systemInstruction: 'system',
+      providerOptions: {
+        audioTimestamp: vertexOnly,
+        imageConfig: imageSizeOnly,
+      },
     },
   },
   'gemini-4-neon': {
     types: ['language', 'interactions'],
+    interactions: { systemInput: true },
     language: {
       documented: true,
       image: true,
+      audio: true,
       externalFileUrls: true,
       objectGeneration: true,
       googleSearch: true,
@@ -282,11 +355,19 @@ const modelDefinitions = {
         'json-response-tool',
       ],
       providerTools: 'with-file-search',
+      codeExecution: true,
+      reasoning: true,
       thinkingLevels: ['low', 'medium', 'high', 'xhigh'],
+      thinkingFormat: 'level',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
-      penalties: true,
+      sampling: true,
+      penalties: vertexOnly,
       systemInstruction: 'system',
+      providerOptions: {
+        audioTimestamp: vertexOnly,
+        imageConfig: imageSizeOnly,
+      },
     },
   },
   'gemini-3.8-flash': {
@@ -294,6 +375,7 @@ const modelDefinitions = {
     language: {
       documented: true,
       image: true,
+      audio: true,
       externalFileUrls: true,
       objectGeneration: true,
       googleSearch: true,
@@ -307,11 +389,19 @@ const modelDefinitions = {
         'json-response-tool',
       ],
       providerTools: 'with-file-search',
+      codeExecution: true,
+      reasoning: true,
       thinkingLevels: ['low', 'medium', 'high'],
+      thinkingFormat: 'level',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
-      penalties: true,
+      sampling: true,
+      penalties: vertexOnly,
       systemInstruction: 'system',
+      providerOptions: {
+        audioTimestamp: vertexOnly,
+        imageConfig: imageSizeOnly,
+      },
     },
   },
   'gemini-3.7-flash': {
@@ -319,6 +409,7 @@ const modelDefinitions = {
     language: {
       documented: true,
       image: true,
+      audio: true,
       externalFileUrls: true,
       objectGeneration: true,
       googleSearch: true,
@@ -332,11 +423,19 @@ const modelDefinitions = {
         'json-response-tool',
       ],
       providerTools: 'with-file-search',
+      codeExecution: true,
+      reasoning: true,
       thinkingLevels: ['low', 'medium', 'high'],
+      thinkingFormat: 'level',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
-      penalties: true,
+      sampling: true,
+      penalties: vertexOnly,
       systemInstruction: 'system',
+      providerOptions: {
+        audioTimestamp: vertexOnly,
+        imageConfig: imageSizeOnly,
+      },
     },
   },
   'gemini-3.6-flash': {
@@ -344,6 +443,7 @@ const modelDefinitions = {
     language: {
       documented: true,
       image: true,
+      audio: true,
       externalFileUrls: true,
       objectGeneration: true,
       googleSearch: true,
@@ -357,11 +457,19 @@ const modelDefinitions = {
         'json-response-tool',
       ],
       providerTools: 'with-file-search',
+      codeExecution: true,
+      reasoning: true,
       thinkingLevels: ['minimal', 'low', 'medium', 'high'],
+      thinkingFormat: 'level',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
-      penalties: true,
+      sampling: true,
+      penalties: vertexOnly,
       systemInstruction: 'system',
+      providerOptions: {
+        audioTimestamp: vertexOnly,
+        imageConfig: imageSizeOnly,
+      },
     },
   },
   'gemini-3.5-flash': {
@@ -369,6 +477,7 @@ const modelDefinitions = {
     language: {
       documented: true,
       image: true,
+      audio: true,
       externalFileUrls: true,
       objectGeneration: true,
       googleSearch: true,
@@ -382,11 +491,19 @@ const modelDefinitions = {
         'json-response-tool',
       ],
       providerTools: 'with-file-search',
+      codeExecution: true,
+      reasoning: true,
       thinkingLevels: ['minimal', 'low', 'medium', 'high'],
+      thinkingFormat: 'level',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
-      penalties: true,
+      sampling: true,
+      penalties: vertexOnly,
       systemInstruction: 'system',
+      providerOptions: {
+        audioTimestamp: vertexOnly,
+        imageConfig: imageSizeOnly,
+      },
     },
   },
   'gemini-3.5-flash-lite': {
@@ -394,6 +511,7 @@ const modelDefinitions = {
     language: {
       documented: true,
       image: true,
+      audio: true,
       externalFileUrls: true,
       objectGeneration: true,
       googleSearch: true,
@@ -407,11 +525,24 @@ const modelDefinitions = {
         'json-response-tool',
       ],
       providerTools: 'with-file-search',
+      codeExecution: true,
+      reasoning: 'unknown',
       thinkingLevels: ['minimal', 'low', 'medium', 'high'],
-      minThinkingBudget: 0,
+      thinkingFormat: 'level',
+      // Budget 0 was rejected; the smallest valid budget was not established.
+      minThinkingBudget: undefined,
       maxThinkingBudget: 24576,
-      penalties: true,
+      sampling: true,
+      penalties: vertexOnly,
       systemInstruction: 'system',
+      providerOptions: {
+        audioTimestamp: vertexOnly,
+        imageConfig: imageSizeOnly,
+        thinkingConfig: {
+          condition:
+            'Supports thinking levels and positive budgets. A thinkingBudget of 0 is not supported.',
+        },
+      },
     },
   },
   'gemini-3.1-pro-preview': {
@@ -419,6 +550,7 @@ const modelDefinitions = {
     language: {
       documented: true,
       image: true,
+      audio: true,
       externalFileUrls: true,
       objectGeneration: true,
       googleSearch: true,
@@ -432,11 +564,24 @@ const modelDefinitions = {
         'json-response-tool',
       ],
       providerTools: 'with-file-search',
+      codeExecution: true,
+      reasoning: true,
       thinkingLevels: ['low', 'medium', 'high'],
-      minThinkingBudget: 0,
+      thinkingFormat: 'level',
+      // Budget 0 was rejected; the smallest valid budget was not established.
+      minThinkingBudget: undefined,
       maxThinkingBudget: 24576,
-      penalties: true,
+      sampling: true,
+      penalties: vertexOnly,
       systemInstruction: 'system',
+      providerOptions: {
+        audioTimestamp: vertexOnly,
+        imageConfig: imageSizeOnly,
+        thinkingConfig: {
+          condition:
+            'Supports thinking levels and positive budgets. A thinkingBudget of 0 is not supported.',
+        },
+      },
     },
   },
   'gemini-3.1-flash-image-preview': {
@@ -444,24 +589,31 @@ const modelDefinitions = {
     language: {
       documented: true,
       image: true,
+      audio: true,
       externalFileUrls: true,
       objectGeneration: true,
       googleSearch: true,
-      urlContext: true,
+      urlContext: false,
       functionTools: [
         'streaming',
-        'with-provider-tools',
         'multimodal-responses',
         'thought-signatures',
-        'with-response-schema',
         'json-response-tool',
       ],
       providerTools: 'with-file-search',
-      thinkingLevels: ['minimal', 'low', 'medium', 'high'],
+      codeExecution: false,
+      reasoning: 'unknown',
+      thinkingLevels: ['minimal', 'high'],
+      thinkingFormat: 'level',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
-      penalties: true,
+      sampling: true,
+      penalties: vertexOnly,
       systemInstruction: 'system',
+      providerOptions: {
+        audioTimestamp: vertexOnly,
+        responseModalities: textAndImageOutput,
+      },
     },
   },
   'gemini-3.1-flash-lite-preview': {
@@ -469,6 +621,7 @@ const modelDefinitions = {
     language: {
       documented: true,
       image: true,
+      audio: true,
       externalFileUrls: true,
       objectGeneration: true,
       googleSearch: true,
@@ -482,18 +635,30 @@ const modelDefinitions = {
         'json-response-tool',
       ],
       providerTools: 'with-file-search',
+      codeExecution: true,
+      reasoning: 'unknown',
       thinkingLevels: ['minimal', 'low', 'medium', 'high'],
+      thinkingFormat: 'level',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
-      penalties: true,
+      sampling: true,
+      penalties: vertexOnly,
       systemInstruction: 'system',
+      providerOptions: {
+        audioTimestamp: vertexOnly,
+        imageConfig: imageSizeOnly,
+      },
     },
   },
+  // Google recommends gemini-3.1-pro-preview. Retain the historical row for compatibility.
   'gemini-3-pro-preview': {
     types: ['language', 'interactions'],
     language: {
-      documented: true,
+      documented: false,
+      // 2026-12-02 Gemini API audit: "no longer available".
+      discontinued: true,
       image: true,
+      audio: 'unknown',
       externalFileUrls: true,
       objectGeneration: true,
       googleSearch: true,
@@ -507,11 +672,16 @@ const modelDefinitions = {
         'json-response-tool',
       ],
       providerTools: 'with-file-search',
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: ['low', 'medium', 'high'],
+      thinkingFormat: 'level',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: 'unknown',
       penalties: true,
       systemInstruction: 'system',
+      providerOptions: {},
     },
   },
   'gemini-3-pro-image-preview': {
@@ -519,24 +689,32 @@ const modelDefinitions = {
     language: {
       documented: true,
       image: true,
+      audio: false,
       externalFileUrls: true,
       objectGeneration: true,
       googleSearch: true,
-      urlContext: true,
+      urlContext: false,
       functionTools: [
         'streaming',
-        'with-provider-tools',
         'multimodal-responses',
         'thought-signatures',
-        'with-response-schema',
         'json-response-tool',
       ],
       providerTools: 'with-file-search',
-      thinkingLevels: undefined,
+      codeExecution: false,
+      reasoning: true,
+      thinkingLevels: ['minimal', 'low', 'medium', 'high'],
+      thinkingFormat: 'budget',
       minThinkingBudget: 0,
       maxThinkingBudget: 32768,
-      penalties: true,
+      sampling: true,
+      penalties: vertexOnly,
       systemInstruction: 'system',
+      providerOptions: {
+        audioTimestamp: vertexOnly,
+        responseModalities: textAndImageOutput,
+        mediaResolution: false,
+      },
     },
   },
   'gemini-3-flash-preview': {
@@ -544,6 +722,7 @@ const modelDefinitions = {
     language: {
       documented: true,
       image: true,
+      audio: true,
       externalFileUrls: true,
       objectGeneration: true,
       googleSearch: true,
@@ -557,11 +736,19 @@ const modelDefinitions = {
         'json-response-tool',
       ],
       providerTools: 'with-file-search',
+      codeExecution: true,
+      reasoning: true,
       thinkingLevels: ['minimal', 'low', 'medium', 'high'],
+      thinkingFormat: 'level',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
-      penalties: true,
+      sampling: true,
+      penalties: vertexOnly,
       systemInstruction: 'system',
+      providerOptions: {
+        audioTimestamp: vertexOnly,
+        imageConfig: imageSizeOnly,
+      },
     },
   },
   'gemini-2.5-pro': {
@@ -569,17 +756,26 @@ const modelDefinitions = {
     language: {
       documented: true,
       image: true,
+      audio: true,
       externalFileUrls: true,
       objectGeneration: true,
       googleSearch: true,
       urlContext: true,
       functionTools: ['streaming', 'json-response-tool'],
       providerTools: 'with-file-search',
-      thinkingLevels: undefined,
+      codeExecution: true,
+      reasoning: true,
+      thinkingLevels: ['low', 'medium', 'high'],
+      thinkingFormat: 'budget',
       minThinkingBudget: 128,
       maxThinkingBudget: 32768,
+      sampling: true,
       penalties: vertexOnly,
       systemInstruction: 'system',
+      providerOptions: {
+        audioTimestamp: vertexOnly,
+        imageConfig: imageSizeOnly,
+      },
     },
   },
   'gemini-2.5-flash': {
@@ -587,17 +783,26 @@ const modelDefinitions = {
     language: {
       documented: true,
       image: true,
+      audio: true,
       externalFileUrls: true,
       objectGeneration: true,
       googleSearch: true,
       urlContext: true,
       functionTools: ['streaming', 'json-response-tool'],
       providerTools: 'with-file-search',
-      thinkingLevels: undefined,
+      codeExecution: true,
+      reasoning: 'unknown',
+      thinkingLevels: ['minimal', 'low', 'medium', 'high'],
+      thinkingFormat: 'budget',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: true,
       penalties: vertexOnly,
       systemInstruction: 'system',
+      providerOptions: {
+        audioTimestamp: vertexOnly,
+        imageConfig: imageSizeOnly,
+      },
     },
   },
   'gemini-2.5-flash-lite': {
@@ -605,53 +810,84 @@ const modelDefinitions = {
     language: {
       documented: true,
       image: true,
+      audio: true,
       externalFileUrls: true,
       objectGeneration: true,
       googleSearch: true,
       urlContext: true,
       functionTools: ['streaming', 'json-response-tool'],
       providerTools: 'with-file-search',
-      thinkingLevels: undefined,
+      codeExecution: true,
+      reasoning: 'unknown',
+      thinkingLevels: [],
+      thinkingFormat: 'budget',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: true,
       penalties: vertexOnly,
       systemInstruction: 'system',
+      providerOptions: {
+        audioTimestamp: vertexOnly,
+        responseModalities: { condition: 'Only TEXT output is supported.' },
+        thinkingConfig: {
+          condition:
+            'Supports thinkingBudget and includeThoughts, but not thinkingLevel.',
+        },
+        imageConfig: false,
+      },
     },
   },
+  // Unavailable in the 2026-12-02 Gemini API audit: 404 NOT_FOUND for generateContent.
+  // Retirement was not confirmed. Retain the historical row for compatibility.
   'gemini-2.5-flash-lite-preview-06-17': {
     types: ['language'],
     language: {
-      documented: true,
+      documented: false,
       image: true,
+      audio: 'unknown',
       externalFileUrls: true,
       objectGeneration: true,
       googleSearch: true,
       urlContext: true,
       functionTools: ['streaming', 'json-response-tool'],
       providerTools: 'with-file-search',
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: undefined,
+      thinkingFormat: 'budget',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: 'unknown',
       penalties: vertexOnly,
       systemInstruction: 'system',
+      providerOptions: {},
     },
   },
+  // Google recommends gemini-3.8-flash. Retain the historical row for compatibility.
   'gemini-2.0-flash': {
     types: ['language'],
     language: {
-      documented: true,
+      documented: false,
+      // 2026-12-02 Gemini API audit: "no longer available".
+      discontinued: true,
       image: true,
+      audio: 'unknown',
       externalFileUrls: false,
       objectGeneration: true,
       googleSearch: true,
       urlContext: true,
       functionTools: ['streaming', 'json-response-tool'],
       providerTools: 'without-file-search',
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: undefined,
+      thinkingFormat: 'budget',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: 'unknown',
       penalties: true,
       systemInstruction: 'system',
+      providerOptions: {},
     },
   },
   aqa: {
@@ -659,17 +895,23 @@ const modelDefinitions = {
     language: {
       documented: false,
       image: 'unknown',
+      audio: 'unknown',
       externalFileUrls: false,
       objectGeneration: 'unknown',
       googleSearch: 'unknown',
       urlContext: 'unknown',
       functionTools: ['streaming'],
       providerTools: false,
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: undefined,
+      thinkingFormat: 'budget',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: 'unknown',
       penalties: true,
       systemInstruction: 'system',
+      providerOptions: {},
     },
   },
   'deep-research-max-preview-04-2026': {
@@ -677,17 +919,23 @@ const modelDefinitions = {
     language: {
       documented: false,
       image: 'unknown',
+      audio: 'unknown',
       externalFileUrls: false,
       objectGeneration: 'unknown',
       googleSearch: 'unknown',
       urlContext: 'unknown',
       functionTools: ['streaming'],
       providerTools: false,
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: undefined,
+      thinkingFormat: 'budget',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: 'unknown',
       penalties: true,
       systemInstruction: 'system',
+      providerOptions: {},
     },
   },
   'deep-research-preview-04-2026': {
@@ -695,17 +943,23 @@ const modelDefinitions = {
     language: {
       documented: false,
       image: 'unknown',
+      audio: 'unknown',
       externalFileUrls: false,
       objectGeneration: 'unknown',
       googleSearch: 'unknown',
       urlContext: 'unknown',
       functionTools: ['streaming'],
       providerTools: false,
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: undefined,
+      thinkingFormat: 'budget',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: 'unknown',
       penalties: true,
       systemInstruction: 'system',
+      providerOptions: {},
     },
   },
   'deep-research-pro-preview-12-2025': {
@@ -713,17 +967,23 @@ const modelDefinitions = {
     language: {
       documented: false,
       image: 'unknown',
+      audio: 'unknown',
       externalFileUrls: false,
       objectGeneration: 'unknown',
       googleSearch: 'unknown',
       urlContext: 'unknown',
       functionTools: ['streaming'],
       providerTools: false,
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: undefined,
+      thinkingFormat: 'budget',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: 'unknown',
       penalties: true,
       systemInstruction: 'system',
+      providerOptions: {},
     },
   },
   'gemini-2.0-flash-001': {
@@ -731,17 +991,23 @@ const modelDefinitions = {
     language: {
       documented: false,
       image: 'unknown',
+      audio: 'unknown',
       externalFileUrls: false,
       objectGeneration: 'unknown',
       googleSearch: 'unknown',
       urlContext: 'unknown',
       functionTools: ['streaming', 'json-response-tool'],
       providerTools: 'without-file-search',
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: undefined,
+      thinkingFormat: 'budget',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: 'unknown',
       penalties: true,
       systemInstruction: 'system',
+      providerOptions: {},
     },
   },
   'gemini-2.0-flash-lite': {
@@ -749,17 +1015,23 @@ const modelDefinitions = {
     language: {
       documented: false,
       image: 'unknown',
+      audio: 'unknown',
       externalFileUrls: false,
       objectGeneration: 'unknown',
       googleSearch: 'unknown',
       urlContext: 'unknown',
       functionTools: ['streaming', 'json-response-tool'],
       providerTools: 'without-file-search',
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: undefined,
+      thinkingFormat: 'budget',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: 'unknown',
       penalties: true,
       systemInstruction: 'system',
+      providerOptions: {},
     },
   },
   'gemini-2.0-flash-lite-001': {
@@ -767,17 +1039,23 @@ const modelDefinitions = {
     language: {
       documented: false,
       image: 'unknown',
+      audio: 'unknown',
       externalFileUrls: false,
       objectGeneration: 'unknown',
       googleSearch: 'unknown',
       urlContext: 'unknown',
       functionTools: ['streaming', 'json-response-tool'],
       providerTools: 'without-file-search',
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: undefined,
+      thinkingFormat: 'budget',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: 'unknown',
       penalties: true,
       systemInstruction: 'system',
+      providerOptions: {},
     },
   },
   'gemini-2.5-computer-use-preview-10-2025': {
@@ -785,17 +1063,23 @@ const modelDefinitions = {
     language: {
       documented: false,
       image: 'unknown',
+      audio: 'unknown',
       externalFileUrls: true,
       objectGeneration: 'unknown',
       googleSearch: 'unknown',
       urlContext: 'unknown',
       functionTools: ['streaming', 'json-response-tool'],
       providerTools: 'with-file-search',
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: undefined,
+      thinkingFormat: 'budget',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: 'unknown',
       penalties: vertexOnly,
       systemInstruction: 'system',
+      providerOptions: {},
     },
   },
   'gemini-2.5-flash-image': {
@@ -803,17 +1087,23 @@ const modelDefinitions = {
     language: {
       documented: false,
       image: 'unknown',
+      audio: 'unknown',
       externalFileUrls: true,
       objectGeneration: 'unknown',
       googleSearch: 'unknown',
       urlContext: 'unknown',
       functionTools: ['streaming', 'json-response-tool'],
       providerTools: 'with-file-search',
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: undefined,
+      thinkingFormat: 'budget',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: 'unknown',
       penalties: vertexOnly,
       systemInstruction: 'system',
+      providerOptions: {},
     },
   },
   'gemini-2.5-flash-native-audio-latest': {
@@ -821,17 +1111,23 @@ const modelDefinitions = {
     language: {
       documented: false,
       image: 'unknown',
+      audio: 'unknown',
       externalFileUrls: true,
       objectGeneration: 'unknown',
       googleSearch: 'unknown',
       urlContext: 'unknown',
       functionTools: ['streaming', 'json-response-tool'],
       providerTools: 'with-file-search',
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: undefined,
+      thinkingFormat: 'budget',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: 'unknown',
       penalties: vertexOnly,
       systemInstruction: 'system',
+      providerOptions: {},
     },
   },
   'gemini-2.5-flash-native-audio-preview-09-2025': {
@@ -839,17 +1135,23 @@ const modelDefinitions = {
     language: {
       documented: false,
       image: 'unknown',
+      audio: 'unknown',
       externalFileUrls: true,
       objectGeneration: 'unknown',
       googleSearch: 'unknown',
       urlContext: 'unknown',
       functionTools: ['streaming', 'json-response-tool'],
       providerTools: 'with-file-search',
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: undefined,
+      thinkingFormat: 'budget',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: 'unknown',
       penalties: vertexOnly,
       systemInstruction: 'system',
+      providerOptions: {},
     },
   },
   'gemini-2.5-flash-native-audio-preview-12-2025': {
@@ -857,17 +1159,23 @@ const modelDefinitions = {
     language: {
       documented: false,
       image: 'unknown',
+      audio: 'unknown',
       externalFileUrls: true,
       objectGeneration: 'unknown',
       googleSearch: 'unknown',
       urlContext: 'unknown',
       functionTools: ['streaming', 'json-response-tool'],
       providerTools: 'with-file-search',
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: undefined,
+      thinkingFormat: 'budget',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: 'unknown',
       penalties: vertexOnly,
       systemInstruction: 'system',
+      providerOptions: {},
     },
   },
   'gemini-2.5-flash-preview-tts': {
@@ -875,17 +1183,23 @@ const modelDefinitions = {
     language: {
       documented: false,
       image: 'unknown',
+      audio: 'unknown',
       externalFileUrls: true,
       objectGeneration: 'unknown',
       googleSearch: 'unknown',
       urlContext: 'unknown',
       functionTools: ['streaming', 'json-response-tool'],
       providerTools: 'with-file-search',
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: undefined,
+      thinkingFormat: 'budget',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: 'unknown',
       penalties: vertexOnly,
       systemInstruction: 'system',
+      providerOptions: {},
     },
   },
   'gemini-2.5-pro-preview-tts': {
@@ -893,17 +1207,23 @@ const modelDefinitions = {
     language: {
       documented: false,
       image: 'unknown',
+      audio: 'unknown',
       externalFileUrls: true,
       objectGeneration: 'unknown',
       googleSearch: 'unknown',
       urlContext: 'unknown',
       functionTools: ['streaming', 'json-response-tool'],
       providerTools: 'with-file-search',
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: undefined,
+      thinkingFormat: 'budget',
       minThinkingBudget: 128,
       maxThinkingBudget: 32768,
+      sampling: 'unknown',
       penalties: vertexOnly,
       systemInstruction: 'system',
+      providerOptions: {},
     },
   },
   'gemini-3.1-flash-tts-preview': {
@@ -911,6 +1231,7 @@ const modelDefinitions = {
     language: {
       documented: false,
       image: 'unknown',
+      audio: 'unknown',
       externalFileUrls: true,
       objectGeneration: 'unknown',
       googleSearch: 'unknown',
@@ -924,11 +1245,16 @@ const modelDefinitions = {
         'json-response-tool',
       ],
       providerTools: 'with-file-search',
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: ['minimal', 'low', 'medium', 'high'],
+      thinkingFormat: 'level',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: 'unknown',
       penalties: true,
       systemInstruction: 'system',
+      providerOptions: {},
     },
   },
   'gemini-3.1-pro-preview-customtools': {
@@ -936,6 +1262,7 @@ const modelDefinitions = {
     language: {
       documented: false,
       image: 'unknown',
+      audio: 'unknown',
       externalFileUrls: true,
       objectGeneration: 'unknown',
       googleSearch: 'unknown',
@@ -949,11 +1276,16 @@ const modelDefinitions = {
         'json-response-tool',
       ],
       providerTools: 'with-file-search',
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: ['low', 'medium', 'high'],
+      thinkingFormat: 'level',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: 'unknown',
       penalties: true,
       systemInstruction: 'system',
+      providerOptions: {},
     },
   },
   'gemini-flash-latest': {
@@ -961,6 +1293,7 @@ const modelDefinitions = {
     language: {
       documented: false,
       image: 'unknown',
+      audio: 'unknown',
       externalFileUrls: true,
       objectGeneration: 'unknown',
       googleSearch: 'unknown',
@@ -974,11 +1307,16 @@ const modelDefinitions = {
         'json-response-tool',
       ],
       providerTools: 'with-file-search',
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: ['low', 'medium', 'high'],
+      thinkingFormat: 'level',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: 'unknown',
       penalties: true,
       systemInstruction: 'system',
+      providerOptions: {},
     },
   },
   'gemini-flash-lite-latest': {
@@ -986,6 +1324,7 @@ const modelDefinitions = {
     language: {
       documented: false,
       image: 'unknown',
+      audio: 'unknown',
       externalFileUrls: true,
       objectGeneration: 'unknown',
       googleSearch: 'unknown',
@@ -999,11 +1338,16 @@ const modelDefinitions = {
         'json-response-tool',
       ],
       providerTools: 'with-file-search',
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: ['minimal', 'low', 'medium', 'high'],
+      thinkingFormat: 'level',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: 'unknown',
       penalties: true,
       systemInstruction: 'system',
+      providerOptions: {},
     },
   },
   'gemini-pro-latest': {
@@ -1011,6 +1355,7 @@ const modelDefinitions = {
     language: {
       documented: false,
       image: 'unknown',
+      audio: 'unknown',
       externalFileUrls: true,
       objectGeneration: 'unknown',
       googleSearch: 'unknown',
@@ -1024,11 +1369,16 @@ const modelDefinitions = {
         'json-response-tool',
       ],
       providerTools: 'with-file-search',
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: ['minimal', 'low', 'medium', 'high'],
+      thinkingFormat: 'level',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: 'unknown',
       penalties: true,
       systemInstruction: 'system',
+      providerOptions: {},
     },
   },
   'gemini-robotics-er-1.5-preview': {
@@ -1036,17 +1386,23 @@ const modelDefinitions = {
     language: {
       documented: false,
       image: 'unknown',
+      audio: 'unknown',
       externalFileUrls: true,
       objectGeneration: 'unknown',
       googleSearch: 'unknown',
       urlContext: 'unknown',
       functionTools: ['streaming', 'json-response-tool'],
       providerTools: false,
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: undefined,
+      thinkingFormat: 'budget',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: 'unknown',
       penalties: true,
       systemInstruction: 'system',
+      providerOptions: {},
     },
   },
   'gemma-3-12b-it': {
@@ -1054,17 +1410,23 @@ const modelDefinitions = {
     language: {
       documented: false,
       image: 'unknown',
+      audio: 'unknown',
       externalFileUrls: false,
       objectGeneration: 'unknown',
       googleSearch: 'unknown',
       urlContext: 'unknown',
       functionTools: ['streaming'],
       providerTools: false,
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: undefined,
+      thinkingFormat: 'budget',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: 'unknown',
       penalties: true,
       systemInstruction: 'user',
+      providerOptions: {},
     },
   },
   'gemma-3-1b-it': {
@@ -1072,17 +1434,23 @@ const modelDefinitions = {
     language: {
       documented: false,
       image: 'unknown',
+      audio: 'unknown',
       externalFileUrls: false,
       objectGeneration: 'unknown',
       googleSearch: 'unknown',
       urlContext: 'unknown',
       functionTools: ['streaming'],
       providerTools: false,
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: undefined,
+      thinkingFormat: 'budget',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: 'unknown',
       penalties: true,
       systemInstruction: 'user',
+      providerOptions: {},
     },
   },
   'gemma-3-27b-it': {
@@ -1090,17 +1458,23 @@ const modelDefinitions = {
     language: {
       documented: false,
       image: 'unknown',
+      audio: 'unknown',
       externalFileUrls: false,
       objectGeneration: 'unknown',
       googleSearch: 'unknown',
       urlContext: 'unknown',
       functionTools: ['streaming'],
       providerTools: false,
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: undefined,
+      thinkingFormat: 'budget',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: 'unknown',
       penalties: true,
       systemInstruction: 'user',
+      providerOptions: {},
     },
   },
   'gemma-3-4b-it': {
@@ -1108,17 +1482,23 @@ const modelDefinitions = {
     language: {
       documented: false,
       image: 'unknown',
+      audio: 'unknown',
       externalFileUrls: false,
       objectGeneration: 'unknown',
       googleSearch: 'unknown',
       urlContext: 'unknown',
       functionTools: ['streaming'],
       providerTools: false,
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: undefined,
+      thinkingFormat: 'budget',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: 'unknown',
       penalties: true,
       systemInstruction: 'user',
+      providerOptions: {},
     },
   },
   'gemma-3n-e2b-it': {
@@ -1126,17 +1506,23 @@ const modelDefinitions = {
     language: {
       documented: false,
       image: 'unknown',
+      audio: 'unknown',
       externalFileUrls: false,
       objectGeneration: 'unknown',
       googleSearch: 'unknown',
       urlContext: 'unknown',
       functionTools: ['streaming'],
       providerTools: false,
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: undefined,
+      thinkingFormat: 'budget',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: 'unknown',
       penalties: true,
       systemInstruction: 'user',
+      providerOptions: {},
     },
   },
   'gemma-3n-e4b-it': {
@@ -1144,17 +1530,23 @@ const modelDefinitions = {
     language: {
       documented: false,
       image: 'unknown',
+      audio: 'unknown',
       externalFileUrls: false,
       objectGeneration: 'unknown',
       googleSearch: 'unknown',
       urlContext: 'unknown',
       functionTools: ['streaming'],
       providerTools: false,
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: undefined,
+      thinkingFormat: 'budget',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: 'unknown',
       penalties: true,
       systemInstruction: 'user',
+      providerOptions: {},
     },
   },
   'nano-banana-pro-preview': {
@@ -1162,17 +1554,23 @@ const modelDefinitions = {
     language: {
       documented: false,
       image: 'unknown',
+      audio: 'unknown',
       externalFileUrls: false,
       objectGeneration: 'unknown',
       googleSearch: 'unknown',
       urlContext: 'unknown',
       functionTools: ['streaming'],
       providerTools: 'without-file-search',
+      codeExecution: 'unknown',
+      reasoning: 'unknown',
       thinkingLevels: undefined,
+      thinkingFormat: 'budget',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
+      sampling: 'unknown',
       penalties: true,
       systemInstruction: 'system',
+      providerOptions: {},
     },
   },
   'gemini-2.5-flash-lite-preview-09-2025': {
@@ -1241,7 +1639,20 @@ type GoogleModelDefinition = {
   types: readonly string[];
   /** Declared by every listed model ID whose `types` include `'language'`. */
   language?: GoogleLanguageModelRow;
+  /** Interactions-only features; system_input requires explicit support. */
+  interactions?: { systemInput: boolean };
 };
+
+/** Only the models documented to accept system_input enable this preview. */
+export function getGoogleInteractionsModelCapabilities(modelId: string): {
+  systemInput: boolean;
+} {
+  const definition: GoogleModelDefinition | undefined =
+    Object.prototype.hasOwnProperty.call(modelDefinitions, modelId)
+      ? modelDefinitions[modelId as keyof typeof modelDefinitions]
+      : undefined;
+  return { systemInput: definition?.interactions?.systemInput ?? false };
+}
 
 const googleLanguageModelRows = Object.entries<GoogleModelDefinition>(
   modelDefinitions,
@@ -1288,9 +1699,10 @@ function createGoogleLanguageModelEntry(
 ): GoogleLanguageModelEntry {
   const functionTools = row.functionTools === false ? [] : row.functionTools;
   const language: GoogleLanguageCapabilities = {
+    systemInput: false,
     inputs: {
       image: row.image,
-      audio: 'unknown',
+      audio: row.audio,
       externalFileUrls: row.externalFileUrls,
     },
     objectGeneration: row.objectGeneration,
@@ -1300,6 +1712,7 @@ function createGoogleLanguageModelEntry(
         ? functionTools.includes('streaming')
         : 'unknown',
       providerTools: row.providerTools !== false,
+      codeExecution: row.codeExecution,
       googleSearch: row.googleSearch,
       urlContext: row.urlContext,
       fileSearch: row.providerTools === 'with-file-search',
@@ -1308,15 +1721,15 @@ function createGoogleLanguageModelEntry(
       thoughtSignatures: functionTools.includes('thought-signatures'),
     },
     reasoning: {
-      support: 'unknown',
+      support: row.reasoning,
       efforts: row.thinkingLevels,
       minBudget: row.minThinkingBudget,
       maxBudget: row.maxThinkingBudget,
     },
     sampling: {
-      temperature: 'unknown',
-      topP: 'unknown',
-      topK: 'unknown',
+      temperature: row.sampling,
+      topP: row.sampling,
+      topK: row.sampling,
       logprobs: false,
       penalties: row.penalties,
     },
@@ -1326,6 +1739,7 @@ function createGoogleLanguageModelEntry(
   };
 
   return {
+    ...(row.discontinued ? { discontinued: true } : {}),
     capabilities: { language },
     providerOptions: {
       language: declareProviderOptions(row.documented ? true : 'unknown', {
@@ -1337,12 +1751,13 @@ function createGoogleLanguageModelEntry(
           condition:
             'Only supported for streaming requests on the Vertex AI API with Gemini 3 or newer.',
         },
+        ...row.providerOptions,
       }),
     },
     requestConfig: {
       language: {
         systemInstruction: row.systemInstruction,
-        thinkingFormat: row.thinkingLevels == null ? 'budget' : 'level',
+        thinkingFormat: row.thinkingFormat,
         reasoningMaxOutputTokens: 65536,
         jsonResponseTool: functionTools.includes('json-response-tool'),
       },
@@ -1377,6 +1792,7 @@ function resolveUnlistedLanguageModelRow(
   return {
     documented: false,
     image: 'unknown',
+    audio: 'unknown',
     externalFileUrls:
       /(^|\/)gemini-/.test(modelId) && !/(^|\/)gemini-2\.0/.test(modelId),
     objectGeneration: 'unknown',
@@ -1401,6 +1817,8 @@ function resolveUnlistedLanguageModelRow(
       : runtime.supportsFileSearch
         ? 'with-file-search'
         : 'without-file-search',
+    codeExecution: 'unknown',
+    reasoning: 'unknown',
     thinkingLevels:
       thinkingFormat === 'level'
         ? [
@@ -1411,13 +1829,16 @@ function resolveUnlistedLanguageModelRow(
             ...(supportsXhighThinking ? ['xhigh'] : []),
           ]
         : undefined,
+    thinkingFormat,
     minThinkingBudget: id.includes('2.5-pro') ? 128 : 0,
     maxThinkingBudget:
       id.includes('2.5-pro') || id.includes('gemini-3-pro-image')
         ? 32768
         : 24576,
+    sampling: 'unknown',
     penalties: gemini25ModelPattern.test(modelId) ? vertexOnly : true,
     systemInstruction: id.startsWith('gemma-') ? 'user' : 'system',
+    providerOptions: {},
   };
 }
 
@@ -1514,3 +1935,5 @@ type GoogleModelIdFor<Type extends GoogleModelType> = {
 export type GoogleModelIds = {
   [Type in GoogleModelType]: GoogleModelIdFor<Type>;
 };
+
+export { modelDefinitions as googleModelDefinitions };

@@ -101,11 +101,11 @@ function createDocumentCache() {
     get(key: string) {
       const entry = entries.get(key);
       if (entry === undefined) {
-        return undefined;
+        return;
       }
       if (entry.expiresAt < Date.now()) {
         entries.delete(key);
-        return undefined;
+        return;
       }
       return entry.document;
     },

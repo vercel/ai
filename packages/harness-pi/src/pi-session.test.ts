@@ -4814,7 +4814,6 @@ function createSandboxSession({
     ports: [],
     destroy: vi.fn(async () => {}),
     getPortEndpoint: vi.fn(),
-    getPortUrl: vi.fn(),
     readBinaryFile: vi.fn(async () => undefined),
     readTextFile: vi.fn(async ({ path }: { path: string }) =>
       textFiles.get(path),
@@ -4875,7 +4874,6 @@ function expectOnlyRepositoryResourcesRead(
     sandboxSession.stop,
     sandboxSession.destroy,
     sandboxSession.getPortEndpoint,
-    sandboxSession.getPortUrl,
   ]) {
     expect(method).not.toHaveBeenCalled();
   }

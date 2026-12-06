@@ -1154,7 +1154,6 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
                     type: 'other',
                     message: `Unknown context management strategy: ${strategy}`,
                   });
-                  return undefined;
               }
             })
             .filter(edit => edit !== undefined),
@@ -2391,12 +2390,16 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
           controller.enqueue({ type: 'stream-start', warnings });
         },
 
-        transform(chunk, controller) {
+        transform: function transformChunk(
+          chunk,
+          controller,
+          emitRawChunks = true,
+        ) {
           if (hasInvalidMessageSequence) {
             return;
           }
 
-          if (options.includeRawChunks) {
+          if (options.includeRawChunks && emitRawChunks) {
             controller.enqueue({ type: 'raw', rawValue: chunk.rawValue });
           }
 
@@ -3384,8 +3387,7 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
                 },
               });
 
-              // Programmatic tool calling: process pre-populated content blocks
-              // (for deferred tool calls, content may be in message_start)
+              // Resumed responses may include deferred tool calls and server tool results.
               if (value.message.content != null) {
                 for (
                   let contentIndex = 0;
@@ -3427,6 +3429,21 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
                         },
                       }),
                     });
+                  } else {
+                    // Reuse the block handler without emitting a synthetic raw chunk.
+                    transformChunk(
+                      {
+                        success: true,
+                        value: {
+                          type: 'content_block_start',
+                          index: contentIndex,
+                          content_block: part,
+                        },
+                        rawValue: part,
+                      },
+                      controller,
+                      false,
+                    );
                   }
                 }
               }

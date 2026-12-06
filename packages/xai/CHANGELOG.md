@@ -1,5 +1,25 @@
 # @ai-sdk/xai
 
+## 5.0.57
+
+### Patch Changes
+
+- 2404f77: Correct xAI model capability metadata using the provider audit: describe opt-in reasoning on fast non-reasoning models, unverified log probabilities, image resolution/aspect-ratio and quality restrictions, output-format limitations, and word-level transcription timings.
+
+## 5.0.56
+
+### Patch Changes
+
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
+## 5.0.55
+
+### Patch Changes
+
+- cb13b44: feat(xai): add the `responseFormat` and `storageOptions` image provider options and expose image URLs and stored-file details in `providerMetadata.xai.images`
+
 ## 5.0.54
 
 ### Patch Changes

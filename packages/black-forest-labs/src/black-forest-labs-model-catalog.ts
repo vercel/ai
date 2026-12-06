@@ -11,6 +11,10 @@ export const blackForestLabsProviderOptions = {
     resolution: { description: 'resolution' },
     grounding: { description: 'grounding' },
     version: { description: 'version' },
+    mode: {
+      description:
+        'FLUX 3.1 Image speed and quality trade-off: `fast` or `quality`. Defaults to `quality`.',
+    },
     imagePrompt: { description: 'imagePrompt' },
     imagePromptStrength: { description: 'imagePromptStrength' },
     inputImage: { description: 'inputImage' },
@@ -74,6 +78,7 @@ export const blackForestLabsProviderOptions = {
 } as const satisfies ProviderOptionDefinitions;
 
 const imageModelIds = [
+  'flux-3.1-image',
   'flux-3-image',
   'flux-3-image-klein',
   'flux-kontext-pro',
@@ -84,6 +89,10 @@ const imageModelIds = [
 ] as const;
 const videoModelIds = ['flux-3-video'] as const;
 const imageDescriptions: Partial<Record<string, { description: string }>> = {
+  'flux-3.1-image': {
+    description:
+      'FLUX 3.1 Image for text-to-image and editing with up to ten reference images, in fast or quality mode, up to 4K',
+  },
   'flux-3-image': {
     description:
       'FLUX 3 for text-to-image and editing with up to ten reference images and optional web grounding',
@@ -137,7 +146,11 @@ const videoDescriptions: Partial<Record<string, { description: string }>> = {
   },
 };
 export function getBlackForestLabsImageModelEntry(modelId: string) {
-  const modelApi = ((): 'legacy' | 'flux-3-image' | 'latest' => {
+  const modelApi = (():
+    | 'legacy'
+    | 'flux-3-image'
+    | 'flux-3-image-klein'
+    | 'latest' => {
     if (
       modelId === 'flux-pro' ||
       modelId === 'flux-dev' ||
@@ -152,7 +165,11 @@ export function getBlackForestLabsImageModelEntry(modelId: string) {
       return 'flux-3-image';
     }
 
-    // Unknown model IDs inherit the latest supported image API.
+    if (modelId.startsWith('flux-3-image-klein')) {
+      return 'flux-3-image-klein';
+    }
+
+    // FLUX 3.1 Image and unknown model IDs inherit the latest supported image API.
     return 'latest';
   })();
   const supportsFileInputs = ((): boolean | undefined => {
@@ -209,7 +226,9 @@ export function getBlackForestLabsImageModelEntry(modelId: string) {
     },
   } as const;
   return entry satisfies ModelEntry<{
-    image: { modelApi: 'legacy' | 'flux-3-image' | 'latest' };
+    image: {
+      modelApi: 'legacy' | 'flux-3-image' | 'flux-3-image-klein' | 'latest';
+    };
   }>;
 }
 export function getBlackForestLabsVideoModelEntry(modelId: string) {

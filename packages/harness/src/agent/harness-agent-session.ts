@@ -95,7 +95,6 @@ export class HarnessAgentSession {
 
   private readonly harness: HarnessAgentAdapter;
   private readonly sessionWorkDir: string;
-  private readonly ownsSandboxLifecycle: boolean;
   private underlyingSession: HarnessAgentAdapterSession | undefined;
   private sandboxSession:
     | HarnessV1NetworkSandboxSession
@@ -139,7 +138,6 @@ export class HarnessAgentSession {
     harness: HarnessAgentAdapter;
     underlyingSession: HarnessAgentAdapterSession;
     sandboxSession: HarnessV1NetworkSandboxSession | SandboxSession;
-    ownsSandboxLifecycle?: boolean;
     sessionWorkDir: string;
     toolApproval: HarnessAgentToolApprovalConfiguration | undefined;
     pendingToolApprovals?: readonly HarnessAgentPendingToolApproval[];
@@ -153,7 +151,6 @@ export class HarnessAgentSession {
     this.harness = options.harness;
     this.underlyingSession = options.underlyingSession;
     this.sandboxSession = options.sandboxSession;
-    this.ownsSandboxLifecycle = options.ownsSandboxLifecycle ?? true;
     this.sessionWorkDir = options.sessionWorkDir;
     this.toolApproval = options.toolApproval;
     for (const approval of options.pendingToolApprovals ?? []) {
@@ -550,10 +547,9 @@ export class HarnessAgentSession {
   }
 
   /**
-   * Persist enough state to resume later, then stop the runtime and any
-   * harness-owned sandbox.
+   * Persist enough state to resume later, then stop the runtime.
    * Returns the resume state for a future
-   * `agent.createSession({ sessionId, resumeFrom })` call.
+   * `agent.createSession({ sessionId, resumeFrom, sandboxSession })` call.
    */
   async stop(): Promise<HarnessAgentResumeSessionState> {
     if (this.sessionState !== 'active' || this.underlyingSession == null) {
@@ -562,7 +558,6 @@ export class HarnessAgentSession {
       );
     }
     const session = this.underlyingSession;
-    const sandboxSession = this.getSandboxSession();
     try {
       if (this.turnState !== 'idle') {
         return this.toResumeStateWithContinuation({
@@ -578,27 +573,19 @@ export class HarnessAgentSession {
       return validated;
     } finally {
       this.endLocalHandle({ sessionState: 'stopped' });
-      if (this.ownsSandboxLifecycle && 'stop' in sandboxSession) {
-        await Promise.resolve(sandboxSession.stop()).catch(() => {});
-      }
     }
   }
 
   /**
-   * Stop the runtime and discard resumability. A harness-owned network
-   * sandbox is stopped and destroyed through its `destroy()` method.
+   * Stop the runtime and discard resumability. Caller-provided sandboxes
+   * remain owned by the caller and are not stopped or destroyed here.
    */
   async destroy(): Promise<void> {
     if (this.sessionState !== 'active') return;
     const session = this.underlyingSession;
-    const sandboxSession = this.getSandboxSession();
     this.endLocalHandle({ sessionState: 'destroyed' });
     if (session != null) {
       await Promise.resolve(session.doDestroy()).catch(() => {});
-    }
-    if (!this.ownsSandboxLifecycle) return;
-    if ('destroy' in sandboxSession) {
-      await Promise.resolve(sandboxSession.destroy()).catch(() => {});
     }
   }
 

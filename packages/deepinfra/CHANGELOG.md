@@ -1,5 +1,27 @@
 # @ai-sdk/deepinfra
 
+## 3.0.102
+
+### Patch Changes
+
+- Updated dependencies [4296b45]
+  - @ai-sdk/openai-compatible@3.0.100
+
+## 3.0.101
+
+### Patch Changes
+
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+  - @ai-sdk/openai-compatible@3.0.99
+
+## 3.0.100
+
+### Patch Changes
+
+- 51d114b: refactor(deepinfra): declare model capabilities per model ID
+
 ## 3.0.99
 
 ### Patch Changes
