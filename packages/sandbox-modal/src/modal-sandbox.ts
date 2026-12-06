@@ -97,12 +97,11 @@ type ModalCreationSettings = ModalSharedSettings & {
    * `/workspace` as the working directory.
    */
   image?: Image | string;
+  sandbox?: never;
 };
 
 export type ModalNetworkSandboxSessionCreateOptions = Prettify<
-  HarnessV1SandboxSessionCreateOptions<ModalCreationSettings> & {
-    sandbox?: never;
-  }
+  HarnessV1SandboxSessionCreateOptions<ModalCreationSettings>
 >;
 
 /**
