@@ -1,6 +1,7 @@
 import {
   HarnessBridgeCapabilityUnsupportedError,
   runBridge,
+  type BridgeEvent,
   type BridgeTurn,
 } from '@ai-sdk/harness/bridge';
 import * as acp from '@agentclientprotocol/sdk';
@@ -275,7 +276,7 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
     ...(streamStartModelId ? { modelId: streamStartModelId } : {}),
   });
   const emitStreamEvent = createEmitStreamEvent({
-    emit: event => turn.emit(event),
+    emit: (event: BridgeEvent) => turn.emit(event),
     emitToolCallCandidate: ({ toolCall }) => {
       const requestId = crypto.randomUUID();
       turn.emit({
