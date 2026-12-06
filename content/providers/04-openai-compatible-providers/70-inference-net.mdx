@@ -43,7 +43,11 @@ const inference = createOpenAICompatible({
 
 The `apiKey` setting sends your key as a Bearer token in the `Authorization`
 header, and `includeUsage: true` requests token usage in streaming responses.
-For US-only routing, use `https://us.api.inference.net/v1` as `baseURL`.
+For US-only routing on Inference.net-hosted models carrying the `US` badge in
+the [model catalog](https://inference.net/models/), use
+`https://us.api.inference.net/v1` as `baseURL`. Third-party-only models are not
+supported on the US endpoint, and hosted models do not fall back to external
+providers there.
 
 ## Language Models
 
