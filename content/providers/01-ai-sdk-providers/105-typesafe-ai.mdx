@@ -95,6 +95,11 @@ An explicit `baseURL` passed to `createTypeSafeAi` takes precedence over the
 environment variable. API key callbacks are called before each request and are responsible for caching and refreshing credentials. The configured server receives the API key and decision
 state and must implement the TypeSafe `POST /systemone` API.
 
+## Model Capabilities
+
+Use `typeSafeAiModelCapabilities(modelId)` from `@ai-sdk/typesafe-ai` to look up a model's
+declared capabilities and provider options, grouped by endpoint.
+
 ## Decision
 
 ```ts

@@ -165,7 +165,10 @@
     "unicorn/no-typeof-undefined": "off",
     "unicorn/no-useless-spread": "off",
     "unicorn/no-useless-switch-case": "off",
-    "unicorn/no-useless-undefined": "off",
+    "unicorn/no-useless-undefined": [
+      "error",
+      { "checkArguments": false, "checkArrowFunctionBody": false }
+    ],
     "unicorn/no-zero-fractions": "off",
     "unicorn/number-literal-case": "off",
     "unicorn/numeric-separators-style": "off",

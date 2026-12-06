@@ -195,7 +195,7 @@ function addTokens(a: number | undefined, b: number | undefined) {
 }
 
 function parseSize(size: `${number}x${number}` | undefined) {
-  if (size == null) return undefined;
+  if (size == null) return;
   const [width, height] = size.split('x').map(Number);
   return { width, height };
 }
@@ -203,7 +203,7 @@ function parseSize(size: `${number}x${number}` | undefined) {
 // Keeps the default 1024x1024 pixel budget, raising the short side to 768.
 export function dimensionsForAspectRatio(aspectRatio: string) {
   const [w, h] = aspectRatio.split(':').map(Number);
-  if (!(w > 0 && h > 0)) return undefined;
+  if (!(w > 0 && h > 0)) return;
 
   const ratio = w / h;
   let width = Math.sqrt(DEFAULT_PIXELS * ratio);

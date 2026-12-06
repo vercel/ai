@@ -1,5 +1,38 @@
 # @ai-sdk/harness-github-copilot
 
+## 1.0.100
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.203
+- @ai-sdk/harness-acp@1.0.143
+
+## 1.0.99
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.202
+- @ai-sdk/harness-acp@1.0.142
+
+## 1.0.98
+
+### Patch Changes
+
+- 5d700b3: chore(harness): update underlying SDKs and CLIs to their latest versions
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+  - @ai-sdk/harness@1.0.201
+  - @ai-sdk/harness-acp@1.0.141
+
+## 1.0.97
+
+### Patch Changes
+
+- Updated dependencies [d085810]
+- Updated dependencies [6adfd2d]
+  - @ai-sdk/harness@1.0.200
+  - @ai-sdk/harness-acp@1.0.140
+
 ## 1.0.96
 
 ### Patch Changes

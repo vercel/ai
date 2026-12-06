@@ -173,9 +173,7 @@ type ModalCreationSettings = ModalSharedSettings & {
 };
 
 export type ModalNetworkSandboxSessionCreateOptions = Prettify<
-  HarnessV1SandboxSessionCreateOptions<ModalCreationSettings> & {
-    sandbox?: never;
-  }
+  HarnessV1SandboxSessionCreateOptions<ModalCreationSettings>
 >;
 
 /**
@@ -271,11 +269,6 @@ export type ModalNetworkSandboxSessionResumeOptions = Prettify<
 export async function createModalNetworkSandboxSession(
   options: ModalNetworkSandboxSessionCreateOptions = {},
 ): Promise<HarnessV1NetworkSandboxSession> {
-  if ('sandbox' in options) {
-    throw new Error(
-      'createModalNetworkSandboxSession: use createModalNetworkSandboxSessionFromNativeSandbox for an existing sandbox.',
-    );
-  }
   if (options.h2Ports != null) {
     throw new Error(
       'createModalNetworkSandboxSession: h2Ports is not supported. Use encryptedPorts to expose ports.',
@@ -290,7 +283,6 @@ export async function createModalNetworkSandboxSession(
     template,
     abortSignal,
     sandboxId,
-    sandbox: _sandbox,
     h2Ports: _h2Ports,
     experimentalOutboundPolicy: _experimentalOutboundPolicy,
     requestTransformations = false,

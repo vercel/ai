@@ -451,7 +451,6 @@ describe('generateText experimental_steering', () => {
       experimental_steering: steering,
       prepareStep: ({ messages }) => {
         prepareStepMessages.push(messages.at(-1));
-        return undefined;
       },
     });
 

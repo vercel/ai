@@ -90,7 +90,6 @@ expectTypeOf<{
   unencryptedPorts: number[];
   blockNetwork: boolean;
 }>().toExtend<Options>();
-expectTypeOf<{ sandbox: Sandbox }>().not.toExtend<Options>();
 expectTypeOf<{ h2Ports: number[] }>().not.toExtend<Options>();
 expectTypeOf<{ image: number }>().not.toExtend<Options>();
 expectTypeOf<{ requestTransformations: boolean }>().toExtend<Options>();

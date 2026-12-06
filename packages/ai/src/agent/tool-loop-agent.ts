@@ -58,7 +58,7 @@ export class ToolLoopAgent<
 > implements Agent<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT, OUTPUT> {
   readonly version = 'agent-v1';
 
-  private readonly settings: ToolLoopAgentSettings<
+  private readonly _settings: ToolLoopAgentSettings<
     CALL_OPTIONS,
     TOOLS,
     RUNTIME_CONTEXT,
@@ -73,8 +73,16 @@ export class ToolLoopAgent<
       OUTPUT
     >,
   ) {
-    const { onFinish, onEnd = onFinish } = settings;
-    this.settings = { ...settings, onEnd };
+    this._settings = { ...settings };
+  }
+
+  /**
+   * The settings that the agent was created with. Read-only.
+   */
+  get settings(): Readonly<
+    ToolLoopAgentSettings<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT, OUTPUT>
+  > {
+    return this._settings;
   }
 
   /**
@@ -268,7 +276,10 @@ export class ToolLoopAgent<
         this.settings.onStepEnd ?? this.settings.onStepFinish,
         onStepEnd ?? onStepFinish,
       ),
-      onEnd: mergeCallbacks(this.settings.onEnd, onEnd),
+      onEnd: mergeCallbacks(
+        this.settings.onEnd ?? this.settings.onFinish,
+        onEnd,
+      ),
     };
 
     try {
@@ -347,7 +358,10 @@ export class ToolLoopAgent<
         this.settings.onStepEnd ?? this.settings.onStepFinish,
         onStepEnd ?? onStepFinish,
       ),
-      onEnd: mergeCallbacks(this.settings.onEnd, onEnd),
+      onEnd: mergeCallbacks(
+        this.settings.onEnd ?? this.settings.onFinish,
+        onEnd,
+      ),
       onError: this.settings.onError,
       onAbort: this.settings.onAbort,
     };

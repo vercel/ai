@@ -65,7 +65,7 @@ export function createToolSearchState({
 
   return (activeTools, { toolsContext = {}, experimental_sandbox } = {}) => {
     if (activeTools == null) {
-      return undefined;
+      return;
     }
 
     // Snapshot eligibility before binding callers. Newly discovered tools are

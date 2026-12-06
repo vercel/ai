@@ -219,6 +219,11 @@ The following optional provider options are available for Google models:
     - `HARM_CATEGORY_HARASSMENT`
     - `HARM_CATEGORY_SEXUALLY_EXPLICIT`
     - `HARM_CATEGORY_CIVIC_INTEGRITY`
+    - `HARM_CATEGORY_JAILBREAK`
+    - `HARM_CATEGORY_IMAGE_HATE` (Vertex AI only)
+    - `HARM_CATEGORY_IMAGE_DANGEROUS_CONTENT` (Vertex AI only)
+    - `HARM_CATEGORY_IMAGE_HARASSMENT` (Vertex AI only)
+    - `HARM_CATEGORY_IMAGE_SEXUALLY_EXPLICIT` (Vertex AI only)
 
   - **threshold** _string_
 
@@ -931,11 +936,11 @@ const urlContextMetadata = metadata?.urlContextMetadata;
 
 The URL context metadata includes detailed information about how the model used the URL context to generate the response. Here are the available fields:
 
-- **`urlMetadata`** (`{ retrievedUrl: string; urlRetrievalStatus: string; }[] | null`)
+- **`urlMetadata`** (`{ retrievedUrl: string; urlRetrievalStatus?: string | null; }[] | null`)
   - Array of URL context metadata
   - Each object includes:
     - **`retrievedUrl`**: The URL of the context
-    - **`urlRetrievalStatus`**: The status of the URL retrieval
+    - **`urlRetrievalStatus`**: Optional status of the URL retrieval
 
 Example response:
 
@@ -1289,31 +1294,33 @@ will still validate the response against the schema in `Output.object`.
 
 ### Model Capabilities
 
+Use `googleModelCapabilities(modelId)` from `@ai-sdk/google` to look up a model's
+declared capabilities and provider options, grouped by endpoint.
+
+Capability details not declared in the catalog are omitted.
+
 {/* model-capabilities:google-language:start */}
 
-| Model                                 | Image Input | Object Generation | Tool Usage | Tool Streaming | Google Search | URL Context |
-| ------------------------------------- | ----------- | ----------------- | ---------- | -------------- | ------------- | ----------- |
-| `gemini-nano-banana-2.1`              | <Check />   | <Cross />         | <Cross />  | <Cross />      | <Check />     | <Cross />   |
-| `gemini-4-argon`                      | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-4-carbon`                     | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-4-hydrogen`                   | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-4-neon`                       | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-3.8-flash`                    | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-3.7-flash`                    | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-3.6-flash`                    | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-3.5-flash`                    | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-3.5-flash-lite`               | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-3.1-pro-preview`              | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-3.1-flash-image-preview`      | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-3.1-flash-lite-preview`       | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-3-pro-preview`                | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-3-pro-image-preview`          | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-3-flash-preview`              | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-2.5-pro`                      | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-2.5-flash`                    | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-2.5-flash-lite`               | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-2.5-flash-lite-preview-06-17` | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-2.0-flash`                    | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| Model                            | Image Input | Object Generation | Tool Usage | Tool Streaming | Google Search | URL Context |
+| -------------------------------- | ----------- | ----------------- | ---------- | -------------- | ------------- | ----------- |
+| `gemini-nano-banana-2.1`         | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Cross />   |
+| `gemini-4-argon`                 | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| `gemini-4-carbon`                | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| `gemini-4-hydrogen`              | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| `gemini-4-neon`                  | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| `gemini-3.8-flash`               | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| `gemini-3.7-flash`               | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| `gemini-3.6-flash`               | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| `gemini-3.5-flash`               | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| `gemini-3.5-flash-lite`          | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| `gemini-3.1-pro-preview`         | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| `gemini-3.1-flash-image-preview` | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Cross />   |
+| `gemini-3.1-flash-lite-preview`  | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| `gemini-3-pro-image-preview`     | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Cross />   |
+| `gemini-3-flash-preview`         | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| `gemini-2.5-pro`                 | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| `gemini-2.5-flash`               | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| `gemini-2.5-flash-lite`          | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
 
 {/* model-capabilities:google-language:end */}
 
@@ -1867,6 +1874,48 @@ const turn2 = await generateText({
   },
 });
 ```
+
+### Mid-conversation system instructions
+
+The [Interactions API](https://ai.google.dev/gemini-api/docs/mid-conversation-instructions)
+supports adding instructions without changing the cached prefix on
+`gemini-4-carbon`, `gemini-4-neon`, and `gemini-4-hydrogen` model interactions.
+Place a trusted system message directly before a user message:
+
+```ts
+import { google } from '@ai-sdk/google';
+import { generateText } from 'ai';
+
+const result = await generateText({
+  model: google.interactions('gemini-4-hydrogen'),
+  instructions: 'Answer briefly.',
+  allowSystemInMessages: true,
+  messages: [
+    { role: 'user', content: 'Say hello.' },
+    { role: 'assistant', content: 'Hello!' },
+    { role: 'system', content: 'From now on, answer only in Spanish.' },
+    { role: 'user', content: 'Say hello again.' },
+  ],
+});
+```
+
+Later system messages become `system_input` steps; baseline `instructions` stay
+separate. With `previousInteractionId` and only the new turn, mark the system
+message with `providerOptions: { google: { systemInput: true } }`. These message
+options are typed as `GoogleInteractionsSystemMessageOptions`.
+
+To update function tools, set `addedTools: ['escalate']` and
+`removedTools: ['refund']` in the same message's Google provider options. Keep
+all referenced functions registered and active in the SDK. Set
+`providerOptions.google.omitFromRequestTools: true` on newly introduced tools
+(typed with `GoogleInteractionsToolOptions`) and keep the original top-level
+tools list unchanged on later requests. Use automatic tool choice; Google's
+`tool_choice` only controls the original tools, and `toolChoice: 'none'` rejects
+updates.
+
+Updates require text or tool changes and a following non-empty user message;
+consecutive updates are combined. This preview is limited to `v1beta` model
+interactions and supports only function tool updates.
 
 ### File slicing
 
