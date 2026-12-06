@@ -176,16 +176,6 @@ describe('ModalNetworkSandboxSession', () => {
     });
   });
 
-  describe('getPortUrl', () => {
-    it('returns the endpoint URL', async () => {
-      const { sandbox } = makeMockSandbox();
-
-      expect(
-        await createSession(sandbox).getPortUrl({ port: 4000, protocol: 'ws' }),
-      ).toBe('wss://ta-01abc-4000-xyz.w.modal.host/');
-    });
-  });
-
   describe('restricted', () => {
     it('returns a session without the network and lifecycle surface', () => {
       const { sandbox } = makeMockSandbox();

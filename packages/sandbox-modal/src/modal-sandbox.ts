@@ -97,7 +97,6 @@ type ModalCreationSettings = ModalSharedSettings & {
    * `/workspace` as the working directory.
    */
   image?: Image | string;
-  sandbox?: never;
 };
 
 export type ModalNetworkSandboxSessionCreateOptions = Prettify<
@@ -173,11 +172,6 @@ export type ModalNetworkSandboxSessionResumeOptions = Prettify<
 export async function createModalNetworkSandboxSession(
   options: ModalNetworkSandboxSessionCreateOptions = {},
 ): Promise<HarnessV1NetworkSandboxSession> {
-  if ('sandbox' in options) {
-    throw new Error(
-      'createModalNetworkSandboxSession: use createModalNetworkSandboxSessionFromNativeSandbox for an existing sandbox.',
-    );
-  }
   if (options.h2Ports != null) {
     throw new Error(
       'createModalNetworkSandboxSession: h2Ports is not supported. Use encryptedPorts to expose ports.',
@@ -187,7 +181,6 @@ export async function createModalNetworkSandboxSession(
     template,
     abortSignal,
     sandboxId,
-    sandbox: _sandbox,
     h2Ports: _h2Ports,
     client: clientOption,
     appName = DEFAULT_SANDBOX_APP_NAME,
