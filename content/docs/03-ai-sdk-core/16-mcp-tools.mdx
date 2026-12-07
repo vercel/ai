@@ -376,6 +376,11 @@ const tools = await mcpClient.tools();
 
 This approach is simpler to implement and automatically stays in sync with server changes. However, you won't have TypeScript type safety during development, and all tools from the server will be loaded
 
+`tools()` follows tool-list pagination automatically for up to 100 pages and
+rejects a repeated pagination cursor. If a server offers more pages, paginate
+manually with `listTools({ params: { cursor } })` and pass the collected
+definitions to `toolsFromDefinitions()`.
+
 ### Tool Annotations and Approval
 
 MCP servers can describe tool behavior with annotations such as
