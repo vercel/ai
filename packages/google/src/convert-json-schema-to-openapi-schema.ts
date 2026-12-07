@@ -294,8 +294,8 @@ function addConstraintsToSchema({
     }
     case 'number':
     case 'integer': {
-      if (isFiniteNumber(minimum)) result.minimum = minimum;
-      if (isFiniteNumber(maximum)) result.maximum = maximum;
+      if (isBound(minimum)) result.minimum = minimum;
+      if (isBound(maximum)) result.maximum = maximum;
       break;
     }
     case 'string': {
@@ -310,8 +310,16 @@ function isCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0;
 }
 
-function isFiniteNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value);
+/**
+ * Zod 4 gives every integer the range of safe integers. Such a bound limits
+ * nothing that a model would write, so it is left out.
+ */
+function isBound(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isFinite(value) &&
+    Math.abs(value) < Number.MAX_SAFE_INTEGER
+  );
 }
 
 function checkSchemaBudget(

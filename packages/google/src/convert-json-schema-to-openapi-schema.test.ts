@@ -1292,3 +1292,33 @@ it('should drop counts that are not non-negative integers with preserveConstrain
     },
   });
 });
+
+it('should drop the safe integer range with preserveConstraints', () => {
+  expect(
+    convertJSONSchemaToOpenAPISchema(
+      {
+        type: 'object',
+        properties: {
+          count: {
+            type: 'integer',
+            minimum: Number.MIN_SAFE_INTEGER,
+            maximum: Number.MAX_SAFE_INTEGER,
+          },
+          page: {
+            type: 'integer',
+            minimum: 1,
+            maximum: Number.MAX_SAFE_INTEGER,
+          },
+        },
+      },
+      true,
+      { preserveConstraints: true },
+    ),
+  ).toEqual({
+    type: 'object',
+    properties: {
+      count: { type: 'integer' },
+      page: { type: 'integer', minimum: 1 },
+    },
+  });
+});
