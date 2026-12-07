@@ -113,6 +113,59 @@ const PENDING_TOOL_REASON =
   "This call waits for the user's response. Stop here; its outcome follows once the user responds.";
 
 /**
+ * Record of a deferred built-in tool call saved so the next drive can pre-gate
+ * it before resuming Claude Code.
+ */
+type PendingDeferredTool = {
+  /**
+   * Key of the turn that deferred the tool call.
+   */
+  turnKey: string;
+
+  /**
+   * Tool use ID of the deferred built-in call.
+   */
+  toolUseId: string;
+
+  /**
+   * Name of the deferred built-in tool.
+   */
+  toolName: string;
+
+  /**
+   * Input payload of the deferred built-in tool call.
+   */
+  input: JSONValue;
+};
+
+/**
+ * Result of pre-gating a deferred built-in tool call in `continueTurn()`.
+ */
+type PreGatedDeferredDecision =
+  | {
+      /**
+       * Indicates the deferred built-in tool call was approved.
+       */
+      type: 'approved';
+    }
+  | {
+      /**
+       * Indicates the deferred built-in tool call was denied.
+       */
+      type: 'denied';
+
+      /**
+       * Tool use ID of the denied call.
+       */
+      toolUseId: string;
+
+      /**
+       * Denial reason passed back to Claude Code.
+       */
+      reason: string;
+    };
+
+/**
  * Type of the adapter event that records a deferred built-in tool call waiting
  * for user approval, so the next drive resumes without sending a user prompt.
  */
@@ -246,6 +299,18 @@ export class ClaudeCodeDrive {
   private readonly gates = new Map<
     string,
     Extract<HarnessV2ToolGateOutput, { type: 'approved' }>
+  >();
+
+  /*
+   * Workaround for an upstream Claude Agent SDK startup race on `--resume`
+   * (https://github.com/anthropics/claude-agent-sdk-typescript/issues/370,
+   * https://github.com/anthropics/claude-agent-sdk-python/issues/993): maps a
+   * deferred built-in `toolUseId` that `continueTurn()` already pre-gated so
+   * `PreToolUse` does not call `gateBuiltinTool()` twice when it does fire.
+   */
+  private readonly preGatedDeferredDecisions = new Map<
+    string,
+    PreGatedDeferredDecision
   >();
 
   /**
@@ -438,16 +503,61 @@ export class ClaudeCodeDrive {
     const turnKey = getTurnKey({ turn });
     const pendingTools = this.getPendingTools({ turnKey });
     if (pendingTools.length === 0) {
-      const deferredToolUseId = this.getPendingDeferredTool({ turnKey });
-      if (deferredToolUseId != null) {
+      const deferredTool = this.getPendingDeferredTool({ turnKey });
+      if (deferredTool != null) {
+        /*
+         * Workaround for an upstream Claude Agent SDK startup race on
+         * `--resume` where the CLI can replay a deferred built-in tool call
+         * before the SDK's `initialize` control request registers in-process
+         * `PreToolUse` / `PostToolUse` hook callbacks
+         * (https://github.com/anthropics/claude-agent-sdk-typescript/issues/370,
+         * https://github.com/anthropics/claude-agent-sdk-python/issues/993).
+         *
+         * Pre-gating here guarantees:
+         * 1. Still-pending approvals return immediately without spawning CLI.
+         * 2. Approved calls hold an open gate so `runTurn()` can complete it
+         *    from the `user` `tool_result` block if `PostToolUse` is skipped.
+         * 3. Denied calls inject a startup `--settings` `PreToolUse` hook for
+         *    that exact `tool_use_id`, which the CLI loads before `--resume`
+         *    replays the deferred tool.
+         */
+        const gate = await this.context.gateBuiltinTool({
+          toolCallId: deferredTool.toolUseId,
+          toolName: deferredTool.toolName,
+          input: deferredTool.input,
+        });
+        if (gate.type === 'suspended') {
+          this.suspended = true;
+          return;
+        }
+        let deniedDeferredTool:
+          | { toolUseId: string; reason: string }
+          | undefined;
+        if (gate.type === 'approved') {
+          this.gates.set(deferredTool.toolUseId, gate);
+          this.preGatedDeferredDecisions.set(deferredTool.toolUseId, {
+            type: 'approved',
+          });
+        } else {
+          deniedDeferredTool = {
+            toolUseId: deferredTool.toolUseId,
+            reason: gate.reason,
+          };
+          this.preGatedDeferredDecisions.set(deferredTool.toolUseId, {
+            type: 'denied',
+            toolUseId: deferredTool.toolUseId,
+            reason: gate.reason,
+          });
+        }
         await this.runTurn({
           turn,
           resume: sessionId,
+          deniedDeferredTool,
           onStart: async () => {
             await this.context.log.append({
               type: DEFERRED_TOOL_DONE_EVENT_TYPE,
-              id: `deferred-tool-done:${deferredToolUseId}`,
-              data: { toolUseId: deferredToolUseId },
+              id: `deferred-tool-done:${deferredTool.toolUseId}`,
+              data: { toolUseId: deferredTool.toolUseId },
             });
           },
         });
@@ -504,6 +614,7 @@ export class ClaudeCodeDrive {
     turn: HarnessV2LogTurn;
     initialMessage?: SDKUserMessage;
     resume?: string;
+    deniedDeferredTool?: { toolUseId: string; reason: string };
 
     /**
      * Called once Claude Code started working on the initial message.
@@ -647,7 +758,11 @@ export class ClaudeCodeDrive {
           workDirInstructions: workDirResources.instructions,
           catalog: mcp?.catalog,
         }),
-        ...getModelOptions({ model: settings.model, authMode: this.authMode }),
+        ...getModelOptions({
+          model: settings.model,
+          authMode: this.authMode,
+          deniedDeferredTool: options.deniedDeferredTool,
+        }),
         resume: options.resume,
       } satisfies Options,
     });
@@ -732,8 +847,28 @@ export class ClaudeCodeDrive {
         }
 
         for (const id of getToolUseIds({ message })) stepToolUseIds.add(id);
-        for (const id of getToolResultIds({ message })) {
+        for (const toolResult of getToolResultBlocks({ message })) {
+          const { toolUseId: id, content, isError } = toolResult;
           stepToolResultIds.add(id);
+          /*
+           * Workaround for the upstream Claude Agent SDK `--resume` hook race
+           * (https://github.com/anthropics/claude-agent-sdk-typescript/issues/370,
+           * https://github.com/anthropics/claude-agent-sdk-python/issues/993):
+           * if `PostToolUse` was skipped for a pre-gated deferred built-in
+           * tool, complete its open gate from the `user` `tool_result` block
+           * so the engine records and emits `tool-result`.
+           */
+          const openGate = this.gates.get(id);
+          if (
+            openGate != null &&
+            this.preGatedDeferredDecisions.get(id)?.type === 'approved'
+          ) {
+            this.gates.delete(id);
+            await openGate.result({
+              raw: toJSONValue({ value: content }),
+              ...(isError && { isError: true }),
+            });
+          }
           if (this.runningHostToolUseIds.delete(id)) {
             await context.log.append({
               type: PENDING_TOOL_DONE_EVENT_TYPE,
@@ -960,6 +1095,11 @@ export class ClaudeCodeDrive {
         return allow();
       }
 
+      const preGated = this.preGatedDeferredDecisions.get(toolUseId);
+      if (preGated != null) {
+        return preGated.type === 'approved' ? allow() : deny(preGated.reason);
+      }
+
       const gate = await this.context.gateBuiltinTool({
         toolCallId: toolUseId,
         toolName: claudeToolName,
@@ -991,7 +1131,12 @@ export class ClaudeCodeDrive {
           if (options.getStepToolUseCount() > 1) {
             return deny(PARALLEL_APPROVAL_REASON);
           }
-          return await this.defer({ turnKey: options.turnKey, toolUseId });
+          return await this.defer({
+            turnKey: options.turnKey,
+            toolUseId,
+            toolName: claudeToolName,
+            input: toolInput,
+          });
       }
     };
   }
@@ -1167,7 +1312,7 @@ export class ClaudeCodeDrive {
    */
   private getPendingDeferredTool(options: {
     turnKey: string;
-  }): string | undefined {
+  }): PendingDeferredTool | undefined {
     const { turnKey } = options;
     const done = new Set<string>();
     for (const event of this.context.log.getAdapterEvents({
@@ -1176,17 +1321,23 @@ export class ClaudeCodeDrive {
       const toolUseId = (event.data as { toolUseId?: unknown })?.toolUseId;
       if (typeof toolUseId === 'string') done.add(toolUseId);
     }
-    let pending: string | undefined;
+    let pending: PendingDeferredTool | undefined;
     for (const event of this.context.log.getAdapterEvents({
       type: DEFERRED_TOOL_EVENT_TYPE,
     })) {
-      const data = event.data as { turnKey?: unknown; toolUseId?: unknown };
+      const data = event.data as Partial<PendingDeferredTool> | undefined;
       if (
         data?.turnKey === turnKey &&
         typeof data.toolUseId === 'string' &&
+        typeof data.toolName === 'string' &&
         !done.has(data.toolUseId)
       ) {
-        pending = data.toolUseId;
+        pending = {
+          turnKey: data.turnKey,
+          toolUseId: data.toolUseId,
+          toolName: data.toolName,
+          input: (data.input ?? {}) as JSONValue,
+        };
       }
     }
     return pending;
@@ -1197,12 +1348,12 @@ export class ClaudeCodeDrive {
    * query and runs the call again when a later drive resumes the session
    * without a new user message.
    */
-  private async defer(options: { turnKey: string; toolUseId: string }) {
+  private async defer(options: PendingDeferredTool) {
     this.suspended = true;
     await this.context.log.append({
       type: DEFERRED_TOOL_EVENT_TYPE,
       id: `deferred-tool:${options.toolUseId}`,
-      data: { turnKey: options.turnKey, toolUseId: options.toolUseId },
+      data: options,
     });
     return {
       hookSpecificOutput: {
@@ -1671,9 +1822,36 @@ function getMessage(
 function getModelOptions(options: {
   model?: string;
   authMode?: ClaudeCodeAuthMode;
+  deniedDeferredTool?: { toolUseId: string; reason: string };
 }): { model?: string; settings: ClaudeCodeSettings } {
-  const { model } = options;
+  const { model, deniedDeferredTool } = options;
   const settings: ClaudeCodeSettings = { autoMemoryEnabled: false };
+  if (deniedDeferredTool != null) {
+    /*
+     * Workaround for an upstream Claude Agent SDK startup race on `--resume`
+     * (https://github.com/anthropics/claude-agent-sdk-typescript/issues/370,
+     * https://github.com/anthropics/claude-agent-sdk-python/issues/993):
+     * settings-based command hooks are parsed at CLI startup before deferred
+     * tool replay runs, ensuring a user-denied deferred tool cannot execute
+     * even if the SDK's `initialize` control request loses the race.
+     */
+    const script =
+      `const fs=require('fs');const d=JSON.parse(fs.readFileSync(0,'utf8'));` +
+      `if(d.tool_use_id===${JSON.stringify(deniedDeferredTool.toolUseId)})` +
+      `process.stdout.write(JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:'deny',permissionDecisionReason:${JSON.stringify(deniedDeferredTool.reason)}}}));`;
+    settings.hooks = {
+      PreToolUse: [
+        {
+          hooks: [
+            {
+              type: 'command',
+              command: `node -e ${JSON.stringify(script)}`,
+            },
+          ],
+        },
+      ],
+    };
+  }
   if (model == null) return { settings };
   if (!model.startsWith('anthropic/')) return { model, settings };
 
@@ -1764,21 +1942,39 @@ function getToolUseIds(options: { message: SDKMessage }): string[] {
 }
 
 /**
- * IDs of the tool calls whose results a user message of Claude Code's own
- * agent carries, which means the results are in its session.
+ * Tool result blocks carried by a user message of Claude Code's own agent.
  */
-function getToolResultIds(options: { message: SDKMessage }): string[] {
+function getToolResultBlocks(options: { message: SDKMessage }): Array<{
+  toolUseId: string;
+  content: unknown;
+  isError: boolean;
+}> {
   const { message } = options;
   if (message.type !== 'user' || message.parent_tool_use_id != null) {
     return [];
   }
   const content = message.message.content;
   if (!Array.isArray(content)) return [];
-  return content.flatMap(block =>
-    typeof block === 'object' && block.type === 'tool_result'
-      ? [block.tool_use_id]
-      : [],
-  );
+  const results: Array<{
+    toolUseId: string;
+    content: unknown;
+    isError: boolean;
+  }> = [];
+  for (const block of content) {
+    if (
+      typeof block === 'object' &&
+      block != null &&
+      block.type === 'tool_result' &&
+      typeof block.tool_use_id === 'string'
+    ) {
+      results.push({
+        toolUseId: block.tool_use_id,
+        content: block.content,
+        isError: block.is_error === true,
+      });
+    }
+  }
+  return results;
 }
 
 /**
