@@ -3636,6 +3636,62 @@ describe('convertToOpenAIResponsesInput', () => {
           expect(result.warnings).toHaveLength(0);
         });
 
+        it('should preserve streamed encrypted reasoning with multiple summary parts when allowUnencryptedReasoning is true', async () => {
+          const result = await convertToOpenAIResponsesInput({
+            toolNameMapping: testToolNameMapping,
+            prompt: [
+              {
+                role: 'assistant',
+                content: [
+                  {
+                    type: 'reasoning',
+                    text: 'First summary part',
+                    providerOptions: {
+                      openai: {
+                        itemId: 'reasoning_001',
+                      },
+                    },
+                  },
+                  {
+                    type: 'reasoning',
+                    text: 'Second summary part',
+                    providerOptions: {
+                      openai: {
+                        itemId: 'reasoning_001',
+                        reasoningEncryptedContent: 'encrypted_content_001',
+                      },
+                    },
+                  },
+                ],
+              },
+            ],
+            systemMessageMode: 'system',
+            providerOptionsName: 'openai',
+            store: false,
+            allowUnencryptedReasoning: true,
+          });
+
+          expect(result.input).toStrictEqual([
+            {
+              type: 'reasoning',
+              id: 'reasoning_001',
+              encrypted_content: 'encrypted_content_001',
+              summary: [
+                {
+                  type: 'summary_text',
+                  text: 'First summary part',
+                },
+                {
+                  type: 'summary_text',
+                  text: 'Second summary part',
+                },
+              ],
+            },
+          ]);
+
+          expect(result.warnings).toHaveLength(0);
+        });
+
         it('should create separate messages for different reasoning IDs', async () => {
           const result = await convertToOpenAIResponsesInput({
             toolNameMapping: testToolNameMapping,

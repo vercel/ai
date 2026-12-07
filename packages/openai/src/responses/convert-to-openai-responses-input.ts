@@ -1384,7 +1384,8 @@ export async function convertToOpenAIResponsesInput({
                   }
                 } else if (
                   allowUnencryptedReasoning &&
-                  providerOptions?.reasoningEncryptedContent == null
+                  providerOptions?.reasoningEncryptedContent == null &&
+                  reasoningMessage?.encrypted_content == null
                 ) {
                   const contentParts: Array<{
                     type: 'reasoning_text';
@@ -1442,6 +1443,19 @@ export async function convertToOpenAIResponsesInput({
                     };
                     input.push(reasoningMessages[reasoningId]);
                   } else {
+                    if (
+                      providerOptions?.reasoningEncryptedContent != null &&
+                      reasoningMessage.content != null
+                    ) {
+                      reasoningMessage.summary.push(
+                        ...reasoningMessage.content.map(c => ({
+                          type: 'summary_text' as const,
+                          text: c.text,
+                        })),
+                      );
+                      delete reasoningMessage.content;
+                    }
+
                     reasoningMessage.summary.push(...summaryParts);
 
                     // updated encrypted content to enable setting it in the last summary part:
