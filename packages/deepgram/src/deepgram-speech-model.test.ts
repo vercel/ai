@@ -50,6 +50,23 @@ describe('doGenerate', () => {
     expect(url.searchParams.get('model')).toBe('aura-2-helena-en');
   });
 
+  it('should send each tag as a separate query parameter', async () => {
+    prepareAudioResponse();
+
+    await model.doGenerate({
+      text: 'Hello, welcome to Deepgram!',
+      voice: 'helena',
+      providerOptions: {
+        deepgram: {
+          tag: ['marketing', 'legal'],
+        },
+      },
+    });
+
+    const url = new URL(server.calls[0].requestUrl);
+    expect(url.searchParams.getAll('tag')).toEqual(['marketing', 'legal']);
+  });
+
   it('should pass headers', async () => {
     prepareAudioResponse();
 
@@ -377,7 +394,7 @@ describe('doGenerate', () => {
     });
 
     const url = new URL(server.calls[0].requestUrl);
-    expect(url.searchParams.get('tag')).toBe('tag1,tag2');
+    expect(url.searchParams.getAll('tag')).toEqual(['tag1', 'tag2']);
   });
 
   it('should return audio data', async () => {
