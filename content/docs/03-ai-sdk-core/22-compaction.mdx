@@ -1,0 +1,57 @@
+---
+title: Compaction
+description: Composable message helpers for compacting long-running model conversations in AI SDK Core, ToolLoopAgent, or custom agent loops.
+---
+
+# Compaction
+
+Long-running conversations and multi-step tool loops grow past model context
+limits. Rather than locking you into a single monolithic compaction algorithm,
+AI SDK Core provides small, composable, typesafe helpers over `ModelMessage[]`
+that work cleanly inside `prepareStep` (for `generateText`, `streamText`, and
+`ToolLoopAgent`) or inside custom agent harnesses outside the tool loop.
+
+Every helper accepts extended `ModelMessage` types (`M extends ModelMessage`),
+so custom fields attached to your stored messages are preserved without casts.
+
+## Tracking Request Token Usage
+
+Triggering compaction accurately requires knowing both what the provider
+actually billed for previous requests (including instructions and tool schemas)
+and how much new content joined history since the last response (such as a newly
+executed tool result).
+
+`tokenUsage()` records actual per-request input/output token consumption from
+provider responses and calibrates next-request and message-slice measurements
+against real usage:
+
+- `usage.onStepStart` and `usage.onStepEnd` plug directly into `generateText`,
+  `streamText`, or `ToolLoopAgent`.
+- `usage.record({ messages, usage })` records consumption manually in custom
+  loops or outside `ToolLoopAgent`.
+- `usage.measure(messages)` returns `{ inputTokens, fixedTokens, calibrationRatio, source }`
+  (`'provider'` on exact matches, `'calibrated'` on prefix extensions and
+  rewrites, `'estimated'` before the first response).
+- `usage.countTokens` is a bound calibrated counter for measuring any message
+  slice.
+- `usage.records` and `usage.totals` expose per-request and cumulative
+  consumption, and `usage.toJSON()` / `tokenUsage({ snapshot })` persist state
+  across turns or durable sessions.
+
+```ts
+import { ToolLoopAgent, tokenUsage } from 'ai';
+
+const usage = tokenUsage();
+
+const agent = new ToolLoopAgent({
+  model: __MODEL__,
+  tools,
+  onStepStart: usage.onStepStart,
+  onStepEnd: usage.onStepEnd,
+  prepareStep: ({ messages }) => {
+    const { inputTokens, source } = usage.measure(messages);
+    if (inputTokens < 100_000) return;
+    // Compact `messages` once real/calibrated usage crosses your threshold...
+  },
+});
+```
