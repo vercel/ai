@@ -19,6 +19,7 @@ import {
   composeDeepgramSpeechModelId,
   getIgnoredLanguageWarning,
   getIgnoredVoiceWarning,
+  isDeepgramFluxSpeechModelId,
 } from './deepgram-speech-model-id';
 import type { DeepgramSpeechModelId } from './deepgram-speech-options';
 import { sanitizeWarningText } from './deepgram-warning-text';
@@ -50,6 +51,11 @@ const deepgramSpeechModelOptionsSchema = lazySchema(() =>
        * @deprecated Ignored (with a warning).
        */
       callbackMethod: z.enum(['POST', 'PUT']).nullish(),
+      /**
+       * Flux TTS only (beta): delivery register from -2 (calm) to 2
+       * (animated). Defaults to 0, the voice's tuned delivery.
+       */
+      expressivity: z.number().int().min(-2).max(2).nullish(),
       /** Opts out requests from the Deepgram Model Improvement Program. */
       mipOptOut: z.boolean().nullish(),
       /** Label your requests for the purpose of identification during usage reporting. */
@@ -124,6 +130,16 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
       language,
       warnings,
     });
+
+    // Flux TTS (/v2/speak) accepts more output settings than Aura (/v1/speak).
+    // https://developers.deepgram.com/docs/flux-tts/batch#query-parameters
+    const isFlux = isDeepgramFluxSpeechModelId(this.modelId);
+    const linear16SampleRates = isFlux
+      ? [8000, 16000, 24000, 32000, 44100, 48000]
+      : [8000, 16000, 24000, 32000, 48000];
+    const mp3BitRates = isFlux
+      ? [8000, 16000, 24000, 32000, 40000, 48000]
+      : [32000, 48000];
 
     // Create request body
     const requestBody = {
@@ -222,7 +238,7 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
             if (!isNaN(sampleRate)) {
               if (
                 firstPart === 'linear16' &&
-                [8000, 16000, 24000, 32000, 48000].includes(sampleRate)
+                linear16SampleRates.includes(sampleRate)
               ) {
                 queryParams.sample_rate = String(sampleRate);
               } else if (
@@ -357,11 +373,11 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
 
         // Validate sample rate based on encoding
         if (encoding === 'linear16') {
-          if (![8000, 16000, 24000, 32000, 48000].includes(sampleRate)) {
+          if (!linear16SampleRates.includes(sampleRate)) {
             warnings.push({
               type: 'unsupported',
               feature: 'providerOptions',
-              details: `Encoding "linear16" only supports sample rates: 8000, 16000, 24000, 32000, 48000. Sample rate ${sampleRate} was ignored.`,
+              details: `Encoding "linear16" only supports sample rates: ${linear16SampleRates.join(', ')}. Sample rate ${sampleRate} was ignored.`,
             });
           } else {
             queryParams.sample_rate = String(sampleRate);
@@ -404,11 +420,11 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
 
         // Validate bitrate based on encoding
         if (encoding === 'mp3') {
-          if (![32000, 48000].includes(Number(bitRate))) {
+          if (!mp3BitRates.includes(Number(bitRate))) {
             warnings.push({
               type: 'unsupported',
               feature: 'providerOptions',
-              details: `Encoding "mp3" only supports bit rates: 32000, 48000. Bit rate ${sanitizeWarningText(String(bitRate))} was ignored.`,
+              details: `Encoding "mp3" only supports bit rates: ${mp3BitRates.join(', ')}. Bit rate ${sanitizeWarningText(String(bitRate))} was ignored.`,
             });
           } else {
             queryParams.bit_rate = String(bitRate);
@@ -447,6 +463,17 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
         }
       }
 
+      if (deepgramOptions.expressivity != null) {
+        if (isFlux) {
+          queryParams.expressivity = String(deepgramOptions.expressivity);
+        } else {
+          warnings.push({
+            type: 'unsupported',
+            feature: 'providerOptions.deepgram.expressivity',
+            details: `Expressivity is only supported by Flux TTS models and was ignored for "${sanitizeWarningText(this.modelId)}".`,
+          });
+        }
+      }
       if (deepgramOptions.mipOptOut != null) {
         queryParams.mip_opt_out = String(deepgramOptions.mipOptOut);
       }
@@ -515,7 +542,9 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
     } = await postJsonToApi({
       url: (() => {
         const baseUrl = this.config.url({
-          path: '/v1/speak',
+          path: isDeepgramFluxSpeechModelId(this.modelId)
+            ? '/v2/speak'
+            : '/v1/speak',
           modelId: this.modelId,
         });
         const queryString = new URLSearchParams(queryParams).toString();

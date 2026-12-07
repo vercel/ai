@@ -5,7 +5,19 @@ import { sanitizeWarningText } from './deepgram-warning-text';
  * Voice family model IDs. Deepgram has no model by these names: the voice
  * and language call options select one of the family's voices.
  */
-const deepgramSpeechVoiceFamilies: readonly string[] = ['aura', 'aura-2'];
+const deepgramSpeechVoiceFamilies: readonly string[] = [
+  'aura',
+  'aura-2',
+  'flux',
+];
+
+/**
+ * Flux TTS voices (`flux-<voice>-<language>`) are served only by `/v2/speak`;
+ * Aura voices only by `/v1/speak`.
+ */
+export function isDeepgramFluxSpeechModelId(modelId: string): boolean {
+  return modelId === 'flux' || modelId.startsWith('flux-');
+}
 
 /**
  * Deepgram embeds voice and language in the model ID
@@ -31,7 +43,7 @@ export function composeDeepgramSpeechModelId({
   const trimmedVoice = voice?.trim();
   if (!trimmedVoice) {
     throw new Error(
-      `Deepgram speech model "${modelId}" requires a \`voice\` to be set (e.g. voice: 'thalia').`,
+      `Deepgram speech model "${modelId}" requires a \`voice\` to be set (e.g. voice: '${isDeepgramFluxSpeechModelId(modelId) ? 'haley' : 'thalia'}').`,
     );
   }
   if (language === 'auto') {

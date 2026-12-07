@@ -75,11 +75,12 @@ The first argument is the model id, which includes the voice. Deepgram embeds th
 const model = deepgram.speech('aura-2-helena-en');
 ```
 
-You can also pass a voice family ID, `aura-2` or `aura` (Aura-1), and select
-the voice and language with the `generateSpeech` `voice` and `language`
-options. The provider composes the Deepgram model ID as
-`<family>-<voice>-<language>`, with the language defaulting to `en`. A family
-ID without a `voice` throws before any request is sent.
+You can also pass a voice family ID, `aura-2`, `aura` (Aura-1) or `flux`
+([Flux TTS](#flux-tts)), and select the voice and language with the
+`generateSpeech` `voice` and `language` options. The provider composes the
+Deepgram model ID as `<family>-<voice>-<language>`, with the language
+defaulting to `en`. A family ID without a `voice` throws before any request is
+sent.
 
 ```ts
 import { experimental_generateSpeech as generateSpeech } from 'ai';
@@ -141,14 +142,22 @@ The following provider options are available:
 
   Sample rate for the output audio in Hz.
   Supported values depend on the encoding: `8000`, `16000`, `24000`, `32000`, `48000`.
+  Flux TTS also supports `44100` for `linear16`.
   Optional.
 
 - **bitRate** _number | string_
 
   Bitrate of the audio in bits per second.
-  For `mp3`: `32000` or `48000`.
+  For `mp3`: `32000` or `48000` (Flux TTS: `8000`, `16000`, `24000`, `32000`, `40000`, or `48000`).
   For `opus`: `4000` to `650000`.
   For `aac`: `4000` to `192000`.
+  Optional.
+
+- **expressivity** _number_
+
+  Flux TTS only (beta). Delivery register from `-2` (calm) to `2` (animated);
+  defaults to `0`, the voice's tuned delivery. Ignored with a warning for Aura
+  models.
   Optional.
 
 - **callback** _string_
@@ -174,6 +183,38 @@ The following provider options are available:
 
   Label your requests for identification during usage reporting.
   Optional.
+
+### Flux TTS
+
+[Flux TTS](https://developers.deepgram.com/docs/flux-tts/overview) is
+Deepgram's text-to-speech family for voice agents. Use the `flux` family ID
+with a [Flux voice](https://developers.deepgram.com/docs/flux-tts/voices); the
+`language` option selects the voice's language:
+
+```ts
+import { experimental_generateSpeech as generateSpeech } from 'ai';
+import { deepgram, type DeepgramSpeechModelOptions } from '@ai-sdk/deepgram';
+
+const english = await generateSpeech({
+  model: deepgram.speech('flux'),
+  voice: 'haley',
+  text: 'Hello, world!',
+  providerOptions: {
+    deepgram: { expressivity: 1 } satisfies DeepgramSpeechModelOptions,
+  },
+});
+
+const spanish = await generateSpeech({
+  model: deepgram.speech('flux'),
+  voice: 'carmen',
+  language: 'es',
+  text: '¡Hola, mundo!',
+});
+```
+
+Flux voices are served by Deepgram's `/v2/speak` endpoint and Aura voices by
+`/v1/speak`; the provider picks the endpoint from the model ID. Full Flux
+model IDs such as `deepgram.speech('flux-haley-en')` also pass through.
 
 ### Model Capabilities
 
