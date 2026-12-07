@@ -3,6 +3,7 @@ import {
   safeParseJSON,
   type Experimental_SandboxSession,
 } from '@ai-sdk/provider-utils';
+import { MAX_DIAGNOSTIC_OUTPUT_LENGTH } from './sandbox-output-limits';
 import { shellQuote } from './shell-quote';
 
 const INSTRUCTIONS_METADATA_VERSION = 1;
@@ -364,7 +365,12 @@ async function runSandboxCommand({
   abortSignal?: AbortSignal;
   errorMessage: string;
 }): Promise<void> {
-  const result = await sandbox.run({ command, abortSignal });
+  const result = await sandbox.run({
+    command,
+    // The output is only used in the error message below.
+    maxOutputLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,
+    abortSignal,
+  });
   if (result.exitCode !== 0) {
     throw new Error(
       `${errorMessage} (exit ${result.exitCode})${result.stderr ? `: ${result.stderr}` : ''}`,

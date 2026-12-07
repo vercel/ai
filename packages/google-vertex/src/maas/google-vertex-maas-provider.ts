@@ -152,5 +152,5 @@ export function createGoogleVertexMaas(
     getProvider().textEmbeddingModel(modelId);
   provider.imageModel = (modelId: string) => getProvider().imageModel(modelId);
 
-  return provider as GoogleVertexMaasProvider;
+  return provider;
 }

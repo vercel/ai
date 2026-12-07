@@ -22,7 +22,6 @@ import {
   type DataUIPart,
   type DynamicToolUIPart,
   type InferUIMessageData,
-  type InferUIMessageMetadata,
   type InferUIMessageToolCall,
   type InferUIMessageTools,
   type ReasoningUIPart,
@@ -339,7 +338,7 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
                 )
                   ? { callProviderMetadata: anyOptions.providerMetadata }
                   : {}),
-              } as ToolUIPart<InferUIMessageTools<UI_MESSAGE>>);
+              });
             }
           }
 
@@ -460,7 +459,7 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
                 )
                   ? { callProviderMetadata: anyOptions.providerMetadata }
                   : {}),
-              } as DynamicToolUIPart);
+              });
             }
           }
 
@@ -482,8 +481,7 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
                 });
               }
 
-              state.message.metadata =
-                mergedMetadata as InferUIMessageMetadata<UI_MESSAGE>;
+              state.message.metadata = mergedMetadata;
             }
           }
 

@@ -42,7 +42,7 @@ const zod3ToJsonSchema = (
         ? undefined
         : options?.name;
 
-  const main =
+  const main: JsonSchema7Type =
     parseDef(
       schema._def,
       name === undefined
@@ -52,7 +52,7 @@ const zod3ToJsonSchema = (
             currentPath: [...refs.basePath, refs.definitionPath, name],
           },
       false,
-    ) ?? (parseAnyDef() as JsonSchema7Type);
+    ) ?? parseAnyDef();
 
   const title =
     typeof options === 'object' &&

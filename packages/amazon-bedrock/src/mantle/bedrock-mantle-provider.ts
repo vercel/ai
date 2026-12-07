@@ -295,7 +295,7 @@ export function createBedrockMantle(
     throw new NoSuchModelError({ modelId, modelType: 'imageModel' });
   };
 
-  return provider as BedrockMantleProvider;
+  return provider;
 }
 
 /**

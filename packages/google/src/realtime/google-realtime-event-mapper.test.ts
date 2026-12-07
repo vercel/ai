@@ -1334,7 +1334,7 @@ describe('buildGoogleSessionConfig', () => {
               $defs: {
                 Locale: { type: 'string', enum: ['de', 'en'] },
               },
-            } as JSONSchema7,
+            },
           },
         ],
       },

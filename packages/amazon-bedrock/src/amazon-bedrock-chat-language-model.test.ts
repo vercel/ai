@@ -7200,29 +7200,29 @@ describe('doGenerate', () => {
     },
   );
 
-  it.each([
+  it.each<{
+    providerOptionsName: string;
+    providerOptions: SharedV4ProviderOptions;
+  }>([
     {
       providerOptionsName: 'amazonBedrock',
       providerOptions: {
         amazonBedrock: { structuredOutputMode: 'jsonTool' },
-      } as SharedV4ProviderOptions,
+      },
     },
     {
       providerOptionsName: 'legacy bedrock',
       providerOptions: {
         bedrock: { structuredOutputMode: 'jsonTool' },
-      } as SharedV4ProviderOptions,
+      },
     },
     {
       providerOptionsName: 'anthropic',
       providerOptions: {
         anthropic: { structuredOutputMode: 'jsonTool' },
-      } as SharedV4ProviderOptions,
+      },
     },
-  ] satisfies Array<{
-    providerOptionsName: string;
-    providerOptions: SharedV4ProviderOptions;
-  }>)(
+  ])(
     'should force the json tool wire format with $providerOptionsName provider options',
     async ({ providerOptions }) => {
       server.urls[newerAnthropicGenerateUrl].response = {

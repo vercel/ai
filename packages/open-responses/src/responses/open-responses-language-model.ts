@@ -577,7 +577,7 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
       request: { body },
       response: {
         id: response.id,
-        timestamp: new Date(response.created_at! * 1000),
+        timestamp: new Date(response.created_at * 1000),
         modelId: response.model,
         headers: responseHeaders,
         body: rawResponse,

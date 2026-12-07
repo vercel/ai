@@ -384,7 +384,7 @@ describe('useChat', () => {
         type: 'data-notification',
         data: { message: 'processing' },
         transient: true,
-      } as UIMessageChunk);
+      });
 
       await waitForCondition(
         () =>
@@ -406,7 +406,7 @@ describe('useChat', () => {
         type: 'data-notification',
         data: { message: 'still processing' },
         transient: true,
-      } as UIMessageChunk);
+      });
       await waitForCondition(() => onData.mock.calls.length === 2);
 
       // Published parts are snapshots, so unrelated reactive reads cannot
@@ -650,7 +650,7 @@ describe('useChat', () => {
         type: 'data-notification',
         data: { message: 'processed' },
         transient: true,
-      } as UIMessageChunk);
+      });
       await waitForCondition(() => onData.mock.calls.length === 1);
       expect(chat.messages.value).toHaveLength(1);
 

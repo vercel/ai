@@ -24,5 +24,5 @@ export function languageModelPromptToModelMessages(
               : part,
           ),
         },
-  ) as unknown as ModelMessage[];
+  );
 }

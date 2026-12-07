@@ -212,17 +212,28 @@ function mockHarness(options: {
 function makeSandboxSession(
   options: Partial<HarnessV1NetworkSandboxSession> = {},
 ): HarnessV1NetworkSandboxSession {
-  const run = vi.fn(async (args: { command: string }) => ({
-    exitCode: 0,
-    stdout:
-      args.command === 'printf "%s" "$HOME"'
-        ? '/home/agent'
-        : args.command === 'pwd'
-          ? '/work\n'
-          : '',
-    stderr: '',
-  }));
   const files = new Map<string, string>();
+  const run = vi.fn(
+    async (args: { command: string; env?: Record<string, string> }) => {
+      if (args.command === 'test -e "$SANDBOX_PATH"') {
+        return {
+          exitCode: files.has(args.env?.SANDBOX_PATH ?? '') ? 0 : 1,
+          stdout: '',
+          stderr: '',
+        };
+      }
+      return {
+        exitCode: 0,
+        stdout:
+          args.command === 'printf "%s" "$HOME"'
+            ? '/home/agent'
+            : args.command === 'pwd'
+              ? '/work\n'
+              : '',
+        stderr: '',
+      };
+    },
+  );
   const readTextFile = vi.fn(
     async ({ path }: { path: string }) => files.get(path) ?? null,
   );
@@ -262,7 +273,7 @@ function withBootstrapRecipe(harness: HarnessV1): HarnessV1 {
 function getStartedSandbox(
   doStart: ReturnType<typeof mockHarness>['doStart'],
 ): HarnessV1NetworkSandboxSession {
-  return doStart.mock.calls[0]![0]
+  return doStart.mock.calls[0][0]
     .sandboxSession as HarnessV1NetworkSandboxSession;
 }
 
@@ -544,7 +555,7 @@ describe('HarnessAgent', () => {
     const preparedContext = { requestId: 'prepared' };
     const { harness } = mockHarness({
       script: () => [
-        finishEvents()[0]!,
+        finishEvents()[0],
         { type: 'text-delta', id: 'next-step', delta: 'next' },
       ],
       continueScript: () => [
@@ -601,7 +612,7 @@ describe('HarnessAgent', () => {
       const preparedContext = { requestId: 'prepared' };
       const { harness } = mockHarness({
         script: () => [
-          finishEvents()[0]!,
+          finishEvents()[0],
           { type: 'text-delta', id: 'next-step', delta: 'next' },
         ],
         continueScript: () => [
@@ -1404,11 +1415,11 @@ describe('HarnessAgent', () => {
   });
 
   test('does not limit steps when stopWhen is omitted', async () => {
-    const step = finishEvents()[0]!;
+    const step = finishEvents()[0];
     const { harness, doSuspendTurn } = mockHarness({
       script: () => [
         ...Array.from({ length: 21 }, () => step),
-        finishEvents()[1]!,
+        finishEvents()[1],
       ],
     });
     const agent = new HarnessAgent({
@@ -1429,11 +1440,7 @@ describe('HarnessAgent', () => {
   test('generate() stops after a configured step and reuses its captured suspension state', async () => {
     const predicateStepCounts: number[] = [];
     const { harness, doSuspendTurn } = mockHarness({
-      script: () => [
-        finishEvents()[0]!,
-        finishEvents()[0]!,
-        finishEvents()[1]!,
-      ],
+      script: () => [finishEvents()[0], finishEvents()[0], finishEvents()[1]],
     });
     const agent = new HarnessAgent({
       harness,
@@ -1469,14 +1476,14 @@ describe('HarnessAgent', () => {
   test('stream() and continued turns apply stopWhen independently', async () => {
     let continuationCount = 0;
     const continuingTurn = (): HarnessV1StreamPart[] => [
-      finishEvents()[0]!,
+      finishEvents()[0],
       { type: 'text-delta', id: 'next-step', delta: 'next' },
     ];
     const { harness, doSuspendTurn } = mockHarness({
       script: continuingTurn,
       continueScript: () => {
         continuationCount += 1;
-        return continuationCount <= 2 ? continuingTurn() : [finishEvents()[1]!];
+        return continuationCount <= 2 ? continuingTurn() : [finishEvents()[1]];
       },
     });
     const agent = new HarnessAgent({
@@ -1611,7 +1618,7 @@ describe('HarnessAgent', () => {
     expect(result.toolCalls).toEqual([]);
     expect(result.toolResults).toEqual([]);
     expect(result.responseMessages).toHaveLength(1);
-    expect(result.responseMessages[0]!.role).toBe('assistant');
+    expect(result.responseMessages[0].role).toBe('assistant');
 
     await session.destroy();
   });
@@ -3431,6 +3438,7 @@ describe('HarnessAgent', () => {
     expect(run).toHaveBeenCalledWith({
       command: 'mkdir -p "$WORK_DIR"',
       env: { WORK_DIR: '/work/mock-s1' },
+      maxOutputLength: expect.any(Number),
       abortSignal: undefined,
     });
     expect(onSandboxSession).toHaveBeenCalledWith({
@@ -3441,11 +3449,11 @@ describe('HarnessAgent', () => {
     const mkdirCall = run.mock.calls.findIndex(
       ([args]) => args.command === 'mkdir -p "$WORK_DIR"',
     );
-    expect(run.mock.invocationCallOrder[mkdirCall]!).toBeLessThan(
-      onSandboxSession.mock.invocationCallOrder[0]!,
+    expect(run.mock.invocationCallOrder[mkdirCall]).toBeLessThan(
+      onSandboxSession.mock.invocationCallOrder[0],
     );
-    expect(onSandboxSession.mock.invocationCallOrder[0]!).toBeLessThan(
-      doStart.mock.invocationCallOrder[0]!,
+    expect(onSandboxSession.mock.invocationCallOrder[0]).toBeLessThan(
+      doStart.mock.invocationCallOrder[0],
     );
 
     await session.destroy();
@@ -3474,6 +3482,7 @@ describe('HarnessAgent', () => {
     expect(run).toHaveBeenCalledWith({
       command: 'mkdir -p "$WORK_DIR"',
       env: { WORK_DIR: '/work' },
+      maxOutputLength: expect.any(Number),
       abortSignal: undefined,
     });
     expect(onSandboxSession).toHaveBeenCalledWith({
@@ -3531,7 +3540,8 @@ describe('HarnessAgent', () => {
     const readTextFile = vi.fn(async () => null);
     const writeTextFile = vi.fn(async () => {});
     const run = vi.fn(async (args: { command: string }) => ({
-      exitCode: 0,
+      // No marker yet, so the bootstrap recipe is applied.
+      exitCode: args.command === 'test -e "$SANDBOX_PATH"' ? 1 : 0,
       stdout:
         args.command === 'pwd'
           ? '/work\n'
@@ -3567,6 +3577,7 @@ describe('HarnessAgent', () => {
     });
     expect(run).toHaveBeenCalledWith({
       command: 'pwd',
+      maxOutputLength: expect.any(Number),
       abortSignal: undefined,
     });
     expect(base.doStart).toHaveBeenCalledWith(
@@ -3728,16 +3739,22 @@ describe('HarnessAgent', () => {
     // No marker: the sandbox was bootstrapped by an older recipe, or never.
     const readTextFile = vi.fn(async (_options: { path: string }) => null);
     const writeTextFile = vi.fn(async () => {});
-    const run = vi.fn(async (args: { command: string }) => ({
-      exitCode: 0,
-      stdout:
-        args.command === 'pwd'
-          ? '/work\n'
-          : args.command === 'printf "%s" "$HOME"'
-            ? '/home/agent'
-            : '',
-      stderr: '',
-    }));
+    const run = vi.fn(
+      async (args: {
+        command: string;
+        env?: Record<string, string>;
+        maxOutputLength?: number;
+      }) => ({
+        exitCode: args.command === 'test -e "$SANDBOX_PATH"' ? 1 : 0,
+        stdout:
+          args.command === 'pwd'
+            ? '/work\n'
+            : args.command === 'printf "%s" "$HOME"'
+              ? '/home/agent'
+              : '',
+        stderr: '',
+      }),
+    );
     const restrictedSession = { run, readTextFile, writeTextFile };
     const sandboxSession = makeSandboxSession({
       run,
@@ -3759,13 +3776,19 @@ describe('HarnessAgent', () => {
       },
     });
 
-    expect(readTextFile.mock.calls[0]![0]).toEqual(
-      expect.objectContaining({
-        path: expect.stringMatching(
-          /^\/home\/agent\/\.ai-sdk-harness\/\.harness-bootstrap\/mock\/\.bootstrap-[0-9a-f]{16}\.ok$/,
-        ),
-      }),
+    const markerProbes = run.mock.calls.filter(
+      ([args]) => args.command === 'test -e "$SANDBOX_PATH"',
     );
+    expect(markerProbes[0]?.[0].env?.SANDBOX_PATH).toMatch(
+      /^\/home\/agent\/\.ai-sdk-harness\/\.harness-bootstrap\/mock\/\.bootstrap-[0-9a-f]{16}\.ok$/,
+    );
+    expect(markerProbes[0]?.[0].maxOutputLength).toBeGreaterThan(0);
+    // The marker is only probed for, never read into the host.
+    expect(
+      readTextFile.mock.calls.some(([args]) =>
+        args.path.includes('.bootstrap-'),
+      ),
+    ).toBe(false);
     const writeCalls = writeTextFile.mock.calls as unknown as Array<
       [{ path: string }]
     >;
@@ -3839,6 +3862,7 @@ describe('HarnessAgent', () => {
     expect(run).toHaveBeenCalledWith({
       command: 'mkdir -p "$WORK_DIR"',
       env: { WORK_DIR: '/work/mock-s1' },
+      maxOutputLength: expect.any(Number),
       abortSignal: undefined,
     });
     expect(onSession).toHaveBeenCalledWith({
@@ -3846,11 +3870,11 @@ describe('HarnessAgent', () => {
       sessionWorkDir: '/work/mock-s1',
       abortSignal: undefined,
     });
-    expect(run.mock.invocationCallOrder[0]!).toBeLessThan(
-      onSession.mock.invocationCallOrder[0]!,
+    expect(run.mock.invocationCallOrder[0]).toBeLessThan(
+      onSession.mock.invocationCallOrder[0],
     );
-    expect(onSession.mock.invocationCallOrder[0]!).toBeLessThan(
-      readTextFile.mock.invocationCallOrder[0]!,
+    expect(onSession.mock.invocationCallOrder[0]).toBeLessThan(
+      readTextFile.mock.invocationCallOrder[0],
     );
 
     await session.destroy();
@@ -3969,7 +3993,7 @@ describe('HarnessAgent', () => {
     });
 
     expect(createSandboxSession).not.toHaveBeenCalled();
-    expect(doStart.mock.calls[0]![0].sessionWorkDir).toBe('/work/mock-s1');
+    expect(doStart.mock.calls[0][0].sessionWorkDir).toBe('/work/mock-s1');
     const startedSandbox = getStartedSandbox(doStart);
     expect(startedSandbox.description).toBe(
       'Sandbox with the working directory /work. It starts on first use.',
@@ -3986,6 +4010,7 @@ describe('HarnessAgent', () => {
         {
           command: 'mkdir -p "$WORK_DIR"',
           env: { WORK_DIR: '/work/mock-s1' },
+          maxOutputLength: expect.any(Number),
           abortSignal: undefined,
         },
       ],
@@ -4050,7 +4075,7 @@ describe('HarnessAgent', () => {
     expect(sandboxSession.run).not.toHaveBeenCalledWith(
       expect.objectContaining({ command: 'pwd' }),
     );
-    expect(base.doStart.mock.calls[0]![0]).toMatchObject({
+    expect(base.doStart.mock.calls[0][0]).toMatchObject({
       sandboxSession,
       sessionWorkDir: '/custom/mock-s1',
     });
@@ -4159,7 +4184,7 @@ describe('HarnessAgent', () => {
       { toolCallId: 'c1', output: { echoed: 'ping' } },
     ]);
     expect(result.toolCalls).toHaveLength(1);
-    expect(result.toolCalls[0]!.toolName).toBe('echo');
+    expect(result.toolCalls[0].toolName).toBe('echo');
 
     await session.destroy();
   });
@@ -4797,7 +4822,7 @@ describe('HarnessAgent', () => {
       expect(session.hasUnfinishedTurn()).toBe(true);
       expect(execute).toHaveBeenCalledTimes(1);
       expect(toolResults).toEqual([{ toolCallId: 'host-1', output: tickets }]);
-      expect((await first.steps)[0]!.content).toEqual([
+      expect((await first.steps)[0].content).toEqual([
         expect.objectContaining({ type: 'tool-call', toolCallId: 'bash-1' }),
         expect.objectContaining({ type: 'tool-call', toolCallId: 'host-1' }),
         expect.objectContaining({
@@ -5247,7 +5272,7 @@ describe('HarnessAgent', () => {
       ],
       generateMessageId: () => 'msg-server-id',
     })) {
-      chunks.push(chunk as { type: string; messageId?: string });
+      chunks.push(chunk);
     }
 
     expect(chunks[0]).toEqual({ type: 'start', messageId: 'msg-server-id' });

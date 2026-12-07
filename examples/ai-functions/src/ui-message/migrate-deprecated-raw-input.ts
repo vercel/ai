@@ -20,7 +20,7 @@ function migrateDeprecatedRawInput(messages: UIMessage[]): UIMessage[] {
       return {
         ...partWithoutRawInput,
         input: part.input ?? rawInput,
-      } as MessagePart;
+      };
     }),
   }));
 }

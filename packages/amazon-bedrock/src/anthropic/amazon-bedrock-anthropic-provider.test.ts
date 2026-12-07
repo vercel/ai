@@ -132,7 +132,7 @@ describe('amazon-bedrock-anthropic-provider', () => {
       accessKeyId: 'test-key',
       secretAccessKey: 'test-secret',
     });
-    provider(modelId as Parameters<typeof provider>[0]);
+    provider(modelId);
 
     expect(AnthropicLanguageModel).toHaveBeenCalledWith(
       modelId,
@@ -168,7 +168,7 @@ describe('amazon-bedrock-anthropic-provider', () => {
         accessKeyId: 'test-key',
         secretAccessKey: 'test-secret',
       });
-      provider(modelId as Parameters<typeof provider>[0]);
+      provider(modelId);
 
       expect(AnthropicLanguageModel).toHaveBeenCalledWith(
         modelId,
@@ -196,7 +196,7 @@ describe('amazon-bedrock-anthropic-provider', () => {
         accessKeyId: 'test-key',
         secretAccessKey: 'test-secret',
       });
-      provider(modelId as Parameters<typeof provider>[0]);
+      provider(modelId);
 
       expect(AnthropicLanguageModel).toHaveBeenCalledWith(
         modelId,
@@ -217,7 +217,7 @@ describe('amazon-bedrock-anthropic-provider', () => {
       accessKeyId: 'test-key',
       secretAccessKey: 'test-secret',
     });
-    provider(modelId as Parameters<typeof provider>[0]);
+    provider(modelId);
 
     expect(AnthropicLanguageModel).toHaveBeenCalledWith(
       modelId,

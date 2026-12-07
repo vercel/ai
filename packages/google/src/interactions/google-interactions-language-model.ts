@@ -494,9 +494,7 @@ export class GoogleInteractionsLanguageModel implements LanguageModelV4 {
         responseFormatEntries.length > 0 ? responseFormatEntries : undefined,
       response_modalities:
         googleOptions?.responseModalities != null
-          ? (googleOptions.responseModalities as Array<
-              'text' | 'image' | 'audio' | 'video' | 'document'
-            >)
+          ? googleOptions.responseModalities
           : undefined,
       previous_interaction_id:
         googleOptions?.previousInteractionId ?? undefined,

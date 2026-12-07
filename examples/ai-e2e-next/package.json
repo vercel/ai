@@ -11,6 +11,7 @@
     "test:node26": "node ../../tools/with-node.mjs 26 pnpm test",
     "start": "next start",
     "lint": "ultracite check",
+    "lint:types": "cd ../.. && oxlint --type-aware examples/ai-e2e-next",
     "dev:websocket": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx scripts/websocket-chat-server.ts",
     "test:websocket": "playwright test --config playwright.websocket.config.ts",
     "test:downloads": "vitest run --config vitest.downloads.config.ts",
