@@ -130,7 +130,21 @@ export function restrictsOutboundNetwork(
   return (
     createParams.blockNetwork === true ||
     createParams.outboundCidrAllowlist != null ||
-    createParams.outboundDomainAllowlist != null
+    createParams.outboundDomainAllowlist != null ||
+    hasOutboundPolicy(createParams)
+  );
+}
+
+/**
+ * Modal 0.11 rejects `experimentalOutboundPolicy` together with
+ * `outboundDomainAllowlist`, so a sandbox created with a policy gets no
+ * default allowlists. `modal` 0.10 does not declare the option, hence the
+ * property check instead of a typed access.
+ */
+function hasOutboundPolicy(createParams: ModalSandboxCreateParams): boolean {
+  return (
+    (createParams as { experimentalOutboundPolicy?: unknown })
+      .experimentalOutboundPolicy != null
   );
 }
 
