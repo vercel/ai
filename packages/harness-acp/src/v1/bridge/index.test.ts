@@ -5,8 +5,10 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { PassThrough } from 'node:stream';
 import { ACP_BRIDGE_CONFIGURATION_ENV } from './acp-v1-bridge-environment';
+import { INITIAL_CATALOG_REFRESH_TIMEOUT_MS } from './refresh-host-tool-catalog';
 
 const state = vi.hoisted(() => ({
+  abortController: new AbortController(),
   emitted: [] as Record<string, unknown>[],
   start: {} as Record<string, unknown>,
   turnError: undefined as unknown,
@@ -33,7 +35,7 @@ vi.mock('@ai-sdk/harness/bridge', async importOriginal => ({
   }) => {
     try {
       await onStart(state.start, {
-        abortSignal: new AbortController().signal,
+        abortSignal: state.abortController.signal,
         firstTurn: true,
         emit: (event: Record<string, unknown>) => state.emitted.push(event),
         emitWarning: () => {},
@@ -189,6 +191,78 @@ function setupFakeAgent({ extensionMethod }: { extensionMethod: string }): {
   return { initializeCapabilities, extensionAnswers };
 }
 
+/**
+ * An agent that never lists the host tools, like one whose MCP servers are
+ * still starting. It answers its prompt once the prompt is cancelled.
+ */
+function setupAgentWithoutHostTools(): { readonly methods: Array<string> } {
+  const methods: Array<string> = [];
+
+  state.onSpawn = () => {
+    const stdin = new PassThrough();
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    activeStreams.push(stdin, stdout, stderr);
+
+    const send = (message: Record<string, unknown>) => {
+      stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+    };
+    let finishPrompt: (() => void) | undefined;
+
+    const rl = createInterface({ input: stdin });
+    rl.on('line', line => {
+      if (line.trim().length === 0) return;
+      const message = JSON.parse(line) as {
+        id?: string;
+        method?: string;
+        params?: Record<string, unknown>;
+      };
+      if (message.method == null) return;
+      methods.push(message.method);
+      switch (message.method) {
+        case 'initialize': {
+          send({
+            id: message.id,
+            result: {
+              protocolVersion: message.params?.protocolVersion,
+              agentCapabilities: { mcpCapabilities: { http: true } },
+            },
+          });
+          break;
+        }
+        case 'session/new': {
+          send({ id: message.id, result: { sessionId: 'session-1' } });
+          break;
+        }
+        case 'session/prompt': {
+          finishPrompt = () =>
+            send({ id: message.id, result: { stopReason: 'cancelled' } });
+          break;
+        }
+        case 'session/cancel': {
+          finishPrompt?.();
+          break;
+        }
+      }
+    });
+
+    return {
+      stdin,
+      stdout,
+      stderr,
+      kill: () => {
+        rl.close();
+        stdin.end();
+        stdout.end();
+        stderr.end();
+        return true;
+      },
+    };
+  };
+
+  return { methods };
+}
+
 function configureBridge({
   clientCapabilities = {},
   customExtensionMethods,
@@ -222,6 +296,7 @@ function configureBridge({
 
 beforeEach(async () => {
   directory = await mkdtemp(path.join(tmpdir(), 'harness-acp-bridge-'));
+  state.abortController = new AbortController();
   state.emitted = [];
   state.turnError = undefined;
   state.onSpawn = undefined;
@@ -236,6 +311,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   for (const stream of activeStreams) stream.end();
   process.argv.splice(0, process.argv.length, ...originalArgv);
   vi.unstubAllEnvs();
@@ -308,4 +384,25 @@ test('returns methodNotFound for unconfigured extension request methods', async 
       },
     },
   ]);
+});
+
+test('sends an abort to the agent while the first prompt waits for the host tools', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const agent = setupAgentWithoutHostTools();
+  configureBridge();
+  state.start = {
+    ...state.start,
+    tools: [{ name: 'lookup', inputSchema: { type: 'object' } }],
+  };
+
+  const bridge = import('./index');
+  await vi.waitFor(() => expect(agent.methods).toContain('session/prompt'));
+
+  state.abortController.abort();
+
+  await vi.waitFor(() => expect(agent.methods).toContain('session/cancel'));
+  expect(state.turnError).toBeUndefined();
+
+  await vi.advanceTimersByTimeAsync(INITIAL_CATALOG_REFRESH_TIMEOUT_MS);
+  await bridge;
 });

@@ -338,12 +338,25 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
     const promptMeta = createOutputSchemaPromptMeta({ start });
     const startPrompt = () => {
       sessionPrompted = true;
-      return promptActiveSession({
+      const prompted = promptActiveSession({
         session: activeSession,
         agent: connection!.agent,
         prompt: start.prompt,
         meta: promptMeta,
       });
+      /*
+       * The prompt runs from here on, so an abort has to reach the agent from
+       * here on, including while the bridge still waits for the agent to load
+       * the initial host tool catalog.
+       */
+      if (turn.abortSignal.aborted) {
+        void cancel();
+      } else {
+        turn.abortSignal.addEventListener('abort', () => void cancel(), {
+          once: true,
+        });
+      }
+      return prompted;
     };
     if (initialHostToolCatalogRefreshRequired) {
       try {
@@ -362,13 +375,6 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
       }
     } else {
       void startPrompt();
-    }
-    if (turn.abortSignal.aborted) {
-      await cancel();
-    } else {
-      turn.abortSignal.addEventListener('abort', () => void cancel(), {
-        once: true,
-      });
     }
     let pendingHostToolResolutions: Promise<void> = Promise.resolve();
     for (;;) {
