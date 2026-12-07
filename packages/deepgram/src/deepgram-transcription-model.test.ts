@@ -110,6 +110,212 @@ describe('doGenerate', () => {
 
       expect(result.language).toBe('en');
     });
+
+    it('should not send diarize by default', async () => {
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+      });
+
+      const url = new URL(server.calls[0].requestUrl);
+      expect(url.searchParams.has('diarize')).toBe(false);
+    });
+
+    it('should not send diarize when diarize is null', async () => {
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        providerOptions: { deepgram: { diarize: null } },
+      });
+
+      const url = new URL(server.calls[0].requestUrl);
+      expect(url.searchParams.has('diarize')).toBe(false);
+    });
+
+    it.each([true, false])(
+      'should pass diarize %s when set explicitly',
+      async diarize => {
+        await model.doGenerate({
+          audio: audioData,
+          mediaType: 'audio/wav',
+          providerOptions: { deepgram: { diarize } },
+        });
+
+        const url = new URL(server.calls[0].requestUrl);
+        expect(url.searchParams.getAll('diarize')).toStrictEqual([
+          String(diarize),
+        ]);
+      },
+    );
+
+    it('should pass keyterm, paragraphs, intents, sentiment, and replace as query parameters', async () => {
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        providerOptions: {
+          deepgram: {
+            keyterm: 'galileo',
+            paragraphs: true,
+            intents: true,
+            sentiment: true,
+            redact: 'numbers',
+            replace: '[redacted]',
+          },
+        },
+      });
+
+      const url = new URL(server.calls[0].requestUrl);
+      expect(url.searchParams.get('keyterm')).toBe('galileo');
+      expect(url.searchParams.get('paragraphs')).toBe('true');
+      expect(url.searchParams.get('intents')).toBe('true');
+      expect(url.searchParams.get('sentiment')).toBe('true');
+      expect(url.searchParams.get('redact')).toBe('numbers');
+      expect(url.searchParams.get('replace')).toBe('[redacted]');
+    });
+
+    it('should pass paragraphs, intents, and sentiment set to false', async () => {
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        providerOptions: {
+          deepgram: { paragraphs: false, intents: false, sentiment: false },
+        },
+      });
+
+      const url = new URL(server.calls[0].requestUrl);
+      expect(url.searchParams.get('paragraphs')).toBe('false');
+      expect(url.searchParams.get('intents')).toBe('false');
+      expect(url.searchParams.get('sentiment')).toBe('false');
+    });
+
+    it('should not send keyterm, paragraphs, intents, sentiment, or replace when unset or null', async () => {
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        providerOptions: {
+          deepgram: { keyterm: null, paragraphs: null, replace: null },
+        },
+      });
+
+      const url = new URL(server.calls[0].requestUrl);
+      for (const key of [
+        'keyterm',
+        'paragraphs',
+        'intents',
+        'sentiment',
+        'replace',
+      ]) {
+        expect(url.searchParams.has(key)).toBe(false);
+      }
+    });
+
+    it.each([true, false])(
+      'should pass mipOptOut %s as the mip_opt_out query parameter',
+      async mipOptOut => {
+        await model.doGenerate({
+          audio: audioData,
+          mediaType: 'audio/wav',
+          providerOptions: { deepgram: { mipOptOut } },
+        });
+
+        const url = new URL(server.calls[0].requestUrl);
+        expect(url.searchParams.get('mip_opt_out')).toBe(String(mipOptOut));
+      },
+    );
+
+    it('should not send mip_opt_out when mipOptOut is unset', async () => {
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+      });
+
+      const url = new URL(server.calls[0].requestUrl);
+      expect(url.searchParams.has('mip_opt_out')).toBe(false);
+    });
+
+    it('should not send mip_opt_out when mipOptOut is null', async () => {
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        providerOptions: { deepgram: { mipOptOut: null } },
+      });
+
+      const url = new URL(server.calls[0].requestUrl);
+      expect(url.searchParams.has('mip_opt_out')).toBe(false);
+    });
+
+    it('should send each redact entry as its own query parameter', async () => {
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        providerOptions: { deepgram: { redact: ['pci', 'ssn'] } },
+      });
+
+      const url = new URL(server.calls[0].requestUrl);
+      expect(url.searchParams.getAll('redact')).toStrictEqual(['pci', 'ssn']);
+      expect(url.search).toContain('redact=pci&redact=ssn');
+    });
+
+    it('should send no redact parameter for an empty redact list', async () => {
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        providerOptions: { deepgram: { redact: [] } },
+      });
+
+      const url = new URL(server.calls[0].requestUrl);
+      expect(url.searchParams.has('redact')).toBe(false);
+    });
+
+    it('should send a single redact string as one query parameter', async () => {
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        providerOptions: { deepgram: { redact: 'numbers' } },
+      });
+
+      const url = new URL(server.calls[0].requestUrl);
+      expect(url.searchParams.getAll('redact')).toStrictEqual(['numbers']);
+    });
+  });
+
+  describe('audio without samples', () => {
+    beforeEach(() =>
+      prepareJsonFixtureResponse('deepgram-transcription-empty-audio'),
+    );
+
+    it('should return an empty transcript with the reported duration', async () => {
+      const result = await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+      });
+
+      expect(result.text).toBe('');
+      expect(result.segments).toStrictEqual([]);
+      expect(result.language).toBeUndefined();
+      expect(result.durationInSeconds).toBe(0);
+    });
+  });
+
+  describe('a channel without alternatives', () => {
+    it('should return an empty transcript', async () => {
+      server.urls['https://api.deepgram.com/v1/listen'].response = {
+        type: 'json-value',
+        body: {
+          metadata: { duration: 1.0 },
+          results: { channels: [{ alternatives: [] }] },
+        },
+      };
+
+      const result = await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+      });
+
+      expect(result.text).toBe('');
+      expect(result.segments).toStrictEqual([]);
+      expect(result.durationInSeconds).toBe(1);
+    });
   });
 
   describe('response headers', () => {

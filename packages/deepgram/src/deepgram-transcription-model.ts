@@ -40,7 +40,7 @@ const deepgramTranscriptionModelOptionsSchema = lazySchema(() =>
       detectEntities: z.boolean().nullish(),
       /** Specify terms or patterns to redact from the transcript. Can be a string or array of strings. */
       redact: z.union([z.string(), z.array(z.string())]).nullish(),
-      /** String to replace redacted content with. */
+      /** A term to find and its replacement, as `find:replacement` (Deepgram find and replace). */
       replace: z.string().nullish(),
       /** Term or phrase to search for in the transcript. */
       search: z.string().nullish(),
@@ -54,6 +54,8 @@ const deepgramTranscriptionModelOptionsSchema = lazySchema(() =>
       uttSplit: z.number().nullish(),
       /** Whether to include filler words (um, uh, etc.) in the transcript. */
       fillerWords: z.boolean().nullish(),
+      /** Opts out requests from the Deepgram Model Improvement Program. */
+      mipOptOut: z.boolean().nullish(),
     }),
   ),
 );
@@ -94,34 +96,38 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV3 {
 
     const body: DeepgramTranscriptionAPITypes = {
       model: this.modelId,
-      diarize: true,
     };
 
     // Add provider-specific options
     if (deepgramOptions) {
       body.detect_entities = deepgramOptions.detectEntities ?? undefined;
       body.detect_language = deepgramOptions.detectLanguage ?? undefined;
+      body.diarize = deepgramOptions.diarize ?? undefined;
       body.filler_words = deepgramOptions.fillerWords ?? undefined;
+      body.intents = deepgramOptions.intents ?? undefined;
+      body.keyterm = deepgramOptions.keyterm ?? undefined;
       body.language = deepgramOptions.language ?? undefined;
+      body.mip_opt_out = deepgramOptions.mipOptOut ?? undefined;
+      body.paragraphs = deepgramOptions.paragraphs ?? undefined;
       body.punctuate = deepgramOptions.punctuate ?? undefined;
       body.redact = deepgramOptions.redact ?? undefined;
+      body.replace = deepgramOptions.replace ?? undefined;
       body.search = deepgramOptions.search ?? undefined;
+      body.sentiment = deepgramOptions.sentiment ?? undefined;
       body.smart_format = deepgramOptions.smartFormat ?? undefined;
       body.summarize = deepgramOptions.summarize ?? undefined;
       body.topics = deepgramOptions.topics ?? undefined;
       body.utterances = deepgramOptions.utterances ?? undefined;
       body.utt_split = deepgramOptions.uttSplit ?? undefined;
-
-      if (typeof deepgramOptions.diarize === 'boolean') {
-        body.diarize = deepgramOptions.diarize;
-      }
     }
 
-    // Convert body to URL query parameters
+    // Convert body to URL query parameters. Deepgram takes several values of
+    // a list option (`redact`) as a repeated parameter, not a comma-joined one.
     const queryParams = new URLSearchParams();
     for (const [key, value] of Object.entries(body)) {
-      if (value !== undefined) {
-        queryParams.append(key, String(value));
+      if (value === undefined) continue;
+      for (const entry of Array.isArray(value) ? value : [value]) {
+        queryParams.append(key, String(entry));
       }
     }
 
@@ -168,12 +174,16 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV3 {
     return {
       text:
         response.results?.channels.at(0)?.alternatives.at(0)?.transcript ?? '',
+      // Audio without samples comes back with no channels.
       segments:
-        response.results?.channels[0].alternatives[0].words?.map(word => ({
-          text: word.word,
-          startSecond: word.start,
-          endSecond: word.end,
-        })) ?? [],
+        response.results?.channels
+          .at(0)
+          ?.alternatives.at(0)
+          ?.words.map(word => ({
+            text: word.word,
+            startSecond: word.start,
+            endSecond: word.end,
+          })) ?? [],
       language:
         response.results?.channels.at(0)?.detected_language ?? undefined,
       durationInSeconds: response.metadata?.duration ?? undefined,

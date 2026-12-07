@@ -75,6 +75,25 @@ The first argument is the model id, which includes the voice. Deepgram embeds th
 const model = deepgram.speech('aura-2-helena-en');
 ```
 
+You can also pass a voice family ID, `aura-2`, `aura` (Aura-1) or `flux`
+([Flux TTS](#flux-tts)), and select the voice and language with the
+`generateSpeech` `voice` and `language` options. The provider composes the
+Deepgram model ID as `<family>-<voice>-<language>`, with the language
+defaulting to `en`. A family ID without a `voice` throws before any request is
+sent.
+
+```ts
+import { experimental_generateSpeech as generateSpeech } from 'ai';
+import { deepgram } from '@ai-sdk/deepgram';
+
+const result = await generateSpeech({
+  model: deepgram.speech('aura-2'),
+  voice: 'thalia',
+  language: 'en',
+  text: 'Hello, world!',
+});
+```
+
 You can use the model with the `generateSpeech` function:
 
 ```ts
@@ -123,14 +142,22 @@ The following provider options are available:
 
   Sample rate for the output audio in Hz.
   Supported values depend on the encoding: `8000`, `16000`, `24000`, `32000`, `48000`.
+  Flux TTS also supports `44100` for `linear16`.
   Optional.
 
 - **bitRate** _number | string_
 
   Bitrate of the audio in bits per second.
-  For `mp3`: `32000` or `48000`.
+  For `mp3`: `32000` or `48000` (Flux TTS: `8000`, `16000`, `24000`, `32000`, `40000`, or `48000`).
   For `opus`: `4000` to `650000`.
   For `aac`: `4000` to `192000`.
+  Optional.
+
+- **expressivity** _number_
+
+  Flux TTS only (beta). Delivery register from `-2` (calm) to `2` (animated);
+  defaults to `0`, the voice's tuned delivery. Ignored with a warning for Aura
+  models.
   Optional.
 
 - **callback** _string_
@@ -156,6 +183,55 @@ The following provider options are available:
 
   Label your requests for identification during usage reporting.
   Optional.
+
+Speech results include Deepgram response details in
+`providerMetadata.deepgram`: `modelName` (Deepgram's model name: the voice
+model ID for Aura, such as `aura-2-thalia-en`, and the voice name for Flux,
+such as `haley`), `modelUuid`, `additionalModelUuids`, `charCount` (the billed
+character count), `breaksApplied`, `pronunciationsApplied`, and `requestId`.
+The speech result of this version has no `usage` field, so `charCount` is
+where the character count is reported.
+
+The `generateSpeech` `speed` option is passed through to Deepgram's `speed`
+parameter. Deepgram supports it on Aura-2 voices in English and Spanish
+(0.7–1.5) and on Flux TTS in English (0.5–1.5, in 0.05 increments), and
+rejects other requests with a 400 error: Aura-1 voices and Aura-2 voices in
+other languages answer `Requested model does not support the 'speed'
+parameter.`, and out-of-range values `'speed' must be within documented
+range.` `instructions` is not supported and is
+ignored with a warning.
+
+### Flux TTS
+
+[Flux TTS](https://developers.deepgram.com/docs/flux-tts/overview) is
+Deepgram's text-to-speech family for voice agents. Use the `flux` family ID
+with a [Flux voice](https://developers.deepgram.com/docs/flux-tts/voices); the
+`language` option selects the voice's language:
+
+```ts
+import { experimental_generateSpeech as generateSpeech } from 'ai';
+import { deepgram, type DeepgramSpeechModelOptions } from '@ai-sdk/deepgram';
+
+const english = await generateSpeech({
+  model: deepgram.speech('flux'),
+  voice: 'haley',
+  text: 'Hello, world!',
+  providerOptions: {
+    deepgram: { expressivity: 1 } satisfies DeepgramSpeechModelOptions,
+  },
+});
+
+const spanish = await generateSpeech({
+  model: deepgram.speech('flux'),
+  voice: 'carmen',
+  language: 'es',
+  text: '¡Hola, mundo!',
+});
+```
+
+Flux voices are served by Deepgram's `/v2/speak` endpoint and Aura voices by
+`/v1/speak`; the provider picks the endpoint from the model ID. Full Flux
+model IDs such as `deepgram.speech('flux-haley-en')` also pass through.
 
 ### Model Capabilities
 
@@ -227,6 +303,11 @@ The following provider options are available:
   Whether to add punctuation to the transcription.
   Optional.
 
+- **paragraphs** _boolean_
+
+  Whether to format the transcription into paragraphs.
+  Optional.
+
 - **summarize** _enum | boolean_
 
   Whether to generate a summary of the transcription.
@@ -236,6 +317,16 @@ The following provider options are available:
 - **topics** _boolean_
 
   Whether to detect topics in the transcription.
+  Optional.
+
+- **intents** _boolean_
+
+  Whether to detect intents in the transcription.
+  Optional.
+
+- **sentiment** _boolean_
+
+  Whether to analyze sentiment in the transcription.
   Optional.
 
 - **detectEntities** _boolean_
@@ -248,15 +339,27 @@ The following provider options are available:
   Specifies what content to redact from the transcription.
   Optional.
 
+- **replace** _string_
+
+  A term to find and its replacement, as `find:replacement`
+  ([Deepgram find and replace](https://developers.deepgram.com/docs/find-and-replace)).
+  Optional.
+
 - **search** _string_
 
   Search term to find in the transcription.
   Optional.
 
+- **keyterm** _string_
+
+  Key term to improve recognition accuracy for. Deepgram supports it on Nova-3
+  and Flux only and rejects it on other models.
+  Optional.
+
 - **diarize** _boolean_
 
   Whether to identify different speakers in the transcription.
-  Defaults to `true`.
+  Sent only when set; Deepgram does not diarize unless `diarize: true` is set.
   Optional.
 
 - **utterances** _boolean_
@@ -272,6 +375,12 @@ The following provider options are available:
 - **fillerWords** _boolean_
 
   Whether to include filler words (um, uh, etc.) in the transcription.
+  Optional.
+
+- **mipOptOut** _boolean_
+
+  Opts out requests from the Deepgram Model Improvement Program. Sent as
+  `mip_opt_out`; omitted when unset.
   Optional.
 
 ### Model Capabilities
