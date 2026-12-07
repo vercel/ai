@@ -155,7 +155,7 @@ The steps are below:
 - If trusted, the harness adapter should use the workDir to discover and process instructions (e.g. `AGENTS.md`), skills (e.g. `.agents/skills/*`), configuration (e.g. `./claude/settings.json`), hooks (e.g. `.codex/hooks.json`), and MCP servers (e.g. `.mcp.json`) as far as the trust is configured.
 - If not trusted (default), the harness adapter must completely ignore ALL of the above files even if present in the workDir.
 
-31. [ ] Add support for built-in tool approvals via harness permission policy.
+31. [x] Add support for built-in tool approvals via harness permission policy.
 
 - This replaces the `permissionMode` setting of the v1 `HarnessAgent`, which is too simplistic.
 - The policy must cater for granular opt-in read and write locations.

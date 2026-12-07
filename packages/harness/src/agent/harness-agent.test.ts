@@ -5881,4 +5881,24 @@ describe('HarnessAgent', () => {
       'HarnessAgent: `sandboxConfig.trustPolicy` is only supported with HarnessV2 adapters.',
     );
   });
+
+  test('rejects builtinToolApprovalPolicy with a HarnessV1 adapter', () => {
+    const harness: HarnessV1<Record<string, never>> = {
+      specificationVersion: 'harness-v1',
+      harnessId: 'v1-policy-check',
+      builtinTools: {},
+      doStart: async () => {
+        throw new Error('not called');
+      },
+    };
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          builtinToolApprovalPolicy: { status: 'user-approval' },
+        }),
+    ).toThrow(
+      'HarnessAgent: `builtinToolApprovalPolicy` is only supported with HarnessV2.',
+    );
+  });
 });

@@ -310,6 +310,27 @@ export const OPENCODE_PERMISSION_OF: Record<OpenCodeBuiltinToolName, string> = {
 const JSON_VALUE_OUTPUT_SCHEMA = jsonSchema<JSONValue>({});
 
 /**
+ * Extracts every target file path referenced in an OpenCode `patch` header.
+ */
+function extractOpenCodePatchFilePaths(
+  patchText: string,
+): readonly string[] | undefined {
+  if (typeof patchText !== 'string' || patchText.length === 0) {
+    return undefined;
+  }
+  const paths: string[] = [];
+  const headerPattern =
+    /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm;
+  for (const match of patchText.matchAll(headerPattern)) {
+    const filePath = match[1].trim();
+    if (filePath.length > 0) {
+      paths.push(filePath);
+    }
+  }
+  return paths.length > 0 ? paths : undefined;
+}
+
+/**
  * Built-in tools declared by `@ai-sdk/harness-opencode-v2`.
  */
 export const OPENCODE_BUILTIN_TOOLS = {
@@ -341,6 +362,7 @@ export const OPENCODE_BUILTIN_TOOLS = {
     canonicalTool: {
       kind: 'shell',
       getCommand: input => input.command,
+      getCwd: input => input.workdir,
     },
   } satisfies HarnessV2BuiltinTool<OpenCodeShellInput, OpenCodeShellOutput>,
   read: {
@@ -362,7 +384,10 @@ export const OPENCODE_BUILTIN_TOOLS = {
     replay: 'safe',
     canonicalTool: {
       kind: 'readFile',
-      getFilePath: input => input.path,
+      getFilePath: input =>
+        typeof input.path === 'string' && input.path.startsWith('skill://')
+          ? undefined
+          : input.path,
     },
   } satisfies HarnessV2BuiltinTool<OpenCodeReadInput, OpenCodeReadOutput>,
   write: {
@@ -419,8 +444,8 @@ export const OPENCODE_BUILTIN_TOOLS = {
     outputSchema: JSON_VALUE_OUTPUT_SCHEMA,
     replay: 'never',
     canonicalTool: {
-      kind: 'editFile',
-      getFilePath: () => undefined,
+      kind: 'patchFiles',
+      getFilePaths: input => extractOpenCodePatchFilePaths(input.patchText),
     },
   } satisfies HarnessV2BuiltinTool<OpenCodePatchInput, JSONValue>,
   glob: {

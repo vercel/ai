@@ -212,6 +212,7 @@ export async function startDrive(options: {
         part: createToolApprovalRequestPart({
           request: approval.request.data,
           tools,
+          builtinTools,
         }),
         key: approval.request.id,
       });

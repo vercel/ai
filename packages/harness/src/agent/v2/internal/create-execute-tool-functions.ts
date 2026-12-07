@@ -5,7 +5,6 @@ import {
 } from '@ai-sdk/provider';
 import {
   executeTool,
-  generateId,
   getErrorMessage,
   isExecutableTool,
   safeValidateTypes,
@@ -27,34 +26,27 @@ import type {
   HarnessV2ToolExecutionValue,
 } from '../../../v2/harness-v2-drive-context';
 import type { HarnessV2NetworkSandboxSession } from '../../../v2/harness-v2-network-sandbox-session';
-import { resolveToolMetadata } from './builtin-tools';
+import {
+  evaluateBuiltinToolApprovalPolicy,
+  type NormalizedBuiltinToolApprovalPolicy,
+} from './builtin-tool-approval-policy';
+import { resolveCanonicalToolCall, resolveToolMetadata } from './builtin-tools';
 import { restrictSandboxSession } from './create-scoped-sandbox-session';
 import { isPlainJSONValue } from './utils';
 import {
-  createToolApprovalRequestPart,
-  createToolApprovalToolCall,
   createToolApprovalUnsupportedError,
   describeToolCallDenial,
   requiresApproval,
   resolveToolApprovalStatus,
-  type ResolvedToolApprovalStatus,
+  resolveToolCallApproval,
   type ToolApprovalPolicy,
 } from './tool-approval';
 import type {
   HarnessAgentEffectContext,
   HarnessAgentEffectFunction,
 } from './create-effect-function';
-import type {
-  HarnessAgentLog,
-  HarnessAgentLogToolApprovalRequestEvent,
-  HarnessAgentLogToolApprovalResponseEvent,
-} from './create-log';
+import type { HarnessAgentLog } from './create-log';
 import type { HarnessAgentStreamWriter } from './create-stream-writer';
-
-/**
- * `T` with its properties made writable, for building log event data.
- */
-type Mutable<T> = { -readonly [KEY in keyof T]: T[KEY] };
 
 /**
  * Executes one of the app's own tools as a recorded effect. Same as
@@ -427,6 +419,24 @@ export function createExecuteToolFunctions(options: {
   toolApproval?: ToolApprovalPolicy;
 
   /**
+   * The agent's normalized `builtinToolApprovalPolicy` setting. Defaults to
+   * `{ status: { type: 'not-applicable' }, overrides: {} }`.
+   */
+  builtinToolApprovalPolicy?: NormalizedBuiltinToolApprovalPolicy;
+
+  /**
+   * Resolves the session's absolute POSIX work directory when needed for file
+   * path policy rules.
+   */
+  getWorkDir?: () => Promise<string>;
+
+  /**
+   * Resolves the sandbox user's `$HOME` directory when needed for `$HOME/...`
+   * policy rules or `~` tool paths.
+   */
+  getHomeDir?: () => Promise<string | undefined>;
+
+  /**
    * Aborts once the drive ended. Approval records are not written anymore
    * afterwards.
    */
@@ -452,6 +462,12 @@ export function createExecuteToolFunctions(options: {
     effect,
     writer,
     toolApproval = {},
+    builtinToolApprovalPolicy = {
+      status: { type: 'not-applicable' },
+      overrides: {},
+    },
+    getWorkDir = async () => '/',
+    getHomeDir = async () => undefined,
     stopAbortSignal,
     getSandboxSession,
   } = options;
@@ -501,146 +517,6 @@ export function createExecuteToolFunctions(options: {
       schema: tool.inputSchema,
     });
     return parsed.success;
-  }
-
-  /**
-   * Resolves the approval of a valid host tool call whose tool requires one,
-   * recording its request and response as needed (see
-   * `createExecuteToolFunctions()`). Returns the applied response, or
-   * `suspended` while the call waits for a user's response, or `stopped`
-   * when a new record would be needed after the drive stopped.
-   */
-  async function resolveApproval(options: {
-    /**
-     * ID of the tool call.
-     */
-    toolCallId: string;
-
-    /**
-     * Name of the called tool.
-     */
-    toolName: string;
-
-    /**
-     * Tool input, already parsed from the model's JSON.
-     */
-    toolInput: JSONValue;
-
-    /**
-     * Approval status of the tool from the `toolApproval` setting.
-     */
-    status: Exclude<ResolvedToolApprovalStatus, { type: 'not-applicable' }>;
-  }): Promise<
-    HarnessAgentLogToolApprovalResponseEvent['data'] | 'suspended' | 'stopped'
-  > {
-    const { toolCallId, toolName, toolInput, status } = options;
-    let approval = log.getToolApproval({ toolCallId });
-    if (approval == null) {
-      if (stopAbortSignal.aborted) return 'stopped';
-      const automatic = status.type !== 'user-approval';
-      const data: Mutable<HarnessAgentLogToolApprovalRequestEvent['data']> = {
-        approvalId: generateId(),
-        toolCallId,
-        toolName,
-        input: toolInput,
-      };
-      if (!automatic && status.reason != null) data.reason = status.reason;
-      if (automatic) data.isAutomatic = true;
-      const id = `tool-approval-request:${toolCallId}`;
-      const appended = await log.append({
-        type: 'tool-approval-request',
-        id,
-        data,
-      });
-      approval = log.getToolApproval({ toolCallId });
-      if (approval == null) {
-        throw new HarnessInvalidDriveStateError({
-          message: `HarnessAgent.executeHostTool: the approval request of tool call '${toolCallId}' was not recorded.`,
-        });
-      }
-      if (appended) {
-        writer.emit({
-          part: createToolApprovalRequestPart({
-            request: approval.request.data,
-            tools,
-          }),
-          key: id,
-        });
-      }
-    }
-
-    const { request } = approval;
-    if (approval.response == null) {
-      /*
-       * An automatic request is answered from the current setting. If the
-       * setting no longer approves the tool without asking (e.g. it changed
-       * between a crash and this drive), the call is denied rather than
-       * waiting for a user who was never asked.
-       */
-      const submission = request.data.isAutomatic
-        ? undefined
-        : approval.submission;
-      if (!request.data.isAutomatic && submission == null) return 'suspended';
-      if (stopAbortSignal.aborted) return 'stopped';
-
-      const data: Mutable<HarnessAgentLogToolApprovalResponseEvent['data']> = {
-        approvalId: request.data.approvalId,
-        toolCallId,
-        approved:
-          submission?.data.type === 'tool-approval-response'
-            ? submission.data.approved
-            : status.type === 'approved',
-      };
-      const reason =
-        submission?.data.type === 'tool-approval-response'
-          ? submission.data.reason
-          : status.reason;
-      if (reason != null) data.reason = reason;
-      if (submission != null) data.submissionId = submission.id;
-      const id = `tool-approval-response:${toolCallId}`;
-      const appended = await log.append({
-        type: 'tool-approval-response',
-        id,
-        data,
-      });
-      approval = log.getToolApproval({ toolCallId });
-      if (approval?.response == null) {
-        throw new HarnessInvalidDriveStateError({
-          message: `HarnessAgent.executeHostTool: the approval response of tool call '${toolCallId}' was not recorded.`,
-        });
-      }
-      if (appended) {
-        const { response } = approval;
-        if (request.data.isAutomatic) {
-          writer.emit({
-            part: {
-              type: 'tool-approval-response',
-              approvalId: response.data.approvalId,
-              toolCall: createToolApprovalToolCall({
-                request: request.data,
-                tools,
-              }),
-              approved: response.data.approved,
-              ...(response.data.reason != null && {
-                reason: response.data.reason,
-              }),
-            },
-            key: id,
-          });
-        }
-        if (!response.data.approved) {
-          writer.emit({
-            part: {
-              type: 'tool-output-denied',
-              toolCallId,
-              toolName: request.data.toolName,
-            },
-            key: `tool-output-denied:${toolCallId}`,
-          });
-        }
-      }
-    }
-    return approval.response!.data;
   }
 
   /**
@@ -1051,7 +927,13 @@ export function createExecuteToolFunctions(options: {
         log.getEffect({ key })?.end == null &&
         (await isValidHostToolCall({ tool, toolInput }))
       ) {
-        const response = await resolveApproval({
+        const response = await resolveToolCallApproval({
+          log,
+          writer,
+          tools,
+          builtinTools,
+          stopAbortSignal,
+          functionName: 'executeHostTool',
           toolCallId,
           toolName,
           toolInput,
@@ -1105,8 +987,52 @@ export function createExecuteToolFunctions(options: {
       const tool = Object.hasOwn(builtinTools, toolName)
         ? builtinTools[toolName]
         : undefined;
+      const key = `${TOOL_EFFECT_KEY_PREFIX}${toolCallId}`;
+
+      if (tool != null && log.getEffect({ key })?.end == null) {
+        const canonicalTool =
+          tool.canonicalTool != null
+            ? resolveCanonicalToolCall({
+                canonicalTool: tool.canonicalTool,
+                input,
+              })
+            : undefined;
+        const status = await evaluateBuiltinToolApprovalPolicy({
+          policy: builtinToolApprovalPolicy,
+          canonicalTool,
+          getWorkDir,
+          getHomeDir,
+        });
+        if (status.type !== 'not-applicable') {
+          const response = await resolveToolCallApproval({
+            log,
+            writer,
+            tools,
+            builtinTools,
+            stopAbortSignal,
+            functionName: 'executeBuiltinTool',
+            toolCallId,
+            toolName,
+            toolInput: input,
+            status,
+          });
+          if (response === 'suspended') {
+            return { type: 'suspended', reason: 'approval' };
+          }
+          if (response === 'stopped') {
+            return { type: 'interrupted', retryable: true };
+          }
+          if (!response.approved) {
+            return {
+              type: 'denied',
+              reason: describeToolCallDenial({ reason: response.reason }),
+            };
+          }
+        }
+      }
+
       const output = await effect({
-        key: `${TOOL_EFFECT_KEY_PREFIX}${toolCallId}`,
+        key,
         name: `${TOOL_EFFECT_NAME_PREFIX}${toolName}`,
         replay: tool?.replay ?? 'never',
         input,

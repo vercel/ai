@@ -948,8 +948,8 @@ describe('HarnessAgent', () => {
     ).toThrow("invalid `toolApproval` status for tool 'deleteFile'");
   });
 
-  test.each(['allow-reads', 'allow-edits'] as const)(
-    'rejects the approval-implying permission mode %s',
+  test.each(['allow-all', 'allow-reads', 'allow-edits'] as const)(
+    'rejects the legacy permission mode %s',
     permissionMode => {
       const error = captureError(
         () =>
@@ -962,20 +962,10 @@ describe('HarnessAgent', () => {
 
       expect(error.name).toBe(capabilityErrorName);
       expect(error.message).toContain(
-        `\`permissionMode: '${permissionMode}'\` is not supported with HarnessV2`,
+        '`permissionMode` is not supported with HarnessV2; use `builtinToolApprovalPolicy` instead.',
       );
     },
   );
-
-  test('accepts the allow-all permission mode', () => {
-    const agent = new HarnessAgent({
-      harness,
-      getSandboxSession,
-      permissionMode: 'allow-all',
-    });
-
-    expect(agent.harnessId).toBe('mock-v2');
-  });
 
   test('creates and starts a World run for a new session', async () => {
     const world = new InMemoryWorld();
@@ -4826,5 +4816,158 @@ describe('HarnessAgent v2 structured output', () => {
       { title: 'One' },
       { title: 'Two' },
     ]);
+  });
+
+  test('enforces builtinToolApprovalPolicy across executeBuiltinTool and gateBuiltinTool', async () => {
+    const world = new InMemoryWorld();
+    const outcomes: Record<string, string> = Object.create(null);
+    const customHarness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'builtin-policy-test',
+      capabilities: {
+        vision: false,
+        steering: false,
+        structuredOutput: false,
+        manualCompaction: false,
+        browserRuntime: false,
+      },
+      builtinTools: {
+        read: {
+          type: 'harness-builtin',
+          description: 'Read a file.',
+          inputSchema: z.object({ path: z.string() }),
+          canonicalTool: {
+            kind: 'readFile',
+            getFilePath: input => (input as { path: string }).path,
+          },
+        },
+        bash: {
+          type: 'harness-builtin',
+          description: 'Run a shell command.',
+          inputSchema: z.object({ command: z.string() }),
+          canonicalTool: {
+            kind: 'shell',
+            getCommand: input => (input as { command: string }).command,
+          },
+        },
+      },
+      async drive({ context }) {
+        const prompts = context.log.getUndeliveredSubmissions();
+        if (prompts.length > 0 && context.log.getCurrentTurn() == null) {
+          await context.effect({
+            key: 'turn-start',
+            name: 'turn.start',
+            replay: 'never',
+            input: {},
+            deliveredSubmissionIds: prompts.map(p => p.id),
+            fn: async () => 'started',
+          });
+        }
+
+        const usage = {
+          inputTokens: { total: 5, noCache: 5, cacheRead: 0, cacheWrite: 0 },
+          outputTokens: { total: 2, text: 2, reasoning: 0 },
+        };
+
+        const envRead = await context.executeBuiltinTool({
+          toolCallId: 'call-env',
+          toolName: 'read',
+          input: { path: '.env' },
+          execute: async () => ({ raw: 'SECRET' }),
+        });
+        outcomes.envRead = envRead.type;
+
+        const srcRead = await context.executeBuiltinTool({
+          toolCallId: 'call-src',
+          toolName: 'read',
+          input: { path: 'src/index.ts' },
+          execute: async () => ({ raw: 'export {}' }),
+        });
+        outcomes.srcRead = srcRead.type;
+
+        const bashGate = await context.gateBuiltinTool({
+          toolCallId: 'call-bash',
+          toolName: 'bash',
+          input: { command: 'rm -rf dist' },
+        });
+        outcomes.bashGate = bashGate.type;
+        if (bashGate.type === 'suspended') {
+          await context.finishStep({
+            stepNumber: 0,
+            finishReason: { unified: 'tool-calls', raw: 'tool-calls' },
+            usage,
+          });
+          return;
+        }
+        if (bashGate.type === 'approved') {
+          await bashGate.result({ raw: 'done' });
+        }
+
+        await context.finishStep({
+          stepNumber: 1,
+          finishReason: { unified: 'stop', raw: 'stop' },
+          usage,
+        });
+        await context.finishTurn({
+          finishReason: { unified: 'stop', raw: 'stop' },
+          totalUsage: usage,
+        });
+      },
+    };
+
+    const agent = new HarnessAgent({
+      harness: customHarness,
+      world,
+      getSandboxSession,
+      builtinToolApprovalPolicy: {
+        status: 'user-approval',
+        overrides: {
+          fileReads: {
+            status: 'user-approval',
+            rules: [
+              { path: '$WORKDIR/**', status: 'approved' },
+              { path: '/**/.env*', status: 'denied' },
+            ],
+          },
+          bashCommands: {
+            status: 'user-approval',
+            rules: [{ prefix: ['git', 'status'], status: 'approved' }],
+          },
+        },
+      },
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    const first = await agent.generate({ session, prompt: 'check files' });
+    expect(outcomes.envRead).toBe('denied');
+    expect(outcomes.srcRead).toBe('result');
+    expect(outcomes.bashGate).toBe('suspended');
+
+    const pendingApproval = first.content.find(
+      part =>
+        part.type === 'tool-approval-request' &&
+        part.toolCall.toolCallId === 'call-bash',
+    );
+    expect(pendingApproval).toBeDefined();
+    if (pendingApproval?.type !== 'tool-approval-request') {
+      throw new Error('Expected pending approval request for call-bash');
+    }
+
+    await agent.generate({
+      session,
+      messages: [
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-approval-response',
+              approvalId: pendingApproval.approvalId,
+              approved: true,
+            },
+          ],
+        },
+      ],
+    });
+    expect(outcomes.bashGate).toBe('approved');
   });
 });

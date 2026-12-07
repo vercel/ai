@@ -331,6 +331,15 @@ export type HarnessV2GateBuiltinToolFunction = (call: {
    * Tool input, already parsed from the model's JSON.
    */
   input: JSONValue;
+
+  /**
+   * Whether the adapter can suspend this call for user approval. Defaults to
+   * `true`. When `false`, a call that would require `user-approval` returns
+   * `{ type: 'suspended', reason: 'approval' }` without recording or emitting
+   * a `tool-approval-request`, so the adapter can deny it instead of leaving
+   * an orphaned approval request on the stream.
+   */
+  canSuspend?: boolean;
 }) => Promise<HarnessV2ToolGateOutput>;
 
 /**

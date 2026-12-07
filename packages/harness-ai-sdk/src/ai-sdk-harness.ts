@@ -255,19 +255,23 @@ function buildBuiltinTools<TOOLS extends ToolSet>(options: {
         type: _type,
         execute: _execute,
         needsApproval: _needsApproval,
-        replay: _replay,
+        replay,
         canonicalTool,
         ...rest
       } = definition;
 
       const builtinTool: {
         type: 'harness-builtin';
+        replay?: HarnessV2BuiltinTool['replay'];
         canonicalTool?: HarnessV2BuiltinTool['canonicalTool'];
         [key: string]: unknown;
       } = Object.assign(Object.create(null) as object, {
         ...rest,
         type: 'harness-builtin' as const,
       });
+      if (replay !== undefined) {
+        builtinTool.replay = replay;
+      }
       if (canonicalTool !== undefined) {
         builtinTool.canonicalTool = canonicalTool;
       }

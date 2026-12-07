@@ -143,6 +143,7 @@ export const FX_BUILTIN_TOOLS = {
     canonicalTool: {
       kind: 'shell',
       getCommand: input => (input.action === 'run' ? input.command : undefined),
+      getCwd: input => (input.action === 'run' ? input.cwd : undefined),
     },
   }),
 };

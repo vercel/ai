@@ -77,6 +77,24 @@ function safeExtractString(options: {
 }
 
 /**
+ * Extracts a non-empty array of strings from a tool input without throwing.
+ */
+function safeExtractStringArray(options: {
+  extract: (input: unknown) => readonly string[] | undefined;
+  input: unknown;
+}): readonly string[] | undefined {
+  try {
+    const value = options.extract(options.input);
+    if (!Array.isArray(value) || value.length === 0) return undefined;
+    return value.every(entry => typeof entry === 'string')
+      ? [...value]
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Resolves a static `HarnessV2CanonicalTool` declaration into a runtime
  * `HarnessV2CanonicalToolCall` value.
  *
@@ -112,6 +130,13 @@ export function resolveCanonicalToolCall(options: {
         ? { kind: canonicalTool.kind, filePath }
         : undefined;
     }
+    case 'patchFiles': {
+      const filePaths = safeExtractStringArray({
+        extract: canonicalTool.getFilePaths,
+        input,
+      });
+      return filePaths != null ? { kind: 'patchFiles', filePaths } : undefined;
+    }
     case 'listDirectory': {
       const dirPath = safeExtractString({
         extract: canonicalTool.getDirPath,
@@ -134,7 +159,17 @@ export function resolveCanonicalToolCall(options: {
         extract: canonicalTool.getCommand,
         input,
       });
-      return command != null ? { kind: 'shell', command } : undefined;
+      if (command == null) return undefined;
+      const cwd =
+        canonicalTool.getCwd != null
+          ? safeExtractString({
+              extract: canonicalTool.getCwd,
+              input,
+            })
+          : undefined;
+      return cwd != null
+        ? { kind: 'shell', command, cwd }
+        : { kind: 'shell', command };
     }
     case 'webSearch': {
       const query = safeExtractString({

@@ -46,6 +46,165 @@ export type HarnessAgentToolApprovalConfiguration = Readonly<
 >;
 
 /**
+ * Approval status for a built-in tool policy or rule.
+ */
+type BuiltinToolApprovalStatus = Exclude<ToolApprovalStatus, undefined>;
+
+/**
+ * Absolute POSIX file path glob pattern used in file read and edit rules.
+ *
+ * Supported prefixes:
+ * - `/...`: absolute path from the filesystem root
+ * - `$WORKDIR/...`: path relative to the session's work directory
+ * - `$HOME/...`: path relative to the sandbox user's home directory
+ *
+ * Before matching, tool paths are expanded (`~` to `$HOME`), resolved against
+ * `$WORKDIR` when relative, and POSIX-normalized. Glob matching includes
+ * dotfiles (such as `.env` and `.claude/`).
+ */
+export type AbsoluteFilePathGlobPattern =
+  | `/${string}`
+  | `$WORKDIR/${string}`
+  | `$HOME/${string}`;
+
+/**
+ * A single file path rule within a file read or edit category policy.
+ */
+export type FilePathRule = {
+  /**
+   * Absolute POSIX glob pattern matched against the normalized target path.
+   */
+  readonly path: AbsoluteFilePathGlobPattern;
+
+  /**
+   * Approval status applied when `path` matches.
+   */
+  readonly status: BuiltinToolApprovalStatus;
+};
+
+/**
+ * A single argument-vector token matcher in a bash command rule.
+ *
+ * A string matches that exact token. A non-empty tuple matches any one of the
+ * listed exact tokens at that argument position (for example,
+ * `['diff', 'status']`).
+ */
+export type BashCommandToken = string | readonly [string, ...string[]];
+
+/**
+ * A single bash command rule within a `bashCommands` category policy,
+ * evaluated against a parsed simple command's argument vector (`argv`).
+ *
+ * Compound shell commands (`&&`, `||`, `;`, `|`, newlines) are decomposed into
+ * individual simple commands, each evaluated independently against `rules`,
+ * and combined using most-restrictive-wins (`denied` > `user-approval` >
+ * `approved` / `not-applicable`).
+ *
+ * Unanalyzable or side-effect-hiding shell constructs (such as redirections,
+ * command substitution `$(...)` or backticks, process substitution, dynamic
+ * command names, or parse errors) fail closed as unmatched, falling back to
+ * the category's `status` so they are never auto-approved by a rule.
+ */
+export type BashCommandRule = (
+  | {
+      /**
+       * Matches when the parsed simple command starts with these tokens,
+       * followed by zero or more additional arguments.
+       */
+      readonly prefix: readonly [BashCommandToken, ...BashCommandToken[]];
+
+      /**
+       * Mutually exclusive with `prefix`.
+       */
+      readonly exact?: never;
+    }
+  | {
+      /**
+       * Matches only when the parsed simple command equals these exact tokens
+       * with no additional arguments.
+       */
+      readonly exact: readonly [BashCommandToken, ...BashCommandToken[]];
+
+      /**
+       * Mutually exclusive with `exact`.
+       */
+      readonly prefix?: never;
+    }
+) & {
+  /**
+   * Approval status applied when the command matcher matches.
+   */
+  readonly status: BuiltinToolApprovalStatus;
+};
+
+/**
+ * Category-level approval policy with a default status and ordered rules.
+ *
+ * Rules in `rules` are evaluated top-to-bottom and the last matching rule
+ * wins. When no rule matches, `status` is used.
+ */
+export type BuiltinToolCategoryPolicy<RULE> = {
+  /**
+   * Default approval status for this category when no entry in `rules` matches.
+   */
+  readonly status: BuiltinToolApprovalStatus;
+
+  /**
+   * Ordered rules evaluated top-to-bottom; the last matching rule wins.
+   */
+  readonly rules?: ReadonlyArray<RULE>;
+};
+
+/**
+ * Intent-based approval policy for a harness's built-in tools.
+ *
+ * Built-in tools matching a configured override category (`bashCommands`,
+ * `fileEdits`, or `fileReads`) are evaluated against that category's policy.
+ * All other built-in tools (such as `glob`, `grep`, `listDirectory`,
+ * `webSearch`, `webFetch`, and `skill`) fall back to the top-level `status`.
+ *
+ * Within each category, `rules` are evaluated top-to-bottom and the last
+ * matching rule wins. If no rule matches, the category's `status` applies.
+ *
+ * Security caveat: if the top-level `status` is `'approved'` without a
+ * `bashCommands` override that sets a more restrictive `status`, or if the
+ * `bashCommands` override has `status: 'approved'`, the agent can technically
+ * work around any other restrictions in this policy by running shell commands
+ * that are auto-approved. Similarly, if the top-level `status` is `'approved'`,
+ * `grep` tools may return matching lines from files restricted by `fileReads`.
+ * In those configurations, other category restrictions only limit direct tool
+ * access and are not security boundaries.
+ */
+export type BuiltinToolApprovalPolicy = {
+  /**
+   * Default approval status for all built-in tools not matched by a more
+   * specific category in `overrides`.
+   */
+  readonly status: BuiltinToolApprovalStatus;
+
+  /**
+   * Optional per-category policies that override the top-level `status` for
+   * matching built-in tools.
+   */
+  readonly overrides?: {
+    /**
+     * Approval policy for built-in shell command tools.
+     */
+    readonly bashCommands?: BuiltinToolCategoryPolicy<BashCommandRule>;
+
+    /**
+     * Approval policy for built-in file write, edit, patch, and delete tools.
+     */
+    readonly fileEdits?: BuiltinToolCategoryPolicy<FilePathRule>;
+
+    /**
+     * Approval policy for built-in file read tools.
+     */
+    readonly fileReads?: BuiltinToolCategoryPolicy<FilePathRule>;
+  };
+};
+
+/**
  * Remote MCP server connected through Streamable HTTP. Stdio servers are
  * currently unsupported. Headers may contain credentials and must not be logged.
  */
@@ -430,10 +589,25 @@ export type HarnessAgentSettings<
   >;
 
   /**
-   * Built-in tool permission mode. Defaults to `'allow-all'`, preserving the
-   * existing bypass-permissions behavior unless users opt in.
+   * Built-in tool permission mode (HarnessV1 only). Defaults to `'allow-all'`,
+   * preserving the existing bypass-permissions behavior unless users opt in.
+   * Rejected when using a `HarnessV2` adapter; use `builtinToolApprovalPolicy`
+   * instead.
    */
   readonly permissionMode?: HarnessAgentPermissionMode;
+
+  /**
+   * Granular approval policy for the harness's built-in tools (HarnessV2
+   * only). Replaces `permissionMode`.
+   *
+   * When omitted, defaults to `{ status: 'not-applicable' }`: every built-in
+   * tool runs automatically without prompting for user approval and without
+   * emitting `tool-approval-request` or `tool-approval-response` stream parts.
+   * Passing `{ status: 'approved' }` explicitly also auto-approves every
+   * built-in tool, while emitting automatic (`isAutomatic: true`) approval
+   * request and response parts.
+   */
+  readonly builtinToolApprovalPolicy?: BuiltinToolApprovalPolicy;
 
   /**
    * Per custom-tool approval statuses. This mirrors AI SDK `toolApproval`

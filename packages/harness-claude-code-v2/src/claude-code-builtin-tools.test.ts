@@ -65,4 +65,39 @@ describe('CLAUDE_CODE_BUILTIN_TOOLS', () => {
         WebSearch.canonicalTool.getQuery({ query: 'ai sdk' }),
     ).toBe('ai sdk');
   });
+
+  test('describes Monitor, NotebookEdit, and PowerShell canonically', () => {
+    const { Monitor, NotebookEdit, PowerShell } = CLAUDE_CODE_BUILTIN_TOOLS;
+
+    expect(Monitor.canonicalTool?.kind).toBe('shell');
+    expect(
+      Monitor.canonicalTool?.kind === 'shell' &&
+        Monitor.canonicalTool.getCommand({
+          command: 'tail -f app.log',
+          description: 'watch logs',
+        } as never),
+    ).toBe('tail -f app.log');
+    expect(
+      Monitor.canonicalTool?.kind === 'shell' &&
+        Monitor.canonicalTool.getCommand({
+          ws: { url: 'wss://example.com' },
+          description: 'watch ws',
+        } as never),
+    ).toBeUndefined();
+
+    expect(NotebookEdit.canonicalTool?.kind).toBe('editFile');
+    expect(
+      NotebookEdit.canonicalTool?.kind === 'editFile' &&
+        NotebookEdit.canonicalTool.getFilePath({
+          notebook_path: '/workspace/demo.ipynb',
+          new_source: 'print(1)',
+        } as never),
+    ).toBe('/workspace/demo.ipynb');
+
+    expect(PowerShell.canonicalTool?.kind).toBe('shell');
+    expect(
+      PowerShell.canonicalTool?.kind === 'shell' &&
+        PowerShell.canonicalTool.getCommand({ command: 'Get-ChildItem' }),
+    ).toBe('Get-ChildItem');
+  });
 });

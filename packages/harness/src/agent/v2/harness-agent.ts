@@ -40,7 +40,10 @@ import {
   createScopedSandboxSession,
   restrictSandboxSession,
 } from './internal/create-scoped-sandbox-session';
-import { runSandboxOnBootstrap } from './internal/sandbox-lifecycle';
+import {
+  resolveSandboxHomeDir,
+  runSandboxOnBootstrap,
+} from './internal/sandbox-lifecycle';
 import {
   createFinishFunctions,
   type HarnessAgentFinishTurnFunction,
@@ -97,6 +100,10 @@ import {
   getDurableHarnessAgentWorkflowName,
   getNonDurableHarnessAgentWorkflowName,
 } from './internal/workflow-name';
+import {
+  validateBuiltinToolApprovalPolicy,
+  type NormalizedBuiltinToolApprovalPolicy,
+} from './internal/builtin-tool-approval-policy';
 import {
   assertNoToolApprovalRequirements,
   assertNoUnsupportedApprovalSettings,
@@ -364,6 +371,11 @@ export class HarnessAgent<
   private readonly toolApproval: ToolApprovalPolicy;
 
   /**
+   * The `builtinToolApprovalPolicy` setting, validated and normalized.
+   */
+  private readonly builtinToolApprovalPolicy: NormalizedBuiltinToolApprovalPolicy;
+
+  /**
    * Pre-drive World stream offsets (`tailIndex + 1`) captured for in-process
    * drives, keyed by their drive promise so `readStream()` can anchor on a
    * `local-drive` start without exposing raw chunk indices.
@@ -433,6 +445,7 @@ export class HarnessAgent<
         key !== 'getSandboxSession' &&
         key !== 'sandboxConfig' &&
         key !== 'permissionMode' &&
+        key !== 'builtinToolApprovalPolicy' &&
         key !== 'toolApproval' &&
         key !== 'output',
     );
@@ -457,12 +470,6 @@ export class HarnessAgent<
       );
     }
 
-    /*
-     * Permission modes other than 'allow-all' are rejected instead of
-     * ignored: the engine cannot request consent for built-in tools, so
-     * accepting them would run tools that the app expects a user to approve
-     * first.
-     */
     assertNoUnsupportedApprovalSettings({
       harnessId: settings.harness.harnessId,
       permissionMode: settings.permissionMode,
@@ -561,6 +568,9 @@ export class HarnessAgent<
       harnessId: this.harnessId,
       toolApproval: settings.toolApproval,
       tools: this.userTools,
+    });
+    this.builtinToolApprovalPolicy = validateBuiltinToolApprovalPolicy({
+      policy: settings.builtinToolApprovalPolicy,
     });
     if (settings.model !== undefined) {
       if (typeof settings.model !== 'string' || settings.model.trim() === '') {
@@ -1756,6 +1766,7 @@ export class HarnessAgent<
         userTools: this.userTools,
         toolsContext: this.toolsContext as Readonly<Record<string, unknown>>,
         toolApproval: this.toolApproval,
+        builtinToolApprovalPolicy: this.builtinToolApprovalPolicy,
         workDir: this.sandboxConfig.workDir,
         bootstrapHash: this.sandboxConfig.bootstrapHash,
         onBootstrap: this.sandboxConfig.onBootstrap,
@@ -1949,6 +1960,11 @@ async function runDrivePass(options: {
   toolApproval: ToolApprovalPolicy;
 
   /**
+   * The agent's normalized `builtinToolApprovalPolicy` setting.
+   */
+  builtinToolApprovalPolicy: NormalizedBuiltinToolApprovalPolicy;
+
+  /**
    * Normalized `sandboxConfig.workDir`, if configured.
    */
   workDir?: string;
@@ -1986,6 +2002,7 @@ async function runDrivePass(options: {
     userTools,
     toolsContext,
     toolApproval,
+    builtinToolApprovalPolicy,
     workDir,
     encryption,
   } = options;
@@ -2170,6 +2187,20 @@ async function runDrivePass(options: {
       }
       return scopedSandboxSession;
     };
+    let resolvedHomeDir: Promise<string | undefined> | undefined;
+    const getHomeDir = (): Promise<string | undefined> => {
+      if (resolvedHomeDir == null) {
+        resolvedHomeDir = getSandboxSession()
+          .then(session =>
+            resolveSandboxHomeDir({
+              session,
+              abortSignal: stopAbortSignal,
+            }),
+          )
+          .catch(() => undefined);
+      }
+      return resolvedHomeDir;
+    };
     const { executeHostTool, executeBuiltinTool, executeMcpTool } =
       createExecuteToolFunctions({
         log,
@@ -2179,6 +2210,9 @@ async function runDrivePass(options: {
         effect,
         writer,
         toolApproval,
+        builtinToolApprovalPolicy,
+        getWorkDir,
+        getHomeDir,
         stopAbortSignal,
         getSandboxSession,
       });
@@ -2187,6 +2221,10 @@ async function runDrivePass(options: {
       tools: userTools,
       builtinTools: harness.builtinTools,
       effect,
+      writer,
+      builtinToolApprovalPolicy,
+      getWorkDir,
+      getHomeDir,
       abortSignal: AbortSignal.any([stopAbortSignal, yieldAbortSignal]),
     });
 

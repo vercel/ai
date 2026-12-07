@@ -52,6 +52,18 @@ export type HarnessV2CanonicalToolCall =
     }
   | {
       /**
+       * Applies a multi-file patch (adding, updating, moving, or deleting
+       * files).
+       */
+      readonly kind: 'patchFiles';
+
+      /**
+       * Paths of the files touched by the patch.
+       */
+      readonly filePaths: readonly string[];
+    }
+  | {
+      /**
        * Lists entries in a directory.
        */
       readonly kind: 'listDirectory';
@@ -94,6 +106,11 @@ export type HarnessV2CanonicalToolCall =
        * Shell command being executed.
        */
       readonly command: string;
+
+      /**
+       * Optional working directory override for the command.
+       */
+      readonly cwd?: string;
     }
   | {
       /**
@@ -194,6 +211,19 @@ export type HarnessV2CanonicalTool<INPUT = unknown> =
     }
   | {
       /**
+       * Applies a multi-file patch (adding, updating, moving, or deleting
+       * files).
+       */
+      readonly kind: 'patchFiles';
+
+      /**
+       * Extracts the target file paths from the tool's input, or `undefined`
+       * if the call does not match.
+       */
+      getFilePaths(input: INPUT): readonly string[] | undefined;
+    }
+  | {
+      /**
        * Lists entries in a directory.
        */
       readonly kind: 'listDirectory';
@@ -239,6 +269,13 @@ export type HarnessV2CanonicalTool<INPUT = unknown> =
        * the call does not match.
        */
       getCommand(input: INPUT): string | undefined;
+
+      /**
+       * Optionally extracts the working directory override from the tool's
+       * input, or `undefined` when the command runs in the session work
+       * directory.
+       */
+      getCwd?(input: INPUT): string | undefined;
     }
   | {
       /**

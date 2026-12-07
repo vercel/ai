@@ -113,11 +113,30 @@ const PENDING_TOOL_REASON =
   "This call waits for the user's response. Stop here; its outcome follows once the user responds.";
 
 /**
+ * Type of the adapter event that records a deferred built-in tool call waiting
+ * for user approval, so the next drive resumes without sending a user prompt.
+ */
+const DEFERRED_TOOL_EVENT_TYPE = 'harness:claude-code-deferred-tool';
+
+/**
+ * Type of the adapter event that records that a deferred built-in tool call
+ * resumed in a later drive.
+ */
+const DEFERRED_TOOL_DONE_EVENT_TYPE = 'harness:claude-code-deferred-tool-done';
+
+/**
  * Result Claude Code gets for a call of a subagent that waits for approval,
  * since Claude Code cannot defer calls of subagents.
  */
 const SUBAGENT_APPROVAL_REASON =
   'This call needs approval, which calls of a subagent cannot wait for. Leave it to the main agent.';
+
+/**
+ * Result Claude Code gets when a built-in tool call needs user approval in a
+ * multi-tool step, where Claude Code ignores `permissionDecision: 'defer'`.
+ */
+const PARALLEL_APPROVAL_REASON =
+  'This tool call requires user approval and cannot be deferred alongside other tool calls. Retry this tool call on its own in the next step.';
 
 /**
  * How long Claude Code gets to stop after an interrupt before its process is
@@ -416,10 +435,24 @@ export class ClaudeCodeDrive {
       return;
     }
 
-    const pendingTools = this.getPendingTools({
-      turnKey: getTurnKey({ turn }),
-    });
+    const turnKey = getTurnKey({ turn });
+    const pendingTools = this.getPendingTools({ turnKey });
     if (pendingTools.length === 0) {
+      const deferredToolUseId = this.getPendingDeferredTool({ turnKey });
+      if (deferredToolUseId != null) {
+        await this.runTurn({
+          turn,
+          resume: sessionId,
+          onStart: async () => {
+            await this.context.log.append({
+              type: DEFERRED_TOOL_DONE_EVENT_TYPE,
+              id: `deferred-tool-done:${deferredToolUseId}`,
+              data: { toolUseId: deferredToolUseId },
+            });
+          },
+        });
+        return;
+      }
       await this.runTurn({
         turn,
         initialMessage: createClaudeCodeUserMessage({
@@ -469,7 +502,7 @@ export class ClaudeCodeDrive {
    */
   private async runTurn(options: {
     turn: HarnessV2LogTurn;
-    initialMessage: SDKUserMessage;
+    initialMessage?: SDKUserMessage;
     resume?: string;
 
     /**
@@ -523,8 +556,12 @@ export class ClaudeCodeDrive {
     }
 
     const input = new ClaudeCodeInput();
-    input.push(options.initialMessage);
+    if (options.initialMessage != null) {
+      input.push(options.initialMessage);
+    }
     this.input = input;
+
+    const stepToolUseIds = new Set<string>();
 
     const hostToolResults = new HostToolResults();
     const translator = createClaudeCodeStreamPartTranslator({
@@ -583,6 +620,7 @@ export class ClaudeCodeDrive {
                   hostToolResults,
                   mcp,
                   translator,
+                  getStepToolUseCount: () => stepToolUseIds.size,
                 }),
               ],
               timeout: HOOK_TIMEOUT_SECONDS,
@@ -628,7 +666,6 @@ export class ClaudeCodeDrive {
       });
     };
 
-    const stepToolUseIds = new Set<string>();
     const stepToolResultIds = new Set<string>();
     let stepResponseEnded = false;
     const stopForHostTools = async () => {
@@ -819,6 +856,7 @@ export class ClaudeCodeDrive {
     hostToolResults: HostToolResults;
     mcp?: TurnMcp;
     translator: ClaudeCodeStreamPartTranslator;
+    getStepToolUseCount: () => number;
   }): HookCallback {
     return async input => {
       const {
@@ -926,6 +964,7 @@ export class ClaudeCodeDrive {
         toolCallId: toolUseId,
         toolName: claudeToolName,
         input: toolInput,
+        canSuspend: agentId == null && options.getStepToolUseCount() <= 1,
       });
       switch (gate.type) {
         case 'approved':
@@ -942,7 +981,17 @@ export class ClaudeCodeDrive {
            * context can approve built-in tools while the runtime runs.
            */
           if (agentId != null) return deny(SUBAGENT_APPROVAL_REASON);
-          return this.defer();
+          /*
+           * Claude Code ignores `permissionDecision: 'defer'` when multiple
+           * tool calls appear in the same step and falls through to its normal
+           * permission flow (which auto-approves Read/Glob/Grep in `default`
+           * mode). Deny instead so nothing needing user approval ever runs
+           * unapproved.
+           */
+          if (options.getStepToolUseCount() > 1) {
+            return deny(PARALLEL_APPROVAL_REASON);
+          }
+          return await this.defer({ turnKey: options.turnKey, toolUseId });
       }
     };
   }
@@ -1113,11 +1162,48 @@ export class ClaudeCodeDrive {
   }
 
   /**
-   * Defers a built-in tool call that waits for approval: Claude Code ends the
-   * query and runs the call again when a later drive resumes the session.
+   * Returns the latest deferred built-in tool call of a turn that has not yet
+   * been resumed, if any.
    */
-  private defer() {
+  private getPendingDeferredTool(options: {
+    turnKey: string;
+  }): string | undefined {
+    const { turnKey } = options;
+    const done = new Set<string>();
+    for (const event of this.context.log.getAdapterEvents({
+      type: DEFERRED_TOOL_DONE_EVENT_TYPE,
+    })) {
+      const toolUseId = (event.data as { toolUseId?: unknown })?.toolUseId;
+      if (typeof toolUseId === 'string') done.add(toolUseId);
+    }
+    let pending: string | undefined;
+    for (const event of this.context.log.getAdapterEvents({
+      type: DEFERRED_TOOL_EVENT_TYPE,
+    })) {
+      const data = event.data as { turnKey?: unknown; toolUseId?: unknown };
+      if (
+        data?.turnKey === turnKey &&
+        typeof data.toolUseId === 'string' &&
+        !done.has(data.toolUseId)
+      ) {
+        pending = data.toolUseId;
+      }
+    }
+    return pending;
+  }
+
+  /**
+   * Defers a built-in tool call that waits for approval: Claude Code ends the
+   * query and runs the call again when a later drive resumes the session
+   * without a new user message.
+   */
+  private async defer(options: { turnKey: string; toolUseId: string }) {
     this.suspended = true;
+    await this.context.log.append({
+      type: DEFERRED_TOOL_EVENT_TYPE,
+      id: `deferred-tool:${options.toolUseId}`,
+      data: { turnKey: options.turnKey, toolUseId: options.toolUseId },
+    });
     return {
       hookSpecificOutput: {
         hookEventName: 'PreToolUse' as const,

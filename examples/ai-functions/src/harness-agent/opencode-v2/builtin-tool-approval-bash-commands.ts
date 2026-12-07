@@ -1,0 +1,108 @@
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { createOpenCode } from './_create';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
+import type { ToolApprovalRequestOutput } from 'ai';
+import { createToolApprovalResponsesMessages } from '../../lib/harness-tool-approval';
+import { printFullStream } from '../../lib/print-full-stream';
+import { run } from '../../lib/run';
+
+run(async () => {
+  const agent = new HarnessAgent({
+    harness: createOpenCode(),
+    sandboxConfig: { workDir: '.' },
+    builtinToolApprovalPolicy: {
+      status: 'user-approval',
+      overrides: {
+        bashCommands: {
+          status: 'user-approval',
+          rules: [
+            { prefix: ['pwd'], status: 'approved' },
+            { prefix: ['ls'], status: 'approved' },
+          ],
+        },
+      },
+    },
+    getSandboxSession: ({ sandboxId }) =>
+      resumeVercelNetworkSandboxSession({ sandboxId }),
+  });
+
+  const sandboxSession = await createVercelNetworkSandboxSession({
+    runtime: 'node24',
+    timeout: 10 * 60 * 1000,
+  });
+  let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
+  try {
+    await sandboxSession.writeTextFile({
+      path: 'hello.txt',
+      content: 'hello world\n',
+    });
+
+    session = await agent.createSession({ sandboxSession });
+    const userApprovalRequests: ToolApprovalRequestOutput<any>[] = [];
+
+    let streamResult = await agent.stream({
+      session,
+      prompt: [
+        'Use the shell tool to run these three commands one after another as separate shell tool calls (do not chain them with && or ;):',
+        '1. `pwd`',
+        '2. `ls`',
+        '3. `echo approved-bash-command`',
+        'Then summarize the outputs in one sentence.',
+      ].join('\n'),
+    });
+
+    while (true) {
+      const pendingApprovals: ToolApprovalRequestOutput<any>[] = [];
+      await printFullStream({
+        result: streamResult,
+        onToolApproval: toolApproval => {
+          if (!toolApproval.isAutomatic) {
+            pendingApprovals.push(toolApproval);
+            userApprovalRequests.push(toolApproval);
+          }
+        },
+      });
+
+      if (pendingApprovals.length === 0) {
+        break;
+      }
+
+      streamResult = await agent.stream({
+        session,
+        messages: createToolApprovalResponsesMessages({
+          approvals: pendingApprovals,
+          approved: true,
+        }),
+      });
+    }
+
+    if (userApprovalRequests.length !== 1) {
+      throw new Error(
+        `Expected exactly 1 user approval request (for echo), received ${userApprovalRequests.length}.`,
+      );
+    }
+
+    const requestedInput = JSON.stringify(
+      userApprovalRequests[0].toolCall.input,
+    );
+    if (!requestedInput.includes('echo')) {
+      throw new Error(
+        `Expected the user approval request to be for the echo command, received ${requestedInput}.`,
+      );
+    }
+
+    console.log('finishReason:', await streamResult.finishReason);
+  } finally {
+    if (
+      session != null &&
+      'destroy' in session &&
+      typeof session.destroy === 'function'
+    ) {
+      await session.destroy();
+    }
+    await sandboxSession.destroy();
+  }
+});

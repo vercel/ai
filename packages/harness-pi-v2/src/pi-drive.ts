@@ -240,6 +240,48 @@ function getErrorMessage(error: unknown): string {
 }
 
 /**
+ * Normalizes a Pi built-in tool path string before policy evaluation.
+ */
+function normalizePiToolPath(path: string): string {
+  let normalized = path
+    .trim()
+    .replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ');
+  if (normalized.startsWith('@')) {
+    normalized = normalized.slice(1);
+  }
+  if (normalized.startsWith('file://')) {
+    try {
+      normalized = decodeURIComponent(new URL(normalized).pathname);
+    } catch {
+      /*
+       * Keep the raw string when `file://` is malformed so the underlying tool
+       * or policy can reject it.
+       */
+    }
+  }
+  return normalized;
+}
+
+/**
+ * Returns a copy of a Pi built-in tool input with its `path` normalized.
+ */
+function normalizePiBuiltinInput<INPUT>(input: INPUT): INPUT {
+  if (input != null && typeof input === 'object' && !Array.isArray(input)) {
+    const rawPath = (input as { path?: unknown }).path;
+    if (typeof rawPath === 'string') {
+      const normalizedPath = normalizePiToolPath(rawPath);
+      if (normalizedPath !== rawPath) {
+        return {
+          ...(input as Record<string, unknown>),
+          path: normalizedPath,
+        } as INPUT;
+      }
+    }
+  }
+  return input;
+}
+
+/**
  * One drive of a Pi session: rebuilds Pi's agent from the log, runs what is
  * left of the current turn, then runs a turn for every pending prompt.
  *
@@ -973,8 +1015,9 @@ export class PiDrive {
       description: definition.description,
       parameters: definition.parameters,
       prepareArguments: definition.prepareArguments,
-      execute: async (toolCallId, input) => {
+      execute: async (toolCallId, rawInput) => {
         this.throwIfHalted();
+        const input = normalizePiBuiltinInput(rawInput);
         const turnSignal = this.turnAbortController.signal;
         const output = await this.guard(
           this.context.executeBuiltinTool({

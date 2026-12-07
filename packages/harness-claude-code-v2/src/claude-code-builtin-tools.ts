@@ -371,10 +371,18 @@ export const CLAUDE_CODE_BUILTIN_TOOLS = {
   Monitor: declareBuiltinTool<MonitorInput>({
     description: 'Runs and monitors a shell command or WebSocket.',
     replay: 'never',
+    canonicalTool: {
+      kind: 'shell',
+      getCommand: input => input.command,
+    },
   }),
   NotebookEdit: declareBuiltinTool<NotebookEditInput>({
     description: 'Edits, inserts, or deletes a Jupyter notebook cell.',
     replay: 'never',
+    canonicalTool: {
+      kind: 'editFile',
+      getFilePath: input => input.notebook_path,
+    },
   }),
   OfferChromeSetup: declareBuiltinTool<OfferChromeSetupInput>({
     description: 'Offers to set up Claude in Chrome.',
@@ -383,6 +391,11 @@ export const CLAUDE_CODE_BUILTIN_TOOLS = {
   PowerShell: declareBuiltinTool<UntypedInput>({
     description: 'Runs a PowerShell command.',
     replay: 'never',
+    canonicalTool: {
+      kind: 'shell',
+      getCommand: input =>
+        typeof input.command === 'string' ? input.command : undefined,
+    },
   }),
   Projects: declareBuiltinTool<ProjectsInput>({
     description: 'Works with claude.ai projects.',

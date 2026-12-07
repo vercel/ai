@@ -19,7 +19,9 @@ export default function HarnessFileToolView({
     return null;
   }
 
-  const running = invocation.state !== 'output-available';
+  const running =
+    invocation.state === 'input-streaming' ||
+    invocation.state === 'input-available';
 
   return (
     <div className="relative mb-2 text-sm text-gray-500">

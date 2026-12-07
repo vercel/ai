@@ -153,7 +153,7 @@ async function resolveOnBootstrapMarkerPath(options: {
 /**
  * Resolves the sandbox user's home directory (`$HOME`).
  */
-async function resolveSandboxHomeDir(options: {
+export async function resolveSandboxHomeDir(options: {
   /**
    * Sandbox session to inspect.
    */

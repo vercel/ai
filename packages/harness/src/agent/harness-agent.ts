@@ -405,6 +405,12 @@ export class HarnessAgent<
       );
     }
 
+    if (inputSettings.builtinToolApprovalPolicy !== undefined) {
+      throw new Error(
+        'HarnessAgent: `builtinToolApprovalPolicy` is only supported with HarnessV2.',
+      );
+    }
+
     this.harnessAgentV2 = undefined;
     const settings = inputSettings as HarnessAgentSettings<
       THarness,

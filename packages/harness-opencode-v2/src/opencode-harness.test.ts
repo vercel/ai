@@ -46,6 +46,33 @@ describe('createOpenCode', () => {
     expect(OPENCODE_BUILTIN_TOOLS.shell.replay).toBe('never');
     expect(OPENCODE_BUILTIN_TOOLS.read.replay).toBe('safe');
     expect(OPENCODE_BUILTIN_TOOLS.skill.canonicalTool?.kind).toBe('skill');
+    expect(OPENCODE_BUILTIN_TOOLS.patch.canonicalTool?.kind).toBe('patchFiles');
+    expect(
+      OPENCODE_BUILTIN_TOOLS.patch.canonicalTool?.kind === 'patchFiles' &&
+        OPENCODE_BUILTIN_TOOLS.patch.canonicalTool.getFilePaths({
+          patchText: [
+            '*** Begin Patch',
+            '*** Add File: src/new.ts',
+            '*** Update File: src/app.ts',
+            '*** Move to: src/app-v2.ts',
+            '*** Delete File: .env',
+            '*** End Patch',
+          ].join('\n'),
+        }),
+    ).toEqual(['src/new.ts', 'src/app.ts', 'src/app-v2.ts', '.env']);
+    expect(
+      OPENCODE_BUILTIN_TOOLS.read.canonicalTool?.kind === 'readFile' &&
+        OPENCODE_BUILTIN_TOOLS.read.canonicalTool.getFilePath({
+          path: 'skill://my-skill/SKILL.md',
+        }),
+    ).toBeUndefined();
+    expect(
+      OPENCODE_BUILTIN_TOOLS.shell.canonicalTool?.kind === 'shell' &&
+        OPENCODE_BUILTIN_TOOLS.shell.canonicalTool.getCwd?.({
+          command: 'ls',
+          workdir: '/tmp',
+        }),
+    ).toBe('/tmp');
   });
 });
 

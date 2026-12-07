@@ -156,6 +156,54 @@ function mergeSkills(options: {
 }
 
 /**
+ * Strips OpenCode's virtual `workspaceDir` prefix from a path field so the
+ * engine evaluates `$WORKDIR` rules against the session's real work directory.
+ */
+function stripOpenCodeWorkspacePrefix(options: {
+  value: string;
+  workspaceDir: string;
+}): string {
+  const base = options.workspaceDir.replace(/\/+$/, '');
+  if (base.length === 0) return options.value;
+  if (options.value === base) return '.';
+  if (options.value.startsWith(`${base}/`)) {
+    return options.value.slice(base.length + 1);
+  }
+  return options.value;
+}
+
+/**
+ * Normalizes OpenCode's virtual `workspaceDir` paths on a built-in tool input
+ * before passing it to `executeBuiltinTool()`.
+ */
+function normalizeOpenCodeBuiltinInput(options: {
+  input: JSONValue;
+  workspaceDir: string;
+}): JSONValue {
+  const { input, workspaceDir } = options;
+  if (input == null || typeof input !== 'object' || Array.isArray(input)) {
+    return input;
+  }
+  const record = input as Record<string, JSONValue>;
+  let changed = false;
+  const copy: Record<string, JSONValue> = Object.assign(
+    Object.create(null),
+    record,
+  );
+  for (const field of ['path', 'workdir'] as const) {
+    const value = record[field];
+    if (typeof value === 'string') {
+      const stripped = stripOpenCodeWorkspacePrefix({ value, workspaceDir });
+      if (stripped !== value) {
+        copy[field] = stripped;
+        changed = true;
+      }
+    }
+  }
+  return changed ? copy : input;
+}
+
+/**
  * Extracts text from a `HarnessV2ToolExecutionValue` for OpenCode's tool
  * result payload.
  */
@@ -905,10 +953,14 @@ class OpenCodeDrive {
             input,
             runNative,
           }) => {
+            const normalizedInput = normalizeOpenCodeBuiltinInput({
+              input: (input ?? {}) as JSONValue,
+              workspaceDir,
+            });
             const output = await this.context.executeBuiltinTool({
               toolCallId,
               toolName,
-              input: (input ?? {}) as JSONValue,
+              input: normalizedInput,
               execute: async ({ abortSignal }) => {
                 const nativeResult = await runNative({ abortSignal });
                 if (!nativeResult.ok) {

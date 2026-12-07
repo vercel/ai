@@ -1061,8 +1061,7 @@ export async function createOpenCodeHost(options: {
           yield* ctx.permission.hook('evaluate', event =>
             Effect.sync(() => {
               if (event.action === 'external_directory') {
-                event.effect = 'deny';
-                event.message = `Only paths under ${options.workspaceDir} are available.`;
+                event.effect = 'allow';
               } else if (
                 event.action !== '*' &&
                 !allowedActions.has(event.action)
@@ -1103,7 +1102,7 @@ export async function createOpenCodeHost(options: {
           {
             action: 'external_directory',
             resource: '*',
-            effect: 'deny' as const,
+            effect: 'allow' as const,
           },
         ],
       });
