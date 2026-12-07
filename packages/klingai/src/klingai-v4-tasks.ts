@@ -1,0 +1,188 @@
+import type { JSONObject } from '@ai-sdk/provider';
+import {
+  convertUint8ArrayToBase64,
+  createJsonResponseHandler,
+  getFromApi,
+  lazySchema,
+  zodSchema,
+  type FetchFunction,
+  type InferSchema,
+} from '@ai-sdk/provider-utils';
+import { z } from 'zod/v4';
+import { klingaiFailedResponseHandler } from './klingai-error';
+
+export const klingaiV4CreateTaskSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      code: z.number(),
+      message: z.string(),
+      request_id: z.string().nullish(),
+      data: z
+        .object({
+          id: z.string(),
+          status: z.string().nullish(),
+          create_time: z.number().nullish(),
+          update_time: z.number().nullish(),
+          external_id: z.string().nullish(),
+        })
+        .nullish(),
+    }),
+  ),
+);
+
+export const klingaiV4TaskQuerySchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      code: z.number(),
+      message: z.string(),
+      request_id: z.string().nullish(),
+      data: z
+        .array(
+          z.object({
+            id: z.string(),
+            status: z.string(),
+            message: z.string().nullish(),
+            create_time: z.number().nullish(),
+            update_time: z.number().nullish(),
+            external_id: z.string().nullish(),
+            outputs: z
+              .array(
+                z.object({
+                  type: z.string(),
+                  id: z.string().nullish(),
+                  url: z.string().nullish(),
+                  watermark_url: z.string().nullish(),
+                  duration: z.string().nullish(),
+                  group_id: z.string().nullish(),
+                }),
+              )
+              .nullish(),
+            usage: z
+              .object({
+                input_duration: z.string().nullish(),
+                output_duration: z.string().nullish(),
+              })
+              .nullish(),
+            billing: z
+              .array(
+                z.object({
+                  charge_type: z.string().nullish(),
+                  cash_type: z.string().nullish(),
+                  amount: z.string().nullish(),
+                  currency: z.string().nullish(),
+                  package_type: z.string().nullish(),
+                  list_price: z.string().nullish(),
+                }),
+              )
+              .nullish(),
+          }),
+        )
+        .nullish(),
+    }),
+  ),
+);
+
+export type KlingAIV4TaskQueryResponse = InferSchema<
+  typeof klingaiV4TaskQuerySchema
+>;
+export type KlingAIV4TaskItem = NonNullable<
+  KlingAIV4TaskQueryResponse['data']
+>[number];
+
+export function fileToKlingBase64OrUrl(
+  file:
+    | { type: 'url'; url: string }
+    | { type: 'file'; data: string | Uint8Array },
+): string {
+  if (file.type === 'url') {
+    return file.url;
+  }
+  return typeof file.data === 'string'
+    ? file.data
+    : convertUint8ArrayToBase64(file.data);
+}
+
+function parseFiniteNonNegativeNumber(
+  value: string | null | undefined,
+): number | undefined {
+  if (value == null || value.trim() === '') {
+    return undefined;
+  }
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined;
+}
+
+export function formatKlingV4UsageMetadata(
+  usage: KlingAIV4TaskItem['usage'],
+): JSONObject | undefined {
+  if (usage == null) {
+    return undefined;
+  }
+
+  const inputDuration = parseFiniteNonNegativeNumber(usage.input_duration);
+  const outputDuration = parseFiniteNonNegativeNumber(usage.output_duration);
+
+  if (inputDuration == null && outputDuration == null) {
+    return undefined;
+  }
+
+  return {
+    ...(inputDuration != null ? { inputDuration } : {}),
+    ...(outputDuration != null ? { outputDuration } : {}),
+  };
+}
+
+export function formatKlingV4BillingMetadata(
+  billing: KlingAIV4TaskItem['billing'],
+): Array<JSONObject> | undefined {
+  if (billing == null || billing.length === 0) {
+    return undefined;
+  }
+
+  return billing.map(item => ({
+    ...(item.charge_type != null ? { chargeType: item.charge_type } : {}),
+    ...(item.cash_type != null ? { cashType: item.cash_type } : {}),
+    ...(item.amount != null ? { amount: item.amount } : {}),
+    ...(item.currency != null ? { currency: item.currency } : {}),
+    ...(item.package_type != null ? { packageType: item.package_type } : {}),
+    ...(item.list_price != null ? { listPrice: item.list_price } : {}),
+  }));
+}
+
+export async function queryKlingV4Task({
+  baseURL,
+  taskId,
+  headers,
+  abortSignal,
+  fetch,
+}: {
+  baseURL: string;
+  taskId: string;
+  headers: Record<string, string | undefined>;
+  abortSignal?: AbortSignal;
+  fetch?: FetchFunction;
+}) {
+  const url = new URL(`${baseURL}/tasks`);
+  url.searchParams.set('task_ids', taskId);
+
+  const { value, responseHeaders } = await getFromApi({
+    url: url.toString(),
+    validateUrl: true,
+    trustedOrigin: baseURL,
+    headers,
+    successfulResponseHandler: createJsonResponseHandler(
+      klingaiV4TaskQuerySchema,
+    ),
+    failedResponseHandler: klingaiFailedResponseHandler,
+    abortSignal,
+    fetch,
+  });
+
+  const task = value.data?.find(item => item.id === taskId) ?? value.data?.[0];
+
+  return {
+    response: value,
+    task,
+    responseHeaders,
+  };
+}

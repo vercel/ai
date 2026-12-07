@@ -1,8 +1,13 @@
 import { resolve } from '@ai-sdk/provider-utils';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { resolveKlingAIAuthToken } from './klingai-auth';
+import { KlingAIImageModel } from './klingai-image-model';
 import { createKlingAI } from './klingai-provider';
 import { KlingAIVideoModel } from './klingai-video-model';
+
+vi.mock('./klingai-image-model', () => ({
+  KlingAIImageModel: vi.fn(),
+}));
 
 vi.mock('./klingai-video-model', () => ({
   KlingAIVideoModel: vi.fn(),
@@ -129,6 +134,37 @@ describe('createKlingAI', () => {
     });
   });
 
+  describe('image', () => {
+    it('should construct an image model with default configuration', () => {
+      const provider = createKlingAI();
+      const modelId = 'kling-image-4.0';
+
+      provider.image(modelId);
+
+      expect(KlingAIImageModel).toHaveBeenCalledWith(
+        modelId,
+        expect.objectContaining({
+          provider: 'klingai.image',
+          baseURL: 'https://api-singapore.klingai.com',
+        }),
+      );
+    });
+
+    it('should expose imageModel as an alias for image', () => {
+      const provider = createKlingAI();
+      const modelId = 'kling-image-4.0';
+
+      provider.imageModel(modelId);
+
+      expect(KlingAIImageModel).toHaveBeenCalledWith(
+        modelId,
+        expect.objectContaining({
+          provider: 'klingai.image',
+        }),
+      );
+    });
+  });
+
   describe('videoModel', () => {
     it('should be an alias for video', () => {
       const provider = createKlingAI();
@@ -156,12 +192,6 @@ describe('createKlingAI', () => {
       const provider = createKlingAI();
 
       expect(() => provider.embeddingModel('some-model')).toThrow();
-    });
-
-    it('should throw NoSuchModelError for imageModel', () => {
-      const provider = createKlingAI();
-
-      expect(() => provider.imageModel('some-model')).toThrow();
     });
   });
 
