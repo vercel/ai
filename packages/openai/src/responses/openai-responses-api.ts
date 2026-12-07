@@ -904,6 +904,7 @@ const openaiResponsesModeledChunkTypes = new Set([
   'response.reasoning_summary_part.added',
   'response.reasoning_summary_part.done',
   'response.reasoning_summary_text.delta',
+  'response.reasoning_text.delta',
 ]);
 
 /**
@@ -1068,6 +1069,22 @@ export const openaiResponsesChunkSchema = lazySchema(() =>
             type: z.literal('reasoning'),
             id: z.string(),
             encrypted_content: z.string().nullish(),
+            summary: z
+              .array(
+                z.object({
+                  type: z.literal('summary_text'),
+                  text: z.string(),
+                }),
+              )
+              .nullish(),
+            content: z
+              .array(
+                z.object({
+                  type: z.literal('reasoning_text'),
+                  text: z.string(),
+                }),
+              )
+              .nullish(),
           }),
           z.object({
             type: z.literal('function_call'),
@@ -1222,6 +1239,22 @@ export const openaiResponsesChunkSchema = lazySchema(() =>
             type: z.literal('reasoning'),
             id: z.string(),
             encrypted_content: z.string().nullish(),
+            summary: z
+              .array(
+                z.object({
+                  type: z.literal('summary_text'),
+                  text: z.string(),
+                }),
+              )
+              .nullish(),
+            content: z
+              .array(
+                z.object({
+                  type: z.literal('reasoning_text'),
+                  text: z.string(),
+                }),
+              )
+              .nullish(),
           }),
           z.object({
             type: z.literal('function_call'),
@@ -1534,6 +1567,13 @@ export const openaiResponsesChunkSchema = lazySchema(() =>
         item_id: z.string(),
         output_index: z.number().nullish(),
         summary_index: z.number(),
+      }),
+      z.object({
+        type: z.literal('response.reasoning_text.delta'),
+        item_id: z.string(),
+        output_index: z.number().nullish(),
+        content_index: z.number().nullish(),
+        delta: z.string(),
       }),
       z.object({
         type: z.literal('response.apply_patch_call_operation_diff.delta'),

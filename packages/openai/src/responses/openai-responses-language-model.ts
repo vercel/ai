@@ -1768,6 +1768,8 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
         encryptedContent?: string | null;
         // summary index as string to reasoning part state:
         summaryParts: Record<string, 'active' | 'can-conclude' | 'concluded'>;
+        hasSummaryDelta?: boolean;
+        hasReasoningTextDelta?: boolean;
       }
     > = {};
 
@@ -2701,6 +2703,51 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
                 const activeReasoningPart = activeReasoning[itemId];
 
                 if (activeReasoningPart != null) {
+                  // Fallback for servers that only return raw reasoning_text in output_item.done
+                  // without streaming summary or reasoning_text deltas.
+                  if (
+                    !activeReasoningPart.hasSummaryDelta &&
+                    !activeReasoningPart.hasReasoningTextDelta &&
+                    (value.item.summary == null ||
+                      value.item.summary.length === 0) &&
+                    value.item.content != null &&
+                    value.item.content.length > 0
+                  ) {
+                    for (let i = 0; i < value.item.content.length; i++) {
+                      const contentPart = value.item.content[i];
+                      const partIndex = String(i);
+                      if (
+                        i > 0 &&
+                        activeReasoningPart.summaryParts[partIndex] == null
+                      ) {
+                        activeReasoningPart.summaryParts[partIndex] = 'active';
+                        controller.enqueue({
+                          type: 'reasoning-start',
+                          id: `${itemId}:${partIndex}`,
+                          providerMetadata: {
+                            [providerOptionsName]: {
+                              itemId,
+                              reasoningEncryptedContent:
+                                value.item.encrypted_content ?? null,
+                            } satisfies ResponsesReasoningProviderMetadata,
+                          },
+                        });
+                      }
+                      if (contentPart.text.length > 0) {
+                        controller.enqueue({
+                          type: 'reasoning-delta',
+                          id: `${itemId}:${partIndex}`,
+                          delta: contentPart.text,
+                          providerMetadata: {
+                            [providerOptionsName]: {
+                              itemId,
+                            } satisfies ResponsesReasoningProviderMetadata,
+                          },
+                        });
+                      }
+                    }
+                  }
+
                   // get all active or can-conclude summary parts' ids
                   // to conclude ongoing reasoning parts:
                   const summaryPartIndices = Object.entries(
@@ -2945,6 +2992,10 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
                 itemId: value.item_id,
                 outputIndex: value.output_index,
               });
+              const activeReasoningPart = activeReasoning[itemId];
+              if (activeReasoningPart != null) {
+                activeReasoningPart.hasSummaryDelta = true;
+              }
               controller.enqueue({
                 type: 'reasoning-delta',
                 id: `${itemId}:${value.summary_index}`,
@@ -2955,6 +3006,44 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
                   } satisfies ResponsesReasoningProviderMetadata,
                 },
               });
+            } else if (value.type === 'response.reasoning_text.delta') {
+              const itemId = resolveOutputItemId({
+                itemId: value.item_id,
+                outputIndex: value.output_index,
+              });
+              const activeReasoningPart = activeReasoning[itemId];
+              if (activeReasoningPart?.hasSummaryDelta) {
+                // Summary takes precedence when both summary and raw reasoning_text are streamed.
+              } else {
+                const contentIndex = String(value.content_index ?? 0);
+                if (activeReasoningPart != null) {
+                  activeReasoningPart.hasReasoningTextDelta = true;
+                  if (activeReasoningPart.summaryParts[contentIndex] == null) {
+                    activeReasoningPart.summaryParts[contentIndex] = 'active';
+                    controller.enqueue({
+                      type: 'reasoning-start',
+                      id: `${itemId}:${contentIndex}`,
+                      providerMetadata: {
+                        [providerOptionsName]: {
+                          itemId,
+                          reasoningEncryptedContent:
+                            activeReasoningPart.encryptedContent ?? null,
+                        } satisfies ResponsesReasoningProviderMetadata,
+                      },
+                    });
+                  }
+                }
+                controller.enqueue({
+                  type: 'reasoning-delta',
+                  id: `${itemId}:${contentIndex}`,
+                  delta: value.delta,
+                  providerMetadata: {
+                    [providerOptionsName]: {
+                      itemId,
+                    } satisfies ResponsesReasoningProviderMetadata,
+                  },
+                });
+              }
             } else if (value.type === 'response.reasoning_summary_part.done') {
               const itemId = resolveOutputItemId({
                 itemId: value.item_id,
