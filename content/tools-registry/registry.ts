@@ -1036,7 +1036,7 @@ console.log(text);`,
     slug: 'surgemesh',
     name: 'Surgemesh',
     description:
-      'Social publishing for agents. Quote the exact price of a post before committing, schedule it to Facebook Pages, Instagram and Bluesky (more networks coming), check prepaid credit and track delivery. Quote-first and exactly-once by design. Preview: quotes, channel connects and sandbox posts work today; live posting and payments are coming soon.',
+      'Social publishing for agents. Quote the exact price of a post before committing, schedule it to Bluesky (more networks coming), check prepaid credit and track delivery. Quote-first and exactly-once by design. Preview: quotes, channel connects and sandbox posts work today; live posting and payments are coming soon.',
     packageName: '@surgemesh/ai-sdk',
     tags: ['social-media', 'publishing', 'scheduling', 'marketing'],
     apiKeyEnvName: 'SURGEMESH_API_KEY',
