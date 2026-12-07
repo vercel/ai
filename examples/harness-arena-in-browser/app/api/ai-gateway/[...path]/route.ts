@@ -1,6 +1,33 @@
 import { getVercelOidcToken } from '@vercel/oidc';
 
 const AI_GATEWAY_ORIGIN = 'https://ai-gateway.vercel.sh';
+const AI_GATEWAY_URL = new URL(AI_GATEWAY_ORIGIN);
+
+/*
+ * Builds the upstream URL from the decoded catch-all segments. Segments are
+ * re-encoded, so a decoded segment can never introduce a path separator, dot
+ * segment, or authority into the upstream URL, and the result is rejected
+ * unless it still points at AI Gateway. The server credential is only ever
+ * sent to the configured AI Gateway origin.
+ */
+function buildAiGatewayUrl(path: string[], search: string): URL | undefined {
+  if (path.length === 0) {
+    return undefined;
+  }
+  if (
+    path.some(segment => segment === '' || segment === '.' || segment === '..')
+  ) {
+    return undefined;
+  }
+
+  const encodedPath = path
+    .map(segment => encodeURIComponent(segment))
+    .join('/');
+  const targetUrl = new URL(`/${encodedPath}`, AI_GATEWAY_URL);
+  targetUrl.search = search;
+
+  return targetUrl.origin === AI_GATEWAY_URL.origin ? targetUrl : undefined;
+}
 
 async function resolveServerCredential(): Promise<
   { token: string; authMethod: 'api-key' | 'oidc' } | undefined
@@ -41,10 +68,10 @@ async function proxyToAiGateway(
 
   const { path } = await context.params;
   const incomingUrl = new URL(request.url);
-  const targetUrl = new URL(
-    `/${path.join('/')}${incomingUrl.search}`,
-    AI_GATEWAY_ORIGIN,
-  );
+  const targetUrl = buildAiGatewayUrl(path, incomingUrl.search);
+  if (targetUrl == null) {
+    return new Response('Invalid AI Gateway path.', { status: 400 });
+  }
 
   const headers = new Headers(request.headers);
   headers.delete('host');
@@ -68,6 +95,9 @@ async function proxyToAiGateway(
         : request.body,
     // @ts-expect-error Node fetch requires duplex for streamed request bodies.
     duplex: 'half',
+    // Follow redirects manually so a redirect response can never carry the
+    // credential to another origin; the redirect is passed to the caller.
+    redirect: 'manual',
     signal: request.signal,
   });
 
