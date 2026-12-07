@@ -130,8 +130,7 @@ export function restrictsOutboundNetwork(
   return (
     createParams.blockNetwork === true ||
     createParams.outboundCidrAllowlist != null ||
-    createParams.outboundDomainAllowlist != null ||
-    hasOutboundPolicy(createParams)
+    createParams.outboundDomainAllowlist != null
   );
 }
 
@@ -169,7 +168,8 @@ export function withDefaultSandboxSettings(
   return {
     ...createParams,
     timeoutMs: createParams.timeoutMs ?? DEFAULT_SANDBOX_TIMEOUT_MS,
-    ...(restrictsOutboundNetwork(createParams)
+    ...(restrictsOutboundNetwork(createParams) ||
+    hasOutboundPolicy(createParams)
       ? {}
       : {
           outboundCidrAllowlist: [

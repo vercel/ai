@@ -218,8 +218,7 @@ describe('withModalSandboxAuthenticationError', () => {
 });
 
 describe('withDefaultSandboxSettings', () => {
-  // Modal 0.11 rejects experimentalOutboundPolicy with outboundDomainAllowlist
-  // (review comment on PR 21890 by the Vercel review bot).
+  // Modal 0.11 rejects experimentalOutboundPolicy with outboundDomainAllowlist.
   it('adds no allowlists to a sandbox created with an outbound policy', () => {
     const params = {
       experimentalOutboundPolicy: {},
