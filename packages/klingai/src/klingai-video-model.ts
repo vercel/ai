@@ -32,6 +32,7 @@ import {
 import { z } from 'zod/v4';
 import { klingaiFailedResponseHandler } from './klingai-error';
 import {
+  KLING_V4_PENDING_STATUSES,
   klingaiV4CreateTaskSchema,
   queryKlingV4Task,
 } from './klingai-v4-tasks';
@@ -40,6 +41,7 @@ import {
   buildKlingV4VideoRequest,
 } from './klingai-v4-video';
 import {
+  klingaiLegacyVideoModelOptionsSchema,
   klingaiVideoModelOptionsSchema,
   type KlingAIVideoModelOptions,
 } from './klingai-video-model-options';
@@ -184,14 +186,6 @@ const HANDLED_PROVIDER_OPTIONS = new Set([
   'characterOrientation',
   'keepOriginalSound',
   'watermarkEnabled',
-  'resolution',
-  'aspectRatio',
-  'audio',
-  'endpoint',
-  'referenceVideoType',
-  'contents',
-  'elements',
-  'externalTaskId',
 ]);
 
 interface KlingAIVideoModelConfig {
@@ -227,7 +221,10 @@ export class KlingAIVideoModel implements VideoModelV4 {
     const klingaiOptions = await parseProviderOptions({
       provider: 'klingai',
       providerOptions: options.providerOptions,
-      schema: klingaiVideoModelOptionsSchema,
+      schema:
+        mode === 'v4'
+          ? klingaiVideoModelOptionsSchema
+          : klingaiLegacyVideoModelOptionsSchema,
     });
 
     if (mode === 'v4') {
@@ -388,7 +385,19 @@ export class KlingAIVideoModel implements VideoModelV4 {
         };
       }
 
-      if (task?.status === 'succeeded') {
+      if (task == null) {
+        return {
+          status: 'error' as const,
+          error: `Task ${taskId} not found in KlingAI status response.`,
+          response: {
+            timestamp: currentDate,
+            modelId: this.modelId,
+            headers: responseHeaders,
+          },
+        };
+      }
+
+      if (task.status === 'succeeded') {
         return {
           status: 'completed',
           ...buildKlingV4VideoCompletedResult({
@@ -402,10 +411,22 @@ export class KlingAIVideoModel implements VideoModelV4 {
         };
       }
 
-      if (task?.status === 'failed') {
+      if (task.status === 'failed') {
         return {
           status: 'error' as const,
-          error: `Video generation failed: ${task.message || 'Unknown error'}`,
+          error: `Video generation failed (task ${taskId}): ${task.message || 'Unknown error'}`,
+          response: {
+            timestamp: currentDate,
+            modelId: this.modelId,
+            headers: responseHeaders,
+          },
+        };
+      }
+
+      if (!KLING_V4_PENDING_STATUSES.has(task.status)) {
+        return {
+          status: 'error' as const,
+          error: `Unexpected status "${task.status}" for KlingAI task ${taskId}.`,
           response: {
             timestamp: currentDate,
             modelId: this.modelId,

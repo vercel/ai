@@ -109,6 +109,39 @@ describe('resolveKlingAIAuthToken', () => {
       'KlingAI secret key',
     );
   });
+
+  it('should reject explicit accessKey/secretKey when apiKeyOnly is true', async () => {
+    await expect(
+      resolveKlingAIAuthToken({
+        accessKey: 'ak',
+        secretKey: 'sk',
+        apiKeyOnly: true,
+      }),
+    ).rejects.toThrow(/require an API key/);
+  });
+
+  it('should reject env-only accessKey/secretKey when apiKeyOnly is true', async () => {
+    vi.stubEnv('KLINGAI_ACCESS_KEY', 'env-access-key');
+    vi.stubEnv('KLINGAI_SECRET_KEY', 'env-secret-key');
+
+    await expect(resolveKlingAIAuthToken({ apiKeyOnly: true })).rejects.toThrow(
+      /require an API key/,
+    );
+  });
+
+  it('should accept apiKey or KLINGAI_API_KEY when apiKeyOnly is true', async () => {
+    expect(
+      await resolveKlingAIAuthToken({
+        apiKey: 'explicit-api-key',
+        apiKeyOnly: true,
+      }),
+    ).toBe('explicit-api-key');
+
+    vi.stubEnv('KLINGAI_API_KEY', 'env-api-key');
+    expect(await resolveKlingAIAuthToken({ apiKeyOnly: true })).toBe(
+      'env-api-key',
+    );
+  });
 });
 
 describe('generateKlingAIAuthToken', () => {

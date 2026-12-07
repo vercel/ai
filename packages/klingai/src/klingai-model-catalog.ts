@@ -155,6 +155,10 @@ export const klingAIProviderOptions = {
       description:
         'Reference elements for Kling 4.0+ Omni video generation, referenced via `@id` in the prompt.',
     },
+    callbackUrl: {
+      description:
+        'Callback URL for asynchronous Kling 4.0+ video task status notifications. Overrides top-level `webhookUrl` when both are provided.',
+    },
     externalTaskId: {
       description: 'User-defined external task ID for Kling 4.0+ video tasks.',
     },
@@ -290,11 +294,10 @@ const V4_VIDEO_OPTIONS = new Set<string>([
   'referenceVideoType',
   'contents',
   'elements',
+  'callbackUrl',
   'externalTaskId',
   'imageTail',
   'watermarkEnabled',
-  'pollIntervalMs',
-  'pollTimeoutMs',
 ]);
 
 export function getKlingAIVideoModelEntry(modelId: string) {
@@ -380,9 +383,7 @@ export function getKlingAIVideoModelEntry(modelId: string) {
               : V4_VIDEO_OPTIONS.has(key)
             : V4_VIDEO_OPTIONS.has(key) &&
                 key !== 'imageTail' &&
-                key !== 'watermarkEnabled' &&
-                key !== 'pollIntervalMs' &&
-                key !== 'pollTimeoutMs'
+                key !== 'watermarkEnabled'
               ? false
               : ('unknown' as const),
         ]),

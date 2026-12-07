@@ -93,6 +93,16 @@ describe('KlingAIVideoModel (Kling 4.0+)', () => {
     [`${TEST_BASE_URL}/tasks`]: {
       response: { type: 'json-value', body: succeededV4TaskResponse },
     },
+    [`${TEST_BASE_URL}/v1/videos/text2video`]: {
+      response: {
+        type: 'json-value',
+        body: {
+          code: 0,
+          message: 'SUCCEED',
+          data: { task_id: 'legacy-123' },
+        },
+      },
+    },
   });
 
   function createModel(
@@ -516,6 +526,240 @@ describe('KlingAIVideoModel (Kling 4.0+)', () => {
           },
         }),
       ).rejects.toBeInstanceOf(DownloadError);
+    });
+
+    it('returns error when /tasks returns empty data or a mismatched task id', async () => {
+      server.urls[`${TEST_BASE_URL}/tasks`].response = {
+        type: 'json-value',
+        body: {
+          code: 0,
+          message: 'SUCCEED',
+          data: [{ id: 'other-task-id', status: 'succeeded' }],
+        },
+      };
+
+      const model = createModel();
+      const result = await model.doStatus({
+        operation: {
+          taskId: 'v4-task-987',
+          endpointPath: '/text-to-video/kling-4.0',
+          apiVersion: 'v4',
+        },
+      });
+
+      expect(result.status).toBe('error');
+      if (result.status === 'error') {
+        expect(result.error).toContain('v4-task-987');
+      }
+    });
+
+    it('returns error when /tasks returns an unexpected status', async () => {
+      server.urls[`${TEST_BASE_URL}/tasks`].response = {
+        type: 'json-value',
+        body: {
+          code: 0,
+          message: 'SUCCEED',
+          data: [{ id: 'v4-task-987', status: 'cancelled' }],
+        },
+      };
+
+      const model = createModel();
+      const result = await model.doStatus({
+        operation: {
+          taskId: 'v4-task-987',
+          endpointPath: '/text-to-video/kling-4.0',
+          apiVersion: 'v4',
+        },
+      });
+
+      expect(result.status).toBe('error');
+      if (result.status === 'error') {
+        expect(result.error).toContain('cancelled');
+        expect(result.error).toContain('v4-task-987');
+      }
+    });
+  });
+
+  describe('additional v4 validations and edge cases', () => {
+    it('omits id from first_frame on kling-4.0-flash image-to-video', async () => {
+      const model = createModel({ modelId: 'kling-4.0-flash' });
+
+      const result = await model.doStart({
+        ...baseOptions,
+        image: {
+          type: 'url',
+          url: 'https://example.com/start.png',
+          mediaType: 'image/png',
+        },
+      });
+
+      expect(server.calls[0].requestUrl).toBe(
+        `${TEST_BASE_URL}/image-to-video/kling-4.0-flash`,
+      );
+      expect(await server.calls[0].requestBodyJson).toStrictEqual({
+        contents: [
+          { type: 'prompt', text: baseOptions.prompt },
+          { type: 'first_frame', url: 'https://example.com/start.png' },
+        ],
+      });
+      expect(result.warnings).toStrictEqual([]);
+    });
+
+    it('warns and omits last_frame, imageTail, and middle_frame on kling-4.0-flash', async () => {
+      const model = createModel({ modelId: 'kling-4.0-flash' });
+
+      const r1 = await model.doStart({
+        ...baseOptions,
+        frameImages: [
+          {
+            frameType: 'first_frame',
+            image: {
+              type: 'url',
+              url: 'https://example.com/start.png',
+              mediaType: 'image/png',
+            },
+          },
+          {
+            frameType: 'last_frame',
+            image: {
+              type: 'url',
+              url: 'https://example.com/end.png',
+              mediaType: 'image/png',
+            },
+          },
+        ],
+      });
+      expect(r1.warnings).toContainEqual(
+        expect.objectContaining({
+          type: 'unsupported',
+          feature: 'frameImages',
+        }),
+      );
+      expect(await server.calls[0].requestBodyJson).toStrictEqual({
+        contents: [
+          { type: 'prompt', text: baseOptions.prompt },
+          { type: 'first_frame', url: 'https://example.com/start.png' },
+        ],
+      });
+
+      const r2 = await model.doStart({
+        ...baseOptions,
+        providerOptions: {
+          klingai: {
+            contents: [
+              { type: 'prompt', text: 'Flash prompt' },
+              { type: 'first_frame', url: 'https://example.com/start.png' },
+              { type: 'middle_frame', url: 'https://example.com/mid.png' },
+              { type: 'last_frame', url: 'https://example.com/end.png' },
+            ],
+          },
+        },
+      });
+      expect(r2.warnings).toHaveLength(2);
+      expect(await server.calls[1].requestBodyJson).toStrictEqual({
+        contents: [
+          { type: 'prompt', text: 'Flash prompt' },
+          { type: 'first_frame', url: 'https://example.com/start.png' },
+        ],
+      });
+    });
+
+    it('preserves explicit contents prompt on text-to-video over top-level prompt', async () => {
+      const model = createModel();
+
+      await model.doStart({
+        ...baseOptions,
+        prompt: 'top-level prompt',
+        providerOptions: {
+          klingai: {
+            endpoint: 'text-to-video',
+            contents: [{ type: 'prompt', text: 'explicit contents prompt' }],
+          },
+        },
+      });
+
+      expect(await server.calls[0].requestBodyJson).toStrictEqual({
+        prompt: 'explicit contents prompt',
+      });
+    });
+
+    it('warns and omits unsupported top-level video aspectRatio', async () => {
+      const model = createModel();
+
+      const result = await model.doStart({
+        ...baseOptions,
+        aspectRatio: '3:2',
+      });
+
+      expect(result.warnings).toContainEqual(
+        expect.objectContaining({
+          type: 'unsupported',
+          feature: 'aspectRatio',
+        }),
+      );
+      expect(await server.calls[0].requestBodyJson).toStrictEqual({
+        prompt: baseOptions.prompt,
+      });
+    });
+
+    it('supports providerOptions.klingai.callbackUrl on v4 video', async () => {
+      const model = createModel();
+
+      await model.doStart({
+        ...baseOptions,
+        webhookUrl: 'https://example.com/top-level',
+        providerOptions: {
+          klingai: {
+            callbackUrl: 'https://example.com/override',
+          },
+        },
+      });
+
+      expect(await server.calls[0].requestBodyJson).toStrictEqual({
+        prompt: baseOptions.prompt,
+        options: {
+          callback_url: 'https://example.com/override',
+        },
+      });
+    });
+
+    it('rejects kling-image-4.0 passed to video()', async () => {
+      const model = createModel({ modelId: 'kling-image-4.0' });
+
+      await expect(model.doStart(baseOptions)).rejects.toThrow(
+        /No such videoModel/,
+      );
+    });
+
+    it('keeps legacy passthrough options untouched for legacy v1-v3 models', async () => {
+      server.urls[`${TEST_BASE_URL}/v1/videos/text2video`] = {
+        response: {
+          type: 'json-value',
+          body: {
+            code: 0,
+            message: 'SUCCEED',
+            data: { task_id: 'legacy-123' },
+          },
+        },
+      };
+
+      const model = createModel({ modelId: 'kling-v3.0-t2v' });
+      await model.doStart({
+        ...baseOptions,
+        providerOptions: {
+          klingai: {
+            resolution: 'custom-legacy-value',
+            audio: 'custom',
+          },
+        },
+      });
+
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        model_name: 'kling-v3',
+        prompt: baseOptions.prompt,
+        resolution: 'custom-legacy-value',
+        audio: 'custom',
+      });
     });
   });
 });

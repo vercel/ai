@@ -281,6 +281,12 @@ export type KlingAIVideoModelOptions = {
   }> | null;
 
   /**
+   * Callback URL for asynchronous Kling 4.0+ task status notifications.
+   * Overrides top-level `webhookUrl` when both are provided.
+   */
+  callbackUrl?: string | null;
+
+  /**
    * User-defined external task ID for Kling 4.0+ video tasks.
    */
   externalTaskId?: string | null;
@@ -288,81 +294,89 @@ export type KlingAIVideoModelOptions = {
   [key: string]: unknown; // For passthrough
 };
 
+const legacyVideoModelOptionsShape = {
+  mode: z.enum(['std', 'pro']).nullish(),
+  pollIntervalMs: z.number().positive().nullish(),
+  pollTimeoutMs: z.number().positive().nullish(),
+  // T2V and I2V
+  negativePrompt: z.string().nullish(),
+  sound: z.enum(['on', 'off']).nullish(),
+  cfgScale: z.number().nullish(),
+  cameraControl: z
+    .object({
+      type: z.enum([
+        'simple',
+        'down_back',
+        'forward_up',
+        'right_turn_forward',
+        'left_turn_forward',
+      ]),
+      config: z
+        .object({
+          horizontal: z.number().nullish(),
+          vertical: z.number().nullish(),
+          pan: z.number().nullish(),
+          tilt: z.number().nullish(),
+          roll: z.number().nullish(),
+          zoom: z.number().nullish(),
+        })
+        .nullish(),
+    })
+    .nullish(),
+  // v3.0 multi-shot
+  multiShot: z.boolean().nullish(),
+  shotType: z.enum(['customize', 'intelligence']).nullish(),
+  multiPrompt: z
+    .array(
+      z.object({
+        index: z.number(),
+        prompt: z.string(),
+        duration: z.string(),
+      }),
+    )
+    .nullish(),
+  // v3.0 element control (I2V)
+  elementList: z
+    .array(
+      z.object({
+        element_id: z.number(),
+      }),
+    )
+    .nullish(),
+  // v3.0 voice control
+  voiceList: z
+    .array(
+      z.object({
+        voice_id: z.string(),
+      }),
+    )
+    .nullish(),
+  // I2V-specific
+  imageTail: z.string().nullish(),
+  staticMask: z.string().nullish(),
+  dynamicMasks: z
+    .array(
+      z.object({
+        mask: z.string(),
+        trajectories: z.array(z.object({ x: z.number(), y: z.number() })),
+      }),
+    )
+    .nullish(),
+  // Motion-control-specific
+  videoUrl: z.string().nullish(),
+  characterOrientation: z.enum(['image', 'video']).nullish(),
+  keepOriginalSound: z.enum(['yes', 'no']).nullish(),
+  watermarkEnabled: z.boolean().nullish(),
+};
+
+export const klingaiLegacyVideoModelOptionsSchema = lazySchema(() =>
+  zodSchema(z.looseObject(legacyVideoModelOptionsShape)),
+);
+
 export const klingaiVideoModelOptionsSchema = lazySchema(() =>
   zodSchema(
     z.looseObject({
-      mode: z.enum(['std', 'pro']).nullish(),
-      pollIntervalMs: z.number().positive().nullish(),
-      pollTimeoutMs: z.number().positive().nullish(),
-      // T2V and I2V
-      negativePrompt: z.string().nullish(),
-      sound: z.enum(['on', 'off']).nullish(),
-      cfgScale: z.number().nullish(),
-      cameraControl: z
-        .object({
-          type: z.enum([
-            'simple',
-            'down_back',
-            'forward_up',
-            'right_turn_forward',
-            'left_turn_forward',
-          ]),
-          config: z
-            .object({
-              horizontal: z.number().nullish(),
-              vertical: z.number().nullish(),
-              pan: z.number().nullish(),
-              tilt: z.number().nullish(),
-              roll: z.number().nullish(),
-              zoom: z.number().nullish(),
-            })
-            .nullish(),
-        })
-        .nullish(),
-      // v3.0 multi-shot
-      multiShot: z.boolean().nullish(),
-      shotType: z.enum(['customize', 'intelligence']).nullish(),
-      multiPrompt: z
-        .array(
-          z.object({
-            index: z.number(),
-            prompt: z.string(),
-            duration: z.string(),
-          }),
-        )
-        .nullish(),
-      // v3.0 element control (I2V)
-      elementList: z
-        .array(
-          z.object({
-            element_id: z.number(),
-          }),
-        )
-        .nullish(),
-      // v3.0 voice control
-      voiceList: z
-        .array(
-          z.object({
-            voice_id: z.string(),
-          }),
-        )
-        .nullish(),
-      // I2V-specific
-      imageTail: z.string().nullish(),
-      staticMask: z.string().nullish(),
-      dynamicMasks: z
-        .array(
-          z.object({
-            mask: z.string(),
-            trajectories: z.array(z.object({ x: z.number(), y: z.number() })),
-          }),
-        )
-        .nullish(),
-      // Motion-control-specific
-      videoUrl: z.string().nullish(),
-      characterOrientation: z.enum(['image', 'video']).nullish(),
-      keepOriginalSound: z.enum(['yes', 'no']).nullish(),
-      watermarkEnabled: z.boolean().nullish(),
+      ...legacyVideoModelOptionsShape,
       // Kling 4.0+
       resolution: z.enum(['720p', '1080p', '4k']).nullish(),
       aspectRatio: z
@@ -408,6 +422,7 @@ export const klingaiVideoModelOptionsSchema = lazySchema(() =>
           }),
         )
         .nullish(),
+      callbackUrl: z.string().nullish(),
       externalTaskId: z.string().nullish(),
     }),
   ),

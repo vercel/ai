@@ -14,6 +14,7 @@ import {
 import { resolveKlingAIAuthToken } from './klingai-auth';
 import { KlingAIImageModel } from './klingai-image-model';
 import type { KlingAIImageModelId } from './klingai-image-settings';
+import { isKlingV4VideoModel } from './klingai-model-catalog';
 import { KlingAIVideoModel } from './klingai-video-model';
 import type { KlingAIVideoModelId } from './klingai-video-settings';
 import { VERSION } from './version';
@@ -91,11 +92,12 @@ export function createKlingAI(
   const baseURL =
     withoutTrailingSlash(options.baseURL ?? defaultBaseURL) ?? defaultBaseURL;
 
-  const getHeaders = async () => {
+  const createGetHeaders = (apiKeyOnly: boolean) => async () => {
     const token = await resolveKlingAIAuthToken({
       apiKey: await resolve(options.apiKey),
       accessKey: options.accessKey,
       secretKey: options.secretKey,
+      ...(apiKeyOnly ? { apiKeyOnly: true } : {}),
     });
 
     return withUserAgentSuffix(
@@ -107,11 +109,14 @@ export function createKlingAI(
     );
   };
 
+  const getHeaders = createGetHeaders(false);
+  const getV4Headers = createGetHeaders(true);
+
   const createImageModel = (modelId: KlingAIImageModelId): ImageModelV4 =>
     new KlingAIImageModel(modelId, {
       provider: 'klingai.image',
       baseURL,
-      headers: getHeaders,
+      headers: getV4Headers,
       fetch: options.fetch,
     });
 
@@ -119,7 +124,7 @@ export function createKlingAI(
     new KlingAIVideoModel(modelId, {
       provider: 'klingai.video',
       baseURL,
-      headers: getHeaders,
+      headers: isKlingV4VideoModel(modelId) ? getV4Headers : getHeaders,
       fetch: options.fetch,
     });
 

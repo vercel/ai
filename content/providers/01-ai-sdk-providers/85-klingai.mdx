@@ -126,6 +126,9 @@ Kling AI supports two authentication schemes:
 - **Access key / secret key** (legacy). A key pair that the provider uses to
   sign a short-lived JWT for each request. Set `KLINGAI_ACCESS_KEY` and
   `KLINGAI_SECRET_KEY`, or pass the `accessKey` and `secretKey` settings.
+  Only supported for legacy Kling v1–v3 video models; Kling 4.0+ video models
+  (`kling-4.0`, `kling-4.0-flash`) and Kling Image 4.0 (`kling-image-4.0`)
+  require an API key (`apiKey` or `KLINGAI_API_KEY`).
 
 Credentials are resolved in this order, with explicit settings taking
 precedence over environment variables:
@@ -480,7 +483,10 @@ The following provider options are available via `providerOptions.klingai`. Opti
 
 ## Image Models
 
-You can create models that call Kling AI's image generation API using the `.image()` factory method. Kling Image 4.0 requires an API key (`KLINGAI_API_KEY`).
+You can create models that call Kling AI's image generation API using the `.image()` factory method. Kling Image 4.0 (as well as Kling 4.0 and Kling 4.0 Flash video models) requires an API key (`apiKey` or `KLINGAI_API_KEY`); legacy `accessKey` / `secretKey` authentication is not supported on 4.0 endpoints.
+
+- In `single` mode, `n` generates 1–9 independent images per call (`maxImagesPerCall` is `9`). In `series` mode (`resultType: 'series'`), `seriesAmount` can request 2–10 coordinated images (or `'auto'`) in a single call.
+- Top-level `aspectRatio: '7:3'` is mapped to `'21:9'` for Kling 4.0 image and video models.
 
 ```ts
 import { generateImage } from 'ai';
@@ -557,6 +563,7 @@ The following option definitions are generated from the provider catalog.
 | video     | `referenceVideoType`   | Role for video files passed via `inputReferences` on Kling 4.0+ models (`'feature'` for `feature_video`, `'base'` for `base_video`). Defaults to `'feature'`.                                                                                                                                           |
 | video     | `contents`             | Explicit structured `contents` array for Kling 4.0+ image-to-video and Omni requests (supports `middle_frame`, custom `@id` names, and mixed media). Overrides top-level media inputs.                                                                                                                  |
 | video     | `elements`             | Reference elements for Kling 4.0+ Omni video generation, referenced via `@id` in the prompt.                                                                                                                                                                                                            |
+| video     | `callbackUrl`          | Callback URL for asynchronous Kling 4.0+ video task status notifications. Overrides top-level `webhookUrl` when both are provided.                                                                                                                                                                      |
 | video     | `externalTaskId`       | User-defined external task ID for Kling 4.0+ video tasks.                                                                                                                                                                                                                                               |
 
 {/* model-capabilities:klingai-provider-options:end */}

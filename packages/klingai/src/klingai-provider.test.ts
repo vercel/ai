@@ -179,6 +179,44 @@ describe('createKlingAI', () => {
         }),
       );
     });
+
+    it('should require API key authentication for Kling 4.0 video and image models', async () => {
+      const provider = createKlingAI({
+        accessKey: 'legacy-ak',
+        secretKey: 'legacy-sk',
+      });
+
+      provider.video('kling-4.0');
+      const v4VideoConfig = vi.mocked(KlingAIVideoModel).mock.calls.at(-1)?.[1];
+      await resolve(v4VideoConfig?.headers);
+      expect(vi.mocked(resolveKlingAIAuthToken)).toHaveBeenLastCalledWith({
+        apiKey: undefined,
+        accessKey: 'legacy-ak',
+        secretKey: 'legacy-sk',
+        apiKeyOnly: true,
+      });
+
+      provider.image('kling-image-4.0');
+      const imageConfig = vi.mocked(KlingAIImageModel).mock.calls.at(-1)?.[1];
+      await resolve(imageConfig?.headers);
+      expect(vi.mocked(resolveKlingAIAuthToken)).toHaveBeenLastCalledWith({
+        apiKey: undefined,
+        accessKey: 'legacy-ak',
+        secretKey: 'legacy-sk',
+        apiKeyOnly: true,
+      });
+
+      provider.video('kling-v3.0-t2v');
+      const legacyVideoConfig = vi
+        .mocked(KlingAIVideoModel)
+        .mock.calls.at(-1)?.[1];
+      await resolve(legacyVideoConfig?.headers);
+      expect(vi.mocked(resolveKlingAIAuthToken)).toHaveBeenLastCalledWith({
+        apiKey: undefined,
+        accessKey: 'legacy-ak',
+        secretKey: 'legacy-sk',
+      });
+    });
   });
 
   describe('unsupported model types', () => {

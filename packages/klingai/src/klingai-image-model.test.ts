@@ -464,4 +464,122 @@ describe('KlingAIImageModel', () => {
       }),
     ).rejects.toBeInstanceOf(DownloadError);
   });
+
+  it('throws locally when prompt is empty', async () => {
+    const model = createModel();
+    await expect(
+      model.doGenerate({
+        prompt: '   ',
+        n: 1,
+        size: undefined,
+        aspectRatio: undefined,
+        seed: undefined,
+        files: undefined,
+        mask: undefined,
+        providerOptions: {},
+      }),
+    ).rejects.toThrow(/non-empty prompt/);
+    expect(server.calls).toHaveLength(0);
+  });
+
+  it('throws immediately when /tasks returns empty data or an unexpected status', async () => {
+    server.urls[`${TEST_BASE_URL}/tasks`].response = {
+      type: 'json-value',
+      body: {
+        code: 0,
+        message: 'SUCCEED',
+        data: [],
+      },
+    };
+
+    const model = createModel();
+    await expect(
+      model.doGenerate({
+        prompt: 'A flower',
+        n: 1,
+        size: undefined,
+        aspectRatio: undefined,
+        seed: undefined,
+        files: undefined,
+        mask: undefined,
+        providerOptions: {},
+      }),
+    ).rejects.toThrow(/not found.*img-task-123|img-task-123.*not found/);
+  });
+
+  it('works with abortSignal even when AbortSignal.any is unavailable', async () => {
+    const originalAny = AbortSignal.any;
+    Object.defineProperty(AbortSignal, 'any', {
+      value: undefined,
+      configurable: true,
+      writable: true,
+    });
+
+    try {
+      const controller = new AbortController();
+      const model = createModel();
+      const result = await model.doGenerate({
+        prompt: 'A quiet pond',
+        n: 1,
+        size: undefined,
+        aspectRatio: undefined,
+        seed: undefined,
+        files: undefined,
+        mask: undefined,
+        abortSignal: controller.signal,
+        providerOptions: {},
+      });
+      expect(result.images).toHaveLength(1);
+    } finally {
+      Object.defineProperty(AbortSignal, 'any', {
+        value: originalAny,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
+
+  it('rejects downloaded images that exceed the size limit', async () => {
+    const fetch: FetchFunction = async url => {
+      const urlStr = url.toString();
+      if (urlStr.includes('/image-generation/kling-4.0')) {
+        return new Response(JSON.stringify(createTaskResponse), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (urlStr.includes('/tasks')) {
+        return new Response(JSON.stringify(succeededTaskResponse), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(new Uint8Array([1]), {
+        status: 200,
+        headers: {
+          'content-type': 'image/png',
+          'content-length': String(101 * 1024 * 1024),
+        },
+      });
+    };
+
+    const model = createModel({ fetch });
+    let caught: unknown;
+    try {
+      await model.doGenerate({
+        prompt: 'Oversized image',
+        n: 1,
+        size: undefined,
+        aspectRatio: undefined,
+        seed: undefined,
+        files: undefined,
+        mask: undefined,
+        providerOptions: {},
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as { cause?: unknown }).cause).toBeInstanceOf(DownloadError);
+  });
 });
