@@ -262,7 +262,7 @@ describe('createRestrictedTelemetryDispatcher', () => {
     });
     const step = createStepResult();
 
-    await telemetryDispatcher.onStepEnd?.(step as any);
+    await telemetryDispatcher.onStepEnd?.(step);
 
     const telemetryEvent = onStepEnd.mock.calls[0][0];
 
@@ -282,7 +282,7 @@ describe('createRestrictedTelemetryDispatcher', () => {
     });
     const step = createStepResult({ toolContexts: toolsContext });
 
-    await telemetryDispatcher.onStepEnd?.(step as any);
+    await telemetryDispatcher.onStepEnd?.(step);
 
     const telemetryEvent = onStepEnd.mock.calls[0][0];
 

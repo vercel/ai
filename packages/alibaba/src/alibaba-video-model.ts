@@ -300,11 +300,11 @@ export class AlibabaVideoModel implements VideoModelV4 {
     const mode = getAlibabaVideoModelEntry(this.modelId).requestConfig.video
       .mode;
 
-    const alibabaOptions = (await parseProviderOptions({
+    const alibabaOptions = await parseProviderOptions({
       provider: 'alibaba',
       providerOptions: options.providerOptions,
       schema: alibabaVideoModelOptionsSchema,
-    })) as AlibabaVideoModelOptions | undefined;
+    });
 
     // Build input object
     const input: Record<string, unknown> = {};

@@ -162,7 +162,7 @@ describe('writeToServerResponse', () => {
             if (value === null) {
               controller.close();
             } else {
-              controller.enqueue(value as Uint8Array);
+              controller.enqueue(value);
             }
           };
         },

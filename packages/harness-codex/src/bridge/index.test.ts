@@ -300,7 +300,7 @@ describe('Codex bridge config', () => {
 
       expect(state.emittedErrors).toEqual([]);
       expect(state.appServerOptions).toHaveLength(1);
-      const actual = state.appServerOptions[0]!;
+      const actual = state.appServerOptions[0];
       expect(actual.codexConfig.model_reasoning_summary).toBe(
         summary ?? 'detailed',
       );

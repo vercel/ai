@@ -105,5 +105,5 @@ export function bash_20241022<OUTPUT>(
   return bash_20241022_internal({
     ...rest,
     ...(execute === null ? {} : { execute }),
-  } as Bash20241022Options<OUTPUT>);
+  });
 }

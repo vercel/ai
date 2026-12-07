@@ -369,7 +369,7 @@ export async function generateObject<
       maxRetries,
       headers: headersWithUserAgent,
       providerOptions,
-      output: outputStrategy.type as 'object' | 'array' | 'enum' | 'no-schema',
+      output: outputStrategy.type,
       schema: jsonSchema as Record<string, unknown> | undefined,
       schemaName,
       schemaDescription,

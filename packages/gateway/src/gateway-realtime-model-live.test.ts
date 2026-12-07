@@ -266,7 +266,7 @@ describe('GatewayRealtimeModelLive', () => {
     ] as const)('rejects the provider options %o', (providerOptions, error) => {
       expect(() =>
         createTestModel().buildSessionConfig({
-          providerOptions: providerOptions as Record<string, unknown>,
+          providerOptions: providerOptions,
         }),
       ).toThrow(error);
     });

@@ -668,11 +668,7 @@ export class HttpMCPTransport implements MCPTransport {
           while (true) {
             const { done, value } = await reader.read();
             if (done) return;
-            const { event, data, id } = value as {
-              event?: string;
-              data: string;
-              id?: string;
-            };
+            const { event, data, id } = value;
 
             if (id) {
               this.lastInboundEventId = id;

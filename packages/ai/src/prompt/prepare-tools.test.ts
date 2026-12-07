@@ -327,7 +327,7 @@ describe('prepareTools', () => {
           inputSchema: z.object({}),
           execute: async () => {},
         },
-      } as unknown as ToolSet,
+      },
       toolsContext: { contextual: { userName: 'Ada' } },
       experimental_sandbox: sandbox,
     });

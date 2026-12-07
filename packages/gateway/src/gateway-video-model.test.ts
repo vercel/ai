@@ -1289,7 +1289,7 @@ describe('GatewayVideoModel', () => {
         received,
       }));
 
-      const result = await createTestModel().handleWebhookOption!({ webhook });
+      const result = await createTestModel().handleWebhookOption({ webhook });
 
       expect(webhook).toHaveBeenCalledOnce();
       expect(result.webhookUrl).toBe('https://example.com/hook');

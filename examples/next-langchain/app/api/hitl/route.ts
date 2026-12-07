@@ -224,7 +224,7 @@ export async function POST(req: Request) {
      * Convert the LangChain stream to UI message stream
      */
     return createUIMessageStreamResponse({
-      stream: toUIMessageStream(stream as unknown as ReadableStream),
+      stream: toUIMessageStream(stream),
     });
   } catch (error) {
     const message =

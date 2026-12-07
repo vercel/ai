@@ -387,7 +387,7 @@ describe('prepareSandbox', () => {
       }
     `);
     expect(writeTextFile).toHaveBeenCalledOnce();
-    const temporaryPath = writeTextFile.mock.calls[0]![0].path;
+    const temporaryPath = writeTextFile.mock.calls[0][0].path;
     expect(temporaryPath).toMatch(
       /^\/home\/agent\/\.grok\/config\.toml\.[\da-f-]+\.tmp$/,
     );
@@ -632,8 +632,8 @@ function preparationSandbox({
       }
       const move = command.match(/ && mv -f '([^']+)' '([^']+)'$/);
       if (move != null) {
-        files.set(move[2]!, files.get(move[1]!)!);
-        files.delete(move[1]!);
+        files.set(move[2], files.get(move[1])!);
+        files.delete(move[1]);
       }
       return { exitCode: 0, stdout: '', stderr: '' };
     },
