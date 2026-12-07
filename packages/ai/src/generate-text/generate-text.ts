@@ -1275,9 +1275,7 @@ async function generateTextInternal<
                     event: languageModelCallStartEvent,
                     callbacks: [
                       resolvedOnLanguageModelCallStart,
-                      telemetryDispatcher.onLanguageModelCallStart as
-                        | undefined
-                        | OnLanguageModelCallStartCallback,
+                      telemetryDispatcher.onLanguageModelCallStart,
                     ],
                   });
 
@@ -1635,7 +1633,7 @@ async function generateTextInternal<
                       toolCallId: toolCall.toolCallId,
                       toolName: toolCall.toolName,
                       input: toolCall.input,
-                      error: getErrorMessage(toolCall.error!),
+                      error: getErrorMessage(toolCall.error),
                       dynamic: true,
                     });
                   }

@@ -33,10 +33,9 @@ describe('shadow', () => {
       ({ type: 'denied', reason: 'pushes' }) as never;
     const events: PolicyDecisionEvent[] = [];
 
-    const wrapped = shadow<AnyTools>(
-      denyOriginal as ToolApprovalConfiguration<AnyTools, unknown>,
-      { onDecision: event => void events.push(event) },
-    );
+    const wrapped = shadow<AnyTools>(denyOriginal, {
+      onDecision: event => void events.push(event),
+    });
 
     const status = await callApproval(wrapped, 'git', { args: ['push'] });
 
@@ -61,10 +60,10 @@ describe('shadow', () => {
       ({ type: 'denied', reason: 'pushes' }) as never;
     const events: PolicyDecisionEvent[] = [];
 
-    const wrapped = shadow<AnyTools>(
-      denyOriginal as ToolApprovalConfiguration<AnyTools, unknown>,
-      { enforce: true, onDecision: event => void events.push(event) },
-    );
+    const wrapped = shadow<AnyTools>(denyOriginal, {
+      enforce: true,
+      onDecision: event => void events.push(event),
+    });
 
     const status = await callApproval(wrapped, 'git', { args: ['push'] });
 
@@ -81,10 +80,9 @@ describe('shadow', () => {
     const allow = async () => 'approved' as never;
     const events: PolicyDecisionEvent[] = [];
 
-    const wrapped = shadow<AnyTools>(
-      allow as ToolApprovalConfiguration<AnyTools, unknown>,
-      { onDecision: event => void events.push(event) },
-    );
+    const wrapped = shadow<AnyTools>(allow, {
+      onDecision: event => void events.push(event),
+    });
 
     await callApproval(wrapped, 'search');
     await new Promise(r => setTimeout(r, 0));
@@ -100,10 +98,9 @@ describe('shadow', () => {
     const stringOriginal = async () => 'user-approval' as never;
     const events: PolicyDecisionEvent[] = [];
 
-    const wrapped = shadow<AnyTools>(
-      stringOriginal as ToolApprovalConfiguration<AnyTools, unknown>,
-      { onDecision: event => void events.push(event) },
-    );
+    const wrapped = shadow<AnyTools>(stringOriginal, {
+      onDecision: event => void events.push(event),
+    });
 
     await callApproval(wrapped, 'kubectl');
     await new Promise(r => setTimeout(r, 0));
@@ -118,10 +115,9 @@ describe('shadow', () => {
       search: 'approved' as const,
     };
 
-    const wrapped = shadow<AnyTools>(
-      map as unknown as ToolApprovalConfiguration<AnyTools, unknown>,
-      { onDecision: event => void events.push(event) },
-    );
+    const wrapped = shadow<AnyTools>(map, {
+      onDecision: event => void events.push(event),
+    });
 
     await callApproval(wrapped, 'git');
     await callApproval(wrapped, 'search');
@@ -143,10 +139,9 @@ describe('shadow', () => {
     // invoking) the inherited prototype function.
     const map = { search: 'approved' as const };
 
-    const wrapped = shadow<AnyTools>(
-      map as unknown as ToolApprovalConfiguration<AnyTools, unknown>,
-      { onDecision: event => void events.push(event) },
-    );
+    const wrapped = shadow<AnyTools>(map, {
+      onDecision: event => void events.push(event),
+    });
 
     for (const toolName of ['constructor', 'toString', 'valueOf']) {
       await callApproval(wrapped, toolName);
@@ -163,15 +158,12 @@ describe('shadow', () => {
   it('swallows errors thrown from onDecision so enforcement is unaffected', async () => {
     const denyOriginal = async () => ({ type: 'denied' }) as never;
 
-    const wrapped = shadow<AnyTools>(
-      denyOriginal as ToolApprovalConfiguration<AnyTools, unknown>,
-      {
-        enforce: true,
-        onDecision: () => {
-          throw new Error('telemetry pipeline is down');
-        },
+    const wrapped = shadow<AnyTools>(denyOriginal, {
+      enforce: true,
+      onDecision: () => {
+        throw new Error('telemetry pipeline is down');
       },
-    );
+    });
 
     // The approval call must resolve with the policy's decision even though
     // the telemetry callback threw.
@@ -183,12 +175,7 @@ describe('shadow', () => {
   });
 
   it('works with no onDecision callback (silent shadow)', async () => {
-    const wrapped = shadow<AnyTools>(
-      (async () => ({ type: 'denied' }) as never) as ToolApprovalConfiguration<
-        AnyTools,
-        unknown
-      >,
-    );
+    const wrapped = shadow<AnyTools>(async () => ({ type: 'denied' }) as never);
 
     const status = await callApproval(wrapped, 'git');
     expect(status).toEqual({ type: 'approved' });
@@ -197,11 +184,7 @@ describe('shadow', () => {
   it('does not block on a slow onDecision callback', async () => {
     // Verify fire-and-forget semantics by using a callback that never resolves.
     const wrapped = shadow<AnyTools>(
-      (async () =>
-        ({ type: 'approved' }) as never) as ToolApprovalConfiguration<
-        AnyTools,
-        unknown
-      >,
+      async () => ({ type: 'approved' }) as never,
       { onDecision: () => new Promise(() => {}) },
     );
 
@@ -214,11 +197,7 @@ describe('shadow', () => {
   it('records timestamps as ISO 8601', async () => {
     const events: PolicyDecisionEvent[] = [];
     const wrapped = shadow<AnyTools>(
-      (async () =>
-        ({ type: 'approved' }) as never) as ToolApprovalConfiguration<
-        AnyTools,
-        unknown
-      >,
+      async () => ({ type: 'approved' }) as never,
       { onDecision: event => void events.push(event) },
     );
 

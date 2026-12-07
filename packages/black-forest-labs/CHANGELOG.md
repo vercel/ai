@@ -1,5 +1,46 @@
 # @ai-sdk/black-forest-labs
 
+## 2.0.92
+
+### Patch Changes
+
+- a204444: feat(black-forest-labs): add FLUX 3.1 Image with fast and quality modes
+
+  `flux-3.1-image` now uses its own request format, which also becomes the default for unknown image model IDs; `flux-3-image-klein` IDs keep Klein's format. The new `mode` provider option (`'fast'` or `'quality'`) selects the endpoint's speed and quality trade-off, and `resolution` accepts FLUX 3.1's megapixel, `1k`/`2k`/`4k` and video-frame presets. Exact dimensions from `size` or `width`/`height` are sent as-is. `seed` and `steps`, which the endpoint rejects, are omitted with warnings.
+
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
+## 2.0.91
+
+### Patch Changes
+
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 2.0.90
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+
+## 2.0.89
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+
+## 2.0.88
+
+### Patch Changes
+
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+
 ## 2.0.87
 
 ### Patch Changes

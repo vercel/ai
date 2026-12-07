@@ -390,9 +390,9 @@ export function createFeatureTestSuite({
                   prompt: 'Generate a blog with multiple posts and comments.',
                 });
 
-                expect(result.output!.posts.length).toBeGreaterThanOrEqual(2);
+                expect(result.output.posts.length).toBeGreaterThanOrEqual(2);
                 expect(
-                  result.output!.posts[0].comments.length,
+                  result.output.posts[0].comments.length,
                 ).toBeGreaterThanOrEqual(1);
               });
 
@@ -424,18 +424,14 @@ export function createFeatureTestSuite({
                     'Generate a skincare routine with morning and evening products.',
                 });
 
-                expect(result.output!.morning_routine.length).toBeGreaterThan(
-                  0,
-                );
-                expect(result.output!.evening_routine.length).toBeGreaterThan(
-                  0,
-                );
+                expect(result.output.morning_routine.length).toBeGreaterThan(0);
+                expect(result.output.evening_routine.length).toBeGreaterThan(0);
                 expect(
-                  result.output!.morning_routine[0]
+                  result.output.morning_routine[0]
                     .morning_specific_instructions,
                 ).toBeTruthy();
                 expect(
-                  result.output!.evening_routine[0]
+                  result.output.evening_routine[0]
                     .evening_specific_instructions,
                 ).toBeTruthy();
               });
@@ -468,18 +464,14 @@ export function createFeatureTestSuite({
                     'Generate a skincare routine with morning and evening products.',
                 });
 
-                expect(result.output!.morning_routine.length).toBeGreaterThan(
-                  0,
-                );
-                expect(result.output!.evening_routine.length).toBeGreaterThan(
-                  0,
-                );
+                expect(result.output.morning_routine.length).toBeGreaterThan(0);
+                expect(result.output.evening_routine.length).toBeGreaterThan(0);
                 expect(
-                  result.output!.morning_routine[0]
+                  result.output.morning_routine[0]
                     .morning_specific_instructions,
                 ).toBeTruthy();
                 expect(
-                  result.output!.evening_routine[0]
+                  result.output.evening_routine[0]
                     .evening_specific_instructions,
                 ).toBeTruthy();
               });
@@ -518,10 +510,10 @@ export function createFeatureTestSuite({
                 }
 
                 const finalResult = await result.output;
-                expect(finalResult!.chapters.length).toBeGreaterThan(0);
-                expect(
-                  finalResult!.chapters[0].sections.length,
-                ).toBeGreaterThan(0);
+                expect(finalResult.chapters.length).toBeGreaterThan(0);
+                expect(finalResult.chapters[0].sections.length).toBeGreaterThan(
+                  0,
+                );
                 expect(parts.length).toBeGreaterThan(0);
               });
 
@@ -551,7 +543,7 @@ export function createFeatureTestSuite({
                   });
 
                   expect(result.output?.title).toBeTruthy();
-                  expect(result.output!.summary.length).toBeGreaterThan(50);
+                  expect(result.output.summary.length).toBeGreaterThan(50);
                 });
 
                 it('should handle detailed system prompts', async () => {
@@ -576,9 +568,9 @@ export function createFeatureTestSuite({
                     ],
                   });
 
-                  expect(result.output!.recipe.steps.length).toBeGreaterThan(3);
+                  expect(result.output.recipe.steps.length).toBeGreaterThan(3);
                   expect(
-                    result.output!.recipe.ingredients.length,
+                    result.output.recipe.ingredients.length,
                   ).toBeGreaterThan(3);
                 });
 
@@ -631,13 +623,11 @@ export function createFeatureTestSuite({
                     ],
                   });
 
-                  expect(result.output!.features.length).toBeGreaterThanOrEqual(
+                  expect(result.output.features.length).toBeGreaterThanOrEqual(
                     3,
                   );
-                  expect(result.output!.marketingPlan.budget).toBeGreaterThan(
-                    0,
-                  );
-                  expect(result.output!.price).toBeGreaterThan(0);
+                  expect(result.output.marketingPlan.budget).toBeGreaterThan(0);
+                  expect(result.output.price).toBeGreaterThan(0);
                 });
               });
             },

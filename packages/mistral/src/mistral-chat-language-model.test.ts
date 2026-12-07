@@ -904,6 +904,55 @@ describe('doGenerate', () => {
       );
     });
 
+    it('should warn and drop unsupported tool-result content parts', async () => {
+      const result = await model.doGenerate({
+        prompt: [
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'Read the file' }],
+          },
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-call',
+                toolCallId: 'call-1',
+                toolName: 'read_file',
+                input: {},
+              },
+            ],
+          },
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-result',
+                toolCallId: 'call-1',
+                toolName: 'read_file',
+                output: {
+                  type: 'content',
+                  value: [
+                    { type: 'text', text: 'Loaded file' },
+                    {
+                      type: 'file',
+                      mediaType: 'text/plain',
+                      data: { type: 'data', data: 'aGVsbG8=' },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      });
+
+      expect(result.warnings).toContainEqual({
+        type: 'other',
+        message:
+          'unsupported tool content part type: file with media type: text/plain',
+      });
+    });
+
     it.each([
       'mistral-large-4',
       'mistral-large-4-0',

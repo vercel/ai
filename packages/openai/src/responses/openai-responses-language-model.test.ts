@@ -1507,22 +1507,100 @@ describe('OpenAIResponsesLanguageModel', () => {
         ]);
       });
 
-      it('should keep logprob settings for GPT-5 reasoning models', async () => {
-        const { warnings } = await createModel('gpt-5.5').doGenerate({
-          prompt: TEST_PROMPT,
-          providerOptions: {
-            openai: {
-              reasoningEffort: 'low',
-              logprobs: 5,
-            } satisfies OpenAILanguageModelResponsesOptions,
-          },
-        });
+      it.each([
+        'gpt-5',
+        'gpt-5-mini',
+        'gpt-5-nano',
+        'gpt-5-pro',
+        'gpt-5.1',
+        'gpt-5.2',
+        'gpt-5.2-pro',
+        'gpt-5.4',
+        'gpt-5.4-mini',
+        'gpt-5.4-nano',
+        'gpt-5.4-pro',
+        'gpt-5.5',
+        'gpt-5.6',
+        'gpt-5.6-luna',
+        'gpt-5.6-sol',
+        'gpt-5.6-terra',
+      ])(
+        'should strip logprob settings while reasoning for %s',
+        async modelId => {
+          const { warnings } = await createModel(modelId).doGenerate({
+            prompt: TEST_PROMPT,
+            providerOptions: {
+              openai: {
+                reasoningEffort: 'high',
+                logprobs: 5,
+                include: [
+                  'message.output_text.logprobs',
+                  'reasoning.encrypted_content',
+                ],
+              } satisfies OpenAILanguageModelResponsesOptions,
+            },
+          });
 
-        const body = await server.calls[0].requestBodyJson;
-        expect(body.top_logprobs).toBe(5);
-        expect(body.include).toStrictEqual(['message.output_text.logprobs']);
-        expect(warnings).toStrictEqual([]);
-      });
+          const body = await server.calls[0].requestBodyJson;
+          expect(body.top_logprobs).toBeUndefined();
+          expect(body.include).toStrictEqual(['reasoning.encrypted_content']);
+          expect(warnings).toStrictEqual([
+            {
+              type: 'unsupported',
+              feature: 'logprobs',
+              details: 'logprobs is not supported for reasoning models',
+            },
+          ]);
+        },
+      );
+
+      it.each([
+        'gpt-5.1',
+        'gpt-5.2',
+        'gpt-5.4',
+        'gpt-5.4-mini',
+        'gpt-5.4-nano',
+        'gpt-5.5',
+        'gpt-5.6',
+        'gpt-5.6-luna',
+        'gpt-5.6-sol',
+        'gpt-5.6-terra',
+      ])(
+        'should keep logprob settings at effort none for %s',
+        async modelId => {
+          const { warnings } = await createModel(modelId).doGenerate({
+            prompt: TEST_PROMPT,
+            providerOptions: {
+              openai: { reasoningEffort: 'none', logprobs: 5 },
+            },
+          });
+
+          const body = await server.calls[0].requestBodyJson;
+          expect(body.top_logprobs).toBe(5);
+          expect(body.include).toStrictEqual(['message.output_text.logprobs']);
+          expect(warnings).toStrictEqual([]);
+        },
+      );
+
+      it.each(['gpt-5-pro', 'gpt-5.4-pro'])(
+        'should omit unsupported flex processing for %s',
+        async modelId => {
+          const { warnings } = await createModel(modelId).doGenerate({
+            prompt: TEST_PROMPT,
+            providerOptions: { openai: { serviceTier: 'flex' } },
+          });
+
+          expect(
+            (await server.calls[0].requestBodyJson).service_tier,
+          ).toBeUndefined();
+          expect(warnings).toContainEqual(
+            expect.objectContaining({
+              type: 'unsupported',
+              feature: 'serviceTier',
+            }),
+          );
+        },
+      );
 
       it.each([
         ['gpt-5.5', 'minimal', 'low'],
@@ -2219,8 +2297,8 @@ describe('OpenAIResponsesLanguageModel', () => {
         expect(warnings).toStrictEqual([]);
       });
 
-      it('should omit reasoning effort updates for models before GPT-6', async () => {
-        const { warnings } = await createModel('gpt-5.6').doGenerate({
+      it('should omit reasoning effort updates for models without configuration updates', async () => {
+        const { warnings } = await createModel('gpt-5.5').doGenerate({
           prompt: TEST_PROMPT,
           providerOptions: {
             openai: {
@@ -2362,7 +2440,7 @@ describe('OpenAIResponsesLanguageModel', () => {
       });
 
       it('should warn and drop serviceTier fast for a model without priority processing', async () => {
-        const { warnings } = await createModel('gpt-5-nano').doGenerate({
+        const { warnings } = await createModel('gpt-3.5-turbo').doGenerate({
           prompt: TEST_PROMPT,
           providerOptions: {
             openai: {
@@ -2386,7 +2464,7 @@ describe('OpenAIResponsesLanguageModel', () => {
       });
 
       it('should send serviceTier ultrafast provider option', async () => {
-        const { warnings } = await createModel('gpt-5.6-sol').doGenerate({
+        const { warnings } = await createModel('gpt-6.2-sol').doGenerate({
           prompt: TEST_PROMPT,
           providerOptions: {
             openai: {
@@ -2396,7 +2474,7 @@ describe('OpenAIResponsesLanguageModel', () => {
         });
 
         expect(await server.calls[0].requestBodyJson).toStrictEqual({
-          model: 'gpt-5.6-sol',
+          model: 'gpt-6.2-sol',
           input: [
             { role: 'user', content: [{ type: 'input_text', text: 'Hello' }] },
           ],
@@ -2464,7 +2542,7 @@ describe('OpenAIResponsesLanguageModel', () => {
       });
 
       it('should send logprobs provider option', async () => {
-        const { warnings } = await createModel('gpt-5').doGenerate({
+        const { warnings } = await createModel('gpt-4o').doGenerate({
           prompt: TEST_PROMPT,
           providerOptions: {
             openai: {
@@ -2474,7 +2552,7 @@ describe('OpenAIResponsesLanguageModel', () => {
         });
 
         expect(await server.calls[0].requestBodyJson).toStrictEqual({
-          model: 'gpt-5',
+          model: 'gpt-4o',
           input: [
             { role: 'user', content: [{ type: 'input_text', text: 'Hello' }] },
           ],
@@ -7988,6 +8066,55 @@ describe('OpenAIResponsesLanguageModel', () => {
   });
 
   describe('doStream', () => {
+    it('should parse a response.completed event that is larger than the default maximum event size', async () => {
+      // `response.completed` repeats every output item, so several base64
+      // images make it larger than 64 MiB. It arrives in several chunks.
+      const encoder = new TextEncoder();
+      const dataChunk = new Uint8Array(1024 * 1024).fill(65); // 'A'
+      const dataChunkCount = 65;
+      const chunks = [
+        encoder.encode(
+          'data: {"type":"response.completed","response":{"id":"resp_1","created_at":1741269019,"model":"gpt-5.4","service_tier":"default","usage":{"input_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens":20,"output_tokens_details":{"reasoning_tokens":0}},"output":[{"type":"image_generation_call","id":"ig_1","status":"completed","result":"',
+        ),
+        ...Array.from({ length: dataChunkCount }, () => dataChunk),
+        encoder.encode('"}]}}\n\n'),
+      ];
+
+      const model = new OpenAIResponsesLanguageModel('gpt-5.4', {
+        provider: 'openai',
+        url: ({ path }) => `https://api.openai.com/v1${path}`,
+        headers: () => ({ Authorization: `Bearer APIKEY` }),
+        generateId: mockId(),
+        fetch: async () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              pull(controller) {
+                const chunk = chunks.shift();
+                if (chunk == null) {
+                  controller.close();
+                } else {
+                  controller.enqueue(chunk);
+                }
+              },
+            }),
+            { headers: { 'content-type': 'text/event-stream' } },
+          ),
+      });
+
+      const { stream } = await model.doStream({ prompt: TEST_PROMPT });
+      const parts = await convertReadableStreamToArray(stream);
+
+      // Usage and the finish reason are read only from `response.completed`,
+      // so they show that the 65 MiB event parsed.
+      expect(parts.some(part => part.type === 'error')).toBe(false);
+      const finish = parts.find(part => part.type === 'finish');
+      expect(finish).toMatchObject({
+        type: 'finish',
+        usage: { inputTokens: { total: 10 }, outputTokens: { total: 20 } },
+        finishReason: { unified: 'stop' },
+      });
+    });
+
     it('should stream refusal content parts as text and map the finish reason to content-filter', async () => {
       prepareChunksFixtureResponse('openai-refusal.1');
 

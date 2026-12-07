@@ -1758,7 +1758,7 @@ describe('OpenTelemetry', () => {
             ...telemetryFields(),
             recordInputs,
             recordOutputs,
-          } as Parameters<NonNullable<Telemetry['onStart']>>[0]);
+          });
           integration.onEnd!({
             callId,
             operationId: 'ai.generateSpeech',
@@ -1780,7 +1780,7 @@ describe('OpenTelemetry', () => {
             ...telemetryFields(),
             recordInputs,
             recordOutputs,
-          } as Parameters<NonNullable<Telemetry['onEnd']>>[0]);
+          });
 
           expect(tracer.startSpan).toHaveBeenCalledTimes(1);
           expect(tracer.startSpan).toHaveBeenCalledWith(
@@ -1846,7 +1846,7 @@ describe('OpenTelemetry', () => {
             ...telemetryFields(),
             recordInputs,
             recordOutputs,
-          } as Parameters<NonNullable<Telemetry['onStart']>>[0]);
+          });
           integration.onEnd!({
             callId,
             operationId: 'ai.transcribe',
@@ -1867,7 +1867,7 @@ describe('OpenTelemetry', () => {
             ...telemetryFields(),
             recordInputs,
             recordOutputs,
-          } as Parameters<NonNullable<Telemetry['onEnd']>>[0]);
+          });
 
           expect(tracer.startSpan).toHaveBeenCalledTimes(1);
           expect(tracer.startSpan).toHaveBeenCalledWith(
@@ -2498,7 +2498,7 @@ describe('OpenTelemetry', () => {
       integration.onStepError!({
         ...makeStepStartEvent(),
         error: new Error('step failed'),
-      } as any);
+      });
 
       expect(
         tracer.spans.map(s => ({

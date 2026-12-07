@@ -120,7 +120,7 @@ function assertIsGatewayImageModelInternalConfig(
 function getGatewayImageModelInternalConfig(
   model: GatewayImageModel,
 ): GatewayImageModelInternalConfig {
-  const config = Reflect.get(model as object, 'config');
+  const config = Reflect.get(model, 'config');
   assertIsGatewayImageModelInternalConfig(config);
   return config;
 }
@@ -151,7 +151,7 @@ function assertIsGatewayVideoModelInternalConfig(
 function getGatewayVideoModelInternalConfig(
   model: GatewayVideoModel,
 ): GatewayVideoModelInternalConfig {
-  const config = Reflect.get(model as object, 'config');
+  const config = Reflect.get(model, 'config');
   assertIsGatewayVideoModelInternalConfig(config);
   return config;
 }
@@ -205,7 +205,7 @@ function assertIsGatewaySpeechModelInternalConfig(
 function getGatewaySpeechModelInternalConfig(
   model: GatewaySpeechModel,
 ): GatewaySpeechModelInternalConfig {
-  const config = Reflect.get(model as object, 'config');
+  const config = Reflect.get(model, 'config');
   assertIsGatewaySpeechModelInternalConfig(config);
   return config;
 }
@@ -236,7 +236,7 @@ function assertIsGatewayTranscriptionModelInternalConfig(
 function getGatewayTranscriptionModelInternalConfig(
   model: GatewayTranscriptionModel,
 ): GatewayTranscriptionModelInternalConfig {
-  const config = Reflect.get(model as object, 'config');
+  const config = Reflect.get(model, 'config');
   assertIsGatewayTranscriptionModelInternalConfig(config);
   return config;
 }
@@ -244,7 +244,7 @@ function getGatewayTranscriptionModelInternalConfig(
 function getGatewayRerankingModelInternalConfig(
   model: GatewayRerankingModel,
 ): GatewayRerankingModelInternalConfig {
-  const config = Reflect.get(model as object, 'config');
+  const config = Reflect.get(model, 'config');
   assertIsGatewayRerankingModelInternalConfig(config);
   return config;
 }

@@ -132,7 +132,7 @@ export class GatewayRealtimeModelLive implements RealtimeModelV4 {
     }
     // Gateway-originated errors carry no provider payload; keep the frame as `raw`.
     if ((raw as { type: string }).type === 'error' && !('raw' in raw)) {
-      return { ...(raw as object), raw } as RealtimeModelV4ServerEvent;
+      return { ...raw, raw } as RealtimeModelV4ServerEvent;
     }
     return raw as RealtimeModelV4ServerEvent;
   }
@@ -218,9 +218,7 @@ export class GatewayRealtimeModelLive implements RealtimeModelV4 {
       });
     }
 
-    return removeUndefinedEntries(
-      config as Record<string, unknown>,
-    ) as RealtimeModelV4SessionConfig;
+    return removeUndefinedEntries(config) as RealtimeModelV4SessionConfig;
   }
 
   private assertConversationIntent(options?: {

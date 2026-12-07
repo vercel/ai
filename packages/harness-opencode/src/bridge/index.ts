@@ -335,7 +335,7 @@ async function ensureRuntime({
         start,
         relayPort: runtime.relay?.port,
         toolSchemasPath,
-      }) as never,
+      }),
     });
     runtime.server = server;
     runtime.client = createOpencodeClient({
@@ -754,7 +754,7 @@ function getEventStream(source: unknown): AsyncIterable<unknown> | null {
 function legacyStatusType(event: OpenCodeEvent): string | undefined {
   const status = event.properties?.status;
   return status && typeof status === 'object'
-    ? String((status as { type?: unknown }).type ?? '')
+    ? String(status.type ?? '')
     : undefined;
 }
 
@@ -762,7 +762,7 @@ function legacyRetryStatusMessage(event: OpenCodeEvent): string {
   const status = event.properties?.status;
   const details: string[] = [];
   if (status && typeof status === 'object') {
-    const retryStatus = status as { attempt?: unknown; message?: unknown };
+    const retryStatus = status;
     if (typeof retryStatus.attempt === 'number') {
       details.push(`attempt ${retryStatus.attempt}`);
     }
@@ -1199,7 +1199,7 @@ async function consumeEvents({
       const source =
         asOpenCodeObject(props.tool) ?? asOpenCodeObject(props.source);
       const callID = stringValue(source?.callID);
-      if (!callID) return undefined;
+      if (!callID) return;
       const key = JSON.stringify([sourceSessionId, callID]);
       const observed = observedCalls.get(key);
       if (observed) return observed;
@@ -1532,10 +1532,10 @@ type WaitForHostInput = (input: {
 function getSubagentStepId(event: OpenCodeEvent | undefined) {
   if (event?.type === 'message.part.updated') {
     const part = asOpenCodeObject(event.properties?.part);
-    if (part?.type !== 'step-finish') return undefined;
+    if (part?.type !== 'step-finish') return;
     return stringValue(part.id) ?? stringValue(part.messageID) ?? event.id;
   }
-  if (event?.type !== 'session.next.step.ended') return undefined;
+  if (event?.type !== 'session.next.step.ended') return;
   return stringValue(event.properties?.stepID) ?? event.id;
 }
 

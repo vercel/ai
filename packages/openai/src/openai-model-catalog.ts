@@ -59,6 +59,7 @@ export const openaiProviderOptions = {
 } as const satisfies ProviderOptionDefinitions;
 
 export type OpenAILanguageModelEntry = {
+  discontinued?: boolean;
   capabilities: {
     language: NonNullable<ModelCapabilities['language']> & {
       serviceTiers: {
@@ -111,6 +112,7 @@ export type OpenAILanguageModelRow = {
    * options are then reported as `'unknown'`.
    */
   documented: boolean;
+  discontinued?: boolean;
   /**
    * Reasoning efforts the model accepts. `undefined` means the model does not
    * reason. Every reasoning model declares its list.
@@ -137,6 +139,10 @@ export type OpenAILanguageModelRow = {
   // Documented models support object generation and tools unless stated here.
   objectGeneration?: boolean;
   tools?: { usage: boolean; streaming: boolean };
+  /** Model-specific restrictions on accepted provider option values. */
+  providerOptions?: Partial<
+    Record<OpenAILanguageProviderOption, ModelCapability>
+  >;
 };
 
 // Conditional support, used as cell values in the matrix below.
@@ -154,6 +160,18 @@ const logprobsNotWhileReasoningInChat = {
   condition:
     'Not supported by Chat Completions while reasoning; Responses support is model-dependent.',
 } as const;
+const standardReasoningMode = { condition: 'Only standard mode.' } as const;
+const proReasoningMode = { condition: 'Only pro mode.' } as const;
+const currentTurnReasoningContext = {
+  condition: 'Only auto and current_turn.',
+} as const;
+const extendedPromptCacheRetention = {
+  condition: 'Only 24h retention.',
+} as const;
+const mediumTextVerbosity = { condition: 'Only medium verbosity.' } as const;
+const withoutUltrafast = {
+  condition: 'ultrafast is not supported.',
+} as const;
 
 /**
  * Language model matrix: model IDs by capability. To add a model, add a row and
@@ -169,13 +187,13 @@ export const openaiModelDefinitions = {
     topP: false,
     logprobs: false,
     asyncTools: true,
-    flexProcessing: true,
+    flexProcessing: false,
     priorityProcessing: true,
     configurationUpdates: true,
     promptCacheRetention: false,
     promptCacheOptions: true,
     chatTemperature: true,
-    chatFunctionToolsWithReasoning: true,
+    chatFunctionToolsWithReasoning: false,
     responsesLogprobsRequireNonReasoning: true,
     systemMessageMode: 'developer',
   },
@@ -188,13 +206,13 @@ export const openaiModelDefinitions = {
     topP: false,
     logprobs: false,
     asyncTools: true,
-    flexProcessing: true,
+    flexProcessing: false,
     priorityProcessing: true,
     configurationUpdates: true,
     promptCacheRetention: false,
     promptCacheOptions: true,
     chatTemperature: true,
-    chatFunctionToolsWithReasoning: true,
+    chatFunctionToolsWithReasoning: false,
     responsesLogprobsRequireNonReasoning: true,
     systemMessageMode: 'developer',
   },
@@ -213,7 +231,7 @@ export const openaiModelDefinitions = {
     promptCacheRetention: false,
     promptCacheOptions: true,
     chatTemperature: true,
-    chatFunctionToolsWithReasoning: true,
+    chatFunctionToolsWithReasoning: false,
     responsesLogprobsRequireNonReasoning: true,
     systemMessageMode: 'developer',
   },
@@ -232,7 +250,7 @@ export const openaiModelDefinitions = {
     promptCacheRetention: false,
     promptCacheOptions: true,
     chatTemperature: true,
-    chatFunctionToolsWithReasoning: true,
+    chatFunctionToolsWithReasoning: false,
     responsesLogprobsRequireNonReasoning: true,
     systemMessageMode: 'developer',
   },
@@ -251,9 +269,12 @@ export const openaiModelDefinitions = {
     promptCacheRetention: false,
     promptCacheOptions: true,
     chatTemperature: true,
-    chatFunctionToolsWithReasoning: true,
+    chatFunctionToolsWithReasoning: false,
     responsesLogprobsRequireNonReasoning: true,
     systemMessageMode: 'developer',
+    providerOptions: {
+      serviceTier: withoutUltrafast,
+    },
   },
   'gpt-6-luna': {
     endpoints: ['chat', 'responses', 'decision'],
@@ -270,9 +291,12 @@ export const openaiModelDefinitions = {
     promptCacheRetention: false,
     promptCacheOptions: true,
     chatTemperature: true,
-    chatFunctionToolsWithReasoning: true,
+    chatFunctionToolsWithReasoning: false,
     responsesLogprobsRequireNonReasoning: true,
     systemMessageMode: 'developer',
+    providerOptions: {
+      serviceTier: withoutUltrafast,
+    },
   },
   'gpt-6-sol': {
     endpoints: ['chat', 'responses'],
@@ -289,9 +313,12 @@ export const openaiModelDefinitions = {
     promptCacheRetention: false,
     promptCacheOptions: true,
     chatTemperature: true,
-    chatFunctionToolsWithReasoning: true,
+    chatFunctionToolsWithReasoning: false,
     responsesLogprobsRequireNonReasoning: true,
     systemMessageMode: 'developer',
+    providerOptions: {
+      serviceTier: withoutUltrafast,
+    },
   },
   'gpt-5.6': {
     endpoints: ['chat', 'responses'],
@@ -300,17 +327,25 @@ export const openaiModelDefinitions = {
     samplingAtReasoningEffortNone: true,
     temperature: atReasoningEffortNone,
     topP: atReasoningEffortNone,
-    logprobs: logprobsAtReasoningEffortNoneInChat,
+    logprobs: atReasoningEffortNone,
     asyncTools: false,
     flexProcessing: true,
     priorityProcessing: true,
-    configurationUpdates: false,
+    configurationUpdates: true,
     promptCacheRetention: true,
     promptCacheOptions: true,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: false,
-    responsesLogprobsRequireNonReasoning: false,
+    responsesLogprobsRequireNonReasoning: true,
     systemMessageMode: 'developer',
+    providerOptions: {
+      include: {
+        condition:
+          'message.output_text.logprobs requires reasoning effort none.',
+      },
+      promptCacheRetention: extendedPromptCacheRetention,
+      serviceTier: withoutUltrafast,
+    },
   },
   'gpt-5.6-luna': {
     endpoints: ['chat', 'responses'],
@@ -319,17 +354,25 @@ export const openaiModelDefinitions = {
     samplingAtReasoningEffortNone: true,
     temperature: atReasoningEffortNone,
     topP: atReasoningEffortNone,
-    logprobs: logprobsAtReasoningEffortNoneInChat,
+    logprobs: atReasoningEffortNone,
     asyncTools: false,
     flexProcessing: true,
     priorityProcessing: true,
-    configurationUpdates: false,
+    configurationUpdates: true,
     promptCacheRetention: true,
     promptCacheOptions: true,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: false,
-    responsesLogprobsRequireNonReasoning: false,
+    responsesLogprobsRequireNonReasoning: true,
     systemMessageMode: 'developer',
+    providerOptions: {
+      include: {
+        condition:
+          'message.output_text.logprobs requires reasoning effort none.',
+      },
+      promptCacheRetention: extendedPromptCacheRetention,
+      serviceTier: withoutUltrafast,
+    },
   },
   'gpt-5.6-sol': {
     endpoints: ['chat', 'responses'],
@@ -338,17 +381,25 @@ export const openaiModelDefinitions = {
     samplingAtReasoningEffortNone: true,
     temperature: atReasoningEffortNone,
     topP: atReasoningEffortNone,
-    logprobs: logprobsAtReasoningEffortNoneInChat,
+    logprobs: atReasoningEffortNone,
     asyncTools: false,
     flexProcessing: true,
     priorityProcessing: true,
-    configurationUpdates: false,
+    configurationUpdates: true,
     promptCacheRetention: true,
     promptCacheOptions: true,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: false,
-    responsesLogprobsRequireNonReasoning: false,
+    responsesLogprobsRequireNonReasoning: true,
     systemMessageMode: 'developer',
+    providerOptions: {
+      include: {
+        condition:
+          'message.output_text.logprobs requires reasoning effort none.',
+      },
+      promptCacheRetention: extendedPromptCacheRetention,
+      serviceTier: withoutUltrafast,
+    },
   },
   'gpt-5.6-terra': {
     endpoints: ['chat', 'responses'],
@@ -357,17 +408,25 @@ export const openaiModelDefinitions = {
     samplingAtReasoningEffortNone: true,
     temperature: atReasoningEffortNone,
     topP: atReasoningEffortNone,
-    logprobs: logprobsAtReasoningEffortNoneInChat,
+    logprobs: atReasoningEffortNone,
     asyncTools: false,
     flexProcessing: true,
     priorityProcessing: true,
-    configurationUpdates: false,
+    configurationUpdates: true,
     promptCacheRetention: true,
     promptCacheOptions: true,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: false,
-    responsesLogprobsRequireNonReasoning: false,
+    responsesLogprobsRequireNonReasoning: true,
     systemMessageMode: 'developer',
+    providerOptions: {
+      include: {
+        condition:
+          'message.output_text.logprobs requires reasoning effort none.',
+      },
+      promptCacheRetention: extendedPromptCacheRetention,
+      serviceTier: withoutUltrafast,
+    },
   },
   'gpt-5.5': {
     endpoints: ['chat', 'responses'],
@@ -376,7 +435,7 @@ export const openaiModelDefinitions = {
     samplingAtReasoningEffortNone: true,
     temperature: atReasoningEffortNone,
     topP: atReasoningEffortNone,
-    logprobs: logprobsAtReasoningEffortNoneInChat,
+    logprobs: atReasoningEffortNone,
     asyncTools: false,
     flexProcessing: true,
     priorityProcessing: true,
@@ -384,28 +443,42 @@ export const openaiModelDefinitions = {
     promptCacheRetention: true,
     promptCacheOptions: false,
     chatTemperature: true,
-    chatFunctionToolsWithReasoning: true,
-    responsesLogprobsRequireNonReasoning: false,
+    chatFunctionToolsWithReasoning: false,
+    responsesLogprobsRequireNonReasoning: true,
     systemMessageMode: 'developer',
+    providerOptions: {
+      include: {
+        condition:
+          'message.output_text.logprobs requires reasoning effort none.',
+      },
+      reasoningMode: standardReasoningMode,
+      promptCacheRetention: extendedPromptCacheRetention,
+      serviceTier: withoutUltrafast,
+    },
   },
   'gpt-5.4-pro': {
-    endpoints: ['chat', 'responses'],
+    endpoints: ['responses'],
     documented: true,
     reasoningEfforts: ['medium', 'high', 'xhigh'],
     samplingAtReasoningEffortNone: false,
     temperature: false,
     topP: false,
-    logprobs: logprobsNotWhileReasoningInChat,
+    logprobs: false,
     asyncTools: false,
-    flexProcessing: true,
+    flexProcessing: false,
     priorityProcessing: true,
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
-    responsesLogprobsRequireNonReasoning: false,
+    responsesLogprobsRequireNonReasoning: true,
     systemMessageMode: 'developer',
+    providerOptions: {
+      include: { condition: 'message.output_text.logprobs is not supported.' },
+      reasoningMode: proReasoningMode,
+      serviceTier: { condition: 'flex and ultrafast are not supported.' },
+    },
   },
   'gpt-5.4': {
     endpoints: ['chat', 'responses'],
@@ -414,7 +487,7 @@ export const openaiModelDefinitions = {
     samplingAtReasoningEffortNone: true,
     temperature: atReasoningEffortNone,
     topP: atReasoningEffortNone,
-    logprobs: logprobsAtReasoningEffortNoneInChat,
+    logprobs: atReasoningEffortNone,
     asyncTools: false,
     flexProcessing: true,
     priorityProcessing: true,
@@ -422,9 +495,17 @@ export const openaiModelDefinitions = {
     promptCacheRetention: true,
     promptCacheOptions: false,
     chatTemperature: true,
-    chatFunctionToolsWithReasoning: true,
-    responsesLogprobsRequireNonReasoning: false,
+    chatFunctionToolsWithReasoning: false,
+    responsesLogprobsRequireNonReasoning: true,
     systemMessageMode: 'developer',
+    providerOptions: {
+      include: {
+        condition:
+          'message.output_text.logprobs requires reasoning effort none.',
+      },
+      reasoningMode: standardReasoningMode,
+      serviceTier: withoutUltrafast,
+    },
   },
   'gpt-5.4-mini': {
     endpoints: ['chat', 'responses'],
@@ -433,7 +514,7 @@ export const openaiModelDefinitions = {
     samplingAtReasoningEffortNone: true,
     temperature: atReasoningEffortNone,
     topP: atReasoningEffortNone,
-    logprobs: logprobsAtReasoningEffortNoneInChat,
+    logprobs: atReasoningEffortNone,
     asyncTools: false,
     flexProcessing: true,
     priorityProcessing: true,
@@ -441,9 +522,17 @@ export const openaiModelDefinitions = {
     promptCacheRetention: true,
     promptCacheOptions: false,
     chatTemperature: true,
-    chatFunctionToolsWithReasoning: true,
-    responsesLogprobsRequireNonReasoning: false,
+    chatFunctionToolsWithReasoning: false,
+    responsesLogprobsRequireNonReasoning: true,
     systemMessageMode: 'developer',
+    providerOptions: {
+      include: {
+        condition:
+          'message.output_text.logprobs requires reasoning effort none.',
+      },
+      reasoningMode: standardReasoningMode,
+      serviceTier: withoutUltrafast,
+    },
   },
   'gpt-5.4-nano': {
     endpoints: ['chat', 'responses'],
@@ -452,21 +541,31 @@ export const openaiModelDefinitions = {
     samplingAtReasoningEffortNone: true,
     temperature: atReasoningEffortNone,
     topP: atReasoningEffortNone,
-    logprobs: logprobsAtReasoningEffortNoneInChat,
+    logprobs: atReasoningEffortNone,
     asyncTools: false,
     flexProcessing: true,
-    priorityProcessing: false,
+    priorityProcessing: true,
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
     chatTemperature: true,
-    chatFunctionToolsWithReasoning: true,
-    responsesLogprobsRequireNonReasoning: false,
+    chatFunctionToolsWithReasoning: false,
+    responsesLogprobsRequireNonReasoning: true,
     systemMessageMode: 'developer',
+    providerOptions: {
+      include: {
+        condition:
+          'message.output_text.logprobs requires reasoning effort none.',
+      },
+      reasoningMode: standardReasoningMode,
+      serviceTier: withoutUltrafast,
+    },
   },
   'gpt-5.3-chat-latest': {
     endpoints: ['chat', 'responses'],
     documented: true,
+    // API audit: model-not-found. Historical capabilities are retained.
+    discontinued: true,
     reasoningEfforts: ['medium'],
     samplingAtReasoningEffortNone: false,
     temperature: false,
@@ -484,13 +583,13 @@ export const openaiModelDefinitions = {
     systemMessageMode: 'developer',
   },
   'gpt-5.2-pro': {
-    endpoints: ['chat', 'responses'],
+    endpoints: ['responses'],
     documented: true,
     reasoningEfforts: ['medium', 'high', 'xhigh'],
     samplingAtReasoningEffortNone: false,
     temperature: false,
     topP: false,
-    logprobs: logprobsNotWhileReasoningInChat,
+    logprobs: false,
     asyncTools: false,
     flexProcessing: true,
     priorityProcessing: true,
@@ -499,12 +598,20 @@ export const openaiModelDefinitions = {
     promptCacheOptions: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
-    responsesLogprobsRequireNonReasoning: false,
+    responsesLogprobsRequireNonReasoning: true,
     systemMessageMode: 'developer',
+    providerOptions: {
+      include: { condition: 'message.output_text.logprobs is not supported.' },
+      reasoningMode: proReasoningMode,
+      reasoningContext: currentTurnReasoningContext,
+      serviceTier: withoutUltrafast,
+    },
   },
   'gpt-5.2-chat-latest': {
     endpoints: ['chat', 'responses'],
     documented: true,
+    // API audit: model-not-found. Historical capabilities are retained.
+    discontinued: true,
     reasoningEfforts: ['medium'],
     samplingAtReasoningEffortNone: false,
     temperature: false,
@@ -528,7 +635,7 @@ export const openaiModelDefinitions = {
     samplingAtReasoningEffortNone: true,
     temperature: atReasoningEffortNone,
     topP: atReasoningEffortNone,
-    logprobs: logprobsAtReasoningEffortNoneInChat,
+    logprobs: atReasoningEffortNone,
     asyncTools: false,
     flexProcessing: true,
     priorityProcessing: true,
@@ -537,12 +644,23 @@ export const openaiModelDefinitions = {
     promptCacheOptions: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
-    responsesLogprobsRequireNonReasoning: false,
+    responsesLogprobsRequireNonReasoning: true,
     systemMessageMode: 'developer',
+    providerOptions: {
+      include: {
+        condition:
+          'message.output_text.logprobs requires reasoning effort none.',
+      },
+      reasoningMode: standardReasoningMode,
+      reasoningContext: currentTurnReasoningContext,
+      serviceTier: withoutUltrafast,
+    },
   },
   'gpt-5.1-codex-mini': {
     endpoints: ['responses'],
     documented: true,
+    // API audit: model-not-found. Historical capabilities are retained.
+    discontinued: true,
     reasoningEfforts: ['none', 'low', 'medium', 'high'],
     samplingAtReasoningEffortNone: true,
     temperature: atReasoningEffortNone,
@@ -562,6 +680,8 @@ export const openaiModelDefinitions = {
   'gpt-5.1-codex': {
     endpoints: ['responses'],
     documented: true,
+    // API audit: model-not-found. Historical capabilities are retained.
+    discontinued: true,
     reasoningEfforts: ['none', 'low', 'medium', 'high'],
     samplingAtReasoningEffortNone: true,
     temperature: atReasoningEffortNone,
@@ -581,6 +701,8 @@ export const openaiModelDefinitions = {
   'gpt-5.1-chat-latest': {
     endpoints: ['chat', 'responses'],
     documented: true,
+    // API audit: model-not-found. Historical capabilities are retained.
+    discontinued: true,
     reasoningEfforts: ['medium'],
     samplingAtReasoningEffortNone: false,
     temperature: false,
@@ -604,7 +726,7 @@ export const openaiModelDefinitions = {
     samplingAtReasoningEffortNone: true,
     temperature: atReasoningEffortNone,
     topP: atReasoningEffortNone,
-    logprobs: logprobsAtReasoningEffortNoneInChat,
+    logprobs: atReasoningEffortNone,
     asyncTools: false,
     flexProcessing: true,
     priorityProcessing: true,
@@ -613,8 +735,17 @@ export const openaiModelDefinitions = {
     promptCacheOptions: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
-    responsesLogprobsRequireNonReasoning: false,
+    responsesLogprobsRequireNonReasoning: true,
     systemMessageMode: 'developer',
+    providerOptions: {
+      include: {
+        condition:
+          'message.output_text.logprobs requires reasoning effort none.',
+      },
+      reasoningMode: standardReasoningMode,
+      reasoningContext: currentTurnReasoningContext,
+      serviceTier: withoutUltrafast,
+    },
   },
   'gpt-5-pro': {
     endpoints: ['responses'],
@@ -623,17 +754,21 @@ export const openaiModelDefinitions = {
     samplingAtReasoningEffortNone: false,
     temperature: false,
     topP: false,
-    logprobs: logprobsNotWhileReasoningInChat,
+    logprobs: false,
     asyncTools: false,
-    flexProcessing: true,
+    flexProcessing: false,
     priorityProcessing: true,
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
-    responsesLogprobsRequireNonReasoning: false,
+    responsesLogprobsRequireNonReasoning: true,
     systemMessageMode: 'developer',
+    providerOptions: {
+      include: { condition: 'message.output_text.logprobs is not supported.' },
+      serviceTier: { condition: 'flex is not supported.' },
+    },
   },
   'gpt-5': {
     endpoints: ['chat', 'responses'],
@@ -642,7 +777,7 @@ export const openaiModelDefinitions = {
     samplingAtReasoningEffortNone: false,
     temperature: false,
     topP: false,
-    logprobs: logprobsNotWhileReasoningInChat,
+    logprobs: false,
     asyncTools: false,
     flexProcessing: true,
     priorityProcessing: true,
@@ -651,8 +786,14 @@ export const openaiModelDefinitions = {
     promptCacheOptions: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
-    responsesLogprobsRequireNonReasoning: false,
+    responsesLogprobsRequireNonReasoning: true,
     systemMessageMode: 'developer',
+    providerOptions: {
+      include: { condition: 'message.output_text.logprobs is not supported.' },
+      reasoningMode: standardReasoningMode,
+      reasoningContext: currentTurnReasoningContext,
+      serviceTier: withoutUltrafast,
+    },
   },
   'gpt-5-mini': {
     endpoints: ['chat', 'responses'],
@@ -661,7 +802,7 @@ export const openaiModelDefinitions = {
     samplingAtReasoningEffortNone: false,
     temperature: false,
     topP: false,
-    logprobs: logprobsNotWhileReasoningInChat,
+    logprobs: false,
     asyncTools: false,
     flexProcessing: true,
     priorityProcessing: true,
@@ -670,8 +811,14 @@ export const openaiModelDefinitions = {
     promptCacheOptions: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
-    responsesLogprobsRequireNonReasoning: false,
+    responsesLogprobsRequireNonReasoning: true,
     systemMessageMode: 'developer',
+    providerOptions: {
+      include: { condition: 'message.output_text.logprobs is not supported.' },
+      reasoningMode: standardReasoningMode,
+      reasoningContext: currentTurnReasoningContext,
+      serviceTier: withoutUltrafast,
+    },
   },
   'gpt-5-nano': {
     endpoints: ['chat', 'responses'],
@@ -680,21 +827,29 @@ export const openaiModelDefinitions = {
     samplingAtReasoningEffortNone: false,
     temperature: false,
     topP: false,
-    logprobs: logprobsNotWhileReasoningInChat,
+    logprobs: false,
     asyncTools: false,
     flexProcessing: true,
-    priorityProcessing: false,
+    priorityProcessing: true,
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
-    responsesLogprobsRequireNonReasoning: false,
+    responsesLogprobsRequireNonReasoning: true,
     systemMessageMode: 'developer',
+    providerOptions: {
+      include: { condition: 'message.output_text.logprobs is not supported.' },
+      reasoningMode: standardReasoningMode,
+      reasoningContext: currentTurnReasoningContext,
+      serviceTier: withoutUltrafast,
+    },
   },
   'gpt-5-codex': {
     endpoints: ['responses'],
     documented: true,
+    // API audit: model-not-found. Historical capabilities are retained.
+    discontinued: true,
     reasoningEfforts: ['low', 'medium', 'high'],
     samplingAtReasoningEffortNone: false,
     temperature: false,
@@ -714,6 +869,8 @@ export const openaiModelDefinitions = {
   'gpt-5-chat-latest': {
     endpoints: ['chat', 'responses'],
     documented: true,
+    // API audit: model-not-found. Historical capabilities are retained.
+    discontinued: true,
     reasoningEfforts: undefined,
     samplingAtReasoningEffortNone: false,
     temperature: true,
@@ -750,6 +907,10 @@ export const openaiModelDefinitions = {
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
     systemMessageMode: 'system',
+    providerOptions: {
+      textVerbosity: mediumTextVerbosity,
+      serviceTier: withoutUltrafast,
+    },
   },
   'gpt-4.1-mini': {
     endpoints: ['chat', 'responses'],
@@ -769,10 +930,16 @@ export const openaiModelDefinitions = {
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
     systemMessageMode: 'system',
+    providerOptions: {
+      textVerbosity: mediumTextVerbosity,
+      serviceTier: withoutUltrafast,
+    },
   },
   'gpt-4.1-nano': {
     endpoints: ['chat', 'responses'],
     documented: true,
+    // API audit: model-not-found. Historical capabilities are retained.
+    discontinued: true,
     reasoningEfforts: undefined,
     samplingAtReasoningEffortNone: false,
     temperature: true,
@@ -788,6 +955,9 @@ export const openaiModelDefinitions = {
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
     systemMessageMode: 'system',
+    providerOptions: {
+      textVerbosity: mediumTextVerbosity,
+    },
   },
   'gpt-4o': {
     endpoints: ['chat', 'responses'],
@@ -807,6 +977,10 @@ export const openaiModelDefinitions = {
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
     systemMessageMode: 'system',
+    providerOptions: {
+      textVerbosity: mediumTextVerbosity,
+      serviceTier: withoutUltrafast,
+    },
   },
   'gpt-4o-mini': {
     endpoints: ['chat', 'responses'],
@@ -826,6 +1000,10 @@ export const openaiModelDefinitions = {
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
     systemMessageMode: 'system',
+    providerOptions: {
+      textVerbosity: mediumTextVerbosity,
+      serviceTier: withoutUltrafast,
+    },
   },
   'gpt-3.5-turbo': {
     endpoints: ['chat', 'responses'],
@@ -1713,6 +1891,7 @@ function createOpenAILanguageModelEntry(
 
   return withProviderOptions(
     {
+      ...(row.discontinued ? { discontinued: true } : {}),
       capabilities: {
         language: {
           inputs: {
@@ -1763,6 +1942,7 @@ function createOpenAILanguageModelEntry(
       },
     },
     documentedSupport,
+    row.providerOptions,
   );
 }
 
@@ -1847,6 +2027,9 @@ function isUnlistedReasoningModelId(modelId: string): boolean {
 function withProviderOptions(
   entry: Omit<OpenAILanguageModelEntry, 'providerOptions'>,
   support: ModelCapability,
+  exceptions: Partial<
+    Record<OpenAILanguageProviderOption, ModelCapability>
+  > = {},
 ): OpenAILanguageModelEntry {
   const { language } = entry.capabilities;
   return {
@@ -1867,6 +2050,7 @@ function withProviderOptions(
           reasoningEffortUpdate: language.configurationUpdates,
           promptCacheOptions: language.promptCache.options,
           promptCacheRetention: language.promptCache.retention,
+          ...exceptions,
         },
       ),
     },
@@ -1894,6 +2078,7 @@ type OperationModelEntry<Section extends keyof ModelCapabilities> = {
 };
 
 export type OpenAIImageModelEntry = OperationModelEntry<'image'> & {
+  readonly discontinued?: boolean;
   readonly requestConfig: {
     readonly image: {
       readonly responseFormat: 'provider-default' | 'b64_json';
@@ -1983,7 +2168,7 @@ const openaiImageModelEntries = {
   'gpt-image-2': {
     capabilities: {
       image: {
-        sizes: gptImageSizes,
+        sizes: customImageSizes,
         fileInput: true,
         maskInput: true,
         maxImagesPerCall: 10,
@@ -1992,6 +2177,8 @@ const openaiImageModelEntries = {
     requestConfig: { image: { responseFormat: 'provider-default' } },
   },
   'gpt-image-1.5': {
+    // API audit: model-not-found. Historical capabilities are retained.
+    discontinued: true,
     capabilities: {
       image: {
         sizes: gptImageSizes,
@@ -2003,6 +2190,8 @@ const openaiImageModelEntries = {
     requestConfig: { image: { responseFormat: 'provider-default' } },
   },
   'gpt-image-1-mini': {
+    // API audit: model-not-found. Historical capabilities are retained.
+    discontinued: true,
     capabilities: {
       image: {
         sizes: gptImageSizes,
@@ -2014,6 +2203,8 @@ const openaiImageModelEntries = {
     requestConfig: { image: { responseFormat: 'provider-default' } },
   },
   'gpt-image-1': {
+    // API audit: model-not-found. Historical capabilities are retained.
+    discontinued: true,
     capabilities: {
       image: {
         sizes: gptImageSizes,
@@ -2025,6 +2216,8 @@ const openaiImageModelEntries = {
     requestConfig: { image: { responseFormat: 'provider-default' } },
   },
   'dall-e-3': {
+    // API audit: model-not-found. Historical capabilities are retained.
+    discontinued: true,
     capabilities: {
       image: {
         sizes: ['1024x1024', '1792x1024', '1024x1792'],
@@ -2036,6 +2229,8 @@ const openaiImageModelEntries = {
     requestConfig: { image: { responseFormat: 'b64_json' } },
   },
   'dall-e-2': {
+    // API audit: model-not-found. Historical capabilities are retained.
+    discontinued: true,
     capabilities: {
       image: {
         sizes: ['256x256', '512x512', '1024x1024'],
@@ -2116,7 +2311,7 @@ const openaiTranscriptionModelEntries = {
     capabilities: {
       transcription: {
         transcription: true,
-        streaming: false,
+        streaming: true,
         streamingDelay: false,
         duration: true,
         segments: true,
@@ -2134,7 +2329,7 @@ const openaiTranscriptionModelEntries = {
     capabilities: {
       transcription: {
         transcription: true,
-        streaming: false,
+        streaming: true,
         streamingDelay: false,
         duration: false,
         segments: false,
@@ -2147,7 +2342,7 @@ const openaiTranscriptionModelEntries = {
     capabilities: {
       transcription: {
         transcription: true,
-        streaming: false,
+        streaming: true,
         streamingDelay: false,
         duration: false,
         segments: false,
@@ -2181,7 +2376,7 @@ const openaiTranscriptionModelEntries = {
         transcription: true,
         streaming: true,
         streamingDelay: false,
-        duration: false,
+        duration: true,
         segments: false,
         language: true,
       },
@@ -2283,6 +2478,29 @@ const openaiSpeechModelEntries = {
   'tts-1-hd-1106': undefined,
 } satisfies Readonly<Record<string, OperationModelEntry<'speech'> | undefined>>;
 
+const openaiDecisionModelEntries = Object.fromEntries(
+  openaiLanguageModelRows
+    .filter(([, row]) => row.documented && row.endpoints.includes('decision'))
+    .map(([modelId]) => [
+      modelId,
+      {
+        capabilities: {
+          decision: {
+            questionTypes: {
+              boolean: true,
+              choice: true,
+              score: true,
+              box: false,
+            },
+            inputs: { image: true },
+            reasoning: false,
+            maxOutputTokens: false,
+          },
+        },
+      } satisfies OperationModelEntry<'decision'>,
+    ]),
+);
+
 type RealtimeRequestConfig = {
   api: 'live' | 'realtime';
   startup: 'session-start' | 'session-update';
@@ -2302,6 +2520,7 @@ type OpenAIRequestConfig = {
 };
 
 type OpenAIModelEntry = ModelEntry<OpenAIRequestConfig> & {
+  discontinued?: boolean;
   capabilities: ModelCapabilities & {
     language?: OpenAILanguageModelEntry['capabilities']['language'];
   };
@@ -2375,6 +2594,7 @@ export const openaiModelCatalog: Readonly<Record<string, OpenAIModelEntry>> =
     openaiTranscriptionModelEntries,
     openaiSpeechTranslationModelEntries,
     openaiSpeechModelEntries,
+    openaiDecisionModelEntries,
     realtimeModelEntries,
   ]);
 
@@ -2389,6 +2609,9 @@ function combineModelEntries(
       if (entry == null) continue;
       const previous = entries.get(modelId);
       entries.set(modelId, {
+        ...(previous?.discontinued || entry.discontinued
+          ? { discontinued: true }
+          : {}),
         capabilities: { ...previous?.capabilities, ...entry.capabilities },
         ...(previous?.providerOptions != null || entry.providerOptions != null
           ? {
@@ -2413,9 +2636,135 @@ function combineModelEntries(
 }
 
 function findModelEntry(modelId: string): OpenAIModelEntry | undefined {
-  return Object.prototype.hasOwnProperty.call(openaiModelCatalog, modelId)
-    ? openaiModelCatalog[modelId]
+  if (Object.prototype.hasOwnProperty.call(openaiModelCatalog, modelId)) {
+    return openaiModelCatalog[modelId];
+  }
+  return Object.prototype.hasOwnProperty.call(imageModelAliases, modelId)
+    ? imageModelAliases[modelId as keyof typeof imageModelAliases]
     : undefined;
+}
+
+/**
+ * Returns endpoint-specific catalog metadata, or `undefined` for unlisted IDs.
+ * Provider options are included where the catalog declares their descriptions
+ * and model support (currently the Responses API).
+ */
+export function openaiModelCapabilities(
+  modelId: OpenAIModelIds[keyof OpenAIModelIds] | (string & {}),
+) {
+  const entry = findModelEntry(modelId);
+  if (entry == null) return;
+
+  const { language, realtime, ...operations } = entry.capabilities;
+  const operationEndpoints = Object.fromEntries(
+    Object.entries(operations).map(([operation, capabilities]) => [
+      operation,
+      { operation, capabilities },
+    ]),
+  ) as {
+    [Operation in keyof typeof operations]?: {
+      operation: Operation;
+      capabilities: NonNullable<(typeof operations)[Operation]>;
+    };
+  };
+  const declaredEndpoints: readonly string[] =
+    Object.prototype.hasOwnProperty.call(openaiModelDefinitions, modelId)
+      ? openaiModelDefinitions[modelId as keyof typeof openaiModelDefinitions]
+          .endpoints
+      : [];
+
+  function languageEndpoint(endpoint: 'responses' | 'chat') {
+    if (language == null || !declaredEndpoints.includes(endpoint)) {
+      return;
+    }
+
+    const { usage, streaming } = language.tools;
+    return {
+      operation: 'language' as const,
+      capabilities: {
+        inputs: language.inputs,
+        objectGeneration: language.objectGeneration,
+        tools: {
+          usage,
+          streaming,
+          withReasoning:
+            usage === true &&
+            language.reasoning.support === true &&
+            (endpoint === 'responses' ||
+              language.endpoints.chat.functionToolsWithReasoning),
+          ...(endpoint === 'responses' ? { async: language.tools.async } : {}),
+        },
+        reasoning: {
+          support: language.reasoning.support,
+          efforts:
+            endpoint === 'chat'
+              ? language.reasoning.efforts?.filter(effort => effort !== 'max')
+              : language.reasoning.efforts,
+        },
+        sampling: {
+          ...language.sampling,
+          ...(endpoint === 'chat' && language.reasoning.support === true
+            ? {
+                logprobs:
+                  language.reasoning.sampling === 'reasoning-effort-none'
+                    ? atReasoningEffortNone
+                    : false,
+              }
+            : {}),
+        },
+        serviceTiers: language.serviceTiers,
+        promptCache: language.promptCache,
+        ...(endpoint === 'responses'
+          ? { configurationUpdates: language.configurationUpdates }
+          : {}),
+      },
+    };
+  }
+
+  const responses = languageEndpoint('responses');
+  const chat = languageEndpoint('chat');
+  return {
+    provider: 'openai' as const,
+    modelId,
+    endpoints: {
+      ...(responses == null
+        ? {}
+        : {
+            responses: {
+              ...responses,
+              providerOptions: Object.fromEntries(
+                Object.entries(openaiProviderOptions.language).map(
+                  ([name, definition]) => [
+                    name,
+                    {
+                      ...definition,
+                      support:
+                        entry.providerOptions?.language?.[
+                          name as OpenAILanguageProviderOption
+                        ] ?? 'unknown',
+                    },
+                  ],
+                ),
+              ) as Record<
+                OpenAILanguageProviderOption,
+                ProviderOptionDefinition & { support: ModelCapability }
+              >,
+            },
+          }),
+      ...(chat == null ? {} : { chat }),
+      ...operationEndpoints,
+      ...(realtime == null
+        ? {}
+        : entry.requestConfig?.realtime?.api === 'live'
+          ? { live: { operation: 'realtime' as const, capabilities: realtime } }
+          : {
+              realtime: {
+                operation: 'realtime' as const,
+                capabilities: realtime,
+              },
+            }),
+    },
+  };
 }
 
 export function getOpenAILanguageModelEntry(

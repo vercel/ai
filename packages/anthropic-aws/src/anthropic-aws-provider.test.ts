@@ -80,7 +80,7 @@ describe('createAnthropicAws', () => {
           },
         },
       });
-      const [url, init] = fetchMock.mock.calls[0]!;
+      const [url, init] = fetchMock.mock.calls[0];
       expect(url).toBe(
         'https://aws-external-anthropic.us-east-1.api.aws/v1/messages',
       );
@@ -122,7 +122,7 @@ describe('createAnthropicAws', () => {
       await provider('claude-sonnet-4-6').doGenerate({ prompt: TEST_PROMPT });
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      const [requestUrl] = fetchMock.mock.calls[0]!;
+      const [requestUrl] = fetchMock.mock.calls[0];
       expect(requestUrl).toBe(
         'https://aws-external-anthropic.us-east-1.api.aws/v1/messages',
       );
@@ -139,7 +139,7 @@ describe('createAnthropicAws', () => {
 
       await provider('claude-sonnet-4-6').doGenerate({ prompt: TEST_PROMPT });
 
-      const [requestUrl] = fetchMock.mock.calls[0]!;
+      const [requestUrl] = fetchMock.mock.calls[0];
       expect(requestUrl).toBe(
         'https://aws-external-anthropic.eu-west-1.api.aws/v1/messages',
       );
@@ -157,7 +157,7 @@ describe('createAnthropicAws', () => {
 
       await provider('claude-sonnet-4-6').doGenerate({ prompt: TEST_PROMPT });
 
-      const [requestUrl] = fetchMock.mock.calls[0]!;
+      const [requestUrl] = fetchMock.mock.calls[0];
       expect(requestUrl).toBe('https://proxy.example.com/v1/messages');
     });
   });
@@ -185,7 +185,7 @@ describe('anthropicAws provider - authentication', () => {
 
       await provider('claude-sonnet-4-6').doGenerate({ prompt: TEST_PROMPT });
 
-      const [, requestOptions] = fetchMock.mock.calls[0]!;
+      const [, requestOptions] = fetchMock.mock.calls[0];
       expect(requestOptions.headers['x-api-key']).toBe('sk-aws-platform-key');
       expect(requestOptions.headers.authorization).toBeUndefined();
     });
@@ -201,7 +201,7 @@ describe('anthropicAws provider - authentication', () => {
 
       await provider('claude-sonnet-4-6').doGenerate({ prompt: TEST_PROMPT });
 
-      const [, requestOptions] = fetchMock.mock.calls[0]!;
+      const [, requestOptions] = fetchMock.mock.calls[0];
       expect(requestOptions.headers['x-api-key']).toBe('sk-from-env');
     });
   });
@@ -219,7 +219,7 @@ describe('anthropicAws provider - authentication', () => {
 
       await provider('claude-sonnet-4-6').doGenerate({ prompt: TEST_PROMPT });
 
-      const [, requestOptions] = fetchMock.mock.calls[0]!;
+      const [, requestOptions] = fetchMock.mock.calls[0];
       expect(requestOptions.headers.authorization).toBe(
         'AWS4-HMAC-SHA256 Credential=test',
       );
@@ -294,7 +294,7 @@ describe('anthropicAws provider - workspaceId', () => {
 
     await provider('claude-sonnet-4-6').doGenerate({ prompt: TEST_PROMPT });
 
-    const [, requestOptions] = fetchMock.mock.calls[0]!;
+    const [, requestOptions] = fetchMock.mock.calls[0];
     expect(requestOptions.headers['anthropic-version']).toBe('2023-06-01');
   });
 
@@ -309,7 +309,7 @@ describe('anthropicAws provider - workspaceId', () => {
 
     await provider('claude-sonnet-4-6').doGenerate({ prompt: TEST_PROMPT });
 
-    const [, requestOptions] = fetchMock.mock.calls[0]!;
+    const [, requestOptions] = fetchMock.mock.calls[0];
     expect(requestOptions.headers['anthropic-workspace-id']).toBe(
       'wrkspc_unique',
     );
@@ -326,7 +326,7 @@ describe('anthropicAws provider - workspaceId', () => {
 
     await provider('claude-sonnet-4-6').doGenerate({ prompt: TEST_PROMPT });
 
-    const [, requestOptions] = fetchMock.mock.calls[0]!;
+    const [, requestOptions] = fetchMock.mock.calls[0];
     expect(requestOptions.headers['anthropic-workspace-id']).toBe(
       'wrkspc_from_env',
     );
@@ -389,7 +389,7 @@ describe('anthropicAws provider - headers', () => {
 
     await provider('claude-sonnet-4-6').doGenerate({ prompt: TEST_PROMPT });
 
-    const [, requestOptions] = fetchMock.mock.calls[0]!;
+    const [, requestOptions] = fetchMock.mock.calls[0];
     expect(requestOptions.headers['anthropic-workspace-id']).toBe(
       'wrkspc_test',
     );
@@ -419,7 +419,7 @@ describe('anthropicAws provider - supportedUrls', () => {
 
     expect(supportedUrls['image/*']).toBeDefined();
     expect(
-      supportedUrls['image/*']![0]!.test('https://example.com/image.png'),
+      supportedUrls['image/*'][0].test('https://example.com/image.png'),
     ).toBe(true);
   });
 
@@ -435,7 +435,7 @@ describe('anthropicAws provider - supportedUrls', () => {
 
     expect(supportedUrls['application/pdf']).toBeDefined();
     expect(
-      supportedUrls['application/pdf']![0]!.test(
+      supportedUrls['application/pdf'][0].test(
         'https://arxiv.org/pdf/2401.00001',
       ),
     ).toBe(true);
@@ -550,7 +550,7 @@ describe('anthropicAws provider - auth precedence', () => {
 
     await provider('claude-sonnet-4-6').doGenerate({ prompt: TEST_PROMPT });
 
-    const [, requestOptions] = fetchMock.mock.calls[0]!;
+    const [, requestOptions] = fetchMock.mock.calls[0];
     expect(requestOptions.headers['x-api-key']).toBe('sk-aws-platform-key');
     expect(requestOptions.headers.authorization).toBeUndefined();
     expect(requestOptions.headers['x-amz-date']).toBeUndefined();
@@ -627,7 +627,7 @@ describe('anthropicAws provider - streaming', () => {
 
     // confirm the same workspace + version headers we tested for doGenerate
     // also fire for streaming requests
-    const [, requestOptions] = fetchMock.mock.calls[0]!;
+    const [, requestOptions] = fetchMock.mock.calls[0];
     expect(requestOptions.headers['anthropic-version']).toBe('2023-06-01');
     expect(requestOptions.headers['anthropic-workspace-id']).toBe(
       'wrkspc_test',

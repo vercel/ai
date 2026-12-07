@@ -16,14 +16,12 @@ describe('isProviderReference', () => {
       isProviderReference({
         type: 'reference',
         reference: { fileId: 'abc' },
-      } as never),
+      }),
     ).toBe(false);
   });
 
   it('returns false for a tagged data object with type: "data"', () => {
-    expect(isProviderReference({ type: 'data', data: 'x' } as never)).toBe(
-      false,
-    );
+    expect(isProviderReference({ type: 'data', data: 'x' })).toBe(false);
   });
 
   it('returns false for a Uint8Array', () => {
@@ -37,14 +35,14 @@ describe('isProviderReference', () => {
   });
 
   it('returns false for null', () => {
-    expect(isProviderReference(null as never)).toBe(false);
+    expect(isProviderReference(null)).toBe(false);
   });
 
   it('returns false for a string primitive', () => {
-    expect(isProviderReference('some-string' as never)).toBe(false);
+    expect(isProviderReference('some-string')).toBe(false);
   });
 
   it('returns false for a number primitive', () => {
-    expect(isProviderReference(42 as never)).toBe(false);
+    expect(isProviderReference(42)).toBe(false);
   });
 });

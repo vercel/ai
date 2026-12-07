@@ -189,7 +189,7 @@ export class OpenTelemetry implements Telemetry {
     Telemetry['experimental_durable']
   > = {
     captureContext: event => {
-      if (this.durable == null) return undefined;
+      if (this.durable == null) return;
       const { spanName, rootSpanOptions } = this.prepareGenerateStart(event);
       return {
         ...this.durable.captureContext(
@@ -572,9 +572,7 @@ export class OpenTelemetry implements Telemetry {
       'gen_ai.request.frequency_penalty': event.frequencyPenalty,
       'gen_ai.request.max_tokens': event.maxOutputTokens,
       'gen_ai.request.presence_penalty': event.presencePenalty,
-      'gen_ai.request.temperature': (event.temperature ?? undefined) as
-        | number
-        | undefined,
+      'gen_ai.request.temperature': event.temperature ?? undefined,
       'gen_ai.request.top_k': event.topK,
       'gen_ai.request.top_p': event.topP,
       'gen_ai.request.stop_sequences': event.stopSequences,
@@ -738,9 +736,7 @@ export class OpenTelemetry implements Telemetry {
       'gen_ai.request.frequency_penalty': event.frequencyPenalty,
       'gen_ai.request.max_tokens': event.maxOutputTokens,
       'gen_ai.request.presence_penalty': event.presencePenalty,
-      'gen_ai.request.temperature': (event.temperature ?? undefined) as
-        | number
-        | undefined,
+      'gen_ai.request.temperature': event.temperature ?? undefined,
       'gen_ai.request.top_k': event.topK,
       'gen_ai.request.top_p': event.topP,
       'gen_ai.request.seed': event.seed,
@@ -1371,8 +1367,7 @@ export class OpenTelemetry implements Telemetry {
         run.traceState == null ? undefined : createTraceState(run.traceState),
       isRemote: true,
     });
-    const telemetryEvent =
-      event as InferTelemetryEvent<LanguageModelCallStartEvent>;
+    const telemetryEvent = event;
     const state: CallState = {
       operationId: 'ai.workflowAgent.stream',
       telemetry: {

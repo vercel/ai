@@ -142,7 +142,7 @@ function getAbortReason({
 
 function closeWebSocket({ ws }: { ws: WebSocket }): void {
   try {
-    const terminable = ws as WebSocket & { terminate?: () => void };
+    const terminable = ws;
     if (terminable.terminate != null) {
       terminable.terminate();
     } else {
@@ -354,7 +354,7 @@ export class SandboxChannel<
     this.captureBufferedListeners(type);
     if (this.listenerAttachmentDepth > 0) {
       return () => {
-        set!.delete(listener as unknown as Listener<TOut, EventTypeOf<TOut>>);
+        set.delete(listener as unknown as Listener<TOut, EventTypeOf<TOut>>);
       };
     }
 
@@ -363,7 +363,7 @@ export class SandboxChannel<
     this.scheduleSelectiveBufferedFlush();
 
     return () => {
-      set!.delete(listener as unknown as Listener<TOut, EventTypeOf<TOut>>);
+      set.delete(listener as unknown as Listener<TOut, EventTypeOf<TOut>>);
     };
   }
 
@@ -793,7 +793,7 @@ export class SandboxChannel<
     if (message.type === 'error') {
       this.onBridgeError?.(message as Extract<TOut, { type: 'error' }>);
     }
-    const type = message.type as EventTypeOf<TOut>;
+    const type = message.type;
     const set = this.listeners.get(type);
     if (
       this.listenerAttachmentDepth > 0 ||
@@ -823,7 +823,7 @@ export class SandboxChannel<
       while (this.bufferedOffset < this.buffered.length) {
         const bufferedEvent = this.buffered[this.bufferedOffset];
         const message = bufferedEvent.message;
-        const type = message.type as EventTypeOf<TOut>;
+        const type = message.type;
         const set = this.listeners.get(type);
         const listeners =
           bufferedEvent.listeners ??

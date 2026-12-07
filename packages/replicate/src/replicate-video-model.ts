@@ -67,11 +67,11 @@ export class ReplicateVideoModel implements VideoModelV4 {
   }> {
     const warnings: SharedV4Warning[] = [];
 
-    const replicateOptions = (await parseProviderOptions({
+    const replicateOptions = await parseProviderOptions({
       provider: 'replicate',
       providerOptions: options.providerOptions,
       schema: replicateVideoModelOptionsSchema,
-    })) as ReplicateVideoModelOptions | undefined;
+    });
 
     const input: Record<string, unknown> = {};
 

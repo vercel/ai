@@ -1,0 +1,22 @@
+import { describe, expect, it } from 'vitest';
+import { getDeepgramTranscriptionModelEntry } from './deepgram-model-catalog';
+
+// The entries spread every option in from the provider option definitions,
+// so the inferred types do not name each key.
+function transcriptionOptions(modelId: string): Record<string, unknown> {
+  return getDeepgramTranscriptionModelEntry(modelId).providerOptions
+    .transcription;
+}
+
+describe('getDeepgramTranscriptionModelEntry', () => {
+  it.each(['flux-general-en', 'flux-general-multi'])(
+    'lists mipOptOut as supported on %s, which sends it on /v2/listen',
+    modelId => {
+      expect(transcriptionOptions(modelId).mipOptOut).toBe(true);
+    },
+  );
+
+  it('lists mipOptOut as supported on nova-3', () => {
+    expect(transcriptionOptions('nova-3').mipOptOut).toBe(true);
+  });
+});

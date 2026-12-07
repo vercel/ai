@@ -1,11 +1,10 @@
 import {
-  getErrorMessage,
-  type Experimental_TranscriptionModelV4StreamOptions as TranscriptionModelV4StreamOptions,
-  type Experimental_TranscriptionModelV4StreamPart as TranscriptionModelV4StreamPart,
-  type Experimental_TranscriptionModelV4StreamResult as TranscriptionModelV4StreamResult,
   type SharedV4ProviderMetadata,
-  type SharedV4Warning,
   type TranscriptionModelV4,
+  type TranscriptionModelV4StreamOptions,
+  type TranscriptionModelV4StreamPart,
+  type TranscriptionModelV4StreamResult,
+  getErrorMessage,
 } from '@ai-sdk/provider';
 import {
   lazySchema,
@@ -107,9 +106,7 @@ export class GatewayTranscriptionModel implements TranscriptionModelV4 {
         fetch: this.config.fetch,
       });
 
-      const warnings = [
-        ...(responseBody.warnings ?? []),
-      ] as Array<SharedV4Warning>;
+      const warnings = [...(responseBody.warnings ?? [])];
       if (timestampGranularities?.length) {
         warnings.push({
           type: 'unsupported',
