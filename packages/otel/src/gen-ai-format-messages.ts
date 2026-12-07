@@ -242,7 +242,7 @@ function serializeToolResultContentPart(part: unknown): unknown {
         rawData != null &&
         typeof rawData === 'object' &&
         'type' in rawData &&
-        (rawData as { type: unknown }).type === 'data' &&
+        rawData.type === 'data' &&
         'data' in rawData
       ) {
         const fileData = rawData as { type: 'data'; data: unknown };
