@@ -135,4 +135,27 @@ describe('summary-message', () => {
     expect(result.summaryIndex).toBe(-1);
     expect(result.messages).toEqual(messages);
   });
+
+  it('ignores ordinary application metadata with non-boolean summary values', () => {
+    const messages: ModelMessage[] = [
+      {
+        role: 'user',
+        content: 'Here is a long article...',
+        metadata: { summary: 'preview text' },
+      },
+      {
+        role: 'assistant',
+        content: 'Got it.',
+        metadata: { summary: { preview: 'short' } },
+      },
+    ];
+
+    expect(isSummaryMessage(messages[0])).toBe(false);
+    expect(isSummaryMessage(messages[1])).toBe(false);
+
+    const result = extractSummary(messages);
+    expect(result.summary).toBeUndefined();
+    expect(result.summaryIndex).toBe(-1);
+    expect(result.messages).toEqual(messages);
+  });
 });

@@ -55,17 +55,12 @@ export function createSummaryMessage(
 }
 
 /**
- * Returns `true` when `message` has `metadata.summary` set (for example, via
- * `markSummaryMessage`, `createSummaryMessage`, or a `UIMessage` with
+ * Returns `true` when `message` has `metadata.summary === true` (for example,
+ * via `markSummaryMessage`, `createSummaryMessage`, or a `UIMessage` with
  * `metadata: { summary: true }`).
  */
 export function isSummaryMessage(message: ModelMessage): boolean {
-  if (!isRecord(message.metadata)) {
-    return false;
-  }
-
-  const marker = message.metadata[SUMMARY_KEY];
-  return marker !== undefined && marker !== null && marker !== false;
+  return isRecord(message.metadata) && message.metadata[SUMMARY_KEY] === true;
 }
 
 /**
