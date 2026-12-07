@@ -1379,7 +1379,6 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
           : undefined,
       isOutputChunk: isResponseOutputChunk,
       url,
-      requestBodyValues: body,
       responseHeaders,
     });
 
