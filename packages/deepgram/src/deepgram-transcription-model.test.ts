@@ -148,6 +148,67 @@ describe('doGenerate', () => {
       },
     );
 
+    it('should pass keyterm, paragraphs, intents, sentiment, and replace as query parameters', async () => {
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        providerOptions: {
+          deepgram: {
+            keyterm: 'galileo',
+            paragraphs: true,
+            intents: true,
+            sentiment: true,
+            redact: 'numbers',
+            replace: '[redacted]',
+          },
+        },
+      });
+
+      const url = new URL(server.calls[0].requestUrl);
+      expect(url.searchParams.get('keyterm')).toBe('galileo');
+      expect(url.searchParams.get('paragraphs')).toBe('true');
+      expect(url.searchParams.get('intents')).toBe('true');
+      expect(url.searchParams.get('sentiment')).toBe('true');
+      expect(url.searchParams.get('redact')).toBe('numbers');
+      expect(url.searchParams.get('replace')).toBe('[redacted]');
+    });
+
+    it('should pass paragraphs, intents, and sentiment set to false', async () => {
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        providerOptions: {
+          deepgram: { paragraphs: false, intents: false, sentiment: false },
+        },
+      });
+
+      const url = new URL(server.calls[0].requestUrl);
+      expect(url.searchParams.get('paragraphs')).toBe('false');
+      expect(url.searchParams.get('intents')).toBe('false');
+      expect(url.searchParams.get('sentiment')).toBe('false');
+    });
+
+    it('should not send keyterm, paragraphs, intents, sentiment, or replace when unset or null', async () => {
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        providerOptions: {
+          deepgram: { keyterm: null, paragraphs: null, replace: null },
+        },
+      });
+
+      const url = new URL(server.calls[0].requestUrl);
+      for (const key of [
+        'keyterm',
+        'paragraphs',
+        'intents',
+        'sentiment',
+        'replace',
+      ]) {
+        expect(url.searchParams.has(key)).toBe(false);
+      }
+    });
+
     it.each([true, false])(
       'should pass mipOptOut %s as the mip_opt_out query parameter',
       async mipOptOut => {

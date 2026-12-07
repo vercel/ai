@@ -286,6 +286,11 @@ The following provider options are available:
   Whether to add punctuation to the transcription.
   Optional.
 
+- **paragraphs** _boolean_
+
+  Whether to format the transcription into paragraphs.
+  Optional.
+
 - **summarize** _enum | boolean_
 
   Whether to generate a summary of the transcription.
@@ -295,6 +300,16 @@ The following provider options are available:
 - **topics** _boolean_
 
   Whether to detect topics in the transcription.
+  Optional.
+
+- **intents** _boolean_
+
+  Whether to detect intents in the transcription.
+  Optional.
+
+- **sentiment** _boolean_
+
+  Whether to analyze sentiment in the transcription.
   Optional.
 
 - **detectEntities** _boolean_
@@ -307,9 +322,20 @@ The following provider options are available:
   Specifies what content to redact from the transcription.
   Optional.
 
+- **replace** _string_
+
+  A term to find and its replacement, as `find:replacement`
+  ([Deepgram find and replace](https://developers.deepgram.com/docs/find-and-replace)).
+  Optional.
+
 - **search** _string_
 
   Search term to find in the transcription.
+  Optional.
+
+- **keyterm** _string_
+
+  Key term to improve recognition accuracy for.
   Optional.
 
 - **diarize** _boolean_
