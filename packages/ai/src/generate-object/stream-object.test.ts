@@ -2503,7 +2503,7 @@ describe('streamObject', () => {
 
     describe('error handling in callbacks', () => {
       it('should not break the stream when a callback throws', async () => {
-        const { partialObjectStream, object } = streamObject({
+        const { partialObjectStream } = streamObject({
           model: new MockLanguageModelV4({
             doStream: async () => ({
               stream: convertArrayToReadableStream([
