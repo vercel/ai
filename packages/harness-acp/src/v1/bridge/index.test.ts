@@ -406,3 +406,26 @@ test('sends an abort to the agent while the first prompt waits for the host tool
   await vi.advanceTimersByTimeAsync(INITIAL_CATALOG_REFRESH_TIMEOUT_MS);
   await bridge;
 });
+
+test('waits longer than 10 seconds for the host tools on the first prompt', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const agent = setupAgentWithoutHostTools();
+  configureBridge();
+  state.start = {
+    ...state.start,
+    tools: [{ name: 'lookup', inputSchema: { type: 'object' } }],
+  };
+
+  const bridge = import('./index');
+  await vi.waitFor(() => expect(agent.methods).toContain('session/prompt'));
+
+  // A cold MCP start: the agent has not listed the host tools 12 seconds in.
+  await vi.advanceTimersByTimeAsync(12_000);
+  expect(state.turnError).toBeUndefined();
+
+  await vi.advanceTimersByTimeAsync(INITIAL_CATALOG_REFRESH_TIMEOUT_MS);
+  await bridge;
+  expect(state.turnError).toMatchObject({
+    name: 'AI_HarnessBridgeCapabilityUnsupportedError',
+  });
+});
