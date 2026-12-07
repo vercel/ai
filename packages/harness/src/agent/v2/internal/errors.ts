@@ -98,3 +98,66 @@ export class HarnessAfterFinishError extends HarnessError {
     return AISDKError.hasMarker(error, afterFinishMarker);
   }
 }
+
+const driveSupersededName = 'AI_HarnessDriveSupersededError';
+const driveSupersededMarker = `vercel.ai.error.${driveSupersededName}`;
+const driveSupersededSymbol = Symbol.for(driveSupersededMarker);
+
+/**
+ * Signals that the current drive lost ownership of the session because the
+ * World's in-band writer fence refused an append. A superseded drive must stop
+ * immediately without recording a drive error, failing the turn, or scheduling
+ * a retry.
+ */
+export class HarnessDriveSupersededError extends HarnessError {
+  private readonly [driveSupersededSymbol] = true;
+
+  /**
+   * In-band sequence number this drive expected when the write was refused.
+   */
+  readonly expectedSeqInBand?: number;
+
+  /**
+   * Current in-band sequence number reported by the World, when available.
+   */
+  readonly actualSeqInBand?: number;
+
+  /**
+   * Creates a superseded-drive error with optional fence counter diagnostics.
+   */
+  constructor(options?: {
+    /**
+     * Human-readable error message.
+     */
+    message?: string;
+    /**
+     * In-band sequence number this drive expected.
+     */
+    expectedSeqInBand?: number;
+    /**
+     * Current in-band sequence number reported by the World.
+     */
+    actualSeqInBand?: number;
+    /**
+     * Underlying World refusal error.
+     */
+    cause?: unknown;
+  }) {
+    super({
+      message:
+        options?.message ??
+        'HarnessAgent: the drive lost ownership of the session because another drive wrote to the log.',
+      cause: options?.cause,
+    });
+    this.expectedSeqInBand = options?.expectedSeqInBand;
+    this.actualSeqInBand = options?.actualSeqInBand;
+    Object.defineProperty(this, 'name', { value: driveSupersededName });
+  }
+
+  /**
+   * Returns whether `error` is a `HarnessDriveSupersededError`.
+   */
+  static isInstance(error: unknown): error is HarnessDriveSupersededError {
+    return AISDKError.hasMarker(error, driveSupersededMarker);
+  }
+}

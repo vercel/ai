@@ -4970,4 +4970,176 @@ describe('HarnessAgent v2 structured output', () => {
     });
     expect(outcomes.bashGate).toBe('approved');
   });
+
+  test('fences concurrent drives from separate agents on the same World so only one runs', async () => {
+    const baseWorld = new InMemoryWorld();
+    let releaseListBarrier: (() => void) | undefined;
+    let waitingLists = 0;
+    const listBarrier = new Promise<void>(resolve => {
+      releaseListBarrier = resolve;
+    });
+    const bothEnteredList = new Promise<void>(resolve => {
+      const originalList = baseWorld.events.list.bind(baseWorld.events);
+      baseWorld.events.list = async params => {
+        const result = await originalList(params);
+        if (result.data.length === 3 && waitingLists < 2) {
+          waitingLists++;
+          if (waitingLists >= 2) resolve();
+          await listBarrier;
+        }
+        return result;
+      };
+    });
+
+    const startedDrives: string[] = [];
+    const worldA = new Proxy(baseWorld, {});
+    const worldB = new Proxy(baseWorld, {});
+    const getSandboxSession = async () => createMockSandboxSession();
+    const agentA = new HarnessAgent({
+      harness: createFakeHarness({
+        beforeModel: async () => {
+          startedDrives.push('A');
+        },
+      }),
+      world: worldA,
+      getSandboxSession,
+    });
+    const agentB = new HarnessAgent({
+      harness: createFakeHarness({
+        beforeModel: async () => {
+          startedDrives.push('B');
+        },
+      }),
+      world: worldB,
+      getSandboxSession,
+    });
+    const session = await agentA.createSession({ sandboxId: 'sandbox-1' });
+    await agentA.prompt({ session, prompt: 'hello' });
+
+    const driveA = agentA.drive({ session });
+    const driveB = agentB.drive({ session });
+    await bothEnteredList;
+    releaseListBarrier?.();
+
+    const outcomes = await Promise.all([driveA, driveB]);
+    expect(outcomes.sort()).toEqual(['ran', 'skipped']);
+    expect(startedDrives).toHaveLength(1);
+
+    const events = await readLogEvents({
+      world: baseWorld,
+      runId: session.runId,
+      types: ['drive-start', 'drive-error'],
+    });
+    expect(events.filter(event => event.type === 'drive-start')).toHaveLength(
+      1,
+    );
+    expect(events.filter(event => event.type === 'drive-error')).toHaveLength(
+      0,
+    );
+  });
+
+  test('stops a stalled drive cleanly when a takeover drive supersedes its World log fence', async () => {
+    const world = new InMemoryWorld();
+    const stalledEntered = new DelayedPromise<void>();
+    const releaseStalled = new DelayedPromise<void>();
+    let stalledAbortSignal: AbortSignal | undefined;
+    let stalledSecondEffectRan = false;
+
+    const stalledHarness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'stalled-harness',
+      builtinTools: {},
+      capabilities: defaultCapabilities,
+      async drive({ context }) {
+        const prompt = context.log.getUndeliveredSubmissions()[0];
+        if (!prompt) return;
+        await context.effect({
+          key: 'step-1',
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async ({ abortSignal }) => {
+            stalledAbortSignal = abortSignal;
+            return 'first-ok';
+          },
+        });
+        stalledEntered.resolve();
+        await releaseStalled.promise;
+        await context.effect({
+          key: 'step-2',
+          name: 'tool',
+          replay: 'never',
+          input: null,
+          fn: async () => {
+            stalledSecondEffectRan = true;
+            return 'should-not-run';
+          },
+        });
+      },
+    };
+
+    const takeoverHarness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'takeover-harness',
+      builtinTools: {},
+      capabilities: defaultCapabilities,
+      async drive({ context }) {
+        const prompt = context.log.getUndeliveredSubmissions()[0];
+        if (!prompt) return;
+        await context.effect({
+          key: 'step-1',
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async () => 'first-ok',
+        });
+        await context.effect({
+          key: 'step-2',
+          name: 'tool',
+          replay: 'never',
+          input: null,
+          fn: async () => 'takeover-ok',
+        });
+        await context.finishStep({ stepNumber: 0, finishReason, usage });
+        await context.finishTurn({ finishReason, totalUsage: usage });
+      },
+    };
+
+    const stalledWorld = new Proxy(world, {});
+    const takeoverWorld = new Proxy(world, {});
+    const getSandboxSession = async () => createMockSandboxSession();
+    const stalledAgent = new HarnessAgent({
+      harness: stalledHarness,
+      world: stalledWorld,
+      getSandboxSession,
+    });
+    const takeoverAgent = new HarnessAgent({
+      harness: takeoverHarness,
+      world: takeoverWorld,
+      getSandboxSession,
+    });
+    const session = await stalledAgent.createSession({
+      sandboxId: 'sandbox-1',
+    });
+    await stalledAgent.prompt({ session, prompt: 'work' });
+
+    const stalledDrive = stalledAgent.drive({ session });
+    await stalledEntered.promise;
+
+    await expect(takeoverAgent.drive({ session })).resolves.toBe('ran');
+
+    releaseStalled.resolve();
+    await expect(stalledDrive).resolves.toBe('skipped');
+    expect(stalledSecondEffectRan).toBe(false);
+    expect(stalledAbortSignal?.aborted).toBe(true);
+
+    const driveErrors = await readLogEvents({
+      world,
+      runId: session.runId,
+      types: ['drive-error'],
+    });
+    expect(driveErrors).toHaveLength(0);
+  });
 });

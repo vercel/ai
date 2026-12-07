@@ -16,6 +16,7 @@ import type {
   HarnessV2EffectOutput,
 } from '../../../v2/harness-v2-effect';
 import { classifyEffectError } from './classify-drive-error';
+import { HarnessDriveSupersededError } from './errors';
 import type {
   HarnessAgentLog,
   HarnessAgentLogEffectAttempt,
@@ -197,6 +198,9 @@ async function executeCallback(options: {
    * interruption.
    */
   function callbackFailure(error: unknown): CallbackOutput {
+    if (HarnessDriveSupersededError.isInstance(error)) {
+      throw error;
+    }
     if (
       HarnessInvalidDriveStateError.isInstance(error) ||
       HarnessAdapterContractError.isInstance(error)

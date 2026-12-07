@@ -1,6 +1,7 @@
 import {
   CreateEventSchema,
   EventSchema,
+  IN_BAND_SEQ_AT_RUN_CREATION,
   MessageId,
   QueuePayloadSchema,
   SPEC_VERSION_CURRENT,
@@ -256,7 +257,7 @@ export function isInMemoryWorld(world: World): boolean {
  */
 export class InMemoryWorld implements World, Storable {
   readonly specVersion = SPEC_VERSION_CURRENT;
-  readonly capabilities: WorldCapabilities = {};
+  readonly capabilities: WorldCapabilities = { inBandFence: true };
   readonly runs: World['runs'];
   readonly steps: World['steps'];
   readonly events: World['events'];
@@ -269,6 +270,7 @@ export class InMemoryWorld implements World, Storable {
   private readonly deploymentId: string;
   private readonly runRecords = new Map<string, WorkflowRun>();
   private readonly eventRecords = new Map<string, Event[]>();
+  private readonly inBandSeqRecords = new Map<string, number>();
   private readonly stepRecords = new Map<string, Map<string, Step>>();
   private readonly hookRecords = new Map<string, Hook>();
   private readonly hookIdsByToken = new Map<string, string>();
@@ -675,6 +677,9 @@ export class InMemoryWorld implements World, Storable {
 
       const clonedEvent = cloneValue(event);
       candidate.applyEvent({ event: clonedEvent });
+      if (clonedEvent.eventType === 'run_created') {
+        candidate.inBandSeqRecords.set(runId, IN_BAND_SEQ_AT_RUN_CREATION);
+      }
       restoredEvents.push(clonedEvent);
       candidate.eventRecords.set(runId, restoredEvents);
     }
@@ -697,6 +702,10 @@ export class InMemoryWorld implements World, Storable {
     const run = candidate.runRecords.get(runId);
     if (run) this.runRecords.set(runId, run);
     this.eventRecords.set(runId, candidate.eventRecords.get(runId) ?? []);
+    const restoredSeqInBand = candidate.inBandSeqRecords.get(runId);
+    if (restoredSeqInBand !== undefined) {
+      this.inBandSeqRecords.set(runId, restoredSeqInBand);
+    }
     this.stepRecords.set(
       runId,
       candidate.stepRecords.get(runId) ?? new Map<string, Step>(),
@@ -947,6 +956,10 @@ export class InMemoryWorld implements World, Storable {
       data: result.data.map(event =>
         stripEventDataRefs(cloneValue(event), params.resolveData ?? 'all'),
       ),
+      snapshot: {
+        seq: events.length,
+        seqInBand: this.inBandSeqRecords.get(params.runId) ?? 0,
+      },
     };
   }
 
@@ -1028,6 +1041,37 @@ export class InMemoryWorld implements World, Storable {
     }
 
     const events = this.eventRecords.get(runId) ?? [];
+    const inBand = options.params?.inBand === true;
+    const isRunCreated = request.eventType === 'run_created';
+    if (inBand && !isRunCreated) {
+      const expectedSeqInBand = options.params?.expectedSeqInBand;
+      if (expectedSeqInBand === undefined) {
+        const error = Object.assign(
+          new Error(
+            'InMemoryWorld: `expectedSeqInBand` is required when `inBand` is true.',
+          ),
+          { status: 400 },
+        );
+        throw error;
+      }
+      const currentSeqInBand = this.inBandSeqRecords.get(runId) ?? 0;
+      if (expectedSeqInBand !== currentSeqInBand) {
+        const error = Object.assign(
+          new Error(
+            `InMemoryWorld: in-band write superseded (expected ${expectedSeqInBand}, current ${currentSeqInBand}).`,
+          ),
+          {
+            status: 412,
+            code: 'in-band-superseded',
+            seq: events.length,
+            seqInBand: currentSeqInBand,
+          },
+        );
+        error.name = 'InBandSupersededError';
+        throw error;
+      }
+    }
+
     const createdAt = options.params?.occurredAt ?? new Date();
     const event = EventSchema.parse({
       ...request,
@@ -1041,7 +1085,15 @@ export class InMemoryWorld implements World, Storable {
     const result = this.applyEvent({ event });
     events.push(event);
     this.eventRecords.set(runId, events);
-    const created = { event: cloneValue(event), ...result };
+    if (isRunCreated) {
+      this.inBandSeqRecords.set(runId, IN_BAND_SEQ_AT_RUN_CREATION);
+    } else if (inBand) {
+      this.inBandSeqRecords.set(
+        runId,
+        (this.inBandSeqRecords.get(runId) ?? 0) + 1,
+      );
+    }
+    const created = { event: cloneValue(event), allocated: 1, ...result };
     if (
       options.params?.eventCount !== undefined &&
       options.params.eventCount < events.length - 1
@@ -1833,6 +1885,7 @@ export class InMemoryWorld implements World, Storable {
     }
     this.runRecords.delete(options.runId);
     this.eventRecords.delete(options.runId);
+    this.inBandSeqRecords.delete(options.runId);
     this.stepRecords.delete(options.runId);
     this.waitRecords.delete(options.runId);
     this.streamRecords.delete(options.runId);

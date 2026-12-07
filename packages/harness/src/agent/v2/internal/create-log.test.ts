@@ -7,7 +7,10 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { HarnessV2EffectOutput } from '../../../v2/harness-v2-effect';
 import { InMemoryWorld } from '../in-memory-world';
 import { createStorageEncryption } from './create-storage-encryption';
-import { HarnessStorageEncryptionError } from './errors';
+import {
+  HarnessDriveSupersededError,
+  HarnessStorageEncryptionError,
+} from './errors';
 import {
   createLog,
   type HarnessAgentLog,
@@ -1996,6 +1999,154 @@ describe('createLog lookups', () => {
 
       expect(log.isSubmissionWithdrawn({ submissionId: 'p1' })).toBe(true);
       expect(undeliveredIds(log)).toEqual([]);
+    });
+  });
+
+  describe('in-band writer fencing', () => {
+    test('rejects a competing armed log with HarnessDriveSupersededError and notifies onFenceRefused', async () => {
+      const { world, runId } = await setup();
+      const onRefusedA = vi.fn();
+      const onRefusedB = vi.fn();
+      const logA = createLog({
+        encryption,
+        world,
+        runId,
+        onFenceRefused: onRefusedA,
+      });
+      const logB = createLog({
+        encryption,
+        world,
+        runId,
+        onFenceRefused: onRefusedB,
+      });
+
+      await logA.refresh();
+      await logB.refresh();
+      await logA.armFence();
+      await logB.armFence();
+
+      await expect(
+        logA.append({
+          type: 'drive-start',
+          id: 'drive-start:a',
+          data: { driveId: 'a' },
+        }),
+      ).resolves.toBe(true);
+
+      await expect(
+        logB.append({
+          type: 'drive-start',
+          id: 'drive-start:b',
+          data: { driveId: 'b' },
+        }),
+      ).rejects.toSatisfy(HarnessDriveSupersededError.isInstance);
+
+      expect(logA.isFenceRefused()).toBe(false);
+      expect(logB.isFenceRefused()).toBe(true);
+      expect(onRefusedA).not.toHaveBeenCalled();
+      expect(onRefusedB).toHaveBeenCalledTimes(1);
+
+      await expect(
+        logA.append({
+          type: 'harness:note',
+          id: 'note-1',
+          data: { ok: true },
+        }),
+      ).resolves.toBe(true);
+    });
+
+    test('allows out-of-band submissions without tripping an armed drive fence', async () => {
+      const { world, runId } = await setup();
+      const driveLog = createLog({ encryption, world, runId });
+      const submissionLog = createLog({ encryption, world, runId });
+
+      await driveLog.refresh();
+      await driveLog.armFence();
+      await driveLog.append({
+        type: 'drive-start',
+        id: 'drive-start:1',
+        data: { driveId: '1' },
+      });
+
+      await submissionLog.append({
+        type: 'submission',
+        id: 'sub-1',
+        data: { type: 'steer', message: { role: 'user', content: 'pivot' } },
+      });
+
+      await expect(
+        driveLog.append({
+          type: 'harness:after-steer',
+          id: 'after-steer',
+          data: { seen: true },
+        }),
+      ).resolves.toBe(true);
+      expect(driveLog.isFenceRefused()).toBe(false);
+    });
+
+    test('probes in-band counters when events.list omits snapshot', async () => {
+      const { world, runId } = await setup();
+      const snapshotlessWorld: World = Object.create(world, {
+        events: {
+          value: {
+            ...world.events,
+            list: async (params: Parameters<World['events']['list']>[0]) => {
+              const page = await world.events.list(params);
+              const { snapshot: _omitted, ...rest } = page;
+              return rest;
+            },
+          },
+          enumerable: true,
+        },
+      });
+
+      const logA = createLog({ encryption, world: snapshotlessWorld, runId });
+      const logB = createLog({ encryption, world: snapshotlessWorld, runId });
+      await logA.refresh();
+      await logB.refresh();
+      await logA.armFence();
+      await logB.armFence();
+
+      await logA.append({
+        type: 'drive-start',
+        id: 'drive-start:a',
+        data: { driveId: 'a' },
+      });
+      await expect(
+        logB.append({
+          type: 'drive-start',
+          id: 'drive-start:b',
+          data: { driveId: 'b' },
+        }),
+      ).rejects.toSatisfy(HarnessDriveSupersededError.isInstance);
+    });
+
+    test('is a no-op when the World does not declare capabilities.inBandFence', async () => {
+      const { world, runId } = await setup();
+      const unfencedWorld: World = Object.create(world, {
+        capabilities: { value: {}, enumerable: true },
+      });
+      const logA = createLog({ encryption, world: unfencedWorld, runId });
+      const logB = createLog({ encryption, world: unfencedWorld, runId });
+      await logA.refresh();
+      await logB.refresh();
+      await logA.armFence();
+      await logB.armFence();
+
+      await expect(
+        logA.append({
+          type: 'drive-start',
+          id: 'drive-start:a',
+          data: { driveId: 'a' },
+        }),
+      ).resolves.toBe(true);
+      await expect(
+        logB.append({
+          type: 'drive-start',
+          id: 'drive-start:b',
+          data: { driveId: 'b' },
+        }),
+      ).resolves.toBe(true);
     });
   });
 });

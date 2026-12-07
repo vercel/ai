@@ -24,6 +24,7 @@ import {
   isDriveProcessGone,
   type HarnessAgentDriveProcess,
 } from './drive-process';
+import { HarnessDriveSupersededError } from './errors';
 import {
   createToolApprovalRequestPart,
   isPendingToolApproval,
@@ -193,11 +194,17 @@ export async function startDrive(options: {
     if (!repair) return false;
 
     await onBeforeStart?.();
-    await log.append({
-      type: 'drive-start',
-      id: `drive-start:${driveIdentity.driveId}`,
-      data: driveIdentity,
-    });
+    await log.armFence();
+    try {
+      await log.append({
+        type: 'drive-start',
+        id: `drive-start:${driveIdentity.driveId}`,
+        data: driveIdentity,
+      });
+    } catch (error) {
+      if (HarnessDriveSupersededError.isInstance(error)) return false;
+      throw error;
+    }
     repairTurnStream({
       log,
       writer,
@@ -222,11 +229,31 @@ export async function startDrive(options: {
   }
 
   await onBeforeStart?.();
-  await log.append({
-    type: 'drive-start',
-    id: `drive-start:${driveIdentity.driveId}`,
-    data: driveIdentity,
-  });
+  /*
+   * Ownership fencing is enforced at the World event log via the World's
+   * in-band writer fence, which prevents concurrent or stale drives from
+   * committing log events or starting new effects.
+   *
+   * Sandbox-level fencing is intentionally out of scope here: enforcing a
+   * fencing token inside the sandbox would require extending the general
+   * sandbox abstraction with a specialized fencing API even though no
+   * sandbox provider natively supports it. Omitting sandbox fencing does not
+   * introduce cross-session or credential-leak security vulnerabilities
+   * because each session already uses its own isolated sandbox and API keys
+   * remain outside the sandbox; it only leaves a narrow correctness window
+   * for already-running sandbox processes after an ungraceful host crash.
+   */
+  await log.armFence();
+  try {
+    await log.append({
+      type: 'drive-start',
+      id: `drive-start:${driveIdentity.driveId}`,
+      data: driveIdentity,
+    });
+  } catch (error) {
+    if (HarnessDriveSupersededError.isInstance(error)) return false;
+    throw error;
+  }
 
   for (const { start, progress } of abandoned) {
     const retryable =

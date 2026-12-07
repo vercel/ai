@@ -74,6 +74,7 @@ import {
 import {
   HarnessAfterFinishError,
   HarnessBeforeStartError,
+  HarnessDriveSupersededError,
   HarnessStorageEncryptionError,
 } from './internal/errors';
 import { HarnessGenerateTextResult } from './internal/harness-generate-text-result';
@@ -2035,7 +2036,14 @@ async function runDrivePass(options: {
       (yieldTimer as { unref?: () => void }).unref?.();
     }
 
-    log = createLog({ world, runId, encryption });
+    log = createLog({
+      world,
+      runId,
+      encryption,
+      onFenceRefused: () => {
+        stopController.abort(new HarnessDriveSupersededError());
+      },
+    });
     writer = createStreamWriter({
       encryption,
       world,
@@ -2254,6 +2262,9 @@ async function runDrivePass(options: {
       .getTurns()
       .filter(turn => turn.finish != null).length;
     await harness.drive({ sessionId: session.sessionId, context });
+    if (log.isFenceRefused()) {
+      return { outcome: 'skipped', yielded: false, hasWaitingPrompt: false };
+    }
     const { hasWaitingPrompt: waitingPrompt } = await writeDriveEnd({
       log,
       writer,
@@ -2267,6 +2278,12 @@ async function runDrivePass(options: {
     };
   } catch (error) {
     if (HarnessStorageEncryptionError.isInstance(error)) throw error;
+    if (
+      HarnessDriveSupersededError.isInstance(error) ||
+      log?.isFenceRefused()
+    ) {
+      return { outcome: 'skipped', yielded: false, hasWaitingPrompt: false };
+    }
     /*
      * The log, the stream writer and the turn finish function are created
      * at the start of the drive, e.g. after asking the World for its runtime

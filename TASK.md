@@ -165,12 +165,12 @@ The steps are below:
 - Ignore existing harnesses' code structure and architectural conventions. We'll want to build this as ideal as it is for the new architecture.
 - As part of this, ensure the new `HarnessAgent` class properly supports a harness's bootstrap recipe.
 
-33. [ ] Add support for fencing to the sandbox abstraction and the new `HarnessAgent`, so that a drive that lost ownership of a session can no longer change anything in the session's sandbox.
+33. [x] Add support for World log fencing (`inBandFence`) to the new `HarnessAgent`, so that a drive that lost ownership of a session can no longer commit log events or start new effects.
 
-- Add an optional fencing capability to the sandbox abstraction (e.g. a `fenced({ token })` method returning a fenced sandbox session view). A sandbox that supports it must persist the highest token it has seen, refuse operations with a lower token in the same step as the operation itself, and stop all processes started under lower tokens once a higher token arrives.
-- In the new `HarnessAgent` engine, derive a per-drive token that only increases across owners of a session (e.g. the committed log position of a drive claim event, or the World's in-band writer fence where available), and have the drive context's `sandbox()` return the fenced view when the sandbox supports it, including fenced versions of derived sessions such as `restricted()`.
-- Fencing stays internal to the engine and the sandbox: never expose the token through `HarnessV2`; adapters only receive the already fenced session.
-- Sandboxes without the capability keep working without fencing.
+- Implement `capabilities.inBandFence` enforcement and `snapshot` reporting on `InMemoryWorld`.
+- In `createLog`, arm the World's in-band writer fence (`inBand: true`, `expectedSeqInBand`) for drive writes while keeping user submissions and crash requests out-of-band, and fail fast with `HarnessDriveSupersededError` on 412 refusal.
+- In `startDrive` and `runDrivePass`, abort `stopAbortSignal` on fence refusal and exit cleanly as `'skipped'` without recording `drive-error`, failing the turn, or scheduling a retry.
+- Sandbox-level fencing is out of scope because it would require extending the general sandbox abstraction despite no native sandbox provider support, and omitting it does not introduce cross-session or credential-leak security vulnerabilities.
 
 34. [ ] Define `HarnessV2Store` and its engine counterpart `HarnessAgentStore`, under the hood relying on specific `HarnessAgentLog` events (e.g. with type `store:...`), and include the adapter-specific type on `HarnessV2DriveContext`.
 

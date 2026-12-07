@@ -8,6 +8,7 @@ import {
 import {
   requireEventSlot,
   type Event,
+  type EventLogSnapshot,
   type EventResult,
   type World,
 } from '@workflow/world';
@@ -16,7 +17,17 @@ import type { JSONValue, SerializableValue } from '@ai-sdk/provider';
 import { decodeJSONRecordValue, encodeJSONRecord } from './encode-json-record';
 import { isValidHarnessAgentLogEvent } from './is-valid-harness-agent-log-event';
 import type { HarnessAgentStorageEncryption } from './create-storage-encryption';
-import { HarnessStorageEncryptionError } from './errors';
+import {
+  HarnessDriveSupersededError,
+  HarnessStorageEncryptionError,
+} from './errors';
+import {
+  doesEventCountCoverSnapshot,
+  extractInBandCounters,
+  isInBandFenceSupported,
+  isInBandSupersededError,
+  probeInBandCounters,
+} from './in-band-fence';
 import type { HarnessAgentDriveIdentity } from './start-drive';
 import type { HarnessV2Submission } from '../../../v2/harness-v2-submission';
 import type { HarnessV2EffectOutput } from '../../../v2/harness-v2-effect';
@@ -855,6 +866,22 @@ export type HarnessAgentLog = {
      */
     startId: string;
   }): boolean;
+
+  /**
+   * Arms the World's in-band writer fence at the log's currently observed
+   * in-band sequence number. Once armed, every subsequent in-band drive event
+   * append carries `inBand: true` and `expectedSeqInBand`, so the World
+   * refuses the write if another drive wrote in between.
+   *
+   * No-op when the World does not declare `capabilities.inBandFence`.
+   */
+  armFence(): Promise<void>;
+
+  /**
+   * Returns whether an in-band write on this log has been refused by the
+   * World's writer fence.
+   */
+  isFenceRefused(): boolean;
 };
 
 const LOG_STEP_NAME = 'harness-agent-log';
@@ -862,6 +889,17 @@ const PAGE_SIZE = 1000;
 const MAX_RESENDS = 3;
 const SLOW_WRITE_PROBE_MS = 2000;
 const REFRESH_INTERVAL_MS = 15_000;
+
+/**
+ * Returns whether an event is written outside a drive's exclusive ownership
+ * band, so it must never be gated by or advance the in-band writer fence.
+ */
+function isOutOfBandEvent(options: { event: HarnessAgentLogEvent }): boolean {
+  return (
+    options.event.type === 'submission' ||
+    options.event.type === 'crash-request'
+  );
+}
 
 /**
  * Input for creating a session log backed by a Workflow World's events.
@@ -879,6 +917,11 @@ type CreateLogOptions = {
    * Existing World run associated with the session.
    */
   runId: string;
+  /**
+   * Optional callback invoked once when an in-band write is refused by the
+   * World's writer fence, so the drive can abort immediately.
+   */
+  onFenceRefused?: () => void;
 };
 
 /**
@@ -1102,6 +1145,7 @@ export function createLog({
   world,
   runId,
   encryption,
+  onFenceRefused,
 }: CreateLogOptions): HarnessAgentLog {
   const listeners = new Set<LogListener>();
   const byId = new Map<string, LogRecord>();
@@ -1117,6 +1161,10 @@ export function createLog({
   let lookupFailure: Error | undefined;
   let publishingHint = false;
   let hintRequested = false;
+  let observedSeqInBand: number | undefined;
+  let fenceArmed = false;
+  let expectedSeqInBand: number | undefined;
+  let fenceRefused = false;
 
   const submissions: HarnessAgentLogSubmissionEvent[] = [];
   const delivered = new Set<string>();
@@ -1569,23 +1617,62 @@ export function createLog({
   }
 
   /**
+   * Latches the fence as refused, clears the expected in-band counter, notifies
+   * the drive once, and returns the `HarnessDriveSupersededError` to throw.
+   */
+  function refuseFence(options?: {
+    expectedSeqInBand?: number;
+    actualSeqInBand?: number;
+    cause?: unknown;
+  }): HarnessDriveSupersededError {
+    const firstRefusal = !fenceRefused;
+    fenceRefused = true;
+    expectedSeqInBand = undefined;
+    const error = new HarnessDriveSupersededError({
+      expectedSeqInBand: options?.expectedSeqInBand,
+      actualSeqInBand: options?.actualSeqInBand,
+      cause: options?.cause,
+    });
+    if (firstRefusal) {
+      onFenceRefused?.();
+    }
+    return error;
+  }
+
+  /**
    * Fetches pages of World events until the end and adds each page's new
    * events to the in-memory copy of the log, keeping the cursor of the last
    * page.
    */
   async function refreshUnlocked(): Promise<void> {
+    let latestSnapshot: EventLogSnapshot | undefined;
     for (;;) {
       const page = await world.events.list({
         runId,
         pagination: { sortOrder: 'asc', limit: PAGE_SIZE, cursor },
         resolveData: 'all',
+        specVersion: world.specVersion,
       });
+      if (page.snapshot != null) {
+        latestSnapshot = page.snapshot;
+      }
       const previousCursor = cursor;
       await foldPage({
         events: page.data,
         nextCursor: page.cursor ?? undefined,
       });
-      if (!page.hasMore) return;
+      if (!page.hasMore) {
+        if (
+          latestSnapshot != null &&
+          doesEventCountCoverSnapshot({
+            eventCount: position,
+            snapshot: latestSnapshot,
+          })
+        ) {
+          observedSeqInBand = latestSnapshot.seqInBand;
+        }
+        return;
+      }
       if (cursor === previousCursor || page.cursor == null)
         throw new Error('HarnessAgentLog: World pagination did not advance.');
     }
@@ -1730,10 +1817,34 @@ export function createLog({
   }): Promise<boolean> {
     if (writeFailure) throw writeFailure;
     checkLookups();
+    const useInBand = fenceArmed && !isOutOfBandEvent({ event: options.event });
+    if (useInBand && fenceRefused) {
+      throw refuseFence();
+    }
     await refreshUnlocked();
     if (isCommitted({ event: options.event })) return false;
+    if (
+      useInBand &&
+      expectedSeqInBand != null &&
+      observedSeqInBand != null &&
+      observedSeqInBand !== expectedSeqInBand
+    ) {
+      throw refuseFence({
+        expectedSeqInBand,
+        actualSeqInBand: observedSeqInBand,
+      });
+    }
     let cause: unknown;
     for (let attempt = 0; attempt <= MAX_RESENDS; attempt++) {
+      const sentExpectedSeqInBand = useInBand ? expectedSeqInBand : undefined;
+      const createParams: Parameters<World['events']['create']>[2] = {
+        eventCount: position,
+        resolveData: 'all',
+      };
+      if (sentExpectedSeqInBand != null) {
+        createParams.inBand = true;
+        createParams.expectedSeqInBand = sentExpectedSeqInBand;
+      }
       try {
         const result = await awaitWrite({
           event: options.event,
@@ -1748,17 +1859,48 @@ export function createLog({
                 input: options.bytes.slice(),
               },
             },
-            { eventCount: position, resolveData: 'all' },
+            createParams,
           ),
         });
-        if (result) await foldWrite({ result });
+        if (result) {
+          if (useInBand && sentExpectedSeqInBand != null) {
+            expectedSeqInBand = sentExpectedSeqInBand + (result.allocated ?? 1);
+            observedSeqInBand = expectedSeqInBand;
+          }
+          await foldWrite({ result });
+        } else if (useInBand && sentExpectedSeqInBand != null) {
+          expectedSeqInBand =
+            observedSeqInBand != null &&
+            observedSeqInBand > sentExpectedSeqInBand
+              ? observedSeqInBand
+              : sentExpectedSeqInBand + 1;
+        }
       } catch (error) {
         if (HarnessStorageEncryptionError.isInstance(error)) throw error;
+        if (useInBand && isInBandSupersededError({ error })) {
+          const counters = extractInBandCounters({ error });
+          throw refuseFence({
+            expectedSeqInBand: sentExpectedSeqInBand,
+            actualSeqInBand: counters?.seqInBand,
+            cause: error,
+          });
+        }
         cause = error;
       }
       let reconciled = false;
       for (let lookup = 0; lookup <= MAX_RESENDS; lookup++) {
         if (isCommitted({ event: options.event })) {
+          if (
+            useInBand &&
+            sentExpectedSeqInBand != null &&
+            expectedSeqInBand === sentExpectedSeqInBand
+          ) {
+            expectedSeqInBand =
+              observedSeqInBand != null &&
+              observedSeqInBand > sentExpectedSeqInBand
+                ? observedSeqInBand
+                : sentExpectedSeqInBand + 1;
+          }
           publishHint();
           return true;
         }
@@ -1774,8 +1916,31 @@ export function createLog({
         }
       }
       if (isCommitted({ event: options.event })) {
+        if (
+          useInBand &&
+          sentExpectedSeqInBand != null &&
+          expectedSeqInBand === sentExpectedSeqInBand
+        ) {
+          expectedSeqInBand =
+            observedSeqInBand != null &&
+            observedSeqInBand > sentExpectedSeqInBand
+              ? observedSeqInBand
+              : sentExpectedSeqInBand + 1;
+        }
         publishHint();
         return true;
+      }
+      if (
+        useInBand &&
+        sentExpectedSeqInBand != null &&
+        observedSeqInBand != null &&
+        observedSeqInBand !== sentExpectedSeqInBand
+      ) {
+        throw refuseFence({
+          expectedSeqInBand: sentExpectedSeqInBand,
+          actualSeqInBand: observedSeqInBand,
+          cause,
+        });
       }
       if (!reconciled || attempt === MAX_RESENDS) break;
       await delay({ ms: Math.min(50 * (attempt + 1), 500) });
@@ -1877,6 +2042,35 @@ export function createLog({
         checkLookups();
         await refreshUnlocked();
       });
+    },
+
+    armFence() {
+      return exclusive(async () => {
+        checkLookups();
+        if (!isInBandFenceSupported({ world })) return;
+        if (observedSeqInBand == null) {
+          const probed = await probeInBandCounters({ world, runId });
+          if (probed != null) {
+            await refreshUnlocked();
+            if (
+              doesEventCountCoverSnapshot({
+                eventCount: position,
+                snapshot: probed,
+              })
+            ) {
+              observedSeqInBand = probed.seqInBand;
+            }
+          }
+        }
+        if (observedSeqInBand != null) {
+          fenceArmed = true;
+          expectedSeqInBand = observedSeqInBand;
+        }
+      });
+    },
+
+    isFenceRefused() {
+      return fenceRefused;
     },
 
     getSubmissions() {
