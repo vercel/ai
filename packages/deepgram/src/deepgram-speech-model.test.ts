@@ -352,7 +352,6 @@ describe('doGenerate', () => {
         'dg-char-count': '69',
         'dg-breaks-applied': '0',
         'dg-pronunciations-applied': '2',
-        'dg-pronunciation-warnings': '1 unknown word',
         'dg-request-id': '00000000-0000-0000-0000-000000000004',
         'dg-project-id': '00000000-0000-0000-0000-000000000005',
       },
@@ -373,7 +372,6 @@ describe('doGenerate', () => {
         charCount: 69,
         breaksApplied: 0,
         pronunciationsApplied: 2,
-        pronunciationWarnings: '1 unknown word',
         requestId: '00000000-0000-0000-0000-000000000004',
       },
     });

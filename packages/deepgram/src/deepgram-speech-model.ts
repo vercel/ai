@@ -597,12 +597,6 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
           ...(charCount != null ? { charCount } : {}),
           ...(breaksApplied != null ? { breaksApplied } : {}),
           ...(pronunciationsApplied != null ? { pronunciationsApplied } : {}),
-          ...(responseHeaders?.['dg-pronunciation-warnings']
-            ? {
-                pronunciationWarnings:
-                  responseHeaders['dg-pronunciation-warnings'],
-              }
-            : {}),
           ...(responseHeaders?.['dg-request-id']
             ? { requestId: responseHeaders['dg-request-id'] }
             : {}),

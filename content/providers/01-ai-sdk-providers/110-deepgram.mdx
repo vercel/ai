@@ -185,12 +185,12 @@ The following provider options are available:
   Optional.
 
 Speech results include Deepgram response details in
-`providerMetadata.deepgram`: `modelName` (the resolved upstream model),
-`modelUuid`, `additionalModelUuids`, `charCount` (the billed character
-count), `breaksApplied`, `pronunciationsApplied`,
-`pronunciationWarnings` (when present), and `requestId`. The speech result of
-this version has no `usage` field, so `charCount` is where the character count
-is reported.
+`providerMetadata.deepgram`: `modelName` (Deepgram's model name: the voice
+model ID for Aura, such as `aura-2-thalia-en`, and the voice name for Flux,
+such as `haley`), `modelUuid`, `additionalModelUuids`, `charCount` (the billed
+character count), `breaksApplied`, `pronunciationsApplied`, and `requestId`.
+The speech result of this version has no `usage` field, so `charCount` is
+where the character count is reported.
 
 The `generateSpeech` `speed` option is passed through to Deepgram's `speed`
 parameter. Aura accepts speeds in the 0.7–1.5 range and Flux TTS 0.5–1.5 in
