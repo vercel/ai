@@ -193,9 +193,12 @@ The speech result of this version has no `usage` field, so `charCount` is
 where the character count is reported.
 
 The `generateSpeech` `speed` option is passed through to Deepgram's `speed`
-parameter. Aura accepts speeds in the 0.7–1.5 range and Flux TTS 0.5–1.5 in
-0.05 increments; Deepgram rejects other values with a 400 error, and speed is
-not supported for all languages. `instructions` is not supported and is
+parameter. Deepgram supports it on Aura-2 voices in English and Spanish
+(0.7–1.5) and on Flux TTS in English (0.5–1.5, in 0.05 increments), and
+rejects other requests with a 400 error: Aura-1 voices and Aura-2 voices in
+other languages answer `Requested model does not support the 'speed'
+parameter.`, and out-of-range values `'speed' must be within documented
+range.` `instructions` is not supported and is
 ignored with a warning.
 
 ### Flux TTS
