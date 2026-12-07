@@ -191,6 +191,16 @@ export const providers = [
           ['Top N', 'topN'],
         ],
       },
+      {
+        id: 'cohere-transcription',
+        capability: 'transcription',
+        columns: [
+          ['Duration', 'duration'],
+          ['Word Timestamps', 'wordTimestamps'],
+          ['Language Detection', 'languageDetection'],
+          ['Clean Transcripts', 'cleanTranscripts'],
+        ],
+      },
     ],
   },
   {
