@@ -392,7 +392,7 @@ describe('doGenerate', () => {
     `);
   });
 
-  it('should warn about unsupported speed parameter', async () => {
+  it('should pass speed as a query parameter', async () => {
     prepareAudioResponse();
 
     const result = await model.doGenerate({
@@ -400,15 +400,32 @@ describe('doGenerate', () => {
       speed: 1.5,
     });
 
-    expect(result.warnings).toMatchInlineSnapshot(`
-      [
-        {
-          "details": "Deepgram TTS REST API does not support speed adjustment. Speed parameter was ignored.",
-          "feature": "speed",
-          "type": "unsupported",
-        },
-      ]
-    `);
+    const url = new URL(server.calls[0].requestUrl);
+    expect(url.searchParams.get('speed')).toBe('1.5');
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('should pass speed for a voice family model ID', async () => {
+    prepareAudioResponse();
+
+    const result = await provider.speech('aura-2').doGenerate({
+      text: 'Hello, welcome to Deepgram!',
+      voice: 'helena',
+      speed: 0.8,
+    });
+
+    const url = new URL(server.calls[0].requestUrl);
+    expect(url.searchParams.get('speed')).toBe('0.8');
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('should not send speed when it is not set', async () => {
+    prepareAudioResponse();
+
+    await model.doGenerate({ text: 'Hello, welcome to Deepgram!' });
+
+    const url = new URL(server.calls[0].requestUrl);
+    expect(url.searchParams.has('speed')).toBe(false);
   });
 
   it('should warn about unsupported language parameter', async () => {
@@ -689,12 +706,13 @@ describe('doGenerate with Flux TTS', () => {
     expect(server.calls).toHaveLength(0);
   });
 
-  it('should pass expressivity and the Flux-only output settings', async () => {
+  it('should pass speed, expressivity, and the Flux-only output settings', async () => {
     prepareAudioResponse();
 
     const mp3 = await fluxModel.doGenerate({
       text: 'Hello there.',
       voice: 'haley',
+      speed: 1.25,
       providerOptions: {
         deepgram: { expressivity: -1, encoding: 'mp3', bitRate: 24000 },
       },
@@ -719,6 +737,7 @@ describe('doGenerate with Flux TTS', () => {
       model: 'flux-haley-en',
       encoding: 'mp3',
       bit_rate: '24000',
+      speed: '1.25',
       expressivity: '-1',
     });
     expect(wav.warnings).toEqual([]);

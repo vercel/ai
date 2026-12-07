@@ -184,6 +184,12 @@ The following provider options are available:
   Label your requests for identification during usage reporting.
   Optional.
 
+The `generateSpeech` `speed` option is passed through to Deepgram's `speed`
+parameter. Aura accepts speeds in the 0.7–1.5 range and Flux TTS 0.5–1.5 in
+0.05 increments; Deepgram rejects other values with a 400 error, and speed is
+not supported for all languages. `instructions` is not supported and is
+ignored with a warning.
+
 ### Flux TTS
 
 [Flux TTS](https://developers.deepgram.com/docs/flux-tts/overview) is

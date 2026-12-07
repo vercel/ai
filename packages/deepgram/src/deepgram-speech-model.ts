@@ -495,13 +495,10 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
       warnings.push(ignoredVoiceWarning);
     }
 
-    // Handle speed - not supported in Deepgram REST API
+    // Map speed to Deepgram's speed query parameter. Deepgram does not
+    // support it for all languages and validates the value upstream.
     if (speed != null) {
-      warnings.push({
-        type: 'unsupported',
-        feature: 'speed',
-        details: `Deepgram TTS REST API does not support speed adjustment. Speed parameter was ignored.`,
-      });
+      queryParams.speed = String(speed);
     }
 
     const ignoredLanguageWarning = getIgnoredLanguageWarning({
