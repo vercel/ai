@@ -33,9 +33,7 @@ export class StreamingToolCallArgumentState {
   }
 
   get hasCompleteStructuredValue(): boolean {
-    return (
-      this.structure.kind === 'structured' && this.structure.complete === true
-    );
+    return this.structure.kind === 'structured' && this.structure.complete;
   }
 
   append(delta: string): void {

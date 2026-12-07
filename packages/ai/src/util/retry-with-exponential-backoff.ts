@@ -87,8 +87,8 @@ export const retryWithExponentialBackoffRespectingRetryHeaders = ({
     abortSignal,
     shouldRetry: async error =>
       (error instanceof Error &&
-        ((APICallError.isInstance(error) && error.isRetryable === true) ||
-          (GatewayError.isInstance(error) && error.isRetryable === true))) ||
+        ((APICallError.isInstance(error) && error.isRetryable) ||
+          (GatewayError.isInstance(error) && error.isRetryable))) ||
       (additionalRetryableError != null &&
         (await additionalRetryableError(error))),
     getDelayInMs: ({ error, exponentialBackoffDelay }) =>

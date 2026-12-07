@@ -187,7 +187,7 @@ export class GroqChatLanguageModel implements LanguageModelV4 {
     const strictJsonSchema =
       groqOptions?.strictJsonSchema ?? languageConfig.strictJsonSchema;
 
-    if (topK != null && capabilities.sampling.topK === false) {
+    if (topK != null && !capabilities.sampling.topK) {
       warnings.push({ type: 'unsupported', feature: 'topK' });
     }
 

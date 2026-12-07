@@ -3621,8 +3621,7 @@ class DefaultStreamTextResult<
                   );
                   const deniedToolApprovalResponses =
                     stepToolApprovalResponses.filter(
-                      toolApprovalResponse =>
-                        toolApprovalResponse.approved === false,
+                      toolApprovalResponse => !toolApprovalResponse.approved,
                     );
 
                   // Track provider-executed tool calls that support deferred results.

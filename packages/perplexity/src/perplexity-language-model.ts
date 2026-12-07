@@ -239,19 +239,19 @@ export class PerplexityLanguageModel implements LanguageModelV4 {
         schema: perplexityLanguageModelOptions,
       })) ?? {};
 
-    if (topK != null && sampling.topK === false) {
+    if (topK != null && !sampling.topK) {
       warnings.push({ type: 'unsupported', feature: 'topK' });
     }
-    if (frequencyPenalty != null && sampling.frequencyPenalty === false) {
+    if (frequencyPenalty != null && !sampling.frequencyPenalty) {
       warnings.push({ type: 'unsupported', feature: 'frequencyPenalty' });
     }
-    if (presencePenalty != null && sampling.presencePenalty === false) {
+    if (presencePenalty != null && !sampling.presencePenalty) {
       warnings.push({ type: 'unsupported', feature: 'presencePenalty' });
     }
-    if (stopSequences != null && sampling.stopSequences === false) {
+    if (stopSequences != null && !sampling.stopSequences) {
       warnings.push({ type: 'unsupported', feature: 'stopSequences' });
     }
-    if (seed != null && sampling.seed === false) {
+    if (seed != null && !sampling.seed) {
       warnings.push({ type: 'unsupported', feature: 'seed' });
     }
 

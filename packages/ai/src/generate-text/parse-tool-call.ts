@@ -204,7 +204,7 @@ async function parseProviderExecutedDynamicToolCall(
       ? { success: true as const, value: {} }
       : await safeParseJSON({ text: toolCall.input });
 
-  if (parseResult.success === false) {
+  if (!parseResult.success) {
     throw new InvalidToolInputError({
       toolName: toolCall.toolName,
       toolInput: toolCall.input,
@@ -255,7 +255,7 @@ async function doParseToolCall<TOOLS extends ToolSet>({
       ? await safeValidateTypes({ value: {}, schema })
       : await safeParseJSON({ text: toolCall.input, schema });
 
-  if (parseResult.success === false) {
+  if (!parseResult.success) {
     throw new InvalidToolInputError({
       toolName,
       toolInput: toolCall.input,

@@ -359,7 +359,7 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
                   // add synthetic execution-denied result for denied tool approvals
                   if (
                     toolPart.state === 'approval-responded' &&
-                    toolPart.approval?.approved === false
+                    !toolPart.approval?.approved
                   ) {
                     content.push({
                       type: 'tool-result',

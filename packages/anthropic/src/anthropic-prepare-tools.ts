@@ -121,7 +121,7 @@ export async function prepareTools({
           input_schema: tool.inputSchema,
           cache_control: cacheControl,
           ...(eagerInputStreaming ? { eager_input_streaming: true } : {}),
-          ...(supportsStrictTools === true && tool.strict != null
+          ...(supportsStrictTools && tool.strict != null
             ? { strict: tool.strict }
             : {}),
           ...(deferLoading != null ? { defer_loading: deferLoading } : {}),
@@ -139,7 +139,7 @@ export async function prepareTools({
 
         // Native final output does not require this beta. Only send it for
         // providers that also support strict tools.
-        if (supportsStructuredOutput === true && supportsStrictTools === true) {
+        if (supportsStructuredOutput && supportsStrictTools) {
           betas.add('structured-outputs-2025-11-13');
         }
 

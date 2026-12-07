@@ -354,7 +354,7 @@ export async function streamUI<
               schema: tool.inputSchema,
             });
 
-            if (parseResult.success === false) {
+            if (!parseResult.success) {
               throw new InvalidToolInputError({
                 toolName,
                 toolInput: value.input,

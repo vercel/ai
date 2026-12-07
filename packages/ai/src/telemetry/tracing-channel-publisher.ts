@@ -15,6 +15,15 @@ export type TracingChannelContext = {
   run<T>(execute: () => T): T;
 };
 
+/**
+ * Node-compatible runtimes (e.g. Bun, Deno) report `process.release.name` as
+ * `node` but may not implement `hasSubscribers`, so only skip tracing when
+ * it is explicitly `false`.
+ */
+function hasNoSubscribers(channel: { hasSubscribers?: boolean }): boolean {
+  return channel.hasSubscribers === false;
+}
+
 let diagnosticsChannelPromise:
   | Promise<DiagnosticsChannel | undefined>
   | undefined;
@@ -74,7 +83,7 @@ export async function runWithTracingChannelSpan<T>(
     AI_SDK_TELEMETRY_TRACING_CHANNEL,
   );
 
-  if (tracingChannel == null || tracingChannel.hasSubscribers === false) {
+  if (tracingChannel == null || hasNoSubscribers(tracingChannel)) {
     return await execute();
   }
 
@@ -166,7 +175,7 @@ export function openTelemetryChannelSpanContext({
 
   if (
     tracingChannel == null ||
-    tracingChannel.hasSubscribers === false ||
+    hasNoSubscribers(tracingChannel) ||
     asyncHooks == null
   ) {
     Promise.resolve(completion).catch(() => {});

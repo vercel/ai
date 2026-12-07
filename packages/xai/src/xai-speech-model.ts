@@ -89,7 +89,7 @@ export class XaiSpeechModel implements SpeechModelV4 {
       });
     }
 
-    if (speech.instructions === false && instructions != null) {
+    if (!speech.instructions && instructions != null) {
       warnings.push({
         type: 'unsupported',
         feature: 'instructions',

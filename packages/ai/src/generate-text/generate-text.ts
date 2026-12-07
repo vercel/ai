@@ -1646,8 +1646,7 @@ async function generateTextInternal<
                     stepToolApprovalResponses,
                   );
                   deniedToolApprovalResponses = toolApprovalResponses.filter(
-                    toolApprovalResponse =>
-                      toolApprovalResponse.approved === false,
+                    toolApprovalResponse => !toolApprovalResponse.approved,
                   );
                   const toolExecutionMs: Record<string, number> = {};
 

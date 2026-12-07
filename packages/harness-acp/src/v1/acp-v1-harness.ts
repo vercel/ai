@@ -1230,7 +1230,7 @@ function createSession({
             }) === true;
           dynamicToolCalls.set(
             event.toolCall.toolCallId,
-            isMcpToolCall(event.toolCall) === true,
+            isMcpToolCall(event.toolCall),
           );
           channel.send({
             type: 'tool-result',

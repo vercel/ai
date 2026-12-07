@@ -181,7 +181,7 @@ export async function toResponseMessages<TOOLS extends ToolSet>({
       // when the tool approval is denied,
       // we need to add an execution-denied tool result
       // since there is no corresponding tool result for the tool call
-      if (part.approved === false) {
+      if (!part.approved) {
         toolResultContent.push({
           type: 'tool-result',
           toolCallId: part.toolCall.toolCallId,

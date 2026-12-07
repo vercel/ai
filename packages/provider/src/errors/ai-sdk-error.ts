@@ -56,7 +56,7 @@ export class AISDKError extends Error {
       typeof error === 'object' &&
       markerSymbol in error &&
       typeof error[markerSymbol] === 'boolean' &&
-      error[markerSymbol] === true
+      error[markerSymbol]
     );
   }
 }

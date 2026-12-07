@@ -1431,7 +1431,7 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
         ...baseArgs,
         tools: thread?.type === 'continue' ? undefined : anthropicTools,
         tool_choice: anthropicToolChoice,
-        stream: stream === true ? true : undefined, // do not send when not streaming
+        stream: stream ? true : undefined, // do not send when not streaming
       },
       warnings: [...warnings, ...toolWarnings, ...cacheWarnings],
       betas: new Set([
@@ -1444,7 +1444,7 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       markCodeExecutionDynamic:
         hasDynamicFilteringWebToolWithoutCodeExecution(anthropicTools),
       usesJsonResponseTool: jsonResponseTool != null,
-      includePings: stream === true && anthropicOptions?.includePings === true,
+      includePings: stream && anthropicOptions?.includePings === true,
       toolNameMapping,
       preparedTools: anthropicTools,
       providerOptionsName,

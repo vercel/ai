@@ -126,7 +126,7 @@ export function unwrapClineToolResult(
   if (
     value == null ||
     typeof value !== 'object' ||
-    (value as ClineToolResult)[clineToolResultMarker] !== true
+    !(value as ClineToolResult)[clineToolResultMarker]
   ) {
     return undefined;
   }
