@@ -1322,3 +1322,59 @@ it('should drop the safe integer range with preserveConstraints', () => {
     },
   });
 });
+
+it('should keep the stricter constraint of a nullable anyOf and its branch with preserveConstraints', () => {
+  expect(
+    convertJSONSchemaToOpenAPISchema(
+      {
+        type: 'object',
+        properties: {
+          limit: {
+            anyOf: [
+              { type: 'integer', minimum: 5, maximum: 10 },
+              { type: 'null' },
+            ],
+            minimum: 1,
+            maximum: 20,
+          },
+          pages: {
+            anyOf: [
+              { type: 'array', minItems: 1, maxItems: 30, items: {} },
+              { type: 'null' },
+            ],
+            minItems: 2,
+            maxItems: 16,
+          },
+          label: {
+            anyOf: [
+              { type: 'string', maxLength: 40, pattern: '^[a-z]+$' },
+              { type: 'null' },
+            ],
+            maxLength: 20,
+            pattern: '^[a-z-]+$',
+          },
+        },
+      },
+      true,
+      { preserveConstraints: true },
+    ),
+  ).toEqual({
+    type: 'object',
+    properties: {
+      limit: { type: 'integer', nullable: true, minimum: 5, maximum: 10 },
+      pages: {
+        type: 'array',
+        nullable: true,
+        minItems: 2,
+        maxItems: 16,
+        items: {},
+      },
+      label: {
+        type: 'string',
+        nullable: true,
+        maxLength: 20,
+        pattern: '^[a-z]+$',
+      },
+    },
+  });
+});

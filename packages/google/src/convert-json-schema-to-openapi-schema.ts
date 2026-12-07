@@ -275,6 +275,9 @@ function convertJSONSchemaDefinition(
  * `minLength`. A constraint is only copied to a node of its own type: Vertex AI
  * rejects other fields beside `anyOf`, which is what a node with several types
  * converts to. Counts must be integers, because Gemini rejects other numbers.
+ *
+ * The node can already have a constraint from a nullable `anyOf` branch that
+ * was merged into it. Both apply, so the stricter one is kept.
  */
 function addConstraintsToSchema({
   jsonSchema,
@@ -286,21 +289,32 @@ function addConstraintsToSchema({
   const { minItems, maxItems, minimum, maximum, maxLength, pattern } =
     jsonSchema;
 
+  const setLowerLimit = (key: string, value: number) => {
+    const current = result[key];
+    result[key] =
+      typeof current === 'number' ? Math.max(current, value) : value;
+  };
+  const setUpperLimit = (key: string, value: number) => {
+    const current = result[key];
+    result[key] =
+      typeof current === 'number' ? Math.min(current, value) : value;
+  };
+
   switch (result.type) {
     case 'array': {
-      if (isCount(minItems)) result.minItems = minItems;
-      if (isCount(maxItems)) result.maxItems = maxItems;
+      if (isCount(minItems)) setLowerLimit('minItems', minItems);
+      if (isCount(maxItems)) setUpperLimit('maxItems', maxItems);
       break;
     }
     case 'number':
     case 'integer': {
-      if (isBound(minimum)) result.minimum = minimum;
-      if (isBound(maximum)) result.maximum = maximum;
+      if (isBound(minimum)) setLowerLimit('minimum', minimum);
+      if (isBound(maximum)) setUpperLimit('maximum', maximum);
       break;
     }
     case 'string': {
-      if (isCount(maxLength)) result.maxLength = maxLength;
-      if (typeof pattern === 'string') result.pattern = pattern;
+      if (isCount(maxLength)) setUpperLimit('maxLength', maxLength);
+      if (typeof pattern === 'string') result.pattern ??= pattern;
       break;
     }
   }
