@@ -16,7 +16,7 @@ export type HarnessStreamStartPart = Extract<
  * `stream-start` internally, so this is the only place an example can observe
  * the adapter-reported `modelId`.
  */
-export function captureHarnessStreamStarts<HARNESS extends HarnessV1<ToolSet>>({
+export function captureHarnessStreamStarts<HARNESS extends HarnessV1>({
   harness,
 }: {
   harness: HARNESS;

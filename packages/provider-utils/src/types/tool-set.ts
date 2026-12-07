@@ -5,14 +5,9 @@ import type { Tool } from './tool';
  */
 export type ToolSet = Record<
   string,
-  (
-    | Tool<never, never, any>
-    | Tool<any, any, any>
-    | Tool<any, never, any>
-    | Tool<never, any, any>
-  ) &
+  (Tool<never, never> | Tool | Tool<any, never> | Tool<never>) &
     Pick<
-      Tool<any, any, any>,
+      Tool,
       | 'execute'
       | 'onInputAvailable'
       | 'onInputStart'

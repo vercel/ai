@@ -7,7 +7,7 @@ export const myMessageMetadataSchema = z.object({
 
 export type MyMessageMetadata = z.infer<typeof myMessageMetadataSchema>;
 
-export type MyUIMessage = UIMessage<MyMessageMetadata, UIDataTypes>;
+export type MyUIMessage = UIMessage<MyMessageMetadata>;
 
 export type ChatData = {
   id: string;

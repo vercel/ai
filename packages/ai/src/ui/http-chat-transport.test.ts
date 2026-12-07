@@ -14,7 +14,7 @@ class MockHttpChatTransport extends HttpChatTransport<UIMessage> {
     super(options);
   }
   protected processResponseStream(
-    stream: ReadableStream<Uint8Array<ArrayBufferLike>>,
+    stream: ReadableStream<Uint8Array>,
   ): ReadableStream<UIMessageChunk> {
     return new ReadableStream();
   }

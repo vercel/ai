@@ -391,7 +391,7 @@ describe('createUIMessageStream', () => {
   });
 
   it('should suppress error when writing to closed stream', async () => {
-    let uiMessageStreamWriter: UIMessageStreamWriter<UIMessage>;
+    let uiMessageStreamWriter: UIMessageStreamWriter;
 
     const stream = createUIMessageStream({
       execute: ({ writer }) => {
@@ -420,7 +420,7 @@ describe('createUIMessageStream', () => {
   });
 
   it('should support writing from delayed merged streams', async () => {
-    let uiMessageStreamWriter: UIMessageStreamWriter<UIMessage>;
+    let uiMessageStreamWriter: UIMessageStreamWriter;
     let controller1: ReadableStreamDefaultController<UIMessageChunk>;
     let controller2: ReadableStreamDefaultController<UIMessageChunk>;
     let done = false;

@@ -43,12 +43,10 @@ describe('createRestrictedTelemetryDispatcher types', () => {
 
   it('exposes text telemetry callbacks with the original runtimeContext type', () => {
     expectTypeOf(telemetryDispatcher.onStart).toMatchTypeOf<
-      | Callback<GenerateTextStartEvent<ToolSet, RuntimeContext, Output>>
-      | undefined
+      Callback<GenerateTextStartEvent<ToolSet, RuntimeContext>> | undefined
     >();
     expectTypeOf(telemetryDispatcher.onStepStart).toMatchTypeOf<
-      | Callback<GenerateTextStepStartEvent<ToolSet, RuntimeContext, Output>>
-      | undefined
+      Callback<GenerateTextStepStartEvent<ToolSet, RuntimeContext>> | undefined
     >();
     expectTypeOf(telemetryDispatcher.onStepEnd).toMatchTypeOf<
       Callback<GenerateTextStepEndEvent<ToolSet, RuntimeContext>> | undefined

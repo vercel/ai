@@ -29,7 +29,6 @@ import {
   WORKFLOW_DESERIALIZE,
   type FetchFunction,
   type ParseResult,
-  type StreamingToolCallDelta,
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
 import {
@@ -345,7 +344,7 @@ export class MistralChatLanguageModel implements LanguageModelV4 {
     let isFirstChunk = true;
     let activeText = false;
     let activeReasoningId: string | null = null;
-    let toolCallTracker: StreamingToolCallTracker<StreamingToolCallDelta>;
+    let toolCallTracker: StreamingToolCallTracker;
 
     const generateId = this.generateId;
 
