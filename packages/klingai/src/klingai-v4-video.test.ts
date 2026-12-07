@@ -683,6 +683,26 @@ describe('KlingAIVideoModel (Kling 4.0+)', () => {
       });
     });
 
+    it('routes top-level aspectRatio "adaptive" to /omni-video without dropping it', async () => {
+      const model = createModel();
+
+      const result = await model.doStart({
+        ...baseOptions,
+        aspectRatio: 'adaptive',
+      });
+
+      expect(server.calls[0].requestUrl).toBe(
+        `${TEST_BASE_URL}/omni-video/kling-4.0`,
+      );
+      expect(await server.calls[0].requestBodyJson).toStrictEqual({
+        contents: [{ type: 'prompt', text: baseOptions.prompt }],
+        settings: {
+          aspect_ratio: 'adaptive',
+        },
+      });
+      expect(result.warnings).toStrictEqual([]);
+    });
+
     it('warns and omits unsupported top-level video aspectRatio', async () => {
       const model = createModel();
 

@@ -38,6 +38,7 @@ const SUPPORTED_VIDEO_ASPECT_RATIOS = new Set([
   '1:1',
   '4:3',
   '3:4',
+  'adaptive',
 ]);
 
 const OMNI_ONLY_CONTENT_TYPES = new Set([
