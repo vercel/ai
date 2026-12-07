@@ -171,12 +171,16 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV3 {
     return {
       text:
         response.results?.channels.at(0)?.alternatives.at(0)?.transcript ?? '',
+      // Audio without samples comes back with no channels.
       segments:
-        response.results?.channels[0].alternatives[0].words?.map(word => ({
-          text: word.word,
-          startSecond: word.start,
-          endSecond: word.end,
-        })) ?? [],
+        response.results?.channels
+          .at(0)
+          ?.alternatives.at(0)
+          ?.words.map(word => ({
+            text: word.word,
+            startSecond: word.start,
+            endSecond: word.end,
+          })) ?? [],
       language:
         response.results?.channels.at(0)?.detected_language ?? undefined,
       durationInSeconds: response.metadata?.duration ?? undefined,

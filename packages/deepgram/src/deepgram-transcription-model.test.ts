@@ -147,6 +147,45 @@ describe('doGenerate', () => {
     });
   });
 
+  describe('audio without samples', () => {
+    beforeEach(() =>
+      prepareJsonFixtureResponse('deepgram-transcription-empty-audio'),
+    );
+
+    it('should return an empty transcript with the reported duration', async () => {
+      const result = await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+      });
+
+      expect(result.text).toBe('');
+      expect(result.segments).toStrictEqual([]);
+      expect(result.language).toBeUndefined();
+      expect(result.durationInSeconds).toBe(0);
+    });
+  });
+
+  describe('a channel without alternatives', () => {
+    it('should return an empty transcript', async () => {
+      server.urls['https://api.deepgram.com/v1/listen'].response = {
+        type: 'json-value',
+        body: {
+          metadata: { duration: 1.0 },
+          results: { channels: [{ alternatives: [] }] },
+        },
+      };
+
+      const result = await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+      });
+
+      expect(result.text).toBe('');
+      expect(result.segments).toStrictEqual([]);
+      expect(result.durationInSeconds).toBe(1);
+    });
+  });
+
   describe('response headers', () => {
     it('should include response data with timestamp, modelId and headers', async () => {
       prepareJsonFixtureResponse('deepgram-transcription', {
