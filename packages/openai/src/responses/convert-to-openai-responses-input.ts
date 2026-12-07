@@ -1387,33 +1387,27 @@ export async function convertToOpenAIResponsesInput({
                   providerOptions?.reasoningEncryptedContent == null &&
                   reasoningMessage?.encrypted_content == null
                 ) {
-                  const contentParts: Array<{
-                    type: 'reasoning_text';
-                    text: string;
-                  }> = [];
-
-                  if (part.text.length > 0) {
-                    contentParts.push({
-                      type: 'reasoning_text',
-                      text: part.text,
-                    });
-                  } else if (reasoningMessage !== undefined) {
+                  if (part.text.length === 0) {
                     warnings.push({
                       type: 'other',
-                      message: `Cannot append empty reasoning part to existing reasoning sequence. Skipping reasoning part: ${stringifyWithBigIntAndCycles(part)}.`,
+                      message:
+                        reasoningMessage === undefined
+                          ? `Cannot send empty unencrypted reasoning part. Skipping reasoning part: ${stringifyWithBigIntAndCycles(part)}.`
+                          : `Cannot append empty reasoning part to existing reasoning sequence. Skipping reasoning part: ${stringifyWithBigIntAndCycles(part)}.`,
                     });
-                  }
-
-                  if (reasoningMessage === undefined) {
+                  } else if (reasoningMessage === undefined) {
                     reasoningMessages[reasoningId] = {
                       type: 'reasoning',
                       id: reasoningId,
                       summary: [],
-                      ...(contentParts.length > 0 && { content: contentParts }),
+                      content: [{ type: 'reasoning_text', text: part.text }],
                     };
                     input.push(reasoningMessages[reasoningId]);
-                  } else if (contentParts.length > 0) {
-                    (reasoningMessage.content ??= []).push(...contentParts);
+                  } else {
+                    (reasoningMessage.content ??= []).push({
+                      type: 'reasoning_text',
+                      text: part.text,
+                    });
                   }
                 } else {
                   const summaryParts: Array<{
