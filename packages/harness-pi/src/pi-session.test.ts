@@ -4114,6 +4114,165 @@ describe('createPiSession', () => {
     await session.doDestroy();
   });
 
+  it('hands Pi a host tool result that was submitted before Pi executed the call', async () => {
+    const emit = vi.fn();
+    const resultSubmitted = createDeferred<void>();
+    let piToolResult: unknown;
+    const { session: fakePiSession } = createFakePiSession({
+      promptImplementation: async (_text, emitEvent) => {
+        emitEvent({ type: 'turn_start' });
+        emitEvent({
+          type: 'message_start',
+          message: { role: 'assistant', content: [] },
+        });
+        emitEvent({
+          type: 'message_end',
+          message: {
+            role: 'assistant',
+            content: [
+              { type: 'toolCall', id: 'plan-1', name: 'plan', arguments: {} },
+            ],
+            stopReason: 'toolUse',
+          },
+        });
+        // Pi announces a call before it executes the tool.
+        emitEvent({
+          type: 'tool_execution_start',
+          toolCallId: 'plan-1',
+          toolName: 'plan',
+          args: {},
+        });
+        await resultSubmitted.promise;
+        const tool = piMock.customTools.find(tool => tool.name === 'plan');
+        piToolResult = await tool!.execute(
+          'plan-1',
+          {},
+          undefined,
+          undefined,
+          undefined as never,
+        );
+        emitEvent({
+          type: 'tool_execution_end',
+          toolCallId: 'plan-1',
+          toolName: 'plan',
+          result: piToolResult,
+          isError: false,
+        });
+      },
+    });
+    piMock.session = fakePiSession;
+    const session = await createPiSession({
+      sessionId: 'session-early-tool-result',
+      sandboxSession: createSandboxSession(),
+      sessionWorkDir: '/sandbox/work',
+      settings: {},
+      clientApp: 'ai-sdk-harness-pi/0.0.0-test',
+      isResume: false,
+    });
+    const control = await session.doPromptTurn({
+      skills: [],
+      prompt: 'go',
+      tools: [{ name: 'plan' }],
+      emit,
+    });
+
+    await vi.waitFor(() => {
+      expect(emit).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'tool-call', toolCallId: 'plan-1' }),
+      );
+    });
+    await control.submitToolResult({
+      toolCallId: 'plan-1',
+      output: { ok: true },
+    });
+    resultSubmitted.resolve();
+    await control.done;
+
+    expect(piToolResult).toMatchObject({
+      content: [{ type: 'text', text: '{"ok":true}' }],
+    });
+    expect(emit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'tool-result',
+        toolCallId: 'plan-1',
+        toolName: 'plan',
+        result: { ok: true },
+      }),
+    );
+    expect(emit).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'finish' }),
+    );
+    await session.doDestroy();
+  });
+
+  it('does not hand Pi an early host tool result from an earlier turn', async () => {
+    const firstTurnEnd = createDeferred<void>();
+    const toolStarted = createDeferred<void>();
+    let piToolResult: unknown;
+    let turn = 0;
+    const { session: fakePiSession } = createFakePiSession({
+      promptImplementation: async () => {
+        turn += 1;
+        if (turn === 1) {
+          // The first turn ends without Pi executing the call.
+          await firstTurnEnd.promise;
+          return;
+        }
+        const tool = piMock.customTools.find(tool => tool.name === 'plan');
+        const toolResultPromise = tool!.execute(
+          'plan-1',
+          {},
+          undefined,
+          undefined,
+          undefined as never,
+        );
+        toolStarted.resolve();
+        piToolResult = await toolResultPromise;
+      },
+    });
+    piMock.session = fakePiSession;
+    const session = await createPiSession({
+      sessionId: 'session-stale-early-tool-result',
+      sandboxSession: createSandboxSession(),
+      sessionWorkDir: '/sandbox/work',
+      settings: {},
+      clientApp: 'ai-sdk-harness-pi/0.0.0-test',
+      isResume: false,
+    });
+    const tools: HarnessV1ToolSpec[] = [{ name: 'plan' }];
+    const firstControl = await session.doPromptTurn({
+      skills: [],
+      prompt: 'go',
+      tools,
+      emit: vi.fn(),
+    });
+    await vi.waitFor(() => expect(turn).toBe(1));
+    await firstControl.submitToolResult({
+      toolCallId: 'plan-1',
+      output: { turn: 1 },
+    });
+    firstTurnEnd.resolve();
+    await firstControl.done;
+
+    const secondControl = await session.doPromptTurn({
+      skills: [],
+      prompt: 'go again',
+      tools,
+      emit: vi.fn(),
+    });
+    await toolStarted.promise;
+    await secondControl.submitToolResult({
+      toolCallId: 'plan-1',
+      output: { turn: 2 },
+    });
+    await secondControl.done;
+
+    expect(piToolResult).toMatchObject({
+      content: [{ type: 'text', text: '{"turn":2}' }],
+    });
+    await session.doDestroy();
+  });
+
   it('reruns immediately on cross-process resume when the journal has no dangling host tool calls', async () => {
     const { session: fakePiSession, prompt } = createFakePiSession();
     piMock.session = fakePiSession;
