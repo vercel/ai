@@ -61,7 +61,6 @@ import {
 } from './session-lifecycle';
 
 const HOST_TOOL_MCP_SERVER_NAME = 'ai-sdk-harness-tools';
-const CATALOG_REFRESH_TIMEOUT_MS = 10_000;
 
 const args = parseArgs({ args: argv.slice(2) });
 const workDir = requireArg({ value: args.workDir, name: '--workdir' });
@@ -353,7 +352,6 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
           relay: activeHostToolRelay,
           tools: start.tools ?? [],
           harnessId: bridgeType,
-          timeoutMs: CATALOG_REFRESH_TIMEOUT_MS,
         });
       } catch (error) {
         if (HarnessBridgeCapabilityUnsupportedError.isInstance(error)) {
@@ -501,7 +499,6 @@ async function ensureSession({
         relay,
         tools: start.tools ?? [],
         harnessId: bridgeType,
-        timeoutMs: CATALOG_REFRESH_TIMEOUT_MS,
       });
     } catch (error) {
       if (HarnessBridgeCapabilityUnsupportedError.isInstance(error)) {

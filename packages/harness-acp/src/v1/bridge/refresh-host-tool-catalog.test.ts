@@ -1,6 +1,8 @@
 import { HarnessBridgeCapabilityUnsupportedError } from '@ai-sdk/harness/bridge';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  CATALOG_REFRESH_TIMEOUT_MS,
+  INITIAL_CATALOG_REFRESH_TIMEOUT_MS,
   promptAndRefreshInitialHostToolCatalog,
   refreshHostToolCatalog,
 } from './refresh-host-tool-catalog';
@@ -108,5 +110,92 @@ describe('refreshHostToolCatalog', () => {
       });
       return true;
     });
+  });
+});
+
+describe('host tool catalog wait', () => {
+  const tools = [{ name: 'weather', inputSchema: { type: 'object' } }];
+  const unsupported = {
+    name: 'AI_HarnessBridgeCapabilityUnsupportedError',
+    harnessId: 'lazy-acp',
+  };
+
+  // A relay whose catalog is loaded once `load` is called, like an agent that
+  // lists the host tools some time after it starts its MCP servers.
+  function createLazyRelay() {
+    let loaded = false;
+    const waiters = new Set<() => void>();
+    return {
+      load: () => {
+        loaded = true;
+        for (const resolve of waiters) resolve();
+      },
+      relay: {
+        updateCatalog: () => ({ changed: false, revision: 1 }),
+        waitForCatalogRefresh: ({ timeoutMs }: { timeoutMs: number }) =>
+          loaded
+            ? Promise.resolve(true)
+            : Promise.race([
+                new Promise<boolean>(resolve => {
+                  waiters.add(() => resolve(true));
+                }),
+                new Promise<boolean>(resolve => {
+                  setTimeout(() => resolve(false), timeoutMs);
+                }),
+              ]),
+      },
+    };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('gives the initial prompt time for a cold MCP start', async () => {
+    const { relay, load } = createLazyRelay();
+
+    const refreshed = promptAndRefreshInitialHostToolCatalog({
+      // The agent lists the host tools 12 seconds after it is prompted.
+      startPrompt: async () => {
+        setTimeout(load, 12_000);
+      },
+      relay,
+      tools,
+      harnessId: 'lazy-acp',
+    });
+    await vi.advanceTimersByTimeAsync(12_000);
+
+    await expect(refreshed).resolves.toBeUndefined();
+  });
+
+  it('fails the initial prompt when the agent never loads the catalog', async () => {
+    const { relay } = createLazyRelay();
+
+    const rejected = expect(
+      promptAndRefreshInitialHostToolCatalog({
+        startPrompt: async () => {},
+        relay,
+        tools,
+        harnessId: 'lazy-acp',
+      }),
+    ).rejects.toMatchObject(unsupported);
+    await vi.advanceTimersByTimeAsync(INITIAL_CATALOG_REFRESH_TIMEOUT_MS);
+
+    await rejected;
+  });
+
+  it('keeps the shorter wait for a refresh before a later prompt', async () => {
+    const { relay } = createLazyRelay();
+
+    const rejected = expect(
+      refreshHostToolCatalog({ relay, tools, harnessId: 'lazy-acp' }),
+    ).rejects.toMatchObject(unsupported);
+    await vi.advanceTimersByTimeAsync(CATALOG_REFRESH_TIMEOUT_MS);
+
+    await rejected;
   });
 });
