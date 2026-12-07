@@ -120,11 +120,13 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV3 {
       }
     }
 
-    // Convert body to URL query parameters
+    // Convert body to URL query parameters. Deepgram takes several values of
+    // a list option (`redact`) as a repeated parameter, not a comma-joined one.
     const queryParams = new URLSearchParams();
     for (const [key, value] of Object.entries(body)) {
-      if (value !== undefined) {
-        queryParams.append(key, String(value));
+      if (value === undefined) continue;
+      for (const entry of Array.isArray(value) ? value : [value]) {
+        queryParams.append(key, String(entry));
       }
     }
 

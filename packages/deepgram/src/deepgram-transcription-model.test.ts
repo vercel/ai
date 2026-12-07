@@ -145,6 +145,29 @@ describe('doGenerate', () => {
       const url = new URL(server.calls[0].requestUrl);
       expect(url.searchParams.has('mip_opt_out')).toBe(false);
     });
+
+    it('should send each redact entry as its own query parameter', async () => {
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        providerOptions: { deepgram: { redact: ['pci', 'ssn'] } },
+      });
+
+      const url = new URL(server.calls[0].requestUrl);
+      expect(url.searchParams.getAll('redact')).toStrictEqual(['pci', 'ssn']);
+      expect(url.search).toContain('redact=pci&redact=ssn');
+    });
+
+    it('should send a single redact string as one query parameter', async () => {
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        providerOptions: { deepgram: { redact: 'numbers' } },
+      });
+
+      const url = new URL(server.calls[0].requestUrl);
+      expect(url.searchParams.getAll('redact')).toStrictEqual(['numbers']);
+    });
   });
 
   describe('audio without samples', () => {
