@@ -173,7 +173,7 @@ describe('stringifyForTelemetry', () => {
                   {
                     type: 'file',
                     mediaType: 'image/png',
-                    data: 'iVBOR///',
+                    data: { type: 'data', data: 'iVBOR///' },
                   },
                 ],
               },
@@ -182,6 +182,46 @@ describe('stringifyForTelemetry', () => {
         },
       ]),
     );
+  });
+
+  it('should keep tool-result content files that are not binary as they are', () => {
+    const prompt: LanguageModelV4Prompt = [
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolCallId: 'call_1',
+            toolName: 'viewFiles',
+            output: {
+              type: 'content',
+              value: [
+                {
+                  type: 'file',
+                  mediaType: 'image/png',
+                  data: { type: 'data', data: 'iVBOR///' },
+                },
+                {
+                  type: 'file',
+                  mediaType: 'image/jpeg',
+                  data: {
+                    type: 'url',
+                    url: new URL('https://example.com/image.jpg'),
+                  },
+                },
+                {
+                  type: 'file',
+                  mediaType: 'text/plain',
+                  data: { type: 'text', text: 'hello' },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ];
+
+    expect(stringifyForTelemetry(prompt)).toBe(JSON.stringify(prompt));
   });
 });
 

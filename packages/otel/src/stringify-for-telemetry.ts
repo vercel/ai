@@ -37,11 +37,18 @@ export function stringifyForTelemetry(prompt: LanguageModelV4Prompt): string {
                   ...part,
                   output: {
                     ...part.output,
+                    // Only binary data is converted. Other file data keeps
+                    // the shape it already had in the recorded attribute.
                     value: part.output.value.map(item =>
-                      item.type === 'file'
+                      item.type === 'file' && item.data.type === 'data'
                         ? {
                             ...item,
-                            data: serializeFileData(item.data),
+                            data: {
+                              ...item.data,
+                              data: convertDataContentToBase64String(
+                                item.data.data,
+                              ),
+                            },
                           }
                         : item,
                     ),
