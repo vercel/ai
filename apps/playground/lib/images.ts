@@ -64,3 +64,23 @@ export function isImagePart(part: { type: string }): part is FileUIPart {
     (part as FileUIPart).url.startsWith('data:image/')
   );
 }
+
+/**
+ * Whether a part is an image that the composer attached: one of the accepted
+ * image types, inlined as a data URL by `toImagePart()`.
+ */
+export function isAttachedImagePart(part: { type: string }): boolean {
+  return isImagePart(part) && ACCEPTED_IMAGE_TYPES.includes(part.mediaType);
+}
+
+/**
+ * Whether a part is a file that is inlined in the message. The chat route
+ * sends inline files to a model as they are, but it would download any other
+ * URL, so that a crafted request could make it load a file from the network.
+ */
+export function isInlineFilePart(part: { type: string }): boolean {
+  return (
+    (part.type === 'file' || part.type === 'reasoning-file') &&
+    (part as FileUIPart).url.startsWith('data:')
+  );
+}

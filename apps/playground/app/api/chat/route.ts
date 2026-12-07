@@ -9,6 +9,7 @@ import {
 import { createUserGateway, getErrorMessage } from '@/lib/gateway';
 import { getLanguageModels } from '@/lib/models';
 import type { ChatMessage } from '@/lib/chat';
+import { parseChatMessages, refuseDownloads } from '@/lib/chat-request';
 import { getFreshSession } from '@/lib/session';
 
 export async function POST(request: Request) {
@@ -26,11 +27,23 @@ export async function POST(request: Request) {
     });
   }
 
-  const { model, messages }: { model?: unknown; messages?: ChatMessage[] } =
+  const { model, messages }: { model?: unknown; messages?: unknown } =
     await request.json().catch(() => ({}));
 
   if (typeof model !== 'string' || !Array.isArray(messages)) {
     return new Response('Expected a model and messages.', { status: 400 });
+  }
+
+  // The browser sends the whole conversation with every request, so its parts
+  // are untrusted. Only inline images that the app created itself pass, so
+  // that the server never downloads a file that a request points at.
+  let chatMessages: ChatMessage[];
+  try {
+    chatMessages = await parseChatMessages(messages);
+  } catch {
+    return new Response('Only text and images that you attached can be sent.', {
+      status: 400,
+    });
   }
 
   const { accessToken, team } = session;
@@ -45,8 +58,11 @@ export async function POST(request: Request) {
   const gateway = createUserGateway({ accessToken, team });
   const result = streamText({
     model: gateway(model),
-    messages: await convertToModelMessages(messages),
+    messages: await convertToModelMessages(chatMessages),
     maxOutputTokens,
+    // Second line of defense: the prompt only contains inline files, so a
+    // download would mean that a file URL slipped through the validation.
+    experimental_download: refuseDownloads,
     // Stop clicks abort the request. Forwarding the signal stops the model,
     // so the team is not billed for tokens that nobody reads.
     abortSignal: request.signal,
