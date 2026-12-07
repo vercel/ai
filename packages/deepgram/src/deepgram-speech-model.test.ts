@@ -342,6 +342,65 @@ describe('doGenerate', () => {
     expect(result.audio).toStrictEqual(audio);
   });
 
+  it('should extract provider metadata from Deepgram response headers', async () => {
+    prepareAudioResponse({
+      headers: {
+        'dg-model-name': 'aura-2-helena-en',
+        'dg-model-uuid': '00000000-0000-0000-0000-000000000001',
+        'dg-additional-model-uuids':
+          '00000000-0000-0000-0000-000000000002,00000000-0000-0000-0000-000000000003',
+        'dg-char-count': '69',
+        'dg-breaks-applied': '0',
+        'dg-pronunciations-applied': '2',
+        'dg-pronunciation-warnings': '1 unknown word',
+        'dg-request-id': '00000000-0000-0000-0000-000000000004',
+        'dg-project-id': '00000000-0000-0000-0000-000000000005',
+      },
+    });
+
+    const result = await model.doGenerate({
+      text: 'Hello, welcome to Deepgram!',
+    });
+
+    expect(result.providerMetadata).toStrictEqual({
+      deepgram: {
+        modelName: 'aura-2-helena-en',
+        modelUuid: '00000000-0000-0000-0000-000000000001',
+        additionalModelUuids: [
+          '00000000-0000-0000-0000-000000000002',
+          '00000000-0000-0000-0000-000000000003',
+        ],
+        charCount: 69,
+        breaksApplied: 0,
+        pronunciationsApplied: 2,
+        pronunciationWarnings: '1 unknown word',
+        requestId: '00000000-0000-0000-0000-000000000004',
+      },
+    });
+    // The v3 speech result has no usage field.
+    expect(result).not.toHaveProperty('usage');
+  });
+
+  it('should return empty provider metadata when Deepgram headers are absent', async () => {
+    prepareAudioResponse();
+
+    const result = await model.doGenerate({
+      text: 'Hello, welcome to Deepgram!',
+    });
+
+    expect(result.providerMetadata).toStrictEqual({ deepgram: {} });
+  });
+
+  it('should leave out a character count that is not a number', async () => {
+    prepareAudioResponse({ headers: { 'dg-char-count': 'many' } });
+
+    const result = await model.doGenerate({
+      text: 'Hello, welcome to Deepgram!',
+    });
+
+    expect(result.providerMetadata).toStrictEqual({ deepgram: {} });
+  });
+
   it('should include response data with timestamp, modelId and headers', async () => {
     prepareAudioResponse({
       headers: {
@@ -643,6 +702,28 @@ describe('doGenerate with Flux TTS', () => {
     });
     expect(result.warnings).toEqual([]);
     expect(result.response.modelId).toBe('flux');
+  });
+
+  it('should extract provider metadata from the /v2/speak response headers', async () => {
+    server.urls['https://api.deepgram.com/v2/speak'].response = {
+      type: 'binary',
+      headers: {
+        'content-type': 'audio/mpeg',
+        'dg-char-count': '12',
+        'dg-model-name': 'haley',
+        'dg-request-id': 'request-id',
+      },
+      body: Buffer.from(new Uint8Array(100)),
+    };
+
+    const result = await fluxModel.doGenerate({
+      text: 'Hello there.',
+      voice: 'haley',
+    });
+
+    expect(result.providerMetadata).toEqual({
+      deepgram: { modelName: 'haley', charCount: 12, requestId: 'request-id' },
+    });
   });
 
   it('should compose the language into the Flux voice model ID', async () => {

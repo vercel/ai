@@ -555,6 +555,24 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
       fetch: this.config.fetch,
     });
 
+    // Deepgram returns usage and model details in response headers
+    // (dg-project-id deliberately excluded: account identifier). The v3
+    // speech result has no usage field, so the billed character count is
+    // reported as providerMetadata.deepgram.charCount only.
+    const headerNumber = (name: string): number | undefined => {
+      const value = responseHeaders?.[name];
+      if (value == null) {
+        return undefined;
+      }
+      const parsed = Number(value);
+      return Number.isNaN(parsed) ? undefined : parsed;
+    };
+    const charCount = headerNumber('dg-char-count');
+    const breaksApplied = headerNumber('dg-breaks-applied');
+    const pronunciationsApplied = headerNumber('dg-pronunciations-applied');
+    const additionalModelUuids =
+      responseHeaders?.['dg-additional-model-uuids']?.split(',');
+
     return {
       audio,
       warnings,
@@ -566,6 +584,29 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
         modelId: this.modelId,
         headers: responseHeaders,
         body: rawResponse,
+      },
+      providerMetadata: {
+        deepgram: {
+          ...(responseHeaders?.['dg-model-name']
+            ? { modelName: responseHeaders['dg-model-name'] }
+            : {}),
+          ...(responseHeaders?.['dg-model-uuid']
+            ? { modelUuid: responseHeaders['dg-model-uuid'] }
+            : {}),
+          ...(additionalModelUuids ? { additionalModelUuids } : {}),
+          ...(charCount != null ? { charCount } : {}),
+          ...(breaksApplied != null ? { breaksApplied } : {}),
+          ...(pronunciationsApplied != null ? { pronunciationsApplied } : {}),
+          ...(responseHeaders?.['dg-pronunciation-warnings']
+            ? {
+                pronunciationWarnings:
+                  responseHeaders['dg-pronunciation-warnings'],
+              }
+            : {}),
+          ...(responseHeaders?.['dg-request-id']
+            ? { requestId: responseHeaders['dg-request-id'] }
+            : {}),
+        },
       },
     };
   }
