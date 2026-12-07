@@ -73,6 +73,7 @@ export class DeepgramSpeechModel
     providerOptions,
   }: Parameters<SpeechModelV4['doGenerate']>[0]) {
     const warnings: SharedV4Warning[] = [];
+    let tags: string[] | undefined;
 
     // Parse provider options
     const deepgramOptions = await parseProviderOptions({
@@ -456,7 +457,7 @@ export class DeepgramSpeechModel
       }
       if (deepgramOptions.tag) {
         if (Array.isArray(deepgramOptions.tag)) {
-          queryParams.tag = deepgramOptions.tag.join(',');
+          tags = deepgramOptions.tag;
         } else {
           queryParams.tag = deepgramOptions.tag;
         }
@@ -499,6 +500,7 @@ export class DeepgramSpeechModel
     return {
       requestBody,
       queryParams,
+      tags,
       warnings,
     };
   }
@@ -519,7 +521,8 @@ export class DeepgramSpeechModel
     options: Parameters<SpeechModelV4['doGenerate']>[0],
   ): Promise<Awaited<ReturnType<SpeechModelV4['doGenerate']>>> {
     const currentDate = this.config._internal?.currentDate?.() ?? new Date();
-    const { requestBody, queryParams, warnings } = await this.getArgs(options);
+    const { requestBody, queryParams, tags, warnings } =
+      await this.getArgs(options);
 
     const {
       value: audio,
@@ -533,7 +536,11 @@ export class DeepgramSpeechModel
             : '/v1/speak',
           modelId: this.modelId,
         });
-        const queryString = new URLSearchParams(queryParams).toString();
+        const searchParams = new URLSearchParams(queryParams);
+        for (const tag of tags ?? []) {
+          searchParams.append('tag', tag);
+        }
+        const queryString = searchParams.toString();
         return queryString ? `${baseUrl}?${queryString}` : baseUrl;
       })(),
       headers: combineHeaders(
