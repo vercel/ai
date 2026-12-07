@@ -1032,4 +1032,35 @@ console.log(text);`,
     websiteUrl: 'https://upstash.com',
     npmUrl: 'https://www.npmjs.com/package/@upstash/agentkit-ai-sdk',
   },
+  {
+    slug: 'socialtap',
+    name: 'SocialTap',
+    description:
+      'SocialTap is a social media scraper API for developers and AI agents. Its tools take a public link, a handle or a search and return profiles, posts, comments and transcripts from TikTok, Instagram, YouTube, X, Reddit, LinkedIn and other platforms in one schema. Failed requests are free.',
+    packageName: 'socialtap',
+    tags: ['social-media', 'scraping', 'extraction'],
+    apiKeyEnvName: 'SOCIALTAP_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add socialtap',
+      npm: 'npm install socialtap',
+      yarn: 'yarn add socialtap',
+      bun: 'bun add socialtap',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { socialtapTools } from 'socialtap/ai';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt:
+    'Which of the latest posts on the @nasa TikTok account has the most views?',
+  tools: socialtapTools(),
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://socialtap.dev/docs/sdks/typescript/#tools-for-ai-agents',
+    apiKeyUrl: 'https://socialtap.dev/signup/?ref=oss-vercel-ai',
+    websiteUrl: 'https://socialtap.dev',
+    npmUrl: 'https://www.npmjs.com/package/socialtap',
+  },
 ];
