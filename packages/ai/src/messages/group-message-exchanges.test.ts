@@ -130,6 +130,66 @@ describe('groupMessageExchanges', () => {
     expect(exchanges[1].kind).toBe('tool-exchange');
     expect(exchanges[1].messages).toHaveLength(3);
   });
+
+  it('keeps deferred provider-executed tool calls grouped with their later results', () => {
+    const messages: ModelMessage[] = [
+      { role: 'user', content: 'Run programmatic analysis' },
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'tool-call',
+            toolCallId: 'ce-1',
+            toolName: 'code_execution',
+            input: { code: 'queryDb()' },
+            providerExecuted: true,
+          },
+          {
+            type: 'tool-call',
+            toolCallId: 'client-1',
+            toolName: 'queryDb',
+            input: { sql: 'SELECT 1' },
+          },
+        ],
+      },
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolCallId: 'client-1',
+            toolName: 'queryDb',
+            output: { type: 'text', value: '1' },
+          },
+        ],
+      },
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'tool-result',
+            toolCallId: 'ce-1',
+            toolName: 'code_execution',
+            output: { type: 'text', value: 'stdout: 1' },
+          },
+          { type: 'text', text: 'Done.' },
+        ],
+      },
+    ];
+
+    const exchanges = groupMessageExchanges(messages);
+    expect(exchanges).toHaveLength(2);
+    expect(exchanges[1].kind).toBe('tool-exchange');
+    expect(exchanges[1].messages).toHaveLength(3);
+
+    const split = splitMessages({
+      messages,
+      keepRecentExchanges: 1,
+      keepCurrentTurn: false,
+    });
+    expect(split.older).toEqual([messages[0]]);
+    expect(split.recent).toEqual(messages.slice(1));
+  });
 });
 
 describe('splitMessages', () => {

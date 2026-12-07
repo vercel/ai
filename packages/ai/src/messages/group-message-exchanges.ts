@@ -37,24 +37,51 @@ export function isCustomMessage(message: ModelMessage): boolean {
   );
 }
 
+function collectLastToolResultIndices(
+  messages: readonly ModelMessage[],
+): Map<string, number> {
+  const lastResultIndex = new Map<string, number>();
+
+  for (let i = 0; i < messages.length; i++) {
+    const content = messages[i].content;
+    if (typeof content === 'string') continue;
+
+    for (const part of content) {
+      if (part.type === 'tool-result') {
+        lastResultIndex.set(part.toolCallId, i);
+      }
+    }
+  }
+
+  return lastResultIndex;
+}
+
 function collectPendingIds(
   message: ModelMessage,
+  messageIndex: number,
   pendingToolCalls: Set<string>,
   pendingApprovals: Set<string>,
+  lastResultIndexByToolCallId: ReadonlyMap<string, number>,
 ): boolean {
   if (typeof message.content === 'string') {
     return false;
   }
 
-  let hasClientToolActivity = false;
+  let hasToolActivity = false;
 
   for (const part of message.content) {
-    if (part.type === 'tool-call' && !part.providerExecuted) {
-      pendingToolCalls.add(part.toolCallId);
-      hasClientToolActivity = true;
+    if (part.type === 'tool-call') {
+      const hasDeferredResult =
+        part.providerExecuted === true &&
+        (lastResultIndexByToolCallId.get(part.toolCallId) ?? -1) > messageIndex;
+
+      if (!part.providerExecuted || hasDeferredResult) {
+        pendingToolCalls.add(part.toolCallId);
+        hasToolActivity = true;
+      }
     } else if (part.type === 'tool-approval-request') {
       pendingApprovals.add(part.approvalId);
-      hasClientToolActivity = true;
+      hasToolActivity = true;
     } else if (part.type === 'tool-result') {
       pendingToolCalls.delete(part.toolCallId);
     } else if (part.type === 'tool-approval-response') {
@@ -62,7 +89,7 @@ function collectPendingIds(
     }
   }
 
-  return hasClientToolActivity;
+  return hasToolActivity;
 }
 
 /**
@@ -76,6 +103,7 @@ function collectPendingIds(
 export function groupMessageExchanges<M extends ModelMessage = ModelMessage>(
   messages: readonly M[],
 ): MessageExchange<M>[] {
+  const lastResultIndexByToolCallId = collectLastToolResultIndices(messages);
   const exchanges: MessageExchange<M>[] = [];
   let i = 0;
 
@@ -137,8 +165,10 @@ export function groupMessageExchanges<M extends ModelMessage = ModelMessage>(
     const pendingApprovals = new Set<string>();
     const hasToolActivity = collectPendingIds(
       message,
+      i,
       pendingToolCalls,
       pendingApprovals,
+      lastResultIndexByToolCallId,
     );
 
     const nextIsTool =
@@ -163,7 +193,13 @@ export function groupMessageExchanges<M extends ModelMessage = ModelMessage>(
       const next = messages[i];
       if (next.role === 'tool') {
         group.push(next);
-        collectPendingIds(next, pendingToolCalls, pendingApprovals);
+        collectPendingIds(
+          next,
+          i,
+          pendingToolCalls,
+          pendingApprovals,
+          lastResultIndexByToolCallId,
+        );
         i++;
         continue;
       }
@@ -173,7 +209,13 @@ export function groupMessageExchanges<M extends ModelMessage = ModelMessage>(
         (pendingToolCalls.size > 0 || pendingApprovals.size > 0)
       ) {
         group.push(next);
-        collectPendingIds(next, pendingToolCalls, pendingApprovals);
+        collectPendingIds(
+          next,
+          i,
+          pendingToolCalls,
+          pendingApprovals,
+          lastResultIndexByToolCallId,
+        );
         i++;
         continue;
       }
