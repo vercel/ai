@@ -23,3 +23,10 @@ export {
   type TokenUsageSnapshot,
   type TokenUsageTotals,
 } from './token-usage';
+export {
+  validateModelMessages,
+  type MessageValidationIssue,
+  type MessageValidationIssueCode,
+  type ValidateModelMessagesOptions,
+  type ValidateModelMessagesResult,
+} from './validate-model-messages';

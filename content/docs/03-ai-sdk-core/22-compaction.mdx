@@ -139,3 +139,134 @@ const trimmed = mapToolResults(messages, ({ output, exchangesFromEnd }) => {
   }
 });
 ```
+
+## Validating Rewritten History
+
+Whenever user code or a custom compaction strategy rewrites `ModelMessage[]`,
+subtle bugs (orphaned tool results, dropped pending tool calls, empty messages,
+or provider ordering violations) can otherwise surface only as opaque HTTP 400s
+at request time.
+
+`validateModelMessages` synchronously checks:
+
+- Message and content-part schemas, plus empty messages / empty rewrites
+- `tool-call` / `tool-result` pairing, tool-name consistency, and duplicates
+- `tool-approval-request` / `tool-approval-response` pairing
+- Preservation of pending client tool calls across a rewrite (`previousMessages`)
+- Optional provider-specific prompt rules when `model` or `provider` is passed
+  (such as Anthropic first-role and adjacent tool-result rules, Google leading
+  system rules, and OpenAI opaque-item ordering)
+
+```ts
+import { validateModelMessages } from 'ai';
+
+const checked = validateModelMessages({
+  messages: compacted,
+  previousMessages: messages,
+  model,
+});
+
+if (!checked.valid) {
+  throw new Error(
+    checked.issues.map(issue => `[${issue.code}] ${issue.message}`).join('\n'),
+  );
+}
+```
+
+## Putting It Together
+
+All five primitives compose cleanly inside `prepareStep` — or in any custom
+agent loop outside `ToolLoopAgent`:
+
+```ts
+import {
+  ToolLoopAgent,
+  createSummaryMessage,
+  extractSummary,
+  generateText,
+  mapToolResults,
+  splitMessages,
+  tokenUsage,
+  validateModelMessages,
+} from 'ai';
+
+const usage = tokenUsage();
+
+const agent = new ToolLoopAgent({
+  model: __MODEL__,
+  tools,
+  onStepEnd: usage.onStepEnd,
+  prepareStep: async ({ messages, model }) => {
+    const trimmed = mapToolResults(messages, ({ output, exchangesFromEnd }) => {
+      if (
+        exchangesFromEnd > 2 &&
+        output.type === 'text' &&
+        output.value.length > 2_000
+      ) {
+        return {
+          type: 'text',
+          value: `${output.value.slice(0, 2_000)}\n...[truncated]`,
+        };
+      }
+    });
+
+    if ((usage.last?.inputTokens ?? 0) < 100_000) {
+      return { messages: trimmed };
+    }
+
+    const { system, opaque, older, recent } = splitMessages({
+      messages: trimmed,
+      keepRecentExchanges: 4,
+      keepCurrentTurn: true,
+    });
+    if (older.length === 0) return { messages: trimmed };
+
+    const { summary: previousSummary, messages: toSummarize } =
+      extractSummary(older);
+    const summaryResult = await generateText({
+      model: __SUMMARY_MODEL__,
+      instructions: 'Summarize the conversation concisely.',
+      messages: [
+        ...(previousSummary ? [previousSummary] : []),
+        ...toSummarize,
+        { role: 'user', content: 'Update the conversation summary.' },
+      ],
+    });
+    usage.record(summaryResult.usage, { label: 'compaction' });
+
+    const next = [
+      ...system,
+      ...opaque,
+      createSummaryMessage(summaryResult.text),
+      ...recent,
+    ];
+    const checked = validateModelMessages({
+      messages: next,
+      previousMessages: messages,
+      model,
+    });
+    if (!checked.valid) {
+      throw new Error(checked.issues.map(i => i.message).join('; '));
+    }
+
+    return { messages: checked.messages };
+  },
+});
+```
+
+## Prompt Caching and OpenAI `store: true`
+
+- **Prompt caching:** `tools` and `system`/`instructions` stay cache-warm across
+  compaction (keep `toolOrder` stable). Replacing `older` with a summary
+  invalidates the message prefix once and establishes `[summary, ...recent]` as
+  the new cache prefix for subsequent steps. To avoid breaking the cache on
+  every step, prefer trimming large tool results on arrival
+  (`exchangesFromEnd === 0`) or only when crossing your compaction threshold.
+- **OpenAI Responses (`store: true`):** Client-executed tool calls and results
+  are sent inline (not as `item_reference`), so `mapToolResults` works cleanly
+  with `store: true`. Kept `recent` assistant messages preserve their `itemId`
+  references, and `splitMessages` preserves leading `opaque` OpenAI compaction
+  items ahead of any text summary. If you chain requests with
+  `previousResponseId` or `conversation`, drop `previousResponseId` when
+  switching to client-compacted history (or use OpenAI's server-side
+  compaction).

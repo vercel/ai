@@ -21,7 +21,8 @@ import { join } from 'path';
 // Summary message compaction helpers add ~0.7 KiB to all exports (0 KiB to generateText/tool).
 // Exchange grouping and splitMessages add ~2.3 KiB to all exports (0 KiB to generateText/tool).
 // mapToolResults adds ~0.7 KiB to all exports (0 KiB to generateText/tool).
-const LIMIT = 685 * 1024;
+// validateModelMessages adds ~11.3 KiB to all exports (0 KiB to generateText/tool).
+const LIMIT = 697 * 1024;
 
 interface BundleResult {
   size: number;

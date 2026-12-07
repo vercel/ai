@@ -7,6 +7,8 @@ import {
   markSummaryMessage,
   splitMessages,
   tokenUsage,
+  validateModelMessages,
+  type MessageValidationIssue,
   type TokenUsageRecord,
   type TokenUsageSnapshot,
   type TokenUsageTotals,
@@ -17,7 +19,7 @@ type EveStoredHistoryMessage =
   | (UserModelMessage & { readonly kind: 'user' | 'context.compaction' });
 
 describe('messages helpers type safety', () => {
-  it('preserves extended ModelMessage union types across summary, split, and tool-result helpers', () => {
+  it('preserves extended ModelMessage union types across all message helpers', () => {
     const history: readonly EveStoredHistoryMessage[] = [];
     const usage = tokenUsage();
 
@@ -76,6 +78,16 @@ describe('messages helpers type safety', () => {
     if (markedUnion.role === 'user') {
       expectTypeOf(markedUnion.kind).toEqualTypeOf<
         'user' | 'context.compaction'
+      >();
+    }
+
+    const checked = validateModelMessages({ messages: trimmed });
+    if (checked.valid) {
+      expectTypeOf(checked.messages).toEqualTypeOf<EveStoredHistoryMessage[]>();
+      expectTypeOf(checked.issues).toEqualTypeOf<[]>();
+    } else {
+      expectTypeOf(checked.issues).toEqualTypeOf<
+        [MessageValidationIssue, ...MessageValidationIssue[]]
       >();
     }
   });
