@@ -136,7 +136,7 @@ it('should preserve local JSON Schema references in tool requests', async () => 
           $defs: {
             Locale: { type: 'string', enum: ['de', 'en'] },
           },
-        } as JSONSchema7,
+        },
       },
     ],
     prompt: TEST_PROMPT,

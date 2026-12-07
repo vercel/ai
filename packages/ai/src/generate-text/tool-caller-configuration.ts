@@ -114,7 +114,7 @@ export function prepareToolsForToolCallers({
           providerOptions: caller.prepareProviderOptions(
             preparedTool.providerOptions,
           ),
-        } as Tool;
+        };
       } else {
         const localTools = localToolsByCaller.get(callerName) ?? {};
         localTools[toolName] = preparedTool;

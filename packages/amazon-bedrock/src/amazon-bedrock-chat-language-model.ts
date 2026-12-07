@@ -622,7 +622,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
           ...amazonBedrockOptions.additionalModelRequestFields?.output_config,
           format: {
             type: 'json_schema',
-            schema: sanitizeJsonSchema(responseFormat!.schema!),
+            schema: sanitizeJsonSchema(responseFormat.schema!),
           },
         },
       };
@@ -709,7 +709,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
     if (useJsonInstructionForStructuredOutput) {
       filteredPrompt = injectJsonInstructionIntoMessages({
         messages: filteredPrompt,
-        schema: responseFormat!.schema,
+        schema: responseFormat.schema,
         schemaSuffix:
           'You MUST answer with only a JSON object that matches the JSON schema above. Do not wrap it in markdown fences or include any other text.',
       });
@@ -1374,18 +1374,18 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
             const contentBlockStart = value.contentBlockStart;
             if (contentBlockStart?.start?.toolUse != null) {
               const toolUse = contentBlockStart.start.toolUse;
-              const blockIndex = contentBlockStart.contentBlockIndex!;
+              const blockIndex = contentBlockStart.contentBlockIndex;
               const isJsonResponseTool =
                 usesJsonResponseTool && toolUse.name === 'json';
 
               const normalizedToolCallId = normalizeToolCallId(
-                toolUse.toolUseId!,
+                toolUse.toolUseId,
                 isMistral,
               );
               contentBlocks[blockIndex] = {
                 type: 'tool-call',
                 toolCallId: normalizedToolCallId,
-                toolName: toolUse.name!,
+                toolName: toolUse.name,
                 jsonText: '',
                 isJsonResponseTool,
               };
@@ -1395,7 +1395,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
                 controller.enqueue({
                   type: 'tool-input-start',
                   id: normalizedToolCallId,
-                  toolName: toolUse.name!,
+                  toolName: toolUse.name,
                 });
               }
             }
@@ -1406,7 +1406,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
               'toolUse' in contentBlockDelta.delta &&
               contentBlockDelta.delta.toolUse
             ) {
-              const blockIndex = contentBlockDelta.contentBlockIndex!;
+              const blockIndex = contentBlockDelta.contentBlockIndex;
               const contentBlock = contentBlocks[blockIndex];
 
               if (contentBlock?.type === 'tool-call') {

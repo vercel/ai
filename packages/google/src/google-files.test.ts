@@ -587,7 +587,7 @@ describe('GoogleFiles', () => {
           provider: 'google.generative-ai',
           baseURL: 'https://generativelanguage.googleapis.com/v1beta',
           headers: () => ({ 'x-goog-api-key': 'test-api-key' }),
-          fetch: fetchFn as any,
+          fetch: fetchFn,
         });
 
         await expect(

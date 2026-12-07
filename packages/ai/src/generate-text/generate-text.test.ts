@@ -5702,7 +5702,7 @@ describe('generateText', () => {
           generateCallId: () => 'test-telemetry-call-id',
         },
         onEnd: async event => {
-          result = event as unknown as typeof result;
+          result = event;
         },
         prompt: 'irrelevant',
       });
@@ -6318,7 +6318,7 @@ describe('generateText', () => {
             generateCallId: () => 'test-telemetry-call-id',
           },
           onFinish: async event => {
-            onFinishResult = event as unknown as typeof onFinishResult;
+            onFinishResult = event;
           },
           onStepFinish: async event => {
             onStepFinishResults.push(event);
@@ -8844,14 +8844,11 @@ describe('generateText', () => {
       class MockLanguageModelWithImageSupport extends MockLanguageModelV4 {
         constructor() {
           super({
-            supportedUrls() {
+            supportedUrls(): Record<string, RegExp[]> {
               supportedUrlsCalled = true;
               // Reference 'this' to verify context
               return this.modelId === 'mock-model-id'
-                ? ({ 'image/*': [/^https:\/\/.*$/] } as Record<
-                    string,
-                    RegExp[]
-                  >)
+                ? { 'image/*': [/^https:\/\/.*$/] }
                 : {};
             },
             doGenerate: async () => ({
@@ -10169,7 +10166,7 @@ describe('generateText', () => {
           prompt: 'Play a dice game between two players.',
           stopWhen: isStepCount(10),
           onFinish: async event => {
-            onFinishResult = event as unknown as typeof onFinishResult;
+            onFinishResult = event;
           },
           onStepFinish: async event => {
             onStepFinishResults.push(event);

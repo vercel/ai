@@ -1406,9 +1406,7 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
    */
   toolsFromDefinitions<TOOL_SCHEMAS extends ToolSchemas = 'automatic'>(
     definitions: ListToolsResult,
-    { schemas = 'automatic' }: { schemas?: TOOL_SCHEMAS } = {} as {
-      schemas?: TOOL_SCHEMAS;
-    },
+    { schemas = 'automatic' }: { schemas?: TOOL_SCHEMAS } = {},
   ): McpToolSet<TOOL_SCHEMAS> {
     definitions = this.prepareToolDefinitions(definitions);
     const tools: Record<string, Tool & { _meta?: ToolMeta }> =

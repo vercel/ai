@@ -149,11 +149,11 @@ export class FalVideoModel implements VideoModelV4 {
     body: Record<string, unknown>;
     falOptions: FalVideoModelOptions | undefined;
   }> {
-    const falOptions = (await parseProviderOptions({
+    const falOptions = await parseProviderOptions({
       provider: 'fal',
       providerOptions: options.providerOptions,
       schema: falVideoModelOptionsSchema,
-    })) as FalVideoModelOptions | undefined;
+    });
 
     const body: Record<string, unknown> = {};
 

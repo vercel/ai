@@ -469,7 +469,7 @@ function emitLegacyStepFinishPart({
     state.legacyStepFinishPartIds.add(id);
   }
   closeLegacyOpenParts({ state, emit });
-  state.turnUsage = event.usage as Record<string, unknown>;
+  state.turnUsage = event.usage;
   emit(event);
   return true;
 }

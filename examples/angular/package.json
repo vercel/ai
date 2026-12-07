@@ -8,7 +8,8 @@
     "build:server": "tsc6 -p tsconfig.server.json",
     "build": "pnpm run build:app && pnpm run build:server",
     "watch": "ng build --watch --configuration development",
-    "clean": "del-cli dist"
+    "clean": "del-cli dist",
+    "lint:types": "cd ../.. && oxlint --type-aware examples/angular"
   },
   "private": true,
   "dependencies": {

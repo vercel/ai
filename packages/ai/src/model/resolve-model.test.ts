@@ -309,7 +309,7 @@ describe('resolveSpeechModel', () => {
 
       const speechModelSpy = vi
         .spyOn(gateway, 'speechModel')
-        .mockReturnValue(mockModel as any);
+        .mockReturnValue(mockModel);
 
       try {
         const resolvedModel = resolveSpeechModel('test-model-id');
@@ -423,7 +423,7 @@ describe('resolveTranscriptionModel', () => {
 
       const transcriptionModelSpy = vi
         .spyOn(gateway, 'transcriptionModel')
-        .mockReturnValue(mockModel as any);
+        .mockReturnValue(mockModel);
 
       try {
         const resolvedModel = resolveTranscriptionModel('test-model-id');
@@ -525,7 +525,7 @@ describe('resolveImageModel', () => {
       // gateway.imageModel returns V3 types; cast needed until gateway is updated to V4
       const imageModelSpy = vi
         .spyOn(gateway, 'imageModel')
-        .mockReturnValue(resolvedModel as any);
+        .mockReturnValue(resolvedModel);
 
       try {
         const resolvedModel = resolveImageModel('test-model-id');
@@ -604,7 +604,7 @@ describe('resolveVideoModel', () => {
       // gateway.videoModel returns V3 types; cast needed until gateway is updated to V4
       const videoModelSpy = vi
         .spyOn(gateway, 'videoModel')
-        .mockReturnValue(mockModel as any);
+        .mockReturnValue(mockModel);
 
       try {
         const resolvedModel = resolveVideoModel('test-model-id');
@@ -747,7 +747,7 @@ describe('resolveRerankingModel', () => {
 
       const rerankingModelSpy = vi
         .spyOn(gateway, 'rerankingModel')
-        .mockReturnValue(mockModel as any);
+        .mockReturnValue(mockModel);
 
       try {
         const resolvedModel = resolveRerankingModel('test-model-id');

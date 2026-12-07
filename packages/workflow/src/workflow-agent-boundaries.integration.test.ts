@@ -80,7 +80,7 @@ describe('generate runtime boundaries', () => {
     const hook = await waitForHook(run);
     const [completed] = await modelSteps(run.runId);
     const timeoutAt = (
-      completed.input as unknown as {
+      completed.input as {
         args: [unknown, unknown, unknown, { timeoutAt: number }];
       }
     ).args[3].timeoutAt;

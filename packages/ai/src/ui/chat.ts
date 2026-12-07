@@ -1337,7 +1337,7 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
               }),
         abortController,
         completionPromise,
-      } as ActiveResponse<UI_MESSAGE>;
+      };
 
       activeResponse = response;
 

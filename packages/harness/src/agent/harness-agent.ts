@@ -1286,10 +1286,11 @@ export class HarnessAgent<
         schema: this.settings.callOptionsSchema,
         context: { field: 'options' },
       });
-      callOptions = {
+      const validatedCallOptions = {
         ...options,
         options: validatedOptions,
-      } as unknown as typeof options;
+      };
+      callOptions = validatedCallOptions;
     }
 
     const {

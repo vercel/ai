@@ -468,7 +468,7 @@ export const createStatusCodeErrorResponseHandler =
       value: new APICallError({
         message: response.statusText,
         url,
-        requestBodyValues: requestBodyValues as Record<string, unknown>,
+        requestBodyValues: requestBodyValues,
         statusCode: response.status,
         responseHeaders,
         responseBody,

@@ -155,7 +155,7 @@ const untouchable = () =>
 export function mockCanonicalPathResolution({ command }: { command: string }) {
   const frame = command.match(/realpath_marker='([^']+)'/)?.[1];
   const targets = [...command.matchAll(/target='([^']+)'/g)].map(
-    match => match[1]!,
+    match => match[1],
   );
   if (frame == null || targets.length === 0) return;
 

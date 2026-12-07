@@ -439,7 +439,7 @@ describe('wrapImageModel', () => {
           const result = await doGenerate();
           return {
             ...result,
-            wrapped: `wrapGenerate1(${(result as any).wrapped ?? 'result'})`,
+            wrapped: `wrapGenerate1(${result.wrapped ?? 'result'})`,
           };
         });
 
@@ -449,7 +449,7 @@ describe('wrapImageModel', () => {
           const result = await doGenerate();
           return {
             ...result,
-            wrapped: `wrapGenerate2(${(result as any).wrapped ?? 'result'})`,
+            wrapped: `wrapGenerate2(${result.wrapped ?? 'result'})`,
           };
         });
 
