@@ -46,7 +46,7 @@ function makeToolExchange(
 }
 
 describe('groupMessageExchanges', () => {
-  it('groups system, opaque custom, user, assistant, and tool exchanges atomically', () => {
+  it('groups system, custom, user, assistant, and tool exchanges atomically', () => {
     const messages: ModelMessage[] = [
       { role: 'system', content: 'Be helpful.' },
       {
@@ -74,7 +74,7 @@ describe('groupMessageExchanges', () => {
       })),
     ).toEqual([
       { kind: 'system', start: 0, end: 1 },
-      { kind: 'opaque', start: 1, end: 2 },
+      { kind: 'custom', start: 1, end: 2 },
       { kind: 'user', start: 2, end: 3 },
       { kind: 'tool-exchange', start: 3, end: 5 },
       { kind: 'assistant', start: 5, end: 6 },
@@ -133,9 +133,9 @@ describe('groupMessageExchanges', () => {
 });
 
 describe('splitMessages', () => {
-  it('separates leading system and provider-opaque items and never splits mid-tool-exchange', () => {
+  it('separates leading system and custom items and never splits mid-tool-exchange', () => {
     const systemMsg: ModelMessage = { role: 'system', content: 'Sys' };
-    const opaqueMsg: ModelMessage = {
+    const customMsg: ModelMessage = {
       role: 'assistant',
       content: [{ type: 'custom', kind: 'openai.compaction' }],
     };
@@ -149,7 +149,7 @@ describe('splitMessages', () => {
       ...makeToolExchange('call-2', 'res-2'),
     ];
 
-    const messages = [systemMsg, opaqueMsg, ...turn1, ...turn2];
+    const messages = [systemMsg, customMsg, ...turn1, ...turn2];
 
     const result = splitMessages({
       messages,
@@ -158,12 +158,12 @@ describe('splitMessages', () => {
     });
 
     expect(result.system).toEqual([systemMsg]);
-    expect(result.opaque).toEqual([opaqueMsg]);
+    expect(result.custom).toEqual([customMsg]);
     expect(result.older).toEqual(turn1);
     expect(result.recent).toEqual(turn2);
     expect([
       ...result.system,
-      ...result.opaque,
+      ...result.custom,
       ...result.older,
       ...result.recent,
     ]).toEqual(messages);

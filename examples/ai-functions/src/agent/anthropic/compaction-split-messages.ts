@@ -23,7 +23,7 @@ const agent = new ToolLoopAgent({
   // Sliding window that keeps only the most recent 2 atomic exchanges without
   // ever tearing apart an assistant `tool-call` from its `tool-result`:
   prepareStep: ({ messages, stepNumber }) => {
-    const { system, opaque, older, recent } = splitMessages({
+    const { system, custom, older, recent } = splitMessages({
       messages,
       keepRecentExchanges: 2,
       keepCurrentTurn: false,
@@ -37,7 +37,7 @@ const agent = new ToolLoopAgent({
     if (older.length === 0) return;
 
     return {
-      messages: [...system, ...opaque, ...recent],
+      messages: [...system, ...custom, ...recent],
     };
   },
 });

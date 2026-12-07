@@ -35,7 +35,7 @@ describe('messages helpers type safety', () => {
       keepRecentExchanges: 4,
     });
     expectTypeOf(split.system).toEqualTypeOf<EveStoredHistoryMessage[]>();
-    expectTypeOf(split.opaque).toEqualTypeOf<EveStoredHistoryMessage[]>();
+    expectTypeOf(split.custom).toEqualTypeOf<EveStoredHistoryMessage[]>();
     expectTypeOf(split.older).toEqualTypeOf<EveStoredHistoryMessage[]>();
     expectTypeOf(split.recent).toEqualTypeOf<EveStoredHistoryMessage[]>();
 

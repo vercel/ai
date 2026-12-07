@@ -6,7 +6,7 @@ import { isSummaryMessage } from './summary-message';
  */
 export type MessageExchangeKind =
   | 'system'
-  | 'opaque'
+  | 'custom'
   | 'user'
   | 'assistant'
   | 'tool-exchange';
@@ -26,9 +26,9 @@ export interface MessageExchange<M extends ModelMessage = ModelMessage> {
 
 /**
  * Returns `true` when `message` is an assistant message containing only
- * provider-opaque `custom` parts (such as native compaction checkpoints).
+ * provider `custom` parts (such as native compaction checkpoints).
  */
-export function isOpaqueMessage(message: ModelMessage): boolean {
+export function isCustomMessage(message: ModelMessage): boolean {
   return (
     message.role === 'assistant' &&
     Array.isArray(message.content) &&
@@ -104,9 +104,9 @@ export function groupMessageExchanges<M extends ModelMessage = ModelMessage>(
       continue;
     }
 
-    if (isOpaqueMessage(message)) {
+    if (isCustomMessage(message)) {
       exchanges.push({
-        kind: 'opaque',
+        kind: 'custom',
         messages: [message],
         startIndex: i,
         endIndex: i + 1,
@@ -240,7 +240,7 @@ export type SplitMessagesOptions<M extends ModelMessage = ModelMessage> = {
 /**
  * Lossless partition of a message list along atomic exchange boundaries.
  *
- * `[...system, ...opaque, ...older, ...recent]` preserves the exact input
+ * `[...system, ...custom, ...older, ...recent]` preserves the exact input
  * message order and references.
  */
 export interface SplitMessagesResult<M extends ModelMessage = ModelMessage> {
@@ -250,10 +250,11 @@ export interface SplitMessagesResult<M extends ModelMessage = ModelMessage> {
   system: M[];
 
   /**
-   * Leading provider-opaque messages (e.g. OpenAI/Anthropic native compaction
-   * items) that must remain ahead of any text summary.
+   * Leading assistant messages containing only `custom` parts (e.g. OpenAI or
+   * Anthropic native compaction items) that must remain ahead of any text
+   * summary.
    */
-  opaque: M[];
+  custom: M[];
 
   /**
    * Older conversation messages safe to summarize, prune, or drop.
@@ -267,7 +268,7 @@ export interface SplitMessagesResult<M extends ModelMessage = ModelMessage> {
 }
 
 /**
- * Splits `messages` into `{ system, opaque, older, recent }` without breaking
+ * Splits `messages` into `{ system, custom, older, recent }` without breaking
  * tool-call/tool-result or approval exchanges.
  */
 export function splitMessages<M extends ModelMessage = ModelMessage>(
@@ -277,7 +278,7 @@ export function splitMessages<M extends ModelMessage = ModelMessage>(
   const exchanges = groupMessageExchanges(messages);
 
   const system: M[] = [];
-  const opaque: M[] = [];
+  const custom: M[] = [];
   let cursor = 0;
 
   while (cursor < exchanges.length && exchanges[cursor].kind === 'system') {
@@ -285,14 +286,14 @@ export function splitMessages<M extends ModelMessage = ModelMessage>(
     cursor++;
   }
 
-  while (cursor < exchanges.length && exchanges[cursor].kind === 'opaque') {
-    opaque.push(...exchanges[cursor].messages);
+  while (cursor < exchanges.length && exchanges[cursor].kind === 'custom') {
+    custom.push(...exchanges[cursor].messages);
     cursor++;
   }
 
   const conversation = exchanges.slice(cursor);
   if (conversation.length === 0) {
-    return { system, opaque, older: [], recent: [] };
+    return { system, custom, older: [], recent: [] };
   }
 
   let recentStart = conversation.length;
@@ -348,5 +349,5 @@ export function splitMessages<M extends ModelMessage = ModelMessage>(
     .slice(recentStart)
     .flatMap(exchange => exchange.messages);
 
-  return { system, opaque, older, recent };
+  return { system, custom, older, recent };
 }
