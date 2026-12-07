@@ -46,3 +46,41 @@ const agent = new ToolLoopAgent({
   },
 });
 ```
+
+## Summary Messages
+
+Repeated compaction passes need to recognize an existing summary message in
+history and fold it in place instead of stacking multiple summaries or tracking
+fragile index-based sidecar checkpoints.
+
+- `createSummaryMessage(content, options?)` creates a `user` message tagged
+  under `providerOptions.ai.summary`.
+- `markSummaryMessage(message, options?)` tags any `ModelMessage` (preserving
+  custom fields and existing `providerOptions` such as prompt cache controls).
+- `isSummaryMessage(message)` checks whether a message carries the summary
+  marker.
+- `getSummaryMetadata(message)` reads optional caller-defined metadata stored
+  with the marker.
+- `extractSummary(messages)` returns `{ summary, summaryIndex, messages }`,
+  separating the most recent marked summary from the remaining messages.
+
+```ts
+import { createSummaryMessage, extractSummary, generateText } from 'ai';
+
+const { summary: previousSummary, messages: conversation } =
+  extractSummary(history);
+
+const { text } = await generateText({
+  model: __MODEL__,
+  instructions: 'Update the conversation summary concisely.',
+  messages: [
+    ...(previousSummary ? [previousSummary] : []),
+    ...conversation,
+    { role: 'user', content: 'Produce the updated summary.' },
+  ],
+});
+
+const nextSummary = createSummaryMessage(text, {
+  metadata: { generation: 2 },
+});
+```
