@@ -23,6 +23,16 @@ import {
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
 import { klingaiFailedResponseHandler } from './klingai-error';
+import {
+  klingaiV4CreateTaskSchema,
+  queryKlingV4Task,
+  type KlingAIV4TaskItem,
+} from './klingai-v4-tasks';
+import {
+  buildKlingV4VideoCompletedResult,
+  buildKlingV4VideoRequest,
+  isKlingV4VideoModel,
+} from './klingai-v4-video';
 import type { KlingAIVideoModelId } from './klingai-video-settings';
 
 type KlingAIVideoMode = 't2v' | 'i2v' | 'mi2v' | 'motion-control';
@@ -362,8 +372,104 @@ export type KlingAIVideoModelOptions = {
    */
   keepOriginalSound?: 'yes' | 'no' | null;
 
+  // --- Kling 4.0+ options ---
+
+  /**
+   * Output video resolution tier for Kling 4.0+ models (`'720p'`, `'1080p'`, or `'4k'`).
+   * Overrides the top-level `resolution` option.
+   */
+  resolution?: '720p' | '1080p' | '4k' | null;
+
+  /**
+   * Aspect ratio of the generated video for Kling 4.0+ models.
+   * Overrides the top-level `aspectRatio` option and additionally supports `'adaptive'`.
+   */
+  aspectRatio?:
+    | '21:9'
+    | '16:9'
+    | '9:16'
+    | '1:1'
+    | '4:3'
+    | '3:4'
+    | 'adaptive'
+    | null;
+
+  /**
+   * Audio handling mode for Kling 4.0+ Omni video generation.
+   */
+  audio?: 'native' | 'original' | null;
+
+  /**
+   * Explicit endpoint selection for Kling 4.0+ video models.
+   */
+  endpoint?: 'text-to-video' | 'image-to-video' | 'omni-video' | null;
+
+  /**
+   * Role for video files passed via top-level `inputReferences` on Kling 4.0+ models.
+   */
+  referenceVideoType?: 'feature' | 'base' | null;
+
+  /**
+   * Explicit structured `contents` array for Kling 4.0+ image-to-video and Omni
+   * requests. Overrides top-level media inputs when provided.
+   */
+  contents?: Array<KlingAIV4VideoContent> | null;
+
+  /**
+   * Reference elements for Kling 4.0+ Omni video generation, referenced in the
+   * prompt as `@id`.
+   */
+  elements?: Array<{
+    elementId: string;
+    id: string;
+  }> | null;
+
+  /**
+   * Voice references for Kling 4.0 Omni video generation, referenced in the
+   * prompt as `@id`.
+   */
+  voices?: Array<{
+    voiceId: string;
+    id: string;
+  }> | null;
+
+  /**
+   * User-defined external task ID for Kling 4.0+ video tasks.
+   */
+  externalTaskId?: string | null;
+
   [key: string]: unknown; // For passthrough
 };
+
+/**
+ * Structured content item for KlingAI 4.0+ video generation (`contents` array).
+ */
+export type KlingAIV4VideoContent =
+  | {
+      type: 'prompt';
+      text: string;
+    }
+  | {
+      type:
+        | 'first_frame'
+        | 'middle_frame'
+        | 'last_frame'
+        | 'refer_image'
+        | 'feature_video'
+        | 'base_video';
+      url: string;
+      id?: string | null;
+    }
+  | {
+      type: 'element';
+      elementId: string;
+      id: string;
+    }
+  | {
+      type: 'voice';
+      voiceId: string;
+      id: string;
+    };
 
 const klingaiVideoModelOptionsSchema = lazySchema(() =>
   zodSchema(
@@ -441,6 +547,65 @@ const klingaiVideoModelOptionsSchema = lazySchema(() =>
         characterOrientation: z.enum(['image', 'video']).nullish(),
         keepOriginalSound: z.enum(['yes', 'no']).nullish(),
         watermarkEnabled: z.boolean().nullish(),
+        // Kling 4.0+
+        resolution: z.enum(['720p', '1080p', '4k']).nullish(),
+        aspectRatio: z
+          .enum(['21:9', '16:9', '9:16', '1:1', '4:3', '3:4', 'adaptive'])
+          .nullish(),
+        audio: z.enum(['native', 'original']).nullish(),
+        endpoint: z
+          .enum(['text-to-video', 'image-to-video', 'omni-video'])
+          .nullish(),
+        referenceVideoType: z.enum(['feature', 'base']).nullish(),
+        contents: z
+          .array(
+            z.discriminatedUnion('type', [
+              z.object({
+                type: z.literal('prompt'),
+                text: z.string(),
+              }),
+              z.object({
+                type: z.enum([
+                  'first_frame',
+                  'middle_frame',
+                  'last_frame',
+                  'refer_image',
+                  'feature_video',
+                  'base_video',
+                ]),
+                url: z.string(),
+                id: z.string().nullish(),
+              }),
+              z.object({
+                type: z.literal('element'),
+                elementId: z.string(),
+                id: z.string(),
+              }),
+              z.object({
+                type: z.literal('voice'),
+                voiceId: z.string(),
+                id: z.string(),
+              }),
+            ]),
+          )
+          .nullish(),
+        elements: z
+          .array(
+            z.object({
+              elementId: z.string(),
+              id: z.string(),
+            }),
+          )
+          .nullish(),
+        voices: z
+          .array(
+            z.object({
+              voiceId: z.string(),
+              id: z.string(),
+            }),
+          )
+          .nullish(),
+        externalTaskId: z.string().nullish(),
       })
       .passthrough(),
   ),
@@ -470,6 +635,15 @@ const HANDLED_PROVIDER_OPTIONS = new Set([
   'characterOrientation',
   'keepOriginalSound',
   'watermarkEnabled',
+  'resolution',
+  'aspectRatio',
+  'audio',
+  'endpoint',
+  'referenceVideoType',
+  'contents',
+  'elements',
+  'voices',
+  'externalTaskId',
 ]);
 
 interface KlingAIVideoModelConfig {
@@ -500,13 +674,18 @@ export class KlingAIVideoModel implements Experimental_VideoModelV3 {
   ): Promise<Awaited<ReturnType<Experimental_VideoModelV3['doGenerate']>>> {
     const currentDate = this.config._internal?.currentDate?.() ?? new Date();
     const warnings: SharedV3Warning[] = [];
-    const mode = detectMode(this.modelId);
 
     const klingaiOptions = (await parseProviderOptions({
       provider: 'klingai',
       providerOptions: options.providerOptions,
       schema: klingaiVideoModelOptionsSchema,
     })) as KlingAIVideoModelOptions | undefined;
+
+    if (isKlingV4VideoModel(this.modelId)) {
+      return this.doGenerateV4(options, klingaiOptions, warnings, currentDate);
+    }
+
+    const mode = detectMode(this.modelId);
 
     const referenceImages = getReferenceImages(options, warnings);
     const effectiveMode: KlingAIVideoMode =
@@ -705,6 +884,113 @@ export class KlingAIVideoModel implements Experimental_VideoModelV3 {
         },
       },
     };
+  }
+
+  private async doGenerateV4(
+    options: Parameters<Experimental_VideoModelV3['doGenerate']>[0],
+    klingaiOptions: KlingAIVideoModelOptions | undefined,
+    warnings: SharedV3Warning[],
+    currentDate: Date,
+  ): Promise<Awaited<ReturnType<Experimental_VideoModelV3['doGenerate']>>> {
+    const { endpointPath, body } = buildKlingV4VideoRequest({
+      modelId: this.modelId,
+      options,
+      klingaiOptions,
+      warnings,
+    });
+
+    const { value: createResponse, responseHeaders: createHeaders } =
+      await postJsonToApi({
+        url: `${this.config.baseURL}${endpointPath}`,
+        headers: combineHeaders(
+          await resolve(this.config.headers),
+          options.headers,
+        ),
+        body,
+        successfulResponseHandler: createJsonResponseHandler(
+          klingaiV4CreateTaskSchema,
+        ),
+        failedResponseHandler: klingaiFailedResponseHandler,
+        abortSignal: options.abortSignal,
+        fetch: this.config.fetch,
+      });
+
+    if (createResponse.code !== 0) {
+      throw new AISDKError({
+        name: 'KLINGAI_VIDEO_GENERATION_ERROR',
+        message: `KlingAI video generation failed (code ${createResponse.code}): ${createResponse.message}`,
+      });
+    }
+
+    const taskId = createResponse.data?.id;
+    if (!taskId) {
+      throw new AISDKError({
+        name: 'KLINGAI_VIDEO_GENERATION_ERROR',
+        message: `No task id returned from KlingAI API. Response: ${JSON.stringify(createResponse)}`,
+      });
+    }
+
+    const pollIntervalMs = klingaiOptions?.pollIntervalMs ?? 5000;
+    const pollTimeoutMs = klingaiOptions?.pollTimeoutMs ?? 600000;
+    const startTime = Date.now();
+    let finalTask: KlingAIV4TaskItem | undefined;
+    let responseHeaders: Record<string, string> | undefined = createHeaders;
+
+    while (true) {
+      await delay(pollIntervalMs, { abortSignal: options.abortSignal });
+
+      if (Date.now() - startTime > pollTimeoutMs) {
+        throw new AISDKError({
+          name: 'KLINGAI_VIDEO_GENERATION_TIMEOUT',
+          message: `Video generation timed out after ${pollTimeoutMs}ms`,
+        });
+      }
+
+      const {
+        response,
+        task,
+        responseHeaders: pollHeaders,
+      } = await queryKlingV4Task({
+        baseURL: this.config.baseURL,
+        taskId,
+        headers: combineHeaders(
+          await resolve(this.config.headers),
+          options.headers,
+        ),
+        abortSignal: options.abortSignal,
+        fetch: this.config.fetch,
+      });
+
+      responseHeaders = pollHeaders;
+
+      if (response.code !== 0) {
+        throw new AISDKError({
+          name: 'KLINGAI_VIDEO_GENERATION_ERROR',
+          message: `Video generation status query failed (code ${response.code}): ${response.message}`,
+        });
+      }
+
+      if (task?.status === 'succeeded') {
+        finalTask = task;
+        break;
+      }
+
+      if (task?.status === 'failed') {
+        throw new AISDKError({
+          name: 'KLINGAI_VIDEO_GENERATION_FAILED',
+          message: `Video generation failed: ${task.message || 'Unknown error'}`,
+        });
+      }
+    }
+
+    return buildKlingV4VideoCompletedResult({
+      task: finalTask,
+      taskId,
+      modelId: this.modelId,
+      responseHeaders,
+      warnings,
+      currentDate,
+    });
   }
 
   private buildT2VBody(

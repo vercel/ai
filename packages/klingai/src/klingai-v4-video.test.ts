@@ -1,0 +1,366 @@
+import { DownloadError, type FetchFunction } from '@ai-sdk/provider-utils';
+import { createTestServer } from '@ai-sdk/test-server/with-vitest';
+import { describe, expect, it } from 'vitest';
+import { KlingAIVideoModel } from './klingai-video-model';
+
+const TEST_BASE_URL = 'https://api-singapore.klingai.com';
+
+const createV4TaskResponse = {
+  code: 0,
+  message: 'SUCCEED',
+  request_id: 'req-v4-001',
+  data: {
+    id: 'v4-task-987',
+    status: 'submitted',
+    create_time: 1790000000000,
+    update_time: 1790000000000,
+  },
+};
+
+const succeededV4TaskResponse = {
+  code: 0,
+  message: 'SUCCEED',
+  request_id: 'req-v4-002',
+  data: [
+    {
+      id: 'v4-task-987',
+      status: 'succeeded',
+      message: '',
+      create_time: 1790000000000,
+      update_time: 1790000015000,
+      outputs: [
+        {
+          type: 'video',
+          id: 'vid-001',
+          url: 'https://cdn.klingai.example/output/video-4.0.mp4',
+          watermark_url: 'https://cdn.klingai.example/output/video-4.0-wm.mp4',
+          duration: '5.04',
+        },
+      ],
+      usage: {
+        input_duration: '6.25',
+        output_duration: '5',
+      },
+      billing: [
+        {
+          charge_type: 'unit',
+          amount: '10.125',
+          package_type: 'video',
+        },
+      ],
+    },
+  ],
+};
+
+const baseOptions = {
+  prompt: 'A golden retriever running through sunlit tall grass',
+  n: 1,
+  image: undefined,
+  frameImages: undefined,
+  inputReferences: undefined,
+  aspectRatio: undefined,
+  resolution: undefined,
+  duration: undefined,
+  fps: undefined,
+  generateAudio: undefined,
+  seed: undefined,
+  providerOptions: {
+    klingai: {
+      pollIntervalMs: 1,
+    },
+  },
+} as const;
+
+describe('KlingAIVideoModel (Kling 4.0+)', () => {
+  const server = createTestServer({
+    [`${TEST_BASE_URL}/text-to-video/kling-4.0`]: {
+      response: { type: 'json-value', body: createV4TaskResponse },
+    },
+    [`${TEST_BASE_URL}/image-to-video/kling-4.0`]: {
+      response: { type: 'json-value', body: createV4TaskResponse },
+    },
+    [`${TEST_BASE_URL}/omni-video/kling-4.0`]: {
+      response: { type: 'json-value', body: createV4TaskResponse },
+    },
+    [`${TEST_BASE_URL}/text-to-video/kling-4.0-flash`]: {
+      response: { type: 'json-value', body: createV4TaskResponse },
+    },
+    [`${TEST_BASE_URL}/text-to-video/kling-4.5`]: {
+      response: { type: 'json-value', body: createV4TaskResponse },
+    },
+    [`${TEST_BASE_URL}/tasks`]: {
+      response: { type: 'json-value', body: succeededV4TaskResponse },
+    },
+  });
+
+  function createModel(
+    options: {
+      modelId?: string;
+      baseURL?: string;
+      headers?: Record<string, string>;
+      fetch?: FetchFunction;
+      currentDate?: () => Date;
+    } = {},
+  ) {
+    return new KlingAIVideoModel(options.modelId ?? 'kling-4.0', {
+      provider: 'klingai.video',
+      baseURL: options.baseURL ?? TEST_BASE_URL,
+      headers: options.headers ?? { Authorization: 'Bearer test-api-key' },
+      fetch: options.fetch,
+      _internal: {
+        currentDate:
+          options.currentDate ?? (() => new Date('2026-12-01T00:00:00Z')),
+      },
+    });
+  }
+
+  it('routes text-only prompts to /text-to-video/kling-4.0 and polls /tasks?task_ids=...', async () => {
+    const model = createModel();
+
+    const result = await model.doGenerate({
+      ...baseOptions,
+      duration: 8,
+      resolution: '3840x2160',
+      aspectRatio: '16:9',
+      providerOptions: {
+        klingai: {
+          pollIntervalMs: 1,
+          externalTaskId: 'ext-v4-1',
+          watermarkEnabled: true,
+        },
+      },
+    });
+
+    expect(server.calls[0].requestUrl).toBe(
+      `${TEST_BASE_URL}/text-to-video/kling-4.0`,
+    );
+    expect(await server.calls[0].requestBodyJson).toStrictEqual({
+      prompt: baseOptions.prompt,
+      settings: {
+        resolution: '4k',
+        duration: 8,
+        aspect_ratio: '16:9',
+      },
+      options: {
+        external_task_id: 'ext-v4-1',
+        watermark_info: { enabled: true },
+      },
+    });
+    expect(server.calls[1].requestUrl).toBe(
+      `${TEST_BASE_URL}/tasks?task_ids=v4-task-987`,
+    );
+    expect(result.videos).toStrictEqual([
+      {
+        type: 'url',
+        url: 'https://cdn.klingai.example/output/video-4.0.mp4',
+        mediaType: 'video/mp4',
+      },
+    ]);
+    expect(result.providerMetadata).toStrictEqual({
+      klingai: {
+        taskId: 'v4-task-987',
+        videos: [
+          {
+            id: 'vid-001',
+            url: 'https://cdn.klingai.example/output/video-4.0.mp4',
+            watermarkUrl: 'https://cdn.klingai.example/output/video-4.0-wm.mp4',
+            duration: '5.04',
+          },
+        ],
+        usage: {
+          inputDuration: 6.25,
+          outputDuration: 5,
+        },
+        billing: [
+          {
+            chargeType: 'unit',
+            amount: '10.125',
+            packageType: 'video',
+          },
+        ],
+      },
+    });
+  });
+
+  it('routes keyframes without aspectRatio to /image-to-video/kling-4.0', async () => {
+    const model = createModel();
+
+    await model.doGenerate({
+      ...baseOptions,
+      frameImages: [
+        {
+          frameType: 'first_frame',
+          image: { type: 'url', url: 'https://example.com/first.png' },
+        },
+        {
+          frameType: 'last_frame',
+          image: {
+            type: 'file',
+            data: new Uint8Array([1, 2, 3]),
+            mediaType: 'image/png',
+          },
+        },
+      ],
+      duration: 5,
+    });
+
+    expect(server.calls[0].requestUrl).toBe(
+      `${TEST_BASE_URL}/image-to-video/kling-4.0`,
+    );
+    expect(await server.calls[0].requestBodyJson).toStrictEqual({
+      contents: [
+        { type: 'prompt', text: baseOptions.prompt },
+        {
+          type: 'first_frame',
+          url: 'https://example.com/first.png',
+          id: 'frame_1',
+        },
+        { type: 'last_frame', url: 'AQID', id: 'last_frame' },
+      ],
+      settings: {
+        duration: 5,
+      },
+    });
+  });
+
+  it('routes Omni inputs (reference images, videos, elements, voices) to /omni-video/kling-4.0', async () => {
+    const model = createModel();
+
+    await model.doGenerate({
+      ...baseOptions,
+      inputReferences: [
+        {
+          type: 'url',
+          url: 'https://example.com/ref.png',
+          mediaType: 'image/png',
+        },
+        {
+          type: 'url',
+          url: 'https://example.com/motion.mp4',
+          mediaType: 'video/mp4',
+        },
+      ],
+      providerOptions: {
+        klingai: {
+          pollIntervalMs: 1,
+          resolution: '1080p',
+          aspectRatio: 'adaptive',
+          audio: 'original',
+          referenceVideoType: 'base',
+          elements: [{ elementId: 'el-1', id: 'char_1' }],
+          voices: [{ voiceId: 'vc-1', id: 'voice_1' }],
+        },
+      },
+    });
+
+    expect(server.calls[0].requestUrl).toBe(
+      `${TEST_BASE_URL}/omni-video/kling-4.0`,
+    );
+    expect(await server.calls[0].requestBodyJson).toStrictEqual({
+      contents: [
+        { type: 'prompt', text: baseOptions.prompt },
+        {
+          type: 'refer_image',
+          url: 'https://example.com/ref.png',
+          id: 'image_1',
+        },
+        {
+          type: 'base_video',
+          url: 'https://example.com/motion.mp4',
+          id: 'video_1',
+        },
+        { type: 'element', element_id: 'el-1', id: 'char_1' },
+        { type: 'voice', voice_id: 'vc-1', id: 'voice_1' },
+      ],
+      settings: {
+        resolution: '1080p',
+        audio: 'original',
+        aspect_ratio: 'adaptive',
+      },
+    });
+  });
+
+  it('routes kling-4.0-flash and does not forward unknown keys', async () => {
+    const model = createModel({ modelId: 'kling-4.0-flash' });
+
+    const result = await model.doGenerate({
+      ...baseOptions,
+      resolution: '1920x1080',
+      duration: 5,
+      generateAudio: false,
+      providerOptions: {
+        klingai: {
+          pollIntervalMs: 1,
+          mode: 'pro',
+          dynamicRange: 'hdr',
+          settings: { dynamic_range: 'hdr' },
+        },
+      },
+    });
+
+    expect(server.calls[0].requestUrl).toBe(
+      `${TEST_BASE_URL}/text-to-video/kling-4.0-flash`,
+    );
+    expect(await server.calls[0].requestBodyJson).toStrictEqual({
+      prompt: baseOptions.prompt,
+      settings: { duration: 5 },
+    });
+    expect(result.warnings).toContainEqual(
+      expect.objectContaining({ type: 'unsupported', feature: 'resolution' }),
+    );
+    expect(result.warnings).toContainEqual(
+      expect.objectContaining({
+        type: 'unsupported',
+        feature: 'generateAudio',
+      }),
+    );
+  });
+
+  it('throws KLINGAI_VIDEO_GENERATION_FAILED when task fails', async () => {
+    server.urls[`${TEST_BASE_URL}/tasks`].response = {
+      type: 'json-value',
+      body: {
+        code: 0,
+        message: 'SUCCEED',
+        data: [
+          {
+            id: 'v4-task-987',
+            status: 'failed',
+            message: 'Content moderation failed',
+          },
+        ],
+      },
+    };
+
+    const model = createModel();
+    await expect(model.doGenerate({ ...baseOptions })).rejects.toThrow(
+      'Content moderation failed',
+    );
+  });
+
+  it('validates redirects on v4 task polling', async () => {
+    const fetch: FetchFunction = async url => {
+      if (url.toString().includes('/text-to-video/kling-4.0')) {
+        return new Response(JSON.stringify(createV4TaskResponse), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(null, {
+        status: 302,
+        headers: {
+          Location: 'http://169.254.169.254/latest/meta-data/',
+        },
+      });
+    };
+
+    const model = createModel({
+      baseURL: 'http://localhost:3000',
+      fetch,
+    });
+
+    await expect(model.doGenerate({ ...baseOptions })).rejects.toBeInstanceOf(
+      DownloadError,
+    );
+  });
+});

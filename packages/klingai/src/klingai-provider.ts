@@ -1,5 +1,6 @@
 import {
   type Experimental_VideoModelV3 as VideoModelV3,
+  type ImageModelV3,
   type ProviderV3,
   NoSuchModelError,
 } from '@ai-sdk/provider';
@@ -9,6 +10,8 @@ import {
   withUserAgentSuffix,
 } from '@ai-sdk/provider-utils';
 import { resolveKlingAIAuthToken } from './klingai-auth';
+import { KlingAIImageModel } from './klingai-image-model';
+import type { KlingAIImageModelId } from './klingai-image-settings';
 import { KlingAIVideoModel } from './klingai-video-model';
 import type { KlingAIVideoModelId } from './klingai-video-settings';
 import { VERSION } from './version';
@@ -55,6 +58,16 @@ export interface KlingAIProviderSettings {
 
 export interface KlingAIProvider extends ProviderV3 {
   /**
+   * Creates a model for image generation.
+   */
+  image(modelId: KlingAIImageModelId): ImageModelV3;
+
+  /**
+   * Creates a model for image generation.
+   */
+  imageModel(modelId: KlingAIImageModelId): ImageModelV3;
+
+  /**
    * Creates a model for video generation.
    */
   video(modelId: KlingAIVideoModelId): VideoModelV3;
@@ -92,6 +105,14 @@ export function createKlingAI(
     );
   };
 
+  const createImageModel = (modelId: KlingAIImageModelId): ImageModelV3 =>
+    new KlingAIImageModel(modelId, {
+      provider: 'klingai.image',
+      baseURL,
+      headers: getHeaders,
+      fetch: options.fetch,
+    });
+
   const createVideoModel = (modelId: KlingAIVideoModelId): VideoModelV3 =>
     new KlingAIVideoModel(modelId, {
       provider: 'klingai.video',
@@ -105,7 +126,6 @@ export function createKlingAI(
     modelType:
       | 'languageModel'
       | 'embeddingModel'
-      | 'imageModel'
       | 'transcriptionModel'
       | 'speechModel'
       | 'rerankingModel',
@@ -115,11 +135,12 @@ export function createKlingAI(
 
   const provider: KlingAIProvider = {
     specificationVersion: 'v3' as const,
+    image: createImageModel,
+    imageModel: createImageModel,
     video: createVideoModel,
     videoModel: createVideoModel,
     languageModel: (modelId: string) => noSuchModel(modelId, 'languageModel'),
     embeddingModel: (modelId: string) => noSuchModel(modelId, 'embeddingModel'),
-    imageModel: (modelId: string) => noSuchModel(modelId, 'imageModel'),
   };
 
   return provider;
