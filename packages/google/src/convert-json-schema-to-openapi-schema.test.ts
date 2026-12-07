@@ -1142,3 +1142,153 @@ it('should convert multi-type arrays without null to anyOf', () => {
 
   expect(convertJSONSchemaToOpenAPISchema(input)).toEqual(expected);
 });
+
+it('should drop constraints other than minLength by default', () => {
+  expect(
+    convertJSONSchemaToOpenAPISchema({
+      type: 'object',
+      properties: {
+        pages: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 16,
+          items: { type: 'integer', minimum: 1, maximum: 500 },
+        },
+        label: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 20,
+          pattern: '^[a-z-]+$',
+        },
+      },
+    }),
+  ).toEqual({
+    type: 'object',
+    properties: {
+      pages: { type: 'array', items: { type: 'integer' } },
+      label: { type: 'string', minLength: 1 },
+    },
+  });
+});
+
+it('should keep the constraints Google supports with preserveConstraints', () => {
+  expect(
+    convertJSONSchemaToOpenAPISchema(
+      {
+        type: 'object',
+        properties: {
+          pages: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 16,
+            items: { type: 'integer', minimum: 1, maximum: 500 },
+          },
+          label: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 20,
+            pattern: '^[a-z-]+$',
+          },
+          ratio: { type: 'number', minimum: 0.5, maximum: 1.5 },
+          // Google's schema format has no exclusive bounds.
+          level: { type: 'integer', exclusiveMinimum: 0, exclusiveMaximum: 5 },
+        },
+      },
+      true,
+      { preserveConstraints: true },
+    ),
+  ).toEqual({
+    type: 'object',
+    properties: {
+      pages: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 16,
+        items: { type: 'integer', minimum: 1, maximum: 500 },
+      },
+      label: {
+        type: 'string',
+        minLength: 1,
+        maxLength: 20,
+        pattern: '^[a-z-]+$',
+      },
+      ratio: { type: 'number', minimum: 0.5, maximum: 1.5 },
+      level: { type: 'integer' },
+    },
+  });
+});
+
+it('should keep constraints on nullable and referenced schemas with preserveConstraints', () => {
+  expect(
+    convertJSONSchemaToOpenAPISchema(
+      {
+        type: 'object',
+        properties: {
+          tags: { type: ['array', 'null'], maxItems: 3, items: {} },
+          limit: { anyOf: [{ $ref: '#/$defs/Limit' }, { type: 'null' }] },
+        },
+        $defs: { Limit: { type: 'integer', minimum: 1, maximum: 20 } },
+      } as JSONSchema7,
+      true,
+      { preserveConstraints: true },
+    ),
+  ).toEqual({
+    type: 'object',
+    properties: {
+      tags: { type: 'array', nullable: true, maxItems: 3, items: {} },
+      limit: { type: 'integer', nullable: true, minimum: 1, maximum: 20 },
+    },
+  });
+});
+
+it('should only keep a constraint on a node of its own type with preserveConstraints', () => {
+  expect(
+    convertJSONSchemaToOpenAPISchema(
+      {
+        type: 'object',
+        properties: {
+          // Vertex AI rejects other fields beside anyOf.
+          mixed: { type: ['integer', 'string'], minimum: 1, maxLength: 3 },
+          label: { type: 'string', minimum: 1, maxItems: 3 },
+          level: { type: 'integer', maxLength: 3, pattern: '^[0-9]+$' },
+        },
+      },
+      true,
+      { preserveConstraints: true },
+    ),
+  ).toEqual({
+    type: 'object',
+    properties: {
+      mixed: { anyOf: [{ type: 'integer' }, { type: 'string' }] },
+      label: { type: 'string' },
+      level: { type: 'integer' },
+    },
+  });
+});
+
+it('should drop counts that are not non-negative integers with preserveConstraints', () => {
+  expect(
+    convertJSONSchemaToOpenAPISchema(
+      {
+        type: 'object',
+        properties: {
+          pages: {
+            type: 'array',
+            minItems: -1,
+            maxItems: 2.5,
+            items: { type: 'integer' },
+          },
+          label: { type: 'string', maxLength: 2.5 },
+        },
+      },
+      true,
+      { preserveConstraints: true },
+    ),
+  ).toEqual({
+    type: 'object',
+    properties: {
+      pages: { type: 'array', items: { type: 'integer' } },
+      label: { type: 'string' },
+    },
+  });
+});

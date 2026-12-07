@@ -53,6 +53,57 @@ it('should correctly prepare function tools', () => {
   expect(result.toolWarnings).toEqual([]);
 });
 
+it('should keep the constraints of function tool schemas', () => {
+  const result = prepareTools({
+    tools: [
+      {
+        type: 'function',
+        name: 'read_pages',
+        description: 'Reads pages of the open report.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            pages: {
+              type: 'array',
+              description: 'Page numbers to read.',
+              maxItems: 16,
+              items: { type: 'integer', minimum: 1 },
+            },
+            label: { type: 'string', maxLength: 20, pattern: '^[a-z-]+$' },
+          },
+          required: ['pages'],
+          additionalProperties: false,
+        },
+      },
+    ],
+    modelId: 'gemini-2.5-flash',
+  });
+
+  expect(result.tools).toEqual([
+    {
+      functionDeclarations: [
+        {
+          name: 'read_pages',
+          description: 'Reads pages of the open report.',
+          parameters: {
+            type: 'object',
+            properties: {
+              pages: {
+                type: 'array',
+                description: 'Page numbers to read.',
+                maxItems: 16,
+                items: { type: 'integer', minimum: 1 },
+              },
+              label: { type: 'string', maxLength: 20, pattern: '^[a-z-]+$' },
+            },
+            required: ['pages'],
+          },
+        },
+      ],
+    },
+  ]);
+});
+
 it('should preserve recursive function tool schemas as JSON Schema', () => {
   const inputSchema = {
     type: 'object',
