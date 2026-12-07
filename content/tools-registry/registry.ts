@@ -1032,4 +1032,32 @@ console.log(text);`,
     websiteUrl: 'https://upstash.com',
     npmUrl: 'https://www.npmjs.com/package/@upstash/agentkit-ai-sdk',
   },
+  {
+    slug: 'deploy',
+    name: 'DEPLOY',
+    description:
+      'Sourced answers about robots, robotaxis, humanoids and drones from DEPLOY, a public registry of physical AI. Two read-only tools: one answers plain-language questions about makers, deployments by city, incidents, regulations, prices and funding; the other fetches one record. Answers cite record URLs and sources. No API key needed.',
+    packageName: 'deploy-report-ai-sdk',
+    tags: ['research', 'robotics', 'data'],
+    installCommand: {
+      pnpm: 'pnpm add deploy-report-ai-sdk',
+      npm: 'npm install deploy-report-ai-sdk',
+      yarn: 'yarn add deploy-report-ai-sdk',
+      bun: 'bun add deploy-report-ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { deployTools } from 'deploy-report-ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt: 'Which robotaxis operate in Austin, and who makes them?',
+  tools: deployTools(),
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://registry.deploy.report/docs/ai-sdk',
+    websiteUrl: 'https://registry.deploy.report',
+    npmUrl: 'https://www.npmjs.com/package/deploy-report-ai-sdk',
+  },
 ];
