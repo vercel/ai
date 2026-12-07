@@ -158,7 +158,8 @@ Returns a Promise that resolves to an `MCPClient` with the following methods:
       type: `async (options?: {
         schemas?: TOOL_SCHEMAS
       }) => Promise<McpToolSet<TOOL_SCHEMAS>>`,
-      description: 'Gets the tools available from the MCP server.',
+      description:
+        'Gets the tools available from the MCP server. Follows tool-list pagination automatically for up to 100 pages and rejects a repeated pagination cursor.',
       properties: [
         {
           type: 'options',
