@@ -20,7 +20,8 @@ import { join } from 'path';
 // tokenUsage adds ~1 KiB to all exports (0 KiB to generateText/tool).
 // Summary message compaction helpers add ~0.7 KiB to all exports (0 KiB to generateText/tool).
 // Exchange grouping and splitMessages add ~2.3 KiB to all exports (0 KiB to generateText/tool).
-const LIMIT = 684 * 1024;
+// mapToolResults adds ~0.7 KiB to all exports (0 KiB to generateText/tool).
+const LIMIT = 685 * 1024;
 
 interface BundleResult {
   size: number;

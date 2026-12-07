@@ -109,3 +109,33 @@ const { system, custom, older, recent } = splitMessages({
   keepCurrentTurn: true,
 });
 ```
+
+## Transforming Tool Results
+
+While `pruneMessages` deletes entire tool calls and results, `mapToolResults`
+lets you shorten, redact, or swap oversized `tool-result` outputs for external
+storage references while keeping the tool exchange intact.
+
+- Returning `undefined` (or nothing) leaves a part untouched and preserves the
+  original message object reference.
+- `exchangesFromEnd` is `0` for the most recent tool-result exchange, `1` for
+  the previous one, and so on.
+- `role` distinguishes client `'tool'` results from provider-executed
+  `'assistant'` tool results.
+
+```ts
+import { mapToolResults } from 'ai';
+
+const trimmed = mapToolResults(messages, ({ output, exchangesFromEnd }) => {
+  if (
+    exchangesFromEnd > 2 &&
+    output.type === 'text' &&
+    output.value.length > 2_000
+  ) {
+    return {
+      type: 'text',
+      value: `${output.value.slice(0, 2_000)}\n...[truncated]`,
+    };
+  }
+});
+```

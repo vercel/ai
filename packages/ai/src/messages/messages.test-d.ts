@@ -3,6 +3,7 @@ import { describe, expectTypeOf, it } from 'vitest';
 import {
   extractSummary,
   groupMessageExchanges,
+  mapToolResults,
   markSummaryMessage,
   splitMessages,
   tokenUsage,
@@ -16,7 +17,7 @@ type EveStoredHistoryMessage =
   | (UserModelMessage & { readonly kind: 'user' | 'context.compaction' });
 
 describe('messages helpers type safety', () => {
-  it('preserves extended ModelMessage union types across summary and split helpers', () => {
+  it('preserves extended ModelMessage union types across summary, split, and tool-result helpers', () => {
     const history: readonly EveStoredHistoryMessage[] = [];
     const usage = tokenUsage();
 
@@ -30,8 +31,11 @@ describe('messages helpers type safety', () => {
       EveStoredHistoryMessage[]
     >();
 
+    const trimmed = mapToolResults(history, () => undefined);
+    expectTypeOf(trimmed).toEqualTypeOf<EveStoredHistoryMessage[]>();
+
     const split = splitMessages({
-      messages: history,
+      messages: trimmed,
       keepRecentExchanges: 4,
     });
     expectTypeOf(split.system).toEqualTypeOf<EveStoredHistoryMessage[]>();
