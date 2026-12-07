@@ -1053,7 +1053,7 @@ const { text } = await generateText({
   model: 'anthropic/claude-sonnet-5.5',
   prompt: 'What is the annual income wall for part-time workers in Japan in 2026?',
   tools: {
-    search: shinapiSearch(),
+    japanese_web_search: shinapiSearch(),
   },
   stopWhen: isStepCount(3),
 });
