@@ -24,11 +24,6 @@ export type KlingAIV4VideoContent =
       type: 'element';
       elementId: string;
       id: string;
-    }
-  | {
-      type: 'voice';
-      voiceId: string;
-      id: string;
     };
 
 /**
@@ -271,7 +266,7 @@ export type KlingAIVideoModelOptions = {
   /**
    * Explicit structured `contents` array for Kling 4.0+ image-to-video and Omni
    * requests (supports `middle_frame`, custom `@id` names, and mixing keyframes
-   * with reference images, videos, elements, and voices). Overrides top-level
+   * with reference images, videos, and elements). Overrides top-level
    * media inputs when provided.
    */
   contents?: Array<KlingAIV4VideoContent> | null;
@@ -282,15 +277,6 @@ export type KlingAIVideoModelOptions = {
    */
   elements?: Array<{
     elementId: string;
-    id: string;
-  }> | null;
-
-  /**
-   * Voice references for Kling 4.0 Omni video generation, referenced in the
-   * prompt as `@id`.
-   */
-  voices?: Array<{
-    voiceId: string;
     id: string;
   }> | null;
 
@@ -411,11 +397,6 @@ export const klingaiVideoModelOptionsSchema = lazySchema(() =>
               elementId: z.string(),
               id: z.string(),
             }),
-            z.object({
-              type: z.literal('voice'),
-              voiceId: z.string(),
-              id: z.string(),
-            }),
           ]),
         )
         .nullish(),
@@ -423,14 +404,6 @@ export const klingaiVideoModelOptionsSchema = lazySchema(() =>
         .array(
           z.object({
             elementId: z.string(),
-            id: z.string(),
-          }),
-        )
-        .nullish(),
-      voices: z
-        .array(
-          z.object({
-            voiceId: z.string(),
             id: z.string(),
           }),
         )

@@ -191,7 +191,6 @@ const HANDLED_PROVIDER_OPTIONS = new Set([
   'referenceVideoType',
   'contents',
   'elements',
-  'voices',
   'externalTaskId',
 ]);
 

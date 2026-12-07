@@ -155,10 +155,6 @@ export const klingAIProviderOptions = {
       description:
         'Reference elements for Kling 4.0+ Omni video generation, referenced via `@id` in the prompt.',
     },
-    voices: {
-      description:
-        'Voice references for Kling 4.0 Omni video generation, referenced via `@id` in the prompt.',
-    },
     externalTaskId: {
       description: 'User-defined external task ID for Kling 4.0+ video tasks.',
     },
@@ -294,7 +290,6 @@ const V4_VIDEO_OPTIONS = new Set<string>([
   'referenceVideoType',
   'contents',
   'elements',
-  'voices',
   'externalTaskId',
   'imageTail',
   'watermarkEnabled',
@@ -380,11 +375,9 @@ export function getKlingAIVideoModelEntry(modelId: string) {
         Object.keys(klingAIProviderOptions.video).map(key => [
           key,
           isV4
-            ? key === 'voices' && isFlash
+            ? key === 'imageTail' && isFlash
               ? false
-              : key === 'imageTail' && isFlash
-                ? false
-                : V4_VIDEO_OPTIONS.has(key)
+              : V4_VIDEO_OPTIONS.has(key)
             : V4_VIDEO_OPTIONS.has(key) &&
                 key !== 'imageTail' &&
                 key !== 'watermarkEnabled' &&

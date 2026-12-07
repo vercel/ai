@@ -228,7 +228,7 @@ describe('KlingAIVideoModel (Kling 4.0+)', () => {
       });
     });
 
-    it('routes Omni inputs (reference images, videos, elements, voices) to /omni-video/kling-4.0', async () => {
+    it('routes Omni inputs (reference images, videos, elements) to /omni-video/kling-4.0', async () => {
       const model = createModel();
 
       await model.doStart({
@@ -252,7 +252,6 @@ describe('KlingAIVideoModel (Kling 4.0+)', () => {
             audio: 'original',
             referenceVideoType: 'base',
             elements: [{ elementId: 'el-1', id: 'char_1' }],
-            voices: [{ voiceId: 'vc-1', id: 'voice_1' }],
           },
         },
       });
@@ -274,7 +273,6 @@ describe('KlingAIVideoModel (Kling 4.0+)', () => {
             id: 'video_1',
           },
           { type: 'element', element_id: 'el-1', id: 'char_1' },
-          { type: 'voice', voice_id: 'vc-1', id: 'voice_1' },
         ],
         settings: {
           resolution: '1080p',
