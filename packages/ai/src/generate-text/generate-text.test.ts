@@ -2727,7 +2727,7 @@ describe('generateText', () => {
     it('should exclude request body and request messages by default', async () => {
       const result = await generateText({
         model: new MockLanguageModelV4({
-          doGenerate: async ({}) => ({
+          doGenerate: async () => ({
             ...dummyResponseValues,
             content: [{ type: 'text', text: 'Hello, world!' }],
             request: {
@@ -2747,7 +2747,7 @@ describe('generateText', () => {
     it('should include request body when retention.requestBody is true', async () => {
       const result = await generateText({
         model: new MockLanguageModelV4({
-          doGenerate: async ({}) => ({
+          doGenerate: async () => ({
             ...dummyResponseValues,
             content: [{ type: 'text', text: 'Hello, world!' }],
             request: {
@@ -2768,7 +2768,7 @@ describe('generateText', () => {
     it('should accept deprecated experimental_include as an alias for include', async () => {
       const result = await generateText({
         model: new MockLanguageModelV4({
-          doGenerate: async ({}) => ({
+          doGenerate: async () => ({
             ...dummyResponseValues,
             content: [{ type: 'text', text: 'Hello, world!' }],
             request: {
@@ -2789,7 +2789,7 @@ describe('generateText', () => {
     it('should prefer include over deprecated experimental_include', async () => {
       const result = await generateText({
         model: new MockLanguageModelV4({
-          doGenerate: async ({}) => ({
+          doGenerate: async () => ({
             ...dummyResponseValues,
             content: [{ type: 'text', text: 'Hello, world!' }],
             request: {
@@ -2811,7 +2811,7 @@ describe('generateText', () => {
     it('should include request messages when retention.requestMessages is true', async () => {
       const result = await generateText({
         model: new MockLanguageModelV4({
-          doGenerate: async ({}) => ({
+          doGenerate: async () => ({
             ...dummyResponseValues,
             content: [{ type: 'text', text: 'Hello, world!' }],
             request: {
@@ -2839,7 +2839,7 @@ describe('generateText', () => {
 
       const result = await generateText({
         model: new MockLanguageModelV4({
-          doGenerate: async ({}) => ({
+          doGenerate: async () => ({
             ...dummyResponseValues,
             content: [{ type: 'text', text: 'Hello, world!' }],
           }),
@@ -2922,7 +2922,7 @@ describe('generateText', () => {
     it('should contain response body and headers', async () => {
       const result = await generateText({
         model: new MockLanguageModelV4({
-          doGenerate: async ({}) => ({
+          doGenerate: async () => ({
             ...dummyResponseValues,
             content: [{ type: 'text', text: 'Hello, world!' }],
             response: {
