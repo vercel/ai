@@ -1,4 +1,12 @@
 export {
+  groupMessageExchanges,
+  splitMessages,
+  type MessageExchange,
+  type MessageExchangeKind,
+  type SplitMessagesOptions,
+  type SplitMessagesResult,
+} from './group-message-exchanges';
+export {
   createSummaryMessage,
   extractSummary,
   isSummaryMessage,

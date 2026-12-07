@@ -1,0 +1,352 @@
+import type { ModelMessage } from '@ai-sdk/provider-utils';
+import { isSummaryMessage } from './summary-message';
+
+/**
+ * Classification of an atomic exchange group returned by `groupMessageExchanges`.
+ */
+export type MessageExchangeKind =
+  | 'system'
+  | 'opaque'
+  | 'user'
+  | 'assistant'
+  | 'tool-exchange';
+
+/**
+ * An atomic unit of messages that should not be split apart when slicing or
+ * compacting conversation history.
+ */
+export interface MessageExchange<M extends ModelMessage = ModelMessage> {
+  kind: MessageExchangeKind;
+  messages: M[];
+  /** Inclusive start index in the original message array. */
+  startIndex: number;
+  /** Exclusive end index in the original message array. */
+  endIndex: number;
+}
+
+/**
+ * Returns `true` when `message` is an assistant message containing only
+ * provider-opaque `custom` parts (such as native compaction checkpoints).
+ */
+export function isOpaqueMessage(message: ModelMessage): boolean {
+  return (
+    message.role === 'assistant' &&
+    Array.isArray(message.content) &&
+    message.content.length > 0 &&
+    message.content.every(part => part.type === 'custom')
+  );
+}
+
+function collectPendingIds(
+  message: ModelMessage,
+  pendingToolCalls: Set<string>,
+  pendingApprovals: Set<string>,
+): boolean {
+  if (typeof message.content === 'string') {
+    return false;
+  }
+
+  let hasClientToolActivity = false;
+
+  for (const part of message.content) {
+    if (part.type === 'tool-call' && !part.providerExecuted) {
+      pendingToolCalls.add(part.toolCallId);
+      hasClientToolActivity = true;
+    } else if (part.type === 'tool-approval-request') {
+      pendingApprovals.add(part.approvalId);
+      hasClientToolActivity = true;
+    } else if (part.type === 'tool-result') {
+      pendingToolCalls.delete(part.toolCallId);
+    } else if (part.type === 'tool-approval-response') {
+      pendingApprovals.delete(part.approvalId);
+    }
+  }
+
+  return hasClientToolActivity;
+}
+
+/**
+ * Groups `messages` into atomic exchanges so callers never split an assistant
+ * tool call or approval request away from its corresponding tool results or
+ * approval responses.
+ *
+ * The grouping is lossless: `groupMessageExchanges(messages).flatMap(e => e.messages)`
+ * contains the exact input messages in their original order.
+ */
+export function groupMessageExchanges<M extends ModelMessage = ModelMessage>(
+  messages: readonly M[],
+): MessageExchange<M>[] {
+  const exchanges: MessageExchange<M>[] = [];
+  let i = 0;
+
+  while (i < messages.length) {
+    const message = messages[i];
+
+    if (message.role === 'system') {
+      exchanges.push({
+        kind: 'system',
+        messages: [message],
+        startIndex: i,
+        endIndex: i + 1,
+      });
+      i++;
+      continue;
+    }
+
+    if (message.role === 'user') {
+      exchanges.push({
+        kind: 'user',
+        messages: [message],
+        startIndex: i,
+        endIndex: i + 1,
+      });
+      i++;
+      continue;
+    }
+
+    if (isOpaqueMessage(message)) {
+      exchanges.push({
+        kind: 'opaque',
+        messages: [message],
+        startIndex: i,
+        endIndex: i + 1,
+      });
+      i++;
+      continue;
+    }
+
+    if (message.role === 'tool') {
+      const startIndex = i;
+      const group: M[] = [message];
+      i++;
+      while (i < messages.length && messages[i].role === 'tool') {
+        group.push(messages[i]);
+        i++;
+      }
+      exchanges.push({
+        kind: 'tool-exchange',
+        messages: group,
+        startIndex,
+        endIndex: i,
+      });
+      continue;
+    }
+
+    // assistant message
+    const pendingToolCalls = new Set<string>();
+    const pendingApprovals = new Set<string>();
+    const hasToolActivity = collectPendingIds(
+      message,
+      pendingToolCalls,
+      pendingApprovals,
+    );
+
+    const nextIsTool =
+      i + 1 < messages.length && messages[i + 1].role === 'tool';
+
+    if (!hasToolActivity && !nextIsTool) {
+      exchanges.push({
+        kind: 'assistant',
+        messages: [message],
+        startIndex: i,
+        endIndex: i + 1,
+      });
+      i++;
+      continue;
+    }
+
+    const startIndex = i;
+    const group: M[] = [message];
+    i++;
+
+    while (i < messages.length) {
+      const next = messages[i];
+      if (next.role === 'tool') {
+        group.push(next);
+        collectPendingIds(next, pendingToolCalls, pendingApprovals);
+        i++;
+        continue;
+      }
+
+      if (
+        next.role === 'assistant' &&
+        (pendingToolCalls.size > 0 || pendingApprovals.size > 0)
+      ) {
+        group.push(next);
+        collectPendingIds(next, pendingToolCalls, pendingApprovals);
+        i++;
+        continue;
+      }
+
+      break;
+    }
+
+    exchanges.push({
+      kind: 'tool-exchange',
+      messages: group,
+      startIndex,
+      endIndex: i,
+    });
+  }
+
+  return exchanges;
+}
+
+/**
+ * Options for `splitMessages`.
+ */
+export type SplitMessagesOptions<M extends ModelMessage = ModelMessage> = {
+  /**
+   * The conversation messages to partition.
+   */
+  messages: readonly M[];
+
+  /**
+   * When `true` (default), keeps the current in-progress user turn (starting at
+   * the last non-summary user message through the end of history) intact in
+   * `recent`, even if it exceeds `keepRecentExchanges` or `maxRecentTokens`.
+   *
+   * @default true
+   */
+  keepCurrentTurn?: boolean;
+} & (
+  | {
+      /**
+       * Number of trailing atomic exchanges to retain in `recent`.
+       */
+      keepRecentExchanges: number;
+      maxRecentTokens?: never;
+      countTokens?: never;
+    }
+  | {
+      /**
+       * Maximum token budget for `recent` exchanges, measured with `countTokens`.
+       */
+      maxRecentTokens: number;
+
+      /**
+       * Deterministic token counter for a message slice.
+       */
+      countTokens: (messages: readonly M[]) => number;
+
+      /**
+       * Optional upper bound on how many trailing exchanges to retain within
+       * `maxRecentTokens`.
+       */
+      keepRecentExchanges?: number;
+    }
+);
+
+/**
+ * Lossless partition of a message list along atomic exchange boundaries.
+ *
+ * `[...system, ...opaque, ...older, ...recent]` preserves the exact input
+ * message order and references.
+ */
+export interface SplitMessagesResult<M extends ModelMessage = ModelMessage> {
+  /**
+   * Leading `system` messages at the start of `messages`.
+   */
+  system: M[];
+
+  /**
+   * Leading provider-opaque messages (e.g. OpenAI/Anthropic native compaction
+   * items) that must remain ahead of any text summary.
+   */
+  opaque: M[];
+
+  /**
+   * Older conversation messages safe to summarize, prune, or drop.
+   */
+  older: M[];
+
+  /**
+   * Recent conversation messages kept verbatim along atomic exchange boundaries.
+   */
+  recent: M[];
+}
+
+/**
+ * Splits `messages` into `{ system, opaque, older, recent }` without breaking
+ * tool-call/tool-result or approval exchanges.
+ */
+export function splitMessages<M extends ModelMessage = ModelMessage>(
+  options: SplitMessagesOptions<M>,
+): SplitMessagesResult<M> {
+  const { messages, keepCurrentTurn = true } = options;
+  const exchanges = groupMessageExchanges(messages);
+
+  const system: M[] = [];
+  const opaque: M[] = [];
+  let cursor = 0;
+
+  while (cursor < exchanges.length && exchanges[cursor].kind === 'system') {
+    system.push(...exchanges[cursor].messages);
+    cursor++;
+  }
+
+  while (cursor < exchanges.length && exchanges[cursor].kind === 'opaque') {
+    opaque.push(...exchanges[cursor].messages);
+    cursor++;
+  }
+
+  const conversation = exchanges.slice(cursor);
+  if (conversation.length === 0) {
+    return { system, opaque, older: [], recent: [] };
+  }
+
+  let recentStart = conversation.length;
+
+  if (options.maxRecentTokens !== undefined) {
+    const maxTokens = Math.max(0, options.maxRecentTokens);
+    const maxExchanges =
+      options.keepRecentExchanges !== undefined
+        ? Math.max(0, Math.floor(options.keepRecentExchanges))
+        : conversation.length;
+
+    let keptExchanges = 0;
+    const candidateRecent: M[] = [];
+
+    for (let i = conversation.length - 1; i >= 0; i--) {
+      if (keptExchanges >= maxExchanges) {
+        break;
+      }
+
+      const nextSlice = [...conversation[i].messages, ...candidateRecent];
+      if (options.countTokens(nextSlice) > maxTokens) {
+        break;
+      }
+
+      candidateRecent.unshift(...conversation[i].messages);
+      keptExchanges++;
+      recentStart = i;
+    }
+  } else {
+    const keepCount = Math.max(0, Math.floor(options.keepRecentExchanges));
+    recentStart = Math.max(0, conversation.length - keepCount);
+  }
+
+  if (keepCurrentTurn) {
+    let currentTurnStart = -1;
+    for (let i = conversation.length - 1; i >= 0; i--) {
+      const exchange = conversation[i];
+      if (exchange.kind === 'user' && !isSummaryMessage(exchange.messages[0])) {
+        currentTurnStart = i;
+        break;
+      }
+    }
+
+    if (currentTurnStart !== -1) {
+      recentStart = Math.min(recentStart, currentTurnStart);
+    }
+  }
+
+  const older = conversation
+    .slice(0, recentStart)
+    .flatMap(exchange => exchange.messages);
+  const recent = conversation
+    .slice(recentStart)
+    .flatMap(exchange => exchange.messages);
+
+  return { system, opaque, older, recent };
+}
