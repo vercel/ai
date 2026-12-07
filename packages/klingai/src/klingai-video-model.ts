@@ -24,6 +24,8 @@ import {
 import { z } from 'zod/v4';
 import { klingaiFailedResponseHandler } from './klingai-error';
 import {
+  createTimeoutAbortSignal,
+  KLING_V4_PENDING_STATUSES,
   klingaiV4CreateTaskSchema,
   queryKlingV4Task,
   type KlingAIV4TaskItem,
@@ -425,6 +427,11 @@ export type KlingAIVideoModelOptions = {
   }> | null;
 
   /**
+   * Callback URL for asynchronous Kling 4.0+ task status notifications.
+   */
+  callbackUrl?: string | null;
+
+  /**
    * User-defined external task ID for Kling 4.0+ video tasks.
    */
   externalTaskId?: string | null;
@@ -457,82 +464,90 @@ export type KlingAIV4VideoContent =
       id: string;
     };
 
+const legacyVideoModelOptionsShape = {
+  mode: z.enum(['std', 'pro']).nullish(),
+  pollIntervalMs: z.number().positive().nullish(),
+  pollTimeoutMs: z.number().positive().nullish(),
+  // T2V and I2V
+  negativePrompt: z.string().nullish(),
+  sound: z.enum(['on', 'off']).nullish(),
+  cfgScale: z.number().nullish(),
+  cameraControl: z
+    .object({
+      type: z.enum([
+        'simple',
+        'down_back',
+        'forward_up',
+        'right_turn_forward',
+        'left_turn_forward',
+      ]),
+      config: z
+        .object({
+          horizontal: z.number().nullish(),
+          vertical: z.number().nullish(),
+          pan: z.number().nullish(),
+          tilt: z.number().nullish(),
+          roll: z.number().nullish(),
+          zoom: z.number().nullish(),
+        })
+        .nullish(),
+    })
+    .nullish(),
+  // v3.0 multi-shot
+  multiShot: z.boolean().nullish(),
+  shotType: z.enum(['customize', 'intelligence']).nullish(),
+  multiPrompt: z
+    .array(
+      z.object({
+        index: z.number(),
+        prompt: z.string(),
+        duration: z.string(),
+      }),
+    )
+    .nullish(),
+  // v3.0 element control (I2V)
+  elementList: z
+    .array(
+      z.object({
+        element_id: z.number(),
+      }),
+    )
+    .nullish(),
+  // v3.0 voice control
+  voiceList: z
+    .array(
+      z.object({
+        voice_id: z.string(),
+      }),
+    )
+    .nullish(),
+  // I2V-specific
+  imageTail: z.string().nullish(),
+  staticMask: z.string().nullish(),
+  dynamicMasks: z
+    .array(
+      z.object({
+        mask: z.string(),
+        trajectories: z.array(z.object({ x: z.number(), y: z.number() })),
+      }),
+    )
+    .nullish(),
+  // Motion-control-specific
+  videoUrl: z.string().nullish(),
+  characterOrientation: z.enum(['image', 'video']).nullish(),
+  keepOriginalSound: z.enum(['yes', 'no']).nullish(),
+  watermarkEnabled: z.boolean().nullish(),
+};
+
+const klingaiLegacyVideoModelOptionsSchema = lazySchema(() =>
+  zodSchema(z.object(legacyVideoModelOptionsShape).passthrough()),
+);
+
 const klingaiVideoModelOptionsSchema = lazySchema(() =>
   zodSchema(
     z
       .object({
-        mode: z.enum(['std', 'pro']).nullish(),
-        pollIntervalMs: z.number().positive().nullish(),
-        pollTimeoutMs: z.number().positive().nullish(),
-        // T2V and I2V
-        negativePrompt: z.string().nullish(),
-        sound: z.enum(['on', 'off']).nullish(),
-        cfgScale: z.number().nullish(),
-        cameraControl: z
-          .object({
-            type: z.enum([
-              'simple',
-              'down_back',
-              'forward_up',
-              'right_turn_forward',
-              'left_turn_forward',
-            ]),
-            config: z
-              .object({
-                horizontal: z.number().nullish(),
-                vertical: z.number().nullish(),
-                pan: z.number().nullish(),
-                tilt: z.number().nullish(),
-                roll: z.number().nullish(),
-                zoom: z.number().nullish(),
-              })
-              .nullish(),
-          })
-          .nullish(),
-        // v3.0 multi-shot
-        multiShot: z.boolean().nullish(),
-        shotType: z.enum(['customize', 'intelligence']).nullish(),
-        multiPrompt: z
-          .array(
-            z.object({
-              index: z.number(),
-              prompt: z.string(),
-              duration: z.string(),
-            }),
-          )
-          .nullish(),
-        // v3.0 element control (I2V)
-        elementList: z
-          .array(
-            z.object({
-              element_id: z.number(),
-            }),
-          )
-          .nullish(),
-        // v3.0 voice control
-        voiceList: z
-          .array(
-            z.object({
-              voice_id: z.string(),
-            }),
-          )
-          .nullish(),
-        // I2V-specific
-        imageTail: z.string().nullish(),
-        staticMask: z.string().nullish(),
-        dynamicMasks: z
-          .array(
-            z.object({
-              mask: z.string(),
-              trajectories: z.array(z.object({ x: z.number(), y: z.number() })),
-            }),
-          )
-          .nullish(),
-        // Motion-control-specific
-        videoUrl: z.string().nullish(),
-        characterOrientation: z.enum(['image', 'video']).nullish(),
-        keepOriginalSound: z.enum(['yes', 'no']).nullish(),
-        watermarkEnabled: z.boolean().nullish(),
+        ...legacyVideoModelOptionsShape,
         // Kling 4.0+
         resolution: z.enum(['720p', '1080p', '4k']).nullish(),
         aspectRatio: z
@@ -578,6 +593,7 @@ const klingaiVideoModelOptionsSchema = lazySchema(() =>
             }),
           )
           .nullish(),
+        callbackUrl: z.string().nullish(),
         externalTaskId: z.string().nullish(),
       })
       .passthrough(),
@@ -608,14 +624,6 @@ const HANDLED_PROVIDER_OPTIONS = new Set([
   'characterOrientation',
   'keepOriginalSound',
   'watermarkEnabled',
-  'resolution',
-  'aspectRatio',
-  'audio',
-  'endpoint',
-  'referenceVideoType',
-  'contents',
-  'elements',
-  'externalTaskId',
 ]);
 
 interface KlingAIVideoModelConfig {
@@ -647,17 +655,23 @@ export class KlingAIVideoModel implements Experimental_VideoModelV3 {
     const currentDate = this.config._internal?.currentDate?.() ?? new Date();
     const warnings: SharedV3Warning[] = [];
 
-    const klingaiOptions = (await parseProviderOptions({
-      provider: 'klingai',
-      providerOptions: options.providerOptions,
-      schema: klingaiVideoModelOptionsSchema,
-    })) as KlingAIVideoModelOptions | undefined;
-
     if (isKlingV4VideoModel(this.modelId)) {
+      const klingaiOptions = (await parseProviderOptions({
+        provider: 'klingai',
+        providerOptions: options.providerOptions,
+        schema: klingaiVideoModelOptionsSchema,
+      })) as KlingAIVideoModelOptions | undefined;
+
       return this.doGenerateV4(options, klingaiOptions, warnings, currentDate);
     }
 
     const mode = detectMode(this.modelId);
+
+    const klingaiOptions = (await parseProviderOptions({
+      provider: 'klingai',
+      providerOptions: options.providerOptions,
+      schema: klingaiLegacyVideoModelOptionsSchema,
+    })) as KlingAIVideoModelOptions | undefined;
 
     const referenceImages = getReferenceImages(options, warnings);
     const effectiveMode: KlingAIVideoMode =
@@ -904,55 +918,78 @@ export class KlingAIVideoModel implements Experimental_VideoModelV3 {
 
     const pollIntervalMs = klingaiOptions?.pollIntervalMs ?? 5000;
     const pollTimeoutMs = klingaiOptions?.pollTimeoutMs ?? 600000;
-    const startTime = Date.now();
+    const {
+      signal: pollingAbortSignal,
+      didTimeout,
+      cleanup: cleanupTimeoutSignal,
+    } = createTimeoutAbortSignal(options.abortSignal, pollTimeoutMs);
     let finalTask: KlingAIV4TaskItem | undefined;
     let responseHeaders: Record<string, string> | undefined = createHeaders;
 
-    while (true) {
-      await delay(pollIntervalMs, { abortSignal: options.abortSignal });
+    try {
+      while (true) {
+        await delay(pollIntervalMs, { abortSignal: pollingAbortSignal });
 
-      if (Date.now() - startTime > pollTimeoutMs) {
+        const {
+          response,
+          task,
+          responseHeaders: pollHeaders,
+        } = await queryKlingV4Task({
+          baseURL: this.config.baseURL,
+          taskId,
+          headers: combineHeaders(
+            await resolve(this.config.headers),
+            options.headers,
+          ),
+          abortSignal: pollingAbortSignal,
+          fetch: this.config.fetch,
+        });
+
+        responseHeaders = pollHeaders;
+
+        if (response.code !== 0) {
+          throw new AISDKError({
+            name: 'KLINGAI_VIDEO_GENERATION_FAILED',
+            message: `Video generation status query failed for task ${taskId} (code ${response.code}): ${response.message}`,
+          });
+        }
+
+        if (task == null) {
+          throw new AISDKError({
+            name: 'KLINGAI_VIDEO_GENERATION_FAILED',
+            message: `Task ${taskId} not found in KlingAI status response.`,
+          });
+        }
+
+        if (task.status === 'succeeded') {
+          finalTask = task;
+          break;
+        }
+
+        if (task.status === 'failed') {
+          throw new AISDKError({
+            name: 'KLINGAI_VIDEO_GENERATION_FAILED',
+            message: `Video generation failed for task ${taskId}: ${task.message || 'Unknown error'}`,
+          });
+        }
+
+        if (!KLING_V4_PENDING_STATUSES.has(task.status)) {
+          throw new AISDKError({
+            name: 'KLINGAI_VIDEO_GENERATION_FAILED',
+            message: `Unexpected status "${task.status}" for KlingAI task ${taskId}.`,
+          });
+        }
+      }
+    } catch (error) {
+      if (didTimeout() && !options.abortSignal?.aborted) {
         throw new AISDKError({
           name: 'KLINGAI_VIDEO_GENERATION_TIMEOUT',
-          message: `Video generation timed out after ${pollTimeoutMs}ms`,
+          message: `Video generation task ${taskId} timed out after ${pollTimeoutMs}ms`,
         });
       }
-
-      const {
-        response,
-        task,
-        responseHeaders: pollHeaders,
-      } = await queryKlingV4Task({
-        baseURL: this.config.baseURL,
-        taskId,
-        headers: combineHeaders(
-          await resolve(this.config.headers),
-          options.headers,
-        ),
-        abortSignal: options.abortSignal,
-        fetch: this.config.fetch,
-      });
-
-      responseHeaders = pollHeaders;
-
-      if (response.code !== 0) {
-        throw new AISDKError({
-          name: 'KLINGAI_VIDEO_GENERATION_ERROR',
-          message: `Video generation status query failed (code ${response.code}): ${response.message}`,
-        });
-      }
-
-      if (task?.status === 'succeeded') {
-        finalTask = task;
-        break;
-      }
-
-      if (task?.status === 'failed') {
-        throw new AISDKError({
-          name: 'KLINGAI_VIDEO_GENERATION_FAILED',
-          message: `Video generation failed: ${task.message || 'Unknown error'}`,
-        });
-      }
+      throw error;
+    } finally {
+      cleanupTimeoutSignal();
     }
 
     return buildKlingV4VideoCompletedResult({

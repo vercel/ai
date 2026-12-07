@@ -47,10 +47,12 @@ export async function resolveKlingAIAuthToken({
   apiKey,
   accessKey,
   secretKey,
+  apiKeyOnly = false,
 }: {
   apiKey?: string;
   accessKey?: string;
   secretKey?: string;
+  apiKeyOnly?: boolean;
 }): Promise<string> {
   const explicitApiKey = apiKey?.trim();
   if (explicitApiKey) {
@@ -58,6 +60,13 @@ export async function resolveKlingAIAuthToken({
   }
 
   if (accessKey != null && secretKey != null) {
+    if (apiKeyOnly) {
+      throw new LoadAPIKeyError({
+        message:
+          'KlingAI 4.0+ video and image models require an API key and do not support legacy accessKey/secretKey authentication. ' +
+          "Pass the 'apiKey' parameter or set the KLINGAI_API_KEY environment variable.",
+      });
+    }
     return generateKlingAIAuthToken({ accessKey, secretKey });
   }
 
@@ -67,6 +76,14 @@ export async function resolveKlingAIAuthToken({
   });
   if (environmentApiKey) {
     return environmentApiKey;
+  }
+
+  if (apiKeyOnly) {
+    throw new LoadAPIKeyError({
+      message:
+        'KlingAI 4.0+ video and image models require an API key and do not support legacy accessKey/secretKey authentication. ' +
+        "Pass the 'apiKey' parameter or set the KLINGAI_API_KEY environment variable.",
+    });
   }
 
   const hasLegacyCredentials =

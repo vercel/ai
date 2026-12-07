@@ -149,6 +149,54 @@ export function formatKlingV4BillingMetadata(
   }));
 }
 
+export const KLING_V4_PENDING_STATUSES = new Set(['submitted', 'processing']);
+
+/**
+ * Maximum allowed download size per generated image (100 MiB).
+ * Accommodates large 8K PNG outputs while preventing unbounded memory growth.
+ */
+export const MAX_KLING_IMAGE_DOWNLOAD_BYTES = 100 * 1024 * 1024;
+
+/**
+ * Creates a portable combined timeout + caller abort signal without relying on
+ * `AbortSignal.any`, which may be unavailable in older runtimes.
+ */
+export function createTimeoutAbortSignal(
+  abortSignal: AbortSignal | undefined,
+  timeoutMs: number,
+): {
+  signal: AbortSignal;
+  didTimeout: () => boolean;
+  cleanup: () => void;
+} {
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onCallerAbort = () => {
+    controller.abort(abortSignal?.reason);
+  };
+
+  if (abortSignal?.aborted) {
+    controller.abort(abortSignal.reason);
+  } else if (abortSignal != null) {
+    abortSignal.addEventListener('abort', onCallerAbort, { once: true });
+  }
+
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  return {
+    signal: controller.signal,
+    didTimeout: () => timedOut,
+    cleanup: () => {
+      clearTimeout(timeoutId);
+      abortSignal?.removeEventListener('abort', onCallerAbort);
+    },
+  };
+}
+
 export async function queryKlingV4Task({
   baseURL,
   taskId,
@@ -178,7 +226,7 @@ export async function queryKlingV4Task({
     fetch,
   });
 
-  const task = value.data?.find(item => item.id === taskId) ?? value.data?.[0];
+  const task = value.data?.find(item => item.id === taskId);
 
   return {
     response: value,

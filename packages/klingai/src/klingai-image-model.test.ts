@@ -345,4 +345,187 @@ describe('KlingAIImageModel', () => {
       }),
     ).rejects.toBeInstanceOf(DownloadError);
   });
+
+  it('maps raw kling-4.0 model IDs to /image-generation/kling-4.0 and warns on size, seed, and unsupported aspectRatio', async () => {
+    const model = createModel({ modelId: 'kling-4.0' });
+    const result = await model.doGenerate({
+      prompt: 'A mountain',
+      n: 1,
+      size: '1024x1024',
+      aspectRatio: '5:4',
+      seed: 42,
+      files: undefined,
+      mask: undefined,
+      providerOptions: {},
+    });
+
+    expect(server.calls[0].requestUrl).toBe(
+      `${TEST_BASE_URL}/image-generation/kling-4.0`,
+    );
+    expect(
+      result.warnings.map(w => w.type === 'unsupported' && w.feature),
+    ).toStrictEqual(['size', 'seed', 'aspectRatio']);
+  });
+
+  it('throws locally when prompt is empty', async () => {
+    const model = createModel();
+    await expect(
+      model.doGenerate({
+        prompt: '   ',
+        n: 1,
+        size: undefined,
+        aspectRatio: undefined,
+        seed: undefined,
+        files: undefined,
+        mask: undefined,
+        providerOptions: {},
+      }),
+    ).rejects.toThrow(/non-empty prompt/);
+    expect(server.calls).toHaveLength(0);
+  });
+
+  it('throws when task fails, is missing from /tasks, or has an unexpected status', async () => {
+    const model = createModel();
+
+    server.urls[`${TEST_BASE_URL}/tasks`].response = {
+      type: 'json-value',
+      body: {
+        code: 0,
+        message: 'SUCCEED',
+        data: [
+          {
+            id: 'img-task-123',
+            status: 'failed',
+            message: 'Content safety policy triggered',
+          },
+        ],
+      },
+    };
+    await expect(
+      model.doGenerate({
+        prompt: 'Blocked',
+        n: 1,
+        size: undefined,
+        aspectRatio: undefined,
+        seed: undefined,
+        files: undefined,
+        mask: undefined,
+        providerOptions: {},
+      }),
+    ).rejects.toThrow(/img-task-123.*Content safety policy triggered/);
+
+    server.urls[`${TEST_BASE_URL}/tasks`].response = {
+      type: 'json-value',
+      body: { code: 0, message: 'SUCCEED', data: [] },
+    };
+    await expect(
+      model.doGenerate({
+        prompt: 'Missing',
+        n: 1,
+        size: undefined,
+        aspectRatio: undefined,
+        seed: undefined,
+        files: undefined,
+        mask: undefined,
+        providerOptions: {},
+      }),
+    ).rejects.toThrow(/img-task-123.*not found/);
+
+    server.urls[`${TEST_BASE_URL}/tasks`].response = {
+      type: 'json-value',
+      body: {
+        code: 0,
+        message: 'SUCCEED',
+        data: [{ id: 'img-task-123', status: 'cancelled' }],
+      },
+    };
+    await expect(
+      model.doGenerate({
+        prompt: 'Cancelled',
+        n: 1,
+        size: undefined,
+        aspectRatio: undefined,
+        seed: undefined,
+        files: undefined,
+        mask: undefined,
+        providerOptions: {},
+      }),
+    ).rejects.toThrow(/Unexpected status "cancelled".*img-task-123/);
+  });
+
+  it('works with abortSignal even when AbortSignal.any is unavailable', async () => {
+    const originalAny = AbortSignal.any;
+    Object.defineProperty(AbortSignal, 'any', {
+      value: undefined,
+      configurable: true,
+      writable: true,
+    });
+
+    try {
+      const controller = new AbortController();
+      const model = createModel();
+      const result = await model.doGenerate({
+        prompt: 'A quiet pond',
+        n: 1,
+        size: undefined,
+        aspectRatio: undefined,
+        seed: undefined,
+        files: undefined,
+        mask: undefined,
+        abortSignal: controller.signal,
+        providerOptions: {},
+      });
+      expect(result.images).toHaveLength(1);
+    } finally {
+      Object.defineProperty(AbortSignal, 'any', {
+        value: originalAny,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
+
+  it('rejects downloaded images that exceed the size limit', async () => {
+    const fetch: FetchFunction = async url => {
+      const urlStr = url.toString();
+      if (urlStr.includes('/image-generation/kling-4.0')) {
+        return new Response(JSON.stringify(createTaskResponse), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (urlStr.includes('/tasks')) {
+        return new Response(JSON.stringify(succeededTaskResponse), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(new Uint8Array([1]), {
+        status: 200,
+        headers: {
+          'content-type': 'image/png',
+          'content-length': String(101 * 1024 * 1024),
+        },
+      });
+    };
+
+    const model = createModel({ fetch });
+    let caught: unknown;
+    try {
+      await model.doGenerate({
+        prompt: 'Oversized image',
+        n: 1,
+        size: undefined,
+        aspectRatio: undefined,
+        seed: undefined,
+        files: undefined,
+        mask: undefined,
+        providerOptions: {},
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as { cause?: unknown }).cause).toBeInstanceOf(DownloadError);
+  });
 });

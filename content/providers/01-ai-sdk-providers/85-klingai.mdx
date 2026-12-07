@@ -87,6 +87,9 @@ Kling AI supports two authentication schemes:
 - **Access key / secret key** (legacy). A key pair that the provider uses to
   sign a short-lived JWT for each request. Set `KLINGAI_ACCESS_KEY` and
   `KLINGAI_SECRET_KEY`, or pass the `accessKey` and `secretKey` settings.
+  Only supported for legacy Kling v1–v3 video models; Kling 4.0+ video models
+  (`kling-4.0`, `kling-4.0-flash`) and Kling Image 4.0 (`kling-image-4.0`)
+  require an API key (`apiKey` or `KLINGAI_API_KEY`).
 
 Credentials are resolved in this order, with explicit settings taking
 precedence over environment variables:
@@ -353,6 +356,15 @@ The following provider options are available via `providerOptions.klingai`. Opti
 
 ### Video Model Capabilities
 
+#### Unified (Kling 4.0+)
+
+| Model             | Description                                                                        |
+| ----------------- | ---------------------------------------------------------------------------------- |
+| `kling-4.0`       | Unified text-to-video, multi-keyframe I2V, and Omni video with native audio (3-30s) |
+| `kling-4.0-flash` | Faster 720p text-to-video, first-frame I2V, and Omni video with native audio (3-20s) |
+
+Kling 4.0+ models require an API key (`apiKey` or `KLINGAI_API_KEY`) and automatically route between `/text-to-video/{model}`, `/image-to-video/{model}`, and `/omni-video/{model}` based on inputs. Supported `providerOptions.klingai` options include `resolution` (`'720p' | '1080p' | '4k'`), `aspectRatio` (including `'adaptive'`; top-level `'7:3'` maps to `'21:9'`), `audio` (`'native' | 'original'`), `endpoint`, `referenceVideoType` (`'feature' | 'base'`), `contents`, `elements`, `callbackUrl`, `externalTaskId`, `watermarkEnabled`, `pollIntervalMs`, and `pollTimeoutMs`.
+
 #### Text-to-Video
 
 | Model                   | Description                                           |
@@ -385,6 +397,36 @@ The following provider options are available via `providerOptions.klingai`. Opti
 | --------------------------- | ------------------------------------------------------------ |
 | `kling-v3.0-motion-control` | Latest v3.0, enhanced facial consistency via element binding |
 | `kling-v2.6-motion-control` | Transfers motion from a reference video to a character image |
+
+## Image Models
+
+You can create models that call Kling AI's image generation API using the `.image()` factory method. Kling Image 4.0 requires an API key (`apiKey` or `KLINGAI_API_KEY`); legacy `accessKey` / `secretKey` authentication is not supported on 4.0 endpoints.
+
+```ts
+import { generateImage } from 'ai';
+import { klingai } from '@ai-sdk/klingai';
+
+const { image } = await generateImage({
+  model: klingai.image('kling-image-4.0'),
+  prompt: 'A sunlit botanical greenhouse in cinematic detail',
+  aspectRatio: '16:9',
+  providerOptions: {
+    klingai: {
+      resolution: '2k',
+    },
+  },
+});
+```
+
+### Image Model Capabilities
+
+| Model             | Description                                                                                             |
+| ----------------- | ------------------------------------------------------------------------------------------------------- |
+| `kling-image-4.0` | Text-to-image and multi-reference image generation (2K, 4K, 8K) with single and coordinated series mode |
+
+- In `single` mode, `n` generates 1–9 independent images per call (`maxImagesPerCall` is `9`). In `series` mode (`resultType: 'series'`), `seriesAmount` can request 2–10 coordinated images (or `'auto'`) in a single call.
+- Top-level `aspectRatio: '7:3'` is mapped to `'21:9'`.
+- Supported `providerOptions.klingai` options include `resolution` (`'2k' | '4k' | '8k'`), `aspectRatio` (including `'auto'`), `resultType` (`'single' | 'series'`), `seriesAmount`, `fileIds`, `elements`, `callbackUrl`, `externalTaskId`, `watermarkEnabled`, `pollIntervalMs`, and `pollTimeoutMs`.
 
 <Note>
   You can also pass any available provider model ID as a string if needed.
