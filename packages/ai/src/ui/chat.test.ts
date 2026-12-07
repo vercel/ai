@@ -1154,6 +1154,7 @@ describe('Chat', () => {
     'NetworkError when attempting to fetch resource.',
     'fetch failed',
     'Load failed',
+    'Error in input stream',
   ])(
     'should continue an active text part after a disconnect with "%s"',
     async errorMessage => {
