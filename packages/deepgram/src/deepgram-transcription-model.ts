@@ -54,6 +54,8 @@ const deepgramTranscriptionModelOptionsSchema = lazySchema(() =>
       uttSplit: z.number().nullish(),
       /** Whether to include filler words (um, uh, etc.) in the transcript. */
       fillerWords: z.boolean().nullish(),
+      /** Opts out requests from the Deepgram Model Improvement Program. */
+      mipOptOut: z.boolean().nullish(),
     }),
   ),
 );
@@ -103,6 +105,7 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV3 {
       body.detect_language = deepgramOptions.detectLanguage ?? undefined;
       body.filler_words = deepgramOptions.fillerWords ?? undefined;
       body.language = deepgramOptions.language ?? undefined;
+      body.mip_opt_out = deepgramOptions.mipOptOut ?? undefined;
       body.punctuate = deepgramOptions.punctuate ?? undefined;
       body.redact = deepgramOptions.redact ?? undefined;
       body.search = deepgramOptions.search ?? undefined;

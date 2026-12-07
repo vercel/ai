@@ -110,6 +110,41 @@ describe('doGenerate', () => {
 
       expect(result.language).toBe('en');
     });
+
+    it.each([true, false])(
+      'should pass mipOptOut %s as the mip_opt_out query parameter',
+      async mipOptOut => {
+        await model.doGenerate({
+          audio: audioData,
+          mediaType: 'audio/wav',
+          providerOptions: { deepgram: { mipOptOut } },
+        });
+
+        const url = new URL(server.calls[0].requestUrl);
+        expect(url.searchParams.get('mip_opt_out')).toBe(String(mipOptOut));
+      },
+    );
+
+    it('should not send mip_opt_out when mipOptOut is unset', async () => {
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+      });
+
+      const url = new URL(server.calls[0].requestUrl);
+      expect(url.searchParams.has('mip_opt_out')).toBe(false);
+    });
+
+    it('should not send mip_opt_out when mipOptOut is null', async () => {
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        providerOptions: { deepgram: { mipOptOut: null } },
+      });
+
+      const url = new URL(server.calls[0].requestUrl);
+      expect(url.searchParams.has('mip_opt_out')).toBe(false);
+    });
   });
 
   describe('response headers', () => {
