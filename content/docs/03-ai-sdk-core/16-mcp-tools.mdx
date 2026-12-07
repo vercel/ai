@@ -486,8 +486,8 @@ const mcpClient = await createMCPClient({
 ```
 
 A call that times out rejects with `MCPClientError`. `callTool` options override
-these defaults for a single call. With `maxRetries`, the timeouts apply to each
-attempt.
+these defaults for a single call. With `maxRetries`, each retry attempt gets its
+own timeout, but a call that timed out is not retried.
 
 ### Retrying Transient Tool Failures
 
