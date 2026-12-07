@@ -40,7 +40,7 @@ const deepgramTranscriptionModelOptionsSchema = lazySchema(() =>
       detectEntities: z.boolean().nullish(),
       /** Specify terms or patterns to redact from the transcript. Can be a string or array of strings. */
       redact: z.union([z.string(), z.array(z.string())]).nullish(),
-      /** String to replace redacted content with. */
+      /** A term to find and its replacement, as `find:replacement` (Deepgram find and replace). */
       replace: z.string().nullish(),
       /** Term or phrase to search for in the transcript. */
       search: z.string().nullish(),
