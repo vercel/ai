@@ -477,6 +477,7 @@ export async function convertToOpenAIResponsesInput({
   fileIdPrefixes,
   passThroughUnsupportedFiles = false,
   store,
+  allowUnencryptedReasoning = false,
   isReasoningModel = false,
   hasConversation = false,
   hasPreviousResponseId = false,
@@ -499,6 +500,7 @@ export async function convertToOpenAIResponsesInput({
   fileIdPrefixes?: readonly string[];
   passThroughUnsupportedFiles?: boolean;
   store: boolean;
+  allowUnencryptedReasoning?: boolean;
   isReasoningModel?: boolean; // when true, stored assistant messages are only referenced together with their reasoning
   hasConversation?: boolean; // when true, skip assistant messages that already have item IDs
   hasPreviousResponseId?: boolean; // when true, skip reasoning and function-call items that already exist in the previous response chain
@@ -1380,6 +1382,38 @@ export async function convertToOpenAIResponsesInput({
                       summary: [],
                     };
                   }
+                } else if (
+                  allowUnencryptedReasoning &&
+                  providerOptions?.reasoningEncryptedContent == null
+                ) {
+                  const contentParts: Array<{
+                    type: 'reasoning_text';
+                    text: string;
+                  }> = [];
+
+                  if (part.text.length > 0) {
+                    contentParts.push({
+                      type: 'reasoning_text',
+                      text: part.text,
+                    });
+                  } else if (reasoningMessage !== undefined) {
+                    warnings.push({
+                      type: 'other',
+                      message: `Cannot append empty reasoning part to existing reasoning sequence. Skipping reasoning part: ${stringifyWithBigIntAndCycles(part)}.`,
+                    });
+                  }
+
+                  if (reasoningMessage === undefined) {
+                    reasoningMessages[reasoningId] = {
+                      type: 'reasoning',
+                      id: reasoningId,
+                      summary: [],
+                      ...(contentParts.length > 0 && { content: contentParts }),
+                    };
+                    input.push(reasoningMessages[reasoningId]);
+                  } else if (contentParts.length > 0) {
+                    (reasoningMessage.content ??= []).push(...contentParts);
+                  }
                 } else {
                   const summaryParts: Array<{
                     type: 'summary_text';
@@ -1441,6 +1475,16 @@ export async function convertToOpenAIResponsesInput({
                     type: 'reasoning',
                     encrypted_content: encryptedContent,
                     summary: summaryParts,
+                  });
+                } else if (
+                  !store &&
+                  allowUnencryptedReasoning &&
+                  part.text.length > 0
+                ) {
+                  input.push({
+                    type: 'reasoning',
+                    summary: [],
+                    content: [{ type: 'reasoning_text', text: part.text }],
                   });
                 } else {
                   warnings.push({
@@ -1938,8 +1982,10 @@ export async function convertToOpenAIResponsesInput({
   }
 
   // when store is false, remove reasoning parts without encrypted content
+  // unless allowUnencryptedReasoning is enabled
   if (
     !store &&
+    !allowUnencryptedReasoning &&
     input.some(
       item =>
         'type' in item &&

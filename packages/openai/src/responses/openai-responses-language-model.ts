@@ -475,6 +475,8 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
         passThroughUnsupportedFiles:
           openaiOptions?.passThroughUnsupportedFiles ?? false,
         store: openaiOptions?.store ?? true,
+        allowUnencryptedReasoning:
+          openaiOptions?.allowUnencryptedReasoning ?? false,
         isReasoningModel,
         hasConversation: openaiOptions?.conversation != null,
         hasPreviousResponseId: openaiOptions?.previousResponseId != null,
@@ -997,15 +999,17 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
     for (const part of response.output) {
       switch (part.type) {
         case 'reasoning': {
-          // when there are no summary parts, we need to add an empty reasoning part:
-          if (part.summary.length === 0) {
-            part.summary.push({ type: 'summary_text', text: '' });
-          }
+          const reasoningTexts =
+            part.summary.length > 0
+              ? part.summary.map(summary => summary.text)
+              : part.content != null && part.content.length > 0
+                ? part.content.map(contentPart => contentPart.text)
+                : [''];
 
-          for (const summary of part.summary) {
+          for (const text of reasoningTexts) {
             content.push({
               type: 'reasoning' as const,
-              text: summary.text,
+              text,
               providerMetadata: {
                 [providerOptionsName]: {
                   itemId: part.id,

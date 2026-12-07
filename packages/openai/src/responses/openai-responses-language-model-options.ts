@@ -204,6 +204,17 @@ export const openaiLanguageModelResponsesOptionsSchema = lazySchema(() =>
       store: z.boolean().nullish(),
 
       /**
+       * Allow replaying unencrypted reasoning parts as `reasoning_text` content
+       * when `store` is `false`.
+       *
+       * By default (`false`), reasoning parts without `encrypted_content` are
+       * dropped when `store` is `false` because OpenAI's Responses API rejects
+       * them. Enable this for OpenAI-compatible Responses servers (such as
+       * open-weight model hosts) that accept raw `reasoning_text` items on input.
+       */
+      allowUnencryptedReasoning: z.boolean().optional(),
+
+      /**
        * Whether to pass through non-image file types as generic input files.
        *
        * By default, inline file inputs are restricted to images and PDFs.

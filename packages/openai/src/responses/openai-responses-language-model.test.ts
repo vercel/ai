@@ -3187,6 +3187,415 @@ describe('OpenAIResponsesLanguageModel', () => {
         });
       });
 
+      it('should read reasoning_text content when summary is empty', async () => {
+        server.urls['https://api.openai.com/v1/responses'].response = {
+          type: 'json-value',
+          body: {
+            id: 'resp_reasoning_text',
+            object: 'response',
+            created_at: 0,
+            status: 'completed',
+            error: null,
+            incomplete_details: null,
+            input: [],
+            instructions: null,
+            max_output_tokens: null,
+            model: 'example-model',
+            output: [
+              {
+                id: 'rs_raw_1',
+                type: 'reasoning',
+                summary: [],
+                content: [
+                  {
+                    type: 'reasoning_text',
+                    text: 'The tool said 17 C.',
+                  },
+                ],
+              },
+              {
+                id: 'msg_raw_1',
+                type: 'message',
+                status: 'completed',
+                role: 'assistant',
+                content: [
+                  {
+                    type: 'output_text',
+                    text: '17 C',
+                    annotations: [],
+                  },
+                ],
+              },
+            ],
+            parallel_tool_calls: true,
+            previous_response_id: null,
+            reasoning: {
+              effort: null,
+              summary: null,
+            },
+            store: false,
+            temperature: 1,
+            text: {
+              format: {
+                type: 'text',
+              },
+            },
+            tool_choice: 'auto',
+            tools: [],
+            top_p: 1,
+            truncation: 'disabled',
+            usage: {
+              input_tokens: 1,
+              input_tokens_details: {
+                cached_tokens: 0,
+              },
+              output_tokens: 1,
+              output_tokens_details: {
+                reasoning_tokens: 0,
+              },
+              total_tokens: 2,
+            },
+            user: null,
+            metadata: {},
+          },
+        };
+
+        const result = await createModel('o3-mini').doGenerate({
+          prompt: TEST_PROMPT,
+        });
+
+        expect(result.content).toStrictEqual([
+          {
+            type: 'reasoning',
+            text: 'The tool said 17 C.',
+            providerMetadata: {
+              openai: {
+                itemId: 'rs_raw_1',
+                reasoningEncryptedContent: null,
+              },
+            },
+          },
+          {
+            type: 'text',
+            text: '17 C',
+            providerMetadata: {
+              openai: {
+                itemId: 'msg_raw_1',
+              },
+            },
+          },
+        ]);
+      });
+
+      it('should preserve raw reasoning_text across tool steps when store is false and allowUnencryptedReasoning is enabled', async () => {
+        server.urls['https://api.openai.com/v1/responses'].response = {
+          type: 'json-value',
+          body: {
+            id: 'resp_2',
+            object: 'response',
+            created_at: 0,
+            status: 'completed',
+            error: null,
+            incomplete_details: null,
+            input: [],
+            instructions: null,
+            max_output_tokens: null,
+            model: 'example-model',
+            output: [
+              {
+                id: 'rs_2',
+                type: 'reasoning',
+                summary: [],
+                content: [
+                  {
+                    type: 'reasoning_text',
+                    text: 'The tool said 17 C.',
+                  },
+                ],
+              },
+              {
+                id: 'msg_2',
+                type: 'message',
+                status: 'completed',
+                role: 'assistant',
+                content: [
+                  {
+                    type: 'output_text',
+                    text: '17 C',
+                    annotations: [],
+                  },
+                ],
+              },
+            ],
+            parallel_tool_calls: true,
+            previous_response_id: null,
+            reasoning: {
+              effort: null,
+              summary: null,
+            },
+            store: false,
+            temperature: 1,
+            text: {
+              format: {
+                type: 'text',
+              },
+            },
+            tool_choice: 'auto',
+            tools: [],
+            top_p: 1,
+            truncation: 'disabled',
+            usage: {
+              input_tokens: 1,
+              input_tokens_details: {
+                cached_tokens: 0,
+              },
+              output_tokens: 1,
+              output_tokens_details: {
+                reasoning_tokens: 0,
+              },
+              total_tokens: 2,
+            },
+            user: null,
+            metadata: {},
+          },
+        };
+
+        const result = await createModel('o3-mini').doGenerate({
+          providerOptions: {
+            openai: {
+              store: false,
+              allowUnencryptedReasoning: true,
+            } satisfies OpenAILanguageModelResponsesOptions,
+          },
+          prompt: [
+            {
+              role: 'user',
+              content: [{ type: 'text', text: 'Weather in Paris?' }],
+            },
+            {
+              role: 'assistant',
+              content: [
+                {
+                  type: 'reasoning',
+                  text: 'I should call get_weather for Paris.',
+                  providerOptions: {
+                    openai: {
+                      itemId: 'rs_1',
+                    },
+                  },
+                },
+                {
+                  type: 'tool-call',
+                  toolCallId: 'call_1',
+                  toolName: 'get_weather',
+                  input: { city: 'Paris' },
+                },
+              ],
+            },
+            {
+              role: 'tool',
+              content: [
+                {
+                  type: 'tool-result',
+                  toolCallId: 'call_1',
+                  toolName: 'get_weather',
+                  output: { type: 'json', value: { tempC: 17 } },
+                },
+              ],
+            },
+          ],
+        });
+
+        const requestBody = await server.calls[0].requestBodyJson;
+        expect(requestBody.input).toEqual([
+          {
+            role: 'user',
+            content: [{ type: 'input_text', text: 'Weather in Paris?' }],
+          },
+          {
+            type: 'reasoning',
+            id: 'rs_1',
+            summary: [],
+            content: [
+              {
+                type: 'reasoning_text',
+                text: 'I should call get_weather for Paris.',
+              },
+            ],
+          },
+          {
+            type: 'function_call',
+            call_id: 'call_1',
+            name: 'get_weather',
+            arguments: '{"city":"Paris"}',
+          },
+          {
+            type: 'function_call_output',
+            call_id: 'call_1',
+            output: '{"tempC":17}',
+          },
+        ]);
+
+        expect(result.warnings).toStrictEqual([]);
+
+        expect(result.content).toStrictEqual([
+          {
+            type: 'reasoning',
+            text: 'The tool said 17 C.',
+            providerMetadata: {
+              openai: {
+                itemId: 'rs_2',
+                reasoningEncryptedContent: null,
+              },
+            },
+          },
+          {
+            type: 'text',
+            text: '17 C',
+            providerMetadata: {
+              openai: {
+                itemId: 'msg_2',
+              },
+            },
+          },
+        ]);
+      });
+
+      it('should drop unencrypted reasoning and warn when store is false and allowUnencryptedReasoning is not enabled', async () => {
+        server.urls['https://api.openai.com/v1/responses'].response = {
+          type: 'json-value',
+          body: {
+            id: 'resp_2',
+            object: 'response',
+            created_at: 0,
+            status: 'completed',
+            error: null,
+            incomplete_details: null,
+            input: [],
+            instructions: null,
+            max_output_tokens: null,
+            model: 'example-model',
+            output: [
+              {
+                id: 'msg_2',
+                type: 'message',
+                status: 'completed',
+                role: 'assistant',
+                content: [
+                  {
+                    type: 'output_text',
+                    text: '17 C',
+                    annotations: [],
+                  },
+                ],
+              },
+            ],
+            parallel_tool_calls: true,
+            previous_response_id: null,
+            reasoning: {
+              effort: null,
+              summary: null,
+            },
+            store: false,
+            temperature: 1,
+            text: {
+              format: {
+                type: 'text',
+              },
+            },
+            tool_choice: 'auto',
+            tools: [],
+            top_p: 1,
+            truncation: 'disabled',
+            usage: {
+              input_tokens: 1,
+              input_tokens_details: {
+                cached_tokens: 0,
+              },
+              output_tokens: 1,
+              output_tokens_details: {
+                reasoning_tokens: 0,
+              },
+              total_tokens: 2,
+            },
+            user: null,
+            metadata: {},
+          },
+        };
+
+        const result = await createModel('o3-mini').doGenerate({
+          providerOptions: {
+            openai: {
+              store: false,
+            } satisfies OpenAILanguageModelResponsesOptions,
+          },
+          prompt: [
+            {
+              role: 'user',
+              content: [{ type: 'text', text: 'Weather in Paris?' }],
+            },
+            {
+              role: 'assistant',
+              content: [
+                {
+                  type: 'reasoning',
+                  text: 'I should call get_weather for Paris.',
+                  providerOptions: {
+                    openai: {
+                      itemId: 'rs_1',
+                    },
+                  },
+                },
+                {
+                  type: 'tool-call',
+                  toolCallId: 'call_1',
+                  toolName: 'get_weather',
+                  input: { city: 'Paris' },
+                },
+              ],
+            },
+            {
+              role: 'tool',
+              content: [
+                {
+                  type: 'tool-result',
+                  toolCallId: 'call_1',
+                  toolName: 'get_weather',
+                  output: { type: 'json', value: { tempC: 17 } },
+                },
+              ],
+            },
+          ],
+        });
+
+        const requestBody = await server.calls[0].requestBodyJson;
+        expect(requestBody.input).toEqual([
+          {
+            role: 'user',
+            content: [{ type: 'input_text', text: 'Weather in Paris?' }],
+          },
+          {
+            type: 'function_call',
+            call_id: 'call_1',
+            name: 'get_weather',
+            arguments: '{"city":"Paris"}',
+          },
+          {
+            type: 'function_call_output',
+            call_id: 'call_1',
+            output: '{"tempC":17}',
+          },
+        ]);
+
+        expect(result.warnings).toStrictEqual([
+          {
+            type: 'other',
+            message:
+              'Reasoning parts without encrypted content are not supported when store is false. Skipping reasoning parts.',
+          },
+        ]);
+      });
+
       it('should handle encrypted content with summary', async () => {
         server.urls['https://api.openai.com/v1/responses'].response = {
           type: 'json-value',

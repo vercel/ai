@@ -842,6 +842,10 @@ export type OpenAIResponsesReasoning = {
     type: 'summary_text';
     text: string;
   }>;
+  content?: Array<{
+    type: 'reasoning_text';
+    text: string;
+  }>;
 };
 
 // Captured from the Responses API when OpenAI returned an early
@@ -1762,6 +1766,14 @@ export const openaiResponsesResponseSchema = lazySchema(() =>
                   text: z.string(),
                 }),
               ),
+              content: z
+                .array(
+                  z.object({
+                    type: z.literal('reasoning_text'),
+                    text: z.string(),
+                  }),
+                )
+                .nullish(),
             }),
             z.object({
               type: z.literal('mcp_call'),
