@@ -1669,7 +1669,7 @@ describe('convertToOpenAIResponsesInput', () => {
         providerOptionsName: 'openai',
         store: true,
       });
-      const firstItem = result.input[0]!;
+      const firstItem = result.input[0];
       expect(
         'content' in firstItem ? (firstItem.content as unknown[])[0] : null,
       ).toEqual({

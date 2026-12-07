@@ -522,7 +522,7 @@ describe('Claude Code bridge configuration', () => {
 
       await import('./index');
 
-      const options = state.queryArgs[0]!.options;
+      const options = state.queryArgs[0].options;
       const canUseTool = options.canUseTool as (
         toolName: string,
         input: Record<string, unknown>,
@@ -541,7 +541,7 @@ describe('Claude Code bridge configuration', () => {
       };
       const approvalHook = hooks.PreToolUse.find(
         entry => entry.matcher == null,
-      )!.hooks[0]!;
+      )!.hooks[0];
       for (const toolName of ['weather', 'mcp__harness-tools__weather']) {
         expect(
           await approvalHook(
@@ -593,7 +593,7 @@ describe('Claude Code bridge configuration', () => {
             }[];
           };
           const postCompact = () =>
-            hooks.PostCompact[0]!.hooks[0]!({
+            hooks.PostCompact[0].hooks[0]({
               compact_summary: 'Compacted context',
             });
           if (order === 'hook-first') await postCompact();
@@ -674,7 +674,7 @@ describe('Claude Code bridge configuration', () => {
             usage: { input_tokens: 10, output_tokens: 2 },
           },
         };
-        await hooks.PostCompact[0]!.hooks[0]!({
+        await hooks.PostCompact[0].hooks[0]({
           compact_summary: 'Compacted context',
         });
         yield {
@@ -752,7 +752,7 @@ describe('Claude Code bridge configuration', () => {
           subtype: 'compact_boundary',
           compact_metadata: { trigger: 'auto', pre_tokens: 1234 },
         };
-        await hooks.PostCompact[0]!.hooks[0]!({
+        await hooks.PostCompact[0].hooks[0]({
           compact_summary: 'Compacted context',
         });
         yield {
@@ -1374,7 +1374,7 @@ describe('Claude Code bridge configuration', () => {
         };
         state.requestToolApproval = vi.fn(async () => ({ approved: false }));
         await import('./index');
-        const options = state.queryArgs[0]!.options;
+        const options = state.queryArgs[0].options;
         expect(options.additionalDirectories).toEqual([shared]);
         const toolInput = { file_path: path.join(directory, target) };
         const hooks = options.hooks as {
@@ -1493,7 +1493,7 @@ describe('Claude Code bridge configuration', () => {
         };
         state.requestToolApproval = vi.fn(async () => ({ approved: false }));
         await import('./index');
-        const options = state.queryArgs[0]!.options;
+        const options = state.queryArgs[0].options;
         const hooks = options.hooks as {
           PreToolUse: Array<{
             matcher?: string;
@@ -1600,7 +1600,7 @@ describe('Claude Code bridge configuration', () => {
         state.start = { ...state.start, permissionMode: 'allow-edits' };
         state.requestToolApproval = vi.fn(async () => ({ approved: false }));
         await import('./index');
-        const options = state.queryArgs[0]!.options;
+        const options = state.queryArgs[0].options;
         const hook = (
           options.hooks as {
             PreToolUse: Array<{
@@ -2332,7 +2332,7 @@ describe('Claude Code bridge configuration', () => {
         state.start = { ...state.start, permissionMode, autoMode: true };
         await import('./index');
 
-        const options = state.queryArgs[0]!.options;
+        const options = state.queryArgs[0].options;
         expect(options).toMatchObject({
           permissionMode: 'auto',
           allowDangerouslySkipPermissions: false,
@@ -2370,7 +2370,7 @@ describe('Claude Code bridge configuration', () => {
           };
           await import('./index');
           const hook = (
-            state.queryArgs[0]!.options.hooks as {
+            state.queryArgs[0].options.hooks as {
               PreToolUse: Array<{
                 matcher?: string;
                 hooks: Array<
@@ -2422,7 +2422,7 @@ describe('Claude Code bridge configuration', () => {
         state.start = { ...state.start, permissionMode, autoMode };
         await import('./index');
 
-        const options = state.queryArgs[0]!.options;
+        const options = state.queryArgs[0].options;
         expect(options.permissionMode).toBe(expected);
         expect(options).not.toHaveProperty('allowedTools');
         if (expected === 'bypassPermissions') {
@@ -2432,7 +2432,7 @@ describe('Claude Code bridge configuration', () => {
             permissions: { ask: expect.arrayContaining(['Bash(*)']) },
           });
           expect(
-            (options.hooks as Hooks).PreToolUse[0]!.matcher,
+            (options.hooks as Hooks).PreToolUse[0].matcher,
           ).toBeUndefined();
         }
       },
@@ -2447,7 +2447,7 @@ describe('Claude Code bridge configuration', () => {
       };
       await import('./index');
 
-      expect(state.queryArgs[0]!.options).toMatchObject({
+      expect(state.queryArgs[0].options).toMatchObject({
         disallowedTools: ['Write'],
         settings: { permissions: { ask: ['Write(*)'] } },
       });
@@ -2468,7 +2468,7 @@ describe('Claude Code bridge configuration', () => {
         state.requestToolApproval = approvals;
         await import('./index');
 
-        const canUseTool = state.queryArgs[0]!.options.canUseTool as CanUseTool;
+        const canUseTool = state.queryArgs[0].options.canUseTool as CanUseTool;
         for (const [name, input, id] of [
           ['WebFetch', { url: 'https://example.com' }, 'fetch-1'],
           [
@@ -3402,10 +3402,10 @@ describe('Claude Code bridge configuration', () => {
       })();
       const disposed = vi.fn();
       const originalReturn = generator.return.bind(generator);
-      generator.return = ((value?: unknown) => {
+      generator.return = (value?: unknown) => {
         disposed();
         return originalReturn(value as never);
-      }) as typeof generator.return;
+      };
       state.createQuery = args => {
         queryAbortSignal = (args.options.abortController as AbortController)
           .signal;
@@ -3506,10 +3506,10 @@ describe('Claude Code bridge configuration', () => {
     const interrupt = vi.fn(async () => releaseInterrupt());
     const disposed = vi.fn();
     const originalReturn = generator.return.bind(generator);
-    generator.return = ((value?: unknown) => {
+    generator.return = (value?: unknown) => {
       disposed();
       return originalReturn(value as never);
-    }) as typeof generator.return;
+    };
 
     state.createQuery = () => {
       // Abort only once the turn holds the query, so the graceful
@@ -3557,10 +3557,10 @@ describe('Claude Code bridge configuration', () => {
         yield undefined as never;
       })();
       const originalReturn = generator.return.bind(generator);
-      generator.return = ((value?: unknown) => {
+      generator.return = (value?: unknown) => {
         disposed();
         return originalReturn(value as never);
-      }) as typeof generator.return;
+      };
       queueMicrotask(() => turnAbort.abort());
       return Object.assign(generator, { interrupt });
     };

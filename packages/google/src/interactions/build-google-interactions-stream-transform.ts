@@ -275,16 +275,7 @@ export function buildGoogleInteractionsStreamTransform({
              * `step.content[0]` may also arrive populated as a hint; when
              * present, promote eagerly.
              */
-            const initial = step?.content?.[0] as
-              | {
-                  type?: string;
-                  text?: string;
-                  data?: string;
-                  mime_type?: string;
-                  uri?: string;
-                  annotations?: Array<GoogleInteractionsAnnotation>;
-                }
-              | undefined;
+            const initial = step?.content?.[0];
             if (initial?.type === 'text') {
               openBlocks.set(index, {
                 kind: 'text',

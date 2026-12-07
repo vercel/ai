@@ -292,7 +292,7 @@ export class MistralChatLanguageModel implements LanguageModelV4 {
           type: 'tool-call',
           toolCallId: toolCall.id,
           toolName: toolCall.function.name,
-          input: toolCall.function.arguments!,
+          input: toolCall.function.arguments,
         });
       }
     }

@@ -208,11 +208,11 @@ export class KlingAIVideoModel implements VideoModelV4 {
     const warnings: SharedV4Warning[] = [];
     const mode = detectMode(this.modelId);
 
-    const klingaiOptions = (await parseProviderOptions({
+    const klingaiOptions = await parseProviderOptions({
       provider: 'klingai',
       providerOptions: options.providerOptions,
       schema: klingaiVideoModelOptionsSchema,
-    })) as KlingAIVideoModelOptions | undefined;
+    });
 
     const referenceImages = getReferenceImages(options, warnings);
     const effectiveMode: KlingAIVideoMode =

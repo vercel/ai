@@ -18,7 +18,7 @@ function cloneMetadata<METADATA>(metadata: METADATA): METADATA {
     (Object.getPrototypeOf(metadata) === Object.prototype ||
       Object.getPrototypeOf(metadata) === null)
   ) {
-    return { ...metadata } as METADATA;
+    return { ...metadata };
   }
 
   return metadata;

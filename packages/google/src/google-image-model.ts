@@ -195,10 +195,7 @@ export class GoogleImageModel implements ImageModelV4 {
       seed,
       providerOptions: {
         google: {
-          ...(passthroughGoogleOptions as Omit<
-            GoogleLanguageModelOptions,
-            'responseModalities' | 'imageConfig'
-          >),
+          ...passthroughGoogleOptions,
           responseModalities: ['IMAGE'],
           imageConfig:
             aspectRatio != null || userImageConfig != null

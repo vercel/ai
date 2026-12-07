@@ -156,9 +156,9 @@ vi.mock('@ai-sdk/harness/bridge', async importOriginal => ({
 }));
 
 vi.mock('./persistent-memory-saver', async importOriginal => {
-  const actual = (await importOriginal()) as Record<string, unknown> & {
-    pruneMemorySaver: typeof pruneMemorySaver;
-  };
+  const actual = await importOriginal<
+    Record<string, unknown> & { pruneMemorySaver: typeof pruneMemorySaver }
+  >();
   return {
     ...actual,
     pruneMemorySaver: (args: Parameters<typeof pruneMemorySaver>[0]) => {

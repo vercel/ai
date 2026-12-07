@@ -620,23 +620,27 @@ describe('runBridge', () => {
 
   it('reports non-fatal bridge warnings to stderr without emitting stream errors', async () => {
     const stderrLines: string[] = [];
-    const writeSpy = vi.spyOn(process.stderr, 'write').mockImplementation(((
-      chunk: string | Uint8Array,
-      encodingOrCallback?:
-        | BufferEncoding
-        | ((err?: Error | null | undefined) => void),
-      callback?: (err?: Error | null | undefined) => void,
-    ) => {
-      stderrLines.push(
-        typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString(),
+    const writeSpy = vi
+      .spyOn(process.stderr, 'write')
+      .mockImplementation(
+        (
+          chunk: string | Uint8Array,
+          encodingOrCallback?:
+            | BufferEncoding
+            | ((err?: Error | null | undefined) => void),
+          callback?: (err?: Error | null | undefined) => void,
+        ) => {
+          stderrLines.push(
+            typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString(),
+          );
+          const cb =
+            typeof encodingOrCallback === 'function'
+              ? encodingOrCallback
+              : callback;
+          cb?.();
+          return true;
+        },
       );
-      const cb =
-        typeof encodingOrCallback === 'function'
-          ? encodingOrCallback
-          : callback;
-      cb?.();
-      return true;
-    }) as typeof process.stderr.write);
 
     try {
       const handle = await startBridge({
@@ -659,23 +663,27 @@ describe('runBridge', () => {
 
   it('reports bridge errors to stderr without stringifying the stream error value', async () => {
     const stderrLines: string[] = [];
-    const writeSpy = vi.spyOn(process.stderr, 'write').mockImplementation(((
-      chunk: string | Uint8Array,
-      encodingOrCallback?:
-        | BufferEncoding
-        | ((err?: Error | null | undefined) => void),
-      callback?: (err?: Error | null | undefined) => void,
-    ) => {
-      stderrLines.push(
-        typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString(),
+    const writeSpy = vi
+      .spyOn(process.stderr, 'write')
+      .mockImplementation(
+        (
+          chunk: string | Uint8Array,
+          encodingOrCallback?:
+            | BufferEncoding
+            | ((err?: Error | null | undefined) => void),
+          callback?: (err?: Error | null | undefined) => void,
+        ) => {
+          stderrLines.push(
+            typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString(),
+          );
+          const cb =
+            typeof encodingOrCallback === 'function'
+              ? encodingOrCallback
+              : callback;
+          cb?.();
+          return true;
+        },
       );
-      const cb =
-        typeof encodingOrCallback === 'function'
-          ? encodingOrCallback
-          : callback;
-      cb?.();
-      return true;
-    }) as typeof process.stderr.write);
 
     try {
       const error = { name: 'AdapterError', data: { message: 'boom' } };

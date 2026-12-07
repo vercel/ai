@@ -141,7 +141,7 @@ export function createDeepgram(
     });
   };
 
-  return provider as DeepgramProvider;
+  return provider;
 }
 
 /**

@@ -12702,7 +12702,7 @@ describe('streamText', () => {
           },
         },
         onEnd: async event => {
-          result = event as unknown as typeof result;
+          result = event;
         },
         ...defaultSettings(),
       });
@@ -13197,7 +13197,7 @@ describe('streamText', () => {
       const resultObject = streamText({
         model: modelWithSources,
         onFinish: async event => {
-          result = event as unknown as typeof result;
+          result = event;
         },
         ...defaultSettings(),
       });
@@ -13548,7 +13548,7 @@ describe('streamText', () => {
       const resultObject = streamText({
         model: modelWithCustom,
         onFinish: async event => {
-          result = event as unknown as typeof result;
+          result = event;
         },
         ...defaultSettings(),
       });
@@ -13579,7 +13579,7 @@ describe('streamText', () => {
       const resultObject = streamText({
         model: modelWithFiles,
         onFinish: async event => {
-          result = event as unknown as typeof result;
+          result = event;
         },
         ...defaultSettings(),
       });
@@ -14230,7 +14230,7 @@ describe('streamText', () => {
           },
           prompt: 'test-input',
           onFinish: async event => {
-            onFinishResult = event as unknown as typeof onFinishResult;
+            onFinishResult = event;
           },
           onStepFinish: async event => {
             onStepFinishResults.push(event);
@@ -16494,7 +16494,7 @@ describe('streamText', () => {
           prompt: 'test-input',
           onFinish: async event => {
             expect(onFinishResult).to.be.undefined;
-            onFinishResult = event as unknown as typeof onFinishResult;
+            onFinishResult = event;
           },
           onStepFinish: async event => {
             onStepFinishResults.push(event);
@@ -20748,14 +20748,11 @@ describe('streamText', () => {
       class MockLanguageModelWithImageSupport extends MockLanguageModelV4 {
         constructor() {
           super({
-            supportedUrls() {
+            supportedUrls(): Record<string, RegExp[]> {
               supportedUrlsCalled = true;
               // Reference 'this' to verify context
               return this.modelId === 'mock-model-id'
-                ? ({ 'image/*': [/^https:\/\/.*$/] } as Record<
-                    string,
-                    RegExp[]
-                  >)
+                ? { 'image/*': [/^https:\/\/.*$/] }
                 : {};
             },
             doStream: async () => ({
@@ -21685,7 +21682,7 @@ describe('streamText', () => {
           },
           prompt: 'test-input',
           onFinish: async event => {
-            result = event as unknown as typeof result;
+            result = event;
           },
           experimental_transform: upperCaseTransform,
           _internal: {
@@ -22220,7 +22217,7 @@ describe('streamText', () => {
           },
           prompt: 'test-input',
           onStepFinish: async event => {
-            result = event as unknown as typeof result;
+            result = event;
           },
           experimental_transform: upperCaseTransform,
           _internal: {
@@ -22845,7 +22842,7 @@ describe('streamText', () => {
           }),
           prompt: 'test-input',
           onStepEnd: async event => {
-            result = event as unknown as typeof result;
+            result = event;
           },
           _internal: {
             generateId: () => 'test-call-id',
@@ -22912,7 +22909,7 @@ describe('streamText', () => {
               }),
               prompt: 'test-input',
               onStepFinish: async event => {
-                result = event as unknown as typeof result;
+                result = event;
               },
               experimental_transform: stopWordTransform(),
               _internal: {
@@ -23677,7 +23674,7 @@ describe('streamText', () => {
           }),
           prompt: 'prompt',
           onFinish: async event => {
-            result = event as unknown as typeof result;
+            result = event;
           },
           _internal: {
             generateId: mockId({ prefix: 'id' }),
@@ -23997,7 +23994,7 @@ describe('streamText', () => {
             }),
             prompt: 'prompt',
             onFinish: async event => {
-              onFinishResult = event as unknown as typeof onFinishResult;
+              onFinishResult = event;
             },
           });
         });
@@ -24098,7 +24095,7 @@ describe('streamText', () => {
             }),
             prompt: 'prompt',
             onFinish: async event => {
-              onFinishResult = event as unknown as typeof onFinishResult;
+              onFinishResult = event;
             },
           });
         });
@@ -28441,7 +28438,7 @@ describe('streamText', () => {
           prompt: 'Play a dice game between two players.',
           stopWhen: isStepCount(10),
           onFinish: async event => {
-            onFinishResult = event as unknown as typeof onFinishResult;
+            onFinishResult = event;
           },
           onStepFinish: async event => {
             onStepFinishResults.push(event);

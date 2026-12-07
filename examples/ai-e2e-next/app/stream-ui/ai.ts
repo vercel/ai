@@ -5,5 +5,5 @@ import { generateId } from 'ai';
 export const AI = createAI({
   actions: { submitUserMessage },
   initialUIState: [] as UIState,
-  initialAIState: { chatId: generateId(), messages: [] } as AIState,
+  initialAIState: { chatId: generateId(), messages: [] },
 });
