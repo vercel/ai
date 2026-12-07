@@ -35,8 +35,8 @@ export async function POST(request: Request) {
   }
 
   // The browser sends the whole conversation with every request, so its parts
-  // are untrusted. Only inline images that the app created itself pass, so
-  // that the server never downloads a file that a request points at.
+  // are untrusted. Only the parts that the app creates itself pass, so that
+  // the server never downloads a file that a request points at.
   let chatMessages: ChatMessage[];
   try {
     chatMessages = await parseChatMessages(messages);
