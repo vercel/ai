@@ -119,6 +119,7 @@ describe('applyBootstrapRecipe', () => {
     directoryExitCode?: number;
     commandExitCode?: number;
     runFailureMessage?: string;
+    truncatedOutput?: boolean;
   }): {
     session: SandboxSession;
     readTextFile: ReturnType<typeof vi.fn>;
@@ -156,6 +157,7 @@ describe('applyBootstrapRecipe', () => {
             : (opts?.commandExitCode ?? 0),
           stdout: 'ok',
           stderr: opts?.runFailureMessage ?? '',
+          ...(opts?.truncatedOutput ? { stderrLength: 100_000 } : {}),
         };
       },
     );
@@ -329,6 +331,22 @@ describe('applyBootstrapRecipe', () => {
         }),
     );
     expect(markerWrites).toHaveLength(0);
+  });
+
+  it('notes when a failed command output was truncated', async () => {
+    const { session } = makeMockSession({
+      commandExitCode: 7,
+      runFailureMessage: 'boom',
+      truncatedOutput: true,
+    });
+    await expect(
+      applyBootstrapRecipe({
+        session,
+        recipe: baseRecipe,
+        identity,
+        stateDirectory,
+      }),
+    ).rejects.toThrow(/boom\n\(output truncated at 4 of 100000 characters\)/);
   });
 
   it('stops before writing files when bootstrap directory creation fails', async () => {

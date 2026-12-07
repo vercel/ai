@@ -32,3 +32,27 @@ export function isSandboxOutputTruncated(result: {
     result.stdoutLength > result.stdout.length
   );
 }
+
+/**
+ * Suffix for an error message that quotes sandbox output, naming the kept
+ * length when only a prefix of the stream is included.
+ */
+export function sandboxOutputTruncationNote(result: {
+  stdout: string;
+  stderr: string;
+  stdoutLength?: number;
+  stderrLength?: number;
+}): string {
+  const shown = result.stderr || result.stdout;
+  const originalLength = result.stderr
+    ? result.stderrLength
+    : result.stdoutLength;
+  if (
+    shown.length === 0 ||
+    originalLength === undefined ||
+    originalLength <= shown.length
+  ) {
+    return '';
+  }
+  return `\n(output truncated at ${shown.length} of ${originalLength} characters)`;
+}

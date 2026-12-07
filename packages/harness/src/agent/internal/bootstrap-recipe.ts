@@ -2,7 +2,10 @@ import { posix } from 'node:path';
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import type { HarnessV1Bootstrap } from '../../v1';
 import { harnessStateDirectoryPath } from '../../utils/harness-state-directory-path';
-import { MAX_DIAGNOSTIC_OUTPUT_LENGTH } from '../../utils/sandbox-output-limits';
+import {
+  MAX_DIAGNOSTIC_OUTPUT_LENGTH,
+  sandboxOutputTruncationNote,
+} from '../../utils/sandbox-output-limits';
 import { sandboxPathExists } from '../../utils/sandbox-path-exists';
 
 /**
@@ -137,7 +140,7 @@ export async function applyBootstrapRecipe({
   });
   if (mkdirResult.exitCode !== 0) {
     throw new Error(
-      `Failed to create bootstrap directory for harness '${recipe.harnessId}' (exit ${mkdirResult.exitCode}): ${bootstrapDir}\n${mkdirResult.stderr || mkdirResult.stdout}`,
+      `Failed to create bootstrap directory for harness '${recipe.harnessId}' (exit ${mkdirResult.exitCode}): ${bootstrapDir}\n${mkdirResult.stderr || mkdirResult.stdout}${sandboxOutputTruncationNote(mkdirResult)}`,
     );
   }
 
@@ -163,7 +166,7 @@ export async function applyBootstrapRecipe({
     });
     if (result.exitCode !== 0) {
       throw new Error(
-        `Bootstrap command failed for harness '${recipe.harnessId}' (exit ${result.exitCode}): ${cmd.command}\n${result.stderr || result.stdout}`,
+        `Bootstrap command failed for harness '${recipe.harnessId}' (exit ${result.exitCode}): ${cmd.command}\n${result.stderr || result.stdout}${sandboxOutputTruncationNote(result)}`,
       );
     }
   }
