@@ -454,13 +454,6 @@ export class DeepgramSpeechModel
       if (deepgramOptions.mipOptOut != null) {
         queryParams.mip_opt_out = String(deepgramOptions.mipOptOut);
       }
-      if (deepgramOptions.tag) {
-        if (Array.isArray(deepgramOptions.tag)) {
-          queryParams.tag = deepgramOptions.tag.join(',');
-        } else {
-          queryParams.tag = deepgramOptions.tag;
-        }
-      }
     }
 
     const ignoredVoiceWarning = getIgnoredVoiceWarning({
@@ -496,9 +489,21 @@ export class DeepgramSpeechModel
       });
     }
 
+    // Convert query parameters to URLSearchParams. Deepgram takes multiple
+    // `tag` values as repeated query parameters (`tag=a&tag=b`), not
+    // comma-joined.
+    const searchParams = new URLSearchParams(queryParams);
+    if (deepgramOptions?.tag) {
+      for (const tag of [deepgramOptions.tag].flat()) {
+        if (tag) {
+          searchParams.append('tag', tag);
+        }
+      }
+    }
+
     return {
       requestBody,
-      queryParams,
+      queryParams: searchParams,
       warnings,
     };
   }
@@ -533,7 +538,7 @@ export class DeepgramSpeechModel
             : '/v1/speak',
           modelId: this.modelId,
         });
-        const queryString = new URLSearchParams(queryParams).toString();
+        const queryString = queryParams.toString();
         return queryString ? `${baseUrl}?${queryString}` : baseUrl;
       })(),
       headers: combineHeaders(
