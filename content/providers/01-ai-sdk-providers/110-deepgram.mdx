@@ -75,6 +75,24 @@ The first argument is the model id, which includes the voice. Deepgram embeds th
 const model = deepgram.speech('aura-2-helena-en');
 ```
 
+You can also pass a voice family ID, `aura-2` or `aura` (Aura-1), and select
+the voice and language with the `generateSpeech` `voice` and `language`
+options. The provider composes the Deepgram model ID as
+`<family>-<voice>-<language>`, with the language defaulting to `en`. A family
+ID without a `voice` throws before any request is sent.
+
+```ts
+import { experimental_generateSpeech as generateSpeech } from 'ai';
+import { deepgram } from '@ai-sdk/deepgram';
+
+const result = await generateSpeech({
+  model: deepgram.speech('aura-2'),
+  voice: 'thalia',
+  language: 'en',
+  text: 'Hello, world!',
+});
+```
+
 You can use the model with the `generateSpeech` function:
 
 ```ts

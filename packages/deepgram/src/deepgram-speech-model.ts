@@ -15,6 +15,11 @@ import {
 import { z } from 'zod/v4';
 import type { DeepgramConfig } from './deepgram-config';
 import { deepgramFailedResponseHandler } from './deepgram-error';
+import {
+  composeDeepgramSpeechModelId,
+  getIgnoredLanguageWarning,
+  getIgnoredVoiceWarning,
+} from './deepgram-speech-model-id';
 import type { DeepgramSpeechModelId } from './deepgram-speech-options';
 import { sanitizeWarningText } from './deepgram-warning-text';
 
@@ -113,6 +118,13 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
       });
     }
 
+    const upstreamModelId = composeDeepgramSpeechModelId({
+      modelId: this.modelId,
+      voice,
+      language,
+      warnings,
+    });
+
     // Create request body
     const requestBody = {
       text,
@@ -120,7 +132,7 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
 
     // Prepare query parameters
     const queryParams: Record<string, string> = {
-      model: this.modelId,
+      model: upstreamModelId,
     };
 
     // Map outputFormat to encoding/container/sample_rate
@@ -447,14 +459,13 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
       }
     }
 
-    // Handle voice parameter - Deepgram embeds voice in model ID
-    // If voice is provided and different from model, warn user
-    if (voice && voice !== this.modelId) {
-      warnings.push({
-        type: 'unsupported',
-        feature: 'voice',
-        details: `Deepgram TTS models embed the voice in the model ID. The voice parameter "${sanitizeWarningText(voice)}" was ignored. Use the model ID to select a voice (e.g., "aura-2-helena-en").`,
-      });
+    const ignoredVoiceWarning = getIgnoredVoiceWarning({
+      modelId: this.modelId,
+      upstreamModelId,
+      voice,
+    });
+    if (ignoredVoiceWarning != null) {
+      warnings.push(ignoredVoiceWarning);
     }
 
     // Handle speed - not supported in Deepgram REST API
@@ -466,13 +477,13 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
       });
     }
 
-    // Handle language - Deepgram models are language-specific via model ID
-    if (language) {
-      warnings.push({
-        type: 'unsupported',
-        feature: 'language',
-        details: `Deepgram TTS models are language-specific via the model ID. Language parameter "${sanitizeWarningText(language)}" was ignored. Select a model with the appropriate language suffix (e.g., "-en" for English).`,
-      });
+    const ignoredLanguageWarning = getIgnoredLanguageWarning({
+      modelId: this.modelId,
+      upstreamModelId,
+      language,
+    });
+    if (ignoredLanguageWarning != null) {
+      warnings.push(ignoredLanguageWarning);
     }
 
     // Handle instructions - not supported in Deepgram REST API
