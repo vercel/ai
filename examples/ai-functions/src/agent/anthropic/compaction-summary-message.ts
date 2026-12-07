@@ -26,6 +26,9 @@ run(async () => {
   const { summary: previousSummary, messages: conversation } =
     extractSummary(history);
 
+  console.log('previousSummary: ', previousSummary);
+  console.log('conversation: ', conversation);
+
   const { text: updatedSummaryText } = await generateText({
     model: anthropic('claude-haiku-4-5'),
     instructions:
