@@ -289,6 +289,7 @@ export type GatewayModelId =
   | 'spacexai/grok-4.6'
   | 'spacexai/grok-4.7'
   | 'stealth/glyph-cluster'
+  | 'stealth/tinsel-alpha'
   | 'stepfun/step-3.7-flash'
   | 'stepfun/step-5'
   | 'stepfun/step-5-preview'
