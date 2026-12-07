@@ -96,13 +96,13 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV3 {
 
     const body: DeepgramTranscriptionAPITypes = {
       model: this.modelId,
-      diarize: true,
     };
 
     // Add provider-specific options
     if (deepgramOptions) {
       body.detect_entities = deepgramOptions.detectEntities ?? undefined;
       body.detect_language = deepgramOptions.detectLanguage ?? undefined;
+      body.diarize = deepgramOptions.diarize ?? undefined;
       body.filler_words = deepgramOptions.fillerWords ?? undefined;
       body.language = deepgramOptions.language ?? undefined;
       body.mip_opt_out = deepgramOptions.mipOptOut ?? undefined;
@@ -114,10 +114,6 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV3 {
       body.topics = deepgramOptions.topics ?? undefined;
       body.utterances = deepgramOptions.utterances ?? undefined;
       body.utt_split = deepgramOptions.uttSplit ?? undefined;
-
-      if (typeof deepgramOptions.diarize === 'boolean') {
-        body.diarize = deepgramOptions.diarize;
-      }
     }
 
     // Convert body to URL query parameters. Deepgram takes several values of

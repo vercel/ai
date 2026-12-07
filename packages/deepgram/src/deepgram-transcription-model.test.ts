@@ -111,6 +111,43 @@ describe('doGenerate', () => {
       expect(result.language).toBe('en');
     });
 
+    it('should not send diarize by default', async () => {
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+      });
+
+      const url = new URL(server.calls[0].requestUrl);
+      expect(url.searchParams.has('diarize')).toBe(false);
+    });
+
+    it('should not send diarize when diarize is null', async () => {
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        providerOptions: { deepgram: { diarize: null } },
+      });
+
+      const url = new URL(server.calls[0].requestUrl);
+      expect(url.searchParams.has('diarize')).toBe(false);
+    });
+
+    it.each([true, false])(
+      'should pass diarize %s when set explicitly',
+      async diarize => {
+        await model.doGenerate({
+          audio: audioData,
+          mediaType: 'audio/wav',
+          providerOptions: { deepgram: { diarize } },
+        });
+
+        const url = new URL(server.calls[0].requestUrl);
+        expect(url.searchParams.getAll('diarize')).toStrictEqual([
+          String(diarize),
+        ]);
+      },
+    );
+
     it.each([true, false])(
       'should pass mipOptOut %s as the mip_opt_out query parameter',
       async mipOptOut => {
