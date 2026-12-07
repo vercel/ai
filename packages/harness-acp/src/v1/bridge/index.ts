@@ -365,6 +365,7 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
           relay: activeHostToolRelay,
           tools: start.tools ?? [],
           harnessId: bridgeType,
+          abortSignal: turn.abortSignal,
         });
       } catch (error) {
         if (HarnessBridgeCapabilityUnsupportedError.isInstance(error)) {
@@ -372,6 +373,13 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
         }
         sessionConfigurationFailure = { error };
         throw error;
+      }
+      if (turn.abortSignal.aborted) {
+        /*
+         * The abort ended the wait, so the agent may not have loaded the
+         * catalog. The next prompt waits for it like a first prompt.
+         */
+        sessionPrompted = false;
       }
     } else {
       void startPrompt();

@@ -12,6 +12,9 @@ const state = vi.hoisted(() => ({
   emitted: [] as Record<string, unknown>[],
   start: {} as Record<string, unknown>,
   turnError: undefined as unknown,
+  // A turn to run after the first one, on the same bridge.
+  nextStart: undefined as Record<string, unknown> | undefined,
+  nextTurnError: undefined as unknown,
   onSpawn: undefined as
     | (() => {
         stdin: PassThrough;
@@ -33,10 +36,18 @@ vi.mock('@ai-sdk/harness/bridge', async importOriginal => ({
   }: {
     onStart: (start: unknown, turn: unknown) => Promise<void>;
   }) => {
-    try {
-      await onStart(state.start, {
-        abortSignal: state.abortController.signal,
-        firstTurn: true,
+    const runTurn = ({
+      start,
+      abortSignal,
+      firstTurn,
+    }: {
+      start: Record<string, unknown>;
+      abortSignal: AbortSignal;
+      firstTurn: boolean;
+    }) =>
+      onStart(start, {
+        abortSignal,
+        firstTurn,
         emit: (event: Record<string, unknown>) => state.emitted.push(event),
         emitWarning: () => {},
         emitError: () => {},
@@ -44,8 +55,24 @@ vi.mock('@ai-sdk/harness/bridge', async importOriginal => ({
         requestToolResult: async () => ({ output: {} }),
         requestToolApproval: async () => ({ approved: true }),
       });
+    try {
+      await runTurn({
+        start: state.start,
+        abortSignal: state.abortController.signal,
+        firstTurn: true,
+      });
     } catch (error) {
       state.turnError = error;
+    }
+    if (state.nextStart == null) return;
+    try {
+      await runTurn({
+        start: state.nextStart,
+        abortSignal: new AbortController().signal,
+        firstTurn: false,
+      });
+    } catch (error) {
+      state.nextTurnError = error;
     }
   },
 }));
@@ -299,6 +326,8 @@ beforeEach(async () => {
   state.abortController = new AbortController();
   state.emitted = [];
   state.turnError = undefined;
+  state.nextStart = undefined;
+  state.nextTurnError = undefined;
   state.onSpawn = undefined;
   activeStreams = [];
   state.start = {
@@ -386,7 +415,7 @@ test('returns methodNotFound for unconfigured extension request methods', async 
   ]);
 });
 
-test('sends an abort to the agent while the first prompt waits for the host tools', async () => {
+test('ends an aborted first prompt without waiting for the host tools', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const agent = setupAgentWithoutHostTools();
   configureBridge();
@@ -399,12 +428,43 @@ test('sends an abort to the agent while the first prompt waits for the host tool
   await vi.waitFor(() => expect(agent.methods).toContain('session/prompt'));
 
   state.abortController.abort();
+  await bridge;
 
-  await vi.waitFor(() => expect(agent.methods).toContain('session/cancel'));
+  expect(agent.methods).toContain('session/cancel');
   expect(state.turnError).toBeUndefined();
+  expect(state.emitted.at(-1)).toMatchObject({ type: 'finish' });
+});
+
+test('waits for the host tools again on the prompt after an aborted first prompt', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const agent = setupAgentWithoutHostTools();
+  configureBridge();
+  state.start = {
+    ...state.start,
+    tools: [{ name: 'lookup', inputSchema: { type: 'object' } }],
+  };
+  state.nextStart = state.start;
+
+  const bridge = import('./index');
+  await vi.waitFor(() => expect(agent.methods).toContain('session/prompt'));
+  state.abortController.abort();
+
+  // The next prompt reaches the agent although it has not listed the host
+  // tools, and the bridge then waits for them like on a first prompt.
+  await vi.waitFor(() =>
+    expect(
+      agent.methods.filter(method => method === 'session/prompt'),
+    ).toHaveLength(2),
+  );
+  expect(state.turnError).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(12_000);
+  expect(state.nextTurnError).toBeUndefined();
 
   await vi.advanceTimersByTimeAsync(INITIAL_CATALOG_REFRESH_TIMEOUT_MS);
   await bridge;
+  expect(state.nextTurnError).toMatchObject({
+    name: 'AI_HarnessBridgeCapabilityUnsupportedError',
+  });
 });
 
 test('waits longer than 10 seconds for the host tools on the first prompt', async () => {

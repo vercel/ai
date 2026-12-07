@@ -188,6 +188,22 @@ describe('host tool catalog wait', () => {
     await rejected;
   });
 
+  it('stops waiting for the initial catalog when the prompt is aborted', async () => {
+    const { relay } = createLazyRelay();
+    const abortController = new AbortController();
+
+    const refreshed = promptAndRefreshInitialHostToolCatalog({
+      startPrompt: async () => {},
+      relay,
+      tools,
+      harnessId: 'lazy-acp',
+      abortSignal: abortController.signal,
+    });
+    abortController.abort();
+
+    await expect(refreshed).resolves.toBeUndefined();
+  });
+
   it('keeps the shorter wait for a refresh before a later prompt', async () => {
     const { relay } = createLazyRelay();
 
