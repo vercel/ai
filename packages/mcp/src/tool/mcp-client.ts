@@ -54,6 +54,10 @@ import {
 } from './types';
 
 const CLIENT_VERSION = '1.0.0';
+// Upper bound for the tool-list pages that tools() fetches automatically.
+// The server controls the continuation cursors, so an unbounded loop would let
+// it stream pages (and retained tool definitions) forever.
+const MAX_AUTOMATIC_TOOL_PAGES = 100;
 
 export interface MCPClientConfig {
   /** Transport configuration for connecting to the MCP server */
@@ -468,10 +472,31 @@ class DefaultMCPClient implements MCPClient {
 
     let listToolsResult = await this.listTools();
     const toolDefinitions = [...listToolsResult.tools];
+    const requestedCursors = new Set<string>();
+    let pageCount = 1;
 
     while (listToolsResult.nextCursor != null) {
+      const cursor = listToolsResult.nextCursor;
+
+      // A server that hands back a cursor it already received never makes
+      // progress, so reject it instead of requesting the same page again.
+      if (requestedCursors.has(cursor)) {
+        throw new MCPClientError({
+          message: 'Repeated MCP tools pagination cursor',
+        });
+      }
+
+      if (pageCount >= MAX_AUTOMATIC_TOOL_PAGES) {
+        throw new MCPClientError({
+          message: `MCP tools pagination exceeded ${MAX_AUTOMATIC_TOOL_PAGES} pages.`,
+        });
+      }
+
+      requestedCursors.add(cursor);
+      pageCount++;
+
       listToolsResult = await this.listTools({
-        params: { cursor: listToolsResult.nextCursor },
+        params: { cursor },
       });
       toolDefinitions.push(...listToolsResult.tools);
     }
