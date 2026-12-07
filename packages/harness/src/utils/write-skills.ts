@@ -456,8 +456,8 @@ async function runSandboxCommand({
 
 function assertUniqueSkillNames(skills: ReadonlyArray<ProjectedSkill>): void {
   for (let index = 1; index < skills.length; index++) {
-    if (skills[index - 1]!.name === skills[index]!.name) {
-      throw new Error(`Duplicate skill name: ${skills[index]!.name}`);
+    if (skills[index - 1].name === skills[index].name) {
+      throw new Error(`Duplicate skill name: ${skills[index].name}`);
     }
   }
 }

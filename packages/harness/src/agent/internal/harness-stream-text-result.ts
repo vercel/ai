@@ -350,7 +350,7 @@ export class HarnessStreamTextResult<
       providerMetadata: input.providerMetadata,
       response: step.response,
       performance: createEmptyPerformance(),
-    } as TextStreamPart<TOOLS>);
+    });
 
     this.accumulatedUsage = addLanguageModelUsage(
       this.accumulatedUsage,
@@ -381,7 +381,7 @@ export class HarnessStreamTextResult<
       type: 'start-step',
       request: {},
       warnings: this.currentStepWarnings,
-    } as TextStreamPart<TOOLS>);
+    });
   }
 
   /**
@@ -419,7 +419,7 @@ export class HarnessStreamTextResult<
 
     const finalStep =
       this.stepsBuffer.length > 0
-        ? this.stepsBuffer[this.stepsBuffer.length - 1]!
+        ? this.stepsBuffer[this.stepsBuffer.length - 1]
         : new DefaultStepResult<TOOLS, RUNTIME_CONTEXT>({
             callId: this.callId,
             stepNumber: 0,
@@ -445,70 +445,29 @@ export class HarnessStreamTextResult<
 
     const aggregatedContent = this.stepsBuffer.flatMap(s => s.content);
 
-    this._content.resolve(
-      aggregatedContent as StreamProp<
-        TOOLS,
-        RUNTIME_CONTEXT,
-        OUTPUT,
-        'content'
-      >,
-    );
+    this._content.resolve(aggregatedContent);
     this._text.resolve(finalStep.text);
     this._reasoning.resolve(
       finalStep.content.filter(
         part => part.type === 'reasoning' || part.type === 'reasoning-file',
-      ) as StreamProp<TOOLS, RUNTIME_CONTEXT, OUTPUT, 'reasoning'>,
+      ),
     );
     this._reasoningText.resolve(finalStep.reasoningText);
     this._files.resolve(this.stepsBuffer.flatMap(s => s.files));
     this._sources.resolve(this.stepsBuffer.flatMap(s => s.sources));
-    this._toolCalls.resolve(
-      this.stepsBuffer.flatMap(s => s.toolCalls) as StreamProp<
-        TOOLS,
-        RUNTIME_CONTEXT,
-        OUTPUT,
-        'toolCalls'
-      >,
-    );
+    this._toolCalls.resolve(this.stepsBuffer.flatMap(s => s.toolCalls));
     this._staticToolCalls.resolve(
-      this.stepsBuffer.flatMap(s => s.staticToolCalls) as StreamProp<
-        TOOLS,
-        RUNTIME_CONTEXT,
-        OUTPUT,
-        'staticToolCalls'
-      >,
+      this.stepsBuffer.flatMap(s => s.staticToolCalls),
     );
     this._dynamicToolCalls.resolve(
-      this.stepsBuffer.flatMap(s => s.dynamicToolCalls) as StreamProp<
-        TOOLS,
-        RUNTIME_CONTEXT,
-        OUTPUT,
-        'dynamicToolCalls'
-      >,
+      this.stepsBuffer.flatMap(s => s.dynamicToolCalls),
     );
-    this._toolResults.resolve(
-      this.stepsBuffer.flatMap(s => s.toolResults) as StreamProp<
-        TOOLS,
-        RUNTIME_CONTEXT,
-        OUTPUT,
-        'toolResults'
-      >,
-    );
+    this._toolResults.resolve(this.stepsBuffer.flatMap(s => s.toolResults));
     this._staticToolResults.resolve(
-      this.stepsBuffer.flatMap(s => s.staticToolResults) as StreamProp<
-        TOOLS,
-        RUNTIME_CONTEXT,
-        OUTPUT,
-        'staticToolResults'
-      >,
+      this.stepsBuffer.flatMap(s => s.staticToolResults),
     );
     this._dynamicToolResults.resolve(
-      this.stepsBuffer.flatMap(s => s.dynamicToolResults) as StreamProp<
-        TOOLS,
-        RUNTIME_CONTEXT,
-        OUTPUT,
-        'dynamicToolResults'
-      >,
+      this.stepsBuffer.flatMap(s => s.dynamicToolResults),
     );
     this._finishReason.resolve(this.finalFinishReason);
     this._rawFinishReason.resolve(this.finalRawFinishReason);
@@ -573,7 +532,7 @@ export class HarnessStreamTextResult<
     this.fullStreamController.enqueue({
       type: 'abort',
       ...(input.reason !== undefined ? { reason: input.reason } : {}),
-    } as TextStreamPart<TOOLS>);
+    });
     this.fullStreamController.close();
     this.rejectDelayedPromises(input.error);
   }
@@ -588,7 +547,7 @@ export class HarnessStreamTextResult<
     this.fullStreamController.enqueue({
       type: 'error',
       error,
-    } as TextStreamPart<TOOLS>);
+    });
     this.fullStreamController.close();
     this.rejectDelayedPromises(error);
   }
@@ -648,7 +607,7 @@ export class HarnessStreamTextResult<
           },
         }),
       ),
-    ) as AsyncIterableStream<TextStreamPart<TOOLS>>;
+    );
   }
 
   get fullStream(): AsyncIterableStream<TextStreamPart<TOOLS>> {
@@ -666,7 +625,7 @@ export class HarnessStreamTextResult<
           },
         }),
       ),
-    ) as AsyncIterableStream<string>;
+    );
   }
 
   get content() {
@@ -759,7 +718,7 @@ export class HarnessStreamTextResult<
           },
         }),
       ),
-    ) as AsyncIterableStream<InferStreamOutput<OUTPUT>>;
+    );
   }
 
   get elementStream(): AsyncIterableStream<InferElementOutput<OUTPUT>> {
@@ -769,9 +728,7 @@ export class HarnessStreamTextResult<
         `element streams in ${this.outputSpecification?.name ?? 'text'} mode`,
       );
     }
-    return createAsyncIterableStream(
-      this.teeStream().pipeThrough(transform),
-    ) as AsyncIterableStream<InferElementOutput<OUTPUT>>;
+    return createAsyncIterableStream(this.teeStream().pipeThrough(transform));
   }
 
   get output(): Promise<InferGenerateOutput<OUTPUT>> {
@@ -837,7 +794,7 @@ export class HarnessStreamTextResult<
         onError,
         redactToolErrors,
       }),
-    ) as AsyncIterableStream<InferUIMessageChunk<UI_MESSAGE>>;
+    );
   }
 
   pipeUIMessageStreamToResponse(): never {

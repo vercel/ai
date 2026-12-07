@@ -12,8 +12,8 @@ function makeSandbox() {
       runs.push(command);
       if (command.startsWith('mv -f ')) {
         const [source, target] = quotedValues(command);
-        files.set(target!, files.get(source!)!);
-        files.delete(source!);
+        files.set(target, files.get(source)!);
+        files.delete(source);
       }
       if (command.startsWith('rm -f -- ')) {
         for (const target of quotedValues(command)) {
@@ -35,7 +35,7 @@ function makeSandbox() {
 }
 
 function quotedValues(command: string): string[] {
-  return Array.from(command.matchAll(/'([^']*)'/g), match => match[1]!);
+  return Array.from(command.matchAll(/'([^']*)'/g), match => match[1]);
 }
 
 describe('writeInstructions', () => {

@@ -2804,7 +2804,7 @@ describe('WorkflowAgent', () => {
       const agent = new WorkflowAgent({
         model: mockModel,
         tools: {},
-        stopWhen: stopWhenFn as any,
+        stopWhen: stopWhenFn,
       });
 
       const mockWritable = new WritableStream({
@@ -2839,7 +2839,7 @@ describe('WorkflowAgent', () => {
       const agent = new WorkflowAgent({
         model: mockModel,
         tools: {},
-        stopWhen: constructorStopWhen as any,
+        stopWhen: constructorStopWhen,
       });
 
       const mockWritable = new WritableStream({
@@ -4973,7 +4973,7 @@ describe('WorkflowAgent', () => {
         if (message.role !== 'tool' || !Array.isArray(message.content)) {
           continue;
         }
-        for (const part of message.content as any[]) {
+        for (const part of message.content) {
           if (part.type === 'tool-approval-response') {
             responses.push({
               approvalId: part.approvalId,

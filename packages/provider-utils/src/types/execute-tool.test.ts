@@ -29,7 +29,7 @@ describe('executeTool', () => {
     }> = [];
 
     for await (const result of executeTool({
-      tool: calculatorTool as ExecutableTool<typeof calculatorTool>,
+      tool: calculatorTool,
       input: { a: 1, b: 2 },
       options: {
         toolCallId: 'tool-call-1',
@@ -65,7 +65,7 @@ describe('executeTool', () => {
     }> = [];
 
     for await (const result of executeTool({
-      tool: weatherTool as ExecutableTool<typeof weatherTool>,
+      tool: weatherTool,
       input: { city: 'Berlin' },
       options: {
         toolCallId: 'tool-call-1',
@@ -108,7 +108,7 @@ describe('executeTool', () => {
       [];
 
     for await (const result of executeTool({
-      tool: weatherTool as ExecutableTool<typeof weatherTool>,
+      tool: weatherTool,
       input: { city: 'Berlin' },
       options: executionOptions,
     })) {

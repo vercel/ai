@@ -209,7 +209,7 @@ export async function* modelCallIterator({
   mode = 'stream',
   include,
   initialInstructions,
-  initialMessages = prompt as unknown as ModelMessage[],
+  initialMessages = prompt,
   tools = {},
   writable,
   streamOutbox = createStreamOutbox(writable),
@@ -407,10 +407,7 @@ export async function* modelCallIterator({
         currentRuntimeContext = prepareResult.runtimeContext;
       }
       if (prepareResult?.toolsContext !== undefined) {
-        currentToolsContext = prepareResult.toolsContext as Record<
-          string,
-          Context | undefined
-        >;
+        currentToolsContext = prepareResult.toolsContext;
       }
       if (prepareResult?.activeTools !== undefined) {
         currentActiveTools = prepareResult.activeTools;
@@ -431,10 +428,10 @@ export async function* modelCallIterator({
       await onStepStart({
         stepNumber,
         model: currentModel,
-        messages: conversationPrompt as unknown as ModelMessage[],
+        messages: conversationPrompt,
         steps: [...steps],
         runtimeContext: currentRuntimeContext,
-        toolsContext: currentToolsContext as never,
+        toolsContext: currentToolsContext,
       });
     }
 
@@ -463,7 +460,7 @@ export async function* modelCallIterator({
       });
       const effectiveTools =
         prepareToolSearch(stepActiveTools, {
-          toolsContext: currentToolsContext as never,
+          toolsContext: currentToolsContext,
           experimental_sandbox: stepSandbox,
         }) ?? {};
 
@@ -471,7 +468,7 @@ export async function* modelCallIterator({
       // contain functions that can't be serialized by the workflow runtime.
       // Tools are reconstructed with Ajv validation inside doStreamStep.
       const serializedTools = serializeToolSet(effectiveTools, {
-        toolsContext: currentToolsContext as never,
+        toolsContext: currentToolsContext,
         experimental_sandbox: stepSandbox,
       });
       const modelCallInfo = getModelInfo(currentModel);
@@ -953,7 +950,7 @@ async function validateToolCallInputs({
           return withServerToolFields(toolCall, tool);
         }
         try {
-          const input = await refine(toolCall.input as never);
+          const input = await refine(toolCall.input);
           return withServerToolFields(
             {
               ...toolCall,
@@ -1095,7 +1092,7 @@ function deferredToolCallParts(
         input: toolCall.input,
         error: getErrorMessage(toolCall.error),
         dynamic: true,
-      } as ModelCallStreamPart<ToolSet>);
+      });
     }
   }
   return parts;
@@ -1264,8 +1261,7 @@ function getAssistantMessageContent(
           mediaType: part.file.mediaType,
           ...(part.providerMetadata != null
             ? {
-                providerOptions:
-                  part.providerMetadata as SharedV4ProviderOptions,
+                providerOptions: part.providerMetadata,
               }
             : {}),
         });

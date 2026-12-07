@@ -38,14 +38,14 @@ describe('WorkflowAgent async generator tools', () => {
       workflowGenerate,
       workflowStream,
     ]) {
-      expect(steps[0]!.toolResults).toMatchObject([
+      expect(steps[0].toolResults).toMatchObject([
         {
           type: 'tool-result',
           toolCallId: 'weather-call',
           toolName: 'weather',
         },
       ]);
-      expect(steps[0]!.toolResults[0]!.output).toEqual({ temperature: 18 });
+      expect(steps[0].toolResults[0].output).toEqual({ temperature: 18 });
     }
 
     const expectedToolMessage = [
@@ -85,8 +85,8 @@ describe('WorkflowAgent async generator tools', () => {
     const core = await runCoreGenerate(tools);
     const workflow = await runWorkflowGenerate(tools);
 
-    expect(comparableContent(workflow.steps[0]!.content)).toEqual(
-      comparableContent(core.steps[0]!.content),
+    expect(comparableContent(workflow.steps[0].content)).toEqual(
+      comparableContent(core.steps[0].content),
     );
     expect(workflow.toolPrompt).toEqual(core.toolPrompt);
     expect(workflow.toolPrompt).toMatchObject([
@@ -108,8 +108,8 @@ describe('WorkflowAgent async generator tools', () => {
     const core = await runCoreStream(tools);
     const workflow = await runWorkflowStream(tools);
 
-    expect(comparableContent(workflow.steps[0]!.content)).toEqual(
-      comparableContent(core.steps[0]!.content),
+    expect(comparableContent(workflow.steps[0].content)).toEqual(
+      comparableContent(core.steps[0].content),
     );
     expect(workflow.toolPrompt).toEqual(core.toolPrompt);
   });
@@ -130,8 +130,8 @@ describe('WorkflowAgent async generator tools', () => {
     const core = await runCoreGenerate(tools);
     const workflow = await runWorkflowGenerate(tools);
 
-    expect(workflow.steps[0]!.toolResults).toEqual(core.steps[0]!.toolResults);
-    expect(workflow.steps[0]!.toolResults[0]!.output).toBeUndefined();
+    expect(workflow.steps[0].toolResults).toEqual(core.steps[0].toolResults);
+    expect(workflow.steps[0].toolResults[0].output).toBeUndefined();
     expect(workflow.toolPrompt).toEqual(core.toolPrompt);
   });
 
@@ -153,10 +153,10 @@ describe('WorkflowAgent async generator tools', () => {
 
     // Stream steps of ToolLoopAgent mark results with `dynamic: false`, which
     // WorkflowAgent omits, so compare the result count and output instead.
-    expect(workflow.steps[0]!.toolResults).toHaveLength(1);
-    expect(core.steps[0]!.toolResults).toHaveLength(1);
-    expect(workflow.steps[0]!.toolResults[0]!.output).toBeUndefined();
-    expect(core.steps[0]!.toolResults[0]!.output).toBeUndefined();
+    expect(workflow.steps[0].toolResults).toHaveLength(1);
+    expect(core.steps[0].toolResults).toHaveLength(1);
+    expect(workflow.steps[0].toolResults[0].output).toBeUndefined();
+    expect(core.steps[0].toolResults[0].output).toBeUndefined();
     expect(workflow.toolPrompt).toEqual(core.toolPrompt);
   });
 
@@ -174,7 +174,7 @@ describe('WorkflowAgent async generator tools', () => {
       coreGenerate,
       coreStream,
     ]) {
-      expect(steps[0]!.toolResults[0]!.output).toEqual({ temperature: 18 });
+      expect(steps[0].toolResults[0].output).toEqual({ temperature: 18 });
     }
     expect(workflowGenerate.toolPrompt).toEqual(coreGenerate.toolPrompt);
     expect(workflowStream.toolPrompt).toEqual(coreStream.toolPrompt);
@@ -194,7 +194,7 @@ describe('WorkflowAgent async generator tools', () => {
       coreGenerate,
       coreStream,
     ]) {
-      expect(steps[0]!.toolResults[0]!.output).toEqual({ temperature: 18 });
+      expect(steps[0].toolResults[0].output).toEqual({ temperature: 18 });
     }
     expect(workflowGenerate.toolPrompt).toEqual(coreGenerate.toolPrompt);
     expect(workflowStream.toolPrompt).toEqual(coreStream.toolPrompt);
@@ -281,7 +281,7 @@ async function runCoreGenerate(tools: ToolSet) {
   const { steps } = await new ToolLoopAgent({ model, tools }).generate({
     prompt,
   });
-  return { steps, toolPrompt: toolMessages(model.doGenerateCalls[1]!.prompt) };
+  return { steps, toolPrompt: toolMessages(model.doGenerateCalls[1].prompt) };
 }
 
 async function runCoreStream(tools: ToolSet) {
@@ -290,7 +290,7 @@ async function runCoreStream(tools: ToolSet) {
   await result.consumeStream();
   return {
     steps: await result.steps,
-    toolPrompt: toolMessages(model.doStreamCalls[1]!.prompt),
+    toolPrompt: toolMessages(model.doStreamCalls[1].prompt),
   };
 }
 
@@ -299,7 +299,7 @@ async function runWorkflowGenerate(tools: ToolSet) {
   const { steps } = await new WorkflowAgent({ model, tools }).generate({
     prompt,
   });
-  return { steps, toolPrompt: toolMessages(model.doGenerateCalls[1]!.prompt) };
+  return { steps, toolPrompt: toolMessages(model.doGenerateCalls[1].prompt) };
 }
 
 async function runWorkflowStream(tools: ToolSet) {
@@ -307,7 +307,7 @@ async function runWorkflowStream(tools: ToolSet) {
   const { steps } = await new WorkflowAgent({ model, tools }).stream({
     prompt,
   });
-  return { steps, toolPrompt: toolMessages(model.doStreamCalls[1]!.prompt) };
+  return { steps, toolPrompt: toolMessages(model.doStreamCalls[1].prompt) };
 }
 
 function toolMessages(prompt: LanguageModelV4Prompt) {

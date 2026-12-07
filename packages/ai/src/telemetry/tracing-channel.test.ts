@@ -104,7 +104,7 @@ async function collectTracingChannelEventSequence(
     events.push(
       `bindStart ${(message as TelemetryTracingChannelMessage).type}`,
     );
-    return message as TelemetryTracingChannelMessage;
+    return message;
   });
   tracingChannel.subscribe(subscribers);
 
@@ -263,10 +263,7 @@ describe.runIf(isNodeRuntime())('telemetry tracing channel publisher', () => {
     };
     let capturedContext: TelemetryTracingChannelMessage | undefined;
 
-    tracingChannel.start.bindStore(
-      store,
-      message => message as TelemetryTracingChannelMessage,
-    );
+    tracingChannel.start.bindStore(store, message => message);
     tracingChannel.subscribe(subscribers);
 
     try {
@@ -323,10 +320,7 @@ describe.runIf(isNodeRuntime())('telemetry tracing channel publisher', () => {
     };
     let capturedContext: TelemetryTracingChannelMessage | undefined;
 
-    tracingChannel.start.bindStore(
-      store,
-      message => message as TelemetryTracingChannelMessage,
-    );
+    tracingChannel.start.bindStore(store, message => message);
     tracingChannel.subscribe(subscribers);
 
     try {

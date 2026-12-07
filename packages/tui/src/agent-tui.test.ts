@@ -843,14 +843,14 @@ function createMultiStepStream(): AsyncIterable<TextStreamPart<ToolSet>> {
       toolCallId: 'call-1',
       toolName: 'weather',
       input: { city: 'Berlin' },
-    } as TextStreamPart<ToolSet>;
+    };
     yield {
       type: 'tool-result',
       toolCallId: 'call-1',
       toolName: 'weather',
       input: { city: 'Berlin' },
       output: { city: 'Berlin', temperature: 72, weather: 'snowy' },
-    } as TextStreamPart<ToolSet>;
+    };
     yield {
       type: 'text-delta',
       id: 'text-1',
@@ -870,7 +870,7 @@ function createApprovalRequestStream(): AsyncIterable<TextStreamPart<ToolSet>> {
         toolName: 'shell',
         input: { command: 'date' },
       },
-    } as TextStreamPart<ToolSet>;
+    };
   })();
 }
 
@@ -888,14 +888,14 @@ function createApprovalResponseStream(): AsyncIterable<
         input: { command: 'date' },
       },
       approved: true,
-    } as TextStreamPart<ToolSet>;
+    };
     yield {
       type: 'tool-result',
       toolCallId: 'call-1',
       toolName: 'shell',
       input: { command: 'date' },
       output: 'ok',
-    } as TextStreamPart<ToolSet>;
+    };
     yield { type: 'text-delta', id: 'text-1', text: 'command approved' };
   })();
 }

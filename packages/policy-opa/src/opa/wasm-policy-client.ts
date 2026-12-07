@@ -36,8 +36,7 @@ export async function wasmPolicyClient(opts: {
 
   let mod: WasmModule;
   try {
-    mod =
-      (await import('@open-policy-agent/opa-wasm')) as unknown as WasmModule;
+    mod = await import('@open-policy-agent/opa-wasm');
   } catch (cause) {
     throw Object.assign(
       new Error(

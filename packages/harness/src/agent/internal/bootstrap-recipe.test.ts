@@ -196,8 +196,8 @@ describe('applyBootstrapRecipe', () => {
       '/tmp/harness/demo',
       '/tmp/harness/demo',
     ]);
-    expect(run.mock.invocationCallOrder[0]!).toBeLessThan(
-      writeTextFile.mock.invocationCallOrder[0]!,
+    expect(run.mock.invocationCallOrder[0]).toBeLessThan(
+      writeTextFile.mock.invocationCallOrder[0],
     );
     const lastWrite = writeTextFile.mock.calls.at(-1)![0];
     expect(lastWrite.path).toBe(

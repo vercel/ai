@@ -309,9 +309,7 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
                   }
                 }
               } else if (isDataUIPart(part)) {
-                const dataPart = options?.convertDataPart?.(
-                  part as DataUIPart<InferUIMessageData<UI_MESSAGE>>,
-                );
+                const dataPart = options?.convertDataPart?.(part);
 
                 if (dataPart != null) {
                   content.push(dataPart);

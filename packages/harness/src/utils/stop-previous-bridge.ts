@@ -166,7 +166,7 @@ function processTree({
   const tree: number[] = [pid];
   const visited = new Set<number>([pid]);
   for (let i = 0; i < tree.length; i++) {
-    const children = childrenByParent.get(tree[i]!);
+    const children = childrenByParent.get(tree[i]);
     if (children === undefined) continue;
     for (const child of children) {
       if (!visited.has(child)) {

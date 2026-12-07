@@ -576,7 +576,7 @@ function compactPromptForPreviousInteraction({
       }
       out.push({
         ...message,
-        content: remaining as typeof message.content,
+        content: remaining,
       });
       continue;
     }

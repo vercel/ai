@@ -334,7 +334,7 @@ export async function streamUI<
           }
 
           case 'tool-call': {
-            const toolName = value.toolName as keyof TOOLS & string;
+            const toolName = value.toolName;
 
             if (!tools) {
               throw new NoSuchToolError({ toolName });

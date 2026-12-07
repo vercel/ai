@@ -2857,7 +2857,7 @@ describe('doGenerate', () => {
               $defs: {
                 Locale: { type: 'string', enum: ['de', 'en'] },
               },
-            } as JSONSchema7,
+            },
           },
         ],
         prompt: TEST_PROMPT,
@@ -3089,7 +3089,7 @@ describe('doGenerate', () => {
           $defs: {
             Locale: { type: 'string', enum: ['de', 'en'] },
           },
-        } as JSONSchema7,
+        },
       },
       prompt: TEST_PROMPT,
     });
