@@ -2,6 +2,8 @@ import { posix } from 'node:path';
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import type { HarnessV1Bootstrap } from '../../v1';
 import { harnessStateDirectoryPath } from '../../utils/harness-state-directory-path';
+import { MAX_DIAGNOSTIC_OUTPUT_LENGTH } from '../../utils/sandbox-output-limits';
+import { sandboxPathExists } from '../../utils/sandbox-path-exists';
 
 /**
  * Version of the bootstrap recipe shape itself. Bump to force every existing
@@ -86,14 +88,14 @@ export function bootstrapMarkerPath({
 }
 
 /**
- * Apply a bootstrap recipe to a sandbox session idempotently. Reads the
- * marker file; if it exists, returns immediately. Otherwise creates the
- * bootstrap directory, writes the recipe's files, runs its commands
- * sequentially, and writes the marker on success.
+ * Apply a bootstrap recipe to a sandbox session idempotently. Checks the
+ * marker file's existence without reading it; if it exists, returns
+ * immediately. Otherwise creates the bootstrap directory, writes the recipe's
+ * files, runs its commands sequentially, and writes the marker on success.
  *
  * Safe to call multiple times. For sandboxes that already contain the
  * recipe (resumed from snapshot, reused across sessions, or applied by
- * an earlier process) this is a single fast read.
+ * an earlier process) this is a single bounded existence probe.
  */
 export async function applyBootstrapRecipe({
   session,
@@ -114,11 +116,11 @@ export async function applyBootstrapRecipe({
     stateDirectory,
   });
 
-  const existingMarker = await session.readTextFile({
-    path: markerPath,
-    abortSignal,
-  });
-  if (existingMarker !== null) {
+  // The marker is sandbox-writable, so only probe for its existence instead of
+  // loading its contents into the host.
+  if (
+    await sandboxPathExists({ sandbox: session, path: markerPath, abortSignal })
+  ) {
     return;
   }
 
@@ -129,6 +131,8 @@ export async function applyBootstrapRecipe({
   const mkdirResult = await session.run({
     command: 'mkdir -p "$BOOTSTRAP_DIR"',
     env: { BOOTSTRAP_DIR: bootstrapDir },
+    // The output is only used in the error message below.
+    maxOutputLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,
     abortSignal,
   });
   if (mkdirResult.exitCode !== 0) {
@@ -152,6 +156,9 @@ export async function applyBootstrapRecipe({
     const result = await session.run({
       command: cmd.command,
       workingDirectory: bootstrapDir,
+      // Recipe commands can print a lot; keep only a bounded prefix for the
+      // error message below.
+      maxOutputLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,
       abortSignal,
     });
     if (result.exitCode !== 0) {
