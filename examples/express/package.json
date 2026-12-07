@@ -5,7 +5,8 @@
   "private": true,
   "scripts": {
     "dev": "tsx src/server.ts",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit",
+    "lint:types": "cd ../.. && oxlint --type-aware examples/express"
   },
   "dependencies": {
     "@ai-sdk/openai": "workspace:*",
