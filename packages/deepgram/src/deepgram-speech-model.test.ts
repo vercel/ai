@@ -476,6 +476,16 @@ describe('doGenerate', () => {
     expect(result.warnings).toEqual([]);
   });
 
+  // Deepgram rejects 0 itself; the provider passes every set value through.
+  it('should send speed 0', async () => {
+    prepareAudioResponse();
+
+    await model.doGenerate({ text: 'Hello, welcome to Deepgram!', speed: 0 });
+
+    const url = new URL(server.calls[0].requestUrl);
+    expect(url.searchParams.get('speed')).toBe('0');
+  });
+
   it('should not send speed when it is not set', async () => {
     prepareAudioResponse();
 
