@@ -1,5 +1,5 @@
 ---
-'@ai-sdk/deepgram': patch
+'@ai-sdk/deepgram': minor
 ---
 
 fix(deepgram): send `diarize` only when it is set
