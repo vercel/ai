@@ -3,7 +3,7 @@ import { resolveGrantedTeam } from '@/lib/gateway';
 import { writeSession } from '@/lib/session';
 import {
   exchangeCode,
-  getReturnPath,
+  getReturnUrl,
   OAUTH_COOKIE,
   verifyIdToken,
 } from '@/lib/vercel-oauth';
@@ -13,7 +13,7 @@ export async function GET(request: NextRequest) {
   const pending = new URLSearchParams(request.cookies.get(OAUTH_COOKIE)?.value);
 
   const finish = (error?: string) => {
-    const url = new URL(getReturnPath(pending.get('returnTo')), origin);
+    const url = getReturnUrl(pending.get('returnTo'), origin);
     if (error) url.searchParams.set('error', error);
 
     const response = NextResponse.redirect(url);

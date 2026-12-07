@@ -25,9 +25,37 @@ export const OAUTH_COOKIE = 'ai_sdk_playground_oauth';
 export function getReturnPath(value: string | null | undefined): string {
   return value?.startsWith('/') &&
     !value.startsWith('//') &&
-    !value.includes('\\')
+    !value.includes('\\') &&
+    !hasControlCharacter(value)
     ? value
     : '/';
+}
+
+/**
+ * Whether a string contains an ASCII control character. The URL parser removes
+ * tabs and newlines before it parses, so a path such as `/\t/example.com`
+ * would otherwise become the protocol-relative `//example.com`.
+ */
+function hasControlCharacter(value: string): boolean {
+  return [...value].some(character => {
+    const code = character.charCodeAt(0);
+    return code <= 0x1f || code === 0x7f;
+  });
+}
+
+/**
+ * Returns the URL that the callback redirects to after sign-in. Only the path
+ * from the stored return path is used, and only if it stays on this origin, so
+ * that a stored value cannot redirect the browser to another site.
+ */
+export function getReturnUrl(
+  returnTo: string | null | undefined,
+  origin: string,
+): URL {
+  const base = new URL(origin);
+  const url = new URL(getReturnPath(returnTo), base);
+
+  return url.origin === base.origin ? url : new URL('/', base);
 }
 
 export interface OAuthTokens {
