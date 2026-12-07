@@ -1,7 +1,6 @@
-import type { JSONValue } from '@ai-sdk/provider';
+import type { JSONObject } from '@ai-sdk/provider';
 import type { ModelMessage, UserModelMessage } from '@ai-sdk/provider-utils';
 
-const AI_PROVIDER_OPTIONS_KEY = 'ai';
 const SUMMARY_KEY = 'summary';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -13,41 +12,35 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  */
 export interface SummaryMessageOptions {
   /**
-   * Optional caller-defined metadata stored alongside the summary marker.
+   * Optional caller-defined metadata merged into `message.metadata` alongside
+   * `summary: true`.
    */
-  metadata?: Record<string, JSONValue>;
+  metadata?: JSONObject;
 }
 
 /**
- * Marks any model message as a compaction summary by attaching a self-describing
- * marker under `providerOptions.ai.summary`.
+ * Marks any model message as a compaction summary by setting
+ * `metadata.summary = true` on the message.
  *
- * Preserves the input message type and all custom fields (such as Eve's `kind`)
- * as well as any existing `providerOptions`.
+ * `metadata` is application-level metadata: it is preserved across
+ * `UIMessage` → `convertToModelMessages` conversions and never forwarded to
+ * model providers or AI Gateway. Preserves the input message type and all
+ * custom fields (such as Eve's `kind`) as well as existing `metadata` and
+ * `providerOptions`.
  */
 export function markSummaryMessage<M extends ModelMessage>(
   message: M,
   options?: SummaryMessageOptions,
 ): M {
-  const existingProviderOptions = message.providerOptions ?? {};
-  const existingAiOptions = isRecord(
-    existingProviderOptions[AI_PROVIDER_OPTIONS_KEY],
-  )
-    ? existingProviderOptions[AI_PROVIDER_OPTIONS_KEY]
-    : {};
-
-  const summaryValue: JSONValue =
-    options?.metadata !== undefined ? { metadata: options.metadata } : true;
+  const existingMetadata = isRecord(message.metadata) ? message.metadata : {};
 
   return {
     ...message,
-    providerOptions: {
-      ...existingProviderOptions,
-      [AI_PROVIDER_OPTIONS_KEY]: {
-        ...existingAiOptions,
-        [SUMMARY_KEY]: summaryValue,
-      },
-    },
+    metadata: {
+      ...existingMetadata,
+      ...options?.metadata,
+      [SUMMARY_KEY]: true,
+    } as JSONObject,
   };
 }
 
@@ -62,36 +55,32 @@ export function createSummaryMessage(
 }
 
 /**
- * Returns `true` when `message` was marked with `markSummaryMessage` or
- * `createSummaryMessage`.
+ * Returns `true` when `message` has `metadata.summary` set (for example, via
+ * `markSummaryMessage`, `createSummaryMessage`, or a `UIMessage` with
+ * `metadata: { summary: true }`).
  */
 export function isSummaryMessage(message: ModelMessage): boolean {
-  const aiOptions = message.providerOptions?.[AI_PROVIDER_OPTIONS_KEY];
-  if (!isRecord(aiOptions)) {
+  if (!isRecord(message.metadata)) {
     return false;
   }
 
-  const marker = aiOptions[SUMMARY_KEY];
+  const marker = message.metadata[SUMMARY_KEY];
   return marker !== undefined && marker !== null && marker !== false;
 }
 
 /**
- * Returns the caller-defined metadata attached to a summary message, if any.
+ * Returns the caller-defined metadata stored alongside `summary: true` on a
+ * summary message, excluding the `summary` flag itself.
  */
 export function getSummaryMetadata(
   message: ModelMessage,
-): Record<string, JSONValue> | undefined {
-  const aiOptions = message.providerOptions?.[AI_PROVIDER_OPTIONS_KEY];
-  if (!isRecord(aiOptions)) {
+): JSONObject | undefined {
+  if (!isSummaryMessage(message) || !isRecord(message.metadata)) {
     return undefined;
   }
 
-  const marker = aiOptions[SUMMARY_KEY];
-  if (!isRecord(marker) || !isRecord(marker.metadata)) {
-    return undefined;
-  }
-
-  return marker.metadata as Record<string, JSONValue>;
+  const { [SUMMARY_KEY]: _summary, ...rest } = message.metadata;
+  return Object.keys(rest).length > 0 ? (rest as JSONObject) : undefined;
 }
 
 /**

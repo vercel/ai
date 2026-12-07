@@ -54,9 +54,11 @@ history and fold it in place instead of stacking multiple summaries or tracking
 fragile index-based sidecar checkpoints.
 
 - `createSummaryMessage(content, options?)` creates a `user` message tagged
-  under `providerOptions.ai.summary`.
+  with `metadata: { summary: true }`.
 - `markSummaryMessage(message, options?)` tags any `ModelMessage` (preserving
-  custom fields and existing `providerOptions` such as prompt cache controls).
+  custom fields, existing `metadata`, and `providerOptions` such as prompt cache
+  controls). `metadata` is never sent to model providers and survives
+  `UIMessage` → `convertToModelMessages` conversions.
 - `isSummaryMessage(message)` checks whether a message carries the summary
   marker.
 - `getSummaryMetadata(message)` reads optional caller-defined metadata stored
