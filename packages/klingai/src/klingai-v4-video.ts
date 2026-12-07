@@ -47,7 +47,6 @@ const OMNI_ONLY_CONTENT_TYPES = new Set([
   'feature_video',
   'base_video',
   'element',
-  'voice',
 ]);
 
 const LEGACY_ONLY_VIDEO_OPTIONS: ReadonlyArray<keyof KlingAIVideoModelOptions> =
@@ -181,14 +180,13 @@ export function buildKlingV4VideoRequest({
       options.image != null ||
       (options.frameImages != null && options.frameImages.length > 0) ||
       (options.inputReferences != null && options.inputReferences.length > 0) ||
-      (klingaiOptions.elements != null && klingaiOptions.elements.length > 0) ||
-      (klingaiOptions.voices != null && klingaiOptions.voices.length > 0)
+      (klingaiOptions.elements != null && klingaiOptions.elements.length > 0)
     ) {
       warnings.push({
         type: 'compatibility',
         feature: 'providerOptions.klingai.contents',
         details:
-          'providerOptions.klingai.contents overrides top-level image, frameImages, inputReferences, elements, and voices.',
+          'providerOptions.klingai.contents overrides top-level image, frameImages, inputReferences, and elements.',
       });
     }
 
@@ -201,12 +199,6 @@ export function buildKlingV4VideoRequest({
         contentItems.push({
           type: 'element',
           element_id: item.elementId,
-          id: item.id,
-        });
-      } else if (item.type === 'voice') {
-        contentItems.push({
-          type: 'voice',
-          voice_id: item.voiceId,
           id: item.id,
         });
       } else {
@@ -255,7 +247,7 @@ export function buildKlingV4VideoRequest({
           type: 'unsupported',
           feature: 'inputReferences',
           details:
-            'KlingAI 4.0 does not accept raw audio files in inputReferences. Use providerOptions.klingai.voices instead.',
+            'KlingAI 4.0 does not accept audio files in inputReferences.',
         });
         continue;
       }
@@ -305,14 +297,6 @@ export function buildKlingV4VideoRequest({
         type: 'element',
         element_id: element.elementId,
         id: element.id,
-      });
-    }
-
-    for (const voice of klingaiOptions?.voices ?? []) {
-      contentItems.push({
-        type: 'voice',
-        voice_id: voice.voiceId,
-        id: voice.id,
       });
     }
 
@@ -419,7 +403,7 @@ export function buildKlingV4VideoRequest({
         type: 'unsupported',
         feature: 'image',
         details:
-          'KlingAI text-to-video does not accept image, video, element, or voice inputs; they were ignored.',
+          'KlingAI text-to-video does not accept image, video, or element inputs; they were ignored.',
       });
     }
   } else {

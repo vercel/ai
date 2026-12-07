@@ -425,15 +425,6 @@ export type KlingAIVideoModelOptions = {
   }> | null;
 
   /**
-   * Voice references for Kling 4.0 Omni video generation, referenced in the
-   * prompt as `@id`.
-   */
-  voices?: Array<{
-    voiceId: string;
-    id: string;
-  }> | null;
-
-  /**
    * User-defined external task ID for Kling 4.0+ video tasks.
    */
   externalTaskId?: string | null;
@@ -463,11 +454,6 @@ export type KlingAIV4VideoContent =
   | {
       type: 'element';
       elementId: string;
-      id: string;
-    }
-  | {
-      type: 'voice';
-      voiceId: string;
       id: string;
     };
 
@@ -581,11 +567,6 @@ const klingaiVideoModelOptionsSchema = lazySchema(() =>
                 elementId: z.string(),
                 id: z.string(),
               }),
-              z.object({
-                type: z.literal('voice'),
-                voiceId: z.string(),
-                id: z.string(),
-              }),
             ]),
           )
           .nullish(),
@@ -593,14 +574,6 @@ const klingaiVideoModelOptionsSchema = lazySchema(() =>
           .array(
             z.object({
               elementId: z.string(),
-              id: z.string(),
-            }),
-          )
-          .nullish(),
-        voices: z
-          .array(
-            z.object({
-              voiceId: z.string(),
               id: z.string(),
             }),
           )
@@ -642,7 +615,6 @@ const HANDLED_PROVIDER_OPTIONS = new Set([
   'referenceVideoType',
   'contents',
   'elements',
-  'voices',
   'externalTaskId',
 ]);
 
