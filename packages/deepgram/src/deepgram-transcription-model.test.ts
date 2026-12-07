@@ -195,6 +195,17 @@ describe('doGenerate', () => {
       expect(url.search).toContain('redact=pci&redact=ssn');
     });
 
+    it('should send no redact parameter for an empty redact list', async () => {
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        providerOptions: { deepgram: { redact: [] } },
+      });
+
+      const url = new URL(server.calls[0].requestUrl);
+      expect(url.searchParams.has('redact')).toBe(false);
+    });
+
     it('should send a single redact string as one query parameter', async () => {
       await model.doGenerate({
         audio: audioData,

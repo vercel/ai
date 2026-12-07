@@ -120,4 +120,12 @@ describe('deepgramFailedResponseHandler', () => {
 
     expect(error.message).toBe('Bad Request');
   });
+
+  // err_code is required, as in the error schema on main.
+  it('should fall back to the status text for an err_msg without err_code', async () => {
+    const error = await handle(`{"err_msg":"Invalid credentials."}`);
+
+    expect(error.message).toBe('Bad Request');
+    expect(error.data).toBeUndefined();
+  });
 });

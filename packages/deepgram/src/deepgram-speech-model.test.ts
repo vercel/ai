@@ -651,6 +651,35 @@ describe('doGenerate with Flux TTS', () => {
     expect(url.searchParams.get('model')).toBe('flux-kit-en');
   });
 
+  it('should keep model IDs that only start with "flux" on the /v1/speak endpoint', async () => {
+    server.urls['https://api.deepgram.com/v1/speak'].response = {
+      type: 'binary',
+      headers: { 'content-type': 'audio/mpeg' },
+      body: Buffer.from(new Uint8Array(100)),
+    };
+
+    await provider
+      .speech('fluxx-haley-en')
+      .doGenerate({ text: 'Hello there.' });
+
+    const url = new URL(server.calls[0].requestUrl);
+    expect(url.pathname).toBe('/v1/speak');
+    expect(url.searchParams.get('model')).toBe('fluxx-haley-en');
+  });
+
+  it('should send expressivity 0', async () => {
+    prepareAudioResponse();
+
+    await fluxModel.doGenerate({
+      text: 'Hello there.',
+      voice: 'haley',
+      providerOptions: { deepgram: { expressivity: 0 } },
+    });
+
+    const url = new URL(server.calls[0].requestUrl);
+    expect(url.searchParams.get('expressivity')).toBe('0');
+  });
+
   it('should throw before any request when no voice is provided', async () => {
     await expect(
       fluxModel.doGenerate({ text: 'Hello there.' }),
