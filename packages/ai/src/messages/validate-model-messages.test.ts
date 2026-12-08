@@ -444,7 +444,7 @@ describe('validateModelMessages', () => {
       ]);
     }
 
-    const openaiMalformedOpaque = validateModelMessages({
+    const openaiMalformedCustom = validateModelMessages({
       messages: [
         createSummaryMessage('Summary'),
         {
@@ -454,15 +454,15 @@ describe('validateModelMessages', () => {
       ],
       provider: 'openai.responses',
     });
-    expect(openaiMalformedOpaque.valid).toBe(false);
-    if (!openaiMalformedOpaque.valid) {
-      expect(openaiMalformedOpaque.issues.map(i => i.code)).toEqual([
+    expect(openaiMalformedCustom.valid).toBe(false);
+    if (!openaiMalformedCustom.valid) {
+      expect(openaiMalformedCustom.issues.map(i => i.code)).toEqual([
         'invalid-schema',
       ]);
     }
   });
 
-  it('enforces OpenAI constraint that provider-opaque compaction items precede text summaries', () => {
+  it('enforces OpenAI constraint that provider custom compaction items precede text summaries', () => {
     const result = validateModelMessages({
       messages: [
         createSummaryMessage('Summary placed too early'),

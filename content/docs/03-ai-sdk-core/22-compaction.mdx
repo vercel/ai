@@ -155,7 +155,7 @@ at request time.
 - Preservation of pending client tool calls across a rewrite (`previousMessages`)
 - Optional provider-specific prompt rules when `model` or `provider` is passed
   (such as Anthropic first-role and adjacent tool-result rules, Google leading
-  system rules, and OpenAI opaque-item ordering)
+  system rules, and OpenAI custom-item ordering)
 
 ```ts
 import { validateModelMessages } from 'ai';
@@ -214,7 +214,7 @@ const agent = new ToolLoopAgent({
       return { messages: trimmed };
     }
 
-    const { system, opaque, older, recent } = splitMessages({
+    const { system, custom, older, recent } = splitMessages({
       messages: trimmed,
       keepRecentExchanges: 4,
       keepCurrentTurn: true,
@@ -236,7 +236,7 @@ const agent = new ToolLoopAgent({
 
     const next = [
       ...system,
-      ...opaque,
+      ...custom,
       createSummaryMessage(summaryResult.text),
       ...recent,
     ];
@@ -265,7 +265,7 @@ const agent = new ToolLoopAgent({
 - **OpenAI Responses (`store: true`):** Client-executed tool calls and results
   are sent inline (not as `item_reference`), so `mapToolResults` works cleanly
   with `store: true`. Kept `recent` assistant messages preserve their `itemId`
-  references, and `splitMessages` preserves leading `opaque` OpenAI compaction
+  references, and `splitMessages` preserves leading `custom` OpenAI compaction
   items ahead of any text summary. If you chain requests with
   `previousResponseId` or `conversation`, drop `previousResponseId` when
   switching to client-compacted history (or use OpenAI's server-side

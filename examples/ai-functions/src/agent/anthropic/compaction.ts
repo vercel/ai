@@ -61,7 +61,7 @@ async function compactHistory(
 
   // 3. Split history into `older` vs `recent` along atomic exchange boundaries
   //    so we never tear apart a tool call from its tool result.
-  const { system, opaque, older, recent } = splitMessages({
+  const { system, custom, older, recent } = splitMessages({
     messages: trimmed,
     keepRecentExchanges: 1,
     keepCurrentTurn: false,
@@ -89,7 +89,7 @@ async function compactHistory(
   usage.record(summaryResult.usage, { label: 'compaction' });
 
   const nextSummary = createSummaryMessage(summaryResult.text);
-  const compacted = [...system, ...opaque, nextSummary, ...recent];
+  const compacted = [...system, ...custom, nextSummary, ...recent];
 
   // 5. Validate tool-call/result pairing, pending calls, and provider rules
   //    before sending the rewritten history back to the model.

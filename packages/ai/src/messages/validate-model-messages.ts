@@ -1,6 +1,6 @@
 import type { ModelMessage } from '@ai-sdk/provider-utils';
 import type { LanguageModel } from '../types/language-model';
-import { isOpaqueMessage } from './group-message-exchanges';
+import { isCustomMessage } from './group-message-exchanges';
 import { isSummaryMessage } from './summary-message';
 
 /**
@@ -182,7 +182,7 @@ function areValuesEqual(
   return true;
 }
 
-function isOpaqueMessageSafe(message: ModelMessage): boolean {
+function isCustomMessageSafe(message: ModelMessage): boolean {
   if (
     !isRecord(message) ||
     message.role !== 'assistant' ||
@@ -191,7 +191,7 @@ function isOpaqueMessageSafe(message: ModelMessage): boolean {
   ) {
     return false;
   }
-  return isOpaqueMessage(message);
+  return isCustomMessage(message);
 }
 
 function resolveProviderName(
@@ -892,7 +892,7 @@ function validateProviderConstraints(
 
     if (firstNonSystemIndex !== -1) {
       const first = messages[firstNonSystemIndex];
-      if (first.role !== 'user' && !isOpaqueMessageSafe(first)) {
+      if (first.role !== 'user' && !isCustomMessageSafe(first)) {
         issues.push({
           code: 'provider-constraint',
           provider,
@@ -975,20 +975,20 @@ function validateProviderConstraints(
   }
 
   if (isOpenAI) {
-    // Check that summary messages are not placed before leading provider-opaque
-    // compaction items.
+    // Check that summary messages are not placed before leading provider
+    // custom compaction items.
     let seenSummary = false;
     for (let i = 0; i < messages.length; i++) {
       const message = messages[i];
       if (!isRecord(message) || typeof message.role !== 'string') continue;
       if (isSummaryMessage(message)) {
         seenSummary = true;
-      } else if (seenSummary && isOpaqueMessageSafe(message)) {
+      } else if (seenSummary && isCustomMessageSafe(message)) {
         issues.push({
           code: 'provider-constraint',
           provider,
           messageIndex: i,
-          message: `Provider "${provider}" expects provider-opaque compaction items to appear before text summaries (index ${i}).`,
+          message: `Provider "${provider}" expects provider custom compaction items to appear before text summaries (index ${i}).`,
         });
       }
     }

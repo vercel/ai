@@ -114,7 +114,7 @@ describe('compaction helpers with ToolLoopAgent + prepareStep', () => {
           return { messages: trimmed };
         }
 
-        const { system, opaque, older, recent } = splitMessages({
+        const { system, custom, older, recent } = splitMessages({
           messages: trimmed,
           keepRecentExchanges: 1,
           keepCurrentTurn: false,
@@ -128,7 +128,7 @@ describe('compaction helpers with ToolLoopAgent + prepareStep', () => {
           `Summary of ${toSummarize.length} messages${previousSummary ? ' (updated)' : ''}`,
         );
 
-        const next = [...system, ...opaque, nextSummary, ...recent];
+        const next = [...system, ...custom, nextSummary, ...recent];
         const checked = validateModelMessages({
           messages: next,
           previousMessages: messages,
