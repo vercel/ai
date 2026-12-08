@@ -1,0 +1,48 @@
+---
+title: Compaction
+description: Composable message helpers for compacting long-running model conversations in AI SDK Core, ToolLoopAgent, or custom agent loops.
+---
+
+# Compaction
+
+Long-running conversations and multi-step tool loops grow past model context
+limits. Rather than locking you into a single monolithic compaction algorithm,
+AI SDK Core provides small, composable, typesafe helpers over `ModelMessage[]`
+that work cleanly inside `prepareStep` (for `generateText`, `streamText`, and
+`ToolLoopAgent`) or inside custom agent harnesses outside the tool loop.
+
+Every message helper is generic over `M extends ModelMessage`, so custom fields
+attached to your stored messages are preserved without casts.
+
+## Tracking Request Token Usage
+
+`tokenUsage()` aggregates actual provider-reported input and output token
+consumption across requests and steps — with no heuristic estimation:
+
+- `usage.onStepEnd` plugs directly into `generateText`, `streamText`, or
+  `ToolLoopAgent`.
+- `usage.record(res.usage, meta?)` records usage from any model call (including
+  standalone compaction/summarization calls or custom loops outside
+  `ToolLoopAgent`).
+- `usage.last` exposes the most recent request's actual usage (for example,
+  `usage.last?.inputTokens` to decide when to compact).
+- `usage.records` and `usage.totals` expose per-request and cumulative
+  consumption (including cache read/write and reasoning tokens).
+- `usage.toJSON()` and `tokenUsage({ snapshot })` persist recorded usage across
+  turns or durable sessions.
+
+```ts
+import { ToolLoopAgent, tokenUsage } from 'ai';
+
+const usage = tokenUsage();
+
+const agent = new ToolLoopAgent({
+  model: __MODEL__,
+  tools,
+  onStepEnd: usage.onStepEnd,
+  prepareStep: ({ messages }) => {
+    if ((usage.last?.inputTokens ?? 0) < 100_000) return;
+    // Compact `messages` once actual provider input tokens cross your threshold...
+  },
+});
+```
