@@ -42,4 +42,48 @@ export default class ChatComponent extends Component {
 }
 ```
 
+### Rendering message parts
+
+`<MessageParts>` renders each part of a message with the component registered
+for its type: `text`, `reasoning`, `file`, `source-url`, `tool-<name>`,
+`data-<name>`, `dynamic-tool`, …, with `tool`, `data` and `default` as
+fallbacks. `PartSignature` types `@part` from your message type, so tool inputs
+and outputs and data parts are typed. Each component also gets `@message`,
+`@index` and `@chat`.
+
+```tsx
+import { MessageParts, type PartSignature } from '@ai-sdk/ember';
+import type { TOC } from '@ember/component/template-only';
+
+const Weather: TOC<PartSignature<MyUIMessage, 'tool-getWeather'>> = <template>
+  {{#if @part.output}}
+    {{@part.input.city}}: {{@part.output.temperature}}°
+  {{else}}
+    Checking the weather in {{@part.input.city}}…
+  {{/if}}
+</template>;
+
+const parts = { 'tool-getWeather': Weather };
+
+<template>
+  {{#each this.chat.messages key="id" as |message|}}
+    <MessageParts @message={{message}} @components={{parts}} @chat={{this.chat}} />
+  {{/each}}
+</template>
+```
+
+Parts without a component render as plain text (`text` parts) or are yielded
+to the block.
+
+### Streaming updates
+
+While a response streams, `chat.messages` is updated in place: a token changes
+only the text of the part it belongs to, so neither the list, the message nor
+its other parts render again. To render less often, pass `throttle` (ms), as in
+`@ai-sdk/vue`:
+
+```ts
+chat = new Chat(this, { throttle: 50 });
+```
+
 See the [AI SDK Ember documentation](https://ai-sdk.dev/docs/getting-started/ember) for more information.
