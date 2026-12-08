@@ -1,5 +1,25 @@
 # @ai-sdk/cohere
 
+## 4.0.93
+
+### Patch Changes
+
+- c9db506: feat(cohere): update chat model IDs
+
+  Added the chat model IDs `command-a-plus-05-2026`, `command-a-translate-08-2025`, `command-r7b-arabic-02-2025`, `command-r-plus-08-2024`, `north-mini-code-1.0`, `north-small-translate-1.0`, `c4ai-aya-expanse-32b`, `c4ai-aya-vision-32b`, `tiny-aya-global`, `tiny-aya-earth`, `tiny-aya-fire`, and `tiny-aya-water`.
+
+  Removed the model IDs that Cohere no longer serves: `command`, `command-light`, `command-light-nightly`, `command-r`, `command-r-03-2024`, `command-r-plus`, and `command-r-plus-04-2024`. They can still be passed as strings, but the Cohere API rejects them.
+
+  Corrected the declared capabilities of `command-a-vision-07-2025` (no tool calls) and `command-nightly` (object generation and tool calls).
+
+- e97aa54: feat(cohere): add Rerank 5 models and relevant spans
+
+  The `rerank-v5.0-pro` and `rerank-v5.0-fast` model IDs are now listed. The new `relevantSpans` provider option makes Rerank 5 models return the passages of each document that are most relevant to the query. The spans are available in `providerMetadata.cohere.relevantSpans`.
+
+- bb0ba6f: chore(cohere): remove retired embedding model IDs
+
+  Removed the model IDs `embed-english-v2.0`, `embed-english-light-v2.0`, and `embed-multilingual-v2.0`. Cohere removed these models on April 4, 2026 and its API rejects them.
+
 ## 4.0.92
 
 ### Patch Changes
