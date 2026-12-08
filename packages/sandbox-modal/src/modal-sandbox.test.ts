@@ -157,6 +157,21 @@ describe('new Modal sandbox sessions', () => {
     expect(sandboxSpies.terminate).toHaveBeenCalledOnce();
   });
 
+  // Main's harness reads `pwd` with the same 4096-character limit (PATH_MAX)
+  // and refuses a prefix, because a cut path is a different valid path.
+  it('refuses a working directory longer than a path can be', async () => {
+    const { client, spies } = makeMockClient();
+    const { sandbox, spies: sandboxSpies } = makeMockSandbox({
+      workingDirectory: `/${'a'.repeat(5000)}`,
+    });
+    spies.create.mockResolvedValue(sandbox);
+
+    await expect(createModalNetworkSandboxSession({ client })).rejects.toThrow(
+      'Failed to resolve the Modal sandbox working directory',
+    );
+    expect(sandboxSpies.terminate).toHaveBeenCalledOnce();
+  });
+
   it('respects an aborted signal before and after the sandbox starts', async () => {
     const { client, spies } = makeMockClient();
     const aborted = new AbortController();
@@ -906,6 +921,15 @@ function makeMockClient() {
   };
 }
 
+function toStream(text: string): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(text));
+      controller.close();
+    },
+  });
+}
+
 function makeMockSandbox({
   workingDirectory = '/',
   workingDirectoryExitCode = 0,
@@ -918,8 +942,8 @@ function makeMockSandbox({
   tunnels?: Record<number, { url: string; unencryptedHost?: string }>;
 } = {}) {
   const exec = vi.fn(async () => ({
-    stdout: { readText: async () => `${workingDirectory}\n` },
-    stderr: { readText: async () => '' },
+    stdout: toStream(`${workingDirectory}\n`),
+    stderr: toStream(''),
     wait: async () => workingDirectoryExitCode,
   }));
   const terminate = vi.fn(async () => {});

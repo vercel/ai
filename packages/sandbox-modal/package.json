@@ -20,6 +20,7 @@
   "scripts": {
     "build": "tsdown",
     "build:watch": "tsdown --watch",
+    "lint:types": "cd ../.. && oxlint --type-aware packages/sandbox-modal",
     "type-check": "tsc --noEmit",
     "test": "pnpm test:node",
     "test:node22": "node ../../tools/with-node.mjs 22 pnpm test",
