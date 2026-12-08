@@ -51,7 +51,7 @@ console.log(transcript.segments);
 console.log(transcript.warnings);
 ```
 
-The OpenAI, Azure Speech, Vertex Gemini, and xAI adapters support this option.
+The OpenAI, Azure Speech, Vertex Gemini, xAI, and Cohere adapters support this option.
 Explicit provider settings take precedence over the shared request. These
 adapters warn when a requested granularity is unavailable or disabled by a
 provider setting. Other adapters can be updated independently; use their
@@ -430,5 +430,7 @@ try {
 | [Cartesia](/providers/ai-sdk-providers/cartesia#transcription-models)               | `ink-whisper`                  |
 | [Cartesia](/providers/ai-sdk-providers/cartesia#streaming-transcription-models)     | `ink-2`                        |
 | [Fish Audio](/providers/ai-sdk-providers/fish-audio#transcription-models)           | `transcribe-1`                 |
+| [Cohere](/providers/ai-sdk-providers/cohere#transcription-models)                   | `cohere-transcribe-2.0`        |
+| [Cohere](/providers/ai-sdk-providers/cohere#transcription-models)                   | `cohere-transcribe-2.0-nano`   |
 
 Above are a small subset of the transcription models supported by the AI SDK providers. For more, see the respective provider documentation.
