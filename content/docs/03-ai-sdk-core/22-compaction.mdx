@@ -80,3 +80,32 @@ const { text } = await generateText({
 
 const nextSummary = createSummaryMessage(text);
 ```
+
+## Splitting History Along Exchange Boundaries
+
+Slicing `messages.slice(-n)` directly can cut between an assistant `tool-call`
+and its `tool-result` (or `tool-approval-request` / `tool-approval-response`),
+which causes provider API errors.
+
+- `groupMessageExchanges(messages)` losslessly groups messages into atomic
+  exchanges (`'system'`, `'custom'`, `'user'`, `'assistant'`, `'tool-exchange'`).
+- `splitMessages(options)` partitions `messages` into
+  `{ system, custom, older, recent }` along atomic exchange boundaries, either
+  by trailing exchange count (`keepRecentExchanges`) or by token budget
+  (`maxRecentTokens` + a caller-supplied `countTokens` function).
+  - Leading `system` messages and leading `custom`-only assistant messages
+    (`custom`, such as OpenAI or Anthropic native compaction items) are
+    preserved in their own prefixes so text summaries never get placed ahead of
+    them.
+  - `keepCurrentTurn` (default `true`) keeps the active user turn intact in
+    `recent`.
+
+```ts
+import { splitMessages } from 'ai';
+
+const { system, custom, older, recent } = splitMessages({
+  messages,
+  keepRecentExchanges: 4,
+  keepCurrentTurn: true,
+});
+```

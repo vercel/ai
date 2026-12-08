@@ -19,7 +19,8 @@ import { join } from 'path';
 // The Gateway Tako Contents tool adds ~4 KiB.
 // tokenUsage adds ~1 KiB to all exports (0 KiB to generateText/tool).
 // Summary message compaction helpers add ~0.7 KiB to all exports (0 KiB to generateText/tool).
-const LIMIT = 681 * 1024;
+// Exchange grouping and splitMessages add ~2.3 KiB to all exports (0 KiB to generateText/tool).
+const LIMIT = 684 * 1024;
 
 interface BundleResult {
   size: number;

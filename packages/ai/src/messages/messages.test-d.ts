@@ -2,7 +2,9 @@ import type { ModelMessage, UserModelMessage } from '@ai-sdk/provider-utils';
 import { describe, expectTypeOf, it } from 'vitest';
 import {
   extractSummary,
+  groupMessageExchanges,
   markSummaryMessage,
+  splitMessages,
   tokenUsage,
   type TokenUsageRecord,
   type TokenUsageSnapshot,
@@ -14,7 +16,7 @@ type EveStoredHistoryMessage =
   | (UserModelMessage & { readonly kind: 'user' | 'context.compaction' });
 
 describe('messages helpers type safety', () => {
-  it('preserves extended ModelMessage union types across summary helpers and types tokenUsage', () => {
+  it('preserves extended ModelMessage union types across summary and split helpers', () => {
     const history: readonly EveStoredHistoryMessage[] = [];
     const usage = tokenUsage();
 
@@ -23,7 +25,21 @@ describe('messages helpers type safety', () => {
     expectTypeOf(usage.totals).toEqualTypeOf<TokenUsageTotals>();
     expectTypeOf(usage.toJSON()).toEqualTypeOf<TokenUsageSnapshot>();
 
-    const extracted = extractSummary(history);
+    const exchanges = groupMessageExchanges(history);
+    expectTypeOf(exchanges[0].messages).toEqualTypeOf<
+      EveStoredHistoryMessage[]
+    >();
+
+    const split = splitMessages({
+      messages: history,
+      keepRecentExchanges: 4,
+    });
+    expectTypeOf(split.system).toEqualTypeOf<EveStoredHistoryMessage[]>();
+    expectTypeOf(split.custom).toEqualTypeOf<EveStoredHistoryMessage[]>();
+    expectTypeOf(split.older).toEqualTypeOf<EveStoredHistoryMessage[]>();
+    expectTypeOf(split.recent).toEqualTypeOf<EveStoredHistoryMessage[]>();
+
+    const extracted = extractSummary(split.older);
     expectTypeOf(extracted.summary).toEqualTypeOf<
       EveStoredHistoryMessage | undefined
     >();
