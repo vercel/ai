@@ -39,6 +39,9 @@ export const cohereProviderOptions = {
       description: 'How to truncate inputs exceeding the token limit.',
     },
     outputDimension: { description: 'Output embedding dimensions.' },
+    content: {
+      description: 'Per-value image content for image and mixed inputs.',
+    },
   } satisfies Record<
     keyof CohereEmbeddingModelOptions,
     ProviderOptionDefinition
@@ -84,6 +87,8 @@ type EmbeddingType = NonNullable<CohereEmbeddingModelOptions['embeddingType']>;
 type EmbeddingCapabilities = NonNullable<ModelCapabilities['embedding']> & {
   dimensions: readonly number[];
   embeddingTypes: readonly EmbeddingType[];
+  /** Embeds images that are passed with the `content` provider option. */
+  imageInput: ModelCapability;
   maxEmbeddingsPerCall: number;
   supportsParallelCalls: boolean;
 };
@@ -489,11 +494,20 @@ export type CohereEmbeddingModelRow = {
   dimensions: readonly number[];
   /** Embedding formats the model returns. */
   embeddingTypes: readonly EmbeddingType[];
+  /**
+   * Embeds images, and accepts the `content` provider option. A condition
+   * names the restrictions.
+   */
+  images: ModelCapability;
+};
+
+const singleImageWithoutText: ModelCapability = {
+  condition: "One image per call, without text, and with inputType: 'image'.",
 };
 
 /** Maps a matrix row to its entry. Nothing here inspects the model ID. */
 function createEmbeddingModelEntry(row: CohereEmbeddingModelRow) {
-  const { defaultDimensions, dimensions, embeddingTypes } = row;
+  const { defaultDimensions, dimensions, embeddingTypes, images } = row;
   const customDimensions = dimensions.length > 1;
   return {
     capabilities: {
@@ -502,6 +516,7 @@ function createEmbeddingModelEntry(row: CohereEmbeddingModelRow) {
         customDimensions,
         dimensions,
         embeddingTypes,
+        imageInput: images,
         ...cohereEmbeddingModelLimits,
       },
     },
@@ -512,6 +527,7 @@ function createEmbeddingModelEntry(row: CohereEmbeddingModelRow) {
           embeddingTypes.length === 1
             ? { condition: "Only embeddingType: 'float' is supported." }
             : true,
+        content: images,
       }),
     },
     requestConfig: { embedding: embeddingRequestConfig },
@@ -572,36 +588,43 @@ const embeddingModelDefinitions = {
     defaultDimensions: 2048,
     dimensions: [256, 512, 768, 1024, 1536, 2048],
     embeddingTypes: ['float', 'int8', 'uint8', 'binary', 'ubinary'],
+    images: true,
   },
   'embed-v5.0-fast': {
     defaultDimensions: 2048,
     dimensions: [256, 512, 768, 1024, 1536, 2048],
     embeddingTypes: ['float', 'int8', 'uint8', 'binary', 'ubinary'],
+    images: true,
   },
   'embed-v4.0': {
     defaultDimensions: 1536,
     dimensions: [256, 512, 1024, 1536],
     embeddingTypes: ['float', 'int8', 'uint8', 'binary', 'ubinary'],
+    images: true,
   },
   'embed-english-v3.0': {
     defaultDimensions: 1024,
     dimensions: [1024],
     embeddingTypes: ['float', 'int8', 'uint8', 'binary', 'ubinary'],
+    images: singleImageWithoutText,
   },
   'embed-multilingual-v3.0': {
     defaultDimensions: 1024,
     dimensions: [1024],
     embeddingTypes: ['float', 'int8', 'uint8', 'binary', 'ubinary'],
+    images: singleImageWithoutText,
   },
   'embed-english-light-v3.0': {
     defaultDimensions: 384,
     dimensions: [384],
     embeddingTypes: ['float', 'int8', 'uint8', 'binary', 'ubinary'],
+    images: singleImageWithoutText,
   },
   'embed-multilingual-light-v3.0': {
     defaultDimensions: 384,
     dimensions: [384],
     embeddingTypes: ['float', 'int8', 'uint8', 'binary', 'ubinary'],
+    images: singleImageWithoutText,
   },
 } satisfies Record<string, CohereEmbeddingModelRow>;
 

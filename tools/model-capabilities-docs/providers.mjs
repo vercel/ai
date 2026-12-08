@@ -180,6 +180,7 @@ export const providers = [
           ['Default Dimensions', 'defaultDimensions', String],
           ['Supported Dimensions', 'dimensions', values => values.join(', ')],
           ['Custom Dimensions', 'customDimensions'],
+          ['Image Input', 'imageInput'],
         ],
       },
       {
