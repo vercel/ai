@@ -1,5 +1,15 @@
 # @ai-sdk/amazon-bedrock
 
+## 5.0.156
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/anthropic@4.0.116
+  - @ai-sdk/openai@4.0.131
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 5.0.155
 
 ### Patch Changes

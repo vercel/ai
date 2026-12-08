@@ -1,5 +1,19 @@
 # @ai-sdk/harness
 
+## 1.0.204
+
+### Patch Changes
+
+- c3bb1e4: Bound sandbox output that the harness reads during automatic setup
+
+  `@ai-sdk/harness` setup now passes `maxOutputLength` to every sandbox command it runs on its own behalf and rejects truncated path output. Bootstrap marker checks probe for a marker's existence instead of reading its contents, so a reused or resumed sandbox cannot make the host buffer arbitrary shell output or file sizes.
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [f6c4ee4]
+- Updated dependencies [4c55494]
+  - ai@7.1.2
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 1.0.203
 
 ### Patch Changes

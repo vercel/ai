@@ -1,5 +1,14 @@
 # @ai-sdk/sandbox-vercel
 
+## 1.0.204
+
+### Patch Changes
+
+- Updated dependencies [c3bb1e4]
+- Updated dependencies [4c55494]
+  - @ai-sdk/harness@1.0.204
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 1.0.203
 
 ### Patch Changes

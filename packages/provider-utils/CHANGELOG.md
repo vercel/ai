@@ -1,5 +1,11 @@
 # @ai-sdk/provider-utils
 
+## 5.0.89
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+
 ## 5.0.88
 
 ### Patch Changes

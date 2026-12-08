@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/harness-claude-code",
-  "version": "1.0.207",
+  "version": "1.0.208",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
