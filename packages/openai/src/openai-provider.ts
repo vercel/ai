@@ -428,7 +428,7 @@ export function createOpenAI(
 
   provider.tools = openaiTools;
 
-  return provider as OpenAIProvider;
+  return provider;
 }
 
 /**

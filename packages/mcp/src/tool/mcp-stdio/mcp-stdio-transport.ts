@@ -94,7 +94,7 @@ export class StdioMCPTransport implements MCPTransport {
         const message = await deserializeMessage(line);
         this.onmessage?.(message);
       } catch (error) {
-        this.onerror?.(error as Error);
+        this.onerror?.(error);
       }
     }
   }

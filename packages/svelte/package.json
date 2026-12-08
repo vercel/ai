@@ -9,6 +9,7 @@
     "prepare": "echo ''",
     "prepack": "pnpm clean && svelte-package --input=src && publint",
     "type-check": "svelte-check --tsconfig ./tsconfig.json",
+    "lint:types": "cd ../.. && oxlint --type-aware packages/svelte",
     "type-check:watch": "svelte-check --tsconfig ./tsconfig.json --watch",
     "test": "vitest --run",
     "test:node22": "node ../../tools/with-node.mjs 22 pnpm test",

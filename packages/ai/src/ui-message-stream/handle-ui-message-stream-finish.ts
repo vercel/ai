@@ -125,9 +125,7 @@ export function handleUIMessageStreamFinish<UI_MESSAGE extends UIMessage>({
   }
 
   const state = createStreamingUIMessageState<UI_MESSAGE>({
-    lastMessage: lastMessage
-      ? (structuredClone(lastMessage) as UI_MESSAGE)
-      : undefined,
+    lastMessage: lastMessage ? structuredClone(lastMessage) : undefined,
     messageId: messageId ?? '', // will be overridden by the stream
   });
 
@@ -167,11 +165,11 @@ export function handleUIMessageStreamFinish<UI_MESSAGE extends UIMessage>({
       ...(isConsumerCancellation ? { isCancelled: true as const } : {}),
       isContinuation,
       outcome,
-      responseMessage: state.message as UI_MESSAGE,
+      responseMessage: state.message,
       messages: [
         ...(isContinuation ? originalMessages.slice(0, -1) : originalMessages),
         state.message,
-      ] as UI_MESSAGE[],
+      ],
       finishReason: state.finishReason,
     });
   };
@@ -186,13 +184,13 @@ export function handleUIMessageStreamFinish<UI_MESSAGE extends UIMessage>({
     try {
       await resolvedOnStepEnd({
         isContinuation,
-        responseMessage: structuredClone(state.message) as UI_MESSAGE,
+        responseMessage: structuredClone(state.message),
         messages: [
           ...(isContinuation
             ? originalMessages.slice(0, -1)
             : originalMessages),
           structuredClone(state.message),
-        ] as UI_MESSAGE[],
+        ],
       });
     } catch (error) {
       onError(error);

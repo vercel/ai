@@ -58,7 +58,7 @@ export async function convertLanguageModelContent<TOOLS extends ToolSet>({
       case 'file':
       case 'reasoning-file': {
         contentParts.push({
-          type: part.type as 'file' | 'reasoning-file',
+          type: part.type,
           file: new DefaultGeneratedFile({
             data: await resolveGeneratedFileData({
               data: part.data,
@@ -111,7 +111,7 @@ export async function convertLanguageModelContent<TOOLS extends ToolSet>({
             contentParts.push({
               type: 'tool-error' as const,
               toolCallId: part.toolCallId,
-              toolName: part.toolName as keyof TOOLS & string,
+              toolName: part.toolName,
               input: undefined,
               error: part.result,
               providerExecuted: true,
@@ -127,7 +127,7 @@ export async function convertLanguageModelContent<TOOLS extends ToolSet>({
             contentParts.push({
               type: 'tool-result' as const,
               toolCallId: part.toolCallId,
-              toolName: part.toolName as keyof TOOLS & string,
+              toolName: part.toolName,
               input: undefined,
               output: part.result,
               providerExecuted: true,
@@ -147,7 +147,7 @@ export async function convertLanguageModelContent<TOOLS extends ToolSet>({
           contentParts.push({
             type: 'tool-error' as const,
             toolCallId: part.toolCallId,
-            toolName: part.toolName as keyof TOOLS & string,
+            toolName: part.toolName,
             input: toolCall.input,
             error: part.result,
             providerExecuted: true,
@@ -163,7 +163,7 @@ export async function convertLanguageModelContent<TOOLS extends ToolSet>({
           contentParts.push({
             type: 'tool-result' as const,
             toolCallId: part.toolCallId,
-            toolName: part.toolName as keyof TOOLS & string,
+            toolName: part.toolName,
             input: toolCall.input,
             output: part.result,
             providerExecuted: true,

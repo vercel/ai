@@ -83,11 +83,11 @@ export class OpenAIFiles implements FilesV4 {
   }: FilesV4UploadFileCallOptions): Promise<FilesV4UploadFileResult> {
     let openaiOptions: OpenAIFilesOptions | undefined;
     try {
-      openaiOptions = (await parseProviderOptions({
+      openaiOptions = await parseProviderOptions({
         provider: 'openai',
         providerOptions,
         schema: openaiFilesOptionsSchema,
-      })) as OpenAIFilesOptions | undefined;
+      });
     } catch (error) {
       // rejected before any request: release the caller's stream
       if (data.type === 'stream') {

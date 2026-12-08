@@ -54,7 +54,7 @@ describe('experimental_createBridgeUserMessageSubmitter', () => {
 
     respond({
       type: 'user-message-response',
-      messageId: sent[0]!.messageId,
+      messageId: sent[0].messageId,
       accepted: true,
     });
     await expect(steering).resolves.toBeUndefined();
@@ -65,7 +65,7 @@ describe('experimental_createBridgeUserMessageSubmitter', () => {
     const steering = submitter.submit('Change course.');
     respond({
       type: 'user-message-response',
-      messageId: sent[0]!.messageId,
+      messageId: sent[0].messageId,
       accepted: false,
       error: { message: 'Turn already finished.' },
     });

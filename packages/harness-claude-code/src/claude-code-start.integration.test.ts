@@ -355,7 +355,7 @@ describe('Claude Code turn start delivery', () => {
         },
       });
       await tailReceived;
-      const continueFrom = await session.doSuspendTurn!();
+      const continueFrom = await session.doSuspendTurn();
       await first.done;
       const bridge = (continueFrom.data as { bridge: { startId?: string } })
         .bridge;
@@ -368,7 +368,7 @@ describe('Claude Code turn start delivery', () => {
         await resumed.doDestroy();
       });
       const events: HarnessV1StreamPart[] = [];
-      const continued = await resumed.doContinueTurn!({
+      const continued = await resumed.doContinueTurn({
         skills: [],
         tools: [],
         emit: event => events.push(event),
@@ -452,7 +452,7 @@ describe('Claude Code turn start delivery', () => {
         await resumed.doDestroy();
       });
       const events: HarnessV1StreamPart[] = [];
-      const control = await resumed.doContinueTurn!({
+      const control = await resumed.doContinueTurn({
         skills: [],
         tools: [],
         emit: event => events.push(event),

@@ -261,7 +261,7 @@ it('accepts null values for fields the state does not contain', async () => {
   const empty = Object.fromEntries(
     Object.entries(fields).map(([id, field]) => [
       id,
-      { type: field.type, value: null } as ExtractionAnswer,
+      { type: field.type, value: null },
     ]),
   );
   const result = await extract({

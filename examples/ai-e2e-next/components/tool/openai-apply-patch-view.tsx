@@ -165,10 +165,7 @@ export default function OpenAIApplyPatchView({
         };
       };
 
-      const output = invocation.output as {
-        status: 'completed' | 'failed';
-        output?: string;
-      };
+      const output = invocation.output;
 
       const operationType = input.operation.type;
       const operationLabel =

@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "ultracite check"
+    "lint": "ultracite check",
+    "lint:types": "cd ../.. && oxlint --type-aware examples/next"
   },
   "dependencies": {
     "@ai-sdk/react": "workspace:*",

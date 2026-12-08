@@ -303,7 +303,7 @@ describe('WorkflowAgent.stream abort while tool calls are being written', () => 
       agent.stream({
         prompt: 'Run tools.',
         abortSignal: abort.signal,
-        writable: writable as WritableStream,
+        writable: writable,
       }),
     ).rejects.toMatchObject({ name: 'AbortError' });
     expect(written.at(-1)).toMatchObject({ type: 'finish' });

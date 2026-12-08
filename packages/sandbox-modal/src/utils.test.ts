@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   ensureTemplateImage,
   getEncryptedTunnelPorts,
+  withDefaultSandboxSettings,
   withModalSandboxAuthenticationError,
 } from './utils';
 
@@ -213,5 +214,26 @@ describe('withModalSandboxAuthenticationError', () => {
         operation: async () => 'ok',
       }),
     ).toBe('ok');
+  });
+});
+
+describe('withDefaultSandboxSettings', () => {
+  // Modal 0.11 rejects experimentalOutboundPolicy with outboundDomainAllowlist.
+  it('adds no allowlists to a sandbox created with an outbound policy', () => {
+    const params = {
+      experimentalOutboundPolicy: {},
+    } as unknown as Parameters<typeof withDefaultSandboxSettings>[0];
+
+    const result = withDefaultSandboxSettings(params);
+
+    expect(result).not.toHaveProperty('outboundDomainAllowlist');
+    expect(result).not.toHaveProperty('outboundCidrAllowlist');
+  });
+
+  it('opens all outbound access when nothing limits it', () => {
+    expect(withDefaultSandboxSettings({})).toMatchObject({
+      outboundCidrAllowlist: ['0.0.0.0/0'],
+      outboundDomainAllowlist: ['*'],
+    });
   });
 });

@@ -251,8 +251,8 @@ export type ModalNetworkSandboxSessionResumeOptions = Prettify<
  *
  * The session's `setNetworkPolicy()` only works on a sandbox that was created
  * with an `outboundDomainAllowlist` and without `blockNetwork`, so sandboxes
- * are created with allowlists that admit everything unless `blockNetwork` or
- * an allowlist is passed. Modal admits a host only for TLS traffic on port
+ * are created with allowlists that admit everything unless `blockNetwork`, an
+ * allowlist or `experimentalOutboundPolicy` is passed. Modal admits a host only for TLS traffic on port
  * 443, rejects IPv6 ranges, and has no deny list, so a policy with
  * `deniedCIDRs` fails with a `HarnessCapabilityUnsupportedError`, as does a
  * sandbox whose policy Modal cannot change. That includes every sandbox

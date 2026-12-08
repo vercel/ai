@@ -1,6 +1,5 @@
 import {
   TypeValidationError,
-  type JSONSchema7,
   type JSONValue,
   type LanguageModelV4CallOptions,
 } from '@ai-sdk/provider';
@@ -297,9 +296,7 @@ export function array<ELEMENT>({
         definitions,
         $defs,
         ...itemSchema
-      } = jsonSchema as JSONSchema7 & {
-        $defs?: JSONSchema7['definitions'];
-      };
+      } = jsonSchema;
 
       return {
         type: 'json' as const,
@@ -661,7 +658,7 @@ export const choice = <CHOICE extends string>({
           } else {
             // repaired parse: only return if not ambiguous
             return potentialMatches.length === 1
-              ? { partial: potentialMatches[0] as CHOICE }
+              ? { partial: potentialMatches[0] }
               : undefined;
           }
         }
