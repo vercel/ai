@@ -1,4 +1,11 @@
 export {
+  createSummaryMessage,
+  extractSummary,
+  isSummaryMessage,
+  markSummaryMessage,
+  type ExtractSummaryResult,
+} from './summary-message';
+export {
   tokenUsage,
   type TokenUsage,
   type TokenUsageOptions,

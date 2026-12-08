@@ -18,7 +18,8 @@ import { join } from 'path';
 // Per-call warning callbacks and prompt warnings in step warnings add ~1 KiB.
 // The Gateway Tako Contents tool adds ~4 KiB.
 // tokenUsage adds ~1 KiB to all exports (0 KiB to generateText/tool).
-const LIMIT = 680 * 1024;
+// Summary message compaction helpers add ~0.7 KiB to all exports (0 KiB to generateText/tool).
+const LIMIT = 681 * 1024;
 
 interface BundleResult {
   size: number;
