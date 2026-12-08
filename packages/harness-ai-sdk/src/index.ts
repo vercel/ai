@@ -1,10 +1,15 @@
 export {
+  DEFAULT_COMPACTION_KEEP_RECENT_TOKENS,
+  DEFAULT_COMPACTION_RESERVE_TOKENS,
+} from './ai-sdk-compaction';
+export {
   aiSdk,
   createAiSdk,
   DEFAULT_AI_SDK_MODEL_ID,
   type AiSdkBuiltinToolDefinition,
   type AiSdkBuiltinToolDefinitions,
   type AiSdkBuiltinTools,
+  type AiSdkCompactionOptions,
   type AiSdkHarness,
   type AiSdkModelId,
   type CreateAiSdkAgentOptions,

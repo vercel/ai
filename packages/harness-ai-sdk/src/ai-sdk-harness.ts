@@ -12,6 +12,10 @@ import type {
   ToolSet,
 } from '@ai-sdk/provider-utils';
 import type { ToolLoopAgent, ToolLoopAgentSettings } from 'ai';
+import {
+  DEFAULT_COMPACTION_KEEP_RECENT_TOKENS,
+  DEFAULT_COMPACTION_RESERVE_TOKENS,
+} from './ai-sdk-compaction';
 import { AiSdkDrive } from './ai-sdk-drive';
 import {
   LOAD_SKILL_BUILTIN_TOOL,
@@ -22,6 +26,46 @@ import {
  * AI Gateway model slug formatted as `<provider>/<model>`.
  */
 export type AiSdkModelId = `${string}/${string}`;
+
+/**
+ * Configuration for built-in automatic context compaction in
+ * `@ai-sdk/harness-ai-sdk`.
+ */
+export type AiSdkCompactionOptions = {
+  /**
+   * Maximum context window size in tokens for the active model.
+   * Auto-compaction triggers when estimated context tokens exceed
+   * `maxContextTokens - reserveTokens`.
+   *
+   * TODO: Consider fetching per-model context window limits dynamically from
+   * a central API (e.g. AI Gateway) so callers do not need to configure
+   * `maxContextTokens` manually.
+   */
+  readonly maxContextTokens: number;
+
+  /**
+   * Token headroom reserved for the model's response and compaction overhead.
+   * Defaults to `16_384`.
+   */
+  readonly reserveTokens?: number;
+
+  /**
+   * Approximate token budget of recent conversation messages kept verbatim
+   * after compaction. Defaults to `20_000`.
+   */
+  readonly keepRecentTokens?: number;
+
+  /**
+   * Optional AI Gateway model slug used for the compaction summarization call.
+   * Defaults to the active turn's model.
+   */
+  readonly model?: AiSdkModelId;
+
+  /**
+   * Optional custom instructions appended to the built-in summarization prompt.
+   */
+  readonly instructions?: string;
+};
 
 /**
  * Built-in tool definition accepted by `createAiSdk({ tools })`.
@@ -118,6 +162,12 @@ export type CreateAiSdkSettingsOptions<
    * Cannot overwrite the enforced `loadSkill` built-in tool.
    */
   readonly tools?: TOOLS;
+
+  /**
+   * Optional built-in automatic context compaction configuration.
+   * When omitted, automatic compaction is disabled.
+   */
+  readonly compaction?: AiSdkCompactionOptions;
 };
 
 /**
@@ -144,6 +194,12 @@ export type CreateAiSdkAgentOptions<TOOLS extends ToolSet = {}> = {
    * and is used when `agent.settings.model` is not an AI Gateway model slug.
    */
   readonly defaultModel?: AiSdkModelId;
+
+  /**
+   * Optional built-in automatic context compaction configuration.
+   * When omitted, automatic compaction is disabled.
+   */
+  readonly compaction?: AiSdkCompactionOptions;
 };
 
 /**
@@ -305,13 +361,52 @@ function isCreateAiSdkAgentOptions<TOOLS extends ToolSet>(
 }
 
 /**
+ * Validates `AiSdkCompactionOptions` eagerly when `createAiSdk()` is called.
+ */
+function validateCompactionOptions(options: {
+  compaction?: AiSdkCompactionOptions;
+}): void {
+  const { compaction } = options;
+  if (compaction == null) {
+    return;
+  }
+
+  const {
+    maxContextTokens,
+    reserveTokens = DEFAULT_COMPACTION_RESERVE_TOKENS,
+    keepRecentTokens = DEFAULT_COMPACTION_KEEP_RECENT_TOKENS,
+  } = compaction;
+
+  if (!Number.isFinite(maxContextTokens) || maxContextTokens <= 0) {
+    throw new Error(
+      `Invalid compaction.maxContextTokens (${String(maxContextTokens)}): must be a positive finite number.`,
+    );
+  }
+  if (!Number.isFinite(reserveTokens) || reserveTokens < 0) {
+    throw new Error(
+      `Invalid compaction.reserveTokens (${String(reserveTokens)}): must be a non-negative finite number.`,
+    );
+  }
+  if (!Number.isFinite(keepRecentTokens) || keepRecentTokens < 0) {
+    throw new Error(
+      `Invalid compaction.keepRecentTokens (${String(keepRecentTokens)}): must be a non-negative finite number.`,
+    );
+  }
+  if (maxContextTokens <= reserveTokens) {
+    throw new Error(
+      `Invalid compaction thresholds: maxContextTokens (${maxContextTokens}) must be greater than reserveTokens (${reserveTokens}).`,
+    );
+  }
+}
+
+/**
  * Extracts supported `CreateAiSdkSettingsOptions` from a pre-configured
  * `ToolLoopAgent` instance.
  */
 function extractOptionsFromAgent<TOOLS extends ToolSet>(
   options: CreateAiSdkAgentOptions<TOOLS>,
 ): CreateAiSdkSettingsOptions<AiSdkBuiltinToolDefinitions> {
-  const { agent, defaultModel } = options;
+  const { agent, defaultModel, compaction } = options;
   const {
     model,
     output: _output,
@@ -329,11 +424,17 @@ function extractOptionsFromAgent<TOOLS extends ToolSet>(
   const harnessId =
     options.harnessId ?? (agent.id ? `ai-sdk-${agent.id}` : 'ai-sdk');
 
-  return {
+  const extracted = {
     ...supportedSettings,
     harnessId,
     defaultModel: resolvedDefaultModel,
-  } as CreateAiSdkSettingsOptions<AiSdkBuiltinToolDefinitions>;
+  } as {
+    -readonly [K in keyof CreateAiSdkSettingsOptions<AiSdkBuiltinToolDefinitions>]: CreateAiSdkSettingsOptions<AiSdkBuiltinToolDefinitions>[K];
+  };
+  if (compaction !== undefined) {
+    extracted.compaction = compaction;
+  }
+  return extracted;
 }
 
 /**
@@ -381,6 +482,7 @@ export function createAiSdk<TOOLS extends ToolSet = {}>(
       ? extractOptionsFromAgent(options)
       : ((options ??
           {}) as CreateAiSdkSettingsOptions<AiSdkBuiltinToolDefinitions>);
+  validateCompactionOptions({ compaction: baseOptions.compaction });
   const harnessId = baseOptions.harnessId ?? 'ai-sdk';
   const builtinTools = buildBuiltinTools<TOOLS>({
     harnessId,

@@ -33,12 +33,23 @@ import {
   createGateway,
   isLoopFinished,
   isStepCount,
+  streamText,
   ToolLoopAgent,
   type OutputInterface,
   type StepResult,
   type StopCondition,
   type ToolLoopAgentSettings,
 } from 'ai';
+import {
+  buildCompactionSummarizationPrompt,
+  createCompactionSummaryMessage,
+  DEFAULT_COMPACTION_KEEP_RECENT_TOKENS,
+  DEFAULT_COMPACTION_RESERVE_TOKENS,
+  estimateContextTokens,
+  estimateInstructionsTokens,
+  estimateMessagesTokens,
+  splitMessagesForCompaction,
+} from './ai-sdk-compaction';
 import type {
   AiSdkBuiltinToolDefinitionEntry,
   AiSdkBuiltinToolDefinitions,
@@ -51,9 +62,12 @@ import {
   type LoadSkillToolInput,
 } from './ai-sdk-load-skill-tool';
 import {
+  formatCompactEffectKey,
   formatModelEffectKey,
   mergeUserMessages,
   readAiSdkLogState,
+  type RecordedAiSdkCompactEffectInput,
+  type RecordedAiSdkCompactEffectOutput,
   type RecordedAiSdkModelEffectInput,
   type RecordedAiSdkModelEffectOutput,
   type RecordedAiSdkToolCall,
@@ -420,6 +434,8 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           const completed = await this.runTurn({
             turnIndex: state.completedTurnCount,
             historyMessages: state.historyMessages,
+            lastStepContextTokens: state.lastStepContextTokens,
+            lastCompactionSummary: state.lastCompactionSummary,
             settings: state.currentTurnSettings,
             initialSubmissions: state.currentTurnSubmissions,
             isResume: true,
@@ -442,6 +458,8 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           const completed = await this.runTurn({
             turnIndex: state.completedTurnCount,
             historyMessages: state.historyMessages,
+            lastStepContextTokens: state.lastStepContextTokens,
+            lastCompactionSummary: state.lastCompactionSummary,
             settings: latestPrompt.data.settings,
             initialSubmissions: submissionsToDeliver,
             isResume: false,
@@ -456,6 +474,8 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           const completed = await this.runTurn({
             turnIndex: state.completedTurnCount,
             historyMessages: state.historyMessages,
+            lastStepContextTokens: state.lastStepContextTokens,
+            lastCompactionSummary: state.lastCompactionSummary,
             settings: state.lastSettings,
             initialSubmissions: state.pendingSteers,
             isResume: false,
@@ -586,6 +606,17 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
     historyMessages: ModelMessage[];
 
     /**
+     * Provider-reported context tokens from the most recent completed model
+     * step since the latest compaction, if any.
+     */
+    lastStepContextTokens?: number;
+
+    /**
+     * Summary text produced by the most recent completed compaction, if any.
+     */
+    lastCompactionSummary?: string;
+
+    /**
      * Turn settings for this turn.
      */
     settings: HarnessV2TurnSettings;
@@ -607,6 +638,8 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       initialSubmissions,
       isResume,
     } = options;
+    let lastStepContextTokens = options.lastStepContextTokens;
+    let lastCompactionSummary = options.lastCompactionSummary;
 
     this.turnCancelled = false;
     this.turnAbortController = new AbortController();
@@ -750,8 +783,147 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           return true;
         }
 
+        const compactEffectKey = formatCompactEffectKey({
+          turnIndex,
+          stepOrdinal,
+        });
         const effectKey = formatModelEffectKey({ turnIndex, stepOrdinal });
+        const recordedCompact = this.context.log.getEffect({
+          key: compactEffectKey,
+        });
         const recorded = this.context.log.getEffect({ key: effectKey });
+
+        /*
+         * Check whether auto-compaction should run before this model step.
+         * Replay always honors recorded `compact:*` effects unconditionally
+         * and never injects a new compaction ahead of an already-recorded
+         * `model:*` step so message counts stay deterministic across drives.
+         */
+        const compactionConfig = this.baseOptions.compaction;
+        const pendingToolMessages = pendingAppended.filter(
+          message => message.role === 'tool',
+        );
+        const pendingUserMessages = pendingAppended.filter(
+          message => message.role !== 'tool',
+        );
+        const compactableMessages: ModelMessage[] = [
+          ...messages,
+          ...pendingToolMessages,
+        ];
+
+        const estimatedTokensBefore =
+          recordedCompact != null
+            ? ((
+                recordedCompact.start.data
+                  .input as RecordedAiSdkCompactEffectInput
+              )?.tokensBefore ?? 0)
+            : compactionConfig != null && recorded == null
+              ? estimateContextTokens({
+                  instructions: mergedInstructions,
+                  messages,
+                  trailingMessages: pendingAppended,
+                  lastStepContextTokens,
+                })
+              : 0;
+
+        const compactionThreshold =
+          compactionConfig != null
+            ? compactionConfig.maxContextTokens -
+              (compactionConfig.reserveTokens ??
+                DEFAULT_COMPACTION_RESERVE_TOKENS)
+            : Number.POSITIVE_INFINITY;
+
+        const shouldRunCompact =
+          recordedCompact != null ||
+          (recorded == null &&
+            compactionConfig != null &&
+            estimatedTokensBefore > compactionThreshold);
+
+        if (shouldRunCompact) {
+          if (
+            recordedCompact == null &&
+            this.context.yieldAbortSignal.aborted
+          ) {
+            return false;
+          }
+
+          const keepRecentTokens =
+            compactionConfig?.keepRecentTokens ??
+            DEFAULT_COMPACTION_KEEP_RECENT_TOKENS;
+          const split = splitMessagesForCompaction({
+            messages: compactableMessages,
+            keepRecentTokens,
+          });
+
+          if (recordedCompact != null || split.older.length > 0) {
+            const compactModelId =
+              recordedCompact != null
+                ? ((
+                    recordedCompact.start.data
+                      .input as RecordedAiSdkCompactEffectInput
+                  )?.model ??
+                  compactionConfig?.model ??
+                  modelId)
+                : (compactionConfig?.model ?? modelId);
+
+            const compactDeliveryIds =
+              recordedCompact != null
+                ? [...recordedCompact.start.data.deliveredSubmissionIds]
+                : [...pendingDeliveryIds];
+
+            const compactEffectInput: RecordedAiSdkCompactEffectInput = {
+              model: compactModelId,
+              messageCount: compactableMessages.length,
+              tokensBefore: estimatedTokensBefore,
+            };
+
+            const compactOutcome = await this.executeCompactStep({
+              effectKey: compactEffectKey,
+              effectInput: compactEffectInput,
+              deliveredSubmissionIds: compactDeliveryIds,
+              modelId: compactModelId,
+              instructions: mergedInstructions,
+              leadingSystem: split.leadingSystem,
+              olderMessages: split.older,
+              recentMessages: split.recent,
+              previousSummary: lastCompactionSummary,
+              customInstructions: compactionConfig?.instructions,
+              tokensBefore: estimatedTokensBefore,
+              turnAbortSignal,
+            });
+
+            if (compactOutcome.type === 'interrupted') {
+              if (this.turnCancelled) {
+                await this.context.finishTurn({
+                  finishReason: CANCELLED_FINISH_REASON,
+                  totalUsage,
+                });
+                return true;
+              }
+              return false;
+            }
+
+            if (compactOutcome.type === 'error') {
+              await this.context.finishTurn({
+                finishReason: { unified: 'error', raw: undefined },
+                totalUsage,
+              });
+              return true;
+            }
+
+            const compactOutput = compactOutcome.value;
+            messages.length = 0;
+            messages.push(...compactOutput.compactedMessages);
+            pendingAppended = pendingUserMessages;
+            pendingDeliveryIds = [];
+            lastCompactionSummary = compactOutput.summary;
+            lastStepContextTokens = undefined;
+            totalUsage = addHarnessUsage({
+              total: totalUsage,
+              delta: compactOutput.usage,
+            });
+          }
+        }
 
         /*
          * If yielding and this step has not started yet, stop cleanly before
@@ -836,6 +1008,12 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
         messages.push(...pendingAppended, ...stepOutput.responseMessages);
         pendingAppended = [];
         pendingDeliveryIds = [];
+
+        if (stepOutput.usage.inputTokens.total !== undefined) {
+          lastStepContextTokens =
+            stepOutput.usage.inputTokens.total +
+            (stepOutput.usage.outputTokens.total ?? 0);
+        }
 
         totalUsage = addHarnessUsage({
           total: totalUsage,
@@ -1025,6 +1203,187 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
   }
 
   /**
+   * Resolves an AI Gateway model slug into a `LanguageModel` (or returns the
+   * raw slug when `globalThis.AI_SDK_DEFAULT_PROVIDER` is installed in tests).
+   */
+  private async resolveModel(options: {
+    modelId: string;
+  }): Promise<
+    ToolLoopAgentSettings<never, ToolSet, Context, OutputInterface>['model']
+  > {
+    if (globalThis.AI_SDK_DEFAULT_PROVIDER != null) {
+      return options.modelId;
+    }
+
+    const authentication = await this.context.authentication();
+    if (authentication.mode !== 'ai-gateway') {
+      throw new Error(
+        `AI SDK harness only supports 'ai-gateway' authentication, received '${authentication.mode}'.`,
+      );
+    }
+    const gatewayOptions: { apiKey?: string; baseURL: string } = {
+      baseURL: resolveGatewayBaseUrl({
+        baseUrl: authentication.baseUrl,
+      }),
+    };
+    const useProcessEnvOidc =
+      authentication.oidcToken != null &&
+      typeof process !== 'undefined' &&
+      process.env.VERCEL_OIDC_TOKEN === authentication.oidcToken;
+    if (!useProcessEnvOidc) {
+      gatewayOptions.apiKey = authentication.apiKey ?? authentication.oidcToken;
+    }
+    const gateway = createGateway(gatewayOptions);
+    return gateway(options.modelId);
+  }
+
+  /**
+   * Executes one replay-safe auto-compaction summarization step inside
+   * `context.effect()`, emitting a `compaction` stream part and returning the
+   * compacted replacement transcript.
+   */
+  private async executeCompactStep(options: {
+    effectKey: string;
+    effectInput: RecordedAiSdkCompactEffectInput;
+    deliveredSubmissionIds: ReadonlyArray<string>;
+    modelId: string;
+    instructions?: string;
+    leadingSystem: ReadonlyArray<ModelMessage>;
+    olderMessages: ReadonlyArray<ModelMessage>;
+    recentMessages: ReadonlyArray<ModelMessage>;
+    previousSummary?: string;
+    customInstructions?: string;
+    tokensBefore: number;
+    turnAbortSignal: AbortSignal;
+  }): Promise<HarnessV2EffectOutput<RecordedAiSdkCompactEffectOutput>> {
+    const {
+      effectKey,
+      effectInput,
+      deliveredSubmissionIds,
+      modelId,
+      instructions,
+      leadingSystem,
+      olderMessages,
+      recentMessages,
+      previousSummary,
+      customInstructions,
+      tokensBefore,
+      turnAbortSignal,
+    } = options;
+
+    const { providerOptions: baseProviderOptions, maxRetries } =
+      this.baseOptions;
+    const serializedInput = await toSerializableJson(effectInput);
+
+    const outcome = await this.context.effect<JSONValue>({
+      key: effectKey,
+      name: 'compact',
+      replay: 'safe',
+      input: serializedInput,
+      deliveredSubmissionIds,
+      fn: async effectContext => {
+        const signal = AbortSignal.any([
+          effectContext.abortSignal,
+          turnAbortSignal,
+        ]);
+
+        try {
+          const resolvedModel = await this.resolveModel({ modelId });
+          const { system, prompt } = buildCompactionSummarizationPrompt({
+            olderMessages,
+            previousSummary,
+            customInstructions,
+          });
+
+          const streamOptions: Parameters<typeof streamText>[0] = {
+            model: resolvedModel,
+            system,
+            prompt,
+            providerOptions: withStatelessProviderOptions({
+              providerOptions: baseProviderOptions,
+            }),
+            abortSignal: signal,
+          };
+          if (maxRetries !== undefined) {
+            streamOptions.maxRetries = maxRetries;
+          }
+          const result = streamText(streamOptions);
+
+          let streamError: unknown;
+          for await (const part of result.fullStream) {
+            if (part.type === 'error') {
+              streamError = part.error;
+            }
+          }
+
+          if (streamError !== undefined) {
+            throw streamError;
+          }
+
+          const [rawText, usage, finishReason] = await Promise.all([
+            result.text,
+            result.usage,
+            result.finishReason,
+          ]);
+
+          if (finishReason === 'error') {
+            throw new Error('Compaction summarization finished with an error.');
+          }
+
+          const summary = rawText.trim();
+          if (summary.length === 0) {
+            throw new Error(
+              'Compaction summarization returned an empty summary.',
+            );
+          }
+
+          const compactedMessages: ModelMessage[] = [
+            ...leadingSystem,
+            createCompactionSummaryMessage({ summary }),
+            ...recentMessages,
+          ];
+          const tokensAfter =
+            estimateInstructionsTokens({ instructions }) +
+            estimateMessagesTokens({ messages: compactedMessages });
+
+          effectContext.emit({
+            type: 'compaction',
+            trigger: 'auto',
+            summary,
+            tokensBefore,
+            tokensAfter,
+          });
+
+          const compactOutput: RecordedAiSdkCompactEffectOutput = {
+            summary,
+            compactedMessages,
+            tokensBefore,
+            tokensAfter,
+            usage: toHarnessUsage({ usage }),
+          };
+          return await toSerializableJson(compactOutput);
+        } catch (error) {
+          if (this.turnCancelled || isAbortError(error)) {
+            throw new HarnessCancellationError({
+              message: 'Compaction step cancelled.',
+              cause: error,
+            });
+          }
+          if (signal.aborted) {
+            throw new HarnessCancellationError({
+              message: 'Compaction step aborted.',
+              cause: error,
+            });
+          }
+          throw error;
+        }
+      },
+    });
+
+    return outcome as HarnessV2EffectOutput<RecordedAiSdkCompactEffectOutput>;
+  }
+
+  /**
    * Runs one `ToolLoopAgent` step inside a replay-safe `model:*` effect.
    */
   private async executeModelStep(options: {
@@ -1109,6 +1468,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       instructions: _instructions,
       providerOptions: baseProviderOptions,
       stopWhen: _stopWhen,
+      compaction: _compaction,
       ...forwardedSettings
     } = this.baseOptions;
 
@@ -1136,35 +1496,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
         ]);
 
         try {
-          let resolvedModel: ToolLoopAgentSettings<
-            never,
-            ToolSet,
-            Context,
-            OutputInterface
-          >['model'] = modelId;
-          if (globalThis.AI_SDK_DEFAULT_PROVIDER == null) {
-            const authentication = await this.context.authentication();
-            if (authentication.mode !== 'ai-gateway') {
-              throw new Error(
-                `AI SDK harness only supports 'ai-gateway' authentication, received '${authentication.mode}'.`,
-              );
-            }
-            const gatewayOptions: { apiKey?: string; baseURL: string } = {
-              baseURL: resolveGatewayBaseUrl({
-                baseUrl: authentication.baseUrl,
-              }),
-            };
-            const useProcessEnvOidc =
-              authentication.oidcToken != null &&
-              typeof process !== 'undefined' &&
-              process.env.VERCEL_OIDC_TOKEN === authentication.oidcToken;
-            if (!useProcessEnvOidc) {
-              gatewayOptions.apiKey =
-                authentication.apiKey ?? authentication.oidcToken;
-            }
-            const gateway = createGateway(gatewayOptions);
-            resolvedModel = gateway(modelId);
-          }
+          const resolvedModel = await this.resolveModel({ modelId });
 
           const agentSettings: ToolLoopAgentSettings<
             never,

@@ -385,5 +385,54 @@ describe('createAiSdk', () => {
         );
       }
     });
+
+    it('validates compaction options for both settings and agent forms', () => {
+      expect(() =>
+        createAiSdk({ compaction: { maxContextTokens: 0 } }),
+      ).toThrow(/maxContextTokens/);
+      expect(() =>
+        createAiSdk({
+          compaction: { maxContextTokens: 10_000, reserveTokens: -1 },
+        }),
+      ).toThrow(/reserveTokens/);
+      expect(() =>
+        createAiSdk({
+          compaction: {
+            maxContextTokens: 10_000,
+            reserveTokens: 1_000,
+            keepRecentTokens: -5,
+          },
+        }),
+      ).toThrow(/keepRecentTokens/);
+      expect(() =>
+        createAiSdk({
+          compaction: { maxContextTokens: 10_000, reserveTokens: 10_000 },
+        }),
+      ).toThrow(/greater than reserveTokens/);
+      expect(() =>
+        createAiSdk({
+          compaction: { maxContextTokens: 10_000 },
+        }),
+      ).toThrow(/greater than reserveTokens/);
+
+      const agent = new ToolLoopAgent({ model: 'openai/gpt-5' });
+      expect(() =>
+        createAiSdk({
+          agent,
+          compaction: { maxContextTokens: 5_000, reserveTokens: 5_000 },
+        }),
+      ).toThrow(/greater than reserveTokens/);
+
+      expect(() =>
+        createAiSdk({
+          agent,
+          compaction: {
+            maxContextTokens: 100_000,
+            reserveTokens: 16_384,
+            keepRecentTokens: 20_000,
+          },
+        }),
+      ).not.toThrow();
+    });
   });
 });
