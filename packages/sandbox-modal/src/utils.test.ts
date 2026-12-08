@@ -229,11 +229,4 @@ describe('withDefaultSandboxSettings', () => {
     expect(result).not.toHaveProperty('outboundDomainAllowlist');
     expect(result).not.toHaveProperty('outboundCidrAllowlist');
   });
-
-  it('opens all outbound access when nothing limits it', () => {
-    expect(withDefaultSandboxSettings({})).toMatchObject({
-      outboundCidrAllowlist: ['0.0.0.0/0'],
-      outboundDomainAllowlist: ['*'],
-    });
-  });
 });

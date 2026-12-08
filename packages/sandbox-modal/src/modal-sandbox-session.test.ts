@@ -788,19 +788,21 @@ describe('ModalSandboxSession path methods', () => {
         directory,
       );
 
+      // 4 MiB rather than the 4096 characters of one path, so that long
+      // listings still work.
       await expect(
         limited.listDirectory({ path: join(directory, 'dir') }),
-      ).rejects.toThrow('exceeded');
+      ).rejects.toThrow('exceeded 4194304 characters');
     });
 
-    it('refuses a stat answer longer than a path can be', async () => {
+    it('refuses a stat answer past the limit', async () => {
       const limited = new ModalSandboxSession(
         createLocalSandbox({}, 'f'.repeat(5000)),
         directory,
       );
 
       await expect(limited.stat({ path: 'file.txt' })).rejects.toThrow(
-        'exceeded',
+        'exceeded 4096 characters',
       );
     });
   });

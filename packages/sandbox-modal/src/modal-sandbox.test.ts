@@ -6,7 +6,7 @@ import {
   createModalNetworkSandboxSessionFromNativeSandbox,
   createModalSandboxSessionFromNativeSandbox,
   resumeModalNetworkSandboxSession,
-  type ModalNetworkSandboxSessionCreateOptions,
+  type ModalNetworkSandboxSessionResumeOptions,
 } from './modal-sandbox';
 
 const ALLOW_ALL = {
@@ -720,24 +720,16 @@ describe('stopped Modal sandbox sessions', () => {
 
   // Header replacement limits no traffic, so it does not state network access.
   it('refuses to restore a stopped sandbox given only an outbound policy', async () => {
-    const { client, spies } = makeMockClient();
-    const snapshot = makeMockImage({ imageId: 'im-stopped' });
-    spies.sandboxFromName.mockRejectedValue(makeModalError('NotFoundError'));
-    const missing = makeMockSandbox();
-    missing.spies.poll.mockRejectedValue(
-      Object.assign(new Error('not found'), { code: 5 }),
-    );
-    spies.sandboxFromId.mockResolvedValue(missing.sandbox);
-    spies.imageFromName.mockResolvedValue(snapshot);
-    spies.imageFromId.mockResolvedValue(snapshot);
+    const { client, spies } = makeStoppedFixture();
 
+    // `modal` 0.10, which the workspace installs, does not declare the option.
     await expect(
       resumeModalNetworkSandboxSession({
         client,
         sandboxId: 'live-session',
         encryptedPorts: [4000],
         experimentalOutboundPolicy: {},
-      } as ModalNetworkSandboxSessionCreateOptions & { sandboxId: string }),
+      } as ModalNetworkSandboxSessionResumeOptions),
     ).rejects.toThrow('is stopped and has to be restored');
     expect(spies.create).not.toHaveBeenCalled();
   });
