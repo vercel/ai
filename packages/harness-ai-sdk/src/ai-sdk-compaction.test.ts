@@ -1,4 +1,5 @@
 import type { ModelMessage } from '@ai-sdk/provider-utils';
+import { isSummaryMessage } from 'ai';
 import { describe, expect, it } from 'vitest';
 import {
   buildCompactionSummarizationPrompt,
@@ -8,10 +9,7 @@ import {
   estimateMessagesTokens,
   estimateMessageTokens,
   estimateTextTokens,
-  groupMessageExchanges,
-  isCompactionSummaryMessage,
   serializeMessagesForSummary,
-  splitMessagesForCompaction,
 } from './ai-sdk-compaction';
 
 describe('ai-sdk-compaction', () => {
@@ -91,122 +89,12 @@ describe('ai-sdk-compaction', () => {
     });
   });
 
-  describe('groupMessageExchanges and splitMessagesForCompaction', () => {
-    it('preserves leading system messages and keeps tool-call/tool-result exchanges atomic', () => {
-      const messages: ModelMessage[] = [
-        { role: 'system', content: 'System prompt' },
-        { role: 'user', content: 'u'.repeat(400) },
-        {
-          role: 'assistant',
-          content: [
-            {
-              type: 'tool-call',
-              toolCallId: 'call-1',
-              toolName: 'readFile',
-              input: { path: 'a.ts' },
-            },
-          ],
-        },
-        {
-          role: 'tool',
-          content: [
-            {
-              type: 'tool-result',
-              toolCallId: 'call-1',
-              toolName: 'readFile',
-              output: { type: 'text', value: 'r'.repeat(400) },
-            },
-          ],
-        },
-        { role: 'assistant', content: 'Done with a.ts' },
-        { role: 'user', content: 'Now check b.ts' },
-        {
-          role: 'assistant',
-          content: [
-            {
-              type: 'tool-call',
-              toolCallId: 'call-2',
-              toolName: 'readFile',
-              input: { path: 'b.ts' },
-            },
-          ],
-        },
-        {
-          role: 'tool',
-          content: [
-            {
-              type: 'tool-result',
-              toolCallId: 'call-2',
-              toolName: 'readFile',
-              output: { type: 'text', value: 'b'.repeat(200) },
-            },
-          ],
-        },
-      ];
-
-      const exchanges = groupMessageExchanges({ messages });
-      expect(exchanges.map(e => e.kind)).toEqual([
-        'system',
-        'user',
-        'tool-exchange',
-        'assistant',
-        'user',
-        'tool-exchange',
-      ]);
-
-      const split = splitMessagesForCompaction({
-        messages,
-        keepRecentTokens: 60,
-      });
-
-      expect(split.leadingSystem).toEqual([
-        { role: 'system', content: 'System prompt' },
-      ]);
-      // The final tool-exchange (assistant tool-call + tool result) must stay together
-      expect(split.recent).toHaveLength(3);
-      expect(split.recent[0]?.role).toBe('user');
-      expect(split.recent[1]?.role).toBe('assistant');
-      expect(split.recent[2]?.role).toBe('tool');
-      // Earlier messages go to older
-      expect(split.older).toHaveLength(4);
-      expect(split.older[0]?.role).toBe('user');
-      expect(split.older[1]?.role).toBe('assistant');
-      expect(split.older[2]?.role).toBe('tool');
-      expect(split.older[3]?.role).toBe('assistant');
-    });
-
-    it('returns empty older when only a single exchange exists and keepRecentTokens > 0', () => {
-      const messages: ModelMessage[] = [
-        { role: 'user', content: 'x'.repeat(10_000) },
-      ];
-      const split = splitMessagesForCompaction({
-        messages,
-        keepRecentTokens: 100,
-      });
-      expect(split.older).toEqual([]);
-      expect(split.recent).toEqual(messages);
-    });
-
-    it('summarizes all exchanges when keepRecentTokens is 0', () => {
-      const messages: ModelMessage[] = [
-        { role: 'user', content: 'Turn 1' },
-        { role: 'assistant', content: 'Reply 1' },
-      ];
-      const split = splitMessagesForCompaction({
-        messages,
-        keepRecentTokens: 0,
-      });
-      expect(split.older).toEqual(messages);
-      expect(split.recent).toEqual([]);
-    });
-  });
-
   describe('serialization and summarization prompts', () => {
-    it('omits reasoning, truncates long tool outputs, and strips prior summary when requested', () => {
+    it('marks summary messages with AI SDK summary marker and strips them when requested', () => {
       const priorSummary = createCompactionSummaryMessage({
         summary: '## Goal\nOld goal',
       });
-      expect(isCompactionSummaryMessage({ message: priorSummary })).toBe(true);
+      expect(isSummaryMessage(priorSummary)).toBe(true);
 
       const messages: ModelMessage[] = [
         priorSummary,

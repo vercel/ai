@@ -35,8 +35,10 @@ import {
   createGateway,
   isLoopFinished,
   isStepCount,
+  splitMessages,
   streamText,
   ToolLoopAgent,
+  validateModelMessages,
   type OutputInterface,
   type StepResult,
   type StopCondition,
@@ -50,7 +52,6 @@ import {
   estimateContextTokens,
   estimateInstructionsTokens,
   estimateMessagesTokens,
-  splitMessagesForCompaction,
 } from './ai-sdk-compaction';
 import type {
   AiSdkBuiltinToolDefinitionEntry,
@@ -940,9 +941,11 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           const keepRecentTokens =
             compactionConfig?.keepRecentTokens ??
             DEFAULT_COMPACTION_KEEP_RECENT_TOKENS;
-          const split = splitMessagesForCompaction({
+          const split = splitMessages({
             messages: compactableMessages,
-            keepRecentTokens,
+            maxRecentTokens: keepRecentTokens,
+            countTokens: slice => estimateMessagesTokens({ messages: slice }),
+            keepCurrentTurn: false,
           });
 
           if (recordedCompact != null || split.older.length > 0) {
@@ -973,7 +976,8 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
               deliveredSubmissionIds: compactDeliveryIds,
               modelId: compactModelId,
               instructions: mergedInstructions,
-              leadingSystem: split.leadingSystem,
+              previousMessages: compactableMessages,
+              leadingPrefix: [...split.system, ...split.custom],
               olderMessages: split.older,
               recentMessages: split.recent,
               previousSummary: lastCompactionSummary,
@@ -1339,7 +1343,8 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
     deliveredSubmissionIds: ReadonlyArray<string>;
     modelId: string;
     instructions?: string;
-    leadingSystem: ReadonlyArray<ModelMessage>;
+    previousMessages: ReadonlyArray<ModelMessage>;
+    leadingPrefix: ReadonlyArray<ModelMessage>;
     olderMessages: ReadonlyArray<ModelMessage>;
     recentMessages: ReadonlyArray<ModelMessage>;
     previousSummary?: string;
@@ -1353,7 +1358,8 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       deliveredSubmissionIds,
       modelId,
       instructions,
-      leadingSystem,
+      previousMessages,
+      leadingPrefix,
       olderMessages,
       recentMessages,
       previousSummary,
@@ -1428,11 +1434,23 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
             );
           }
 
-          const compactedMessages: ModelMessage[] = [
-            ...leadingSystem,
+          const rawCompactedMessages: ModelMessage[] = [
+            ...leadingPrefix,
             createCompactionSummaryMessage({ summary }),
             ...recentMessages,
           ];
+          const validated = validateModelMessages({
+            messages: rawCompactedMessages,
+            previousMessages,
+          });
+          if (!validated.valid) {
+            throw new Error(
+              `Compaction produced invalid message history: ${validated.issues
+                .map(issue => `[${issue.code}] ${issue.message}`)
+                .join('; ')}`,
+            );
+          }
+          const compactedMessages = validated.messages;
           const tokensAfter =
             estimateInstructionsTokens({ instructions }) +
             estimateMessagesTokens({ messages: compactedMessages });

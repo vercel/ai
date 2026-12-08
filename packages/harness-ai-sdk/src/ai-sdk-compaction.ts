@@ -4,6 +4,7 @@ import type {
   ToolResultPart,
   UserModelMessage,
 } from '@ai-sdk/provider-utils';
+import { createSummaryMessage, extractSummary } from 'ai';
 
 /**
  * Default token headroom reserved for the model's response and compaction
@@ -66,42 +67,6 @@ const UPDATE_SUMMARIZATION_INSTRUCTIONS = `Update the previous summary with the 
 ## Critical Context
 
 Preserve still-relevant details from the previous summary, move newly completed items to Done, update In Progress and Next Steps, and omit obsolete details.`;
-
-/**
- * Atomic group of `ModelMessage` entries that must not be split across a
- * compaction boundary.
- */
-export type MessageExchange = {
-  /**
-   * Classification of this exchange.
-   */
-  readonly kind: 'system' | 'user' | 'assistant' | 'tool-exchange';
-
-  /**
-   * Ordered messages belonging to this exchange.
-   */
-  readonly messages: ReadonlyArray<ModelMessage>;
-};
-
-/**
- * Result of partitioning a conversation history for compaction.
- */
-export type CompactionSplit = {
-  /**
-   * Consecutive leading system messages preserved verbatim before the summary.
-   */
-  readonly leadingSystem: ModelMessage[];
-
-  /**
-   * Older messages to summarize into a compaction summary.
-   */
-  readonly older: ModelMessage[];
-
-  /**
-   * Recent messages kept verbatim after the compaction summary.
-   */
-  readonly recent: ModelMessage[];
-};
 
 /**
  * Estimates the token count of plain text using a 4-characters-per-token
@@ -340,198 +305,8 @@ export function estimateContextTokens(options: {
 }
 
 /**
- * Tracks unresolved client tool calls and approval requests across an
- * exchange so `splitMessagesForCompaction` never splits a call from its result.
- */
-function updatePendingToolExchangeState(options: {
-  message: ModelMessage;
-  pendingToolCalls: Set<string>;
-  pendingApprovals: Set<string>;
-}): boolean {
-  const { message, pendingToolCalls, pendingApprovals } = options;
-  if (!Array.isArray(message.content)) {
-    return false;
-  }
-  let hasToolActivity = false;
-  for (const part of message.content) {
-    if (part == null || typeof part !== 'object') {
-      continue;
-    }
-    if (part.type === 'tool-call') {
-      if (!part.providerExecuted) {
-        pendingToolCalls.add(part.toolCallId);
-        hasToolActivity = true;
-      }
-    } else if (part.type === 'tool-approval-request') {
-      pendingApprovals.add(part.approvalId);
-      hasToolActivity = true;
-    } else if (part.type === 'tool-result') {
-      pendingToolCalls.delete(part.toolCallId);
-    } else if (part.type === 'tool-approval-response') {
-      pendingApprovals.delete(part.approvalId);
-    }
-  }
-  return hasToolActivity;
-}
-
-/**
- * Groups conversation messages into atomic exchanges that must stay together
- * across a compaction cut point.
- */
-export function groupMessageExchanges(options: {
-  /**
-   * Ordered conversation messages.
-   */
-  messages: ReadonlyArray<ModelMessage>;
-}): MessageExchange[] {
-  const { messages } = options;
-  const exchanges: MessageExchange[] = [];
-  let i = 0;
-
-  while (i < messages.length) {
-    const message = messages[i];
-
-    if (message.role === 'system') {
-      exchanges.push({ kind: 'system', messages: [message] });
-      i += 1;
-      continue;
-    }
-
-    if (message.role === 'user') {
-      exchanges.push({ kind: 'user', messages: [message] });
-      i += 1;
-      continue;
-    }
-
-    if (message.role === 'tool') {
-      const group: ModelMessage[] = [message];
-      i += 1;
-      while (i < messages.length && messages[i].role === 'tool') {
-        group.push(messages[i]);
-        i += 1;
-      }
-      exchanges.push({ kind: 'tool-exchange', messages: group });
-      continue;
-    }
-
-    const pendingToolCalls = new Set<string>();
-    const pendingApprovals = new Set<string>();
-    const hasToolActivity = updatePendingToolExchangeState({
-      message,
-      pendingToolCalls,
-      pendingApprovals,
-    });
-
-    if (!hasToolActivity && messages[i + 1]?.role !== 'tool') {
-      exchanges.push({ kind: 'assistant', messages: [message] });
-      i += 1;
-      continue;
-    }
-
-    const group: ModelMessage[] = [message];
-    i += 1;
-    while (i < messages.length) {
-      const next = messages[i];
-      if (next.role === 'tool') {
-        updatePendingToolExchangeState({
-          message: next,
-          pendingToolCalls,
-          pendingApprovals,
-        });
-        group.push(next);
-        i += 1;
-        continue;
-      }
-      if (
-        next.role === 'assistant' &&
-        (pendingToolCalls.size > 0 || pendingApprovals.size > 0)
-      ) {
-        updatePendingToolExchangeState({
-          message: next,
-          pendingToolCalls,
-          pendingApprovals,
-        });
-        group.push(next);
-        i += 1;
-        continue;
-      }
-      break;
-    }
-
-    exchanges.push({ kind: 'tool-exchange', messages: group });
-  }
-
-  return exchanges;
-}
-
-/**
- * Splits `messages` into leading system messages, older messages to summarize,
- * and a recent suffix preserved verbatim within `keepRecentTokens` without
- * splitting `tool-call` / `tool-result` or approval exchanges.
- */
-export function splitMessagesForCompaction(options: {
-  /**
-   * Ordered messages eligible for compaction.
-   */
-  messages: ReadonlyArray<ModelMessage>;
-
-  /**
-   * Approximate token budget of recent messages to preserve verbatim.
-   */
-  keepRecentTokens: number;
-}): CompactionSplit {
-  const exchanges = groupMessageExchanges({ messages: options.messages });
-
-  const leadingSystem: ModelMessage[] = [];
-  let convStart = 0;
-  while (
-    convStart < exchanges.length &&
-    exchanges[convStart].kind === 'system'
-  ) {
-    leadingSystem.push(...exchanges[convStart].messages);
-    convStart += 1;
-  }
-
-  const conversation = exchanges.slice(convStart);
-  if (conversation.length === 0) {
-    return { leadingSystem, older: [], recent: [] };
-  }
-
-  const keepBudget = Math.max(0, options.keepRecentTokens);
-  let recentStart = conversation.length;
-  let keptTokens = 0;
-
-  for (let i = conversation.length - 1; i >= 0; i--) {
-    const exchangeTokens = estimateMessagesTokens({
-      messages: conversation[i].messages,
-    });
-    const isFirstKept = recentStart === conversation.length;
-    if (keepBudget === 0) {
-      break;
-    }
-    if (!isFirstKept && keptTokens + exchangeTokens > keepBudget) {
-      break;
-    }
-    keptTokens += exchangeTokens;
-    recentStart = i;
-  }
-
-  const older: ModelMessage[] = [];
-  for (let i = 0; i < recentStart; i++) {
-    older.push(...conversation[i].messages);
-  }
-
-  const recent: ModelMessage[] = [];
-  for (let i = recentStart; i < conversation.length; i++) {
-    recent.push(...conversation[i].messages);
-  }
-
-  return { leadingSystem, older, recent };
-}
-
-/**
- * Creates the `UserModelMessage` used to inject a compaction summary into the
- * conversation history.
+ * Creates a marked compaction summary `UserModelMessage` using AI SDK's
+ * `createSummaryMessage` helper.
  */
 export function createCompactionSummaryMessage(options: {
   /**
@@ -539,27 +314,8 @@ export function createCompactionSummaryMessage(options: {
    */
   summary: string;
 }): UserModelMessage {
-  return {
-    role: 'user',
-    content: `${COMPACTION_SUMMARY_PREFIX}\n\n<summary>\n${options.summary}\n</summary>`,
-  };
-}
-
-/**
- * Returns whether a `ModelMessage` is a compaction summary message produced by
- * `createCompactionSummaryMessage()`.
- */
-export function isCompactionSummaryMessage(options: {
-  /**
-   * Message to inspect.
-   */
-  message: ModelMessage;
-}): boolean {
-  const { message } = options;
-  return (
-    message.role === 'user' &&
-    typeof message.content === 'string' &&
-    message.content.startsWith(COMPACTION_SUMMARY_PREFIX)
+  return createSummaryMessage(
+    `${COMPACTION_SUMMARY_PREFIX}\n\n<summary>\n${options.summary}\n</summary>`,
   );
 }
 
@@ -587,18 +343,17 @@ export function serializeMessagesForSummary(options: {
   messages: ReadonlyArray<ModelMessage>;
 
   /**
-   * When `true`, skips prior compaction summary messages because the previous
-   * summary is supplied separately in `<previous-summary>`.
+   * When `true`, strips prior marked summary messages via `extractSummary`
+   * because the previous summary is supplied separately in `<previous-summary>`.
    */
   stripPriorSummary?: boolean;
 }): string {
+  const sourceMessages = options.stripPriorSummary
+    ? extractSummary(options.messages).messages
+    : options.messages;
   const lines: string[] = [];
 
-  for (const message of options.messages) {
-    if (options.stripPriorSummary && isCompactionSummaryMessage({ message })) {
-      continue;
-    }
-
+  for (const message of sourceMessages) {
     if (message.role === 'system') {
       if (typeof message.content === 'string' && message.content.length > 0) {
         lines.push(`[System]: ${message.content}`);
