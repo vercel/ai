@@ -367,23 +367,14 @@ export class HarnessAgent<
             );
           },
         },
-      } as HarnessAgentSettings<
-        THarness,
-        TUserTools,
-        RUNTIME_CONTEXT,
-        OUTPUT,
-        CALL_OPTIONS
-      > & { readonly harness: HarnessV1<any> };
+      };
       this.stopConditions = [];
       this.sandboxConfig = {};
       this.builtinToolFiltering = undefined;
       this.permissionMode = 'allow-all';
       this.headers = undefined;
       this.id = harnessAgentV2.id;
-      this.tools = harnessAgentV2.tools as HarnessAllTools<
-        THarness,
-        TUserTools
-      >;
+      this.tools = harnessAgentV2.tools;
       return;
     }
 

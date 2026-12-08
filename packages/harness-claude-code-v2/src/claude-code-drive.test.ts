@@ -584,7 +584,6 @@ describe('ClaudeCodeDrive', () => {
 
     await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
 
-    const options: Options = queryMock.mock.calls[0][0].options;
     expect(workDirFiles.readWorkDirSkillsV2).toHaveBeenCalledWith(
       expect.objectContaining({
         directoryPaths: ['.claude/skills', '.agents/skills'],

@@ -1776,7 +1776,7 @@ export class HarnessAgent<
         onBeforeStart,
         harness: this.harness,
         userTools: this.userTools,
-        toolsContext: this.toolsContext as Readonly<Record<string, unknown>>,
+        toolsContext: this.toolsContext,
         toolApproval: this.toolApproval,
         builtinToolApprovalPolicy: this.builtinToolApprovalPolicy,
         workDir: this.sandboxConfig.workDir,
@@ -2675,7 +2675,7 @@ async function resolveResponseFormat(options: {
   return {
     type: 'json',
     ...(raw.schema != null && {
-      schema: structuredClone(raw.schema) as JSONSchema7,
+      schema: structuredClone<JSONSchema7>(raw.schema),
     }),
     ...(raw.name != null && { name: raw.name }),
     ...(raw.description != null && { description: raw.description }),

@@ -883,6 +883,13 @@ describe('HarnessAgent', () => {
   });
 
   test('rejects user tools with the names of built-in tools', () => {
+    const genericHarness: HarnessV2 = {
+      ...harness,
+      builtinTools: {
+        writeFile: { type: 'harness-builtin', inputSchema: z.object({}) },
+        readFile: { type: 'harness-builtin', inputSchema: z.object({}) },
+      },
+    };
     expect(
       () =>
         new HarnessAgent({
@@ -890,13 +897,7 @@ describe('HarnessAgent', () => {
            * Typed as the generic `HarnessV2`, which does not declare its
            * built-in tool names, so only the runtime check rejects the tools.
            */
-          harness: {
-            ...harness,
-            builtinTools: {
-              writeFile: { type: 'harness-builtin', inputSchema: z.object({}) },
-              readFile: { type: 'harness-builtin', inputSchema: z.object({}) },
-            },
-          } as HarnessV2,
+          harness: genericHarness,
           getSandboxSession,
           tools: {
             writeFile: tool({ inputSchema: z.object({}) }),

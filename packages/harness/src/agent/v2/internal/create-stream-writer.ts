@@ -751,8 +751,8 @@ export async function decodeStreamRecords(options: {
       const record: HarnessAgentStreamPartRecord = {
         part: part as HarnessAgentStreamPart,
       };
-      if (startId !== undefined) record.startId = startId as string;
-      if (key !== undefined) record.key = key as string;
+      if (startId !== undefined) record.startId = startId;
+      if (key !== undefined) record.key = key;
       records.push(record);
     }
   }

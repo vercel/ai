@@ -113,7 +113,7 @@ export async function translateStreamPart<TOOLS extends ToolSet>(options: {
 
     case 'tool-input-delta':
     case 'tool-input-end':
-      return [part as TextStreamPart<TOOLS>];
+      return [part];
 
     case 'tool-call': {
       const parsed = await safeParseJSON({
@@ -156,7 +156,7 @@ export async function translateStreamPart<TOOLS extends ToolSet>(options: {
     case 'tool-approval-request':
     case 'tool-approval-response':
     case 'tool-output-denied':
-      return [part as TextStreamPart<TOOLS>];
+      return [part];
 
     case 'file-change': {
       const payload = { event: part.event, path: part.path };

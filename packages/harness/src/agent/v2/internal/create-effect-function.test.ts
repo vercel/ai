@@ -402,7 +402,7 @@ describe('createEffectFunction', () => {
   test.each(['result', 'interrupted'] as const)(
     'isolates returned %s values from retained state on the same factory',
     async type => {
-      const { effect, log, abortController, world, runId } = await setup();
+      const { effect, abortController, world, runId } = await setup();
       const value = {
         nested: { count: 1 },
         date: new Date(0),
@@ -447,7 +447,7 @@ describe('createEffectFunction', () => {
   );
 
   test('commits the start before execution and replays the committed result by key', async () => {
-    const { effect, log, world, runId, abortController } = await setup();
+    const { effect, world, runId, abortController } = await setup();
     const fn = vi.fn(async context => {
       expect(context.abortSignal).toBe(abortController.signal);
       expect(await readLogEvents({ world, runId })).toEqual([
@@ -496,7 +496,7 @@ describe('createEffectFunction', () => {
   ])(
     'records and replays callback errors: $message',
     async ({ error, message }) => {
-      const { effect, log, world, runId } = await setup();
+      const { effect, world, runId } = await setup();
       const output = await effect({
         key: 'key',
         ...effectOptions,
@@ -518,7 +518,7 @@ describe('createEffectFunction', () => {
   );
 
   test('records rejected promises and iterator failures as callback errors', async () => {
-    const { effect, log, world, runId } = await setup();
+    const { effect, world, runId } = await setup();
     expect(
       await effect({
         key: 'promise',
@@ -649,7 +649,7 @@ describe('createEffectFunction', () => {
   });
 
   test('keeps undefined results, ignores generator returns, and allows zero yields', async () => {
-    const { effect, log, world, runId } = await setup();
+    const { effect, world, runId } = await setup();
     expect(
       await effect({
         key: 'promise',
@@ -686,7 +686,7 @@ describe('createEffectFunction', () => {
   });
 
   test('persists yielded snapshots and uses the last snapshot as the result', async () => {
-    const { effect, log, world, runId } = await setup();
+    const { effect, world, runId } = await setup();
     const value = { count: 1 };
     expect(
       await effect({
@@ -751,7 +751,7 @@ describe('createEffectFunction', () => {
   );
 
   test('round-trips extended serializable values in inputs, progress, and outputs', async () => {
-    const { effect, log, world, runId } = await setup();
+    const { effect, world, runId } = await setup();
     const value = {
       undefined,
       bigint: 42n,
@@ -851,7 +851,7 @@ describe('createEffectFunction', () => {
   });
 
   test('waits for callback work to settle after cancellation', async () => {
-    const { effect, log, abortController, world, runId } = await setup();
+    const { effect, abortController, world, runId } = await setup();
     const entered = new DelayedPromise<void>();
     const pending = new DelayedPromise<string>();
     const running = effect({
@@ -1367,7 +1367,7 @@ describe('createEffectFunction', () => {
   test.each(['input', 'progress', 'result'] as const)(
     'rejects nonserializable %s without manufacturing an error output',
     async location => {
-      const { effect, log, world, runId } = await setup();
+      const { effect, world, runId } = await setup();
       // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- intentionally invalid value for a runtime validation test.
       const invalid = (() => {}) as unknown as SerializableValue;
       const fn = vi.fn(async () => invalid);
@@ -1578,7 +1578,7 @@ describe('createEffectFunction', () => {
     });
 
     test('tags callback parts with the attempt start ID', async () => {
-      const { effect, log, world, runId } = await setup();
+      const { effect, world, runId } = await setup();
       await effect({
         key: 'key',
         ...effectOptions,
@@ -1615,7 +1615,7 @@ describe('createEffectFunction', () => {
     });
 
     test('commits the effect end only after emitted parts were written', async () => {
-      const { effect, log, world, runId } = await setup();
+      const { effect, world, runId } = await setup();
       const write = world.streams.write.bind(world.streams);
       const pending = new DelayedPromise<void>();
       const streamName = createSession({ runId }).getStreamName();
@@ -1677,7 +1677,7 @@ describe('createEffectFunction', () => {
     });
 
     test('tags a retried attempt with its own start ID', async () => {
-      const { effect, log, world, runId, abortController } = await setup();
+      const { effect, world, runId, abortController } = await setup();
       expect(
         await effect({
           key: 'key',
@@ -1721,7 +1721,7 @@ describe('createEffectFunction', () => {
   describe('yield', () => {
     test('refuses a new attempt without recording anything once the yield signal fired', async () => {
       const yieldController = createAbortController();
-      const { effect, log, world, runId } = await setup({
+      const { effect, world, runId } = await setup({
         yieldAbortSignal: yieldController.signal,
       });
       yieldController.abort();

@@ -17,7 +17,7 @@ async function setupEngineStore() {
       input: [],
     },
   });
-  const runId = created.run!.runId;
+  const runId = created.run.runId;
   const encryption = await createStorageEncryption({
     world,
     runId,

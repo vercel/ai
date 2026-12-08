@@ -397,5 +397,5 @@ export function createScopedSandboxSession<
         limits,
       }),
   };
-  return scopedNetworkSession as ScopedSandboxSession<TSession>;
+  return scopedNetworkSession;
 }

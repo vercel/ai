@@ -590,7 +590,7 @@ export async function resolveToolCallApproval(options: {
       }
     }
   }
-  return approval.response!.data;
+  return approval.response.data;
 }
 
 /**

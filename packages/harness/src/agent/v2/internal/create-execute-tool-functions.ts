@@ -688,12 +688,14 @@ export function createExecuteToolFunctions(options: {
        * which TypeScript never treats as `SerializableValue`; the value was
        * verified to be serializable at runtime above.
        */
-      yield (modelOutput == null
-        ? { raw }
-        : {
-            raw,
-            modelOutput,
-          }) satisfies HarnessV2ToolExecutionValue as SerializableValue;
+      yield (
+        modelOutput == null
+          ? { raw }
+          : {
+              raw,
+              modelOutput,
+            }
+      ) satisfies HarnessV2ToolExecutionValue;
     } catch (error) {
       const message = getToolErrorMessage({ context, error });
       if (message != null) {

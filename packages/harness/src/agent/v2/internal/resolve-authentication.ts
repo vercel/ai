@@ -230,7 +230,7 @@ async function resolveDirect(options: {
   for (const provider of candidates) {
     const resolved = await resolveDirectProvider({
       provider,
-      providerConfig: options.directConfig.providers[provider]!,
+      providerConfig: options.directConfig.providers[provider],
       env: options.env,
       isExplicitEnv: options.isExplicitEnv,
     });
@@ -413,7 +413,7 @@ async function resolveLogin(options: {
   for (const provider of candidates) {
     const resolved = await resolveLoginProvider({
       provider,
-      providerConfig: options.loginConfig.providers[provider]!,
+      providerConfig: options.loginConfig.providers[provider],
       env: options.env,
       readHostUserCredentials: options.readHostUserCredentials,
       sessionId: options.sessionId,

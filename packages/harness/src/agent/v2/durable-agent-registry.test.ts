@@ -1,4 +1,3 @@
-import type { World } from '@workflow/world';
 import { describe, expect, test, vi } from 'vitest';
 import {
   getDurableHarnessAgent,
@@ -15,7 +14,7 @@ function createEntry(options: {
 }): DurableHarnessAgentRegistryEntry {
   return {
     id: options.id,
-    world: {} as never as World,
+    world: {} as never,
     createSession: vi.fn(),
     drive: vi.fn(),
   };

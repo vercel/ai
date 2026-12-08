@@ -153,7 +153,7 @@ const QueueMessageSchema = z
     (message): QueueMessage => ({
       ...message,
       messageId: MessageId.parse(message.messageId),
-      message: QueuePayloadSchema.parse(message.message) as QueuePayload,
+      message: QueuePayloadSchema.parse(message.message),
     }),
   );
 
@@ -170,9 +170,7 @@ const InMemoryWorldDataSchema = z
     runId: z.string(),
     events: z
       .array(z.unknown())
-      .transform(events =>
-        events.map(event => EventSchema.parse(event) as Event),
-      ),
+      .transform(events => events.map(event => EventSchema.parse(event))),
     streams: z.record(
       z.string(),
       z
@@ -309,7 +307,7 @@ export class InMemoryWorld implements World, Storable {
     } as World['steps'];
 
     this.events = {
-      create: (async (
+      create: async (
         runId: string | null,
         data: CreateEventRequest | RunCreatedEventRequest,
         params?: CreateEventParams,
@@ -318,19 +316,19 @@ export class InMemoryWorld implements World, Storable {
           runId,
           data,
           params,
-        })) as World['events']['create'],
+        }),
       createBatch: (runId, batch, params) =>
         this.createEventBatch({ runId, batch, params }),
       get: (runId, eventId) => this.getEvent({ runId, eventId }),
       list: params => this.listEvents({ params }),
       listByCorrelationId: params => this.listEventsByCorrelationId({ params }),
-    } as World['events'];
+    };
 
     this.hooks = {
       get: hookId => this.getHook({ hookId }),
       getByToken: token => this.getHookByToken({ token }),
       list: params => this.listHooks({ params }),
-    } as World['hooks'];
+    };
 
     this.streams = {
       createWriteSession: (runId, name) => {
@@ -574,8 +572,12 @@ export class InMemoryWorld implements World, Storable {
     }
     const events = this.eventRecords.get(runId) ?? [];
     const eventHasDynamicWorkflowCode = events.some(event => {
-      const eventData = event.eventData as Record<string, unknown> | undefined;
-      return eventData?.dynamicWorkflowCode != null;
+      const eventData = event.eventData;
+      return (
+        eventData != null &&
+        'dynamicWorkflowCode' in eventData &&
+        eventData.dynamicWorkflowCode != null
+      );
     });
 
     const data: InMemoryWorldData = InMemoryWorldDataSchema.parse({
@@ -1010,9 +1012,7 @@ export class InMemoryWorld implements World, Storable {
     data: CreateEventRequest | RunCreatedEventRequest;
     params?: CreateEventParams;
   }): Promise<EventResult> {
-    const request = CreateEventSchema.parse(options.data) as
-      | CreateEventRequest
-      | RunCreatedEventRequest;
+    const request = CreateEventSchema.parse(options.data);
     const runId =
       request.eventType === 'run_created'
         ? (options.runId ?? this.nextRunId())
@@ -1080,7 +1080,7 @@ export class InMemoryWorld implements World, Storable {
       createdAt,
       occurredAt: options.params?.occurredAt,
       specVersion: request.specVersion ?? this.specVersion,
-    }) as Event;
+    });
 
     const result = this.applyEvent({ event });
     events.push(event);
@@ -1110,9 +1110,9 @@ export class InMemoryWorld implements World, Storable {
           ),
         cursor: event.eventId,
         hasMore: false,
-      } as EventResult;
+      };
     }
-    return created as EventResult;
+    return created;
   }
 
   /**
@@ -1499,7 +1499,7 @@ export class InMemoryWorld implements World, Storable {
     const { event } = options;
     const now = event.createdAt;
     const runId = event.runId;
-    const eventData = event.eventData as Record<string, unknown> | undefined;
+    const eventData = event.eventData;
     const result: {
       run?: WorkflowRun;
       step?: Step;
@@ -1531,18 +1531,16 @@ export class InMemoryWorld implements World, Storable {
       if (existingRun === undefined && event.eventType !== 'run_started') {
         throw notFound({ entity: 'WorkflowRun', id: runId });
       }
-      const run =
-        existingRun ??
-        ({
-          runId,
-          status: 'pending',
-          deploymentId: this.deploymentId,
-          workflowName: 'unknown',
-          specVersion: event.specVersion,
-          attributes: {},
-          createdAt: now,
-          updatedAt: now,
-        } as WorkflowRun);
+      const run = existingRun ?? {
+        runId,
+        status: 'pending',
+        deploymentId: this.deploymentId,
+        workflowName: 'unknown',
+        specVersion: event.specVersion,
+        attributes: {},
+        createdAt: now,
+        updatedAt: now,
+      };
       let updatedRun: WorkflowRun = { ...run, updatedAt: now };
       if (event.eventType === 'run_started') {
         const data = event.eventData;
@@ -1592,7 +1590,7 @@ export class InMemoryWorld implements World, Storable {
         run.attributes ?? {},
         event.eventData.changes,
       );
-      const updatedRun = { ...run, attributes, updatedAt: now } as WorkflowRun;
+      const updatedRun = { ...run, attributes, updatedAt: now };
       this.runRecords.set(runId, updatedRun);
       result.run = updatedRun;
     } else if (event.eventType.startsWith('step_')) {
@@ -1601,7 +1599,12 @@ export class InMemoryWorld implements World, Storable {
       result.hook = this.applyHookEvent({ event });
     } else if (event.eventType.startsWith('wait_')) {
       result.wait = this.applyWaitEvent({ event });
-    } else if (event.eventType === 'noop' && eventData?.sealed === true) {
+    } else if (
+      event.eventType === 'noop' &&
+      eventData != null &&
+      'sealed' in eventData &&
+      eventData.sealed === true
+    ) {
       return result;
     }
 
@@ -1639,7 +1642,7 @@ export class InMemoryWorld implements World, Storable {
         createdAt: now,
         updatedAt: now,
         specVersion: event.specVersion,
-      } as Step;
+      };
     } else if (event.eventType === 'step_started') {
       step = {
         ...(existing ?? {
@@ -1658,7 +1661,7 @@ export class InMemoryWorld implements World, Storable {
             : (existing?.attempt ?? 0) + 1,
         startedAt: existing?.startedAt ?? now,
         updatedAt: now,
-      } as Step;
+      };
     } else if (event.eventType === 'step_completed') {
       if (!existing)
         throw notFound({ entity: 'Step', id: `${runId}/${stepId}` });
@@ -1766,14 +1769,16 @@ export class InMemoryWorld implements World, Storable {
       throw new Error('InMemoryWorld: wait events require a correlation id.');
     const waits = this.waitRecords.get(event.runId) ?? new Map<string, Wait>();
     const existing = waits.get(waitId);
-    const data = event.eventData as Record<string, unknown> | undefined;
+    const data = event.eventData;
+    const resumeAt =
+      data != null && 'resumeAt' in data ? (data.resumeAt as Date) : undefined;
     const wait =
       event.eventType === 'wait_created'
         ? {
             waitId,
             runId: event.runId,
             status: 'waiting' as const,
-            resumeAt: data?.resumeAt as Date,
+            resumeAt: resumeAt!,
             createdAt: event.createdAt,
             updatedAt: event.createdAt,
             specVersion: event.specVersion,
@@ -1786,7 +1791,7 @@ export class InMemoryWorld implements World, Storable {
               specVersion: event.specVersion,
             }),
             status: 'completed' as const,
-            resumeAt: data?.resumeAt as Date | undefined,
+            resumeAt,
             completedAt: event.createdAt,
             updatedAt: event.createdAt,
           };
@@ -1821,7 +1826,7 @@ export class InMemoryWorld implements World, Storable {
       input: undefined,
       output: undefined,
       dynamicWorkflowCode: undefined,
-    } as WorkflowRunWithoutData;
+    };
   }
 
   /**

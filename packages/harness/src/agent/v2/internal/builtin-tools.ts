@@ -226,7 +226,7 @@ export function toAiSdkBuiltinTools<
   const result = Object.create(null) as Record<string, unknown>;
   for (const [name, tool] of Object.entries(options.builtinTools)) {
     result[name] = toAiSdkBuiltinTool({
-      tool: tool as HarnessV2BuiltinTool,
+      tool: tool,
     });
   }
   return result as ToAiSdkBuiltinToolSet<T>;

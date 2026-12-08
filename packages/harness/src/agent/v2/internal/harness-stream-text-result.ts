@@ -1,4 +1,3 @@
-import type { LanguageModelV4Usage } from '@ai-sdk/provider';
 import {
   DelayedPromise,
   getErrorMessage,
@@ -614,7 +613,7 @@ export class HarnessStreamTextResult<
     this.startStep();
 
     const stepNumber = this.steps_.length;
-    const usage = asLanguageModelUsage(part.usage as LanguageModelV4Usage);
+    const usage = asLanguageModelUsage(part.usage);
     const { finishReason, rawFinishReason } = translateFinishReason({
       finishReason: part.finishReason,
     });
@@ -714,14 +713,14 @@ export class HarnessStreamTextResult<
       }
       case 'tool-result':
         if (part.preliminary !== true) {
-          this.stepContent.push({ ...part } as ContentPart<TOOLS>);
+          this.stepContent.push({ ...part });
         }
         break;
       case 'tool-call':
       case 'tool-error':
       case 'tool-approval-request':
       case 'tool-approval-response':
-        this.stepContent.push({ ...part } as ContentPart<TOOLS>);
+        this.stepContent.push({ ...part });
         break;
       default:
     }
@@ -1135,7 +1134,7 @@ export class HarnessStreamTextResult<
         },
       }),
     );
-    return createAsyncIterableStream(
+    return createAsyncIterableStream<InferUIMessageChunk<UI_MESSAGE>>(
       toUIMessageStreamHelper<TOOLS, UI_MESSAGE>({
         ...options,
         stream: parts,
@@ -1149,14 +1148,14 @@ export class HarnessStreamTextResult<
           transform(chunk, controller) {
             const uiChunk = chunk as UIMessageChunk;
             controller.enqueue(
-              (uiChunk.type === 'custom' && uiChunk.kind === RESET_STEP_KIND
+              uiChunk.type === 'custom' && uiChunk.kind === RESET_STEP_KIND
                 ? { type: 'reset-step' }
-                : chunk) as InferUIMessageChunk<UI_MESSAGE>,
+                : chunk,
             );
           },
         }),
       ),
-    ) as AsyncIterableStream<InferUIMessageChunk<UI_MESSAGE>>;
+    );
   }
 
   /**
