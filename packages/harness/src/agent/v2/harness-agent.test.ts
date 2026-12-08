@@ -1072,23 +1072,66 @@ describe('HarnessAgent', () => {
   });
 
   test.each(['allow-all', 'allow-reads', 'allow-edits'] as const)(
-    'rejects the legacy permission mode %s',
+    'warns and accepts the deprecated permission mode %s',
     permissionMode => {
-      const error = captureError(
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        expect(
+          () =>
+            new HarnessAgent({
+              harness,
+              getSandboxSession,
+              permissionMode,
+            }),
+        ).not.toThrow();
+
+        expect(warnSpy).toHaveBeenCalledTimes(1);
+        expect(warnSpy.mock.calls[0][0]).toContain(
+          '`permissionMode` is deprecated with HarnessV2; use `builtinToolApprovalPolicy` instead.',
+        );
+      } finally {
+        warnSpy.mockRestore();
+      }
+    },
+  );
+
+  test('warns and ignores deprecated permissionMode when builtinToolApprovalPolicy is set', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(
         () =>
           new HarnessAgent({
             harness,
             getSandboxSession,
-            permissionMode,
+            permissionMode: 'allow-all',
+            builtinToolApprovalPolicy: { status: 'user-approval' },
           }),
-      );
+      ).not.toThrow();
 
-      expect(error.name).toBe(capabilityErrorName);
-      expect(error.message).toContain(
-        '`permissionMode` is not supported with HarnessV2; use `builtinToolApprovalPolicy` instead.',
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(warnSpy.mock.calls[0][0]).toContain(
+        '`permissionMode` is deprecated with HarnessV2; use `builtinToolApprovalPolicy` instead.',
       );
-    },
-  );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  test('rejects an invalid deprecated permissionMode value', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(
+        () =>
+          new HarnessAgent({
+            harness,
+            getSandboxSession,
+            permissionMode: 'unknown' as never,
+          }),
+      ).toThrow("HarnessAgent: invalid `permissionMode` value 'unknown'.");
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
 
   test('creates and starts a World run for a new session', async () => {
     const world = new InMemoryWorld();

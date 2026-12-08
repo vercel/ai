@@ -6,6 +6,7 @@ import type {
   BuiltinToolApprovalPolicy,
   FilePathRule,
 } from '../../harness-agent-settings';
+import type { HarnessAgentPermissionMode } from '../../harness-agent-types';
 import {
   evaluateBashCommandPolicy,
   type NormalizedBashCommandCategoryPolicy,
@@ -556,4 +557,81 @@ export async function evaluateBuiltinToolApprovalPolicy(options: {
     case 'skill':
       return policy.status;
   }
+}
+
+/**
+ * Converts a legacy `HarnessAgentPermissionMode` into an equivalent
+ * `BuiltinToolApprovalPolicy`.
+ */
+function permissionModeToBuiltinToolApprovalPolicy(options: {
+  /**
+   * Legacy permission mode value to convert.
+   */
+  permissionMode: HarnessAgentPermissionMode;
+}): BuiltinToolApprovalPolicy {
+  switch (options.permissionMode) {
+    case 'allow-all':
+      return { status: 'approved' };
+    case 'allow-edits':
+      return {
+        status: 'user-approval',
+        overrides: {
+          fileReads: { status: 'approved' },
+          fileEdits: {
+            status: 'approved',
+            rules: [
+              { path: '/**/AGENTS.md', status: 'user-approval' },
+              { path: '/**/.agents/**', status: 'user-approval' },
+            ],
+          },
+        },
+      };
+    case 'allow-reads':
+      return {
+        status: 'user-approval',
+        overrides: {
+          fileReads: { status: 'approved' },
+        },
+      };
+    default:
+      throw new Error(
+        `HarnessAgent: invalid \`permissionMode\` value '${String(options.permissionMode)}'.`,
+      );
+  }
+}
+
+/**
+ * Resolves the effective `NormalizedBuiltinToolApprovalPolicy` for a
+ * `HarnessV2` agent, emitting a deprecation warning when legacy
+ * `permissionMode` is passed and normalizing it when
+ * `builtinToolApprovalPolicy` is omitted.
+ */
+export function resolveBuiltinToolApprovalPolicy(options: {
+  /**
+   * Explicit `builtinToolApprovalPolicy` setting, if provided.
+   */
+  builtinToolApprovalPolicy?: BuiltinToolApprovalPolicy;
+
+  /**
+   * Deprecated legacy `permissionMode` setting, if provided.
+   */
+  permissionMode?: HarnessAgentPermissionMode;
+}): NormalizedBuiltinToolApprovalPolicy {
+  const { builtinToolApprovalPolicy, permissionMode } = options;
+  if (permissionMode !== undefined) {
+    console.warn(
+      '[@ai-sdk/harness] HarnessAgent: `permissionMode` is deprecated with HarnessV2; use `builtinToolApprovalPolicy` instead.',
+    );
+    if (builtinToolApprovalPolicy !== undefined) {
+      return validateBuiltinToolApprovalPolicy({
+        policy: builtinToolApprovalPolicy,
+      });
+    }
+    return validateBuiltinToolApprovalPolicy({
+      policy: permissionModeToBuiltinToolApprovalPolicy({ permissionMode }),
+    });
+  }
+  return validateBuiltinToolApprovalPolicy({
+    policy: builtinToolApprovalPolicy,
+  });
 }

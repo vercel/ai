@@ -117,12 +117,11 @@ import {
   getNonDurableHarnessAgentWorkflowName,
 } from './internal/workflow-name';
 import {
-  validateBuiltinToolApprovalPolicy,
+  resolveBuiltinToolApprovalPolicy,
   type NormalizedBuiltinToolApprovalPolicy,
 } from './internal/builtin-tool-approval-policy';
 import {
   assertNoToolApprovalRequirements,
-  assertNoUnsupportedApprovalSettings,
   collectToolApprovalResponses,
   normalizeToolApproval,
   selectToolApprovalResponses,
@@ -527,11 +526,6 @@ export class HarnessAgent<
       );
     }
 
-    assertNoUnsupportedApprovalSettings({
-      harnessId: settings.harness.harnessId,
-      permissionMode: settings.permissionMode,
-    });
-
     const sandboxConfig = settings.sandboxConfig ?? {};
     const unsupportedSandboxSetting = Reflect.ownKeys(sandboxConfig).find(
       key =>
@@ -629,8 +623,9 @@ export class HarnessAgent<
       toolApproval: settings.toolApproval,
       tools: this.userTools,
     });
-    this.builtinToolApprovalPolicy = validateBuiltinToolApprovalPolicy({
-      policy: settings.builtinToolApprovalPolicy,
+    this.builtinToolApprovalPolicy = resolveBuiltinToolApprovalPolicy({
+      builtinToolApprovalPolicy: settings.builtinToolApprovalPolicy,
+      permissionMode: settings.permissionMode,
     });
     this.model = validateModel({ model: settings.model });
     this.reasoning = validateReasoning({ reasoning: settings.reasoning });

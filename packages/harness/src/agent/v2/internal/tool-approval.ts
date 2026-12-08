@@ -104,31 +104,6 @@ export function createToolApprovalUnsupportedError(options: {
 }
 
 /**
- * Throws a `HarnessCapabilityUnsupportedError` whenever `permissionMode` is
- * set on a `HarnessV2` agent. `HarnessV2` uses `builtinToolApprovalPolicy`
- * instead of the legacy `permissionMode` setting.
- */
-export function assertNoUnsupportedApprovalSettings(options: {
-  /**
-   * Identifier of the harness adapter, recorded on the error.
-   */
-  harnessId: string;
-
-  /**
-   * The `permissionMode` setting of the agent.
-   */
-  permissionMode?: string;
-}): void {
-  if (options.permissionMode !== undefined) {
-    throw new HarnessCapabilityUnsupportedError({
-      message:
-        'HarnessAgent: `permissionMode` is not supported with HarnessV2; use `builtinToolApprovalPolicy` instead.',
-      harnessId: options.harnessId,
-    });
-  }
-}
-
-/**
  * Throws a `HarnessCapabilityUnsupportedError` when any of the given tools
  * sets `needsApproval`, naming the offending tools so the caller can use the
  * `toolApproval` setting instead of having the tool run without consent.

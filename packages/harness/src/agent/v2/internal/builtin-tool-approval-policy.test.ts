@@ -1,6 +1,7 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import {
   evaluateBuiltinToolApprovalPolicy,
+  resolveBuiltinToolApprovalPolicy,
   validateBuiltinToolApprovalPolicy,
 } from './builtin-tool-approval-policy';
 
@@ -181,6 +182,175 @@ describe('evaluateBuiltinToolApprovalPolicy', () => {
           getHomeDir,
         }),
       ).toEqual({ type: 'user-approval' });
+    }
+  });
+});
+
+describe('resolveBuiltinToolApprovalPolicy', () => {
+  const getWorkDir = async () => '/workspace';
+  const getHomeDir = async () => '/home/user';
+
+  test('warns and normalizes allow-all to approved', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const policy = resolveBuiltinToolApprovalPolicy({
+        permissionMode: 'allow-all',
+      });
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(warnSpy.mock.calls[0][0]).toContain(
+        '`permissionMode` is deprecated with HarnessV2',
+      );
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool: { kind: 'shell', command: 'rm -rf /tmp/x' },
+          getWorkDir,
+          getHomeDir,
+        }),
+      ).toEqual({ type: 'approved' });
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  test('warns and normalizes allow-edits with AGENTS.md and .agents protection', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const policy = resolveBuiltinToolApprovalPolicy({
+        permissionMode: 'allow-edits',
+      });
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool: { kind: 'readFile', filePath: 'src/index.ts' },
+          getWorkDir,
+          getHomeDir,
+        }),
+      ).toEqual({ type: 'approved' });
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool: { kind: 'editFile', filePath: 'src/index.ts' },
+          getWorkDir,
+          getHomeDir,
+        }),
+      ).toEqual({ type: 'approved' });
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool: { kind: 'editFile', filePath: 'AGENTS.md' },
+          getWorkDir,
+          getHomeDir,
+        }),
+      ).toEqual({ type: 'user-approval' });
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool: {
+            kind: 'writeFile',
+            filePath: 'packages/foo/AGENTS.md',
+          },
+          getWorkDir,
+          getHomeDir,
+        }),
+      ).toEqual({ type: 'user-approval' });
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool: {
+            kind: 'writeFile',
+            filePath: '.agents/skills/my-skill/SKILL.md',
+          },
+          getWorkDir,
+          getHomeDir,
+        }),
+      ).toEqual({ type: 'user-approval' });
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool: { kind: 'shell', command: 'ls' },
+          getWorkDir,
+          getHomeDir,
+        }),
+      ).toEqual({ type: 'user-approval' });
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  test('warns and normalizes allow-reads', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const policy = resolveBuiltinToolApprovalPolicy({
+        permissionMode: 'allow-reads',
+      });
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool: { kind: 'readFile', filePath: 'src/index.ts' },
+          getWorkDir,
+          getHomeDir,
+        }),
+      ).toEqual({ type: 'approved' });
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool: { kind: 'editFile', filePath: 'src/index.ts' },
+          getWorkDir,
+          getHomeDir,
+        }),
+      ).toEqual({ type: 'user-approval' });
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool: { kind: 'shell', command: 'ls' },
+          getWorkDir,
+          getHomeDir,
+        }),
+      ).toEqual({ type: 'user-approval' });
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  test('warns and ignores permissionMode when builtinToolApprovalPolicy is also set', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const policy = resolveBuiltinToolApprovalPolicy({
+        permissionMode: 'allow-all',
+        builtinToolApprovalPolicy: { status: 'denied' },
+      });
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(warnSpy.mock.calls[0][0]).toContain(
+        '`permissionMode` is deprecated with HarnessV2; use `builtinToolApprovalPolicy` instead.',
+      );
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool: { kind: 'readFile', filePath: 'src/index.ts' },
+          getWorkDir,
+          getHomeDir,
+        }),
+      ).toEqual({ type: 'denied' });
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  test('throws on invalid permissionMode when builtinToolApprovalPolicy is absent', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(() =>
+        resolveBuiltinToolApprovalPolicy({
+          permissionMode: 'allow-nothing' as never,
+        }),
+      ).toThrow(
+        "HarnessAgent: invalid `permissionMode` value 'allow-nothing'.",
+      );
+    } finally {
+      warnSpy.mockRestore();
     }
   });
 });

@@ -680,10 +680,12 @@ export type HarnessAgentSettings<
   >;
 
   /**
-   * Built-in tool permission mode (HarnessV1 only). Defaults to `'allow-all'`,
-   * preserving the existing bypass-permissions behavior unless users opt in.
-   * Rejected when using a `HarnessV2` adapter; use `builtinToolApprovalPolicy`
-   * instead.
+   * Built-in tool permission mode (HarnessV1; deprecated with HarnessV2).
+   * Defaults to `'allow-all'` with HarnessV1. With `HarnessV2` adapters, emits
+   * a runtime deprecation warning and is normalized to an equivalent
+   * `builtinToolApprovalPolicy` when `builtinToolApprovalPolicy` is omitted, or
+   * ignored when `builtinToolApprovalPolicy` is also provided. Use
+   * `builtinToolApprovalPolicy` instead.
    */
   readonly permissionMode?: HarnessAgentPermissionMode;
 
