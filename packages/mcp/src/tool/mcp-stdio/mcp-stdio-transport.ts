@@ -60,8 +60,11 @@ export class StdioMCPTransport implements MCPTransport {
         });
 
         this.process.on('close', _code => {
-          this.process = undefined;
-          this.onclose?.();
+          if (this.process) {
+            this.process = undefined;
+            this.readBuffer.clear();
+            this.onclose?.();
+          }
         });
 
         this.process.stdin?.on('error', error => {
@@ -71,6 +74,10 @@ export class StdioMCPTransport implements MCPTransport {
         this.process.stdout?.on('data', chunk => {
           this.readBuffer.append(chunk);
           void this.processReadBuffer();
+        });
+
+        this.process.stdout?.on('end', () => {
+          void this.close();
         });
 
         this.process.stdout?.on('error', error => {
@@ -100,9 +107,52 @@ export class StdioMCPTransport implements MCPTransport {
   }
 
   async close(): Promise<void> {
-    this.abortController.abort();
+    const child = this.process;
+    if (!child) {
+      this.readBuffer.clear();
+      return;
+    }
+
     this.process = undefined;
     this.readBuffer.clear();
+
+    const waitForExit = (timeoutMs: number): Promise<boolean> => {
+      if (child.exitCode != null || child.signalCode != null) {
+        return Promise.resolve(true);
+      }
+
+      return new Promise(resolve => {
+        let settled = false;
+        const finish = (exited: boolean) => {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          clearTimeout(timer);
+          child.off?.('close', onExit);
+          child.off?.('exit', onExit);
+          // oxlint-disable-next-line eslint-plugin-promise(no-multiple-resolved)
+          resolve(exited);
+        };
+        const onExit = () => finish(true);
+        const timer = setTimeout(() => finish(false), timeoutMs);
+
+        child.once?.('close', onExit);
+        child.once?.('exit', onExit);
+      });
+    };
+
+    child.stdin?.end?.();
+
+    if (!(await waitForExit(100))) {
+      this.abortController.abort();
+
+      if (!(await waitForExit(500))) {
+        child.kill?.('SIGKILL');
+      }
+    }
+
+    this.onclose?.();
   }
 
   send(message: JSONRPCMessage): Promise<void> {

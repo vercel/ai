@@ -9,7 +9,10 @@ import { deserializeMessage, StdioMCPTransport } from './mcp-stdio-transport';
 vi.mock('./create-child-process', { spy: true });
 
 interface MockChildProcess {
-  stdin: EventEmitter & { write?: ReturnType<typeof vi.fn> };
+  stdin: EventEmitter & {
+    write?: ReturnType<typeof vi.fn>;
+    end?: ReturnType<typeof vi.fn>;
+  };
   stdout: EventEmitter;
   stderr: EventEmitter;
   on: ReturnType<typeof vi.fn>;
@@ -19,7 +22,10 @@ interface MockChildProcess {
 describe('StdioMCPTransport', () => {
   let transport: StdioMCPTransport;
   let mockChildProcess: MockChildProcess;
-  let mockStdin: EventEmitter & { write?: ReturnType<typeof vi.fn> };
+  let mockStdin: EventEmitter & {
+    write?: ReturnType<typeof vi.fn>;
+    end?: ReturnType<typeof vi.fn>;
+  };
   let mockStdout: EventEmitter;
 
   beforeEach(() => {
@@ -280,6 +286,70 @@ describe('StdioMCPTransport', () => {
         expect.any(Function),
       );
       expect(onCloseSpy).toHaveBeenCalled();
+    });
+
+    it('should close transport when stdout ends', async () => {
+      vi.useFakeTimers();
+      try {
+        const localTransport = new StdioMCPTransport({
+          command: 'test-command',
+          args: ['--test'],
+        });
+        const localOnClose = vi.fn();
+        localTransport.onclose = localOnClose;
+
+        mockChildProcess.on.mockImplementation(
+          (event: string, callback: () => void) => {
+            if (event === 'spawn') {
+              callback();
+            }
+          },
+        );
+
+        await localTransport.start();
+        mockStdout.emit('end');
+
+        await vi.runAllTimersAsync();
+        expect(localOnClose).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('should end stdin and escalate to SIGKILL if process does not exit on close()', async () => {
+      vi.useFakeTimers();
+      try {
+        const localTransport = new StdioMCPTransport({
+          command: 'test-command',
+          args: ['--test'],
+        });
+        const localOnClose = vi.fn();
+        localTransport.onclose = localOnClose;
+        const stdinEndSpy = vi.fn();
+        const killSpy = vi.fn();
+
+        mockStdin.end = stdinEndSpy;
+        (mockChildProcess as unknown as { kill: typeof killSpy }).kill =
+          killSpy;
+        mockChildProcess.on.mockImplementation(
+          (event: string, callback: () => void) => {
+            if (event === 'spawn') {
+              callback();
+            }
+          },
+        );
+
+        await localTransport.start();
+        const closePromise = localTransport.close();
+        await vi.runAllTimersAsync();
+        await closePromise;
+
+        expect(stdinEndSpy).toHaveBeenCalled();
+        expect(killSpy).toHaveBeenCalledWith('SIGKILL');
+        expect(localOnClose).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });
