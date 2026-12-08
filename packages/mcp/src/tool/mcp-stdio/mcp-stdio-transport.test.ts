@@ -305,7 +305,7 @@ describe('StdioMCPTransport', () => {
   });
 
   describe('server closes stdout', () => {
-    it('should call onclose once when stdout ends while the process keeps running', async () => {
+    it('should call onclose once and initiate child cleanup when stdout ends while the process keeps running', async () => {
       let closeCallback: ((code?: number) => void) | undefined;
       mockChildProcess.on.mockImplementation(
         (event: string, callback: (code?: number) => void) => {
@@ -316,6 +316,8 @@ describe('StdioMCPTransport', () => {
           }
         },
       );
+      const end = vi.fn();
+      (mockStdin as unknown as { end: typeof end }).end = end;
       const onCloseSpy = vi.fn();
       transport.onclose = onCloseSpy;
       await transport.start();
@@ -323,6 +325,9 @@ describe('StdioMCPTransport', () => {
       mockStdout.emit('end');
 
       expect(onCloseSpy).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => {
+        expect(end).toHaveBeenCalledTimes(1);
+      });
 
       closeCallback?.(0);
       expect(onCloseSpy).toHaveBeenCalledTimes(1);
