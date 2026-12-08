@@ -430,10 +430,75 @@ The following provider options are available:
 
   Priority of the request. Default is `0`.
 
+- **relevantSpans** _object_
+
+  Return the spans of each document that are most relevant to the query. See [Relevant Spans](#relevant-spans).
+  - **threshold** _number_
+
+    Only spans with a relevance score above the threshold are returned. Default is `0.1`.
+
+  - **maxSpans** _number_
+
+    Maximum number of spans per document. All relevant spans are returned when it is not set.
+
+### Relevant Spans
+
+Rerank 5 models can return the passages of each document that are most relevant to the query.
+Set the `relevantSpans` provider option to request them. Use an empty object for the default settings.
+The spans are returned in `providerMetadata.cohere.relevantSpans`, in the order of the ranking:
+
+```ts
+import {
+  cohere,
+  type CohereRerankingModelOptions,
+  type CohereRerankingProviderMetadata,
+} from '@ai-sdk/cohere';
+import { rerank } from 'ai';
+
+const documents = [
+  'Carson City is the capital city of the American state of Nevada.',
+  'Washington, D.C. is the capital of the United States. It is a federal district.',
+];
+
+const { providerMetadata } = await rerank({
+  model: cohere.reranking('rerank-v5.0-pro'),
+  documents,
+  query: 'What is the capital of the United States?',
+  providerOptions: {
+    cohere: {
+      relevantSpans: { threshold: 0.1, maxSpans: 3 },
+    } satisfies CohereRerankingModelOptions,
+  },
+});
+
+const { relevantSpans } = (providerMetadata as CohereRerankingProviderMetadata)
+  .cohere;
+
+for (const { index, spans } of relevantSpans) {
+  const characters = Array.from(documents[index]);
+
+  for (const { start, end, score } of spans) {
+    console.log(score, characters.slice(start, end).join(''));
+  }
+}
+```
+
+Each entry has the `index` of the document in the original list and its `spans`, from most to least relevant.
+`spans` is empty when the model found no relevant span in the document.
+
+<Note>
+  `start` and `end` are counted in Unicode code points, not in UTF-16 code
+  units. Use `Array.from(document)` before slicing, as in the example above. For
+  object documents, the positions refer to the JSON string that is sent to
+  Cohere.
+</Note>
+
 ### Model Capabilities
 
-| Model                      |
-| -------------------------- |
-| `rerank-v3.5`              |
-| `rerank-english-v3.0`      |
-| `rerank-multilingual-v3.0` |
+| Model                      | Relevant Spans      |
+| -------------------------- | ------------------- |
+| `rerank-v5.0-pro`          | <Check size={18} /> |
+| `rerank-v5.0-fast`         | <Check size={18} /> |
+| `rerank-v3.5`              | <Cross size={18} /> |
+| `rerank-english-v3.0`      | <Cross size={18} /> |
+| `rerank-multilingual-v3.0` | <Cross size={18} /> |
