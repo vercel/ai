@@ -103,6 +103,97 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value != null && typeof value === 'object' && !Array.isArray(value);
 }
 
+function areValuesEqual(
+  a: unknown,
+  b: unknown,
+  seen: WeakMap<object, Set<object>> = new WeakMap(),
+): boolean {
+  if (a === b || (Number.isNaN(a) && Number.isNaN(b))) {
+    return true;
+  }
+
+  if (
+    a == null ||
+    b == null ||
+    typeof a !== 'object' ||
+    typeof b !== 'object'
+  ) {
+    return false;
+  }
+
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
+      return false;
+    }
+
+    let seenForA = seen.get(a);
+    if (seenForA?.has(b)) return true;
+    if (!seenForA) {
+      seenForA = new Set();
+      seen.set(a, seenForA);
+    }
+    seenForA.add(b);
+
+    for (let i = 0; i < a.length; i++) {
+      if (!areValuesEqual(a[i], b[i], seen)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  if (Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) {
+    return false;
+  }
+
+  if (a instanceof Date && b instanceof Date) {
+    return Object.is(a.getTime(), b.getTime());
+  }
+
+  if (a instanceof RegExp && b instanceof RegExp) {
+    return a.source === b.source && a.flags === b.flags;
+  }
+
+  let seenForA = seen.get(a);
+  if (seenForA?.has(b)) return true;
+  if (!seenForA) {
+    seenForA = new Set();
+    seen.set(a, seenForA);
+  }
+  seenForA.add(b);
+
+  const recordA = a as Record<string, unknown>;
+  const recordB = b as Record<string, unknown>;
+  const keysA = Object.keys(recordA);
+  const keysB = Object.keys(recordB);
+  if (keysA.length !== keysB.length) {
+    return false;
+  }
+
+  for (const key of keysA) {
+    if (
+      !Object.prototype.hasOwnProperty.call(recordB, key) ||
+      !areValuesEqual(recordA[key], recordB[key], seen)
+    ) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+function isOpaqueMessageSafe(message: ModelMessage): boolean {
+  if (
+    !isRecord(message) ||
+    message.role !== 'assistant' ||
+    !Array.isArray(message.content) ||
+    !message.content.every(isRecord)
+  ) {
+    return false;
+  }
+  return isOpaqueMessage(message);
+}
+
 function resolveProviderName(
   provider: string | undefined,
   model: LanguageModel | undefined,
@@ -304,11 +395,15 @@ function validatePartShape(
 
 function collectPendingClientToolCalls(
   messages: readonly ModelMessage[],
-): Map<string, { toolName: string }> {
-  const pending = new Map<string, { toolName: string }>();
+): Map<string, { toolName: string; input: unknown }> {
+  const pending = new Map<string, { toolName: string; input: unknown }>();
+
+  if (!Array.isArray(messages)) {
+    return pending;
+  }
 
   for (const message of messages) {
-    if (message == null || !Array.isArray(message.content)) {
+    if (!isRecord(message) || !Array.isArray(message.content)) {
       continue;
     }
 
@@ -320,7 +415,10 @@ function collectPendingClientToolCalls(
         typeof part.toolCallId === 'string' &&
         typeof part.toolName === 'string'
       ) {
-        pending.set(part.toolCallId, { toolName: part.toolName });
+        pending.set(part.toolCallId, {
+          toolName: part.toolName,
+          input: part.input,
+        });
       } else if (
         part.type === 'tool-result' &&
         typeof part.toolCallId === 'string'
@@ -367,7 +465,7 @@ export function validateModelMessages<M extends ModelMessage = ModelMessage>(
   }
 
   if (
-    previousMessages !== undefined &&
+    Array.isArray(previousMessages) &&
     previousMessages.length > 0 &&
     messages.length === 0
   ) {
@@ -385,7 +483,7 @@ export function validateModelMessages<M extends ModelMessage = ModelMessage>(
   const resolvedResults = new Set<string>();
   const pendingCalls = new Map<
     string,
-    { toolName: string; messageIndex: number }
+    { toolName: string; input: unknown; messageIndex: number }
   >();
   const approvalRequests = new Map<string, string>();
   const approvalResponses = new Set<string>();
@@ -545,12 +643,23 @@ export function validateModelMessages<M extends ModelMessage = ModelMessage>(
           if (!part.providerExecuted) {
             pendingCalls.set(part.toolCallId, {
               toolName: part.toolName,
+              input: part.input,
               messageIndex,
             });
           }
         } else if (part.type === 'tool-result') {
           const call = calls.get(part.toolCallId);
-          if (call != null && call.toolName !== part.toolName) {
+          if (call == null) {
+            issues.push({
+              code: 'orphaned-tool-result',
+              message: `Tool result "${part.toolCallId}" at message index ${messageIndex} has no matching preceding tool call.`,
+              messageIndex,
+              partIndex,
+              toolCallId: part.toolCallId,
+            });
+            continue;
+          }
+          if (call.toolName !== part.toolName) {
             issues.push({
               code: 'tool-name-mismatch',
               message: `Tool result "${part.toolCallId}" has toolName "${part.toolName}" but call had "${call.toolName}".`,
@@ -558,7 +667,8 @@ export function validateModelMessages<M extends ModelMessage = ModelMessage>(
               partIndex,
               toolCallId: part.toolCallId,
             });
-          } else if (call != null && !call.providerExecuted) {
+          }
+          if (!call.providerExecuted) {
             issues.push({
               code: 'orphaned-tool-result',
               message: `Client-executed tool call "${part.toolCallId}" must receive its tool result in a "tool" message, not an "assistant" message.`,
@@ -566,7 +676,8 @@ export function validateModelMessages<M extends ModelMessage = ModelMessage>(
               partIndex,
               toolCallId: part.toolCallId,
             });
-          } else if (resolvedResults.has(part.toolCallId)) {
+          }
+          if (resolvedResults.has(part.toolCallId)) {
             issues.push({
               code: 'duplicate-tool-result',
               message: `Duplicate tool result for "${part.toolCallId}" at message index ${messageIndex}.`,
@@ -694,10 +805,20 @@ export function validateModelMessages<M extends ModelMessage = ModelMessage>(
     const previousPending = collectPendingClientToolCalls(previousMessages);
     for (const [toolCallId, prev] of previousPending) {
       const current = pendingCalls.get(toolCallId);
-      if (current === undefined || current.toolName !== prev.toolName) {
+      if (
+        current === undefined ||
+        current.toolName !== prev.toolName ||
+        !areValuesEqual(current.input, prev.input)
+      ) {
         issues.push({
           code: 'pending-tool-call-changed',
-          message: `Pending tool call "${toolCallId}" from previous history must remain pending after rewriting.`,
+          message:
+            current === undefined
+              ? `Pending tool call "${toolCallId}" from previous history must remain pending after rewriting.`
+              : `Pending tool call "${toolCallId}" from previous history was modified during rewriting.`,
+          ...(current !== undefined
+            ? { messageIndex: current.messageIndex }
+            : {}),
           toolCallId,
         });
       }
@@ -715,8 +836,9 @@ export function validateModelMessages<M extends ModelMessage = ModelMessage>(
   }
 
   // Provider-specific checks (only run when schema checks found structurally readable messages)
+  const hasSchemaIssues = issues.some(issue => issue.code === 'invalid-schema');
   const provider = resolveProviderName(explicitProvider, model);
-  if (provider !== undefined) {
+  if (provider !== undefined && !hasSchemaIssues) {
     validateProviderConstraints(messages, provider, issues);
   }
 
@@ -770,7 +892,7 @@ function validateProviderConstraints(
 
     if (firstNonSystemIndex !== -1) {
       const first = messages[firstNonSystemIndex];
-      if (first.role !== 'user' && !isOpaqueMessage(first)) {
+      if (first.role !== 'user' && !isOpaqueMessageSafe(first)) {
         issues.push({
           code: 'provider-constraint',
           provider,
@@ -782,40 +904,55 @@ function validateProviderConstraints(
   }
 
   if (isAnthropic) {
-    // Anthropic requires tool_result blocks to appear immediately after the
-    // assistant message that emitted the matching tool_use block.
-    for (let i = 0; i < messages.length; i++) {
+    // Anthropic merges consecutive assistant messages into a single turn and
+    // requires tool_result blocks to appear immediately after the assistant
+    // turn that emitted the matching tool_use blocks.
+    let i = 0;
+    while (i < messages.length) {
       const message = messages[i];
-      if (
-        !isRecord(message) ||
-        message.role !== 'assistant' ||
-        !Array.isArray(message.content)
-      ) {
+      if (!isRecord(message) || message.role !== 'assistant') {
+        i++;
         continue;
       }
 
-      const clientCallIds = new Set<string>();
-      for (const part of message.content as ReadonlyArray<unknown>) {
-        if (
-          isRecord(part) &&
-          part.type === 'tool-call' &&
-          !part.providerExecuted &&
-          typeof part.toolCallId === 'string'
-        ) {
-          clientCallIds.add(part.toolCallId);
+      const clientCallIds = new Map<string, number>();
+      while (i < messages.length) {
+        const current = messages[i];
+        if (!isRecord(current) || current.role !== 'assistant') {
+          break;
         }
+        if (Array.isArray(current.content)) {
+          for (const part of current.content as ReadonlyArray<unknown>) {
+            if (
+              isRecord(part) &&
+              part.type === 'tool-call' &&
+              !part.providerExecuted &&
+              typeof part.toolCallId === 'string'
+            ) {
+              clientCallIds.set(part.toolCallId, i);
+            }
+          }
+        }
+        i++;
       }
 
       if (clientCallIds.size === 0) continue;
 
       // Consume immediately following tool messages and verify all calls from
-      // this assistant turn are answered before another assistant message starts.
-      let j = i + 1;
-      while (j < messages.length && messages[j]?.role === 'tool') {
+      // this merged assistant turn are answered before another turn starts.
+      let j = i;
+      while (j < messages.length) {
         const toolMsg = messages[j];
+        if (!isRecord(toolMsg) || toolMsg.role !== 'tool') {
+          break;
+        }
         if (Array.isArray(toolMsg.content)) {
-          for (const part of toolMsg.content) {
-            if (part.type === 'tool-result') {
+          for (const part of toolMsg.content as ReadonlyArray<unknown>) {
+            if (
+              isRecord(part) &&
+              part.type === 'tool-result' &&
+              typeof part.toolCallId === 'string'
+            ) {
               clientCallIds.delete(part.toolCallId);
             }
           }
@@ -824,13 +961,13 @@ function validateProviderConstraints(
       }
 
       if (clientCallIds.size > 0 && j < messages.length) {
-        for (const toolCallId of clientCallIds) {
+        for (const [toolCallId, callMessageIndex] of clientCallIds) {
           issues.push({
             code: 'provider-constraint',
             provider,
             messageIndex: j,
             toolCallId,
-            message: `Provider "${provider}" requires tool result for "${toolCallId}" to immediately follow the assistant message at index ${i}.`,
+            message: `Provider "${provider}" requires tool result for "${toolCallId}" to immediately follow the assistant turn at index ${callMessageIndex}.`,
           });
         }
       }
@@ -846,7 +983,7 @@ function validateProviderConstraints(
       if (!isRecord(message) || typeof message.role !== 'string') continue;
       if (isSummaryMessage(message)) {
         seenSummary = true;
-      } else if (seenSummary && isOpaqueMessage(message)) {
+      } else if (seenSummary && isOpaqueMessageSafe(message)) {
         issues.push({
           code: 'provider-constraint',
           provider,

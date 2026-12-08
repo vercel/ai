@@ -181,7 +181,242 @@ describe('validateModelMessages', () => {
       expect(googleMidSystem.issues[0].code).toBe('provider-constraint');
     }
 
+    const consecutiveAssistantBeforeTool = validateModelMessages({
+      messages: [
+        { role: 'user', content: 'Run tools' },
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool-call',
+              toolCallId: 'call-1',
+              toolName: 'search',
+              input: {},
+            },
+          ],
+        },
+        {
+          role: 'assistant',
+          content: [
+            { type: 'text', text: 'Also checking second source' },
+            {
+              type: 'tool-call',
+              toolCallId: 'call-2',
+              toolName: 'fetch',
+              input: {},
+            },
+          ],
+        },
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: 'call-1',
+              toolName: 'search',
+              output: { type: 'text', value: 'ok-1' },
+            },
+            {
+              type: 'tool-result',
+              toolCallId: 'call-2',
+              toolName: 'fetch',
+              output: { type: 'text', value: 'ok-2' },
+            },
+          ],
+        },
+      ],
+      provider: 'anthropic',
+    });
+    expect(consecutiveAssistantBeforeTool.valid).toBe(true);
+
     const nonAdjacentToolResult = validateModelMessages({
+      messages: [
+        { role: 'user', content: 'Run tools' },
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool-call',
+              toolCallId: 'call-1',
+              toolName: 'search',
+              input: {},
+            },
+            {
+              type: 'tool-call',
+              toolCallId: 'call-2',
+              toolName: 'fetch',
+              input: {},
+            },
+          ],
+        },
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: 'call-1',
+              toolName: 'search',
+              output: { type: 'text', value: 'ok-1' },
+            },
+          ],
+        },
+        { role: 'assistant', content: 'Interleaved assistant turn' },
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: 'call-2',
+              toolName: 'fetch',
+              output: { type: 'text', value: 'ok-2' },
+            },
+          ],
+        },
+      ],
+      provider: 'anthropic',
+    });
+    expect(nonAdjacentToolResult.valid).toBe(false);
+    if (!nonAdjacentToolResult.valid) {
+      expect(nonAdjacentToolResult.issues[0].code).toBe('provider-constraint');
+      expect(nonAdjacentToolResult.issues[0].toolCallId).toBe('call-2');
+      expect(nonAdjacentToolResult.issues[0].messageIndex).toBe(3);
+    }
+  });
+
+  it('rejects orphaned provider-executed tool results in assistant messages', () => {
+    const orphaned = validateModelMessages({
+      messages: [
+        { role: 'user', content: 'Search the web' },
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: 'srv-1',
+              toolName: 'web_search',
+              output: { type: 'text', value: 'results' },
+            },
+          ],
+        },
+      ],
+    });
+    expect(orphaned.valid).toBe(false);
+    if (!orphaned.valid) {
+      expect(orphaned.issues).toHaveLength(1);
+      expect(orphaned.issues[0].code).toBe('orphaned-tool-result');
+      expect(orphaned.issues[0].toolCallId).toBe('srv-1');
+      expect(orphaned.issues[0].messageIndex).toBe(1);
+      expect(orphaned.issues[0].partIndex).toBe(0);
+    }
+
+    const paired = validateModelMessages({
+      messages: [
+        { role: 'user', content: 'Search the web' },
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool-call',
+              toolCallId: 'srv-1',
+              toolName: 'web_search',
+              input: { query: 'ai sdk' },
+              providerExecuted: true,
+            },
+            {
+              type: 'tool-result',
+              toolCallId: 'srv-1',
+              toolName: 'web_search',
+              output: { type: 'text', value: 'results' },
+            },
+          ],
+        },
+      ],
+    });
+    expect(paired.valid).toBe(true);
+  });
+
+  it('detects changes to a pending tool call input across rewrites', () => {
+    const previousMessages: ModelMessage[] = [
+      { role: 'user', content: 'Deploy' },
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'tool-call',
+            toolCallId: 'call-pending',
+            toolName: 'deploy',
+            input: { env: 'staging', flags: { dryRun: true, retries: 2 } },
+          },
+        ],
+      },
+    ];
+
+    const sameInputDifferentKeyOrder = validateModelMessages({
+      messages: [
+        { role: 'user', content: 'Summary' },
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool-call',
+              toolCallId: 'call-pending',
+              toolName: 'deploy',
+              input: { flags: { retries: 2, dryRun: true }, env: 'staging' },
+            },
+          ],
+        },
+      ],
+      previousMessages,
+    });
+    expect(sameInputDifferentKeyOrder.valid).toBe(true);
+
+    const mutatedInput = validateModelMessages({
+      messages: [
+        { role: 'user', content: 'Summary' },
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool-call',
+              toolCallId: 'call-pending',
+              toolName: 'deploy',
+              input: {
+                env: 'production',
+                flags: { dryRun: false, retries: 2 },
+              },
+            },
+          ],
+        },
+      ],
+      previousMessages,
+    });
+    expect(mutatedInput.valid).toBe(false);
+    if (!mutatedInput.valid) {
+      expect(mutatedInput.issues).toHaveLength(1);
+      expect(mutatedInput.issues[0].code).toBe('pending-tool-call-changed');
+      expect(mutatedInput.issues[0].toolCallId).toBe('call-pending');
+      expect(mutatedInput.issues[0].messageIndex).toBe(1);
+    }
+  });
+
+  it('returns invalid-schema issues instead of throwing on malformed content parts with provider checks enabled', () => {
+    const anthropicMalformedAssistant = validateModelMessages({
+      messages: [
+        {
+          role: 'assistant',
+          content: [null],
+        } as unknown as ModelMessage,
+      ],
+      provider: 'anthropic',
+    });
+    expect(anthropicMalformedAssistant.valid).toBe(false);
+    if (!anthropicMalformedAssistant.valid) {
+      expect(anthropicMalformedAssistant.issues.map(i => i.code)).toEqual([
+        'invalid-schema',
+      ]);
+    }
+
+    const anthropicMalformedTool = validateModelMessages({
       messages: [
         { role: 'user', content: 'Run tool' },
         {
@@ -195,25 +430,35 @@ describe('validateModelMessages', () => {
             },
           ],
         },
-        { role: 'assistant', content: 'Interleaved assistant message' },
         {
           role: 'tool',
-          content: [
-            {
-              type: 'tool-result',
-              toolCallId: 'call-1',
-              toolName: 'search',
-              output: { type: 'text', value: 'ok' },
-            },
-          ],
-        },
+          content: [null],
+        } as unknown as ModelMessage,
       ],
       provider: 'anthropic',
     });
-    expect(nonAdjacentToolResult.valid).toBe(false);
-    if (!nonAdjacentToolResult.valid) {
-      expect(nonAdjacentToolResult.issues[0].code).toBe('provider-constraint');
-      expect(nonAdjacentToolResult.issues[0].toolCallId).toBe('call-1');
+    expect(anthropicMalformedTool.valid).toBe(false);
+    if (!anthropicMalformedTool.valid) {
+      expect(anthropicMalformedTool.issues.map(i => i.code)).toEqual([
+        'invalid-schema',
+      ]);
+    }
+
+    const openaiMalformedOpaque = validateModelMessages({
+      messages: [
+        createSummaryMessage('Summary'),
+        {
+          role: 'assistant',
+          content: [null],
+        } as unknown as ModelMessage,
+      ],
+      provider: 'openai.responses',
+    });
+    expect(openaiMalformedOpaque.valid).toBe(false);
+    if (!openaiMalformedOpaque.valid) {
+      expect(openaiMalformedOpaque.issues.map(i => i.code)).toEqual([
+        'invalid-schema',
+      ]);
     }
   });
 
