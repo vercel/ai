@@ -149,9 +149,8 @@ export type ModalNetworkSandboxSessionResumeOptions = Prettify<
  * filesystem, publishes the snapshot as a Modal image named after the
  * session `id`, and terminates the sandbox, without keeping running
  * processes. `destroy()` terminates the sandbox and deletes its stop
- * snapshot. Creating a sandbox
- * with the `sandboxId` of a stopped one leaves the old stop snapshot in place
- * until the next `stop()` or `destroy()`.
+ * snapshot. Creating a sandbox with the `sandboxId` of a stopped one leaves
+ * the old stop snapshot in place until the next `stop()` or `destroy()`.
  *
  * With a `template`, the prepared filesystem is published as a Modal image
  * named after the template, and later sandboxes start from it.
@@ -159,10 +158,11 @@ export type ModalNetworkSandboxSessionResumeOptions = Prettify<
  * The session's `setNetworkPolicy()` only works on a sandbox that was created
  * with an `outboundDomainAllowlist` and without `blockNetwork`, so sandboxes
  * are created with allowlists that admit everything unless `blockNetwork`, an
- * allowlist or `experimentalOutboundPolicy` is passed. Modal admits a host only for TLS traffic on port
- * 443, rejects IPv6 ranges, and has no deny list, so a policy with
- * `deniedCIDRs` fails with a `HarnessCapabilityUnsupportedError`, as does a
- * sandbox whose policy Modal cannot change.
+ * allowlist or `experimentalOutboundPolicy` is passed. Modal admits a host
+ * only for TLS traffic on port 443, rejects IPv6 ranges, and has no deny
+ * list, so a policy with `deniedCIDRs` fails with a
+ * `HarnessCapabilityUnsupportedError`, as does a sandbox whose policy Modal
+ * cannot change.
  *
  * The session does not implement request transformations, so bridge-backed
  * harness adapters forward model credentials into the sandbox process
