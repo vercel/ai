@@ -6,6 +6,7 @@ export {
   type SplitMessagesOptions,
   type SplitMessagesResult,
 } from './group-message-exchanges';
+export { mapToolResults, type MapToolResultContext } from './map-tool-results';
 export {
   createSummaryMessage,
   extractSummary,
