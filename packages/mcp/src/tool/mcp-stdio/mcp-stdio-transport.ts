@@ -105,6 +105,7 @@ export class StdioMCPTransport implements MCPTransport {
           this.stdoutEnded = true;
           if (!this.processingReadBuffer) {
             this.notifyClose();
+            void this.close();
           }
         });
 
@@ -212,6 +213,7 @@ export class StdioMCPTransport implements MCPTransport {
       this.processingReadBuffer = false;
       if (this.stdoutEnded) {
         this.notifyClose();
+        void this.close();
       }
     }
   }
