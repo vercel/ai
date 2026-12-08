@@ -39,6 +39,56 @@ export const cohereLanguageModelOptions = lazySchema(() =>
           tokenBudget: z.number().optional(),
         })
         .optional(),
+
+      /**
+       * The safety instruction that Cohere inserts into the prompt.
+       *
+       * `CONTEXTUAL` (the default) keeps core protections with fewer
+       * constraints on the output. `STRICT` avoids all sensitive topics.
+       * `OFF` omits the safety instruction and is not supported by every model.
+       * Cohere uses `CONTEXTUAL` whenever tools or documents are sent.
+       *
+       * @see https://docs.cohere.com/docs/safety-modes
+       */
+      safetyMode: z.enum(['CONTEXTUAL', 'STRICT', 'OFF']).optional(),
+
+      /**
+       * Options for the citations that the model generates for documents.
+       *
+       * `mode` can be `ENABLED` or `DISABLED`. The `FAST`, `ACCURATE` and
+       * `OFF` modes are available for the models that support them.
+       *
+       * @see https://docs.cohere.com/docs/rag-citations
+       */
+      citationOptions: z
+        .object({
+          mode: z
+            .enum(['ENABLED', 'DISABLED', 'FAST', 'ACCURATE', 'OFF'])
+            .optional(),
+        })
+        .optional(),
+
+      /**
+       * Force tool calls to follow the tool definitions strictly.
+       * Can only be used when tools are sent.
+       *
+       * @see https://docs.cohere.com/docs/structured-outputs-json#structured-outputs-tools
+       */
+      strictTools: z.boolean().optional(),
+
+      /**
+       * Return the log probabilities of the generated tokens. They are
+       * available in `providerMetadata.cohere.logprobs`.
+       */
+      logprobs: z.boolean().optional(),
+
+      /**
+       * The priority of the request, between 0 and 999. Lower numbers are
+       * handled earlier when the system is under load.
+       *
+       * @default 0
+       */
+      priority: z.number().optional(),
     }),
   ),
 );
