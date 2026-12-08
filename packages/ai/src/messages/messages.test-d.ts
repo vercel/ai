@@ -35,5 +35,6 @@ describe('messages helpers type safety', () => {
       content: 'summary',
     });
     expectTypeOf(marked.kind).toEqualTypeOf<'context.compaction'>();
+    expectTypeOf(marked.summary).toEqualTypeOf<true>();
   });
 });

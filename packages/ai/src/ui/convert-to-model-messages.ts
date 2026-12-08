@@ -1,4 +1,3 @@
-import type { JSONObject } from '@ai-sdk/provider';
 import {
   isNonNullable,
   type ToolSet,
@@ -121,13 +120,6 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
   }
 
   for (const message of messages) {
-    const metadata =
-      message.metadata != null &&
-      typeof message.metadata === 'object' &&
-      !Array.isArray(message.metadata)
-        ? (message.metadata as JSONObject)
-        : undefined;
-
     switch (message.role) {
       case 'system': {
         const textParts = message.parts.filter(
@@ -147,7 +139,6 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
           ...(Object.keys(providerMetadata).length > 0
             ? { providerOptions: providerMetadata }
             : {}),
-          ...(metadata != null ? { metadata } : {}),
         });
         break;
       }
@@ -169,7 +160,6 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
               }
             })
             .filter(isNonNullable),
-          ...(metadata != null ? { metadata } : {}),
         });
 
         break;
@@ -334,7 +324,6 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
               modelMessages.push({
                 role: 'assistant',
                 content,
-                ...(metadata != null ? { metadata } : {}),
               });
             }
 

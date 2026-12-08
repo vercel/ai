@@ -1,11 +1,12 @@
 import type { ModelMessage, UserModelMessage } from '@ai-sdk/provider-utils';
 import { describe, expect, it } from 'vitest';
+import { pruneMessages } from '../generate-text/prune-messages';
+import { cloneModelMessages } from '../prompt/clone-model-message';
 import { convertToLanguageModelPrompt } from '../prompt/convert-to-language-model-prompt';
-import { convertToModelMessages } from '../ui/convert-to-model-messages';
+import { modelMessageSchema } from '../prompt/message';
 import {
   createSummaryMessage,
   extractSummary,
-  getSummaryMetadata,
   isSummaryMessage,
   markSummaryMessage,
 } from './summary-message';
@@ -15,7 +16,7 @@ type EveStoredHistoryMessage =
   | (UserModelMessage & { readonly kind: 'user' | 'context.compaction' });
 
 describe('summary-message', () => {
-  it('marks and detects a summary message via metadata while preserving custom fields and providerOptions', () => {
+  it('marks and detects a summary message via summary while preserving custom fields and providerOptions', () => {
     const original: EveStoredHistoryMessage = {
       role: 'user',
       kind: 'context.compaction',
@@ -25,24 +26,14 @@ describe('summary-message', () => {
       },
     };
 
-    const marked = markSummaryMessage(original, {
-      metadata: { generation: 2, source: 'eve' },
-    });
+    const marked = markSummaryMessage(original);
 
     expect(isSummaryMessage(original)).toBe(false);
     expect(isSummaryMessage(marked)).toBe(true);
     expect(marked.kind).toBe('context.compaction');
-    expect(marked.metadata).toEqual({
-      generation: 2,
-      source: 'eve',
-      summary: true,
-    });
+    expect(marked.summary).toBe(true);
     expect(marked.providerOptions).toEqual({
       anthropic: { cacheControl: { type: 'ephemeral' } },
-    });
-    expect(getSummaryMetadata(marked)).toEqual({
-      generation: 2,
-      source: 'eve',
     });
   });
 
@@ -51,21 +42,22 @@ describe('summary-message', () => {
 
     expect(summary.role).toBe('user');
     expect(summary.content).toBe('Key facts from earlier turns.');
-    expect(summary.metadata).toEqual({ summary: true });
+    expect(summary.summary).toBe(true);
     expect(summary.providerOptions).toBeUndefined();
     expect(isSummaryMessage(summary)).toBe(true);
-    expect(getSummaryMetadata(summary)).toBeUndefined();
   });
 
-  it('does not forward metadata to providers in convertToLanguageModelPrompt', async () => {
-    const summary = createSummaryMessage('Earlier summary', {
-      metadata: { generation: 3 },
+  it('does not forward summary to providers in convertToLanguageModelPrompt', async () => {
+    const summary = createSummaryMessage('Earlier summary');
+    const assistantSummary = markSummaryMessage({
+      role: 'assistant',
+      content: 'Assistant summary',
     });
 
     const prompt = await convertToLanguageModelPrompt({
       prompt: {
         instructions: undefined,
-        messages: [summary],
+        messages: [summary, assistantSummary],
       },
       supportedUrls: {},
       download: undefined,
@@ -77,37 +69,59 @@ describe('summary-message', () => {
         content: [{ type: 'text', text: 'Earlier summary' }],
         providerOptions: undefined,
       },
+      {
+        role: 'assistant',
+        content: [{ type: 'text', text: 'Assistant summary' }],
+        providerOptions: undefined,
+      },
     ]);
-    expect('metadata' in prompt[0]).toBe(false);
+    expect('summary' in prompt[0]).toBe(false);
+    expect('summary' in prompt[1]).toBe(false);
   });
 
-  it('round-trips summary metadata from UIMessage through convertToModelMessages', async () => {
-    const modelMessages = await convertToModelMessages([
-      {
+  it('validates the summary field in modelMessageSchema', () => {
+    expect(
+      modelMessageSchema.safeParse({
         role: 'user',
-        metadata: { summary: true, generation: 2 },
-        parts: [{ type: 'text', text: 'Compacted summary' }],
-      },
-      {
+        content: 'Compacted summary',
+        summary: true,
+      }).success,
+    ).toBe(true);
+
+    expect(
+      modelMessageSchema.safeParse({
+        role: 'assistant',
+        content: 'Regular reply',
+        summary: false,
+      }).success,
+    ).toBe(true);
+
+    expect(
+      modelMessageSchema.safeParse({
         role: 'user',
-        parts: [{ type: 'text', text: 'Follow-up question' }],
-      },
-    ]);
+        content: 'Invalid summary value',
+        summary: 'yes',
+      }).success,
+    ).toBe(false);
+  });
 
-    expect(isSummaryMessage(modelMessages[0])).toBe(true);
-    expect(getSummaryMetadata(modelMessages[0])).toEqual({ generation: 2 });
-    expect(isSummaryMessage(modelMessages[1])).toBe(false);
+  it('preserves summary across cloneModelMessages and pruneMessages', () => {
+    const summary = createSummaryMessage('Earlier summary');
+    const cloned = cloneModelMessages([summary]);
+    expect(cloned[0].summary).toBe(true);
+    expect(isSummaryMessage(cloned[0])).toBe(true);
 
-    const extracted = extractSummary(modelMessages);
-    expect(extracted.summaryIndex).toBe(0);
-    expect(extracted.messages).toHaveLength(1);
+    const pruned = pruneMessages({
+      messages: [summary, { role: 'assistant', content: 'Answer' }],
+      reasoning: 'all',
+    });
+    expect(pruned[0].summary).toBe(true);
+    expect(isSummaryMessage(pruned[0])).toBe(true);
   });
 
   it('extracts the latest summary message and removes all marked summaries from remaining messages', () => {
     const olderSummary = createSummaryMessage('Old summary');
-    const newerSummary = createSummaryMessage('Newer summary', {
-      metadata: { turn: 5 },
-    });
+    const newerSummary = createSummaryMessage('Newer summary');
     const userMsg: ModelMessage = { role: 'user', content: 'Next question' };
     const assistantMsg: ModelMessage = { role: 'assistant', content: 'Answer' };
 
@@ -126,34 +140,11 @@ describe('summary-message', () => {
   it('returns undefined and -1 when no summary messages are present', () => {
     const messages: ModelMessage[] = [
       { role: 'user', content: 'Hi' },
-      { role: 'assistant', content: 'Hello' },
+      { role: 'assistant', content: 'Hello', summary: false },
     ];
 
     const result = extractSummary(messages);
 
-    expect(result.summary).toBeUndefined();
-    expect(result.summaryIndex).toBe(-1);
-    expect(result.messages).toEqual(messages);
-  });
-
-  it('ignores ordinary application metadata with non-boolean summary values', () => {
-    const messages: ModelMessage[] = [
-      {
-        role: 'user',
-        content: 'Here is a long article...',
-        metadata: { summary: 'preview text' },
-      },
-      {
-        role: 'assistant',
-        content: 'Got it.',
-        metadata: { summary: { preview: 'short' } },
-      },
-    ];
-
-    expect(isSummaryMessage(messages[0])).toBe(false);
-    expect(isSummaryMessage(messages[1])).toBe(false);
-
-    const result = extractSummary(messages);
     expect(result.summary).toBeUndefined();
     expect(result.summaryIndex).toBe(-1);
     expect(result.messages).toEqual(messages);

@@ -1,46 +1,19 @@
-import type { JSONObject } from '@ai-sdk/provider';
 import type { ModelMessage, UserModelMessage } from '@ai-sdk/provider-utils';
 
-const SUMMARY_KEY = 'summary';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
-}
-
 /**
- * Options for marking a message as a compaction summary.
- */
-export interface SummaryMessageOptions {
-  /**
-   * Optional caller-defined metadata merged into `message.metadata` alongside
-   * `summary: true`.
-   */
-  metadata?: JSONObject;
-}
-
-/**
- * Marks any model message as a compaction summary by setting
- * `metadata.summary = true` on the message.
+ * Marks any model message as a compaction summary by setting `summary: true`
+ * on the message.
  *
- * `metadata` is application-level metadata: it is preserved across
- * `UIMessage` → `convertToModelMessages` conversions and never forwarded to
- * model providers or AI Gateway. Preserves the input message type and all
- * custom fields (such as Eve's `kind`) as well as existing `metadata` and
- * `providerOptions`.
+ * `summary` is never forwarded to model providers or AI Gateway. Preserves the
+ * input message type and all custom fields (such as Eve's `kind`) as well as
+ * existing `providerOptions`.
  */
 export function markSummaryMessage<M extends ModelMessage>(
   message: M,
-  options?: SummaryMessageOptions,
-): M {
-  const existingMetadata = isRecord(message.metadata) ? message.metadata : {};
-
+): M & { summary: true } {
   return {
     ...message,
-    metadata: {
-      ...existingMetadata,
-      ...options?.metadata,
-      [SUMMARY_KEY]: true,
-    } as JSONObject,
+    summary: true,
   };
 }
 
@@ -49,33 +22,16 @@ export function markSummaryMessage<M extends ModelMessage>(
  */
 export function createSummaryMessage(
   content: UserModelMessage['content'],
-  options?: SummaryMessageOptions,
 ): UserModelMessage {
-  return markSummaryMessage({ role: 'user', content }, options);
+  return markSummaryMessage({ role: 'user', content });
 }
 
 /**
- * Returns `true` when `message` has `metadata.summary === true` (for example,
- * via `markSummaryMessage`, `createSummaryMessage`, or a `UIMessage` with
- * `metadata: { summary: true }`).
+ * Returns `true` when `message` has `summary === true` (for example, via
+ * `markSummaryMessage` or `createSummaryMessage`).
  */
 export function isSummaryMessage(message: ModelMessage): boolean {
-  return isRecord(message.metadata) && message.metadata[SUMMARY_KEY] === true;
-}
-
-/**
- * Returns the caller-defined metadata stored alongside `summary: true` on a
- * summary message, excluding the `summary` flag itself.
- */
-export function getSummaryMetadata(
-  message: ModelMessage,
-): JSONObject | undefined {
-  if (!isSummaryMessage(message) || !isRecord(message.metadata)) {
-    return undefined;
-  }
-
-  const { [SUMMARY_KEY]: _summary, ...rest } = message.metadata;
-  return Object.keys(rest).length > 0 ? (rest as JSONObject) : undefined;
+  return message.summary === true;
 }
 
 /**

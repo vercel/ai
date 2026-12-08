@@ -11,9 +11,7 @@ import { run } from '../../lib/run';
 run(async () => {
   // Existing conversation that already contains a previous compaction summary:
   const history: ModelMessage[] = [
-    createSummaryMessage('User is migrating service-auth from Node 20 to 22.', {
-      metadata: { generation: 1 },
-    }),
+    createSummaryMessage('User is migrating service-auth from Node 20 to 22.'),
     { role: 'user', content: 'We also updated the Dockerfile base image.' },
     {
       role: 'assistant',
@@ -40,9 +38,7 @@ run(async () => {
     ],
   });
 
-  const nextSummary = createSummaryMessage(updatedSummaryText, {
-    metadata: { generation: 2 },
-  });
+  const nextSummary = createSummaryMessage(updatedSummaryText);
 
   print('Updated summary message:', nextSummary);
 });

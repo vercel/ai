@@ -53,16 +53,12 @@ Repeated compaction passes need to recognize an existing summary message in
 history and fold it in place instead of stacking multiple summaries or tracking
 fragile index-based sidecar checkpoints.
 
-- `createSummaryMessage(content, options?)` creates a `user` message tagged
-  with `metadata: { summary: true }`.
-- `markSummaryMessage(message, options?)` tags any `ModelMessage` (preserving
-  custom fields, existing `metadata`, and `providerOptions` such as prompt cache
-  controls). `metadata` is never sent to model providers and survives
-  `UIMessage` → `convertToModelMessages` conversions.
-- `isSummaryMessage(message)` checks whether a message carries the summary
-  marker.
-- `getSummaryMetadata(message)` reads optional caller-defined metadata stored
-  with the marker.
+- `createSummaryMessage(content)` creates a `user` message tagged with
+  `summary: true`.
+- `markSummaryMessage(message)` sets `summary: true` on any `ModelMessage`
+  (preserving custom fields and `providerOptions` such as prompt cache
+  controls). `summary` is never sent to model providers.
+- `isSummaryMessage(message)` checks whether a message carries `summary: true`.
 - `extractSummary(messages)` returns `{ summary, summaryIndex, messages }`,
   separating the most recent marked summary from the remaining messages.
 
@@ -82,7 +78,5 @@ const { text } = await generateText({
   ],
 });
 
-const nextSummary = createSummaryMessage(text, {
-  metadata: { generation: 2 },
-});
+const nextSummary = createSummaryMessage(text);
 ```
