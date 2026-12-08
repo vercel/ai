@@ -900,6 +900,7 @@ class OpenCodeDrive {
       const host = await createOpenCodeHost({
         sessionId: this.sessionId,
         modelId: resolvedModelId,
+        reasoning: settings.reasoning,
         provider: {
           id: modelRuntime.providerId,
           apiKey: modelRuntime.apiKey,
@@ -1017,9 +1018,21 @@ class OpenCodeDrive {
       activeHost = host;
 
       let eventStepIndex = 0;
+      let emittedWarningCount = 0;
       const emitStreamPart = (part: HarnessV2StreamPart) => {
         if (eventStepIndex < initialCompletedSteps) {
           return;
+        }
+        if (
+          host.warnings.length > emittedWarningCount &&
+          activeModelEffects[0] != null
+        ) {
+          const nextWarnings = host.warnings.slice(emittedWarningCount);
+          emittedWarningCount = host.warnings.length;
+          activeModelEffects[0].effectContext.emit({
+            type: 'stream-start',
+            warnings: nextWarnings,
+          });
         }
         activeModelEffects[0]?.effectContext.emit(part);
       };

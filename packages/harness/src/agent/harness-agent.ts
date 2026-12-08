@@ -406,6 +406,12 @@ export class HarnessAgent<
       throw new Error('HarnessAgent: `auth` is only supported with HarnessV2.');
     }
 
+    if (inputSettings.reasoning !== undefined) {
+      throw new Error(
+        'HarnessAgent: top-level `reasoning` is only supported with HarnessV2. Configure reasoning on the individual harness instead.',
+      );
+    }
+
     this.harnessAgentV2 = undefined;
     const settings = inputSettings as HarnessAgentSettings<
       THarness,

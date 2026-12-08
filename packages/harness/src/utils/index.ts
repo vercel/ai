@@ -30,6 +30,11 @@ export {
   type ListMcpToolsPage as ListMcpToolsPageV2,
 } from './v2/list-mcp-tools-bounded';
 export { parseLoginToken as parseLoginTokenV2 } from './v2/login-token';
+export {
+  isCustomReasoning as isCustomReasoningV2,
+  mapReasoningToHarnessEffort as mapReasoningToHarnessEffortV2,
+  type HarnessReasoningLevel as HarnessReasoningLevelV2,
+} from './v2/map-reasoning-to-harness-effort';
 export { isHarnessAuthenticationEnvironment } from './authentication-environment';
 export { getJwtExpiresAt, parseJwtPayload } from './native-subscription/jwt';
 export { readLinuxSecretServicePassword } from './native-subscription/linux-secret-service';

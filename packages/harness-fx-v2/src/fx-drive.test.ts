@@ -29,6 +29,8 @@ import {
 async function setup(
   options: {
     model?: string;
+    reasoning?: HarnessV2TurnSettings['reasoning'];
+    catalog?: string;
     instructions?: string;
     skills?: HarnessV2TurnSettings['skills'];
     trustPolicy?: {
@@ -45,7 +47,10 @@ async function setup(
     >;
   } = {},
 ) {
-  const runtime = createTestModelRuntime({ responses: options.responses });
+  const runtime = createTestModelRuntime({
+    responses: options.responses,
+    catalog: options.catalog,
+  });
   const contexts: HarnessV2DriveContext[] = [];
   const hooks: {
     wrapContext?: (context: HarnessV2DriveContext) => HarnessV2DriveContext;
@@ -73,6 +78,7 @@ async function setup(
   const agent = new HarnessAgent({
     harness,
     model: options.model,
+    reasoning: options.reasoning,
     instructions: options.instructions,
     skills: options.skills,
     tools: options.tools ?? {},
@@ -1702,6 +1708,41 @@ describe('FxDrive', () => {
       expect(runtime.requests).toHaveLength(2);
       expect(parts.some(part => part.type === 'error')).toBe(false);
       expect(await streamResult.text).toBe('Recovered answer.');
+    });
+
+    test('maps reasoning through the shared helper and forwards compatibility warnings', async () => {
+      const catalog = JSON.stringify({
+        object: 'list',
+        data: [
+          {
+            id: 'anthropic/claude-sonnet-4.6',
+            type: 'language',
+            tags: ['reasoning'],
+            reasoning_options: [
+              {
+                type: 'effort',
+                values: ['none', 'low', 'medium', 'high', 'max'],
+              },
+            ],
+          },
+        ],
+      });
+      const { agent, session } = await setup({
+        model: 'anthropic/claude-sonnet-4.6',
+        reasoning: 'xhigh',
+        catalog,
+        responses: [await readFixture({ name: 'gateway-text.sse.txt' })],
+      });
+
+      const result = await agent.generate({ prompt: 'hello', session });
+      expect(result.warnings).toEqual([
+        {
+          type: 'compatibility',
+          feature: 'reasoning',
+          details:
+            'reasoning "xhigh" is not directly supported by this harness. mapped to effort "high".',
+        },
+      ]);
     });
   });
 });

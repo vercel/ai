@@ -2,6 +2,7 @@ import {
   HarnessCancellationError,
   HarnessCapabilityUnsupportedError,
   HarnessEffectError,
+  type HarnessV2CallWarning,
   type HarnessV2DriveContext,
   type HarnessV2EffectContext,
   type HarnessV2FinishReason,
@@ -11,8 +12,11 @@ import {
 } from '@ai-sdk/harness';
 import {
   extractHarnessPromptContent,
+  isCustomReasoningV2,
+  mapReasoningToHarnessEffortV2,
   readWorkDirInstructionsV2,
   readWorkDirSkillsV2,
+  type HarnessReasoningLevelV2,
 } from '@ai-sdk/harness/utils';
 import type { JSONValue, SerializableValue } from '@ai-sdk/provider';
 import {
@@ -22,9 +26,11 @@ import {
 } from '@ai-sdk/provider-utils';
 import {
   createFxEngine,
+  type FxEffort,
   type FxEngine,
   type FxEngineOptions,
   type FxEngineTurn,
+  type FxModelCatalogEntry,
   type FxPromptInput,
   type FxHostTool,
 } from 'libfx';
@@ -92,6 +98,53 @@ const CANCELLED_FINISH_REASON: HarnessV2FinishReason = {
  * metadata of the turn's model.
  */
 const MODEL_CATALOG_PATH = '/coding-agent/v1/models';
+const GATEWAY_MODEL_CATALOG_URL = `https://ai-gateway.vercel.sh${MODEL_CATALOG_PATH}`;
+
+const FX_EFFORT_MAP = {
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+  xhigh: 'xhigh',
+} as const satisfies Partial<Record<HarnessReasoningLevelV2, FxEffort>>;
+
+const FX_KNOWN_REASONING_LEVELS: ReadonlySet<HarnessReasoningLevelV2 | 'none'> =
+  new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+
+/**
+ * Extracts supported reasoning efforts for a model from a Gateway
+ * `/coding-agent/v1/models` catalog response.
+ */
+function buildFxCatalogEffortMap(options: {
+  entries: ReadonlyArray<FxModelCatalogEntry>;
+  modelId: string;
+}): Partial<Record<HarnessReasoningLevelV2 | 'none', FxEffort>> | undefined {
+  const entry = options.entries.find(item => item.id === options.modelId);
+  if (entry == null) return undefined;
+  const reasoningOptions = entry.reasoning_options;
+  if (!Array.isArray(reasoningOptions)) return {};
+  const effortMap: Partial<Record<HarnessReasoningLevelV2 | 'none', FxEffort>> =
+    {};
+  for (const option of reasoningOptions) {
+    if (
+      option != null &&
+      typeof option === 'object' &&
+      (option as { type?: unknown }).type === 'effort' &&
+      Array.isArray((option as { values?: unknown }).values)
+    ) {
+      for (const value of (option as { values: unknown[] }).values) {
+        if (
+          typeof value === 'string' &&
+          FX_KNOWN_REASONING_LEVELS.has(
+            value as HarnessReasoningLevelV2 | 'none',
+          )
+        ) {
+          effortMap[value as HarnessReasoningLevelV2 | 'none'] = value;
+        }
+      }
+    }
+  }
+  return effortMap;
+}
 
 /*
  * libfx accepts a session ID for AI Gateway session affinity only in this
@@ -363,6 +416,11 @@ type FxTurnRun = {
    * Summaries of the turn's model calls so far, by position.
    */
   steps: FxStepSummary[];
+
+  /**
+   * Pending reasoning compatibility warnings emitted on the first model step.
+   */
+  reasoningWarnings: HarnessV2CallWarning[];
 
   /**
    * libfx's turn, while it runs.
@@ -978,6 +1036,7 @@ export class FxDrive {
       nextOrdinal: 0,
       nextCatalogOrdinal: 0,
       steps: [],
+      reasoningWarnings: [],
       cancelled: false,
       suspended: false,
       abortController: new AbortController(),
@@ -1093,9 +1152,62 @@ export class FxDrive {
       })),
     ];
     const engineFetch = this.createEngineFetch({ run });
-    const model =
+    const modelId =
       run.settings.model ??
       DEFAULT_FX_PROVIDER_MODEL_IDS[this.runtime.provider];
+    const reasoningWarnings: HarnessV2CallWarning[] = [];
+    let modelCatalog: readonly FxModelCatalogEntry[] | undefined;
+    let effortMap: Partial<Record<HarnessReasoningLevelV2 | 'none', FxEffort>> =
+      FX_EFFORT_MAP;
+    if (
+      this.runtime.provider === 'gateway' &&
+      isCustomReasoningV2(run.settings.reasoning)
+    ) {
+      const catalogResponse = await this.fetchModelCatalog({
+        run,
+        input: GATEWAY_MODEL_CATALOG_URL,
+        init: {
+          method: 'GET',
+          headers: { authorization: `Bearer ${this.runtime.apiKey}` },
+        },
+      });
+      if (catalogResponse.ok) {
+        const parsed = await safeParseJSON({
+          text: await catalogResponse.text(),
+        });
+        if (
+          parsed.success &&
+          parsed.value != null &&
+          typeof parsed.value === 'object' &&
+          Array.isArray((parsed.value as { data?: unknown }).data)
+        ) {
+          const entries = (
+            parsed.value as { data: FxModelCatalogEntry[] }
+          ).data.filter(
+            item =>
+              item != null &&
+              typeof item === 'object' &&
+              typeof item.id === 'string',
+          );
+          modelCatalog = entries;
+          const catalogEffortMap = buildFxCatalogEffortMap({
+            entries,
+            modelId,
+          });
+          if (catalogEffortMap != null) {
+            effortMap = catalogEffortMap;
+          }
+        }
+      }
+    }
+    const effort = mapReasoningToHarnessEffortV2({
+      reasoning: run.settings.reasoning,
+      effortMap,
+      warnings: reasoningWarnings,
+    });
+    run.reasoningWarnings = reasoningWarnings;
+    const model =
+      effort !== undefined ? { id: modelId, effort } : { id: modelId };
     let engineOptions: FxEngineOptions;
     if (this.runtime.provider === 'gateway') {
       engineOptions = {
@@ -1104,6 +1216,9 @@ export class FxDrive {
         tools,
         fetch: engineFetch,
       };
+      if (modelCatalog !== undefined) {
+        engineOptions.modelCatalog = modelCatalog;
+      }
     } else {
       engineOptions =
         this.runtime.provider === 'codex'
@@ -1608,6 +1723,13 @@ export class FxDrive {
     }
 
     let sseErrorMessage: string | undefined;
+    if (run.reasoningWarnings.length > 0) {
+      effectContext.emit({
+        type: 'stream-start',
+        warnings: run.reasoningWarnings,
+      });
+      run.reasoningWarnings = [];
+    }
     const read = await readFxModelResponse({
       response,
       onPart: part => {

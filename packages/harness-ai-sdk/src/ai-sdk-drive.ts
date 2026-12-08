@@ -6,6 +6,7 @@ import {
   type HarnessV2EffectOutput,
   type HarnessV2FinishReason,
   type HarnessV2LogSubmissionEvent,
+  type HarnessV2Reasoning,
   type HarnessV2ResponseFormat,
   type HarnessV2Skill,
   type HarnessV2ToolExecutionOutput,
@@ -13,6 +14,7 @@ import {
   type HarnessV2TurnSettings,
 } from '@ai-sdk/harness';
 import {
+  isCustomReasoningV2,
   readWorkDirInstructionsV2,
   readWorkDirSkillsV2,
 } from '@ai-sdk/harness/utils';
@@ -328,6 +330,93 @@ function withStatelessProviderOptions(options: {
       store: false,
     },
   };
+}
+
+/*
+ * Adaptive thinking (`thinking: { type: 'adaptive', display: 'summarized' }`)
+ * cannot be injected blindly for every `anthropic/` model because setting
+ * `providerOptions.anthropic.thinking` overrides top-level `reasoning`, and
+ * older budget-only Claude models reject `type: 'adaptive'` with a 400 error.
+ *
+ * The newest models per family that do NOT support adaptive thinking are:
+ * - Opus: `claude-opus-4-5` (`claude-opus-4-5-20251101`)
+ * - Sonnet: `claude-sonnet-4-5` (`claude-sonnet-4-5-20250929`)
+ * - Haiku: `claude-haiku-4-5` (`claude-haiku-4-5-20251001`)
+ *
+ * TODO: Once those older models are no longer exposed in the APIs (or once AI
+ * Gateway itself sets `display: 'summarized'` when translating top-level
+ * `reasoning`), remove this pattern check entirely.
+ */
+const ADAPTIVE_ANTHROPIC_MODEL_PATTERN =
+  /(?:^|\/)claude-(?:(?:sonnet|opus)-(?:4[.-][6-9]|[5-9])|(?:haiku|fable)-[5-9])/;
+
+/**
+ * Ensures displayed reasoning is requested when a non-disabled `reasoning`
+ * level is set, so models that default to omitted/redacted thinking (such as
+ * newer Claude models via AI Gateway) never think without displaying it.
+ */
+function withDisplayedReasoningProviderOptions(options: {
+  providerOptions: ProviderOptions;
+  modelId: string;
+  reasoning?: HarnessV2Reasoning;
+}): ProviderOptions {
+  const { providerOptions, modelId, reasoning } = options;
+  if (!isCustomReasoningV2(reasoning) || reasoning === 'none') {
+    return providerOptions;
+  }
+
+  if (ADAPTIVE_ANTHROPIC_MODEL_PATTERN.test(modelId)) {
+    const baseAnthropic =
+      providerOptions.anthropic != null &&
+      typeof providerOptions.anthropic === 'object'
+        ? providerOptions.anthropic
+        : {};
+    if (baseAnthropic.thinking === undefined) {
+      return {
+        ...providerOptions,
+        anthropic: {
+          ...baseAnthropic,
+          thinking: { type: 'adaptive', display: 'summarized' },
+        },
+      };
+    }
+  }
+
+  if (modelId.startsWith('openai/')) {
+    const baseOpenai =
+      providerOptions.openai != null &&
+      typeof providerOptions.openai === 'object'
+        ? providerOptions.openai
+        : {};
+    if (baseOpenai.reasoningSummary === undefined) {
+      return {
+        ...providerOptions,
+        openai: {
+          ...baseOpenai,
+          reasoningSummary: 'auto',
+        },
+      };
+    }
+  }
+
+  if (modelId.startsWith('google/')) {
+    const baseGoogle =
+      providerOptions.google != null &&
+      typeof providerOptions.google === 'object'
+        ? providerOptions.google
+        : {};
+    if (baseGoogle.thinkingConfig === undefined) {
+      return {
+        ...providerOptions,
+        google: {
+          ...baseGoogle,
+          thinkingConfig: { includeThoughts: true },
+        },
+      };
+    }
+  }
+
+  return providerOptions;
 }
 
 /**
@@ -743,6 +832,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       });
 
       const modelId = settings.model ?? this.defaultModel;
+      const reasoning = settings.reasoning ?? this.baseOptions.defaultReasoning;
       const declarationTools = this.buildDeclarationTools({
         settings,
         mcpTools,
@@ -976,6 +1066,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           effectInput: stepEffectInput,
           deliveredSubmissionIds: pendingDeliveryIds,
           modelId,
+          reasoning,
           instructions: mergedInstructions,
           declarationTools,
           messages: stepMessages,
@@ -1438,6 +1529,11 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
     responseFormat?: HarnessV2ResponseFormat;
 
     /**
+     * Optional reasoning effort level for this turn.
+     */
+    reasoning?: HarnessV2Reasoning;
+
+    /**
      * Abort signal scoped to the current turn.
      */
     turnAbortSignal: AbortSignal;
@@ -1447,6 +1543,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       effectInput,
       deliveredSubmissionIds,
       modelId,
+      reasoning,
       instructions,
       declarationTools,
       messages,
@@ -1464,6 +1561,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
     const {
       harnessId: _harnessId,
       defaultModel: _defaultModel,
+      defaultReasoning: _defaultReasoning,
       tools: _tools,
       instructions: _instructions,
       providerOptions: baseProviderOptions,
@@ -1509,13 +1607,20 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
             >),
             model: resolvedModel,
             tools: declarationTools,
-            providerOptions: withStatelessProviderOptions({
-              providerOptions: baseProviderOptions,
+            providerOptions: withDisplayedReasoningProviderOptions({
+              providerOptions: withStatelessProviderOptions({
+                providerOptions: baseProviderOptions,
+              }),
+              modelId,
+              reasoning,
             }),
             stopWhen: isStepCount(1),
           };
           if (instructions !== undefined) {
             agentSettings.instructions = instructions;
+          }
+          if (reasoning !== undefined) {
+            agentSettings.reasoning = reasoning;
           }
           if (responseFormat !== undefined) {
             agentSettings.output = toAiSdkOutput({ responseFormat });

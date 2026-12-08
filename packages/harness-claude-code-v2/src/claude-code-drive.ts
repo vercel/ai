@@ -1,10 +1,12 @@
 import type {
   HarnessV2AuthenticationMode,
+  HarnessV2CallWarning,
   HarnessV2DriveContext,
   HarnessV2EffectError,
   HarnessV2FinishReason,
   HarnessV2LogSubmissionEvent,
   HarnessV2LogTurn,
+  HarnessV2Reasoning,
   HarnessV2ResponseFormat,
   HarnessV2Skill,
   HarnessV2ToolExecutionOutput,
@@ -12,10 +14,15 @@ import type {
   HarnessV2TurnSettings,
   HarnessV2Usage,
 } from '@ai-sdk/harness';
-import { resolveSandboxHomeDir } from '@ai-sdk/harness/utils';
+import {
+  mapReasoningToHarnessEffortV2,
+  resolveSandboxHomeDir,
+  type HarnessReasoningLevelV2,
+} from '@ai-sdk/harness/utils';
 import type { JSONValue } from '@ai-sdk/provider';
 import {
   query,
+  type EffortLevel,
   type HookCallback,
   type Options,
   type PermissionResult,
@@ -673,6 +680,11 @@ export class ClaudeCodeDrive {
       structuredOutput: settings.responseFormat?.type === 'json',
     });
     const executablePath = getClaudeCodeExecutablePath({ sandboxHomeDir });
+    const reasoningWarnings: HarnessV2CallWarning[] = [];
+    const reasoningOptions = getReasoningOptions({
+      reasoning: settings.reasoning,
+      warnings: reasoningWarnings,
+    });
     const claudeQuery = query({
       prompt: input,
       options: {
@@ -754,10 +766,18 @@ export class ClaudeCodeDrive {
           authenticationMode: authentication.mode,
           deniedDeferredTool: options.deniedDeferredTool,
         }),
+        ...reasoningOptions,
         resume: options.resume,
       } satisfies Options,
     });
     this.query = claudeQuery;
+
+    if (reasoningWarnings.length > 0) {
+      context.unsafeEmit({
+        type: 'stream-start',
+        warnings: reasoningWarnings,
+      });
+    }
 
     let step: Step | undefined;
     const finishOpenStep = async (finishReason?: HarnessV2FinishReason) => {
@@ -1857,6 +1877,40 @@ function getModelOptions(options: {
     settings.modelOverrides = modelOverrides;
   }
   return { model, settings };
+}
+
+const CLAUDE_CODE_EFFORT_MAP = {
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+  xhigh: 'xhigh',
+  max: 'max',
+} as const satisfies Partial<Record<HarnessReasoningLevelV2, EffortLevel>>;
+
+/**
+ * Reasoning options for a Claude Code query. Always requests summarized
+ * adaptive thinking unless reasoning is explicitly disabled with `'none'`, so
+ * Claude Code never thinks without displaying its thinking.
+ */
+function getReasoningOptions(options: {
+  reasoning?: HarnessV2Reasoning;
+  warnings: HarnessV2CallWarning[];
+}): Pick<Options, 'thinking' | 'effort'> {
+  if (options.reasoning === 'none') {
+    return { thinking: { type: 'disabled' } };
+  }
+  const effort = mapReasoningToHarnessEffortV2({
+    reasoning: options.reasoning,
+    effortMap: CLAUDE_CODE_EFFORT_MAP,
+    warnings: options.warnings,
+  });
+  const result: Pick<Options, 'thinking' | 'effort'> = {
+    thinking: { type: 'adaptive', display: 'summarized' },
+  };
+  if (effort !== undefined) {
+    result.effort = effort;
+  }
+  return result;
 }
 
 /**

@@ -4,6 +4,7 @@ import {
   type HarnessV2BuiltinTool,
   type HarnessV2CanonicalTool,
   type HarnessV2Capabilities,
+  type HarnessV2Reasoning,
 } from '@ai-sdk/harness';
 import type {
   Context,
@@ -131,6 +132,7 @@ export type CreateAiSdkSettingsOptions<
 > = Omit<
   ToolLoopAgentSettings<never, TOOLS>,
   | 'model'
+  | 'reasoning'
   | 'tools'
   | 'output'
   | 'callOptionsSchema'
@@ -155,6 +157,12 @@ export type CreateAiSdkSettingsOptions<
    * does not specify a `model`. Defaults to `'anthropic/claude-sonnet-4.6'`.
    */
   readonly defaultModel?: AiSdkModelId;
+
+  /**
+   * Default reasoning effort level used when the consuming `HarnessAgent`
+   * does not specify `reasoning`.
+   */
+  readonly defaultReasoning?: HarnessV2Reasoning;
 
   /**
    * Built-in tools provided by this custom harness.
@@ -194,6 +202,13 @@ export type CreateAiSdkAgentOptions<TOOLS extends ToolSet = {}> = {
    * and is used when `agent.settings.model` is not an AI Gateway model slug.
    */
   readonly defaultModel?: AiSdkModelId;
+
+  /**
+   * Default reasoning effort level used when the consuming `HarnessAgent`
+   * does not specify `reasoning`. Overrides `agent.settings.reasoning` when
+   * set.
+   */
+  readonly defaultReasoning?: HarnessV2Reasoning;
 
   /**
    * Optional built-in automatic context compaction configuration.
@@ -406,9 +421,10 @@ function validateCompactionOptions(options: {
 function extractOptionsFromAgent<TOOLS extends ToolSet>(
   options: CreateAiSdkAgentOptions<TOOLS>,
 ): CreateAiSdkSettingsOptions<AiSdkBuiltinToolDefinitions> {
-  const { agent, defaultModel, compaction } = options;
+  const { agent, defaultModel, defaultReasoning, compaction } = options;
   const {
     model,
+    reasoning,
     output: _output,
     callOptionsSchema: _callOptionsSchema,
     prepareCall: _prepareCall,
@@ -421,6 +437,7 @@ function extractOptionsFromAgent<TOOLS extends ToolSet>(
 
   const resolvedDefaultModel =
     defaultModel ?? (isAiSdkModelId(model) ? model : DEFAULT_AI_SDK_MODEL_ID);
+  const resolvedDefaultReasoning = defaultReasoning ?? reasoning;
   const harnessId =
     options.harnessId ?? (agent.id ? `ai-sdk-${agent.id}` : 'ai-sdk');
 
@@ -431,6 +448,9 @@ function extractOptionsFromAgent<TOOLS extends ToolSet>(
   } as {
     -readonly [K in keyof CreateAiSdkSettingsOptions<AiSdkBuiltinToolDefinitions>]: CreateAiSdkSettingsOptions<AiSdkBuiltinToolDefinitions>[K];
   };
+  if (resolvedDefaultReasoning !== undefined) {
+    extracted.defaultReasoning = resolvedDefaultReasoning;
+  }
   if (compaction !== undefined) {
     extracted.compaction = compaction;
   }

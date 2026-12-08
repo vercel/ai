@@ -1,10 +1,12 @@
 import {
   HarnessCancellationError,
   HarnessEffectError,
+  type HarnessV2CallWarning,
   type HarnessV2DriveContext,
   type HarnessV2EffectContext,
   type HarnessV2EffectOutput,
   type HarnessV2FinishReason,
+  type HarnessV2Reasoning,
   type HarnessV2ToolExecutionOutput,
   type HarnessV2ToolExecutionValue,
   type HarnessV2TurnSettings,
@@ -13,9 +15,12 @@ import {
 import {
   extractHarnessPromptContent,
   harnessSessionDataDirectoryPathV2,
+  isCustomReasoningV2,
+  mapReasoningToHarnessEffortV2,
   readWorkDirInstructionsV2,
   readWorkDirSkillsV2,
   writeSkills,
+  type HarnessReasoningLevelV2,
 } from '@ai-sdk/harness/utils';
 import type { UserModelMessage } from '@ai-sdk/provider-utils';
 import {
@@ -30,12 +35,15 @@ import {
   type StreamFn,
 } from '@earendil-works/pi-agent-core';
 import {
+  clampThinkingLevel,
   createAssistantMessageEventStream,
+  getSupportedThinkingLevels,
   type Api,
   type AssistantMessage,
   type AssistantMessageEventStream,
   type Message,
   type Model,
+  type ModelThinkingLevel,
   type SimpleStreamOptions,
   type TranscriptContext,
   type UserMessage,
@@ -173,6 +181,36 @@ function toMergedPiUserMessage(options: {
     }
   }
   return { role: 'user', content: parts, timestamp };
+}
+
+/**
+ * Resolves Pi's `ModelThinkingLevel` for a turn. Inherits Pi coding agent's
+ * default (`clampThinkingLevel(model, 'medium')`) when `reasoning` is omitted
+ * or `'provider-default'`, and otherwise maps through the shared helper against
+ * the model's supported thinking levels.
+ */
+export function resolvePiThinkingLevel(options: {
+  model: Model<Api>;
+  reasoning?: HarnessV2Reasoning;
+  warnings?: HarnessV2CallWarning[];
+}): ModelThinkingLevel {
+  const { model, reasoning, warnings } = options;
+  if (!isCustomReasoningV2(reasoning)) {
+    return clampThinkingLevel(model, 'medium');
+  }
+  const effortMap: Partial<
+    Record<HarnessReasoningLevelV2 | 'none', ModelThinkingLevel>
+  > = {};
+  for (const level of getSupportedThinkingLevels(model)) {
+    effortMap[level === 'off' ? 'none' : level] = level;
+  }
+  return (
+    mapReasoningToHarnessEffortV2({
+      reasoning,
+      effortMap,
+      warnings,
+    }) ?? clampThinkingLevel(model, 'medium')
+  );
 }
 
 /**
@@ -391,6 +429,11 @@ export class PiDrive {
   private hostToolNames = new Set<string>();
 
   /**
+   * Pending reasoning compatibility warnings emitted on the next model call.
+   */
+  private pendingReasoningWarnings: HarnessV2CallWarning[] = [];
+
+  /**
    * Connections of the current turn, never shared with another session.
    */
   private mcpRuntime: PiMcpRuntime | undefined;
@@ -603,6 +646,7 @@ export class PiDrive {
       workDirSkills: workDirResources.skills,
     });
     this.unsubscribeAgent?.();
+    const initialModel = this.resolveModel({ settings: initialSettings });
     const agent = new Agent({
       initialState: {
         systemPrompt: buildPiSystemPrompt({
@@ -610,8 +654,11 @@ export class PiDrive {
           projectContextFiles: workDirResources.projectContextFiles,
           skills: mergedInitialSkills,
         }),
-        model: this.resolveModel({ settings: initialSettings }),
-        thinkingLevel: 'off',
+        model: initialModel,
+        thinkingLevel: resolvePiThinkingLevel({
+          model: initialModel,
+          reasoning: initialSettings?.reasoning,
+        }),
         tools: this.createAgentTools({ settings: initialSettings }),
         messages: restored.messages,
       },
@@ -672,7 +719,15 @@ export class PiDrive {
         skills: mergedSkills,
       }),
     });
-    agent.state.model = this.resolveModel({ settings });
+    const turnModel = this.resolveModel({ settings });
+    const reasoningWarnings: HarnessV2CallWarning[] = [];
+    agent.state.model = turnModel;
+    agent.state.thinkingLevel = resolvePiThinkingLevel({
+      model: turnModel,
+      reasoning: settings.reasoning,
+      warnings: reasoningWarnings,
+    });
+    this.pendingReasoningWarnings = reasoningWarnings;
     agent.state.tools = this.createAgentTools({ settings });
     if (Object.keys(settings.mcpServers ?? {}).length === 0) {
       this.handed.push({
@@ -1679,6 +1734,13 @@ export class PiDrive {
       ...options.options,
       signal,
     });
+    if (this.pendingReasoningWarnings.length > 0) {
+      effectContext.emit({
+        type: 'stream-start',
+        warnings: this.pendingReasoningWarnings,
+      });
+      this.pendingReasoningWarnings = [];
+    }
     for await (const event of response) {
       for (const part of translator.translate(event)) {
         effectContext.emit(part);

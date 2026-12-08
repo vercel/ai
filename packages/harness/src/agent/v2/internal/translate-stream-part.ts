@@ -3,10 +3,13 @@ import {
   safeParseJSON,
   type ToolSet,
 } from '@ai-sdk/provider-utils';
-import type { FinishReason, TextStreamPart } from 'ai';
+import type { CallWarning, FinishReason, TextStreamPart } from 'ai';
 import { HarnessEffectError } from '../../../errors/harness-effect-error';
 import type { HarnessV2BuiltinToolSet } from '../../../v2/harness-v2-builtin-tool';
-import type { HarnessV2FinishReason } from '../../../v2/harness-v2-stream-part';
+import type {
+  HarnessV2CallWarning,
+  HarnessV2FinishReason,
+} from '../../../v2/harness-v2-stream-part';
 import { resolveToolMetadata } from './builtin-tools';
 import type { HarnessAgentStreamPart } from './create-stream-writer';
 
@@ -27,6 +30,55 @@ export function translateFinishReason(options: {
     return { finishReason: 'other', rawFinishReason: 'cancelled' };
   }
   return { finishReason: unified, rawFinishReason: raw };
+}
+
+/**
+ * Translates a `HarnessV2CallWarning` into an AI SDK `CallWarning`.
+ */
+export function translateCallWarning(options: {
+  /**
+   * Warning reported by the harness.
+   */
+  warning: HarnessV2CallWarning;
+}): CallWarning {
+  const { warning } = options;
+  switch (warning.type) {
+    case 'unsupported-setting': {
+      const result: CallWarning = {
+        type: 'unsupported',
+        feature: warning.setting,
+      };
+      if (warning.details !== undefined) {
+        result.details = warning.details;
+      }
+      return result;
+    }
+    case 'unsupported-tool': {
+      const result: CallWarning = {
+        type: 'unsupported',
+        feature: warning.tool,
+      };
+      if (warning.details !== undefined) {
+        result.details = warning.details;
+      }
+      return result;
+    }
+    case 'compatibility': {
+      const result: CallWarning = {
+        type: 'compatibility',
+        feature: warning.feature,
+      };
+      if (warning.details !== undefined) {
+        result.details = warning.details;
+      }
+      return result;
+    }
+    case 'other':
+      return {
+        type: 'other',
+        message: warning.message,
+      };
+  }
 }
 
 /**

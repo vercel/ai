@@ -128,6 +128,7 @@ import type { HarnessV2NetworkSandboxSession } from '../../v2/harness-v2-network
 import type { HarnessV2TrustPolicy } from '../../v2/harness-v2-trust-policy';
 import type { HarnessV2Usage } from '../../v2/harness-v2-stream-part';
 import type {
+  HarnessV2Reasoning,
   HarnessV2ResponseFormat,
   HarnessV2Skill,
   HarnessV2ToolSpec,
@@ -358,6 +359,12 @@ export class HarnessAgent<
   private readonly model: string | undefined;
 
   /**
+   * Optional reasoning effort level forwarded to the harness in each prompt's
+   * turn settings.
+   */
+  private readonly reasoning: HarnessV2Reasoning | undefined;
+
+  /**
    * Optional system-level instructions forwarded to the harness in each
    * prompt's turn settings.
    */
@@ -446,6 +453,7 @@ export class HarnessAgent<
       key =>
         key !== 'harness' &&
         key !== 'model' &&
+        key !== 'reasoning' &&
         key !== 'instructions' &&
         key !== 'skills' &&
         key !== 'tools' &&
@@ -589,6 +597,23 @@ export class HarnessAgent<
         throw new Error('HarnessAgent: `model` must be a non-empty string.');
       }
       this.model = settings.model;
+    }
+    if (settings.reasoning !== undefined) {
+      if (
+        settings.reasoning !== 'provider-default' &&
+        settings.reasoning !== 'none' &&
+        settings.reasoning !== 'minimal' &&
+        settings.reasoning !== 'low' &&
+        settings.reasoning !== 'medium' &&
+        settings.reasoning !== 'high' &&
+        settings.reasoning !== 'xhigh' &&
+        settings.reasoning !== 'max'
+      ) {
+        throw new Error(
+          `HarnessAgent: invalid \`reasoning\` value '${String(settings.reasoning)}'.`,
+        );
+      }
+      this.reasoning = settings.reasoning;
     }
     if (settings.instructions !== undefined) {
       if (typeof settings.instructions === 'string') {
@@ -1672,6 +1697,7 @@ export class HarnessAgent<
         tools: this.userTools,
         skills: this.skills,
         model: this.model,
+        reasoning: this.reasoning,
         instructions: this.instructions,
         mcpServers: this.mcpServers,
         output: this.output,
@@ -2605,6 +2631,11 @@ async function createTurnSettings(options: {
   model?: string;
 
   /**
+   * Optional reasoning effort level requested for the turn.
+   */
+  reasoning?: HarnessV2Reasoning;
+
+  /**
    * Optional system-level instructions for the turn.
    */
   instructions?: string;
@@ -2646,6 +2677,7 @@ async function createTurnSettings(options: {
     skills: options.skills,
     tools,
     ...(options.model !== undefined && { model: options.model }),
+    ...(options.reasoning !== undefined && { reasoning: options.reasoning }),
     ...(options.instructions !== undefined && {
       instructions: options.instructions,
     }),

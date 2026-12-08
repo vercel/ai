@@ -922,4 +922,72 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
     );
     expect(requests[0].headers.get('x-client-app')).toBeNull();
   });
+
+  test('applies reasoning variant to outgoing model requests', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    globalThis.fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = new Request(input, init);
+        bodies.push(JSON.parse(await req.text()));
+        return createAnthropicTextSseResponse({
+          id: 'msg_reasoning_1',
+          text: 'Thought about it.',
+        });
+      },
+    );
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const agent = new HarnessAgent({
+      harness: createOpenCode(),
+      model: 'anthropic/claude-sonnet-4.6',
+      reasoning: 'high',
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+
+    const result = await agent.generate({
+      session,
+      prompt: 'Solve a puzzle.',
+    });
+
+    expect(result.warnings).toBeUndefined();
+    expect(bodies[0]).toMatchObject({
+      thinking: expect.anything(),
+    });
+  });
+
+  test('applies reasoning variant when credentials are provided only via auth.env', async () => {
+    delete process.env.AI_GATEWAY_API_KEY;
+    const bodies: Array<Record<string, unknown>> = [];
+    globalThis.fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = new Request(input, init);
+        bodies.push(JSON.parse(await req.text()));
+        return createAnthropicTextSseResponse({
+          id: 'msg_reasoning_2',
+          text: 'Thought about it.',
+        });
+      },
+    );
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const agent = new HarnessAgent({
+      harness: createOpenCode(),
+      auth: { mode: 'ai-gateway', env: { AI_GATEWAY_API_KEY: 'isolated-key' } },
+      model: 'anthropic/claude-sonnet-4.6',
+      reasoning: 'high',
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+
+    const result = await agent.generate({
+      session,
+      prompt: 'Solve a puzzle.',
+    });
+
+    expect(result.warnings).toBeUndefined();
+    expect(bodies[0]).toMatchObject({
+      thinking: expect.anything(),
+    });
+  });
 });

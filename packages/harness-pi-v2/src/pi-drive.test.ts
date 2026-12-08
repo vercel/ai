@@ -1,5 +1,6 @@
 import type {
   HarnessV2,
+  HarnessV2CallWarning,
   HarnessV2DriveContext,
   HarnessV2TurnSettings,
 } from '@ai-sdk/harness';
@@ -15,7 +16,7 @@ import {
 import { describe, expect, test, vi } from 'vitest';
 import { z } from 'zod/v4';
 import { PI_BUILTIN_TOOLS } from './pi-builtin-tools';
-import { PiDrive, toPiUserMessage } from './pi-drive';
+import { PiDrive, resolvePiThinkingLevel, toPiUserMessage } from './pi-drive';
 import { hasPendingCancel, readPiLogState } from './pi-log-state';
 import { createTestModelRuntime, createTestMcpServer } from './test-helpers';
 
@@ -1787,6 +1788,58 @@ describe('PiDrive', () => {
         finalState.modelEffects[1]?.input.appended.map(message => message.role),
       ).toEqual(['toolResult']);
       expect(seenContexts[1]?.at(-1)?.role).toBe('toolResult');
+    });
+
+    test('resolves Pi thinkingLevel with Pi default and shared reasoning mapping', () => {
+      const runtime = createTestModelRuntime();
+      const reasoningModel = {
+        ...runtime.faux.models[0]!,
+        reasoning: true,
+        thinkingLevelMap: {
+          off: 'none',
+          low: 'low',
+          medium: 'medium',
+          high: 'high',
+          xhigh: null,
+          max: null,
+        },
+      };
+
+      expect(
+        resolvePiThinkingLevel({
+          model: reasoningModel,
+          reasoning: undefined,
+        }),
+      ).toBe('medium');
+      expect(
+        resolvePiThinkingLevel({
+          model: reasoningModel,
+          reasoning: 'provider-default',
+        }),
+      ).toBe('medium');
+      expect(
+        resolvePiThinkingLevel({
+          model: reasoningModel,
+          reasoning: 'none',
+        }),
+      ).toBe('off');
+
+      const warnings: HarnessV2CallWarning[] = [];
+      expect(
+        resolvePiThinkingLevel({
+          model: reasoningModel,
+          reasoning: 'max',
+          warnings,
+        }),
+      ).toBe('high');
+      expect(warnings).toEqual([
+        {
+          type: 'compatibility',
+          feature: 'reasoning',
+          details:
+            'reasoning "max" is not directly supported by this harness. mapped to effort "high".',
+        },
+      ]);
     });
   });
 });

@@ -1,6 +1,20 @@
 import type { JSONSchema7 } from '@ai-sdk/provider';
 
 /**
+ * Reasoning effort level for a HarnessV2 turn. Mirrors AI SDK's top-level
+ * `reasoning` option.
+ */
+export type HarnessV2Reasoning =
+  | 'provider-default'
+  | 'none'
+  | 'minimal'
+  | 'low'
+  | 'medium'
+  | 'high'
+  | 'xhigh'
+  | 'max';
+
+/**
  * Remote MCP server connected through Streamable HTTP. Stdio servers are
  * currently unsupported. Headers may contain credentials and must not be logged.
  */
@@ -128,6 +142,11 @@ export type HarnessV2TurnSettings = {
    * Optional model identifier requested for this turn.
    */
   readonly model?: string;
+
+  /**
+   * Optional reasoning effort level requested for this turn.
+   */
+  readonly reasoning?: HarnessV2Reasoning;
 
   /**
    * Skills available to the harness while processing this turn.

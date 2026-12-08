@@ -38,6 +38,16 @@ test.each<Record<string, { url: string }>>([
   );
 });
 
+test.each(['provider-default', 'none', 'low', 'high'] as const)(
+  'rejects top-level reasoning with HarnessV1',
+  reasoning => {
+    const { harness } = mockHarness({ script: () => [] });
+    expect(() => new HarnessAgent({ harness, reasoning })).toThrow(
+      'top-level `reasoning` is only supported with HarnessV2',
+    );
+  },
+);
+
 /**
  * Build a mock harness whose session emits a canned event script. Each
  * event is emitted synchronously; the `done` promise resolves once the

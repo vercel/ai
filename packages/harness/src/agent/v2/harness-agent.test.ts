@@ -261,6 +261,113 @@ describe('HarnessAgent', () => {
     ).toThrow('must contain Streamable HTTP servers with a URL');
   });
 
+  test('forwards reasoning into persisted turn settings', async () => {
+    let received: unknown;
+    const agent = new HarnessAgent({
+      harness: createFakeHarness({
+        beforeModel: async ({ context }) => {
+          received = context.log.getUndeliveredSubmissions()[0].data;
+        },
+      }),
+      getSandboxSession,
+      reasoning: 'high',
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox' });
+    await agent.generate({ session, prompt: 'hello' });
+    expect((received as { settings: unknown }).settings).toEqual({
+      skills: [],
+      tools: [],
+      reasoning: 'high',
+    });
+  });
+
+  test('rejects invalid reasoning values', () => {
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          getSandboxSession,
+          reasoning: 'ultra' as never,
+        }),
+    ).toThrow("HarnessAgent: invalid `reasoning` value 'ultra'.");
+  });
+
+  test('forwards stream-start warnings into start-step and result warnings', async () => {
+    const warningsHarness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'warnings-v2',
+      builtinTools: {},
+      capabilities: defaultCapabilities,
+      async drive({ context }) {
+        for (const event of context.log.getUndeliveredSubmissions()) {
+          if (event.data.type !== 'prompt') continue;
+          const output = await context.effect({
+            key: `model:${event.id}`,
+            name: 'model',
+            replay: 'safe',
+            input: null,
+            deliveredSubmissionIds: [event.id],
+            fn: async ({ emit }) => {
+              emit({
+                type: 'stream-start',
+                warnings: [
+                  {
+                    type: 'compatibility',
+                    feature: 'reasoning',
+                    details:
+                      'reasoning "minimal" is not directly supported by this harness. mapped to effort "low".',
+                  },
+                  {
+                    type: 'unsupported-setting',
+                    setting: 'reasoning',
+                    details:
+                      'reasoning "high" is not supported by this harness.',
+                  },
+                ],
+              });
+              emit({ type: 'text-start', id: 'text' });
+              emit({ type: 'text-delta', id: 'text', delta: 'ok' });
+              emit({ type: 'text-end', id: 'text' });
+              return 'ok';
+            },
+          });
+          if (output.type !== 'result') return;
+          await context.finishStep({ stepNumber: 0, finishReason, usage });
+          await context.finishTurn({ finishReason, totalUsage: usage });
+        }
+      },
+    };
+    const agent = new HarnessAgent({
+      harness: warningsHarness,
+      getSandboxSession,
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox' });
+    const result = await agent.stream({ session, prompt: 'hello' });
+    const parts = [];
+    for await (const part of result.fullStream) {
+      parts.push(part);
+    }
+    const startStep = parts.find(part => part.type === 'start-step');
+    const expectedWarnings = [
+      {
+        type: 'compatibility',
+        feature: 'reasoning',
+        details:
+          'reasoning "minimal" is not directly supported by this harness. mapped to effort "low".',
+      },
+      {
+        type: 'unsupported',
+        feature: 'reasoning',
+        details: 'reasoning "high" is not supported by this harness.',
+      },
+    ];
+    expect(startStep).toMatchObject({
+      type: 'start-step',
+      warnings: expectedWarnings,
+    });
+    expect(await result.warnings).toEqual(expectedWarnings);
+  });
+
   test('rejects a harness adapter with a different specification version', () => {
     expect(
       () =>

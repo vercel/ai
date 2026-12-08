@@ -813,6 +813,82 @@ describe('ClaudeCodeDrive', () => {
     });
   });
 
+  test('passes summarized adaptive thinking by default and maps reasoning levels', async () => {
+    const { context: defaultContext } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Hi.' })],
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield result();
+    });
+    await new ClaudeCodeDrive({
+      context: defaultContext,
+      sessionId: 'session-1',
+    }).run();
+    const defaultOptions: Options = queryMock.mock.calls[0][0].options;
+    expect(defaultOptions.thinking).toEqual({
+      type: 'adaptive',
+      display: 'summarized',
+    });
+    expect(defaultOptions.effort).toBeUndefined();
+
+    const { context: noneContext } = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Hi.',
+          turnSettings: { ...settings, reasoning: 'none' },
+        }),
+      ],
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-2');
+      yield result();
+    });
+    await new ClaudeCodeDrive({
+      context: noneContext,
+      sessionId: 'session-2',
+    }).run();
+    const noneOptions: Options = queryMock.mock.calls[1][0].options;
+    expect(noneOptions.thinking).toEqual({ type: 'disabled' });
+    expect(noneOptions.effort).toBeUndefined();
+
+    const { context: minimalContext, emitted: minimalEmitted } = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Hi.',
+          turnSettings: { ...settings, reasoning: 'minimal' },
+        }),
+      ],
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-3');
+      yield result();
+    });
+    await new ClaudeCodeDrive({
+      context: minimalContext,
+      sessionId: 'session-3',
+    }).run();
+    const minimalOptions: Options = queryMock.mock.calls[2][0].options;
+    expect(minimalOptions.thinking).toEqual({
+      type: 'adaptive',
+      display: 'summarized',
+    });
+    expect(minimalOptions.effort).toBe('low');
+    expect(minimalEmitted).toContainEqual({
+      type: 'stream-start',
+      warnings: [
+        {
+          type: 'compatibility',
+          feature: 'reasoning',
+          details:
+            'reasoning "minimal" is not directly supported by this harness. mapped to effort "low".',
+        },
+      ],
+    });
+  });
+
   test('starts Claude Code without the host environment', async () => {
     vi.stubEnv('CLAUDE_CODE_HOST_CREDS_FILE', '/host/credentials.json');
     const { context } = createContext({

@@ -4,6 +4,7 @@ import type {
 } from './observability/types';
 import type { HarnessV1NetworkSandboxSession } from '../v1';
 import type { HarnessV2AuthenticationMode } from '../v2/harness-v2-authentication';
+import type { HarnessV2Reasoning } from '../v2/harness-v2-turn-settings';
 import type { HarnessAgentSandboxSessionResolver } from './v2/harness-agent-session';
 import type {
   HarnessAgentAdapter,
@@ -442,6 +443,14 @@ export type HarnessAgentSettings<
    * completed turns.
    */
   readonly model?: string;
+
+  /**
+   * Reasoning effort level for the harness (`HarnessV2` adapters only).
+   * Mirrors AI SDK's top-level `reasoning` option. When omitted or set to
+   * `'provider-default'`, the harness uses its own default reasoning behavior.
+   * Rejected when using a `HarnessV1` adapter.
+   */
+  readonly reasoning?: HarnessV2Reasoning;
 
   /**
    * Tools available to the underlying runtime in addition to the harness's

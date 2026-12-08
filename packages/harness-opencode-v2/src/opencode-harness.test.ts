@@ -1,3 +1,4 @@
+import { mapReasoningToHarnessEffortV2 } from '@ai-sdk/harness/utils';
 import { describe, expect, test } from 'vitest';
 import { OPENCODE_AUTHENTICATION_CONFIG } from './opencode-auth';
 import {
@@ -5,6 +6,7 @@ import {
   OPENCODE_BUILTIN_TOOLS,
 } from './opencode-builtin-tools';
 import { createOpenCode, openCode } from './opencode-harness';
+import { buildOpenCodeEffortMap } from './opencode-host';
 import {
   formatOpenCodeMcpInstructions,
   formatOpenCodeMcpToolName,
@@ -220,5 +222,33 @@ describe('opencode-usage and mcp helpers', () => {
         },
       }),
     ).toContain('# MCP Server: ctx\n\nUse wisely.');
+  });
+
+  test('maps OpenCode model variants for effort and toggle models', () => {
+    const claudeMap = buildOpenCodeEffortMap({
+      variantIds: ['low', 'medium', 'high', 'max'],
+    });
+    expect(
+      mapReasoningToHarnessEffortV2({
+        reasoning: 'xhigh',
+        effortMap: claudeMap,
+      }),
+    ).toBe('high');
+
+    const toggleMap = buildOpenCodeEffortMap({
+      variantIds: ['none', 'thinking'],
+    });
+    expect(
+      mapReasoningToHarnessEffortV2({
+        reasoning: 'none',
+        effortMap: toggleMap,
+      }),
+    ).toBe('none');
+    expect(
+      mapReasoningToHarnessEffortV2({
+        reasoning: 'high',
+        effortMap: toggleMap,
+      }),
+    ).toBe('thinking');
   });
 });

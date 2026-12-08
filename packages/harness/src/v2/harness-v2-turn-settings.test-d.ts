@@ -1,7 +1,8 @@
 import { expectTypeOf, test } from 'vitest';
-import type { JSONSchema7 } from '@ai-sdk/provider';
+import type { JSONSchema7, LanguageModelV4CallOptions } from '@ai-sdk/provider';
 import type {
   HarnessV2McpServerConfig,
+  HarnessV2Reasoning,
   HarnessV2ResponseFormat,
   HarnessV2TurnSettings,
 } from './harness-v2-turn-settings';
@@ -30,4 +31,13 @@ test('exposes optional responseFormat on HarnessV2TurnSettings', () => {
     name?: string;
     description?: string;
   }>().toExtend<HarnessV2ResponseFormat>();
+});
+
+test('exposes optional reasoning on HarnessV2TurnSettings', () => {
+  expectTypeOf<HarnessV2TurnSettings['reasoning']>().toEqualTypeOf<
+    HarnessV2Reasoning | undefined
+  >();
+  expectTypeOf<HarnessV2Reasoning>().toEqualTypeOf<
+    NonNullable<LanguageModelV4CallOptions['reasoning']>
+  >();
 });

@@ -10,6 +10,7 @@ import {
   NoOutputGeneratedError,
   toUIMessageStream as toUIMessageStreamHelper,
   type AsyncIterableStream,
+  type CallWarning,
   type ContentPart,
   type FinishReason,
   type InferGenerateOutput,
@@ -37,6 +38,7 @@ import type { HarnessV2BuiltinToolSet } from '../../../v2/harness-v2-builtin-too
 import { HarnessAfterFinishError, HarnessBeforeStartError } from './errors';
 import { getReasoningOutput } from './harness-generate-text-result';
 import {
+  translateCallWarning,
   translateFinishReason,
   translateStreamPart,
 } from './translate-stream-part';
@@ -222,6 +224,7 @@ export class HarnessStreamTextResult<
   private readonly providerName: string;
   private readonly callId: string;
   private modelId: string;
+  private stepWarnings: CallWarning[] = [];
   private baseStream: ReadableStream<HarnessStreamEntry<TOOLS>>;
   private readonly controller: ReadableStreamDefaultController<
     HarnessStreamEntry<TOOLS>
@@ -455,11 +458,17 @@ export class HarnessStreamTextResult<
     switch (part.type) {
       case 'stream-start':
         if (part.modelId != null) this.modelId = part.modelId;
+        if (part.warnings != null && part.warnings.length > 0) {
+          this.stepWarnings.push(
+            ...part.warnings.map(warning => translateCallWarning({ warning })),
+          );
+        }
         return;
 
       case 'reset-step':
         this.resetStepContent();
         this.stepParts = [];
+        this.stepWarnings = [];
         return;
 
       case 'yield':
@@ -597,7 +606,13 @@ export class HarnessStreamTextResult<
   private startStep(): void {
     if (this.stepStarted) return;
     this.stepStarted = true;
-    this.enqueue({ part: { type: 'start-step', request: {}, warnings: [] } });
+    this.enqueue({
+      part: {
+        type: 'start-step',
+        request: {},
+        warnings: [...this.stepWarnings],
+      },
+    });
   }
 
   /**
@@ -633,7 +648,8 @@ export class HarnessStreamTextResult<
       rawFinishReason,
       usage,
       performance,
-      warnings: undefined,
+      warnings:
+        this.stepWarnings.length > 0 ? [...this.stepWarnings] : undefined,
       request: {},
       response: {
         id: `${this.callId}-${stepNumber}`,
@@ -659,6 +675,7 @@ export class HarnessStreamTextResult<
 
     this.resetStepContent();
     this.stepParts = [];
+    this.stepWarnings = [];
     this.stepStarted = false;
   }
 

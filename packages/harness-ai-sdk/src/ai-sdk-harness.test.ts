@@ -434,5 +434,73 @@ describe('createAiSdk', () => {
         }),
       ).not.toThrow();
     });
+
+    it('uses ToolLoopAgent reasoning as defaultReasoning and lets HarnessAgent reasoning override it', async () => {
+      const sourceAgent = new ToolLoopAgent({
+        model: 'openai/gpt-5',
+        reasoning: 'medium',
+      });
+      const harness = createAiSdk({ agent: sourceAgent });
+      const { calls, restore } = installTestDefaultProvider({
+        steps: [
+          textStreamParts({ text: 'First.' }),
+          textStreamParts({ text: 'Second.' }),
+        ],
+      });
+      const sandboxSession = await createJustBashNetworkSandboxSession();
+      try {
+        const defaultAgent = new HarnessAgent({
+          harness,
+          getSandboxSession: async () => sandboxSession,
+        });
+        const session1 = await defaultAgent.createSession({ sandboxSession });
+        await defaultAgent.generate({ session: session1, prompt: 'hi' });
+
+        const overrideAgent = new HarnessAgent({
+          harness,
+          reasoning: 'high',
+          getSandboxSession: async () => sandboxSession,
+        });
+        const session2 = await overrideAgent.createSession({ sandboxSession });
+        await overrideAgent.generate({ session: session2, prompt: 'hi' });
+      } finally {
+        restore();
+        await sandboxSession.destroy();
+      }
+
+      expect(calls[0]?.options.reasoning).toBe('medium');
+      expect(calls[1]?.options.reasoning).toBe('high');
+      expect(calls[0]?.options.providerOptions?.openai).toMatchObject({
+        store: false,
+        reasoningSummary: 'auto',
+      });
+    });
+
+    it('requests summarized thinking display for adaptive Anthropic models when reasoning is enabled', async () => {
+      const harness = createAiSdk({
+        defaultModel: 'anthropic/claude-sonnet-5.5',
+      });
+      const { calls, restore } = installTestDefaultProvider({
+        steps: [textStreamParts({ text: 'Done.' })],
+      });
+      const sandboxSession = await createJustBashNetworkSandboxSession();
+      try {
+        const agent = new HarnessAgent({
+          harness,
+          reasoning: 'high',
+          getSandboxSession: async () => sandboxSession,
+        });
+        const session = await agent.createSession({ sandboxSession });
+        await agent.generate({ session, prompt: 'hi' });
+      } finally {
+        restore();
+        await sandboxSession.destroy();
+      }
+
+      expect(calls[0]?.options.reasoning).toBe('high');
+      expect(calls[0]?.options.providerOptions?.anthropic).toEqual({
+        thinking: { type: 'adaptive', display: 'summarized' },
+      });
+    });
   });
 });
