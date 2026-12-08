@@ -73,11 +73,20 @@ test('keeps engine-only events internal to the agent', () => {
   >().toBeNever();
 });
 
-test('extends adapter submissions with engine-only approval responses', () => {
+test('extends adapter submissions with engine-only approval responses and prompt callInput', () => {
   expectTypeOf<HarnessV2Submission>().toMatchTypeOf<HarnessAgentSubmission>();
   expectTypeOf<
-    Exclude<HarnessAgentSubmission, { type: 'tool-approval-response' }>
-  >().toEqualTypeOf<HarnessV2Submission>();
+    Exclude<
+      HarnessAgentSubmission,
+      { type: 'tool-approval-response' | 'prompt' }
+    >
+  >().toEqualTypeOf<Exclude<HarnessV2Submission, { type: 'prompt' }>>();
+  expectTypeOf<
+    Omit<Extract<HarnessAgentSubmission, { type: 'prompt' }>, 'callInput'>
+  >().toEqualTypeOf<Extract<HarnessV2Submission, { type: 'prompt' }>>();
+  expectTypeOf<
+    Extract<HarnessV2Submission, { type: 'prompt' }>
+  >().not.toHaveProperty('callInput');
   expectTypeOf<
     Extract<HarnessV2Submission, { type: 'tool-approval-response' }>
   >().toBeNever();

@@ -1706,6 +1706,7 @@ function getSystemPrompt(options: {
     type: 'preset',
     preset: 'claude_code',
     append: append.length === 0 ? undefined : append,
+    snapshot: false,
   };
 }
 

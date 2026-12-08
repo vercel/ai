@@ -519,6 +519,18 @@ export class HarnessAgent<
     options: HarnessAgentCreateSessionOptions<TUserTools, RUNTIME_CONTEXT>,
   ): Promise<HarnessAgentSession | HarnessAgentV2Session> {
     if (this.harnessAgentV2 != null) {
+      if (options.toolsContext !== undefined) {
+        throw new Error(
+          'HarnessAgent.createSession: `toolsContext` is not supported with HarnessV2.',
+        );
+      }
+
+      if (options.runtimeContext !== undefined) {
+        throw new Error(
+          'HarnessAgent.createSession: `runtimeContext` is not supported with HarnessV2.',
+        );
+      }
+
       if (
         options.sandboxSession != null &&
         'createSandboxSession' in options.sandboxSession
@@ -862,10 +874,14 @@ export class HarnessAgent<
    * Appends a `prompt` submission to a HarnessV2 session's log without
    * starting a drive, in any process. Only supported with HarnessV2.
    */
-  async prompt(options: {
-    session: HarnessAgentV2Session;
-    prompt: string | Array<ModelMessage>;
-  }): Promise<{ readonly submissionId: string }> {
+  async prompt(
+    options: {
+      session: HarnessAgentV2Session;
+      prompt: string | Array<ModelMessage>;
+    } & ([CALL_OPTIONS] extends [never]
+      ? { options?: never }
+      : { options: CALL_OPTIONS }),
+  ): Promise<{ readonly submissionId: string }> {
     if (this.harnessAgentV2 == null) {
       throw new Error(
         'HarnessAgent: prompt() is only supported with HarnessV2.',
@@ -1338,6 +1354,18 @@ export class HarnessAgent<
           >
         >[0],
       )) ?? baseCallArgs;
+    if (
+      (preparedCallArgs as { mcpServers?: unknown }).mcpServers !== undefined
+    ) {
+      throw new Error(
+        'HarnessAgent: top-level `mcpServers` is only supported with HarnessV2. Configure MCP servers on the individual harness instead.',
+      );
+    }
+    if ((preparedCallArgs as { reasoning?: unknown }).reasoning !== undefined) {
+      throw new Error(
+        'HarnessAgent: top-level `reasoning` is only supported with HarnessV2. Configure reasoning on the individual harness instead.',
+      );
+    }
     if (this._resolveContinueTurnInput(preparedCallArgs) != null) {
       throw new Error(
         'HarnessAgent.prepareCall must return a fresh user prompt, not a tool continuation.',

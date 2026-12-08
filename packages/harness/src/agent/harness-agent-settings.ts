@@ -527,6 +527,12 @@ export type HarnessAgentSettings<
    *   instructions: options.instructions,
    * })
    * ```
+   *
+   * With `HarnessV2`, overriding `tools` in `prepareCall` is not supported and
+   * throws an error. `prepareCall` may also be invoked more than once for a
+   * turn (at submission, when driving the turn, and when reading the stream),
+   * so it should be safe to re-run. `reasoning` and `mcpServers` are only
+   * supported with `HarnessV2`.
    */
   readonly prepareCall?: (
     options: Omit<
@@ -559,7 +565,13 @@ export type HarnessAgentSettings<
           NoInfer<OUTPUT>,
           CALL_OPTIONS
         >,
-        'model' | 'skills' | 'instructions' | 'tools' | 'runtimeContext'
+        | 'model'
+        | 'reasoning'
+        | 'skills'
+        | 'instructions'
+        | 'mcpServers'
+        | 'tools'
+        | 'runtimeContext'
       > & {
         toolsContext: InferToolSetContext<TUserTools>;
       },
@@ -572,7 +584,13 @@ export type HarnessAgentSettings<
         NoInfer<OUTPUT>,
         CALL_OPTIONS
       >,
-      'model' | 'skills' | 'instructions' | 'tools' | 'runtimeContext'
+      | 'model'
+      | 'reasoning'
+      | 'skills'
+      | 'instructions'
+      | 'mcpServers'
+      | 'tools'
+      | 'runtimeContext'
     > & {
       toolsContext: InferToolSetContext<TUserTools>;
     } & Omit<Prompt, 'system' | 'instructions' | 'allowSystemInMessages'>

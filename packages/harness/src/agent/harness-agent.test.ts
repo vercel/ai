@@ -5954,4 +5954,77 @@ describe('HarnessAgent', () => {
         }),
     ).toThrow('HarnessAgent: `auth` is only supported with HarnessV2.');
   });
+
+  test('rejects reasoning and mcpServers returned from prepareCall with a HarnessV1 adapter', async () => {
+    const { harness } = mockHarness({ script: () => [] });
+    const agentWithReasoning = new HarnessAgent({
+      harness,
+      prepareCall: call => ({
+        ...call,
+        reasoning: 'high',
+      }),
+    });
+    const session1 = await agentWithReasoning.createSession({
+      sandboxSession: makeSandboxSession(),
+    });
+    await expect(
+      agentWithReasoning.generate({ session: session1, prompt: 'hi' }),
+    ).rejects.toThrow(
+      'HarnessAgent: top-level `reasoning` is only supported with HarnessV2. Configure reasoning on the individual harness instead.',
+    );
+
+    const agentWithMcp = new HarnessAgent({
+      harness,
+      prepareCall: call => ({
+        ...call,
+        mcpServers: { docs: { url: 'https://docs.example/mcp' } },
+      }),
+    });
+    const session2 = await agentWithMcp.createSession({
+      sandboxSession: makeSandboxSession(),
+    });
+    await expect(
+      agentWithMcp.generate({ session: session2, prompt: 'hi' }),
+    ).rejects.toThrow(
+      'HarnessAgent: top-level `mcpServers` is only supported with HarnessV2. Configure MCP servers on the individual harness instead.',
+    );
+  });
+
+  test('rejects toolsContext and runtimeContext on createSession() with a HarnessV2 adapter', async () => {
+    const harness = {
+      specificationVersion: 'harness-v2' as const,
+      harnessId: 'v2-create-session-check',
+      capabilities: {
+        vision: false,
+        structuredOutput: false,
+        steering: false,
+        manualCompaction: false,
+        browserRuntime: false,
+      },
+      builtinTools: {},
+      drive: async () => {},
+    };
+    const agent = new HarnessAgent({
+      harness,
+      getSandboxSession: async () => makeSandboxSession(),
+    });
+
+    await expect(
+      agent.createSession({
+        sandboxId: 'sandbox-1',
+        toolsContext: {} as never,
+      }),
+    ).rejects.toThrow(
+      'HarnessAgent.createSession: `toolsContext` is not supported with HarnessV2.',
+    );
+
+    await expect(
+      agent.createSession({
+        sandboxId: 'sandbox-1',
+        runtimeContext: {},
+      }),
+    ).rejects.toThrow(
+      'HarnessAgent.createSession: `runtimeContext` is not supported with HarnessV2.',
+    );
+  });
 });

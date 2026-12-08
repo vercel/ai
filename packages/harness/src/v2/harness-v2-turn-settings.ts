@@ -133,8 +133,7 @@ export type HarnessV2ResponseFormat =
  */
 export type HarnessV2TurnSettings = {
   /**
-   * MCP servers supplied by the agent's construction-time configuration.
-   * This is not a public per-turn override.
+   * MCP servers available for this turn.
    */
   readonly mcpServers?: Readonly<Record<string, HarnessV2McpServerConfig>>;
 

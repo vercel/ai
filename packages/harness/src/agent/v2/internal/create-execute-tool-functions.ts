@@ -398,6 +398,12 @@ export function createExecuteToolFunctions(options: {
   toolsContext?: Readonly<Record<string, unknown>>;
 
   /**
+   * Resolves host-only context for the active turn's host tools. Takes
+   * precedence over static `toolsContext` when provided.
+   */
+  getToolsContext?: () => Promise<Readonly<Record<string, unknown>>>;
+
+  /**
    * The harness's built-in tools.
    */
   builtinTools: HarnessV2BuiltinToolSet;
@@ -458,6 +464,7 @@ export function createExecuteToolFunctions(options: {
     log,
     tools,
     toolsContext = {},
+    getToolsContext,
     builtinTools,
     effect,
     writer,
@@ -617,10 +624,12 @@ export function createExecuteToolFunctions(options: {
 
       let toolContext: unknown;
       try {
+        const resolvedToolsContext =
+          getToolsContext != null ? await getToolsContext() : toolsContext;
         toolContext = await validateToolContext({
           toolName,
-          context: Object.hasOwn(toolsContext, toolName)
-            ? toolsContext[toolName]
+          context: Object.hasOwn(resolvedToolsContext, toolName)
+            ? resolvedToolsContext[toolName]
             : undefined,
           contextSchema: tool.contextSchema,
         });

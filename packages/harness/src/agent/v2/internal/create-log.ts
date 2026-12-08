@@ -4,6 +4,7 @@ import {
   jsonDecodeSerializableValue,
   jsonEncodeSerializableValue,
   parseJSON,
+  type ModelMessage,
 } from '@ai-sdk/provider-utils';
 import {
   requireEventSlot,
@@ -46,11 +47,63 @@ import type {
 } from '../../../v2/harness-v2-stream-part';
 
 /**
+ * Engine-only serializable call input recorded on a `prompt` submission when
+ * `prepareCall` is configured, so later drives and stream readers can re-run
+ * `callOptionsSchema` and `prepareCall` to re-derive host-only `toolsContext`
+ * and `runtimeContext`. Stripped before submissions are exposed to adapters.
+ */
+export type HarnessAgentPromptCallInput = {
+  /**
+   * Original `prompt` option passed to `generate()`, `stream()`, or `prompt()`.
+   */
+  readonly prompt?: string | Array<ModelMessage>;
+
+  /**
+   * Original `messages` option passed to `generate()` or `stream()`.
+   */
+  readonly messages?: Array<ModelMessage>;
+
+  /**
+   * Raw serializable `options` (`CALL_OPTIONS`) passed to the call before
+   * schema transformation.
+   */
+  readonly options?: SerializableValue;
+};
+
+/**
+ * Prompt submission with optional engine-only `callInput`.
+ */
+type HarnessAgentPromptSubmission = Extract<
+  HarnessV2Submission,
+  {
+    /**
+     * Prompt submission discriminant.
+     */
+    type: 'prompt';
+  }
+> & {
+  /**
+   * Engine-only serializable call input used to re-derive host-only
+   * `toolsContext` and `runtimeContext` via `prepareCall`.
+   */
+  readonly callInput?: HarnessAgentPromptCallInput;
+};
+
+/**
  * User input accepted by the agent engine, including submissions it consumes
  * itself and does not expose to harness adapters.
  */
 export type HarnessAgentSubmission =
-  | HarnessV2Submission
+  | HarnessAgentPromptSubmission
+  | Exclude<
+      HarnessV2Submission,
+      {
+        /**
+         * Prompt submission discriminant.
+         */
+        type: 'prompt';
+      }
+    >
   | {
       /**
        * Answers the approval request of a host tool call, like the AI SDK's

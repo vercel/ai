@@ -1,15 +1,22 @@
 import { posix } from 'node:path';
-import { isSerializableValue, type JSONSchema7 } from '@ai-sdk/provider';
+import {
+  isSerializableValue,
+  type JSONSchema7,
+  type SerializableValue,
+} from '@ai-sdk/provider';
 import {
   asSchema,
   generateId,
   getErrorMessage,
   getTopLevelMediaType,
   safeParseJSON,
+  validateTypes,
   type Context,
   type Experimental_SandboxSession as SandboxSession,
+  type FlexibleSchema,
   type InferToolSetContext,
   type ModelMessage,
+  type SystemModelMessage,
   type ToolSet,
   type UserModelMessage,
   WORKFLOW_SERIALIZE,
@@ -49,7 +56,13 @@ import {
   type HarnessAgentFinishTurnFunction,
 } from './internal/create-finish-functions';
 import { createGateBuiltinToolFunction } from './internal/create-gate-builtin-tool-function';
-import { createLog, type HarnessAgentLog } from './internal/create-log';
+import {
+  createLog,
+  type HarnessAgentLog,
+  type HarnessAgentLogSubmissionEvent,
+  type HarnessAgentPromptCallInput,
+  type HarnessAgentSubmission,
+} from './internal/create-log';
 import { createStore } from './internal/create-store';
 import { resolveAuthentication } from './internal/resolve-authentication';
 import {
@@ -348,6 +361,27 @@ export class HarnessAgent<
   private readonly toolsContext: InferToolSetContext<TUserTools>;
 
   /**
+   * Host-only runtime context attached to `StepResult.runtimeContext`.
+   */
+  private readonly runtimeContext: RUNTIME_CONTEXT | undefined;
+
+  /**
+   * Optional schema validating per-call `options` before `prepareCall`.
+   */
+  private readonly callOptionsSchema: FlexibleSchema<CALL_OPTIONS> | undefined;
+
+  /**
+   * Optional callback preparing per-turn prompt and settings from call options.
+   */
+  private readonly prepareCall: HarnessAgentSettings<
+    THarness,
+    TUserTools,
+    RUNTIME_CONTEXT,
+    OUTPUT,
+    CALL_OPTIONS
+  >['prepareCall'];
+
+  /**
    * Independent construction-time copy, persisted with each prompt's settings.
    */
   private readonly mcpServers: HarnessV2TurnSettings['mcpServers'];
@@ -458,6 +492,9 @@ export class HarnessAgent<
         key !== 'skills' &&
         key !== 'tools' &&
         key !== 'toolsContext' &&
+        key !== 'runtimeContext' &&
+        key !== 'callOptionsSchema' &&
+        key !== 'prepareCall' &&
         key !== 'mcpServers' &&
         key !== 'world' &&
         key !== 'id' &&
@@ -584,6 +621,9 @@ export class HarnessAgent<
     this.userTools = settings.tools ?? {};
     this.toolsContext = (settings.toolsContext ??
       {}) as InferToolSetContext<TUserTools>;
+    this.runtimeContext = settings.runtimeContext;
+    this.callOptionsSchema = settings.callOptionsSchema;
+    this.prepareCall = settings.prepareCall as typeof this.prepareCall;
     this.toolApproval = normalizeToolApproval({
       harnessId: this.harnessId,
       toolApproval: settings.toolApproval,
@@ -592,91 +632,15 @@ export class HarnessAgent<
     this.builtinToolApprovalPolicy = validateBuiltinToolApprovalPolicy({
       policy: settings.builtinToolApprovalPolicy,
     });
-    if (settings.model !== undefined) {
-      if (typeof settings.model !== 'string' || settings.model.trim() === '') {
-        throw new Error('HarnessAgent: `model` must be a non-empty string.');
-      }
-      this.model = settings.model;
-    }
-    if (settings.reasoning !== undefined) {
-      if (
-        settings.reasoning !== 'provider-default' &&
-        settings.reasoning !== 'none' &&
-        settings.reasoning !== 'minimal' &&
-        settings.reasoning !== 'low' &&
-        settings.reasoning !== 'medium' &&
-        settings.reasoning !== 'high' &&
-        settings.reasoning !== 'xhigh' &&
-        settings.reasoning !== 'max'
-      ) {
-        throw new Error(
-          `HarnessAgent: invalid \`reasoning\` value '${String(settings.reasoning)}'.`,
-        );
-      }
-      this.reasoning = settings.reasoning;
-    }
-    if (settings.instructions !== undefined) {
-      if (typeof settings.instructions === 'string') {
-        this.instructions = settings.instructions;
-      } else if (
-        settings.instructions != null &&
-        typeof settings.instructions === 'object' &&
-        settings.instructions.role === 'system' &&
-        typeof settings.instructions.content === 'string'
-      ) {
-        this.instructions = settings.instructions.content;
-      } else {
-        throw new Error(
-          'HarnessAgent: `instructions` must be a string or a SystemModelMessage.',
-        );
-      }
-    }
-    if (settings.skills !== undefined) {
-      if (!Array.isArray(settings.skills)) {
-        throw new Error('HarnessAgent: `skills` must be an array.');
-      }
-      for (const skill of settings.skills) {
-        if (
-          skill == null ||
-          typeof skill !== 'object' ||
-          typeof skill.name !== 'string' ||
-          skill.name.trim() === '' ||
-          typeof skill.description !== 'string' ||
-          typeof skill.content !== 'string' ||
-          (skill.files !== undefined &&
-            (!Array.isArray(skill.files) ||
-              skill.files.some(
-                (file: { path?: unknown; content?: unknown } | null) =>
-                  file == null ||
-                  typeof file !== 'object' ||
-                  typeof file.path !== 'string' ||
-                  typeof file.content !== 'string',
-              )))
-        ) {
-          throw new Error(
-            'HarnessAgent: each entry in `skills` must have non-empty `name`, string `description` and `content`, and optional `files` with string `path` and `content`.',
-          );
-        }
-      }
-      this.skills = structuredClone(settings.skills);
-    } else {
-      this.skills = [];
-    }
-    if (settings.mcpServers !== undefined) {
-      for (const server of Object.values(settings.mcpServers)) {
-        if (
-          server == null ||
-          typeof server.url !== 'string' ||
-          server.url.length === 0 ||
-          (server.type !== undefined && server.type !== 'http')
-        ) {
-          throw new Error(
-            'HarnessAgent: `mcpServers` must contain Streamable HTTP servers with a URL. Stdio servers are currently unsupported.',
-          );
-        }
-      }
-      this.mcpServers = structuredClone(settings.mcpServers);
-    }
+    this.model = validateModel({ model: settings.model });
+    this.reasoning = validateReasoning({ reasoning: settings.reasoning });
+    this.instructions = normalizeInstructions({
+      instructions: settings.instructions,
+    });
+    this.skills = validateAndCloneSkills({ skills: settings.skills });
+    this.mcpServers = validateAndCloneMcpServers({
+      mcpServers: settings.mcpServers,
+    });
     this.tools = {
       ...toAiSdkBuiltinTools({ builtinTools: this.harness.builtinTools }),
       ...settings.tools,
@@ -750,6 +714,18 @@ export class HarnessAgent<
     sandboxSession?: SandboxSession | HarnessV2NetworkSandboxSession;
     runId?: string;
   }): Promise<HarnessAgentSession> {
+    if ((options as { toolsContext?: unknown }).toolsContext !== undefined) {
+      throw new Error(
+        'HarnessAgent.createSession: `toolsContext` is not supported with HarnessV2.',
+      );
+    }
+    if (
+      (options as { runtimeContext?: unknown }).runtimeContext !== undefined
+    ) {
+      throw new Error(
+        'HarnessAgent.createSession: `runtimeContext` is not supported with HarnessV2.',
+      );
+    }
     this.connectQueue();
     const sandboxSession = options.sandboxSession;
     const sandboxSessionId =
@@ -1097,22 +1073,51 @@ export class HarnessAgent<
    * `readStream()` to read the response once delivered, or to `withdraw()` to
    * withdraw the prompt before delivery.
    */
-  async prompt(options: {
-    /**
-     * Session the prompt is submitted to.
-     */
-    session: HarnessAgentSession;
+  async prompt(
+    options: {
+      /**
+       * Session the prompt is submitted to.
+       */
+      session: HarnessAgentSession;
 
-    /**
-     * Prompt text or message array whose trailing user message is submitted.
-     */
-    prompt: string | Array<ModelMessage>;
-  }): Promise<{ readonly submissionId: string }> {
-    const { session, prompt } = options;
-    const message = resolvePromptMessage({ prompt });
-    assertUserMessageSupported({ harness: this.harness, message });
+      /**
+       * Prompt text or message array whose trailing user message is submitted.
+       */
+      prompt: string | Array<ModelMessage>;
+    } & ([CALL_OPTIONS] extends [never]
+      ? { options?: never }
+      : { options: CALL_OPTIONS }),
+  ): Promise<{ readonly submissionId: string }> {
+    assertCallOptionsSerializable({ callOptions: options });
+    const { submissionId } = await this.submitPrompt({
+      session: options.session,
+      prompt: options.prompt,
+      callOptions: options.options,
+    });
+    return { submissionId };
+  }
+
+  /**
+   * Prepares and appends a `prompt` submission to the session's log.
+   */
+  private async submitPrompt(options: {
+    session: HarnessAgentSession;
+    prompt?: string | Array<ModelMessage>;
+    messages?: Array<ModelMessage>;
+    callOptions?: unknown;
+  }): Promise<{
+    readonly submissionId: string;
+    readonly runtimeContext: RUNTIME_CONTEXT;
+    readonly toolsContext: InferToolSetContext<TUserTools>;
+  }> {
+    const { session, prompt, messages, callOptions } = options;
+    const prepared = await this.preparePromptCall({
+      prompt,
+      messages,
+      callOptions,
+    });
     this.connectQueue();
-    const settings = await this.getTurnSettings({ session });
+    const settings = await this.getTurnSettings({ session, prepared });
     const encryption = await this.getStorageEncryption({ session });
     const log = createLog({
       world: this.world,
@@ -1120,13 +1125,32 @@ export class HarnessAgent<
       encryption,
     });
     const submissionId = generateId();
+    const callInput: HarnessAgentPromptCallInput | undefined =
+      this.prepareCall != null
+        ? {
+            ...(prompt !== undefined && { prompt }),
+            ...(messages !== undefined && { messages }),
+            ...(callOptions !== undefined && {
+              options: callOptions as SerializableValue,
+            }),
+          }
+        : undefined;
     await log.append({
       type: 'submission',
       id: submissionId,
-      data: { type: 'prompt', message, settings },
+      data: {
+        type: 'prompt',
+        message: prepared.message,
+        settings,
+        ...(callInput != null && { callInput }),
+      },
     });
     markSessionDriveQueuedWork({ world: this.world, session });
-    return { submissionId };
+    return {
+      submissionId,
+      runtimeContext: prepared.runtimeContext,
+      toolsContext: prepared.toolsContext,
+    };
   }
 
   /**
@@ -1182,6 +1206,10 @@ export class HarnessAgent<
     start?: HarnessAgentReadStreamStart;
     end?: HarnessAgentReadStreamEnd;
     abortSignal?: AbortSignal;
+    initialContext?: {
+      runtimeContext: RUNTIME_CONTEXT;
+      toolsContext: InferToolSetContext<TUserTools>;
+    };
   }): Promise<
     HarnessStreamTextResult<
       HarnessAllTools<THarness, TUserTools>,
@@ -1194,6 +1222,7 @@ export class HarnessAgent<
       start = { type: 'latest-api-response' },
       end = { type: 'session-idle' },
       abortSignal,
+      initialContext,
     } = options;
     this.connectQueue();
     const encryption = await this.getStorageEncryption({ session });
@@ -1201,15 +1230,23 @@ export class HarnessAgent<
     let startTurnId: string | undefined;
     let startSubmissionId: string | undefined;
     let startIndex = 0;
+    let sharedLog: HarnessAgentLog | undefined;
 
-    switch (start.type) {
-      case 'latest-api-response': {
-        const log = createLog({
+    const getLog = async (): Promise<HarnessAgentLog> => {
+      if (sharedLog == null) {
+        sharedLog = createLog({
           world: this.world,
           runId: session.runId,
           encryption,
         });
-        await log.refresh();
+        await sharedLog.refresh();
+      }
+      return sharedLog;
+    };
+
+    switch (start.type) {
+      case 'latest-api-response': {
+        const log = await getLog();
         const latestTurnId = log.getCurrentTurn()?.start.data.turnId;
         if (latestTurnId == null) {
           throw new Error('HarnessAgent.readStream: the session has no turn.');
@@ -1246,6 +1283,90 @@ export class HarnessAgent<
 
     const driveEnd = end.type === 'local-drive' ? end.drive : undefined;
 
+    let initialRuntimeContext =
+      initialContext?.runtimeContext ??
+      this.runtimeContext ??
+      ({} as RUNTIME_CONTEXT);
+    let initialToolsContext = (initialContext?.toolsContext ??
+      this.toolsContext) as InferToolSetContext<
+      HarnessAllTools<THarness, TUserTools>
+    >;
+    let resolveTurnContext:
+      | ((options: { submissionIds?: readonly string[] }) => Promise<{
+          runtimeContext: RUNTIME_CONTEXT;
+          toolsContext: InferToolSetContext<
+            HarnessAllTools<THarness, TUserTools>
+          >;
+        }>)
+      | undefined;
+
+    if (this.prepareCall != null) {
+      const turnContextCache = new Map<
+        string,
+        Promise<{
+          runtimeContext: RUNTIME_CONTEXT;
+          toolsContext: InferToolSetContext<
+            HarnessAllTools<THarness, TUserTools>
+          >;
+        }>
+      >();
+      if (initialContext != null && start.type === 'submission') {
+        turnContextCache.set(
+          start.submissionId,
+          Promise.resolve({
+            runtimeContext: initialRuntimeContext,
+            toolsContext: initialToolsContext,
+          }),
+        );
+      }
+
+      resolveTurnContext = async ({ submissionIds }) => {
+        const log = await getLog();
+        let promptSubmission = findLatestPromptSubmission({
+          log,
+          submissionIds,
+        });
+        if (
+          promptSubmission == null &&
+          submissionIds != null &&
+          submissionIds.length > 0
+        ) {
+          await log.refresh();
+          promptSubmission = findLatestPromptSubmission({
+            log,
+            submissionIds,
+          });
+        }
+        if (promptSubmission == null) {
+          return {
+            runtimeContext: this.runtimeContext ?? ({} as RUNTIME_CONTEXT),
+            toolsContext: this.toolsContext as InferToolSetContext<
+              HarnessAllTools<THarness, TUserTools>
+            >,
+          };
+        }
+        let cached = turnContextCache.get(promptSubmission.id);
+        if (cached == null) {
+          cached = this.resolvePromptSubmissionContext({
+            submission: promptSubmission,
+          }).then(context => ({
+            runtimeContext: context.runtimeContext,
+            toolsContext: context.toolsContext as InferToolSetContext<
+              HarnessAllTools<THarness, TUserTools>
+            >,
+          }));
+          turnContextCache.set(promptSubmission.id, cached);
+        }
+        return cached;
+      };
+
+      if (initialContext == null && start.type === 'local-drive') {
+        const resolved = await resolveTurnContext({});
+        initialRuntimeContext = resolved.runtimeContext;
+        initialToolsContext = resolved.toolsContext;
+      }
+    }
+
     return new HarnessStreamTextResult({
       records: readResponseRecordStream({
         encryption,
@@ -1264,6 +1385,9 @@ export class HarnessAgent<
       callId: generateId(),
       excludeInitialTurnPrompts: start.type !== 'local-drive',
       output: this.output,
+      runtimeContext: initialRuntimeContext,
+      toolsContext: initialToolsContext,
+      resolveTurnContext,
     });
   }
 
@@ -1656,14 +1780,13 @@ export class HarnessAgent<
       });
     }
 
-    const message = resolvePromptMessage({
-      prompt: call.prompt,
-      messages: call.messages,
-    });
-    const { submissionId } = await this.prompt({
-      session,
-      prompt: [message],
-    });
+    const { submissionId, runtimeContext, toolsContext } =
+      await this.submitPrompt({
+        session,
+        prompt: call.prompt,
+        messages: call.messages,
+        callOptions: call.options,
+      });
     const encryption = await this.getStorageEncryption({ session });
     const log = createLog({ world: this.world, runId, encryption });
     await log.refresh();
@@ -1681,34 +1804,223 @@ export class HarnessAgent<
           ? { type: 'local-drive', drive }
           : { type: 'session-idle' },
       abortSignal,
+      initialContext: { runtimeContext, toolsContext },
     });
   }
 
   /**
-   * Returns the turn settings for a prompt submission. Static settings and tool
-   * schemas are built once; dynamic descriptions are resolved for each prompt.
+   * Validates `callOptions` against `callOptionsSchema` and runs `prepareCall`
+   * when configured, returning normalized turn settings and host-only context.
    */
-  private async getTurnSettings(options: {
-    session: HarnessAgentSession;
-  }): Promise<HarnessV2TurnSettings> {
-    if (this.turnSettings == null) {
-      this.turnSettings = createTurnSettings({
-        harness: this.harness,
-        tools: this.userTools,
-        skills: this.skills,
+  private async preparePromptCall(options: {
+    prompt?: string | Array<ModelMessage>;
+    messages?: Array<ModelMessage>;
+    callOptions?: unknown;
+  }): Promise<{
+    message: UserModelMessage;
+    model?: string;
+    reasoning?: HarnessV2Reasoning;
+    instructions?: string;
+    skills: ReadonlyArray<HarnessV2Skill>;
+    mcpServers?: HarnessV2TurnSettings['mcpServers'];
+    toolsContext: InferToolSetContext<TUserTools>;
+    runtimeContext: RUNTIME_CONTEXT;
+  }> {
+    let validatedOptions = options.callOptions;
+    if (this.callOptionsSchema != null && options.callOptions !== undefined) {
+      validatedOptions = await validateTypes({
+        value: options.callOptions,
+        schema: this.callOptionsSchema,
+        context: { field: 'options' },
+      });
+    }
+
+    if (this.prepareCall == null) {
+      const message = resolvePromptMessage({
+        prompt: options.prompt,
+        messages: options.messages,
+      });
+      assertUserMessageSupported({ harness: this.harness, message });
+      return {
+        message,
         model: this.model,
         reasoning: this.reasoning,
         instructions: this.instructions,
+        skills: this.skills,
         mcpServers: this.mcpServers,
+        toolsContext: this.toolsContext,
+        runtimeContext: this.runtimeContext ?? ({} as RUNTIME_CONTEXT),
+      };
+    }
+
+    const baseCallArgs: {
+      model?: string;
+      reasoning?: HarnessV2Reasoning;
+      skills: ReadonlyArray<HarnessV2Skill>;
+      instructions?: string;
+      mcpServers?: HarnessV2TurnSettings['mcpServers'];
+      tools: ToolSet;
+      runtimeContext?: RUNTIME_CONTEXT;
+      toolsContext: InferToolSetContext<TUserTools>;
+      prompt?: string | Array<ModelMessage>;
+      messages?: Array<ModelMessage>;
+      options?: unknown;
+    } = {
+      model: this.model,
+      reasoning: this.reasoning,
+      skills: this.skills,
+      instructions: this.instructions,
+      mcpServers: this.mcpServers,
+      tools: this.userTools,
+      runtimeContext: this.runtimeContext,
+      toolsContext: this.toolsContext,
+    };
+    if (options.prompt !== undefined) {
+      baseCallArgs.prompt = options.prompt;
+    }
+    if (options.messages !== undefined) {
+      baseCallArgs.messages = options.messages;
+    }
+    if (validatedOptions !== undefined) {
+      baseCallArgs.options = validatedOptions;
+    }
+
+    const preparedCallArgs = await this.prepareCall(
+      baseCallArgs as Parameters<
+        NonNullable<
+          HarnessAgentSettings<
+            THarness,
+            TUserTools,
+            RUNTIME_CONTEXT,
+            OUTPUT,
+            CALL_OPTIONS
+          >['prepareCall']
+        >
+      >[0],
+    );
+
+    if (preparedCallArgs.tools !== this.userTools) {
+      throw new Error(
+        'HarnessAgent: `prepareCall` cannot override `tools` with HarnessV2.',
+      );
+    }
+
+    if (
+      collectToolApprovalResponses({
+        prompt: preparedCallArgs.prompt,
+        messages: preparedCallArgs.messages,
+      }) != null
+    ) {
+      throw new Error(
+        'HarnessAgent.prepareCall must return a fresh user prompt, not a tool continuation.',
+      );
+    }
+
+    const model = validateModel({ model: preparedCallArgs.model });
+    const reasoning = validateReasoning({
+      reasoning: preparedCallArgs.reasoning,
+    });
+    const instructions = normalizeInstructions({
+      instructions: preparedCallArgs.instructions,
+    });
+    const skills = validateAndCloneSkills({ skills: preparedCallArgs.skills });
+    const mcpServers = validateAndCloneMcpServers({
+      mcpServers: preparedCallArgs.mcpServers,
+    });
+    const message = resolvePromptMessage({
+      prompt: preparedCallArgs.prompt,
+      messages: preparedCallArgs.messages,
+    });
+    assertUserMessageSupported({ harness: this.harness, message });
+
+    return {
+      message,
+      model,
+      reasoning,
+      instructions,
+      skills,
+      mcpServers,
+      toolsContext: preparedCallArgs.toolsContext,
+      runtimeContext:
+        preparedCallArgs.runtimeContext ?? ({} as RUNTIME_CONTEXT),
+    };
+  }
+
+  /**
+   * Re-derives host-only `toolsContext` and `runtimeContext` for a persisted
+   * `prompt` submission by re-running `callOptionsSchema` and `prepareCall`.
+   */
+  private async resolvePromptSubmissionContext(options: {
+    submission: HarnessAgentPromptSubmissionEvent;
+  }): Promise<{
+    runtimeContext: RUNTIME_CONTEXT;
+    toolsContext: InferToolSetContext<TUserTools>;
+  }> {
+    const { callInput } = options.submission.data;
+    if (this.prepareCall == null || callInput == null) {
+      return {
+        runtimeContext: this.runtimeContext ?? ({} as RUNTIME_CONTEXT),
+        toolsContext: this.toolsContext,
+      };
+    }
+    const prepared = await this.preparePromptCall({
+      prompt: callInput.prompt,
+      messages: callInput.messages,
+      callOptions: callInput.options,
+    });
+    return {
+      runtimeContext: prepared.runtimeContext,
+      toolsContext: prepared.toolsContext,
+    };
+  }
+
+  /**
+   * Returns the turn settings for a prompt submission. Static settings and tool
+   * schemas are built once when `prepareCall` is not configured; dynamic
+   * descriptions are resolved for each prompt.
+   */
+  private async getTurnSettings(options: {
+    session: HarnessAgentSession;
+    prepared: {
+      model?: string;
+      reasoning?: HarnessV2Reasoning;
+      instructions?: string;
+      skills: ReadonlyArray<HarnessV2Skill>;
+      mcpServers?: HarnessV2TurnSettings['mcpServers'];
+      toolsContext: InferToolSetContext<TUserTools>;
+    };
+  }): Promise<HarnessV2TurnSettings> {
+    let settings: HarnessV2TurnSettings;
+    if (this.prepareCall == null) {
+      if (this.turnSettings == null) {
+        this.turnSettings = createTurnSettings({
+          harness: this.harness,
+          tools: this.userTools,
+          skills: this.skills,
+          model: this.model,
+          reasoning: this.reasoning,
+          instructions: this.instructions,
+          mcpServers: this.mcpServers,
+          output: this.output,
+        });
+      }
+      try {
+        settings = await this.turnSettings;
+      } catch (error) {
+        this.turnSettings = undefined;
+        throw error;
+      }
+    } else {
+      settings = await createTurnSettings({
+        harness: this.harness,
+        tools: this.userTools,
+        skills: options.prepared.skills,
+        model: options.prepared.model,
+        reasoning: options.prepared.reasoning,
+        instructions: options.prepared.instructions,
+        mcpServers: options.prepared.mcpServers,
         output: this.output,
       });
-    }
-    let settings: HarnessV2TurnSettings;
-    try {
-      settings = await this.turnSettings;
-    } catch (error) {
-      this.turnSettings = undefined;
-      throw error;
     }
     const hasDynamicDescriptions = settings.tools.some(
       spec => typeof this.userTools[spec.name]?.description === 'function',
@@ -1732,6 +2044,10 @@ export class HarnessAgent<
       }),
     });
 
+    const activeToolsContext = options.prepared.toolsContext as Record<
+      string,
+      unknown
+    >;
     return {
       ...settings,
       tools: settings.tools.map(spec => {
@@ -1740,8 +2056,8 @@ export class HarnessAgent<
           return spec;
         }
 
-        const context = Object.hasOwn(this.toolsContext, spec.name)
-          ? (this.toolsContext as Record<string, unknown>)[spec.name]
+        const context = Object.hasOwn(activeToolsContext, spec.name)
+          ? activeToolsContext[spec.name]
           : undefined;
         return {
           ...spec,
@@ -1803,6 +2119,14 @@ export class HarnessAgent<
         harness: this.harness,
         userTools: this.userTools,
         toolsContext: this.toolsContext,
+        resolveSubmissionToolsContext:
+          this.prepareCall != null
+            ? async ({ submission }) => {
+                const { toolsContext } =
+                  await this.resolvePromptSubmissionContext({ submission });
+                return toolsContext;
+              }
+            : undefined,
         toolApproval: this.toolApproval,
         builtinToolApprovalPolicy: this.builtinToolApprovalPolicy,
         workDir: this.sandboxConfig.workDir,
@@ -1994,6 +2318,14 @@ async function runDrivePass(options: {
   toolsContext: Readonly<Record<string, unknown>>;
 
   /**
+   * Resolves per-turn host-only `toolsContext` from a persisted `prompt`
+   * submission when `prepareCall` is configured.
+   */
+  resolveSubmissionToolsContext?: (options: {
+    submission: HarnessAgentPromptSubmissionEvent;
+  }) => Promise<Readonly<Record<string, unknown>>>;
+
+  /**
    * The agent's normalized `toolApproval` setting.
    */
   toolApproval: ToolApprovalPolicy;
@@ -2045,6 +2377,7 @@ async function runDrivePass(options: {
     harness,
     userTools,
     toolsContext,
+    resolveSubmissionToolsContext,
     toolApproval,
     builtinToolApprovalPolicy,
     workDir,
@@ -2252,11 +2585,35 @@ async function runDrivePass(options: {
       }
       return resolvedHomeDir;
     };
+    const turnToolsContextCache = new Map<
+      string,
+      Promise<Readonly<Record<string, unknown>>>
+    >();
+    const getToolsContext =
+      resolveSubmissionToolsContext != null
+        ? (): Promise<Readonly<Record<string, unknown>>> => {
+            const promptSubmission = findLatestPromptSubmission({
+              log: driveLog,
+            });
+            if (promptSubmission == null) {
+              return Promise.resolve(toolsContext);
+            }
+            let cached = turnToolsContextCache.get(promptSubmission.id);
+            if (cached == null) {
+              cached = resolveSubmissionToolsContext({
+                submission: promptSubmission,
+              });
+              turnToolsContextCache.set(promptSubmission.id, cached);
+            }
+            return cached;
+          }
+        : undefined;
     const { executeHostTool, executeBuiltinTool, executeMcpTool } =
       createExecuteToolFunctions({
         log,
         tools: userTools,
         toolsContext,
+        getToolsContext,
         builtinTools: harness.builtinTools,
         effect,
         writer,
@@ -2967,6 +3324,181 @@ function assertCallOptionsSerializable(options: { callOptions: object }): void {
       );
     }
   }
+}
+
+/**
+ * Prompt submission event stored in the engine log.
+ */
+type HarnessAgentPromptSubmissionEvent = Omit<
+  HarnessAgentLogSubmissionEvent,
+  'data'
+> & {
+  /**
+   * Prompt submission payload.
+   */
+  readonly data: Extract<
+    HarnessAgentSubmission,
+    {
+      /**
+       * Prompt submission discriminant.
+       */
+      type: 'prompt';
+    }
+  >;
+};
+
+/**
+ * Finds the latest `prompt` submission among `submissionIds` (or in the
+ * current turn when `submissionIds` is omitted).
+ */
+function findLatestPromptSubmission(options: {
+  log: HarnessAgentLog;
+  submissionIds?: readonly string[];
+}): HarnessAgentPromptSubmissionEvent | undefined {
+  const { log, submissionIds } = options;
+  if (submissionIds != null && submissionIds.length > 0) {
+    const submissionsById = new Map(
+      log.getSubmissions().map(submission => [submission.id, submission]),
+    );
+    for (let index = submissionIds.length - 1; index >= 0; index--) {
+      const candidate = submissionsById.get(submissionIds[index]);
+      if (candidate?.data.type === 'prompt') {
+        return candidate as HarnessAgentPromptSubmissionEvent;
+      }
+    }
+    return undefined;
+  }
+
+  const currentTurn = log.getCurrentTurn();
+  if (currentTurn == null) return undefined;
+  for (let index = currentTurn.submissions.length - 1; index >= 0; index--) {
+    const candidate = currentTurn.submissions[index];
+    if (candidate?.data.type === 'prompt') {
+      return candidate as HarnessAgentPromptSubmissionEvent;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Validates that `model`, when provided, is a non-empty string.
+ */
+function validateModel(options: { model?: unknown }): string | undefined {
+  const { model } = options;
+  if (model === undefined) return undefined;
+  if (typeof model !== 'string' || model.trim() === '') {
+    throw new Error('HarnessAgent: `model` must be a non-empty string.');
+  }
+  return model;
+}
+
+/**
+ * Validates that `reasoning`, when provided, is a supported `HarnessV2Reasoning` level.
+ */
+function validateReasoning(options: {
+  reasoning?: unknown;
+}): HarnessV2Reasoning | undefined {
+  const { reasoning } = options;
+  if (reasoning === undefined) return undefined;
+  if (
+    reasoning !== 'provider-default' &&
+    reasoning !== 'none' &&
+    reasoning !== 'minimal' &&
+    reasoning !== 'low' &&
+    reasoning !== 'medium' &&
+    reasoning !== 'high' &&
+    reasoning !== 'xhigh' &&
+    reasoning !== 'max'
+  ) {
+    throw new Error(
+      `HarnessAgent: invalid \`reasoning\` value '${String(reasoning)}'.`,
+    );
+  }
+  return reasoning;
+}
+
+/**
+ * Validates and normalizes `instructions` from a string or `SystemModelMessage`.
+ */
+function normalizeInstructions(options: {
+  instructions?: string | SystemModelMessage;
+}): string | undefined {
+  const { instructions } = options;
+  if (instructions === undefined) return undefined;
+  if (typeof instructions === 'string') {
+    return instructions;
+  }
+  if (
+    instructions != null &&
+    typeof instructions === 'object' &&
+    instructions.role === 'system' &&
+    typeof instructions.content === 'string'
+  ) {
+    return instructions.content;
+  }
+  throw new Error(
+    'HarnessAgent: `instructions` must be a string or a SystemModelMessage.',
+  );
+}
+
+/**
+ * Validates and deep-clones configured `skills`.
+ */
+function validateAndCloneSkills(options: {
+  skills?: ReadonlyArray<HarnessV2Skill>;
+}): ReadonlyArray<HarnessV2Skill> {
+  const { skills } = options;
+  if (skills === undefined) return [];
+  if (!Array.isArray(skills)) {
+    throw new Error('HarnessAgent: `skills` must be an array.');
+  }
+  for (const skill of skills) {
+    if (
+      skill == null ||
+      typeof skill !== 'object' ||
+      typeof skill.name !== 'string' ||
+      skill.name.trim() === '' ||
+      typeof skill.description !== 'string' ||
+      typeof skill.content !== 'string' ||
+      (skill.files !== undefined &&
+        (!Array.isArray(skill.files) ||
+          skill.files.some(
+            (file: { path?: unknown; content?: unknown } | null) =>
+              file == null ||
+              typeof file !== 'object' ||
+              typeof file.path !== 'string' ||
+              typeof file.content !== 'string',
+          )))
+    ) {
+      throw new Error(
+        'HarnessAgent: each entry in `skills` must have non-empty `name`, string `description` and `content`, and optional `files` with string `path` and `content`.',
+      );
+    }
+  }
+  return structuredClone(skills);
+}
+
+/**
+ * Validates and deep-clones configured `mcpServers`.
+ */
+function validateAndCloneMcpServers(options: {
+  mcpServers?: HarnessV2TurnSettings['mcpServers'];
+}): HarnessV2TurnSettings['mcpServers'] {
+  const { mcpServers } = options;
+  if (mcpServers === undefined) return undefined;
+  for (const server of Object.values(mcpServers)) {
+    if (
+      server == null ||
+      typeof server.url !== 'string' ||
+      server.url.length === 0 ||
+      (server.type !== undefined && server.type !== 'http')
+    ) {
+      throw new Error(
+        'HarnessAgent: `mcpServers` must contain Streamable HTTP servers with a URL. Stdio servers are currently unsupported.',
+      );
+    }
+  }
+  return structuredClone(mcpServers);
 }
 
 /**

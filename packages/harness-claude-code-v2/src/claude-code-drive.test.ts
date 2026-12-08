@@ -498,6 +498,7 @@ describe('ClaudeCodeDrive', () => {
         "systemPrompt": {
           "append": undefined,
           "preset": "claude_code",
+          "snapshot": false,
           "type": "preset",
         },
       }
@@ -539,6 +540,7 @@ describe('ClaudeCodeDrive', () => {
 
       Run the tests.",
         "preset": "claude_code",
+        "snapshot": false,
         "type": "preset",
       }
     `);

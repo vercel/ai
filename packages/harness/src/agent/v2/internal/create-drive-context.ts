@@ -88,6 +88,23 @@ function isAdapterSubmission(
 }
 
 /**
+ * Maps an engine submission to its adapter-facing shape, stripping
+ * engine-only fields such as `callInput`.
+ */
+function toAdapterSubmission(
+  submission: HarnessAgentLogSubmissionEvent,
+): HarnessV2LogSubmissionEvent {
+  if (submission.data.type === 'prompt' && 'callInput' in submission.data) {
+    const { callInput: _callInput, ...adapterData } = submission.data;
+    return clone({
+      ...submission,
+      data: adapterData,
+    }) as HarnessV2LogSubmissionEvent;
+  }
+  return clone(submission) as HarnessV2LogSubmissionEvent;
+}
+
+/**
  * Maps an engine effect attempt to its adapter-facing shape, without the
  * engine-only progress.
  */
@@ -104,7 +121,9 @@ function toEffectAttempt(
  * turn start and steps.
  */
 function toTurn(turn: HarnessAgentLogTurn): HarnessV2LogTurn {
-  const submissions = turn.submissions.map(clone);
+  const submissions = turn.submissions
+    .filter(isAdapterSubmission)
+    .map(toAdapterSubmission);
   return turn.finish == null
     ? { submissions }
     : { submissions, finish: clone(turn.finish) };
@@ -173,14 +192,17 @@ function adaptHarnessV2Log(options: {
     },
 
     getSubmissions() {
-      return log.getSubmissions().filter(isAdapterSubmission).map(clone);
+      return log
+        .getSubmissions()
+        .filter(isAdapterSubmission)
+        .map(toAdapterSubmission);
     },
 
     getUndeliveredSubmissions() {
       return log
         .getUndeliveredSubmissions()
         .filter(isAdapterSubmission)
-        .map(clone);
+        .map(toAdapterSubmission);
     },
 
     getEffect({ key }) {

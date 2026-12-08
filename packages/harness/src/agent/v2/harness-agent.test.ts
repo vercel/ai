@@ -5266,3 +5266,397 @@ describe('HarnessAgent v2 structured output', () => {
     expect(driveErrors).toHaveLength(0);
   });
 });
+
+describe('HarnessAgent v2 prepareCall, callOptionsSchema, and runtimeContext', () => {
+  test('attaches configured runtimeContext to generate(), stream(), and readStream() steps', async () => {
+    const world = new InMemoryWorld();
+    const runtimeContext = { tenantId: 'tenant-1', trace: () => 'live' };
+    const agent = new HarnessAgent({
+      harness: createFakeHarness(),
+      world,
+      getSandboxSession,
+      runtimeContext,
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    const generated = await agent.generate({ session, prompt: 'hello' });
+    expect(generated.finalStep.runtimeContext).toBe(runtimeContext);
+
+    const streamed = await agent.stream({ session, prompt: 'again' });
+    await streamed.consumeStream();
+    expect((await streamed.finalStep).runtimeContext).toBe(runtimeContext);
+
+    const read = await agent.readStream({ session });
+    await read.consumeStream();
+    expect((await read.finalStep).runtimeContext).toBe(runtimeContext);
+  });
+
+  test('validates call options with callOptionsSchema and prepares per-turn settings including reasoning and mcpServers', async () => {
+    const observedSettings: Array<Record<string, unknown>> = [];
+    const observedAdapterSubmissions: Array<Record<string, unknown>> = [];
+    const observedToolContexts: Array<string> = [];
+    const observedDescriptions: Array<string | undefined> = [];
+
+    const harness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'prepare-call-harness',
+      capabilities: {
+        vision: false,
+        structuredOutput: false,
+        steering: false,
+        manualCompaction: false,
+        browserRuntime: false,
+      },
+      builtinTools: {},
+      async drive({ context }) {
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt == null || prompt.data.type !== 'prompt') return;
+        observedAdapterSubmissions.push(prompt.data);
+        observedSettings.push(prompt.data.settings);
+        observedDescriptions.push(prompt.data.settings.tools[0]?.description);
+
+        await context.effect({
+          key: `model:${prompt.id}`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async () => 'ok',
+        });
+        await context.executeHostTool({
+          toolCallId: `call:${prompt.id}`,
+          toolName: 'greet',
+          input: { name: 'world' },
+        });
+        await context.finishStep({ stepNumber: 0, finishReason, usage });
+        await context.finishTurn({ finishReason, totalUsage: usage });
+      },
+    };
+
+    const callOptionsSchema = z.object({
+      tenantId: z.string().min(1),
+      reasoning: z.enum(['low', 'high']),
+      mcpUrl: z.string().url(),
+    });
+
+    const agent = new HarnessAgent({
+      harness,
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      model: 'default-model',
+      reasoning: 'low',
+      instructions: 'default instructions',
+      skills: [
+        { name: 'base-skill', description: 'base', content: 'base content' },
+      ],
+      mcpServers: {
+        base: { url: 'https://base.example/mcp' },
+      },
+      tools: {
+        greet: tool({
+          description: ({ context }) => `Greet for ${context.label}`,
+          contextSchema: z.object({ label: z.string() }),
+          inputSchema: z.object({ name: z.string() }),
+          execute: async ({ name }, { context }) => {
+            observedToolContexts.push(context.label);
+            return `hi ${name}`;
+          },
+        }),
+      },
+      toolsContext: { greet: { label: 'default-label' } },
+      runtimeContext: { tenantId: 'default', label: 'default' },
+      callOptionsSchema,
+      prepareCall: ({ options, ...rest }) => ({
+        ...rest,
+        model: `model-${options.tenantId}`,
+        reasoning: options.reasoning,
+        instructions: {
+          role: 'system',
+          content: `Instructions for ${options.tenantId}`,
+        },
+        skills: [
+          {
+            name: `skill-${options.tenantId}`,
+            description: 'dynamic',
+            content: 'dynamic content',
+          },
+        ],
+        mcpServers: {
+          tenant: {
+            url: options.mcpUrl,
+            headers: { 'x-tenant': options.tenantId },
+          },
+        },
+        toolsContext: { greet: { label: `ctx-${options.tenantId}` } },
+        runtimeContext: {
+          tenantId: options.tenantId,
+          label: `rt-${options.tenantId}`,
+        },
+        prompt: `Prepared: ${String(rest.prompt)}`,
+      }),
+    });
+
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    await expect(
+      agent.generate({
+        session,
+        prompt: 'invalid',
+        options: {
+          tenantId: '',
+          reasoning: 'high',
+          mcpUrl: 'https://tenant.example/mcp',
+        },
+      }),
+    ).rejects.toThrow();
+    expect(observedSettings).toHaveLength(0);
+
+    const result = await agent.generate({
+      session,
+      prompt: 'hello',
+      options: {
+        tenantId: 'acme',
+        reasoning: 'high',
+        mcpUrl: 'https://acme.example/mcp',
+      },
+    });
+
+    expect(result.finalStep.runtimeContext).toEqual({
+      tenantId: 'acme',
+      label: 'rt-acme',
+    });
+    expect(observedToolContexts).toEqual(['ctx-acme']);
+    expect(observedDescriptions).toEqual(['Greet for ctx-acme']);
+    expect(observedSettings).toEqual([
+      {
+        model: 'model-acme',
+        reasoning: 'high',
+        instructions: 'Instructions for acme',
+        skills: [
+          {
+            name: 'skill-acme',
+            description: 'dynamic',
+            content: 'dynamic content',
+          },
+        ],
+        mcpServers: {
+          tenant: {
+            url: 'https://acme.example/mcp',
+            headers: { 'x-tenant': 'acme' },
+          },
+        },
+        tools: [
+          expect.objectContaining({
+            name: 'greet',
+            description: 'Greet for ctx-acme',
+          }),
+        ],
+      },
+    ]);
+    expect(observedAdapterSubmissions[0]).not.toHaveProperty('callInput');
+  });
+
+  test('re-derives toolsContext and runtimeContext across processes via prompt(), drive(), and readStream()', async () => {
+    const world = new InMemoryWorld();
+    const observedToolContexts: Array<string> = [];
+    const seenTransforms: Array<string> = [];
+
+    const makeHarness = (): HarnessV2 => ({
+      specificationVersion: 'harness-v2',
+      harnessId: 'durable-prepare-harness',
+      capabilities: {
+        vision: false,
+        structuredOutput: false,
+        steering: false,
+        manualCompaction: false,
+        browserRuntime: false,
+      },
+      builtinTools: {},
+      async drive({ context }) {
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt == null || prompt.data.type !== 'prompt') return;
+
+        await context.effect({
+          key: `model:${prompt.id}`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async () => 'ok',
+        });
+        await context.executeHostTool({
+          toolCallId: `call:${prompt.id}`,
+          toolName: 'lookup',
+          input: {},
+        });
+        await context.finishStep({ stepNumber: 0, finishReason, usage });
+        await context.finishTurn({ finishReason, totalUsage: usage });
+      },
+    });
+
+    const createAgent = () =>
+      new HarnessAgent({
+        id: 'durable-prepare-agent',
+        harness: makeHarness(),
+        world,
+        getSandboxSession,
+        tools: {
+          lookup: tool({
+            contextSchema: z.object({ token: z.string() }),
+            inputSchema: z.object({}),
+            execute: async (_input, { context }) => {
+              observedToolContexts.push(context.token);
+              return 'found';
+            },
+          }),
+        },
+        toolsContext: { lookup: { token: 'default' } },
+        runtimeContext: { requestId: 'default', helper: () => 'default' },
+        callOptionsSchema: z.object({ requestId: z.string() }),
+        prepareCall: ({ options, ...rest }) => {
+          const getHelper = () => `helper-${options.requestId}`;
+          seenTransforms.push(getHelper());
+          return {
+            ...rest,
+            toolsContext: { lookup: { token: `secret-${options.requestId}` } },
+            runtimeContext: {
+              requestId: options.requestId,
+              helper: getHelper,
+            },
+          };
+        },
+      });
+
+    const submitterAgent = createAgent();
+    const session = await submitterAgent.createSession({
+      sandboxId: 'sandbox-1',
+    });
+    await submitterAgent.prompt({
+      session,
+      prompt: 'run in worker',
+      options: { requestId: 'req-42' },
+    });
+
+    const workerAgent = createAgent();
+    const restoredSession = await workerAgent.createSession({
+      runId: session.runId,
+    });
+    await expect(workerAgent.drive({ session: restoredSession })).resolves.toBe(
+      'ran',
+    );
+    expect(observedToolContexts).toEqual(['secret-req-42']);
+
+    const readerAgent = createAgent();
+    const readerSession = await readerAgent.createSession({
+      runId: session.runId,
+    });
+    const stream = await readerAgent.readStream({ session: readerSession });
+    await stream.consumeStream();
+    const finalStep = await stream.finalStep;
+    expect(finalStep.runtimeContext.requestId).toBe('req-42');
+    expect(finalStep.runtimeContext.helper()).toBe('helper-req-42');
+    expect(seenTransforms).toEqual([
+      'helper-req-42',
+      'helper-req-42',
+      'helper-req-42',
+    ]);
+  });
+
+  test('clears runtimeContext to empty object when prepareCall returns undefined', async () => {
+    const agent = new HarnessAgent({
+      harness: createFakeHarness(),
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      runtimeContext: { tenantId: 'configured' },
+      prepareCall: call => ({ ...call, runtimeContext: undefined }),
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    const result = await agent.generate({ session, prompt: 'clear it' });
+    expect(result.finalStep.runtimeContext).toEqual({});
+  });
+
+  test('rejects overriding tools or returning tool continuations from prepareCall', async () => {
+    const extraTool = tool({
+      inputSchema: z.object({}),
+      execute: async () => 'nope',
+    });
+    const agentWithToolOverride = new HarnessAgent({
+      harness: createFakeHarness(),
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      prepareCall: call => ({
+        ...call,
+        tools: { extra: extraTool },
+      }),
+    });
+    const session1 = await agentWithToolOverride.createSession({
+      sandboxId: 'sandbox-1',
+    });
+    await expect(
+      agentWithToolOverride.generate({ session: session1, prompt: 'hi' }),
+    ).rejects.toThrow(
+      'HarnessAgent: `prepareCall` cannot override `tools` with HarnessV2.',
+    );
+
+    const agentWithContinuation = new HarnessAgent({
+      harness: createFakeHarness(),
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      prepareCall: call => ({
+        ...call,
+        prompt: undefined,
+        messages: [
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-approval-response',
+                approvalId: 'approval-1',
+                approved: true,
+              },
+            ],
+          },
+        ],
+      }),
+    });
+    const session2 = await agentWithContinuation.createSession({
+      sandboxId: 'sandbox-1',
+    });
+    await expect(
+      agentWithContinuation.generate({ session: session2, prompt: 'hi' }),
+    ).rejects.toThrow(
+      'HarnessAgent.prepareCall must return a fresh user prompt, not a tool continuation.',
+    );
+  });
+
+  test('rejects toolsContext and runtimeContext on createSession()', async () => {
+    const agent = new HarnessAgent({
+      harness: createFakeHarness(),
+      world: new InMemoryWorld(),
+      getSandboxSession,
+    });
+
+    await expect(
+      agent.createSession({
+        sandboxId: 'sandbox-1',
+        toolsContext: {},
+      } as Parameters<typeof agent.createSession>[0]),
+    ).rejects.toThrow(
+      'HarnessAgent.createSession: `toolsContext` is not supported with HarnessV2.',
+    );
+
+    await expect(
+      agent.createSession({
+        sandboxId: 'sandbox-1',
+        runtimeContext: {},
+      } as Parameters<typeof agent.createSession>[0]),
+    ).rejects.toThrow(
+      'HarnessAgent.createSession: `runtimeContext` is not supported with HarnessV2.',
+    );
+  });
+});

@@ -245,6 +245,14 @@ export class HarnessStreamTextResult<
   private readonly seenKeys = new Set<string>();
   private readonly retractedStartIds = new Set<string>();
   private readonly excludeInitialTurnPrompts: boolean;
+  private readonly resolveTurnContext?: (options: {
+    submissionIds?: readonly string[];
+  }) => Promise<{
+    runtimeContext: RUNTIME_CONTEXT;
+    toolsContext: InferToolSetContext<TOOLS>;
+  }>;
+  private currentRuntimeContext: RUNTIME_CONTEXT;
+  private currentToolsContext: InferToolSetContext<TOOLS>;
   private startTurnCount = 0;
   private stepStarted = false;
   private yielded = false;
@@ -304,6 +312,29 @@ export class HarnessStreamTextResult<
      * Optional output specification for parsing structured output.
      */
     output?: OUTPUT;
+
+    /**
+     * Initial runtime context attached to `StepResult.runtimeContext` until a
+     * `start-turn` part resolves a turn-specific context.
+     */
+    runtimeContext?: RUNTIME_CONTEXT;
+
+    /**
+     * Initial tools context attached to `StepResult.toolsContext` until a
+     * `start-turn` part resolves a turn-specific context.
+     */
+    toolsContext?: InferToolSetContext<TOOLS>;
+
+    /**
+     * Resolves per-turn `runtimeContext` and `toolsContext` when a `start-turn`
+     * part arrives.
+     */
+    resolveTurnContext?: (options: {
+      submissionIds?: readonly string[];
+    }) => Promise<{
+      runtimeContext: RUNTIME_CONTEXT;
+      toolsContext: InferToolSetContext<TOOLS>;
+    }>;
   }) {
     this.tools = options.tools;
     this.builtinTools = options.builtinTools;
@@ -312,6 +343,11 @@ export class HarnessStreamTextResult<
     this.modelId = options.harnessId;
     this.callId = options.callId;
     this.excludeInitialTurnPrompts = options.excludeInitialTurnPrompts ?? false;
+    this.currentRuntimeContext =
+      options.runtimeContext ?? ({} as RUNTIME_CONTEXT);
+    this.currentToolsContext =
+      options.toolsContext ?? ({} as InferToolSetContext<TOOLS>);
+    this.resolveTurnContext = options.resolveTurnContext;
 
     let controller!: ReadableStreamDefaultController<HarnessStreamEntry<TOOLS>>;
     this.baseStream = new ReadableStream<HarnessStreamEntry<TOOLS>>({
@@ -486,6 +522,13 @@ export class HarnessStreamTextResult<
       case 'start-turn':
         this.startTurnCount++;
         this.turnFinish = undefined;
+        if (this.resolveTurnContext != null) {
+          const turnContext = await this.resolveTurnContext({
+            submissionIds: part.submissionIds,
+          });
+          this.currentRuntimeContext = turnContext.runtimeContext;
+          this.currentToolsContext = turnContext.toolsContext;
+        }
         this.enqueue({ part: { type: 'custom', kind: START_TURN_KIND } });
         return;
 
@@ -641,8 +684,8 @@ export class HarnessStreamTextResult<
       stepNumber,
       provider: this.providerName,
       modelId: this.modelId,
-      runtimeContext: {} as RUNTIME_CONTEXT,
-      toolsContext: {} as InferToolSetContext<TOOLS>,
+      runtimeContext: this.currentRuntimeContext,
+      toolsContext: this.currentToolsContext,
       content: this.stepContent,
       finishReason,
       rawFinishReason,
