@@ -142,6 +142,11 @@ const agent = new ToolLoopAgent({
 
     return { messages: nextMessages };
   },
+  providerOptions: {
+    anthropic: {
+      disableParallelToolUse: true,
+    },
+  },
 });
 
 run(async () => {
