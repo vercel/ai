@@ -10,9 +10,6 @@ export type CohereEmbeddingModelId =
   | 'embed-multilingual-v3.0'
   | 'embed-english-light-v3.0'
   | 'embed-multilingual-light-v3.0'
-  | 'embed-english-v2.0'
-  | 'embed-english-light-v2.0'
-  | 'embed-multilingual-v2.0'
   | (string & {});
 
 export const cohereEmbeddingModelOptions = lazySchema(() =>
