@@ -7,19 +7,24 @@ import { z } from 'zod/v4';
 
 // https://docs.cohere.com/docs/models
 export type CohereChatModelId =
+  | 'command-a-plus-05-2026'
   | 'command-a-03-2025'
   | 'command-a-reasoning-08-2025'
   | 'command-a-vision-07-2025'
+  | 'command-a-translate-08-2025'
   | 'command-r7b-12-2024'
-  | 'command-r-plus-04-2024'
-  | 'command-r-plus'
+  | 'command-r7b-arabic-02-2025'
+  | 'command-r-plus-08-2024'
   | 'command-r-08-2024'
-  | 'command-r-03-2024'
-  | 'command-r'
-  | 'command'
   | 'command-nightly'
-  | 'command-light'
-  | 'command-light-nightly'
+  | 'north-mini-code-1.0'
+  | 'north-small-translate-1.0'
+  | 'c4ai-aya-expanse-32b'
+  | 'c4ai-aya-vision-32b'
+  | 'tiny-aya-global'
+  | 'tiny-aya-earth'
+  | 'tiny-aya-fire'
+  | 'tiny-aya-water'
   | (string & {});
 
 export const cohereLanguageModelOptions = lazySchema(() =>
