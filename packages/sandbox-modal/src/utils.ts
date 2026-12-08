@@ -1,4 +1,5 @@
 import { HarnessSandboxAuthenticationError } from '@ai-sdk/harness';
+import { createTextOutputCapture } from '@ai-sdk/provider-utils';
 import type { App, Image, ModalClient, Sandbox, Tunnel } from 'modal';
 
 /**
@@ -16,6 +17,29 @@ export type Prettify<T> = { [K in keyof T]: T[K] } & {};
 export type ModalSandboxCreateParams = NonNullable<
   Parameters<ModalClient['sandboxes']['create']>[2]
 >;
+
+/*
+ * Limits on output the adapter reads from a sandbox on its own initiative.
+ * The sandbox controls what its commands print, so none is read without a
+ * limit. These match the limits `@ai-sdk/harness` uses for its own automatic
+ * reads.
+ */
+
+/**
+ * One sandbox path fits: POSIX `PATH_MAX` is 4096 bytes on Linux. The stat
+ * and delete scripts print at most a short type and size, so it caps them
+ * too.
+ */
+export const MAX_PATH_OUTPUT_LENGTH = 4 * 1024;
+
+/** Command output that only ends up in an error message. */
+export const MAX_DIAGNOSTIC_OUTPUT_LENGTH = 8 * 1024;
+
+/**
+ * A directory listing is the one output that is useful at length. Past this
+ * the listing is refused rather than returned as a prefix.
+ */
+export const MAX_DIRECTORY_LISTING_OUTPUT_LENGTH = 4 * 1024 * 1024;
 
 export const MODAL_PROVIDER_ID = 'modal-sandbox';
 
@@ -190,19 +214,52 @@ export function resolveSandboxImage({
 export async function resolveSandboxWorkingDirectory(
   sandbox: Sandbox,
 ): Promise<string> {
-  const process = await sandbox.exec(['pwd']);
-  const [stdout, stderr, exitCode] = await Promise.all([
-    process.stdout.readText(),
-    process.stderr.readText(),
+  const stdoutCapture = createTextOutputCapture({
+    maxLength: MAX_PATH_OUTPUT_LENGTH,
+  });
+  const stderrCapture = createTextOutputCapture({
+    maxLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,
+  });
+  const process = await sandbox.exec(['pwd'], { mode: 'binary' });
+  const [exitCode] = await Promise.all([
     process.wait(),
+    captureText({ stream: process.stdout, capture: stdoutCapture }),
+    captureText({ stream: process.stderr, capture: stderrCapture }),
   ]);
+  const stdout = stdoutCapture.text;
+  if (stdoutCapture.length > stdout.length) {
+    throw new Error(
+      `The Modal sandbox working directory exceeded ${MAX_PATH_OUTPUT_LENGTH} characters, which no path does.`,
+    );
+  }
   const workingDirectory = stdout.trim();
   if (exitCode !== 0 || !workingDirectory.startsWith('/')) {
     throw new Error(
-      `Failed to resolve the Modal sandbox working directory (exit ${exitCode}): ${stderr || stdout}`,
+      `Failed to resolve the Modal sandbox working directory (exit ${exitCode}): ${stderrCapture.text || stdout}`,
     );
   }
   return workingDirectory;
+}
+
+/**
+ * Decodes a stream as it arrives into a capture that keeps only a capped
+ * prefix, so the sandbox's full output never sits in memory.
+ */
+export async function captureText({
+  stream,
+  capture,
+}: {
+  stream: ReadableStream<Uint8Array>;
+  capture: { append(chunk: string): void };
+}): Promise<void> {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    if (value) capture.append(decoder.decode(value, { stream: true }));
+  }
+  capture.append(decoder.decode());
 }
 
 /**

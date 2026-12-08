@@ -735,7 +735,10 @@ describe('ModalSandboxSession', () => {
 // Runs the session's path scripts with the local bash instead of a Modal
 // sandbox, so the scripts themselves are tested. The scripts receive absolute
 // paths, so they run outside the session's working directory.
-function createLocalSandbox(env: Record<string, string> = {}): Sandbox {
+function createLocalSandbox(
+  env: Record<string, string> = {},
+  stdoutOverride?: string,
+): Sandbox {
   return {
     sandboxId: 'sb-test',
     exec: async ([command, ...args]: string[]) => {
@@ -745,7 +748,7 @@ function createLocalSandbox(env: Record<string, string> = {}): Sandbox {
         encoding: 'utf8',
       });
       return {
-        stdout: toStream(result.stdout),
+        stdout: toStream(stdoutOverride ?? result.stdout),
         stderr: toStream(result.stderr),
         wait: async () => result.status ?? 1,
       };
@@ -774,6 +777,32 @@ describe('ModalSandboxSession path methods', () => {
 
   afterEach(async () => {
     await rm(directory, { recursive: true, force: true });
+  });
+
+  describe('output limits', () => {
+    // A sandbox controls what its commands print, so the path scripts read
+    // their output with a limit and refuse what exceeds it.
+    it('refuses a directory listing past the limit instead of returning a prefix', async () => {
+      const limited = new ModalSandboxSession(
+        createLocalSandbox({}, '0'.repeat(5 * 1024 * 1024)),
+        directory,
+      );
+
+      await expect(
+        limited.listDirectory({ path: join(directory, 'dir') }),
+      ).rejects.toThrow('exceeded');
+    });
+
+    it('refuses a stat answer longer than a path can be', async () => {
+      const limited = new ModalSandboxSession(
+        createLocalSandbox({}, 'f'.repeat(5000)),
+        directory,
+      );
+
+      await expect(limited.stat({ path: 'file.txt' })).rejects.toThrow(
+        'exceeded',
+      );
+    });
   });
 
   describe('stat', () => {

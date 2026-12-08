@@ -23,7 +23,13 @@ import {
   type Experimental_WritableSandboxProcess as WritableSandboxProcess,
 } from '@ai-sdk/provider-utils';
 import type { ContainerProcess, Sandbox } from 'modal';
-import { isModalError } from './utils';
+import {
+  captureText,
+  isModalError,
+  MAX_DIAGNOSTIC_OUTPUT_LENGTH,
+  MAX_DIRECTORY_LISTING_OUTPUT_LENGTH,
+  MAX_PATH_OUTPUT_LENGTH,
+} from './utils';
 
 /**
  * Runs the command as a background job in its own process group and records
@@ -325,6 +331,7 @@ export class ModalSandboxSession implements SandboxSession {
       script: STAT_SCRIPT,
       path,
       abortSignal,
+      maxStdoutLength: MAX_PATH_OUTPUT_LENGTH,
     });
     if (exitCode === NOT_FOUND_EXIT_CODE) return null;
     if (exitCode !== 0) {
@@ -345,6 +352,7 @@ export class ModalSandboxSession implements SandboxSession {
       script: LIST_DIRECTORY_SCRIPT,
       path,
       abortSignal,
+      maxStdoutLength: MAX_DIRECTORY_LISTING_OUTPUT_LENGTH,
     });
     if (exitCode === NOT_FOUND_EXIT_CODE) return null;
     if (exitCode !== 0) {
@@ -367,6 +375,7 @@ export class ModalSandboxSession implements SandboxSession {
       script: DELETE_FILE_SCRIPT,
       path,
       abortSignal,
+      maxStdoutLength: MAX_PATH_OUTPUT_LENGTH,
     });
     if (exitCode === NOT_FOUND_EXIT_CODE) return false;
     if (exitCode === WRONG_TYPE_EXIT_CODE) {
@@ -378,27 +387,46 @@ export class ModalSandboxSession implements SandboxSession {
     return true;
   }
 
+  /**
+   * Runs one of the path scripts with the output of both streams capped, since
+   * the sandbox controls what they print. Stdout past its cap fails the call
+   * instead of being used as a prefix; stderr only appears in error messages,
+   * so it is cut at its cap.
+   */
   private async runPathScript({
     script,
     path,
     abortSignal,
+    maxStdoutLength,
   }: {
     script: string;
     path: string;
     abortSignal?: AbortSignal;
+    maxStdoutLength: number;
   }): Promise<{ exitCode: number; stdout: string; stderr: string }> {
     abortSignal?.throwIfAborted();
+    const stdoutCapture = createTextOutputCapture({
+      maxLength: maxStdoutLength,
+    });
+    const stderrCapture = createTextOutputCapture({
+      maxLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,
+    });
     const process = await this.sandbox.exec(
       ['bash', '-c', script, 'bash', this.resolvePath(path)],
       { mode: 'binary' },
     );
-    const [stdout, stderr, exitCode] = await Promise.all([
-      collectText(process.stdout),
-      collectText(process.stderr),
+    const [exitCode] = await Promise.all([
       process.wait(),
+      captureText({ stream: process.stdout, capture: stdoutCapture }),
+      captureText({ stream: process.stderr, capture: stderrCapture }),
     ]);
     abortSignal?.throwIfAborted();
-    return { exitCode, stdout, stderr };
+    if (stdoutCapture.length > stdoutCapture.text.length) {
+      throw new Error(
+        `The output of a Modal sandbox path script for ${path} exceeded ${maxStdoutLength} characters.`,
+      );
+    }
+    return { exitCode, stdout: stdoutCapture.text, stderr: stderrCapture.text };
   }
 
   /**
@@ -550,21 +578,4 @@ async function collectText(
   stream: ReadableStream<Uint8Array>,
 ): Promise<string> {
   return new TextDecoder().decode(await collectStream(stream));
-}
-
-async function captureText({
-  stream,
-  capture,
-}: {
-  stream: ReadableStream<Uint8Array>;
-  capture: { append(chunk: string): void };
-}): Promise<void> {
-  const reader = stream.getReader();
-  const decoder = new TextDecoder();
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    if (value) capture.append(decoder.decode(value, { stream: true }));
-  }
-  capture.append(decoder.decode());
 }
