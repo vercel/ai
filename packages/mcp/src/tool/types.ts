@@ -111,6 +111,8 @@ export type RequestOptions = {
   signal?: AbortSignal;
   timeout?: number;
   maxTotalTimeout?: number;
+  onProgress?: (progress: ProgressNotificationParams) => void;
+  resetTimeoutOnProgress?: boolean;
 };
 
 export type Notification = z.infer<typeof RequestSchema>;
@@ -143,6 +145,27 @@ export const CancelledNotificationSchema = z.object({
   params: CancelledNotificationParamsSchema,
 });
 export type CancelledNotification = z.infer<typeof CancelledNotificationSchema>;
+
+export const ProgressTokenSchema = z.union([z.string(), z.number().int()]);
+export type ProgressToken = z.infer<typeof ProgressTokenSchema>;
+
+export const ProgressNotificationParamsSchema = NotificationParamsSchema.extend(
+  {
+    progressToken: ProgressTokenSchema,
+    progress: z.number(),
+    total: z.optional(z.number()),
+    message: z.optional(z.string()),
+  },
+);
+export type ProgressNotificationParams = z.infer<
+  typeof ProgressNotificationParamsSchema
+>;
+
+export const ProgressNotificationSchema = z.object({
+  method: z.literal('notifications/progress'),
+  params: ProgressNotificationParamsSchema,
+});
+export type ProgressNotification = z.infer<typeof ProgressNotificationSchema>;
 
 /** @see https://modelcontextprotocol.io/specification/2025-06-18/client/elicitation */
 const ElicitationCapabilitySchema = z

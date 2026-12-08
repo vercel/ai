@@ -12,7 +12,7 @@ Creates a lightweight Model Context Protocol (MCP) client that connects to an MC
 - **Prompts**: Methods to list available prompts and retrieve prompt messages
 - **Completions**: Methods to request autocompletion suggestions for prompt arguments and resource template variables
 - **Elicitation**: Support for handling server requests for additional input during tool execution
-- **Notifications & Cancellation**: Subscribe to incoming JSON-RPC notifications with `client.onNotification()` and cancel in-flight requests via `AbortSignal` or timeouts
+- **Notifications & Cancellation**: Subscribe to incoming JSON-RPC notifications with `client.onNotification()`, track per-request progress with `options.onProgress`, and cancel in-flight requests via `AbortSignal` or timeouts (with optional `resetTimeoutOnProgress`)
 - **Experimental events**: Discover events and manage webhook subscriptions with `client.experimental_events`
 
 For experimental webhook delivery, see the [MCP Events guide](/docs/ai-sdk-core/mcp-events),
@@ -715,10 +715,12 @@ try {
 }
 ```
 
-## Request Cancellation
+## Request Cancellation & Progress
 
-Requests accept `options.signal` (`AbortSignal`) and `options.timeout` / `options.maxTotalTimeout` via `RequestOptions`:
+Requests accept `RequestOptions` (`signal`, `timeout`, `maxTotalTimeout`, `onProgress`, and `resetTimeoutOnProgress`):
 
+- Passing `onProgress` attaches a unique `_meta.progressToken` to the request and routes matching `notifications/progress` updates to the callback until the request settles.
+- Setting `resetTimeoutOnProgress: true` resets `timeout` whenever a matching progress notification arrives, while `maxTotalTimeout` continues to enforce a hard upper bound on total request duration.
 - On **Streamable HTTP**, aborting or timing out cancels the HTTP request and closes any open SSE response stream.
 - On **stdio** and **legacy SSE**, the client sends a best-effort `notifications/cancelled` notification with the request ID and cancellation reason.
 - Any late response arriving for a cancelled request ID is silently ignored instead of raising a protocol error.

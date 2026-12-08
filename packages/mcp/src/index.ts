@@ -32,6 +32,8 @@ export {
   CancelledNotificationSchema,
   ElicitationRequestSchema,
   ElicitResultSchema,
+  ProgressNotificationParamsSchema,
+  ProgressNotificationSchema,
 } from './tool/types';
 export type {
   CallToolResult,
@@ -48,6 +50,9 @@ export type {
   McpToolAnnotations,
   NotificationMetaObject,
   NotificationParams,
+  ProgressNotification,
+  ProgressNotificationParams,
+  ProgressToken,
   ClientCapabilities as MCPClientCapabilities,
 } from './tool/types';
 export { auth, UnauthorizedError } from './tool/oauth';

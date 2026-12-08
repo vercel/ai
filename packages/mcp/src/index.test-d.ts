@@ -2,6 +2,8 @@ import { expectTypeOf, it } from 'vitest';
 import type { JSONObject } from '@ai-sdk/provider';
 import {
   MCPClientError,
+  ProgressNotificationParamsSchema,
+  ProgressNotificationSchema,
   createMCPClient,
   experimental_createMCPEventWebhook,
   type Experimental_MCPEvent,
@@ -18,6 +20,9 @@ import {
   type Experimental_ManagedSubscription,
   type MCPClient,
   type MCPClientConfig,
+  type ProgressNotification,
+  type ProgressNotificationParams,
+  type ProgressToken,
 } from './index';
 
 it('exposes events on the existing client and types webhook callbacks', async () => {
@@ -322,4 +327,30 @@ it('exports the configured adapter separately from its bound operations', () => 
   expectTypeOf<
     ReturnType<Experimental_MCPEventAdapter['createAdapter']>
   >().toEqualTypeOf<Experimental_MCPEventOperations>();
+});
+
+it('exports progress notification schemas, types, and request options', async () => {
+  const client = {} as MCPClient;
+  const parsed = ProgressNotificationSchema.parse({
+    method: 'notifications/progress',
+    params: { progressToken: 1, progress: 50, total: 100, message: 'halfway' },
+  });
+  expectTypeOf(parsed).toEqualTypeOf<ProgressNotification>();
+  expectTypeOf(parsed.params).toEqualTypeOf<ProgressNotificationParams>();
+  expectTypeOf(parsed.params.progressToken).toEqualTypeOf<ProgressToken>();
+  expectTypeOf(
+    ProgressNotificationParamsSchema.parse(parsed.params),
+  ).toEqualTypeOf<ProgressNotificationParams>();
+
+  await client.callTool({
+    name: 'example',
+    options: {
+      timeout: 1000,
+      maxTotalTimeout: 5000,
+      resetTimeoutOnProgress: true,
+      onProgress: progress => {
+        expectTypeOf(progress).toEqualTypeOf<ProgressNotificationParams>();
+      },
+    },
+  });
 });

@@ -13,6 +13,8 @@
     "client:http-2026": "tsx src/http-2026/client.ts",
     "server:notifications-and-cancellation": "tsx src/notifications-and-cancellation/server.ts",
     "client:notifications-and-cancellation": "tsx src/notifications-and-cancellation/client.ts",
+    "server:progress": "tsx src/progress/server.ts",
+    "client:progress": "tsx src/progress/client.ts",
     "server:mcp-with-auth": "tsx src/mcp-with-auth/server.ts",
     "client:mcp-with-auth": "tsx src/mcp-with-auth/client.ts",
     "server:mcp-prompts": "tsx src/mcp-prompts/server.ts",
