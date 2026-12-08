@@ -776,6 +776,39 @@ describe('doGenerate', () => {
         },
       });
     });
+
+    it('should report reasoning tokens and exclude them from the text tokens', async () => {
+      server.urls['https://api.cohere.com/v2/chat'].response = {
+        type: 'json-value',
+        body: {
+          message: {
+            role: 'assistant',
+            content: [
+              { type: 'thinking', thinking: '17 * 20 = 340, 17 * 3 = 51' },
+              { type: 'text', text: '391' },
+            ],
+          },
+          finish_reason: 'COMPLETE',
+          usage: {
+            billed_units: { input_tokens: 16, output_tokens: 79 },
+            tokens: {
+              input_tokens: 1402,
+              output_tokens: 84,
+              reasoning_tokens: 67,
+            },
+            cached_tokens: 1360,
+          },
+        },
+      };
+
+      const { usage } = await model.doGenerate({ prompt: TEST_PROMPT });
+
+      expect(usage.outputTokens).toStrictEqual({
+        total: 84,
+        text: 17,
+        reasoning: 67,
+      });
+    });
   });
 
   describe('request', () => {
@@ -1208,6 +1241,44 @@ describe('doStream', () => {
       const chunks = await convertReadableStreamToArray(stream);
 
       expect(chunks.filter(chunk => chunk.type === 'raw')).toHaveLength(0);
+    });
+
+    it('should report reasoning tokens and exclude them from the text tokens', async () => {
+      prepareChunkLinesResponse([
+        {
+          type: 'message-end',
+          delta: {
+            finish_reason: 'COMPLETE',
+            usage: {
+              billed_units: { input_tokens: 14, output_tokens: 73 },
+              tokens: {
+                input_tokens: 39,
+                output_tokens: 77,
+                reasoning_tokens: 72,
+              },
+              cached_tokens: 0,
+            },
+          },
+        },
+      ]);
+
+      const { stream } = await model.doStream({
+        prompt: TEST_PROMPT,
+        includeRawChunks: false,
+      });
+
+      expect((await convertReadableStreamToArray(stream)).at(-1)).toMatchObject(
+        {
+          type: 'finish',
+          usage: {
+            outputTokens: {
+              total: 77,
+              text: 5,
+              reasoning: 72,
+            },
+          },
+        },
+      );
     });
 
     it('should preserve extra top-level and nested fields in raw usage', async () => {

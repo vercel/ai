@@ -8,6 +8,7 @@ import type {
 import type { CohereLanguageModelChatOptions } from './cohere-chat-language-model-options';
 import type { CohereEmbeddingModelOptions } from './cohere-embedding-model-options';
 import type { CohereRerankingModelOptions } from './reranking/cohere-reranking-model-options';
+import type { CohereTranscriptionModelOptions } from './transcription/cohere-transcription-model-options';
 
 export const cohereProviderOptions = {
   language: {
@@ -34,6 +35,19 @@ export const cohereProviderOptions = {
     priority: { description: 'Request processing priority.' },
   } satisfies Record<
     keyof CohereRerankingModelOptions,
+    ProviderOptionDefinition
+  >,
+  transcription: {
+    language: {
+      description:
+        "Input audio language in ISO-639-1 format, or 'auto' to detect it.",
+    },
+    temperature: { description: 'Sampling temperature, between zero and one.' },
+    transcriptMode: {
+      description: 'Verbatim transcript, or a clean one without disfluencies.',
+    },
+  } satisfies Record<
+    keyof CohereTranscriptionModelOptions,
     ProviderOptionDefinition
   >,
 } as const satisfies ProviderOptionDefinitions;
@@ -63,6 +77,29 @@ type EmbeddingRequestConfig = {
   inputType: NonNullable<CohereEmbeddingModelOptions['inputType']>;
 };
 
+type TranscriptionCapabilities = NonNullable<
+  ModelCapabilities['transcription']
+> & {
+  /** Detects the spoken language when `language` is `'auto'`. */
+  languageDetection: ModelCapability;
+  wordTimestamps: ModelCapability;
+  /** Removes disfluencies when `transcriptMode` is `'clean'`. */
+  cleanTranscripts: ModelCapability;
+};
+
+type TranscriptionRequestConfig = {
+  /**
+   * Sent when the `language` provider option is omitted. The API requires a
+   * language for every request, so a model without a default needs the option.
+   */
+  language?: 'auto';
+  /**
+   * Sent with every request. Without it, the format is only requested when a
+   * call asks for word timestamps.
+   */
+  responseFormat?: 'verbose_json';
+};
+
 export type CohereLanguageModelEntry = {
   capabilities: { language: LanguageCapabilities };
   providerOptions: {
@@ -87,13 +124,26 @@ type CohereRerankingModelEntry = {
   };
 };
 
+export type CohereTranscriptionModelEntry = {
+  capabilities: { transcription: TranscriptionCapabilities };
+  providerOptions: {
+    transcription: Record<
+      keyof CohereTranscriptionModelOptions,
+      ModelCapability
+    >;
+  };
+  requestConfig: { transcription: TranscriptionRequestConfig };
+};
+
 type CohereModelEntry = ModelEntry<{
   language?: LanguageRequestConfig;
   embedding?: EmbeddingRequestConfig;
+  transcription?: TranscriptionRequestConfig;
 }> & {
   capabilities: ModelCapabilities & {
     language?: LanguageCapabilities;
     embedding?: EmbeddingCapabilities;
+    transcription?: TranscriptionCapabilities;
   };
   providerOptions?: {
     [Section in keyof typeof cohereProviderOptions]?: Record<
@@ -437,10 +487,133 @@ const cohereRerankingModelEntries = {
   'rerank-multilingual-v3.0': createRerankingModelEntry(true),
 };
 
+/**
+ * One row of the transcription model matrix. Nothing is derived from the
+ * model ID.
+ */
+export type CohereTranscriptionModelRow = {
+  /** Detects the spoken language when `language` is `'auto'`. */
+  languageDetection: ModelCapability;
+  /**
+   * Accepts the `verbose_json` response format, which reports the audio
+   * duration and word-level timestamps.
+   */
+  verboseJson: ModelCapability;
+  /** Accepts `transcriptMode: 'clean'`. */
+  cleanTranscripts: ModelCapability;
+};
+
+/**
+ * Transcription model matrix: model IDs by capability. To add a model, add a
+ * row and fill in every column.
+ */
+const transcriptionModelDefinitions = {
+  'cohere-transcribe-2.0': {
+    languageDetection: true,
+    verboseJson: true,
+    cleanTranscripts: true,
+  },
+  'cohere-transcribe-2.0-nano': {
+    languageDetection: true,
+    verboseJson: true,
+    cleanTranscripts: true,
+  },
+  'cohere-transcribe-03-2026': {
+    languageDetection: false,
+    verboseJson: false,
+    cleanTranscripts: false,
+  },
+  'cohere-transcribe-arabic-07-2026': {
+    languageDetection: false,
+    verboseJson: false,
+    cleanTranscripts: false,
+  },
+} satisfies Record<string, CohereTranscriptionModelRow>;
+
+/**
+ * Maps a matrix row to its entry. Nothing here inspects the model ID.
+ *
+ * `support` is what the entry reports for everything the row does not
+ * decide: `true` for a listed model ID, `'unknown'` for every other ID.
+ */
+function createTranscriptionModelEntry(
+  row: CohereTranscriptionModelRow,
+  support: ModelCapability,
+): CohereTranscriptionModelEntry {
+  const { languageDetection, verboseJson, cleanTranscripts } = row;
+  return {
+    capabilities: {
+      transcription: {
+        transcription: support,
+        streaming: false,
+        duration: verboseJson,
+        segments: false,
+        language:
+          verboseJson === true
+            ? {
+                condition:
+                  "Returned when a language code is requested. A language detected with 'auto' is not reported.",
+              }
+            : verboseJson,
+        languageDetection,
+        wordTimestamps: verboseJson,
+        cleanTranscripts,
+      },
+    },
+    providerOptions: {
+      transcription: declareProviderOptions(
+        cohereProviderOptions.transcription,
+        support,
+        {
+          ...(languageDetection === false && {
+            language: {
+              condition:
+                'Required: the model does not detect the language automatically.',
+            },
+          }),
+          transcriptMode:
+            cleanTranscripts === false
+              ? { condition: "Only 'verbatim' is supported." }
+              : cleanTranscripts,
+        },
+      ),
+    },
+    requestConfig: {
+      transcription: {
+        // A language is always required. Only a model that is known not to
+        // detect it has no default.
+        ...(languageDetection !== false && { language: 'auto' }),
+        ...(verboseJson === true && { responseFormat: 'verbose_json' }),
+      },
+    },
+  };
+}
+
+const cohereTranscriptionModelEntries = Object.fromEntries(
+  Object.entries<CohereTranscriptionModelRow>(
+    transcriptionModelDefinitions,
+  ).map(([modelId, row]) => [
+    modelId,
+    createTranscriptionModelEntry(row, true),
+  ]),
+);
+
+/**
+ * Row for every model ID that is not listed in the matrix. New and custom
+ * model IDs detect the language by default and only use `verbose_json` when a
+ * call asks for word timestamps.
+ */
+const unlistedTranscriptionModelRow: CohereTranscriptionModelRow = {
+  languageDetection: 'unknown',
+  verboseJson: 'unknown',
+  cleanTranscripts: 'unknown',
+};
+
 export const cohereModelCatalog: Readonly<Record<string, CohereModelEntry>> = {
   ...listedLanguageModelEntries,
   ...cohereEmbeddingModelEntries,
   ...cohereRerankingModelEntries,
+  ...cohereTranscriptionModelEntries,
 };
 
 function findModelEntry(modelId: string) {
@@ -502,6 +675,21 @@ export function getCohereRerankingModelEntry(
     : createRerankingModelEntry(false);
 }
 
+/**
+ * Returns the entry of a listed transcription model ID from its row. Every
+ * other model ID uses the row for unlisted IDs.
+ */
+export function getCohereTranscriptionModelEntry(
+  modelId: string,
+): CohereTranscriptionModelEntry {
+  return Object.prototype.hasOwnProperty.call(
+    cohereTranscriptionModelEntries,
+    modelId,
+  )
+    ? cohereTranscriptionModelEntries[modelId]
+    : createTranscriptionModelEntry(unlistedTranscriptionModelRow, 'unknown');
+}
+
 function declareProviderOptions<Option extends string>(
   definitions: Readonly<Record<Option, ProviderOptionDefinition>>,
   support: ModelCapability,
@@ -520,4 +708,5 @@ export type CohereModelIds = {
   language: keyof typeof languageModelDefinitions;
   embedding: keyof typeof embeddingModelDefinitions;
   reranking: keyof typeof cohereRerankingModelEntries;
+  transcription: keyof typeof transcriptionModelDefinitions;
 };
