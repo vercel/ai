@@ -389,8 +389,9 @@ export class ModalSandboxSession implements SandboxSession {
 
   /**
    * Runs one of the path scripts with the output of both streams capped, since
-   * the sandbox controls what they print. Output past the cap fails the call
-   * instead of being used as a prefix.
+   * the sandbox controls what they print. Stdout past its cap fails the call
+   * instead of being used as a prefix; stderr only appears in error messages,
+   * so it is cut at its cap.
    */
   private async runPathScript({
     script,

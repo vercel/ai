@@ -25,7 +25,10 @@ export type ModalSandboxCreateParams = NonNullable<
  * reads.
  */
 
-/** One sandbox path fits: POSIX `PATH_MAX` is 4096 bytes on Linux. */
+/**
+ * One sandbox path fits: POSIX `PATH_MAX` is 4096 bytes on Linux. The path
+ * scripts print at most a path or a short type and size, so it caps them too.
+ */
 export const MAX_PATH_OUTPUT_LENGTH = 4 * 1024;
 
 /** Command output that only ends up in an error message. */
@@ -237,13 +240,13 @@ export async function resolveSandboxWorkingDirectory(
     captureText({ stream: process.stderr, capture: stderrCapture }),
   ]);
   const stdout = stdoutCapture.text;
+  if (stdoutCapture.length > stdout.length) {
+    throw new Error(
+      `The Modal sandbox working directory exceeded ${MAX_PATH_OUTPUT_LENGTH} characters, which no path does.`,
+    );
+  }
   const workingDirectory = stdout.trim();
-  // A prefix of an over-long path would be a different, valid-looking path.
-  if (
-    exitCode !== 0 ||
-    stdoutCapture.length > stdout.length ||
-    !workingDirectory.startsWith('/')
-  ) {
+  if (exitCode !== 0 || !workingDirectory.startsWith('/')) {
     throw new Error(
       `Failed to resolve the Modal sandbox working directory (exit ${exitCode}): ${stderrCapture.text || stdout}`,
     );

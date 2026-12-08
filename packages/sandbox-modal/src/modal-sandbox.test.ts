@@ -157,7 +157,7 @@ describe('new Modal sandbox sessions', () => {
     expect(sandboxSpies.terminate).toHaveBeenCalledOnce();
   });
 
-  // Main's harness reads `pwd` with the same 4096-character limit (PATH_MAX)
+  // `@ai-sdk/harness` reads `pwd` with the same 4096-character limit (PATH_MAX)
   // and refuses a prefix, because a cut path is a different valid path.
   it('refuses a working directory longer than a path can be', async () => {
     const { client, spies } = makeMockClient();
@@ -167,7 +167,7 @@ describe('new Modal sandbox sessions', () => {
     spies.create.mockResolvedValue(sandbox);
 
     await expect(createModalNetworkSandboxSession({ client })).rejects.toThrow(
-      'Failed to resolve the Modal sandbox working directory',
+      'exceeded 4096 characters',
     );
     expect(sandboxSpies.terminate).toHaveBeenCalledOnce();
   });
