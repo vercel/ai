@@ -3,7 +3,6 @@ import {
   InvalidResponseDataError,
   Experimental_ExtractionRefusalError as ExtractionRefusalError,
   Experimental_ExtractionUnsupportedFieldTypeError as ExtractionUnsupportedFieldTypeError,
-  type Experimental_ExtractionModelV4Answer as ExtractionAnswer,
   type Experimental_ExtractionModelV4Field as ExtractionField,
   type Experimental_ExtractionModelV4Result as ExtractionModelV4Result,
 } from '@ai-sdk/provider';

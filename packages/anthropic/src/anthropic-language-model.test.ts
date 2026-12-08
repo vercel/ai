@@ -3,7 +3,6 @@ import {
   InvalidArgumentError,
   InvalidResponseDataError,
   NoSuchProviderReferenceError,
-  LanguageModelV4,
   type LanguageModelV4GenerateResult,
   type LanguageModelV4Prompt,
   type LanguageModelV4StreamPart,
@@ -24,7 +23,7 @@ import {
   getModelCapabilities,
 } from './anthropic-language-model';
 import type { AnthropicTextProviderMetadata } from './anthropic-provider-metadata';
-import { anthropic, createAnthropic } from './anthropic-provider';
+import { createAnthropic } from './anthropic-provider';
 
 vi.mock('./version', () => ({
   VERSION: '0.0.0-test',
@@ -8212,18 +8211,6 @@ describe('AnthropicLanguageModel', () => {
     });
 
     describe('safeguards', () => {
-      const safeguardResults = [
-        {
-          type: 'dangerous_tool_use',
-          status: {
-            type: 'available',
-            tool_uses: {
-              toolu_01: { type: 'evaluated', outcome: 'not_flagged' },
-            },
-          },
-        },
-      ];
-
       it('should send safeguards in request body and add the beta', async () => {
         prepareJsonFixtureResponse('anthropic-text');
 

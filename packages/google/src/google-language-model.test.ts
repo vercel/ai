@@ -1,5 +1,4 @@
 import {
-  LanguageModelV4ProviderTool,
   type JSONSchema7,
   type LanguageModelV4Prompt,
   type LanguageModelV4StreamPart,

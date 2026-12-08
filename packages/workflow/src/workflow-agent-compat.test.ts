@@ -17,7 +17,6 @@ import {
   toolSearch,
   type Experimental_LanguageModelStreamPart,
   type ToolSet,
-  type UIMessageChunk,
 } from 'ai';
 import { MockLanguageModelV4, convertArrayToReadableStream } from 'ai/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -2822,7 +2821,7 @@ describe('WorkflowAgent (ToolLoopAgent compat)', () => {
           },
         });
 
-        const { writable, chunks } = createMockWritable();
+        const { writable } = createMockWritable();
         const result = await agent.stream({
           messages: [{ role: 'user' as const, content: 'test' }],
           writable,
