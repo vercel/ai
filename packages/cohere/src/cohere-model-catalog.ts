@@ -376,21 +376,6 @@ const embeddingModelDefinitions = {
     dimensions: [384],
     embeddingTypes: ['float', 'int8', 'uint8', 'binary', 'ubinary'],
   },
-  'embed-english-v2.0': {
-    defaultDimensions: 4096,
-    dimensions: [4096],
-    embeddingTypes: ['float'],
-  },
-  'embed-english-light-v2.0': {
-    defaultDimensions: 1024,
-    dimensions: [1024],
-    embeddingTypes: ['float'],
-  },
-  'embed-multilingual-v2.0': {
-    defaultDimensions: 768,
-    dimensions: [768],
-    embeddingTypes: ['float'],
-  },
 } satisfies Record<string, CohereEmbeddingModelRow>;
 
 const cohereEmbeddingModelEntries = Object.fromEntries(
