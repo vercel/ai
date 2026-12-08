@@ -1,4 +1,4 @@
-import type { UIDataTypes, UIMessage } from 'ai';
+import type { UIMessage } from 'ai';
 import { z } from 'zod';
 
 export const myMessageMetadataSchema = z.object({

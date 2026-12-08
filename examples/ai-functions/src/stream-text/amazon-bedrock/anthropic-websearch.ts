@@ -30,14 +30,12 @@ run(async () => {
     stopWhen: isStepCount(3),
   });
 
-  let fullResponse = '';
   const toolCalls: ToolCallPart[] = [];
   const toolResponses: ToolResultPart[] = [];
 
   for await (const delta of result.stream) {
     switch (delta.type) {
       case 'text-delta': {
-        fullResponse += delta.text;
         process.stdout.write(delta.text);
         break;
       }

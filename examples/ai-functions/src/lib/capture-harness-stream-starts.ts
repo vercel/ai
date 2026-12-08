@@ -3,7 +3,6 @@ import type {
   HarnessV1Session,
   HarnessV1StreamPart,
 } from '@ai-sdk/harness';
-import type { ToolSet } from 'ai';
 
 export type HarnessStreamStartPart = Extract<
   HarnessV1StreamPart,

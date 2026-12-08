@@ -1,7 +1,6 @@
 import { DelayedPromise } from '@ai-sdk/provider-utils';
 import { convertReadableStreamToArray } from '@ai-sdk/provider-utils/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { UIMessage } from '../ui/ui-messages';
 import { consumeStream } from '../util/consume-stream';
 import { createUIMessageStream } from './create-ui-message-stream';
 import type { UIMessageChunk } from './ui-message-chunks';
@@ -443,7 +442,7 @@ describe('createUIMessageStream', () => {
     const result: UIMessageChunk[] = [];
     const reader = stream.getReader();
     async function pull() {
-      const { value, done } = await reader.read();
+      const { value } = await reader.read();
       result.push(value!);
     }
 

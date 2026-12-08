@@ -11,7 +11,7 @@ import { convertReadableStreamToArray } from '@ai-sdk/provider-utils/test';
 import { AmazonBedrockChatLanguageModel } from './amazon-bedrock-chat-language-model';
 import { beforeEach, describe, expect, vi, it } from 'vitest';
 import { injectFetchHeaders } from './inject-fetch-headers';
-import { anthropicTools, prepareTools } from '@ai-sdk/anthropic/internal';
+import { prepareTools } from '@ai-sdk/anthropic/internal';
 import { z } from 'zod/v4';
 import fs from 'node:fs';
 
@@ -361,16 +361,6 @@ const haiku45AnthropicModel = new AmazonBedrockChatLanguageModel(
 
 const nativeStructuredOutputAnthropicModel = new AmazonBedrockChatLanguageModel(
   nativeStructuredOutputAnthropicModelId,
-  {
-    baseUrl: () => baseUrl,
-    headers: {},
-    fetch: fakeFetchWithAuth,
-    generateId: () => 'test-id',
-  },
-);
-
-const opusAnthropicModel = new AmazonBedrockChatLanguageModel(
-  opusAnthropicModelId,
   {
     baseUrl: () => baseUrl,
     headers: {},

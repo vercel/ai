@@ -7,6 +7,7 @@ import {
 } from '../../utils/harness-state-directory-path';
 import { resolveSandboxDefaultWorkingDirectory } from '../../utils/resolve-sandbox-default-working-directory';
 import { resolveSandboxHomeDir } from '../../utils/sandbox-home-dir';
+import { MAX_DIAGNOSTIC_OUTPUT_LENGTH } from '../../utils/sandbox-output-limits';
 import type { HarnessAgentSandboxConfig } from '../harness-agent-settings';
 import { applyBootstrapRecipe } from './bootstrap-recipe';
 import {
@@ -162,6 +163,8 @@ export async function ensureSandboxDirectory({
   const result = await session.run({
     command: 'mkdir -p "$WORK_DIR"',
     env: { WORK_DIR: workDir },
+    // The output is only used in the error message below.
+    maxOutputLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,
     abortSignal,
   });
   if (result.exitCode !== 0) {

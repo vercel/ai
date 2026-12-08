@@ -14,12 +14,6 @@
       }
     },
     {
-      "files": ["examples/**", "**/*.test.ts"],
-      "rules": {
-        "no-unused-vars": "off"
-      }
-    },
-    {
       "files": [
         "packages/provider-utils/src/to-json-schema/zod3-to-json-schema/**"
       ],
@@ -59,7 +53,6 @@
     "no-else-return": "off",
     "no-empty": "off",
     "no-empty-function": "off",
-    "no-empty-pattern": "off",
     "no-eq-null": "off",
     "no-eval": "off",
     "no-fallthrough": "off",
