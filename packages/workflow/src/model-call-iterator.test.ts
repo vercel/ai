@@ -8,7 +8,6 @@
  */
 import type {
   LanguageModelV4Prompt,
-  LanguageModelV4StreamPart,
   LanguageModelV4ToolCall,
   LanguageModelV4ToolResultPart,
 } from '@ai-sdk/provider';
@@ -16,7 +15,6 @@ import {
   tool,
   type Experimental_LanguageModelStreamPart,
   type ModelMessage,
-  type StepResult,
   type ToolSet,
 } from 'ai';
 import { jsonSchema } from '@ai-sdk/provider-utils';

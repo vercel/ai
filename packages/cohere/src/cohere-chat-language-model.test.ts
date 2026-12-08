@@ -1822,15 +1822,6 @@ describe('doStream', () => {
       const responseArray = await convertReadableStreamToArray(stream);
 
       expect(responseArray).toMatchSnapshot();
-
-      const toolCallIds = responseArray
-        .filter(
-          chunk =>
-            chunk.type === 'tool-input-delta' || chunk.type === 'tool-call',
-        )
-        .map(chunk =>
-          chunk.type === 'tool-call' ? chunk.toolCallId : chunk.id,
-        );
     });
 
     it('should handle string "null" tool call arguments', async () => {

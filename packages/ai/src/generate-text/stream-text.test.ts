@@ -4371,7 +4371,7 @@ describe('streamText', () => {
 
       const result = streamText({
         model: new MockLanguageModelV4({
-          doStream: async ({ prompt, tools, toolChoice }) => {
+          doStream: async () => {
             if (responseCount++ === 0) {
               return {
                 stream: convertArrayToReadableStream([
@@ -7161,15 +7161,11 @@ describe('streamText', () => {
           });
 
           // Get the UI message stream and break after third chunk
-          const stream = result.toUIMessageStream();
-          let chunkCount = 0;
-
-          for await (const chunk of stream) {
-            chunkCount++;
-            if (chunkCount === 3) {
-              break; // Break the iteration early, simulating cancellation
-            }
+          const reader = result.toUIMessageStream().getReader();
+          for (let i = 0; i < 3; i++) {
+            await reader.read();
           }
+          await reader.cancel(); // simulate cancellation
 
           // Verify that onFinish was NOT called when stream was cancelled
           expect(onFinish).not.toHaveBeenCalled();
@@ -10312,7 +10308,6 @@ describe('streamText', () => {
       let endModel: StepResult<any>['model'] | undefined;
       let endStepModels: Array<StepResult<any>['model']> = [];
       let endResponseModelId: string | undefined;
-      let responseCount = 0;
 
       const alternateModel = new MockLanguageModelV4({
         provider: 'alternate-provider',
@@ -10334,7 +10329,6 @@ describe('streamText', () => {
       const result = streamText({
         model: new MockLanguageModelV4({
           doStream: async () => {
-            responseCount++;
             return {
               stream: convertArrayToReadableStream([
                 {
@@ -16422,7 +16416,7 @@ describe('streamText', () => {
         let responseCount = 0;
         result = streamText({
           model: new MockLanguageModelV4({
-            doStream: async ({ prompt, tools, toolChoice }) => {
+            doStream: async () => {
               switch (responseCount++) {
                 case 0: {
                   return {
@@ -22599,7 +22593,7 @@ describe('streamText', () => {
     describe('with multiple transformations', () => {
       const toUppercaseAndAddCommaTransform =
         <TOOLS extends ToolSet>() =>
-        (options: { tools: TOOLS }) =>
+        () =>
           new TransformStream<TextStreamPart<TOOLS>, TextStreamPart<TOOLS>>({
             transform(chunk, controller) {
               if (chunk.type !== 'text-delta') {
@@ -22616,7 +22610,7 @@ describe('streamText', () => {
 
       const omitCommaTransform =
         <TOOLS extends ToolSet>() =>
-        (options: { tools: TOOLS }) =>
+        () =>
           new TransformStream<TextStreamPart<TOOLS>, TextStreamPart<TOOLS>>({
             transform(chunk, controller) {
               if (chunk.type !== 'text-delta') {
@@ -23946,13 +23940,8 @@ describe('streamText', () => {
     describe('array output', () => {
       let result: StreamTextResult<any, any, any> | undefined;
 
-      let onFinishResult:
-        | Parameters<Required<Parameters<typeof streamText>[0]>['onFinish']>[0]
-        | undefined;
-
       beforeEach(async () => {
         result = undefined;
-        onFinishResult = undefined;
       });
 
       describe('array with 3 elements', () => {
@@ -23993,9 +23982,6 @@ describe('streamText', () => {
               element: z.object({ content: z.string() }),
             }),
             prompt: 'prompt',
-            onFinish: async event => {
-              onFinishResult = event;
-            },
           });
         });
 
@@ -24094,9 +24080,6 @@ describe('streamText', () => {
               element: z.object({ content: z.string() }),
             }),
             prompt: 'prompt',
-            onFinish: async event => {
-              onFinishResult = event;
-            },
           });
         });
 
@@ -26165,7 +26148,7 @@ describe('streamText', () => {
           model: new MockLanguageModelV4({
             doStream: async () => ({
               stream: new ReadableStream({
-                start(controller) {
+                start() {
                   streamCalls++;
                   pullCalls = 0;
                 },
@@ -26535,7 +26518,7 @@ describe('streamText', () => {
           model: new MockLanguageModelV4({
             doStream: async () => ({
               stream: new ReadableStream({
-                start(controller) {
+                start() {
                   streamCalls++;
                   pullCalls = 0;
                 },
@@ -26715,7 +26698,7 @@ describe('streamText', () => {
           t1: tool({
             inputSchema: z.object({ value: z.string() }),
             contextSchema: z.object({ context: z.string() }),
-            execute: async ({ value }, { context }) => {
+            execute: async (input, { context }) => {
               recordedContext = context;
               return { value: 'test-result' };
             },

@@ -7155,8 +7155,7 @@ describe('Chat', () => {
     });
 
     it('should send right away while a response is in progress when the queue is disabled', async () => {
-      const { transport, requests, startAnswer, waitForRequest } =
-        createQueueTransport();
+      const { transport, startAnswer, waitForRequest } = createQueueTransport();
       const chat = new TestChat({ id: '123', generateId: mockId(), transport });
 
       void chat.sendMessage({ text: 'first' });
