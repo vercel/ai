@@ -41,7 +41,7 @@ import {
  * that this file's system prompt structure mirrors. Not part of the public
  * package API; verified by `pi-system-prompt.test.ts`.
  */
-export const PI_SYSTEM_PROMPT_CODING_AGENT_VERSION = '1.5.0';
+export const PI_SYSTEM_PROMPT_CODING_AGENT_VERSION = '1.7.0';
 
 /*
  * Verbatim preamble from `buildSystemPromptSections`:

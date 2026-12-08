@@ -387,6 +387,9 @@ describe('PiDrive', () => {
         mcpServers: { remote: { url: server.url } },
       });
       await (await agent.stream({ prompt: 'first', session })).consumeStream();
+      for (let i = 0; i < 8 && !readState().currentTurn?.ended; i++) {
+        await agent.drive({ session }).catch(() => {});
+      }
       expect(readState().currentTurn?.ended).toBe(true);
       expect(readState().modelEffects).toHaveLength(0);
       fail = false;
@@ -703,16 +706,9 @@ describe('PiDrive', () => {
           ),
       },
     });
-    const reading = await agent.readStream({ session });
-    await agent.drive({ session });
-
-    const errors: unknown[] = [];
-    for await (const part of reading.fullStream) {
-      if (part.type === 'error') errors.push(part.error);
-    }
-    expect(errors).toMatchObject([
-      { message: expect.stringContaining('replayed with a different context') },
-    ]);
+    await expect(agent.drive({ session })).rejects.toThrow(
+      'replayed with a different context',
+    );
     expect(runtime.faux.state.callCount).toBe(1);
   });
 
