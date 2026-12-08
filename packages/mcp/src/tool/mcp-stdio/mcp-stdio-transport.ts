@@ -1,9 +1,13 @@
 import type { ChildProcess, IOType } from 'node:child_process';
 import type { Stream } from 'node:stream';
 import { parseJSONRPCMessage, type JSONRPCMessage } from '../json-rpc-message';
-import type { MCPTransport } from '../mcp-transport';
+import type { MCPTransport, MCPTransportCloseOptions } from '../mcp-transport';
 import { MCPClientError } from '../../error/mcp-client-error';
 import { createChildProcess } from './create-child-process';
+
+const STDIN_CLOSE_TIMEOUT_MS = 1000;
+const SIGTERM_TIMEOUT_MS = 1000;
+const SIGKILL_TIMEOUT_MS = 1000;
 
 export interface StdioConfig {
   command: string;
@@ -20,6 +24,14 @@ export class StdioMCPTransport implements MCPTransport {
   private abortController: AbortController = new AbortController();
   private readBuffer: ReadBuffer = new ReadBuffer();
   private serverParams: StdioConfig;
+  private isClosing = false;
+  private hasNotifiedClose = false;
+  private processingReadBuffer = false;
+  private stdoutEnded = false;
+  private processExited = false;
+  private exitPromise?: Promise<void>;
+  private resolveExit?: () => void;
+  private closePromise?: Promise<void>;
 
   onclose?: () => void;
   onerror?: (error: unknown) => void;
@@ -36,6 +48,16 @@ export class StdioMCPTransport implements MCPTransport {
       });
     }
 
+    this.abortController = new AbortController();
+    this.isClosing = false;
+    this.hasNotifiedClose = false;
+    this.stdoutEnded = false;
+    this.processExited = false;
+    this.closePromise = undefined;
+    this.exitPromise = new Promise<void>(resolve => {
+      this.resolveExit = resolve;
+    });
+
     return new Promise((resolve, reject) => {
       try {
         const process = createChildProcess(
@@ -47,7 +69,8 @@ export class StdioMCPTransport implements MCPTransport {
 
         this.process.on('error', error => {
           if (error.name === 'AbortError') {
-            this.onclose?.();
+            this.markProcessExited();
+            this.notifyClose();
             return;
           }
 
@@ -59,9 +82,14 @@ export class StdioMCPTransport implements MCPTransport {
           resolve();
         });
 
+        this.process.on('exit', () => {
+          this.markProcessExited();
+        });
+
         this.process.on('close', _code => {
+          this.markProcessExited();
           this.process = undefined;
-          this.onclose?.();
+          this.notifyClose();
         });
 
         this.process.stdin?.on('error', error => {
@@ -71,6 +99,13 @@ export class StdioMCPTransport implements MCPTransport {
         this.process.stdout?.on('data', chunk => {
           this.readBuffer.append(chunk);
           void this.processReadBuffer();
+        });
+
+        this.process.stdout?.on('end', () => {
+          this.stdoutEnded = true;
+          if (!this.processingReadBuffer) {
+            this.notifyClose();
+          }
         });
 
         this.process.stdout?.on('error', error => {
@@ -83,31 +118,176 @@ export class StdioMCPTransport implements MCPTransport {
     });
   }
 
-  private async processReadBuffer() {
-    while (true) {
-      const line = this.readBuffer.readLine();
-      if (line === null) {
-        break;
+  private markProcessExited(): void {
+    this.processExited = true;
+    this.resolveExit?.();
+  }
+
+  private notifyClose(): void {
+    this.isClosing = true;
+    if (this.hasNotifiedClose) {
+      return;
+    }
+    this.hasNotifiedClose = true;
+    this.onclose?.();
+  }
+
+  private hasProcessExited(child: ChildProcess): boolean {
+    return (
+      this.processExited || child.exitCode != null || child.signalCode != null
+    );
+  }
+
+  private async waitForProcessExit(
+    child: ChildProcess,
+    timeoutMs: number,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    if (this.hasProcessExited(child)) {
+      return true;
+    }
+
+    if (signal?.aborted) {
+      return false;
+    }
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let onAbort: (() => void) | undefined;
+
+    try {
+      const candidates: Array<Promise<boolean>> = [
+        new Promise<boolean>(resolve => {
+          timer = setTimeout(
+            () => resolve(this.hasProcessExited(child)),
+            timeoutMs,
+          );
+        }),
+      ];
+
+      if (this.exitPromise) {
+        candidates.push(this.exitPromise.then(() => true));
       }
 
-      try {
-        const message = await deserializeMessage(line);
-        this.onmessage?.(message);
-      } catch (error) {
-        this.onerror?.(error);
+      if (signal) {
+        candidates.push(
+          new Promise<boolean>(resolve => {
+            onAbort = () => resolve(false);
+            signal.addEventListener('abort', onAbort, { once: true });
+          }),
+        );
+      }
+
+      return await Promise.race(candidates);
+    } finally {
+      clearTimeout(timer);
+      if (onAbort) {
+        signal?.removeEventListener('abort', onAbort);
       }
     }
   }
 
-  async close(): Promise<void> {
-    this.abortController.abort();
-    this.process = undefined;
+  private async processReadBuffer() {
+    if (this.processingReadBuffer) {
+      return;
+    }
+
+    this.processingReadBuffer = true;
+    try {
+      while (!this.isClosing) {
+        const line = this.readBuffer.readLine();
+        if (line === null) {
+          break;
+        }
+
+        try {
+          const message = await deserializeMessage(line);
+          if (!this.isClosing) {
+            this.onmessage?.(message);
+          }
+        } catch (error) {
+          this.onerror?.(error);
+        }
+      }
+    } finally {
+      this.processingReadBuffer = false;
+      if (this.stdoutEnded) {
+        this.notifyClose();
+      }
+    }
+  }
+
+  async close(options?: MCPTransportCloseOptions): Promise<void> {
+    if (this.closePromise) {
+      return this.closePromise;
+    }
+
+    this.closePromise = this.performClose(options);
+    return this.closePromise;
+  }
+
+  private async performClose(
+    options?: MCPTransportCloseOptions,
+  ): Promise<void> {
+    this.isClosing = true;
+    const child = this.process;
     this.readBuffer.clear();
+
+    if (child && !this.hasProcessExited(child)) {
+      if (
+        typeof child.stdin?.end === 'function' &&
+        !child.stdin.destroyed &&
+        !child.stdin.writableEnded
+      ) {
+        child.stdin.end();
+      }
+
+      if (typeof child.kill !== 'function') {
+        this.abortController.abort();
+      } else {
+        let exited = await this.waitForProcessExit(
+          child,
+          STDIN_CLOSE_TIMEOUT_MS,
+          options?.signal,
+        );
+
+        if (!exited) {
+          try {
+            child.kill('SIGTERM');
+          } catch {
+            // Process may have exited between check and signal delivery.
+          }
+
+          exited = await this.waitForProcessExit(
+            child,
+            SIGTERM_TIMEOUT_MS,
+            options?.signal,
+          );
+        }
+
+        if (!exited) {
+          try {
+            child.kill('SIGKILL');
+          } catch {
+            // Process may have exited between check and signal delivery.
+          }
+
+          await this.waitForProcessExit(
+            child,
+            SIGKILL_TIMEOUT_MS,
+            options?.signal,
+          );
+          this.abortController.abort();
+        }
+      }
+    }
+
+    this.process = undefined;
+    this.notifyClose();
   }
 
   send(message: JSONRPCMessage): Promise<void> {
     return new Promise(resolve => {
-      if (!this.process?.stdin) {
+      if (!this.process?.stdin || this.isClosing) {
         throw new MCPClientError({
           message: 'StdioClientTransport not connected',
         });
