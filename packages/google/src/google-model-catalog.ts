@@ -201,6 +201,36 @@ const textAndImageOutput = {
  * language model row; to add one, add a row and fill in every column.
  */
 const modelDefinitions = {
+  'gemini-nano-banana-3': {
+    types: ['language', 'interactions', 'image'],
+    language: {
+      documented: true,
+      image: true,
+      audio: 'unknown',
+      externalFileUrls: true,
+      objectGeneration: true,
+      googleSearch: true,
+      urlContext: false,
+      functionTools: ['streaming'],
+      providerTools: 'with-file-search',
+      codeExecution: false,
+      reasoning: true,
+      thinkingLevels: ['minimal', 'medium', 'high'],
+      thinkingFormat: 'level',
+      minThinkingBudget: 0,
+      maxThinkingBudget: 24576,
+      sampling: true,
+      penalties: vertexOnly,
+      systemInstruction: 'system',
+      providerOptions: {
+        audioTimestamp: vertexOnly,
+        responseModalities: {
+          condition:
+            'Supports IMAGE or TEXT and IMAGE together. TEXT-only output was not confirmed; AUDIO output is not supported.',
+        },
+      },
+    },
+  },
   'gemini-nano-banana-2.1': {
     types: ['language', 'interactions', 'image'],
     language: {

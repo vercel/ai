@@ -70,6 +70,7 @@ createFeatureTestSuite({
     imageModels: [
       createImageModel('gemini-2.5-flash-image'),
       createImageModel('gemini-nano-banana-2.1'),
+      createImageModel('gemini-nano-banana-3'),
     ],
   },
   timeout: 20000,
