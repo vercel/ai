@@ -114,6 +114,6 @@ export function mapToolResults<M extends ModelMessage = ModelMessage>(
     return {
       ...message,
       content: nextContent,
-    } as M;
+    };
   });
 }
