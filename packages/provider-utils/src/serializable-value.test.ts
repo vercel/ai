@@ -40,7 +40,7 @@ describe('SerializableValue', () => {
     expect(json).toBeDefined();
 
     const restored = jsonDecodeSerializableValue({
-      value: JSON.parse(json!) as JSONValue,
+      value: JSON.parse(json) as JSONValue,
     });
 
     const restoredValue = restored as typeof value;
@@ -90,9 +90,9 @@ describe('SerializableValue', () => {
     });
     withAccessor.length = 1;
 
-    expect(() =>
-      jsonEncodeSerializableValue({ value: circular as SerializableValue }),
-    ).toThrow('Circular values');
+    expect(() => jsonEncodeSerializableValue({ value: circular })).toThrow(
+      'Circular values',
+    );
     expect(() => jsonEncodeSerializableValue({ value: withAccessor })).toThrow(
       'Accessor properties',
     );
