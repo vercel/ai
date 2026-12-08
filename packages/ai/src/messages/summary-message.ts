@@ -10,11 +10,11 @@ import type { ModelMessage, UserModelMessage } from '@ai-sdk/provider-utils';
  */
 export function markSummaryMessage<M extends ModelMessage>(
   message: M,
-): M & { summary: true } {
+): M extends ModelMessage ? Omit<M, 'summary'> & { summary: true } : never {
   return {
     ...message,
     summary: true,
-  };
+  } as M extends ModelMessage ? Omit<M, 'summary'> & { summary: true } : never;
 }
 
 /**

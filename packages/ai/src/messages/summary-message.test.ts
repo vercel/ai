@@ -37,6 +37,23 @@ describe('summary-message', () => {
     });
   });
 
+  it('overwrites summary: false when marking a message as a summary', () => {
+    const original = {
+      role: 'user' as const,
+      content: 'Earlier summary',
+      summary: false as const,
+    };
+
+    const marked = markSummaryMessage(original);
+
+    expect(original.summary).toBe(false);
+    expect(isSummaryMessage(original)).toBe(false);
+    expect(marked.role).toBe('user');
+    expect(marked.content).toBe('Earlier summary');
+    expect(marked.summary).toBe(true);
+    expect(isSummaryMessage(marked)).toBe(true);
+  });
+
   it('creates a marked user summary message via createSummaryMessage', () => {
     const summary = createSummaryMessage('Key facts from earlier turns.');
 

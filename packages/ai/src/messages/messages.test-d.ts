@@ -36,5 +36,27 @@ describe('messages helpers type safety', () => {
     });
     expectTypeOf(marked.kind).toEqualTypeOf<'context.compaction'>();
     expectTypeOf(marked.summary).toEqualTypeOf<true>();
+
+    const markedFromFalse = markSummaryMessage({
+      role: 'user',
+      kind: 'context.compaction' as const,
+      content: 'summary',
+      summary: false as const,
+    });
+    expectTypeOf(markedFromFalse.role).toEqualTypeOf<'user'>();
+    expectTypeOf(markedFromFalse.kind).toEqualTypeOf<'context.compaction'>();
+    expectTypeOf(markedFromFalse.content).toEqualTypeOf<string>();
+    expectTypeOf(markedFromFalse.summary).toEqualTypeOf<true>();
+    expectTypeOf(markedFromFalse).toExtend<EveStoredHistoryMessage>();
+
+    const unionMessage = {} as EveStoredHistoryMessage;
+    const markedUnion = markSummaryMessage(unionMessage);
+    expectTypeOf(markedUnion.summary).toEqualTypeOf<true>();
+    expectTypeOf(markedUnion).toExtend<EveStoredHistoryMessage>();
+    if (markedUnion.role === 'user') {
+      expectTypeOf(markedUnion.kind).toEqualTypeOf<
+        'user' | 'context.compaction'
+      >();
+    }
   });
 });
