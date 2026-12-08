@@ -5826,27 +5826,57 @@ describe('AnthropicLanguageModel', () => {
         });
 
         it('should expose advisor usage iterations in provider metadata', () => {
+          expect(result.usage.raw?.iterations).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({
+                type: 'advisor_message',
+                model: 'claude-opus-4-7',
+                cache_creation_input_tokens: 20,
+                cache_creation: {
+                  ephemeral_5m_input_tokens: 13,
+                  ephemeral_1h_input_tokens: 7,
+                },
+              }),
+            ]),
+          );
+          expect(result.usage.inputTokens.total).toBe(2414);
+          expect(result.usage.outputTokens.total).toBe(3200);
+          expect(result.usage.inputTokens.cacheWrite).toBe(0);
+
           expect(result.providerMetadata?.anthropic?.iterations)
             .toMatchInlineSnapshot(`
-            [
-              {
-                "inputTokens": 1051,
-                "outputTokens": 35,
-                "type": "message",
-              },
-              {
-                "inputTokens": 2728,
-                "model": "claude-opus-4-7",
-                "outputTokens": 874,
-                "type": "advisor_message",
-              },
-              {
-                "inputTokens": 1363,
-                "outputTokens": 3165,
-                "type": "message",
-              },
-            ]
-          `);
+              [
+                {
+                  "cacheCreation": {
+                    "ephemeral1hInputTokens": 0,
+                    "ephemeral5mInputTokens": 0,
+                  },
+                  "inputTokens": 1051,
+                  "outputTokens": 35,
+                  "type": "message",
+                },
+                {
+                  "cacheCreation": {
+                    "ephemeral1hInputTokens": 7,
+                    "ephemeral5mInputTokens": 13,
+                  },
+                  "cacheCreationInputTokens": 20,
+                  "inputTokens": 2728,
+                  "model": "claude-opus-4-7",
+                  "outputTokens": 874,
+                  "type": "advisor_message",
+                },
+                {
+                  "cacheCreation": {
+                    "ephemeral1hInputTokens": 0,
+                    "ephemeral5mInputTokens": 0,
+                  },
+                  "inputTokens": 1363,
+                  "outputTokens": 3165,
+                  "type": "message",
+                },
+              ]
+            `);
         });
       });
 
@@ -7718,11 +7748,19 @@ describe('AnthropicLanguageModel', () => {
             type: 'compaction',
             inputTokens: 60385,
             outputTokens: 592,
+            cacheCreation: {
+              ephemeral5mInputTokens: 0,
+              ephemeral1hInputTokens: 0,
+            },
           },
           {
             type: 'message',
             inputTokens: 682,
             outputTokens: 1320,
+            cacheCreation: {
+              ephemeral5mInputTokens: 0,
+              ephemeral1hInputTokens: 0,
+            },
           },
         ]);
 
@@ -10367,11 +10405,19 @@ describe('AnthropicLanguageModel', () => {
           type: 'compaction',
           inputTokens: 60385,
           outputTokens: 522,
+          cacheCreation: {
+            ephemeral5mInputTokens: 0,
+            ephemeral1hInputTokens: 0,
+          },
         },
         {
           type: 'message',
           inputTokens: 612,
           outputTokens: 2819,
+          cacheCreation: {
+            ephemeral5mInputTokens: 0,
+            ephemeral1hInputTokens: 0,
+          },
         },
       ]);
 
@@ -12982,21 +13028,51 @@ describe('AnthropicLanguageModel', () => {
       it('should expose advisor usage iterations on the finish part', () => {
         const finishPart = parts.find(part => part.type === 'finish');
 
+        expect(finishPart?.usage.raw?.iterations).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              type: 'advisor_message',
+              model: 'claude-opus-4-7',
+              cache_creation_input_tokens: 20,
+              cache_creation: {
+                ephemeral_5m_input_tokens: 13,
+                ephemeral_1h_input_tokens: 7,
+              },
+            }),
+          ]),
+        );
+        expect(finishPart?.usage.inputTokens.total).toBe(4727);
+        expect(finishPart?.usage.outputTokens.total).toBe(3391);
+        expect(finishPart?.usage.inputTokens.cacheWrite).toBe(0);
+
         expect(finishPart?.providerMetadata?.anthropic?.iterations)
           .toMatchInlineSnapshot(`
             [
               {
+                "cacheCreation": {
+                  "ephemeral1hInputTokens": 0,
+                  "ephemeral5mInputTokens": 0,
+                },
                 "inputTokens": 1051,
                 "outputTokens": 35,
                 "type": "message",
               },
               {
+                "cacheCreation": {
+                  "ephemeral1hInputTokens": 7,
+                  "ephemeral5mInputTokens": 13,
+                },
+                "cacheCreationInputTokens": 20,
                 "inputTokens": 2728,
                 "model": "claude-opus-4-7",
                 "outputTokens": 3880,
                 "type": "advisor_message",
               },
               {
+                "cacheCreation": {
+                  "ephemeral1hInputTokens": 0,
+                  "ephemeral5mInputTokens": 0,
+                },
                 "inputTokens": 3676,
                 "outputTokens": 3356,
                 "type": "message",
