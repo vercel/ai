@@ -74,7 +74,7 @@ export async function setModalNetworkPolicy({
       throw error;
     }
     throw createNetworkPolicyError(
-      'Modal cannot change the network policy of this sandbox. A sandbox accepts policy changes only when it was created with an outboundDomainAllowlist and without blockNetwork; createModalNetworkSandboxSession() does that unless blockNetwork, an allowlist or experimentalOutboundPolicy is passed.',
+      'Modal cannot change the network policy of this sandbox. A sandbox accepts policy changes only when it was created with an outboundDomainAllowlist and without blockNetwork; createModalNetworkSandboxSession() does that unless blockNetwork or an allowlist is passed.',
       error,
     );
   }

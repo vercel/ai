@@ -6,7 +6,6 @@ import {
   createModalNetworkSandboxSessionFromNativeSandbox,
   createModalSandboxSessionFromNativeSandbox,
   resumeModalNetworkSandboxSession,
-  type ModalNetworkSandboxSessionCreateOptions,
 } from './modal-sandbox';
 
 const ALLOW_ALL = {
@@ -688,7 +687,7 @@ describe('stopped Modal sandbox sessions', () => {
   );
 
   // Header replacement limits no traffic, so it does not state network access.
-  it('refuses to restore a stopped sandbox given only an outbound policy', async () => {
+  it('refuses to restore a stopped sandbox given only requestTransformations', async () => {
     const { client, spies } = makeMockClient();
     const snapshot = makeMockImage({ imageId: 'im-stopped' });
     spies.sandboxFromName.mockRejectedValue(makeModalError('NotFoundError'));
@@ -705,8 +704,8 @@ describe('stopped Modal sandbox sessions', () => {
         client,
         sandboxId: 'live-session',
         encryptedPorts: [4000],
-        experimentalOutboundPolicy: {},
-      } as ModalNetworkSandboxSessionCreateOptions & { sandboxId: string }),
+        requestTransformations: true,
+      }),
     ).rejects.toThrow('is stopped and has to be restored');
     expect(spies.create).not.toHaveBeenCalled();
   });
