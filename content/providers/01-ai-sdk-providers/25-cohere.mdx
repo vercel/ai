@@ -325,6 +325,64 @@ Keys that Cohere omits are absent from `providerMetadata.cohere`. Citations that
 only reference tool output have no document to cite and are not emitted as
 sources.
 
+#### Provider Options
+
+Cohere language models support additional provider options that can be passed via `providerOptions.cohere`:
+
+```ts highlight="8-11"
+import { cohere, type CohereLanguageModelChatOptions } from '@ai-sdk/cohere';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: cohere('command-r-08-2024'),
+  prompt: 'Write a vegetarian lasagna recipe for 4 people.',
+  providerOptions: {
+    cohere: {
+      safetyMode: 'STRICT',
+      priority: 1,
+    } satisfies CohereLanguageModelChatOptions,
+  },
+});
+```
+
+The following provider options are available:
+
+- **thinking** _object_
+
+  Reasoning configuration. See [Reasoning](#reasoning).
+
+- **safetyMode** _'CONTEXTUAL' | 'STRICT' | 'OFF'_
+
+  The [safety instruction](https://docs.cohere.com/docs/safety-modes) that Cohere inserts into the prompt.
+  `CONTEXTUAL` is the default. `STRICT` avoids all sensitive topics. `OFF` omits the safety instruction
+  and is rejected by most models released since Command R7B.
+  Cohere uses `CONTEXTUAL` whenever tools or documents are sent.
+
+- **citationOptions** _object_
+
+  Options for the citations that the model generates for [documents](#sources).
+  - **mode** _'ENABLED' | 'DISABLED' | 'FAST' | 'ACCURATE' | 'OFF'_
+
+    `DISABLED` turns citations off, so no sources are returned. `FAST` and `ACCURATE` choose between
+    citations that are generated inline and citations that are generated after the response.
+    Which modes are accepted depends on the model.
+
+- **strictTools** _boolean_
+
+  Force tool calls to follow the tool definitions strictly. Can only be used when tools are passed.
+
+- **logprobs** _boolean_
+
+  Return the log probabilities of the generated tokens. They are returned in `finalStep.providerMetadata.cohere.logprobs`
+  as a list with one entry per text chunk. Each entry has the `text` of the chunk, its `token_ids`,
+  and the `logprobs` of those tokens.
+
+- **priority** _number_
+
+  Priority of the request, between `0` and `999`. Lower numbers are handled earlier when the system is under load. Default is `0`.
+
+Not every model accepts every option. `cohereModelCapabilities(modelId)` reports the support for each option.
+
 ## Embedding Models
 
 You can create models that call the [Cohere embed API](https://docs.cohere.com/v2/reference/embed)

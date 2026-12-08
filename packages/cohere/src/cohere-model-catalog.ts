@@ -15,6 +15,19 @@ export const cohereProviderOptions = {
     thinking: {
       description: 'Enable or disable reasoning and set its token budget.',
     },
+    safetyMode: {
+      description: 'Safety instruction that is inserted into the prompt.',
+    },
+    citationOptions: {
+      description: 'How citations are generated for documents.',
+    },
+    strictTools: {
+      description: 'Force tool calls to follow the tool definitions strictly.',
+    },
+    logprobs: {
+      description: 'Return the log probabilities of the generated tokens.',
+    },
+    priority: { description: 'Request processing priority.' },
   } satisfies Record<
     keyof CohereLanguageModelChatOptions,
     ProviderOptionDefinition
@@ -182,6 +195,21 @@ export type CohereLanguageModelRow = {
   functionTools: 'unknown' | false | readonly 'streaming'[];
   /** Reasons, and accepts the `thinking` provider option. */
   reasoning: ModelCapability;
+  /**
+   * Accepts the `safetyMode` provider option. A condition names the modes
+   * that the model rejects.
+   */
+  safetyModes: ModelCapability;
+  /** Accepts documents with the `citationOptions` provider option. */
+  citations: ModelCapability;
+  /** Accepts the `strictTools` provider option. */
+  strictTools: ModelCapability;
+  /** Returns log probabilities, and accepts the `logprobs` provider option. */
+  logprobs: ModelCapability;
+};
+
+const withoutSafetyModeOff: ModelCapability = {
+  condition: "'OFF' is not supported.",
 };
 
 /**
@@ -194,114 +222,193 @@ const languageModelDefinitions = {
     objectGeneration: true,
     functionTools: ['streaming'],
     reasoning: true,
+    safetyModes: true,
+    citations: true,
+    strictTools: true,
+    logprobs: true,
   },
   'command-a-03-2025': {
     image: false,
     objectGeneration: true,
     functionTools: ['streaming'],
     reasoning: false,
+    safetyModes: withoutSafetyModeOff,
+    citations: true,
+    strictTools: true,
+    logprobs: false,
   },
   'command-a-reasoning-08-2025': {
     image: false,
     objectGeneration: true,
     functionTools: ['streaming'],
     reasoning: true,
+    safetyModes: withoutSafetyModeOff,
+    citations: true,
+    strictTools: true,
+    logprobs: false,
   },
   'command-a-vision-07-2025': {
     image: true,
     objectGeneration: true,
     functionTools: false,
     reasoning: false,
+    safetyModes: withoutSafetyModeOff,
+    citations: true,
+    strictTools: false,
+    logprobs: true,
   },
   'command-a-translate-08-2025': {
     image: false,
     objectGeneration: true,
     functionTools: ['streaming'],
     reasoning: false,
+    safetyModes: withoutSafetyModeOff,
+    citations: true,
+    strictTools: false,
+    logprobs: false,
   },
   'command-r7b-12-2024': {
     image: false,
     objectGeneration: true,
     functionTools: ['streaming'],
     reasoning: false,
+    safetyModes: withoutSafetyModeOff,
+    citations: true,
+    strictTools: true,
+    logprobs: true,
   },
   'command-r7b-arabic-02-2025': {
     image: false,
     objectGeneration: true,
     functionTools: ['streaming'],
     reasoning: false,
+    safetyModes: withoutSafetyModeOff,
+    citations: true,
+    strictTools: true,
+    logprobs: true,
   },
   'command-r-plus-08-2024': {
     image: false,
     objectGeneration: true,
     functionTools: ['streaming'],
     reasoning: false,
+    safetyModes: true,
+    citations: true,
+    strictTools: true,
+    logprobs: true,
   },
   'command-r-08-2024': {
     image: false,
     objectGeneration: true,
     functionTools: ['streaming'],
     reasoning: false,
+    safetyModes: true,
+    citations: true,
+    strictTools: true,
+    logprobs: true,
   },
   'command-nightly': {
     image: false,
     objectGeneration: true,
     functionTools: ['streaming'],
     reasoning: false,
+    safetyModes: withoutSafetyModeOff,
+    citations: true,
+    strictTools: true,
+    logprobs: false,
   },
   'north-mini-code-1.0': {
     image: false,
     objectGeneration: false,
     functionTools: ['streaming'],
     reasoning: true,
+    safetyModes: true,
+    citations: false,
+    strictTools: true,
+    logprobs: true,
   },
   'north-small-translate-1.0': {
     image: false,
     objectGeneration: false,
     functionTools: false,
     reasoning: false,
+    safetyModes: true,
+    citations: false,
+    strictTools: false,
+    logprobs: true,
   },
   'c4ai-aya-expanse-32b': {
     image: false,
     objectGeneration: false,
     functionTools: false,
     reasoning: false,
+    safetyModes: false,
+    citations: false,
+    strictTools: false,
+    logprobs: false,
   },
   'c4ai-aya-vision-32b': {
     image: true,
     objectGeneration: false,
     functionTools: false,
     reasoning: false,
+    safetyModes: false,
+    citations: true,
+    strictTools: false,
+    logprobs: true,
   },
   'tiny-aya-global': {
     image: false,
     objectGeneration: false,
     functionTools: 'unknown',
     reasoning: false,
+    safetyModes: withoutSafetyModeOff,
+    citations: true,
+    strictTools: false,
+    logprobs: true,
   },
   'tiny-aya-earth': {
     image: false,
     objectGeneration: false,
     functionTools: 'unknown',
     reasoning: false,
+    safetyModes: withoutSafetyModeOff,
+    citations: true,
+    strictTools: false,
+    logprobs: true,
   },
   'tiny-aya-fire': {
     image: false,
     objectGeneration: false,
     functionTools: 'unknown',
     reasoning: false,
+    safetyModes: withoutSafetyModeOff,
+    citations: true,
+    strictTools: false,
+    logprobs: true,
   },
   'tiny-aya-water': {
     image: false,
     objectGeneration: false,
     functionTools: 'unknown',
     reasoning: false,
+    safetyModes: withoutSafetyModeOff,
+    citations: true,
+    strictTools: false,
+    logprobs: true,
   },
 } satisfies Record<string, CohereLanguageModelRow>;
 
-/** Maps a matrix row to its entry. Nothing here inspects the model ID. */
+/**
+ * Maps a matrix row to its entry. Nothing here inspects the model ID.
+ *
+ * `support` is what the entry reports for the provider options that the row
+ * does not decide: `true` for a listed model ID, `'unknown'` for every other
+ * ID.
+ */
 function createLanguageModelEntry(
   row: CohereLanguageModelRow,
+  support: ModelCapability,
 ): CohereLanguageModelEntry {
   return {
     capabilities: {
@@ -320,11 +427,22 @@ function createLanguageModelEntry(
                 row.functionTools.includes('streaming'),
         },
         reasoning: { support: row.reasoning, maxBudget: 32768 },
-        sampling: { temperature: 'unknown', topP: 'unknown', logprobs: false },
+        sampling: {
+          temperature: 'unknown',
+          topP: 'unknown',
+          logprobs: row.logprobs,
+        },
       },
     },
     providerOptions: {
-      language: { thinking: row.reasoning },
+      language: {
+        thinking: row.reasoning,
+        safetyMode: row.safetyModes,
+        citationOptions: row.citations,
+        strictTools: row.strictTools,
+        logprobs: row.logprobs,
+        priority: support,
+      },
     },
     requestConfig: {
       language: { thinkingType: 'enabled', reasoningMaxOutputTokens: 32768 },
@@ -334,7 +452,7 @@ function createLanguageModelEntry(
 
 const listedLanguageModelEntries = Object.fromEntries(
   Object.entries<CohereLanguageModelRow>(languageModelDefinitions).map(
-    ([modelId, row]) => [modelId, createLanguageModelEntry(row)],
+    ([modelId, row]) => [modelId, createLanguageModelEntry(row, true)],
   ),
 );
 
@@ -344,6 +462,10 @@ const unlistedLanguageModelRow: CohereLanguageModelRow = {
   objectGeneration: 'unknown',
   functionTools: 'unknown',
   reasoning: 'unknown',
+  safetyModes: 'unknown',
+  citations: 'unknown',
+  strictTools: 'unknown',
+  logprobs: 'unknown',
 };
 
 // These SDK limits apply to custom model IDs as well as catalog models.
@@ -661,7 +783,7 @@ export function getCohereLanguageModelEntry(
     modelId,
   )
     ? listedLanguageModelEntries[modelId]
-    : createLanguageModelEntry(unlistedLanguageModelRow);
+    : createLanguageModelEntry(unlistedLanguageModelRow, 'unknown');
 }
 
 export function getCohereEmbeddingModelEntry(
