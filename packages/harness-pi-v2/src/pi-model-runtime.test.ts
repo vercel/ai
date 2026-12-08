@@ -4,11 +4,7 @@ import {
 } from '@earendil-works/pi-ai';
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 import { describe, expect, test, vi } from 'vitest';
-import {
-  DEFAULT_PI_MODEL_ID,
-  PI_CLIENT_APP,
-  createPiModelRuntime,
-} from './pi-model-runtime';
+import { PI_CLIENT_APP, createPiModelRuntime } from './pi-model-runtime';
 
 describe('createPiModelRuntime', () => {
   test('resolves AI Gateway models with the configured base URL', () => {
@@ -20,11 +16,11 @@ describe('createPiModelRuntime', () => {
       },
     });
 
-    const model = runtime.resolveModel({ modelId: DEFAULT_PI_MODEL_ID });
+    const model = runtime.resolveModel();
 
     expect(model).toMatchObject({
       provider: 'vercel-ai-gateway',
-      id: DEFAULT_PI_MODEL_ID,
+      id: 'anthropic/claude-sonnet-5.5',
       baseUrl: 'https://gateway.example.com',
     });
   });
@@ -72,11 +68,9 @@ describe('createPiModelRuntime', () => {
       baseUrl: 'https://anthropic.proxy.example.com',
     });
 
-    expect(
-      anthropicRuntime.resolveModel({ modelId: DEFAULT_PI_MODEL_ID }),
-    ).toMatchObject({
+    expect(anthropicRuntime.resolveModel()).toMatchObject({
       provider: 'anthropic',
-      id: 'claude-sonnet-4-6',
+      id: 'claude-opus-5-5',
       baseUrl: 'https://anthropic.proxy.example.com',
     });
 
@@ -87,6 +81,10 @@ describe('createPiModelRuntime', () => {
         apiKey: 'sk-openai-test',
         env: { OPENAI_API_KEY: 'sk-openai-test' },
       },
+    });
+    expect(openaiRuntime.resolveModel()).toMatchObject({
+      provider: 'openai',
+      id: 'gpt-6.2-sol',
     });
 
     expect(

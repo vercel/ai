@@ -12,15 +12,15 @@ export const OPENCODE_CLIENT_APP = `ai-sdk-harness-opencode-v2/${VERSION}`;
  * model ID.
  */
 const DEFAULT_PROVIDER_MODEL_IDS: Readonly<Record<string, string>> = {
-  vercel: 'vercel/anthropic/claude-sonnet-4.6',
-  anthropic: 'anthropic/claude-sonnet-4-6',
-  openai: 'openai/gpt-5',
-  google: 'google/gemini-2.5-pro',
-  xai: 'xai/grok-4',
-  'github-copilot': 'github-copilot/claude-sonnet-4-6',
-  poe: 'poe/claude-sonnet-4.6',
-  'opencode-go': 'opencode-go/claude-sonnet-4-6',
-  gitlab: 'gitlab/duo-chat-sonnet-4-6',
+  vercel: 'vercel/anthropic/claude-sonnet-5.5',
+  anthropic: 'anthropic/claude-sonnet-5-5',
+  openai: 'openai/gpt-6.2-sol',
+  google: 'google/gemini-4-argon',
+  xai: 'xai/grok-4.7',
+  'github-copilot': 'github-copilot/claude-sonnet-5-5',
+  poe: 'poe/claude-sonnet-5.5',
+  'opencode-go': 'opencode-go/claude-sonnet-5-5',
+  gitlab: 'gitlab/duo-chat-sonnet-5',
 };
 
 /**

@@ -262,7 +262,7 @@ export type AiSdkHarness<TOOLS extends ToolSet = {}> = HarnessV2<
  * nor `HarnessAgent`'s `model` option specifies one.
  */
 export const DEFAULT_AI_SDK_MODEL_ID: AiSdkModelId =
-  'anthropic/claude-sonnet-4.6';
+  'anthropic/claude-sonnet-5.5';
 
 const AI_SDK_CAPABILITIES: HarnessV2Capabilities = {
   vision: true,

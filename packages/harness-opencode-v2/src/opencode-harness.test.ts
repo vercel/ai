@@ -78,7 +78,7 @@ describe('createOpenCode', () => {
 describe('toOpenCodeModelId', () => {
   test('prefixes default and custom slugs with vercel/', () => {
     expect(toOpenCodeModelId({ modelId: undefined })).toBe(
-      'vercel/anthropic/claude-sonnet-4.6',
+      'vercel/anthropic/claude-sonnet-5.5',
     );
     expect(toOpenCodeModelId({ modelId: 'openai/gpt-5' })).toBe(
       'vercel/openai/gpt-5',

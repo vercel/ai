@@ -450,7 +450,7 @@ describe('createOpenCodeModelRuntime and toOpenCodeModelId', () => {
         modelId: undefined,
         authentication: directRuntime.authentication,
       }),
-    ).toBe('anthropic/claude-sonnet-4-6');
+    ).toBe('anthropic/claude-sonnet-5-5');
 
     const loginRuntime = createOpenCodeModelRuntime({
       authentication: {
@@ -471,7 +471,7 @@ describe('createOpenCodeModelRuntime and toOpenCodeModelId', () => {
         modelId: undefined,
         authentication: loginRuntime.authentication,
       }),
-    ).toBe('openai/gpt-5');
+    ).toBe('openai/gpt-6.2-sol');
     expect(
       toOpenCodeModelId({
         modelId: 'gpt-5',

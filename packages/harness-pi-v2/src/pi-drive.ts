@@ -62,11 +62,7 @@ import {
   type PiRecorded,
   type PiRestoredTranscript,
 } from './pi-log-state';
-import {
-  DEFAULT_PI_MODEL_ID,
-  createPiModelRuntime,
-  type PiModelRuntime,
-} from './pi-model-runtime';
+import { createPiModelRuntime, type PiModelRuntime } from './pi-model-runtime';
 import {
   createPiMcpRuntime,
   toPiMcpToolValue,
@@ -969,7 +965,7 @@ export class PiDrive {
     settings?: HarnessV2TurnSettings;
   }): Model<Api> {
     return this.getRuntime().resolveModel({
-      modelId: options.settings?.model ?? DEFAULT_PI_MODEL_ID,
+      modelId: options.settings?.model,
     });
   }
 

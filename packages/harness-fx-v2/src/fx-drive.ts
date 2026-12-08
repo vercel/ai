@@ -60,7 +60,7 @@ import {
 } from './fx-log-state';
 import { readFxModelResponse } from './fx-model-response';
 import {
-  DEFAULT_FX_MODEL_ID,
+  DEFAULT_FX_PROVIDER_MODEL_IDS,
   FX_GATEWAY_ORIGIN,
   type FxModelRuntime,
 } from './fx-model-runtime';
@@ -1093,33 +1093,31 @@ export class FxDrive {
       })),
     ];
     const engineFetch = this.createEngineFetch({ run });
+    const model =
+      run.settings.model ??
+      DEFAULT_FX_PROVIDER_MODEL_IDS[this.runtime.provider];
     let engineOptions: FxEngineOptions;
     if (this.runtime.provider === 'gateway') {
       engineOptions = {
         apiKey: this.runtime.apiKey,
-        model: run.settings.model ?? DEFAULT_FX_MODEL_ID,
+        model,
         tools,
         fetch: engineFetch,
       };
     } else {
-      if (run.settings.model == null) {
-        throw new Error(
-          `fx harness: provider "${this.runtime.provider}" requires a model.`,
-        );
-      }
       engineOptions =
         this.runtime.provider === 'codex'
           ? {
               provider: 'codex',
               credentials: this.runtime.credentials,
-              model: run.settings.model,
+              model,
               tools,
               fetch: engineFetch,
             }
           : {
               provider: 'grok',
               credentials: this.runtime.credentials,
-              model: run.settings.model,
+              model,
               tools,
               fetch: engineFetch,
             };

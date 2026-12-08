@@ -14,7 +14,8 @@ import { PiDrive } from './pi-drive';
  * `grep`, `find` and `ls`) operate on the session's sandbox. Models are
  * reached through the configured `HarnessAgent` authentication (AI Gateway,
  * direct provider API keys, or OAuth login); a turn's `model` setting selects
- * the model, `anthropic/claude-sonnet-4.6` by default.
+ * the model, defaulting to the active provider's default (`anthropic/claude-sonnet-5.5`
+ * on AI Gateway).
  */
 export function createPi(): HarnessV2<typeof PI_BUILTIN_TOOLS> {
   return {

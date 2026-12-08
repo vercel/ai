@@ -27,9 +27,22 @@ import { VERSION } from './version';
 export const PI_CLIENT_APP = `ai-sdk-harness-pi-v2/${VERSION}`;
 
 /**
- * Model used for a turn whose settings do not request one.
+ * Default model IDs per Pi provider when turn settings do not request one.
+ * Mirrors `@earendil-works/pi-coding-agent`'s `defaultModelPerProvider` for
+ * direct/login providers and uses `anthropic/claude-sonnet-5.5` for AI Gateway.
  */
-export const DEFAULT_PI_MODEL_ID = 'anthropic/claude-sonnet-4.6';
+const DEFAULT_PI_PROVIDER_MODEL_IDS: Readonly<Record<string, string>> = {
+  'vercel-ai-gateway': 'anthropic/claude-sonnet-5.5',
+  anthropic: 'claude-opus-5-5',
+  openai: 'gpt-6.2-sol',
+  'openai-codex': 'gpt-6.2-sol',
+  google: 'gemini-4-argon',
+  xai: 'grok-4.7',
+  'github-copilot': 'gpt-6.1-sol',
+  groq: 'openai/gpt-oss-120b',
+  mistral: 'mistral-medium-latest',
+  openrouter: 'moonshotai/kimi-k2.7-code',
+};
 
 /**
  * Pi model access for one drive: model lookup plus the stream function that
@@ -37,14 +50,15 @@ export const DEFAULT_PI_MODEL_ID = 'anthropic/claude-sonnet-4.6';
  */
 export type PiModelRuntime = {
   /**
-   * Resolves a model ID to Pi's model definition. Throws when Pi's catalog
-   * does not know the model.
+   * Resolves a model ID (or the active provider's default when omitted) to
+   * Pi's model definition. Throws when Pi's catalog does not know the model.
    */
-  resolveModel(options: {
+  resolveModel(options?: {
     /**
-     * Model ID, e.g. `anthropic/claude-sonnet-4.6`.
+     * Model ID, e.g. `anthropic/claude-sonnet-5.5`. When omitted, uses the
+     * active provider's default model.
      */
-    modelId: string;
+    modelId?: string;
   }): Model<Api>;
 
   /**
@@ -130,7 +144,12 @@ export function createPiModelRuntime(options: {
   if (auth.mode === 'ai-gateway') {
     const models = getProviderModels({ providerId: 'vercel-ai-gateway' });
     return {
-      resolveModel({ modelId }) {
+      resolveModel(resolveOptions) {
+        const requested = resolveOptions?.modelId?.trim();
+        const modelId =
+          requested != null && requested.length > 0
+            ? requested
+            : DEFAULT_PI_PROVIDER_MODEL_IDS['vercel-ai-gateway']!;
         const model = models.getModel('vercel-ai-gateway', modelId);
         if (model == null) {
           throw new Error(
@@ -161,7 +180,12 @@ export function createPiModelRuntime(options: {
 
   if (auth.mode === 'direct') {
     return {
-      resolveModel({ modelId }) {
+      resolveModel(resolveOptions) {
+        const requested = resolveOptions?.modelId?.trim();
+        const modelId =
+          requested != null && requested.length > 0
+            ? requested
+            : (DEFAULT_PI_PROVIDER_MODEL_IDS[providerId] ?? '');
         const model = lookupProviderModel({ models, providerId, modelId });
         if (model == null) {
           throw new Error(
@@ -187,7 +211,12 @@ export function createPiModelRuntime(options: {
 
   let currentToken = auth.token;
   return {
-    resolveModel({ modelId }) {
+    resolveModel(resolveOptions) {
+      const requested = resolveOptions?.modelId?.trim();
+      const modelId =
+        requested != null && requested.length > 0
+          ? requested
+          : (DEFAULT_PI_PROVIDER_MODEL_IDS[providerId] ?? '');
       const model = lookupProviderModel({ models, providerId, modelId });
       if (model == null) {
         throw new Error(

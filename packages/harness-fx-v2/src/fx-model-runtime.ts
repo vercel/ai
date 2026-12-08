@@ -10,15 +10,21 @@ import { VERSION } from './version';
 export const FX_CLIENT_APP = `ai-sdk-harness-fx-v2/${VERSION}`;
 
 /**
- * Model used for a turn whose settings do not request one: libfx 0.0.16's
- * built-in default model.
+ * Default model IDs per fx runtime provider when turn settings do not request
+ * one.
  *
- * It is passed to libfx explicitly instead of leaving the model unset, so
- * every turn's model is chosen by the adapter and a replayed turn uses the
- * same model however libfx resolves an unset one. Keep it in sync with
- * libfx's default when updating libfx.
+ * `gateway` matches libfx 0.0.16's built-in default model and is passed
+ * explicitly so a replayed turn uses the same model however libfx resolves an
+ * unset one. `codex` and `grok` have no built-in default in libfx, so we
+ * provide native defaults for model-less turns.
  */
-export const DEFAULT_FX_MODEL_ID = 'spacexai/grok-4.7';
+export const DEFAULT_FX_PROVIDER_MODEL_IDS: Readonly<
+  Record<FxModelRuntime['provider'], string>
+> = {
+  gateway: 'spacexai/grok-4.7',
+  codex: 'gpt-6.2-sol',
+  grok: 'grok-4.7',
+};
 
 /**
  * Origin libfx sends AI Gateway requests to.
