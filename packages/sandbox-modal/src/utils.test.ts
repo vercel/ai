@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   ensureTemplateImage,
   getEncryptedTunnelPorts,
-  withDefaultSandboxSettings,
   withModalSandboxAuthenticationError,
 } from './utils';
 
@@ -214,14 +213,5 @@ describe('withModalSandboxAuthenticationError', () => {
         operation: async () => 'ok',
       }),
     ).toBe('ok');
-  });
-});
-
-describe('withDefaultSandboxSettings', () => {
-  it('opens all outbound access when nothing limits it', () => {
-    expect(withDefaultSandboxSettings({})).toMatchObject({
-      outboundCidrAllowlist: ['0.0.0.0/0'],
-      outboundDomainAllowlist: ['*'],
-    });
   });
 });

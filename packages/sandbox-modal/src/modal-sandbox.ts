@@ -242,9 +242,8 @@ export type ModalNetworkSandboxSessionResumeOptions = Prettify<
  * filesystem, publishes the snapshot as a Modal image named after the
  * session `id`, and terminates the sandbox, without keeping running
  * processes. `destroy()` terminates the sandbox and deletes its stop
- * snapshot. Creating a sandbox
- * with the `sandboxId` of a stopped one leaves the old stop snapshot in place
- * until the next `stop()` or `destroy()`.
+ * snapshot. Creating a sandbox with the `sandboxId` of a stopped one leaves
+ * the old stop snapshot in place until the next `stop()` or `destroy()`.
  *
  * With a `template`, the prepared filesystem is published as a Modal image
  * named after the template, and later sandboxes start from it.
