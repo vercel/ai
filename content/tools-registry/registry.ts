@@ -1032,4 +1032,34 @@ console.log(text);`,
     websiteUrl: 'https://upstash.com',
     npmUrl: 'https://www.npmjs.com/package/@upstash/agentkit-ai-sdk',
   },
+  {
+    slug: 'wikivectors',
+    name: 'WikiVectors',
+    description:
+      'Current English Wikipedia for your LLM, updated within an hour of each edit. searchWikipedia returns the best-matching paragraphs for a plain-English question, getPages fetches pages by title, and answerQuestion gives a short answer that cites its paragraphs (or says it has no answer instead of guessing). Every result carries its page link and revision ID. Text is CC BY-SA 4.0.',
+    packageName: 'wikivectors',
+    tags: ['search', 'wikipedia', 'knowledge', 'rag'],
+    apiKeyEnvName: 'WIKIVECTORS_KEY',
+    installCommand: {
+      pnpm: 'pnpm add wikivectors',
+      npm: 'npm install wikivectors',
+      yarn: 'yarn add wikivectors',
+      bun: 'bun add wikivectors',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { wikipediaTools } from 'wikivectors/ai';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt: 'When was Ada Lovelace born, and what is she known for?',
+  tools: wikipediaTools(),
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://wikivectors.com/docs/frameworks#vercel-ai-sdk',
+    apiKeyUrl: 'https://wikivectors.com/account',
+    websiteUrl: 'https://wikivectors.com',
+    npmUrl: 'https://www.npmjs.com/package/wikivectors',
+  },
 ];
