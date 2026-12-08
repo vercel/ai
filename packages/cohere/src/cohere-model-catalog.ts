@@ -189,11 +189,17 @@ export type CohereLanguageModelRow = {
  * and fill in every column.
  */
 const languageModelDefinitions = {
+  'command-a-plus-05-2026': {
+    image: true,
+    objectGeneration: true,
+    functionTools: ['streaming'],
+    reasoning: true,
+  },
   'command-a-03-2025': {
     image: false,
     objectGeneration: true,
     functionTools: ['streaming'],
-    reasoning: 'unknown',
+    reasoning: false,
   },
   'command-a-reasoning-08-2025': {
     image: false,
@@ -204,68 +210,92 @@ const languageModelDefinitions = {
   'command-a-vision-07-2025': {
     image: true,
     objectGeneration: true,
+    functionTools: false,
+    reasoning: false,
+  },
+  'command-a-translate-08-2025': {
+    image: false,
+    objectGeneration: true,
     functionTools: ['streaming'],
-    reasoning: 'unknown',
+    reasoning: false,
   },
   'command-r7b-12-2024': {
     image: false,
     objectGeneration: true,
     functionTools: ['streaming'],
-    reasoning: 'unknown',
+    reasoning: false,
   },
-  'command-r-plus-04-2024': {
+  'command-r7b-arabic-02-2025': {
     image: false,
     objectGeneration: true,
     functionTools: ['streaming'],
-    reasoning: 'unknown',
+    reasoning: false,
   },
-  'command-r-plus': {
+  'command-r-plus-08-2024': {
     image: false,
     objectGeneration: true,
     functionTools: ['streaming'],
-    reasoning: 'unknown',
+    reasoning: false,
   },
   'command-r-08-2024': {
     image: false,
     objectGeneration: true,
     functionTools: ['streaming'],
-    reasoning: 'unknown',
-  },
-  'command-r-03-2024': {
-    image: false,
-    objectGeneration: true,
-    functionTools: ['streaming'],
-    reasoning: 'unknown',
-  },
-  'command-r': {
-    image: false,
-    objectGeneration: true,
-    functionTools: ['streaming'],
-    reasoning: 'unknown',
-  },
-  command: {
-    image: false,
-    objectGeneration: false,
-    functionTools: false,
-    reasoning: 'unknown',
+    reasoning: false,
   },
   'command-nightly': {
     image: false,
-    objectGeneration: false,
-    functionTools: false,
-    reasoning: 'unknown',
+    objectGeneration: true,
+    functionTools: ['streaming'],
+    reasoning: false,
   },
-  'command-light': {
+  'north-mini-code-1.0': {
+    image: false,
+    objectGeneration: false,
+    functionTools: ['streaming'],
+    reasoning: true,
+  },
+  'north-small-translate-1.0': {
     image: false,
     objectGeneration: false,
     functionTools: false,
-    reasoning: 'unknown',
+    reasoning: false,
   },
-  'command-light-nightly': {
+  'c4ai-aya-expanse-32b': {
     image: false,
     objectGeneration: false,
     functionTools: false,
-    reasoning: 'unknown',
+    reasoning: false,
+  },
+  'c4ai-aya-vision-32b': {
+    image: true,
+    objectGeneration: false,
+    functionTools: false,
+    reasoning: false,
+  },
+  'tiny-aya-global': {
+    image: false,
+    objectGeneration: false,
+    functionTools: 'unknown',
+    reasoning: false,
+  },
+  'tiny-aya-earth': {
+    image: false,
+    objectGeneration: false,
+    functionTools: 'unknown',
+    reasoning: false,
+  },
+  'tiny-aya-fire': {
+    image: false,
+    objectGeneration: false,
+    functionTools: 'unknown',
+    reasoning: false,
+  },
+  'tiny-aya-water': {
+    image: false,
+    objectGeneration: false,
+    functionTools: 'unknown',
+    reasoning: false,
   },
 } satisfies Record<string, CohereLanguageModelRow>;
 

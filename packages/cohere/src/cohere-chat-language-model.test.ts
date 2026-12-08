@@ -16,7 +16,7 @@ const TEST_PROMPT: LanguageModelV4Prompt = [
 const provider = createCohere({
   apiKey: 'test-api-key',
 });
-const model = provider('command-r-plus');
+const model = provider('command-r-plus-08-2024');
 
 const server = createTestServer({
   'https://api.cohere.com/v2/chat': {},
@@ -297,7 +297,7 @@ describe('doGenerate', () => {
         apiKey: 'test-api-key',
         generateId: mockGenerateId,
       });
-      const testModel = testProvider('command-r-plus');
+      const testModel = testProvider('command-r-plus-08-2024');
 
       const result = await testModel.doGenerate({
         prompt: [
@@ -361,7 +361,7 @@ describe('doGenerate', () => {
         },
       };
 
-      const result = await testProvider('command-r-plus').doGenerate({
+      const result = await testProvider('command-r-plus-08-2024').doGenerate({
         prompt: TEST_PROMPT,
       });
 
@@ -476,7 +476,7 @@ describe('doGenerate', () => {
               "role": "user",
             },
           ],
-          "model": "command-r-plus",
+          "model": "command-r-plus-08-2024",
         }
       `);
     });
@@ -533,7 +533,7 @@ describe('doGenerate', () => {
               "role": "user",
             },
           ],
-          "model": "command-r-plus",
+          "model": "command-r-plus-08-2024",
         }
       `);
     });
@@ -575,7 +575,7 @@ describe('doGenerate', () => {
               "role": "user",
             },
           ],
-          "model": "command-r-plus",
+          "model": "command-r-plus-08-2024",
         }
       `);
     });
@@ -833,7 +833,7 @@ describe('doGenerate', () => {
               "role": "user",
             },
           ],
-          "model": "command-r-plus",
+          "model": "command-r-plus-08-2024",
         }
       `);
     });
@@ -871,7 +871,7 @@ describe('doGenerate', () => {
               "role": "user",
             },
           ],
-          "model": "command-r-plus",
+          "model": "command-r-plus-08-2024",
           "tool_choice": "NONE",
           "tools": [
             {
@@ -906,7 +906,7 @@ describe('doGenerate', () => {
         },
       });
 
-      await provider('command-r-plus').doGenerate({
+      await provider('command-r-plus-08-2024').doGenerate({
         prompt: TEST_PROMPT,
         headers: {
           'Custom-Request-Header': 'request-header-value',
@@ -950,7 +950,7 @@ describe('doGenerate', () => {
               "role": "user",
             },
           ],
-          "model": "command-r-plus",
+          "model": "command-r-plus-08-2024",
           "response_format": {
             "json_schema": {
               "properties": {
@@ -990,7 +990,7 @@ describe('doGenerate', () => {
                 "role": "user",
               },
             ],
-            "model": "command-r-plus",
+            "model": "command-r-plus-08-2024",
             "p": undefined,
             "presence_penalty": undefined,
             "response_format": undefined,
@@ -2069,7 +2069,7 @@ describe('doStream', () => {
               "role": "user",
             },
           ],
-          "model": "command-r-plus",
+          "model": "command-r-plus-08-2024",
           "stream": true,
         }
       `);
@@ -2083,7 +2083,7 @@ describe('doStream', () => {
         },
       });
 
-      await provider('command-r-plus').doStream({
+      await provider('command-r-plus-08-2024').doStream({
         prompt: TEST_PROMPT,
         headers: {
           'Custom-Request-Header': 'request-header-value',
@@ -2123,7 +2123,7 @@ describe('doStream', () => {
                 "role": "user",
               },
             ],
-            "model": "command-r-plus",
+            "model": "command-r-plus-08-2024",
             "p": undefined,
             "presence_penalty": undefined,
             "response_format": undefined,
