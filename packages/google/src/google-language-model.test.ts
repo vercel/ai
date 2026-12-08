@@ -6201,6 +6201,21 @@ describe('doGenerate', () => {
           expectedThinkingLevel: 'minimal',
         },
         {
+          modelId: 'gemini-nano-banana-3',
+          reasoning: 'low' as const,
+          expectedThinkingLevel: 'minimal',
+        },
+        {
+          modelId: 'gemini-nano-banana-3',
+          reasoning: 'none' as const,
+          expectedThinkingLevel: 'minimal',
+        },
+        {
+          modelId: 'gemini-nano-banana-3',
+          reasoning: 'xhigh' as const,
+          expectedThinkingLevel: 'high',
+        },
+        {
           modelId: 'gemini-3.1-flash-image-preview',
           reasoning: 'medium' as const,
           expectedThinkingLevel: 'minimal',

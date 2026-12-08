@@ -1002,6 +1002,27 @@ describe('GoogleInteractionsLanguageModel.doGenerate', () => {
       expect(result.warnings).toEqual([]);
     });
 
+    it('maps low reasoning to minimal for Gemini Nano Banana 3', async () => {
+      const result = await provider
+        .interactions('gemini-nano-banana-3')
+        .doGenerate({
+          prompt: TEST_PROMPT,
+          reasoning: 'low',
+        });
+
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        generation_config: { thinking_level: 'minimal' },
+      });
+      expect(result.warnings).toEqual([
+        {
+          type: 'compatibility',
+          feature: 'reasoning',
+          details:
+            'reasoning "low" is not directly supported by this model. mapped to effort "minimal".',
+        },
+      ]);
+    });
+
     it('warns and falls back for unsupported reasoning levels', async () => {
       const result = await provider.interactions('gemini-4-argon').doGenerate({
         prompt: TEST_PROMPT,
