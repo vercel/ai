@@ -66,6 +66,73 @@ describe('AnthropicLanguageModel', () => {
     };
   }
 
+  it.each([
+    { mode: 'generate', writes: [11802, 192], input: 21581, output: 97 },
+    { mode: 'stream', writes: [11802, 172], input: 21553, output: 100 },
+  ])(
+    'preserves recorded Advisor 1h cache writes on $mode',
+    async ({ mode, writes, input, output }) => {
+      const model = provider('claude-sonnet-4-6');
+      const options = {
+        prompt: TEST_PROMPT,
+        tools: [
+          {
+            type: 'provider' as const,
+            id: 'anthropic.advisor_20260301' as const,
+            name: 'advisor',
+            args: {
+              model: 'claude-opus-4-8',
+              caching: { type: 'ephemeral', ttl: '1h' },
+            },
+          },
+        ],
+      };
+      let result;
+      if (mode === 'generate') {
+        prepareJsonFixtureResponse('anthropic-advisor-cache-1h');
+        result = await model.doGenerate(options);
+      } else {
+        prepareChunksFixtureResponse('anthropic-advisor-cache-1h');
+        const { stream } = await model.doStream(options);
+        result = (await convertReadableStreamToArray(stream)).find(
+          part => part.type === 'finish',
+        );
+      }
+
+      expect(result?.usage.raw?.iterations).toEqual(
+        expect.arrayContaining(
+          writes.map(tokens =>
+            expect.objectContaining({
+              type: 'advisor_message',
+              cache_creation: {
+                ephemeral_5m_input_tokens: 0,
+                ephemeral_1h_input_tokens: tokens,
+              },
+            }),
+          ),
+        ),
+      );
+      expect(result?.providerMetadata?.anthropic?.iterations).toEqual(
+        expect.arrayContaining(
+          writes.map(tokens =>
+            expect.objectContaining({
+              type: 'advisor_message',
+              model: 'claude-opus-4-8',
+              cacheCreation: {
+                ephemeral5mInputTokens: 0,
+                ephemeral1hInputTokens: tokens,
+              },
+            }),
+          ),
+        ),
+      );
+      expect(result?.usage).toMatchObject({
+        inputTokens: { total: input, cacheWrite: 0 },
+        outputTokens: { total: output },
+      });
+    },
+  );
+
   describe.each([
     'claude-opus-4-7',
     'claude-opus-4-8',
@@ -5826,57 +5893,27 @@ describe('AnthropicLanguageModel', () => {
         });
 
         it('should expose advisor usage iterations in provider metadata', () => {
-          expect(result.usage.raw?.iterations).toEqual(
-            expect.arrayContaining([
-              expect.objectContaining({
-                type: 'advisor_message',
-                model: 'claude-opus-4-7',
-                cache_creation_input_tokens: 20,
-                cache_creation: {
-                  ephemeral_5m_input_tokens: 13,
-                  ephemeral_1h_input_tokens: 7,
-                },
-              }),
-            ]),
-          );
-          expect(result.usage.inputTokens.total).toBe(2414);
-          expect(result.usage.outputTokens.total).toBe(3200);
-          expect(result.usage.inputTokens.cacheWrite).toBe(0);
-
           expect(result.providerMetadata?.anthropic?.iterations)
             .toMatchInlineSnapshot(`
-              [
-                {
-                  "cacheCreation": {
-                    "ephemeral1hInputTokens": 0,
-                    "ephemeral5mInputTokens": 0,
-                  },
-                  "inputTokens": 1051,
-                  "outputTokens": 35,
-                  "type": "message",
-                },
-                {
-                  "cacheCreation": {
-                    "ephemeral1hInputTokens": 7,
-                    "ephemeral5mInputTokens": 13,
-                  },
-                  "cacheCreationInputTokens": 20,
-                  "inputTokens": 2728,
-                  "model": "claude-opus-4-7",
-                  "outputTokens": 874,
-                  "type": "advisor_message",
-                },
-                {
-                  "cacheCreation": {
-                    "ephemeral1hInputTokens": 0,
-                    "ephemeral5mInputTokens": 0,
-                  },
-                  "inputTokens": 1363,
-                  "outputTokens": 3165,
-                  "type": "message",
-                },
-              ]
-            `);
+            [
+              {
+                "inputTokens": 1051,
+                "outputTokens": 35,
+                "type": "message",
+              },
+              {
+                "inputTokens": 2728,
+                "model": "claude-opus-4-7",
+                "outputTokens": 874,
+                "type": "advisor_message",
+              },
+              {
+                "inputTokens": 1363,
+                "outputTokens": 3165,
+                "type": "message",
+              },
+            ]
+          `);
         });
       });
 
@@ -7748,19 +7785,11 @@ describe('AnthropicLanguageModel', () => {
             type: 'compaction',
             inputTokens: 60385,
             outputTokens: 592,
-            cacheCreation: {
-              ephemeral5mInputTokens: 0,
-              ephemeral1hInputTokens: 0,
-            },
           },
           {
             type: 'message',
             inputTokens: 682,
             outputTokens: 1320,
-            cacheCreation: {
-              ephemeral5mInputTokens: 0,
-              ephemeral1hInputTokens: 0,
-            },
           },
         ]);
 
@@ -10405,19 +10434,11 @@ describe('AnthropicLanguageModel', () => {
           type: 'compaction',
           inputTokens: 60385,
           outputTokens: 522,
-          cacheCreation: {
-            ephemeral5mInputTokens: 0,
-            ephemeral1hInputTokens: 0,
-          },
         },
         {
           type: 'message',
           inputTokens: 612,
           outputTokens: 2819,
-          cacheCreation: {
-            ephemeral5mInputTokens: 0,
-            ephemeral1hInputTokens: 0,
-          },
         },
       ]);
 
@@ -13028,51 +13049,21 @@ describe('AnthropicLanguageModel', () => {
       it('should expose advisor usage iterations on the finish part', () => {
         const finishPart = parts.find(part => part.type === 'finish');
 
-        expect(finishPart?.usage.raw?.iterations).toEqual(
-          expect.arrayContaining([
-            expect.objectContaining({
-              type: 'advisor_message',
-              model: 'claude-opus-4-7',
-              cache_creation_input_tokens: 20,
-              cache_creation: {
-                ephemeral_5m_input_tokens: 13,
-                ephemeral_1h_input_tokens: 7,
-              },
-            }),
-          ]),
-        );
-        expect(finishPart?.usage.inputTokens.total).toBe(4727);
-        expect(finishPart?.usage.outputTokens.total).toBe(3391);
-        expect(finishPart?.usage.inputTokens.cacheWrite).toBe(0);
-
         expect(finishPart?.providerMetadata?.anthropic?.iterations)
           .toMatchInlineSnapshot(`
             [
               {
-                "cacheCreation": {
-                  "ephemeral1hInputTokens": 0,
-                  "ephemeral5mInputTokens": 0,
-                },
                 "inputTokens": 1051,
                 "outputTokens": 35,
                 "type": "message",
               },
               {
-                "cacheCreation": {
-                  "ephemeral1hInputTokens": 7,
-                  "ephemeral5mInputTokens": 13,
-                },
-                "cacheCreationInputTokens": 20,
                 "inputTokens": 2728,
                 "model": "claude-opus-4-7",
                 "outputTokens": 3880,
                 "type": "advisor_message",
               },
               {
-                "cacheCreation": {
-                  "ephemeral1hInputTokens": 0,
-                  "ephemeral5mInputTokens": 0,
-                },
                 "inputTokens": 3676,
                 "outputTokens": 3356,
                 "type": "message",

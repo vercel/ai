@@ -42,12 +42,12 @@ export type AnthropicUsageIteration = {
   cacheCreationInputTokens?: number;
 
   /**
-   * Cache-creation input tokens split by TTL, when reported for this iteration.
+   * Cache-creation input tokens split by TTL, when reported and nonzero.
    */
   cacheCreation?: {
     ephemeral5mInputTokens?: number;
     ephemeral1hInputTokens?: number;
-  } | null;
+  };
 
   /**
    * Number of cache-read input tokens consumed in this iteration.

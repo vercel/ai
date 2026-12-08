@@ -25,7 +25,6 @@ export function mapAnthropicUsageIteration(
 function mapCacheCreation(
   value: unknown,
 ): AnthropicUsageIteration['cacheCreation'] {
-  if (value === null) return null;
   if (!isRecord(value)) return undefined;
 
   const {
@@ -35,6 +34,7 @@ function mapCacheCreation(
   if (!isOptionalTokenCount(tokens5m) || !isOptionalTokenCount(tokens1h)) {
     return undefined;
   }
+  if ((tokens5m ?? 0) === 0 && (tokens1h ?? 0) === 0) return undefined;
 
   return {
     ...(tokens5m != null ? { ephemeral5mInputTokens: tokens5m } : {}),

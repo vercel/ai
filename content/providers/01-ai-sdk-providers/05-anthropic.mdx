@@ -2047,7 +2047,7 @@ Advisor tokens are separate from the executor's token totals. To see them, read
 the rows with type `advisor_message` in
 `providerMetadata.anthropic.iterations` on a completed generation or stream
 step. Each row includes the advisor model and its token counts. When Anthropic
-reports cache writes by TTL, the row's `cacheCreation` contains
+reports a nonzero split of cache writes by TTL, the row's `cacheCreation` contains
 `ephemeral5mInputTokens` and `ephemeral1hInputTokens`.
 
 ### Tool Search

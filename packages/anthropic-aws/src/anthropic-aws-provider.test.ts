@@ -1,5 +1,4 @@
 import type { LanguageModelV4Prompt } from '@ai-sdk/provider';
-import { convertReadableStreamToArray } from '@ai-sdk/provider-utils/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAnthropicAws } from './anthropic-aws-provider';
 
@@ -57,112 +56,52 @@ const stubDefaultEnv = () => {
 };
 
 describe('createAnthropicAws', () => {
-  it.each(['generate', 'stream'] as const)(
-    'preserves the advisor cache split on %s',
-    async mode => {
-      const advisor = {
-        type: 'advisor_message',
-        model: 'claude-opus-4-7',
-        input_tokens: 100,
-        output_tokens: 10,
-        cache_creation_input_tokens: 20,
-      };
-      const cacheCreation = {
-        ephemeral_5m_input_tokens: 0,
-        ephemeral_1h_input_tokens: 20,
-      };
-      const iterations = [
-        { ...advisor, cache_creation: cacheCreation },
-        { ...advisor, cache_creation: null },
-        {
-          ...advisor,
-          cache_creation: { ephemeral_1h_input_tokens: 'malformed' },
-        },
-        advisor,
-      ];
-      const message = {
-        type: 'message',
-        id: 'msg_1',
-        model: 'claude-sonnet-4-6',
-        role: 'assistant',
-        content: [],
-        stop_reason: 'end_turn',
-        usage: { input_tokens: 1, output_tokens: 1, iterations },
-      };
-      const chunks = [
-        {
-          type: 'message_start',
-          message: {
-            ...message,
-            stop_reason: null,
-            usage: { input_tokens: 1, output_tokens: 0 },
+  it("exposes the shared Anthropic mapper's Advisor cache-write split", async () => {
+    const model = createAnthropicAws({
+      region: 'us-west-2',
+      workspaceId: 'wrkspc_test',
+      apiKey: 'test-api-key',
+      fetch: async () =>
+        Response.json({
+          type: 'message',
+          id: 'msg_1',
+          model: 'claude-sonnet-4-6',
+          role: 'assistant',
+          content: [],
+          stop_reason: 'end_turn',
+          usage: {
+            input_tokens: 10,
+            output_tokens: 5,
+            iterations: [
+              {
+                type: 'advisor_message',
+                model: 'claude-opus-4-8',
+                input_tokens: 100,
+                output_tokens: 10,
+                cache_creation_input_tokens: 20,
+                cache_creation: {
+                  ephemeral_5m_input_tokens: 0,
+                  ephemeral_1h_input_tokens: 20,
+                },
+              },
+            ],
           },
-        },
-        {
-          type: 'message_delta',
-          delta: { stop_reason: 'end_turn' },
-          usage: message.usage,
-        },
-        { type: 'message_stop' },
-      ];
-      const model = createAnthropicAws({
-        region: 'us-west-2',
-        workspaceId: 'wrkspc_test',
-        apiKey: 'test-api-key',
-        fetch: async () =>
-          mode === 'generate'
-            ? Response.json(message)
-            : new Response(
-                chunks
-                  .map(chunk => 'data: ' + JSON.stringify(chunk) + '\n\n')
-                  .join(''),
-                { headers: { 'Content-Type': 'text/event-stream' } },
-              ),
-      })('claude-sonnet-4-6');
-      const options = {
-        prompt: TEST_PROMPT,
-        tools: [
-          {
-            type: 'provider' as const,
-            id: 'anthropic.advisor_20260301' as const,
-            name: 'advisor',
-            args: { model: 'claude-opus-4-7' },
-          },
-        ],
-      };
-      const result =
-        mode === 'generate'
-          ? await model.doGenerate(options)
-          : (
-              await convertReadableStreamToArray(
-                (
-                  await model.doStream(options)
-                ).stream,
-              )
-            ).find(part => part.type === 'finish');
+        }),
+    })('claude-sonnet-4-6');
 
-      expect(result?.usage.raw?.iterations).toStrictEqual(iterations);
-      const metadata = {
+    const result = await model.doGenerate({ prompt: TEST_PROMPT });
+    expect(result.providerMetadata?.anthropic?.iterations).toMatchObject([
+      {
         type: 'advisor_message',
-        model: 'claude-opus-4-7',
-        inputTokens: 100,
-        outputTokens: 10,
+        model: 'claude-opus-4-8',
         cacheCreationInputTokens: 20,
-      };
-      expect(result?.providerMetadata?.anthropic?.iterations).toEqual([
-        {
-          ...metadata,
-          cacheCreation: {
-            ephemeral5mInputTokens: 0,
-            ephemeral1hInputTokens: 20,
-          },
+        cacheCreation: {
+          ephemeral5mInputTokens: 0,
+          ephemeral1hInputTokens: 20,
         },
-        { ...metadata, cacheCreation: null },
-        metadata,
-        metadata,
-      ]);
-    },
-  );
+      },
+    ]);
+  });
 
   it.each(['create', 'continue'] as const)(
     'supports thread %s requests',
