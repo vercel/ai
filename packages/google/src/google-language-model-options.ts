@@ -138,7 +138,21 @@ export const googleLanguageModelOptions = lazySchema(() =>
               '4:1',
             ])
             .optional(),
-          imageSize: z.enum(['1K', '2K', '4K', '512']).optional(),
+          imageSize: z.enum(['1K', '2K', '4K', '8K', '512']).optional(),
+
+          /**
+           * Optional. Alpha handling for generated images. `TRANSPARENT`
+           * forces an RGBA PNG, `OPAQUE` forces an opaque background, and
+           * `AUTO` lets the model decide from the prompt and input images.
+           */
+          background: z.enum(['AUTO', 'TRANSPARENT', 'OPAQUE']).optional(),
+
+          /**
+           * Optional. Image task. `UPSCALE` enlarges the input images to
+           * `imageSize` without changing their content; `SVG_LAYERING`
+           * returns a layered SVG plus a flattened preview.
+           */
+          task: z.enum(['UPSCALE', 'SVG_LAYERING']).optional(),
 
           /**
            * Optional. Controls the generation of people in images.

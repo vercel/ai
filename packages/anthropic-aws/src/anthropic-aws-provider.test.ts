@@ -56,6 +56,53 @@ const stubDefaultEnv = () => {
 };
 
 describe('createAnthropicAws', () => {
+  it("exposes the shared Anthropic mapper's Advisor cache-write split", async () => {
+    const model = createAnthropicAws({
+      region: 'us-west-2',
+      workspaceId: 'wrkspc_test',
+      apiKey: 'test-api-key',
+      fetch: async () =>
+        Response.json({
+          type: 'message',
+          id: 'msg_1',
+          model: 'claude-sonnet-4-6',
+          role: 'assistant',
+          content: [],
+          stop_reason: 'end_turn',
+          usage: {
+            input_tokens: 10,
+            output_tokens: 5,
+            iterations: [
+              {
+                type: 'advisor_message',
+                model: 'claude-opus-4-8',
+                input_tokens: 100,
+                output_tokens: 10,
+                cache_creation_input_tokens: 20,
+                cache_creation: {
+                  ephemeral_5m_input_tokens: 0,
+                  ephemeral_1h_input_tokens: 20,
+                },
+              },
+            ],
+          },
+        }),
+    })('claude-sonnet-4-6');
+
+    const result = await model.doGenerate({ prompt: TEST_PROMPT });
+    expect(result.providerMetadata?.anthropic?.iterations).toMatchObject([
+      {
+        type: 'advisor_message',
+        model: 'claude-opus-4-8',
+        cacheCreationInputTokens: 20,
+        cacheCreation: {
+          ephemeral5mInputTokens: 0,
+          ephemeral1hInputTokens: 20,
+        },
+      },
+    ]);
+  });
+
   it.each(['create', 'continue'] as const)(
     'supports thread %s requests',
     async type => {

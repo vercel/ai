@@ -1,5 +1,14 @@
 # @ai-sdk/deepgram
 
+## 3.1.62
+
+### Patch Changes
+
+- 60b6860: fix(deepgram): send array `tag` options as repeated query parameters on REST speech requests
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 3.1.61
 
 ### Patch Changes

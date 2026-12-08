@@ -1,5 +1,14 @@
 # @ai-sdk/code-mode
 
+## 2.0.2
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [f6c4ee4]
+- Updated dependencies [4c55494]
+  - ai@7.1.2
+
 ## 2.0.1
 
 ### Patch Changes
