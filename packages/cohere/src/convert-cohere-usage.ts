@@ -7,7 +7,7 @@ export type CohereUsageTokens = {
 
 export type CohereUsage = {
   billed_units?: CohereUsageTokens | null;
-  tokens?: CohereUsageTokens | null;
+  tokens?: (CohereUsageTokens & { reasoning_tokens?: number | null }) | null;
   cached_tokens?: number | null;
 };
 
@@ -36,6 +36,8 @@ export function convertCohereUsage(
   // `raw` only and never used as token counts.
   const inputTokens = usage.tokens?.input_tokens ?? undefined;
   const outputTokens = usage.tokens?.output_tokens ?? undefined;
+  // Only reported when the model reasoned. Included in `output_tokens`.
+  const reasoningTokens = usage.tokens?.reasoning_tokens ?? undefined;
 
   return {
     inputTokens: {
@@ -46,8 +48,11 @@ export function convertCohereUsage(
     },
     outputTokens: {
       total: outputTokens,
-      text: outputTokens,
-      reasoning: undefined,
+      text:
+        outputTokens != null && reasoningTokens != null
+          ? Math.max(0, outputTokens - reasoningTokens)
+          : outputTokens,
+      reasoning: reasoningTokens,
     },
     raw: usage,
   };
