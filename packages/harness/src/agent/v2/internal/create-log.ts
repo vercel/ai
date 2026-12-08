@@ -512,6 +512,78 @@ export type HarnessAgentLogToolApprovalResponseEvent = {
 };
 
 /**
+ * Records a key-value write in the session's durable store.
+ */
+export type HarnessAgentLogStoreSetEvent = {
+  /**
+   * Event discriminator for store writes.
+   */
+  readonly type: 'store:set';
+
+  /**
+   * Store write payload.
+   */
+  readonly data: {
+    /**
+     * Owning store namespace.
+     */
+    readonly namespace: 'engine' | 'harness';
+
+    /**
+     * Key written to the store.
+     */
+    readonly key: string;
+
+    /**
+     * Serializable value written to the store.
+     */
+    readonly value: SerializableValue;
+  };
+
+  /**
+   * Stable event identity within the session.
+   */
+  readonly id: string;
+};
+
+/**
+ * Records a key deletion in the session's durable store.
+ */
+export type HarnessAgentLogStoreDeleteEvent = {
+  /**
+   * Event discriminator for store deletions.
+   */
+  readonly type: 'store:delete';
+
+  /**
+   * Store deletion payload.
+   */
+  readonly data: {
+    /**
+     * Owning store namespace.
+     */
+    readonly namespace: 'engine' | 'harness';
+
+    /**
+     * Key removed from the store.
+     */
+    readonly key: string;
+  };
+
+  /**
+   * Stable event identity within the session.
+   */
+  readonly id: string;
+};
+
+/**
+ * Union of store write and delete log events.
+ */
+export type HarnessAgentLogStoreEvent =
+  | HarnessAgentLogStoreSetEvent
+  | HarnessAgentLogStoreDeleteEvent;
+
+/**
  * Event variants stored in the agent log, including events that are private to
  * the HarnessAgent engine. Public event shapes are reused with required IDs
  * for every stored event, including adapter-defined events.
@@ -545,7 +617,9 @@ export type HarnessAgentLogEvent =
   | HarnessAgentLogDriveErrorEvent
   | HarnessAgentLogToolExecutionStartEvent
   | HarnessAgentLogToolApprovalRequestEvent
-  | HarnessAgentLogToolApprovalResponseEvent;
+  | HarnessAgentLogToolApprovalResponseEvent
+  | HarnessAgentLogStoreSetEvent
+  | HarnessAgentLogStoreDeleteEvent;
 
 /**
  * Event type filters for an agent-log append listener.
@@ -816,6 +890,14 @@ export type HarnessAgentLog = {
      */
     type?: `harness:${string}`;
   }): readonly HarnessAgentLogAdapterEvent[];
+
+  /**
+   * Returns durable store events in log order, optionally filtered by
+   * namespace.
+   */
+  getStoreEvents(options?: {
+    namespace?: 'engine' | 'harness';
+  }): readonly HarnessAgentLogStoreEvent[];
 
   /**
    * Returns the approval of a host tool call, looked up by the tool call ID
@@ -1209,6 +1291,7 @@ export function createLog({
   const consecutiveDriveErrors = new Map<string, number>();
   let latestDrive: HarnessAgentLogDrive | undefined;
   const adapterEvents: HarnessAgentLogAdapterEvent[] = [];
+  const storeEvents: HarnessAgentLogStoreEvent[] = [];
 
   /**
    * Throws if an event could not be applied to the lookups. They would no
@@ -1492,6 +1575,11 @@ export function createLog({
       }
 
       case 'crash-request':
+        return;
+
+      case 'store:set':
+      case 'store:delete':
+        storeEvents.push(event);
         return;
 
       default:
@@ -2144,6 +2232,13 @@ export function createLog({
     getAdapterEvents({ type } = {}) {
       checkLookups();
       return adapterEvents.filter(event => type == null || event.type === type);
+    },
+
+    getStoreEvents({ namespace } = {}) {
+      checkLookups();
+      return storeEvents.filter(
+        event => namespace == null || event.data.namespace === namespace,
+      );
     },
 
     hasToolExecutionStart({ startId }) {

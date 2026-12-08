@@ -1,35 +1,32 @@
 import {
   HarnessCapabilityUnsupportedError,
+  type HarnessV2AuthenticationConfig,
   type HarnessV2Log,
+  type HarnessV2LoginProviderAuthenticationConfig,
+  type HarnessV2LoginToken,
   type HarnessV2NetworkSandboxSession,
+  type HarnessV2ResolvedAuthentication,
 } from '@ai-sdk/harness';
 import {
   createCredentialRequestTransformation,
   generateSandboxCredentialPlaceholder,
-  getAiGatewayAuthFromEnvV2,
+  isMacOS,
+  parseLoginTokenV2,
+  readMacOSKeychainPassword,
 } from '@ai-sdk/harness/utils';
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import {
+  isRecord,
+  safeParseJSON,
+  secureJsonParse,
+  type Experimental_SandboxSession as SandboxSession,
+} from '@ai-sdk/provider-utils';
+import { execFile } from 'node:child_process';
+import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 
-/**
- * How Claude Code reaches the model: the Anthropic API directly, or AI
- * Gateway's Anthropic-compatible endpoint.
- */
-export type ClaudeCodeAuthMode = 'anthropic' | 'ai-gateway';
-
-/**
- * API endpoint and the credential the sandbox proxy adds to its requests.
- */
-type ClaudeCodeCredential = {
-  /**
-   * Base URL of the Anthropic-compatible API.
-   */
-  baseUrl: string;
-
-  /**
-   * API key, kept on the host.
-   */
-  apiKey: string;
-};
+const execFileAsync = promisify(execFile);
 
 /**
  * Type of the adapter event that stores a session's credential placeholder.
@@ -37,64 +34,314 @@ type ClaudeCodeCredential = {
 export const CLAUDE_CODE_CREDENTIAL_EVENT_TYPE =
   'harness:claude-code-credential';
 
+/*
+ * Anthropic-owned API and Claude Code OAuth constants. The OAuth token endpoint,
+ * client ID, and macOS Keychain service name are defined in Anthropic's
+ * `@anthropic-ai/claude-agent-sdk` package (`sdk.mjs`):
+ * https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk
+ * https://docs.anthropic.com/en/docs/claude-code/iam#authentication
+ */
 const DEFAULT_ANTHROPIC_BASE_URL = 'https://api.anthropic.com';
+const CLAUDE_OAUTH_ENV_VAR = 'CLAUDE_CODE_OAUTH_JSON';
+const CLAUDE_OAUTH_TOKEN_URL = 'https://platform.claude.com/v1/oauth/token';
+const CLAUDE_OAUTH_CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e';
+const CLAUDE_KEYCHAIN_SERVICE = 'Claude Code-credentials';
 
 /**
- * Returns the mode a drive uses: the forced mode, otherwise the Anthropic API
- * when `ANTHROPIC_API_KEY` is set and AI Gateway when it is not.
+ * Decoded Claude Code credential file or keychain JSON object.
  */
-export function resolveClaudeCodeAuthMode(options: {
+type ClaudeCredentialRecord = Record<string, unknown> & {
   /**
-   * Forces a mode instead of choosing by the available keys.
+   * Nested OAuth credential entry managed by Claude Code.
    */
-  mode?: ClaudeCodeAuthMode;
-}): ClaudeCodeAuthMode {
-  if (options.mode != null) return options.mode;
-  const anthropicApiKey = process.env.ANTHROPIC_API_KEY;
-  return anthropicApiKey != null && anthropicApiKey !== ''
-    ? 'anthropic'
-    : 'ai-gateway';
+  readonly claudeAiOauth?: unknown;
+};
+
+/**
+ * Decodes `CLAUDE_CODE_OAUTH_JSON` into a normalized login token.
+ */
+function decodeClaudeCodeOAuthEnv(options: {
+  readonly env: Readonly<Record<string, string | undefined>>;
+}): HarnessV2LoginToken | undefined {
+  const raw = options.env[CLAUDE_OAUTH_ENV_VAR];
+  if (raw == null || raw.length === 0) return;
+  try {
+    const parsed = secureJsonParse(raw);
+    return parseLoginTokenV2({
+      value:
+        isRecord(parsed) && isRecord(parsed.claudeAiOauth)
+          ? parsed.claudeAiOauth
+          : parsed,
+    });
+  } catch {}
 }
 
 /**
- * Resolves the API endpoint and key from the host environment:
- * `ANTHROPIC_API_KEY` for the Anthropic API, otherwise AI Gateway
- * (`AI_GATEWAY_API_KEY` or `VERCEL_OIDC_TOKEN`).
+ * Encodes a login token into `CLAUDE_CODE_OAUTH_JSON` in the same
+ * `{ claudeAiOauth: ... }` shape used by `~/.claude/.credentials.json`.
  */
-export async function resolveClaudeCodeCredential(options: {
-  /**
-   * Forces a mode instead of choosing by the available keys.
-   */
-  mode?: ClaudeCodeAuthMode;
-}): Promise<ClaudeCodeCredential> {
-  const anthropicApiKey = process.env.ANTHROPIC_API_KEY;
-  if (resolveClaudeCodeAuthMode(options) === 'anthropic') {
-    if (anthropicApiKey == null || anthropicApiKey === '') {
-      throw new Error(
-        'Claude Code needs ANTHROPIC_API_KEY to reach the Anthropic API.',
+function encodeClaudeCodeOAuthEnv(options: {
+  readonly token: HarnessV2LoginToken;
+}): Readonly<Record<string, string>> {
+  const oauthPayload: {
+    accessToken: string;
+    refreshToken?: string;
+    expiresAt?: number;
+  } = {
+    accessToken: options.token.accessToken,
+  };
+  if (options.token.refreshToken != null) {
+    oauthPayload.refreshToken = options.token.refreshToken;
+  }
+  if (options.token.expiresAt != null) {
+    oauthPayload.expiresAt = options.token.expiresAt;
+  }
+  return {
+    [CLAUDE_OAUTH_ENV_VAR]: JSON.stringify({ claudeAiOauth: oauthPayload }),
+  };
+}
+
+/**
+ * Safely parses a Claude Code credential JSON document into a record.
+ */
+async function parseClaudeCredentialRecord(options: {
+  text: string;
+}): Promise<ClaudeCredentialRecord | undefined> {
+  const parsed = await safeParseJSON({ text: options.text });
+  return parsed.success && isRecord(parsed.value) ? parsed.value : undefined;
+}
+
+/**
+ * Merges updated OAuth token fields into an existing Claude credential record
+ * while preserving unrelated fields.
+ */
+function mergeClaudeCredentialRecord(options: {
+  existing?: ClaudeCredentialRecord;
+  token: HarnessV2LoginToken;
+}): ClaudeCredentialRecord {
+  const existingOAuth = isRecord(options.existing?.claudeAiOauth)
+    ? options.existing.claudeAiOauth
+    : undefined;
+  const mergedOAuth: Record<string, unknown> = Object.assign(
+    Object.create(null),
+    existingOAuth,
+    { accessToken: options.token.accessToken },
+  );
+  if (options.token.refreshToken != null) {
+    mergedOAuth.refreshToken = options.token.refreshToken;
+  }
+  if (options.token.expiresAt != null) {
+    mergedOAuth.expiresAt = options.token.expiresAt;
+  }
+  return Object.assign(Object.create(null), options.existing, {
+    claudeAiOauth: mergedOAuth,
+  });
+}
+
+/**
+ * Atomically writes a Claude credential record to disk with `0o600`
+ * permissions.
+ */
+async function writeClaudeCredentialFile(options: {
+  credentialPath: string;
+  value: ClaudeCredentialRecord;
+}): Promise<void> {
+  await mkdir(dirname(options.credentialPath), { recursive: true });
+  const temporaryPath = `${options.credentialPath}.${process.pid}.tmp`;
+  await writeFile(
+    temporaryPath,
+    `${JSON.stringify(options.value, null, 2)}\n`,
+    {
+      mode: 0o600,
+    },
+  );
+  await chmod(temporaryPath, 0o600);
+  await rename(temporaryPath, options.credentialPath);
+}
+
+/**
+ * Writes a password entry into the macOS Keychain via `/usr/bin/security`.
+ */
+async function writeMacOSKeychainPassword(options: {
+  service: string;
+  account: string;
+  password: string;
+}): Promise<void> {
+  await execFileAsync('/usr/bin/security', [
+    'add-generic-password',
+    '-U',
+    '-s',
+    options.service,
+    '-a',
+    options.account,
+    '-w',
+    options.password,
+  ]);
+}
+
+/**
+ * Creates a host user credential store for Claude Code that reads and writes
+ * `${CLAUDE_CONFIG_DIR ?? ~/.claude}/.credentials.json` atomically (`0o600`),
+ * with a macOS Keychain fallback when using the default config directory.
+ */
+export function createClaudeCodeHostUserStore(
+  options: {
+    readonly homeDirectory?: string;
+    readonly platform?: NodeJS.Platform;
+    readonly readKeychainPassword?: (options: {
+      service: string;
+      account: string;
+    }) => Promise<string | undefined>;
+    readonly writeKeychainPassword?: (options: {
+      service: string;
+      account: string;
+      password: string;
+    }) => Promise<void>;
+  } = {},
+): NonNullable<HarnessV2LoginProviderAuthenticationConfig['hostUserStore']> {
+  const getHomeDirectory = () => options.homeDirectory ?? homedir();
+  const getPlatform = () => options.platform ?? process.platform;
+  const readKeychain =
+    options.readKeychainPassword ?? readMacOSKeychainPassword;
+  const writeKeychain =
+    options.writeKeychainPassword ?? writeMacOSKeychainPassword;
+
+  return {
+    async read({ env }) {
+      const homeDirectory = getHomeDirectory();
+      const defaultConfigDirectory = resolve(join(homeDirectory, '.claude'));
+      const configDirectory = resolve(
+        env.CLAUDE_CONFIG_DIR ?? defaultConfigDirectory,
       );
-    }
-    return {
-      baseUrl: process.env.ANTHROPIC_BASE_URL ?? DEFAULT_ANTHROPIC_BASE_URL,
-      apiKey: anthropicApiKey,
-    };
-  }
+      const credentialPath = join(configDirectory, '.credentials.json');
 
-  const gateway = await getAiGatewayAuthFromEnvV2();
-  if (gateway.apiKey == null || gateway.apiKey === '') {
-    throw new Error(
-      'Claude Code needs ANTHROPIC_API_KEY, or AI_GATEWAY_API_KEY or VERCEL_OIDC_TOKEN for AI Gateway.',
-    );
-  }
-  return { baseUrl: gateway.baseUrl, apiKey: gateway.apiKey };
+      const fileText = await readFile(credentialPath, 'utf8').catch(
+        () => undefined,
+      );
+      if (fileText != null) {
+        const record = await parseClaudeCredentialRecord({ text: fileText });
+        if (record != null) {
+          const token = parseLoginTokenV2({
+            value: record.claudeAiOauth ?? record,
+          });
+          if (token != null) return token;
+        }
+      }
+
+      if (!isMacOS(getPlatform())) return;
+      if (configDirectory !== defaultConfigDirectory) return;
+
+      const keychainText = await readKeychain({
+        service: CLAUDE_KEYCHAIN_SERVICE,
+        account: env.USER ?? '',
+      });
+      if (keychainText == null) return;
+      const record = await parseClaudeCredentialRecord({ text: keychainText });
+      if (record == null) return;
+      return parseLoginTokenV2({
+        value: record.claudeAiOauth ?? record,
+      });
+    },
+
+    async write({ token, env }) {
+      const homeDirectory = getHomeDirectory();
+      const defaultConfigDirectory = resolve(join(homeDirectory, '.claude'));
+      const configDirectory = resolve(
+        env.CLAUDE_CONFIG_DIR ?? defaultConfigDirectory,
+      );
+      const credentialPath = join(configDirectory, '.credentials.json');
+
+      const fileText = await readFile(credentialPath, 'utf8').catch(
+        () => undefined,
+      );
+      if (fileText != null) {
+        const existing = await parseClaudeCredentialRecord({ text: fileText });
+        if (
+          existing != null &&
+          parseLoginTokenV2({
+            value: existing.claudeAiOauth ?? existing,
+          }) != null
+        ) {
+          await writeClaudeCredentialFile({
+            credentialPath,
+            value: mergeClaudeCredentialRecord({ existing, token }),
+          });
+          return;
+        }
+      }
+
+      if (
+        isMacOS(getPlatform()) &&
+        configDirectory === defaultConfigDirectory
+      ) {
+        const account = env.USER ?? '';
+        const keychainText = await readKeychain({
+          service: CLAUDE_KEYCHAIN_SERVICE,
+          account,
+        });
+        if (keychainText != null) {
+          const existing = await parseClaudeCredentialRecord({
+            text: keychainText,
+          });
+          if (existing != null) {
+            await writeKeychain({
+              service: CLAUDE_KEYCHAIN_SERVICE,
+              account,
+              password: JSON.stringify(
+                mergeClaudeCredentialRecord({ existing, token }),
+              ),
+            });
+            return;
+          }
+        }
+      }
+
+      await writeClaudeCredentialFile({
+        credentialPath,
+        value: mergeClaudeCredentialRecord({ token }),
+      });
+    },
+  };
 }
 
 /**
- * Lets the sandbox's `claude` process authenticate without the key entering
- * the sandbox: the process gets a placeholder, and the sandbox proxy replaces
- * it with the key on requests to the API. The placeholder is stored once per
- * session, so later drives reuse the same proxy rule. Returns the process's
- * environment for the API.
+ * Declarative authentication specification for the Claude Code harness adapter.
+ */
+export const CLAUDE_CODE_AUTHENTICATION_CONFIG: HarnessV2AuthenticationConfig =
+  {
+    direct: {
+      providers: {
+        anthropic: {
+          apiKeyEnvVars: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
+          extraEnvVars: ['ANTHROPIC_BASE_URL'],
+        },
+      },
+      defaultProvider: 'anthropic',
+    },
+    login: {
+      providers: {
+        claude: {
+          envVars: [CLAUDE_OAUTH_ENV_VAR],
+          decodeEnv: decodeClaudeCodeOAuthEnv,
+          encodeEnv: encodeClaudeCodeOAuthEnv,
+          oauth: {
+            tokenUrl: CLAUDE_OAUTH_TOKEN_URL,
+            clientId: CLAUDE_OAUTH_CLIENT_ID,
+            requestFormat: 'json',
+          },
+          hostUserStore: createClaudeCodeHostUserStore(),
+        },
+      },
+      defaultProvider: 'claude',
+    },
+  };
+
+/**
+ * Lets the sandbox's `claude` process authenticate without the real credential
+ * entering the sandbox: the process gets a placeholder, and the sandbox proxy
+ * replaces it with the real credential on requests to the API. The placeholder
+ * is stored once per session, so later drives reuse the same proxy rule.
+ * Returns the process's environment for the API.
  */
 export async function prepareClaudeCodeAuth(options: {
   /**
@@ -108,11 +355,11 @@ export async function prepareClaudeCodeAuth(options: {
   log: HarnessV2Log;
 
   /**
-   * Forces a mode instead of choosing by the available keys.
+   * Resolved authentication for the drive.
    */
-  mode?: ClaudeCodeAuthMode;
+  authentication: HarnessV2ResolvedAuthentication;
 }): Promise<Record<string, string>> {
-  const { sandboxSession, log } = options;
+  const { sandboxSession, log, authentication } = options;
   if (
     !('addRequestTransformations' in sandboxSession) ||
     typeof sandboxSession.addRequestTransformations !== 'function'
@@ -124,20 +371,73 @@ export async function prepareClaudeCodeAuth(options: {
     });
   }
 
-  const credential = await resolveClaudeCodeCredential({ mode: options.mode });
   const placeholder = await getCredentialPlaceholder({ log });
-  await sandboxSession.addRequestTransformations([
-    createCredentialRequestTransformation({
-      matchUrl: credential.baseUrl,
-      matchHeaders: { 'x-api-key': placeholder },
-      transformHeaders: { 'x-api-key': credential.apiKey },
-    }),
-  ]);
 
-  return {
-    ANTHROPIC_BASE_URL: credential.baseUrl,
-    ANTHROPIC_API_KEY: placeholder,
-  };
+  switch (authentication.mode) {
+    case 'ai-gateway': {
+      const apiKey = authentication.apiKey ?? authentication.oidcToken;
+      await sandboxSession.addRequestTransformations([
+        createCredentialRequestTransformation({
+          matchUrl: authentication.baseUrl,
+          matchHeaders: { 'x-api-key': placeholder },
+          transformHeaders: { 'x-api-key': apiKey },
+        }),
+      ]);
+      return {
+        ANTHROPIC_BASE_URL: authentication.baseUrl,
+        ANTHROPIC_API_KEY: placeholder,
+      };
+    }
+
+    case 'direct': {
+      const baseUrl =
+        authentication.env.ANTHROPIC_BASE_URL ?? DEFAULT_ANTHROPIC_BASE_URL;
+      const anthropicApiKey = authentication.env.ANTHROPIC_API_KEY;
+      if (anthropicApiKey != null && anthropicApiKey.length > 0) {
+        await sandboxSession.addRequestTransformations([
+          createCredentialRequestTransformation({
+            matchUrl: baseUrl,
+            matchHeaders: { 'x-api-key': placeholder },
+            transformHeaders: { 'x-api-key': anthropicApiKey },
+          }),
+        ]);
+        return {
+          ANTHROPIC_BASE_URL: baseUrl,
+          ANTHROPIC_API_KEY: placeholder,
+        };
+      }
+
+      const authToken =
+        authentication.env.ANTHROPIC_AUTH_TOKEN ?? authentication.apiKey;
+      await sandboxSession.addRequestTransformations([
+        createCredentialRequestTransformation({
+          matchUrl: baseUrl,
+          matchHeaders: { Authorization: `Bearer ${placeholder}` },
+          transformHeaders: { Authorization: `Bearer ${authToken}` },
+        }),
+      ]);
+      return {
+        ANTHROPIC_BASE_URL: baseUrl,
+        ANTHROPIC_AUTH_TOKEN: placeholder,
+      };
+    }
+
+    case 'login': {
+      await sandboxSession.addRequestTransformations([
+        createCredentialRequestTransformation({
+          matchUrl: DEFAULT_ANTHROPIC_BASE_URL,
+          matchHeaders: { Authorization: `Bearer ${placeholder}` },
+          transformHeaders: {
+            Authorization: `Bearer ${authentication.token.accessToken}`,
+          },
+        }),
+      ]);
+      return {
+        ANTHROPIC_BASE_URL: DEFAULT_ANTHROPIC_BASE_URL,
+        CLAUDE_CODE_OAUTH_TOKEN: placeholder,
+      };
+    }
+  }
 }
 
 /**

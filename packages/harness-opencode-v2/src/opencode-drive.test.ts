@@ -879,4 +879,47 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
     expect(step3.text).toBe('Paris, Texas is 25C and sunny.');
     expect(callCount).toBe(3);
   });
+
+  test('routes directly to native provider when direct auth is configured', async () => {
+    const requests: Array<{ url: string; headers: Headers }> = [];
+    globalThis.fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = new Request(input, init);
+        requests.push({ url: req.url, headers: req.headers });
+        return createAnthropicTextSseResponse({
+          id: 'msg_direct_1',
+          text: 'Hello direct Anthropic!',
+        });
+      },
+    );
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const agent = new HarnessAgent({
+      harness: createOpenCode(),
+      auth: {
+        mode: 'direct',
+        provider: 'anthropic',
+        env: {
+          ANTHROPIC_API_KEY: 'test-anthropic-direct-key',
+          ANTHROPIC_BASE_URL: 'https://direct-anthropic.example/v1',
+        },
+      },
+      model: 'claude-sonnet-4-6',
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+
+    const result = await agent.generate({
+      session,
+      prompt: 'Say hi.',
+    });
+
+    expect(result.text).toBe('Hello direct Anthropic!');
+    expect(requests.length).toBe(1);
+    expect(requests[0].url).toContain('https://direct-anthropic.example/v1');
+    expect(requests[0].headers.get('x-api-key')).toBe(
+      'test-anthropic-direct-key',
+    );
+    expect(requests[0].headers.get('x-client-app')).toBeNull();
+  });
 });

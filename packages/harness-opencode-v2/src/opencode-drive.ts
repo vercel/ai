@@ -495,10 +495,13 @@ class OpenCodeDrive {
   }
 
   /**
-   * Ensures the AI Gateway model runtime is initialized once per drive.
+   * Ensures the model runtime is initialized once per drive from centralized
+   * authentication.
    */
   private async getModelRuntime(): Promise<OpenCodeModelRuntime> {
-    this.modelRuntime ??= await createOpenCodeModelRuntime();
+    this.modelRuntime ??= createOpenCodeModelRuntime({
+      authentication: await this.context.authentication(),
+    });
     return this.modelRuntime;
   }
 
@@ -711,7 +714,10 @@ class OpenCodeDrive {
         workDirSkills: workDirResources.skills,
       });
 
-      const resolvedModelId = toOpenCodeModelId({ modelId: settings.model });
+      const resolvedModelId = toOpenCodeModelId({
+        modelId: settings.model,
+        authentication: modelRuntime.authentication,
+      });
       const workspaceDir = checkpoint?.directory ?? '/workspace';
 
       const modelFetch: typeof fetch = async (
@@ -890,8 +896,11 @@ class OpenCodeDrive {
       const host = await createOpenCodeHost({
         sessionId: this.sessionId,
         modelId: resolvedModelId,
-        gatewayBaseUrl: modelRuntime.baseUrl,
-        gatewayApiKey: modelRuntime.apiKey,
+        provider: {
+          id: modelRuntime.providerId,
+          apiKey: modelRuntime.apiKey,
+          baseUrl: modelRuntime.baseUrl,
+        },
         workspaceDir,
         sandboxAccessor: {
           getSandbox: () => this.context.sandbox(),

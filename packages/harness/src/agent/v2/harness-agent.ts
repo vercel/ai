@@ -50,6 +50,8 @@ import {
 } from './internal/create-finish-functions';
 import { createGateBuiltinToolFunction } from './internal/create-gate-builtin-tool-function';
 import { createLog, type HarnessAgentLog } from './internal/create-log';
+import { createStore } from './internal/create-store';
+import { resolveAuthentication } from './internal/resolve-authentication';
 import {
   createStorageEncryption,
   type HarnessAgentStorageEncryption,
@@ -116,6 +118,7 @@ import {
 } from './internal/tool-approval';
 import { createHarnessSandboxTemplate } from '../create-harness-sandbox-template';
 import type {
+  HarnessAgentAuthentication,
   HarnessAgentSandboxConfig,
   HarnessAgentSettings,
 } from '../harness-agent-settings';
@@ -401,6 +404,12 @@ export class HarnessAgent<
   };
 
   /**
+   * Authentication configuration or per-session resolver for `HarnessV2`
+   * drives.
+   */
+  private readonly auth: HarnessAgentAuthentication | undefined;
+
+  /**
    * Creates the agent from its settings.
    */
   constructor(
@@ -431,6 +440,7 @@ export class HarnessAgent<
     }
 
     this.harness = settings.harness;
+    this.auth = settings.auth;
 
     const unsupportedSetting = Reflect.ownKeys(settings).find(
       key =>
@@ -448,6 +458,7 @@ export class HarnessAgent<
         key !== 'permissionMode' &&
         key !== 'builtinToolApprovalPolicy' &&
         key !== 'toolApproval' &&
+        key !== 'auth' &&
         key !== 'output',
     );
     if (unsupportedSetting !== undefined) {
@@ -1773,6 +1784,7 @@ export class HarnessAgent<
         onBootstrap: this.sandboxConfig.onBootstrap,
         onSession: this.sandboxConfig.onSession,
         trustPolicy: this.sandboxConfig.trustPolicy,
+        auth: this.auth,
       });
       if (pass.outcome === 'ran') ran = true;
       if (pass.yielded || pass.outcome === 'skipped') {
@@ -1989,6 +2001,11 @@ async function runDrivePass(options: {
    * Normalized `sandboxConfig.trustPolicy`.
    */
   trustPolicy: HarnessV2TrustPolicy;
+
+  /**
+   * Authentication option from `HarnessAgentSettings`.
+   */
+  auth?: HarnessAgentAuthentication;
 }): Promise<{
   outcome: SessionDriveOutcome;
   yielded: boolean;
@@ -2236,8 +2253,40 @@ async function runDrivePass(options: {
       abortSignal: AbortSignal.any([stopAbortSignal, yieldAbortSignal]),
     });
 
+    const engineStore = createStore({
+      log,
+      namespace: 'engine',
+      abortSignal: stopAbortSignal,
+    });
+    const adapterStore = createStore({
+      log,
+      namespace: 'harness',
+      abortSignal: stopAbortSignal,
+    });
+    let resolvedAuthenticationPromise:
+      | ReturnType<typeof resolveAuthentication>
+      | undefined;
+    const getAuthentication = (): ReturnType<typeof resolveAuthentication> => {
+      if (resolvedAuthenticationPromise == null) {
+        resolvedAuthenticationPromise = resolveAuthentication({
+          auth: options.auth,
+          spec: harness.authentication,
+          harnessId: harness.harnessId,
+          sessionId: session.sessionId,
+          store: engineStore,
+          abortSignal: stopAbortSignal,
+        }).catch(error => {
+          resolvedAuthenticationPromise = undefined;
+          throw error;
+        });
+      }
+      return resolvedAuthenticationPromise;
+    };
+
     const context = createDriveContext({
       log,
+      store: adapterStore,
+      authentication: getAuthentication,
       effect,
       writer,
       finishStep: finishFunctions.finishStep,

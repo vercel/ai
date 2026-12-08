@@ -1,4 +1,5 @@
 import type { HarnessV2 } from '@ai-sdk/harness';
+import { FX_AUTHENTICATION_CONFIG } from './fx-auth';
 import { FX_BUILTIN_TOOLS } from './fx-builtin-tools';
 import { FxDrive } from './fx-drive';
 import { createFxModelRuntime } from './fx-model-runtime';
@@ -28,8 +29,10 @@ export function createFx(): HarnessV2<typeof FX_BUILTIN_TOOLS> {
       manualCompaction: false,
       browserRuntime: true,
     },
+    authentication: FX_AUTHENTICATION_CONFIG,
     async drive({ sessionId, context }) {
-      const runtime = await createFxModelRuntime();
+      const authentication = await context.authentication();
+      const runtime = createFxModelRuntime({ authentication });
       await new FxDrive({ sessionId, context, runtime }).run();
     },
   };

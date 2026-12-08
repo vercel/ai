@@ -17,6 +17,7 @@ import type {
   HarnessV2LogTurn,
 } from '../../../v2/harness-v2-log';
 import type { HarnessV2NetworkSandboxSession } from '../../../v2/harness-v2-network-sandbox-session';
+import type { HarnessV2Store } from '../../../v2/harness-v2-store';
 import type { HarnessV2TrustPolicy } from '../../../v2/harness-v2-trust-policy';
 import type { HarnessAgentEffectFunction } from './create-effect-function';
 import type {
@@ -229,6 +230,16 @@ export function createDriveContext(options: {
   log: HarnessAgentLog;
 
   /**
+   * Adapter-scoped durable key-value store for this drive.
+   */
+  store: HarnessV2Store;
+
+  /**
+   * Lazy per-drive authentication resolver.
+   */
+  authentication: HarnessV2DriveContext['authentication'];
+
+  /**
    * Effect function of the drive.
    */
   effect: HarnessAgentEffectFunction;
@@ -289,6 +300,8 @@ export function createDriveContext(options: {
 }): HarnessV2DriveContext {
   const {
     log,
+    store,
+    authentication,
     effect,
     writer,
     finishStep,
@@ -305,6 +318,8 @@ export function createDriveContext(options: {
 
   return {
     log: adaptHarnessV2Log({ log, abortSignal: stopAbortSignal }),
+    store,
+    authentication,
     effect,
     executeHostTool,
     executeBuiltinTool,

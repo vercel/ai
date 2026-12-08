@@ -3,6 +3,7 @@ import type {
   Experimental_SandboxSession as SandboxSession,
   ToolResultOutput,
 } from '@ai-sdk/provider-utils';
+import type { HarnessV2ResolvedAuthentication } from './harness-v2-authentication';
 import type {
   HarnessV2Effect,
   HarnessV2EffectContext,
@@ -11,6 +12,7 @@ import type {
 } from './harness-v2-effect';
 import type { HarnessV2Log } from './harness-v2-log';
 import type { HarnessV2NetworkSandboxSession } from './harness-v2-network-sandbox-session';
+import type { HarnessV2Store } from './harness-v2-store';
 import type {
   HarnessV2FinishReason,
   HarnessV2Metadata,
@@ -424,6 +426,18 @@ export interface HarnessV2DriveContext {
    * Durable log used to read prior submissions and record harness events.
    */
   log: HarnessV2Log;
+
+  /**
+   * Durable, session-scoped key-value store backed by the encrypted log.
+   */
+  readonly store: HarnessV2Store;
+
+  /**
+   * Resolves authentication for this drive. Resolution happens lazily on the
+   * first call and is memoized for the drive (failed resolutions are not
+   * cached).
+   */
+  authentication(): Promise<HarnessV2ResolvedAuthentication>;
 
   /**
    * Runs a keyed effect under the supplied replay policy and records its output.

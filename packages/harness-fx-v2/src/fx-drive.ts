@@ -1075,28 +1075,55 @@ export class FxDrive {
   }): Promise<FxEngine> {
     const { run, base } = options;
     const workDirResources = await this.loadWorkDirTrustResources();
-    const engineOptions: FxEngineOptions = {
-      apiKey: this.runtime.apiKey,
-      model: run.settings.model ?? DEFAULT_FX_MODEL_ID,
-      tools: [
-        ...createFxEngineTools({
-          settings: run.settings,
-          execute: call => this.executeTool({ run, ...call }),
-        }),
-        ...[...run.mcpTools.values()].map(tool => ({
-          ...tool,
-          execute: (input: unknown, context: { executionId: string }) =>
-            this.executeTool({
-              run,
-              toolName: tool.name,
-              builtin: false,
-              input,
-              executionId: context.executionId,
-            }),
-        })),
-      ],
-      fetch: this.createEngineFetch({ run }),
-    };
+    const tools = [
+      ...createFxEngineTools({
+        settings: run.settings,
+        execute: call => this.executeTool({ run, ...call }),
+      }),
+      ...[...run.mcpTools.values()].map(tool => ({
+        ...tool,
+        execute: (input: unknown, context: { executionId: string }) =>
+          this.executeTool({
+            run,
+            toolName: tool.name,
+            builtin: false,
+            input,
+            executionId: context.executionId,
+          }),
+      })),
+    ];
+    const engineFetch = this.createEngineFetch({ run });
+    let engineOptions: FxEngineOptions;
+    if (this.runtime.provider === 'gateway') {
+      engineOptions = {
+        apiKey: this.runtime.apiKey,
+        model: run.settings.model ?? DEFAULT_FX_MODEL_ID,
+        tools,
+        fetch: engineFetch,
+      };
+    } else {
+      if (run.settings.model == null) {
+        throw new Error(
+          `fx harness: provider "${this.runtime.provider}" requires a model.`,
+        );
+      }
+      engineOptions =
+        this.runtime.provider === 'codex'
+          ? {
+              provider: 'codex',
+              credentials: this.runtime.credentials,
+              model: run.settings.model,
+              tools,
+              fetch: engineFetch,
+            }
+          : {
+              provider: 'grok',
+              credentials: this.runtime.credentials,
+              model: run.settings.model,
+              tools,
+              fetch: engineFetch,
+            };
+    }
     const configuredSkillNames = new Set(
       run.settings.skills.map(skill => skill.name),
     );

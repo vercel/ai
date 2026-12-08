@@ -172,7 +172,7 @@ The steps are below:
 - In `startDrive` and `runDrivePass`, abort `stopAbortSignal` on fence refusal and exit cleanly as `'skipped'` without recording `drive-error`, failing the turn, or scheduling a retry.
 - Sandbox-level fencing is out of scope because it would require extending the general sandbox abstraction despite no native sandbox provider support, and omitting it does not introduce cross-session or credential-leak security vulnerabilities.
 
-34. [ ] Define `HarnessV2Store` and its engine counterpart `HarnessAgentStore`, under the hood relying on specific `HarnessAgentLog` events (e.g. with type `store:...`), and include the adapter-specific type on `HarnessV2DriveContext`.
+34. [x] Define `HarnessV2Store` and its engine counterpart `HarnessAgentStore`, under the hood relying on specific `HarnessAgentLog` events (e.g. with type `store:...`), and include the adapter-specific type on `HarnessV2DriveContext`.
 
 ## Constraints & mindset
 

@@ -1,6 +1,7 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import { describe, expect, test, vi } from 'vitest';
+import { FX_AUTHENTICATION_CONFIG } from './fx-auth';
 import { FX_BUILTIN_TOOLS } from './fx-builtin-tools';
 import { createFx, fx } from './fx-harness';
 import type * as FxModelRuntimeModule from './fx-model-runtime';
@@ -8,20 +9,25 @@ import type { TestModelRuntime } from './test-helpers';
 
 const runtime = vi.hoisted(() => ({
   current: undefined as TestModelRuntime | undefined,
+  lastAuthentication: undefined as unknown,
 }));
 
 vi.mock('./fx-model-runtime', async importOriginal => ({
   ...(await importOriginal<typeof FxModelRuntimeModule>()),
-  createFxModelRuntime: () => runtime.current,
+  createFxModelRuntime: (options: { authentication: unknown }) => {
+    runtime.lastAuthentication = options.authentication;
+    return runtime.current;
+  },
 }));
 
 describe('createFx', () => {
-  test('creates a HarnessV2 adapter with fx built-in tools', () => {
+  test('creates a HarnessV2 adapter with fx built-in tools and authentication spec', () => {
     const harness = createFx();
 
     expect(harness.specificationVersion).toBe('harness-v2');
     expect(harness.harnessId).toBe('fx');
     expect(harness.builtinTools).toBe(FX_BUILTIN_TOOLS);
+    expect(harness.authentication).toBe(FX_AUTHENTICATION_CONFIG);
     expect(harness.capabilities).toEqual({
       vision: true,
       steering: true,
@@ -50,6 +56,10 @@ describe('createFx', () => {
     });
     const agent = new HarnessAgent({
       harness: createFx(),
+      auth: {
+        mode: 'ai-gateway',
+        env: { AI_GATEWAY_API_KEY: 'test-gateway-key' },
+      },
       sandboxConfig: { workDir: 'project' },
       getSandboxSession: async () => sandboxSession,
     });
@@ -60,6 +70,11 @@ describe('createFx', () => {
       session,
     });
 
+    expect(runtime.lastAuthentication).toEqual({
+      mode: 'ai-gateway',
+      apiKey: 'test-gateway-key',
+      baseUrl: 'https://ai-gateway.vercel.sh',
+    });
     expect(result.text).toContain('FIRST LINE');
     expect(result.toolCalls).toMatchObject([
       {
@@ -71,6 +86,6 @@ describe('createFx', () => {
     expect(result.toolResults).toMatchObject([
       { toolCallId: 'toolu_01BEfCB8M29YcjDxsHPQxXER', toolName: 'read_file' },
     ]);
-    expect(runtime.current.requests[1].body).toContain('FIRST LINE');
+    expect(runtime.current.requests[1]!.body).toContain('FIRST LINE');
   });
 });

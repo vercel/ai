@@ -21,6 +21,8 @@ const eventTypes = {
   'tool-execution-start': true,
   'tool-approval-request': true,
   'tool-approval-response': true,
+  'store:set': true,
+  'store:delete': true,
 } satisfies Record<
   Exclude<HarnessAgentLogEvent['type'], `harness:${string}`>,
   true

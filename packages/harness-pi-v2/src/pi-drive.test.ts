@@ -1116,6 +1116,17 @@ describe('PiDrive', () => {
         getTurns: () => [],
         getAdapterEvents: () => [],
       },
+      store: {
+        get: () => undefined,
+        set: async () => {},
+        delete: async () => {},
+        keys: () => [],
+      },
+      authentication: async () => ({
+        mode: 'ai-gateway',
+        apiKey: 'test-key',
+        baseUrl: 'https://ai-gateway.vercel.sh',
+      }),
       effect: async options => {
         delivered = [...delivered, ...(options.deliveredSubmissionIds ?? [])];
         const result = options.fn({
@@ -1657,6 +1668,17 @@ describe('PiDrive', () => {
           getTurns: () => [finishedTurn],
           getAdapterEvents: () => [],
         },
+        store: {
+          get: () => undefined,
+          set: async () => {},
+          delete: async () => {},
+          keys: () => [],
+        },
+        authentication: async () => ({
+          mode: 'ai-gateway',
+          apiKey: 'test-key',
+          baseUrl: 'https://ai-gateway.vercel.sh',
+        }),
         effect: async options => {
           effectKeys.push(options.key);
           delivered = [...delivered, ...(options.deliveredSubmissionIds ?? [])];

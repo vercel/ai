@@ -1,3 +1,4 @@
+export * from './harness-v2-authentication';
 export * from './harness-v2-bootstrap';
 export * from './harness-v2';
 export * from './harness-v2-builtin-tool';
@@ -7,6 +8,7 @@ export * from './harness-v2-drive-context';
 export * from './harness-v2-log';
 export * from './harness-v2-effect';
 export * from './harness-v2-network-sandbox-session';
+export * from './harness-v2-store';
 export * from './harness-v2-stream-part';
 export * from './harness-v2-trust-policy';
 export * from './harness-v2-turn-settings';

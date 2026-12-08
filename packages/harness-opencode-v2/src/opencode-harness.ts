@@ -1,4 +1,5 @@
 import type { HarnessV2 } from '@ai-sdk/harness';
+import { OPENCODE_AUTHENTICATION_CONFIG } from './opencode-auth';
 import { OPENCODE_BUILTIN_TOOLS } from './opencode-builtin-tools';
 import { driveOpenCode } from './opencode-drive';
 
@@ -18,6 +19,7 @@ export function createOpenCode(): HarnessV2<typeof OPENCODE_BUILTIN_TOOLS> {
       manualCompaction: false,
       browserRuntime: false,
     },
+    authentication: OPENCODE_AUTHENTICATION_CONFIG,
     drive(options) {
       return driveOpenCode(options);
     },

@@ -72,9 +72,11 @@ describe('getSandboxEnvironment', () => {
           PATH: '/usr/bin',
           HOME: '/Users/host',
           ANTHROPIC_API_KEY: 'sk-ant-host-secret',
+          ANTHROPIC_AUTH_TOKEN: 'auth-token-host-secret',
           AWS_SECRET_ACCESS_KEY: 'aws-host-secret',
           CLAUDE_CODE_ENTRYPOINT: 'sdk-ts',
           CLAUDE_AGENT_SDK_VERSION: '0.3.319',
+          CLAUDE_CODE_OAUTH_JSON: '{"accessToken":"oauth-json-host-secret"}',
           CLAUDE_CODE_OAUTH_TOKEN: 'oauth-host-secret',
           CLAUDE_CODE_SESSION_ACCESS_TOKEN: 'session-host-secret',
           CLAUDE_CODE_UNSET: undefined,
@@ -101,6 +103,27 @@ describe('getSandboxEnvironment', () => {
         environment: { CLAUDE_CODE_ENTRYPOINT: 'adapter' },
       }),
     ).toEqual({ CLAUDE_CODE_ENTRYPOINT: 'adapter' });
+  });
+
+  test('forwards placeholder CLAUDE_CODE_OAUTH_TOKEN and ANTHROPIC_AUTH_TOKEN from adapter environment while blocking SDK values', () => {
+    expect(
+      getSandboxEnvironment({
+        sdkEnvironment: {
+          CLAUDE_CODE_OAUTH_TOKEN: 'real-oauth-secret',
+          CLAUDE_CODE_OAUTH_JSON: '{"accessToken":"real-oauth-secret"}',
+          ANTHROPIC_AUTH_TOKEN: 'real-auth-token-secret',
+        },
+        environment: {
+          CLAUDE_CODE_OAUTH_TOKEN: 'aisdkhc_oauth_placeholder',
+          ANTHROPIC_AUTH_TOKEN: 'aisdkhc_auth_placeholder',
+          ANTHROPIC_BASE_URL: 'https://api.anthropic.com',
+        },
+      }),
+    ).toEqual({
+      CLAUDE_CODE_OAUTH_TOKEN: 'aisdkhc_oauth_placeholder',
+      ANTHROPIC_AUTH_TOKEN: 'aisdkhc_auth_placeholder',
+      ANTHROPIC_BASE_URL: 'https://api.anthropic.com',
+    });
   });
 });
 

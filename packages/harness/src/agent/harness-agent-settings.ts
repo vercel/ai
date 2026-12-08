@@ -3,6 +3,7 @@ import type {
   HarnessDiagnostic,
 } from './observability/types';
 import type { HarnessV1NetworkSandboxSession } from '../v1';
+import type { HarnessV2AuthenticationMode } from '../v2/harness-v2-authentication';
 import type { HarnessAgentSandboxSessionResolver } from './v2/harness-agent-session';
 import type {
   HarnessAgentAdapter,
@@ -44,6 +45,69 @@ import type { InMemoryWorld } from './v2/in-memory-world';
 export type HarnessAgentToolApprovalConfiguration = Readonly<
   Record<string, ToolApprovalStatus>
 >;
+
+/**
+ * Authentication mode accepted by `HarnessAgent` (`HarnessV2` adapters only).
+ */
+export type HarnessAgentAuthenticationMode =
+  | 'auto'
+  | HarnessV2AuthenticationMode;
+
+/**
+ * Authentication configuration for `HarnessAgent` (`HarnessV2` adapters only).
+ */
+export type HarnessAgentAuthenticationConfig = {
+  /**
+   * Authentication mode. Defaults to `'auto'`, which resolves to one of the
+   * concrete modes depending on which credentials are present.
+   */
+  readonly mode?: HarnessAgentAuthenticationMode;
+
+  /**
+   * Optional provider selector for multi-provider harnesses when using
+   * `'direct'` or `'login'` mode.
+   */
+  readonly provider?: string;
+
+  /**
+   * Explicit environment map replacing `process.env` completely for strict
+   * multitenant isolation. When provided, ambient `process.env` is never read.
+   */
+  readonly env?: Readonly<Record<string, string | undefined>>;
+
+  /**
+   * Opt-in local development fallback to read the local OS user's credential
+   * files (such as `$HOME/.claude`, `$HOME/.fx`) and OS keyring. Defaults to
+   * `false`.
+   */
+  readonly readHostUserCredentials?: boolean;
+
+  /**
+   * Called after an OAuth token is refreshed so the host application can
+   * persist updated env values for future sessions.
+   */
+  readonly onCredentialsRefresh?: (options: {
+    readonly sessionId: string;
+    readonly env: Readonly<Record<string, string>>;
+  }) => PromiseLike<void> | void;
+};
+
+/**
+ * Static or per-session authentication option for `HarnessAgent` (`HarnessV2`
+ * adapters only).
+ */
+export type HarnessAgentAuthentication =
+  | HarnessAgentAuthenticationMode
+  | HarnessAgentAuthenticationConfig
+  | ((options: {
+      readonly sessionId: string;
+      readonly abortSignal: AbortSignal;
+    }) =>
+      | PromiseLike<
+          HarnessAgentAuthenticationMode | HarnessAgentAuthenticationConfig
+        >
+      | HarnessAgentAuthenticationMode
+      | HarnessAgentAuthenticationConfig);
 
 /**
  * Approval status for a built-in tool policy or rule.
@@ -608,6 +672,14 @@ export type HarnessAgentSettings<
    * request and response parts.
    */
   readonly builtinToolApprovalPolicy?: BuiltinToolApprovalPolicy;
+
+  /**
+   * Authentication configuration for `HarnessV2` adapters. Supports mode
+   * selection (`'auto'`, `'ai-gateway'`, `'direct'`, `'login'`), isolated
+   * per-tenant `env`, opt-in local host user credential stores, and a
+   * per-session async resolver for durable multitenant agents.
+   */
+  readonly auth?: HarnessAgentAuthentication;
 
   /**
    * Per custom-tool approval statuses. This mirrors AI SDK `toolApproval`

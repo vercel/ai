@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { OPENCODE_AUTHENTICATION_CONFIG } from './opencode-auth';
 import {
   OPENCODE_BUILTIN_TOOL_NAMES,
   OPENCODE_BUILTIN_TOOLS,
@@ -32,6 +33,7 @@ describe('createOpenCode', () => {
     expect(harness.specificationVersion).toBe('harness-v2');
     expect(harness.harnessId).toBe('opencode');
     expect(harness.getBootstrap).toBeUndefined();
+    expect(harness.authentication).toBe(OPENCODE_AUTHENTICATION_CONFIG);
     expect(harness.capabilities).toEqual({
       vision: true,
       steering: true,

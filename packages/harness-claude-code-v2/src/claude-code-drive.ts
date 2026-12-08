@@ -1,4 +1,5 @@
 import type {
+  HarnessV2AuthenticationMode,
   HarnessV2DriveContext,
   HarnessV2EffectError,
   HarnessV2FinishReason,
@@ -27,11 +28,7 @@ import {
   type SpawnedProcess,
 } from '@anthropic-ai/claude-agent-sdk';
 import { randomUUID } from 'node:crypto';
-import {
-  prepareClaudeCodeAuth,
-  resolveClaudeCodeAuthMode,
-  type ClaudeCodeAuthMode,
-} from './claude-code-auth';
+import { prepareClaudeCodeAuth } from './claude-code-auth';
 import { getClaudeCodeExecutablePath } from './claude-code-binary';
 import { isClaudeCodeBuiltinToolName } from './claude-code-builtin-tools';
 import {
@@ -240,8 +237,6 @@ type Step = {
 export class ClaudeCodeDrive {
   private readonly context: HarnessV2DriveContext;
 
-  private readonly authMode: ClaudeCodeAuthMode | undefined;
-
   private readonly sessionId: string;
 
   /**
@@ -326,15 +321,9 @@ export class ClaudeCodeDrive {
      * ID of the session the drive runs.
      */
     sessionId: string;
-
-    /**
-     * How Claude Code reaches the model, if chosen explicitly.
-     */
-    authMode?: ClaudeCodeAuthMode;
   }) {
     this.context = options.context;
     this.sessionId = options.sessionId;
-    this.authMode = options.authMode;
   }
 
   /**
@@ -628,10 +617,12 @@ export class ClaudeCodeDrive {
 
     const { session: sandboxSession, workDir } = await context.sandbox();
     if (this.halted) return;
+    const authentication = await context.authentication();
+    if (this.halted) return;
     const environment = await prepareClaudeCodeAuth({
       sandboxSession,
       log: context.log,
-      mode: this.authMode,
+      authentication,
     });
     const sandboxHomeDir = await resolveSandboxHomeDir({
       sandbox: sandboxSession,
@@ -760,7 +751,7 @@ export class ClaudeCodeDrive {
         }),
         ...getModelOptions({
           model: settings.model,
-          authMode: this.authMode,
+          authenticationMode: authentication.mode,
           deniedDeferredTool: options.deniedDeferredTool,
         }),
         resume: options.resume,
@@ -1821,7 +1812,7 @@ function getMessage(
  */
 function getModelOptions(options: {
   model?: string;
-  authMode?: ClaudeCodeAuthMode;
+  authenticationMode: HarnessV2AuthenticationMode;
   deniedDeferredTool?: { toolUseId: string; reason: string };
 }): { model?: string; settings: ClaudeCodeSettings } {
   const { model, deniedDeferredTool } = options;
@@ -1857,7 +1848,7 @@ function getModelOptions(options: {
 
   const id = model.slice('anthropic/'.length);
   const dashed = id.replace(/\./g, '-');
-  if (resolveClaudeCodeAuthMode({ mode: options.authMode }) === 'anthropic') {
+  if (options.authenticationMode !== 'ai-gateway') {
     return { model: dashed, settings };
   }
   if (dashed !== id) {

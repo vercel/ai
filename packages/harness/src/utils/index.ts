@@ -13,7 +13,6 @@ export {
 } from './bridge-user-message-submitter';
 export { classifyDiskLog, type DiskLogRecoveryMode } from './classify-disk-log';
 export { getAiGatewayAuthFromEnv } from './ai-gateway-auth';
-export { getAiGatewayAuthFromEnv as getAiGatewayAuthFromEnvV2 } from './v2/ai-gateway-auth';
 export {
   harnessDataDirectoryPath as harnessDataDirectoryPathV2,
   harnessSessionDataDirectoryPath as harnessSessionDataDirectoryPathV2,
@@ -30,6 +29,7 @@ export {
   type ListMcpToolsBoundedOptions as ListMcpToolsBoundedOptionsV2,
   type ListMcpToolsPage as ListMcpToolsPageV2,
 } from './v2/list-mcp-tools-bounded';
+export { parseLoginToken as parseLoginTokenV2 } from './v2/login-token';
 export { isHarnessAuthenticationEnvironment } from './authentication-environment';
 export { getJwtExpiresAt, parseJwtPayload } from './native-subscription/jwt';
 export { readLinuxSecretServicePassword } from './native-subscription/linux-secret-service';

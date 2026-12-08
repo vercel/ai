@@ -30,6 +30,7 @@ import {
   type UserModelMessage,
 } from '@ai-sdk/provider-utils';
 import {
+  createGateway,
   isLoopFinished,
   isStepCount,
   ToolLoopAgent,
@@ -79,6 +80,17 @@ import {
   toHarnessFinishReason,
   toHarnessUsage,
 } from './ai-sdk-usage';
+
+/**
+ * Normalizes an AI Gateway base URL for `createGateway()`.
+ */
+function resolveGatewayBaseUrl(options: { readonly baseUrl: string }): string {
+  const trimmed = options.baseUrl.replace(/\/+$/, '');
+  if (/\/v\d+\/ai$/.test(trimmed)) {
+    return trimmed;
+  }
+  return `${trimmed}/v4/ai`;
+}
 
 const CANCELLED_FINISH_REASON: HarnessV2FinishReason = {
   unified: 'cancelled',
@@ -1124,6 +1136,36 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
         ]);
 
         try {
+          let resolvedModel: ToolLoopAgentSettings<
+            never,
+            ToolSet,
+            Context,
+            OutputInterface
+          >['model'] = modelId;
+          if (globalThis.AI_SDK_DEFAULT_PROVIDER == null) {
+            const authentication = await this.context.authentication();
+            if (authentication.mode !== 'ai-gateway') {
+              throw new Error(
+                `AI SDK harness only supports 'ai-gateway' authentication, received '${authentication.mode}'.`,
+              );
+            }
+            const gatewayOptions: { apiKey?: string; baseURL: string } = {
+              baseURL: resolveGatewayBaseUrl({
+                baseUrl: authentication.baseUrl,
+              }),
+            };
+            const useProcessEnvOidc =
+              authentication.oidcToken != null &&
+              typeof process !== 'undefined' &&
+              process.env.VERCEL_OIDC_TOKEN === authentication.oidcToken;
+            if (!useProcessEnvOidc) {
+              gatewayOptions.apiKey =
+                authentication.apiKey ?? authentication.oidcToken;
+            }
+            const gateway = createGateway(gatewayOptions);
+            resolvedModel = gateway(modelId);
+          }
+
           const agentSettings: ToolLoopAgentSettings<
             never,
             ToolSet,
@@ -1133,7 +1175,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
             ...(forwardedSettings as Partial<
               ToolLoopAgentSettings<never, ToolSet, Context, OutputInterface>
             >),
-            model: modelId,
+            model: resolvedModel,
             tools: declarationTools,
             providerOptions: withStatelessProviderOptions({
               providerOptions: baseProviderOptions,

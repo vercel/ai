@@ -411,6 +411,10 @@ export class HarnessAgent<
       );
     }
 
+    if (inputSettings.auth !== undefined) {
+      throw new Error('HarnessAgent: `auth` is only supported with HarnessV2.');
+    }
+
     this.harnessAgentV2 = undefined;
     const settings = inputSettings as HarnessAgentSettings<
       THarness,

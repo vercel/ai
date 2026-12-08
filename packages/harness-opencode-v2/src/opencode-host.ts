@@ -221,19 +221,29 @@ export async function createOpenCodeHost(options: {
   sessionId: string;
 
   /**
-   * OpenCode model ID (`vercel/<slug>`).
+   * OpenCode model ID (`<provider>/<model>` or `vercel/<slug>`).
    */
   modelId: string;
 
   /**
-   * AI Gateway base URL (ending in `/v1`).
+   * OpenCode provider configuration for this drive.
    */
-  gatewayBaseUrl: string;
+  provider: {
+    /**
+     * OpenCode provider ID (e.g. `'vercel'`, `'anthropic'`, `'openai'`).
+     */
+    readonly id: string;
 
-  /**
-   * AI Gateway API key.
-   */
-  gatewayApiKey: string;
+    /**
+     * API key or OAuth access token.
+     */
+    readonly apiKey: string;
+
+    /**
+     * Optional provider base URL.
+     */
+    readonly baseUrl?: string;
+  };
 
   /**
    * Workspace directory reported to OpenCode (e.g. `workDir` or `'/workspace'`).
@@ -675,17 +685,21 @@ export async function createOpenCodeHost(options: {
     ),
   ];
 
+  const providerSettings: { apiKey: string; baseURL?: string } = {
+    apiKey: options.provider.apiKey,
+  };
+  if (options.provider.baseUrl != null) {
+    providerSettings.baseURL = options.provider.baseUrl;
+  }
+
   const configObject = {
     model: options.modelId,
     share: 'disabled',
     update: 'disable',
     snapshots: false,
     providers: {
-      vercel: {
-        settings: {
-          baseURL: options.gatewayBaseUrl,
-          apiKey: options.gatewayApiKey,
-        },
+      [options.provider.id]: {
+        settings: providerSettings,
       },
     },
   };

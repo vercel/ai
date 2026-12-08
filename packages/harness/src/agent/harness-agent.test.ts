@@ -5897,4 +5897,22 @@ describe('HarnessAgent', () => {
       'HarnessAgent: `builtinToolApprovalPolicy` is only supported with HarnessV2.',
     );
   });
+
+  test('rejects auth with a HarnessV1 adapter', () => {
+    const harness: HarnessV1<Record<string, never>> = {
+      specificationVersion: 'harness-v1',
+      harnessId: 'v1-auth-check',
+      builtinTools: {},
+      doStart: async () => {
+        throw new Error('should not start');
+      },
+    };
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          auth: 'ai-gateway',
+        }),
+    ).toThrow('HarnessAgent: `auth` is only supported with HarnessV2.');
+  });
 });

@@ -7,6 +7,7 @@ import {
   createDriveContext,
   resolveSessionWorkDir,
 } from './create-drive-context';
+import { createStore } from './create-store';
 import {
   createLog,
   type HarnessAgentLog,
@@ -136,8 +137,22 @@ async function setup() {
     workDirAgentSkills: false,
     workDirHarnessSettings: false,
   };
+  const store = createStore({
+    log,
+    namespace: 'harness',
+    abortSignal: abortController.signal,
+  });
+  const authentication: HarnessV2DriveContext['authentication'] = vi.fn(
+    async () => ({
+      mode: 'ai-gateway' as const,
+      apiKey: 'test-key',
+      baseUrl: 'https://ai-gateway.vercel.sh',
+    }),
+  );
   const context = createDriveContext({
     log,
+    store,
+    authentication,
     effect,
     writer,
     finishStep,

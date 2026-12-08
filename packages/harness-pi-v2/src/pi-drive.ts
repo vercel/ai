@@ -62,7 +62,11 @@ import {
   type PiRecorded,
   type PiRestoredTranscript,
 } from './pi-log-state';
-import { DEFAULT_PI_MODEL_ID, type PiModelRuntime } from './pi-model-runtime';
+import {
+  DEFAULT_PI_MODEL_ID,
+  createPiModelRuntime,
+  type PiModelRuntime,
+} from './pi-model-runtime';
 import {
   createPiMcpRuntime,
   toPiMcpToolValue,
@@ -328,9 +332,10 @@ export class PiDrive {
   private readonly sessionId: string;
 
   /**
-   * Model access of this drive.
+   * Model access of this drive, lazily created from `context.authentication()`
+   * when not injected.
    */
-  private readonly runtime: PiModelRuntime;
+  private runtime: PiModelRuntime | undefined;
 
   /**
    * Pi's agent, created once the log was read.
@@ -471,13 +476,25 @@ export class PiDrive {
     context: HarnessV2DriveContext;
 
     /**
-     * Model access of this drive.
+     * Model access of this drive. When omitted, created from
+     * `context.authentication()` at the start of `run()`.
      */
-    runtime: PiModelRuntime;
+    runtime?: PiModelRuntime;
   }) {
     this.sessionId = options.sessionId;
     this.context = options.context;
     this.runtime = options.runtime;
+  }
+
+  /**
+   * Returns the drive's model runtime, throwing if accessed before `run()`
+   * resolved authentication.
+   */
+  private getRuntime(): PiModelRuntime {
+    if (this.runtime == null) {
+      throw new Error('Pi harness: model runtime has not been initialized.');
+    }
+    return this.runtime;
   }
 
   /**
@@ -487,6 +504,12 @@ export class PiDrive {
   async run(): Promise<void> {
     const { context } = this;
     if (context.stopAbortSignal.aborted) return;
+
+    if (this.runtime == null) {
+      this.runtime = createPiModelRuntime({
+        auth: await context.authentication(),
+      });
+    }
 
     const stopListening = context.log.onAppend(() => this.checkCancel());
     const onStop = () => this.halt();
@@ -945,7 +968,7 @@ export class PiDrive {
      */
     settings?: HarnessV2TurnSettings;
   }): Model<Api> {
-    return this.runtime.resolveModel({
+    return this.getRuntime().resolveModel({
       modelId: options.settings?.model ?? DEFAULT_PI_MODEL_ID,
     });
   }
@@ -1656,7 +1679,7 @@ export class PiDrive {
     const translator = createPiStreamPartTranslator({
       isBuiltinTool: toolName => this.isBuiltinTool(toolName),
     });
-    const response = await this.runtime.streamFn(model, context, {
+    const response = await this.getRuntime().streamFn(model, context, {
       ...options.options,
       signal,
     });
