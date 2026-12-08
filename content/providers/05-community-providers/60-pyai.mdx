@@ -1,0 +1,115 @@
+---
+title: PyAI
+description: Learn how to use the PyAI speech-to-text (Hear) and text-to-speech (Speak) provider for the AI SDK.
+---
+
+# PyAI
+
+[PyAI (`pyai.com`)](https://pyai.com) is a Voice AI API platform providing **Hear** speech-to-text and **Speak** text-to-speech.
+
+The [`@pyai/ai-sdk`](https://www.npmjs.com/package/@pyai/ai-sdk) community provider implements the AI SDK `SpeechModelV4` and `TranscriptionModelV4` interfaces against PyAI's REST endpoints (`POST /v1/audio/speech` and `POST /v1/audio/transcriptions`).
+
+Learn more in the [PyAI documentation](https://docs.pyai.com).
+
+## Setup
+
+The PyAI provider is available in the `@pyai/ai-sdk` module. You can install it with:
+
+<InstallPackages packages="@pyai/ai-sdk" />
+
+Create an API key in the [PyAI Console](https://console.pyai.com) with the `speak:synthesize` and `hear:transcribe` scopes, then set it as an environment variable:
+
+```bash
+PYAI_API_KEY=your-api-key
+```
+
+## Provider Instance
+
+You can import the default provider instance `pyai` from `@pyai/ai-sdk`:
+
+```ts
+import { pyai } from '@pyai/ai-sdk';
+```
+
+If you need a customized setup, you can use `createPyAI` and create a provider instance with your settings:
+
+```ts
+import { createPyAI } from '@pyai/ai-sdk';
+
+const pyai = createPyAI({
+  apiKey: process.env.PYAI_API_KEY,
+  baseURL: 'https://api.pyai.com/v1',
+});
+```
+
+You can use the following optional settings to customize the PyAI provider instance:
+
+- **apiKey** _string_
+
+  Bearer API key sent in the `Authorization` header. It defaults to the `PYAI_API_KEY` environment variable.
+
+- **baseURL** _string_
+
+  Use a different URL prefix for API calls, e.g. to use proxy servers. The default prefix is `https://api.pyai.com/v1`.
+
+- **headers** _Record&lt;string, string&gt;_
+
+  Custom headers to include in the requests.
+
+- **fetch** _typeof fetch_
+
+  Custom `fetch` implementation for middleware, proxies, or tests.
+
+## Speech Generation (PyAI Speak)
+
+You can generate speech audio using `generateSpeech` with `pyai.speech('pyai-speak')`:
+
+```ts
+import { generateSpeech } from 'ai';
+import { pyai } from '@pyai/ai-sdk';
+
+const { audio } = await generateSpeech({
+  model: pyai.speech('pyai-speak'),
+  text: 'Welcome to PyAI.',
+  voice: 'stock_emma_en_gb',
+  outputFormat: 'mp3',
+  providerOptions: {
+    pyai: {
+      sampleRate: 24000,
+      emotion: 'happy',
+    },
+  },
+});
+```
+
+## Transcription (PyAI Hear)
+
+You can transcribe audio files using `transcribe` with `pyai.transcription('pyai-hear')`:
+
+```ts
+import { readFile } from 'node:fs/promises';
+import { transcribe } from 'ai';
+import { pyai } from '@pyai/ai-sdk';
+
+const result = await transcribe({
+  model: pyai.transcription('pyai-hear'),
+  audio: await readFile('recording.wav'),
+  providerOptions: {
+    pyai: {
+      language: 'en',
+      smartFormat: true,
+      numerals: true,
+      redact: ['pii'],
+    },
+  },
+});
+
+console.log(result.text);
+```
+
+## Supported Models
+
+| Model        | Type                                 | Capabilities                                                                                                                                                       |
+| ------------ | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pyai-speak` | Speech (`pyai.speech`)               | Text-to-speech (`wav`, `mp3`, `opus`, `aac`, `flac`, `pcm`, `g711_ulaw`, `g711_alaw`), sample rate control, stock and cloned voices, named emotions                |
+| `pyai-hear`  | Transcription (`pyai.transcription`) | Speech-to-text across 29 languages with automatic detection, PII/PCI/PHI redaction, numerals, smart formatting, dictation, filler stripping, and custom vocabulary |
