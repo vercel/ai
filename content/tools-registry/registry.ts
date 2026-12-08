@@ -1032,4 +1032,34 @@ console.log(text);`,
     websiteUrl: 'https://upstash.com',
     npmUrl: 'https://www.npmjs.com/package/@upstash/agentkit-ai-sdk',
   },
+  {
+    slug: 'decodo',
+    name: 'Decodo',
+    description:
+      'Decodo tools for the AI SDK, backed by the Decodo Web Data API. Scrape a page as clean Markdown, run a web search, map site URLs, and crawl a site in the background, with proxy rotation and anti-bot handling across 125M+ IPs. Failed requests reach the model as readable tool errors rather than empty results.',
+    packageName: '@decodo/ai-sdk',
+    tags: ['scraping', 'search', 'crawl', 'extraction', 'web'],
+    apiKeyEnvName: 'DECODO_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @decodo/ai-sdk',
+      npm: 'npm install @decodo/ai-sdk',
+      yarn: 'yarn add @decodo/ai-sdk',
+      bun: 'bun add @decodo/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { decodoTools } from '@decodo/ai-sdk';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-5.5',
+  prompt: 'Scrape https://ip.decodo.com and tell me the country of the IP in one sentence.',
+  tools: decodoTools(),
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://help.decodo.com/docs/vercel-ai-sdk',
+    apiKeyUrl: 'https://dashboard.decodo.com/web-data/playground',
+    websiteUrl: 'https://decodo.com',
+    npmUrl: 'https://www.npmjs.com/package/@decodo/ai-sdk',
+  },
 ];
