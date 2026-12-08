@@ -8,9 +8,20 @@ import { VERSION } from './version';
 export const OPENCODE_CLIENT_APP = `ai-sdk-harness-opencode-v2/${VERSION}`;
 
 /**
- * Default model used when turn settings do not specify a model ID.
+ * Default `<provider>/<model>` IDs used when turn settings do not specify a
+ * model ID.
  */
-export const DEFAULT_OPENCODE_MODEL_ID = 'anthropic/claude-sonnet-4.6';
+const DEFAULT_PROVIDER_MODEL_IDS: Readonly<Record<string, string>> = {
+  vercel: 'vercel/anthropic/claude-sonnet-4.6',
+  anthropic: 'anthropic/claude-sonnet-4-6',
+  openai: 'openai/gpt-5',
+  google: 'google/gemini-2.5-pro',
+  xai: 'xai/grok-4',
+  'github-copilot': 'github-copilot/claude-sonnet-4-6',
+  poe: 'poe/claude-sonnet-4.6',
+  'opencode-go': 'opencode-go/claude-sonnet-4-6',
+  gitlab: 'gitlab/duo-chat-sonnet-4-6',
+};
 
 /**
  * Network access of one drive: resolved provider ID, credential, optional base
@@ -54,7 +65,7 @@ export type OpenCodeModelRuntime = {
  */
 export function toOpenCodeModelId(options: {
   /**
-   * Requested model ID, or `undefined` to use `DEFAULT_OPENCODE_MODEL_ID`.
+   * Requested model ID, or `undefined` to use the active provider's default.
    */
   modelId?: string;
 
@@ -70,12 +81,13 @@ export function toOpenCodeModelId(options: {
   const mode = options.authentication?.mode ?? 'ai-gateway';
 
   if (mode === 'ai-gateway') {
-    const slug =
-      raw != null && raw.length > 0 ? raw : DEFAULT_OPENCODE_MODEL_ID;
-    if (slug.startsWith('vercel/')) {
-      return slug;
+    if (raw == null || raw.length === 0) {
+      return DEFAULT_PROVIDER_MODEL_IDS.vercel!;
     }
-    return `vercel/${slug}`;
+    if (raw.startsWith('vercel/')) {
+      return raw;
+    }
+    return `vercel/${raw}`;
   }
 
   const provider =
@@ -84,7 +96,13 @@ export function toOpenCodeModelId(options: {
       : undefined;
 
   if (raw == null || raw.length === 0) {
-    return DEFAULT_OPENCODE_MODEL_ID;
+    if (
+      provider != null &&
+      Object.hasOwn(DEFAULT_PROVIDER_MODEL_IDS, provider)
+    ) {
+      return DEFAULT_PROVIDER_MODEL_IDS[provider]!;
+    }
+    return DEFAULT_PROVIDER_MODEL_IDS.anthropic!;
   }
 
   const normalized = raw.startsWith('vercel/')

@@ -9,10 +9,7 @@ import {
   formatOpenCodeMcpInstructions,
   formatOpenCodeMcpToolName,
 } from './opencode-mcp';
-import {
-  DEFAULT_OPENCODE_MODEL_ID,
-  toOpenCodeModelId,
-} from './opencode-model-runtime';
+import { toOpenCodeModelId } from './opencode-model-runtime';
 import {
   adaptRipgrepArgs,
   adaptWorkspaceBuiltinTool,
@@ -81,7 +78,7 @@ describe('createOpenCode', () => {
 describe('toOpenCodeModelId', () => {
   test('prefixes default and custom slugs with vercel/', () => {
     expect(toOpenCodeModelId({ modelId: undefined })).toBe(
-      `vercel/${DEFAULT_OPENCODE_MODEL_ID}`,
+      'vercel/anthropic/claude-sonnet-4.6',
     );
     expect(toOpenCodeModelId({ modelId: 'openai/gpt-5' })).toBe(
       'vercel/openai/gpt-5',

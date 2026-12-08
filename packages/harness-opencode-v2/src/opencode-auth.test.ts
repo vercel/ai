@@ -10,7 +10,6 @@ import {
 } from './opencode-auth';
 import {
   createOpenCodeModelRuntime,
-  DEFAULT_OPENCODE_MODEL_ID,
   toOpenCodeModelId,
 } from './opencode-model-runtime';
 
@@ -451,7 +450,7 @@ describe('createOpenCodeModelRuntime and toOpenCodeModelId', () => {
         modelId: undefined,
         authentication: directRuntime.authentication,
       }),
-    ).toBe(DEFAULT_OPENCODE_MODEL_ID);
+    ).toBe('anthropic/claude-sonnet-4-6');
 
     const loginRuntime = createOpenCodeModelRuntime({
       authentication: {
@@ -467,6 +466,12 @@ describe('createOpenCodeModelRuntime and toOpenCodeModelId', () => {
     expect(loginRuntime.providerId).toBe('openai');
     expect(loginRuntime.apiKey).toBe('oa-tok');
     expect(loginRuntime.baseUrl).toBeUndefined();
+    expect(
+      toOpenCodeModelId({
+        modelId: undefined,
+        authentication: loginRuntime.authentication,
+      }),
+    ).toBe('openai/gpt-5');
     expect(
       toOpenCodeModelId({
         modelId: 'gpt-5',

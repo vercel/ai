@@ -788,7 +788,11 @@ class OpenCodeDrive {
             });
             const body = await response.text();
             if (!response.ok) {
-              const message = `AI Gateway request failed with HTTP ${response.status}${body ? `: ${body.slice(0, 1000)}` : ''}`;
+              const targetLabel =
+                modelRuntime.authentication.mode === 'ai-gateway'
+                  ? 'AI Gateway'
+                  : `Provider '${modelRuntime.providerId}'`;
+              const message = `${targetLabel} request failed with HTTP ${response.status}${body ? `: ${body.slice(0, 1000)}` : ''}`;
               throw new HarnessEffectError({
                 message,
                 isRetryable: response.status === 429 || response.status >= 500,
