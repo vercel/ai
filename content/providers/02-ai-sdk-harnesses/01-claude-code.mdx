@@ -340,6 +340,21 @@ const sandboxSession = await createVercelNetworkSandboxSession({
 });
 ```
 
+With `@ai-sdk/sandbox-modal`, expose the port with `encryptedPorts`. Modal runs
+sandbox processes as root, and Claude Code refuses `allow-all`, the default
+permission mode, as root unless `IS_SANDBOX` is set, so pass it to the adapter:
+
+```ts
+const agent = new HarnessAgent({
+  harness: createClaudeCode({ env: { IS_SANDBOX: '1' } }),
+});
+
+const sandboxSession = await createModalNetworkSandboxSession({
+  encryptedPorts: [4000],
+  template: await agent.getSandboxTemplate(),
+});
+```
+
 ## Built-in Tools
 
 The adapter exposes these common Claude Code built-ins through `agent.tools`:
