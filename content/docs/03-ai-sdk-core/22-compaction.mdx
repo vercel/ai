@@ -143,9 +143,8 @@ const trimmed = mapToolResults(messages, ({ output, exchangesFromEnd }) => {
 ## Validating Rewritten History
 
 Whenever user code or a custom compaction strategy rewrites `ModelMessage[]`,
-subtle bugs (orphaned tool results, dropped pending tool calls, empty messages,
-or provider ordering violations) can otherwise surface only as opaque HTTP 400s
-at request time.
+subtle bugs (orphaned tool results, dropped pending tool calls, or empty
+messages) can otherwise surface only as opaque HTTP 400s at request time.
 
 `validateModelMessages` synchronously checks:
 
@@ -153,9 +152,6 @@ at request time.
 - `tool-call` / `tool-result` pairing, tool-name consistency, and duplicates
 - `tool-approval-request` / `tool-approval-response` pairing
 - Preservation of pending client tool calls across a rewrite (`previousMessages`)
-- Optional provider-specific prompt rules when `model` or `provider` is passed
-  (such as Anthropic first-role and adjacent tool-result rules, Google leading
-  system rules, and OpenAI custom-item ordering)
 
 ```ts
 import { validateModelMessages } from 'ai';
@@ -163,7 +159,6 @@ import { validateModelMessages } from 'ai';
 const checked = validateModelMessages({
   messages: compacted,
   previousMessages: messages,
-  model,
 });
 
 if (!checked.valid) {
@@ -196,7 +191,7 @@ const agent = new ToolLoopAgent({
   model: __MODEL__,
   tools,
   onStepEnd: usage.onStepEnd,
-  prepareStep: async ({ messages, model }) => {
+  prepareStep: async ({ messages }) => {
     const trimmed = mapToolResults(messages, ({ output, exchangesFromEnd }) => {
       if (
         exchangesFromEnd > 2 &&
@@ -243,7 +238,6 @@ const agent = new ToolLoopAgent({
     const checked = validateModelMessages({
       messages: next,
       previousMessages: messages,
-      model,
     });
     if (!checked.valid) {
       throw new Error(checked.issues.map(i => i.message).join('; '));

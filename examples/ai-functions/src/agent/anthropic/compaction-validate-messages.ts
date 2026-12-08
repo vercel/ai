@@ -1,11 +1,8 @@
-import { anthropic } from '@ai-sdk/anthropic';
 import { validateModelMessages, type ModelMessage } from 'ai';
 import { print } from '../../lib/print';
 import { run } from '../../lib/run';
 
 run(async () => {
-  const model = anthropic('claude-sonnet-5-5');
-
   const before: ModelMessage[] = [
     { role: 'user', content: 'Check service status' },
     {
@@ -39,16 +36,14 @@ run(async () => {
   const invalid = validateModelMessages({
     messages: brokenRewrite,
     previousMessages: before,
-    model,
   });
 
   print('Broken rewrite validation:', invalid);
 
-  // Valid history passes both structural and provider-level checks:
+  // Valid history passes structural and pairing checks:
   const valid = validateModelMessages({
     messages: before,
     previousMessages: before,
-    model,
   });
 
   print('Valid history validation:', {

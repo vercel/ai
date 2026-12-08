@@ -96,7 +96,7 @@ describe('compaction helpers with ToolLoopAgent + prepareStep', () => {
         }),
       },
       onStepEnd: usage.onStepEnd,
-      prepareStep: ({ messages, model }) => {
+      prepareStep: ({ messages }) => {
         const trimmed = mapToolResults(
           messages,
           ({ output, exchangesFromEnd }) =>
@@ -132,7 +132,6 @@ describe('compaction helpers with ToolLoopAgent + prepareStep', () => {
         const checked = validateModelMessages({
           messages: next,
           previousMessages: messages,
-          model,
         });
         expect(checked.valid).toBe(true);
         if (!checked.valid) {

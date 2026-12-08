@@ -30,11 +30,9 @@ const MAX_OLD_TOOL_RESULT_CHARS = 250;
 async function compactHistory(
   messages: readonly ModelMessage[],
   {
-    model,
     summaryModel,
     usage,
   }: {
-    model: LanguageModel;
     summaryModel: LanguageModel;
     usage: TokenUsage;
   },
@@ -91,12 +89,11 @@ async function compactHistory(
   const nextSummary = createSummaryMessage(summaryResult.text);
   const compacted = [...system, ...custom, nextSummary, ...recent];
 
-  // 5. Validate tool-call/result pairing, pending calls, and provider rules
-  //    before sending the rewritten history back to the model.
+  // 5. Validate tool-call/result pairing and pending calls before sending
+  //    the rewritten history back to the model.
   const checked = validateModelMessages({
     messages: compacted,
     previousMessages: messages,
-    model,
   });
 
   if (!checked.valid) {
@@ -131,9 +128,8 @@ const agent = new ToolLoopAgent({
   },
 
   onStepEnd: usage.onStepEnd,
-  prepareStep: async ({ messages, stepNumber, model }) => {
+  prepareStep: async ({ messages, stepNumber }) => {
     const nextMessages = await compactHistory(messages, {
-      model,
       summaryModel: anthropic('claude-haiku-4-5'),
       usage,
     });

@@ -1,7 +1,4 @@
 import type { ModelMessage } from '@ai-sdk/provider-utils';
-import type { LanguageModel } from '../types/language-model';
-import { isCustomMessage } from './group-message-exchanges';
-import { isSummaryMessage } from './summary-message';
 
 /**
  * Machine-readable codes for issues returned by `validateModelMessages`.
@@ -19,8 +16,7 @@ export type MessageValidationIssueCode =
   | 'orphaned-approval-request'
   | 'orphaned-approval-response'
   | 'duplicate-approval-response'
-  | 'pending-tool-call-changed'
-  | 'provider-constraint';
+  | 'pending-tool-call-changed';
 
 /**
  * A single validation issue discovered in a `ModelMessage[]` history.
@@ -32,7 +28,6 @@ export interface MessageValidationIssue {
   partIndex?: number;
   toolCallId?: string;
   approvalId?: string;
-  provider?: string;
 }
 
 /**
@@ -54,19 +49,6 @@ export interface ValidateModelMessagesOptions<
    * - no previously completed tool call became pending again.
    */
   previousMessages?: readonly ModelMessage[];
-
-  /**
-   * Optional language model (or gateway model string such as
-   * `'anthropic/claude-sonnet-4-6'`) used to apply provider-specific prompt
-   * constraints.
-   */
-  model?: LanguageModel;
-
-  /**
-   * Optional explicit provider name (e.g. `'anthropic'`, `'openai'`, `'google'`).
-   * Overrides provider inference from `model`.
-   */
-  provider?: string;
 
   /**
    * Whether `system` messages are allowed inside `messages`.
@@ -180,37 +162,6 @@ function areValuesEqual(
   }
 
   return true;
-}
-
-function isCustomMessageSafe(message: ModelMessage): boolean {
-  if (
-    !isRecord(message) ||
-    message.role !== 'assistant' ||
-    !Array.isArray(message.content) ||
-    !message.content.every(isRecord)
-  ) {
-    return false;
-  }
-  return isCustomMessage(message);
-}
-
-function resolveProviderName(
-  provider: string | undefined,
-  model: LanguageModel | undefined,
-): string | undefined {
-  if (provider !== undefined) {
-    return provider.toLowerCase();
-  }
-  if (model === undefined) {
-    return undefined;
-  }
-  if (typeof model === 'string') {
-    const slashIndex = model.indexOf('/');
-    return (
-      slashIndex === -1 ? model : model.slice(0, slashIndex)
-    ).toLowerCase();
-  }
-  return model.provider.toLowerCase();
 }
 
 const VALID_USER_PART_TYPES = new Set(['text', 'image', 'file']);
@@ -433,8 +384,7 @@ function collectPendingClientToolCalls(
 
 /**
  * Validates that a `ModelMessage[]` history is structurally sound and obeys
- * tool-call/result pairing, approval pairing, pending-call preservation, and
- * optional provider-specific constraints.
+ * tool-call/result pairing, approval pairing, and pending-call preservation.
  *
  * Returns a discriminated union with structured `issues` instead of throwing.
  */
@@ -444,8 +394,6 @@ export function validateModelMessages<M extends ModelMessage = ModelMessage>(
   const {
     messages,
     previousMessages,
-    model,
-    provider: explicitProvider,
     allowSystemMessages = true,
     allowTrailingPendingToolCalls = true,
   } = options;
@@ -835,13 +783,6 @@ export function validateModelMessages<M extends ModelMessage = ModelMessage>(
     }
   }
 
-  // Provider-specific checks (only run when schema checks found structurally readable messages)
-  const hasSchemaIssues = issues.some(issue => issue.code === 'invalid-schema');
-  const provider = resolveProviderName(explicitProvider, model);
-  if (provider !== undefined && !hasSchemaIssues) {
-    validateProviderConstraints(messages, provider, issues);
-  }
-
   if (issues.length > 0) {
     return {
       valid: false,
@@ -854,143 +795,4 @@ export function validateModelMessages<M extends ModelMessage = ModelMessage>(
     messages: [...messages],
     issues: [],
   };
-}
-
-function validateProviderConstraints(
-  messages: readonly ModelMessage[],
-  provider: string,
-  issues: MessageValidationIssue[],
-): void {
-  const isAnthropic = provider.startsWith('anthropic');
-  const isGoogle = provider.startsWith('google');
-  const isOpenAI = provider.startsWith('openai');
-
-  if (isAnthropic || isGoogle) {
-    let seenNonSystem = false;
-    let firstNonSystemIndex = -1;
-
-    for (let i = 0; i < messages.length; i++) {
-      const message = messages[i];
-      if (!isRecord(message) || typeof message.role !== 'string') continue;
-
-      if (message.role === 'system') {
-        if (isGoogle && seenNonSystem) {
-          issues.push({
-            code: 'provider-constraint',
-            provider,
-            messageIndex: i,
-            message: `Provider "${provider}" does not support mid-conversation system messages (index ${i}). Place system messages at the start or pass them via instructions.`,
-          });
-        }
-      } else {
-        if (!seenNonSystem) {
-          seenNonSystem = true;
-          firstNonSystemIndex = i;
-        }
-      }
-    }
-
-    if (firstNonSystemIndex !== -1) {
-      const first = messages[firstNonSystemIndex];
-      if (first.role !== 'user' && !isCustomMessageSafe(first)) {
-        issues.push({
-          code: 'provider-constraint',
-          provider,
-          messageIndex: firstNonSystemIndex,
-          message: `Provider "${provider}" requires the first non-system message to have role "user" (got "${first.role}" at index ${firstNonSystemIndex}).`,
-        });
-      }
-    }
-  }
-
-  if (isAnthropic) {
-    // Anthropic merges consecutive assistant messages into a single turn and
-    // requires tool_result blocks to appear immediately after the assistant
-    // turn that emitted the matching tool_use blocks.
-    let i = 0;
-    while (i < messages.length) {
-      const message = messages[i];
-      if (!isRecord(message) || message.role !== 'assistant') {
-        i++;
-        continue;
-      }
-
-      const clientCallIds = new Map<string, number>();
-      while (i < messages.length) {
-        const current = messages[i];
-        if (!isRecord(current) || current.role !== 'assistant') {
-          break;
-        }
-        if (Array.isArray(current.content)) {
-          for (const part of current.content as ReadonlyArray<unknown>) {
-            if (
-              isRecord(part) &&
-              part.type === 'tool-call' &&
-              !part.providerExecuted &&
-              typeof part.toolCallId === 'string'
-            ) {
-              clientCallIds.set(part.toolCallId, i);
-            }
-          }
-        }
-        i++;
-      }
-
-      if (clientCallIds.size === 0) continue;
-
-      // Consume immediately following tool messages and verify all calls from
-      // this merged assistant turn are answered before another turn starts.
-      let j = i;
-      while (j < messages.length) {
-        const toolMsg = messages[j];
-        if (!isRecord(toolMsg) || toolMsg.role !== 'tool') {
-          break;
-        }
-        if (Array.isArray(toolMsg.content)) {
-          for (const part of toolMsg.content as ReadonlyArray<unknown>) {
-            if (
-              isRecord(part) &&
-              part.type === 'tool-result' &&
-              typeof part.toolCallId === 'string'
-            ) {
-              clientCallIds.delete(part.toolCallId);
-            }
-          }
-        }
-        j++;
-      }
-
-      if (clientCallIds.size > 0 && j < messages.length) {
-        for (const [toolCallId, callMessageIndex] of clientCallIds) {
-          issues.push({
-            code: 'provider-constraint',
-            provider,
-            messageIndex: j,
-            toolCallId,
-            message: `Provider "${provider}" requires tool result for "${toolCallId}" to immediately follow the assistant turn at index ${callMessageIndex}.`,
-          });
-        }
-      }
-    }
-  }
-
-  if (isOpenAI) {
-    // Check that summary messages are not placed before leading provider
-    // custom compaction items.
-    let seenSummary = false;
-    for (let i = 0; i < messages.length; i++) {
-      const message = messages[i];
-      if (!isRecord(message) || typeof message.role !== 'string') continue;
-      if (isSummaryMessage(message)) {
-        seenSummary = true;
-      } else if (seenSummary && isCustomMessageSafe(message)) {
-        issues.push({
-          code: 'provider-constraint',
-          provider,
-          messageIndex: i,
-          message: `Provider "${provider}" expects provider custom compaction items to appear before text summaries (index ${i}).`,
-        });
-      }
-    }
-  }
 }

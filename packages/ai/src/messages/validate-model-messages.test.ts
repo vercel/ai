@@ -1,7 +1,5 @@
 import type { ModelMessage } from '@ai-sdk/provider-utils';
 import { describe, expect, it } from 'vitest';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { createSummaryMessage } from './summary-message';
 import { validateModelMessages } from './validate-model-messages';
 
 describe('validateModelMessages', () => {
@@ -44,7 +42,7 @@ describe('validateModelMessages', () => {
       { role: 'assistant', content: 'It is 72F in NYC.' },
     ];
 
-    const result = validateModelMessages({ messages, provider: 'anthropic' });
+    const result = validateModelMessages({ messages });
     expect(result.valid).toBe(true);
     if (result.valid) {
       expect(result.messages).toEqual(messages);
@@ -144,142 +142,6 @@ describe('validateModelMessages', () => {
     expect(emptied.valid).toBe(false);
     if (!emptied.valid) {
       expect(emptied.issues.map(i => i.code)).toContain('empty-history');
-    }
-  });
-
-  it('enforces Anthropic and Google provider constraints (first non-system role, Google mid-conversation system, Anthropic adjacent tool results)', () => {
-    const badStart = validateModelMessages({
-      messages: [{ role: 'assistant', content: 'Hi first' }],
-      model: new MockLanguageModelV4({ provider: 'anthropic.messages' }),
-    });
-    expect(badStart.valid).toBe(false);
-    if (!badStart.valid) {
-      expect(badStart.issues[0].code).toBe('provider-constraint');
-      expect(badStart.issues[0].provider).toBe('anthropic.messages');
-    }
-
-    // Anthropic supports mid-conversation system messages in AI SDK v7:
-    const anthropicMidSystem = validateModelMessages({
-      messages: [
-        { role: 'user', content: 'Hi' },
-        { role: 'system', content: 'Switch tone' },
-      ],
-      model: 'anthropic/claude-sonnet-5-5',
-    });
-    expect(anthropicMidSystem.valid).toBe(true);
-
-    // Google requires system messages only at the beginning:
-    const googleMidSystem = validateModelMessages({
-      messages: [
-        { role: 'user', content: 'Hi' },
-        { role: 'system', content: 'Late system' },
-      ],
-      model: 'google/gemini-2.5-pro',
-    });
-    expect(googleMidSystem.valid).toBe(false);
-    if (!googleMidSystem.valid) {
-      expect(googleMidSystem.issues[0].code).toBe('provider-constraint');
-    }
-
-    const consecutiveAssistantBeforeTool = validateModelMessages({
-      messages: [
-        { role: 'user', content: 'Run tools' },
-        {
-          role: 'assistant',
-          content: [
-            {
-              type: 'tool-call',
-              toolCallId: 'call-1',
-              toolName: 'search',
-              input: {},
-            },
-          ],
-        },
-        {
-          role: 'assistant',
-          content: [
-            { type: 'text', text: 'Also checking second source' },
-            {
-              type: 'tool-call',
-              toolCallId: 'call-2',
-              toolName: 'fetch',
-              input: {},
-            },
-          ],
-        },
-        {
-          role: 'tool',
-          content: [
-            {
-              type: 'tool-result',
-              toolCallId: 'call-1',
-              toolName: 'search',
-              output: { type: 'text', value: 'ok-1' },
-            },
-            {
-              type: 'tool-result',
-              toolCallId: 'call-2',
-              toolName: 'fetch',
-              output: { type: 'text', value: 'ok-2' },
-            },
-          ],
-        },
-      ],
-      provider: 'anthropic',
-    });
-    expect(consecutiveAssistantBeforeTool.valid).toBe(true);
-
-    const nonAdjacentToolResult = validateModelMessages({
-      messages: [
-        { role: 'user', content: 'Run tools' },
-        {
-          role: 'assistant',
-          content: [
-            {
-              type: 'tool-call',
-              toolCallId: 'call-1',
-              toolName: 'search',
-              input: {},
-            },
-            {
-              type: 'tool-call',
-              toolCallId: 'call-2',
-              toolName: 'fetch',
-              input: {},
-            },
-          ],
-        },
-        {
-          role: 'tool',
-          content: [
-            {
-              type: 'tool-result',
-              toolCallId: 'call-1',
-              toolName: 'search',
-              output: { type: 'text', value: 'ok-1' },
-            },
-          ],
-        },
-        { role: 'assistant', content: 'Interleaved assistant turn' },
-        {
-          role: 'tool',
-          content: [
-            {
-              type: 'tool-result',
-              toolCallId: 'call-2',
-              toolName: 'fetch',
-              output: { type: 'text', value: 'ok-2' },
-            },
-          ],
-        },
-      ],
-      provider: 'anthropic',
-    });
-    expect(nonAdjacentToolResult.valid).toBe(false);
-    if (!nonAdjacentToolResult.valid) {
-      expect(nonAdjacentToolResult.issues[0].code).toBe('provider-constraint');
-      expect(nonAdjacentToolResult.issues[0].toolCallId).toBe('call-2');
-      expect(nonAdjacentToolResult.issues[0].messageIndex).toBe(3);
     }
   });
 
@@ -399,24 +261,23 @@ describe('validateModelMessages', () => {
     }
   });
 
-  it('returns invalid-schema issues instead of throwing on malformed content parts with provider checks enabled', () => {
-    const anthropicMalformedAssistant = validateModelMessages({
+  it('returns invalid-schema issues instead of throwing on malformed content parts', () => {
+    const malformedAssistant = validateModelMessages({
       messages: [
         {
           role: 'assistant',
           content: [null],
         } as unknown as ModelMessage,
       ],
-      provider: 'anthropic',
     });
-    expect(anthropicMalformedAssistant.valid).toBe(false);
-    if (!anthropicMalformedAssistant.valid) {
-      expect(anthropicMalformedAssistant.issues.map(i => i.code)).toEqual([
+    expect(malformedAssistant.valid).toBe(false);
+    if (!malformedAssistant.valid) {
+      expect(malformedAssistant.issues.map(i => i.code)).toEqual([
         'invalid-schema',
       ]);
     }
 
-    const anthropicMalformedTool = validateModelMessages({
+    const malformedTool = validateModelMessages({
       messages: [
         { role: 'user', content: 'Run tool' },
         {
@@ -435,48 +296,10 @@ describe('validateModelMessages', () => {
           content: [null],
         } as unknown as ModelMessage,
       ],
-      provider: 'anthropic',
     });
-    expect(anthropicMalformedTool.valid).toBe(false);
-    if (!anthropicMalformedTool.valid) {
-      expect(anthropicMalformedTool.issues.map(i => i.code)).toEqual([
-        'invalid-schema',
-      ]);
-    }
-
-    const openaiMalformedCustom = validateModelMessages({
-      messages: [
-        createSummaryMessage('Summary'),
-        {
-          role: 'assistant',
-          content: [null],
-        } as unknown as ModelMessage,
-      ],
-      provider: 'openai.responses',
-    });
-    expect(openaiMalformedCustom.valid).toBe(false);
-    if (!openaiMalformedCustom.valid) {
-      expect(openaiMalformedCustom.issues.map(i => i.code)).toEqual([
-        'invalid-schema',
-      ]);
-    }
-  });
-
-  it('enforces OpenAI constraint that provider custom compaction items precede text summaries', () => {
-    const result = validateModelMessages({
-      messages: [
-        createSummaryMessage('Summary placed too early'),
-        {
-          role: 'assistant',
-          content: [{ type: 'custom', kind: 'openai.compaction' }],
-        },
-      ],
-      provider: 'openai.responses',
-    });
-
-    expect(result.valid).toBe(false);
-    if (!result.valid) {
-      expect(result.issues[0].code).toBe('provider-constraint');
+    expect(malformedTool.valid).toBe(false);
+    if (!malformedTool.valid) {
+      expect(malformedTool.issues.map(i => i.code)).toEqual(['invalid-schema']);
     }
   });
 });
