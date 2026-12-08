@@ -1,5 +1,11 @@
 # @ai-sdk/anthropic
 
+## 4.0.117
+
+### Patch Changes
+
+- 9415f5c: fix(anthropic): preserve per-iteration cache-write usage
+
 ## 4.0.116
 
 ### Patch Changes
