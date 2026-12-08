@@ -1,5 +1,15 @@
 # @ai-sdk/harness-codex
 
+## 1.0.206
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [c3bb1e4]
+- Updated dependencies [4c55494]
+  - @ai-sdk/harness@1.0.204
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 1.0.205
 
 ### Patch Changes

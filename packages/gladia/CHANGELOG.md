@@ -1,5 +1,13 @@
 # @ai-sdk/gladia
 
+## 3.0.90
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 3.0.89
 
 ### Patch Changes

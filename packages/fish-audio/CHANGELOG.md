@@ -1,5 +1,13 @@
 # @ai-sdk/fish-audio
 
+## 3.0.67
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 3.0.66
 
 ### Patch Changes
