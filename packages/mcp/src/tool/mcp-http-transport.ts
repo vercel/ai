@@ -49,6 +49,10 @@ export class HttpMCPTransport implements MCPTransport {
   readonly supportsProtocolVersionDiscovery = true;
   readonly waitsForProtocolVersionDiscovery = true;
   readonly supportsMcpToolParameterHeaders = true;
+
+  get dropsAbortedResponses(): boolean {
+    return this.isModernProtocol();
+  }
   private url: URL;
   private abortController?: AbortController;
   private headers?: Record<string, string>;
@@ -403,10 +407,16 @@ export class HttpMCPTransport implements MCPTransport {
         const contentType = response.headers.get('content-type') || '';
         if (contentType.includes('application/json')) {
           const data = await response.json();
+          if (requestSignal?.aborted) {
+            return;
+          }
           const messages: JSONRPCMessage[] = Array.isArray(data)
             ? data.map((message: unknown) => validateJSONRPCMessage(message))
             : [validateJSONRPCMessage(data)];
           for (const jsonRpcMessage of messages) {
+            if (requestSignal?.aborted) {
+              return;
+            }
             this.onmessage?.(jsonRpcMessage);
           }
           return;
@@ -432,14 +442,29 @@ export class HttpMCPTransport implements MCPTransport {
           let receivedResponse = false;
 
           const processEvents = async () => {
+            const onAbort = () => {
+              void reader.cancel().catch(() => {});
+            };
+            if (requestSignal?.aborted) {
+              onAbort();
+            } else {
+              requestSignal?.addEventListener('abort', onAbort, { once: true });
+            }
+
             try {
               while (true) {
+                if (requestSignal?.aborted) {
+                  return;
+                }
                 const { done, value } = await reader.read();
                 if (done) return;
                 const { event, data } = value;
                 if (isMessageEvent(event)) {
                   try {
                     const jsonRpcMessage = await parseJSONRPCMessage(data);
+                    if (requestSignal?.aborted) {
+                      return;
+                    }
                     if (
                       ('result' in jsonRpcMessage ||
                         'error' in jsonRpcMessage) &&
@@ -460,13 +485,14 @@ export class HttpMCPTransport implements MCPTransport {
               }
             } catch (error) {
               if (
-                options?.signal?.aborted ||
+                requestSignal?.aborted ||
                 (error instanceof Error && error.name === 'AbortError')
               ) {
                 return;
               }
               this.onerror?.(error);
             } finally {
+              requestSignal?.removeEventListener('abort', onAbort);
               reader.releaseLock();
 
               if (
@@ -488,7 +514,7 @@ export class HttpMCPTransport implements MCPTransport {
 
           void processEvents().catch(error => {
             if (
-              options?.signal?.aborted ||
+              requestSignal?.aborted ||
               (error instanceof Error && error.name === 'AbortError')
             ) {
               return;

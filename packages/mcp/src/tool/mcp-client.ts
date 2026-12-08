@@ -96,6 +96,10 @@ const MAX_INPUT_REQUIRED_ROUNDS = 10;
 // The server controls the continuation cursors, so an unbounded loop would let
 // it stream pages (and retained tool definitions) forever.
 const MAX_AUTOMATIC_TOOL_PAGES = 100;
+// Upper bound and expiry for cancelled-request tombstones so repeated
+// cancellations on a long-lived client cannot grow memory without bound.
+const MAX_CANCELLED_REQUEST_IDS = 1024;
+const CANCELLED_REQUEST_TTL_MS = 60_000;
 const INPUT_REQUIRED_RETRY_DELAY = 250;
 const MODERN_PROTOCOL_ERROR_CODES = [-32020, -32021, -32022];
 
@@ -183,6 +187,28 @@ function getEffectiveTimeout({
   }
 
   return Math.min(timeout, maxTotalTimeout);
+}
+
+function getCancellationReason(reason: unknown): string | undefined {
+  if (typeof reason === 'string') {
+    return reason.length > 0 ? reason : undefined;
+  }
+
+  if (reason instanceof Error) {
+    return reason.message.length > 0 ? reason.message : undefined;
+  }
+
+  if (
+    reason != null &&
+    typeof reason === 'object' &&
+    'message' in reason &&
+    typeof reason.message === 'string' &&
+    reason.message.length > 0
+  ) {
+    return reason.message;
+  }
+
+  return undefined;
 }
 
 function waitForAbort<T>(
@@ -408,6 +434,14 @@ export interface MCPClient {
     ) => Promise<ElicitResult> | ElicitResult,
   ): void;
 
+  /**
+   * Registers a handler for incoming JSON-RPC notifications from the MCP server.
+   * Returns an unsubscribe function.
+   */
+  onNotification(
+    handler: (notification: JSONRPCNotification) => void | Promise<void>,
+  ): () => void;
+
   close: () => Promise<void>;
 }
 
@@ -423,7 +457,6 @@ export interface MCPClient {
  * This client is meant to be used to communicate with a single server. To communicate and fetch tools across multiple servers, it's recommended to create a new client instance per server.
  *
  * Not supported:
- * - Accepting in-band notifications (webhook events use a separate HTTP handler)
  * - Automatic session persistence for Streamable HTTP transport
  * - Resumable SSE streams
  */
@@ -442,6 +475,10 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
     number,
     (response: JSONRPCResponse | Error) => void
   > = new Map();
+  private cancelledRequestIds = new Map<number, number>();
+  private notificationHandlers = new Set<
+    (notification: JSONRPCNotification) => void | Promise<void>
+  >();
   private serverCapabilities: ServerCapabilities = {};
   private _serverInfo: Configuration = { name: '', version: '' };
   private _initializeResult: InitializeResult = {
@@ -519,11 +556,7 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
         if ('id' in message) {
           this.onRequestMessage(message);
         } else {
-          this.onError(
-            new MCPClientError({
-              message: 'Unsupported message type',
-            }),
-          );
+          this.onNotificationMessage(message);
         }
         return;
       }
@@ -1078,7 +1111,12 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
       };
 
       const onAbort = () => {
+        this.recordCancelledRequestId(messageId);
         cleanup();
+        this.sendCancellationNotification(
+          messageId,
+          getCancellationReason(signal?.reason),
+        );
         rejectWithAbortError();
       };
 
@@ -1086,8 +1124,11 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
         const error = new MCPClientError({
           message: `Request timed out after ${timeout}ms`,
         });
+        this.recordCancelledRequestId(messageId);
+        cleanup();
         timeoutController?.abort(error);
-        rejectAndCleanup(error);
+        this.sendCancellationNotification(messageId, error.message);
+        reject(error);
       };
 
       this.responseHandlers.set(messageId, response => {
@@ -1380,6 +1421,55 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
     );
   }
 
+  private pruneCancelledRequestIds(now: number): void {
+    const cutoff = now - CANCELLED_REQUEST_TTL_MS;
+    for (const [id, cancelledAt] of this.cancelledRequestIds) {
+      if (cancelledAt > cutoff) {
+        break;
+      }
+      this.cancelledRequestIds.delete(id);
+    }
+  }
+
+  private recordCancelledRequestId(requestId: number): void {
+    if (this.transport.dropsAbortedResponses) {
+      return;
+    }
+
+    const now = Date.now();
+    this.pruneCancelledRequestIds(now);
+    while (this.cancelledRequestIds.size >= MAX_CANCELLED_REQUEST_IDS) {
+      const oldestId = this.cancelledRequestIds.keys().next().value;
+      if (oldestId === undefined) {
+        break;
+      }
+      this.cancelledRequestIds.delete(oldestId);
+    }
+    this.cancelledRequestIds.set(requestId, now);
+  }
+
+  private consumeCancelledRequestId(requestId: number): boolean {
+    this.pruneCancelledRequestIds(Date.now());
+    return this.cancelledRequestIds.delete(requestId);
+  }
+
+  private sendCancellationNotification(
+    requestId: number,
+    reason?: string,
+  ): void {
+    if (!this.transport.sendsCancellationNotification || this.isClosed) {
+      return;
+    }
+
+    void this.notification({
+      method: 'notifications/cancelled',
+      params: {
+        requestId,
+        ...(reason !== undefined ? { reason } : {}),
+      },
+    }).catch(() => {});
+  }
+
   /**
    * Returns a set of AI SDK tools from the MCP server.
    * This fetches tool definitions and wraps them with execute functions.
@@ -1637,6 +1727,34 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
     this.elicitationRequestHandler = handler;
   }
 
+  onNotification(
+    handler: (notification: JSONRPCNotification) => void | Promise<void>,
+  ): () => void {
+    this.notificationHandlers.add(handler);
+    return () => {
+      this.notificationHandlers.delete(handler);
+    };
+  }
+
+  private onNotificationMessage(notification: JSONRPCNotification): void {
+    // Built-in notification handlers (e.g. notifications/progress,
+    // subscriptions/listen) can hook in here before dispatching to general
+    // listeners.
+    this.dispatchNotification(notification);
+  }
+
+  private dispatchNotification(notification: JSONRPCNotification): void {
+    for (const handler of [...this.notificationHandlers]) {
+      try {
+        void Promise.resolve(handler(notification)).catch(error => {
+          this.onError(error);
+        });
+      } catch (error) {
+        this.onError(error);
+      }
+    }
+  }
+
   private async onRequestMessage(request: JSONRPCRequest): Promise<void> {
     try {
       if (request.method === 'ping') {
@@ -1733,6 +1851,7 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
     }
 
     this.responseHandlers.clear();
+    this.cancelledRequestIds.clear();
   }
 
   private onError(error: unknown): void {
@@ -1757,6 +1876,10 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
     const handler = this.responseHandlers.get(messageId);
 
     if (handler === undefined) {
+      if (this.consumeCancelledRequestId(messageId)) {
+        return;
+      }
+
       throw new MCPClientError({
         message: `Protocol error: Received a response for an unknown message ID: ${JSON.stringify(
           response,

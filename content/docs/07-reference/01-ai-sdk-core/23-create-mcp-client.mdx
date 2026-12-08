@@ -12,10 +12,10 @@ Creates a lightweight Model Context Protocol (MCP) client that connects to an MC
 - **Prompts**: Methods to list available prompts and retrieve prompt messages
 - **Completions**: Methods to request autocompletion suggestions for prompt arguments and resource template variables
 - **Elicitation**: Support for handling server requests for additional input during tool execution
+- **Notifications & Cancellation**: Subscribe to incoming JSON-RPC notifications with `client.onNotification()` and cancel in-flight requests via `AbortSignal` or timeouts
 - **Experimental events**: Discover events and manage webhook subscriptions with `client.experimental_events`
 
-It currently does not support in-band notifications from an MCP server. For
-experimental webhook delivery, see the [MCP Events guide](/docs/ai-sdk-core/mcp-events),
+For experimental webhook delivery, see the [MCP Events guide](/docs/ai-sdk-core/mcp-events),
 [event methods reference](/docs/reference/ai-sdk-core/mcp-events), and
 [webhook handler reference](/docs/reference/ai-sdk-core/mcp-events#webhook-handler).
 
@@ -653,6 +653,25 @@ Returns a Promise that resolves to an `MCPClient` with the following properties 
       ],
     },
     {
+      name: 'onNotification',
+      type: '(handler: (notification: JSONRPCNotification) => void | Promise<void>) => () => void',
+      description:
+        'Registers a handler for incoming JSON-RPC notifications from the MCP server and returns an unsubscribe function. Errors thrown or rejected by handlers are forwarded to `onUncaughtError`.',
+      properties: [
+        {
+          type: 'parameters',
+          parameters: [
+            {
+              name: 'handler',
+              type: '(notification: JSONRPCNotification) => void | Promise<void>',
+              description:
+                'Callback invoked for each incoming server notification.',
+            },
+          ],
+        },
+      ],
+    },
+    {
       name: 'close',
       type: '() => Promise<void>',
       description:
@@ -695,6 +714,14 @@ try {
   }
 }
 ```
+
+## Request Cancellation
+
+Requests accept `options.signal` (`AbortSignal`) and `options.timeout` / `options.maxTotalTimeout` via `RequestOptions`:
+
+- On **Streamable HTTP**, aborting or timing out cancels the HTTP request and closes any open SSE response stream.
+- On **stdio** and **legacy SSE**, the client sends a best-effort `notifications/cancelled` notification with the request ID and cancellation reason.
+- Any late response arriving for a cancelled request ID is silently ignored instead of raising a protocol error.
 
 ## Error Handling
 

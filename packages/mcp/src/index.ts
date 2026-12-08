@@ -27,9 +27,16 @@ export {
   fingerprintMCPAppResource,
   detectMCPAppResourceDrift,
 } from './tool/mcp-app-fingerprint';
-export { ElicitationRequestSchema, ElicitResultSchema } from './tool/types';
+export {
+  CancelledNotificationParamsSchema,
+  CancelledNotificationSchema,
+  ElicitationRequestSchema,
+  ElicitResultSchema,
+} from './tool/types';
 export type {
   CallToolResult,
+  CancelledNotification,
+  CancelledNotificationParams,
   CompleteRequestParams,
   CompleteResult,
   Configuration,
@@ -39,6 +46,8 @@ export type {
   ListToolsResult,
   McpProviderMetadata,
   McpToolAnnotations,
+  NotificationMetaObject,
+  NotificationParams,
   ClientCapabilities as MCPClientCapabilities,
 } from './tool/types';
 export { auth, UnauthorizedError } from './tool/oauth';
