@@ -33,6 +33,9 @@ export const cohereProviderOptions = {
   reranking: {
     maxTokensPerDoc: { description: 'Token limit for each document.' },
     priority: { description: 'Request processing priority.' },
+    relevantSpans: {
+      description: 'Return the most relevant spans of each document.',
+    },
   } satisfies Record<
     keyof CohereRerankingModelOptions,
     ProviderOptionDefinition
@@ -117,8 +120,13 @@ type CohereEmbeddingModelEntry = {
   requestConfig: { embedding: EmbeddingRequestConfig };
 };
 
+type RerankingCapabilities = NonNullable<ModelCapabilities['reranking']> & {
+  /** Returns the spans of each document that are most relevant to the query. */
+  relevantSpans: ModelCapability;
+};
+
 type CohereRerankingModelEntry = {
-  capabilities: { reranking: NonNullable<ModelCapabilities['reranking']> };
+  capabilities: { reranking: RerankingCapabilities };
   providerOptions: {
     reranking: Record<keyof CohereRerankingModelOptions, ModelCapability>;
   };
@@ -143,6 +151,7 @@ type CohereModelEntry = ModelEntry<{
   capabilities: ModelCapabilities & {
     language?: LanguageCapabilities;
     embedding?: EmbeddingCapabilities;
+    reranking?: RerankingCapabilities;
     transcription?: TranscriptionCapabilities;
   };
   providerOptions?: {
@@ -357,7 +366,22 @@ function createEmbeddingModelEntry(row: CohereEmbeddingModelRow) {
   };
 }
 
+/**
+ * One row of the reranking model matrix. Nothing is derived from the model
+ * ID.
+ */
+export type CohereRerankingModelRow = {
+  /** Returns relevant spans, and accepts the `relevantSpans` provider option. */
+  relevantSpans: ModelCapability;
+};
+
+/**
+ * Maps a matrix row to its entry. Nothing here inspects the model ID.
+ *
+ * `declared` is `true` for a listed model ID and `false` for every other ID.
+ */
 function createRerankingModelEntry(
+  row: CohereRerankingModelRow,
   declared: boolean,
 ): CohereRerankingModelEntry {
   const support = declared ? true : 'unknown';
@@ -374,13 +398,14 @@ function createRerankingModelEntry(
             : 'unknown',
         },
         topN: support,
+        relevantSpans: row.relevantSpans,
       },
     },
     providerOptions: {
       reranking: declareProviderOptions(
         cohereProviderOptions.reranking,
         support,
-        {},
+        { relevantSpans: row.relevantSpans },
       ),
     },
   };
@@ -449,12 +474,29 @@ const cohereEmbeddingModelEntries = Object.fromEntries(
   ),
 );
 
-const cohereRerankingModelEntries = {
-  'rerank-v4.0-pro': createRerankingModelEntry(true),
-  'rerank-v4.0-fast': createRerankingModelEntry(true),
-  'rerank-v3.5': createRerankingModelEntry(true),
-  'rerank-english-v3.0': createRerankingModelEntry(true),
-  'rerank-multilingual-v3.0': createRerankingModelEntry(true),
+/**
+ * Reranking model matrix: model IDs by capability. To add a model, add a row
+ * and fill in every column.
+ */
+const rerankingModelDefinitions = {
+  'rerank-v5.0-pro': { relevantSpans: true },
+  'rerank-v5.0-fast': { relevantSpans: true },
+  'rerank-v4.0-pro': { relevantSpans: false },
+  'rerank-v4.0-fast': { relevantSpans: false },
+  'rerank-v3.5': { relevantSpans: false },
+  'rerank-english-v3.0': { relevantSpans: false },
+  'rerank-multilingual-v3.0': { relevantSpans: false },
+} satisfies Record<string, CohereRerankingModelRow>;
+
+const cohereRerankingModelEntries = Object.fromEntries(
+  Object.entries<CohereRerankingModelRow>(rerankingModelDefinitions).map(
+    ([modelId, row]) => [modelId, createRerankingModelEntry(row, true)],
+  ),
+);
+
+/** Row for every model ID that is not listed in the matrix. */
+const unlistedRerankingModelRow: CohereRerankingModelRow = {
+  relevantSpans: 'unknown',
 };
 
 /**
@@ -642,7 +684,7 @@ export function getCohereRerankingModelEntry(
         capabilities: { reranking: entry.capabilities.reranking },
         providerOptions: { reranking: entry.providerOptions.reranking },
       }
-    : createRerankingModelEntry(false);
+    : createRerankingModelEntry(unlistedRerankingModelRow, false);
 }
 
 /**
@@ -677,6 +719,6 @@ function declareProviderOptions<Option extends string>(
 export type CohereModelIds = {
   language: keyof typeof languageModelDefinitions;
   embedding: keyof typeof embeddingModelDefinitions;
-  reranking: keyof typeof cohereRerankingModelEntries;
+  reranking: keyof typeof rerankingModelDefinitions;
   transcription: keyof typeof transcriptionModelDefinitions;
 };

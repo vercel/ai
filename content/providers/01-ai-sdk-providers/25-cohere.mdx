@@ -443,7 +443,7 @@ You can create models that call the [Cohere rerank API](https://docs.cohere.com/
 using the `.reranking()` factory method.
 
 ```ts
-const model = cohere.reranking('rerank-v4.0-pro');
+const model = cohere.reranking('rerank-v5.0-pro');
 ```
 
 You can use Cohere reranking models to rerank documents with the `rerank` function:
@@ -459,7 +459,7 @@ const documents = [
 ];
 
 const { ranking } = await rerank({
-  model: cohere.reranking('rerank-v4.0-pro'),
+  model: cohere.reranking('rerank-v5.0-pro'),
   documents,
   query: 'talk about rain',
   topN: 2,
@@ -479,7 +479,7 @@ import { cohere, type CohereRerankingModelOptions } from '@ai-sdk/cohere';
 import { rerank } from 'ai';
 
 const { ranking } = await rerank({
-  model: cohere.reranking('rerank-v4.0-pro'),
+  model: cohere.reranking('rerank-v5.0-pro'),
   documents: ['sunny day at the beach', 'rainy afternoon in the city'],
   query: 'talk about rain',
   providerOptions: {
@@ -501,17 +501,82 @@ The following provider options are available:
 
   Priority of the request. Default is `0`.
 
+- **relevantSpans** _object_
+
+  Return the spans of each document that are most relevant to the query. See [Relevant Spans](#relevant-spans).
+  - **threshold** _number_
+
+    Only spans with a relevance score above the threshold are returned. Default is `0.1`.
+
+  - **maxSpans** _number_
+
+    Maximum number of spans per document. All relevant spans are returned when it is not set.
+
+### Relevant Spans
+
+Rerank 5 models can return the passages of each document that are most relevant to the query.
+Set the `relevantSpans` provider option to request them. Use an empty object for the default settings.
+The spans are returned in `providerMetadata.cohere.relevantSpans`, in the order of the ranking:
+
+```ts
+import {
+  cohere,
+  type CohereRerankingModelOptions,
+  type CohereRerankingProviderMetadata,
+} from '@ai-sdk/cohere';
+import { rerank } from 'ai';
+
+const documents = [
+  'Carson City is the capital city of the American state of Nevada.',
+  'Washington, D.C. is the capital of the United States. It is a federal district.',
+];
+
+const { providerMetadata } = await rerank({
+  model: cohere.reranking('rerank-v5.0-pro'),
+  documents,
+  query: 'What is the capital of the United States?',
+  providerOptions: {
+    cohere: {
+      relevantSpans: { threshold: 0.1, maxSpans: 3 },
+    } satisfies CohereRerankingModelOptions,
+  },
+});
+
+const { relevantSpans } = (providerMetadata as CohereRerankingProviderMetadata)
+  .cohere;
+
+for (const { index, spans } of relevantSpans) {
+  const characters = Array.from(documents[index]);
+
+  for (const { start, end, score } of spans) {
+    console.log(score, characters.slice(start, end).join(''));
+  }
+}
+```
+
+Each entry has the `index` of the document in the original list and its `spans`, from most to least relevant.
+`spans` is empty when the model found no relevant span in the document.
+
+<Note>
+  `start` and `end` are counted in Unicode code points, not in UTF-16 code
+  units. Use `Array.from(document)` before slicing, as in the example above. For
+  object documents, the positions refer to the JSON string that is sent to
+  Cohere.
+</Note>
+
 ### Model Capabilities
 
 {/* model-capabilities:cohere-reranking:start */}
 
-| Model                      | Text Documents | Object Documents                                                                 | Top N     |
-| -------------------------- | -------------- | -------------------------------------------------------------------------------- | --------- |
-| `rerank-v4.0-pro`          | <Check />      | Conditional: Objects are converted to JSON strings with a compatibility warning. | <Check /> |
-| `rerank-v4.0-fast`         | <Check />      | Conditional: Objects are converted to JSON strings with a compatibility warning. | <Check /> |
-| `rerank-v3.5`              | <Check />      | Conditional: Objects are converted to JSON strings with a compatibility warning. | <Check /> |
-| `rerank-english-v3.0`      | <Check />      | Conditional: Objects are converted to JSON strings with a compatibility warning. | <Check /> |
-| `rerank-multilingual-v3.0` | <Check />      | Conditional: Objects are converted to JSON strings with a compatibility warning. | <Check /> |
+| Model                      | Text Documents | Object Documents                                                                 | Top N     | Relevant Spans |
+| -------------------------- | -------------- | -------------------------------------------------------------------------------- | --------- | -------------- |
+| `rerank-v5.0-pro`          | <Check />      | Conditional: Objects are converted to JSON strings with a compatibility warning. | <Check /> | <Check />      |
+| `rerank-v5.0-fast`         | <Check />      | Conditional: Objects are converted to JSON strings with a compatibility warning. | <Check /> | <Check />      |
+| `rerank-v4.0-pro`          | <Check />      | Conditional: Objects are converted to JSON strings with a compatibility warning. | <Check /> | <Cross />      |
+| `rerank-v4.0-fast`         | <Check />      | Conditional: Objects are converted to JSON strings with a compatibility warning. | <Check /> | <Cross />      |
+| `rerank-v3.5`              | <Check />      | Conditional: Objects are converted to JSON strings with a compatibility warning. | <Check /> | <Cross />      |
+| `rerank-english-v3.0`      | <Check />      | Conditional: Objects are converted to JSON strings with a compatibility warning. | <Check /> | <Cross />      |
+| `rerank-multilingual-v3.0` | <Check />      | Conditional: Objects are converted to JSON strings with a compatibility warning. | <Check /> | <Cross />      |
 
 {/* model-capabilities:cohere-reranking:end */}
 

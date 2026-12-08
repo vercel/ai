@@ -189,6 +189,7 @@ export const providers = [
           ['Text Documents', 'documents.text'],
           ['Object Documents', 'documents.object'],
           ['Top N', 'topN'],
+          ['Relevant Spans', 'relevantSpans'],
         ],
       },
       {
