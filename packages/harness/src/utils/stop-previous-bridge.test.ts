@@ -423,8 +423,11 @@ describe('stopPreviousBridge', () => {
       bridgeType: 'claude-code',
     });
 
-    expect(runOptions[0]?.maxOutputLength).toBeGreaterThan(0);
-    expect(runOptions[1]?.maxOutputLength).toBeGreaterThan(0);
+    // Every command, including the signal delivery, keeps host buffering bounded.
+    expect(runOptions.length).toBe(4);
+    for (const options of runOptions) {
+      expect(options.maxOutputLength).toBeGreaterThan(0);
+    }
     expect(runs).toEqual([
       bridgeProbe,
       processListing,

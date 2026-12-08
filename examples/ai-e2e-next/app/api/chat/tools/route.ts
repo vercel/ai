@@ -22,17 +22,8 @@ export const maxDuration = 30;
 const getWeatherInformationTool = tool({
   description: 'show the weather in a given city to the user',
   inputSchema: z.object({ city: z.string() }),
-  async *execute({ city }: { city: string }, { messages }) {
+  async *execute() {
     yield { state: 'loading' as const };
-
-    // count the number of assistant messages. throw error if 2 or less
-    const assistantMessageCount = messages.filter(
-      message => message.role === 'assistant',
-    ).length;
-
-    // if (assistantMessageCount <= 2) {
-    //   throw new Error('could not get weather information');
-    // }
 
     // Add artificial delay of 5 seconds
     await new Promise(resolve => setTimeout(resolve, 5000));
