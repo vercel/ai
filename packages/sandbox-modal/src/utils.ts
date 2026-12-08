@@ -26,8 +26,9 @@ export type ModalSandboxCreateParams = NonNullable<
  */
 
 /**
- * One sandbox path fits: POSIX `PATH_MAX` is 4096 bytes on Linux. The path
- * scripts print at most a path or a short type and size, so it caps them too.
+ * One sandbox path fits: POSIX `PATH_MAX` is 4096 bytes on Linux. The stat
+ * and delete scripts print at most a short type and size, so it caps them
+ * too.
  */
 export const MAX_PATH_OUTPUT_LENGTH = 4 * 1024;
 
