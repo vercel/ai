@@ -9,7 +9,7 @@ description: Learn how to use the deAPI provider for the AI SDK.
 
 The deAPI provider for the AI SDK supports:
 
-- **Language models**: DeepSeek, Qwen, Kimi, GLM, Seed and other open models with tools, structured output, reasoning and the cost of every call
+- **Language models**: DeepSeek, Qwen, Kimi, GLM, Seed, Gemini and other models with tools, structured output, reasoning and the cost of every call
 - **Web search tools**: web search and page contents as AI SDK tools for any model
 - **Image generation and editing**: Flux, Z-Image and Qwen image models, including instruction-based editing with input images
 - **Video generation**: text-to-video and image-to-video with LTX and MiniMax models
@@ -110,9 +110,9 @@ const { text, reasoningText } = await generateText({
 });
 ```
 
-Models differ in the levels they accept (`glm-5.3` takes `low`, `high` and `max`); an unsupported level returns a 400 that lists the accepted values.
+Models differ in the levels they accept (`glm-5.3` takes `low`, `high` and `max`, and `gemini-3.8-flash` takes every level except `none`, with `minimal` as its lowest); an unsupported level returns a 400 that lists the accepted values.
 
-`seed-2.0-lite`, `seed-2.0-pro` and `seed-2.1-turbo` return an encrypted reasoning state that has to come back with their answer in the next turn.
+`seed-2.0-lite`, `seed-2.0-pro`, `seed-2.1-turbo` and `gemini-3.8-flash` return an encrypted reasoning state that has to come back with their answer in the next turn.
 The provider keeps it on the reasoning part of the answer, so passing `response.messages` back is enough, with `generateText` and `streamText` alike.
 
 ### Web Search Tools
@@ -154,6 +154,7 @@ const models = await deapi.listModels();
 | ----------------------------- | ----------- | ----------------- | ---------- |
 | `deepseek-v4.1-flash`         | <Check />   | <Check />         | <Check />  |
 | `deepseek-v4.1-flash:economy` | <Check />   | <Check />         | <Check />  |
+| `gemini-3.8-flash`            | <Check />   | <Check />         | <Check />  |
 | `glm-5.3`                     | <Cross />   | <Check />         | <Check />  |
 | `glm-5.3-flash`               | <Check />   | <Check />         | <Check />  |
 | `gpt-6-luna`                  | <Check />   | <Check />         | <Check />  |
