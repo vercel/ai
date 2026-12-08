@@ -295,6 +295,23 @@ function convertFilePartToContent({
     resolution != null && kind !== 'audio' ? { resolution } : {};
   const processingField =
     kind !== 'image' ? getFileProcessingField(fileOptions.processing) : {};
+  if (fileOptions.referenceType != null && kind !== 'image') {
+    warnings.push({
+      type: 'other',
+      message: `google.interactions: referenceType applies to image parts only; ignored for "${part.mediaType}".`,
+    });
+  }
+  const annotationsField =
+    fileOptions.referenceType != null && kind === 'image'
+      ? {
+          annotations: [
+            {
+              type: 'image_metadata' as const,
+              reference_type: fileOptions.referenceType,
+            },
+          ],
+        }
+      : {};
 
   if (part.data instanceof URL) {
     return {
@@ -303,6 +320,7 @@ function convertFilePartToContent({
       ...(isFullMediaType(part.mediaType) ? { mime_type: part.mediaType } : {}),
       ...resolutionField,
       ...processingField,
+      ...annotationsField,
     };
   }
 
@@ -320,6 +338,7 @@ function convertFilePartToContent({
     mime_type: part.mediaType,
     ...resolutionField,
     ...processingField,
+    ...annotationsField,
   };
 }
 
