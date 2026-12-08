@@ -42,6 +42,7 @@ export type GoogleInteractionsModelId =
   | 'gemini-4-hydrogen'
   | 'gemini-4-neon'
   | 'gemini-nano-banana-2.1'
+  | 'gemini-nano-banana-3'
   | 'lyria-3-clip-preview'
   | 'lyria-3-pro-preview'
   | (string & {});

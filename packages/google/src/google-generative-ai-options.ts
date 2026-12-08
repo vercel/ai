@@ -40,6 +40,7 @@ export type GoogleGenerativeAIModelId =
   | 'gemini-4-hydrogen'
   | 'gemini-4-neon'
   | 'gemini-nano-banana-2.1'
+  | 'gemini-nano-banana-3'
   // latest version
   // https://ai.google.dev/gemini-api/docs/models#latest
   | 'gemini-pro-latest'
