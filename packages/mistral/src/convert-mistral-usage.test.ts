@@ -143,6 +143,45 @@ describe('convertMistralUsage', () => {
       raw: usage,
     });
   });
+
+  it('should map reasoning tokens from completion_tokens_details.reasoning_tokens', () => {
+    const usage = {
+      prompt_tokens: 27,
+      completion_tokens: 731,
+      total_tokens: 758,
+      completion_tokens_details: { reasoning_tokens: 92 },
+    };
+
+    expect(convertMistralUsage(usage)).toEqual({
+      inputTokens: {
+        total: 27,
+        noCache: 27,
+        cacheRead: undefined,
+        cacheWrite: undefined,
+      },
+      outputTokens: {
+        total: 731,
+        text: 639,
+        reasoning: 92,
+      },
+      raw: usage,
+    });
+  });
+
+  it('should keep reasoning undefined when completion_tokens_details has no reasoning_tokens', () => {
+    const usage = {
+      prompt_tokens: 27,
+      completion_tokens: 50,
+      total_tokens: 77,
+      completion_tokens_details: { reasoning_tokens: null },
+    };
+
+    expect(convertMistralUsage(usage).outputTokens).toEqual({
+      total: 50,
+      text: 50,
+      reasoning: undefined,
+    });
+  });
 });
 
 describe('mistralUsageSchema', () => {

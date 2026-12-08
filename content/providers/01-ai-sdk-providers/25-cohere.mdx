@@ -5,7 +5,7 @@ description: Learn how to use Cohere with AI Gateway and the direct provider.
 
 # Cohere Provider
 
-The [Cohere](https://cohere.com/) provider contains language and embedding model support for the Cohere chat API.
+The [Cohere](https://cohere.com/) provider contains language, embedding, reranking, and transcription model support for the Cohere API.
 You can use Cohere models through [AI Gateway](/providers/ai-sdk-providers/ai-gateway) (recommended) or connect directly with `@ai-sdk/cohere`.
 
 ```ts provider="cohere" model="cohere/command-a"
@@ -579,3 +579,114 @@ Each entry has the `index` of the document in the original list and its `spans`,
 | `rerank-multilingual-v3.0` | <Check />      | Conditional: Objects are converted to JSON strings with a compatibility warning. | <Check /> | <Cross />      |
 
 {/* model-capabilities:cohere-reranking:end */}
+
+## Transcription Models
+
+You can create models that call the [Cohere audio transcriptions API](https://docs.cohere.com/reference/create-audio-transcription)
+using the `.transcription()` factory method.
+
+```ts
+const model = cohere.transcription('cohere-transcribe-2.0');
+```
+
+You can use Cohere transcription models with the [`transcribe`](/docs/reference/ai-sdk-core/transcribe) function:
+
+```ts
+import { cohere } from '@ai-sdk/cohere';
+import { transcribe } from 'ai';
+import { readFile } from 'fs/promises';
+
+const result = await transcribe({
+  model: cohere.transcription('cohere-transcribe-2.0'),
+  audio: await readFile('audio.mp3'),
+});
+
+console.log(result.text);
+console.log(result.durationInSeconds);
+```
+
+Cohere accepts FLAC, MP3, MPEG, MPGA, OGG, and WAV files of up to 25MB.
+
+### Word Timestamps
+
+Cohere Transcribe 2 models return the start and end time of each word when you request the `word` timestamp granularity:
+
+```ts highlight="8"
+import { cohere } from '@ai-sdk/cohere';
+import { transcribe } from 'ai';
+import { readFile } from 'fs/promises';
+
+const result = await transcribe({
+  model: cohere.transcription('cohere-transcribe-2.0'),
+  audio: await readFile('audio.mp3'),
+  timestampGranularities: ['word'],
+});
+
+console.log(result.words);
+// [
+//   { text: 'Galileo', startSecond: 0.16, endSecond: 0.72 },
+//   { text: 'was', startSecond: 0.72, endSecond: 0.88 },
+//   ...
+// ]
+```
+
+Cohere does not provide segment timestamps: `segments` is always empty, and requesting the `segment` granularity returns a warning.
+Models without word timestamps return a warning when you request the `word` granularity.
+
+### Provider Options
+
+Cohere transcription models support additional provider options that can be passed via `providerOptions.cohere`:
+
+```ts highlight="9-12"
+import { cohere, type CohereTranscriptionModelOptions } from '@ai-sdk/cohere';
+import { transcribe } from 'ai';
+import { readFile } from 'fs/promises';
+
+const result = await transcribe({
+  model: cohere.transcription('cohere-transcribe-2.0'),
+  audio: await readFile('audio.mp3'),
+  providerOptions: {
+    cohere: {
+      language: 'en',
+      transcriptMode: 'clean',
+    } satisfies CohereTranscriptionModelOptions,
+  },
+});
+```
+
+The following provider options are available:
+
+- **language** _string_
+
+  The language of the audio in ISO-639-1 format (e.g. `en`), or `auto` to let the model detect it.
+  Cohere requires a language for every request. Cohere Transcribe 2 models default to `auto`.
+  `cohere-transcribe-03-2026` and `cohere-transcribe-arabic-07-2026` do not detect the language:
+  the SDK throws an `InvalidArgumentError` when you omit this option for them.
+
+- **temperature** _number_
+
+  The sampling temperature, between 0 and 1.
+
+- **transcriptMode** _'verbatim' | 'clean'_
+
+  `verbatim` keeps the transcript as spoken. `clean` removes disfluencies such as filler words and repetitions.
+  Only Cohere Transcribe 2 models support `clean`. Default is `verbatim`.
+
+<Note>
+  Cohere does not report the language that a model detects. `result.language` is
+  `undefined` unless you request a language code from a Cohere Transcribe 2
+  model, which returns that code.
+</Note>
+
+### Model Capabilities
+
+{/* model-capabilities:cohere-transcription:start */}
+
+| Model                              | Duration  | Word Timestamps | Language Detection | Clean Transcripts |
+| ---------------------------------- | --------- | --------------- | ------------------ | ----------------- |
+| `cohere-transcribe-2.0`            | <Check /> | <Check />       | <Check />          | <Check />         |
+| `cohere-transcribe-2.0-nano`       | <Check /> | <Check />       | <Check />          | <Check />         |
+| `cohere-transcribe-03-2026`        | <Cross /> | <Cross />       | <Cross />          | <Cross />         |
+| `cohere-transcribe-arabic-07-2026` | <Cross /> | <Cross />       | <Cross />          | <Cross />         |
+
+{/* model-capabilities:cohere-transcription:end */}
