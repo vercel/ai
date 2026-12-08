@@ -27,9 +27,9 @@ export function fireworksModelCapabilities(
       language:
         endpoints.length === 0
           ? (['chat'] as const)
-          : (endpoints.filter(
+          : endpoints.filter(
               endpoint => endpoint === 'chat' || endpoint === 'completion',
-            ) as ('chat' | 'completion')[]),
+            ),
     },
   });
 

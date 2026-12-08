@@ -8,6 +8,7 @@
   "scripts": {
     "build": "nest build",
     "type-check": "tsc --noEmit",
+    "lint:types": "cd ../.. && oxlint --type-aware examples/nest",
     "start": "nest start",
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",

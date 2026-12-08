@@ -642,7 +642,7 @@ describe('user messages', () => {
             },
           ],
         });
-        expect((result.messages[0]!.content as unknown[])[0]).toEqual({
+        expect((result.messages[0].content as unknown[])[0]).toEqual({
           type: 'image_url',
           image_url: {
             url: `data:image/png;base64,${pngBase64}`,
@@ -666,7 +666,7 @@ describe('user messages', () => {
             },
           ],
         });
-        expect((result.messages[0]!.content as unknown[])[0]).toEqual({
+        expect((result.messages[0].content as unknown[])[0]).toEqual({
           type: 'image_url',
           image_url: {
             url: `data:image/png;base64,${pngBase64}`,
@@ -693,7 +693,7 @@ describe('user messages', () => {
             },
           ],
         });
-        expect((result.messages[0]!.content as unknown[])[0]).toEqual({
+        expect((result.messages[0].content as unknown[])[0]).toEqual({
           type: 'image_url',
           image_url: {
             url: 'https://example.com/x.png',
@@ -741,7 +741,7 @@ describe('user messages', () => {
             },
           ],
         });
-        expect((result.messages[0]!.content as unknown[])[0]).toEqual({
+        expect((result.messages[0].content as unknown[])[0]).toEqual({
           type: 'image_url',
           image_url: {
             url: `data:image/png;base64,${pngBase64}`,

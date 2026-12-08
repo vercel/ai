@@ -76,11 +76,7 @@ export function getToolCallInputSchemaInput<TOOLS extends ToolSet>(
 ): { value: unknown } | undefined {
   return inputSchemaInputSymbol in toolCall
     ? {
-        value: (
-          toolCall as TypedToolCall<TOOLS> & {
-            [inputSchemaInputSymbol]: unknown;
-          }
-        )[inputSchemaInputSymbol],
+        value: toolCall[inputSchemaInputSymbol],
       }
     : undefined;
 }

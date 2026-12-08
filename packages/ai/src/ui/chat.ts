@@ -1337,7 +1337,7 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
               }),
         abortController,
         completionPromise,
-      } as ActiveResponse<UI_MESSAGE>;
+      };
 
       activeResponse = response;
 
@@ -1481,7 +1481,9 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
           // Firefox request failures; Chromium response-body failures.
           message.includes('network') ||
           // Safari/WebKit request and response-body failures.
-          message === 'load failed';
+          message === 'load failed' ||
+          // Firefox response-body failures.
+          message === 'error in input stream';
       }
 
       if (isDisconnect) {

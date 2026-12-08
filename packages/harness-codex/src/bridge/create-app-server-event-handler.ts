@@ -394,7 +394,7 @@ function normalizeItem({
               content: result.content,
               structured_content: result.structuredContent,
             },
-      error: asRecord(item.error) as { message?: string } | undefined,
+      error: asRecord(item.error),
     };
   }
   if (item.type === 'dynamicToolCall') {

@@ -105,7 +105,7 @@ function mockRealpathCommand(
   }
 
   const targets = [...command.matchAll(/target='([^']+)'/g)].map(
-    match => match[1]!,
+    match => match[1],
   );
   if (targets.length === 0) return undefined;
   const frame = command.match(/realpath_marker='([^']+)'/)?.[1];
@@ -1589,8 +1589,8 @@ describe('createPiRemoteOps configured writable roots', () => {
     });
     await env.ops.readBuffer('/mnt/reference/info.txt');
     expect(env.runCalls).toHaveLength(1);
-    expect(env.runCalls[0]!.command).toContain("target='/mnt/reference'");
-    expect(env.runCalls[0]!.command).toContain("target='/tmp/private'");
+    expect(env.runCalls[0].command).toContain("target='/mnt/reference'");
+    expect(env.runCalls[0].command).toContain("target='/tmp/private'");
   });
 
   it('allows external writes and edits without workspace file-change events', async () => {
@@ -1638,7 +1638,7 @@ describe('createPiRemoteOps configured writable roots', () => {
       env.ops.writeFile('/tmp/link/missing/output.json', '{}'),
     ).rejects.toThrow(/escapes the workspace/);
     expect(env.writeCalls).toEqual([]);
-    expect(env.runCalls[0]!.command).toContain(
+    expect(env.runCalls[0].command).toContain(
       'while [ ! -e "$dir" ] && [ ! -L "$dir" ]',
     );
   });

@@ -9,7 +9,6 @@ import {
   resolveClaudeCodeEnv,
 } from './claude-code-auth';
 import {
-  createClaudeCodeSubscriptionRequestTransformations,
   readClaudeCodeSubscription,
   resolveClaudeCodeAuthentication,
 } from './claude-code-subscription';

@@ -1,6 +1,5 @@
 import {
   type SharedV4ProviderMetadata,
-  type SharedV4Warning,
   type TranscriptionModelV4,
   type TranscriptionModelV4StreamOptions,
   type TranscriptionModelV4StreamPart,
@@ -107,9 +106,7 @@ export class GatewayTranscriptionModel implements TranscriptionModelV4 {
         fetch: this.config.fetch,
       });
 
-      const warnings = [
-        ...(responseBody.warnings ?? []),
-      ] as Array<SharedV4Warning>;
+      const warnings = [...(responseBody.warnings ?? [])];
       if (timestampGranularities?.length) {
         warnings.push({
           type: 'unsupported',

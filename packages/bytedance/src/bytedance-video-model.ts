@@ -195,11 +195,11 @@ export class ByteDanceVideoModel implements VideoModelV4 {
   }> {
     const warnings: SharedV4Warning[] = [];
 
-    const byteDanceOptions = (await parseProviderOptions({
+    const byteDanceOptions = await parseProviderOptions({
       provider: 'bytedance',
       providerOptions: options.providerOptions,
       schema: byteDanceVideoModelOptionsSchema,
-    })) as ByteDanceVideoModelOptions | undefined;
+    });
 
     // Polling is orchestrated by the AI SDK core via doStart/doStatus, so the
     // legacy provider-level poll options no longer have any effect.

@@ -287,7 +287,7 @@ export class ToolLoopAgent<
         ...preparedCall,
         ...callbackArgs,
         headers: this.agentHeaders(preparedCall),
-      } as unknown as Parameters<typeof generate>[0]);
+      });
     } catch (error) {
       // generateText has no onError option, so report the error before it is
       // thrown. Aborts (with any reason) and timeouts are not reported, like in

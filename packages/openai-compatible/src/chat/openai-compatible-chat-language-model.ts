@@ -476,7 +476,7 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV4 {
           type: 'tool-call',
           toolCallId: toolCall.id || generateId(),
           toolName: toolCall.function.name,
-          input: toolCall.function.arguments!,
+          input: toolCall.function.arguments,
           ...(thoughtSignature
             ? {
                 providerMetadata: {

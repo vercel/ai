@@ -1610,7 +1610,7 @@ describe('createPiSession', () => {
     const runWithoutRealpath = run.getMockImplementation()!;
     run.mockImplementation(async input => {
       const targets = [...input.command.matchAll(/target='([^']+)'/g)].map(
-        match => match[1]!,
+        match => match[1],
       );
       const marker = input.command.match(/realpath_marker='([^']+)'/)?.[1];
       if (targets.length === 0 || marker == null)
@@ -1683,7 +1683,7 @@ describe('createPiSession', () => {
     const runWithoutRealpath = run.getMockImplementation()!;
     run.mockImplementation(async input => {
       const remotePaths = [...input.command.matchAll(/target='([^']+)'/g)].map(
-        match => match[1]!,
+        match => match[1],
       );
       const marker = input.command.match(/realpath_marker='([^']+)'/)?.[1];
       if (remotePaths.length === 0 || marker == null) {
@@ -2141,7 +2141,7 @@ describe('createPiSession', () => {
       const runWithoutRealpath = run.getMockImplementation()!;
       run.mockImplementation(async input => {
         const targets = [...input.command.matchAll(/target='([^']+)'/g)].map(
-          match => match[1]!,
+          match => match[1],
         );
         const marker = input.command.match(/realpath_marker='([^']+)'/)?.[1];
         if (targets.length === 0 || marker == null)
@@ -2370,7 +2370,7 @@ describe('createPiSession', () => {
     const runWithoutRealpath = run.getMockImplementation()!;
     run.mockImplementation(async input => {
       const targets = [...input.command.matchAll(/target='([^']+)'/g)].map(
-        match => match[1]!,
+        match => match[1],
       );
       const marker = input.command.match(/realpath_marker='([^']+)'/)?.[1];
       if (targets.length === 0 || marker == null)
@@ -3362,10 +3362,7 @@ describe('createPiSession', () => {
             undefined,
           );
           await stream.result();
-          replayedToolResult = await agent.state.tools[0]!.execute(
-            'tool-1',
-            {},
-          );
+          replayedToolResult = await agent.state.tools[0].execute('tool-1', {});
         },
       });
       piMock.session = fakePiSession;
@@ -3502,7 +3499,7 @@ describe('createPiSession', () => {
                 undefined,
               );
               await stream.result();
-              resolvedToolResult = await agent.state.tools[0]!.execute(
+              resolvedToolResult = await agent.state.tools[0].execute(
                 'tool-1',
                 {},
               );
@@ -4296,7 +4293,7 @@ describe('createPiSession', () => {
           toolName: 'askUser',
           args: { question: 'Choose an option' },
         });
-        const result = await agent.state.tools[0]!.execute('tool-1', {});
+        const result = await agent.state.tools[0].execute('tool-1', {});
         emitEvent({
           type: 'tool_execution_end',
           toolCallId: 'tool-1',
@@ -4823,7 +4820,7 @@ function createSandboxSession({
       for (const filePath of textFiles.keys()) {
         if (!filePath.startsWith(`${directory}/`)) continue;
         const [name, ...rest] = filePath.slice(directory.length + 1).split('/');
-        entries.set(name!, rest.length === 0 ? 'file' : 'directory');
+        entries.set(name, rest.length === 0 ? 'file' : 'directory');
       }
       return entries.size === 0
         ? null
@@ -4839,8 +4836,8 @@ function createSandboxSession({
 
       const manifestMove = command.match(/^mv -f '([^']+)' '([^']+)'$/);
       if (manifestMove != null) {
-        const content = textFiles.get(manifestMove[1]!);
-        if (content != null) textFiles.set(manifestMove[2]!, content);
+        const content = textFiles.get(manifestMove[1]);
+        if (content != null) textFiles.set(manifestMove[2], content);
       }
       return {
         stdout: command === 'printf "%s" "$HOME"' ? '/sandbox/home' : '',

@@ -1,5 +1,6 @@
 import type { Experimental_SandboxSession } from '@ai-sdk/provider-utils';
 import { readBridgeMeta } from './bridge-ready';
+import { MAX_DIAGNOSTIC_OUTPUT_LENGTH } from './sandbox-output-limits';
 import { sleep } from './sleep';
 
 const POLL_INTERVAL_MS = 100;
@@ -103,6 +104,8 @@ export async function stopPreviousBridge({
       const batch = remaining.slice(i, i + KILL_BATCH_SIZE);
       await sandbox.run({
         command: `kill -${signal} ${batch.join(' ')}`,
+        // The output is ignored, so keep it bounded as well.
+        maxOutputLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,
         abortSignal,
       });
     }
@@ -166,7 +169,7 @@ function processTree({
   const tree: number[] = [pid];
   const visited = new Set<number>([pid]);
   for (let i = 0; i < tree.length; i++) {
-    const children = childrenByParent.get(tree[i]!);
+    const children = childrenByParent.get(tree[i]);
     if (children === undefined) continue;
     for (const child of children) {
       if (!visited.has(child)) {

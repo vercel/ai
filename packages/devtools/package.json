@@ -31,6 +31,7 @@
     "start": "node dist/viewer/server.js",
     "build": "pnpm build:client && pnpm build:server",
     "type-check": "tsc --noEmit",
+    "lint:types": "cd ../.. && oxlint --type-aware packages/devtools",
     "build:client": "vite build",
     "build:server": "tsdown",
     "test": "pnpm test:unit",
