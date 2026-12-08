@@ -11,4 +11,5 @@ export type {
   /** @deprecated Use `CohereRerankingModelOptions` instead. */
   CohereRerankingModelOptions as CohereRerankingOptions,
 } from './reranking/cohere-reranking-options';
+export type { CohereRerankingProviderMetadata } from './reranking/cohere-reranking-provider-metadata';
 export { VERSION } from './version';
