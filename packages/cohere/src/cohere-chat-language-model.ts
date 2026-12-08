@@ -555,6 +555,7 @@ const cohereUsageSchema = () =>
       .looseObject({
         input_tokens: z.number().nullish(),
         output_tokens: z.number().nullish(),
+        reasoning_tokens: z.number().nullish(),
       })
       .nullish(),
     cached_tokens: z.number().nullish(),

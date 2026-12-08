@@ -1,5 +1,17 @@
 # @ai-sdk/mcp
 
+## 2.0.111
+
+### Patch Changes
+
+- 8f38181: fix(mcp): bound automatic tool pagination
+
+  `mcpClient.tools()` now rejects a repeated pagination cursor and stops after fetching 100 pages automatically, so a server that never terminates tool pagination can no longer keep the client requesting pages and retaining tool definitions indefinitely. Clients of such servers can paginate manually with `listTools({ params: { cursor } })` and `toolsFromDefinitions()`.
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 2.0.110
 
 ### Patch Changes

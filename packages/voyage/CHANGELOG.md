@@ -1,5 +1,12 @@
 # @ai-sdk/voyage
 
+## 2.0.91
+
+### Patch Changes
+
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 2.0.90
 
 ### Patch Changes

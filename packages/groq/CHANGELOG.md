@@ -1,5 +1,13 @@
 # @ai-sdk/groq
 
+## 4.0.92
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 4.0.91
 
 ### Patch Changes
