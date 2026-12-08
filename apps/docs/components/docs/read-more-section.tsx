@@ -8,8 +8,35 @@ import {
   type ReadMoreItem,
   selectReadMorePages,
 } from '@/lib/geistdocs/read-more';
+import { v5Sources, v6Sources, v7Sources } from '@/lib/geistdocs/source';
 
 const HEADING_ID = 'ai-sdk-read-more';
+
+const versionSourcesByPrefix: Record<string, readonly GeistdocsSourceBundle[]> =
+  {
+    '/v5': v5Sources,
+    '/v6': v6Sources,
+    '': v7Sources,
+  };
+
+const getCuratedSources = (
+  source: GeistdocsSourceBundle,
+  versionPrefix: string,
+): readonly GeistdocsSourceBundle[] => {
+  const familySources = versionSourcesByPrefix[versionPrefix];
+  if (!familySources) {
+    return [source];
+  }
+  if (familySources.includes(source)) {
+    return familySources;
+  }
+  // Recipe alias bundles mirror cookbook content; keep the active alias
+  // instead of mixing both `/resources/recipes` and `/cookbook` copies.
+  return [
+    source,
+    ...familySources.filter(bundle => !bundle.baseUrl.endsWith('/cookbook')),
+  ];
+};
 
 export interface ReadMoreSectionProps {
   pages: ReadMoreItem[];
@@ -70,13 +97,16 @@ export const DocsReadMore = ({
 }: DocsReadMoreProps) => {
   const defaultLanguage = config.defaultLanguage ?? 'en';
   const lang = page.locale ?? defaultLanguage;
-  const pages = selectReadMorePages({
+  const pages = getCuratedSources(source, versionPrefix).flatMap(bundle =>
+    bundle.source.getPages(lang),
+  );
+  const items = selectReadMorePages({
     defaultLanguage,
     page,
-    pages: source.source.getPages(lang),
+    pages,
     tree: source.source.getPageTree(lang),
     versionPrefix,
   });
 
-  return <ReadMoreSection pages={pages} />;
+  return <ReadMoreSection pages={items} />;
 };

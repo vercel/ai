@@ -278,15 +278,17 @@ const expandCuratedCandidates = (
     currentUrl.startsWith('/resources/recipes/') ||
     currentUrl.includes('/resources/recipes/');
   if (isRecipesSurface) {
-    for (const candidate of [...candidates]) {
-      const cookbookPath = candidate.replace(
+    const aliases: string[] = [];
+    for (const candidate of candidates) {
+      const recipesPath = candidate.replace(
         /^(\/v\d+)?\/cookbook(\/|$)/,
         '$1/resources/recipes$2',
       );
-      if (cookbookPath !== candidate) {
-        candidates.push(normalizeUrl(cookbookPath));
+      if (recipesPath !== candidate) {
+        aliases.push(normalizeUrl(recipesPath));
       }
     }
+    return [...aliases, ...candidates];
   }
 
   return candidates;

@@ -303,11 +303,18 @@ test('selectReadMorePages resolves unprefixed, versioned, recipe-alias, and loca
   };
   const v6RecipesPages = [
     makePage('/v6/resources/recipes/node/stream-text', {
-      related: ['/cookbook/node/generate-text'],
+      related: [
+        '/cookbook/node/stream-text',
+        '/cookbook/node/generate-text',
+        '/docs/actions',
+        '/providers/openai',
+      ],
     }),
     makePage('/v6/resources/recipes/node/generate-text', {
       title: 'Generate Text',
     }),
+    makePage('/v6/docs/actions', { title: 'Actions v6' }),
+    makePage('/v6/providers/openai', { title: 'OpenAI v6' }),
   ];
 
   assert.deepEqual(
@@ -317,7 +324,11 @@ test('selectReadMorePages resolves unprefixed, versioned, recipe-alias, and loca
       tree: v6RecipesTree,
       versionPrefix: '/v6',
     }).map(item => item.url),
-    ['/v6/resources/recipes/node/generate-text'],
+    [
+      '/v6/resources/recipes/node/generate-text',
+      '/v6/docs/actions',
+      '/v6/providers/openai',
+    ],
   );
 
   const cnTree = {
