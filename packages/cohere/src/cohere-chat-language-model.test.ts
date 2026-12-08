@@ -2,6 +2,7 @@ import type { LanguageModelV4Prompt } from '@ai-sdk/provider';
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
 import { convertReadableStreamToArray } from '@ai-sdk/provider-utils/test';
 import fs from 'node:fs';
+import type { CohereLanguageModelChatOptions } from './cohere-chat-language-model-options';
 import { createCohere } from './cohere-provider';
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 
@@ -775,6 +776,160 @@ describe('doGenerate', () => {
           cached_tokens: 448,
         },
       });
+    });
+  });
+
+  describe('provider options', () => {
+    it('should not send provider option parameters by default', async () => {
+      prepareJsonFixtureResponse('cohere-text');
+
+      await model.doGenerate({ prompt: TEST_PROMPT });
+
+      const body = await server.calls[0].requestBodyJson;
+
+      expect(body).not.toHaveProperty('safety_mode');
+      expect(body).not.toHaveProperty('citation_options');
+      expect(body).not.toHaveProperty('strict_tools');
+      expect(body).not.toHaveProperty('logprobs');
+      expect(body).not.toHaveProperty('priority');
+    });
+
+    it('should send the safety mode, citation options, strict tools and priority', async () => {
+      prepareJsonFixtureResponse('cohere-text');
+
+      await model.doGenerate({
+        prompt: TEST_PROMPT,
+        tools: [
+          {
+            type: 'function',
+            name: 'test-tool',
+            inputSchema: {
+              type: 'object',
+              properties: { value: { type: 'string' } },
+              required: ['value'],
+              additionalProperties: false,
+            },
+          },
+        ],
+        providerOptions: {
+          cohere: {
+            safetyMode: 'STRICT',
+            citationOptions: { mode: 'FAST' },
+            strictTools: true,
+            priority: 5,
+          } satisfies CohereLanguageModelChatOptions,
+        },
+      });
+
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        safety_mode: 'STRICT',
+        citation_options: { mode: 'FAST' },
+        strict_tools: true,
+        priority: 5,
+      });
+    });
+  });
+
+  describe('logprobs', () => {
+    it('should request the log probabilities and return them as provider metadata', async () => {
+      prepareJsonFixtureResponse('cohere-logprobs');
+
+      const result = await model.doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          cohere: { logprobs: true } satisfies CohereLanguageModelChatOptions,
+        },
+      });
+
+      expect((await server.calls[0].requestBodyJson).logprobs).toBe(true);
+      expect(result.providerMetadata).toMatchInlineSnapshot(`
+        {
+          "cohere": {
+            "logprobs": [
+              {
+                "logprobs": [
+                  -0.20925146,
+                ],
+                "text": "Hello",
+                "token_ids": [
+                  28339,
+                ],
+              },
+              {
+                "logprobs": [
+                  -0.76003593,
+                ],
+                "text": "!",
+                "token_ids": [
+                  8,
+                ],
+              },
+              {
+                "logprobs": [
+                  -0.35428324,
+                ],
+                "text": " It",
+                "token_ids": [
+                  2332,
+                ],
+              },
+              {
+                "logprobs": [
+                  -0.00050567713,
+                ],
+                "text": "'s",
+                "token_ids": [
+                  1914,
+                ],
+              },
+              {
+                "logprobs": [
+                  -0.26957017,
+                ],
+                "text": " great",
+                "token_ids": [
+                  4153,
+                ],
+              },
+              {
+                "logprobs": [
+                  -5.9604633e-7,
+                ],
+                "text": " to",
+                "token_ids": [
+                  1726,
+                ],
+              },
+              {
+                "logprobs": [
+                  -0.70860577,
+                ],
+                "text": " connect",
+                "token_ids": [
+                  8671,
+                ],
+              },
+              {
+                "logprobs": [
+                  -0.0005252174,
+                ],
+                "text": " with",
+                "token_ids": [
+                  1865,
+                ],
+              },
+            ],
+          },
+        }
+      `);
+    });
+
+    it('should not return provider metadata without log probabilities', async () => {
+      prepareJsonFixtureResponse('cohere-text');
+
+      const result = await model.doGenerate({ prompt: TEST_PROMPT });
+
+      expect(result.providerMetadata).toBeUndefined();
     });
   });
 
@@ -1956,6 +2111,185 @@ describe('doStream', () => {
       });
 
       expect(await convertReadableStreamToArray(stream)).toMatchSnapshot();
+    });
+  });
+
+  describe('logprobs', () => {
+    it('should request the log probabilities and return them with the finish part', async () => {
+      prepareChunksFixtureResponse('cohere-logprobs');
+
+      const { stream } = await model.doStream({
+        prompt: TEST_PROMPT,
+        includeRawChunks: false,
+        providerOptions: {
+          cohere: { logprobs: true } satisfies CohereLanguageModelChatOptions,
+        },
+      });
+
+      const parts = await convertReadableStreamToArray(stream);
+
+      expect((await server.calls[0].requestBodyJson).logprobs).toBe(true);
+      expect(
+        parts
+          .filter(part => part.type === 'text-delta')
+          .map(part => part.delta)
+          .join(''),
+      ).toMatchInlineSnapshot(`"Hello there! It's great to connect"`);
+      expect(parts.at(-1)).toMatchInlineSnapshot(`
+        {
+          "finishReason": {
+            "raw": "MAX_TOKENS",
+            "unified": "length",
+          },
+          "providerMetadata": {
+            "cohere": {
+              "logprobs": [
+                {
+                  "logprobs": [
+                    -0.35610703,
+                  ],
+                  "text": "Hello",
+                  "token_ids": [
+                    28339,
+                  ],
+                },
+                {
+                  "logprobs": [
+                    -0.28278017,
+                  ],
+                  "text": " there",
+                  "token_ids": [
+                    2782,
+                  ],
+                },
+                {
+                  "logprobs": [
+                    -0.00025888908,
+                  ],
+                  "text": "!",
+                  "token_ids": [
+                    8,
+                  ],
+                },
+                {
+                  "logprobs": [
+                    -0.19623011,
+                  ],
+                  "text": " It",
+                  "token_ids": [
+                    2332,
+                  ],
+                },
+                {
+                  "logprobs": [
+                    -0.00006437094,
+                  ],
+                  "text": "'s",
+                  "token_ids": [
+                    1914,
+                  ],
+                },
+                {
+                  "logprobs": [
+                    -0.30644256,
+                  ],
+                  "text": " great",
+                  "token_ids": [
+                    4153,
+                  ],
+                },
+                {
+                  "logprobs": [
+                    -2.3841855e-7,
+                  ],
+                  "text": " to",
+                  "token_ids": [
+                    1726,
+                  ],
+                },
+                {
+                  "logprobs": [
+                    -0.85927266,
+                  ],
+                  "text": " connect",
+                  "token_ids": [
+                    8671,
+                  ],
+                },
+              ],
+            },
+          },
+          "type": "finish",
+          "usage": {
+            "inputTokens": {
+              "cacheRead": 192,
+              "cacheWrite": undefined,
+              "noCache": 11,
+              "total": 203,
+            },
+            "outputTokens": {
+              "reasoning": undefined,
+              "text": 8,
+              "total": 8,
+            },
+            "raw": {
+              "billed_units": {
+                "input_tokens": 3,
+                "output_tokens": 8,
+              },
+              "cached_tokens": 192,
+              "tokens": {
+                "input_tokens": 203,
+                "output_tokens": 8,
+              },
+            },
+          },
+        }
+      `);
+    });
+
+    it('should return the log probabilities of reasoning and text', async () => {
+      prepareChunksFixtureResponse('cohere-logprobs-reasoning');
+
+      const { stream } = await model.doStream({
+        prompt: TEST_PROMPT,
+        includeRawChunks: false,
+        providerOptions: {
+          cohere: { logprobs: true } satisfies CohereLanguageModelChatOptions,
+        },
+      });
+
+      const parts = await convertReadableStreamToArray(stream);
+      const finishPart = parts.at(-1);
+      const logprobs =
+        finishPart?.type === 'finish'
+          ? (finishPart.providerMetadata?.cohere?.logprobs as Array<{
+              text: string;
+            }>)
+          : [];
+
+      const deltas = (type: 'reasoning-delta' | 'text-delta') =>
+        parts
+          .flatMap(part => (part.type === type ? [part.delta] : []))
+          .join('');
+
+      expect(deltas('text-delta')).toBe('4');
+      expect(logprobs.map(item => item.text).join('')).toBe(
+        deltas('reasoning-delta') + deltas('text-delta'),
+      );
+    });
+
+    it('should not return provider metadata without log probabilities', async () => {
+      prepareChunksFixtureResponse('cohere-text');
+
+      const { stream } = await model.doStream({
+        prompt: TEST_PROMPT,
+        includeRawChunks: false,
+      });
+
+      expect(
+        (await convertReadableStreamToArray(stream)).at(-1),
+      ).not.toHaveProperty('providerMetadata');
     });
   });
 
