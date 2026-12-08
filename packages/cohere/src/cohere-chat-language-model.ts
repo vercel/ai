@@ -129,6 +129,23 @@ export class CohereChatLanguageModel implements LanguageModelV3 {
         // documents for RAG:
         ...(cohereDocuments.length > 0 && { documents: cohereDocuments }),
 
+        // provider options:
+        ...(cohereOptions.safetyMode != null && {
+          safety_mode: cohereOptions.safetyMode,
+        }),
+        ...(cohereOptions.citationOptions != null && {
+          citation_options: { mode: cohereOptions.citationOptions.mode },
+        }),
+        ...(cohereOptions.strictTools != null && {
+          strict_tools: cohereOptions.strictTools,
+        }),
+        ...(cohereOptions.logprobs != null && {
+          logprobs: cohereOptions.logprobs,
+        }),
+        ...(cohereOptions.priority != null && {
+          priority: cohereOptions.priority,
+        }),
+
         // reasoning
         ...(cohereOptions.thinking && {
           thinking: {
@@ -208,6 +225,9 @@ export class CohereChatLanguageModel implements LanguageModelV3 {
         raw: response.finish_reason ?? undefined,
       },
       usage: convertCohereUsage(response.usage),
+      ...(response.logprobs != null && {
+        providerMetadata: { cohere: { logprobs: response.logprobs } },
+      }),
       request: { body: args },
       response: {
         // TODO timestamp, model id
@@ -252,6 +272,9 @@ export class CohereChatLanguageModel implements LanguageModelV3 {
     } | null = null;
 
     let isActiveReasoning = false;
+
+    const logprobs: Array<z.infer<ReturnType<typeof cohereLogprobsSchema>>> =
+      [];
 
     const generateId = this.config.generateId;
 
@@ -299,6 +322,11 @@ export class CohereChatLanguageModel implements LanguageModelV3 {
               }
 
               case 'content-delta': {
+                // log probabilities are returned for text and for reasoning:
+                if (value.logprobs != null) {
+                  logprobs.push(value.logprobs);
+                }
+
                 if ('thinking' in value.delta.message.content) {
                   controller.enqueue({
                     type: 'reasoning-delta',
@@ -452,6 +480,9 @@ export class CohereChatLanguageModel implements LanguageModelV3 {
               type: 'finish',
               finishReason,
               usage: convertCohereUsage(usage),
+              ...(logprobs.length > 0 && {
+                providerMetadata: { cohere: { logprobs } },
+              }),
             });
           },
         }),
@@ -480,6 +511,14 @@ const cohereUsageSchema = () =>
       })
       .nullish(),
     cached_tokens: z.number().nullish(),
+  });
+
+// The log probabilities of the tokens of one text chunk.
+const cohereLogprobsSchema = () =>
+  z.object({
+    text: z.string().nullish(),
+    token_ids: z.array(z.number()).nullish(),
+    logprobs: z.array(z.number()).nullish(),
   });
 
 const cohereChatResponseSchema = lazySchema(() =>
@@ -520,6 +559,8 @@ const cohereChatResponseSchema = lazySchema(() =>
       }),
       finish_reason: z.string(),
       usage: cohereUsageSchema().nullish(),
+      // returned when `logprobs` is requested:
+      logprobs: z.array(cohereLogprobsSchema()).nullish(),
     }),
   ),
 );
@@ -582,6 +623,8 @@ const cohereChatChunkSchema = lazySchema(() =>
             ]),
           }),
         }),
+        // returned when `logprobs` is requested:
+        logprobs: cohereLogprobsSchema().nullish(),
       }),
       z.object({
         type: z.literal('content-end'),
