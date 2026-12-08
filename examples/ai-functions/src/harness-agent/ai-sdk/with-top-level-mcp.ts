@@ -1,5 +1,6 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createAiSdk } from './_create';
+import { createAiSdk } from '@ai-sdk/harness-ai-sdk';
+import { getHarnessAgentAuth } from '../_auth';
 import {
   createVercelNetworkSandboxSession,
   resumeVercelNetworkSandboxSession,
@@ -9,6 +10,7 @@ import { run } from '../../lib/run';
 
 run(async () => {
   const agent = new HarnessAgent({
+    auth: getHarnessAgentAuth(),
     harness: createAiSdk(),
     mcpServers: { context7: { url: 'https://mcp.context7.com/mcp' } },
     getSandboxSession: ({ sandboxId }) =>

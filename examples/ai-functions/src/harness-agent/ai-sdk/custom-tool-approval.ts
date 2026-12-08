@@ -1,5 +1,6 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createAiSdk } from './_create';
+import { createAiSdk } from '@ai-sdk/harness-ai-sdk';
+import { getHarnessAgentAuth } from '../_auth';
 import {
   createVercelNetworkSandboxSession,
   resumeVercelNetworkSandboxSession,
@@ -27,6 +28,7 @@ run(async () => {
   });
 
   const agent = new HarnessAgent({
+    auth: getHarnessAgentAuth(),
     harness: createAiSdk(),
     tools: { weather },
     toolApproval: { weather: 'user-approval' },

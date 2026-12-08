@@ -1,5 +1,6 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createPi } from './_create';
+import { createPi } from '@ai-sdk/harness-pi-v2';
+import { getHarnessAgentAuth } from '../_auth';
 import {
   createVercelNetworkSandboxSession,
   resumeVercelNetworkSandboxSession,
@@ -26,6 +27,7 @@ run(async () => {
   });
 
   const agent = new HarnessAgent({
+    auth: getHarnessAgentAuth(),
     harness: createPi(),
     tools: { weather },
     toolApproval: { weather: 'user-approval' },

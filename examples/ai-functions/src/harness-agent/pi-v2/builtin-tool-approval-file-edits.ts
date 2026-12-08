@@ -1,5 +1,6 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createPi } from './_create';
+import { createPi } from '@ai-sdk/harness-pi-v2';
+import { getHarnessAgentAuth } from '../_auth';
 import {
   createVercelNetworkSandboxSession,
   resumeVercelNetworkSandboxSession,
@@ -13,6 +14,7 @@ const INITIAL_ENV_CONTENT = 'API_KEY=original-secret-value\n';
 
 run(async () => {
   const agent = new HarnessAgent({
+    auth: getHarnessAgentAuth(),
     harness: createPi(),
     sandboxConfig: { workDir: '.' },
     builtinToolApprovalPolicy: {

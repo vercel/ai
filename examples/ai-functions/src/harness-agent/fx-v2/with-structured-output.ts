@@ -5,7 +5,8 @@ import {
 } from '@ai-sdk/sandbox-vercel';
 import { Output } from 'ai';
 import { z } from 'zod';
-import { createFx } from './_create';
+import { createFx } from '@ai-sdk/harness-fx-v2';
+import { getHarnessAgentAuth } from '../_auth';
 import { run } from '../../lib/run';
 
 const output = Output.object({
@@ -34,6 +35,7 @@ run(async () => {
   }
 
   const agent = new HarnessAgent({
+    auth: getHarnessAgentAuth(),
     harness,
     output,
     getSandboxSession: ({ sandboxId }) =>
