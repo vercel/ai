@@ -81,6 +81,8 @@ class GetterOnlyProtocolVersionTransport implements MCPTransport {
 class ProtocolDiscoveryTransport implements MCPTransport {
   readonly supportsProtocolVersionDiscovery = true;
   readonly sentMessages: JSONRPCMessage[] = [];
+  readonly sentSignals = new Map<string | number, AbortSignal | undefined>();
+  sendsCancellationNotification?: boolean;
   protocolVersion?: string;
 
   onmessage?: (message: JSONRPCMessage) => void;
@@ -114,8 +116,14 @@ class ProtocolDiscoveryTransport implements MCPTransport {
     this.protocolVersion = version;
   }
 
-  async send(message: JSONRPCMessage): Promise<void> {
+  async send(
+    message: JSONRPCMessage,
+    options?: { signal?: AbortSignal },
+  ): Promise<void> {
     this.sentMessages.push(message);
+    if ('method' in message && 'id' in message) {
+      this.sentSignals.set(message.id, options?.signal);
+    }
 
     if (!('method' in message) || !('id' in message)) {
       return;
@@ -4278,6 +4286,425 @@ describe('MCPClient', () => {
         }),
       ).rejects.toThrow('Request timed out after 0ms');
       expect(transport.sentMessages.length).toBe(sentBeforeZero);
+    });
+  });
+
+  describe('subscriptions/listen', () => {
+    it('should send subscriptions/listen, resolve on acknowledgment, demultiplex change notifications across concurrent subscriptions, and ignore unacknowledged events', async () => {
+      vi.useFakeTimers();
+      const transport = new ProtocolDiscoveryTransport('modern');
+      const onUncaughtError = vi.fn();
+      client = await createMCPClient({ transport, onUncaughtError });
+
+      const globalNotifications: unknown[] = [];
+      client.onNotification(notification => {
+        globalNotifications.push(notification);
+      });
+
+      const sub1Events: unknown[] = [];
+      const sub2Events: unknown[] = [];
+
+      const sub1Promise = client.subscribe({
+        notifications: {
+          toolsListChanged: true,
+          promptsListChanged: true,
+          resourcesListChanged: true,
+          resourceSubscriptions: ['file:///a.txt', 'file:///b.txt'],
+        },
+        onNotification: notification => {
+          sub1Events.push(notification);
+        },
+        options: { timeout: 100 },
+      });
+
+      const sub2Promise = client.subscribe({
+        notifications: {
+          resourcesListChanged: true,
+          resourceSubscriptions: ['file:///c.txt'],
+        },
+        onNotification: notification => {
+          sub2Events.push(notification);
+        },
+      });
+
+      const listenRequests = transport.sentMessages.filter(
+        (message): message is JSONRPCRequest =>
+          'method' in message &&
+          'id' in message &&
+          message.method === 'subscriptions/listen',
+      );
+      expect(listenRequests).toHaveLength(2);
+      expect(listenRequests[0].params).toMatchObject({
+        notifications: {
+          toolsListChanged: true,
+          promptsListChanged: true,
+          resourcesListChanged: true,
+          resourceSubscriptions: ['file:///a.txt', 'file:///b.txt'],
+        },
+        _meta: {
+          'io.modelcontextprotocol/protocolVersion': LATEST_PROTOCOL_VERSION,
+          'io.modelcontextprotocol/clientCapabilities': {},
+          'io.modelcontextprotocol/clientInfo': {
+            name: 'ai-sdk-mcp-client',
+            version: '1.0.0',
+          },
+        },
+      });
+
+      const sub1Id = listenRequests[0].id as number;
+      const sub2Id = listenRequests[1].id as number;
+
+      // Change notification before acknowledgment must not reach subscription callback
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/tools/list_changed',
+        params: {
+          _meta: { 'io.modelcontextprotocol/subscriptionId': sub1Id },
+        },
+      });
+      expect(sub1Events).toEqual([]);
+      expect(onUncaughtError).toHaveBeenCalledTimes(1);
+
+      // Acknowledge sub2 first (interleaved), then sub1 with honored subset
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/subscriptions/acknowledged',
+        params: {
+          notifications: {
+            resourcesListChanged: true,
+            resourceSubscriptions: ['file:///c.txt'],
+          },
+          _meta: { 'io.modelcontextprotocol/subscriptionId': sub2Id },
+        },
+      });
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/subscriptions/acknowledged',
+        params: {
+          notifications: {
+            toolsListChanged: true,
+            promptsListChanged: true,
+            resourcesListChanged: true,
+            resourceSubscriptions: ['file:///a.txt'],
+          },
+          _meta: { 'io.modelcontextprotocol/subscriptionId': sub1Id },
+        },
+      });
+
+      const [sub1, sub2] = await Promise.all([sub1Promise, sub2Promise]);
+      expect(sub1.id).toBe(sub1Id);
+      expect(sub1.notifications).toEqual({
+        toolsListChanged: true,
+        promptsListChanged: true,
+        resourcesListChanged: true,
+        resourceSubscriptions: ['file:///a.txt'],
+      });
+      expect(sub2.id).toBe(sub2Id);
+      expect(sub2.notifications).toEqual({
+        resourcesListChanged: true,
+        resourceSubscriptions: ['file:///c.txt'],
+      });
+
+      // Advancing past initial ack timeout must not kill an already-acknowledged stream
+      await vi.advanceTimersByTimeAsync(500);
+
+      // Deliver all four change notification types across both subscriptions
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/tools/list_changed',
+        params: {
+          _meta: { 'io.modelcontextprotocol/subscriptionId': sub1Id },
+        },
+      });
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/prompts/list_changed',
+        params: {
+          _meta: { 'io.modelcontextprotocol/subscriptionId': sub1Id },
+        },
+      });
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/resources/list_changed',
+        params: {
+          _meta: { 'io.modelcontextprotocol/subscriptionId': sub2Id },
+        },
+      });
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/resources/updated',
+        params: {
+          uri: 'file:///a.txt',
+          _meta: { 'io.modelcontextprotocol/subscriptionId': sub1Id },
+        },
+      });
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/resources/updated',
+        params: {
+          uri: 'file:///c.txt',
+          _meta: { 'io.modelcontextprotocol/subscriptionId': sub2Id },
+        },
+      });
+
+      expect(sub1Events).toEqual([
+        {
+          method: 'notifications/tools/list_changed',
+          params: {
+            _meta: { 'io.modelcontextprotocol/subscriptionId': sub1Id },
+          },
+        },
+        {
+          method: 'notifications/prompts/list_changed',
+          params: {
+            _meta: { 'io.modelcontextprotocol/subscriptionId': sub1Id },
+          },
+        },
+        {
+          method: 'notifications/resources/updated',
+          params: {
+            uri: 'file:///a.txt',
+            _meta: { 'io.modelcontextprotocol/subscriptionId': sub1Id },
+          },
+        },
+      ]);
+      expect(sub2Events).toEqual([
+        {
+          method: 'notifications/resources/list_changed',
+          params: {
+            _meta: { 'io.modelcontextprotocol/subscriptionId': sub2Id },
+          },
+        },
+        {
+          method: 'notifications/resources/updated',
+          params: {
+            uri: 'file:///c.txt',
+            _meta: { 'io.modelcontextprotocol/subscriptionId': sub2Id },
+          },
+        },
+      ]);
+      // Global onNotification observes all incoming notifications (1 early + 2 ack + 5 change)
+      expect(globalNotifications).toHaveLength(8);
+
+      // Graceful close via SubscriptionsListenResultResponse
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        id: sub1Id,
+        result: {
+          resultType: 'complete',
+          _meta: { 'io.modelcontextprotocol/subscriptionId': sub1Id },
+        },
+      });
+      await expect(sub1.closed).resolves.toEqual({ graceful: true });
+
+      await sub2.close();
+      await expect(sub2.closed).resolves.toEqual({
+        graceful: false,
+        reason: 'Subscription closed by client',
+      });
+    });
+
+    it('should handle server cancellation, abrupt disconnect, client close on stdio and HTTP, and legacy rejection', async () => {
+      // 1. Legacy protocol era rejects subscriptions/listen
+      const legacyTransport = new ProtocolDiscoveryTransport('legacy');
+      const legacyClient = await createMCPClient({
+        transport: legacyTransport,
+      });
+      await expect(
+        legacyClient.subscribe({
+          notifications: { toolsListChanged: true },
+          onNotification: () => {},
+        }),
+      ).rejects.toThrow(
+        'subscriptions/listen requires MCP protocol version 2026-07-28',
+      );
+      await legacyClient.close();
+
+      // 2. Stdio-style transport: server cancellation, client close, and abrupt disconnect
+      const transport = new ProtocolDiscoveryTransport('modern');
+      transport.sendsCancellationNotification = true;
+      const onUncaughtError = vi.fn();
+      client = await createMCPClient({ transport, onUncaughtError });
+
+      // 2a. Server cancels acknowledged subscription via notifications/cancelled
+      const cancelledSubPromise = client.subscribe({
+        notifications: { toolsListChanged: true },
+        onNotification: () => {},
+      });
+      const cancelledReq = transport.sentMessages.at(-1) as JSONRPCRequest;
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/subscriptions/acknowledged',
+        params: {
+          notifications: { toolsListChanged: true },
+          _meta: { 'io.modelcontextprotocol/subscriptionId': cancelledReq.id },
+        },
+      });
+      const cancelledSub = await cancelledSubPromise;
+
+      // Unknown cancellation ID is ignored cleanly
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/cancelled',
+        params: { requestId: 999999, reason: 'unknown' },
+      });
+
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/cancelled',
+        params: { requestId: cancelledReq.id, reason: 'server shutdown' },
+      });
+      await expect(cancelledSub.closed).resolves.toEqual({
+        graceful: false,
+        reason: 'server shutdown',
+      });
+
+      // 2b. Client subscription.close() is idempotent, aborts per-subscription signal, and sends notifications/cancelled
+      const clientClosedPromise = client.subscribe({
+        notifications: { promptsListChanged: true },
+        onNotification: () => {},
+      });
+      const clientClosedReq = transport.sentMessages.at(-1) as JSONRPCRequest;
+      const subSignal = transport.sentSignals.get(clientClosedReq.id);
+      expect(subSignal?.aborted).toBe(false);
+
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/subscriptions/acknowledged',
+        params: {
+          notifications: { promptsListChanged: true },
+          _meta: {
+            'io.modelcontextprotocol/subscriptionId': clientClosedReq.id,
+          },
+        },
+      });
+      const clientClosedSub = await clientClosedPromise;
+      await clientClosedSub.close();
+      await clientClosedSub.close();
+
+      expect(subSignal?.aborted).toBe(true);
+      await expect(clientClosedSub.closed).resolves.toEqual({
+        graceful: false,
+        reason: 'Subscription closed by client',
+      });
+      const cancelNotifications = transport.sentMessages.filter(
+        message =>
+          'method' in message &&
+          !('id' in message) &&
+          message.method === 'notifications/cancelled',
+      );
+      expect(cancelNotifications).toEqual([
+        {
+          jsonrpc: '2.0',
+          method: 'notifications/cancelled',
+          params: {
+            requestId: clientClosedReq.id,
+            reason: 'Subscription closed by client',
+          },
+        },
+      ]);
+
+      // 2c. Response received before acknowledgment rejects subscribe()
+      const prematurePromise = client.subscribe({
+        notifications: { toolsListChanged: true },
+        onNotification: () => {},
+      });
+      const prematureReq = transport.sentMessages.at(-1) as JSONRPCRequest;
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        id: prematureReq.id,
+        result: { resultType: 'complete' },
+      });
+      await expect(prematurePromise).rejects.toThrow(
+        'Server closed subscription before sending acknowledgment',
+      );
+
+      // 2d. Abrupt transport disconnect resolves closed with { graceful: false, error }
+      const disconnectSubPromise = client.subscribe({
+        notifications: { resourcesListChanged: true },
+        onNotification: () => {},
+      });
+      const disconnectReq = transport.sentMessages.at(-1) as JSONRPCRequest;
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/subscriptions/acknowledged',
+        params: {
+          notifications: { resourcesListChanged: true },
+          _meta: {
+            'io.modelcontextprotocol/subscriptionId': disconnectReq.id,
+          },
+        },
+      });
+      const disconnectSub = await disconnectSubPromise;
+
+      transport.onclose?.();
+      const disconnectResult = await disconnectSub.closed;
+      expect(disconnectResult.graceful).toBe(false);
+      expect(MCPClientError.isInstance(disconnectResult.error)).toBe(true);
+      expect(onUncaughtError).not.toHaveBeenCalled();
+
+      // 3. HTTP-style transport: client.close() aborts SSE without sending notifications/cancelled
+      const httpTransport = new ProtocolDiscoveryTransport('modern');
+      const httpClient = await createMCPClient({ transport: httpTransport });
+      const httpSubPromise = httpClient.subscribe({
+        notifications: { toolsListChanged: true },
+        onNotification: () => {},
+      });
+      const httpReq = httpTransport.sentMessages.at(-1) as JSONRPCRequest;
+      const httpSubSignal = httpTransport.sentSignals.get(httpReq.id);
+      httpTransport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/subscriptions/acknowledged',
+        params: {
+          notifications: { toolsListChanged: true },
+          _meta: { 'io.modelcontextprotocol/subscriptionId': httpReq.id },
+        },
+      });
+      const httpSub = await httpSubPromise;
+      await httpSub.close();
+      expect(httpSubSignal?.aborted).toBe(true);
+      expect(
+        httpTransport.sentMessages.some(
+          m => 'method' in m && m.method === 'notifications/cancelled',
+        ),
+      ).toBe(false);
+      await httpClient.close();
+    });
+
+    it('should abort the underlying subscription transport signal on graceful server completion', async () => {
+      const transport = new ProtocolDiscoveryTransport('modern');
+      client = await createMCPClient({ transport });
+
+      const subPromise = client.subscribe({
+        notifications: { toolsListChanged: true },
+        onNotification: () => {},
+      });
+      const req = transport.sentMessages.at(-1) as JSONRPCRequest;
+      const subSignal = transport.sentSignals.get(req.id);
+      expect(subSignal?.aborted).toBe(false);
+
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/subscriptions/acknowledged',
+        params: {
+          notifications: { toolsListChanged: true },
+          _meta: { 'io.modelcontextprotocol/subscriptionId': req.id },
+        },
+      });
+      const sub = await subPromise;
+
+      // Server sends terminal result without closing the underlying stream
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        id: req.id,
+        result: {
+          resultType: 'complete',
+          _meta: { 'io.modelcontextprotocol/subscriptionId': req.id },
+        },
+      });
+
+      await expect(sub.closed).resolves.toEqual({ graceful: true });
+      expect(subSignal?.aborted).toBe(true);
     });
   });
 });

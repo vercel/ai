@@ -12,7 +12,7 @@ Creates a lightweight Model Context Protocol (MCP) client that connects to an MC
 - **Prompts**: Methods to list available prompts and retrieve prompt messages
 - **Completions**: Methods to request autocompletion suggestions for prompt arguments and resource template variables
 - **Elicitation**: Support for handling server requests for additional input during tool execution
-- **Notifications & Cancellation**: Subscribe to incoming JSON-RPC notifications with `client.onNotification()`, track per-request progress with `options.onProgress`, and cancel in-flight requests via `AbortSignal` or timeouts (with optional `resetTimeoutOnProgress`)
+- **Notifications & Cancellation**: Subscribe to incoming JSON-RPC notifications with `client.onNotification()`, open `subscriptions/listen` change streams with `client.subscribe()`, track per-request progress with `options.onProgress`, and cancel in-flight requests via `AbortSignal` or timeouts (with optional `resetTimeoutOnProgress`)
 - **Experimental events**: Discover events and manage webhook subscriptions with `client.experimental_events`
 
 For experimental webhook delivery, see the [MCP Events guide](/docs/ai-sdk-core/mcp-events),
@@ -666,6 +666,70 @@ Returns a Promise that resolves to an `MCPClient` with the following properties 
               type: '(notification: JSONRPCNotification) => void | Promise<void>',
               description:
                 'Callback invoked for each incoming server notification.',
+            },
+          ],
+        },
+      ],
+    },
+    {
+      name: 'subscribe',
+      type: `async (args: {
+        notifications: SubscriptionFilter;
+        onNotification: (notification: MCPSubscriptionNotification) => void | Promise<void>;
+        options?: RequestOptions;
+      }) => Promise<MCPSubscription>`,
+      description:
+        'Opens a `subscriptions/listen` subscription (MCP `2026-07-28`) and resolves with an `MCPSubscription` handle once the server sends `notifications/subscriptions/acknowledged`.',
+      properties: [
+        {
+          type: 'args',
+          parameters: [
+            {
+              name: 'notifications',
+              type: 'SubscriptionFilter',
+              description:
+                'Requested change notifications (`toolsListChanged`, `promptsListChanged`, `resourcesListChanged`, `resourceSubscriptions`).',
+            },
+            {
+              name: 'onNotification',
+              type: '(notification: MCPSubscriptionNotification) => void | Promise<void>',
+              description:
+                'Callback invoked for change notifications correlated to this subscription by `_meta["io.modelcontextprotocol/subscriptionId"]`.',
+            },
+            {
+              name: 'options',
+              type: 'RequestOptions',
+              isOptional: true,
+              description:
+                'Optional `signal` (cancels before or closes after acknowledgment) and `timeout`/`maxTotalTimeout` (bounds waiting for initial acknowledgment only).',
+            },
+          ],
+        },
+        {
+          type: 'MCPSubscription',
+          parameters: [
+            {
+              name: 'id',
+              type: 'number',
+              description: 'The JSON-RPC request ID / subscription ID.',
+            },
+            {
+              name: 'notifications',
+              type: 'SubscriptionFilter',
+              description:
+                'The subset of requested notifications honored by the server.',
+            },
+            {
+              name: 'closed',
+              type: 'Promise<MCPSubscriptionCloseResult>',
+              description:
+                'Resolves when the subscription ends with `{ graceful: true }` on server result closure or `{ graceful: false, reason?, error? }` on cancellation, client close, or disconnect.',
+            },
+            {
+              name: 'close',
+              type: '() => Promise<void>',
+              description:
+                'Idempotently closes the subscription, aborting the HTTP SSE stream or sending `notifications/cancelled` on stdio.',
             },
           ],
         },

@@ -46,6 +46,7 @@ import {
 } from './mcp-http-headers';
 import {
   CallToolResultSchema,
+  CancelledNotificationParamsSchema,
   CompleteResultSchema,
   DiscoverResultSchema,
   ElicitationRequestSchema,
@@ -60,10 +61,17 @@ import {
   ListPromptsResultSchema,
   ListToolsResultSchema,
   ProgressNotificationParamsSchema,
+  PromptListChangedNotificationSchema,
   ReadResourceResultSchema,
+  ResourceListChangedNotificationSchema,
+  ResourceUpdatedNotificationSchema,
   ResultSchema,
   GetPromptResultSchema,
   SUPPORTED_PROTOCOL_VERSIONS,
+  SubscriptionFilterSchema,
+  SubscriptionsAcknowledgedNotificationParamsSchema,
+  SubscriptionsListenResultSchema,
+  ToolListChangedNotificationSchema,
   type CallToolResult,
   type ClientCapabilities,
   type CompleteRequestParams,
@@ -76,6 +84,9 @@ import {
   type ListResourcesResult,
   type ListPromptsResult,
   type ListToolsResult,
+  type MCPSubscription,
+  type MCPSubscriptionCloseResult,
+  type MCPSubscriptionNotification,
   type McpToolSet,
   type Notification,
   type PaginatedRequest,
@@ -86,6 +97,7 @@ import {
   type Request,
   type RequestOptions,
   type ServerCapabilities,
+  type SubscriptionFilter,
   type ToolSchemas,
   type ToolMeta,
   type InitializeResult,
@@ -190,6 +202,19 @@ function getEffectiveTimeout({
   }
 
   return Math.min(timeout, maxTotalTimeout);
+}
+
+function parseNumericId(id: string | number | undefined): number | undefined {
+  if (typeof id === 'number') {
+    return Number.isInteger(id) ? id : undefined;
+  }
+
+  if (typeof id === 'string' && id.trim().length > 0) {
+    const parsed = Number(id);
+    return Number.isInteger(parsed) ? parsed : undefined;
+  }
+
+  return undefined;
 }
 
 function getCancellationReason(reason: unknown): string | undefined {
@@ -445,6 +470,18 @@ export interface MCPClient {
     handler: (notification: JSONRPCNotification) => void | Promise<void>,
   ): () => void;
 
+  /**
+   * Opens a `subscriptions/listen` subscription (MCP `2026-07-28`) and resolves
+   * once the server sends `notifications/subscriptions/acknowledged`.
+   */
+  subscribe(args: {
+    notifications: SubscriptionFilter;
+    onNotification: (
+      notification: MCPSubscriptionNotification,
+    ) => void | Promise<void>;
+    options?: RequestOptions;
+  }): Promise<MCPSubscription>;
+
   close: () => Promise<void>;
 }
 
@@ -486,6 +523,18 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
     }
   >();
   private cancelledRequestIds = new Map<number, number>();
+  private subscriptions = new Map<
+    number,
+    {
+      acknowledged: boolean;
+      onNotification: (
+        notification: MCPSubscriptionNotification,
+      ) => void | Promise<void>;
+      onAcknowledged: (notifications: SubscriptionFilter) => void;
+      onCancelled: (reason?: string) => void;
+      onError: (error: unknown) => void;
+    }
+  >();
   private notificationHandlers = new Set<
     (notification: JSONRPCNotification) => void | Promise<void>
   >();
@@ -896,6 +945,14 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
         if (!this.serverCapabilities.prompts) {
           throw new MCPClientError({
             message: `Server does not support prompts`,
+          });
+        }
+        break;
+      case 'subscriptions/listen':
+        if (this.protocolEra !== 'modern') {
+          throw new MCPClientError({
+            message:
+              'subscriptions/listen requires MCP protocol version 2026-07-28',
           });
         }
         break;
@@ -1917,28 +1974,450 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
     };
   }
 
-  private onNotificationMessage(notification: JSONRPCNotification): void {
-    if (notification.method === 'notifications/progress') {
-      const parsed = ProgressNotificationParamsSchema.safeParse(
-        notification.params,
+  subscribe({
+    notifications,
+    onNotification,
+    options,
+  }: {
+    notifications: SubscriptionFilter;
+    onNotification: (
+      notification: MCPSubscriptionNotification,
+    ) => void | Promise<void>;
+    options?: RequestOptions;
+  }): Promise<MCPSubscription> {
+    return new Promise((resolve, reject) => {
+      if (this.isClosed) {
+        return reject(
+          new MCPClientError({
+            message: 'Attempted to send a request from a closed client',
+          }),
+        );
+      }
+
+      this.assertCapability('subscriptions/listen');
+
+      const externalSignal = options?.signal;
+      if (externalSignal?.aborted) {
+        return reject(
+          new MCPClientError({
+            message: 'Request was aborted',
+            cause: externalSignal.reason,
+          }),
+        );
+      }
+
+      const ackTimeout =
+        options == null ? undefined : getEffectiveTimeout(options);
+      if (ackTimeout != null && ackTimeout <= 0) {
+        return reject(
+          new MCPClientError({
+            message: `Request timed out after ${ackTimeout}ms`,
+          }),
+        );
+      }
+
+      const parsedNotifications = SubscriptionFilterSchema.parse(notifications);
+      const subscriptionId = this.requestMessageId++;
+      const subscriptionController = new AbortController();
+      let ackTimeoutId: ReturnType<typeof setTimeout> | undefined;
+      let terminated = false;
+      let closePromise: Promise<void> | undefined;
+
+      let resolveClosed!: (result: MCPSubscriptionCloseResult) => void;
+      const closed = new Promise<MCPSubscriptionCloseResult>(res => {
+        resolveClosed = res;
+      });
+
+      const clearAckTimer = () => {
+        if (ackTimeoutId != null) {
+          clearTimeout(ackTimeoutId);
+          ackTimeoutId = undefined;
+        }
+      };
+
+      const cleanup = () => {
+        clearAckTimer();
+        this.subscriptions.delete(subscriptionId);
+        this.responseHandlers.delete(subscriptionId);
+        this.closeController.signal.removeEventListener('abort', onClientClose);
+        externalSignal?.removeEventListener('abort', onExternalAbort);
+      };
+
+      const terminateWithError = (error: unknown) => {
+        if (terminated) {
+          return;
+        }
+        terminated = true;
+        const wasAcknowledged = subscriptionEntry.acknowledged;
+        cleanup();
+        if (!subscriptionController.signal.aborted) {
+          subscriptionController.abort(error);
+        }
+        resolveClosed({ graceful: false, error });
+        if (!wasAcknowledged) {
+          reject(error);
+        }
+      };
+
+      const terminateCancelled = (reason?: string) => {
+        if (terminated) {
+          return;
+        }
+        terminated = true;
+        const wasAcknowledged = subscriptionEntry.acknowledged;
+        this.recordCancelledRequestId(subscriptionId);
+        cleanup();
+        const cancelError = new MCPClientError({
+          message:
+            reason != null && reason.length > 0
+              ? `Subscription was cancelled by server: ${reason}`
+              : 'Subscription was cancelled by server',
+        });
+        if (!subscriptionController.signal.aborted) {
+          subscriptionController.abort(cancelError);
+        }
+        resolveClosed({
+          graceful: false,
+          ...(reason !== undefined ? { reason } : {}),
+        });
+        if (!wasAcknowledged) {
+          reject(cancelError);
+        }
+      };
+
+      const closeSubscription = (
+        reason = 'Subscription closed by client',
+      ): Promise<void> => {
+        if (closePromise != null) {
+          return closePromise;
+        }
+        if (terminated) {
+          if (!subscriptionController.signal.aborted) {
+            subscriptionController.abort(new Error(reason));
+          }
+          return Promise.resolve();
+        }
+        terminated = true;
+        this.recordCancelledRequestId(subscriptionId);
+        cleanup();
+        if (!subscriptionController.signal.aborted) {
+          subscriptionController.abort(new Error(reason));
+        }
+        resolveClosed({ graceful: false, reason });
+        closePromise =
+          this.transport.sendsCancellationNotification && !this.isClosed
+            ? this.notification({
+                method: 'notifications/cancelled',
+                params: {
+                  requestId: subscriptionId,
+                  reason,
+                },
+              }).catch(() => {})
+            : Promise.resolve();
+        return closePromise;
+      };
+
+      const onClientClose = () => {
+        terminateWithError(
+          this.closeController.signal.reason ??
+            new MCPClientError({ message: 'Connection closed' }),
+        );
+      };
+
+      const onExternalAbort = () => {
+        if (terminated) {
+          return;
+        }
+        if (!subscriptionEntry.acknowledged) {
+          terminated = true;
+          const abortError = new MCPClientError({
+            message: 'Request was aborted',
+            cause: externalSignal?.reason,
+          });
+          this.recordCancelledRequestId(subscriptionId);
+          cleanup();
+          if (!subscriptionController.signal.aborted) {
+            subscriptionController.abort(abortError);
+          }
+          this.sendCancellationNotification(
+            subscriptionId,
+            getCancellationReason(externalSignal?.reason),
+          );
+          resolveClosed({ graceful: false, error: abortError });
+          reject(abortError);
+          return;
+        }
+
+        void closeSubscription(
+          getCancellationReason(externalSignal?.reason) ??
+            'Subscription closed by client',
+        );
+      };
+
+      const subscriptionEntry = {
+        acknowledged: false,
+        onNotification,
+        onAcknowledged: (acknowledgedNotifications: SubscriptionFilter) => {
+          if (terminated || subscriptionEntry.acknowledged) {
+            return;
+          }
+          subscriptionEntry.acknowledged = true;
+          clearAckTimer();
+          resolve({
+            id: subscriptionId,
+            notifications: acknowledgedNotifications,
+            closed,
+            close: () => closeSubscription(),
+          });
+        },
+        onCancelled: (reason?: string) => {
+          terminateCancelled(reason);
+        },
+        onError: (error: unknown) => {
+          terminateWithError(error);
+        },
+      };
+
+      this.subscriptions.set(subscriptionId, subscriptionEntry);
+
+      this.responseHandlers.set(subscriptionId, response => {
+        if (terminated) {
+          return;
+        }
+
+        if (response instanceof Error) {
+          terminateWithError(response);
+          return;
+        }
+
+        if (!subscriptionEntry.acknowledged) {
+          terminateWithError(
+            new MCPClientError({
+              message:
+                'Server closed subscription before sending acknowledgment',
+            }),
+          );
+          return;
+        }
+
+        const parsedResult = SubscriptionsListenResultSchema.safeParse(
+          response.result,
+        );
+        if (!parsedResult.success) {
+          terminateWithError(
+            new MCPClientError({
+              message: 'Failed to parse server response',
+              cause: parsedResult.error,
+            }),
+          );
+          return;
+        }
+
+        terminated = true;
+        cleanup();
+        if (!subscriptionController.signal.aborted) {
+          subscriptionController.abort();
+        }
+        resolveClosed({ graceful: true });
+      });
+
+      this.closeController.signal.addEventListener('abort', onClientClose, {
+        once: true,
+      });
+      externalSignal?.addEventListener('abort', onExternalAbort, {
+        once: true,
+      });
+
+      if (ackTimeout != null) {
+        ackTimeoutId = setTimeout(() => {
+          if (terminated || subscriptionEntry.acknowledged) {
+            return;
+          }
+          terminated = true;
+          const timeoutError = new MCPClientError({
+            message: `Request timed out after ${ackTimeout}ms`,
+          });
+          this.recordCancelledRequestId(subscriptionId);
+          cleanup();
+          if (!subscriptionController.signal.aborted) {
+            subscriptionController.abort(timeoutError);
+          }
+          this.sendCancellationNotification(
+            subscriptionId,
+            timeoutError.message,
+          );
+          resolveClosed({ graceful: false, error: timeoutError });
+          reject(timeoutError);
+        }, ackTimeout);
+      }
+
+      const jsonrpcRequest: JSONRPCRequest = {
+        jsonrpc: '2.0',
+        id: subscriptionId,
+        method: 'subscriptions/listen',
+        params: {
+          notifications: parsedNotifications,
+          _meta: {
+            'io.modelcontextprotocol/protocolVersion': this.protocolVersion,
+            'io.modelcontextprotocol/clientCapabilities':
+              this.clientCapabilities,
+            'io.modelcontextprotocol/clientInfo': this.clientInfo,
+          },
+        },
+      };
+
+      this.send(jsonrpcRequest, {
+        signal: subscriptionController.signal,
+      }).catch(error => {
+        terminateWithError(error);
+      });
+    });
+  }
+
+  private handleSubscriptionChangeNotification(
+    notification: MCPSubscriptionNotification,
+  ): void {
+    const subscriptionId = parseNumericId(
+      notification.params?._meta?.['io.modelcontextprotocol/subscriptionId'],
+    );
+    if (subscriptionId === undefined) {
+      return;
+    }
+
+    const subscription = this.subscriptions.get(subscriptionId);
+    if (subscription == null) {
+      return;
+    }
+
+    if (!subscription.acknowledged) {
+      this.onError(
+        new MCPClientError({
+          message: `Received ${notification.method} before acknowledgment for subscription ${subscriptionId}`,
+        }),
       );
-      if (parsed.success) {
-        const entry = this.progressHandlers.get(parsed.data.progressToken);
-        if (entry != null) {
-          entry.resetTimeout?.();
-          try {
-            void Promise.resolve(entry.onProgress(parsed.data)).catch(error => {
+      return;
+    }
+
+    try {
+      void Promise.resolve(subscription.onNotification(notification)).catch(
+        error => {
+          this.onError(error);
+        },
+      );
+    } catch (error) {
+      this.onError(error);
+    }
+  }
+
+  private onNotificationMessage(notification: JSONRPCNotification): void {
+    switch (notification.method) {
+      case 'notifications/progress': {
+        const parsed = ProgressNotificationParamsSchema.safeParse(
+          notification.params,
+        );
+        if (parsed.success) {
+          const entry = this.progressHandlers.get(parsed.data.progressToken);
+          if (entry != null) {
+            entry.resetTimeout?.();
+            try {
+              void Promise.resolve(entry.onProgress(parsed.data)).catch(
+                error => {
+                  this.onError(error);
+                },
+              );
+            } catch (error) {
               this.onError(error);
-            });
-          } catch (error) {
-            this.onError(error);
+            }
           }
         }
+        break;
+      }
+
+      case 'notifications/cancelled': {
+        const parsed = CancelledNotificationParamsSchema.safeParse(
+          notification.params,
+        );
+        if (parsed.success) {
+          const requestId = parseNumericId(parsed.data.requestId);
+          if (requestId !== undefined) {
+            this.subscriptions.get(requestId)?.onCancelled(parsed.data.reason);
+          }
+        }
+        break;
+      }
+
+      case 'notifications/subscriptions/acknowledged': {
+        const parsed =
+          SubscriptionsAcknowledgedNotificationParamsSchema.safeParse(
+            notification.params,
+          );
+        if (parsed.success) {
+          const subscriptionId = parseNumericId(
+            parsed.data._meta?.['io.modelcontextprotocol/subscriptionId'],
+          );
+          if (subscriptionId !== undefined) {
+            const subscription = this.subscriptions.get(subscriptionId);
+            if (subscription != null) {
+              if (subscription.acknowledged) {
+                this.onError(
+                  new MCPClientError({
+                    message: `Received duplicate acknowledgment for subscription ${subscriptionId}`,
+                  }),
+                );
+              } else {
+                subscription.onAcknowledged(parsed.data.notifications);
+              }
+            }
+          }
+        }
+        break;
+      }
+
+      case 'notifications/tools/list_changed': {
+        const parsed = ToolListChangedNotificationSchema.safeParse({
+          method: notification.method,
+          params: notification.params,
+        });
+        if (parsed.success) {
+          this.handleSubscriptionChangeNotification(parsed.data);
+        }
+        break;
+      }
+
+      case 'notifications/prompts/list_changed': {
+        const parsed = PromptListChangedNotificationSchema.safeParse({
+          method: notification.method,
+          params: notification.params,
+        });
+        if (parsed.success) {
+          this.handleSubscriptionChangeNotification(parsed.data);
+        }
+        break;
+      }
+
+      case 'notifications/resources/list_changed': {
+        const parsed = ResourceListChangedNotificationSchema.safeParse({
+          method: notification.method,
+          params: notification.params,
+        });
+        if (parsed.success) {
+          this.handleSubscriptionChangeNotification(parsed.data);
+        }
+        break;
+      }
+
+      case 'notifications/resources/updated': {
+        const parsed = ResourceUpdatedNotificationSchema.safeParse({
+          method: notification.method,
+          params: notification.params,
+        });
+        if (parsed.success) {
+          this.handleSubscriptionChangeNotification(parsed.data);
+        }
+        break;
       }
     }
 
-    // Additional built-in notification handlers (e.g. subscriptions/listen)
-    // can hook in here before dispatching to general listeners.
     this.dispatchNotification(notification);
   }
 
@@ -2052,6 +2531,11 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
     this.responseHandlers.clear();
     this.progressHandlers.clear();
     this.cancelledRequestIds.clear();
+
+    for (const subscription of [...this.subscriptions.values()]) {
+      subscription.onError(error);
+    }
+    this.subscriptions.clear();
   }
 
   private onError(error: unknown): void {

@@ -1765,4 +1765,167 @@ describe('HttpMCPTransport', () => {
     });
     expect(legacyTransport.dropsAbortedResponses).toBe(false);
   });
+
+  it('should ignore SSE keep-alive comment lines on long-lived streams and deliver notifications cleanly', async () => {
+    vi.useRealTimers();
+    const receivedMessages: unknown[] = [];
+    const onError = vi.fn();
+    const encoder = new TextEncoder();
+
+    const customFetch = vi.fn(async () => {
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode(':\r\n'));
+            controller.enqueue(
+              encoder.encode(
+                `event: message\ndata: ${JSON.stringify({
+                  jsonrpc: '2.0',
+                  method: 'notifications/subscriptions/acknowledged',
+                  params: {
+                    notifications: { toolsListChanged: true },
+                    _meta: { 'io.modelcontextprotocol/subscriptionId': 1 },
+                  },
+                })}\n\n`,
+              ),
+            );
+            controller.enqueue(encoder.encode(': keep-alive\n\n:\n\n'));
+            controller.enqueue(
+              encoder.encode(
+                `event: message\ndata: ${JSON.stringify({
+                  jsonrpc: '2.0',
+                  method: 'notifications/tools/list_changed',
+                  params: {
+                    _meta: { 'io.modelcontextprotocol/subscriptionId': 1 },
+                  },
+                })}\n\n`,
+              ),
+            );
+            controller.enqueue(
+              encoder.encode(
+                `event: message\ndata: ${JSON.stringify({
+                  jsonrpc: '2.0',
+                  id: 1,
+                  result: { resultType: 'complete' },
+                })}\n\n`,
+              ),
+            );
+            controller.close();
+          },
+        }),
+        { headers: { 'content-type': 'text/event-stream' } },
+      );
+    });
+
+    transport = new HttpMCPTransport({
+      url: 'http://localhost:4000/mcp',
+      initialProtocolVersion: LATEST_PROTOCOL_VERSION,
+      fetch: customFetch,
+    });
+    transport.onmessage = message => {
+      receivedMessages.push(message);
+    };
+    transport.onerror = onError;
+    await transport.start();
+
+    await transport.send({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'subscriptions/listen',
+      params: {
+        notifications: { toolsListChanged: true },
+      },
+    });
+
+    await vi.waitFor(() => {
+      expect(receivedMessages).toHaveLength(3);
+    });
+
+    expect(receivedMessages).toEqual([
+      {
+        jsonrpc: '2.0',
+        method: 'notifications/subscriptions/acknowledged',
+        params: {
+          notifications: { toolsListChanged: true },
+          _meta: { 'io.modelcontextprotocol/subscriptionId': 1 },
+        },
+      },
+      {
+        jsonrpc: '2.0',
+        method: 'notifications/tools/list_changed',
+        params: {
+          _meta: { 'io.modelcontextprotocol/subscriptionId': 1 },
+        },
+      },
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        result: { resultType: 'complete' },
+      },
+    ]);
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it('should cancel the SSE stream reader once the terminal JSON-RPC response is received even if the server keeps the stream open', async () => {
+    vi.useRealTimers();
+    let streamCancelled = false;
+    const receivedMessages: unknown[] = [];
+    const onError = vi.fn();
+    const encoder = new TextEncoder();
+
+    const customFetch = vi.fn(async () => {
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                `event: message\ndata: ${JSON.stringify({
+                  jsonrpc: '2.0',
+                  id: 1,
+                  result: { resultType: 'complete' },
+                })}\n\n`,
+              ),
+            );
+            // Intentionally keep the SSE stream open without calling controller.close()
+          },
+          cancel() {
+            streamCancelled = true;
+          },
+        }),
+        { headers: { 'content-type': 'text/event-stream' } },
+      );
+    });
+
+    transport = new HttpMCPTransport({
+      url: 'http://localhost:4000/mcp',
+      initialProtocolVersion: LATEST_PROTOCOL_VERSION,
+      fetch: customFetch,
+    });
+    transport.onmessage = message => {
+      receivedMessages.push(message);
+    };
+    transport.onerror = onError;
+    await transport.start();
+
+    await transport.send({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'subscriptions/listen',
+      params: {
+        notifications: { toolsListChanged: true },
+      },
+    });
+
+    await vi.waitFor(() => {
+      expect(streamCancelled).toBe(true);
+    });
+    expect(receivedMessages).toEqual([
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        result: { resultType: 'complete' },
+      },
+    ]);
+    expect(onError).not.toHaveBeenCalled();
+  });
 });

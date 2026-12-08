@@ -473,6 +473,10 @@ export class HttpMCPTransport implements MCPTransport {
                       receivedResponse = true;
                     }
                     this.onmessage?.(jsonRpcMessage);
+                    if (receivedResponse) {
+                      await reader.cancel().catch(() => {});
+                      return;
+                    }
                   } catch (error) {
                     const e = new MCPClientError({
                       message:
