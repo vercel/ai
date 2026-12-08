@@ -1,5 +1,13 @@
 # @ai-sdk/google
 
+## 4.0.134
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 4.0.133
 
 ### Patch Changes

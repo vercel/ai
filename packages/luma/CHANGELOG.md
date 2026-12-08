@@ -1,5 +1,12 @@
 # @ai-sdk/luma
 
+## 3.0.92
+
+### Patch Changes
+
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 3.0.91
 
 ### Patch Changes

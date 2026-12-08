@@ -1,5 +1,20 @@
 # @ai-sdk/cohere
 
+## 4.0.92
+
+### Patch Changes
+
+- 9fdc2f9: fix(cohere): report reasoning tokens in the usage
+
+  Cohere reports the reasoning tokens of a response in `usage.tokens.reasoning_tokens`, but they were not mapped. `usage.outputTokenDetails.reasoningTokens` was always `undefined` and `textTokens` included the reasoning tokens. Reasoning tokens are now reported, and excluded from the text tokens.
+
+- 6ea5863: feat(cohere): add transcription models
+
+  `cohere.transcription()` creates models for the Cohere audio transcriptions API, including Cohere Transcribe 2 (`cohere-transcribe-2.0` and `cohere-transcribe-2.0-nano`). Transcribe 2 models detect the language by default, report the audio duration, and return word-level timestamps for `timestampGranularities: ['word']`. The `language`, `temperature`, and `transcriptMode` provider options are available through `providerOptions.cohere`.
+
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 4.0.91
 
 ### Patch Changes

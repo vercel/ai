@@ -1,5 +1,13 @@
 # @ai-sdk/zai
 
+## 3.0.65
+
+### Patch Changes
+
+- Updated dependencies [4c55494]
+  - @ai-sdk/openai-compatible@3.0.101
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 3.0.64
 
 ### Patch Changes
