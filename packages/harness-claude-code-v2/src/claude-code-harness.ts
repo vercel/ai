@@ -5,11 +5,6 @@ import { CLAUDE_CODE_BUILTIN_TOOLS } from './claude-code-builtin-tools';
 import { ClaudeCodeDrive } from './claude-code-drive';
 
 /**
- * Settings of the Claude Code harness adapter.
- */
-export type ClaudeCodeSettings = Record<string, never>;
-
-/**
  * Creates the Claude Code harness adapter, which drives durable `HarnessAgent`
  * sessions with Claude Code running in the session's sandbox.
  *
@@ -21,9 +16,9 @@ export type ClaudeCodeSettings = Record<string, never>;
  * `TodoWrite`) run in the sandbox and are gated by the host; the app's own
  * tools run in the host. A turn's `model` setting selects the model.
  */
-export function createClaudeCode(
-  _settings: ClaudeCodeSettings = {},
-): HarnessV2<typeof CLAUDE_CODE_BUILTIN_TOOLS> {
+export function createClaudeCode(): HarnessV2<
+  typeof CLAUDE_CODE_BUILTIN_TOOLS
+> {
   return {
     specificationVersion: 'harness-v2',
     harnessId: 'claude-code',
