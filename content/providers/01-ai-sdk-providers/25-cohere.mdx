@@ -395,13 +395,14 @@ The following provider options are available:
   to `cosineSimilarity`. Compressed formats can affect retrieval quality, and
   compact storage requires an appropriate database representation.
 
-- **inputType** _'search_document' | 'search_query' | 'classification' | 'clustering'_
+- **inputType** _'search_document' | 'search_query' | 'classification' | 'clustering' | 'image'_
 
   Specifies the type of input passed to the model. Default is `search_query`.
   - `search_document`: Used for embeddings stored in a vector database for search use-cases.
   - `search_query`: Used for embeddings of search queries run against a vector DB to find relevant documents.
   - `classification`: Used for embeddings passed through a text classifier.
   - `clustering`: Used for embeddings run through a clustering algorithm.
+  - `image`: Used for image embeddings. Embed v3.0 models require it for images.
 
 - **outputDimension** _256 | 512 | 768 | 1024 | 1536 | 2048_
 
@@ -418,19 +419,88 @@ The following provider options are available:
   - `START`: Will discard the start of the input until the remaining input is exactly the maximum input token length for the model.
   - `END`: Will discard the end of the input until the remaining input is exactly the maximum input token length for the model.
 
+- **content** _array_
+
+  Per-value content parts for embedding images and mixed text and image inputs. See [Image Embeddings](#image-embeddings).
+
+### Image Embeddings
+
+Embed v3.0 and newer models can embed images. Pass the images with the `content` provider option.
+It has one entry per value: the parts of an entry are sent after the text of the value at the same index.
+
+```ts highlight="13-22"
+import { cohere, type CohereEmbeddingModelOptions } from '@ai-sdk/cohere';
+import { embed } from 'ai';
+import { readFile } from 'fs/promises';
+
+const image = await readFile('cat.png');
+
+const { embedding } = await embed({
+  model: cohere.embedding('embed-v4.0'),
+  value: 'A drawing of a cat',
+  providerOptions: {
+    cohere: {
+      inputType: 'search_document',
+      content: [
+        [
+          {
+            type: 'image_url',
+            image_url: {
+              url: `data:image/png;base64,${image.toString('base64')}`,
+            },
+          },
+        ],
+      ],
+    } satisfies CohereEmbeddingModelOptions,
+  },
+});
+```
+
+Use an empty string as the value to embed an image without text.
+With `embedMany`, the `content` array must have the same length as `values`. Use `null` for values that are text only:
+
+```ts
+import { cohere, type CohereEmbeddingModelOptions } from '@ai-sdk/cohere';
+import { embedMany } from 'ai';
+
+const imageDataUri = 'data:image/png;base64,...';
+
+const { embeddings } = await embedMany({
+  model: cohere.embedding('embed-v4.0'),
+  values: ['', 'rainy afternoon in the city'],
+  providerOptions: {
+    cohere: {
+      content: [
+        [{ type: 'image_url', image_url: { url: imageDataUri } }], // image only, pairs with values[0]
+        null, // text only, pairs with values[1]
+      ],
+    } satisfies CohereEmbeddingModelOptions,
+  },
+});
+```
+
+Each part is either `{ type: 'image_url', image_url: { url } }` or `{ type: 'text', text }`.
+Images have to be base64 data URIs in `image/jpeg`, `image/png`, `image/webp`, or `image/gif` format. Cohere rejects other URLs.
+
+<Note>
+  Embed v3.0 models only accept a single image per call, without text, and
+  require `inputType: 'image'`. Embed v4.0 and newer models accept several
+  images, and text and images in the same input.
+</Note>
+
 ### Model Capabilities
 
 {/* model-capabilities:cohere-embedding:start */}
 
-| Model                           | Default Dimensions | Supported Dimensions            | Custom Dimensions |
-| ------------------------------- | ------------------ | ------------------------------- | ----------------- |
-| `embed-v5.0-pro`                | 2048               | 256, 512, 768, 1024, 1536, 2048 | <Check />         |
-| `embed-v5.0-fast`               | 2048               | 256, 512, 768, 1024, 1536, 2048 | <Check />         |
-| `embed-v4.0`                    | 1536               | 256, 512, 1024, 1536            | <Check />         |
-| `embed-english-v3.0`            | 1024               | 1024                            | <Cross />         |
-| `embed-multilingual-v3.0`       | 1024               | 1024                            | <Cross />         |
-| `embed-english-light-v3.0`      | 384                | 384                             | <Cross />         |
-| `embed-multilingual-light-v3.0` | 384                | 384                             | <Cross />         |
+| Model                           | Default Dimensions | Supported Dimensions            | Custom Dimensions | Image Input                                                                 |
+| ------------------------------- | ------------------ | ------------------------------- | ----------------- | --------------------------------------------------------------------------- |
+| `embed-v5.0-pro`                | 2048               | 256, 512, 768, 1024, 1536, 2048 | <Check />         | <Check />                                                                   |
+| `embed-v5.0-fast`               | 2048               | 256, 512, 768, 1024, 1536, 2048 | <Check />         | <Check />                                                                   |
+| `embed-v4.0`                    | 1536               | 256, 512, 1024, 1536            | <Check />         | <Check />                                                                   |
+| `embed-english-v3.0`            | 1024               | 1024                            | <Cross />         | Conditional: One image per call, without text, and with inputType: 'image'. |
+| `embed-multilingual-v3.0`       | 1024               | 1024                            | <Cross />         | Conditional: One image per call, without text, and with inputType: 'image'. |
+| `embed-english-light-v3.0`      | 384                | 384                             | <Cross />         | Conditional: One image per call, without text, and with inputType: 'image'. |
+| `embed-multilingual-light-v3.0` | 384                | 384                             | <Cross />         | Conditional: One image per call, without text, and with inputType: 'image'. |
 
 {/* model-capabilities:cohere-embedding:end */}
 
