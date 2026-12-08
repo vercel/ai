@@ -19,11 +19,18 @@ const recipe: HarnessV1Bootstrap = {
 function makeSession(): {
   session: SandboxSession;
   run: ReturnType<typeof vi.fn>;
-  stat: ReturnType<typeof vi.fn>;
+  readTextFile: ReturnType<typeof vi.fn>;
   writeTextFile: ReturnType<typeof vi.fn>;
 } {
   const run = vi.fn(
-    async (args: { command: string; workingDirectory?: string }) => {
+    async (args: {
+      command: string;
+      workingDirectory?: string;
+      env?: Record<string, string>;
+    }) => {
+      if (args.command === 'test -e "$SANDBOX_PATH"') {
+        return { exitCode: 1, stdout: '', stderr: '' };
+      }
       if (args.command === 'pwd') {
         return { exitCode: 0, stdout: '/work\n', stderr: '' };
       }
@@ -33,17 +40,17 @@ function makeSession(): {
       return { exitCode: 0, stdout: '', stderr: '' };
     },
   );
-  const stat = vi.fn(async () => null);
+  const readTextFile = vi.fn(async () => '');
   const writeTextFile = vi.fn(async () => {});
   return {
     session: {
       description: 'mock',
       run,
-      stat,
+      readTextFile,
       writeTextFile,
     } as unknown as SandboxSession,
     run,
-    stat,
+    readTextFile,
     writeTextFile,
   };
 }
@@ -141,7 +148,7 @@ describe('resolveSessionWorkDir', () => {
 
 describe('runSandboxBootstrap', () => {
   it('runs built-in bootstrap before caller bootstrap', async () => {
-    const { session, run, stat, writeTextFile } = makeSession();
+    const { session, run, readTextFile, writeTextFile } = makeSession();
     const onSandboxBootstrap = vi.fn(async () => {});
     const recipeIdentity = await hashHarnessBootstrap(recipe);
 
@@ -160,23 +167,27 @@ describe('runSandboxBootstrap', () => {
     });
     expect(run.mock.calls.map(([args]) => args.command)).toEqual([
       'printf "%s" "$HOME"',
+      'test -e "$SANDBOX_PATH"',
       'mkdir -p "$BOOTSTRAP_DIR"',
       'echo ok',
       'pwd',
       'mkdir -p "$WORK_DIR"',
     ]);
-    expect(stat).toHaveBeenCalledWith({
-      path: expect.stringMatching(
-        /^\/home\/agent\/\.ai-sdk-harness\/\.harness-bootstrap\/demo\/\.bootstrap-[0-9a-f]{16}\.ok$/,
-      ),
-      abortSignal: undefined,
+    expect(run.mock.calls[1]?.[0]).toMatchObject({
+      env: {
+        SANDBOX_PATH: expect.stringMatching(
+          /^\/home\/agent\/\.ai-sdk-harness\/\.harness-bootstrap\/demo\/\.bootstrap-[0-9a-f]{16}\.ok$/,
+        ),
+      },
+      maxOutputLength: expect.any(Number),
     });
+    expect(readTextFile).not.toHaveBeenCalled();
     expect(writeTextFile).toHaveBeenCalledWith({
       path: '/home/agent/.ai-sdk-harness/.harness-bootstrap/demo/a.txt',
       content: 'one',
       abortSignal: undefined,
     });
-    expect(run.mock.invocationCallOrder[2]).toBeLessThan(
+    expect(run.mock.invocationCallOrder[3]).toBeLessThan(
       onSandboxBootstrap.mock.invocationCallOrder[0],
     );
   });
@@ -210,6 +221,7 @@ describe('runSandboxBootstrap', () => {
     expect(run).toHaveBeenCalledWith({
       command: 'mkdir -p "$WORK_DIR"',
       env: { WORK_DIR: '/work' },
+      maxOutputLength: expect.any(Number),
       abortSignal: undefined,
     });
     expect(onSandboxBootstrap).toHaveBeenCalledWith({

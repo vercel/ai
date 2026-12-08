@@ -2,6 +2,11 @@ import { posix } from 'node:path';
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import type { HarnessV1Bootstrap } from '../../v1';
 import { harnessStateDirectoryPath } from '../../utils/harness-state-directory-path';
+import {
+  MAX_DIAGNOSTIC_OUTPUT_LENGTH,
+  sandboxOutputTruncationNote,
+} from '../../utils/sandbox-output-limits';
+import { sandboxPathExists } from '../../utils/sandbox-path-exists';
 
 /**
  * Version of the bootstrap recipe shape itself. Bump to force every existing
@@ -86,17 +91,14 @@ export function bootstrapMarkerPath({
 }
 
 /**
- * Apply a bootstrap recipe to a sandbox session idempotently. Checks for the
- * marker file; if it exists, returns immediately. Otherwise creates the
- * bootstrap directory, writes the recipe's files, runs its commands
- * sequentially, and writes the marker on success.
- *
- * The marker is checked with `stat` and never read: code in the sandbox can
- * write to it, and its contents carry no information.
+ * Apply a bootstrap recipe to a sandbox session idempotently. Checks the
+ * marker file's existence without reading it; if it exists, returns
+ * immediately. Otherwise creates the bootstrap directory, writes the recipe's
+ * files, runs its commands sequentially, and writes the marker on success.
  *
  * Safe to call multiple times. For sandboxes that already contain the
  * recipe (resumed from snapshot, reused across sessions, or applied by
- * an earlier process) this is a single fast check.
+ * an earlier process) this is a single bounded existence probe.
  */
 export async function applyBootstrapRecipe({
   session,
@@ -117,11 +119,11 @@ export async function applyBootstrapRecipe({
     stateDirectory,
   });
 
-  const existingMarker = await session.stat({
-    path: markerPath,
-    abortSignal,
-  });
-  if (existingMarker !== null) {
+  // The marker is sandbox-writable, so only probe for its existence instead of
+  // loading its contents into the host.
+  if (
+    await sandboxPathExists({ sandbox: session, path: markerPath, abortSignal })
+  ) {
     return;
   }
 
@@ -132,12 +134,13 @@ export async function applyBootstrapRecipe({
   const mkdirResult = await session.run({
     command: 'mkdir -p "$BOOTSTRAP_DIR"',
     env: { BOOTSTRAP_DIR: bootstrapDir },
-    maxOutputLength: 8192,
+    // The output is only used in the error message below.
+    maxOutputLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,
     abortSignal,
   });
   if (mkdirResult.exitCode !== 0) {
     throw new Error(
-      `Failed to create bootstrap directory for harness '${recipe.harnessId}' (exit ${mkdirResult.exitCode}): ${bootstrapDir}\n${mkdirResult.stderr || mkdirResult.stdout}`,
+      `Failed to create bootstrap directory for harness '${recipe.harnessId}' (exit ${mkdirResult.exitCode}): ${bootstrapDir}\n${mkdirResult.stderr || mkdirResult.stdout}${sandboxOutputTruncationNote(mkdirResult)}`,
     );
   }
 
@@ -156,12 +159,14 @@ export async function applyBootstrapRecipe({
     const result = await session.run({
       command: cmd.command,
       workingDirectory: bootstrapDir,
-      maxOutputLength: 64 * 1024,
+      // Recipe commands can print a lot; keep only a bounded prefix for the
+      // error message below.
+      maxOutputLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,
       abortSignal,
     });
     if (result.exitCode !== 0) {
       throw new Error(
-        `Bootstrap command failed for harness '${recipe.harnessId}' (exit ${result.exitCode}): ${cmd.command}\n${result.stderr || result.stdout}`,
+        `Bootstrap command failed for harness '${recipe.harnessId}' (exit ${result.exitCode}): ${cmd.command}\n${result.stderr || result.stdout}${sandboxOutputTruncationNote(result)}`,
       );
     }
   }

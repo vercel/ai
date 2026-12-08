@@ -36,11 +36,6 @@ const filteredToolsContext = {
   stocks: { symbol: 'AI' },
 };
 
-const tools = {
-  weather: {},
-  stocks: {},
-} as any;
-
 function createStepResult({
   context = runtimeContext,
   toolContexts = {},

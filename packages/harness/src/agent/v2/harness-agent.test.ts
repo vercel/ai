@@ -470,15 +470,30 @@ describe('HarnessAgent', () => {
 
   test('runs onBootstrap (marker-guarded) and onSession lazily with scoped sandbox sessions, and supports getSandboxTemplate', async () => {
     const files = new Map<string, string>();
-    const run = vi.fn(async ({ command }: { command: string }) => {
-      if (command.includes('$HOME')) {
-        return { exitCode: 0, stdout: '/home/u', stderr: '' };
-      }
-      if (command === 'pwd') {
-        return { exitCode: 0, stdout: '/workspace\n', stderr: '' };
-      }
-      return { exitCode: 0, stdout: '', stderr: '' };
-    });
+    const run = vi.fn(
+      async ({
+        command,
+        env,
+      }: {
+        command: string;
+        env?: Record<string, string>;
+      }) => {
+        if (command === 'test -e "$SANDBOX_PATH"') {
+          return {
+            exitCode: files.has(env?.SANDBOX_PATH ?? '') ? 0 : 1,
+            stdout: '',
+            stderr: '',
+          };
+        }
+        if (command.includes('$HOME')) {
+          return { exitCode: 0, stdout: '/home/u', stderr: '' };
+        }
+        if (command === 'pwd') {
+          return { exitCode: 0, stdout: '/workspace\n', stderr: '' };
+        }
+        return { exitCode: 0, stdout: '', stderr: '' };
+      },
+    );
     const writeTextFile = vi.fn(
       async ({ path, content }: { path: string; content: string }) => {
         files.set(path, content);
@@ -1821,7 +1836,7 @@ describe('HarnessAgent turns', () => {
 
   test('hands the adapter a scoped network sandbox and user code its restricted view', async () => {
     const run = vi.fn(async ({ command }: { command: string }) => ({
-      exitCode: 0,
+      exitCode: command === 'test -e "$SANDBOX_PATH"' ? 1 : 0,
       stdout: command.includes('$HOME') ? '/home/u' : '',
       stderr: '',
     }));

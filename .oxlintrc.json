@@ -38,7 +38,6 @@
     {
       "files": ["examples/**", "**/*.test.ts", "**/*.test-d.ts"],
       "rules": {
-        "no-unused-vars": "off",
         "ai-sdk/require-docblock": "off"
       }
     },
@@ -82,7 +81,6 @@
     "no-else-return": "off",
     "no-empty": "off",
     "no-empty-function": "off",
-    "no-empty-pattern": "off",
     "no-eq-null": "off",
     "no-eval": "off",
     "no-fallthrough": "off",
