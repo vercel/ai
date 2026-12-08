@@ -44,8 +44,8 @@ export const MAX_DIRECTORY_LISTING_OUTPUT_LENGTH = 4 * 1024 * 1024;
 export const MODAL_PROVIDER_ID = 'modal-sandbox';
 
 /**
- * 30 minutes. The `modal` SDK defaults to 5 minutes which is too short for
- * multi-step workflows — the sandbox is terminated between steps.
+ * 30 minutes. The `modal` SDK defaults to 5 minutes, which is too short for
+ * multi-step workflows: the sandbox is terminated between steps.
  */
 export const DEFAULT_SANDBOX_TIMEOUT_MS = 30 * 60 * 1_000;
 
