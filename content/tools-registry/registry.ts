@@ -1032,4 +1032,43 @@ console.log(text);`,
     websiteUrl: 'https://upstash.com',
     npmUrl: 'https://www.npmjs.com/package/@upstash/agentkit-ai-sdk',
   },
+  {
+    slug: 'agentropolis-preflight',
+    name: 'Agent Preflight',
+    description:
+      'One call before your agent pays, acts on fetched data, signs or swaps: runs payee, injection, URL, payload, transaction-simulation, sanctions and token checks in parallel and returns allow / warn / block with per-check status. Down checks show as skipped, never pass. Pay per call in USDC on Base via x402, with spend caps.',
+    packageName: '@agentropolis/ai-sdk',
+    tags: ['security', 'guardrails', 'x402', 'payments', 'web3'],
+    installCommand: {
+      pnpm: 'pnpm add @agentropolis/ai-sdk ai zod viem',
+      npm: 'npm install @agentropolis/ai-sdk ai zod viem',
+      yarn: 'yarn add @agentropolis/ai-sdk ai zod viem',
+      bun: 'bun add @agentropolis/ai-sdk ai zod viem',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { agentPreflightTools } from '@agentropolis/ai-sdk';
+import { privateKeyToAccount } from 'viem/accounts';
+
+// Each preflight costs $0.01-$0.03 in USDC on Base. The caps
+// are enforced in code and cannot be raised by the model.
+const tools = agentPreflightTools({
+  account: privateKeyToAccount(process.env.AGENT_PRIVATE_KEY as \`0x\${string}\`),
+  maxPerCallUsd: 0.03,
+  maxPerDayUsd: 1,
+});
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  system: 'Before buying a token, call preflight_swap. Proceed only on "allow".',
+  prompt: 'Should I buy 0x4200000000000000000000000000000000000006 with $50?',
+  tools,
+  stopWhen: isStepCount(3),
+});
+
+console.log(text);`,
+    docsUrl:
+      'https://github.com/seenly721/agentropolis-examples/tree/main/packages/ai-sdk',
+    websiteUrl: 'https://seenly-kit-finder.vercel.app/preflight',
+    npmUrl: 'https://www.npmjs.com/package/@agentropolis/ai-sdk',
+  },
 ];
