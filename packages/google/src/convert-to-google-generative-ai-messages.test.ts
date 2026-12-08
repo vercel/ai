@@ -546,6 +546,45 @@ describe('user messages', () => {
     });
   });
 
+  it('should include imageMetadata on base and mask image parts', () => {
+    const result = convertToGoogleGenerativeAIMessages([
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'file',
+            data: 'AQID',
+            mediaType: 'image/png',
+            providerOptions: {
+              google: { imageMetadata: { referenceType: 'BASE_IMAGE' } },
+            },
+          },
+          {
+            type: 'file',
+            data: 'BAUG',
+            mediaType: 'image/png',
+            providerOptions: {
+              google: { imageMetadata: { referenceType: 'MASK' } },
+            },
+          },
+          { type: 'text', text: 'Replace the mug inside the mask.' },
+        ],
+      },
+    ]);
+
+    expect(result.contents[0].parts).toEqual([
+      {
+        inlineData: { mimeType: 'image/png', data: 'AQID' },
+        imageMetadata: { referenceType: 'BASE_IMAGE' },
+      },
+      {
+        inlineData: { mimeType: 'image/png', data: 'BAUG' },
+        imageMetadata: { referenceType: 'MASK' },
+      },
+      { text: 'Replace the mug inside the mask.' },
+    ]);
+  });
+
   describe('videoMetadata', () => {
     const videoMetadata = { startOffset: '0s', endOffset: '10.5s', fps: 0.5 };
     const fileUri =

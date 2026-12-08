@@ -17,6 +17,16 @@ export type GoogleInteractionsImageContent = {
   mime_type?: string;
   uri?: string;
   resolution?: 'low' | 'medium' | 'high' | 'ultra_high';
+  annotations?: Array<GoogleInteractionsImageMetadataAnnotation>;
+};
+
+/**
+ * Marks an input image as the editable base or as the binary mask for a
+ * mask-constrained edit.
+ */
+export type GoogleInteractionsImageMetadataAnnotation = {
+  type: 'image_metadata';
+  reference_type: 'base_image' | 'mask';
 };
 
 export type GoogleInteractionsAudioContent = {
@@ -452,7 +462,7 @@ export type GoogleInteractionsAspectRatio =
   | '1:4'
   | '4:1';
 
-export type GoogleInteractionsImageSize = '1K' | '2K' | '4K' | '512';
+export type GoogleInteractionsImageSize = '1K' | '2K' | '4K' | '8K' | '512';
 
 /*
  * `response_format` is a polymorphic entry. Multiple modalities are requested
@@ -480,6 +490,7 @@ export type GoogleInteractionsResponseFormatImageEntry = {
   mime_type?: string;
   aspect_ratio?: GoogleInteractionsAspectRatio;
   image_size?: GoogleInteractionsImageSize;
+  background?: 'auto' | 'transparent' | 'opaque';
 };
 
 export type GoogleInteractionsResponseFormatAudioEntry = {
@@ -512,6 +523,7 @@ export type GoogleInteractionsGenerationConfig = {
   thinking_level?: GoogleInteractionsThinkingLevel;
   thinking_summaries?: GoogleInteractionsThinkingSummaries;
   tool_choice?: GoogleInteractionsToolChoice;
+  image_config?: { task?: 'upscale' | 'svg_layering' };
 };
 
 export type GoogleInteractionsAgentConfig =
