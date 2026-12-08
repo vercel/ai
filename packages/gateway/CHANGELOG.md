@@ -1,5 +1,11 @@
 # @ai-sdk/gateway
 
+## 3.0.249
+
+### Patch Changes
+
+- dfd9d03: Backport: chore(provider/gateway): update gateway model settings files
+
 ## 3.0.248
 
 ### Patch Changes
