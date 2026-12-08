@@ -1565,6 +1565,82 @@ describe('MCPClient', () => {
     );
   });
 
+  it('should get a prompt containing an audio content block', async () => {
+    createMockTransport.mockImplementation(
+      () =>
+        new MockMCPTransport({
+          promptResults: {
+            voice_note: {
+              messages: [
+                { role: 'user', content: { type: 'text', text: 'transcribe' } },
+                {
+                  role: 'assistant',
+                  content: {
+                    type: 'audio',
+                    data: 'UklGRg==',
+                    mimeType: 'audio/wav',
+                    annotations: { audience: ['user'] },
+                  },
+                },
+              ],
+            },
+          },
+        }),
+    );
+
+    client = await createMCPClient({
+      transport: { type: 'sse', url: 'https://example.com/sse' },
+    });
+
+    const prompt = await client.getPrompt({ name: 'voice_note' });
+
+    expectTypeOf(prompt).toEqualTypeOf<GetPromptResult>();
+    expect(prompt).toEqual({
+      messages: [
+        { role: 'user', content: { type: 'text', text: 'transcribe' } },
+        {
+          role: 'assistant',
+          content: {
+            type: 'audio',
+            data: 'UklGRg==',
+            mimeType: 'audio/wav',
+            annotations: { audience: ['user'] },
+          },
+        },
+      ],
+    });
+  });
+
+  it('should reject an audio prompt message with invalid base64 data', async () => {
+    createMockTransport.mockImplementation(
+      () =>
+        new MockMCPTransport({
+          promptResults: {
+            bad_voice: {
+              messages: [
+                {
+                  role: 'assistant',
+                  content: {
+                    type: 'audio',
+                    data: 'not valid base64!!!',
+                    mimeType: 'audio/wav',
+                  },
+                },
+              ],
+            },
+          },
+        }),
+    );
+
+    client = await createMCPClient({
+      transport: { type: 'sse', url: 'https://example.com/sse' },
+    });
+
+    await expect(client.getPrompt({ name: 'bad_voice' })).rejects.toThrow(
+      MCPClientError,
+    );
+  });
+
   it('should return typed AI SDK compatible tool set when schemas are provided', async () => {
     const mockTransport = new MockMCPTransport({
       overrideTools: [

@@ -233,6 +233,13 @@ const ImageContentSchema = z
     mimeType: z.string(),
   })
   .loose();
+const AudioContentSchema = z
+  .object({
+    type: z.literal('audio'),
+    data: z.base64(),
+    mimeType: z.string(),
+  })
+  .loose();
 export const ResourceSchema = z
   .object({
     uri: z.string(),
@@ -444,6 +451,7 @@ const PromptMessageSchema = z
     content: z.union([
       TextContentSchema,
       ImageContentSchema,
+      AudioContentSchema,
       EmbeddedResourceSchema,
       ResourceLinkContentSchema,
     ]),
