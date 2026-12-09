@@ -9,7 +9,7 @@ vi.mock('./version', () => ({
 }));
 
 const provider = createAssemblyAI({ apiKey: 'test-api-key' });
-const model = provider.speech('assemblyai-tts-1');
+const model = provider.speech('assemblyai-tts-1-1');
 
 const server = createTestServer({
   'https://tts.us.assemblyai.com/v1/speech': {},
@@ -41,7 +41,7 @@ describe('AssemblyAISpeechModel', () => {
 
       expect(await server.calls[0].requestBodyJson).toStrictEqual({
         text: 'Hello, world!',
-        model_id: 'assemblyai-tts-1',
+        model_id: 'assemblyai-tts-1-1',
         encoding: 'mp3',
         stream: false,
       });
@@ -55,7 +55,7 @@ describe('AssemblyAISpeechModel', () => {
         apiKey: 'test-api-key',
         headers: { 'Custom-Provider-Header': 'provider-header-value' },
       })
-        .speech('assemblyai-tts-1')
+        .speech('assemblyai-tts-1-1')
         .doGenerate({
           text: 'Hello, world!',
           headers: { 'Custom-Request-Header': 'request-header-value' },
@@ -87,6 +87,38 @@ describe('AssemblyAISpeechModel', () => {
       });
     });
 
+    it.each([
+      ['ja', 'japanese'],
+      ['yue', 'cantonese'],
+      ['zh', 'chinese'],
+    ])('should translate the %s language code', async (language, expected) => {
+      prepareAudioResponse();
+
+      const result = await model.doGenerate({
+        text: 'Hello, world!',
+        language,
+      });
+
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        language: expected,
+      });
+      expect(result.warnings).toEqual([]);
+    });
+
+    it('should pass the language through for assemblyai-tts-1', async () => {
+      prepareAudioResponse();
+
+      // The API, not the provider, refuses a language the model does not speak.
+      await provider
+        .speech('assemblyai-tts-1')
+        .doGenerate({ text: 'Hello, world!', language: 'ja' });
+
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        model_id: 'assemblyai-tts-1',
+        language: 'japanese',
+      });
+    });
+
     it('should accept a full language name', async () => {
       prepareAudioResponse();
 
@@ -109,7 +141,7 @@ describe('AssemblyAISpeechModel', () => {
 
       expect(await server.calls[0].requestBodyJson).toStrictEqual({
         text: 'Hello, world!',
-        model_id: 'assemblyai-tts-1',
+        model_id: 'assemblyai-tts-1-1',
         stream: false,
         ...expected,
       });
@@ -150,7 +182,7 @@ describe('AssemblyAISpeechModel', () => {
       // The mulaw container and 8 kHz rate do not carry over to pcm_s16le.
       expect(await server.calls[0].requestBodyJson).toStrictEqual({
         text: 'Hello, world!',
-        model_id: 'assemblyai-tts-1',
+        model_id: 'assemblyai-tts-1-1',
         encoding: 'pcm_s16le',
         sample_rate: 16000,
         stream: false,
@@ -211,7 +243,7 @@ describe('AssemblyAISpeechModel', () => {
 
       const result = await model.doGenerate({
         text: 'Hello, world!',
-        language: 'ja',
+        language: 'pl',
         speed: 1.2,
         instructions: 'Speak slowly',
       });
@@ -228,7 +260,7 @@ describe('AssemblyAISpeechModel', () => {
         type: 'unsupported',
         feature: 'language',
         details:
-          'AssemblyAI text-to-speech does not support language "ja" (supported: de, en, es, fr, it, pt). The language option was ignored.',
+          'AssemblyAI text-to-speech does not support language "pl" (supported: af, ar, ca, da, de, en, es, fi, fr, he, hi, it, ja, ko, nl, no, pt, ro, ru, sv, tr, ur, vi, yue, zh). The language option was ignored.',
       });
     });
 
@@ -238,7 +270,7 @@ describe('AssemblyAISpeechModel', () => {
       const result = await model.doGenerate({
         text: 'Hello, world!',
         outputFormat: 'opus\nAI SDK Warning: forged speech option line',
-        language: 'ja\nAI SDK Warning: forged speech option line',
+        language: 'pl\nAI SDK Warning: forged speech option line',
       });
 
       const details = result.warnings.map(warning =>
@@ -246,7 +278,7 @@ describe('AssemblyAISpeechModel', () => {
       );
       expect(details).toStrictEqual([
         'Unknown output format "opus\\u000aAI SDK Warning: forged speech option line". Falling back to mp3. Use providerOptions.assemblyai to configure encoding, container, and sampleRate directly.',
-        'AssemblyAI text-to-speech does not support language "ja\\u000aAI SDK Warning: forged speech option line" (supported: de, en, es, fr, it, pt). The language option was ignored.',
+        'AssemblyAI text-to-speech does not support language "pl\\u000aAI SDK Warning: forged speech option line" (supported: af, ar, ca, da, de, en, es, fi, fr, he, hi, it, ja, ko, nl, no, pt, ro, ru, sv, tr, ur, vi, yue, zh). The language option was ignored.',
       ]);
     });
 
@@ -286,7 +318,7 @@ describe('AssemblyAISpeechModel', () => {
       const audio = prepareAudioResponse({
         headers: {
           'x-request-id': 'test-request-id',
-          'x-tts-model': 'assemblyai-tts-1',
+          'x-tts-model': 'assemblyai-tts-1-1',
           'x-tts-voice-id': 'aai-kyla',
           'x-tts-language': 'english',
           'x-tts-encoding': 'mp3',
@@ -297,7 +329,7 @@ describe('AssemblyAISpeechModel', () => {
       });
 
       const testDate = new Date(0);
-      const customModel = new AssemblyAISpeechModel('assemblyai-tts-1', {
+      const customModel = new AssemblyAISpeechModel('assemblyai-tts-1-1', {
         provider: 'test-provider',
         url: () => 'https://tts.us.assemblyai.com/v1/speech',
         headers: () => ({}),
@@ -311,7 +343,7 @@ describe('AssemblyAISpeechModel', () => {
       expect(result.providerMetadata).toStrictEqual({
         assemblyai: {
           requestId: 'test-request-id',
-          model: 'assemblyai-tts-1',
+          model: 'assemblyai-tts-1-1',
           voiceId: 'aai-kyla',
           language: 'english',
           encoding: 'mp3',
@@ -322,7 +354,7 @@ describe('AssemblyAISpeechModel', () => {
       });
       expect(result.response).toMatchObject({
         timestamp: testDate,
-        modelId: 'assemblyai-tts-1',
+        modelId: 'assemblyai-tts-1-1',
       });
     });
 

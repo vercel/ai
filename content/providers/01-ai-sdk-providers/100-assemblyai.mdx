@@ -546,14 +546,17 @@ streaming transcription.
 You can create models that call the [AssemblyAI text-to-speech API](https://www.assemblyai.com/docs/tts/api-reference/http-api/create-speech)
 using the `.speech()` factory method.
 
-The first argument is the model id, e.g. `assemblyai-tts-1`.
+The first argument is the model id, e.g. `assemblyai-tts-1-1`.
+`assemblyai-tts-1-1` speaks all 25 supported languages;
+`assemblyai-tts-1` speaks English, Spanish, German, French, Italian, and
+Portuguese only, and AssemblyAI refuses a request in another language for it.
 
 ```ts
 import { generateSpeech } from 'ai';
 import { assemblyai } from '@ai-sdk/assemblyai';
 
 const result = await generateSpeech({
-  model: assemblyai.speech('assemblyai-tts-1'),
+  model: assemblyai.speech('assemblyai-tts-1-1'),
   text: 'Hello, world!',
   voice: 'aai-kyla',
   language: 'en',
@@ -565,8 +568,10 @@ slug (e.g. `aai-kyla`), a voice ID, or the ID or slug of one of your cloned
 voices. Without a voice, AssemblyAI uses the default voice of the language.
 
 The `language` option takes an ISO 639-1 code for one of the supported
-languages: `en`, `es`, `de`, `it`, `pt`, or `fr`. Without a language,
-the voice speaks its own language.
+languages: `af`, `ar`, `ca`, `da`, `de`, `en`, `es`, `fi`, `fr`, `he`, `hi`,
+`it`, `ja`, `ko`, `nl`, `no`, `pt`, `ro`, `ru`, `sv`, `tr`, `ur`, `vi`, `zh`
+(Mandarin), or `yue` (Cantonese). Without a language, the voice speaks its own
+language.
 
 The `outputFormat` option supports `'mp3'` (default), `'wav'`, `'pcm'`
 (raw 16-bit PCM), `'mulaw'`, and `'alaw'` (raw 8 kHz G.711).
@@ -586,7 +591,7 @@ import {
 } from '@ai-sdk/assemblyai';
 
 const result = await generateSpeech({
-  model: assemblyai.speech('assemblyai-tts-1'),
+  model: assemblyai.speech('assemblyai-tts-1-1'),
   text: 'Your appointment is confirmed.',
   providerOptions: {
     assemblyai: {
@@ -634,9 +639,10 @@ telemetry integrations). `providerMetadata.assemblyai` also includes the
 
 {/* model-capabilities:assemblyai-speech:start */}
 
-| Model              | Instructions |
-| ------------------ | ------------ |
-| `assemblyai-tts-1` | <Cross />    |
+| Model                | Instructions |
+| -------------------- | ------------ |
+| `assemblyai-tts-1`   | <Cross />    |
+| `assemblyai-tts-1-1` | <Cross />    |
 
 {/* model-capabilities:assemblyai-speech:end */}
 

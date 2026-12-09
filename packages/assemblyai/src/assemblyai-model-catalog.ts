@@ -247,7 +247,10 @@ export function getAssemblyAITranscriptionModelEntry(modelId: string) {
   }>;
 }
 
-export const assemblyaiSpeechModelIds = ['assemblyai-tts-1'] as const;
+export const assemblyaiSpeechModelIds = [
+  'assemblyai-tts-1',
+  'assemblyai-tts-1-1',
+] as const;
 
 export function getAssemblyAISpeechModelEntry(modelId: string) {
   const known = assemblyaiSpeechModelIds.some(id => id === modelId);
