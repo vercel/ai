@@ -20,6 +20,20 @@ const nextConfig = {
     '@opencode/util',
     'libfx',
   ],
+  turbopack: {
+    ignoreIssue: [
+      /*
+       * `@ai-sdk/harness-claude-code-v2` includes an opt-in local host
+       * credential store that resolves `CLAUDE_CONFIG_DIR` for local usage.
+       * This app does not opt into that store, so ignore Turbopack's dynamic
+       * filesystem tracing warning for this adapter.
+       */
+      {
+        path: /packages\/harness-claude-code-v2\/dist\/index\.js$/,
+        title: 'Dynamic filesystem access causes tracing of the whole project',
+      },
+    ],
+  },
 } satisfies NextConfig;
 
 export default withDurableHarnessAgent(nextConfig);
