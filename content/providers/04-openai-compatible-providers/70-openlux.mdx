@@ -42,7 +42,7 @@ The `apiKey` setting sends your key as a Bearer token in the `Authorization` hea
 Create a language model by passing an OpenLux model ID to the provider instance:
 
 ```ts
-const model = openlux('gpt-5.4');
+const model = openlux('claude-sonnet-5-5');
 ```
 
 ### Generate Text
@@ -60,7 +60,7 @@ const openlux = createOpenAICompatible({
 });
 
 const { text } = await generateText({
-  model: openlux('gpt-5.4'),
+  model: openlux('claude-sonnet-5-5'),
   prompt: 'Explain what an API gateway does in one sentence.',
 });
 
@@ -82,7 +82,7 @@ const openlux = createOpenAICompatible({
 });
 
 const result = streamText({
-  model: openlux('gpt-5.4'),
+  model: openlux('claude-sonnet-5-5'),
   prompt: 'Count from 1 to 5, separated by spaces.',
 });
 
