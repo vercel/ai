@@ -492,6 +492,13 @@ export interface HarnessV2DriveContext {
   readonly trustPolicy: HarnessV2TrustPolicy;
 
   /**
+   * Normalized additional HTTP headers configured on `HarnessAgentSettings` to
+   * send with every model request. Managed headers (`authorization`,
+   * `x-api-key`, `user-agent`, `x-client-app`) are rejected by the engine.
+   */
+  readonly headers?: Readonly<Record<string, string>>;
+
+  /**
    * Finishes the current AI SDK step; every step must end this way.
    */
   finishStep: HarnessV2FinishStepFunction;

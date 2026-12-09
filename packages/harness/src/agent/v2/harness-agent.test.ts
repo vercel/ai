@@ -6007,3 +6007,117 @@ describe('HarnessAgent v2 activeTools and inactiveTools', () => {
     expect(deniedResponses).toHaveLength(2);
   });
 });
+
+describe('HarnessAgent v2 headers', () => {
+  test('normalizes headers and exposes them on drive context', async () => {
+    const observedHeaders: Array<Readonly<Record<string, string>> | undefined> =
+      [];
+    const headerHarness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'headers-harness',
+      capabilities: {
+        vision: false,
+        steering: false,
+        structuredOutput: false,
+        manualCompaction: false,
+        browserRuntime: false,
+        builtinToolFiltering: false,
+      },
+      builtinTools: {},
+      async drive({ context }) {
+        observedHeaders.push(context.headers);
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt == null || prompt.data.type !== 'prompt') return;
+        await context.effect({
+          key: `model:${prompt.id}`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async () => 'ok',
+        });
+        await context.finishStep({ stepNumber: 0, finishReason, usage });
+        await context.finishTurn({ finishReason, totalUsage: usage });
+      },
+    };
+
+    const agent = new HarnessAgent({
+      harness: headerHarness,
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      headers: {
+        'X-Tenant-Id': 'tenant-1',
+        'X-Ignored': undefined,
+      },
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+    await agent.generate({ session, prompt: 'hi' });
+
+    expect(observedHeaders).toEqual([{ 'x-tenant-id': 'tenant-1' }]);
+  });
+
+  test('omits headers on drive context when headers has no defined entries', async () => {
+    const observedHeaders: Array<Readonly<Record<string, string>> | undefined> =
+      [];
+    const headerHarness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'empty-headers-harness',
+      capabilities: {
+        vision: false,
+        steering: false,
+        structuredOutput: false,
+        manualCompaction: false,
+        browserRuntime: false,
+        builtinToolFiltering: false,
+      },
+      builtinTools: {},
+      async drive({ context }) {
+        observedHeaders.push(context.headers);
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt == null || prompt.data.type !== 'prompt') return;
+        await context.effect({
+          key: `model:${prompt.id}`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async () => 'ok',
+        });
+        await context.finishStep({ stepNumber: 0, finishReason, usage });
+        await context.finishTurn({ finishReason, totalUsage: usage });
+      },
+    };
+
+    const agent = new HarnessAgent({
+      harness: headerHarness,
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      headers: { 'X-Ignored': undefined },
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+    await agent.generate({ session, prompt: 'hi' });
+
+    expect(observedHeaders).toEqual([undefined]);
+  });
+
+  test.each(['Authorization', 'x-api-key', 'User-Agent', 'X-Client-App'])(
+    'rejects managed header %s',
+    headerName => {
+      expect(
+        () =>
+          new HarnessAgent({
+            harness,
+            world: new InMemoryWorld(),
+            getSandboxSession,
+            headers: { [headerName]: 'value' },
+          }),
+      ).toThrow(
+        `HarnessAgent: \`headers\` must not include the managed header \`${headerName.toLowerCase()}\`.`,
+      );
+    },
+  );
+});

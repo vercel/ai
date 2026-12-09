@@ -501,6 +501,7 @@ class OpenCodeDrive {
   private async getModelRuntime(): Promise<OpenCodeModelRuntime> {
     this.modelRuntime ??= createOpenCodeModelRuntime({
       authentication: await this.context.authentication(),
+      headers: this.context.headers,
     });
     return this.modelRuntime;
   }

@@ -547,6 +547,7 @@ export class PiDrive {
     if (this.runtime == null) {
       this.runtime = createPiModelRuntime({
         auth: await context.authentication(),
+        headers: context.headers,
       });
     }
 

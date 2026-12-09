@@ -9,6 +9,7 @@ import {
   generateId,
   getErrorMessage,
   getTopLevelMediaType,
+  normalizeHeaders,
   safeParseJSON,
   validateTypes,
   type Context,
@@ -473,6 +474,11 @@ export class HarnessAgent<
   private readonly auth: HarnessAgentAuthentication | undefined;
 
   /**
+   * Normalized additional HTTP headers sent with every model request.
+   */
+  private readonly headers: Readonly<Record<string, string>> | undefined;
+
+  /**
    * Creates the agent from its settings.
    */
   constructor(
@@ -511,6 +517,7 @@ export class HarnessAgent<
         key !== 'model' &&
         key !== 'reasoning' &&
         key !== 'instructions' &&
+        key !== 'headers' &&
         key !== 'skills' &&
         key !== 'tools' &&
         key !== 'activeTools' &&
@@ -675,6 +682,25 @@ export class HarnessAgent<
     this.mcpServers = validateAndCloneMcpServers({
       mcpServers: settings.mcpServers,
     });
+    const forbiddenHeaders = new Set([
+      'authorization',
+      'x-api-key',
+      'user-agent',
+      'x-client-app',
+    ]);
+    const forbiddenHeader = Object.keys(settings.headers ?? {})
+      .map(name => name.toLowerCase())
+      .find(name => forbiddenHeaders.has(name));
+    if (forbiddenHeader != null) {
+      throw new Error(
+        `HarnessAgent: \`headers\` must not include the managed header \`${forbiddenHeader}\`.`,
+      );
+    }
+    const normalizedHeaders = normalizeHeaders(settings.headers);
+    this.headers =
+      Object.keys(normalizedHeaders).length === 0
+        ? undefined
+        : normalizedHeaders;
     this.tools = {
       ...toAiSdkBuiltinTools({ builtinTools: this.harness.builtinTools }),
       ...settings.tools,
@@ -2197,6 +2223,7 @@ export class HarnessAgent<
         onSession: this.sandboxConfig.onSession,
         trustPolicy: this.sandboxConfig.trustPolicy,
         auth: this.auth,
+        headers: this.headers,
       });
       if (pass.outcome === 'ran') ran = true;
       if (pass.yielded || pass.outcome === 'skipped') {
@@ -2426,6 +2453,11 @@ async function runDrivePass(options: {
    * Authentication option from `HarnessAgentSettings`.
    */
   auth?: HarnessAgentAuthentication;
+
+  /**
+   * Normalized additional HTTP headers from `HarnessAgentSettings`.
+   */
+  headers?: Readonly<Record<string, string>>;
 }): Promise<{
   outcome: SessionDriveOutcome;
   yielded: boolean;
@@ -2753,6 +2785,7 @@ async function runDrivePass(options: {
         return { session: scopedSession, workDir: sessionWorkDir };
       },
       trustPolicy: options.trustPolicy,
+      headers: options.headers,
       stopAbortSignal,
       yieldAbortSignal,
     });

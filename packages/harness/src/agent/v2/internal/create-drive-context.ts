@@ -311,6 +311,11 @@ export function createDriveContext(options: {
   trustPolicy: HarnessV2TrustPolicy;
 
   /**
+   * Normalized additional HTTP headers for model requests, if configured.
+   */
+  headers?: Readonly<Record<string, string>>;
+
+  /**
    * Aborts when the drive must stop at once.
    */
   stopAbortSignal: AbortSignal;
@@ -334,6 +339,7 @@ export function createDriveContext(options: {
     gateBuiltinTool,
     sandbox,
     trustPolicy,
+    headers,
     stopAbortSignal,
     yieldAbortSignal,
   } = options;
@@ -349,6 +355,7 @@ export function createDriveContext(options: {
     gateBuiltinTool,
     sandbox,
     trustPolicy,
+    ...(headers != null && { headers }),
     finishStep,
     finishTurn,
     unsafeEmit: part => writer.unsafeEmit(part),

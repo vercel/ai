@@ -1329,11 +1329,18 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
         `AI SDK harness only supports 'ai-gateway' authentication, received '${authentication.mode}'.`,
       );
     }
-    const gatewayOptions: { apiKey?: string; baseURL: string } = {
+    const gatewayOptions: {
+      apiKey?: string;
+      baseURL: string;
+      headers?: Readonly<Record<string, string>>;
+    } = {
       baseURL: resolveGatewayBaseUrl({
         baseUrl: authentication.baseUrl,
       }),
     };
+    if (this.context.headers != null) {
+      gatewayOptions.headers = this.context.headers;
+    }
     const useProcessEnvOidc =
       authentication.oidcToken != null &&
       typeof process !== 'undefined' &&
@@ -1416,6 +1423,9 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           };
           if (maxRetries !== undefined) {
             streamOptions.maxRetries = maxRetries;
+          }
+          if (this.context.headers != null) {
+            streamOptions.headers = this.context.headers;
           }
           const result = streamText(streamOptions);
 
@@ -1655,6 +1665,12 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           }
           if (responseFormat !== undefined) {
             agentSettings.output = toAiSdkOutput({ responseFormat });
+          }
+          if (this.context.headers != null) {
+            agentSettings.headers = {
+              ...agentSettings.headers,
+              ...this.context.headers,
+            };
           }
           const agent = new ToolLoopAgent(agentSettings);
 

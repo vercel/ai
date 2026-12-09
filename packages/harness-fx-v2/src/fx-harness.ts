@@ -33,7 +33,10 @@ export function createFx(): HarnessV2<typeof FX_BUILTIN_TOOLS> {
     authentication: FX_AUTHENTICATION_CONFIG,
     async drive({ sessionId, context }) {
       const authentication = await context.authentication();
-      const runtime = createFxModelRuntime({ authentication });
+      const runtime = createFxModelRuntime({
+        authentication,
+        headers: context.headers,
+      });
       await new FxDrive({ sessionId, context, runtime }).run();
     },
   };

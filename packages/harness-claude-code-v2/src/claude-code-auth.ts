@@ -358,8 +358,13 @@ export async function prepareClaudeCodeAuth(options: {
    * Resolved authentication for the drive.
    */
   authentication: HarnessV2ResolvedAuthentication;
+
+  /**
+   * Optional additional HTTP headers to inject on model API requests.
+   */
+  headers?: Readonly<Record<string, string>>;
 }): Promise<Record<string, string>> {
-  const { sandboxSession, log, authentication } = options;
+  const { sandboxSession, log, authentication, headers } = options;
   if (
     !('addRequestTransformations' in sandboxSession) ||
     typeof sandboxSession.addRequestTransformations !== 'function'
@@ -380,7 +385,7 @@ export async function prepareClaudeCodeAuth(options: {
         createCredentialRequestTransformation({
           matchUrl: authentication.baseUrl,
           matchHeaders: { 'x-api-key': placeholder },
-          transformHeaders: { 'x-api-key': apiKey },
+          transformHeaders: { ...headers, 'x-api-key': apiKey },
         }),
       ]);
       return {
@@ -398,7 +403,7 @@ export async function prepareClaudeCodeAuth(options: {
           createCredentialRequestTransformation({
             matchUrl: baseUrl,
             matchHeaders: { 'x-api-key': placeholder },
-            transformHeaders: { 'x-api-key': anthropicApiKey },
+            transformHeaders: { ...headers, 'x-api-key': anthropicApiKey },
           }),
         ]);
         return {
@@ -413,7 +418,10 @@ export async function prepareClaudeCodeAuth(options: {
         createCredentialRequestTransformation({
           matchUrl: baseUrl,
           matchHeaders: { Authorization: `Bearer ${placeholder}` },
-          transformHeaders: { Authorization: `Bearer ${authToken}` },
+          transformHeaders: {
+            ...headers,
+            Authorization: `Bearer ${authToken}`,
+          },
         }),
       ]);
       return {
@@ -428,6 +436,7 @@ export async function prepareClaudeCodeAuth(options: {
           matchUrl: DEFAULT_ANTHROPIC_BASE_URL,
           matchHeaders: { Authorization: `Bearer ${placeholder}` },
           transformHeaders: {
+            ...headers,
             Authorization: `Bearer ${authentication.token.accessToken}`,
           },
         }),

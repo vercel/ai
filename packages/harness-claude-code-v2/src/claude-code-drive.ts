@@ -630,6 +630,7 @@ export class ClaudeCodeDrive {
       sandboxSession,
       log: context.log,
       authentication,
+      headers: context.headers,
     });
     const sandboxHomeDir = await resolveSandboxHomeDir({
       sandbox: sandboxSession,

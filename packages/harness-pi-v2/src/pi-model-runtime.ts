@@ -138,8 +138,9 @@ function lookupProviderModel(options: {
  */
 export function createPiModelRuntime(options: {
   readonly auth: HarnessV2ResolvedAuthentication;
+  readonly headers?: Readonly<Record<string, string>>;
 }): PiModelRuntime {
-  const { auth } = options;
+  const { auth, headers: customHeaders } = options;
 
   if (auth.mode === 'ai-gateway') {
     const models = getProviderModels({ providerId: 'vercel-ai-gateway' });
@@ -164,6 +165,7 @@ export function createPiModelRuntime(options: {
           apiKey: auth.apiKey ?? auth.oidcToken,
           headers: {
             ...streamOptions?.headers,
+            ...customHeaders,
             'User-Agent': PI_CLIENT_APP,
             'x-client-app': PI_CLIENT_APP,
           },
@@ -202,6 +204,7 @@ export function createPiModelRuntime(options: {
           apiKey: auth.apiKey,
           headers: {
             ...streamOptions?.headers,
+            ...customHeaders,
             'User-Agent': PI_CLIENT_APP,
             'x-client-app': PI_CLIENT_APP,
           },
@@ -238,6 +241,7 @@ export function createPiModelRuntime(options: {
         apiKey: currentToken.accessToken,
         headers: {
           ...streamOptions?.headers,
+          ...customHeaders,
           'User-Agent': PI_CLIENT_APP,
           'x-client-app': PI_CLIENT_APP,
         },

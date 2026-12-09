@@ -161,8 +161,20 @@ export function createOpenCodeModelRuntime(options: {
    * Resolved authentication from `await context.authentication()`.
    */
   readonly authentication: HarnessV2ResolvedAuthentication;
+
+  /**
+   * Optional additional HTTP headers to attach to model requests.
+   */
+  readonly headers?: Readonly<Record<string, string>>;
 }): OpenCodeModelRuntime {
-  const { authentication } = options;
+  const { authentication, headers: customHeaders } = options;
+
+  const applyCustomHeaders = (headers: Headers): void => {
+    if (customHeaders == null) return;
+    for (const [name, value] of Object.entries(customHeaders)) {
+      headers.set(name, value);
+    }
+  };
 
   if (authentication.mode === 'ai-gateway') {
     const normalizedBaseUrl = normalizeGatewayBaseUrl({
@@ -177,6 +189,7 @@ export function createOpenCodeModelRuntime(options: {
       fetch(input, init) {
         const request = new Request(input, init);
         const headers = new Headers(request.headers);
+        applyCustomHeaders(headers);
         headers.set('User-Agent', OPENCODE_CLIENT_APP);
         headers.set('x-client-app', OPENCODE_CLIENT_APP);
         return globalThis.fetch(request, {
@@ -205,7 +218,17 @@ export function createOpenCodeModelRuntime(options: {
       apiKey: authentication.apiKey,
       // oxlint-disable-next-line ai-sdk/require-object-parameter -- `fetch` signature.
       fetch(input, init) {
-        return globalThis.fetch(input, init);
+        if (customHeaders == null) {
+          return globalThis.fetch(input, init);
+        }
+        const request = new Request(input, init);
+        const headers = new Headers(request.headers);
+        applyCustomHeaders(headers);
+        return globalThis.fetch(request, {
+          ...init,
+          method: request.method,
+          headers,
+        });
       },
     };
     if (baseUrl != null) {
@@ -228,7 +251,17 @@ export function createOpenCodeModelRuntime(options: {
     apiKey: authentication.token.accessToken,
     // oxlint-disable-next-line ai-sdk/require-object-parameter -- `fetch` signature.
     fetch(input, init) {
-      return globalThis.fetch(input, init);
+      if (customHeaders == null) {
+        return globalThis.fetch(input, init);
+      }
+      const request = new Request(input, init);
+      const headers = new Headers(request.headers);
+      applyCustomHeaders(headers);
+      return globalThis.fetch(request, {
+        ...init,
+        method: request.method,
+        headers,
+      });
     },
   };
   if (enterpriseUrl != null) {

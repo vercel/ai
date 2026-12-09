@@ -89,9 +89,16 @@ function createGatewayModelRuntime(options: {
   apiKey: string;
   baseUrl: string;
   teamId?: string;
+  headers?: Readonly<Record<string, string>>;
   fetchImplementation?: typeof globalThis.fetch;
 }): FxGatewayModelRuntime {
-  const { apiKey, baseUrl, teamId, fetchImplementation } = options;
+  const {
+    apiKey,
+    baseUrl,
+    teamId,
+    headers: customHeaders,
+    fetchImplementation,
+  } = options;
   const base = new URL(baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`);
 
   return {
@@ -106,6 +113,11 @@ function createGatewayModelRuntime(options: {
         ? new URL(url.pathname.slice(1) + url.search, base)
         : url;
       const headers = new Headers(request.headers);
+      if (customHeaders != null) {
+        for (const [name, value] of Object.entries(customHeaders)) {
+          headers.set(name, value);
+        }
+      }
       headers.set('User-Agent', FX_CLIENT_APP);
       headers.set('x-client-app', FX_CLIENT_APP);
       if (teamId != null && teamId.length > 0 && isGatewayOrigin) {
@@ -127,9 +139,14 @@ function createGatewayModelRuntime(options: {
  */
 export function createFxModelRuntime(options: {
   authentication: HarnessV2ResolvedAuthentication;
+  headers?: Readonly<Record<string, string>>;
   fetch?: typeof globalThis.fetch;
 }): FxModelRuntime {
-  const { authentication, fetch: fetchImplementation } = options;
+  const {
+    authentication,
+    headers: customHeaders,
+    fetch: fetchImplementation,
+  } = options;
 
   if (
     authentication.mode === 'ai-gateway' ||
@@ -146,6 +163,7 @@ export function createFxModelRuntime(options: {
     return createGatewayModelRuntime({
       apiKey,
       baseUrl,
+      headers: customHeaders,
       fetchImplementation,
     });
   }
@@ -155,6 +173,7 @@ export function createFxModelRuntime(options: {
       apiKey: authentication.token.accessToken,
       baseUrl: FX_GATEWAY_ORIGIN,
       teamId: authentication.token.metadata?.teamId,
+      headers: customHeaders,
       fetchImplementation,
     });
   }
@@ -191,7 +210,19 @@ export function createFxModelRuntime(options: {
       /* oxlint-disable-next-line ai-sdk/require-object-parameter -- `fetch` signature. */
       fetch(input, init) {
         const doFetch = fetchImplementation ?? globalThis.fetch;
-        return doFetch(input, init);
+        if (customHeaders == null) {
+          return doFetch(input, init);
+        }
+        const request = new Request(input, init);
+        const headers = new Headers(request.headers);
+        for (const [name, value] of Object.entries(customHeaders)) {
+          headers.set(name, value);
+        }
+        return doFetch(request, {
+          ...init,
+          method: request.method,
+          headers,
+        });
       },
     };
   }
