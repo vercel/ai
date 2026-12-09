@@ -1084,7 +1084,7 @@ export class HarnessAgent<
    * for unknown approvals, approvals of a turn that is not running anymore,
    * and an approval answered twice.
    */
-  async respondToToolApprovals(options: {
+  async sendToolApprovalResponses(options: {
     /**
      * Session whose running turn the approvals belong to.
      */
@@ -1099,7 +1099,7 @@ export class HarnessAgent<
     const { session, responses } = options;
     if (!Array.isArray(responses)) {
       throw new Error(
-        'HarnessAgent.respondToToolApprovals: `responses` must be an array.',
+        'HarnessAgent.sendToolApprovalResponses: `responses` must be an array.',
       );
     }
     this.connectQueue();
@@ -1114,7 +1114,7 @@ export class HarnessAgent<
       log,
       responses,
       requireAll: false,
-      functionName: 'respondToToolApprovals',
+      functionName: 'sendToolApprovalResponses',
     });
     await appendToolApprovalResponses({ log, responses: selected });
   }

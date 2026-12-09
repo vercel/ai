@@ -4072,12 +4072,12 @@ describe('HarnessAgent tool approvals', () => {
     expect(await stored.text).toBe('done');
   });
 
-  test('records responses with respondToToolApprovals() and continues the turn with drive()', async () => {
+  test('records responses with sendToolApprovalResponses() and continues the turn with drive()', async () => {
     const { world, agent, session, weather } = await setup();
     const first = await agent.generate({ prompt: 'go', session });
     const ids = await getApprovalIds(first);
 
-    await agent.respondToToolApprovals({
+    await agent.sendToolApprovalResponses({
       session,
       responses: [{ approvalId: ids.weather, approved: true }],
     });
@@ -4091,7 +4091,7 @@ describe('HarnessAgent tool approvals', () => {
       }),
     ).toHaveLength(1);
 
-    await agent.respondToToolApprovals({
+    await agent.sendToolApprovalResponses({
       session,
       responses: [
         { approvalId: ids.weather, approved: false },
@@ -4104,7 +4104,7 @@ describe('HarnessAgent tool approvals', () => {
     const stored = await agent.readStream({ session });
     expect(await stored.text).toBe('done');
     await expect(
-      agent.respondToToolApprovals({
+      agent.sendToolApprovalResponses({
         session,
         responses: [{ approvalId: 'unknown', approved: true }],
       }),
@@ -4122,7 +4122,7 @@ describe('HarnessAgent tool approvals', () => {
     const stored = await agent.readStream({ session });
     expect(await stored.rawFinishReason).toBe('cancelled');
     await expect(
-      agent.respondToToolApprovals({
+      agent.sendToolApprovalResponses({
         session,
         responses: [{ approvalId: ids.weather, approved: true }],
       }),

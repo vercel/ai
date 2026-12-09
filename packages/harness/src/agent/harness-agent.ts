@@ -994,7 +994,7 @@ export class HarnessAgent<
    * running turn, without starting a drive, in any process. Only supported
    * with HarnessV2.
    */
-  async respondToToolApprovals(options: {
+  async sendToolApprovalResponses(options: {
     session: HarnessAgentV2Session;
     responses: ReadonlyArray<{
       approvalId: string;
@@ -1004,10 +1004,10 @@ export class HarnessAgent<
   }): Promise<void> {
     if (this.harnessAgentV2 == null) {
       throw new Error(
-        'HarnessAgent: respondToToolApprovals() is only supported with HarnessV2.',
+        'HarnessAgent: sendToolApprovalResponses() is only supported with HarnessV2.',
       );
     }
-    return this.harnessAgentV2.respondToToolApprovals(options);
+    return this.harnessAgentV2.sendToolApprovalResponses(options);
   }
 
   /**
