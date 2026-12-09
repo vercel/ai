@@ -175,7 +175,10 @@ export function mockCanonicalPathResolution({
   if (command.includes('__PI_DENIED_META__')) {
     const rawDepth = targets[0].split('/').filter(Boolean).length;
     const resolvedDepth = resolvedTargets[0].split('/').filter(Boolean).length;
-    stdout += `__PI_DENIED_META__ 0 1 ${rawDepth} ${resolvedDepth} __PI_DENIED_META_END__\n`;
+    const deniedRootCount =
+      (command.match(/pi_denied_roots\+=/g)?.length ?? 0) * 2;
+    const mask = '1'.repeat(deniedRootCount);
+    stdout += `__PI_DENIED_META__ 0 1 ${rawDepth} ${resolvedDepth} ${mask} ${mask} __PI_DENIED_META_END__\n`;
   }
 
   return {

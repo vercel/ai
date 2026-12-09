@@ -114,12 +114,12 @@ export async function loadPiRepositoryResources({
       resolved.deniedCheck != null &&
       (resolved.deniedCheck.efDenied ||
         isDeniedMissingPath({
-          deniedRoots: allDeniedRoots,
+          deniedRoots: resolved.deniedCheck.rawMatchingDeniedRoots,
           candidate: remotePath,
           existingDepth: resolved.deniedCheck.rawExistingDepth,
         }) ||
         isDeniedMissingPath({
-          deniedRoots: allDeniedRoots,
+          deniedRoots: resolved.deniedCheck.resolvedMatchingDeniedRoots,
           candidate: canonicalPath,
           existingDepth: resolved.deniedCheck.resolvedExistingDepth,
         }))

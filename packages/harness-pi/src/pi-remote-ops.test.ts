@@ -128,7 +128,10 @@ function mockRealpathCommand(
   if (command.includes('__PI_DENIED_META__')) {
     const rawDepth = targets[0].split('/').filter(Boolean).length;
     const resolvedDepth = resolvedTargets[0].split('/').filter(Boolean).length;
-    stdout += `__PI_DENIED_META__ 0 1 ${rawDepth} ${resolvedDepth} __PI_DENIED_META_END__\n`;
+    const deniedRootCount =
+      (command.match(/pi_denied_roots\+=/g)?.length ?? 0) * 2;
+    const mask = '1'.repeat(deniedRootCount);
+    stdout += `__PI_DENIED_META__ 0 1 ${rawDepth} ${resolvedDepth} ${mask} ${mask} __PI_DENIED_META_END__\n`;
   }
   return { stdout };
 }
@@ -1752,6 +1755,31 @@ describe('createPiRemoteOps with denied roots', () => {
       expect(grepOutput).not.toContain('needle deep');
       expect(grepOutput).not.toContain('needle unicode');
       expect(grepOutput).not.toContain('needle sharp-s');
+
+      // Grepping a subdirectory must also prune hard-linked denied files whose
+      // configured denied root lies outside that subdirectory.
+      await expect(
+        ops.grepFiles('needle', { path: 'deep', literal: true }),
+      ).resolves.toBe('No matches found');
+
+      // Denying a missing child of `private` still blocks writing it through
+      // `PRIVATE` on a case-insensitive filesystem where both refer to the
+      // same directory.
+      const missingChildOps = createPiRemoteOps({
+        sandbox: createNativeFileSandbox({
+          readCalls,
+          writeCalls,
+          shellPrelude: casePreservingRealpath,
+        }),
+        paths: createPiPathMapper({
+          sandboxWorkDir: workspace,
+          deniedRoots: [path.join(workspace, 'private', 'missing.txt')],
+        }),
+      });
+      await expect(
+        missingChildOps.writeFile('PRIVATE/missing.txt', 'denied\n'),
+      ).rejects.toThrow(/inside a denied root/);
+      expect(writeCalls).toEqual([]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -1804,6 +1832,24 @@ describe('createPiRemoteOps with denied roots', () => {
       const grepOutput = await ops.grepFiles('needle', { literal: true });
       expect(grepOutput).toContain('PRIVATE/public.txt:1:needle public');
       expect(grepOutput).not.toContain('needle secret');
+
+      // Denying a missing child of `private` must not block creating that child
+      // inside a distinct existing `PRIVATE` directory on a case-sensitive FS.
+      const missingChildOps = createPiRemoteOps({
+        sandbox: createNativeFileSandbox({ readCalls, writeCalls }),
+        paths: createPiPathMapper({
+          sandboxWorkDir: workspace,
+          deniedRoots: [path.join(workspace, 'private', 'secret-new.txt')],
+        }),
+      });
+      await expect(
+        missingChildOps.writeFile('private/secret-new.txt', 'denied\n'),
+      ).rejects.toThrow(/inside a denied root/);
+      await missingChildOps.writeFile('PRIVATE/secret-new.txt', 'allowed\n');
+      expect(writeCalls).toContainEqual({
+        path: path.join(workspace, 'PRIVATE', 'secret-new.txt'),
+        content: 'allowed\n',
+      });
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -1875,6 +1921,27 @@ describe('createPiRemoteOps with denied roots', () => {
         'PRIVATE-OTHER/ok.txt',
         'public.txt',
       ]);
+
+      // On a case-sensitive filesystem (like just-bash), denying a missing
+      // child of `private` must not block writing into a distinct existing
+      // `PRIVATE` directory.
+      await sandbox.run({
+        command: `mkdir -p ${sandboxWorkDir}/private ${sandboxWorkDir}/PRIVATE`,
+      });
+      const missingChildOps = createPiRemoteOps({
+        sandbox,
+        paths: createPiPathMapper({
+          sandboxWorkDir,
+          deniedRoots: [`${sandboxWorkDir}/private/secret-new.txt`],
+        }),
+      });
+      await expect(
+        missingChildOps.writeFile('private/secret-new.txt', 'denied\n'),
+      ).rejects.toThrow(/inside a denied root/);
+      await missingChildOps.writeFile('PRIVATE/secret-new.txt', 'allowed\n');
+      await expect(
+        missingChildOps.readBuffer('PRIVATE/secret-new.txt'),
+      ).resolves.toEqual(Buffer.from('allowed\n'));
     } finally {
       await session.destroy();
     }
