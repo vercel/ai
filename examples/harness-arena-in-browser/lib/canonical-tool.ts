@@ -16,6 +16,11 @@ export function getCanonicalToolCall(
       return typeof record.filePath === 'string'
         ? { kind: record.kind, filePath: record.filePath }
         : undefined;
+    case 'patchFiles':
+      return Array.isArray(record.filePaths) &&
+        record.filePaths.every(filePath => typeof filePath === 'string')
+        ? { kind: 'patchFiles', filePaths: record.filePaths }
+        : undefined;
     case 'listDirectory':
       return typeof record.dirPath === 'string'
         ? { kind: 'listDirectory', dirPath: record.dirPath }
@@ -55,6 +60,8 @@ export function getCanonicalToolArg(
     case 'editFile':
     case 'deleteFile':
       return canonicalTool.filePath;
+    case 'patchFiles':
+      return canonicalTool.filePaths.join(', ');
     case 'listDirectory':
       return canonicalTool.dirPath;
     case 'glob':
