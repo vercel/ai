@@ -215,9 +215,20 @@ describe('Pi file-tool path policy with JustBash', () => {
 
     try {
       await mkdir(path.join(hostRoot, 'work', 'private'), { recursive: true });
+      await mkdir(path.join(hostRoot, 'work', 'app', 'secrets'), {
+        recursive: true,
+      });
       await writeFile(
         path.join(hostRoot, 'work', 'private', 'secret.txt'),
         'needle secret\n',
+      );
+      await writeFile(
+        path.join(hostRoot, 'work', 'app', 'secrets', 'k.txt'),
+        'needle app-secret\n',
+      );
+      await writeFile(
+        path.join(hostRoot, 'work', 'app', 'ok.txt'),
+        'needle app-public\n',
       );
       await writeFile(
         path.join(hostRoot, 'work', 'public.txt'),
@@ -232,7 +243,7 @@ describe('Pi file-tool path policy with JustBash', () => {
         sandbox,
         paths: createPiPathMapper({
           sandboxWorkDir: workDir,
-          deniedRoots: [`${workDir}/private`],
+          deniedRoots: [`${workDir}/private`, `${workDir}/app/secrets`],
         }),
       });
 
@@ -264,9 +275,11 @@ describe('Pi file-tool path policy with JustBash', () => {
 
       await expect(operations.listDirectory('.')).resolves.toEqual([
         'AGENTS.md',
+        'app/',
         'public.txt',
       ]);
       await expect(operations.findFiles('**', '.')).resolves.toEqual([
+        'app/ok.txt',
         'public.txt',
       ]);
       const grepOutput = await operations.grepFiles('needle', {
@@ -274,6 +287,13 @@ describe('Pi file-tool path policy with JustBash', () => {
       });
       expect(grepOutput).toContain('public.txt:1:needle public');
       expect(grepOutput).not.toContain('needle secret');
+      expect(grepOutput).not.toContain('needle app-secret');
+      const subGrepOutput = await operations.grepFiles('needle', {
+        path: 'app',
+        literal: true,
+      });
+      expect(subGrepOutput).toContain('app/ok.txt:1:needle app-public');
+      expect(subGrepOutput).not.toContain('needle app-secret');
 
       const resources = await loadPiRepositoryResources({
         sandbox,
@@ -287,7 +307,7 @@ describe('Pi file-tool path policy with JustBash', () => {
         sandbox,
         paths: createPiPathMapper({
           sandboxWorkDir: workDir,
-          deniedRoots: [`${workDir}/PRIVATE`],
+          deniedRoots: [`${workDir}/PRIVATE`, `${workDir}/APP/SECRETS`],
         }),
       });
       await expect(
@@ -295,9 +315,11 @@ describe('Pi file-tool path policy with JustBash', () => {
       ).rejects.toThrow(/inside a denied root/);
       await expect(upperDeniedOps.listDirectory('.')).resolves.toEqual([
         'AGENTS.md',
+        'app/',
         'public.txt',
       ]);
       await expect(upperDeniedOps.findFiles('**', '.')).resolves.toEqual([
+        'app/ok.txt',
         'public.txt',
       ]);
       const upperGrepOutput = await upperDeniedOps.grepFiles('needle', {
@@ -305,6 +327,13 @@ describe('Pi file-tool path policy with JustBash', () => {
       });
       expect(upperGrepOutput).toContain('public.txt:1:needle public');
       expect(upperGrepOutput).not.toContain('needle secret');
+      expect(upperGrepOutput).not.toContain('needle app-secret');
+      const upperSubGrepOutput = await upperDeniedOps.grepFiles('needle', {
+        path: 'app',
+        literal: true,
+      });
+      expect(upperSubGrepOutput).toContain('app/ok.txt:1:needle app-public');
+      expect(upperSubGrepOutput).not.toContain('needle app-secret');
     } finally {
       await session.destroy();
       await rm(hostRoot, { recursive: true, force: true });

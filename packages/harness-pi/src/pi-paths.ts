@@ -73,7 +73,12 @@ function isInsidePosixPath(parent: string, candidate: string): boolean {
 }
 
 function normalizeDeniedSegment(segment: string): string {
-  return segment.normalize('NFKC').toUpperCase().toLowerCase();
+  return segment
+    .normalize('NFKC')
+    .toLowerCase()
+    .toUpperCase()
+    .toLowerCase()
+    .normalize('NFKC');
 }
 
 function posixSegments(filePath: string): string[] {
@@ -150,7 +155,10 @@ export function createPiPathMapper(
         throw new Error(
           `Pi ${kind} root must be an absolute sandbox path: ${root}`,
         );
-      return path.posix.normalize(root);
+      const normalized = path.posix.normalize(root);
+      return normalized.length > 1 && normalized.endsWith('/')
+        ? normalized.slice(0, -1)
+        : normalized;
     });
   const readableRoots = normalizeRoots({
     roots: options.readableRoots?.map(root => root.sandboxDir),

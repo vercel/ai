@@ -1623,7 +1623,7 @@ describe('createPiRemoteOps with denied roots', () => {
     }
   });
 
-  it('enforces deniedRoots across case variants, Unicode equivalence, and hard links on case-insensitive filesystems even when realpath preserves caller casing', async ({
+  it('enforces deniedRoots across case variants, Unicode equivalence, and hard links to denied files on case-insensitive filesystems even when realpath preserves caller casing', async ({
     skip,
   }) => {
     const root = realpathSync.native(
@@ -1638,6 +1638,7 @@ describe('createPiRemoteOps with denied roots', () => {
       await mkdir(path.join(workspace, 'sub', 'private'), { recursive: true });
       await mkdir(path.join(workspace, 'caf\u00e9'), { recursive: true });
       await mkdir(path.join(workspace, 'stra\u00dfe'), { recursive: true });
+      await mkdir(path.join(workspace, 'secret@'), { recursive: true });
       await mkdir(path.join(workspace, 'deep'), { recursive: true });
       await writeFile(
         path.join(workspace, 'private', 'token.txt'),
@@ -1655,6 +1656,7 @@ describe('createPiRemoteOps with denied roots', () => {
         path.join(workspace, 'stra\u00dfe', 'a.txt'),
         'needle sharp-s\n',
       );
+      await writeFile(path.join(workspace, '.env'), 'needle env\n');
       await writeFile(path.join(workspace, 'public.txt'), 'needle public\n');
       await link(
         path.join(workspace, 'private', 'token.txt'),
@@ -1700,12 +1702,17 @@ describe('createPiRemoteOps with denied roots', () => {
             path.join(workspace, 'SUB', 'PRIVATE'),
             path.join(workspace, 'cafe\u0301'),
             path.join(workspace, 'STRASSE'),
+            path.join(workspace, 'SECRET@'),
+            `${path.join(workspace, '.env')}/`,
             path.join(workspace, 'PRIVATE', 'TOKEN.TXT'),
           ],
         }),
       });
 
       await expect(ops.readBuffer('private/token.txt')).rejects.toThrow(
+        /inside a denied root/,
+      );
+      await expect(ops.readBuffer('.ENV')).rejects.toThrow(
         /inside a denied root/,
       );
       await expect(ops.readBuffer('caf\u00e9/menu.txt')).rejects.toThrow(
@@ -1850,6 +1857,25 @@ describe('createPiRemoteOps with denied roots', () => {
         path: path.join(workspace, 'PRIVATE', 'secret-new.txt'),
         content: 'allowed\n',
       });
+
+      // When `.env` already exists and is denied on a case-sensitive disk,
+      // creating a new `.ENV` is provably distinct and must remain allowed.
+      await writeFile(path.join(workspace, '.env'), 'secret=1\n');
+      const existingDeniedOps = createPiRemoteOps({
+        sandbox: createNativeFileSandbox({ readCalls, writeCalls }),
+        paths: createPiPathMapper({
+          sandboxWorkDir: workspace,
+          deniedRoots: [path.join(workspace, '.env')],
+        }),
+      });
+      await expect(existingDeniedOps.readBuffer('.env')).rejects.toThrow(
+        /inside a denied root/,
+      );
+      await existingDeniedOps.writeFile('.ENV', 'distinct=1\n');
+      expect(writeCalls).toContainEqual({
+        path: path.join(workspace, '.ENV'),
+        content: 'distinct=1\n',
+      });
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -1955,6 +1981,9 @@ describe('createPiRemoteOps with denied roots', () => {
       expect(grepOutput).toContain('public.txt:1:needle public');
       expect(grepOutput).not.toContain('needle secret');
       expect(grepOutput).not.toContain('needle deep');
+      await expect(
+        ops.grepFiles('needle', { path: 'SUB', literal: true }),
+      ).resolves.toBe('No matches found');
     } finally {
       await session.destroy();
     }

@@ -12,7 +12,6 @@ import type {
 import path from 'node:path';
 import { createPiPathMapper } from './pi-paths';
 import {
-  isDeniedBySandboxCheck,
   PiSandboxPathResolutionError,
   resolvePiSandboxPathOrParent,
   resolvePiSandboxPaths,
@@ -111,15 +110,7 @@ export async function loadPiRepositoryResources({
     const allDeniedRoots = [
       ...new Set([...normalizedDeniedRoots, ...resolvedDeniedRoots]),
     ];
-    if (
-      resolved.deniedCheck != null &&
-      isDeniedBySandboxCheck({
-        deniedCheck: resolved.deniedCheck,
-        allDeniedRoots,
-        rawCandidate: remotePath,
-        resolvedCandidate: canonicalPath,
-      })
-    ) {
+    if (resolved.isDenied) {
       return null;
     }
     const checkedPaths = createPiPathMapper({

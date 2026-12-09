@@ -310,6 +310,11 @@ describe('createPiPathMapper', () => {
         true,
       ],
       [
+        `${sandboxWorkDir}/ma\u00dfe/new`,
+        `${sandboxWorkDir}/MA\u1e9eE/new/x`,
+        true,
+      ],
+      [
         `${sandboxWorkDir}/.env`,
         `${sandboxWorkDir}/r\u00e9sum\u00e9.txt`,
         false,
@@ -327,6 +332,16 @@ describe('createPiPathMapper', () => {
         expect(isInsidePosixPathFolded(parent, candidate)).toBe(expected);
       },
     );
+
+    it('strips trailing slashes from configured denied roots', () => {
+      const mapper = createPolicyMapper({
+        deniedRoots: [`${sandboxWorkDir}/.env/`],
+      });
+      expect(mapper.deniedSandboxRoots).toEqual([`${sandboxWorkDir}/.env`]);
+      expect(() => mapper.toReadableSandboxPath('.env')).toThrow(
+        /inside a denied root/,
+      );
+    });
 
     it('denies missing prefixes under a folded denied root while deferring existing prefixes to kernel identity checks', () => {
       const deniedRoots = [`${sandboxWorkDir}/private`];

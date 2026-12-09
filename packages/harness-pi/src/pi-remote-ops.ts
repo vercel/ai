@@ -110,14 +110,18 @@ export class PiSandboxPathResolutionError extends Error {
 }
 
 /*
- * Pure bash-builtin helpers (zero subprocess forks, bash 3.2+ and just-bash
- * compatible):
+ * Shell helpers (bash 3.2+ and just-bash compatible):
  * - `pi_check_denied_ef` walks every existing ancestor of a candidate path and
  *   compares it against every existing denied root using `-ef` (kernel dev:ino
- *   identity), catching case-insensitive, Unicode-normalized/folded, symlinked,
- *   and hard-linked paths without false positives on case-sensitive disks.
- * - `pi_existing_depth` counts how many leading segments of a normalized path
- *   exist so missing-path checks only run for prefixes not yet on disk.
+ *   identity on POSIX bash), catching case-insensitive, Unicode-normalized or
+ *   folded, symlinked, and hard-linked denied files without false positives on
+ *   case-sensitive disks.
+ * - `pi_existing_depth` / `pi_ancestor_match_mask` find the deepest existing
+ *   prefix of a candidate path and check whether each denied root shares that
+ *   existing ancestor without already having a distinct existing next segment.
+ * - `pi_detect_kernel_identity` runs a single `stat -L` probe on `/` to check
+ *   whether the sandbox exposes real dev:ino identity (failing closed in
+ *   sandboxes like just-bash where `-ef` is lexical).
  */
 const DENIED_CHECK_SHELL_FUNCTIONS = String.raw`
 pi_check_denied_ef() {
@@ -182,7 +186,11 @@ pi_ancestor_match_mask() {
   pi_mask=
   for pi_denied in "$@"; do
     if pi_prefix_at_depth "$pi_denied" "$cand_depth" && [ -e "$pi_prefix" ] && [ "$cand_prefix" -ef "$pi_prefix" ]; then
-      pi_mask="${'$'}{pi_mask}1"
+      if pi_prefix_at_depth "$pi_denied" $((cand_depth + 1)) && [ -e "$pi_prefix" ]; then
+        pi_mask="${'$'}{pi_mask}0"
+      else
+        pi_mask="${'$'}{pi_mask}1"
+      fi
     else
       pi_mask="${'$'}{pi_mask}0"
     fi
@@ -249,7 +257,7 @@ function parseFramedPath(output: string): string | undefined {
   }
 }
 
-export interface PiDeniedCheckResult {
+interface PiDeniedCheckResult {
   readonly efDenied: boolean;
   readonly targetExists: boolean;
   readonly hasKernelIdentity: boolean;
@@ -259,7 +267,7 @@ export interface PiDeniedCheckResult {
   readonly resolvedMatchingDeniedRoots: ReadonlyArray<string>;
 }
 
-export function isDeniedBySandboxCheck({
+function isDeniedBySandboxCheck({
   deniedCheck,
   allDeniedRoots,
   rawCandidate,
@@ -290,6 +298,40 @@ export function isDeniedBySandboxCheck({
       existingDepth: deniedCheck.resolvedExistingDepth,
     })
   );
+}
+
+function filterGrepStdoutByDeniedRoots({
+  stdout,
+  sandboxWorkDir,
+  deniedRoots,
+}: {
+  stdout: string;
+  sandboxWorkDir: string;
+  deniedRoots: ReadonlyArray<string>;
+}): string {
+  if (!stdout || deniedRoots.length === 0) return stdout;
+  const kept: string[] = [];
+  for (const line of stdout.split('\n')) {
+    if (line === '--') {
+      if (kept.length > 0 && kept.at(-1) !== '--') kept.push(line);
+      continue;
+    }
+    const match = /^(.*?)[:-]\d+[:-]/.exec(line);
+    if (match != null) {
+      const displayPath = match[1];
+      const absolutePath = path.posix.isAbsolute(displayPath)
+        ? displayPath
+        : path.posix.join(sandboxWorkDir, displayPath);
+      if (
+        deniedRoots.some(root => isInsidePosixPathFolded(root, absolutePath))
+      ) {
+        continue;
+      }
+    }
+    kept.push(line);
+  }
+  while (kept.at(-1) === '--') kept.pop();
+  return kept.join('\n');
 }
 
 function parseDeniedMetaLine(
@@ -387,7 +429,8 @@ function buildFindPruneSetup({
       : ':';
   return [
     'pi_prune=()',
-    `if pi_samefile_out=$(find /dev/null -samefile /dev/null 2>&1); then ${exactBranch || ':'}; else ${fallbackBranch}; fi`,
+    // Capture probe output in a variable so just-bash does not leak unknown-predicate diagnostics.
+    `if _pi_samefile=$(find /dev/null -samefile /dev/null 2>&1); then ${exactBranch || ':'}; else ${fallbackBranch}; fi`,
     'if [ "${#pi_prune[@]}" -gt 0 ]; then pi_prune=(\'(\' "${pi_prune[@]}" \')\' -prune -o); fi',
   ];
 }
@@ -404,7 +447,9 @@ export async function resolvePiSandboxPaths(input: {
   abortSignal?: AbortSignal;
 }): Promise<{
   resolvedPaths: string[];
-  deniedCheck?: PiDeniedCheckResult;
+  isDenied: boolean;
+  targetExists: boolean;
+  hasKernelIdentity: boolean;
 }> {
   const deniedIndices = new Set(input.deniedTargetIndices);
   const withDeniedCheck = deniedIndices.size > 0;
@@ -492,7 +537,12 @@ export async function resolvePiSandboxPaths(input: {
   });
 
   if (!withDeniedCheck) {
-    return { resolvedPaths };
+    return {
+      resolvedPaths,
+      isDenied: false,
+      targetExists: true,
+      hasKernelIdentity: true,
+    };
   }
 
   const checkedDeniedRoots = input.targets.flatMap((target, index) =>
@@ -507,7 +557,18 @@ export async function resolvePiSandboxPaths(input: {
       message: `Unable to resolve path: ${input.targets[0].inputPath}`,
     });
   }
-  return { resolvedPaths, deniedCheck };
+  const allDeniedRoots = [...new Set(checkedDeniedRoots)];
+  return {
+    resolvedPaths,
+    isDenied: isDeniedBySandboxCheck({
+      deniedCheck,
+      allDeniedRoots,
+      rawCandidate: input.targets[0].remotePath,
+      resolvedCandidate: resolvedPaths[0],
+    }),
+    targetExists: deniedCheck.targetExists,
+    hasKernelIdentity: deniedCheck.hasKernelIdentity,
+  };
 }
 
 export async function resolvePiSandboxPathOrParent(input: {
@@ -588,7 +649,9 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
     );
     const {
       resolvedPaths: [resolvedTarget, ...resolvedRoots],
-      deniedCheck,
+      isDenied,
+      targetExists,
+      hasKernelIdentity,
     } = await resolvePiSandboxPaths({
       sandbox: options.sandbox,
       targets: [
@@ -620,15 +683,7 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
       deniedRoots: allDeniedRoots,
     });
 
-    if (
-      deniedCheck != null &&
-      isDeniedBySandboxCheck({
-        deniedCheck,
-        allDeniedRoots,
-        rawCandidate: input.remotePath,
-        resolvedCandidate: resolvedTarget,
-      })
-    ) {
+    if (isDenied) {
       throw new Error(`Pi path is inside a denied root: ${input.inputPath}`);
     }
 
@@ -636,7 +691,7 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
       ? paths.assertReadableSandboxPath(resolvedTarget)
       : paths.assertSandboxPath(resolvedTarget);
 
-    if (input.mustExist && deniedCheck?.targetExists === false) {
+    if (input.mustExist && !targetExists) {
       throw new PiSandboxPathResolutionError({
         message: `Path not found: ${input.inputPath}`,
       });
@@ -645,7 +700,7 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
     return {
       path: checkedPath,
       paths,
-      hasKernelIdentity: deniedCheck?.hasKernelIdentity ?? true,
+      hasKernelIdentity,
     };
   };
 
@@ -752,7 +807,7 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
         : [
             'pi_existing_denied=()',
             `for pi_denied in ${deniedRootPaths.map(shellQuote).join(' ')}; do if [ -e "$pi_denied" ]; then pi_existing_denied+=("$pi_denied"); fi; done`,
-            'if [ "${#pi_existing_denied[@]}" -gt 0 ]; then ls -1AF | while IFS= read -r pi_line; do pi_name=${pi_line%/}; case "$pi_name" in *[*=@\\|]) pi_name=${pi_name%?} ;; esac; pi_skip=0; for pi_denied in "${pi_existing_denied[@]}"; do if [ "./$pi_name" -ef "$pi_denied" ]; then pi_skip=1; break; fi; done; if [ "$pi_skip" -eq 0 ]; then printf \'%s\\n\' "$pi_line"; fi; done; else ls -1AF; fi',
+            'if [ "${#pi_existing_denied[@]}" -gt 0 ]; then ls -1AF | while IFS= read -r pi_line; do case "$pi_line" in */) pi_name=${pi_line%/} ;; *[*=@\\|]) pi_name=${pi_line%?} ;; *) pi_name=$pi_line ;; esac; pi_skip=0; for pi_denied in "${pi_existing_denied[@]}"; do if [ "./$pi_name" -ef "$pi_denied" ]; then pi_skip=1; break; fi; done; if [ "$pi_skip" -eq 0 ]; then printf \'%s\\n\' "$pi_line"; fi; done; else ls -1AF; fi',
           ];
     const result = await runShell(
       [
@@ -899,6 +954,14 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
         : relativeTarget.startsWith('-')
           ? `./${relativeTarget}`
           : relativeTarget;
+    // just-bash's `find` only matches `-path`/`-ipath` patterns when relative
+    // search roots start with `./` (or `.`), not bare subdirectory names.
+    const findTargetPath =
+      targetPath === '.' ||
+      targetPath.startsWith('./') ||
+      path.posix.isAbsolute(targetPath)
+        ? targetPath
+        : `./${targetPath}`;
     const relativeDeniedRoots = getRelativeDeniedRoots({
       remotePath,
       resolved,
@@ -909,7 +972,7 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
     });
     const samefileDeniedRoots = resolved.paths.deniedSandboxRoots;
     const pruneSetup = buildFindPruneSetup({
-      searchRoot: targetPath,
+      searchRoot: findTargetPath,
       relativeDeniedRoots,
       foldedRelativeDeniedRoots,
       samefileDeniedRoots,
@@ -978,7 +1041,7 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
       'printf \'%s\\n\' "$grep_overall_status" > "$grep_status"',
     ].join('\n');
     const findFlags = [
-      shellQuote(targetPath),
+      shellQuote(findTargetPath),
       ...(hasDeniedRootsUnderTarget ? ['"${pi_prune[@]}"'] : []),
       '-type',
       'f',
@@ -1000,15 +1063,14 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
         ': > "$grep_stderr"',
         ...pruneSetup,
         /*
-         * just-bash buffers every pipeline stage and applies grep -m per file.
-         * Search files individually there so the producer never emits more
-         * than the remaining global result limit.
-         * grep can only exclude directories by base name. Use find pruning
-         * (with -samefile when supported and -path fallback) when denied roots
-         * are present so unrelated directories with the same base name remain
-         * searchable.
+         * - Real grep with no denied roots (or single file): `grep -r ... | head`.
+         * - Real grep with denied roots: batch `find ... -exec grep -H ... {} + | sed | head`
+         *   so pruning uses `-samefile`/`-path` without per-file bash/grep forks.
+         * - just-bash (no `--binary-files`): buffers every pipeline stage and
+         *   applies `grep -m` per file, so search files individually with a
+         *   global remaining-line budget.
          */
-        `if { [ -n "$binary_option" ] && [ ${hasDeniedRootsUnderTarget ? 1 : 0} -eq 0 ]; } || [ ! -d ${shellQuote(targetPath)} ]; then set -o pipefail; grep $binary_option ${recursiveFlags.map(shellQuote).join(' ')} -e ${shellQuote(pattern)} ${shellQuote(targetPath)} 2>"$grep_stderr" | head -n ${limit}; grep_status=$?; else : > "$grep_output"; printf '1\\n' > "$grep_status_file"; find ${findFlags} -exec bash -c ${shellQuote(boundedFileGrepScript)} bash {} + 2>"$grep_find_stderr"; find_status=$?; grep_diagnostic_size=$(wc -c < "$grep_stderr"); grep_diagnostic_remaining=$((${MAX_GREP_DIAGNOSTIC_BYTES} - grep_diagnostic_size)); if [ "$grep_diagnostic_remaining" -gt 0 ]; then head -c "$grep_diagnostic_remaining" "$grep_find_stderr" >> "$grep_stderr"; fi; grep_status=$(cat "$grep_status_file"); if [ "$find_status" -ne 0 ]; then grep_status=2; fi; cat "$grep_output"; fi`,
+        `if { [ -n "$binary_option" ] && [ ${hasDeniedRootsUnderTarget ? 1 : 0} -eq 0 ]; } || [ ! -d ${shellQuote(targetPath)} ]; then set -o pipefail; grep $binary_option ${recursiveFlags.map(shellQuote).join(' ')} -e ${shellQuote(pattern)} ${shellQuote(targetPath)} 2>"$grep_stderr" | head -n ${limit}; grep_status=$?; elif [ -n "$binary_option" ]; then set -o pipefail; find ${findFlags} -exec grep $binary_option -H ${commonFlags.map(shellQuote).join(' ')} -m ${limit} -e ${shellQuote(pattern)} {} + 2>"$grep_stderr" | sed 's|^\\./||' | head -n ${limit}; grep_status=$?; else : > "$grep_output"; printf '1\\n' > "$grep_status_file"; find ${findFlags} -exec bash -c ${shellQuote(boundedFileGrepScript)} bash {} + 2>"$grep_find_stderr"; find_status=$?; grep_diagnostic_size=$(wc -c < "$grep_stderr"); grep_diagnostic_remaining=$((${MAX_GREP_DIAGNOSTIC_BYTES} - grep_diagnostic_size)); if [ "$grep_diagnostic_remaining" -gt 0 ]; then head -c "$grep_diagnostic_remaining" "$grep_find_stderr" >> "$grep_stderr"; fi; grep_status=$(cat "$grep_status_file"); if [ "$find_status" -ne 0 ]; then grep_status=2; fi; cat "$grep_output"; fi`,
         `head -c ${MAX_GREP_DIAGNOSTIC_BYTES} "$grep_stderr" >&2`,
         `rm -f ${[
           outputPath,
@@ -1028,7 +1090,16 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
     if (output.includes('__PI_GREP_NOT_FOUND__')) {
       throw new Error(`Path not found: ${input.path ?? '.'}`);
     }
-    const stdout = result.stdout.trim();
+    const rawStdout = result.stdout.trim();
+    const stdout =
+      !resolved.hasKernelIdentity &&
+      resolved.paths.deniedSandboxRoots.length > 0
+        ? filterGrepStdoutByDeniedRoots({
+            stdout: rawStdout,
+            sandboxWorkDir: resolved.paths.sandboxWorkDir,
+            deniedRoots: resolved.paths.deniedSandboxRoots,
+          })
+        : rawStdout;
     const stderr = result.stderr.trim();
 
     if (
