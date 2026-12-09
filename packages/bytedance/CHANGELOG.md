@@ -1,5 +1,12 @@
 # @ai-sdk/bytedance
 
+## 2.0.96
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+
 ## 2.0.95
 
 ### Patch Changes

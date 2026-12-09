@@ -1,5 +1,14 @@
 # @ai-sdk/devtools
 
+## 1.0.98
+
+### Patch Changes
+
+- 93b8ff6: chore: remove unnecessary type arguments
+- Updated dependencies [c1966ec]
+- Updated dependencies [93b8ff6]
+  - ai@7.1.4
+
 ## 1.0.97
 
 ### Patch Changes

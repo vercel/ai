@@ -18,6 +18,7 @@ import {
   type InferToolSetContext,
   type ModelMessage,
   type SystemModelMessage,
+  type ToolResultPart,
   type ToolSet,
   type UserModelMessage,
   WORKFLOW_SERIALIZE,
@@ -131,7 +132,13 @@ import {
   reportFinishedTurnTelemetry,
 } from './internal/report-turn-telemetry';
 import {
+  appendClientToolResults,
+  collectClientToolResults,
+  selectClientToolResults,
+} from './internal/client-tool';
+import {
   hasWaitingPrompt,
+  isAwaitingClientToolResult,
   isAwaitingToolApproval,
   isSessionIdle,
   isTurnPaused,
@@ -1077,7 +1084,7 @@ export class HarnessAgent<
    * for unknown approvals, approvals of a turn that is not running anymore,
    * and an approval answered twice.
    */
-  async respondToToolApprovals(options: {
+  async sendToolApprovalResponses(options: {
     /**
      * Session whose running turn the approvals belong to.
      */
@@ -1092,7 +1099,7 @@ export class HarnessAgent<
     const { session, responses } = options;
     if (!Array.isArray(responses)) {
       throw new Error(
-        'HarnessAgent.respondToToolApprovals: `responses` must be an array.',
+        'HarnessAgent.sendToolApprovalResponses: `responses` must be an array.',
       );
     }
     this.connectQueue();
@@ -1107,9 +1114,53 @@ export class HarnessAgent<
       log,
       responses,
       requireAll: false,
-      functionName: 'respondToToolApprovals',
+      functionName: 'sendToolApprovalResponses',
     });
     await appendToolApprovalResponses({ log, responses: selected });
+  }
+
+  /**
+   * Records client-computed results for suspended client tool calls of the
+   * session's open turn, without starting a drive, in any process.
+   *
+   * Each new result is appended as a `tool-result` submission, and the call
+   * resolves once committed. The turn continues in a later drive, e.g. from
+   * `drive()`, once every suspended client tool call of the turn has a result.
+   * Results for calls that already have one are skipped, and the call resolves
+   * without writing if no result is new. Rejects without writing for unknown
+   * tool call IDs, calls of a turn that is not running anymore, and duplicate
+   * tool call IDs.
+   */
+  async sendToolResults(options: {
+    /**
+     * Session whose open turn the client tool calls belong to.
+     */
+    session: HarnessAgentSession;
+
+    /**
+     * Client-computed results for suspended client tool calls, matching AI
+     * SDK's `ToolResultPart`.
+     */
+    results: ReadonlyArray<ToolResultPart>;
+  }): Promise<void> {
+    const { session, results } = options;
+    this.connectQueue();
+    const encryption = await this.getStorageEncryption({ session });
+    const log = createLog({
+      world: this.world,
+      runId: session.runId,
+      encryption,
+    });
+    await log.refresh();
+    const selected = selectClientToolResults({
+      log,
+      results,
+      requireAll: false,
+      functionName: 'sendToolResults',
+    });
+    if (selected.length === 0) return;
+
+    await appendClientToolResults({ log, results: selected });
   }
 
   /**
@@ -1928,6 +1979,10 @@ export class HarnessAgent<
       prompt: call.prompt,
       messages: call.messages,
     });
+    const clientToolResults = collectClientToolResults({
+      prompt: call.prompt,
+      messages: call.messages,
+    });
 
     if (approvalResponses != null) {
       if (getActiveSessionDrive({ world: this.world, session }) != null) {
@@ -1936,36 +1991,90 @@ export class HarnessAgent<
       const encryption = await this.getStorageEncryption({ session });
       const log = createLog({ world: this.world, runId, encryption });
       await log.refresh();
-      if (approvalResponses.length === 0) {
-        if (call.session != null && isTurnPaused({ log })) {
-          await this.continue({ session });
-          const drive = this.drive({ session });
-          void drive.catch(() => {});
 
-          return this.openStream({
-            session,
-            start: { type: 'local-drive', drive },
-            end: { type: 'local-drive', drive },
-            abortSignal,
-          });
-        }
-        throw new Error(
-          `HarnessAgent.${functionName}: a trailing \`tool\` message must contain tool approval responses.`,
-        );
-      }
-      const selected = selectToolApprovalResponses({
-        log,
-        responses: approvalResponses,
-        requireAll: true,
-        functionName,
-      });
-      if (selected.length === 0) {
-        throw new Error(
-          `HarnessAgent.${functionName}: every tool approval response was already recorded.`,
-        );
+      const awaitingApprovals = isAwaitingToolApproval({ log });
+      const awaitingClientTools = isAwaitingClientToolResult({ log });
+      const hasApprovals = approvalResponses.length > 0;
+      const hasClientResults =
+        clientToolResults != null && clientToolResults.length > 0;
+
+      if (
+        !hasApprovals &&
+        (!hasClientResults || !awaitingClientTools) &&
+        call.session != null &&
+        isTurnPaused({ log })
+      ) {
+        await this.continue({ session });
+        const drive = this.drive({ session });
+        void drive.catch(() => {});
+
+        return this.openStream({
+          session,
+          start: { type: 'local-drive', drive },
+          end: { type: 'local-drive', drive },
+          abortSignal,
+        });
       }
 
-      await appendToolApprovalResponses({ log, responses: selected });
+      if (!hasApprovals && !hasClientResults) {
+        throw new Error(
+          `HarnessAgent.${functionName}: a trailing \`tool\` message must contain tool approval responses or client tool results.`,
+        );
+      }
+
+      const selectedApprovals =
+        hasApprovals || awaitingApprovals
+          ? selectToolApprovalResponses({
+              log,
+              responses: approvalResponses,
+              requireAll: true,
+              functionName,
+            })
+          : [];
+      const matchingClientResults = (clientToolResults ?? []).filter(
+        result =>
+          log.getClientToolCall({ toolCallId: result.toolCallId }) != null,
+      );
+      const selectedClientResults =
+        awaitingClientTools || matchingClientResults.length > 0
+          ? selectClientToolResults({
+              log,
+              results:
+                matchingClientResults.length > 0
+                  ? matchingClientResults
+                  : (clientToolResults ?? []),
+              requireAll: true,
+              functionName,
+            })
+          : hasClientResults && !hasApprovals
+            ? selectClientToolResults({
+                log,
+                results: clientToolResults ?? [],
+                requireAll: true,
+                functionName,
+              })
+            : [];
+
+      if (
+        selectedApprovals.length === 0 &&
+        selectedClientResults.length === 0
+      ) {
+        throw new Error(
+          hasClientResults && !hasApprovals
+            ? `HarnessAgent.${functionName}: every client tool result was already recorded.`
+            : `HarnessAgent.${functionName}: every tool approval response was already recorded.`,
+        );
+      }
+
+      if (selectedApprovals.length > 0) {
+        await appendToolApprovalResponses({
+          log,
+          responses: selectedApprovals,
+        });
+      }
+      if (selectedClientResults.length > 0) {
+        await appendClientToolResults({ log, results: selectedClientResults });
+      }
       const drive = this.drive({ session });
       void drive.catch(() => {});
 
@@ -2015,7 +2124,9 @@ export class HarnessAgent<
     const log = createLog({ world: this.world, runId, encryption });
     await log.refresh();
     const drive =
-      isAwaitingToolApproval({ log }) || isTurnPaused({ log })
+      isAwaitingToolApproval({ log }) ||
+      isAwaitingClientToolResult({ log }) ||
+      isTurnPaused({ log })
         ? undefined
         : (getActiveSessionDrive({ world: this.world, session }) ??
           this.drive({ session }));

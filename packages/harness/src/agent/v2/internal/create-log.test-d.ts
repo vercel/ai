@@ -70,7 +70,9 @@ test('keeps engine-only events internal to the agent', () => {
           | 'crash-request'
           | 'drive-crash'
           | 'drive-error'
-          | 'tool-execution-start';
+          | 'tool-execution-start'
+          | 'client-tool-request'
+          | 'client-tool-result';
       }
     >
   >().toBeNever();
@@ -81,7 +83,7 @@ test('extends adapter submissions with engine-only approval responses and prompt
   expectTypeOf<
     Exclude<
       HarnessAgentSubmission,
-      { type: 'tool-approval-response' | 'prompt' }
+      { type: 'tool-approval-response' | 'tool-result' | 'prompt' }
     >
   >().toEqualTypeOf<Exclude<HarnessV2Submission, { type: 'prompt' }>>();
   expectTypeOf<
@@ -91,7 +93,10 @@ test('extends adapter submissions with engine-only approval responses and prompt
     Extract<HarnessV2Submission, { type: 'prompt' }>
   >().not.toHaveProperty('callInput');
   expectTypeOf<
-    Extract<HarnessV2Submission, { type: 'tool-approval-response' }>
+    Extract<
+      HarnessV2Submission,
+      { type: 'tool-approval-response' | 'tool-result' }
+    >
   >().toBeNever();
   expectTypeOf<
     Extract<HarnessV2Submission, { type: 'withdraw' }>

@@ -1,5 +1,12 @@
 # @ai-sdk/typesafe-ai
 
+## 3.0.50
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+
 ## 3.0.49
 
 ### Patch Changes

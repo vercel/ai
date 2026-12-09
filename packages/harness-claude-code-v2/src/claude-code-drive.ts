@@ -578,7 +578,7 @@ export class ClaudeCodeDrive {
         toolName: pendingTool.toolName,
         input: pendingTool.input,
       });
-      if (output.type === 'suspended' && output.reason === 'approval') {
+      if (output.type === 'suspended') {
         this.suspended = true;
         return;
       }
@@ -1078,22 +1078,6 @@ export class ClaudeCodeDrive {
           toolName: hostToolName,
           input: toolInput,
         });
-        if (output.type === 'suspended' && output.reason === 'client-tool') {
-          options.hostToolResults.set({
-            toolUseId,
-            toolName: hostToolName,
-            result: {
-              content: [
-                {
-                  type: 'text',
-                  text: getClientToolError({ toolName: hostToolName }),
-                },
-              ],
-              isError: true,
-            },
-          });
-          return allow();
-        }
         if (output.type === 'suspended') {
           await this.suspendForHostTool({
             turnKey: options.turnKey,

@@ -26,6 +26,7 @@ import {
   type HarnessAgentDriveProcess,
 } from './drive-process';
 import { HarnessDriveSupersededError } from './errors';
+import { isPendingClientToolCall } from './client-tool';
 import {
   createToolApprovalRequestPart,
   isPendingToolApproval,
@@ -194,7 +195,7 @@ export async function startDrive(options: {
     const lastStepPosition =
       lastStep != null ? records.positions.get(lastStep.id) : undefined;
     const pausedNeedsRepair =
-      isTurnPaused({ log }) &&
+      (isTurnPaused({ log }) || isAwaitingClientToolResult({ log })) &&
       (startPosition == null ||
         startPosition > records.lastIdle ||
         (lastStep != null &&
@@ -573,9 +574,36 @@ export function isTurnPaused(options: {
 }
 
 /**
+ * Returns whether the session's current turn waits for client-side tool
+ * results: it is unfinished, no `cancel` submission waits for it, and at least
+ * one of its client tool calls has no `tool-result` submission yet.
+ */
+export function isAwaitingClientToolResult(options: {
+  /**
+   * Engine log of the session.
+   */
+  log: HarnessAgentLog;
+}): boolean {
+  const { log } = options;
+  const turn = log.getCurrentTurn();
+  if (turn == null) return false;
+  if (
+    log
+      .getUndeliveredSubmissions()
+      .some(submission => submission.data.type === 'cancel')
+  ) {
+    return false;
+  }
+  return log
+    .getClientToolCalls({ turnId: turn.start.data.turnId })
+    .some(isPendingClientToolCall);
+}
+
+/**
  * Returns why the current API response/stream stopped when the session became
- * idle. Note that `'approval'` and `'stop-condition'` indicate the response
- * stopped while the underlying turn remains open and paused.
+ * idle. Note that `'approval'`, `'tool-without-execute'`, and
+ * `'stop-condition'` indicate the response stopped while the underlying turn
+ * remains open and paused.
  */
 export function resolveSessionIdleStoppedBy(options: {
   /**
@@ -585,6 +613,7 @@ export function resolveSessionIdleStoppedBy(options: {
 }): StoppedBy {
   const { log } = options;
   if (isAwaitingToolApproval({ log })) return 'approval';
+  if (isAwaitingClientToolResult({ log })) return 'tool-without-execute';
   if (isTurnPaused({ log })) {
     /*
      * TODO: Consider widening `StoppedBy` in `ai` to distinguish between
@@ -598,9 +627,10 @@ export function resolveSessionIdleStoppedBy(options: {
 /**
  * Returns whether the session is idle (no drive can make further progress
  * until external input arrives): the current turn waits for tool approval
- * responses or is explicitly paused (blocking any waiting prompts until
- * approvals, a continue, or a cancel arrive), or no prompt waits to start a
- * turn and the current turn is absent or finished.
+ * responses, waits for client tool results, or is explicitly paused (blocking
+ * any waiting prompts until approvals, results, a continue, or a cancel
+ * arrive), or no prompt waits to start a turn and the current turn is absent
+ * or finished.
  */
 export function isSessionIdle(options: {
   /**
@@ -609,7 +639,13 @@ export function isSessionIdle(options: {
   log: HarnessAgentLog;
 }): boolean {
   const { log } = options;
-  if (isAwaitingToolApproval({ log }) || isTurnPaused({ log })) return true;
+  if (
+    isAwaitingToolApproval({ log }) ||
+    isAwaitingClientToolResult({ log }) ||
+    isTurnPaused({ log })
+  ) {
+    return true;
+  }
   if (hasWaitingPrompt({ log })) return false;
   return log.getCurrentTurn() == null;
 }

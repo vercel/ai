@@ -1880,9 +1880,14 @@ export class FxDrive {
     ) {
       this.halt();
     }
-    if (output.type === 'suspended' && output.reason === 'approval') {
+    if (output.type === 'suspended') {
       run.suspended = true;
-      return toFxErrorResult({ text: 'This call waits for approval.' });
+      return toFxErrorResult({
+        text:
+          output.reason === 'client-tool'
+            ? 'This call waits for a client tool result.'
+            : 'This call waits for approval.',
+      });
     }
     const result = toFxToolResult({ output, toolName, builtin });
     await this.finishToolCall({ run });
