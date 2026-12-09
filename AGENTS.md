@@ -61,6 +61,7 @@ pnpm build          # Build all packages
 | `pnpm build`         | Build all packages                                 |
 | `pnpm test`          | Run all tests (excludes examples)                  |
 | `pnpm check`         | Run linting (oxlint) and formatting (oxfmt) checks |
+| `pnpm lint:types`    | Run type-aware lint rules (builds packages first)  |
 | `pnpm fix`           | Fix linting and formatting issues                  |
 | `pnpm konsistent`    | Run code consistency validation and checks         |
 | `pnpm run-verifiers` | Run agent verifier checks                          |
@@ -129,7 +130,7 @@ pnpm tsx src/stream-text/openai/basic.ts    # Run a specific example
 ### Formatting
 
 - **Formatter**: oxfmt (via `pnpm fix` or `ultracite fix`)
-- **Linter**: oxlint (via `pnpm check` or `ultracite check`)
+- **Linter**: oxlint (via `pnpm check` or `ultracite check`). Type-aware rules (e.g. `typescript/no-unnecessary-type-assertion`) need built packages, so they only run in the per-package `lint:types` task (`pnpm lint:types` from the root)
 - **Config**: `.oxfmtrc.jsonc` (formatter) and `.oxlintrc.json` (linter)
 - **Pre-commit hook**: Runs `pnpm install` if `package.json` changes are staged
 
@@ -266,6 +267,7 @@ For a focused conceptual walkthrough of AI functions, model specifications, and 
 
 1. Create folder under `packages/<name>`
 2. Add a `type-check` script (`tsc --noEmit`) to its `package.json`
+3. Add a `lint:types` script (`cd ../.. && oxlint --type-aware packages/<name>`) to its `package.json`
 
 ## Contributing Guides
 

@@ -1135,8 +1135,6 @@ describe('HttpMCPTransport', () => {
   });
 
   it('should send custom headers with all requests', async () => {
-    const controller = new TestResponseController();
-
     const customHeaders = {
       authorization: 'Bearer test-token',
       'x-custom-header': 'test-value',
@@ -1144,7 +1142,7 @@ describe('HttpMCPTransport', () => {
 
     transport = new HttpMCPTransport({
       url: 'http://localhost:4000/mcp',
-      headers: customHeaders as unknown as Record<string, string>,
+      headers: customHeaders,
     });
 
     // Avoid reusing the same stream across GET (start) and POST (send)

@@ -2,10 +2,7 @@ import type {
   HarnessDebugConfig,
   HarnessDiagnostic,
 } from './observability/types';
-import type {
-  HarnessV1NetworkSandboxSession,
-  HarnessV1SandboxProvider,
-} from '../v1';
+import type { HarnessV1NetworkSandboxSession } from '../v1';
 import type {
   HarnessAgentAdapter,
   HarnessAgentPermissionMode,
@@ -386,20 +383,9 @@ export type HarnessAgentSettings<
   readonly toolApproval?: HarnessAgentToolApprovalConfiguration;
 
   /**
-   * Optional sandbox provider used to create or resume network sandbox
-   * sessions. When omitted, every `createSession()` call must provide an
-   * existing network sandbox session.
-   */
-  /** @deprecated Supply `sandboxSession` to `HarnessAgent.createSession()` instead. */
-  readonly sandbox?: HarnessV1SandboxProvider;
-
-  /**
    * Sandbox working-directory and lifecycle hook configuration.
    */
   readonly sandboxConfig?: HarnessAgentSandboxConfig;
-
-  /** @deprecated Use `sandboxConfig.onSession` instead. */
-  readonly onSandboxSession?: HarnessAgentSandboxConfig['onSession'];
 
   /**
    * Telemetry configuration. The harness drives AI SDK's pluggable

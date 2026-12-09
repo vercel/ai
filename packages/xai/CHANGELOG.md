@@ -1,5 +1,56 @@
 # @ai-sdk/xai
 
+## 5.0.59
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
+## 5.0.58
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
+## 5.0.57
+
+### Patch Changes
+
+- 2404f77: Correct xAI model capability metadata using the provider audit: describe opt-in reasoning on fast non-reasoning models, unverified log probabilities, image resolution/aspect-ratio and quality restrictions, output-format limitations, and word-level transcription timings.
+
+## 5.0.56
+
+### Patch Changes
+
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
+## 5.0.55
+
+### Patch Changes
+
+- cb13b44: feat(xai): add the `responseFormat` and `storageOptions` image provider options and expose image URLs and stored-file details in `providerMetadata.xai.images`
+
+## 5.0.54
+
+### Patch Changes
+
+- f958ef0: Promote `streamTranscription` (formerly `experimental_streamTranscribe`) and the `TranscriptionModelV4Stream*` provider types to stable, with deprecated experimental aliases for backwards compatibility.
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 5.0.53
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+
 ## 5.0.52
 
 ### Patch Changes

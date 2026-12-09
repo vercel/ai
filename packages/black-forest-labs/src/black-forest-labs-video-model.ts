@@ -256,11 +256,11 @@ export class BlackForestLabsVideoModel implements VideoModelV4 {
   private async getArgs(options: BlackForestLabsVideoDoGenerateOptions) {
     const warnings: Array<SharedV4Warning> = [];
 
-    const bflOptions = (await parseProviderOptions({
+    const bflOptions = await parseProviderOptions({
       provider: 'blackForestLabs',
       providerOptions: options.providerOptions,
       schema: blackForestLabsVideoModelOptionsSchema,
-    })) as BlackForestLabsVideoModelOptions | undefined;
+    });
 
     if (bflOptions?.draftCache != null) {
       return getDraftEnhanceArgs(options, bflOptions);

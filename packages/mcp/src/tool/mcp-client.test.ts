@@ -6,7 +6,6 @@ import { MCPClientError } from '../error/mcp-client-error';
 import { createMCPClient } from './mcp-client';
 import { MockMCPTransport } from './mock-mcp-transport';
 import {
-  ListToolsResult,
   ElicitationRequestSchema,
   LATEST_LEGACY_PROTOCOL_VERSION,
   LATEST_PROTOCOL_VERSION,
@@ -245,6 +244,60 @@ class PaginatedToolsTransport implements MCPTransport {
                   },
                 ],
               },
+      });
+    }
+  }
+}
+
+class ScriptedToolCursorTransport implements MCPTransport {
+  readonly toolListCursors: Array<string | undefined> = [];
+
+  onmessage?: (message: JSONRPCMessage) => void;
+  onclose?: () => void;
+  onerror?: (error: Error) => void;
+
+  constructor(
+    private readonly nextCursorForPage: (page: number) => string | undefined,
+  ) {}
+
+  async start(): Promise<void> {}
+
+  async close(): Promise<void> {
+    this.onclose?.();
+  }
+
+  async send(message: JSONRPCMessage): Promise<void> {
+    if (!('method' in message) || !('id' in message)) {
+      return;
+    }
+
+    if (message.method === 'initialize') {
+      this.onmessage?.({
+        jsonrpc: '2.0',
+        id: message.id,
+        result: {
+          protocolVersion: LATEST_LEGACY_PROTOCOL_VERSION,
+          serverInfo: { name: 'scripted-cursor-server', version: '1.0.0' },
+          capabilities: { tools: {} },
+        },
+      });
+      return;
+    }
+
+    if (message.method === 'tools/list') {
+      const cursor = message.params?.cursor as string | undefined;
+      this.toolListCursors.push(cursor);
+      const page = this.toolListCursors.length;
+      const nextCursor = this.nextCursorForPage(page);
+      this.onmessage?.({
+        jsonrpc: '2.0',
+        id: message.id,
+        result: {
+          tools: [
+            { name: `page-${page}-tool`, inputSchema: { type: 'object' } },
+          ],
+          ...(nextCursor === undefined ? {} : { nextCursor }),
+        },
       });
     }
   }
@@ -592,6 +645,50 @@ describe('MCPClient', () => {
     expect(transport.toolListCursors).toEqual([undefined, 'second-page']);
   });
 
+  it('should reject a repeated tools pagination cursor', async () => {
+    const transport = new ScriptedToolCursorTransport(() => 'same-cursor');
+    client = await createMCPClient({ transport });
+
+    await expect(client.tools()).rejects.toThrow(
+      'Repeated MCP tools pagination cursor',
+    );
+    expect(transport.toolListCursors).toEqual([undefined, 'same-cursor']);
+  });
+
+  it('should reject a tools pagination cursor cycle', async () => {
+    const cursors = ['first-cursor', 'second-cursor', 'first-cursor'];
+    const transport = new ScriptedToolCursorTransport(
+      page => cursors[page - 1],
+    );
+    client = await createMCPClient({ transport });
+
+    await expect(client.tools()).rejects.toThrow(
+      'Repeated MCP tools pagination cursor',
+    );
+    expect(transport.toolListCursors).toEqual([
+      undefined,
+      'first-cursor',
+      'second-cursor',
+    ]);
+  });
+
+  it('should bound automatic tools pagination when the server never stops paginating', async () => {
+    const transport = new ScriptedToolCursorTransport(page => `cursor-${page}`);
+    client = await createMCPClient({ transport });
+
+    const error = await client.tools().catch(error => error);
+
+    expect(MCPClientError.isInstance(error)).toBe(true);
+    expect(error.message).toContain('MCP tools pagination exceeded 100 pages');
+    expect(transport.toolListCursors).toHaveLength(100);
+    expect(new Set(transport.toolListCursors).size).toBe(100);
+
+    // Manual pagination stays unbounded because the caller drives it.
+    await expect(
+      client.listTools({ params: { cursor: 'manual-cursor' } }),
+    ).resolves.toMatchObject({ tools: [{ name: 'page-101-tool' }] });
+  });
+
   it('should expose MCP tool metadata on dynamic tools', async () => {
     client = await createMCPClient({
       transport: { type: 'sse', url: 'https://example.com/sse' },
@@ -830,7 +927,7 @@ describe('MCPClient', () => {
     const tool = tools['get-image'];
 
     expect(
-      await tool.execute!({}, { messages: [], toolCallId: '1', context: {} }),
+      await tool.execute({}, { messages: [], toolCallId: '1', context: {} }),
     ).toMatchInlineSnapshot(`
       {
         "content": [
@@ -910,7 +1007,7 @@ describe('MCPClient', () => {
     const tool = tools['get-text'];
 
     expect(
-      await tool.execute!({}, { messages: [], toolCallId: '1', context: {} }),
+      await tool.execute({}, { messages: [], toolCallId: '1', context: {} }),
     ).toMatchInlineSnapshot(`
       {
         "content": [
@@ -977,7 +1074,7 @@ describe('MCPClient', () => {
     const tool = tools['get-mixed'];
 
     expect(
-      await tool.execute!({}, { messages: [], toolCallId: '1', context: {} }),
+      await tool.execute({}, { messages: [], toolCallId: '1', context: {} }),
     ).toMatchInlineSnapshot(`
         {
           "content": [
@@ -1057,7 +1154,7 @@ describe('MCPClient', () => {
     const tool = tools['get-unknown'];
 
     expect(
-      await tool.execute!({}, { messages: [], toolCallId: '1', context: {} }),
+      await tool.execute({}, { messages: [], toolCallId: '1', context: {} }),
     ).toMatchInlineSnapshot(`
         {
           "content": [
@@ -1123,7 +1220,7 @@ describe('MCPClient', () => {
     const tool = tools['get-raw'];
 
     expect(
-      await tool.execute!({}, { messages: [], toolCallId: '1', context: {} }),
+      await tool.execute({}, { messages: [], toolCallId: '1', context: {} }),
     ).toMatchInlineSnapshot(`
         {
           "isError": false,
@@ -3112,6 +3209,91 @@ describe('MCPClient', () => {
           { messages: [], toolCallId: '1', context: {} },
         ),
       ).rejects.toThrow(MCPClientError);
+    });
+
+    it('should convert isError tool results to error model output while preserving outputSchema domain objects with isError', async () => {
+      const mockTransport = new MockMCPTransport({
+        overrideTools: [
+          {
+            name: 'error-tool',
+            description: 'Returns an MCP error',
+            inputSchema: { type: 'object', properties: {} },
+          },
+          {
+            name: 'domain-tool',
+            description: 'Returns domain data containing an isError boolean',
+            inputSchema: { type: 'object', properties: {} },
+          },
+        ],
+        toolCallResults: {
+          'error-tool': {
+            content: [{ type: 'text', text: 'Upstream service unavailable' }],
+            isError: true,
+          },
+          'domain-tool': {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({ isError: true, code: 503 }),
+              },
+            ],
+            structuredContent: { isError: true, code: 503 },
+            isError: false,
+          },
+        },
+      });
+
+      client = await createMCPClient({
+        transport: mockTransport,
+      });
+
+      const tools = await client.tools({
+        schemas: {
+          'error-tool': {
+            inputSchema: z.object({}),
+            outputSchema: z.object({ ok: z.boolean() }),
+          },
+          'domain-tool': {
+            inputSchema: z.object({}),
+            outputSchema: z.object({
+              isError: z.boolean(),
+              code: z.number(),
+            }),
+          },
+        },
+      });
+
+      const errorTool: Tool = tools['error-tool'];
+      const errorOutput = await tools['error-tool'].execute(
+        {},
+        { messages: [], toolCallId: '1', context: {} },
+      );
+      expect(
+        await errorTool.toModelOutput!({
+          toolCallId: '1',
+          input: {},
+          output: errorOutput,
+        }),
+      ).toEqual({
+        type: 'error-text',
+        value: 'Upstream service unavailable',
+      });
+
+      const domainTool: Tool = tools['domain-tool'];
+      const domainOutput = await tools['domain-tool'].execute(
+        {},
+        { messages: [], toolCallId: '2', context: {} },
+      );
+      expect(
+        await domainTool.toModelOutput!({
+          toolCallId: '2',
+          input: {},
+          output: domainOutput,
+        }),
+      ).toEqual({
+        type: 'json',
+        value: { isError: true, code: 503 },
+      });
     });
   });
 

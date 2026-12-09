@@ -1,5 +1,68 @@
 # @ai-sdk/azure
 
+## 4.0.140
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+  - @ai-sdk/deepseek@3.0.96
+  - @ai-sdk/openai@4.0.132
+
+## 4.0.139
+
+### Patch Changes
+
+- Updated dependencies [4c55494]
+  - @ai-sdk/deepseek@3.0.95
+  - @ai-sdk/openai@4.0.131
+  - @ai-sdk/provider-utils@5.0.89
+
+## 4.0.138
+
+### Patch Changes
+
+- Updated dependencies [710c9e5]
+  - @ai-sdk/openai@4.0.130
+
+## 4.0.137
+
+### Patch Changes
+
+- Updated dependencies [52a423f]
+  - @ai-sdk/deepseek@3.0.94
+  - @ai-sdk/openai@4.0.129
+  - @ai-sdk/provider-utils@5.0.88
+
+## 4.0.136
+
+### Patch Changes
+
+- Updated dependencies [968673e]
+  - @ai-sdk/openai@4.0.128
+
+## 4.0.135
+
+### Patch Changes
+
+- f958ef0: Promote `streamTranscription` (formerly `experimental_streamTranscribe`) and the `TranscriptionModelV4Stream*` provider types to stable, with deprecated experimental aliases for backwards compatibility.
+- Updated dependencies [c7c8c49]
+- Updated dependencies [8246e9a]
+- Updated dependencies [f958ef0]
+  - @ai-sdk/deepseek@3.0.93
+  - @ai-sdk/openai@4.0.127
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 4.0.134
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - @ai-sdk/deepseek@3.0.92
+  - @ai-sdk/openai@4.0.126
+
 ## 4.0.133
 
 ### Patch Changes

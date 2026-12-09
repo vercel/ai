@@ -29,7 +29,6 @@ import {
   WORKFLOW_DESERIALIZE,
   type FetchFunction,
   type ParseResult,
-  type StreamingToolCallDelta,
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
 import {
@@ -158,6 +157,9 @@ export class MistralChatLanguageModel implements LanguageModelV4 {
       });
     }
 
+    const { messages, warnings: messageWarnings } =
+      convertToMistralChatMessages(prompt);
+
     const baseArgs = {
       // model id:
       model: this.modelId,
@@ -201,7 +203,7 @@ export class MistralChatLanguageModel implements LanguageModelV4 {
         : {}),
 
       // messages:
-      messages: convertToMistralChatMessages(prompt),
+      messages,
     };
 
     const {
@@ -222,7 +224,7 @@ export class MistralChatLanguageModel implements LanguageModelV4 {
           ? { parallel_tool_calls: options.parallelToolCalls }
           : {}),
       },
-      warnings: [...warnings, ...toolWarnings],
+      warnings: [...warnings, ...messageWarnings, ...toolWarnings],
     };
   }
 
@@ -289,7 +291,7 @@ export class MistralChatLanguageModel implements LanguageModelV4 {
           type: 'tool-call',
           toolCallId: toolCall.id,
           toolName: toolCall.function.name,
-          input: toolCall.function.arguments!,
+          input: toolCall.function.arguments,
         });
       }
     }
@@ -342,7 +344,7 @@ export class MistralChatLanguageModel implements LanguageModelV4 {
     let isFirstChunk = true;
     let activeText = false;
     let activeReasoningId: string | null = null;
-    let toolCallTracker: StreamingToolCallTracker<StreamingToolCallDelta>;
+    let toolCallTracker: StreamingToolCallTracker;
 
     const generateId = this.generateId;
 
@@ -498,7 +500,7 @@ function extractTextContent(
   }
 
   if (content == null) {
-    return undefined;
+    return;
   }
 
   const textContent: string[] = [];

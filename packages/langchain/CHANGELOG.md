@@ -1,5 +1,88 @@
 # @ai-sdk/langchain
 
+## 3.0.193
+
+### Patch Changes
+
+- Updated dependencies [8706855]
+- Updated dependencies [f4b9fb9]
+- Updated dependencies [654dd0d]
+- Updated dependencies [bbcb309]
+- Updated dependencies [c7e6ee8]
+  - ai@7.1.3
+  - @ai-sdk/provider-utils@5.0.90
+
+## 3.0.192
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [f6c4ee4]
+- Updated dependencies [4c55494]
+  - ai@7.1.2
+  - @ai-sdk/provider-utils@5.0.89
+
+## 3.0.191
+
+### Patch Changes
+
+- Updated dependencies [b039b9a]
+  - ai@7.1.1
+
+## 3.0.190
+
+### Patch Changes
+
+- Updated dependencies [0a479ef]
+- Updated dependencies [38fc845]
+  - ai@7.1.0
+
+## 3.0.189
+
+### Patch Changes
+
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+  - ai@7.0.189
+
+## 3.0.188
+
+### Patch Changes
+
+- ai@7.0.188
+
+## 3.0.187
+
+### Patch Changes
+
+- Updated dependencies [db4d3bd]
+- Updated dependencies [8246e9a]
+- Updated dependencies [f958ef0]
+- Updated dependencies [317a048]
+- Updated dependencies [a13a1da]
+  - ai@7.0.187
+  - @ai-sdk/provider-utils@5.0.87
+
+## 3.0.186
+
+### Patch Changes
+
+- ai@7.0.186
+
+## 3.0.185
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - ai@7.0.185
+
+## 3.0.184
+
+### Patch Changes
+
+- ai@7.0.184
+
 ## 3.0.183
 
 ### Patch Changes

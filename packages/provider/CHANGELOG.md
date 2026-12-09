@@ -1,5 +1,11 @@
 # @ai-sdk/provider
 
+## 4.0.40
+
+### Patch Changes
+
+- f958ef0: Promote `streamTranscription` (formerly `experimental_streamTranscribe`) and the `TranscriptionModelV4Stream*` provider types to stable, with deprecated experimental aliases for backwards compatibility.
+
 ## 4.0.39
 
 ### Patch Changes

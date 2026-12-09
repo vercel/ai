@@ -1,5 +1,70 @@
 # @ai-sdk/anthropic-aws
 
+## 2.0.111
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+- Updated dependencies [8686d07]
+  - @ai-sdk/provider-utils@5.0.90
+  - @ai-sdk/anthropic@4.0.118
+
+## 2.0.110
+
+### Patch Changes
+
+- Updated dependencies [9415f5c]
+  - @ai-sdk/anthropic@4.0.117
+
+## 2.0.109
+
+### Patch Changes
+
+- Updated dependencies [4c55494]
+  - @ai-sdk/anthropic@4.0.116
+  - @ai-sdk/provider-utils@5.0.89
+
+## 2.0.108
+
+### Patch Changes
+
+- Updated dependencies [67f696f]
+  - @ai-sdk/anthropic@4.0.115
+
+## 2.0.107
+
+### Patch Changes
+
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/anthropic@4.0.114
+  - @ai-sdk/provider-utils@5.0.88
+
+## 2.0.106
+
+### Patch Changes
+
+- Updated dependencies [13b242c]
+- Updated dependencies [f958ef0]
+  - @ai-sdk/anthropic@4.0.113
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 2.0.105
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - @ai-sdk/anthropic@4.0.112
+
+## 2.0.104
+
+### Patch Changes
+
+- Updated dependencies [55d9909]
+  - @ai-sdk/anthropic@4.0.111
+
 ## 2.0.103
 
 ### Patch Changes

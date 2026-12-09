@@ -1,5 +1,72 @@
 # @ai-sdk/google
 
+## 4.0.136
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
+## 4.0.135
+
+### Patch Changes
+
+- a0e23c4: feat(google): add Gemini Nano Banana 3
+
+  - Add `gemini-nano-banana-3` to the Google model catalog for language, Interactions and image models, with its thinking levels (`minimal`, `medium`, `high`), so `reasoning: 'low'` maps to `minimal` instead of sending a level the model rejects.
+  - Interactions: `background` and `imageSize: '8K'` on `responseFormat` image entries, `imageTask` (`'upscale'`, `'svg_layering'`), and a `referenceType` file option (`'base_image'`, `'mask'`) for mask-constrained edits.
+  - GenerateContent: `imageConfig.background`, `imageConfig.task` and `imageConfig.imageSize: '8K'`, and an `imageMetadata.referenceType` file option.
+
+## 4.0.134
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
+## 4.0.133
+
+### Patch Changes
+
+- d48a06c: Support mid-conversation system instructions and function tool updates in the Google Interactions API. Preserve system message placement with `system_input` steps and keep baseline instructions and tool definitions stable for prompt caching.
+- dd11904: fix(provider/google): add `HARM_CATEGORY_JAILBREAK` and `HARM_CATEGORY_IMAGE_*` categories to `safetySettings[].category`
+- 710c9e5: Declare discontinued models directly in their catalog entries instead of separate model ID lists or comments, retaining historical capabilities and model ID compatibility.
+
+## 4.0.132
+
+### Patch Changes
+
+- 36df944: fix(provider/google): allow `urlRetrievalStatus` to be omitted or null in `urlContextMetadata` responses
+- ad56690: Correct Google model capabilities and request settings using the Gemini API audit, including thinking levels, penalties, image-model tool restrictions, audio inputs, and provider option limits. Hide discontinued or unavailable model IDs from the documented catalog while retaining their IDs and audit notes.
+
+## 4.0.131
+
+### Patch Changes
+
+- 5741663: fix(google): handle trailing `{}` object terminators in streamed Vertex function call arguments
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
+## 4.0.130
+
+### Patch Changes
+
+- 07a3cc2: fix(provider/google): use `toolResponse.id` directly for server-side tool results to preserve distinct IDs across parallel calls
+- 8246e9a: Promote `streamSpeechTranslation` (formerly `experimental_streamTranslate`), `StreamSpeechTranslationResult`, `SpeechTranslationStreamPart`, the OpenAI and Google speech translation model exports, and the `speechTranslation()` provider shortcut to stable. The experimental names and `translation()` remain as deprecated aliases.
+- f958ef0: Promote `streamTranscription` (formerly `experimental_streamTranscribe`) and the `TranscriptionModelV4Stream*` provider types to stable, with deprecated experimental aliases for backwards compatibility.
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 4.0.129
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+
 ## 4.0.128
 
 ### Patch Changes

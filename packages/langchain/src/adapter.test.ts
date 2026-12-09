@@ -4166,7 +4166,7 @@ describe('toUIMessageStream callbacks', () => {
     const onError = vi.fn();
     const onFinish = vi.fn();
 
-    async function* errorStream(): AsyncGenerator<unknown> {
+    async function* errorStream(): AsyncGenerator {
       yield ['values', { messages: [] }];
       throw new Error('Stream failed');
     }
@@ -4189,7 +4189,7 @@ describe('toUIMessageStream callbacks', () => {
     const onError = vi.fn();
     const onFinish = vi.fn();
 
-    async function* abortStream(): AsyncGenerator<unknown> {
+    async function* abortStream(): AsyncGenerator {
       yield ['values', { messages: [] }];
       throw new DOMException('Aborted', 'AbortError');
     }
@@ -4232,7 +4232,7 @@ describe('toUIMessageStream callbacks', () => {
   it('should call onFinal before onError on error', async () => {
     const callOrder: string[] = [];
 
-    async function* errorStream(): AsyncGenerator<unknown> {
+    async function* errorStream(): AsyncGenerator {
       yield ['values', { messages: [] }];
       throw new Error('Stream failed');
     }
@@ -4258,7 +4258,7 @@ describe('toUIMessageStream callbacks', () => {
   it('should call onFinal before onAbort on abort', async () => {
     const callOrder: string[] = [];
 
-    async function* abortStream(): AsyncGenerator<unknown> {
+    async function* abortStream(): AsyncGenerator {
       yield ['values', { messages: [] }];
       throw new DOMException('Aborted', 'AbortError');
     }

@@ -1,5 +1,48 @@
 # @ai-sdk/quiverai
 
+## 2.0.92
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+  - @ai-sdk/open-responses@2.0.96
+
+## 2.0.91
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/open-responses@2.0.95
+  - @ai-sdk/provider-utils@5.0.89
+
+## 2.0.90
+
+### Patch Changes
+
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+  - @ai-sdk/open-responses@2.0.94
+
+## 2.0.89
+
+### Patch Changes
+
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+  - @ai-sdk/open-responses@2.0.93
+
+## 2.0.88
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - @ai-sdk/open-responses@2.0.92
+
 ## 2.0.87
 
 ### Patch Changes

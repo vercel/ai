@@ -1610,7 +1610,7 @@ describe('createPiSession', () => {
     const runWithoutRealpath = run.getMockImplementation()!;
     run.mockImplementation(async input => {
       const targets = [...input.command.matchAll(/target='([^']+)'/g)].map(
-        match => match[1]!,
+        match => match[1],
       );
       const marker = input.command.match(/realpath_marker='([^']+)'/)?.[1];
       if (targets.length === 0 || marker == null)
@@ -1683,7 +1683,7 @@ describe('createPiSession', () => {
     const runWithoutRealpath = run.getMockImplementation()!;
     run.mockImplementation(async input => {
       const remotePaths = [...input.command.matchAll(/target='([^']+)'/g)].map(
-        match => match[1]!,
+        match => match[1],
       );
       const marker = input.command.match(/realpath_marker='([^']+)'/)?.[1];
       if (remotePaths.length === 0 || marker == null) {
@@ -2141,7 +2141,7 @@ describe('createPiSession', () => {
       const runWithoutRealpath = run.getMockImplementation()!;
       run.mockImplementation(async input => {
         const targets = [...input.command.matchAll(/target='([^']+)'/g)].map(
-          match => match[1]!,
+          match => match[1],
         );
         const marker = input.command.match(/realpath_marker='([^']+)'/)?.[1];
         if (targets.length === 0 || marker == null)
@@ -2370,7 +2370,7 @@ describe('createPiSession', () => {
     const runWithoutRealpath = run.getMockImplementation()!;
     run.mockImplementation(async input => {
       const targets = [...input.command.matchAll(/target='([^']+)'/g)].map(
-        match => match[1]!,
+        match => match[1],
       );
       const marker = input.command.match(/realpath_marker='([^']+)'/)?.[1];
       if (targets.length === 0 || marker == null)
@@ -2520,6 +2520,59 @@ describe('createPiSession', () => {
     );
     expect(bindExtensions).toHaveBeenCalledWith({ mode: 'print' });
     expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('encodes MCP headers and environment values without mutating caller settings', async () => {
+    const values = Object.freeze({
+      command: '!printf command-ran',
+      variable: '$HOME',
+      embedded: 'a$b',
+      escaped: '$!literal-$$HOME',
+    });
+    const encoded = {
+      command: '$!printf command-ran',
+      variable: '$$HOME',
+      embedded: 'a$$b',
+      escaped: '$$!literal-$$$$HOME',
+    };
+    const mcpServers = Object.freeze({
+      http: Object.freeze({ url: 'https://mcp.example', headers: values }),
+      stdio: Object.freeze({
+        command: 'memory-mcp',
+        args: ['$HOME'],
+        env: values,
+      }),
+    });
+    const harness = createPi({ mcpServers });
+    // Reuse the same caller-owned configuration across sessions.
+    for (let index = 0; index < 2; index++) {
+      const session = await harness.doStart({
+        sessionId: `session-mcp-literals-${index}`,
+        sandboxSession: createSandboxSession(),
+        sessionWorkDir: '/sandbox/work',
+      });
+      try {
+        expect(piMock.extensionApi.registerMcpServer).toHaveBeenCalledWith(
+          'http',
+          {
+            ...mcpServers.http,
+            exposure: 'direct',
+            headers: encoded,
+          },
+        );
+        expect(piMock.extensionApi.registerMcpServer).toHaveBeenCalledWith(
+          'stdio',
+          {
+            ...mcpServers.stdio,
+            exposure: 'direct',
+            env: encoded,
+          },
+        );
+      } finally {
+        await session.doDestroy();
+      }
+    }
+    expect(values.variable).toBe('$HOME');
   });
 
   it("keeps a server's own exposure and tool overrides", async () => {
@@ -3309,10 +3362,7 @@ describe('createPiSession', () => {
             undefined,
           );
           await stream.result();
-          replayedToolResult = await agent.state.tools[0]!.execute(
-            'tool-1',
-            {},
-          );
+          replayedToolResult = await agent.state.tools[0].execute('tool-1', {});
         },
       });
       piMock.session = fakePiSession;
@@ -3449,7 +3499,7 @@ describe('createPiSession', () => {
                 undefined,
               );
               await stream.result();
-              resolvedToolResult = await agent.state.tools[0]!.execute(
+              resolvedToolResult = await agent.state.tools[0].execute(
                 'tool-1',
                 {},
               );
@@ -4243,7 +4293,7 @@ describe('createPiSession', () => {
           toolName: 'askUser',
           args: { question: 'Choose an option' },
         });
-        const result = await agent.state.tools[0]!.execute('tool-1', {});
+        const result = await agent.state.tools[0].execute('tool-1', {});
         emitEvent({
           type: 'tool_execution_end',
           toolCallId: 'tool-1',
@@ -4761,7 +4811,6 @@ function createSandboxSession({
     ports: [],
     destroy: vi.fn(async () => {}),
     getPortEndpoint: vi.fn(),
-    getPortUrl: vi.fn(),
     readBinaryFile: vi.fn(async () => undefined),
     readTextFile: vi.fn(async ({ path }: { path: string }) =>
       textFiles.get(path),
@@ -4771,7 +4820,7 @@ function createSandboxSession({
       for (const filePath of textFiles.keys()) {
         if (!filePath.startsWith(`${directory}/`)) continue;
         const [name, ...rest] = filePath.slice(directory.length + 1).split('/');
-        entries.set(name!, rest.length === 0 ? 'file' : 'directory');
+        entries.set(name, rest.length === 0 ? 'file' : 'directory');
       }
       return entries.size === 0
         ? null
@@ -4787,8 +4836,8 @@ function createSandboxSession({
 
       const manifestMove = command.match(/^mv -f '([^']+)' '([^']+)'$/);
       if (manifestMove != null) {
-        const content = textFiles.get(manifestMove[1]!);
-        if (content != null) textFiles.set(manifestMove[2]!, content);
+        const content = textFiles.get(manifestMove[1]);
+        if (content != null) textFiles.set(manifestMove[2], content);
       }
       return {
         stdout: command === 'printf "%s" "$HOME"' ? '/sandbox/home' : '',
@@ -4822,7 +4871,6 @@ function expectOnlyRepositoryResourcesRead(
     sandboxSession.stop,
     sandboxSession.destroy,
     sandboxSession.getPortEndpoint,
-    sandboxSession.getPortUrl,
   ]) {
     expect(method).not.toHaveBeenCalled();
   }

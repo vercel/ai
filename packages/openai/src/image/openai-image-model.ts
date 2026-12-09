@@ -394,7 +394,7 @@ async function markupToBlob(
     });
   }
 
-  return new Blob([convertBase64ToUint8Array(dataUrl[3]) as BlobPart], {
+  return new Blob([convertBase64ToUint8Array(dataUrl[3])], {
     type: dataUrl[1] || 'image/png',
   });
 }

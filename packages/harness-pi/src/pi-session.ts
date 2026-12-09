@@ -102,6 +102,7 @@ import {
 } from './pi-translate';
 import { toolSpecToTypeBoxParameters } from './pi-typebox-adapter';
 import {
+  escapePiConfigValues,
   extractPiPromptContent,
   safePiMetadataSegment,
   serializeToolOutput,
@@ -948,7 +949,7 @@ export async function createPiSession(
   }
 
   function trackToolBatch(event: PiSessionEvent, rawEvent: unknown): void {
-    const message = event.message as Record<string, unknown> | undefined;
+    const message = event.message;
     if (event.type === 'message_end' && message?.role === 'assistant') {
       const toolNames = Array.isArray(message.content)
         ? message.content.flatMap(block =>
@@ -1566,7 +1567,7 @@ export async function createPiSession(
          * before the Pi session builds its transcript from it.
          */
         const replayBatch = (() => {
-          if (turnOpts.replay == null || piSession != null) return undefined;
+          if (turnOpts.replay == null || piSession != null) return;
           if (seededEntries == null) {
             throw new Error(
               'Pi session journal is missing for the parked tool batch.',
@@ -1979,6 +1980,12 @@ function resolvePiMcpServers(
       name,
       {
         ...config,
+        ...('url' in config && config.headers
+          ? { headers: escapePiConfigValues(config.headers) }
+          : {}),
+        ...('command' in config && config.env
+          ? { env: escapePiConfigValues(config.env) }
+          : {}),
         exposure: config.exposure === undefined ? 'direct' : config.exposure,
       },
     ];

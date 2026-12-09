@@ -97,6 +97,7 @@ let currentModelId: string | undefined;
 let activePermissionController:
   | ReturnType<typeof createACPPermissionController>
   | undefined;
+let activeEmitStreamEvent: ReturnType<typeof createEmitStreamEvent> | undefined;
 let activeQuestionRequest:
   | {
       method: string;
@@ -275,7 +276,7 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
     ...(streamStartModelId ? { modelId: streamStartModelId } : {}),
   });
   const emitStreamEvent = createEmitStreamEvent({
-    emit: event => turn.emit(event as BridgeEvent),
+    emit: (event: BridgeEvent) => turn.emit(event),
     emitToolCallCandidate: ({ toolCall }) => {
       const requestId = crypto.randomUUID();
       turn.emit({
@@ -301,6 +302,7 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
     hostTools: start.tools ?? [],
     hostToolCallResolver,
   });
+  activeEmitStreamEvent = emitStreamEvent;
   if (bridgeConfiguration.askUserQuestionsRequestMethod != null) {
     activeQuestionRequest = {
       method: bridgeConfiguration.askUserQuestionsRequestMethod,
@@ -451,6 +453,9 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
     if (activeQuestionRequest?.turn === turn) {
       activeQuestionRequest = undefined;
     }
+    if (activeEmitStreamEvent === emitStreamEvent) {
+      activeEmitStreamEvent = undefined;
+    }
     permissionController.cancelAll();
     activePermissionController = undefined;
     activeHostToolRelay.unbindTurn({ turn: relayTurn });
@@ -551,9 +556,7 @@ async function ensureSession({
   });
 
   const input = Writable.toWeb(child.stdin);
-  const output = Readable.toWeb(child.stdout) as ReadableStream<
-    Uint8Array<ArrayBufferLike>
-  >;
+  const output = Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>;
   const capturedStream = captureACPStream({
     stream: acp.ndJsonStream(input, output),
   });
@@ -629,6 +632,21 @@ async function ensureSession({
             requestId,
           });
         }
+      },
+    );
+  }
+  for (const method of bridgeConfiguration.customExtensionMethods ?? []) {
+    client = client.onRequest<unknown, Record<string, never>>(
+      method,
+      value => value,
+      ({ params }) => {
+        activeEmitStreamEvent?.raw({
+          rawValue: {
+            method,
+            params,
+          },
+        });
+        return {};
       },
     );
   }
@@ -957,10 +975,10 @@ function createOutputSchemaPromptMeta({
   const path = start.outputSchemaMapping.path;
   for (let index = 0; index < path.length - 1; index++) {
     const child: Record<string, unknown> = {};
-    target[path[index]!] = child;
+    target[path[index]] = child;
     target = child;
   }
-  target[path[path.length - 1]!] = start.responseFormat.schema;
+  target[path[path.length - 1]] = start.responseFormat.schema;
   return root;
 }
 

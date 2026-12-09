@@ -31,8 +31,6 @@ function resolveError(options?: { region?: string; baseURL?: string }) {
   } catch (error) {
     return error;
   }
-
-  return undefined;
 }
 
 beforeEach(() => {

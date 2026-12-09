@@ -569,6 +569,7 @@ describe('Chat', () => {
         .catch(error => error);
 
       expect(InvalidArgumentError.isInstance(error)).toBe(true);
+      expect(chat.status).toBe('ready');
       expect(error).toMatchObject({
         name: 'AI_InvalidArgumentError',
         parameter: 'messageId',
@@ -642,9 +643,110 @@ describe('Chat', () => {
         },
       ]);
     });
+
+    it('transitions status to submitted synchronously and prevents duplicate requests from status guards', async () => {
+      let requests = 0;
+      const chat = new TestChat({
+        id: 'chat',
+        messages: [
+          {
+            id: 'u1',
+            role: 'user',
+            parts: [{ type: 'text', text: 'hi' }],
+          },
+        ],
+        transport: {
+          sendMessages: async () => {
+            requests++;
+            return new ReadableStream<UIMessageChunk>({
+              start: controller => controller.close(),
+            });
+          },
+          reconnectToStream: async () => null,
+        },
+      });
+
+      const pending: Array<Promise<void>> = [];
+      const answerIfReady = () => {
+        if (chat.status === 'ready' && chat.lastMessage?.role === 'user') {
+          pending.push(chat.regenerate({ messageId: 'u1' }));
+        }
+      };
+
+      answerIfReady();
+      expect(chat.status).toBe('submitted');
+      answerIfReady();
+
+      await Promise.all(pending);
+      expect(chat.status).toBe('ready');
+      expect(requests).toBe(1);
+    });
+
+    it('transitions status to submitted synchronously when experimental_queue is enabled and idle', async () => {
+      let requests = 0;
+      const chat = new TestChat({
+        id: 'chat-queued',
+        experimental_queue: true,
+        messages: [
+          {
+            id: 'u1',
+            role: 'user',
+            parts: [{ type: 'text', text: 'hi' }],
+          },
+        ],
+        transport: {
+          sendMessages: async () => {
+            requests++;
+            return new ReadableStream<UIMessageChunk>({
+              start: controller => controller.close(),
+            });
+          },
+          reconnectToStream: async () => null,
+        },
+      });
+
+      const regenerated = chat.regenerate({ messageId: 'u1' });
+      expect(chat.status).toBe('submitted');
+
+      await regenerated;
+      expect(chat.status).toBe('ready');
+      expect(requests).toBe(1);
+    });
   });
 
   describe('replace message', () => {
+    it('transitions status to submitted synchronously when replacing a message with parts', async () => {
+      let requests = 0;
+      const chat = new TestChat({
+        id: 'chat-replace',
+        messages: [
+          {
+            id: 'u1',
+            role: 'user',
+            parts: [{ type: 'text', text: 'hi' }],
+          },
+        ],
+        transport: {
+          sendMessages: async () => {
+            requests++;
+            return new ReadableStream<UIMessageChunk>({
+              start: controller => controller.close(),
+            });
+          },
+          reconnectToStream: async () => null,
+        },
+      });
+
+      const replaced = chat.sendMessage({
+        messageId: 'u1',
+        parts: [{ type: 'text', text: 'updated' }],
+      });
+      expect(chat.status).toBe('submitted');
+
+      await replaced;
+      expect(chat.status).toBe('ready');
+      expect(requests).toBe(1);
+    });
     it('throws InvalidArgumentError when the message is not found', async () => {
       const chat = new TestChat({
         id: '123',
@@ -1052,6 +1154,7 @@ describe('Chat', () => {
     'NetworkError when attempting to fetch resource.',
     'fetch failed',
     'Load failed',
+    'Error in input stream',
   ])(
     'should continue an active text part after a disconnect with "%s"',
     async errorMessage => {
@@ -7053,8 +7156,7 @@ describe('Chat', () => {
     });
 
     it('should send right away while a response is in progress when the queue is disabled', async () => {
-      const { transport, requests, startAnswer, waitForRequest } =
-        createQueueTransport();
+      const { transport, startAnswer, waitForRequest } = createQueueTransport();
       const chat = new TestChat({ id: '123', generateId: mockId(), transport });
 
       void chat.sendMessage({ text: 'first' });

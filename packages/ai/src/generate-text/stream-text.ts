@@ -8,6 +8,7 @@ import {
 import {
   asArray,
   createIdGenerator,
+  delay,
   DelayedPromise,
   filterNullable,
   isAbortError,
@@ -88,6 +89,7 @@ import { mergeObjects } from '../util/merge-objects';
 import { notify } from '../util/notify';
 import { now as originalNow } from '../util/now';
 import { prepareRetries } from '../util/prepare-retries';
+import { getRetryDelayInMs } from '../util/retry-with-exponential-backoff';
 import { setAbortTimeout } from '../util/set-abort-timeout';
 import type { ActiveTools } from './active-tools';
 import { collectToolApprovals } from './collect-tool-approvals';
@@ -1124,7 +1126,7 @@ function createOutputTransformStream<
 
   function publishTextChunk({
     controller,
-    partialOutput = undefined,
+    partialOutput,
   }: {
     controller: TransformStreamDefaultController<
       InternalEnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>
@@ -1590,10 +1592,10 @@ class DefaultStreamTextResult<
     const logCallWarnings = createLogWarnings(onWarning);
 
     let recordedContent: Array<ContentPart<TOOLS>> = [];
-    let recordedFinishReason: FinishReason | undefined = undefined;
-    let recordedRawFinishReason: string | undefined = undefined;
-    let recordedStoppedBy: StoppedBy | undefined = undefined;
-    let recordedTotalUsage: LanguageModelUsage | undefined = undefined;
+    let recordedFinishReason: FinishReason | undefined;
+    let recordedRawFinishReason: string | undefined;
+    let recordedStoppedBy: StoppedBy | undefined;
+    let recordedTotalUsage: LanguageModelUsage | undefined;
     let recordedRequest: Omit<LanguageModelRequestMetadata, 'messages'> = {};
     let recordedRequestMessages: Array<ModelMessage> = [];
     let recordedWarnings: Array<CallWarning> = [];
@@ -2537,8 +2539,7 @@ class DefaultStreamTextResult<
 
         // The first-content timeout is armed when the provider response stream
         // starts and is cleared by the first semantic output chunk.
-        let firstChunkTimeoutId: ReturnType<typeof setTimeout> | undefined =
-          undefined;
+        let firstChunkTimeoutId: ReturnType<typeof setTimeout> | undefined;
 
         function startFirstChunkTimeout() {
           if (abortSignal?.aborted) {
@@ -2561,8 +2562,7 @@ class DefaultStreamTextResult<
 
         // Chunk timeout tracking starts after semantic output begins and is
         // reset only by subsequent semantic output chunks.
-        let chunkTimeoutId: ReturnType<typeof setTimeout> | undefined =
-          undefined;
+        let chunkTimeoutId: ReturnType<typeof setTimeout> | undefined;
 
         function resetChunkTimeout() {
           if (chunkTimeoutId != null) {
@@ -2868,9 +2868,7 @@ class DefaultStreamTextResult<
                   experimental_sandbox: stepSandbox,
                   onLanguageModelCallStart: filterNullable(
                     onLanguageModelCallStart,
-                    telemetryDispatcher.onLanguageModelCallStart as
-                      | undefined
-                      | OnLanguageModelCallStartCallback,
+                    telemetryDispatcher.onLanguageModelCallStart,
                   ),
                   onLanguageModelCallEnd: filterNullable(
                     onLanguageModelCallEnd,
@@ -2946,6 +2944,13 @@ class DefaultStreamTextResult<
             initialLanguageModelCall.stream.getReader();
           let automaticStreamRetryCount = 0;
           let callbackStreamRetryCount = 0;
+          const streamRetryAbortController = new AbortController();
+          // the retry wait ends on a caller abort, a steering interrupt, or
+          // when the consumer cancels the stream:
+          const streamRetryAbortSignal = mergeAbortSignals(
+            modelCallAbortSignal,
+            streamRetryAbortController.signal,
+          );
           let bufferedAttemptParts: LanguageModelStreamPart<TOOLS>[] = [];
           const openTextParts = new Set<string>();
           const openReasoningParts = new Set<string>();
@@ -3160,8 +3165,25 @@ class DefaultStreamTextResult<
                   ReturnType<typeof callLanguageModel>
                 >;
                 try {
+                  await delay(
+                    getRetryDelayInMs({
+                      error,
+                      responseHeaders: response?.headers,
+                      exponentialBackoffDelay:
+                        2000 *
+                        2 **
+                          (automaticStreamRetryCount +
+                            callbackStreamRetryCount -
+                            1),
+                    }),
+                    { abortSignal: streamRetryAbortSignal },
+                  );
+                  streamRetryAbortSignal?.throwIfAborted();
                   retryLanguageModelCall = await callLanguageModel();
                 } catch (retryError) {
+                  if (streamRetryAbortController.signal.aborted) {
+                    return;
+                  }
                   if (!interruptWindowClosed && isInterrupted()) {
                     await interruptAttempt();
                     return;
@@ -3182,6 +3204,7 @@ class DefaultStreamTextResult<
               }
             },
             cancel(reason) {
+              streamRetryAbortController.abort(reason);
               clearModelOutputTimeouts();
               return languageModelStreamReader.cancel(reason);
             },
@@ -3260,7 +3283,7 @@ class DefaultStreamTextResult<
           let warnings: SharedV4Warning[] | undefined;
 
           let stepFinishReason: FinishReason = 'other';
-          let stepRawFinishReason: string | undefined = undefined;
+          let stepRawFinishReason: string | undefined;
 
           // terminal chunk = 'model-call-end' or 'error'; absence on stream
           // end means the model stream is incomplete:

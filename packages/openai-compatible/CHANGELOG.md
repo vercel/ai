@@ -1,5 +1,48 @@
 # @ai-sdk/openai-compatible
 
+## 3.0.102
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
+## 3.0.101
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
+## 3.0.100
+
+### Patch Changes
+
+- 4296b45: fix(provider/openai-compatible): map `prompt_tokens_details.cache_write_tokens` to `inputTokens.cacheWrite` and subtract cache write tokens from `inputTokens.noCache`
+
+## 3.0.99
+
+### Patch Changes
+
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
+## 3.0.98
+
+### Patch Changes
+
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 3.0.97
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+
 ## 3.0.96
 
 ### Patch Changes

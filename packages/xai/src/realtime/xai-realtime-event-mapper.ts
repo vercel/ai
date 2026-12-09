@@ -477,7 +477,7 @@ export function buildXaiSessionConfig(
   }
 
   if (config.providerOptions != null) {
-    const xaiOptions = config.providerOptions as Record<string, unknown>;
+    const xaiOptions = config.providerOptions;
 
     if (Array.isArray(xaiOptions.tools)) {
       const existingTools = (session.tools as unknown[]) ?? [];

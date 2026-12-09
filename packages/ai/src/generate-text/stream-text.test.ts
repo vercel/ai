@@ -4371,7 +4371,7 @@ describe('streamText', () => {
 
       const result = streamText({
         model: new MockLanguageModelV4({
-          doStream: async ({ prompt, tools, toolChoice }) => {
+          doStream: async () => {
             if (responseCount++ === 0) {
               return {
                 stream: convertArrayToReadableStream([
@@ -4753,7 +4753,9 @@ describe('streamText', () => {
         onStepError,
       });
 
-      await result.consumeStream();
+      const consuming = result.consumeStream();
+      await vi.advanceTimersByTimeAsync(6000);
+      await consuming;
 
       expect(attempts).toBe(3);
       expect(onStepStart).toHaveBeenCalledTimes(1);
@@ -7159,15 +7161,11 @@ describe('streamText', () => {
           });
 
           // Get the UI message stream and break after third chunk
-          const stream = result.toUIMessageStream();
-          let chunkCount = 0;
-
-          for await (const chunk of stream) {
-            chunkCount++;
-            if (chunkCount === 3) {
-              break; // Break the iteration early, simulating cancellation
-            }
+          const reader = result.toUIMessageStream().getReader();
+          for (let i = 0; i < 3; i++) {
+            await reader.read();
           }
+          await reader.cancel(); // simulate cancellation
 
           // Verify that onFinish was NOT called when stream was cancelled
           expect(onFinish).not.toHaveBeenCalled();
@@ -10310,7 +10308,6 @@ describe('streamText', () => {
       let endModel: StepResult<any>['model'] | undefined;
       let endStepModels: Array<StepResult<any>['model']> = [];
       let endResponseModelId: string | undefined;
-      let responseCount = 0;
 
       const alternateModel = new MockLanguageModelV4({
         provider: 'alternate-provider',
@@ -10332,7 +10329,6 @@ describe('streamText', () => {
       const result = streamText({
         model: new MockLanguageModelV4({
           doStream: async () => {
-            responseCount++;
             return {
               stream: convertArrayToReadableStream([
                 {
@@ -12700,7 +12696,7 @@ describe('streamText', () => {
           },
         },
         onEnd: async event => {
-          result = event as unknown as typeof result;
+          result = event;
         },
         ...defaultSettings(),
       });
@@ -13195,7 +13191,7 @@ describe('streamText', () => {
       const resultObject = streamText({
         model: modelWithSources,
         onFinish: async event => {
-          result = event as unknown as typeof result;
+          result = event;
         },
         ...defaultSettings(),
       });
@@ -13546,7 +13542,7 @@ describe('streamText', () => {
       const resultObject = streamText({
         model: modelWithCustom,
         onFinish: async event => {
-          result = event as unknown as typeof result;
+          result = event;
         },
         ...defaultSettings(),
       });
@@ -13577,7 +13573,7 @@ describe('streamText', () => {
       const resultObject = streamText({
         model: modelWithFiles,
         onFinish: async event => {
-          result = event as unknown as typeof result;
+          result = event;
         },
         ...defaultSettings(),
       });
@@ -14228,7 +14224,7 @@ describe('streamText', () => {
           },
           prompt: 'test-input',
           onFinish: async event => {
-            onFinishResult = event as unknown as typeof onFinishResult;
+            onFinishResult = event;
           },
           onStepFinish: async event => {
             onStepFinishResults.push(event);
@@ -16420,7 +16416,7 @@ describe('streamText', () => {
         let responseCount = 0;
         result = streamText({
           model: new MockLanguageModelV4({
-            doStream: async ({ prompt, tools, toolChoice }) => {
+            doStream: async () => {
               switch (responseCount++) {
                 case 0: {
                   return {
@@ -16492,7 +16488,7 @@ describe('streamText', () => {
           prompt: 'test-input',
           onFinish: async event => {
             expect(onFinishResult).to.be.undefined;
-            onFinishResult = event as unknown as typeof onFinishResult;
+            onFinishResult = event;
           },
           onStepFinish: async event => {
             onStepFinishResults.push(event);
@@ -20746,14 +20742,11 @@ describe('streamText', () => {
       class MockLanguageModelWithImageSupport extends MockLanguageModelV4 {
         constructor() {
           super({
-            supportedUrls() {
+            supportedUrls(): Record<string, RegExp[]> {
               supportedUrlsCalled = true;
               // Reference 'this' to verify context
               return this.modelId === 'mock-model-id'
-                ? ({ 'image/*': [/^https:\/\/.*$/] } as Record<
-                    string,
-                    RegExp[]
-                  >)
+                ? { 'image/*': [/^https:\/\/.*$/] }
                 : {};
             },
             doStream: async () => ({
@@ -21683,7 +21676,7 @@ describe('streamText', () => {
           },
           prompt: 'test-input',
           onFinish: async event => {
-            result = event as unknown as typeof result;
+            result = event;
           },
           experimental_transform: upperCaseTransform,
           _internal: {
@@ -22218,7 +22211,7 @@ describe('streamText', () => {
           },
           prompt: 'test-input',
           onStepFinish: async event => {
-            result = event as unknown as typeof result;
+            result = event;
           },
           experimental_transform: upperCaseTransform,
           _internal: {
@@ -22600,7 +22593,7 @@ describe('streamText', () => {
     describe('with multiple transformations', () => {
       const toUppercaseAndAddCommaTransform =
         <TOOLS extends ToolSet>() =>
-        (options: { tools: TOOLS }) =>
+        () =>
           new TransformStream<TextStreamPart<TOOLS>, TextStreamPart<TOOLS>>({
             transform(chunk, controller) {
               if (chunk.type !== 'text-delta') {
@@ -22617,7 +22610,7 @@ describe('streamText', () => {
 
       const omitCommaTransform =
         <TOOLS extends ToolSet>() =>
-        (options: { tools: TOOLS }) =>
+        () =>
           new TransformStream<TextStreamPart<TOOLS>, TextStreamPart<TOOLS>>({
             transform(chunk, controller) {
               if (chunk.type !== 'text-delta') {
@@ -22843,7 +22836,7 @@ describe('streamText', () => {
           }),
           prompt: 'test-input',
           onStepEnd: async event => {
-            result = event as unknown as typeof result;
+            result = event;
           },
           _internal: {
             generateId: () => 'test-call-id',
@@ -22910,7 +22903,7 @@ describe('streamText', () => {
               }),
               prompt: 'test-input',
               onStepFinish: async event => {
-                result = event as unknown as typeof result;
+                result = event;
               },
               experimental_transform: stopWordTransform(),
               _internal: {
@@ -23675,7 +23668,7 @@ describe('streamText', () => {
           }),
           prompt: 'prompt',
           onFinish: async event => {
-            result = event as unknown as typeof result;
+            result = event;
           },
           _internal: {
             generateId: mockId({ prefix: 'id' }),
@@ -23947,13 +23940,8 @@ describe('streamText', () => {
     describe('array output', () => {
       let result: StreamTextResult<any, any, any> | undefined;
 
-      let onFinishResult:
-        | Parameters<Required<Parameters<typeof streamText>[0]>['onFinish']>[0]
-        | undefined;
-
       beforeEach(async () => {
         result = undefined;
-        onFinishResult = undefined;
       });
 
       describe('array with 3 elements', () => {
@@ -23994,9 +23982,6 @@ describe('streamText', () => {
               element: z.object({ content: z.string() }),
             }),
             prompt: 'prompt',
-            onFinish: async event => {
-              onFinishResult = event as unknown as typeof onFinishResult;
-            },
           });
         });
 
@@ -24095,9 +24080,6 @@ describe('streamText', () => {
               element: z.object({ content: z.string() }),
             }),
             prompt: 'prompt',
-            onFinish: async event => {
-              onFinishResult = event as unknown as typeof onFinishResult;
-            },
           });
         });
 
@@ -26166,7 +26148,7 @@ describe('streamText', () => {
           model: new MockLanguageModelV4({
             doStream: async () => ({
               stream: new ReadableStream({
-                start(controller) {
+                start() {
                   streamCalls++;
                   pullCalls = 0;
                 },
@@ -26536,7 +26518,7 @@ describe('streamText', () => {
           model: new MockLanguageModelV4({
             doStream: async () => ({
               stream: new ReadableStream({
-                start(controller) {
+                start() {
                   streamCalls++;
                   pullCalls = 0;
                 },
@@ -26716,7 +26698,7 @@ describe('streamText', () => {
           t1: tool({
             inputSchema: z.object({ value: z.string() }),
             contextSchema: z.object({ context: z.string() }),
-            execute: async ({ value }, { context }) => {
+            execute: async (input, { context }) => {
               recordedContext = context;
               return { value: 'test-result' };
             },
@@ -26806,7 +26788,6 @@ describe('streamText', () => {
         runtimeContext: { myData: 'test-value' },
         prepareStep: async ({ runtimeContext }) => {
           capturedContext = runtimeContext;
-          return undefined;
         },
         prompt: 'test',
       });
@@ -26846,7 +26827,6 @@ describe('streamText', () => {
         experimental_sandbox: sandbox,
         prepareStep: async ({ experimental_sandbox: sandbox }) => {
           capturedSandbox = sandbox;
-          return undefined;
         },
         prompt: 'test',
       });
@@ -28441,7 +28421,7 @@ describe('streamText', () => {
           prompt: 'Play a dice game between two players.',
           stopWhen: isStepCount(10),
           onFinish: async event => {
-            onFinishResult = event as unknown as typeof onFinishResult;
+            onFinishResult = event;
           },
           onStepFinish: async event => {
             onStepFinishResults.push(event);
@@ -32220,7 +32200,6 @@ describe('streamText', () => {
           ],
           prepareStep: ({ responseMessages }) => {
             prepareStepResponseMessages.push([...responseMessages]);
-            return undefined;
           },
         });
 

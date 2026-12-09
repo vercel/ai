@@ -117,7 +117,7 @@ export function createRevai(
     });
   };
 
-  return provider as RevaiProvider;
+  return provider;
 }
 
 /**

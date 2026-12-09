@@ -55,7 +55,7 @@ run(async () => {
       openai: {
         ...providerOptions.openai,
         promptCacheOptions: {
-          comparisonResponseId: (await first.response).id!,
+          comparisonResponseId: (await first.response).id,
         },
       },
     },

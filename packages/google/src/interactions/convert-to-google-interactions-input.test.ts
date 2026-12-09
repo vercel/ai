@@ -3,6 +3,68 @@ import { describe, expect, it } from 'vitest';
 import { convertToGoogleInteractionsInput } from './convert-to-google-interactions-input';
 
 describe('convertToGoogleInteractionsInput', () => {
+  describe('image reference types', () => {
+    it('annotates base and mask images and warns on non-image parts', () => {
+      const prompt: LanguageModelV4Prompt = [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'file',
+              mediaType: 'image/png',
+              data: { type: 'data', data: 'AQID' },
+              providerOptions: { google: { referenceType: 'base_image' } },
+            },
+            {
+              type: 'file',
+              mediaType: 'image/png',
+              data: { type: 'data', data: 'BAUG' },
+              providerOptions: { google: { referenceType: 'mask' } },
+            },
+            {
+              type: 'file',
+              mediaType: 'application/pdf',
+              data: { type: 'data', data: 'BwgJ' },
+              providerOptions: { google: { referenceType: 'mask' } },
+            },
+          ],
+        },
+      ];
+
+      const result = convertToGoogleInteractionsInput({ prompt });
+
+      expect(result.input).toEqual([
+        {
+          type: 'user_input',
+          content: [
+            {
+              type: 'image',
+              data: 'AQID',
+              mime_type: 'image/png',
+              annotations: [
+                { type: 'image_metadata', reference_type: 'base_image' },
+              ],
+            },
+            {
+              type: 'image',
+              data: 'BAUG',
+              mime_type: 'image/png',
+              annotations: [{ type: 'image_metadata', reference_type: 'mask' }],
+            },
+            { type: 'document', data: 'BwgJ', mime_type: 'application/pdf' },
+          ],
+        },
+      ]);
+      expect(result.warnings).toEqual([
+        {
+          type: 'other',
+          message:
+            'google.interactions: referenceType applies to image parts only; ignored for "application/pdf".',
+        },
+      ]);
+    });
+  });
+
   describe('text-only prompts', () => {
     it('emits a single-turn array of text content blocks', () => {
       const prompt: LanguageModelV4Prompt = [
@@ -45,6 +107,210 @@ describe('convertToGoogleInteractionsInput', () => {
       const result = convertToGoogleInteractionsInput({ prompt });
 
       expect(result.systemInstruction).toBe('You are a helpful assistant.');
+    });
+  });
+
+  describe('mid-conversation system instructions', () => {
+    const user: LanguageModelV4Prompt[number] = {
+      role: 'user',
+      content: [{ type: 'text', text: 'Hello' }],
+    };
+    const assistant: LanguageModelV4Prompt[number] = {
+      role: 'assistant',
+      content: [{ type: 'text', text: 'Hi' }],
+    };
+
+    it('keeps leading instructions separate and merges consecutive updates into one system_input', () => {
+      const result = convertToGoogleInteractionsInput({
+        prompt: [
+          { role: 'system', content: 'Baseline one' },
+          { role: 'system', content: 'Baseline two' },
+          user,
+          assistant,
+          { role: 'system', content: 'Use Spanish' },
+          { role: 'system', content: 'Be brief' },
+          user,
+        ],
+      });
+
+      expect(result.systemInstruction).toBe('Baseline one\n\nBaseline two');
+      expect(result.input).toEqual([
+        { type: 'user_input', content: [{ type: 'text', text: 'Hello' }] },
+        { type: 'model_output', content: [{ type: 'text', text: 'Hi' }] },
+        {
+          type: 'system_input',
+          content: [
+            { type: 'text', text: 'Use Spanish' },
+            { type: 'text', text: 'Be brief' },
+          ],
+        },
+        { type: 'user_input', content: [{ type: 'text', text: 'Hello' }] },
+      ]);
+      expect(result.warnings).toEqual([]);
+    });
+
+    it('supports an explicit update before the first local user message in a stateful request', () => {
+      const result = convertToGoogleInteractionsInput({
+        previousInteractionId: 'prior',
+        prompt: [
+          { role: 'system', content: 'Baseline' },
+          {
+            role: 'system',
+            content: 'Use Spanish',
+            providerOptions: { google: { systemInput: true } },
+          },
+          user,
+        ],
+      });
+
+      expect(result.systemInstruction).toBe('Baseline');
+      expect(result.input[0]).toEqual({
+        type: 'system_input',
+        content: [{ type: 'text', text: 'Use Spanish' }],
+      });
+    });
+
+    it('does not promote an update to the baseline after compaction', () => {
+      const result = convertToGoogleInteractionsInput({
+        previousInteractionId: 'prior',
+        prompt: [
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'text',
+                text: 'Hi',
+                providerOptions: { google: { interactionId: 'prior' } },
+              },
+            ],
+          },
+          { role: 'system', content: 'Use Spanish' },
+          user,
+        ],
+      });
+
+      expect(result.systemInstruction).toBeUndefined();
+      expect(result.input.map(step => step.type)).toEqual([
+        'system_input',
+        'user_input',
+      ]);
+    });
+
+    it('adds registered function definitions and removes tools by descriptor without requiring text', () => {
+      const result = convertToGoogleInteractionsInput({
+        prompt: [
+          {
+            role: 'system',
+            content: '',
+            providerOptions: {
+              google: { addedTools: ['escalate'], removedTools: ['refund'] },
+            },
+          },
+          user,
+        ],
+        tools: [
+          {
+            type: 'function',
+            name: 'escalate',
+            description: 'Escalate an issue',
+            inputSchema: { type: 'object', properties: {} },
+            providerOptions: { google: { omitFromRequestTools: true } },
+          },
+          {
+            type: 'function',
+            name: 'refund',
+            inputSchema: { type: 'object', properties: {} },
+          },
+        ],
+      });
+
+      expect(result.systemInstruction).toBeUndefined();
+      expect(result.input[0]).toEqual({
+        type: 'system_input',
+        content: [],
+        added_tools: [
+          {
+            type: 'function',
+            name: 'escalate',
+            description: 'Escalate an issue',
+            parameters: { type: 'object', properties: {} },
+          },
+        ],
+        removed_tools: [{ type: 'function', name: 'refund' }],
+      });
+    });
+
+    it.each(['addedTools', 'removedTools'])(
+      'rejects missing and provider-defined tools in %s',
+      option => {
+        for (const tools of [
+          undefined,
+          [
+            {
+              type: 'provider' as const,
+              id: 'google.google_search' as const,
+              name: 'search',
+              args: {},
+            },
+          ],
+        ]) {
+          expect(() =>
+            convertToGoogleInteractionsInput({
+              prompt: [
+                {
+                  role: 'system',
+                  content: '',
+                  providerOptions: { google: { [option]: ['search'] } },
+                },
+                user,
+              ],
+              tools,
+            }),
+          ).toThrow('only registered, active function tools');
+        }
+      },
+    );
+
+    it.each<LanguageModelV4Prompt>([
+      [user, { role: 'system', content: 'Use Spanish' }],
+      [user, { role: 'system', content: 'Use Spanish' }, assistant],
+      [
+        user,
+        { role: 'system', content: 'Use Spanish' },
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: 'call',
+              toolName: 'test',
+              output: { type: 'text', value: 'result' },
+            },
+          ],
+        },
+      ],
+    ])(
+      'rejects an update without an immediately following user message: %j',
+      (...prompt) => {
+        expect(() => convertToGoogleInteractionsInput({ prompt })).toThrow(
+          'must be followed directly by a user message',
+        );
+      },
+    );
+
+    it('rejects empty updates and empty following user messages', () => {
+      for (const prompt of [
+        [user, { role: 'system' as const, content: '' }, user],
+        [
+          user,
+          { role: 'system' as const, content: 'Use Spanish' },
+          { role: 'user' as const, content: [] },
+        ],
+      ]) {
+        expect(() => convertToGoogleInteractionsInput({ prompt })).toThrow(
+          'requires text or tool updates',
+        );
+      }
     });
   });
 

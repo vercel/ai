@@ -1,6 +1,5 @@
 import {
   UnsupportedFunctionalityError,
-  type JSONSchema7,
   type JSONObject,
   type LanguageModelV4CallOptions,
   type LanguageModelV4FunctionTool,
@@ -838,8 +837,9 @@ function getOpenAIToolOptions(
   tool: LanguageModelV4FunctionTool,
   providerOptionsName: string,
 ): OpenAIToolOptions | undefined {
-  return (tool.providerOptions?.[providerOptionsName] ??
-    tool.providerOptions?.openai) as OpenAIToolOptions | undefined;
+  return (
+    tool.providerOptions?.[providerOptionsName] ?? tool.providerOptions?.openai
+  );
 }
 
 function allowedToolKey(entry: OpenAIResponsesAllowedTool): string {
@@ -938,7 +938,7 @@ function prepareFunctionTool({
   const normalizedInputSchema = normalizeOpenAIJsonSchema(tool.inputSchema);
   const normalizedOutputSchema =
     options?.outputSchema != null
-      ? normalizeOpenAIJsonSchema(options.outputSchema as JSONSchema7)
+      ? normalizeOpenAIJsonSchema(options.outputSchema)
       : undefined;
 
   toolWarnings.push(

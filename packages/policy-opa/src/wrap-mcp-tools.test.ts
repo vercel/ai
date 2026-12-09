@@ -97,7 +97,7 @@ describe('wrapMcpTools', () => {
     it('returns the same tools object reference', () => {
       const result = wrapMcpTools<Tools>(
         tools,
-        async () => 'approved' as never,
+        async () => 'approved' as const,
       );
       expect(result.tools).toBe(tools);
     });
@@ -236,10 +236,7 @@ describe('wrapMcpTools', () => {
           throw new Error('expected wrapped per-tool function');
         }
 
-        const status = await (entry as (...args: unknown[]) => unknown)(
-          {},
-          {} as never,
-        );
+        const status = await (entry as (...args: unknown[]) => unknown)({}, {});
         expect(status).toBe('user-approval');
       });
 
@@ -259,10 +256,7 @@ describe('wrapMcpTools', () => {
           throw new Error('expected wrapped per-tool function');
         }
 
-        const status = await (entry as (...args: unknown[]) => unknown)(
-          {},
-          {} as never,
-        );
+        const status = await (entry as (...args: unknown[]) => unknown)({}, {});
         expect(status).toBe('denied');
       });
 
@@ -281,10 +275,7 @@ describe('wrapMcpTools', () => {
           throw new Error('expected wrapped per-tool function');
         }
 
-        const status = await (entry as (...args: unknown[]) => unknown)(
-          {},
-          {} as never,
-        );
+        const status = await (entry as (...args: unknown[]) => unknown)({}, {});
         expect(status).toEqual(decision);
       });
 
@@ -304,7 +295,7 @@ describe('wrapMcpTools', () => {
         const entry = toolApproval.search as (...args: unknown[]) => unknown;
         const input = { arg: 'value' };
         const options = { toolCallId: 'call-1' };
-        await entry(input, options as never);
+        await entry(input, options);
 
         expect(calls).toEqual([[input, options]]);
       });
