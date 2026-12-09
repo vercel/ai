@@ -1,0 +1,111 @@
+import { execFileSync } from 'node:child_process';
+import { describe, expect, test } from 'vitest';
+import { getCodexCommand, toToml } from './codex-command';
+
+describe('getCodexCommand', () => {
+  test('configures the model provider on the command line', () => {
+    expect(
+      getCodexCommand({
+        executablePath: '/home/user/.ai-sdk-harness/codex',
+        provider: {
+          baseUrl: 'https://api.openai.com/v1',
+          environment: { CODEX_API_KEY: 'placeholder' },
+          gateway: false,
+        },
+        clientApp: 'ai-sdk-harness-codex-v2/1.0.0',
+      }),
+    ).toMatchInlineSnapshot(
+      `"'/home/user/.ai-sdk-harness/codex' '-c' 'model_provider="aisdk"' '-c' 'model_providers.aisdk={name="AI SDK",base_url="https://api.openai.com/v1",env_key="CODEX_API_KEY",wire_api="responses",supports_websockets=false,http_headers={User-Agent="ai-sdk-harness-codex-v2/1.0.0",x-client-app="ai-sdk-harness-codex-v2/1.0.0"}}' '-c' 'features.apps=false' '-c' 'features.browser_use=false' '-c' 'features.computer_use=false' '-c' 'features.goals=false' '-c' 'features.hooks=false' '-c' 'features.image_generation=false' '-c' 'features.in_app_browser=false' '-c' 'features.multi_agent=false' '-c' 'features.plugins=false' '-c' 'features.remote_plugin=false' '-c' 'features.skill_search=false' '-c' 'features.sleep_tool=false' '-c' 'features.tool_suggest=false' '-c' 'features.unified_exec_tty=false' '-c' 'features.view_image=false' '-c' 'tools.experimental_request_user_input.enabled=false' '-c' 'project_doc_max_bytes=0' 'app-server' '--stdio'"`,
+    );
+  });
+
+  test('keeps a hostile base URL a single quoted argument and TOML string', () => {
+    const command = getCodexCommand({
+      executablePath: '/codex',
+      provider: {
+        baseUrl: `https://example.com/v1",env_key="X'; touch /tmp/pwned; '`,
+        environment: {},
+        gateway: false,
+      },
+      clientApp: 'app',
+    });
+
+    const argumentsOfCommand = execFileSync('/bin/sh', [
+      '-c',
+      `printf '%s\\0' ${command}`,
+    ])
+      .toString()
+      .split('\0')
+      .slice(0, -1);
+
+    expect(argumentsOfCommand).toMatchInlineSnapshot(`
+      [
+        "/codex",
+        "-c",
+        "model_provider="aisdk"",
+        "-c",
+        "model_providers.aisdk={name="AI SDK",base_url="https://example.com/v1\\",env_key=\\"X'; touch /tmp/pwned; '",env_key="CODEX_API_KEY",wire_api="responses",supports_websockets=false,http_headers={User-Agent="app",x-client-app="app"}}",
+        "-c",
+        "features.apps=false",
+        "-c",
+        "features.browser_use=false",
+        "-c",
+        "features.computer_use=false",
+        "-c",
+        "features.goals=false",
+        "-c",
+        "features.hooks=false",
+        "-c",
+        "features.image_generation=false",
+        "-c",
+        "features.in_app_browser=false",
+        "-c",
+        "features.multi_agent=false",
+        "-c",
+        "features.plugins=false",
+        "-c",
+        "features.remote_plugin=false",
+        "-c",
+        "features.skill_search=false",
+        "-c",
+        "features.sleep_tool=false",
+        "-c",
+        "features.tool_suggest=false",
+        "-c",
+        "features.unified_exec_tty=false",
+        "-c",
+        "features.view_image=false",
+        "-c",
+        "tools.experimental_request_user_input.enabled=false",
+        "-c",
+        "project_doc_max_bytes=0",
+        "app-server",
+        "--stdio",
+      ]
+    `);
+    expect(command).toMatchInlineSnapshot(
+      `"'/codex' '-c' 'model_provider="aisdk"' '-c' 'model_providers.aisdk={name="AI SDK",base_url="https://example.com/v1\\",env_key=\\"X'\\''; touch /tmp/pwned; '\\''",env_key="CODEX_API_KEY",wire_api="responses",supports_websockets=false,http_headers={User-Agent="app",x-client-app="app"}}' '-c' 'features.apps=false' '-c' 'features.browser_use=false' '-c' 'features.computer_use=false' '-c' 'features.goals=false' '-c' 'features.hooks=false' '-c' 'features.image_generation=false' '-c' 'features.in_app_browser=false' '-c' 'features.multi_agent=false' '-c' 'features.plugins=false' '-c' 'features.remote_plugin=false' '-c' 'features.skill_search=false' '-c' 'features.sleep_tool=false' '-c' 'features.tool_suggest=false' '-c' 'features.unified_exec_tty=false' '-c' 'features.view_image=false' '-c' 'tools.experimental_request_user_input.enabled=false' '-c' 'project_doc_max_bytes=0' 'app-server' '--stdio'"`,
+    );
+  });
+});
+
+describe('toToml', () => {
+  test('serializes nested values with escaped strings and quoted keys', () => {
+    expect(
+      toToml({
+        name: 'line\nbreak "quoted"',
+        list: [1, true, 'x'],
+        'User-Agent': 'a',
+        'key with space': { nested: false },
+      }),
+    ).toMatchInlineSnapshot(
+      `"{name="line\\nbreak \\"quoted\\"",list=[1,true,"x"],User-Agent="a","key with space"={nested=false}}"`,
+    );
+  });
+
+  test('escapes control characters that TOML strings cannot hold', () => {
+    expect(toToml('tab\tnul\u0000del\u007f')).toMatchInlineSnapshot(
+      `""tab\\tnul\\u0000del\\u007f""`,
+    );
+  });
+});

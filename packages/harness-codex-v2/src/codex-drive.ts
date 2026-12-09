@@ -1,0 +1,2089 @@
+import {
+  HarnessCapabilityUnsupportedError,
+  type HarnessV2CallWarning,
+  type HarnessV2DriveContext,
+  type HarnessV2EffectError,
+  type HarnessV2FinishReason,
+  type HarnessV2LogSubmissionEvent,
+  type HarnessV2LogTurn,
+  type HarnessV2Reasoning,
+  type HarnessV2Skill,
+  type HarnessV2StreamPart,
+  type HarnessV2ToolExecutionOutput,
+  type HarnessV2ToolGateOutput,
+  type HarnessV2TurnSettings,
+  type HarnessV2Usage,
+} from '@ai-sdk/harness';
+import type { JSONValue } from '@ai-sdk/provider';
+import {
+  harnessSessionDataDirectoryPathV2,
+  isCustomReasoningV2,
+  mapReasoningToHarnessEffortV2,
+  resolveSandboxHomeDir,
+  type HarnessReasoningLevelV2,
+} from '@ai-sdk/harness/utils';
+import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import {
+  CodexAppServer,
+  type CodexAppServerNotification,
+  type CodexAppServerRequest,
+} from './codex-app-server';
+import { prepareCodexAuth, type CodexModelProvider } from './codex-auth';
+import { getCodexExecutablePath } from './codex-binary';
+import { getCodexCommand } from './codex-command';
+import {
+  createCodexDynamicTools,
+  getClientToolResponse,
+  toCodexToolResponse,
+  toCodexToolText,
+  type CodexDynamicTool,
+} from './codex-host-tools';
+import { toCodexInput, toCodexText, type CodexUserInput } from './codex-input';
+import {
+  codexApprovalRequestSchema,
+  codexItemNotificationSchema,
+  codexModelListResponseSchema,
+  codexReasoningDeltaSchema,
+  codexTextDeltaSchema,
+  codexThreadResponseSchema,
+  codexTokenUsageNotificationSchema,
+  codexToolCallSchema,
+  codexTurnNotificationSchema,
+  codexTurnResponseSchema,
+  type CodexItem,
+} from './codex-protocol';
+import {
+  prepareCodexSkills,
+  resetCodexHome,
+  type CodexHome,
+} from './codex-skills';
+import { CodexStreamParts } from './codex-stream-parts';
+import {
+  addHarnessUsage,
+  emptyHarnessUsage,
+  toHarnessUsage,
+  type CodexTokenUsage,
+} from './codex-usage';
+import {
+  assertSupportedTrustPolicy,
+  loadCodexWorkDirResources,
+  type CodexWorkDirResources,
+} from './codex-work-dir';
+import { VERSION } from './version';
+
+/**
+ * Type of the adapter log event that records the session's Codex thread.
+ */
+const THREAD_EVENT_TYPE = 'harness:codex-thread';
+
+/**
+ * Type of the adapter log event that records instructions that a turn added
+ * to the history of the thread.
+ */
+const INSTRUCTIONS_EVENT_TYPE = 'harness:codex-instructions';
+
+/**
+ * Type of the adapter log event that records the Codex turn of a turn.
+ */
+const TURN_EVENT_TYPE = 'harness:codex-turn';
+
+/**
+ * Type of the adapter log event that records a finished step.
+ */
+const STEP_EVENT_TYPE = 'harness:codex-step';
+
+/**
+ * Type of the adapter log event that records a tool call before it runs.
+ */
+const TOOL_CALL_EVENT_TYPE = 'harness:codex-tool-call';
+
+/**
+ * Type of the adapter log event that records a tool call that waits for
+ * approval.
+ */
+const PENDING_TOOL_EVENT_TYPE = 'harness:codex-pending-tool';
+
+/**
+ * Type of the adapter log event that records that the outcome of a tool call
+ * reached Codex.
+ */
+const TOOL_DONE_EVENT_TYPE = 'harness:codex-tool-done';
+
+/**
+ * Denial of a built-in tool call that needs approval while another built-in
+ * tool call of its step waits for approval: a drive can only pass the outcome
+ * of one waiting built-in tool call on to Codex.
+ */
+const PARALLEL_APPROVAL_REASON =
+  'This tool call requires user approval and cannot wait alongside another tool call that waits for approval. Retry this tool call on its own in the next step.';
+
+/**
+ * Reason of a decline for an approved built-in tool call that comes after a
+ * call of its step that waits for approval: Codex runs the calls of a step
+ * in order, so it would not run before the waiting call is answered.
+ */
+const BLOCKED_REASON =
+  'Another tool call of this step waits for approval, so this tool call cannot run now. Repeat it exactly in the next step.';
+
+/**
+ * Model of turns without a `model` setting. Not the latest Codex model:
+ * GPT-5.6 models do not expose their code-mode tools through a custom model
+ * provider (https://github.com/openai/codex/issues/31894).
+ */
+const DEFAULT_MODEL = 'gpt-5.5';
+
+/**
+ * Message that continues a turn that a stopped or crashed drive left behind.
+ */
+const CONTINUE_MESSAGE =
+  'Your previous run of this task was interrupted. Continue where you stopped.';
+
+/**
+ * Introduction of instructions that replace those of the thread.
+ */
+const INSTRUCTIONS_CHANGE =
+  'The instructions changed. Follow these instead of the earlier instructions:';
+
+/**
+ * Instruction that keeps Codex working until it addressed the whole request,
+ * instead of ending its turn with a progress update.
+ */
+const FINAL_MESSAGE_INSTRUCTION =
+  'Only respond with your `final` message once you have fully addressed the user request.';
+
+/**
+ * Value of the `User-Agent` and `x-client-app` headers of model requests.
+ */
+const CLIENT_APP = `ai-sdk-harness-codex-v2/${VERSION}`;
+
+/**
+ * Reasoning levels that Codex passes on to the model as its reasoning effort.
+ */
+const CODEX_REASONING_LEVELS: ReadonlyArray<HarnessReasoningLevelV2 | 'none'> =
+  ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+
+/**
+ * Item types that belong to a model response.
+ */
+const MODEL_ITEM_TYPES = new Set<CodexItem['type']>([
+  'agentMessage',
+  'reasoning',
+]);
+
+/**
+ * Item types of tool calls that the model makes.
+ */
+const TOOL_ITEM_TYPES = new Set<CodexItem['type']>([
+  'commandExecution',
+  'fileChange',
+  'dynamicToolCall',
+  'webSearch',
+  'mcpToolCall',
+]);
+
+/**
+ * Call of a built-in tool of Codex.
+ */
+type BuiltinCall = {
+  /**
+   * Name of the built-in tool.
+   */
+  toolName: 'shell' | 'apply_patch';
+
+  /**
+   * Input of the call.
+   */
+  input: JSONValue;
+};
+
+/**
+ * Gate of a built-in tool call that may run.
+ */
+type ApprovedGate = Extract<
+  HarnessV2ToolGateOutput,
+  {
+    /**
+     * Outcome of a gate that lets the call run.
+     */
+    type: 'approved';
+  }
+>;
+
+/**
+ * Built-in tool call that Codex runs after its gate approved it.
+ */
+type GatedCall = {
+  /**
+   * ID of the approved call.
+   */
+  toolCallId: string;
+
+  /**
+   * Gate of the call, which reports its outcome.
+   */
+  gate: ApprovedGate;
+};
+
+/**
+ * Built-in tool call that the user approved while Codex was stopped, which
+ * runs once the model repeats it.
+ */
+type Rerun = BuiltinCall & {
+  /**
+   * Key of the turn of the call.
+   */
+  turnKey: string;
+
+  /**
+   * ID of the approved call.
+   */
+  toolCallId: string;
+
+  /**
+   * Gate of the approved call.
+   */
+  gate: ApprovedGate;
+};
+
+/**
+ * Step of a turn: one Codex model call plus the tool calls it made.
+ */
+type Step = {
+  /**
+   * Usage of the model call, once Codex reported it, which also marks the end
+   * of the model response.
+   */
+  usage?: CodexTokenUsage;
+
+  /**
+   * Items of the step.
+   */
+  itemIds: Set<string>;
+
+  /**
+   * Tool call items that the model call started.
+   */
+  toolItemIds: Set<string>;
+
+  /**
+   * Tool call items that did not complete yet.
+   */
+  runningToolItemIds: Set<string>;
+};
+
+/**
+ * How a Codex turn ended.
+ */
+type TurnOutcome =
+  | {
+      /**
+       * Codex completed the turn, or the drive stopped.
+       */
+      type: 'finished';
+    }
+  | {
+      /**
+       * The connection to Codex failed.
+       */
+      type: 'error';
+
+      /**
+       * Failure of the connection.
+       */
+      error: unknown;
+    };
+
+/**
+ * Codex turn that the drive runs.
+ */
+type ActiveTurn = {
+  /**
+   * Turn of the session that the Codex turn runs.
+   */
+  turn: HarnessV2LogTurn;
+
+  /**
+   * Stable key of the turn.
+   */
+  turnKey: string;
+
+  /**
+   * ID of the Codex thread.
+   */
+  threadId: string;
+
+  /**
+   * ID of the Codex turn, once known.
+   */
+  codexTurnId?: string;
+
+  /**
+   * Translator of the turn's items into stream parts.
+   */
+  parts: CodexStreamParts;
+
+  /**
+   * Names of the app's tools, by their dynamic tool names.
+   */
+  toolNames: ReadonlyMap<string, string>;
+
+  /**
+   * Names of the app's tools that the turn allows.
+   */
+  activeToolNames: ReadonlySet<string>;
+
+  /**
+   * Tool call items that wait for approval, which Codex keeps waiting for.
+   */
+  suspendedItemIds: Set<string>;
+
+  /**
+   * Built-in tool calls of the started command and file change items, by
+   * item ID.
+   */
+  builtinCalls: Map<string, BuiltinCall>;
+
+  /**
+   * Gates of the built-in tool calls that run, by item ID.
+   */
+  gates: Map<string, GatedCall>;
+
+  /**
+   * Whether a built-in tool call of the turn waits for approval.
+   */
+  builtinSuspended: boolean;
+
+  /**
+   * Step that is open.
+   */
+  step?: Step;
+
+  /**
+   * Ends the turn's wait.
+   */
+  settle: (outcome: TurnOutcome) => void;
+};
+
+/**
+ * Drives one Codex session. Codex runs its own agent loop in the sandbox as
+ * an app-server process that the drive talks to over its stdio, so its model
+ * calls and built-in tools happen inside its process: the drive streams its
+ * output through `unsafeEmit()`, gates its built-in tools, runs the app's own
+ * tools, and records turns and steps. Codex's own thread history stays in the
+ * sandbox and is resumed by thread ID.
+ */
+export class CodexDrive {
+  private readonly context: HarnessV2DriveContext;
+
+  private readonly sessionId: string;
+
+  private halted = false;
+
+  private cancelled = false;
+
+  /**
+   * Whether a call waits for approval, so the turn stays unfinished until a
+   * later drive.
+   */
+  private suspended = false;
+
+  private server: CodexAppServer | undefined;
+
+  /**
+   * Reasoning effort that the app-server keeps for the thread: Codex keeps
+   * the effort of a turn for later turns that set none.
+   */
+  private effort: string | undefined;
+
+  /**
+   * Codex home directory of the session, once the app-server started.
+   */
+  private codexHome: CodexHome | undefined;
+
+  private loadedThread: CodexThread | undefined;
+
+  /**
+   * Files of the work directory that the trust policy allows, read once per
+   * drive.
+   */
+  private workDirResources: Promise<CodexWorkDirResources> | undefined;
+
+  private active: ActiveTurn | undefined;
+
+  /**
+   * Notifications in processing, in the order the app-server sent them.
+   */
+  private notifications: Promise<void> = Promise.resolve();
+
+  /**
+   * Built-in tool calls in gating, one at a time, so that only one of them
+   * can wait for approval.
+   */
+  private gating: Promise<unknown> = Promise.resolve();
+
+  /**
+   * Approved built-in tool calls that run once the model repeats them.
+   */
+  private reruns: Rerun[] = [];
+
+  private readonly given = new Set<string>();
+
+  /**
+   * Creates the drive of one `drive()` call.
+   */
+  constructor(options: {
+    /**
+     * Context of the drive.
+     */
+    context: HarnessV2DriveContext;
+
+    /**
+     * ID of the session the drive runs.
+     */
+    sessionId: string;
+  }) {
+    this.context = options.context;
+    this.sessionId = options.sessionId;
+  }
+
+  /**
+   * Runs the session's unfinished turn, if any, and then the turns of the
+   * waiting prompts, until none is left or the drive yields or stops.
+   */
+  async run(): Promise<void> {
+    const { context } = this;
+    assertSupportedTrustPolicy(context.trustPolicy);
+    if (context.stopAbortSignal.aborted) return;
+
+    const unsubscribe = context.log.onAppend(() => this.onLogAppend());
+    const halt = () => this.halt();
+    context.stopAbortSignal.addEventListener('abort', halt, { once: true });
+    context.yieldAbortSignal.addEventListener('abort', halt, { once: true });
+
+    try {
+      for (;;) {
+        if (this.halted || this.suspended) return;
+        this.cancelled = false;
+
+        const turn = context.log.getCurrentTurn();
+        if (turn != null) {
+          await this.continueTurn({ turn });
+          continue;
+        }
+
+        const pending = this.getPendingSubmissions();
+        if (pending.length === 0) return;
+        await this.startTurn({ submissions: pending });
+      }
+    } finally {
+      unsubscribe();
+      context.stopAbortSignal.removeEventListener('abort', halt);
+      context.yieldAbortSignal.removeEventListener('abort', halt);
+      await this.closeServer();
+    }
+  }
+
+  /**
+   * Stops all work: the drive must stop or yield, so the running turn stays
+   * unfinished and a later drive resumes it.
+   */
+  private halt(): void {
+    this.halted = true;
+    this.active?.settle({ type: 'finished' });
+    void this.closeServer();
+  }
+
+  /**
+   * Ends the app-server process of the drive.
+   */
+  private async closeServer(): Promise<void> {
+    const { server } = this;
+    this.server = undefined;
+    this.loadedThread = undefined;
+    this.effort = undefined;
+    await server?.close();
+  }
+
+  /**
+   * Prompts waiting to start a turn. While no turn runs, steering messages
+   * that were not delivered to their turn start the next turn too.
+   */
+  private getPendingSubmissions(): HarnessV2LogSubmissionEvent[] {
+    return this.context.log
+      .getUndeliveredSubmissions()
+      .filter(
+        submission =>
+          (submission.data.type === 'prompt' ||
+            submission.data.type === 'steer') &&
+          !this.given.has(submission.id),
+      );
+  }
+
+  /**
+   * Starts a turn for the waiting prompts, merged into one message.
+   */
+  private async startTurn(options: {
+    submissions: ReadonlyArray<HarnessV2LogSubmissionEvent>;
+  }): Promise<void> {
+    const { submissions } = options;
+    const submissionIds = submissions.map(submission => submission.id);
+    for (const id of submissionIds) this.given.add(id);
+
+    const output = await this.context.effect({
+      key: `turn:${submissionIds.at(-1)}`,
+      name: 'codex.turn',
+      replay: 'safe',
+      input: { submissionIds },
+      deliveredSubmissionIds: submissionIds,
+      fn: async () => ({ submissionIds }),
+    });
+    if (output.type !== 'result') {
+      this.halt();
+      return;
+    }
+
+    const turn = this.context.log.getCurrentTurn();
+    if (turn == null) return;
+    await this.runTurn({
+      turn,
+      input: toCodexInput({
+        messages: submissions.map(submission => getMessage(submission)),
+      }),
+    });
+  }
+
+  /**
+   * Continues an unfinished turn that a stopped or crashed drive left behind.
+   * A turn that never reached Codex is sent again; otherwise Codex continues
+   * its thread with a message to continue the interrupted run.
+   */
+  private async continueTurn(options: {
+    turn: HarnessV2LogTurn;
+  }): Promise<void> {
+    const { turn } = options;
+    for (const submission of turn.submissions) this.given.add(submission.id);
+
+    if (this.hasPendingCancel()) {
+      this.cancelled = true;
+      await this.finishCancelledTurn({ turn });
+      return;
+    }
+
+    if (!this.hasCodexTurn({ turn })) {
+      await this.runTurn({
+        turn,
+        input: toCodexInput({
+          messages: turn.submissions.map(submission => getMessage(submission)),
+        }),
+      });
+      return;
+    }
+
+    const turnKey = getTurnKey({ turn });
+    const pendingTools = this.getPendingTools({ turnKey });
+    const outcomes = new Map<string, string>();
+    for (const pendingTool of pendingTools.filter(
+      tool => !(tool.builtin && tool.waited),
+    )) {
+      const outcome = await this.resolvePendingTool({ turnKey, pendingTool });
+      if (outcome == null) return;
+      outcomes.set(pendingTool.toolCallId, outcome);
+    }
+    for (const pendingTool of pendingTools.filter(
+      tool => tool.builtin && tool.waited,
+    )) {
+      const outcome = await this.resolvePendingTool({ turnKey, pendingTool });
+      if (outcome == null) return;
+      outcomes.set(pendingTool.toolCallId, outcome);
+    }
+    await this.runTurn({
+      turn,
+      input: [
+        toCodexText(
+          outcomes.size === 0
+            ? CONTINUE_MESSAGE
+            : pendingTools
+                .map(tool => outcomes.get(tool.toolCallId))
+                .join('\n\n'),
+        ),
+      ],
+      onStart: async () => {
+        for (const pendingTool of pendingTools) {
+          if (
+            this.reruns.some(
+              rerun => rerun.toolCallId === pendingTool.toolCallId,
+            )
+          ) {
+            continue;
+          }
+          await this.recordToolDone({ toolCallId: pendingTool.toolCallId });
+        }
+      },
+    });
+  }
+
+  /**
+   * Resolves the outcome of a tool call whose outcome did not reach Codex,
+   * and describes it for the message that continues the Codex turn. An
+   * approved built-in tool call runs once the model repeats it. Returns
+   * nothing, and suspends the drive, while the call still waits for approval.
+   */
+  private async resolvePendingTool(options: {
+    turnKey: string;
+    pendingTool: PendingTool;
+  }): Promise<string | undefined> {
+    const { turnKey, pendingTool } = options;
+    const { toolCallId, toolName, input } = pendingTool;
+    if (!pendingTool.builtin) {
+      const output = await this.context.executeHostTool({
+        toolCallId,
+        toolName,
+        input,
+      });
+      if (output.type === 'suspended' && output.reason === 'approval') {
+        this.suspended = true;
+        return undefined;
+      }
+      return describePendingToolOutcome({ pendingTool, output });
+    }
+    const gate = await this.context.gateBuiltinTool({
+      toolCallId,
+      toolName,
+      input,
+    });
+    if (gate.type === 'suspended') {
+      this.suspended = true;
+      return undefined;
+    }
+    if (gate.type === 'approved') {
+      this.reruns.push({
+        turnKey,
+        toolCallId,
+        toolName: toolName as BuiltinCall['toolName'],
+        input,
+        gate,
+      });
+    }
+    return describePendingBuiltinOutcome({ pendingTool, gate });
+  }
+
+  /**
+   * Runs a Codex turn until it finishes or the drive stops.
+   */
+  private async runTurn(options: {
+    turn: HarnessV2LogTurn;
+    input: CodexUserInput[];
+
+    /**
+     * Called once Codex started the turn.
+     */
+    onStart?: () => Promise<void>;
+  }): Promise<void> {
+    const { context } = this;
+    const { turn, input } = options;
+    const turnKey = getTurnKey({ turn });
+    const settings = getTurnSettings({ turn, log: context.log });
+    if (Object.keys(settings.mcpServers ?? {}).length > 0) {
+      throw new HarnessCapabilityUnsupportedError({
+        harnessId: 'codex',
+        message: 'Codex does not support MCP servers yet.',
+      });
+    }
+
+    const { session: sandboxSession, workDir } = await context.sandbox();
+    if (this.halted) return;
+    const authentication = await context.authentication();
+    if (this.halted) return;
+    const provider = await prepareCodexAuth({
+      sandboxSession,
+      log: context.log,
+      authentication,
+      headers: context.headers,
+    });
+    if (this.halted) return;
+    let { server, codexHome } = await this.getServer({
+      sandboxSession,
+      workDir,
+      provider,
+    });
+    if (this.halted) return;
+    const warnings: HarnessV2CallWarning[] = [];
+    const effort = await getEffort({
+      server,
+      model: getModel({ settings, provider }),
+      reasoning: settings.reasoning,
+      warnings,
+    });
+    if (this.halted) return;
+    if (effort == null && this.effort != null) {
+      await this.closeServer();
+      ({ server, codexHome } = await this.getServer({
+        sandboxSession,
+        workDir,
+        provider,
+      }));
+      if (this.halted) return;
+    }
+
+    if (this.cancelled || this.hasPendingCancel()) {
+      this.cancelled = true;
+      await this.finishCancelledTurn({ turn });
+      return;
+    }
+
+    const thread = await this.prepareThread({
+      server,
+      codexHome,
+      sandboxSession,
+      settings,
+      workDir,
+      provider,
+      turnKey,
+    });
+    if (thread == null) return;
+    const { threadId } = thread;
+    const registered = new Set(thread.tools.map(tool => tool.toolName));
+    for (const tool of settings.activeTools) {
+      if (registered.has(tool.name)) continue;
+      warnings.push({
+        type: 'unsupported-tool',
+        tool: tool.name,
+        details:
+          'Codex only takes the tools of a session when its thread starts.',
+      });
+    }
+    if (warnings.length > 0) {
+      context.unsafeEmit({ type: 'stream-start', warnings });
+    }
+
+    const done = new Promise<TurnOutcome>(resolve => {
+      this.active = {
+        turn,
+        turnKey,
+        threadId,
+        toolNames: new Map(
+          thread.tools.map(tool => [tool.name, tool.toolName]),
+        ),
+        activeToolNames: new Set(settings.activeTools.map(tool => tool.name)),
+        suspendedItemIds: new Set(),
+        builtinCalls: new Map(),
+        gates: new Map(),
+        builtinSuspended: false,
+        parts: new CodexStreamParts(),
+        settle: resolve,
+      };
+    });
+    const active = this.active!;
+    const closed = server.closed.then(
+      (error): TurnOutcome => ({ type: 'error', error }),
+    );
+
+    try {
+      if (effort != null) this.effort = effort;
+      const response = codexTurnResponseSchema.parse(
+        await server.request({
+          method: 'turn/start',
+          params: {
+            threadId,
+            input,
+            model: getModel({ settings, provider }),
+            ...(effort != null && { effort }),
+          },
+        }),
+      );
+      active.codexTurnId ??= response.turn.id;
+      await this.recordCodexTurn({ turnKey, codexTurnId: response.turn.id });
+      await options.onStart?.();
+      if (this.cancelled) this.interrupt();
+
+      const outcome = await Promise.race([done, closed]);
+      await this.notifications;
+      if (this.halted || this.suspended) return;
+      if (outcome.type === 'error') throw outcome.error;
+    } catch (error) {
+      if (this.halted || this.suspended) return;
+      throw error;
+    } finally {
+      if (this.active === active) this.active = undefined;
+    }
+  }
+
+  /**
+   * Returns the drive's app-server process, starting it on first use, and
+   * the session's Codex home directory.
+   */
+  private async getServer(options: {
+    sandboxSession: SandboxSession;
+    workDir: string;
+    provider: CodexModelProvider;
+  }): Promise<{ server: CodexAppServer; codexHome: CodexHome }> {
+    if (this.server != null && this.codexHome != null) {
+      return { server: this.server, codexHome: this.codexHome };
+    }
+    const { sandboxSession, workDir, provider } = options;
+    const sandboxHomeDir = await resolveSandboxHomeDir({
+      sandbox: sandboxSession,
+      abortSignal: this.context.stopAbortSignal,
+    });
+    const codexHome = await resetCodexHome({
+      sandboxSession,
+      path: harnessSessionDataDirectoryPathV2({
+        homeDir: sandboxHomeDir,
+        sessionId: this.sessionId,
+        relativePath: 'codex-home',
+      }),
+      abortSignal: this.context.stopAbortSignal,
+    });
+    this.codexHome = codexHome;
+    const server = await CodexAppServer.start({
+      sandboxSession,
+      command: getCodexCommand({
+        executablePath: getCodexExecutablePath({ sandboxHomeDir }),
+        provider,
+        clientApp: CLIENT_APP,
+      }),
+      workingDirectory: workDir,
+      env: { ...provider.environment, CODEX_HOME: codexHome.path },
+      clientInfo: { name: 'ai-sdk-harness-codex', version: VERSION },
+      onNotification: notification => this.onNotification(notification),
+      onRequest: request => this.onRequest(request),
+    });
+    if (this.halted) {
+      await server.close();
+      return { server, codexHome };
+    }
+    this.server = server;
+    void server.closed.then(() => {
+      if (this.server !== server) return;
+      this.server = undefined;
+      this.loadedThread = undefined;
+      this.effort = undefined;
+    });
+    return { server, codexHome };
+  }
+
+  /**
+   * Loads the session's thread with the instructions of the turn and gives
+   * Codex the skills of the turn. Returns nothing if the drive halted
+   * meanwhile.
+   */
+  private async prepareThread(options: {
+    server: CodexAppServer;
+    codexHome: CodexHome;
+    sandboxSession: SandboxSession;
+    settings: HarnessV2TurnSettings;
+    workDir: string;
+    provider: CodexModelProvider;
+    turnKey: string;
+  }): Promise<CodexThread | undefined> {
+    const {
+      server,
+      codexHome,
+      sandboxSession,
+      settings,
+      workDir,
+      provider,
+      turnKey,
+    } = options;
+    try {
+      const workDirResources = await this.getWorkDirResources({
+        sandboxSession,
+      });
+      if (this.halted) return undefined;
+      const instructions = getDeveloperInstructions({
+        settings,
+        workDir,
+        workDirInstructions: workDirResources.instructions,
+      });
+      let thread = await this.getThread({
+        server,
+        settings,
+        workDir,
+        provider,
+        instructions,
+      });
+      if (this.halted) return undefined;
+      if (thread.instructions !== instructions) {
+        thread = await this.changeInstructions({
+          server,
+          thread,
+          instructions,
+          turnKey,
+        });
+        if (this.halted) return undefined;
+      }
+      await prepareCodexSkills({
+        server,
+        sandboxSession,
+        codexHome,
+        workDir,
+        skills: mergeSkills({
+          configured: settings.skills,
+          workDir: workDirResources.skills,
+        }),
+        abortSignal: this.context.stopAbortSignal,
+      });
+      return this.halted ? undefined : thread;
+    } catch (error) {
+      if (this.halted) return undefined;
+      throw error;
+    }
+  }
+
+  /**
+   * Reads the files of the work directory that the trust policy allows, once
+   * per drive.
+   */
+  private getWorkDirResources(options: {
+    sandboxSession: SandboxSession;
+  }): Promise<CodexWorkDirResources> {
+    this.workDirResources ??= loadCodexWorkDirResources({
+      sandboxSession: options.sandboxSession,
+      trustPolicy: this.context.trustPolicy,
+      abortSignal: this.context.stopAbortSignal,
+    });
+    return this.workDirResources;
+  }
+
+  /**
+   * Returns the session's Codex thread, loaded in the app-server: the
+   * recorded thread is resumed, or a new thread is started and recorded. The
+   * app's tools are fixed when the thread starts, since Codex only takes
+   * dynamic tools then: those that the first turn allows. So are the
+   * instructions, which Codex ignores when it resumes a thread. Codex's web
+   * search is off, since it runs on the model provider without an approval
+   * request, so the engine could neither gate nor filter it.
+   */
+  private async getThread(options: {
+    server: CodexAppServer;
+    settings: HarnessV2TurnSettings;
+    workDir: string;
+    provider: CodexModelProvider;
+    instructions: string;
+  }): Promise<CodexThread> {
+    if (this.loadedThread != null) return this.loadedThread;
+    const { server, settings, workDir, provider, instructions } = options;
+    const recorded = this.getRecordedThread();
+    const params = {
+      model: getModel({ settings, provider }),
+      cwd: workDir,
+      approvalPolicy: 'untrusted',
+      sandbox: 'danger-full-access',
+      config: { model_reasoning_summary: 'detailed', web_search: 'disabled' },
+      developerInstructions: instructions,
+    };
+    if (recorded != null) {
+      const response = codexThreadResponseSchema.parse(
+        await server.request({
+          method: 'thread/resume',
+          params: {
+            ...params,
+            threadId: recorded.threadId,
+            excludeTurns: true,
+          },
+        }),
+      );
+      this.loadedThread = { ...recorded, threadId: response.thread.id };
+      return this.loadedThread;
+    }
+
+    const tools = createCodexDynamicTools(settings.activeTools);
+    const response = codexThreadResponseSchema.parse(
+      await server.request({
+        method: 'thread/start',
+        params: {
+          ...params,
+          dynamicTools: tools.map(({ name, description, inputSchema }) => ({
+            type: 'function',
+            name,
+            description,
+            inputSchema,
+          })),
+        },
+      }),
+    );
+    const thread = {
+      threadId: response.thread.id,
+      tools: tools.map(({ name, toolName }) => ({ name, toolName })),
+      instructions,
+    };
+    await this.context.log.append({
+      type: THREAD_EVENT_TYPE,
+      id: THREAD_EVENT_TYPE,
+      data: thread,
+    });
+    this.loadedThread = thread;
+    return thread;
+  }
+
+  /**
+   * Adds the instructions of a turn that differ from those of the thread to
+   * its history, since Codex keeps the instructions that the thread started
+   * with, and records them.
+   */
+  private async changeInstructions(options: {
+    server: CodexAppServer;
+    thread: CodexThread;
+    instructions: string;
+    turnKey: string;
+  }): Promise<CodexThread> {
+    const { server, thread, instructions, turnKey } = options;
+    await server.request({
+      method: 'thread/inject_items',
+      params: {
+        threadId: thread.threadId,
+        items: [
+          {
+            type: 'message',
+            role: 'developer',
+            content: [
+              {
+                type: 'input_text',
+                text: `${INSTRUCTIONS_CHANGE}\n\n${instructions}`,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    await this.context.log.append({
+      type: INSTRUCTIONS_EVENT_TYPE,
+      id: `codex-instructions:${turnKey}`,
+      data: { instructions },
+    });
+    this.loadedThread = { ...thread, instructions };
+    return this.loadedThread;
+  }
+
+  /**
+   * Answers a request of the app-server.
+   */
+  private async onRequest(request: CodexAppServerRequest): Promise<unknown> {
+    if (
+      request.method === 'item/commandExecution/requestApproval' ||
+      request.method === 'item/fileChange/requestApproval'
+    ) {
+      const gated = this.gating.then(() =>
+        this.gateBuiltinCall({ params: request.params }),
+      );
+      this.gating = gated.catch(() => {});
+      const outcome = await gated;
+      return 'wait' in outcome ? outcome.wait() : outcome;
+    }
+    if (request.method === 'item/tool/call') {
+      return this.callHostTool({ params: request.params });
+    }
+    throw new Error(`Unsupported Codex app-server request: ${request.method}`);
+  }
+
+  /**
+   * Runs a call of one of the app's own tools that Codex made, and answers
+   * it with the outcome. A call that waits for approval is not answered: the
+   * drive stops Codex once the step's other tool calls completed, and a later
+   * drive passes the outcome on.
+   */
+  private async callHostTool(options: { params: unknown }): Promise<unknown> {
+    const active = this.active;
+    const server = this.server;
+    const parsed = codexToolCallSchema.safeParse(options.params);
+    if (
+      !parsed.success ||
+      active == null ||
+      server == null ||
+      !isActiveTurn({ active, scope: parsed.data })
+    ) {
+      throw new Error('Codex called a tool outside of the running turn.');
+    }
+    const { callId, tool, arguments: input } = parsed.data;
+    const toolName = active.toolNames.get(tool);
+    if (toolName == null) throw new Error(`Unknown tool: ${tool}`);
+    if (!active.activeToolNames.has(toolName)) {
+      return toCodexToolResponse({
+        type: 'denied',
+        reason: `Tool '${toolName}' is disabled by tool filtering.`,
+      });
+    }
+
+    await this.notifications;
+    await this.recordToolCall({
+      turnKey: active.turnKey,
+      toolCallId: callId,
+      toolName,
+      input: input as JSONValue,
+      builtin: false,
+    });
+    const output = await this.context.executeHostTool({
+      toolCallId: callId,
+      toolName,
+      input: input as JSONValue,
+    });
+    if (output.type === 'suspended' && output.reason === 'client-tool') {
+      return getClientToolResponse({ toolName });
+    }
+    if (output.type === 'suspended') {
+      return this.waitForApproval({ active, server, toolCallId: callId });
+    }
+    return toCodexToolResponse(output);
+  }
+
+  /**
+   * Gates a built-in tool call at Codex's approval request and returns the
+   * decision. A repeat of a call that the user approved while Codex was
+   * stopped runs without a new approval. A call that waits for approval
+   * returns how to wait for it instead, since it is not answered, like a call
+   * of one of the app's own tools.
+   */
+  private async gateBuiltinCall(options: {
+    params: unknown;
+  }): Promise<
+    { decision: 'accept' | 'decline' } | { wait: () => Promise<never> }
+  > {
+    const active = this.active;
+    const server = this.server;
+    const parsed = codexApprovalRequestSchema.safeParse(options.params);
+    if (
+      !parsed.success ||
+      active == null ||
+      server == null ||
+      !isActiveTurn({ active, scope: parsed.data }) ||
+      (parsed.data.kind != null && parsed.data.kind !== 'command') ||
+      parsed.data.approvalId != null
+    ) {
+      return { decision: 'decline' };
+    }
+    const { itemId, command, cwd } = parsed.data;
+    await this.notifications;
+    const item = active.builtinCalls.get(itemId);
+    const call: BuiltinCall | undefined =
+      item?.toolName === 'shell' && command != null && cwd != null
+        ? { toolName: 'shell', input: { command, cwd } }
+        : item;
+    if (call == null) return { decision: 'decline' };
+
+    const key = JSON.stringify([call.toolName, call.input]);
+    const rerun = this.reruns.findIndex(
+      candidate =>
+        candidate.turnKey === active.turnKey &&
+        JSON.stringify([candidate.toolName, candidate.input]) === key,
+    );
+    if (rerun !== -1 && !active.builtinSuspended) {
+      const [{ toolCallId, gate }] = this.reruns.splice(rerun, 1);
+      active.gates.set(itemId, { toolCallId, gate });
+      return { decision: 'accept' };
+    }
+    if (rerun !== -1) {
+      await this.steerDenial({
+        active,
+        server,
+        toolCallId: itemId,
+        toolName: call.toolName,
+        reason: BLOCKED_REASON,
+      });
+      return { decision: 'decline' };
+    }
+
+    this.emit([
+      {
+        type: 'tool-call',
+        toolCallId: itemId,
+        toolName: call.toolName,
+        input: JSON.stringify(call.input),
+      },
+    ]);
+    await this.recordToolCall({
+      turnKey: active.turnKey,
+      toolCallId: itemId,
+      ...call,
+      builtin: true,
+    });
+    const gate = await this.context.gateBuiltinTool({
+      toolCallId: itemId,
+      toolName: call.toolName,
+      input: call.input,
+      canSuspend: !active.builtinSuspended,
+    });
+    if (gate.type === 'approved') {
+      active.gates.set(itemId, { toolCallId: itemId, gate });
+      if (!active.builtinSuspended) return { decision: 'accept' };
+    }
+    if (gate.type !== 'suspended' || active.builtinSuspended) {
+      await this.steerDenial({
+        active,
+        server,
+        toolCallId: itemId,
+        toolName: call.toolName,
+        reason:
+          gate.type === 'denied'
+            ? gate.reason
+            : gate.type === 'approved'
+              ? BLOCKED_REASON
+              : PARALLEL_APPROVAL_REASON,
+      });
+      return { decision: 'decline' };
+    }
+    active.builtinSuspended = true;
+    return {
+      wait: () => this.waitForApproval({ active, server, toolCallId: itemId }),
+    };
+  }
+
+  /**
+   * Records that a tool call waits for approval and leaves Codex waiting for
+   * its outcome: once the step's other tool calls completed, the drive stops
+   * Codex, and a later drive passes the outcome on. Rejects once Codex stops.
+   */
+  private async waitForApproval(options: {
+    active: ActiveTurn;
+    server: CodexAppServer;
+    toolCallId: string;
+  }): Promise<never> {
+    const { active, server, toolCallId } = options;
+    await this.context.log.append({
+      type: PENDING_TOOL_EVENT_TYPE,
+      id: `pending-tool:${toolCallId}`,
+      data: { toolCallId },
+    });
+    active.suspendedItemIds.add(toolCallId);
+    this.enqueue(async () => {
+      if (this.active === active && !this.halted && !this.suspended) {
+        await this.suspendIfWaiting({ active });
+      }
+    });
+    throw await server.closed;
+  }
+
+  /**
+   * Tells the model why a built-in tool call was denied: Codex's decline
+   * carries no reason, so the reason follows as a steering message of the
+   * running Codex turn.
+   */
+  private async steerDenial(options: {
+    active: ActiveTurn;
+    server: CodexAppServer;
+    toolCallId: string;
+    toolName: string;
+    reason: string;
+  }): Promise<void> {
+    const { active, server, toolCallId, toolName, reason } = options;
+    if (active.codexTurnId == null) return;
+    await server
+      .request({
+        method: 'turn/steer',
+        params: {
+          threadId: active.threadId,
+          expectedTurnId: active.codexTurnId,
+          input: [
+            toCodexText(
+              `Your ${toolName} call (ID ${toolCallId}) was not run. ${reason}`,
+            ),
+          ],
+        },
+      })
+      .catch(() => {});
+  }
+
+  /**
+   * Queues a notification of the app-server for processing in order.
+   */
+  private onNotification(notification: CodexAppServerNotification): void {
+    this.enqueue(() => this.handleNotification(notification));
+  }
+
+  /**
+   * Runs a task after the queued notifications, so that the parts and steps
+   * of the turn stay in order.
+   */
+  private enqueue(task: () => Promise<void>): void {
+    this.notifications = this.notifications
+      .then(task)
+      .catch(error => this.active?.settle({ type: 'error', error }));
+  }
+
+  /**
+   * Processes a notification of the active turn: streams its parts, tracks
+   * its steps, and finishes the turn once Codex completes it.
+   */
+  private async handleNotification(
+    notification: CodexAppServerNotification,
+  ): Promise<void> {
+    const active = this.active;
+    if (active == null || this.halted || this.suspended) return;
+    const { method, params } = notification;
+
+    if (method === 'turn/started' || method === 'turn/completed') {
+      const parsed = codexTurnNotificationSchema.safeParse(params);
+      if (!parsed.success || parsed.data.threadId !== active.threadId) return;
+      const { turn } = parsed.data;
+      if (method === 'turn/started') {
+        active.codexTurnId ??= turn.id;
+        return;
+      }
+      if (turn.id !== active.codexTurnId) return;
+      this.emit(active.parts.close());
+      await this.completeTurn({
+        active,
+        status: turn.status,
+        error: turn.error?.message,
+      });
+      active.settle({ type: 'finished' });
+      return;
+    }
+
+    if (method === 'item/started' || method === 'item/completed') {
+      const parsed = codexItemNotificationSchema.safeParse(params);
+      if (!parsed.success || !isActiveTurn({ active, scope: parsed.data })) {
+        return;
+      }
+      const { item } = parsed.data;
+      if (!MODEL_ITEM_TYPES.has(item.type) && !TOOL_ITEM_TYPES.has(item.type)) {
+        return;
+      }
+      const step = await this.getItemStep({ active, itemId: item.id });
+      if (method === 'item/started') {
+        if (TOOL_ITEM_TYPES.has(item.type)) {
+          step.toolItemIds.add(item.id);
+          step.runningToolItemIds.add(item.id);
+        }
+        if (item.type === 'commandExecution') {
+          active.builtinCalls.set(item.id, {
+            toolName: 'shell',
+            input: { command: item.command, cwd: item.cwd },
+          });
+        }
+        if (item.type === 'fileChange') {
+          active.builtinCalls.set(item.id, {
+            toolName: 'apply_patch',
+            input: { changes: item.changes as JSONValue },
+          });
+        }
+        const toolName =
+          item.type === 'dynamicToolCall'
+            ? active.toolNames.get(item.tool)
+            : undefined;
+        if (item.type === 'dynamicToolCall' && toolName != null) {
+          this.emit([
+            {
+              type: 'tool-call',
+              toolCallId: item.id,
+              toolName,
+              input: JSON.stringify(item.arguments ?? {}),
+            },
+          ]);
+        }
+        return;
+      }
+      this.emit(active.parts.itemCompleted(item));
+      step.runningToolItemIds.delete(item.id);
+      if (item.type === 'dynamicToolCall') {
+        await this.recordToolDone({ toolCallId: item.id });
+      }
+      if (item.type === 'commandExecution' || item.type === 'fileChange') {
+        const running = active.gates.get(item.id);
+        active.gates.delete(item.id);
+        active.builtinCalls.delete(item.id);
+        if (running != null) {
+          await reportBuiltinOutcome({ gate: running.gate, item });
+        }
+        await this.recordToolDone({
+          toolCallId: running?.toolCallId ?? item.id,
+        });
+      }
+      if (await this.suspendIfWaiting({ active })) return;
+      await this.finishStepIfDone({ active });
+      return;
+    }
+
+    if (method === 'item/agentMessage/delta') {
+      const parsed = codexTextDeltaSchema.safeParse(params);
+      if (!parsed.success || !isActiveTurn({ active, scope: parsed.data })) {
+        return;
+      }
+      await this.getItemStep({ active, itemId: parsed.data.itemId });
+      this.emit(active.parts.textDelta(parsed.data));
+      return;
+    }
+
+    if (method === 'item/reasoning/summaryTextDelta') {
+      const parsed = codexReasoningDeltaSchema.safeParse(params);
+      if (!parsed.success || !isActiveTurn({ active, scope: parsed.data })) {
+        return;
+      }
+      await this.getItemStep({ active, itemId: parsed.data.itemId });
+      this.emit(active.parts.reasoningDelta(parsed.data));
+      return;
+    }
+
+    if (method === 'thread/tokenUsage/updated') {
+      const parsed = codexTokenUsageNotificationSchema.safeParse(params);
+      if (
+        !parsed.success ||
+        !isActiveTurn({ active, scope: parsed.data }) ||
+        active.step == null ||
+        active.step.usage != null
+      ) {
+        return;
+      }
+      active.step.usage = parsed.data.tokenUsage.last;
+      await this.finishStepIfDone({ active });
+    }
+  }
+
+  /**
+   * Stops Codex once the only tool calls of the step that still run wait for
+   * approval: the step finishes, and the turn stays unfinished until a later
+   * drive passes the outcomes of the waiting calls on.
+   */
+  private async suspendIfWaiting(options: {
+    active: ActiveTurn;
+  }): Promise<boolean> {
+    const { active } = options;
+    const { step } = active;
+    if (
+      active.suspendedItemIds.size === 0 ||
+      step == null ||
+      [...step.runningToolItemIds].some(id => !active.suspendedItemIds.has(id))
+    ) {
+      return false;
+    }
+    this.suspended = true;
+    this.emit(active.parts.close());
+    await this.finishOpenStep({
+      active,
+      finishReason: { unified: 'tool-calls', raw: 'approval' },
+    });
+    active.settle({ type: 'finished' });
+    await this.closeServer();
+    return true;
+  }
+
+  /**
+   * Returns the step of an item: the open step if the item belongs to it or
+   * its model response did not end yet, otherwise a new step. A step whose
+   * model response ended finishes when the next model response starts.
+   */
+  private async getItemStep(options: {
+    active: ActiveTurn;
+    itemId: string;
+  }): Promise<Step> {
+    const { active, itemId } = options;
+    const open = active.step;
+    if (open != null && (open.itemIds.has(itemId) || open.usage == null)) {
+      open.itemIds.add(itemId);
+      return open;
+    }
+    if (open != null) {
+      await this.finishOpenStep({
+        active,
+        finishReason: stepFinishReason(open),
+      });
+    }
+    const step: Step = {
+      itemIds: new Set([itemId]),
+      toolItemIds: new Set(),
+      runningToolItemIds: new Set(),
+    };
+    active.step = step;
+    return step;
+  }
+
+  /**
+   * Finishes the open step once its model response ended and all its tool
+   * calls completed. Steps without tool calls finish with the turn instead,
+   * or when the next model response starts.
+   */
+  private async finishStepIfDone(options: {
+    active: ActiveTurn;
+  }): Promise<void> {
+    const { step } = options.active;
+    if (
+      step?.usage == null ||
+      step.toolItemIds.size === 0 ||
+      step.runningToolItemIds.size > 0
+    ) {
+      return;
+    }
+    await this.finishOpenStep({
+      active: options.active,
+      finishReason: stepFinishReason(step),
+    });
+  }
+
+  /**
+   * Finishes the open step of a turn, if any.
+   */
+  private async finishOpenStep(options: {
+    active: ActiveTurn;
+    finishReason: HarnessV2FinishReason;
+  }): Promise<void> {
+    const { active, finishReason } = options;
+    const { step } = active;
+    if (step == null) return;
+    active.step = undefined;
+    await this.finishStep({
+      turnKey: active.turnKey,
+      finishReason,
+      usage:
+        step.usage == null ? emptyHarnessUsage() : toHarnessUsage(step.usage),
+    });
+  }
+
+  /**
+   * Finishes a turn that Codex completed, with the status it reported.
+   */
+  private async completeTurn(options: {
+    active: ActiveTurn;
+    status: 'completed' | 'interrupted' | 'failed' | 'inProgress';
+    error?: string;
+  }): Promise<void> {
+    const { active, status, error } = options;
+    if (status === 'interrupted' && this.cancelled) {
+      await this.finishCancelledTurn({ turn: active.turn, active });
+      return;
+    }
+    if (status === 'completed') {
+      const finishReason: HarnessV2FinishReason = {
+        unified: 'stop',
+        raw: status,
+      };
+      await this.finishOpenStep({ active, finishReason });
+      await this.finishTurn({ turn: active.turn, finishReason });
+      return;
+    }
+    const finishReason: HarnessV2FinishReason = {
+      unified: 'error',
+      raw: status,
+    };
+    await this.finishOpenStep({ active, finishReason });
+    await this.finishTurn({
+      turn: active.turn,
+      finishReason,
+      error: { message: error ?? `Codex turn ended with status ${status}.` },
+    });
+  }
+
+  /**
+   * Cancels the running Codex turn once a cancel waits in the log.
+   */
+  private onLogAppend(): void {
+    if (this.halted || this.cancelled || !this.hasPendingCancel()) return;
+    this.cancelled = true;
+    this.interrupt();
+  }
+
+  /**
+   * Asks Codex to interrupt the active turn.
+   */
+  private interrupt(): void {
+    const { active, server } = this;
+    if (active?.codexTurnId == null || server == null) return;
+    void server
+      .request({
+        method: 'turn/interrupt',
+        params: { threadId: active.threadId, turnId: active.codexTurnId },
+      })
+      .catch(() => {});
+  }
+
+  /**
+   * Whether a cancel waits in the log.
+   */
+  private hasPendingCancel(): boolean {
+    return this.context.log
+      .getUndeliveredSubmissions()
+      .some(submission => submission.data.type === 'cancel');
+  }
+
+  /**
+   * Codex thread of the session and its dynamic tools, if Codex started one.
+   */
+  private getRecordedThread(): CodexThread | undefined {
+    const [event] = this.context.log.getAdapterEvents({
+      type: THREAD_EVENT_TYPE,
+    });
+    const data = event?.data as
+      | { threadId?: unknown; tools?: unknown; instructions?: unknown }
+      | undefined;
+    if (typeof data?.threadId !== 'string') return undefined;
+    const changed = this.context.log
+      .getAdapterEvents({ type: INSTRUCTIONS_EVENT_TYPE })
+      .at(-1)?.data as { instructions?: unknown } | undefined;
+    const instructions = changed?.instructions ?? data.instructions;
+    return {
+      threadId: data.threadId,
+      tools: Array.isArray(data.tools)
+        ? (data.tools as CodexThread['tools'])
+        : [],
+      instructions: typeof instructions === 'string' ? instructions : undefined,
+    };
+  }
+
+  /**
+   * Records a tool call before it runs.
+   */
+  private async recordToolCall(
+    call: Omit<PendingTool, 'waited'>,
+  ): Promise<void> {
+    await this.context.log.append({
+      type: TOOL_CALL_EVENT_TYPE,
+      id: `tool-call:${call.toolCallId}`,
+      data: call,
+    });
+  }
+
+  /**
+   * Records that the outcome of a tool call reached Codex.
+   */
+  private async recordToolDone(options: { toolCallId: string }): Promise<void> {
+    await this.context.log.append({
+      type: TOOL_DONE_EVENT_TYPE,
+      id: `tool-done:${options.toolCallId}`,
+      data: { toolCallId: options.toolCallId },
+    });
+  }
+
+  /**
+   * Tool calls of a turn whose outcomes did not reach Codex: calls that wait
+   * for approval, and calls that a stopped drive started, in call order.
+   */
+  private getPendingTools(options: { turnKey: string }): PendingTool[] {
+    const { log } = this.context;
+    const callIds = (type: `harness:${string}`) =>
+      new Set(
+        log
+          .getAdapterEvents({ type })
+          .map(event => (event.data as { toolCallId?: unknown }).toolCallId),
+      );
+    const done = callIds(TOOL_DONE_EVENT_TYPE);
+    const waited = callIds(PENDING_TOOL_EVENT_TYPE);
+    return log
+      .getAdapterEvents({ type: TOOL_CALL_EVENT_TYPE })
+      .map(event => event.data as Omit<PendingTool, 'waited'>)
+      .filter(
+        call => call.turnKey === options.turnKey && !done.has(call.toolCallId),
+      )
+      .map(call => ({ ...call, waited: waited.has(call.toolCallId) }));
+  }
+
+  /**
+   * Records that a turn reached Codex.
+   */
+  private async recordCodexTurn(options: {
+    turnKey: string;
+    codexTurnId: string;
+  }): Promise<void> {
+    await this.context.log.append({
+      type: TURN_EVENT_TYPE,
+      id: `codex-turn:${options.turnKey}:${options.codexTurnId}`,
+      data: { turnKey: options.turnKey, codexTurnId: options.codexTurnId },
+    });
+  }
+
+  /**
+   * Whether a turn reached Codex in an earlier drive.
+   */
+  private hasCodexTurn(options: { turn: HarnessV2LogTurn }): boolean {
+    const turnKey = getTurnKey(options);
+    return this.context.log
+      .getAdapterEvents({ type: TURN_EVENT_TYPE })
+      .some(event => (event.data as { turnKey?: unknown }).turnKey === turnKey);
+  }
+
+  /**
+   * Finished steps of a turn, across drives.
+   */
+  private getSteps(options: {
+    turnKey: string;
+  }): Array<{ stepNumber: number; usage: HarnessV2Usage }> {
+    return this.context.log
+      .getAdapterEvents({ type: STEP_EVENT_TYPE })
+      .map(
+        event =>
+          event.data as {
+            turnKey?: unknown;
+            stepNumber?: unknown;
+            usage?: unknown;
+          },
+      )
+      .filter(data => data.turnKey === options.turnKey)
+      .map(data => ({
+        stepNumber: data.stepNumber as number,
+        usage: data.usage as HarnessV2Usage,
+      }));
+  }
+
+  /**
+   * Finishes the next step of a turn and records it for later drives.
+   */
+  private async finishStep(options: {
+    turnKey: string;
+    finishReason: HarnessV2FinishReason;
+    usage: HarnessV2Usage;
+  }): Promise<void> {
+    const stepNumber = this.getSteps({ turnKey: options.turnKey }).length;
+    await this.context.finishStep({
+      stepNumber,
+      finishReason: options.finishReason,
+      usage: options.usage,
+    });
+    await this.context.log.append({
+      type: STEP_EVENT_TYPE,
+      id: `step:${options.turnKey}:${stepNumber}`,
+      data: {
+        turnKey: options.turnKey,
+        stepNumber,
+        usage: options.usage as never,
+      },
+    });
+  }
+
+  /**
+   * Finishes a cancelled turn. Like a model call that a cancel cut off, a
+   * turn that had not finished a step yet still finishes one.
+   */
+  private async finishCancelledTurn(options: {
+    turn: HarnessV2LogTurn;
+    active?: ActiveTurn;
+  }): Promise<void> {
+    const turnKey = getTurnKey(options);
+    if (options.active?.step != null) {
+      await this.finishOpenStep({
+        active: options.active,
+        finishReason: cancelledFinishReason(),
+      });
+    } else if (this.getSteps({ turnKey }).length === 0) {
+      await this.finishStep({
+        turnKey,
+        finishReason: cancelledFinishReason(),
+        usage: emptyHarnessUsage(),
+      });
+    }
+    await this.finishTurn({
+      turn: options.turn,
+      finishReason: cancelledFinishReason(),
+    });
+  }
+
+  /**
+   * Finishes a turn with the total usage of its steps.
+   */
+  private async finishTurn(options: {
+    turn: HarnessV2LogTurn;
+    finishReason: HarnessV2FinishReason;
+    error?: HarnessV2EffectError;
+  }): Promise<void> {
+    const totalUsage = this.getSteps({ turnKey: getTurnKey(options) }).reduce(
+      (total, step) => addHarnessUsage({ total, usage: step.usage }),
+      emptyHarnessUsage(),
+    );
+    await this.context.finishTurn({
+      finishReason: options.finishReason,
+      totalUsage,
+      ...(options.error != null && { error: options.error }),
+    });
+  }
+
+  /**
+   * Emits stream parts of the running turn.
+   */
+  private emit(parts: ReadonlyArray<HarnessV2StreamPart>): void {
+    for (const part of parts) this.context.unsafeEmit(part);
+  }
+}
+
+/**
+ * Codex thread of the session.
+ */
+type CodexThread = {
+  /**
+   * ID of the thread.
+   */
+  threadId: string;
+
+  /**
+   * Dynamic tool names of the app's tools, fixed when the thread started.
+   */
+  tools: ReadonlyArray<Pick<CodexDynamicTool, 'name' | 'toolName'>>;
+
+  /**
+   * Developer instructions that the model has, if known.
+   */
+  instructions?: string;
+};
+
+/**
+ * Tool call whose outcome did not reach Codex.
+ */
+type PendingTool = {
+  /**
+   * Key of the turn of the call.
+   */
+  turnKey: string;
+
+  /**
+   * Codex's ID of the call.
+   */
+  toolCallId: string;
+
+  /**
+   * Name of the tool.
+   */
+  toolName: string;
+
+  /**
+   * Input of the call.
+   */
+  input: JSONValue;
+
+  /**
+   * Whether the call is a call of one of Codex's built-in tools, rather than
+   * of one of the app's own tools.
+   */
+  builtin: boolean;
+
+  /**
+   * Whether the call waited for approval, rather than being cut off by a
+   * drive that stopped.
+   */
+  waited: boolean;
+};
+
+/**
+ * Describes the outcome of a call that waited for approval or that a stopped
+ * drive cut off, for the message that continues the Codex turn. A call that
+ * is suspended again needs a client-side result, which is not supported.
+ */
+function describePendingToolOutcome(options: {
+  pendingTool: PendingTool;
+  output: HarnessV2ToolExecutionOutput;
+}): string {
+  const { pendingTool, output } = options;
+  const call = pendingTool.waited
+    ? `Your ${pendingTool.toolName} call (ID ${pendingTool.toolCallId}) was paused until the user responded.`
+    : `Your ${pendingTool.toolName} call (ID ${pendingTool.toolCallId}) was interrupted before its result reached you.`;
+  if (output.type === 'suspended') {
+    return `${call} The ${pendingTool.toolName} tool must be executed by the client, which is not supported.\nDo not call it again; continue without it.`;
+  }
+  if (output.type === 'denied') {
+    return `${call} The user denied it: ${output.reason}\nDo not call it again; continue without it.`;
+  }
+  if (output.type === 'interrupted') {
+    return `${call} It was not run again, so it may or may not have taken effect. Check whether it did before you call the tool again.`;
+  }
+  const ran = pendingTool.waited ? 'It then ran' : 'It then ran again';
+  const text = toCodexToolText(output);
+  return output.type === 'error' || !toCodexToolResponse(output).success
+    ? `${call} ${ran} and failed:\n${text}\nThis is the outcome of that call, so do not call it again just to retry it.`
+    : `${call} ${ran}. This is its result:\n${text}\nUse this result and continue; do not call the tool again for it.`;
+}
+
+/**
+ * Describes the outcome of a built-in tool call that waited for approval or
+ * that a stopped drive cut off, for the message that continues the Codex
+ * turn. An approved call runs once the model repeats it.
+ */
+function describePendingBuiltinOutcome(options: {
+  pendingTool: PendingTool;
+  gate: Exclude<HarnessV2ToolGateOutput, { type: 'suspended' }>;
+}): string {
+  const { pendingTool, gate } = options;
+  const call = pendingTool.waited
+    ? `Your ${pendingTool.toolName} call (ID ${pendingTool.toolCallId}) was paused until the user responded.`
+    : `Your ${pendingTool.toolName} call (ID ${pendingTool.toolCallId}) was interrupted before its result reached you.`;
+  if (gate.type === 'denied') {
+    return `${call} It was not run. ${gate.reason}\nDo not run it again; continue without it.`;
+  }
+  return `${call} The user approved it. Run it again with exactly the same input to complete it.`;
+}
+
+/**
+ * Reports the outcome of a built-in tool call that Codex ran.
+ */
+async function reportBuiltinOutcome(options: {
+  gate: ApprovedGate;
+  item: Extract<CodexItem, { type: 'commandExecution' | 'fileChange' }>;
+}): Promise<void> {
+  const { gate, item } = options;
+  if (item.type === 'commandExecution') {
+    if (item.status !== 'completed' && item.status !== 'failed') {
+      await gate.error({
+        message: `The command ended with status ${item.status}.`,
+      });
+      return;
+    }
+    await gate.result({
+      raw: {
+        exitCode: item.exitCode ?? null,
+        output: item.aggregatedOutput ?? '',
+      },
+      isError: item.status === 'failed',
+    });
+    return;
+  }
+  if (item.status !== 'completed') {
+    await gate.error({
+      message: `The file change ended with status ${item.status}.`,
+    });
+    return;
+  }
+  await gate.result({
+    raw: { paths: item.changes.map(change => change.path) },
+  });
+}
+
+/**
+ * Whether a notification belongs to the active turn. Notifications of other
+ * threads, e.g. those of subagents, and of other turns are skipped.
+ */
+function isActiveTurn(options: {
+  active: ActiveTurn;
+  scope: { threadId: string; turnId: string };
+}): boolean {
+  const { active, scope } = options;
+  return (
+    scope.threadId === active.threadId && scope.turnId === active.codexTurnId
+  );
+}
+
+/**
+ * Finish reason of a step whose model response ended: tool calls when it
+ * made any, otherwise a stop.
+ */
+function stepFinishReason(step: Step): HarnessV2FinishReason {
+  return step.toolItemIds.size > 0
+    ? { unified: 'tool-calls', raw: undefined }
+    : { unified: 'stop', raw: undefined };
+}
+
+/**
+ * Developer instructions of a turn: its own, those of the trusted instruction
+ * file of the work directory, and the final message instruction.
+ */
+function getDeveloperInstructions(options: {
+  settings: HarnessV2TurnSettings;
+  workDir: string;
+  workDirInstructions: CodexWorkDirResources['instructions'];
+}): string {
+  const { settings, workDir, workDirInstructions } = options;
+  return [
+    settings.instructions,
+    workDirInstructions == null
+      ? undefined
+      : `# AGENTS.md instructions for ${workDir}\n\n<INSTRUCTIONS>\n${workDirInstructions.content}\n</INSTRUCTIONS>`,
+    FINAL_MESSAGE_INSTRUCTION,
+  ]
+    .filter(instruction => instruction != null && instruction.length > 0)
+    .join('\n\n');
+}
+
+/**
+ * Model of a turn, with the provider prefix that AI Gateway expects.
+ */
+function getModel(options: {
+  settings: HarnessV2TurnSettings;
+  provider: CodexModelProvider;
+}): string {
+  const model = options.settings.model ?? DEFAULT_MODEL;
+  return options.provider.gateway && !model.includes('/')
+    ? `openai/${model}`
+    : model;
+}
+
+/**
+ * Reasoning effort of a turn, among those that Codex lists for the model, or
+ * any reasoning level for a model that Codex does not know. Nothing for a
+ * turn without a reasoning setting, so that the model's default applies.
+ */
+async function getEffort(options: {
+  server: CodexAppServer;
+  model: string;
+  reasoning?: HarnessV2Reasoning;
+  warnings: HarnessV2CallWarning[];
+}): Promise<string | undefined> {
+  const { server, model, reasoning, warnings } = options;
+  if (!isCustomReasoningV2(reasoning)) return undefined;
+  const response = codexModelListResponseSchema.parse(
+    await server.request({
+      method: 'model/list',
+      params: { includeHidden: true },
+    }),
+  );
+  const id = model.replace(/^openai\//, '');
+  const listed = response.data.find(
+    entry => entry.id === id || entry.model === id,
+  );
+  const supported = new Set(
+    listed?.supportedReasoningEfforts.map(entry => entry.reasoningEffort) ??
+      CODEX_REASONING_LEVELS,
+  );
+  const effortMap: Partial<Record<HarnessReasoningLevelV2 | 'none', string>> =
+    {};
+  for (const level of CODEX_REASONING_LEVELS) {
+    if (supported.has(level)) effortMap[level] = level;
+  }
+  return mapReasoningToHarnessEffortV2({ reasoning, effortMap, warnings });
+}
+
+/**
+ * Stable key of a turn: the ID of the first submission that started it.
+ */
+function getTurnKey(options: { turn: HarnessV2LogTurn }): string {
+  return options.turn.submissions[0]?.id ?? 'turn';
+}
+
+/**
+ * Skills of a turn: the agent's own, then the trusted skills of the work
+ * directory whose names the agent's skills do not use.
+ */
+function mergeSkills(options: {
+  configured: ReadonlyArray<HarnessV2Skill>;
+  workDir: ReadonlyArray<HarnessV2Skill>;
+}): HarnessV2Skill[] {
+  const names = new Set(options.configured.map(skill => skill.name));
+  return [
+    ...options.configured,
+    ...options.workDir.filter(skill => !names.has(skill.name)),
+  ];
+}
+
+/**
+ * Turn settings of a turn: those of its latest prompt, or, for a turn started
+ * by steering messages alone, those of the latest earlier prompt.
+ */
+function getTurnSettings(options: {
+  turn: HarnessV2LogTurn;
+  log: HarnessV2DriveContext['log'];
+}): HarnessV2TurnSettings {
+  const { turn, log } = options;
+  const submissions = log.getSubmissions();
+  const start = submissions.findIndex(
+    submission => submission.id === turn.submissions[0]?.id,
+  );
+  const candidates = [
+    ...submissions.slice(0, start === -1 ? 0 : start),
+    ...turn.submissions,
+  ];
+  for (const submission of candidates.reverse()) {
+    if (submission.data.type === 'prompt') return submission.data.settings;
+  }
+  return { skills: [], activeTools: [] };
+}
+
+/**
+ * Returns the user message of a prompt or steering message.
+ */
+function getMessage(
+  submission: HarnessV2LogSubmissionEvent,
+): Extract<HarnessV2LogSubmissionEvent['data'], { type: 'prompt' }>['message'] {
+  const data = submission.data;
+  if (data.type !== 'prompt' && data.type !== 'steer') {
+    throw new Error(`Submission ${submission.id} has no message.`);
+  }
+  return data.message;
+}
+
+/**
+ * Finish reason of a cancelled step or turn.
+ */
+function cancelledFinishReason(): HarnessV2FinishReason {
+  return { unified: 'cancelled', raw: undefined };
+}

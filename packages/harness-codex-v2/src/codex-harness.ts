@@ -1,0 +1,46 @@
+import type { HarnessV2 } from '@ai-sdk/harness';
+import { CODEX_AUTHENTICATION_CONFIG } from './codex-auth';
+import { getCodexBootstrap } from './codex-binary';
+import { CODEX_BUILTIN_TOOLS } from './codex-builtin-tools';
+import { CodexDrive } from './codex-drive';
+
+/**
+ * Creates the Codex harness adapter, which drives durable `HarnessAgent`
+ * sessions with Codex running in the session's sandbox.
+ *
+ * Codex's app-server runs in the sandbox, installed by the adapter's
+ * bootstrap recipe, and the adapter talks to it over its stdio from the host.
+ * The API key stays on the host: the sandbox proxy adds it to Codex's
+ * requests, so the sandbox must support request transformations. Codex's
+ * shell commands and patches run in the sandbox and are gated by the host;
+ * the app's own tools run in the host. A turn's `model` setting selects the
+ * model. Codex fixes its tools when a thread starts, so it does not hide the
+ * built-in tools that tool filtering turns off: their calls are denied.
+ */
+export function createCodex(): HarnessV2<typeof CODEX_BUILTIN_TOOLS> {
+  return {
+    specificationVersion: 'harness-v2',
+    harnessId: 'codex',
+    builtinTools: CODEX_BUILTIN_TOOLS,
+    authentication: CODEX_AUTHENTICATION_CONFIG,
+    capabilities: {
+      vision: true,
+      steering: false,
+      structuredOutput: false,
+      manualCompaction: false,
+      browserRuntime: false,
+      builtinToolFiltering: false,
+    },
+    async getBootstrap() {
+      return getCodexBootstrap();
+    },
+    async drive({ sessionId, context }) {
+      await new CodexDrive({ context, sessionId }).run();
+    },
+  };
+}
+
+/**
+ * Default instance of the Codex harness adapter.
+ */
+export const codex = createCodex();
