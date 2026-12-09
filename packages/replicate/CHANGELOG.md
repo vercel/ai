@@ -1,5 +1,12 @@
 # @ai-sdk/replicate
 
+## 3.0.94
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+
 ## 3.0.93
 
 ### Patch Changes
