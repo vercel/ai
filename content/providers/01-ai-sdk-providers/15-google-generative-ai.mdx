@@ -193,6 +193,7 @@ The following optional provider options are available for Google Generative AI m
 
     Optional. Controls the thinking depth for Gemini 3 and later models. Gemini 3.1 Pro supports 'low', 'medium', and 'high', Gemini 3 Pro supports 'low' and 'high', while Gemini 3 Flash supports all four levels: 'minimal', 'low', 'medium', and 'high'.
     Gemini 4 Hydrogen and Gemini 4 Neon support 'low', 'medium', 'high', and 'xhigh'. The 'xhigh' level is only supported by Hydrogen and Neon.
+    Gemini Nano Banana 3 supports 'minimal', 'medium', and 'high'.
 
   - **thinkingBudget** _number_
 
@@ -1167,6 +1168,79 @@ for (const file of result.files) {
   Models](#gemini-image-models) for details.
 </Note>
 
+#### Image options
+
+On models that support them (such as `gemini-nano-banana-3`), `imageConfig` also accepts:
+
+- **background**: `'AUTO' | 'TRANSPARENT' | 'OPAQUE'`. `TRANSPARENT` returns an RGBA PNG; it requires PNG output.
+- **task**: `'UPSCALE' | 'SVG_LAYERING'`. `UPSCALE` enlarges the input images to `imageSize` without changing their content (send images only, no text prompt). `SVG_LAYERING` returns a layered SVG (`image/svg+xml`) and a flattened PNG preview.
+- **imageSize**: `'8K'`, in addition to the sizes above.
+
+```ts
+import { google, type GoogleLanguageModelOptions } from '@ai-sdk/google';
+import { generateText } from 'ai';
+
+const result = await generateText({
+  model: google('gemini-nano-banana-3'),
+  prompt: 'A brass steampunk compass game icon with crisp silhouette edges.',
+  providerOptions: {
+    google: {
+      responseModalities: ['TEXT', 'IMAGE'],
+      imageConfig: { background: 'TRANSPARENT', imageSize: '2K' },
+    } satisfies GoogleLanguageModelOptions,
+  },
+});
+```
+
+To limit an edit to a mask, send the image to edit and a binary PNG mask of the same size as file parts, and mark them with `imageMetadata`. Only the white pixels of the mask change.
+
+```ts
+import {
+  google,
+  type GoogleFilePartOptions,
+  type GoogleLanguageModelOptions,
+} from '@ai-sdk/google';
+import { generateText } from 'ai';
+import { readFileSync } from 'node:fs';
+
+const result = await generateText({
+  model: google('gemini-nano-banana-3'),
+  messages: [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'file',
+          data: readFileSync('lounge.png'),
+          mediaType: 'image/png',
+          providerOptions: {
+            google: {
+              imageMetadata: { referenceType: 'BASE_IMAGE' },
+            } satisfies GoogleFilePartOptions,
+          },
+        },
+        {
+          type: 'file',
+          data: readFileSync('lounge-mask.png'),
+          mediaType: 'image/png',
+          providerOptions: {
+            google: {
+              imageMetadata: { referenceType: 'MASK' },
+            } satisfies GoogleFilePartOptions,
+          },
+        },
+        { type: 'text', text: 'Add a pink flamingo floating in the pool.' },
+      ],
+    },
+  ],
+  providerOptions: {
+    google: {
+      responseModalities: ['TEXT', 'IMAGE'],
+    } satisfies GoogleLanguageModelOptions,
+  },
+});
+```
+
 ### Safety Ratings
 
 The safety ratings provide insight into the safety of the model's response.
@@ -1270,6 +1344,7 @@ The following Zod features are known to not work with Google Generative AI:
 
 | Model                                 | Image Input         | Object Generation   | Tool Usage          | Tool Streaming      | Google Search       | URL Context         |
 | ------------------------------------- | ------------------- | ------------------- | ------------------- | ------------------- | ------------------- | ------------------- |
+| `gemini-nano-banana-3`   | <Check size={18} /> | <Cross size={18} /> | <Cross size={18} /> | <Cross size={18} /> | <Check size={18} /> | <Cross size={18} /> |
 | `gemini-nano-banana-2.1` | <Check size={18} /> | <Cross size={18} /> | <Cross size={18} /> | <Cross size={18} /> | <Check size={18} /> | <Cross size={18} /> |
 | `gemini-4-argon`                      | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `gemini-4-carbon`                     | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
@@ -1725,6 +1800,124 @@ const turn2 = await generateText({
       previousInteractionId: interactionId,
     },
   },
+});
+```
+
+#### Transparent backgrounds
+
+On models that support it (such as `gemini-nano-banana-3`), set `background`
+on the image entry: `'transparent'` returns an RGBA PNG, `'opaque'` forces an
+opaque background, and `'auto'` (the default) lets the model decide from the
+prompt and input images. A transparent background requires PNG output, so
+leave `mimeType` unset or set it to `'image/png'`. The image entry also accepts
+`imageSize: '8K'` on those models.
+
+```ts
+import {
+  google,
+  type GoogleLanguageModelInteractionsOptions,
+} from '@ai-sdk/google';
+import { generateText } from 'ai';
+
+const result = await generateText({
+  model: google.interactions('gemini-nano-banana-3'),
+  prompt: 'A brass steampunk compass game icon with crisp silhouette edges.',
+  providerOptions: {
+    google: {
+      responseFormat: [
+        { type: 'image', background: 'transparent', imageSize: '2K' },
+      ],
+    } satisfies GoogleLanguageModelInteractionsOptions,
+  },
+});
+```
+
+#### Upscaling and layered SVG
+
+`imageTask` selects an image task, sent as
+`generation_config.image_config.task`:
+
+- **upscale**: enlarges each input image to the image entry's `imageSize`
+  (`'2K'`, `'4K'`, or `'8K'`) without changing its content, one output image
+  per input image. Send images only, with no text prompt, and no `aspectRatio`.
+- **svg_layering**: returns a self-contained layered SVG (`image/svg+xml`)
+  followed by a flattened PNG preview, both in `result.files`. It is
+  single-turn only and does not support tools.
+
+```ts
+import {
+  google,
+  type GoogleLanguageModelInteractionsOptions,
+} from '@ai-sdk/google';
+import { generateText } from 'ai';
+import { readFileSync } from 'node:fs';
+
+const result = await generateText({
+  model: google.interactions('gemini-nano-banana-3'),
+  messages: [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'file',
+          data: readFileSync('cat.png'),
+          mediaType: 'image/png',
+        },
+      ],
+    },
+  ],
+  providerOptions: {
+    google: {
+      imageTask: 'upscale',
+      responseFormat: [{ type: 'image', imageSize: '4K' }],
+    } satisfies GoogleLanguageModelInteractionsOptions,
+  },
+});
+```
+
+#### Mask-constrained edits
+
+Send the image to edit and a binary PNG mask of the same size as file parts,
+and mark them with `referenceType` in `GoogleInteractionsFileOptions`:
+`'base_image'` for the image to edit and `'mask'` for the mask. Only the white
+pixels of the mask change. `referenceType` applies to image parts only; on any
+other part it is ignored with a warning.
+
+```ts
+import { google, type GoogleInteractionsFileOptions } from '@ai-sdk/google';
+import { generateText } from 'ai';
+import { readFileSync } from 'node:fs';
+
+const result = await generateText({
+  model: google.interactions('gemini-nano-banana-3'),
+  messages: [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'file',
+          data: readFileSync('lounge.png'),
+          mediaType: 'image/png',
+          providerOptions: {
+            google: {
+              referenceType: 'base_image',
+            } satisfies GoogleInteractionsFileOptions,
+          },
+        },
+        {
+          type: 'file',
+          data: readFileSync('lounge-mask.png'),
+          mediaType: 'image/png',
+          providerOptions: {
+            google: {
+              referenceType: 'mask',
+            } satisfies GoogleInteractionsFileOptions,
+          },
+        },
+        { type: 'text', text: 'Add a pink flamingo floating in the pool.' },
+      ],
+    },
+  ],
 });
 ```
 
@@ -2394,6 +2587,7 @@ console.log(result.providerMetadata?.google?.groundingMetadata);
 | `gemini-3-pro-image-preview`     | <Check size={18} /> | <Check size={18} /> | 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9 |
 | `gemini-3.1-flash-image-preview` | <Check size={18} /> | <Check size={18} /> | 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9 |
 | `gemini-nano-banana-2.1` | <Check size={18} /> | <Check size={18} /> | 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9, 1:8, 8:1, 1:4, 4:1 |
+| `gemini-nano-banana-3`   | <Check size={18} /> | <Check size={18} /> | 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9, 1:8, 8:1, 1:4, 4:1 |
 
 <Note>
   `gemini-3-pro-image-preview` supports additional features including up to 14

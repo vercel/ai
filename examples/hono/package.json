@@ -3,9 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "dependencies": {
-    "@ai-sdk/openai": "3.0.147",
+    "@ai-sdk/openai": "3.0.148",
     "@hono/node-server": "1.13.7",
-    "ai": "6.0.343",
+    "ai": "6.0.344",
     "dotenv": "16.4.5",
     "hono": "4.6.9"
   },

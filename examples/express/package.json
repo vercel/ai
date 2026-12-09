@@ -8,8 +8,8 @@
     "type-check": "tsc --build"
   },
   "dependencies": {
-    "@ai-sdk/openai": "3.0.147",
-    "ai": "6.0.343",
+    "@ai-sdk/openai": "3.0.148",
+    "ai": "6.0.344",
     "dotenv": "16.4.5",
     "express": "5.0.1"
   },

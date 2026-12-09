@@ -1,5 +1,26 @@
 # @ai-sdk/amazon-bedrock
 
+## 4.0.225
+
+### Patch Changes
+
+- Updated dependencies [c656c49]
+  - @ai-sdk/anthropic@3.0.148
+
+## 4.0.224
+
+### Patch Changes
+
+- Updated dependencies [09db2ee]
+  - @ai-sdk/anthropic@3.0.147
+
+## 4.0.223
+
+### Patch Changes
+
+- Updated dependencies [d97e656]
+  - @ai-sdk/openai@3.0.148
+
 ## 4.0.222
 
 ### Patch Changes

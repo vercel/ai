@@ -9,6 +9,13 @@ export type CohereRerankingInput = {
   top_n: number | undefined;
   max_tokens_per_doc: number | undefined;
   priority: number | undefined;
+  relevant_spans:
+    | {
+        mode: 'enabled';
+        threshold: number | undefined;
+        max_spans: number | undefined;
+      }
+    | undefined;
 };
 
 export const cohereRerankingResponseSchema = lazySchema(() =>
@@ -19,6 +26,16 @@ export const cohereRerankingResponseSchema = lazySchema(() =>
         z.object({
           index: z.number(),
           relevance_score: z.number(),
+          // only returned for documents with at least one relevant span:
+          relevant_spans: z
+            .array(
+              z.object({
+                start: z.number(),
+                end: z.number(),
+                score: z.number(),
+              }),
+            )
+            .nullish(),
         }),
       ),
       meta: z.any(),
