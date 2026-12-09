@@ -7,6 +7,7 @@ import { createAiSdkBuiltinTools } from '@ai-sdk/harness-ai-sdk/builtin-tools';
 
 export const agent = new HarnessAgent({
   id: 'ai-sdk-recipe-structured-output',
+  telemetry: { functionId: 'ai-sdk-recipe-structured-output' },
   harness: createAiSdk({
     tools: createAiSdkBuiltinTools(),
   }),

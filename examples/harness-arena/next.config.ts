@@ -4,6 +4,8 @@ import type { NextConfig } from 'next';
 const nextConfig = {
   agentRules: false,
   serverExternalPackages: [
+    '@opentelemetry/api',
+    '@vercel/agent-runs',
     '@workflow/world-local',
     '@workflow/world-vercel',
     '@vercel/sandbox',

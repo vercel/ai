@@ -7,6 +7,7 @@ import { createAiSdkBuiltinTools } from '@ai-sdk/harness-ai-sdk/builtin-tools';
 
 export const agent = new HarnessAgent({
   id: 'ai-sdk-stock-price-skill',
+  telemetry: { functionId: 'ai-sdk-stock-price-skill' },
   harness: createAiSdk({
     tools: createAiSdkBuiltinTools(),
   }),

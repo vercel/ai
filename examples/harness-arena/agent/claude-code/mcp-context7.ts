@@ -5,6 +5,7 @@ import { claudeCode } from '@ai-sdk/harness-claude-code-v2';
 
 export const agent = new HarnessAgent({
   id: 'claude-code-mcp-context7',
+  telemetry: { functionId: 'claude-code-mcp-context7' },
   harness: claudeCode,
   model: 'anthropic/claude-sonnet-5.5',
   world: getWorld(),

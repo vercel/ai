@@ -6,6 +6,7 @@ import { createAiSdkBuiltinTools } from '@ai-sdk/harness-ai-sdk/builtin-tools';
 
 export const agent = new HarnessAgent({
   id: 'ai-sdk-basic',
+  telemetry: { functionId: 'ai-sdk-basic' },
   harness: createAiSdk({
     tools: createAiSdkBuiltinTools(),
   }),

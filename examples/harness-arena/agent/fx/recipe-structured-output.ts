@@ -6,6 +6,7 @@ import { fx } from '@ai-sdk/harness-fx-v2';
 
 export const agent = new HarnessAgent({
   id: 'fx-recipe-structured-output',
+  telemetry: { functionId: 'fx-recipe-structured-output' },
   harness: fx,
   model: 'anthropic/claude-sonnet-5.5',
   world: getWorld(),

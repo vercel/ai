@@ -5,6 +5,7 @@ import { pi } from '@ai-sdk/harness-pi-v2';
 
 export const agent = new HarnessAgent({
   id: 'pi-basic',
+  telemetry: { functionId: 'pi-basic' },
   harness: pi,
   model: 'anthropic/claude-sonnet-5.5',
   world: getWorld(),

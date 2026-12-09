@@ -7,6 +7,7 @@ import { createAiSdkBuiltinTools } from '@ai-sdk/harness-ai-sdk/builtin-tools';
 
 export const agent = new HarnessAgent({
   id: 'ai-sdk-weather-tool-approval',
+  telemetry: { functionId: 'ai-sdk-weather-tool-approval' },
   harness: createAiSdk({
     tools: createAiSdkBuiltinTools(),
   }),

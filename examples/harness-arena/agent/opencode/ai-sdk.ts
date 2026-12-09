@@ -12,6 +12,7 @@ import { openCode } from '@ai-sdk/harness-opencode-v2';
 
 export const agent = new HarnessAgent({
   id: 'opencode-ai-sdk',
+  telemetry: { functionId: 'opencode-ai-sdk' },
   harness: openCode,
   model: 'anthropic/claude-sonnet-5.5',
   world: getWorld(),
