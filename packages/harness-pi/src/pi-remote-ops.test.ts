@@ -2,10 +2,12 @@ import { execFile } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import {
   chmod,
+  link,
   mkdir,
   mkdtemp,
   readFile,
   rm,
+  stat,
   symlink,
   writeFile,
 } from 'node:fs/promises';
@@ -110,16 +112,23 @@ function mockRealpathCommand(
   if (targets.length === 0) return undefined;
   const frame = command.match(/realpath_marker='([^']+)'/)?.[1];
   let stdout = '';
+  const resolvedTargets: string[] = [];
   for (const target of targets) {
     const resolvedPath = resolvePath ? resolvePath(target) : target;
     if (resolvedPath === null)
       return { stdout: stdout + '__PI_REALPATH_NOT_FOUND__\n', exitCode: 2 };
+    resolvedTargets.push(resolvedPath);
     const resolvedBytes =
       resolveBytes?.(target) ?? Buffer.from(resolvedPath, 'utf8');
     const outputPath = command.includes('base64')
       ? Buffer.from(resolvedBytes).toString('base64')
       : new TextDecoder().decode(resolvedBytes);
     stdout += frame == null ? resolvedPath + '\n' : outputPath + frame;
+  }
+  if (command.includes('__PI_DENIED_META__')) {
+    const rawDepth = targets[0].split('/').filter(Boolean).length;
+    const resolvedDepth = resolvedTargets[0].split('/').filter(Boolean).length;
+    stdout += `__PI_DENIED_META__ 0 1 ${rawDepth} ${resolvedDepth} __PI_DENIED_META_END__\n`;
   }
   return { stdout };
 }
@@ -514,6 +523,7 @@ function makeNativeShellOps(workDir: string) {
 function createNativeFileSandbox(options: {
   readonly readCalls: string[];
   readonly writeCalls: WriteCalls;
+  readonly shellPrelude?: string;
 }): Experimental_SandboxSession {
   const decodeOutput = (value: unknown): string => {
     if (typeof value === 'string') return value;
@@ -533,8 +543,11 @@ function createNativeFileSandbox(options: {
         workingDirectory?: string;
         env?: Record<string, string>;
       }) => {
+        const script = options.shellPrelude
+          ? `${options.shellPrelude}\n${command}`
+          : command;
         try {
-          const result = await execFileAsync('bash', ['-c', command], {
+          const result = await execFileAsync('bash', ['-c', script], {
             cwd: workingDirectory,
             env: { ...process.env, ...env },
             encoding: 'buffer',
@@ -1550,6 +1563,321 @@ describe('createPiRemoteOps with denied roots', () => {
     expect(commands).toContain("'-r' '-n' '-m' '100' -e 'needle' '.'");
     expect(commands).toContain("find '.' -type f -exec");
     expect(commands).not.toContain('-prune');
+  });
+
+  it('refuses missing case-variant and Unicode-equivalent denied paths without blocking unrelated non-ASCII files', async () => {
+    const root = realpathSync.native(
+      await mkdtemp(path.join(tmpdir(), 'pi-denied-missing-case-')),
+    );
+    const workspace = path.join(root, 'workspace');
+    const readCalls: string[] = [];
+    const writeCalls: WriteCalls = [];
+
+    try {
+      await mkdir(path.join(workspace, 'docs'), { recursive: true });
+      await mkdir(path.join(workspace, '\u6587\u6863'), { recursive: true });
+      await writeFile(path.join(workspace, 'r\u00e9sum\u00e9.txt'), 'cv\n');
+      await writeFile(
+        path.join(workspace, '\u6587\u6863', 'a.txt'),
+        'hello doc\n',
+      );
+      const ops = createPiRemoteOps({
+        sandbox: createNativeFileSandbox({ readCalls, writeCalls }),
+        paths: createPiPathMapper({
+          sandboxWorkDir: workspace,
+          deniedRoots: [
+            path.join(workspace, 'private'),
+            path.join(workspace, 'docs', 'book.pdf'),
+            path.join(workspace, '.env'),
+            path.join(workspace, '\u79d8\u5bc6'),
+          ],
+        }),
+      });
+
+      await expect(
+        ops.writeFile('PRIVATE/secret.txt', 'denied\n'),
+      ).rejects.toThrow(/inside a denied root/);
+      await expect(ops.writeFile('docs/Book.pdf', 'denied\n')).rejects.toThrow(
+        /inside a denied root/,
+      );
+      expect(writeCalls).toEqual([]);
+
+      await expect(ops.readBuffer('r\u00e9sum\u00e9.txt')).resolves.toEqual(
+        Buffer.from('cv\n'),
+      );
+      await expect(ops.readBuffer('\u6587\u6863/a.txt')).resolves.toEqual(
+        Buffer.from('hello doc\n'),
+      );
+      await ops.writeFile('\u6587\u6863/b.txt', 'new doc\n');
+      await ops.writeFile('PRIVATE-OTHER/public.txt', 'ok\n');
+      await expect(ops.listDirectory('\u6587\u6863')).resolves.toEqual([
+        'a.txt',
+        'b.txt',
+      ]);
+      expect(writeCalls).toHaveLength(2);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('enforces deniedRoots across case variants, Unicode equivalence, and hard links on case-insensitive filesystems even when realpath preserves caller casing', async ({
+    skip,
+  }) => {
+    const root = realpathSync.native(
+      await mkdtemp(path.join(tmpdir(), 'pi-denied-case-insensitive-')),
+    );
+    const workspace = path.join(root, 'workspace');
+    const readCalls: string[] = [];
+    const writeCalls: WriteCalls = [];
+
+    try {
+      await mkdir(path.join(workspace, 'private'), { recursive: true });
+      await mkdir(path.join(workspace, 'sub', 'private'), { recursive: true });
+      await mkdir(path.join(workspace, 'caf\u00e9'), { recursive: true });
+      await mkdir(path.join(workspace, 'stra\u00dfe'), { recursive: true });
+      await mkdir(path.join(workspace, 'deep'), { recursive: true });
+      await writeFile(
+        path.join(workspace, 'private', 'token.txt'),
+        'needle secret\n',
+      );
+      await writeFile(
+        path.join(workspace, 'sub', 'private', 'deep.txt'),
+        'needle deep\n',
+      );
+      await writeFile(
+        path.join(workspace, 'caf\u00e9', 'menu.txt'),
+        'needle unicode\n',
+      );
+      await writeFile(
+        path.join(workspace, 'stra\u00dfe', 'a.txt'),
+        'needle sharp-s\n',
+      );
+      await writeFile(path.join(workspace, 'public.txt'), 'needle public\n');
+      await link(
+        path.join(workspace, 'private', 'token.txt'),
+        path.join(workspace, 'deep', 'hardlink.txt'),
+      );
+
+      const exactStat = await stat(
+        path.join(workspace, 'private', 'token.txt'),
+      );
+      const variantStat = await stat(
+        path.join(workspace, 'PRIVATE', 'TOKEN.TXT'),
+      ).catch(() => undefined);
+      if (
+        variantStat == null ||
+        exactStat.dev !== variantStat.dev ||
+        exactStat.ino !== variantStat.ino
+      ) {
+        skip();
+        return;
+      }
+
+      // Model Linux case-insensitive mounts (e.g. VirtioFS/CIFS/WSL/ext4-casefold)
+      // where `realpath` preserves the caller's spelling instead of rewriting it.
+      const casePreservingRealpath = [
+        'realpath() {',
+        '  local target="$1"',
+        '  if [ ! -e "$target" ]; then return 1; fi',
+        '  printf \'%s\\n\' "$target"',
+        '}',
+        'export -f realpath',
+      ].join('\n');
+
+      const ops = createPiRemoteOps({
+        sandbox: createNativeFileSandbox({
+          readCalls,
+          writeCalls,
+          shellPrelude: casePreservingRealpath,
+        }),
+        paths: createPiPathMapper({
+          sandboxWorkDir: workspace,
+          deniedRoots: [
+            path.join(workspace, 'PRIVATE'),
+            path.join(workspace, 'SUB', 'PRIVATE'),
+            path.join(workspace, 'cafe\u0301'),
+            path.join(workspace, 'STRASSE'),
+            path.join(workspace, 'PRIVATE', 'TOKEN.TXT'),
+          ],
+        }),
+      });
+
+      await expect(ops.readBuffer('private/token.txt')).rejects.toThrow(
+        /inside a denied root/,
+      );
+      await expect(ops.readBuffer('caf\u00e9/menu.txt')).rejects.toThrow(
+        /inside a denied root/,
+      );
+      await expect(ops.readBuffer('stra\u00dfe/a.txt')).rejects.toThrow(
+        /inside a denied root/,
+      );
+      await expect(ops.readBuffer('deep/hardlink.txt')).rejects.toThrow(
+        /inside a denied root/,
+      );
+      await expect(
+        ops.readBuffer('private/does-not-exist.txt'),
+      ).rejects.toThrow(/inside a denied root/);
+      await expect(ops.access('private/token.txt')).rejects.toThrow(
+        /inside a denied root/,
+      );
+      await expect(
+        ops.writeFile('private/new.txt', 'denied\n'),
+      ).rejects.toThrow(/inside a denied root/);
+      await expect(
+        ops.editFile('private/token.txt', 'secret', 'changed'),
+      ).rejects.toThrow(/inside a denied root/);
+      await expect(ops.listDirectory('private')).rejects.toThrow(
+        /inside a denied root/,
+      );
+      await expect(ops.findFiles('**', 'private')).rejects.toThrow(
+        /inside a denied root/,
+      );
+      await expect(
+        ops.grepFiles('needle', { path: 'private', literal: true }),
+      ).rejects.toThrow(/inside a denied root/);
+      expect(readCalls).toEqual([]);
+      expect(writeCalls).toEqual([]);
+
+      await expect(ops.listDirectory('.')).resolves.toEqual([
+        'deep/',
+        'public.txt',
+        'sub/',
+      ]);
+      await expect(ops.listDirectory('sub')).resolves.toEqual([]);
+      await expect(ops.listDirectory('deep')).resolves.toEqual([]);
+      await expect(ops.findFiles('**', '.')).resolves.toEqual(['public.txt']);
+      const grepOutput = await ops.grepFiles('needle', { literal: true });
+      expect(grepOutput).toContain('public.txt:1:needle public');
+      expect(grepOutput).not.toContain('needle secret');
+      expect(grepOutput).not.toContain('needle deep');
+      expect(grepOutput).not.toContain('needle unicode');
+      expect(grepOutput).not.toContain('needle sharp-s');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps distinct existing case-variant directories accessible on case-sensitive filesystems', async ({
+    skip,
+  }) => {
+    const root = realpathSync.native(
+      await mkdtemp(path.join(tmpdir(), 'pi-denied-case-sensitive-')),
+    );
+    const workspace = path.join(root, 'workspace');
+    const readCalls: string[] = [];
+    const writeCalls: WriteCalls = [];
+
+    try {
+      await mkdir(path.join(workspace, 'private'), { recursive: true });
+      if (await stat(path.join(workspace, 'PRIVATE')).catch(() => undefined)) {
+        skip();
+        return;
+      }
+      await mkdir(path.join(workspace, 'PRIVATE'), { recursive: true });
+      await writeFile(
+        path.join(workspace, 'private', 'secret.txt'),
+        'needle secret\n',
+      );
+      await writeFile(
+        path.join(workspace, 'PRIVATE', 'public.txt'),
+        'needle public\n',
+      );
+
+      const ops = createPiRemoteOps({
+        sandbox: createNativeFileSandbox({ readCalls, writeCalls }),
+        paths: createPiPathMapper({
+          sandboxWorkDir: workspace,
+          deniedRoots: [path.join(workspace, 'private')],
+        }),
+      });
+
+      await expect(ops.readBuffer('private/secret.txt')).rejects.toThrow(
+        /inside a denied root/,
+      );
+      await expect(ops.readBuffer('PRIVATE/public.txt')).resolves.toEqual(
+        Buffer.from('needle public\n'),
+      );
+      await expect(ops.listDirectory('.')).resolves.toEqual(['PRIVATE/']);
+      await expect(ops.findFiles('**', '.')).resolves.toEqual([
+        'PRIVATE/public.txt',
+      ]);
+      const grepOutput = await ops.grepFiles('needle', { literal: true });
+      expect(grepOutput).toContain('PRIVATE/public.txt:1:needle public');
+      expect(grepOutput).not.toContain('needle secret');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('fails closed when denied-root metadata is missing from path resolution output', async () => {
+    const { sandbox, readCalls } = makeMockSandbox({
+      run: () => ({ stdout: '', exitCode: 0 }),
+    });
+    vi.mocked(sandbox.run).mockImplementationOnce(async ({ command }) => {
+      const frame = command.match(/realpath_marker='([^']+)'/)?.[1] ?? '';
+      const targets = [...command.matchAll(/target='([^']+)'/g)].map(
+        match => match[1],
+      );
+      return {
+        exitCode: 0,
+        stdout: targets
+          .map(target => `${Buffer.from(target).toString('base64')}${frame}`)
+          .join(''),
+        stderr: '',
+      };
+    });
+    const ops = createPiRemoteOps({
+      sandbox,
+      paths: createPiPathMapper({
+        sandboxWorkDir,
+        deniedRoots: [`${sandboxWorkDir}/private`],
+      }),
+    });
+
+    await expect(ops.readBuffer('public.txt')).rejects.toThrow(
+      /Unable to resolve path/,
+    );
+    expect(readCalls).toEqual([]);
+  });
+
+  it('blocks missing case-variant writes while keeping allowed files readable in just-bash', async () => {
+    const session = await createJustBashNetworkSandboxSession({
+      cwd: sandboxWorkDir,
+    });
+    const sandbox = session.restricted();
+
+    try {
+      await sandbox.writeTextFile({
+        path: `${sandboxWorkDir}/public.txt`,
+        content: 'needle public\n',
+      });
+
+      const ops = createPiRemoteOps({
+        sandbox,
+        paths: createPiPathMapper({
+          sandboxWorkDir,
+          deniedRoots: [`${sandboxWorkDir}/private`, `${sandboxWorkDir}/.env`],
+        }),
+      });
+
+      await expect(
+        ops.writeFile('PRIVATE/new.txt', 'denied\n'),
+      ).rejects.toThrow(/inside a denied root/);
+      await ops.writeFile('PRIVATE-OTHER/ok.txt', 'ok\n');
+      await expect(ops.readBuffer('public.txt')).resolves.toEqual(
+        Buffer.from('needle public\n'),
+      );
+      await expect(ops.listDirectory('.')).resolves.toEqual([
+        'PRIVATE-OTHER/',
+        'public.txt',
+      ]);
+      await expect(ops.findFiles('**', '.')).resolves.toEqual([
+        'PRIVATE-OTHER/ok.txt',
+        'public.txt',
+      ]);
+    } finally {
+      await session.destroy();
+    }
   });
 });
 

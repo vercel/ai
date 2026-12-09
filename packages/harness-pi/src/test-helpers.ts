@@ -152,18 +152,35 @@ const untouchable = () =>
     throw new Error('sandbox must not be touched');
   });
 
-export function mockCanonicalPathResolution({ command }: { command: string }) {
+export function mockCanonicalPathResolution({
+  command,
+  resolvePath,
+}: {
+  command: string;
+  resolvePath?: (remotePath: string) => string;
+}) {
   const frame = command.match(/realpath_marker='([^']+)'/)?.[1];
   const targets = [...command.matchAll(/target='([^']+)'/g)].map(
     match => match[1],
   );
   if (frame == null || targets.length === 0) return;
 
+  const resolvedTargets = targets.map(target =>
+    resolvePath ? resolvePath(target) : target,
+  );
+  let stdout = resolvedTargets
+    .map(target => `${Buffer.from(target).toString('base64')}${frame}`)
+    .join('');
+
+  if (command.includes('__PI_DENIED_META__')) {
+    const rawDepth = targets[0].split('/').filter(Boolean).length;
+    const resolvedDepth = resolvedTargets[0].split('/').filter(Boolean).length;
+    stdout += `__PI_DENIED_META__ 0 1 ${rawDepth} ${resolvedDepth} __PI_DENIED_META_END__\n`;
+  }
+
   return {
     exitCode: 0,
-    stdout: targets
-      .map(target => `${Buffer.from(target).toString('base64')}${frame}`)
-      .join(''),
+    stdout,
     stderr: '',
   };
 }

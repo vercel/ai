@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { createPiPathMapper, type PiFileToolPathPolicy } from './pi-paths';
+import {
+  createPiPathMapper,
+  isDeniedMissingPath,
+  isInsidePosixPathFolded,
+  type PiFileToolPathPolicy,
+} from './pi-paths';
 
 const sandboxWorkDir = '/sandbox/work/session';
 
@@ -280,5 +285,65 @@ describe('createPiPathMapper', () => {
     expect(mapper.toRelativePath(`${sandboxWorkDir}/a/b/c.ts`)).toBe(
       'a/b/c.ts',
     );
+  });
+
+  describe('folded missing-path denied root matching', () => {
+    it.each([
+      [
+        `${sandboxWorkDir}/private`,
+        `${sandboxWorkDir}/PRIVATE/secret.txt`,
+        true,
+      ],
+      [
+        `${sandboxWorkDir}/docs/book.pdf`,
+        `${sandboxWorkDir}/docs/Book.pdf`,
+        true,
+      ],
+      [
+        `${sandboxWorkDir}/caf\u00e9`,
+        `${sandboxWorkDir}/cafe\u0301/a.txt`,
+        true,
+      ],
+      [
+        `${sandboxWorkDir}/Stra\u00dfe`,
+        `${sandboxWorkDir}/STRASSE/a.txt`,
+        true,
+      ],
+      [
+        `${sandboxWorkDir}/.env`,
+        `${sandboxWorkDir}/r\u00e9sum\u00e9.txt`,
+        false,
+      ],
+      [`${sandboxWorkDir}/.env`, `${sandboxWorkDir}/\u6587\u6863/a.txt`, false],
+      [`${sandboxWorkDir}/\u79d8\u5bc6`, `${sandboxWorkDir}/public.txt`, false],
+      [
+        `${sandboxWorkDir}/private`,
+        `${sandboxWorkDir}/PRIVATE-OTHER/public.txt`,
+        false,
+      ],
+    ])(
+      'isInsidePosixPathFolded(%s, %s) => %s',
+      (parent, candidate, expected) => {
+        expect(isInsidePosixPathFolded(parent, candidate)).toBe(expected);
+      },
+    );
+
+    it('denies missing prefixes under a folded denied root while deferring existing prefixes to kernel identity checks', () => {
+      const deniedRoots = [`${sandboxWorkDir}/private`];
+      expect(
+        isDeniedMissingPath({
+          deniedRoots,
+          candidate: `${sandboxWorkDir}/PRIVATE/secret.txt`,
+          existingDepth: 3, // /sandbox/work/session exists; PRIVATE does not
+        }),
+      ).toBe(true);
+      expect(
+        isDeniedMissingPath({
+          deniedRoots,
+          candidate: `${sandboxWorkDir}/PRIVATE/ok.txt`,
+          existingDepth: 4, // /sandbox/work/session/PRIVATE exists (checked via -ef)
+        }),
+      ).toBe(false);
+    });
   });
 });
