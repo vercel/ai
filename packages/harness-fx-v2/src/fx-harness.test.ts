@@ -89,4 +89,35 @@ describe('createFx', () => {
     ]);
     expect(runtime.current.requests[1]!.body).toContain('FIRST LINE');
   });
+
+  test('trims file paths in canonicalTool.getFilePath before approval evaluation', () => {
+    const readTool = FX_BUILTIN_TOOLS.read_file.canonicalTool;
+    const editTool = FX_BUILTIN_TOOLS.edit_file.canonicalTool;
+    const writeTool = FX_BUILTIN_TOOLS.write_file.canonicalTool;
+    expect(readTool?.kind).toBe('readFile');
+    expect(editTool?.kind).toBe('editFile');
+    expect(writeTool?.kind).toBe('writeFile');
+    if (readTool?.kind === 'readFile') {
+      expect(readTool.getFilePath({ path: '  /etc/passwd ' })).toBe(
+        '/etc/passwd',
+      );
+    }
+    if (editTool?.kind === 'editFile') {
+      expect(
+        editTool.getFilePath({
+          path: ' AGENTS.md',
+          old_string: 'a',
+          new_string: 'b',
+        }),
+      ).toBe('AGENTS.md');
+    }
+    if (writeTool?.kind === 'writeFile') {
+      expect(
+        writeTool.getFilePath({
+          path: '\t~/.ssh/id_rsa\n',
+          content: 'x',
+        }),
+      ).toBe('~/.ssh/id_rsa');
+    }
+  });
 });

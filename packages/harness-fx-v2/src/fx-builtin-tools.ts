@@ -102,7 +102,7 @@ export const FX_BUILTIN_TOOLS = {
     replay: 'safe',
     canonicalTool: {
       kind: 'readFile',
-      getFilePath: input => input.path,
+      getFilePath: input => input.path.trim(),
     },
   }),
   glob_files: declareBuiltinTool({
@@ -126,7 +126,7 @@ export const FX_BUILTIN_TOOLS = {
     replay: 'never',
     canonicalTool: {
       kind: 'editFile',
-      getFilePath: input => input.path,
+      getFilePath: input => input.path.trim(),
     },
   }),
   write_file: declareBuiltinTool({
@@ -134,7 +134,7 @@ export const FX_BUILTIN_TOOLS = {
     replay: 'never',
     canonicalTool: {
       kind: 'writeFile',
-      getFilePath: input => input.path,
+      getFilePath: input => input.path.trim(),
     },
   }),
   shell: declareBuiltinTool({

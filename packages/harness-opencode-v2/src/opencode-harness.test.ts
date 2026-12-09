@@ -1,6 +1,7 @@
 import { mapReasoningToHarnessEffortV2 } from '@ai-sdk/harness/utils';
 import { describe, expect, test } from 'vitest';
 import { OPENCODE_AUTHENTICATION_CONFIG } from './opencode-auth';
+import { stripOpenCodeWorkspacePrefix } from './opencode-drive';
 import {
   OPENCODE_BUILTIN_TOOL_NAMES,
   OPENCODE_BUILTIN_TOOLS,
@@ -106,6 +107,24 @@ describe('opencode-sandbox helpers', () => {
         workDir: '/workspace/app',
       }),
     ).toBe('/workspace/app/README.md');
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '//workspace/AGENTS.md',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('AGENTS.md');
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/./workspace/src/../AGENTS.md',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('AGENTS.md');
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/workspace/../etc/passwd',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('/workspace/../etc/passwd');
     expect(() =>
       resolveSandboxWorkDirPath({
         targetPath: '../secret.txt',

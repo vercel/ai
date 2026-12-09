@@ -17,6 +17,7 @@ import type {
 import {
   mapReasoningToHarnessEffortV2,
   resolveSandboxHomeDir,
+  shellQuote,
   type HarnessReasoningLevelV2,
 } from '@ai-sdk/harness/utils';
 import type { JSONValue } from '@ai-sdk/provider';
@@ -1861,7 +1862,7 @@ function getModelOptions(options: {
           hooks: [
             {
               type: 'command',
-              command: `node -e ${JSON.stringify(script)}`,
+              command: `node -e ${shellQuote(script)}`,
             },
           ],
         },

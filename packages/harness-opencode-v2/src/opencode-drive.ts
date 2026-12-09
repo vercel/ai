@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { posix } from 'node:path';
 import {
   HarnessCancellationError,
   HarnessEffectError,
@@ -159,15 +160,20 @@ function mergeSkills(options: {
  * Strips OpenCode's virtual `workspaceDir` prefix from a path field so the
  * engine evaluates `$WORKDIR` rules against the session's real work directory.
  */
-function stripOpenCodeWorkspacePrefix(options: {
+export function stripOpenCodeWorkspacePrefix(options: {
   value: string;
   workspaceDir: string;
 }): string {
-  const base = options.workspaceDir.replace(/\/+$/, '');
-  if (base.length === 0) return options.value;
-  if (options.value === base) return '.';
-  if (options.value.startsWith(`${base}/`)) {
-    return options.value.slice(base.length + 1);
+  if (!options.value.startsWith('/')) {
+    return options.value;
+  }
+  const normalizedWorkspace = posix.resolve(options.workspaceDir);
+  const normalizedValue = posix.resolve(options.value);
+  const virtualPrefix =
+    normalizedWorkspace === '/' ? '/' : `${normalizedWorkspace}/`;
+  if (normalizedValue === normalizedWorkspace) return '.';
+  if (normalizedValue.startsWith(virtualPrefix)) {
+    return posix.relative(normalizedWorkspace, normalizedValue) || '.';
   }
   return options.value;
 }
