@@ -271,11 +271,7 @@ export function convertUserContent(content: UserContent): HumanMessage {
     if (part.type === 'text') {
       contentBlocks.push({ type: 'text', text: part.text });
     } else if (part.type === 'image') {
-      const imagePart = part as {
-        type: 'image';
-        image: string | Uint8Array | URL | ArrayBuffer;
-        mediaType?: string;
-      };
+      const imagePart = part;
 
       if (
         imagePart.image instanceof URL ||
@@ -325,7 +321,7 @@ export function convertUserContent(content: UserContent): HumanMessage {
               return '';
           }
         }
-        return data as string | Uint8Array | URL | ArrayBuffer;
+        return data;
       })();
 
       const filePart = {
@@ -899,7 +895,7 @@ export function extractReasoningFromContentBlocks(
       : msgObj;
 
   // Check contentBlocks (Anthropic-style) - highest priority
-  const contentBlocks = (kwargs as { contentBlocks?: unknown[] }).contentBlocks;
+  const contentBlocks = kwargs.contentBlocks;
   if (Array.isArray(contentBlocks)) {
     const reasoningParts: string[] = [];
     for (const block of contentBlocks) {
@@ -930,7 +926,7 @@ export function extractReasoningFromContentBlocks(
         typeof summaryItem === 'object' &&
         summaryItem !== null &&
         'text' in summaryItem &&
-        typeof (summaryItem as { text: unknown }).text === 'string'
+        typeof summaryItem.text === 'string'
       ) {
         reasoningParts.push((summaryItem as { text: string }).text);
       }
@@ -998,7 +994,7 @@ export function extractReasoningFromValuesMessage(
         typeof summaryItem === 'object' &&
         summaryItem !== null &&
         'text' in summaryItem &&
-        typeof (summaryItem as { text: unknown }).text === 'string'
+        typeof summaryItem.text === 'string'
       ) {
         reasoningParts.push((summaryItem as { text: string }).text);
       }
@@ -1016,7 +1012,7 @@ export function isCitationContentBlock(
     obj != null &&
     typeof obj === 'object' &&
     'type' in obj &&
-    (obj as { type: unknown }).type === 'citation'
+    obj.type === 'citation'
   );
 }
 
@@ -1041,8 +1037,8 @@ export function extractCitationsFromContentBlocks(
 
   // `contentBlocks` is the normalized view derived from `content`; reading both
   // would double-count annotations, so prefer it and only fall back to `content`.
-  const contentBlocks = (kwargs as { contentBlocks?: unknown }).contentBlocks;
-  const content = (kwargs as { content?: unknown }).content;
+  const contentBlocks = kwargs.contentBlocks;
+  const content = kwargs.content;
   const blockSources: unknown[] = Array.isArray(contentBlocks)
     ? contentBlocks
     : Array.isArray(content)
@@ -1465,7 +1461,7 @@ export function processLangGraphEvent(
       }
 
       controller.enqueue({
-        type: `data-${customTypeName}` as `data-${string}`,
+        type: `data-${customTypeName}`,
         id: partId,
         transient: partId == null,
         data,
@@ -1576,10 +1572,7 @@ export function processLangGraphEvent(
       if (isAIMessageChunkInstance(msg)) {
         const existingMessage = messageConcat.get(msgId);
         if (existingMessage) {
-          messageConcat.set(
-            msgId,
-            existingMessage.concat(msg) as AIMessageChunk,
-          );
+          messageConcat.set(msgId, existingMessage.concat(msg));
         } else {
           messageConcat.set(msgId, msg);
         }
@@ -2122,8 +2115,8 @@ export function processLangGraphEvent(
               const isSerializedFormat =
                 messageRecord.type === 'constructor' &&
                 Array.isArray(messageRecord.id) &&
-                ((messageRecord.id as string[]).includes('AIMessageChunk') ||
-                  (messageRecord.id as string[]).includes('AIMessage'));
+                (messageRecord.id.includes('AIMessageChunk') ||
+                  messageRecord.id.includes('AIMessage'));
               const dataSource = isSerializedFormat
                 ? (messageRecord.kwargs as Record<string, unknown>)
                 : messageRecord;
@@ -2137,7 +2130,7 @@ export function processLangGraphEvent(
                  * Try tool_calls first (normalized format)
                  */
                 if (Array.isArray(dataSource?.tool_calls)) {
-                  toolCalls = dataSource.tool_calls as ToolCall[];
+                  toolCalls = dataSource.tool_calls;
                 } else if (
                   /**
                    * Fall back to additional_kwargs.tool_calls (OpenAI format)
@@ -2151,12 +2144,7 @@ export function processLangGraphEvent(
                     /**
                      * Convert OpenAI format to normalized format
                      */
-                    toolCalls = (
-                      additionalKwargs.tool_calls as Array<{
-                        id?: string;
-                        function?: { name?: string; arguments?: string };
-                      }>
-                    ).map((tc, idx) => {
+                    toolCalls = additionalKwargs.tool_calls.map((tc, idx) => {
                       const functionData = tc.function;
                       let args: unknown;
                       try {

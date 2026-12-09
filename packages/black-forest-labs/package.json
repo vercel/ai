@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/black-forest-labs",
-  "version": "2.0.92",
+  "version": "2.0.94",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -26,6 +26,7 @@
     "prepack": "mkdir -p docs && cp ../../content/providers/01-ai-sdk-providers/12-black-forest-labs.mdx ./docs/",
     "postpack": "del-cli docs",
     "type-check": "tsc --noEmit",
+    "lint:types": "cd ../.. && oxlint --type-aware packages/black-forest-labs",
     "test": "pnpm test:node && pnpm test:edge",
     "test:node22": "node ../../tools/with-node.mjs 22 pnpm test",
     "test:node24": "node ../../tools/with-node.mjs 24 pnpm test",

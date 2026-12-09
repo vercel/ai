@@ -1,5 +1,22 @@
 # @ai-sdk/quiverai
 
+## 2.0.92
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+  - @ai-sdk/open-responses@2.0.96
+
+## 2.0.91
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/open-responses@2.0.95
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 2.0.90
 
 ### Patch Changes

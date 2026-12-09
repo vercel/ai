@@ -257,7 +257,7 @@ const { embeddings } = await embedMany({
 });
 
 const { ranking } = await rerank({
-  model: cohere.reranking('rerank-v4.0-pro'),
+  model: cohere.reranking('rerank-v5.0-pro'),
   documents: values,
   query: 'talk about rain',
 

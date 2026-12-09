@@ -83,11 +83,11 @@ export class XaiFiles implements FilesV4 {
   }: FilesV4UploadFileCallOptions): Promise<FilesV4UploadFileResult> {
     let xaiOptions: XaiFilesOptions | undefined;
     try {
-      xaiOptions = (await parseProviderOptions({
+      xaiOptions = await parseProviderOptions({
         provider: 'xai',
         providerOptions,
         schema: xaiFilesOptionsSchema,
-      })) as XaiFilesOptions | undefined;
+      });
     } catch (error) {
       // rejected before any request: release the caller's stream
       if (data.type === 'stream') {

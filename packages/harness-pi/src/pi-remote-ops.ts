@@ -186,7 +186,7 @@ async function resolveSandboxPaths(input: {
   });
   const records = result.stdout.split(REALPATH_FRAME);
   const failedTarget =
-    input.targets[Math.min(records.length - 1, input.targets.length - 1)]!;
+    input.targets[Math.min(records.length - 1, input.targets.length - 1)];
   const output = result.stdout + result.stderr;
   if (output.includes('__PI_REALPATH_NOT_FOUND__')) {
     throw new PiSandboxPathResolutionError({
@@ -206,7 +206,7 @@ async function resolveSandboxPaths(input: {
     const resolved = parseFramedPath(record + REALPATH_FRAME);
     if (!resolved || !path.posix.isAbsolute(resolved)) {
       throw new PiSandboxPathResolutionError({
-        message: `Unable to resolve path: ${input.targets[index]!.inputPath}`,
+        message: `Unable to resolve path: ${input.targets[index].inputPath}`,
       });
     }
     return resolved;
@@ -232,7 +232,7 @@ export async function resolvePiSandboxPathOrParent(input: {
     ...(input.env ? { env: input.env } : {}),
     ...(input.abortSignal ? { abortSignal: input.abortSignal } : {}),
   });
-  return resolved!;
+  return resolved;
 }
 
 interface ResolvedSandboxPath {
@@ -296,7 +296,7 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
       ...(options.env ? { env: options.env } : {}),
     });
     const resolvedRoot = (root: string): string =>
-      resolvedRoots[roots.indexOf(root)]!;
+      resolvedRoots[roots.indexOf(root)];
     const paths = createPiPathMapper({
       sandboxWorkDir: resolvedRoot(options.paths.sandboxWorkDir),
       readableRoots: options.paths.readableSandboxRoots.map(root => ({
@@ -312,8 +312,8 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
     });
     return {
       path: input.mustExist
-        ? paths.assertReadableSandboxPath(resolvedTarget!)
-        : paths.assertSandboxPath(resolvedTarget!),
+        ? paths.assertReadableSandboxPath(resolvedTarget)
+        : paths.assertSandboxPath(resolvedTarget),
       paths,
     };
   };

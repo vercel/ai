@@ -298,7 +298,7 @@ describe('Mistral web search', () => {
     await model.doGenerate({
       prompt,
       tools: [
-        ...tools!,
+        ...tools,
         {
           type: 'provider',
           id: 'mistral.web_search_premium',
@@ -442,7 +442,7 @@ describe('Mistral web search', () => {
       },
     };
     const mixedTools: LanguageModelV4CallOptions['tools'] = [
-      ...tools!,
+      ...tools,
       { type: 'function', name: 'weather', inputSchema: { type: 'object' } },
     ];
     const first = await model.doGenerate({ prompt, tools: mixedTools });

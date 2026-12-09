@@ -3,11 +3,6 @@ import {
   OpenAICompatibleCompletionLanguageModel,
   OpenAICompatibleEmbeddingModel,
 } from '@ai-sdk/openai-compatible';
-import type {
-  EmbeddingModelV4,
-  LanguageModelV4,
-  RerankingModelV4,
-} from '@ai-sdk/provider';
 import { loadApiKey } from '@ai-sdk/provider-utils';
 import {
   afterEach,
@@ -68,22 +63,7 @@ const structuredOutputSupportCases = [
 describe('TogetherAIProvider', () => {
   const originalEnv = { ...process.env };
 
-  let mockLanguageModel: LanguageModelV4;
-  let mockEmbeddingModel: EmbeddingModelV4;
-  let mockRerankingModel: RerankingModelV4;
-
   beforeEach(() => {
-    // Mock implementations of models
-    mockLanguageModel = {
-      // Add any required methods for LanguageModelV4
-    } as LanguageModelV4;
-    mockEmbeddingModel = {
-      // Add any required methods for EmbeddingModelV4
-    } as EmbeddingModelV4;
-    mockRerankingModel = {
-      // Add any required methods for RerankingModelV4
-    } as RerankingModelV4;
-
     vi.clearAllMocks();
     delete process.env.TOGETHER_API_KEY;
     delete process.env.TOGETHER_AI_API_KEY;
@@ -96,7 +76,7 @@ describe('TogetherAIProvider', () => {
   describe('createTogetherAI', () => {
     it('should create a TogetherAIProvider instance with default options', () => {
       const provider = createTogetherAI();
-      const model = provider('model-id');
+      provider('model-id');
 
       const constructorCall =
         OpenAICompatibleChatLanguageModelMock.mock.calls[0];
@@ -117,7 +97,7 @@ describe('TogetherAIProvider', () => {
         headers: { 'Custom-Header': 'value' },
       };
       const provider = createTogetherAI(options);
-      const model = provider('model-id');
+      provider('model-id');
 
       const constructorCall =
         OpenAICompatibleChatLanguageModelMock.mock.calls[0];
@@ -136,7 +116,7 @@ describe('TogetherAIProvider', () => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
       const provider = createTogetherAI();
-      const model = provider('model-id');
+      provider('model-id');
 
       const constructorCall =
         OpenAICompatibleChatLanguageModelMock.mock.calls[0];
@@ -159,7 +139,7 @@ describe('TogetherAIProvider', () => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
       const provider = createTogetherAI();
-      const model = provider('model-id');
+      provider('model-id');
 
       const constructorCall =
         OpenAICompatibleChatLanguageModelMock.mock.calls[0];
@@ -179,7 +159,7 @@ describe('TogetherAIProvider', () => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
       const provider = createTogetherAI({ apiKey: 'explicit-key' });
-      const model = provider('model-id');
+      provider('model-id');
 
       const constructorCall =
         OpenAICompatibleChatLanguageModelMock.mock.calls[0];

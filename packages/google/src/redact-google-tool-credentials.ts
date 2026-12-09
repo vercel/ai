@@ -18,7 +18,7 @@ export function redactGoogleToolArgs(
 export function withGoogleInteractionsRequestRedaction<T>(value: T): T {
   if (!isRecord(value) || !Array.isArray(value.tools)) return value;
 
-  const tools = value.tools as unknown[];
+  const tools = value.tools;
   if (!tools.some(hasMcpServerHeaders)) return value;
 
   return withTelemetryRedaction(value, body => ({

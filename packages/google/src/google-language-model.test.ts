@@ -1,5 +1,4 @@
 import {
-  LanguageModelV4ProviderTool,
   type JSONSchema7,
   type LanguageModelV4Prompt,
   type LanguageModelV4StreamPart,
@@ -2857,7 +2856,7 @@ describe('doGenerate', () => {
               $defs: {
                 Locale: { type: 'string', enum: ['de', 'en'] },
               },
-            } as JSONSchema7,
+            },
           },
         ],
         prompt: TEST_PROMPT,
@@ -3089,7 +3088,7 @@ describe('doGenerate', () => {
           $defs: {
             Locale: { type: 'string', enum: ['de', 'en'] },
           },
-        } as JSONSchema7,
+        },
       },
       prompt: TEST_PROMPT,
     });
@@ -5270,6 +5269,34 @@ describe('doGenerate', () => {
     });
   });
 
+  it('should pass imageConfig.background, imageConfig.task and an 8K imageSize', async () => {
+    prepareJsonFixtureResponse('google-text');
+
+    const result = await model.doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        google: {
+          imageConfig: {
+            imageSize: '8K',
+            background: 'TRANSPARENT',
+            task: 'UPSCALE',
+          },
+        },
+      },
+    });
+
+    expect(await server.calls[0].requestBodyJson).toMatchObject({
+      generationConfig: {
+        imageConfig: {
+          imageSize: '8K',
+          background: 'TRANSPARENT',
+          task: 'UPSCALE',
+        },
+      },
+    });
+    expect(result.warnings).toEqual([]);
+  });
+
   it('should pass imageConfig with both aspectRatio and imageSize', async () => {
     prepareJsonFixtureResponse('google-text');
 
@@ -6172,6 +6199,21 @@ describe('doGenerate', () => {
           modelId: 'gemini-nano-banana-2.1',
           reasoning: 'low' as const,
           expectedThinkingLevel: 'minimal',
+        },
+        {
+          modelId: 'gemini-nano-banana-3',
+          reasoning: 'low' as const,
+          expectedThinkingLevel: 'minimal',
+        },
+        {
+          modelId: 'gemini-nano-banana-3',
+          reasoning: 'none' as const,
+          expectedThinkingLevel: 'minimal',
+        },
+        {
+          modelId: 'gemini-nano-banana-3',
+          reasoning: 'xhigh' as const,
+          expectedThinkingLevel: 'high',
         },
         {
           modelId: 'gemini-3.1-flash-image-preview',

@@ -422,6 +422,23 @@ function convertFilePartToContent({
     resolution != null && kind !== 'audio' ? { resolution } : {};
   const processingField =
     kind !== 'image' ? getFileProcessingField(fileOptions.processing) : {};
+  if (fileOptions.referenceType != null && kind !== 'image') {
+    warnings.push({
+      type: 'other',
+      message: `google.interactions: referenceType applies to image parts only; ignored for "${part.mediaType}".`,
+    });
+  }
+  const annotationsField =
+    fileOptions.referenceType != null && kind === 'image'
+      ? {
+          annotations: [
+            {
+              type: 'image_metadata' as const,
+              reference_type: fileOptions.referenceType,
+            },
+          ],
+        }
+      : {};
 
   switch (part.data.type) {
     case 'data': {
@@ -432,6 +449,7 @@ function convertFilePartToContent({
         mime_type: mimeType,
         ...resolutionField,
         ...processingField,
+        ...annotationsField,
       };
     }
     case 'url': {
@@ -443,6 +461,7 @@ function convertFilePartToContent({
           : {}),
         ...resolutionField,
         ...processingField,
+        ...annotationsField,
       };
     }
     case 'reference': {
@@ -458,6 +477,7 @@ function convertFilePartToContent({
           : {}),
         ...resolutionField,
         ...processingField,
+        ...annotationsField,
       };
     }
   }
@@ -576,7 +596,7 @@ function compactPromptForPreviousInteraction({
       }
       out.push({
         ...message,
-        content: remaining as typeof message.content,
+        content: remaining,
       });
       continue;
     }

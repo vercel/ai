@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/anthropic",
-  "version": "4.0.115",
+  "version": "4.0.118",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -28,6 +28,7 @@
     "prepack": "mkdir -p docs && cp ../../content/providers/01-ai-sdk-providers/05-anthropic.mdx ./docs/",
     "postpack": "del-cli docs",
     "type-check": "tsc --noEmit",
+    "lint:types": "cd ../.. && oxlint --type-aware packages/anthropic",
     "test": "pnpm test:node && pnpm test:edge",
     "test:node22": "node ../../tools/with-node.mjs 22 pnpm test",
     "test:node24": "node ../../tools/with-node.mjs 24 pnpm test",

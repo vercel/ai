@@ -160,7 +160,7 @@ export function createQuiverAI(
   provider.textEmbeddingModel = embeddingModel;
   provider.tools = responsesProvider.tools;
 
-  return provider as QuiverAIProvider;
+  return provider;
 }
 
 export const quiverai = createQuiverAI();

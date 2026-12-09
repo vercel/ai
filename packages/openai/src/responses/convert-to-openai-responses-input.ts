@@ -4,7 +4,6 @@ import {
   type LanguageModelV4ToolResultOutput,
   type LanguageModelV4ToolResultPart,
   type SharedV4ProviderOptions,
-  type LanguageModelV4ToolApprovalResponsePart,
   type SharedV4Warning,
 } from '@ai-sdk/provider';
 import {
@@ -1490,8 +1489,7 @@ export async function convertToOpenAIResponsesInput({
       case 'tool': {
         for (const part of content) {
           if (part.type === 'tool-approval-response') {
-            const approvalResponse =
-              part as LanguageModelV4ToolApprovalResponsePart;
+            const approvalResponse = part;
 
             if (processedApprovalIds.has(approvalResponse.approvalId)) {
               continue;

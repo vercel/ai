@@ -2868,9 +2868,7 @@ class DefaultStreamTextResult<
                   experimental_sandbox: stepSandbox,
                   onLanguageModelCallStart: filterNullable(
                     onLanguageModelCallStart,
-                    telemetryDispatcher.onLanguageModelCallStart as
-                      | undefined
-                      | OnLanguageModelCallStartCallback,
+                    telemetryDispatcher.onLanguageModelCallStart,
                   ),
                   onLanguageModelCallEnd: filterNullable(
                     onLanguageModelCallEnd,
