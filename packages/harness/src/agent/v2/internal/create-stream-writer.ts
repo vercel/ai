@@ -592,8 +592,27 @@ export function createStreamWriter(options: {
    * Abort signal of the drive that owns this writer.
    */
   abortSignal: AbortSignal;
+  /**
+   * Optional observer notified synchronously whenever a record is accepted.
+   */
+  observer?: {
+    /**
+     * Observes an emitted stream part.
+     */
+    observe(options: {
+      /**
+       * Emitted stream part.
+       */
+      part: HarnessAgentStreamPart;
+
+      /**
+       * Effect attempt ID, if any.
+       */
+      startId?: string;
+    }): void;
+  };
 }): HarnessAgentStreamWriter {
-  const { world, session, abortSignal, encryption } = options;
+  const { world, session, abortSignal, encryption, observer } = options;
   const { runId } = session;
   const name = session.getStreamName();
   let buffer = '';
@@ -647,6 +666,7 @@ export function createStreamWriter(options: {
     if (encryptionFailed) throw encryptionFailure;
     buffer += encodeRecord({ record });
     sending ??= send();
+    observer?.observe({ part: record.part, startId: record.startId });
   }
 
   /**

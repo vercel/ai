@@ -6121,3 +6121,215 @@ describe('HarnessAgent v2 headers', () => {
     },
   );
 });
+
+describe('HarnessAgent v2 lifecycle callbacks', () => {
+  const weatherTool = tool({
+    description: 'Get weather.',
+    contextSchema: z.object({ unit: z.string() }),
+    inputSchema: z.object({ city: z.string() }),
+    execute: async ({ city }, { context }) => ({
+      city,
+      unit: context.unit,
+      temp: 12,
+    }),
+  });
+
+  function createToolCallingHarness(): HarnessV2 {
+    return {
+      specificationVersion: 'harness-v2',
+      harnessId: 'lifecycle-harness',
+      capabilities: {
+        vision: false,
+        steering: false,
+        structuredOutput: false,
+        manualCompaction: false,
+        browserRuntime: false,
+        builtinToolFiltering: false,
+      },
+      builtinTools: {},
+      async drive({ context }) {
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt == null || prompt.data.type !== 'prompt') return;
+
+        await context.effect({
+          key: `model:${prompt.id}:0`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async effectContext => {
+            effectContext.emit({
+              type: 'stream-start',
+              modelId: 'test-model',
+            });
+            effectContext.emit({
+              type: 'tool-call',
+              toolCallId: `call-${prompt.id}`,
+              toolName: 'weather',
+              input: JSON.stringify({ city: 'Paris' }),
+            });
+            return 'step-0';
+          },
+        });
+        await context.executeHostTool({
+          toolCallId: `call-${prompt.id}`,
+          toolName: 'weather',
+          input: { city: 'Paris' },
+        });
+        await context.finishStep({
+          stepNumber: 0,
+          finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+          usage,
+        });
+
+        await context.effect({
+          key: `model:${prompt.id}:1`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          fn: async effectContext => {
+            effectContext.emit({ type: 'text-start', id: 't1' });
+            effectContext.emit({
+              type: 'text-delta',
+              id: 't1',
+              delta: 'Paris is 12C.',
+            });
+            effectContext.emit({ type: 'text-end', id: 't1' });
+            return 'step-1';
+          },
+        });
+        await context.finishStep({ stepNumber: 1, finishReason, usage });
+        await context.finishTurn({ finishReason, totalUsage: usage });
+      },
+    };
+  }
+
+  test('fires all 8 lifecycle callbacks in order on generate(), stream(), and background drive(), and does not re-fire on readStream()', async () => {
+    const world = new InMemoryWorld();
+    const events: string[] = [];
+    const seenRuntimeContexts: Array<unknown> = [];
+    const seenModelIds: Array<string> = [];
+
+    const agent = new HarnessAgent({
+      harness: createToolCallingHarness(),
+      world,
+      getSandboxSession,
+      tools: { weather: weatherTool },
+      toolsContext: { weather: { unit: 'C' } },
+      runtimeContext: { tenantId: 'default' },
+      callOptionsSchema: z.object({ tenantId: z.string() }),
+      prepareCall: ({ options, ...call }) => ({
+        ...call,
+        runtimeContext: { tenantId: options.tenantId },
+        toolsContext: { weather: { unit: 'F' } },
+      }),
+      onStart: event => {
+        events.push('onStart');
+        seenRuntimeContexts.push(event.runtimeContext);
+      },
+      onStepStart: event => {
+        events.push(`onStepStart:${event.stepNumber}`);
+        seenRuntimeContexts.push(event.runtimeContext);
+      },
+      onLanguageModelCallStart: event => {
+        events.push('onLanguageModelCallStart');
+        seenModelIds.push(event.modelId);
+      },
+      onLanguageModelCallEnd: () => {
+        events.push('onLanguageModelCallEnd');
+      },
+      onToolExecutionStart: event => {
+        events.push(`onToolExecutionStart:${event.toolCall.toolName}`);
+      },
+      onToolExecutionEnd: event => {
+        events.push(`onToolExecutionEnd:${event.toolCall.toolName}`);
+      },
+      onStepEnd: event => {
+        events.push(`onStepEnd:${event.stepNumber}`);
+        seenRuntimeContexts.push(event.runtimeContext);
+      },
+      onEnd: event => {
+        events.push(`onEnd:${event.steps.length}`);
+        seenRuntimeContexts.push(event.runtimeContext);
+      },
+    });
+
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+    await agent.generate({
+      session,
+      prompt: 'weather?',
+      options: { tenantId: 'acme' },
+    });
+
+    expect(events).toEqual([
+      'onStart',
+      'onStepStart:0',
+      'onLanguageModelCallStart',
+      'onLanguageModelCallEnd',
+      'onToolExecutionStart:weather',
+      'onToolExecutionEnd:weather',
+      'onStepEnd:0',
+      'onStepStart:1',
+      'onLanguageModelCallStart',
+      'onLanguageModelCallEnd',
+      'onStepEnd:1',
+      'onEnd:2',
+    ]);
+    expect(seenModelIds).toEqual(['test-model', 'test-model']);
+    expect(seenRuntimeContexts).toEqual(
+      Array(seenRuntimeContexts.length).fill({ tenantId: 'acme' }),
+    );
+
+    const countBeforeReadStream = events.length;
+    const read = await agent.readStream({ session });
+    await read.consumeStream();
+    expect(events).toHaveLength(countBeforeReadStream);
+
+    events.length = 0;
+    await agent.prompt({
+      session,
+      prompt: 'background weather?',
+      options: { tenantId: 'bg' },
+    });
+    await expect(agent.drive({ session })).resolves.toBe('ran');
+    expect(events).toEqual([
+      'onStart',
+      'onStepStart:0',
+      'onLanguageModelCallStart',
+      'onLanguageModelCallEnd',
+      'onToolExecutionStart:weather',
+      'onToolExecutionEnd:weather',
+      'onStepEnd:0',
+      'onStepStart:1',
+      'onLanguageModelCallStart',
+      'onLanguageModelCallEnd',
+      'onStepEnd:1',
+      'onEnd:2',
+    ]);
+  });
+
+  test('isolates errors thrown by lifecycle callbacks without breaking the turn', async () => {
+    const events: string[] = [];
+    const agent = new HarnessAgent({
+      harness: createToolCallingHarness(),
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      tools: { weather: weatherTool },
+      toolsContext: { weather: { unit: 'C' } },
+      onStart: () => {
+        events.push('onStart');
+        throw new Error('boom in onStart');
+      },
+      onEnd: () => {
+        events.push('onEnd');
+      },
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+    const result = await agent.generate({ session, prompt: 'hi' });
+
+    expect(result.text).toBe('Paris is 12C.');
+    expect(events).toEqual(['onStart', 'onEnd']);
+  });
+});

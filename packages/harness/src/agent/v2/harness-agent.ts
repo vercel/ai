@@ -71,6 +71,12 @@ import {
   type HarnessAgentStorageEncryption,
 } from './internal/create-storage-encryption';
 import {
+  createDriveLifecycleObserver,
+  hasLifecycleCallbacks,
+  type HarnessV2DriveLifecycleObserver,
+  type HarnessV2LifecycleCallbacks,
+} from './internal/create-drive-lifecycle';
+import {
   createStreamWriter,
   type HarnessAgentStreamWriter,
 } from './internal/create-stream-writer';
@@ -479,6 +485,13 @@ export class HarnessAgent<
   private readonly headers: Readonly<Record<string, string>> | undefined;
 
   /**
+   * Construction-time lifecycle callbacks invoked per drive.
+   */
+  private readonly lifecycleCallbacks:
+    | HarnessV2LifecycleCallbacks<ToolSet, Context, Output>
+    | undefined;
+
+  /**
    * Creates the agent from its settings.
    */
   constructor(
@@ -535,7 +548,15 @@ export class HarnessAgent<
         key !== 'builtinToolApprovalPolicy' &&
         key !== 'toolApproval' &&
         key !== 'auth' &&
-        key !== 'output',
+        key !== 'output' &&
+        key !== 'onStart' &&
+        key !== 'onStepStart' &&
+        key !== 'onLanguageModelCallStart' &&
+        key !== 'onLanguageModelCallEnd' &&
+        key !== 'onToolExecutionStart' &&
+        key !== 'onToolExecutionEnd' &&
+        key !== 'onStepEnd' &&
+        key !== 'onEnd',
     );
     if (unsupportedSetting !== undefined) {
       throw new Error(
@@ -701,6 +722,21 @@ export class HarnessAgent<
       Object.keys(normalizedHeaders).length === 0
         ? undefined
         : normalizedHeaders;
+    const lifecycleCallbacks = {
+      onStart: settings.onStart,
+      onStepStart: settings.onStepStart,
+      onLanguageModelCallStart: settings.onLanguageModelCallStart,
+      onLanguageModelCallEnd: settings.onLanguageModelCallEnd,
+      onToolExecutionStart: settings.onToolExecutionStart,
+      onToolExecutionEnd: settings.onToolExecutionEnd,
+      onStepEnd: settings.onStepEnd,
+      onEnd: settings.onEnd,
+    } as HarnessV2LifecycleCallbacks<ToolSet, Context, Output>;
+    this.lifecycleCallbacks = hasLifecycleCallbacks({
+      callbacks: lifecycleCallbacks,
+    })
+      ? lifecycleCallbacks
+      : undefined;
     this.tools = {
       ...toAiSdkBuiltinTools({ builtinTools: this.harness.builtinTools }),
       ...settings.tools,
@@ -2224,6 +2260,22 @@ export class HarnessAgent<
         trustPolicy: this.sandboxConfig.trustPolicy,
         auth: this.auth,
         headers: this.headers,
+        allTools: this.tools,
+        output: this.output,
+        runtimeContext: this.runtimeContext,
+        lifecycleCallbacks: this.lifecycleCallbacks,
+        resolveSubmissionContext:
+          this.prepareCall != null
+            ? async ({ submission }) => {
+                const resolved = await this.resolvePromptSubmissionContext({
+                  submission,
+                });
+                return {
+                  runtimeContext: resolved.runtimeContext,
+                  toolsContext: resolved.toolsContext,
+                };
+              }
+            : undefined,
       });
       if (pass.outcome === 'ran') ran = true;
       if (pass.yielded || pass.outcome === 'skipped') {
@@ -2458,6 +2510,37 @@ async function runDrivePass(options: {
    * Normalized additional HTTP headers from `HarnessAgentSettings`.
    */
   headers?: Readonly<Record<string, string>>;
+
+  /**
+   * Combined built-in and host tools exposed by the agent.
+   */
+  allTools: ToolSet;
+
+  /**
+   * Optional structured output specification.
+   */
+  output?: Output;
+
+  /**
+   * Construction-time runtime context, if configured.
+   */
+  runtimeContext?: Context;
+
+  /**
+   * Construction-time lifecycle callbacks, if any are configured.
+   */
+  lifecycleCallbacks?: HarnessV2LifecycleCallbacks<ToolSet, Context, Output>;
+
+  /**
+   * Resolves per-turn host-only `runtimeContext` and `toolsContext` when
+   * `prepareCall` is configured.
+   */
+  resolveSubmissionContext?: (options: {
+    submission: HarnessAgentPromptSubmissionEvent;
+  }) => Promise<{
+    runtimeContext: Context;
+    toolsContext: InferToolSetContext<ToolSet>;
+  }>;
 }): Promise<{
   outcome: SessionDriveOutcome;
   yielded: boolean;
@@ -2487,6 +2570,7 @@ async function runDrivePass(options: {
   let yieldTimer: ReturnType<typeof setTimeout> | undefined;
   let log: HarnessAgentLog | undefined;
   let writer: HarnessAgentStreamWriter | undefined;
+  let lifecycleObserver: HarnessV2DriveLifecycleObserver | undefined;
   let finishTurn: HarnessAgentFinishTurnFunction | undefined;
   let driveId: string | undefined;
   let stopCrashListener: (() => void) | undefined;
@@ -2514,11 +2598,54 @@ async function runDrivePass(options: {
         stopController.abort(new HarnessDriveSupersededError());
       },
     });
+    const driveLogForLifecycle = log;
+    if (hasLifecycleCallbacks({ callbacks: options.lifecycleCallbacks })) {
+      const lifecycleContextCache = new Map<
+        string,
+        Promise<{
+          runtimeContext: Context;
+          toolsContext: InferToolSetContext<ToolSet>;
+        }>
+      >();
+      lifecycleObserver = createDriveLifecycleObserver({
+        log: driveLogForLifecycle,
+        harnessId: harness.harnessId,
+        tools: options.allTools,
+        builtinTools: harness.builtinTools,
+        output: options.output,
+        headers: options.headers,
+        callbacks: options.lifecycleCallbacks!,
+        resolveTurnContext: async ({ submissionIds }) => {
+          const promptSubmission = findLatestPromptSubmission({
+            log: driveLogForLifecycle,
+            submissionIds,
+          });
+          if (
+            promptSubmission == null ||
+            options.resolveSubmissionContext == null
+          ) {
+            return {
+              runtimeContext: options.runtimeContext ?? {},
+              toolsContext,
+            };
+          }
+          let cached = lifecycleContextCache.get(promptSubmission.id);
+          if (cached == null) {
+            cached = options.resolveSubmissionContext({
+              submission: promptSubmission,
+            });
+            lifecycleContextCache.set(promptSubmission.id, cached);
+          }
+          return cached;
+        },
+      });
+    }
     writer = createStreamWriter({
       encryption,
       world,
       session,
       abortSignal: stopAbortSignal,
+      observer: lifecycleObserver,
     });
 
     const currentDriveId = generateId();
@@ -2911,7 +3038,7 @@ async function runDrivePass(options: {
       stopCrashListener?.();
       clearTimeout(yieldTimer);
       try {
-        await writer?.flush();
+        await Promise.all([writer?.flush(), lifecycleObserver?.flush()]);
       } finally {
         stopController.abort(new Error('HarnessAgent: the drive ended.'));
       }
