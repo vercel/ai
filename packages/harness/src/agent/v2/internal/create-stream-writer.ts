@@ -455,6 +455,12 @@ export type HarnessAgentStreamPartRecord = {
    * and to repair parts a crash lost.
    */
   key?: string;
+
+  /**
+   * Epoch timestamp (ms) when this record was emitted, recorded when durable
+   * telemetry is active.
+   */
+  timestamp?: number;
 };
 
 /**
@@ -563,6 +569,7 @@ function encodeRecord(options: {
   );
   if (record.startId != null) envelope.startId = record.startId;
   if (record.key != null) envelope.key = record.key;
+  if (record.timestamp != null) envelope.timestamp = record.timestamp;
   return encodeJSONRecord({ record: envelope, field: 'part' }) + '\n';
 }
 
@@ -618,8 +625,20 @@ export function createStreamWriter(options: {
       startId?: string;
     }): void;
   };
+  /**
+   * When `true`, attaches epoch `timestamp` (ms) to each emitted record so
+   * durable telemetry preserves original span timing across drives.
+   */
+  recordTimestamps?: boolean;
 }): HarnessAgentStreamWriter {
-  const { world, session, abortSignal, encryption, observer } = options;
+  const {
+    world,
+    session,
+    abortSignal,
+    encryption,
+    observer,
+    recordTimestamps = false,
+  } = options;
   const { runId } = session;
   const name = session.getStreamName();
   let buffer = '';
@@ -671,7 +690,11 @@ export function createStreamWriter(options: {
   function push(record: HarnessAgentStreamPartRecord): void {
     if (closing != null || abortSignal.aborted) return;
     if (encryptionFailed) throw encryptionFailure;
-    buffer += encodeRecord({ record });
+    const stampedRecord =
+      recordTimestamps && record.timestamp == null
+        ? { ...record, timestamp: Date.now() }
+        : record;
+    buffer += encodeRecord({ record: stampedRecord });
     sending ??= send();
     observer?.observe({ part: record.part, startId: record.startId });
   }
@@ -757,11 +780,12 @@ export async function decodeStreamRecords(options: {
       if (envelope.version !== STREAM_RECORD_VERSION) {
         throw new Error('HarnessAgentStream: invalid or unsupported record.');
       }
-      const { startId, key } = envelope;
+      const { startId, key, timestamp } = envelope;
       if (
         !Object.hasOwn(envelope, 'part') ||
         (startId !== undefined && typeof startId !== 'string') ||
-        (key !== undefined && typeof key !== 'string')
+        (key !== undefined && typeof key !== 'string') ||
+        (timestamp !== undefined && typeof timestamp !== 'number')
       ) {
         throw new Error('HarnessAgentStream: invalid part record.');
       }
@@ -780,6 +804,7 @@ export async function decodeStreamRecords(options: {
       };
       if (startId !== undefined) record.startId = startId;
       if (key !== undefined) record.key = key;
+      if (timestamp !== undefined) record.timestamp = timestamp;
       records.push(record);
     }
   }

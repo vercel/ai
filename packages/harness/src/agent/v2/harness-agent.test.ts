@@ -6740,4 +6740,213 @@ describe('HarnessAgent v2 pause() and continue()', () => {
       'HarnessAgent: messages must end with a `role: "user"` entry.',
     );
   });
+
+  test('reports durable telemetry across multi-drive turns, respects isEnabled: false, and supports experimental_durable', async () => {
+    const world = new InMemoryWorld();
+    const lookup = tool({
+      description: 'Look up a clue.',
+      inputSchema: z.object({ step: z.number() }),
+      execute: async ({ step }) => ({ clue: `clue-${step}` }),
+    });
+    const harness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'mock',
+      capabilities: defaultCapabilities,
+      builtinTools: {},
+      async drive({ context }) {
+        const currentTurn = context.log.getCurrentTurn();
+        const prompt = currentTurn?.submissions.find(
+          s => s.data.type === 'prompt',
+        );
+        const undelivered = context.log
+          .getUndeliveredSubmissions()
+          .find(s => s.data.type === 'prompt');
+        const target = prompt ?? undelivered;
+        if (target == null) return;
+
+        await context.effect({
+          key: `model:${target.id}:0`,
+          name: 'model',
+          replay: 'safe',
+          input: {},
+          deliveredSubmissionIds: [target.id],
+          fn: async effectContext => {
+            effectContext.emit({
+              type: 'tool-call',
+              toolCallId: `call-${target.id}-0`,
+              toolName: 'lookup',
+              input: JSON.stringify({ step: 0 }),
+            });
+            return { type: 'result', value: 'step-0' };
+          },
+        });
+        await context.executeHostTool({
+          toolCallId: `call-${target.id}-0`,
+          toolName: 'lookup',
+          input: { step: 0 },
+        });
+        await context.finishStep({
+          stepNumber: 0,
+          finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+          usage,
+        });
+
+        if (context.yieldAbortSignal.aborted) return;
+
+        await context.effect({
+          key: `model:${target.id}:1`,
+          name: 'model',
+          replay: 'safe',
+          input: {},
+          fn: async effectContext => {
+            effectContext.emit({ type: 'text-start', id: 't1' });
+            effectContext.emit({
+              type: 'text-delta',
+              id: 't1',
+              delta: 'durable telemetry done',
+            });
+            effectContext.emit({ type: 'text-end', id: 't1' });
+            return { type: 'result', value: 'step-1' };
+          },
+        });
+        await context.finishStep({
+          stepNumber: 1,
+          finishReason: { unified: 'stop', raw: 'end_turn' },
+          usage,
+        });
+        await context.finishTurn({
+          finishReason: { unified: 'stop', raw: 'end_turn' },
+          totalUsage: usage,
+        });
+      },
+    };
+
+    const recordedEvents: Array<string> = [];
+    let observedDurableContext: unknown;
+    let observedFunctionId: string | undefined;
+    let observedEndSteps = 0;
+
+    const createIntegration = (): NonNullable<
+      HarnessAgentSettings<HarnessV2>['telemetry']
+    >['integrations'] => ({
+      experimental_durable: {
+        captureContext: () => ({
+          traceId: 'trace-123',
+          rootSpanId: 'span-456',
+          traceFlags: 1,
+          samplingDecision: 2 as const,
+        }),
+      },
+      onStart: event => {
+        recordedEvents.push('onStart');
+        observedFunctionId = event.functionId;
+        observedDurableContext = event.durableContext;
+      },
+      onStepStart: event => {
+        recordedEvents.push(`onStepStart:${event.stepNumber}`);
+      },
+      onLanguageModelCallStart: () => {
+        recordedEvents.push('onLanguageModelCallStart');
+      },
+      onLanguageModelCallEnd: () => {
+        recordedEvents.push('onLanguageModelCallEnd');
+      },
+      onToolExecutionStart: () => {
+        recordedEvents.push('onToolExecutionStart');
+      },
+      onToolExecutionEnd: () => {
+        recordedEvents.push('onToolExecutionEnd');
+      },
+      onStepEnd: event => {
+        recordedEvents.push(`onStepEnd:${event.stepNumber}`);
+      },
+      onEnd: event => {
+        recordedEvents.push('onEnd');
+        observedEndSteps = 'steps' in event ? event.steps.length : 0;
+      },
+    });
+
+    // Drive 1 in process/agent A stops after step 0 due to stopWhen.
+    const agentA = new HarnessAgent({
+      harness,
+      world,
+      getSandboxSession,
+      tools: { lookup },
+      stopWhen: ({ steps }) => steps.length >= 1,
+      telemetry: {
+        functionId: 'durable-agent',
+        integrations: createIntegration(),
+      },
+    });
+    const session = await agentA.createSession({ sandboxId: 'sandbox-1' });
+    const slice1 = await agentA.generate({ session, prompt: 'go' });
+    expect(slice1.stoppedBy).toBe('stop-condition');
+    // Turn has not finished yet, so telemetry has not reported a split turn.
+    expect(recordedEvents).toEqual([]);
+
+    // Drive 2 in a separate agent B continues and finishes the same turn.
+    const agentB = new HarnessAgent({
+      harness,
+      world,
+      getSandboxSession,
+      tools: { lookup },
+      stopWhen: ({ steps }) => steps.length >= 1,
+      telemetry: {
+        functionId: 'durable-agent',
+        integrations: createIntegration(),
+      },
+    });
+    const slice2 = await agentB.generate({ session, messages: [] });
+    expect(slice2.stoppedBy).toBe('model');
+    expect(slice2.text).toBe('durable telemetry done');
+
+    // Both steps reported together as ONE complete turn with durableContext.
+    expect(observedFunctionId).toBe('durable-agent');
+    expect(observedDurableContext).toEqual({
+      run: {
+        traceId: 'trace-123',
+        rootSpanId: 'span-456',
+        traceFlags: 1,
+        samplingDecision: 2,
+      },
+      phase: 'replay',
+    });
+    expect(observedEndSteps).toBe(2);
+    expect(recordedEvents).toEqual([
+      'onStart',
+      'onStepStart:0',
+      'onLanguageModelCallStart',
+      'onLanguageModelCallEnd',
+      'onToolExecutionStart',
+      'onToolExecutionEnd',
+      'onStepEnd:0',
+      'onStepStart:1',
+      'onLanguageModelCallStart',
+      'onLanguageModelCallEnd',
+      'onStepEnd:1',
+      'onEnd',
+    ]);
+
+    // telemetry: { isEnabled: false } disables reporting.
+    const disabledEvents: Array<string> = [];
+    const disabledAgent = new HarnessAgent({
+      harness,
+      world,
+      getSandboxSession,
+      tools: { lookup },
+      telemetry: {
+        isEnabled: false,
+        integrations: {
+          onStart: () => {
+            disabledEvents.push('onStart');
+          },
+        },
+      },
+    });
+    const disabledSession = await disabledAgent.createSession({
+      sandboxId: 'sandbox-1',
+    });
+    await disabledAgent.generate({ session: disabledSession, prompt: 'go' });
+    expect(disabledEvents).toEqual([]);
+  });
 });

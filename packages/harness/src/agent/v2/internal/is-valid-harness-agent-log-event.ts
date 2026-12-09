@@ -17,6 +17,7 @@ const eventTypes = {
   'drive-start': true,
   'pause-request': true,
   'continue-request': true,
+  'telemetry-context': true,
   'crash-request': true,
   'drive-crash': true,
   'drive-error': true,

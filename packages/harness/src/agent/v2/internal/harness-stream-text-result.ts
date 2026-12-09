@@ -1441,7 +1441,7 @@ function createOutputTransformStream<
 /**
  * Returns step performance data for a step whose timing is not measured.
  */
-function createEmptyPerformance(): StepResult<ToolSet, Context>['performance'] {
+function createEmptyPerformance(): StepResult<ToolSet>['performance'] {
   return {
     effectiveOutputTokensPerSecond: 0,
     outputTokensPerSecond: undefined,

@@ -14,6 +14,7 @@ describe('isValidHarnessAgentLogEvent', () => {
     'drive-start',
     'pause-request',
     'continue-request',
+    'telemetry-context',
     'crash-request',
     'drive-crash',
     'drive-error',

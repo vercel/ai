@@ -1388,12 +1388,8 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       turnAbortSignal,
     } = options;
 
-    const {
-      providerOptions: baseProviderOptions,
-      maxRetries,
-      telemetry,
-      experimental_telemetry,
-    } = this.baseOptions;
+    const { providerOptions: baseProviderOptions, maxRetries } =
+      this.baseOptions;
     const serializedInput = await toSerializableJson(effectInput);
 
     const outcome = await this.context.effect<JSONValue>({
@@ -1423,16 +1419,11 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
             providerOptions: withStatelessProviderOptions({
               providerOptions: baseProviderOptions,
             }),
+            telemetry: { isEnabled: false },
             abortSignal: signal,
           };
           if (maxRetries !== undefined) {
             streamOptions.maxRetries = maxRetries;
-          }
-          if (telemetry !== undefined) {
-            streamOptions.telemetry = telemetry;
-          }
-          if (experimental_telemetry !== undefined) {
-            streamOptions.experimental_telemetry = experimental_telemetry;
           }
           if (this.context.headers != null) {
             streamOptions.headers = this.context.headers;
@@ -1666,6 +1657,8 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
               reasoning,
             }),
             stopWhen: isStepCount(1),
+            telemetry: { isEnabled: false },
+            experimental_telemetry: undefined,
           };
           if (instructions !== undefined) {
             agentSettings.instructions = instructions;

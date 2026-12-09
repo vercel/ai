@@ -30,6 +30,7 @@ import {
   type OutputInterface as Output,
   type StopCondition,
   type StreamTextResult,
+  type TelemetryOptions,
 } from 'ai';
 import { monotonicFactory } from 'ulid';
 import {
@@ -119,6 +120,11 @@ import {
   sendDurableHarnessAgentBackstop,
   sendDurableHarnessAgentDriveRetry,
 } from './internal/durable-agent-queue';
+import {
+  captureTurnTelemetryContext,
+  hasActiveTelemetry,
+  reportFinishedTurnTelemetry,
+} from './internal/report-turn-telemetry';
 import {
   hasWaitingPrompt,
   isAwaitingToolApproval,
@@ -493,11 +499,16 @@ export class HarnessAgent<
   private readonly headers: Readonly<Record<string, string>> | undefined;
 
   /**
-   * Construction-time stop conditions evaluated after each non-terminal step.
+   * Construction-time `stopWhen` conditions evaluated after each non-terminal step.
    */
   private readonly stopConditions:
-    | ReadonlyArray<StopCondition<ToolSet, Context>>
+    | ReadonlyArray<StopCondition<ToolSet>>
     | undefined;
+
+  /**
+   * Construction-time telemetry configuration, if provided.
+   */
+  private readonly telemetry: TelemetryOptions | undefined;
 
   /**
    * Construction-time lifecycle callbacks invoked per drive.
@@ -565,6 +576,7 @@ export class HarnessAgent<
         key !== 'auth' &&
         key !== 'output' &&
         key !== 'stopWhen' &&
+        key !== 'telemetry' &&
         key !== 'onStart' &&
         key !== 'onStepStart' &&
         key !== 'onLanguageModelCallStart' &&
@@ -749,6 +761,7 @@ export class HarnessAgent<
               ({ steps }) =>
                 condition({ steps: steps as never }),
           );
+    this.telemetry = settings.telemetry;
     const lifecycleCallbacks = {
       onStart: settings.onStart,
       onStepStart: settings.onStepStart,
@@ -2407,6 +2420,7 @@ export class HarnessAgent<
         output: this.output,
         runtimeContext: this.runtimeContext,
         stopConditions: this.stopConditions,
+        telemetry: this.telemetry,
         lifecycleCallbacks: this.lifecycleCallbacks,
         resolveSubmissionContext:
           this.prepareCall != null
@@ -2673,7 +2687,12 @@ async function runDrivePass(options: {
   /**
    * Construction-time `stopWhen` conditions, if configured.
    */
-  stopConditions?: ReadonlyArray<StopCondition<ToolSet, Context>>;
+  stopConditions?: ReadonlyArray<StopCondition<ToolSet>>;
+
+  /**
+   * Construction-time telemetry configuration, if provided.
+   */
+  telemetry?: TelemetryOptions;
 
   /**
    * Construction-time lifecycle callbacks, if any are configured.
@@ -2799,8 +2818,12 @@ async function runDrivePass(options: {
     let stopWhenTracker: HarnessV2StopWhenTracker | undefined;
     const hasStopWhen =
       options.stopConditions != null && options.stopConditions.length > 0;
+    const telemetryActive = hasActiveTelemetry({
+      telemetry: options.telemetry,
+    });
+    let pendingTelemetryCapture: Promise<void> = Promise.resolve();
     const streamObserver =
-      lifecycleObserver != null || hasStopWhen
+      lifecycleObserver != null || hasStopWhen || telemetryActive
         ? {
             observe(entry: {
               part: Parameters<
@@ -2810,6 +2833,31 @@ async function runDrivePass(options: {
             }) {
               lifecycleObserver?.observe(entry);
               stopWhenTracker?.observe(entry);
+              if (telemetryActive && entry.part.type === 'start-turn') {
+                const activeTurn = driveLogForObservers.getCurrentTurn();
+                const turnId = activeTurn?.start.data.turnId;
+                if (turnId != null) {
+                  const submissionIds = entry.part.submissionIds;
+                  pendingTelemetryCapture = pendingTelemetryCapture.then(
+                    async () => {
+                      const resolved = await resolveObserverTurnContext({
+                        submissionIds,
+                      });
+                      await captureTurnTelemetryContext({
+                        log: driveLogForObservers,
+                        turnId,
+                        harnessId: harness.harnessId,
+                        telemetry: options.telemetry,
+                        tools: options.allTools,
+                        output: options.output,
+                        headers: options.headers,
+                        runtimeContext: resolved.runtimeContext,
+                        toolsContext: resolved.toolsContext,
+                      });
+                    },
+                  );
+                }
+              }
             },
             retract(entry: { startIds: readonly string[] }) {
               lifecycleObserver?.retract(entry);
@@ -2823,6 +2871,7 @@ async function runDrivePass(options: {
       session,
       abortSignal: stopAbortSignal,
       observer: streamObserver,
+      recordTimestamps: telemetryActive,
     });
 
     const currentDriveId = generateId();
@@ -2959,6 +3008,28 @@ async function runDrivePass(options: {
               }
             }
           : undefined,
+      onTurnRecorded: telemetryActive
+        ? async ({ turnId, finishReason, error }) => {
+            await pendingTelemetryCapture;
+            await driveWriter.flush();
+            await reportFinishedTurnTelemetry({
+              world,
+              session,
+              encryption,
+              log: driveLog,
+              turnId,
+              finishReason,
+              error,
+              harnessId: harness.harnessId,
+              telemetry: options.telemetry,
+              tools: options.allTools,
+              builtinTools: harness.builtinTools,
+              output: options.output,
+              headers: options.headers,
+              resolveTurnContext: resolveObserverTurnContext,
+            });
+          }
+        : undefined,
     });
     finishTurn = finishFunctions.finishTurn;
     let sessionWorkDirPromise: Promise<string> | undefined;

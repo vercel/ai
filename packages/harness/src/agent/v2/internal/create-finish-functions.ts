@@ -79,6 +79,16 @@ export function createFinishFunctions(options: {
     finishReason: HarnessV2FinishReason;
     usage: HarnessV2Usage;
   }) => Promise<void>;
+  /**
+   * Optional hook awaited right after a new `finish-turn` event is recorded
+   * and emitted (never called on replayed turns), before `finishTurn()`
+   * resolves. Used to report durable turn telemetry once per finished turn.
+   */
+  onTurnRecorded?: (options: {
+    turnId: string;
+    finishReason: HarnessV2FinishReason;
+    error?: unknown;
+  }) => Promise<void>;
 }): {
   /**
    * Finishes the current AI SDK step.
@@ -89,7 +99,7 @@ export function createFinishFunctions(options: {
    */
   finishTurn: HarnessAgentFinishTurnFunction;
 } {
-  const { log, writer, abortSignal, onStepRecorded } = options;
+  const { log, writer, abortSignal, onStepRecorded, onTurnRecorded } = options;
 
   return {
     async finishStep({ stepNumber, finishReason, usage, harnessMetadata }) {
@@ -186,6 +196,7 @@ export function createFinishFunctions(options: {
           });
         }
         writer.emit({ part, key: id });
+        await onTurnRecorded?.({ turnId, finishReason, error });
       }
     },
   };

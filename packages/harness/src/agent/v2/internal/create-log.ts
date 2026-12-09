@@ -312,6 +312,43 @@ export type HarnessAgentLogDriveStartEvent = {
 };
 
 /**
+ * Durable telemetry context captured when a turn starts, visible only to the
+ * agent engine.
+ */
+export type HarnessAgentLogTelemetryContextEvent = {
+  /**
+   * Discriminant of a durable telemetry context record.
+   */
+  readonly type: 'telemetry-context';
+
+  /**
+   * Captured telemetry identity for the turn.
+   */
+  readonly data: {
+    /**
+     * Turn ID this telemetry context belongs to.
+     */
+    readonly turnId: string;
+
+    /**
+     * Stable `callId` shared across drives of this turn.
+     */
+    readonly callId: string;
+
+    /**
+     * Serializable `DurableTelemetryContext` captured per integration index,
+     * if any integration implements `experimental_durable`.
+     */
+    readonly contexts?: ReadonlyArray<SerializableValue | null>;
+  };
+
+  /**
+   * Event ID (`telemetry-context:${turnId}`).
+   */
+  readonly id: string;
+};
+
+/**
  * Requests pausing the session's current open turn at the next safe
  * effect/step boundary, visible only to the agent engine.
  */
@@ -721,6 +758,7 @@ export type HarnessAgentLogEvent =
   | HarnessAgentLogDriveStartEvent
   | HarnessAgentLogPauseRequestEvent
   | HarnessAgentLogContinueRequestEvent
+  | HarnessAgentLogTelemetryContextEvent
   | HarnessAgentLogCrashRequestEvent
   | HarnessAgentLogDriveCrashEvent
   | HarnessAgentLogDriveErrorEvent
@@ -1007,6 +1045,16 @@ export type HarnessAgentLog = {
   }): boolean;
 
   /**
+   * Returns the captured durable telemetry context for the given turn, if any.
+   */
+  getTurnTelemetryContext(options: {
+    /**
+     * ID of the turn to inspect.
+     */
+    turnId: string;
+  }): HarnessAgentLogTelemetryContextEvent['data'] | undefined;
+
+  /**
    * Returns the adapter's own events, in log order. Backs the adapter-facing
    * log's `getAdapterEvents()`.
    */
@@ -1107,6 +1155,7 @@ function isOutOfBandEvent(options: { event: HarnessAgentLogEvent }): boolean {
     options.event.type === 'submission' ||
     options.event.type === 'pause-request' ||
     options.event.type === 'continue-request' ||
+    options.event.type === 'telemetry-context' ||
     options.event.type === 'crash-request'
   );
 }
@@ -1418,6 +1467,10 @@ export function createLog({
   const driveErrors = new Map<string, HarnessAgentLogDriveErrorEvent>();
   const consecutiveDriveErrors = new Map<string, number>();
   const pausedTurns = new Set<string>();
+  const turnTelemetryContexts = new Map<
+    string,
+    HarnessAgentLogTelemetryContextEvent['data']
+  >();
   let latestDrive: HarnessAgentLogDrive | undefined;
   const adapterEvents: HarnessAgentLogAdapterEvent[] = [];
   const storeEvents: HarnessAgentLogStoreEvent[] = [];
@@ -1709,6 +1762,12 @@ export function createLog({
 
       case 'continue-request':
         pausedTurns.delete(event.data.turnId);
+        return;
+
+      case 'telemetry-context':
+        if (!turnTelemetryContexts.has(event.data.turnId)) {
+          turnTelemetryContexts.set(event.data.turnId, event.data);
+        }
         return;
 
       case 'crash-request':
@@ -2375,6 +2434,11 @@ export function createLog({
     isTurnPauseRequested({ turnId }) {
       checkLookups();
       return pausedTurns.has(turnId);
+    },
+
+    getTurnTelemetryContext({ turnId }) {
+      checkLookups();
+      return turnTelemetryContexts.get(turnId);
     },
 
     getAdapterEvents({ type } = {}) {
