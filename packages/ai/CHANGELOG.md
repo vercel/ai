@@ -1,5 +1,18 @@
 # ai
 
+## 7.1.3
+
+### Patch Changes
+
+- 8706855: feat(ai): add `mapToolResults` helper to truncate, redact, or offload tool result outputs in place without removing tool exchanges
+- f4b9fb9: feat(ai): add `groupMessageExchanges` and `splitMessages` to partition `ModelMessage[]` history along atomic tool-exchange and turn boundaries
+- 654dd0d: feat(ai): add `summary` field to `ModelMessage` and add summary message helpers (`markSummaryMessage`, `createSummaryMessage`, `isSummaryMessage`, `extractSummary`)
+- bbcb309: feat(ai): add `tokenUsage()` to aggregate actual per-request provider token consumption across steps and model calls
+- c7e6ee8: feat(ai): add `validateModelMessages` for structured validation of `ModelMessage[]` history rewrites, tool/approval pairing, and pending call preservation
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+  - @ai-sdk/gateway@4.0.165
+
 ## 7.1.2
 
 ### Patch Changes
