@@ -148,7 +148,7 @@ const { answers } = await decide({
 });
 ```
 
-## Usage
+## Cost
 
 Every response reports what the request cost at `providerMetadata.opencode.usage`. Streams report it when they finish:
 
@@ -164,7 +164,7 @@ console.log(providerMetadata?.opencode?.usage);
 
 `generateImage` reports it on each call, at `calls[i].providerMetadata.opencode.usage`.
 
-The usage fields:
+The fields:
 
 - **cost**: USD charged to the workspace's balance or next invoice. `0` when the model is free or a Go subscription covers it.
 - **listCost**: USD at the model's list price.
