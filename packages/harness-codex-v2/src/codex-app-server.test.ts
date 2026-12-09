@@ -12,6 +12,12 @@ import {
  */
 function createFakeProcess(options: {
   onMessage?: (message: Record<string, unknown>) => void;
+
+  /**
+   * Whether writes to stdin block forever, as when the process stops
+   * reading.
+   */
+  blockWrites?: () => boolean;
 }) {
   const stdout = new TransformStream<Uint8Array, Uint8Array>();
   const stderr = new TransformStream<Uint8Array, Uint8Array>();
@@ -28,6 +34,7 @@ function createFakeProcess(options: {
   const process = {
     stdin: new WritableStream<Uint8Array>({
       write(chunk) {
+        if (options.blockWrites?.() === true) return new Promise(() => {});
         buffer += decoder.decode(chunk, { stream: true });
         let newline = buffer.indexOf('\n');
         while (newline !== -1) {
@@ -69,10 +76,12 @@ async function startServer(
       message: Record<string, unknown>,
       fake: ReturnType<typeof createFakeProcess>,
     ) => void;
+    blockWrites?: () => boolean;
   } = {},
 ) {
   const notifications: CodexAppServerNotification[] = [];
   const fake: ReturnType<typeof createFakeProcess> = createFakeProcess({
+    blockWrites: options.blockWrites,
     onMessage: message => {
       if (message.method === 'initialize') {
         void fake.send({ id: message.id, result: {} });
@@ -267,8 +276,21 @@ describe('CodexAppServer', () => {
       [
         "initialize",
         "initialized",
-        "turn/start",
       ]
     `);
+  });
+
+  test('kills the process on close while a write is blocked', async () => {
+    let blocked = false;
+    const { server, fake } = await startServer({ blockWrites: () => blocked });
+    blocked = true;
+    const pending = server.request({ method: 'turn/start' });
+
+    await server.close();
+
+    await expect(pending).rejects.toThrowErrorMatchingInlineSnapshot(
+      `[Error: Codex app-server connection closed.]`,
+    );
+    expect(fake.kill).toHaveBeenCalledTimes(1);
   });
 });

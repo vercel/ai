@@ -377,7 +377,8 @@ export class CodexAppServer {
   /**
    * Ends the connection with an error: pending requests reject, later writes
    * are dropped, and the process is killed, so that it cannot keep working
-   * on its own.
+   * on its own. The kill does not wait for queued writes, which a process
+   * that stopped reading would block forever.
    */
   private fail(reason: Error): void {
     if (this.failure != null) return;
@@ -385,9 +386,8 @@ export class CodexAppServer {
     for (const pending of this.pending.values()) pending.reject(reason);
     this.pending.clear();
     this.resolveClosed(reason);
-    this.writes = this.writes
-      .then(() => this.writer.close())
-      .catch(() => {})
+    this.writer.abort(reason).catch(() => {});
+    this.writes = Promise.resolve()
       .then(() => this.process.kill())
       .catch(() => {});
   }
