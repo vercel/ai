@@ -8,12 +8,6 @@
   "jsPlugins": ["./tools/oxlint-plugin-ai-sdk/index.mjs"],
   "overrides": [
     {
-      "files": ["packages/codemod/src/test/__testfixtures__/**"],
-      "rules": {
-        "no-redeclare": "off"
-      }
-    },
-    {
       "files": [
         "packages/provider-utils/src/to-json-schema/zod3-to-json-schema/**"
       ],
@@ -44,12 +38,10 @@
     "guard-for-in": "off",
     "max-classes-per-file": "off",
     "no-alert": "off",
-    "no-async-promise-executor": "off",
     "no-bitwise": "off",
     "no-case-declarations": "off",
     "no-constant-condition": "off",
     "no-div-regex": "off",
-    "no-duplicate-imports": "off",
     "no-else-return": "off",
     "no-empty": "off",
     "no-empty-function": "off",
@@ -79,7 +71,6 @@
     "no-unused-expressions": "off",
     "no-unused-vars": "error",
     "no-use-before-define": "off",
-    "no-var": "off",
     "no-void": "off",
     "no-warning-comments": "off",
     "operator-assignment": "off",
@@ -181,7 +172,6 @@
     "unicorn/prefer-node-protocol": "off",
     "unicorn/prefer-number-properties": "off",
     "unicorn/prefer-object-from-entries": "off",
-    "unicorn/prefer-optional-catch-binding": "off",
     "unicorn/prefer-query-selector": "off",
     "unicorn/prefer-regexp-test": "off",
     "unicorn/prefer-response-static-json": "off",
@@ -197,7 +187,6 @@
     "unicorn/require-module-specifiers": "off",
     "unicorn/switch-case-braces": "off",
     "unicorn/text-encoding-identifier-case": "off",
-    "oxc/erasing-op": "off",
     "oxc/no-accumulating-spread": "off",
     "oxc/no-async-endpoint-handlers": "off",
     "oxc/no-barrel-file": "off",
@@ -239,7 +228,6 @@
     "typescript/no-unsafe-argument": "off",
     "typescript/no-unsafe-assignment": "off",
     "typescript/no-unsafe-call": "off",
-    "typescript/no-unsafe-enum-comparison": "off",
     "typescript/no-unsafe-function-type": "off",
     "typescript/no-unsafe-member-access": "off",
     "typescript/no-unsafe-return": "off",
