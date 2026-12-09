@@ -1,5 +1,11 @@
 # @ai-sdk/provider-utils
 
+## 5.0.90
+
+### Patch Changes
+
+- 654dd0d: feat(ai): add `summary` field to `ModelMessage` and add summary message helpers (`markSummaryMessage`, `createSummaryMessage`, `isSummaryMessage`, `extractSummary`)
+
 ## 5.0.89
 
 ### Patch Changes

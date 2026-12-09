@@ -1,5 +1,20 @@
 # @ai-sdk/cohere
 
+## 4.0.94
+
+### Patch Changes
+
+- 5c49190: feat(cohere): add safety mode, citation, strict tools, logprobs and priority options for chat models
+
+  Cohere chat models accept the new provider options `safetyMode`, `citationOptions`, `strictTools`, `logprobs` and `priority` through `providerOptions.cohere`. Log probabilities are returned in `providerMetadata.cohere.logprobs` for `generateText` and `streamText`. `cohereModelCapabilities()` reports which models accept each option.
+
+- 69f02a3: feat(cohere): support image and mixed inputs for embeddings
+
+  Cohere embedding models accept the new `content` provider option, which adds images to the values that are embedded. Embed v4.0 and newer models embed images, and text and images together. Embed v3.0 models embed single images with the new `image` input type. Image tokens are included in the reported usage.
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
 ## 4.0.93
 
 ### Patch Changes

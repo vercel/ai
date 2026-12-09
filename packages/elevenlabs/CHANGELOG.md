@@ -1,5 +1,12 @@
 # @ai-sdk/elevenlabs
 
+## 3.0.95
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
 ## 3.0.94
 
 ### Patch Changes

@@ -1,5 +1,12 @@
 # @ai-sdk/fal
 
+## 3.0.93
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
 ## 3.0.92
 
 ### Patch Changes

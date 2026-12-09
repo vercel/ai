@@ -1,5 +1,12 @@
 # @ai-sdk/open-responses
 
+## 2.0.96
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
 ## 2.0.95
 
 ### Patch Changes
