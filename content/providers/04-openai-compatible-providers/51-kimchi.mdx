@@ -1,0 +1,74 @@
+---
+title: Kimchi Inference
+description: Use Kimchi Inference's OpenAI compatible API with the AI SDK.
+---
+
+# Kimchi Inference Provider
+
+[Kimchi Inference](https://kimchi.dev) provides access to language models through an OpenAI-compatible API. You can use its Chat Completions endpoint with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+## Setup
+
+Install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create a Kimchi API key in your [Kimchi account](https://app.kimchi.dev) and set it as a server-side environment variable:
+
+```bash
+export KIMCHI_API_KEY=your-api-key
+```
+
+## Provider Instance
+
+Create a Kimchi provider instance with `createOpenAICompatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const kimchi = createOpenAICompatible({
+  name: 'kimchi',
+  apiKey: process.env.KIMCHI_API_KEY,
+  baseURL: 'https://llm.kimchi.dev/openai/v1',
+});
+```
+
+## Language Models
+
+Create a chat model with the `.chatModel()` factory method and a Kimchi model ID:
+
+```ts
+const model = kimchi.chatModel('glm-5.3-flash');
+```
+
+### Example
+
+Use `generateText` to generate text with the model:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const kimchi = createOpenAICompatible({
+  name: 'kimchi',
+  apiKey: process.env.KIMCHI_API_KEY,
+  baseURL: 'https://llm.kimchi.dev/openai/v1',
+});
+
+const { text } = await generateText({
+  model: kimchi.chatModel('glm-5.3-flash'),
+  prompt: 'Explain what an inference gateway does in one sentence.',
+});
+
+console.log(text);
+```
+
+## Supported Models and Capabilities
+
+This integration uses Kimchi's OpenAI-compatible Chat Completions endpoint for text generation. Check the current [public model catalog](https://models.dev/providers/kimchi) for model IDs, pricing, and capabilities. Other modalities are outside this OpenAI-compatible chat integration.
+
+## Resources
+
+- [Kimchi Inference on models.dev](https://models.dev/providers/kimchi)
+- [Kimchi model APIs and pricing](https://docs.kimchi.dev/docs/model-apis-pricing)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
