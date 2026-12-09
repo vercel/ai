@@ -101,7 +101,11 @@ function createContext(options: {
       }),
     getEffect: () => undefined,
     getEffects: () => [],
-    getCurrentTurn: () => turns.at(-1) as HarnessV2LogTurn | undefined,
+    getLatestTurn: () => turns.at(-1) as HarnessV2LogTurn | undefined,
+    getCurrentTurn: () => {
+      const latest = turns.at(-1) as HarnessV2LogTurn | undefined;
+      return latest != null && latest.finish == null ? latest : undefined;
+    },
     getTurns: () => turns as never,
     getAdapterEvents: query =>
       adapterEvents.filter(

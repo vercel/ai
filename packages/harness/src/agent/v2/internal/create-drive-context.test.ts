@@ -283,7 +283,8 @@ describe('createDriveContext', () => {
       expect(context.log.getEffect({ key: 'model:2' })).toBeUndefined();
       expect(context.log.getEffects()).toEqual([attempt]);
       expect(context.log.getEffects({ keyPrefix: 'tool:' })).toEqual([]);
-      expect(context.log.getCurrentTurn()).toEqual(turn);
+      expect(context.log.getLatestTurn()).toEqual(turn);
+      expect(context.log.getCurrentTurn()).toBeUndefined();
       expect(context.log.getTurns()).toEqual([turn]);
       expect(context.log.getAdapterEvents()).toEqual([allEvents[7]]);
       expect(context.log.getAdapterEvents({ type: 'harness:other' })).toEqual(

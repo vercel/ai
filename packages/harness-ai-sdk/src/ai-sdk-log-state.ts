@@ -403,7 +403,7 @@ export function readAiSdkLogState(options: {
   }
 
   let currentTurnSettings: HarnessV2TurnSettings | undefined;
-  if (currentTurn != null && currentTurn.finish == null) {
+  if (currentTurn != null) {
     for (const submission of currentTurn.submissions) {
       if (submission.data.type === 'prompt') {
         currentTurnSettings = submission.data.settings;

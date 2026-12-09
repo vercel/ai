@@ -650,9 +650,7 @@ export function selectToolApprovalResponses(options: {
   functionName: string;
 }): ToolApprovalResponseInput[] {
   const { log, responses, requireAll, functionName } = options;
-  const turn = log.getCurrentTurn();
-  const runningTurnId =
-    turn != null && turn.finish == null ? turn.start.data.turnId : undefined;
+  const runningTurnId = log.getCurrentTurn()?.start.data.turnId;
   const seen = new Set<string>();
   const selected: ToolApprovalResponseInput[] = [];
   for (const response of responses) {

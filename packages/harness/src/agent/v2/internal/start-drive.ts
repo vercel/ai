@@ -178,9 +178,8 @@ export async function startDrive(options: {
   }
 
   const turn = log.getCurrentTurn();
-  const turnUnfinished = turn != null && turn.finish == null;
   if (abandoned.length === 0 && isSessionIdle({ log })) {
-    if (turn == null || !turnUnfinished) return false;
+    if (turn == null) return false;
     const records = await readStreamKeys({ encryption, world, session });
     const pending = log
       .getToolApprovals({ turnId: turn.start.data.turnId })
@@ -282,7 +281,7 @@ export async function startDrive(options: {
     });
   }
 
-  if (turn == null || !turnUnfinished) return true;
+  if (turn == null) return true;
   const records = await readStreamKeys({ encryption, world, session });
   repairTurnStream({
     log,
@@ -532,7 +531,7 @@ export function isAwaitingToolApproval(options: {
 }): boolean {
   const { log } = options;
   const turn = log.getCurrentTurn();
-  if (turn == null || turn.finish != null) return false;
+  if (turn == null) return false;
   if (
     log
       .getUndeliveredSubmissions()
@@ -558,7 +557,7 @@ export function isTurnPaused(options: {
 }): boolean {
   const { log } = options;
   const turn = log.getCurrentTurn();
-  if (turn == null || turn.finish != null) return false;
+  if (turn == null) return false;
   if (
     log
       .getUndeliveredSubmissions()
@@ -585,8 +584,7 @@ export function isSessionIdle(options: {
   const { log } = options;
   if (isAwaitingToolApproval({ log }) || isTurnPaused({ log })) return true;
   if (hasWaitingPrompt({ log })) return false;
-  const turn = log.getCurrentTurn();
-  return turn == null || turn.finish != null;
+  return log.getCurrentTurn() == null;
 }
 
 /**
@@ -607,8 +605,7 @@ export function hasWaitingPrompt(options: {
       .getTurns()
       .flatMap(turn => turn.submissions.map(submission => submission.id)),
   );
-  const turn = log.getCurrentTurn();
-  const hasOpenTurn = turn != null && turn.finish == null;
+  const hasOpenTurn = log.getCurrentTurn() != null;
   return log.getUndeliveredSubmissions().some(submission => {
     if (startedPrompts.has(submission.id)) return false;
     if (submission.data.type === 'prompt') return true;

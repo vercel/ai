@@ -1344,7 +1344,7 @@ export class HarnessAgent<
     switch (start.type) {
       case 'latest-api-response': {
         const log = await getLog();
-        const latestTurnId = log.getCurrentTurn()?.start.data.turnId;
+        const latestTurnId = log.getLatestTurn()?.start.data.turnId;
         if (latestTurnId == null) {
           throw new Error('HarnessAgent.readStream: the session has no turn.');
         }
@@ -1529,7 +1529,7 @@ export class HarnessAgent<
     });
     await log.refresh();
     const turn = log.getCurrentTurn();
-    if (turn == null || turn.finish != null) {
+    if (turn == null) {
       throw new Error('HarnessAgent.steer: the session has no running turn.');
     }
     const submissionId = generateId();
@@ -1577,7 +1577,7 @@ export class HarnessAgent<
     });
     await log.refresh();
     const turn = log.getCurrentTurn();
-    if (turn == null || turn.finish != null) {
+    if (turn == null) {
       throw new Error('HarnessAgent.cancel: the session has no running turn.');
     }
     const waitingCancel = log
@@ -1620,7 +1620,7 @@ export class HarnessAgent<
     });
     await log.refresh();
     const turn = log.getCurrentTurn();
-    if (turn == null || turn.finish != null) {
+    if (turn == null) {
       throw new Error('HarnessAgent.pause: the session has no open turn.');
     }
     const { turnId } = turn.start.data;
@@ -1657,7 +1657,7 @@ export class HarnessAgent<
     });
     await log.refresh();
     const turn = log.getCurrentTurn();
-    if (turn == null || turn.finish != null) {
+    if (turn == null) {
       throw new Error('HarnessAgent.continue: the session has no open turn.');
     }
     const { turnId } = turn.start.data;
@@ -1769,12 +1769,7 @@ export class HarnessAgent<
     await log.refresh();
     const turn = log.getCurrentTurn();
     const drive = log.getLatestDrive();
-    if (
-      turn == null ||
-      turn.finish != null ||
-      drive == null ||
-      drive.crash != null
-    ) {
+    if (turn == null || drive == null || drive.crash != null) {
       throw new Error(
         'HarnessAgent.experimental_crash: there is no current drive to crash.',
       );
@@ -2791,7 +2786,6 @@ async function runDrivePass(options: {
         const activeTurn = driveLog.getCurrentTurn();
         if (
           activeTurn == null ||
-          activeTurn.finish != null ||
           activeTurn.start.data.turnId !== event.data.turnId ||
           !driveLog.isTurnPauseRequested({ turnId: event.data.turnId })
         ) {
@@ -3059,7 +3053,7 @@ async function runDrivePass(options: {
     ) {
       throw new HarnessBeforeStartError({ cause: error });
     }
-    const turn = log.getCurrentTurn();
+    const turn = log.getLatestTurn();
     if (turn == null) {
       throw new HarnessBeforeStartError({ cause: error });
     }
@@ -3190,11 +3184,10 @@ async function writeDriveEnd(options: {
   const finishedTurns = log
     .getTurns()
     .filter(turn => turn.finish != null).length;
-  const turn = log.getCurrentTurn();
   return {
     hasWaitingPrompt:
       finishedTurns > previousFinishedTurns &&
-      (turn == null || turn.finish != null) &&
+      log.getCurrentTurn() == null &&
       hasWaitingPrompt({ log }),
   };
 }
@@ -3229,7 +3222,7 @@ async function failCurrentTurn(options: {
   error: unknown;
 }): Promise<void> {
   const { log, writer, finishTurn, error } = options;
-  const turn = log.getCurrentTurn();
+  const turn = log.getLatestTurn();
   if (turn == null) {
     throw new HarnessBeforeStartError({ cause: error });
   }
@@ -3706,10 +3699,10 @@ function findLatestPromptSubmission(options: {
     return undefined;
   }
 
-  const currentTurn = log.getCurrentTurn();
-  if (currentTurn == null) return undefined;
-  for (let index = currentTurn.submissions.length - 1; index >= 0; index--) {
-    const candidate = currentTurn.submissions[index];
+  const latestTurn = log.getLatestTurn();
+  if (latestTurn == null) return undefined;
+  for (let index = latestTurn.submissions.length - 1; index >= 0; index--) {
+    const candidate = latestTurn.submissions[index];
     if (candidate?.data.type === 'prompt') {
       return candidate as HarnessAgentPromptSubmissionEvent;
     }

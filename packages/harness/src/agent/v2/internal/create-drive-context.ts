@@ -216,6 +216,11 @@ function adaptHarnessV2Log(options: {
         .map(toEffectAttempt);
     },
 
+    getLatestTurn() {
+      const turn = log.getLatestTurn();
+      return turn == null ? undefined : toTurn(turn);
+    },
+
     getCurrentTurn() {
       const turn = log.getCurrentTurn();
       return turn == null ? undefined : toTurn(turn);

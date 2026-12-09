@@ -88,7 +88,7 @@ export function createFinishFunctions(options: {
         });
       }
       if (abortSignal.aborted) return;
-      const turn = log.getCurrentTurn();
+      const turn = log.getLatestTurn();
       if (turn == null) {
         throw new HarnessAdapterContractError({
           message: 'HarnessAgent.finishStep: no turn has started.',
@@ -134,7 +134,7 @@ export function createFinishFunctions(options: {
 
     async finishTurn({ finishReason, totalUsage, harnessMetadata, error }) {
       if (abortSignal.aborted) return;
-      const turn = log.getCurrentTurn();
+      const turn = log.getLatestTurn();
       if (turn == null) {
         throw new HarnessAdapterContractError({
           message: 'HarnessAgent.finishTurn: no turn has started.',

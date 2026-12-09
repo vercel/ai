@@ -444,9 +444,7 @@ export function createEffectFunction(options: {
         .getTurns()
         .flatMap(turn => turn.submissions.map(submission => submission.id)),
     );
-    const currentTurn = log.getCurrentTurn();
-    const hasOpenTurn =
-      startingTurn || (currentTurn != null && currentTurn.finish == null);
+    const hasOpenTurn = startingTurn || log.getCurrentTurn() != null;
     if (hasOpenTurn) {
       const hasWaitingPromptSubmission = log
         .getSubmissions()

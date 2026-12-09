@@ -355,7 +355,7 @@ export class ClaudeCodeDrive {
         this.cancelled = false;
 
         const turn = context.log.getCurrentTurn();
-        if (turn != null && turn.finish == null) {
+        if (turn != null) {
           await this.continueTurn({ turn });
           continue;
         }
@@ -448,7 +448,7 @@ export class ClaudeCodeDrive {
     }
 
     const turn = this.context.log.getCurrentTurn();
-    if (turn == null || turn.finish != null) return;
+    if (turn == null) return;
     await this.runTurn({
       turn,
       initialMessage: createClaudeCodeUserMessage({

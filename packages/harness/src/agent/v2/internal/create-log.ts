@@ -964,6 +964,12 @@ export type HarnessAgentLog = {
   /**
    * Returns the turn of the latest `turn-start`, finished or not.
    */
+  getLatestTurn(): HarnessAgentLogTurn | undefined;
+
+  /**
+   * Returns the currently open (unfinished) turn, or `undefined` if no turn
+   * has started or the latest turn has already finished.
+   */
   getCurrentTurn(): HarnessAgentLogTurn | undefined;
 
   /**
@@ -2340,9 +2346,15 @@ export function createLog({
       );
     },
 
-    getCurrentTurn() {
+    getLatestTurn() {
       checkLookups();
       return turns.at(-1);
+    },
+
+    getCurrentTurn() {
+      checkLookups();
+      const latest = turns.at(-1);
+      return latest != null && latest.finish == null ? latest : undefined;
     },
 
     getTurns() {

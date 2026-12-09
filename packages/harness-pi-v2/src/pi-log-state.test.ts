@@ -62,7 +62,11 @@ function createStubLog(options: {
         attempt =>
           keyPrefix == null || attempt.start.data.key.startsWith(keyPrefix),
       ),
-    getCurrentTurn: () => currentTurn,
+    getLatestTurn: () => currentTurn,
+    getCurrentTurn: () =>
+      currentTurn != null && currentTurn.finish == null
+        ? currentTurn
+        : undefined,
     getTurns: () => (currentTurn == null ? [] : [currentTurn]),
     getAdapterEvents: () => [],
   };

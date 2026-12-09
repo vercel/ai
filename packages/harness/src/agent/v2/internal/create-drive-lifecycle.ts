@@ -265,10 +265,10 @@ function findPromptSubmission(options: {
       }
     }
   }
-  const currentTurn = log.getCurrentTurn();
-  if (currentTurn == null) return;
-  for (let index = currentTurn.submissions.length - 1; index >= 0; index--) {
-    const candidate = currentTurn.submissions[index];
+  const latestTurn = log.getLatestTurn();
+  if (latestTurn == null) return;
+  for (let index = latestTurn.submissions.length - 1; index >= 0; index--) {
+    const candidate = latestTurn.submissions[index];
     if (candidate?.data.type === 'prompt') {
       return candidate;
     }

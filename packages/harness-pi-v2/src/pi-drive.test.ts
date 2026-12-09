@@ -282,7 +282,7 @@ describe('PiDrive', () => {
           type: 'interrupted',
           retryable: method === 'tools/list',
         });
-        expect(log().getCurrentTurn()?.finish?.data.finishReason.unified).toBe(
+        expect(log().getLatestTurn()?.finish?.data.finishReason.unified).toBe(
           'cancelled',
         );
       } finally {
@@ -760,7 +760,7 @@ describe('PiDrive', () => {
       expect(await result.finishReason).toBe('other');
       expect(await result.rawFinishReason).toBe('cancelled');
       expect(runtime.faux.state.callCount).toBe(1);
-      expect(log().getCurrentTurn()?.finish?.data.finishReason).toEqual(
+      expect(log().getLatestTurn()?.finish?.data.finishReason).toEqual(
         cancelled,
       );
       expect(log().getUndeliveredSubmissions()).toEqual([]);
@@ -845,7 +845,7 @@ describe('PiDrive', () => {
 
       expect(await reading.rawFinishReason).toBe('cancelled');
       expect(runtime.faux.state.callCount).toBe(1);
-      expect(log().getCurrentTurn()?.finish?.data.finishReason).toEqual(
+      expect(log().getLatestTurn()?.finish?.data.finishReason).toEqual(
         cancelled,
       );
     });
@@ -967,7 +967,7 @@ describe('PiDrive', () => {
       await agent.cancel({ session });
       await agent.drive({ session });
 
-      expect(log().getCurrentTurn()?.finish?.data.finishReason).toEqual({
+      expect(log().getLatestTurn()?.finish?.data.finishReason).toEqual({
         unified: 'cancelled',
         raw: undefined,
       });
@@ -1110,6 +1110,7 @@ describe('PiDrive', () => {
           submissions.filter(s => !delivered.includes(s.id)),
         getEffect: () => undefined,
         getEffects: () => [],
+        getLatestTurn: () => undefined,
         getCurrentTurn: () => undefined,
         getTurns: () => [],
         getAdapterEvents: () => [],
@@ -1662,7 +1663,8 @@ describe('PiDrive', () => {
             keyPrefix == null || 'model:0'.startsWith(keyPrefix)
               ? [model0]
               : [],
-          getCurrentTurn: () => finishedTurn,
+          getLatestTurn: () => finishedTurn,
+          getCurrentTurn: () => undefined,
           getTurns: () => [finishedTurn],
           getAdapterEvents: () => [],
         },

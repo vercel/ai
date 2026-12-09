@@ -354,7 +354,7 @@ export function readPiLogState(options: {
   const allPrompts = toPromptSubmissions(allSubmissions);
 
   let currentTurn: PiCurrentTurn | undefined;
-  const turn = log.getCurrentTurn();
+  const turn = log.getLatestTurn();
   const turnPrompts =
     turn == null
       ? []
