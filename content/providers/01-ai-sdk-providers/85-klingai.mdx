@@ -134,9 +134,13 @@ Credentials are resolved in this order, with explicit settings taking
 precedence over environment variables:
 
 1. The `apiKey` setting
-2. The `accessKey` and `secretKey` settings
+2. The `accessKey` and `secretKey` settings _(skipped for Kling 4.0+ video and image models)_
 3. The `KLINGAI_API_KEY` environment variable
-4. The `KLINGAI_ACCESS_KEY` and `KLINGAI_SECRET_KEY` environment variables
+4. The `KLINGAI_ACCESS_KEY` and `KLINGAI_SECRET_KEY` environment variables _(skipped for Kling 4.0+ video and image models)_
+
+This means a single provider instance configured with `accessKey` / `secretKey`
+and `KLINGAI_API_KEY` in the environment can serve legacy v1–v3 models with
+AK/SK and Kling 4.0+ models with the API key.
 
 ## Model Capabilities
 
@@ -156,6 +160,27 @@ This provider currently supports four video generation modes: text-to-video, ima
   Map](https://app.klingai.com/global/dev/document-api/apiReference/model/skillsMap)
   for detailed compatibility across models.
 </Note>
+
+### Unified Video Generation (Kling 4.0+)
+
+Kling 4.0 (`kling-4.0`) and Kling 4.0 Flash (`kling-4.0-flash`) automatically route between text-to-video, image-to-video, and Omni multi-reference endpoints based on the inputs provided (including top-level `aspectRatio: 'adaptive'`, which routes to Omni and lets the model infer aspect ratio from the prompt or media):
+
+```ts
+import { klingai } from '@ai-sdk/klingai';
+import { experimental_generateVideo as generateVideo } from 'ai';
+
+const { video } = await generateVideo({
+  model: klingai.video('kling-4.0'),
+  prompt: 'A quiet rainstorm over a neon-lit alley at dusk.',
+  aspectRatio: 'adaptive',
+  duration: 5,
+  providerOptions: {
+    klingai: {
+      resolution: '1080p',
+    },
+  },
+});
+```
 
 ### Text-to-Video
 
@@ -557,7 +582,7 @@ The following option definitions are generated from the provider catalog.
 | video     | `characterOrientation` | Orientation of the characters in the generated video for motion control (Kling v2.6-v3.0). - `'image'`: Same orientation as the person in the image. - `'video'`: Same orientation as the person in the video.                                                                                          |
 | video     | `keepOriginalSound`    | Whether to keep the original sound of the reference video for motion control (Kling v2.6-v3.0). Default: `'yes'`.                                                                                                                                                                                       |
 | video     | `resolution`           | Output video resolution tier for Kling 4.0+ models (`'720p'`, `'1080p'`, or `'4k'`). Overrides top-level `resolution`.                                                                                                                                                                                  |
-| video     | `aspectRatio`          | Aspect ratio of the generated video for Kling 4.0+ models. Overrides top-level `aspectRatio` and additionally supports `'adaptive'`.                                                                                                                                                                    |
+| video     | `aspectRatio`          | Aspect ratio of the generated video for Kling 4.0+ models (`'21:9'`, `'16:9'`, `'9:16'`, `'1:1'`, `'4:3'`, `'3:4'`, or `'adaptive'`). Overrides top-level `aspectRatio`.                                                                                                                                |
 | video     | `audio`                | Audio handling mode for Kling 4.0+ Omni video generation (`'native'` or `'original'`). Defaults to `'native'`.                                                                                                                                                                                          |
 | video     | `endpoint`             | Explicit endpoint selection for Kling 4.0+ video models (`'text-to-video'`, `'image-to-video'`, or `'omni-video'`). Auto-selected from inputs when omitted.                                                                                                                                             |
 | video     | `referenceVideoType`   | Role for video files passed via `inputReferences` on Kling 4.0+ models (`'feature'` for `feature_video`, `'base'` for `base_video`). Defaults to `'feature'`.                                                                                                                                           |

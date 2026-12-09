@@ -34,9 +34,11 @@ import {
   createTimeoutAbortSignal,
   fileToKlingBase64OrUrl,
   formatKlingV4BillingMetadata,
+  isKlingAbortError,
   KLING_V4_PENDING_STATUSES,
   klingaiV4CreateTaskSchema,
   MAX_KLING_IMAGE_DOWNLOAD_BYTES,
+  MAX_KLING_MISSING_TASK_POLLS,
   queryKlingV4Task,
 } from './klingai-v4-tasks';
 
@@ -297,6 +299,7 @@ export class KlingAIImageModel implements ImageModelV4 {
       | Awaited<ReturnType<typeof queryKlingV4Task>>['task']
       | undefined;
     let finalResponseHeaders: Record<string, string> | undefined;
+    let missingTaskPolls = 0;
 
     try {
       while (true) {
@@ -320,11 +323,18 @@ export class KlingAIImageModel implements ImageModelV4 {
         }
 
         if (task == null) {
-          throw new AISDKError({
-            name: 'KLINGAI_IMAGE_GENERATION_ERROR',
-            message: `Task ${taskId} not found in KlingAI image status response.`,
-          });
+          missingTaskPolls++;
+          if (missingTaskPolls >= MAX_KLING_MISSING_TASK_POLLS) {
+            throw new AISDKError({
+              name: 'KLINGAI_IMAGE_GENERATION_ERROR',
+              message: `Task ${taskId} not found in KlingAI image status response.`,
+            });
+          }
+          await delay(pollIntervalMs, { abortSignal: pollingAbortSignal });
+          continue;
         }
+
+        missingTaskPolls = 0;
 
         if (task.status === 'succeeded') {
           completedTask = task;
@@ -349,7 +359,7 @@ export class KlingAIImageModel implements ImageModelV4 {
         await delay(pollIntervalMs, { abortSignal: pollingAbortSignal });
       }
     } catch (error) {
-      if (didTimeout() && !abortSignal?.aborted) {
+      if (didTimeout() && !abortSignal?.aborted && isKlingAbortError(error)) {
         throw new AISDKError({
           name: 'KLINGAI_IMAGE_GENERATION_TIMEOUT',
           message: `KlingAI image generation task ${taskId} timed out after ${pollTimeoutMs}ms.`,

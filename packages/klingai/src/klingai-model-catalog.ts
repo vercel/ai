@@ -133,7 +133,7 @@ export const klingAIProviderOptions = {
     },
     aspectRatio: {
       description:
-        "Aspect ratio of the generated video for Kling 4.0+ models. Overrides top-level `aspectRatio` and additionally supports `'adaptive'`.",
+        "Aspect ratio of the generated video for Kling 4.0+ models (`'21:9'`, `'16:9'`, `'9:16'`, `'1:1'`, `'4:3'`, `'3:4'`, or `'adaptive'`). Overrides top-level `aspectRatio`.",
     },
     audio: {
       description:

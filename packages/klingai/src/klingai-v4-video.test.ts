@@ -529,6 +529,29 @@ describe('KlingAIVideoModel (Kling 4.0+)', () => {
     });
 
     it('returns error when /tasks returns empty data or a mismatched task id', async () => {
+      const model = createModel();
+
+      server.urls[`${TEST_BASE_URL}/tasks`].response = {
+        type: 'json-value',
+        body: {
+          code: 0,
+          message: 'SUCCEED',
+          data: [],
+        },
+      };
+
+      const emptyResult = await model.doStatus({
+        operation: {
+          taskId: 'v4-task-987',
+          endpointPath: '/text-to-video/kling-4.0',
+          apiVersion: 'v4',
+        },
+      });
+      expect(emptyResult.status).toBe('error');
+      if (emptyResult.status === 'error') {
+        expect(emptyResult.error).toContain('v4-task-987');
+      }
+
       server.urls[`${TEST_BASE_URL}/tasks`].response = {
         type: 'json-value',
         body: {
@@ -538,8 +561,7 @@ describe('KlingAIVideoModel (Kling 4.0+)', () => {
         },
       };
 
-      const model = createModel();
-      const result = await model.doStatus({
+      const mismatchResult = await model.doStatus({
         operation: {
           taskId: 'v4-task-987',
           endpointPath: '/text-to-video/kling-4.0',
@@ -547,9 +569,9 @@ describe('KlingAIVideoModel (Kling 4.0+)', () => {
         },
       });
 
-      expect(result.status).toBe('error');
-      if (result.status === 'error') {
-        expect(result.error).toContain('v4-task-987');
+      expect(mismatchResult.status).toBe('error');
+      if (mismatchResult.status === 'error') {
+        expect(mismatchResult.error).toContain('v4-task-987');
       }
     });
 
@@ -659,6 +681,32 @@ describe('KlingAIVideoModel (Kling 4.0+)', () => {
       expect(await server.calls[1].requestBodyJson).toStrictEqual({
         contents: [
           { type: 'prompt', text: 'Flash prompt' },
+          { type: 'first_frame', url: 'https://example.com/start.png' },
+        ],
+      });
+
+      const r3 = await model.doStart({
+        ...baseOptions,
+        image: {
+          type: 'url',
+          url: 'https://example.com/start.png',
+          mediaType: 'image/png',
+        },
+        providerOptions: {
+          klingai: {
+            imageTail: 'https://example.com/end.png',
+          },
+        },
+      });
+      expect(r3.warnings).toContainEqual(
+        expect.objectContaining({
+          type: 'unsupported',
+          feature: 'providerOptions.klingai.imageTail',
+        }),
+      );
+      expect(await server.calls[2].requestBodyJson).toStrictEqual({
+        contents: [
+          { type: 'prompt', text: baseOptions.prompt },
           { type: 'first_frame', url: 'https://example.com/start.png' },
         ],
       });

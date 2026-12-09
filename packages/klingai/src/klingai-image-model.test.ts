@@ -482,7 +482,47 @@ describe('KlingAIImageModel', () => {
     expect(server.calls).toHaveLength(0);
   });
 
-  it('throws immediately when /tasks returns empty data or an unexpected status', async () => {
+  it('tolerates brief missing-task lag, then fails after consecutive misses or on unexpected status', async () => {
+    let pollCount = 0;
+    const lagFetch: FetchFunction = async url => {
+      const urlStr = url.toString();
+      if (urlStr.includes('/image-generation/kling-4.0')) {
+        return new Response(JSON.stringify(createTaskResponse), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (urlStr.includes('/tasks')) {
+        pollCount++;
+        const body =
+          pollCount <= 2
+            ? { code: 0, message: 'SUCCEED', data: [] }
+            : succeededTaskResponse;
+        return new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(TEST_IMAGE_BYTES_1, {
+        status: 200,
+        headers: { 'content-type': 'image/png' },
+      });
+    };
+
+    const lagModel = createModel({ fetch: lagFetch });
+    const lagResult = await lagModel.doGenerate({
+      prompt: 'A flower',
+      n: 1,
+      size: undefined,
+      aspectRatio: undefined,
+      seed: undefined,
+      files: undefined,
+      mask: undefined,
+      providerOptions: { klingai: { pollIntervalMs: 1 } },
+    });
+    expect(pollCount).toBe(3);
+    expect(lagResult.images).toHaveLength(1);
+
     server.urls[`${TEST_BASE_URL}/tasks`].response = {
       type: 'json-value',
       body: {
@@ -502,9 +542,81 @@ describe('KlingAIImageModel', () => {
         seed: undefined,
         files: undefined,
         mask: undefined,
-        providerOptions: {},
+        providerOptions: { klingai: { pollIntervalMs: 1 } },
       }),
-    ).rejects.toThrow(/not found.*img-task-123|img-task-123.*not found/);
+    ).rejects.toMatchObject({
+      name: 'KLINGAI_IMAGE_GENERATION_ERROR',
+      message: expect.stringContaining('img-task-123'),
+    });
+
+    server.urls[`${TEST_BASE_URL}/tasks`].response = {
+      type: 'json-value',
+      body: {
+        code: 0,
+        message: 'SUCCEED',
+        data: [{ id: 'img-task-123', status: 'cancelled' }],
+      },
+    };
+
+    await expect(
+      model.doGenerate({
+        prompt: 'Cancelled',
+        n: 1,
+        size: undefined,
+        aspectRatio: undefined,
+        seed: undefined,
+        files: undefined,
+        mask: undefined,
+        providerOptions: { klingai: { pollIntervalMs: 1 } },
+      }),
+    ).rejects.toMatchObject({
+      name: 'KLINGAI_IMAGE_GENERATION_ERROR',
+      message: expect.stringContaining('Unexpected status "cancelled"'),
+    });
+  });
+
+  it('does not misreport a real task failure as a timeout when pollTimeoutMs elapses', async () => {
+    const slowFailFetch: FetchFunction = async url => {
+      const urlStr = url.toString();
+      if (urlStr.includes('/image-generation/kling-4.0')) {
+        return new Response(JSON.stringify(createTaskResponse), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      await new Promise(resolve => setTimeout(resolve, 25));
+      return new Response(
+        JSON.stringify({
+          code: 0,
+          message: 'SUCCEED',
+          data: [
+            {
+              id: 'img-task-123',
+              status: 'failed',
+              message: 'Provider rejected prompt',
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    };
+
+    const model = createModel({ fetch: slowFailFetch });
+    await expect(
+      model.doGenerate({
+        prompt: 'Slow fail',
+        n: 1,
+        size: undefined,
+        aspectRatio: undefined,
+        seed: undefined,
+        files: undefined,
+        mask: undefined,
+        providerOptions: { klingai: { pollIntervalMs: 1, pollTimeoutMs: 5 } },
+      }),
+    ).rejects.toMatchObject({
+      name: 'KLINGAI_IMAGE_GENERATION_ERROR',
+      message: expect.stringContaining('Provider rejected prompt'),
+    });
   });
 
   it('works with abortSignal even when AbortSignal.any is unavailable', async () => {

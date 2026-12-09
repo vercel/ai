@@ -110,7 +110,7 @@ describe('resolveKlingAIAuthToken', () => {
     );
   });
 
-  it('should reject explicit accessKey/secretKey when apiKeyOnly is true', async () => {
+  it('should reject explicit accessKey/secretKey when apiKeyOnly is true and no KLINGAI_API_KEY is set', async () => {
     await expect(
       resolveKlingAIAuthToken({
         accessKey: 'ak',
@@ -118,6 +118,18 @@ describe('resolveKlingAIAuthToken', () => {
         apiKeyOnly: true,
       }),
     ).rejects.toThrow(/require an API key/);
+  });
+
+  it('should fall back to KLINGAI_API_KEY when apiKeyOnly is true even if explicit accessKey/secretKey are set', async () => {
+    vi.stubEnv('KLINGAI_API_KEY', 'env-api-key');
+
+    expect(
+      await resolveKlingAIAuthToken({
+        accessKey: 'ak',
+        secretKey: 'sk',
+        apiKeyOnly: true,
+      }),
+    ).toBe('env-api-key');
   });
 
   it('should reject env-only accessKey/secretKey when apiKeyOnly is true', async () => {

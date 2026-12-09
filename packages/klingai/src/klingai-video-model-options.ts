@@ -231,7 +231,7 @@ export type KlingAIVideoModelOptions = {
 
   /**
    * Aspect ratio of the generated video for Kling 4.0+ models.
-   * Overrides the top-level `aspectRatio` option and additionally supports `'adaptive'`.
+   * Overrides the top-level `aspectRatio` option.
    */
   aspectRatio?:
     | '21:9'
