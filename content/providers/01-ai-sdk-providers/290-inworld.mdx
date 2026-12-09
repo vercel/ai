@@ -1,0 +1,371 @@
+---
+title: Inworld
+description: Learn how to use Inworld's text-to-speech and speech-to-text APIs with the AI SDK.
+---
+
+# Inworld Provider
+
+The [Inworld](https://inworld.ai/) provider supports text-to-speech (`inworld-tts-2` and `inworld-tts-2-flash`) and speech-to-text (`inworld/inworld-stt-1`) models through the Inworld API.
+
+## Setup
+
+The Inworld provider is available in the `@ai-sdk/inworld` module. You can install it with:
+
+<InstallPackages packages="ai @ai-sdk/inworld" />
+
+Create an API key in the [Inworld Portal](https://platform.inworld.ai/api-keys) and set the Base64 credential in the `INWORLD_API_KEY` environment variable:
+
+```bash
+export INWORLD_API_KEY=your_base64_api_key_here
+```
+
+<Note>
+  Inworld Portal API keys are already Base64-encoded credentials. Set
+  `INWORLD_API_KEY` to the copied value without the `Basic ` prefix and without
+  encoding it again.
+</Note>
+
+## Provider Instance
+
+You can import the default provider instance `inworld` from `@ai-sdk/inworld`:
+
+```ts
+import { inworld } from '@ai-sdk/inworld';
+```
+
+If you need a customized setup, you can import `createInworld` from `@ai-sdk/inworld` and create a provider instance with your settings:
+
+```ts
+import { createInworld } from '@ai-sdk/inworld';
+
+const inworld = createInworld({
+  // custom settings, e.g.
+  fetch: customFetch,
+});
+```
+
+You can use the following optional settings to customize the Inworld provider instance:
+
+- **apiKey** _string | PromiseLike&lt;string&gt; | (() =&gt; string | PromiseLike&lt;string&gt;)_
+
+  Base64 API credential sent verbatim as `Authorization: Basic <apiKey>`.
+  Defaults to the `INWORLD_API_KEY` environment variable. Pass a synchronous or
+  asynchronous callback to resolve credentials before each request; the callback
+  is responsible for caching and refreshing credentials.
+
+- **baseURL** _string_
+
+  Base URL for the API calls.
+  Defaults to `https://api.inworld.ai`.
+
+- **headers** _Record&lt;string, string&gt;_
+
+  Custom headers to include in the requests.
+
+- **fetch** _(input: RequestInfo, init?: RequestInit) =&gt; Promise&lt;Response&gt;_
+
+  Custom [fetch](https://developer.mozilla.org/en-US/docs/Web/API/fetch) implementation.
+  Defaults to the global `fetch` function.
+  You can use it as a middleware to intercept requests, or to provide a custom fetch implementation for e.g. testing.
+
+## Speech Models
+
+You can create models that call the [Inworld text-to-speech API](https://docs.inworld.ai/api-reference/ttsAPI/texttospeech/synthesize-speech) using the `.speech()` or `.speechModel()` factory methods.
+
+```ts
+import { inworld } from '@ai-sdk/inworld';
+import { generateSpeech } from 'ai';
+import { writeFile } from 'node:fs/promises';
+
+const { audio } = await generateSpeech({
+  model: inworld.speech('inworld-tts-2'),
+  text: 'Hello from Inworld!',
+  voice: 'Ashley',
+});
+
+await writeFile('speech.mp3', audio.uint8Array);
+```
+
+Every speech request requires `voice` set to an Inworld voice ID (for example, `Ashley` or `Dennis`; see the [Inworld voice list](https://docs.inworld.ai/api-reference/voiceAPI/voiceservice/list-voices)). Calling `generateSpeech` without `voice` throws an `InvalidArgumentError`.
+
+```ts
+const { audio } = await generateSpeech({
+  model: inworld.speech('inworld-tts-2'),
+  text: '[say excitedly] Welcome to Inworld!',
+  voice: 'Ashley',
+  language: 'en-US',
+  outputFormat: 'opus',
+  speed: 1.1,
+});
+```
+
+### Output Formats
+
+Inworld supports the following `outputFormat` values:
+
+| `outputFormat`  | Inworld `audioEncoding` | Notes                                           |
+| --------------- | ----------------------- | ----------------------------------------------- |
+| `mp3` (default) | `MP3`                   | Compressed MP3 audio                            |
+| `wav`           | `WAV`                   | 16-bit signed little-endian PCM with WAV header |
+| `pcm`           | `PCM`                   | Headerless 16-bit signed little-endian PCM      |
+| `opus`, `ogg`   | `OGG_OPUS`              | Opus audio in an Ogg container                  |
+| `flac`          | `FLAC`                  | Lossless FLAC audio                             |
+| `mulaw`, `ulaw` | `MULAW`                 | 8-bit companded μ-law PCM                       |
+| `alaw`          | `ALAW`                  | 8-bit companded A-law PCM                       |
+
+Any other `outputFormat` value produces an `unsupported` warning and falls back to `MP3`.
+
+### Language and Steering
+
+- **language**: Pass a BCP-47 language tag (such as `en-US`, `fr-FR`, or `ja-JP`). Omit `language` or pass `'auto'` to let Inworld auto-detect the language from the input text.
+- **speed**: Mapped to `audioConfig.speakingRate` (supported range `0.5` to `1.5`, default `1.0`).
+- **instructions**: Inworld does not expose a separate `instructions` API field. Passing `instructions` produces an `unsupported` warning and does not alter `text`. On `inworld-tts-2`, write steering instructions inline in `text` using brackets, such as `[whispering]`.
+
+### Provider Options
+
+The following provider options are available under `providerOptions.inworld`:
+
+- **sampleRate** _number_
+
+  Synthesis sample rate in Hz (`8000` to `48000`). Mapped to `audioConfig.sampleRateHertz`.
+  Optional.
+
+- **bitRate** _number_
+
+  Bitrate in bits per second for compressed audio formats (`MP3`, `OGG_OPUS`). Defaults to `128000` on the API. Mapped to `audioConfig.bitRate`.
+  Optional.
+
+- **deliveryMode** _'STABLE' | 'BALANCED' | 'CREATIVE'_
+
+  Controls how varied the output is. Only supported by `inworld-tts-2`. Setting `deliveryMode` on `inworld-tts-2-flash` emits an `unsupported` warning and omits the field.
+  Optional.
+
+- **temperature** _number_
+
+  Sampling temperature between `0` and `2` (default `1.0`). Ignored on `inworld-tts-2`, where `deliveryMode` should be used instead; setting `temperature` on `inworld-tts-2` emits an `unsupported` warning and omits the field.
+  Optional.
+
+- **timestampType** _'WORD' | 'CHARACTER'_
+
+  Controls timestamp alignment metadata returned in `providerMetadata.inworld.timestampInfo`.
+  Optional.
+
+- **applyTextNormalization** _'ON' | 'OFF'_
+
+  Controls automatic expansion and standardization of numbers, dates, times, and abbreviations before synthesis.
+  Optional.
+
+- **enhanceGeneration** _boolean_
+
+  When `true`, applies denoising to the synthesized audio to reduce background noise and artifacts.
+  Optional.
+
+- **synthesisContext** _object_
+
+  Provides earlier session turns and optional steering reasoning:
+  - **previousRequests** _Array&lt;\{ text: string \}&gt;_: Previous synthesized turns in order (up to 5 requests, combined max 2,000 characters).
+  - **reasoning** _'REASONING_ON'_: Enables steering reasoning on `inworld-tts-2`; the applied instruction is returned in `providerMetadata.inworld.reasoningInstruction`.
+  - **reasoningContext** _string_: Scene or character notes for reasoning (up to 600 characters).
+
+  Optional.
+
+- **enableCustomPronunciation** _boolean_
+
+  Applies workspace custom pronunciations saved in the Inworld Portal. Requires `inworld-tts-2` and a matching `language`. Do not combine with `pronunciationDictionarySettings`.
+  Optional.
+
+- **pronunciationDictionarySettings** _\{ dictionaries: Array&lt;\{ dictionary: string \}&gt; \}_
+
+  Selects 1–3 saved pronunciation dictionaries in priority order using full resource names (`workspaces/{workspace_id}/pronunciationDictionaries/{dictionary_id}`). Requires `inworld-tts-2` and an explicit `language`. Do not combine with `enableCustomPronunciation`.
+  Optional.
+
+- **lipsyncConfig** _\{ visemeSet?: 'OPENXR' \}_
+
+  Requests viseme timing for lip-sync in `providerMetadata.inworld.timestampInfo.lipsyncAlignment`. Passing an empty object (`{}`) enables lip-sync with the default `OPENXR` viseme set.
+  Optional.
+
+```ts
+import { inworld, type InworldSpeechModelOptions } from '@ai-sdk/inworld';
+import { generateSpeech } from 'ai';
+
+const result = await generateSpeech({
+  model: inworld.speech('inworld-tts-2'),
+  text: 'Hello, world!',
+  voice: 'Ashley',
+  language: 'en-US',
+  providerOptions: {
+    inworld: {
+      deliveryMode: 'CREATIVE',
+      timestampType: 'WORD',
+      applyTextNormalization: 'ON',
+      lipsyncConfig: { visemeSet: 'OPENXR' },
+    } satisfies InworldSpeechModelOptions,
+  },
+});
+
+console.log(result.providerMetadata?.inworld);
+```
+
+### Usage and Provider Metadata
+
+When reported by Inworld, `usage.processedCharactersCount` is exposed as `usage.characters` on the model result and as `providerMetadata.inworld.processedCharactersCount`. `providerMetadata.inworld` also includes `modelId`, `timestampInfo` (word, character, and lip-sync alignments), and `reasoningInstruction` when present.
+
+### Model Capabilities
+
+Use `inworldModelCapabilities(modelId)` from `@ai-sdk/inworld` to look up a model's declared capabilities and provider options, grouped by endpoint.
+
+{/* model-capabilities:inworld-speech:start */}
+
+| Model                 | Delivery Mode | Temperature | Steering  | Reasoning | Custom Pronunciation | Instructions |
+| --------------------- | ------------- | ----------- | --------- | --------- | -------------------- | ------------ |
+| `inworld-tts-2`       | <Check />     | <Cross />   | <Check /> | <Check /> | <Check />            | <Cross />    |
+| `inworld-tts-2-flash` | <Cross />     | <Check />   | <Cross /> | <Cross /> | <Cross />            | <Cross />    |
+
+{/* model-capabilities:inworld-speech:end */}
+
+<Note>
+  This package supports the non-streaming `POST /tts/v1/voice` endpoint (up to
+  2,000 UTF-16 code units per request). Multi-utterance scripts, HTTP streaming,
+  WebSocket streaming, and async/batch synthesis are not currently included.
+</Note>
+
+<Note>
+  Input text with nothing to speak (such as punctuation only, whitespace, or a
+  lone steering tag) produces no audio.
+</Note>
+
+## Transcription Models
+
+You can create models that call the [Inworld speech-to-text API](https://docs.inworld.ai/api-reference/sttAPI/speechtotext/transcribe) using the `.transcription()` or `.transcriptionModel()` factory methods.
+
+```ts
+import { inworld } from '@ai-sdk/inworld';
+import { transcribe } from 'ai';
+import { readFile } from 'node:fs/promises';
+
+const result = await transcribe({
+  model: inworld.transcription('inworld/inworld-stt-1'),
+  audio: await readFile('audio.mp3'),
+});
+```
+
+When the model ID is omitted, `inworld.transcription()` defaults to `'inworld/inworld-stt-1'`.
+
+### Audio Encoding
+
+The synchronous transcription endpoint requires a container format (`WAV`, `MP3`, `OGG`, `FLAC`, `M4A`, or `WebM`); headerless raw PCM is not accepted and must be wrapped in a WAV header. By default, the provider sends `audioEncoding: 'AUTO_DETECT'` so Inworld detects the format from the file header. You can override this explicitly with `providerOptions.inworld.audioEncoding` (for example, `'LINEAR16'` for a WAV file).
+
+### Provider Options
+
+The following provider options are available under `providerOptions.inworld`:
+
+- **audioEncoding** _'AUTO_DETECT' | 'LINEAR16' | 'MP3' | 'OGG_OPUS' | 'FLAC' | 'MP4' | 'MXF' | 'WEBM'_
+
+  Overrides the `transcribeConfig.audioEncoding` value sent to Inworld.
+  Optional.
+
+- **language** _string_
+
+  Language hint in ISO 639-1 or BCP-47 format (e.g. `'en'`, `'en-US'`, `'ja'`). Biases recognition and constrains the output script for supported languages.
+  Optional.
+
+- **sampleRate** _number_
+
+  Sample rate of the audio in Hz (`sampleRateHertz`). Optional for container formats where the sample rate is read from the file header.
+  Optional.
+
+- **numberOfChannels** _number_
+
+  Number of audio channels. Optional for container formats where the channel count is read from the file header.
+  Optional.
+
+- **prompts** _string[]_
+
+  Custom vocabulary terms (names, jargon, acronyms) that softly bias recognition (up to 100 prompts per request).
+  Optional.
+
+- **includeWordTimestamps** _boolean_
+
+  Whether to include per-word timing information in the response. Defaults to `true` in this provider so that `result.segments` is populated; set to `false` to disable.
+  Optional.
+
+- **voiceProfile** _object_
+
+  Speaker voice profile detection configuration (`voiceProfileConfig`):
+  - **enableVoiceProfile** _boolean_: Enables voice profile detection.
+  - **topN** _number_: Maximum labels per category to return (default `10`).
+  - **allowedLabels** _object_: Per-category label allowlists (`age`, `gender`, `emotion`, `vocalStyle`, `accent`).
+
+  Optional.
+
+```ts
+import {
+  inworld,
+  type InworldTranscriptionModelOptions,
+} from '@ai-sdk/inworld';
+import { transcribe } from 'ai';
+import { readFile } from 'node:fs/promises';
+
+const result = await transcribe({
+  model: inworld.transcription('inworld/inworld-stt-1'),
+  audio: await readFile('audio.mp3'),
+  providerOptions: {
+    inworld: {
+      language: 'en',
+      prompts: ['Inworld'],
+      voiceProfile: {
+        enableVoiceProfile: true,
+        topN: 5,
+      },
+    } satisfies InworldTranscriptionModelOptions,
+  },
+});
+
+console.log(result.text);
+console.log(result.segments);
+console.log(result.providerMetadata?.inworld);
+```
+
+### Results and Provider Metadata
+
+- `result.segments` is populated from `transcription.wordTimestamps` (converted from milliseconds to seconds).
+- `result.language` is `undefined`, because the Inworld STT API does not return a detected language code.
+- `result.durationInSeconds` (and `usage.seconds` on the model result) is populated from `usage.transcribedAudioMs` when the API returns usage metadata.
+- `result.providerMetadata.inworld` includes `modelId` (from `usage.modelId`) and `voiceProfile` when present.
+
+### Model Capabilities
+
+{/* model-capabilities:inworld-transcription:start */}
+
+| Model                   | Transcription | Streaming | Duration  | Segments                                                                | Language  |
+| ----------------------- | ------------- | --------- | --------- | ----------------------------------------------------------------------- | --------- |
+| `inworld/inworld-stt-1` | <Check />     | <Cross /> | <Check /> | Conditional: Returned when includeWordTimestamps is true (the default). | <Cross /> |
+
+{/* model-capabilities:inworld-transcription:end */}
+
+## Provider Option Catalog
+
+{/* model-capabilities:inworld-provider-options:start */}
+
+| Operation     | Option                            | Description                                                                                                                                                                                                                                                   |
+| ------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| speech        | `sampleRate`                      | Synthesis sample rate in Hz (8000 to 48000). Mapped to `audioConfig.sampleRateHertz`.                                                                                                                                                                         |
+| speech        | `bitRate`                         | Bitrate in bits per second for compressed audio formats (`MP3`, `OGG_OPUS`). Defaults to 128000 on the API. Mapped to `audioConfig.bitRate`.                                                                                                                  |
+| speech        | `deliveryMode`                    | Controls how varied the output is (`STABLE`, `BALANCED`, or `CREATIVE`). Only supported by `inworld-tts-2`; ignored on other models.                                                                                                                          |
+| speech        | `temperature`                     | Sampling temperature between 0 and 2 (default 1.0). Ignored on `inworld-tts-2` (use `deliveryMode` instead).                                                                                                                                                  |
+| speech        | `timestampType`                   | Controls timestamp alignment metadata returned with the audio (`WORD` or `CHARACTER`).                                                                                                                                                                        |
+| speech        | `applyTextNormalization`          | Controls automatic text normalization for numbers, dates, times, and abbreviations (`ON` or `OFF`).                                                                                                                                                           |
+| speech        | `enhanceGeneration`               | Applies denoising to the synthesized audio to reduce background noise and artifacts.                                                                                                                                                                          |
+| speech        | `synthesisContext`                | Context from earlier requests in the session (`previousRequests`) and optional steering reasoning (`reasoning`, `reasoningContext` on `inworld-tts-2`).                                                                                                       |
+| speech        | `enableCustomPronunciation`       | Applies workspace custom pronunciations saved in the Inworld Portal. Requires `inworld-tts-2` and a matching `language`. Do not combine with `pronunciationDictionarySettings`.                                                                               |
+| speech        | `pronunciationDictionarySettings` | Selects saved pronunciation dictionaries by resource name in priority order. Requires `inworld-tts-2` and an explicit `language`. Do not combine with `enableCustomPronunciation`.                                                                            |
+| speech        | `lipsyncConfig`                   | Requests viseme timing for lip-sync in `timestampInfo.lipsyncAlignment`. Passing an empty object enables lip-sync with the default `OPENXR` viseme set.                                                                                                       |
+| transcription | `audioEncoding`                   | Audio encoding sent in `transcribeConfig.audioEncoding` (`AUTO_DETECT`, `LINEAR16`, `MP3`, `OGG_OPUS`, `FLAC`, `MP4`, `MXF`, or `WEBM`). Defaults to `AUTO_DETECT`. The synchronous endpoint requires a container format (WAV, MP3, OGG, FLAC, M4A, or WebM). |
+| transcription | `language`                        | Language hint in ISO 639-1 or BCP-47 format (e.g. `en`, `en-US`). Biases recognition and constrains the output script for supported languages.                                                                                                                |
+| transcription | `sampleRate`                      | Sample rate of the audio in Hz (`sampleRateHertz`). Optional for container formats where the sample rate is read from the file header.                                                                                                                        |
+| transcription | `numberOfChannels`                | Number of audio channels. Optional for container formats where the channel count is read from the file header.                                                                                                                                                |
+| transcription | `prompts`                         | Custom vocabulary terms (names, jargon, acronyms) that softly bias recognition (up to 100 prompts per request).                                                                                                                                               |
+| transcription | `includeWordTimestamps`           | Whether to include per-word timing information in the response. Defaults to `true` in this provider so that `result.segments` is populated; set to `false` to disable.                                                                                        |
+| transcription | `voiceProfile`                    | Voice profile detection settings (`enableVoiceProfile`, `topN`, `allowedLabels`). Mapped to `transcribeConfig.voiceProfileConfig`.                                                                                                                            |
+
+{/* model-capabilities:inworld-provider-options:end */}
