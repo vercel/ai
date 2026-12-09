@@ -22,6 +22,7 @@ import {
   isCustomReasoningV2,
   mapReasoningToHarnessEffortV2,
   resolveSandboxHomeDir,
+  stopPreviousBridge,
   type HarnessReasoningLevelV2,
 } from '@ai-sdk/harness/utils';
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
@@ -32,7 +33,11 @@ import {
 } from './codex-app-server';
 import { prepareCodexAuth, type CodexModelProvider } from './codex-auth';
 import { getCodexExecutablePath } from './codex-binary';
-import { getCodexCommand } from './codex-command';
+import {
+  APP_SERVER_TYPE,
+  getAppServerCommand,
+  getCodexCommand,
+} from './codex-command';
 import {
   createCodexDynamicTools,
   getClientToolResponse,
@@ -877,12 +882,22 @@ export class CodexDrive {
       abortSignal: this.context.stopAbortSignal,
     });
     this.codexHome = codexHome;
+    await stopPreviousBridge({
+      sandbox: sandboxSession,
+      bridgeStateDir: codexHome.path,
+      bridgeType: APP_SERVER_TYPE,
+      abortSignal: this.context.stopAbortSignal,
+    });
     const server = await CodexAppServer.start({
       sandboxSession,
-      command: getCodexCommand({
-        executablePath: getCodexExecutablePath({ sandboxHomeDir }),
-        provider,
-        clientApp: CLIENT_APP,
+      command: getAppServerCommand({
+        codexHome: codexHome.path,
+        command: getCodexCommand({
+          executablePath: getCodexExecutablePath({ sandboxHomeDir }),
+          provider,
+          clientApp: CLIENT_APP,
+          codexHome: codexHome.path,
+        }),
       }),
       workingDirectory: workDir,
       env: { ...provider.environment, CODEX_HOME: codexHome.path },

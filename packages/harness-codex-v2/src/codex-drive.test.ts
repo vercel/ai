@@ -16,9 +16,15 @@ const workDirFiles = vi.hoisted(() => ({
   readWorkDirInstructionsV2: vi.fn(async () => ({})),
   readWorkDirSkillsV2: vi.fn(async () => ({})),
 }));
+const previousServer = vi.hoisted(() => ({
+  stopPreviousBridge: vi.fn(
+    async (_options: { bridgeStateDir: string; bridgeType: string }) => {},
+  ),
+}));
 vi.mock('@ai-sdk/harness/utils', async importOriginal => ({
   ...(await importOriginal<object>()),
   ...workDirFiles,
+  ...previousServer,
 }));
 
 const mcpClient = vi.hoisted(() => ({
@@ -57,6 +63,7 @@ afterEach(() => {
   workDirFiles.readWorkDirSkillsV2.mockClear();
   createMCPClient.mockClear();
   mcpClient.close.mockClear();
+  previousServer.stopPreviousBridge.mockClear();
 });
 
 const settings: HarnessV2TurnSettings = { skills: [], activeTools: [] };
@@ -818,6 +825,33 @@ describe('CodexDrive', () => {
     `);
   });
 
+  test('stops the app-server that an earlier drive left running before it starts its own', async () => {
+    const codex = createFakeCodex({ turns: [textTurn('Hi')] });
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Hi' })],
+      codex,
+    });
+
+    await new CodexDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(
+      previousServer.stopPreviousBridge.mock.calls.map(([options]) => ({
+        bridgeStateDir: options.bridgeStateDir,
+        bridgeType: options.bridgeType,
+      })),
+    ).toMatchInlineSnapshot(`
+      [
+        {
+          "bridgeStateDir": "/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home",
+          "bridgeType": "codex-app-server",
+        },
+      ]
+    `);
+    expect(
+      previousServer.stopPreviousBridge.mock.invocationCallOrder[0],
+    ).toBeLessThan(codex.spawn.mock.invocationCallOrder[0]!);
+  });
+
   test('starts the app-server with a placeholder key and a session Codex home', async () => {
     const codex = createFakeCodex({ turns: [textTurn('Hi')] });
     const { context, adapterEvents, sandboxSession } = createContext({
@@ -839,7 +873,7 @@ describe('CodexDrive', () => {
     expect(JSON.parse(spawned)).toMatchInlineSnapshot(`
       [
         {
-          "command": "'/home/user/.ai-sdk-harness/.harness-bootstrap/codex-v2/node_modules/.bin/codex' '-c' 'model_provider="aisdk"' '-c' 'model_providers.aisdk={name="AI SDK",base_url="https://api.openai.com/v1",env_key="CODEX_API_KEY",wire_api="responses",supports_websockets=false,http_headers={User-Agent="ai-sdk-harness-codex-v2/0.0.0-test",x-client-app="ai-sdk-harness-codex-v2/0.0.0-test"}}' '-c' 'features.apps=false' '-c' 'features.browser_use=false' '-c' 'features.computer_use=false' '-c' 'features.goals=false' '-c' 'features.hooks=false' '-c' 'features.image_generation=false' '-c' 'features.in_app_browser=false' '-c' 'features.multi_agent=false' '-c' 'features.plugins=false' '-c' 'features.remote_plugin=false' '-c' 'features.skill_search=false' '-c' 'features.sleep_tool=false' '-c' 'features.tool_suggest=false' '-c' 'features.unified_exec_tty=false' '-c' 'features.view_image=false' '-c' 'tools.experimental_request_user_input.enabled=false' '-c' 'project_doc_max_bytes=0' 'app-server' '--stdio'",
+          "command": "printf '{"type":"codex-app-server","pid":%d}' "$$" > '/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home/bridge-meta.json' && exec '/home/user/.ai-sdk-harness/.harness-bootstrap/codex-v2/node_modules/.bin/codex' '-c' 'model_provider="aisdk"' '-c' 'model_providers.aisdk={name="AI SDK",base_url="https://api.openai.com/v1",env_key="CODEX_API_KEY",wire_api="responses",supports_websockets=false,http_headers={User-Agent="ai-sdk-harness-codex-v2/0.0.0-test",x-client-app="ai-sdk-harness-codex-v2/0.0.0-test"}}' '-c' 'features.apps=false' '-c' 'features.browser_use=false' '-c' 'features.computer_use=false' '-c' 'features.goals=false' '-c' 'features.hooks=false' '-c' 'features.image_generation=false' '-c' 'features.in_app_browser=false' '-c' 'features.multi_agent=false' '-c' 'features.plugins=false' '-c' 'features.remote_plugin=false' '-c' 'features.skill_search=false' '-c' 'features.sleep_tool=false' '-c' 'features.tool_suggest=false' '-c' 'features.unified_exec_tty=false' '-c' 'features.view_image=false' '-c' 'tools.experimental_request_user_input.enabled=false' '-c' 'project_doc_max_bytes=0' '-c' 'log_dir="/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home/log"' 'app-server' '--stdio'",
           "env": {
             "CODEX_API_KEY": "<placeholder>",
             "CODEX_HOME": "/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home",

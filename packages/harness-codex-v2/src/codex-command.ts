@@ -7,6 +7,12 @@ import { CODEX_API_KEY_ENV_VAR, type CodexModelProvider } from './codex-auth';
 const MODEL_PROVIDER_ID = 'aisdk';
 
 /**
+ * Type of the record of the app-server process in the session's Codex home,
+ * which a later drive reads to stop an app-server that is still running.
+ */
+export const APP_SERVER_TYPE = 'codex-app-server';
+
+/**
  * Codex features that give the model tools or run code without an approval
  * request, so the adapter cannot gate them: they are turned off. Without
  * `unified_exec_tty`, a running command's input stays closed, since Codex
@@ -47,7 +53,10 @@ type TomlValue =
  * overrides. Tools that Codex runs without an approval request are turned
  * off, so that every built-in tool call goes through the adapter's gate.
  * Codex reads no `AGENTS.md` files: the adapter passes the instructions that
- * the trust policy allows.
+ * the trust policy allows. The log directory is Codex's default one inside
+ * the session's Codex home: naming it puts the Codex home on the command
+ * line, which tells the app-server of the session apart from other
+ * processes.
  */
 export function getCodexCommand(options: {
   /**
@@ -64,8 +73,13 @@ export function getCodexCommand(options: {
    * Value of the `User-Agent` and `x-client-app` headers of model requests.
    */
   clientApp: string;
+
+  /**
+   * Codex home directory of the session.
+   */
+  codexHome: string;
 }): string {
-  const { executablePath, provider, clientApp } = options;
+  const { executablePath, provider, clientApp, codexHome } = options;
   const overrides: Array<[string, TomlValue]> = [
     ['model_provider', MODEL_PROVIDER_ID],
     [
@@ -85,6 +99,7 @@ export function getCodexCommand(options: {
     ]),
     ['tools.experimental_request_user_input.enabled', false],
     ['project_doc_max_bytes', 0],
+    ['log_dir', `${codexHome}/log`],
   ];
   return [
     executablePath,
@@ -94,6 +109,28 @@ export function getCodexCommand(options: {
   ]
     .map(argument => shellQuote(argument))
     .join(' ');
+}
+
+/**
+ * Returns the shell command that records the process ID of the app-server
+ * in the session's Codex home and then runs the app-server in the same
+ * process. Codex locks a thread for as long as its app-server runs, so a
+ * drive stops the app-server that a crashed drive left running before it
+ * resumes the thread.
+ */
+export function getAppServerCommand(options: {
+  /**
+   * Codex home directory of the session.
+   */
+  codexHome: string;
+
+  /**
+   * Shell command that starts the app-server.
+   */
+  command: string;
+}): string {
+  const { codexHome, command } = options;
+  return `printf '{"type":"${APP_SERVER_TYPE}","pid":%d}' "$$" > ${shellQuote(`${codexHome}/bridge-meta.json`)} && exec ${command}`;
 }
 
 /**
