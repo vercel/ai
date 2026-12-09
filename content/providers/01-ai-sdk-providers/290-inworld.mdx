@@ -209,7 +209,7 @@ console.log(result.providerMetadata?.inworld);
 
 ### Usage and Provider Metadata
 
-When reported by Inworld, `usage.processedCharactersCount` is exposed as `usage.characters` on the model result and as `providerMetadata.inworld.processedCharactersCount`. `providerMetadata.inworld` also includes `modelId`, `timestampInfo` (word, character, and lip-sync alignments), and `reasoningInstruction` when present.
+When reported by Inworld, `usage.processedCharactersCount` is exposed as `usage.characters` on the model result and as `providerMetadata.inworld.processedCharactersCount`. `providerMetadata.inworld` also includes `timestampInfo` (word, character, and lip-sync alignments) and `reasoningInstruction` when present. The model ID reported by Inworld (`usage.modelId`) is returned as `response.modelId`.
 
 ### Model Capabilities
 
@@ -332,7 +332,7 @@ console.log(result.providerMetadata?.inworld);
 - `result.segments` is populated from `transcription.wordTimestamps` (converted from milliseconds to seconds).
 - `result.language` is `undefined`, because the Inworld STT API does not return a detected language code.
 - `result.durationInSeconds` (and `usage.seconds` on the model result) is populated from `usage.transcribedAudioMs` when the API returns usage metadata.
-- `result.providerMetadata.inworld` includes `modelId` (from `usage.modelId`) and `voiceProfile` when present.
+- `result.providerMetadata.inworld` includes `voiceProfile` when requested. The model ID reported by Inworld (`usage.modelId`) is returned as `response.modelId`.
 
 ### Model Capabilities
 

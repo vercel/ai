@@ -319,7 +319,6 @@ export class InworldSpeechModel implements SpeechModelV4 {
 
     const inworldMetadata: JSONObject = {
       ...(processedCharactersCount != null ? { processedCharactersCount } : {}),
-      ...(responseModelId != null ? { modelId: responseModelId } : {}),
       ...(timestampInfo != null ? { timestampInfo } : {}),
       ...(reasoningInstruction != null ? { reasoningInstruction } : {}),
     };

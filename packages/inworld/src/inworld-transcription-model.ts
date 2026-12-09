@@ -167,7 +167,6 @@ export class InworldTranscriptionModel implements TranscriptionModelV4 {
     const voiceProfile = response.transcription?.voiceProfile ?? undefined;
 
     const inworldMetadata: JSONObject = {
-      ...(responseModelId != null ? { modelId: responseModelId } : {}),
       ...(voiceProfile != null ? { voiceProfile } : {}),
     };
 

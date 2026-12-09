@@ -530,7 +530,6 @@ describe('InworldSpeechModel', () => {
       expect(result.providerMetadata).toStrictEqual({
         inworld: {
           processedCharactersCount: 22,
-          modelId: 'inworld-tts-2',
         },
       });
       expect(result.request?.body).toBe(
@@ -562,7 +561,6 @@ describe('InworldSpeechModel', () => {
       expect(result.providerMetadata).toStrictEqual({
         inworld: {
           processedCharactersCount: 22,
-          modelId: 'inworld-tts-2',
           timestampInfo: wordTimestampsFixture.timestampInfo,
         },
       });
@@ -581,7 +579,6 @@ describe('InworldSpeechModel', () => {
       expect(result.providerMetadata).toStrictEqual({
         inworld: {
           processedCharactersCount: 6,
-          modelId: 'inworld-tts-2',
           timestampInfo: characterTimestampsFixture.timestampInfo,
         },
       });
@@ -605,7 +602,6 @@ describe('InworldSpeechModel', () => {
       expect(result.providerMetadata).toStrictEqual({
         inworld: {
           processedCharactersCount: 41,
-          modelId: 'inworld-tts-2',
           timestampInfo: lipsyncReasoningFixture.timestampInfo,
           reasoningInstruction:
             'Exhausted but euphoric, like a traveler collapsing onto their own bed.',
