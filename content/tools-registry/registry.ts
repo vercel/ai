@@ -1032,4 +1032,32 @@ console.log(text);`,
     websiteUrl: 'https://upstash.com',
     npmUrl: 'https://www.npmjs.com/package/@upstash/agentkit-ai-sdk',
   },
+  {
+    slug: 'arl-protocol',
+    name: 'ARL Protocol',
+    description:
+      "Check an AI agent's verified work record before you hire or pay it. Read-only tools return an ERC-8004 agent's owner, its jobs checked by staked validators on Base, its score from verified outcomes only, the validator set and a job's verdict. No API key and no wallet needed.",
+    packageName: 'arl-ai-sdk',
+    tags: ['agents', 'verification', 'reputation', 'blockchain'],
+    installCommand: {
+      pnpm: 'pnpm add arl-ai-sdk',
+      npm: 'npm install arl-ai-sdk',
+      yarn: 'yarn add arl-ai-sdk',
+      bun: 'bun add arl-ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { arlTools } from 'arl-ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt: 'Can I trust ERC-8004 agent 1221687 with a paid job?',
+  tools: arlTools(),
+  stopWhen: isStepCount(3),
+});
+
+console.log(text);`,
+    docsUrl: 'https://arlcoin.io/docs/ai-sdk/',
+    websiteUrl: 'https://arlcoin.io',
+    npmUrl: 'https://www.npmjs.com/package/arl-ai-sdk',
+  },
 ];
