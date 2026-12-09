@@ -1032,4 +1032,36 @@ console.log(text);`,
     websiteUrl: 'https://upstash.com',
     npmUrl: 'https://www.npmjs.com/package/@upstash/agentkit-ai-sdk',
   },
+  {
+    slug: 'shinapi',
+    name: 'ShinAPI',
+    description:
+      'Search Japanese web pages. ShinAPI returns passages of pages written in Japanese as their publishers wrote them, each with its URL, publisher, dates and credit line. The tool tells the model to write the query in Japanese whatever language its user asks in.',
+    packageName: '@shinapi/sdk',
+    tags: ['search', 'web', 'japanese'],
+    apiKeyEnvName: 'SHINAPI_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @shinapi/sdk',
+      npm: 'npm install @shinapi/sdk',
+      yarn: 'yarn add @shinapi/sdk',
+      bun: 'bun add @shinapi/sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { shinapiSearch } from '@shinapi/sdk/ai-sdk';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-5.5',
+  prompt: 'What is the annual income wall for part-time workers in Japan in 2026?',
+  tools: {
+    japanese_web_search: shinapiSearch(),
+  },
+  stopWhen: isStepCount(3),
+});
+
+console.log(text);`,
+    docsUrl: 'https://docs.shinapi.com/integrations/ai-sdk/',
+    apiKeyUrl: 'https://console.shinapi.com/keys',
+    websiteUrl: 'https://shinapi.com',
+    npmUrl: 'https://www.npmjs.com/package/@shinapi/sdk',
+  },
 ];
