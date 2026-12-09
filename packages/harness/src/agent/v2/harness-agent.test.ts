@@ -6579,6 +6579,7 @@ describe('HarnessAgent v2 pause() and continue()', () => {
     await agent.pause({ session });
     releaseStep0.resolve();
     await stream.consumeStream();
+    expect(await stream.stoppedBy).toBe('stop-condition');
 
     await expect(agent.drive({ session })).resolves.toBe('skipped');
     await agent.cancel({ session });
@@ -6589,6 +6590,154 @@ describe('HarnessAgent v2 pause() and continue()', () => {
     );
     await expect(agent.continue({ session })).rejects.toThrow(
       'HarnessAgent.continue: the session has no open turn.',
+    );
+  });
+
+  test('stopWhen pauses the turn, reports stoppedBy, and auto-continues via generate()/stream()', async () => {
+    const world = new InMemoryWorld();
+    const lookup = tool({
+      description: 'Look up a clue.',
+      inputSchema: z.object({ step: z.number() }),
+      execute: async ({ step }) => ({ clue: `clue-${step}` }),
+    });
+    const harness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'mock',
+      capabilities: defaultCapabilities,
+      builtinTools: {},
+      async drive({ context }) {
+        const currentTurn = context.log.getCurrentTurn();
+        const prompt = currentTurn?.submissions.find(
+          s => s.data.type === 'prompt',
+        );
+        const undelivered = context.log
+          .getUndeliveredSubmissions()
+          .find(s => s.data.type === 'prompt');
+        const target = prompt ?? undelivered;
+        if (target == null) return;
+
+        await context.effect({
+          key: `model:${target.id}:0`,
+          name: 'model',
+          replay: 'safe',
+          input: {},
+          deliveredSubmissionIds: [target.id],
+          fn: async effectContext => {
+            effectContext.emit({
+              type: 'tool-call',
+              toolCallId: `call-${target.id}-0`,
+              toolName: 'lookup',
+              input: JSON.stringify({ step: 0 }),
+            });
+            return { type: 'result', value: 'step-0' };
+          },
+        });
+        await context.executeHostTool({
+          toolCallId: `call-${target.id}-0`,
+          toolName: 'lookup',
+          input: { step: 0 },
+        });
+        await context.finishStep({
+          stepNumber: 0,
+          finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+          usage,
+        });
+
+        if (context.yieldAbortSignal.aborted) return;
+
+        await context.effect({
+          key: `model:${target.id}:1`,
+          name: 'model',
+          replay: 'safe',
+          input: {},
+          fn: async effectContext => {
+            effectContext.emit({ type: 'text-start', id: 't1' });
+            effectContext.emit({
+              type: 'text-delta',
+              id: 't1',
+              delta: 'done after stopWhen',
+            });
+            effectContext.emit({ type: 'text-end', id: 't1' });
+            return { type: 'result', value: 'step-1' };
+          },
+        });
+        await context.finishStep({
+          stepNumber: 1,
+          finishReason: { unified: 'stop', raw: 'end_turn' },
+          usage,
+        });
+        await context.finishTurn({
+          finishReason: { unified: 'stop', raw: 'end_turn' },
+          totalUsage: usage,
+        });
+      },
+    };
+
+    const agent = new HarnessAgent({
+      harness,
+      world,
+      getSandboxSession,
+      tools: { lookup },
+      stopWhen: ({ steps }) => steps.length >= 1,
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    const first = await agent.generate({ session, prompt: 'start' });
+    expect(first.stoppedBy).toBe('stop-condition');
+    expect(first.finishReason).toBe('tool-calls');
+    expect(first.steps).toHaveLength(1);
+    expect(await agent.drive({ session })).toBe('skipped');
+
+    const second = await agent.generate({ session, messages: [] });
+    expect(second.stoppedBy).toBe('model');
+    expect(second.finishReason).toBe('stop');
+    expect(second.text).toBe('done after stopWhen');
+
+    const session2 = await agent.createSession({ sandboxId: 'sandbox-1' });
+    const third = await agent.generate({ session: session2, prompt: 'start' });
+    expect(third.stoppedBy).toBe('stop-condition');
+
+    const fourth = await agent.generate({
+      session: session2,
+      messages: [
+        { role: 'user', content: 'start' },
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool-call',
+              toolCallId: 'call-0',
+              toolName: 'lookup',
+              input: { step: 0 },
+            },
+          ],
+        },
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: 'call-0',
+              toolName: 'lookup',
+              output: { type: 'json', value: { clue: 'clue-0' } },
+            },
+          ],
+        },
+      ],
+    });
+    expect(fourth.stoppedBy).toBe('model');
+    expect(fourth.text).toBe('done after stopWhen');
+
+    await expect(
+      agent.generate({
+        session: session2,
+        messages: [
+          { role: 'user', content: 'start' },
+          { role: 'assistant', content: 'already answered' },
+        ],
+      }),
+    ).rejects.toThrow(
+      'HarnessAgent: messages must end with a `role: "user"` entry.',
     );
   });
 });

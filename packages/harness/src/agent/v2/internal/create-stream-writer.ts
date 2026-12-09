@@ -10,6 +10,7 @@ import {
 } from '@ai-sdk/provider-utils';
 import type {
   StaticToolOutputDenied,
+  StoppedBy,
   ToolApprovalRequestOutput,
   ToolApprovalResponseOutput,
   TypedToolError,
@@ -420,10 +421,16 @@ export type HarnessAgentStreamPart =
   | {
       /**
        * Marks that the session is idle: no prompt waits, and the current turn,
-       * if any, finished or waits for tool approval responses. Written at the
-       * end of a drive. Emitted by the engine only.
+       * if any, finished, waits for tool approval responses, or is paused.
+       * Written at the end of a drive. Emitted by the engine only.
        */
       type: 'session-idle';
+      /**
+       * Why the current API response/stream stopped. For `'approval'` and
+       * `'stop-condition'`, the response stopped while the underlying turn
+       * remains open and paused.
+       */
+      stoppedBy?: StoppedBy;
     }
   | HarnessAgentToolApprovalResponsePart<ToolSet>
   | HarnessAgentToolOutputDeniedPart<ToolSet>;

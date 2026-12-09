@@ -28,6 +28,7 @@ import {
   type AgentStreamParameters,
   type GenerateTextResult,
   type OutputInterface as Output,
+  type StopCondition,
   type StreamTextResult,
 } from 'ai';
 import { monotonicFactory } from 'ulid';
@@ -77,6 +78,11 @@ import {
   type HarnessV2LifecycleCallbacks,
 } from './internal/create-drive-lifecycle';
 import {
+  createStopWhenTracker,
+  reconstructCurrentResponseSteps,
+  type HarnessV2StopWhenTracker,
+} from './internal/create-stop-when-tracker';
+import {
   createStreamWriter,
   type HarnessAgentStreamWriter,
 } from './internal/create-stream-writer';
@@ -118,6 +124,7 @@ import {
   isAwaitingToolApproval,
   isSessionIdle,
   isTurnPaused,
+  resolveSessionIdleStoppedBy,
   startDrive,
 } from './internal/start-drive';
 import {
@@ -486,6 +493,13 @@ export class HarnessAgent<
   private readonly headers: Readonly<Record<string, string>> | undefined;
 
   /**
+   * Construction-time stop conditions evaluated after each non-terminal step.
+   */
+  private readonly stopConditions:
+    | ReadonlyArray<StopCondition<ToolSet, Context>>
+    | undefined;
+
+  /**
    * Construction-time lifecycle callbacks invoked per drive.
    */
   private readonly lifecycleCallbacks:
@@ -550,6 +564,7 @@ export class HarnessAgent<
         key !== 'toolApproval' &&
         key !== 'auth' &&
         key !== 'output' &&
+        key !== 'stopWhen' &&
         key !== 'onStart' &&
         key !== 'onStepStart' &&
         key !== 'onLanguageModelCallStart' &&
@@ -723,6 +738,17 @@ export class HarnessAgent<
       Object.keys(normalizedHeaders).length === 0
         ? undefined
         : normalizedHeaders;
+    this.stopConditions =
+      settings.stopWhen == null
+        ? undefined
+        : (Array.isArray(settings.stopWhen)
+            ? settings.stopWhen
+            : [settings.stopWhen]
+          ).map(
+            condition =>
+              ({ steps }) =>
+                condition({ steps: steps as never }),
+          );
     const lifecycleCallbacks = {
       onStart: settings.onStart,
       onStepStart: settings.onStepStart,
@@ -977,18 +1003,23 @@ export class HarnessAgent<
     if (end.reason === 'failed' || end.reason === 'incomplete') {
       throw unsuccessful();
     }
-    const [steps, finishReason, rawFinishReason, totalUsage, output] =
-      await Promise.all([
-        result.steps,
-        result.finishReason,
-        result.rawFinishReason,
-        result.totalUsage,
-        this.output != null
-          ? result.output
-          : Promise.resolve(undefined as never),
-      ]).catch(error => {
-        throw end.error ?? error;
-      });
+    const [
+      steps,
+      finishReason,
+      rawFinishReason,
+      stoppedBy,
+      totalUsage,
+      output,
+    ] = await Promise.all([
+      result.steps,
+      result.finishReason,
+      result.rawFinishReason,
+      result.stoppedBy,
+      result.totalUsage,
+      this.output != null ? result.output : Promise.resolve(undefined as never),
+    ]).catch(error => {
+      throw end.error ?? error;
+    });
     if (finishReason === 'error') {
       throw unsuccessful();
     }
@@ -997,6 +1028,7 @@ export class HarnessAgent<
       totalUsage,
       finishReason,
       rawFinishReason,
+      stoppedBy,
       output,
       hasOutput: this.output != null,
     });
@@ -1915,14 +1947,26 @@ export class HarnessAgent<
       if (getActiveSessionDrive({ world: this.world, session }) != null) {
         throw createTurnRunningError();
       }
+      const encryption = await this.getStorageEncryption({ session });
+      const log = createLog({ world: this.world, runId, encryption });
+      await log.refresh();
       if (approvalResponses.length === 0) {
+        if (call.session != null && isTurnPaused({ log })) {
+          await this.continue({ session });
+          const drive = this.drive({ session });
+          void drive.catch(() => {});
+
+          return this.openStream({
+            session,
+            start: { type: 'local-drive', drive },
+            end: { type: 'local-drive', drive },
+            abortSignal,
+          });
+        }
         throw new Error(
           `HarnessAgent.${functionName}: a trailing \`tool\` message must contain tool approval responses.`,
         );
       }
-      const encryption = await this.getStorageEncryption({ session });
-      const log = createLog({ world: this.world, runId, encryption });
-      await log.refresh();
       const selected = selectToolApprovalResponses({
         log,
         responses: approvalResponses,
@@ -1945,6 +1989,33 @@ export class HarnessAgent<
         end: { type: 'local-drive', drive },
         abortSignal,
       });
+    }
+
+    if (
+      call.session != null &&
+      isPausedTurnContinuationInput({
+        prompt: call.prompt,
+        messages: call.messages,
+      })
+    ) {
+      const encryption = await this.getStorageEncryption({ session });
+      const log = createLog({ world: this.world, runId, encryption });
+      await log.refresh();
+      if (isTurnPaused({ log })) {
+        if (getActiveSessionDrive({ world: this.world, session }) != null) {
+          throw createTurnRunningError();
+        }
+        await this.continue({ session });
+        const drive = this.drive({ session });
+        void drive.catch(() => {});
+
+        return this.openStream({
+          session,
+          start: { type: 'local-drive', drive },
+          end: { type: 'local-drive', drive },
+          abortSignal,
+        });
+      }
     }
 
     const { submissionId, runtimeContext, toolsContext } =
@@ -2335,6 +2406,7 @@ export class HarnessAgent<
         allTools: this.tools,
         output: this.output,
         runtimeContext: this.runtimeContext,
+        stopConditions: this.stopConditions,
         lifecycleCallbacks: this.lifecycleCallbacks,
         resolveSubmissionContext:
           this.prepareCall != null
@@ -2599,6 +2671,11 @@ async function runDrivePass(options: {
   runtimeContext?: Context;
 
   /**
+   * Construction-time `stopWhen` conditions, if configured.
+   */
+  stopConditions?: ReadonlyArray<StopCondition<ToolSet, Context>>;
+
+  /**
    * Construction-time lifecycle callbacks, if any are configured.
    */
   lifecycleCallbacks?: HarnessV2LifecycleCallbacks<ToolSet, Context, Output>;
@@ -2671,54 +2748,81 @@ async function runDrivePass(options: {
         stopController.abort(new HarnessDriveSupersededError());
       },
     });
-    const driveLogForLifecycle = log;
+    const driveLogForObservers = log;
+    const observerContextCache = new Map<
+      string,
+      Promise<{
+        runtimeContext: Context;
+        toolsContext: InferToolSetContext<ToolSet>;
+      }>
+    >();
+    const resolveObserverTurnContext = async ({
+      submissionIds,
+    }: {
+      submissionIds?: readonly string[];
+    }) => {
+      const promptSubmission = findLatestPromptSubmission({
+        log: driveLogForObservers,
+        submissionIds,
+      });
+      if (
+        promptSubmission == null ||
+        options.resolveSubmissionContext == null
+      ) {
+        return {
+          runtimeContext: options.runtimeContext ?? {},
+          toolsContext,
+        };
+      }
+      let cached = observerContextCache.get(promptSubmission.id);
+      if (cached == null) {
+        cached = options.resolveSubmissionContext({
+          submission: promptSubmission,
+        });
+        observerContextCache.set(promptSubmission.id, cached);
+      }
+      return cached;
+    };
+
     if (hasLifecycleCallbacks({ callbacks: options.lifecycleCallbacks })) {
-      const lifecycleContextCache = new Map<
-        string,
-        Promise<{
-          runtimeContext: Context;
-          toolsContext: InferToolSetContext<ToolSet>;
-        }>
-      >();
       lifecycleObserver = createDriveLifecycleObserver({
-        log: driveLogForLifecycle,
+        log: driveLogForObservers,
         harnessId: harness.harnessId,
         tools: options.allTools,
         builtinTools: harness.builtinTools,
         output: options.output,
         headers: options.headers,
         callbacks: options.lifecycleCallbacks!,
-        resolveTurnContext: async ({ submissionIds }) => {
-          const promptSubmission = findLatestPromptSubmission({
-            log: driveLogForLifecycle,
-            submissionIds,
-          });
-          if (
-            promptSubmission == null ||
-            options.resolveSubmissionContext == null
-          ) {
-            return {
-              runtimeContext: options.runtimeContext ?? {},
-              toolsContext,
-            };
-          }
-          let cached = lifecycleContextCache.get(promptSubmission.id);
-          if (cached == null) {
-            cached = options.resolveSubmissionContext({
-              submission: promptSubmission,
-            });
-            lifecycleContextCache.set(promptSubmission.id, cached);
-          }
-          return cached;
-        },
+        resolveTurnContext: resolveObserverTurnContext,
       });
     }
+    let stopWhenTracker: HarnessV2StopWhenTracker | undefined;
+    const hasStopWhen =
+      options.stopConditions != null && options.stopConditions.length > 0;
+    const streamObserver =
+      lifecycleObserver != null || hasStopWhen
+        ? {
+            observe(entry: {
+              part: Parameters<
+                HarnessV2DriveLifecycleObserver['observe']
+              >[0]['part'];
+              startId?: string;
+            }) {
+              lifecycleObserver?.observe(entry);
+              stopWhenTracker?.observe(entry);
+            },
+            retract(entry: { startIds: readonly string[] }) {
+              lifecycleObserver?.retract(entry);
+              stopWhenTracker?.retract(entry);
+            },
+          }
+        : undefined;
     writer = createStreamWriter({
       encryption,
       world,
       session,
       abortSignal: stopAbortSignal,
-      observer: lifecycleObserver,
+      observer: streamObserver,
     });
 
     const currentDriveId = generateId();
@@ -2799,16 +2903,62 @@ async function runDrivePass(options: {
       },
     });
 
+    if (hasStopWhen) {
+      const activeTurn = driveLog.getCurrentTurn();
+      const initialSteps =
+        activeTurn != null && activeTurn.steps.length > 0
+          ? await reconstructCurrentResponseSteps({
+              encryption,
+              world,
+              session,
+              harnessId: harness.harnessId,
+              tools: options.allTools,
+              builtinTools: harness.builtinTools,
+              resolveTurnContext: resolveObserverTurnContext,
+            })
+          : [];
+      stopWhenTracker = createStopWhenTracker({
+        stopConditions: options.stopConditions!,
+        harnessId: harness.harnessId,
+        tools: options.allTools,
+        builtinTools: harness.builtinTools,
+        initialSteps,
+        resolveTurnContext: resolveObserverTurnContext,
+      });
+    }
+
     const effect = createEffectFunction({
       log,
       stopAbortSignal,
       yieldAbortSignal,
       writer,
     });
+    const activeStopWhenTracker = stopWhenTracker;
     const finishFunctions = createFinishFunctions({
       log,
       writer,
       abortSignal: stopAbortSignal,
+      onStepRecorded:
+        activeStopWhenTracker != null
+          ? async ({ turnId, finishReason, usage }) => {
+              const shouldStop =
+                await activeStopWhenTracker.evaluateAfterFinishStep({
+                  finishReason,
+                  usage,
+                });
+              if (!shouldStop) return;
+              await driveLog.append({
+                type: 'pause-request',
+                id: generateId(),
+                data: { turnId },
+              });
+              if (!yieldController.signal.aborted) {
+                yieldController.abort(
+                  new Error('HarnessAgent: stopped by stopWhen condition.'),
+                );
+              }
+            }
+          : undefined,
     });
     finishTurn = finishFunctions.finishTurn;
     let sessionWorkDirPromise: Promise<string> | undefined;
@@ -3174,7 +3324,10 @@ async function writeDriveEnd(options: {
   const { log, writer, yielded, previousFinishedTurns } = options;
   await log.refresh();
   if (isSessionIdle({ log })) {
-    writer.unsafeEmit({ type: 'session-idle' });
+    writer.unsafeEmit({
+      type: 'session-idle',
+      stoppedBy: resolveSessionIdleStoppedBy({ log }),
+    });
     return { hasWaitingPrompt: false };
   }
   if (yielded) {
@@ -3402,8 +3555,24 @@ async function resolveResponseFormat(options: {
 }
 
 /**
+ * Returns whether the call's `prompt`/`messages` array has no trailing
+ * `role: "user"` message (either an empty array or ending in a non-user
+ * message such as `assistant` or `tool`), which can continue a paused turn.
+ */
+function isPausedTurnContinuationInput(options: {
+  prompt?: string | ModelMessage[];
+  messages?: ModelMessage[];
+}): boolean {
+  const messages = Array.isArray(options.prompt)
+    ? options.prompt
+    : options.messages;
+  if (!Array.isArray(messages)) return false;
+  return messages.length === 0 || messages.at(-1)?.role !== 'user';
+}
+
+/**
  * Reduces the call's input to the user message that starts the turn: a string
- * prompt becomes a user message, and a message array resolves to its last
+ * prompt becomes a user message, and a message array resolves to its trailing
  * user message. The session already holds every earlier message, so nothing
  * else is replayed.
  */
@@ -3425,12 +3594,10 @@ function resolvePromptMessage(options: {
     ? options.prompt
     : options.messages;
   if (Array.isArray(messages)) {
-    for (let index = messages.length - 1; index >= 0; index--) {
-      const message = messages[index];
-      if (message?.role === 'user') return message;
-    }
+    const lastMessage = messages.at(-1);
+    if (lastMessage?.role === 'user') return lastMessage;
     throw new Error(
-      'HarnessAgent: messages must contain at least one `role: "user"` entry.',
+      'HarnessAgent: messages must end with a `role: "user"` entry.',
     );
   }
   throw new Error('HarnessAgent: either `prompt` or `messages` is required.');

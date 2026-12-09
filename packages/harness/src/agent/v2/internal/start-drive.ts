@@ -1,5 +1,6 @@
 import type { SerializableValue } from '@ai-sdk/provider';
 import { generateId, type ToolSet } from '@ai-sdk/provider-utils';
+import type { StoppedBy } from 'ai';
 import type { World } from '@workflow/world';
 import type { HarnessAgentSession } from '../harness-agent-session';
 import type { HarnessAgentStorageEncryption } from './create-storage-encryption';
@@ -235,7 +236,10 @@ export async function startDrive(options: {
         key: approval.request.id,
       });
     }
-    writer.unsafeEmit({ type: 'session-idle' });
+    writer.unsafeEmit({
+      type: 'session-idle',
+      stoppedBy: resolveSessionIdleStoppedBy({ log }),
+    });
     return false;
   }
 
@@ -566,6 +570,29 @@ export function isTurnPaused(options: {
     return false;
   }
   return log.isTurnPauseRequested({ turnId: turn.start.data.turnId });
+}
+
+/**
+ * Returns why the current API response/stream stopped when the session became
+ * idle. Note that `'approval'` and `'stop-condition'` indicate the response
+ * stopped while the underlying turn remains open and paused.
+ */
+export function resolveSessionIdleStoppedBy(options: {
+  /**
+   * Engine log of the session.
+   */
+  log: HarnessAgentLog;
+}): StoppedBy {
+  const { log } = options;
+  if (isAwaitingToolApproval({ log })) return 'approval';
+  if (isTurnPaused({ log })) {
+    /*
+     * TODO: Consider widening `StoppedBy` in `ai` to distinguish between
+     * `stopWhen`-invoked pauses and manually invoked `agent.pause()` pauses.
+     */
+    return 'stop-condition';
+  }
+  return 'model';
 }
 
 /**

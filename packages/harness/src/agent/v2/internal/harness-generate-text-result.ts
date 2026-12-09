@@ -9,6 +9,7 @@ import type {
   ReasoningFileOutput,
   ReasoningOutput,
   StepResult,
+  StoppedBy,
 } from 'ai';
 
 /**
@@ -45,6 +46,14 @@ export class HarnessGenerateTextResult<
    */
   readonly rawFinishReason: string | undefined;
 
+  /**
+   * Why this API response stopped (`'model'`, `'approval'`, or
+   * `'stop-condition'`). Note that `'approval'` and `'stop-condition'`
+   * indicate the response/stream stopped while the underlying turn remains
+   * open and paused.
+   */
+  readonly stoppedBy: StoppedBy | undefined;
+
   private readonly _output: InferGenerateOutput<OUTPUT> | undefined;
   private readonly hasOutput: boolean;
 
@@ -73,6 +82,11 @@ export class HarnessGenerateTextResult<
     rawFinishReason?: string;
 
     /**
+     * Why this API response stopped.
+     */
+    stoppedBy?: StoppedBy;
+
+    /**
      * Parsed structured output of the turn, if an output specification was
      * configured.
      */
@@ -87,6 +101,7 @@ export class HarnessGenerateTextResult<
     this.totalUsage = options.totalUsage;
     this.finishReason = options.finishReason;
     this.rawFinishReason = options.rawFinishReason;
+    this.stoppedBy = options.stoppedBy;
     this._output = options.output;
     this.hasOutput = options.hasOutput ?? false;
   }

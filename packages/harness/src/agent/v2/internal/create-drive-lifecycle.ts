@@ -26,7 +26,12 @@ import type {
   TypedToolError,
   TypedToolResult,
 } from 'ai';
-import { asLanguageModelUsage, DefaultStepResult } from 'ai/internal';
+import {
+  addLanguageModelUsage,
+  asLanguageModelUsage,
+  createNullLanguageModelUsage,
+  DefaultStepResult,
+} from 'ai/internal';
 import type { HarnessV2BuiltinToolSet } from '../../../v2/harness-v2-builtin-tool';
 import type { HarnessV2TurnSettings } from '../../../v2/harness-v2-turn-settings';
 import type { HarnessAgentLog } from './create-log';
@@ -657,7 +662,6 @@ export function createDriveLifecycleObserver<
         return;
 
       case 'yield':
-      case 'session-idle':
       case 'prompt-message':
       case 'steering-message':
         return;
@@ -790,8 +794,64 @@ export function createDriveLifecycleObserver<
             ),
             finishReason: finalStep.finishReason,
             rawFinishReason: finalStep.rawFinishReason,
+            stoppedBy: 'model',
             usage,
             totalUsage: usage,
+            warnings: completedSteps.flatMap(step => step.warnings ?? []),
+            request: finalStep.request,
+            response: finalStep.response,
+            providerMetadata: finalStep.providerMetadata,
+            responseMessages: completedSteps.flatMap(
+              step => step.response.messages,
+            ),
+            steps: [...completedSteps],
+            finalStep,
+          },
+        });
+        return;
+      }
+
+      case 'session-idle': {
+        if (ended || completedSteps.length === 0) return;
+        ended = true;
+        const totalUsage = completedSteps.reduce(
+          (total, step) => addLanguageModelUsage(total, step.usage),
+          createNullLanguageModelUsage(),
+        );
+        const finalStep = completedSteps[completedSteps.length - 1];
+        await invokeCallback({
+          callback: callbacks.onEnd,
+          event: {
+            callId,
+            stepNumber: finalStep.stepNumber,
+            model: finalStep.model,
+            toolsContext: finalStep.toolsContext,
+            runtimeContext: finalStep.runtimeContext,
+            content: completedSteps.flatMap(step => step.content),
+            text: finalStep.text,
+            reasoning: finalStep.reasoning,
+            reasoningText: finalStep.reasoningText,
+            files: completedSteps.flatMap(step => step.files),
+            sources: completedSteps.flatMap(step => step.sources),
+            toolCalls: completedSteps.flatMap(step => step.toolCalls),
+            staticToolCalls: completedSteps.flatMap(
+              step => step.staticToolCalls,
+            ),
+            dynamicToolCalls: completedSteps.flatMap(
+              step => step.dynamicToolCalls,
+            ),
+            toolResults: completedSteps.flatMap(step => step.toolResults),
+            staticToolResults: completedSteps.flatMap(
+              step => step.staticToolResults,
+            ),
+            dynamicToolResults: completedSteps.flatMap(
+              step => step.dynamicToolResults,
+            ),
+            finishReason: finalStep.finishReason,
+            rawFinishReason: finalStep.rawFinishReason,
+            stoppedBy: part.stoppedBy,
+            usage: finalStep.usage,
+            totalUsage,
             warnings: completedSteps.flatMap(step => step.warnings ?? []),
             request: finalStep.request,
             response: finalStep.response,

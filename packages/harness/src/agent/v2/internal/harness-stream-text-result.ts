@@ -20,6 +20,7 @@ import {
   type OutputInterface as Output,
   type ProviderMetadata,
   type StepResult,
+  type StoppedBy,
   type StreamTextResult,
   type TextStreamPart,
   type UIMessage,
@@ -235,6 +236,7 @@ export class HarnessStreamTextResult<
   >();
   private readonly _finishReason = new DelayedPromise<FinishReason>();
   private readonly _rawFinishReason = new DelayedPromise<string | undefined>();
+  private readonly _stoppedBy = new DelayedPromise<StoppedBy | undefined>();
   private readonly _totalUsage = new DelayedPromise<LanguageModelUsage>();
 
   private readonly steps_: Array<StepResult<TOOLS, RUNTIME_CONTEXT>> = [];
@@ -264,6 +266,7 @@ export class HarnessStreamTextResult<
     | {
         finishReason: FinishReason;
         rawFinishReason?: string;
+        stoppedBy?: StoppedBy;
         totalUsage: LanguageModelUsage;
       }
     | undefined;
@@ -578,12 +581,14 @@ export class HarnessStreamTextResult<
           (total, step) => addLanguageModelUsage(total, step.usage),
           createNullLanguageModelUsage(),
         );
-        this.finish = { finishReason, rawFinishReason, totalUsage };
+        const stoppedBy = part.stoppedBy;
+        this.finish = { finishReason, rawFinishReason, stoppedBy, totalUsage };
         this.enqueue({
           part: {
             type: 'finish',
             finishReason,
             rawFinishReason,
+            stoppedBy,
             totalUsage,
           },
         });
@@ -799,6 +804,7 @@ export class HarnessStreamTextResult<
       this._steps.reject(error);
       this._finishReason.reject(error);
       this._rawFinishReason.reject(error);
+      this._stoppedBy.reject(error);
       this._totalUsage.reject(error);
       return;
     }
@@ -812,6 +818,7 @@ export class HarnessStreamTextResult<
         ? this.finish.rawFinishReason
         : finalStep.rawFinishReason,
     );
+    this._stoppedBy.resolve(this.finish?.stoppedBy);
     this._totalUsage.resolve(
       this.finish?.totalUsage ??
         this.steps_.reduce(
@@ -942,6 +949,16 @@ export class HarnessStreamTextResult<
    */
   get finishReason() {
     return this._finishReason.promise;
+  }
+
+  /**
+   * Why this API response/stream stopped (`'model'`, `'approval'`, or
+   * `'stop-condition'`). Note that `'approval'` and `'stop-condition'`
+   * indicate the response/stream stopped while the underlying turn remains
+   * open and paused.
+   */
+  get stoppedBy() {
+    return this._stoppedBy.promise;
   }
 
   /**

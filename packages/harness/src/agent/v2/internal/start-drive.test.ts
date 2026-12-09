@@ -772,7 +772,7 @@ describe('startDrive', () => {
           },
           key: 'tool-approval-request:call-1',
         },
-        { part: { type: 'session-idle' } },
+        { part: { type: 'session-idle', stoppedBy: 'approval' } },
       ]);
       expect(
         await readLogEvents({ world, types: ['drive-start'] }),
