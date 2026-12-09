@@ -1,4 +1,4 @@
-import type { Context, ToolSet } from '@ai-sdk/provider-utils';
+import type { ToolSet } from '@ai-sdk/provider-utils';
 import { isToolExecutionAllowedFinishReason } from './is-tool-execution-allowed-finish-reason';
 import type { StepResult } from './step-result';
 
@@ -19,10 +19,7 @@ export type StoppedBy =
   | 'tool-without-execute'
   | 'approval';
 
-type FinishedStep = Pick<
-  StepResult<ToolSet, Context>,
-  'finishReason' | 'content'
->;
+type FinishedStep = Pick<StepResult<ToolSet>, 'finishReason' | 'content'>;
 
 export function getPendingToolCallStoppedBy(step: FinishedStep): StoppedBy {
   if (!isToolExecutionAllowedFinishReason(step.finishReason)) {

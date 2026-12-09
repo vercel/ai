@@ -240,8 +240,8 @@ describe('WorkflowAgent async generator tools', () => {
         },
       }),
     };
-    const chunks: ModelCallStreamPart<ToolSet>[] = [];
-    const writable = new WritableStream<ModelCallStreamPart<ToolSet>>({
+    const chunks: ModelCallStreamPart[] = [];
+    const writable = new WritableStream<ModelCallStreamPart>({
       write(chunk) {
         chunks.push(chunk);
       },
