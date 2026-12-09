@@ -533,6 +533,9 @@ export type AnthropicTool =
       max_uses?: number;
       allowed_domains?: string[];
       blocked_domains?: string[];
+      allowed_callers?: Array<
+        'direct' | 'code_execution_20250825' | 'code_execution_20260120'
+      >;
       citations?: { enabled: boolean };
       max_content_tokens?: number;
       cache_control: AnthropicCacheControl | undefined;
@@ -543,6 +546,9 @@ export type AnthropicTool =
       max_uses?: number;
       allowed_domains?: string[];
       blocked_domains?: string[];
+      allowed_callers?: Array<
+        'direct' | 'code_execution_20250825' | 'code_execution_20260120'
+      >;
       user_location?: {
         type: 'approximate';
         city?: string;
