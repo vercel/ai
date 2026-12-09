@@ -203,7 +203,7 @@ export interface ToolCallPart {
   /**
    * Arguments of the tool call. This is a JSON-serializable object that matches the tool's input schema.
    */
-  args: unknown;
+  input: unknown;
 }
 ```
 
@@ -318,12 +318,19 @@ Text content.
             providerOptions?: ProviderOptions;
           }
         | {
-            /**
-             * @deprecated Use image-data or file-data instead.
-             */
-            type: 'media';
-            data: string;
+            type: 'file';
+
+            /** Tagged file data, as defined in FileData above. */
+            data: FileData;
+
+            /** IANA media type (e.g. 'application/pdf'). */
             mediaType: string;
+
+            /** Optional filename of the file. */
+            filename?: string;
+
+            /** Provider-specific options. */
+            providerOptions?: ProviderOptions;
           }
         | {
             type: 'file-data';
