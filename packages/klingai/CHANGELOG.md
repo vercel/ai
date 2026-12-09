@@ -1,5 +1,12 @@
 # @ai-sdk/klingai
 
+## 4.0.94
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
 ## 4.0.93
 
 ### Patch Changes

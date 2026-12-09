@@ -1,5 +1,17 @@
 # @ai-sdk/harness
 
+## 1.0.205
+
+### Patch Changes
+
+- Updated dependencies [8706855]
+- Updated dependencies [f4b9fb9]
+- Updated dependencies [654dd0d]
+- Updated dependencies [bbcb309]
+- Updated dependencies [c7e6ee8]
+  - ai@7.1.3
+  - @ai-sdk/provider-utils@5.0.90
+
 ## 1.0.204
 
 ### Patch Changes

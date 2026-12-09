@@ -1,5 +1,12 @@
 # @ai-sdk/openai
 
+## 4.0.132
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
 ## 4.0.131
 
 ### Patch Changes

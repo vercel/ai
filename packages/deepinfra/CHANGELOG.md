@@ -1,5 +1,13 @@
 # @ai-sdk/deepinfra
 
+## 3.0.104
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+  - @ai-sdk/openai-compatible@3.0.102
+
 ## 3.0.103
 
 ### Patch Changes
