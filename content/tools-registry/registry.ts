@@ -1032,4 +1032,37 @@ console.log(text);`,
     websiteUrl: 'https://upstash.com',
     npmUrl: 'https://www.npmjs.com/package/@upstash/agentkit-ai-sdk',
   },
+  {
+    slug: 'yap-factory',
+    name: 'Yap Factory',
+    description:
+      'Find and hire UGC creators from an agent. Tools to search creators, draft and publish campaigns, invite creators, keep deals moving and schedule finished videos to TikTok and Instagram. Tools that reach other people ship with a toolApproval map, and no tool moves money.',
+    packageName: '@yapfactory/ai-sdk',
+    tags: ['marketing', 'ugc', 'creators', 'social-media'],
+    apiKeyEnvName: 'YAPFACTORY_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @yapfactory/ai-sdk',
+      npm: 'npm install @yapfactory/ai-sdk',
+      yarn: 'yarn add @yapfactory/ai-sdk',
+      bun: 'bun add @yapfactory/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { createYapFactory } from '@yapfactory/ai-sdk';
+
+const yapfactory = createYapFactory(); // reads YAPFACTORY_API_KEY
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-4.5',
+  prompt: 'Find three UGC creators for my skincare campaign and say why each one fits.',
+  tools: yapfactory.tools,
+  toolApproval: yapfactory.toolApproval, // invites, publishing and messages wait for a yes
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://yapfactory.com/developers/ai-sdk',
+    apiKeyUrl: 'https://yapfactory.com/developers/quickstart',
+    websiteUrl: 'https://yapfactory.com',
+    npmUrl: 'https://www.npmjs.com/package/@yapfactory/ai-sdk',
+  },
 ];
