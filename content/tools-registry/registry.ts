@@ -1036,7 +1036,7 @@ console.log(text);`,
     slug: 'oxylabs',
     name: 'Oxylabs',
     description:
-      'Live web search and page reading for agents, powered by the Oxylabs Web API. Search ranks results as someone in a chosen country sees them and can read the top pages in the same call. Scrape returns any page as Markdown or HTML, including JavaScript-heavy and bot-protected ones, rendering JavaScript when a page needs it.',
+      'Live web search and page reading for agents, powered by the Oxylabs Web API. Search ranks results as someone in a chosen country sees them and can read the top pages in the same call. Scrape returns any page as Markdown or HTML, including JavaScript-heavy and complex ones, rendering JavaScript when a page needs it.',
     packageName: 'oxylabs-ai-sdk',
     tags: ['search', 'web', 'scraping', 'extraction'],
     apiKeyEnvName: 'OXYLABS_WEB_API_KEY',
