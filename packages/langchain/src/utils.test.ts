@@ -2682,6 +2682,152 @@ describe('processLangGraphEvent', () => {
     ]);
   });
 
+  it('should not duplicate reasoning when rs_* ID first arrives after deltas and values has a different message ID', () => {
+    const state = createMockState();
+    const chunks: unknown[] = [];
+    const controller = createMockController(chunks);
+
+    // Initial input snapshot
+    processLangGraphEvent(
+      ['values', { messages: [{ id: 'h-1', type: 'human', content: 'Hi' }] }],
+      state,
+      controller,
+    );
+
+    // Delta chunk arrives before any chunk carries an rs_* ID
+    const deltaChunk = new AIMessageChunk({
+      id: 'run-chunk-id',
+      content: [{ type: 'reasoning', reasoning: 'Thinking...' }],
+    });
+    Object.defineProperty(deltaChunk, 'contentBlocks', {
+      get: () => [{ type: 'reasoning', reasoning: 'Thinking...' }],
+    });
+    processLangGraphEvent(
+      ['messages', [deltaChunk, { langgraph_step: 1 }]],
+      state,
+      controller,
+    );
+
+    // Terminal chunk is the first to carry the rs_* ID in response_metadata.output
+    const terminalChunk = new AIMessageChunk({
+      id: 'run-chunk-id',
+      content: [],
+      response_metadata: {
+        model_provider: 'openai',
+        output: [
+          {
+            id: 'rs_late_1',
+            type: 'reasoning',
+            summary: [{ type: 'summary_text', text: 'Thinking...' }],
+          },
+        ],
+      },
+    });
+    processLangGraphEvent(
+      ['messages', [terminalChunk, { langgraph_step: 1 }]],
+      state,
+      controller,
+    );
+
+    // Values snapshot has a different message ID but the same rs_* ID
+    processLangGraphEvent(
+      [
+        'values',
+        {
+          messages: [
+            { id: 'h-1', type: 'human', content: 'Hi' },
+            {
+              id: 'msg_different_id',
+              type: 'ai',
+              content: 'Hello',
+              response_metadata: {
+                output: [
+                  {
+                    id: 'rs_late_1',
+                    type: 'reasoning',
+                    summary: [{ type: 'summary_text', text: 'Thinking...' }],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+      state,
+      controller,
+    );
+
+    const reasoningDeltas = chunks.filter(
+      (c: unknown) => (c as { type: string }).type === 'reasoning-delta',
+    );
+    expect(reasoningDeltas).toEqual([
+      { type: 'reasoning-delta', delta: 'Thinking...', id: 'run-chunk-id' },
+    ]);
+  });
+
+  it('should preserve reasoning and citations for complete AIMessage instances observed in messages events before first values', () => {
+    const state = createMockState();
+    const chunks: unknown[] = [];
+    const controller = createMockController(chunks);
+
+    const completeAiMessage = new AIMessage({
+      id: 'ai-complete-1',
+      content: [
+        {
+          type: 'text',
+          text: 'Answer',
+          annotations: [
+            {
+              type: 'citation',
+              url: 'https://complete.example',
+              title: 'Complete Source',
+            },
+          ],
+        },
+      ],
+      response_metadata: {
+        output: [
+          {
+            id: 'rs_complete_1',
+            type: 'reasoning',
+            summary: [{ type: 'summary_text', text: 'Complete thought' }],
+          },
+        ],
+      },
+    });
+
+    // Complete AIMessage (not AIMessageChunk) emitted in messages event
+    processLangGraphEvent(
+      ['messages', [completeAiMessage, { langgraph_step: 1 }]],
+      state,
+      controller,
+    );
+
+    // Filtered values stream starts with the node's output snapshot (no prior input snapshot)
+    processLangGraphEvent(
+      ['values', { messages: [completeAiMessage] }],
+      state,
+      controller,
+    );
+
+    expect(chunks).toEqual([
+      { type: 'start-step' },
+      { type: 'reasoning-start', id: 'ai-complete-1' },
+      {
+        type: 'reasoning-delta',
+        delta: 'Complete thought',
+        id: 'ai-complete-1',
+      },
+      { type: 'reasoning-end', id: 'ai-complete-1' },
+      {
+        type: 'source-url',
+        sourceId: 'https://complete.example',
+        url: 'https://complete.example',
+        title: 'Complete Source',
+      },
+    ]);
+  });
+
   it('should handle tool calls in additional_kwargs format', () => {
     const state = createMockState();
     const chunks: unknown[] = [];

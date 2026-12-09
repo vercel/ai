@@ -36,7 +36,7 @@ export interface LangGraphEventState {
   unfinishedToolCallsByNamespace: Map<string, Set<string>>;
   /** Maps image IDs to their message IDs (for chunks that don't include the ID) */
   emittedImages: Set<string>;
-  /** Tracks AI message chunk IDs observed in LangGraph `messages` events during this run */
+  /** Tracks message IDs observed in LangGraph `messages` events during this run */
   streamedMessageIds: Set<string>;
   /** Tracks message IDs and reasoning block IDs for which reasoning has already been emitted */
   reasoningEmittedIds: Set<string>;

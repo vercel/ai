@@ -1554,6 +1554,8 @@ export function processLangGraphEvent(
 
       if (!msgId) return;
 
+      streamedMessageIds.add(msgId);
+
       if (namespace !== undefined) {
         state.messageNamespaces.set(msgId, namespace);
       }
@@ -1656,7 +1658,6 @@ export function processLangGraphEvent(
       }
 
       if (isAIMessageChunk(msg)) {
-        streamedMessageIds.add(msgId);
         const concatChunk = messageConcat.get(msgId);
 
         /**
@@ -1804,8 +1805,13 @@ export function processLangGraphEvent(
          * ends up with a different ID than the streamed chunks.
          */
         const chunkReasoningId = extractReasoningId(msg);
-        if (chunkReasoningId && !messageReasoningIds.has(msgId)) {
-          messageReasoningIds.set(msgId, chunkReasoningId);
+        if (chunkReasoningId) {
+          if (!messageReasoningIds.has(msgId)) {
+            messageReasoningIds.set(msgId, chunkReasoningId);
+          }
+          if (reasoningEmittedIds.has(msgId)) {
+            reasoningEmittedIds.add(chunkReasoningId);
+          }
         }
 
         const reasoning = extractChunkReasoning(msg);
