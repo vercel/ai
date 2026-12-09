@@ -40,9 +40,7 @@ const { doStreamStep } = await import('./do-stream-step.js');
 /**
  * Helper to create a mock writable stream
  */
-function createMockWritable(): WritableStream<
-  Experimental_LanguageModelStreamPart<ToolSet>
-> {
+function createMockWritable(): WritableStream<Experimental_LanguageModelStreamPart> {
   return new WritableStream({
     write: vi.fn(),
     close: vi.fn(),

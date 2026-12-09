@@ -6,7 +6,7 @@ import { getRefs } from './refs';
 import { parseAnyDef } from './parsers/any';
 
 const zod3ToJsonSchema = (
-  schema: ZodSchema<any>,
+  schema: ZodSchema,
   options?: Partial<Options> | string,
 ): JsonSchema7Type & {
   $schema?: string;

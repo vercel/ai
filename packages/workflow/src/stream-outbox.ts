@@ -1,8 +1,7 @@
 import { generateId } from '@ai-sdk/provider-utils';
-import type { ToolSet } from 'ai';
 import type { ModelCallStreamPart } from './model-call.js';
 
-type StreamPart = ModelCallStreamPart<ToolSet>;
+type StreamPart = ModelCallStreamPart;
 
 /**
  * Stream parts that the workflow wants on the agent's stream, held until a

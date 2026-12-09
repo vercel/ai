@@ -1,6 +1,5 @@
 import {
   toUIMessageChunk as coreToUIMessageChunk,
-  type ToolSet,
   type ToUIMessageChunkOptions as CoreToUIMessageChunkOptions,
   type UIMessageChunk,
 } from 'ai';
@@ -25,7 +24,7 @@ export type CreateModelCallToUIChunkTransformOptions =
  * Returns undefined for parts that don't map to UI chunks.
  */
 export function toUIMessageChunk(
-  part: ModelCallStreamPart<ToolSet>,
+  part: ModelCallStreamPart,
   options?: WorkflowToUIMessageChunkOptions,
 ): UIMessageChunk | undefined {
   switch (part.type) {
@@ -102,7 +101,7 @@ export function createModelCallToUIChunkTransform({
   uiStartIndex = 0,
   ...chunkOptions
 }: CreateModelCallToUIChunkTransformOptions = {}): TransformStream<
-  ModelCallStreamPart<ToolSet>,
+  ModelCallStreamPart,
   UIMessageChunk
 > {
   if (!Number.isSafeInteger(uiStartIndex) || uiStartIndex < 0) {
@@ -122,7 +121,7 @@ export function createModelCallToUIChunkTransform({
 
   const forward = (
     controller: TransformStreamDefaultController<UIMessageChunk>,
-    part: ModelCallStreamPart<ToolSet>,
+    part: ModelCallStreamPart,
   ) => {
     const uiChunk = toUIMessageChunk(part, chunkOptions);
     if (uiChunk) {
@@ -133,7 +132,7 @@ export function createModelCallToUIChunkTransform({
   // Parts of the executions of the model call in progress, by attempt id, in
   // announcement order. Kept until the workflow names the execution it
   // continued with, because that can be one that was withheld.
-  const attempts = new Map<string, Array<ModelCallStreamPart<ToolSet>>>();
+  const attempts = new Map<string, Array<ModelCallStreamPart>>();
   // The execution whose parts are being forwarded.
   let forwardedAttemptId: string | undefined;
   // Where the forwarded execution's withheld parts start in its retained
@@ -158,7 +157,7 @@ export function createModelCallToUIChunkTransform({
   // Ids of the parts already seen that the workflow asked a step to write.
   const seenWriteIds = new Set<string>();
 
-  return new TransformStream<ModelCallStreamPart<ToolSet>, UIMessageChunk>({
+  return new TransformStream<ModelCallStreamPart, UIMessageChunk>({
     start: controller => {
       enqueue(controller, { type: 'start' });
       enqueue(controller, { type: 'start-step' });
