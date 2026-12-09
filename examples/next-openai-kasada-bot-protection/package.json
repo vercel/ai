@@ -9,9 +9,9 @@
   },
   "dependencies": {
     "@ai-sdk/openai": "3.0.148",
-    "@ai-sdk/react": "3.0.347",
+    "@ai-sdk/react": "3.0.348",
     "@vercel/functions": "^3.1.0",
-    "ai": "6.0.344",
+    "ai": "6.0.345",
     "next": "^15.5.21",
     "react": "^18",
     "react-dom": "^18",

@@ -1,5 +1,11 @@
 # @ai-sdk/svelte
 
+## 4.0.345
+
+### Patch Changes
+
+- ai@6.0.345
+
 ## 4.0.344
 
 ### Patch Changes
