@@ -492,3 +492,109 @@ describe('skills', () => {
     expect(provider.skills).toBeUndefined();
   });
 });
+
+describe('inherited Object.prototype keys', () => {
+  const inheritedKeys = ['constructor', 'toString', 'valueOf', '__proto__'];
+
+  const modelCases = [
+    {
+      modelType: 'languageModel' as const,
+      optionKey: 'languageModels' as const,
+      configuredModel: new MockLanguageModelV4(),
+      fallbackModel: new MockLanguageModelV4(),
+    },
+    {
+      modelType: 'embeddingModel' as const,
+      optionKey: 'embeddingModels' as const,
+      configuredModel: new MockEmbeddingModelV4(),
+      fallbackModel: new MockEmbeddingModelV4(),
+    },
+    {
+      modelType: 'imageModel' as const,
+      optionKey: 'imageModels' as const,
+      configuredModel: new MockImageModelV4(),
+      fallbackModel: new MockImageModelV4(),
+    },
+    {
+      modelType: 'transcriptionModel' as const,
+      optionKey: 'transcriptionModels' as const,
+      configuredModel: new MockTranscriptionModelV4(),
+      fallbackModel: new MockTranscriptionModelV4(),
+    },
+    {
+      modelType: 'speechModel' as const,
+      optionKey: 'speechModels' as const,
+      configuredModel: new MockSpeechModelV4(),
+      fallbackModel: new MockSpeechModelV4(),
+    },
+    {
+      modelType: 'rerankingModel' as const,
+      optionKey: 'rerankingModels' as const,
+      configuredModel: new MockRerankingModelV4(),
+      fallbackModel: new MockRerankingModelV4(),
+    },
+    {
+      modelType: 'videoModel' as const,
+      optionKey: 'videoModels' as const,
+      configuredModel: new MockVideoModelV4(),
+      fallbackModel: new MockVideoModelV4(),
+    },
+  ];
+
+  describe.each(modelCases)(
+    '$modelType',
+    ({ modelType, optionKey, configuredModel, fallbackModel }) => {
+      it.each(inheritedKeys)(
+        'should throw NoSuchModelError for %s without fallbackProvider',
+        modelId => {
+          const models: Record<string, any> = {
+            known: configuredModel,
+          };
+          const provider = customProvider({
+            [optionKey]: models,
+          });
+
+          expect(() => provider[modelType](modelId)).toThrow(
+            new NoSuchModelError({ modelId, modelType }),
+          );
+        },
+      );
+
+      it.each(inheritedKeys)(
+        'should delegate %s to fallbackProvider',
+        modelId => {
+          const fallbackFn = vi.fn().mockReturnValue(fallbackModel);
+          const fallbackProvider = {
+            specificationVersion: 'v4' as const,
+            languageModel: vi.fn(),
+            embeddingModel: vi.fn(),
+            imageModel: vi.fn(),
+            transcriptionModel: vi.fn(),
+            speechModel: vi.fn(),
+            rerankingModel: vi.fn(),
+            videoModel: vi.fn(),
+            [modelType]: fallbackFn,
+          };
+          const models: Record<string, any> = {
+            known: configuredModel,
+          };
+          const provider = customProvider({
+            [optionKey]: models,
+            fallbackProvider,
+          });
+
+          expect(provider[modelType](modelId)).toBe(fallbackModel);
+          expect(fallbackFn).toHaveBeenCalledWith(modelId);
+        },
+      );
+    },
+  );
+
+  it('should still resolve an own property whose name shadows Object.prototype', () => {
+    const provider = customProvider({
+      languageModels: { toString: mockLanguageModel },
+    });
+
+    expect(provider.languageModel('toString')).toBe(mockLanguageModel);
+  });
+});
