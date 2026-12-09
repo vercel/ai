@@ -28,6 +28,7 @@ export function createPi(): HarnessV2<typeof PI_BUILTIN_TOOLS> {
       structuredOutput: false,
       manualCompaction: false,
       browserRuntime: false,
+      builtinToolFiltering: true,
     },
     authentication: PI_AUTHENTICATION_CONFIG,
     async drive({ sessionId, context }) {

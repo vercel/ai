@@ -623,7 +623,9 @@ export class PiDrive {
         : undefined;
     const initialSettings =
       resumedSettings ?? this.state.pendingPrompts.at(-1)?.settings;
-    this.hostToolNames = new Set(initialSettings?.tools.map(spec => spec.name));
+    this.hostToolNames = new Set(
+      initialSettings?.activeTools.map(spec => spec.name),
+    );
     const restored = restorePiTranscript({
       state: this.state,
       isBuiltinTool: toolName => this.isBuiltinTool(toolName),
@@ -703,7 +705,7 @@ export class PiDrive {
       messages: prompts.map(prompt => prompt.message),
       timestamp: Date.now(),
     });
-    this.hostToolNames = new Set(settings.tools.map(spec => spec.name));
+    this.hostToolNames = new Set(settings.activeTools.map(spec => spec.name));
     const [hydratedSkills, workDirResources] = await Promise.all([
       this.hydrateSkills({ settings }),
       this.loadWorkDirTrustResources(),
@@ -794,7 +796,7 @@ export class PiDrive {
       if (!this.turnCancelled) this.halt();
       return false;
     }
-    const hostNames = new Set(settings.tools.map(tool => tool.name));
+    const hostNames = new Set(settings.activeTools.map(tool => tool.name));
     const names = new Set<string>();
     this.mcpTools = runtime
       .createTools({ catalog: output.value })
@@ -1042,11 +1044,19 @@ export class PiDrive {
      */
     settings?: HarnessV2TurnSettings;
   }): Array<PiBuiltinAgentTool | PiHostAgentTool> {
-    const specs = options.settings?.tools ?? [];
+    const specs = options.settings?.activeTools ?? [];
     const hostNames = new Set(specs.map(spec => spec.name));
+    const activeBuiltinSet =
+      options.settings?.activeBuiltinToolNames != null
+        ? new Set(options.settings.activeBuiltinToolNames)
+        : undefined;
     const builtinTools = Object.keys(PI_BUILTIN_TOOL_DEFINITIONS)
       .filter(isPiBuiltinToolName)
-      .filter(name => !hostNames.has(name))
+      .filter(
+        name =>
+          !hostNames.has(name) &&
+          (activeBuiltinSet == null || activeBuiltinSet.has(name)),
+      )
       .map(name => this.createBuiltinAgentTool({ toolName: name }));
     const hostTools = specs.map(spec =>
       createPiHostAgentTool({

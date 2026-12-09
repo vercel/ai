@@ -39,6 +39,7 @@ describe('createOpenCode', () => {
       structuredOutput: false,
       manualCompaction: false,
       browserRuntime: false,
+      builtinToolFiltering: true,
     });
     expect(Object.keys(harness.builtinTools)).toEqual([
       ...OPENCODE_BUILTIN_TOOL_NAMES,

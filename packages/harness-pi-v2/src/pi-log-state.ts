@@ -171,7 +171,7 @@ const MODEL_KEY_PATTERN = /^model:(\d+)$/;
 const TOOL_KEY_PREFIX = 'tool:';
 const EMPTY_TURN_SETTINGS: HarnessV2TurnSettings = {
   skills: [],
-  tools: [],
+  activeTools: [],
 };
 
 /**

@@ -158,9 +158,15 @@ export type HarnessV2TurnSettings = {
   readonly instructions?: string;
 
   /**
-   * Tools exposed to the harness for this turn.
+   * Host tools active for this turn.
    */
-  readonly tools: ReadonlyArray<HarnessV2ToolSpec>;
+  readonly activeTools: ReadonlyArray<HarnessV2ToolSpec>;
+
+  /**
+   * Built-in tool names active for this turn when tool filtering disables
+   * one or more built-in tools. Omitted when all built-in tools are active.
+   */
+  readonly activeBuiltinToolNames?: ReadonlyArray<string>;
 
   /**
    * Optional response format derived from the agent's construction-time

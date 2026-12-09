@@ -706,7 +706,10 @@ export class ClaudeCodeDrive {
         settingSources: [],
         strictMcpConfig: true,
         permissionMode: 'default',
-        tools: { type: 'preset', preset: 'claude_code' },
+        tools:
+          settings.activeBuiltinToolNames != null
+            ? [...settings.activeBuiltinToolNames]
+            : { type: 'preset', preset: 'claude_code' },
         outputFormat: getOutputFormat({
           responseFormat: settings.responseFormat,
         }),
@@ -721,7 +724,7 @@ export class ClaudeCodeDrive {
                 },
               ],
         mcpServers: getMcpServers({
-          tools: settings.tools,
+          tools: settings.activeTools,
           hostToolResults,
           mcp,
         }),
@@ -1660,7 +1663,7 @@ type TurnMcp = {
  * MCP server of the turn.
  */
 function getMcpServers(options: {
-  tools: HarnessV2TurnSettings['tools'];
+  tools: HarnessV2TurnSettings['activeTools'];
   hostToolResults: HostToolResults;
   mcp?: TurnMcp;
 }): NonNullable<Options['mcpServers']> {
@@ -1811,7 +1814,7 @@ function getTurnSettings(options: {
   for (const submission of candidates.reverse()) {
     if (submission.data.type === 'prompt') return submission.data.settings;
   }
-  return { skills: [], tools: [] };
+  return { skills: [], activeTools: [] };
 }
 
 /**

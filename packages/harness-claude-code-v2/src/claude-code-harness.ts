@@ -30,6 +30,7 @@ export function createClaudeCode(): HarnessV2<
       structuredOutput: true,
       manualCompaction: false,
       browserRuntime: false,
+      builtinToolFiltering: true,
     },
     async getBootstrap() {
       return getClaudeCodeBootstrap();

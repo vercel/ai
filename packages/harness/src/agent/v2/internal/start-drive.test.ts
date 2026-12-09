@@ -60,7 +60,7 @@ const prompt: HarnessAgentLogEvent = {
   data: {
     type: 'prompt',
     message: { role: 'user', content: 'hi' },
-    settings: { skills: [], tools: [] },
+    settings: { skills: [], activeTools: [] },
   },
 };
 
@@ -859,7 +859,7 @@ describe('startDrive', () => {
             data: {
               type: 'prompt',
               message: { role: 'user', content: 'next' },
-              settings: { skills: [], tools: [] },
+              settings: { skills: [], activeTools: [] },
             },
           },
         ],

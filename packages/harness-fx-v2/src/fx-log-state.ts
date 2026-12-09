@@ -271,7 +271,7 @@ function toUint8Array(data: unknown): Uint8Array {
 
 const DEFAULT_TURN_SETTINGS: HarnessV2TurnSettings = {
   skills: [],
-  tools: [],
+  activeTools: [],
 };
 
 /**

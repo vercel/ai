@@ -31,7 +31,7 @@ describe('buildPiSystemPrompt', () => {
     const prompt = buildPiSystemPrompt({
       settings: {
         skills: [],
-        tools: [],
+        activeTools: [],
         instructions: 'Always reply in pirate speak.',
       },
     });
@@ -78,7 +78,7 @@ describe('buildPiSystemPrompt', () => {
       settings: {
         instructions: 'Explicit agent instructions.',
         skills: [],
-        tools: [],
+        activeTools: [],
       },
       projectContextFiles: [
         { path: 'AGENTS.md', content: 'Repo coding rules.' },

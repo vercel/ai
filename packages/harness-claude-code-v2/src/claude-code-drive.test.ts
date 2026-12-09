@@ -33,7 +33,7 @@ const { ClaudeCodeDrive } = await import('./claude-code-drive');
 
 const settings: HarnessV2TurnSettings = {
   skills: [],
-  tools: [{ name: 'weather', inputSchema: { type: 'object' } }],
+  activeTools: [{ name: 'weather', inputSchema: { type: 'object' } }],
 };
 
 function prompt(options: {

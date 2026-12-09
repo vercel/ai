@@ -65,6 +65,7 @@ async function setup(
       structuredOutput: true,
       manualCompaction: false,
       browserRuntime: true,
+      builtinToolFiltering: true,
     },
     async drive({ sessionId, context }) {
       const driveContext = hooks.wrapContext?.(context) ?? context;

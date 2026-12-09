@@ -1326,7 +1326,7 @@ function prompt(id: string): HarnessAgentLogSubmissionEvent {
     data: {
       type: 'prompt',
       message: { role: 'user', content: id },
-      settings: { skills: [], tools: [] },
+      settings: { skills: [], activeTools: [] },
     },
   };
 }
@@ -1743,7 +1743,7 @@ describe('createLog lookups', () => {
         data: {
           type: 'prompt',
           message: { role: 'user', content: 'hi' },
-          settings: { tools: [], skills: [] },
+          settings: { activeTools: [], skills: [] },
         },
       },
       {

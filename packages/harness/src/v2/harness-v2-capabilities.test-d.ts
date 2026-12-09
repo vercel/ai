@@ -13,6 +13,7 @@ describe('HarnessV2Capabilities', () => {
       | 'structuredOutput'
       | 'manualCompaction'
       | 'browserRuntime'
+      | 'builtinToolFiltering'
     >();
     expectTypeOf<HarnessV2Capabilities['vision']>().toEqualTypeOf<boolean>();
     expectTypeOf<HarnessV2Capabilities['steering']>().toEqualTypeOf<boolean>();
@@ -25,6 +26,9 @@ describe('HarnessV2Capabilities', () => {
     expectTypeOf<
       HarnessV2Capabilities['browserRuntime']
     >().toEqualTypeOf<boolean>();
+    expectTypeOf<
+      HarnessV2Capabilities['builtinToolFiltering']
+    >().toEqualTypeOf<boolean>();
   });
 
   test('rejects unknown capability keys', () => {
@@ -34,6 +38,7 @@ describe('HarnessV2Capabilities', () => {
       structuredOutput: false,
       manualCompaction: false,
       browserRuntime: false,
+      builtinToolFiltering: false,
       // @ts-expect-error unknown capability key is rejected
       unknownCapability: true,
     };

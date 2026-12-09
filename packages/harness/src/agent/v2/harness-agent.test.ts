@@ -74,6 +74,7 @@ const defaultCapabilities: HarnessV2Capabilities = {
   structuredOutput: false,
   manualCompaction: false,
   browserRuntime: false,
+  builtinToolFiltering: false,
 };
 
 const harness: HarnessV2 = {
@@ -236,7 +237,7 @@ describe('HarnessAgent', () => {
     await agent.generate({ session, prompt: 'hello' });
     expect((received as { settings: unknown }).settings).toEqual({
       skills: [],
-      tools: [],
+      activeTools: [],
       mcpServers: {
         remote: {
           url: 'https://mcp.example.com',
@@ -276,7 +277,7 @@ describe('HarnessAgent', () => {
     await agent.generate({ session, prompt: 'hello' });
     expect((received as { settings: unknown }).settings).toEqual({
       skills: [],
-      tools: [],
+      activeTools: [],
       reasoning: 'high',
     });
   });
@@ -1490,8 +1491,9 @@ describe('HarnessAgent turns', () => {
         if (prompt?.data.type === 'prompt') {
           expect(prompt.data.settings).not.toHaveProperty('toolsContext');
           descriptions.push(
-            prompt.data.settings.tools.find(tool => tool.name === 'describe')
-              ?.description,
+            prompt.data.settings.activeTools.find(
+              tool => tool.name === 'describe',
+            )?.description,
           );
         }
       },
@@ -1654,7 +1656,7 @@ describe('HarnessAgent turns', () => {
       data: {
         type: 'prompt',
         message: { role: 'user', content: 'waiting' },
-        settings: { skills: [], tools: [] },
+        settings: { skills: [], activeTools: [] },
       },
     });
 
@@ -1729,7 +1731,7 @@ describe('HarnessAgent turns', () => {
       data: {
         type: 'prompt',
         message: { role: 'user', content: 'two' },
-        settings: { skills: [], tools: [] },
+        settings: { skills: [], activeTools: [] },
       },
     });
     releaseTurn1.resolve();
@@ -2785,7 +2787,7 @@ describe('HarnessAgent crash recovery', () => {
         data: {
           type: 'prompt',
           message: { role: 'user', content: 'hello' },
-          settings: { skills: [], tools: [] },
+          settings: { skills: [], activeTools: [] },
         },
       });
       void agent.drive({ session, queueJobId: 'message' });
@@ -2907,7 +2909,7 @@ describe('HarnessAgent crash recovery', () => {
       data: {
         type: 'prompt',
         message: { role: 'user', content: 'hello' },
-        settings: { skills: [], tools: [] },
+        settings: { skills: [], activeTools: [] },
       },
     });
 
@@ -3329,7 +3331,7 @@ describe('HarnessAgent cancel', () => {
       data: {
         type: 'prompt',
         message: { role: 'user', content: 'hello' },
-        settings: { skills: [], tools: [] },
+        settings: { skills: [], activeTools: [] },
       },
     });
     await log.append({
@@ -4996,6 +4998,7 @@ describe('HarnessAgent v2 structured output', () => {
         structuredOutput: false,
         manualCompaction: false,
         browserRuntime: false,
+        builtinToolFiltering: false,
       },
       builtinTools: {
         read: {
@@ -5349,6 +5352,7 @@ describe('HarnessAgent v2 prepareCall, callOptionsSchema, and runtimeContext', (
         steering: false,
         manualCompaction: false,
         browserRuntime: false,
+        builtinToolFiltering: false,
       },
       builtinTools: {},
       async drive({ context }) {
@@ -5358,7 +5362,9 @@ describe('HarnessAgent v2 prepareCall, callOptionsSchema, and runtimeContext', (
         if (prompt == null || prompt.data.type !== 'prompt') return;
         observedAdapterSubmissions.push(prompt.data);
         observedSettings.push(prompt.data.settings);
-        observedDescriptions.push(prompt.data.settings.tools[0]?.description);
+        observedDescriptions.push(
+          prompt.data.settings.activeTools[0]?.description,
+        );
 
         await context.effect({
           key: `model:${prompt.id}`,
@@ -5490,7 +5496,7 @@ describe('HarnessAgent v2 prepareCall, callOptionsSchema, and runtimeContext', (
             headers: { 'x-tenant': 'acme' },
           },
         },
-        tools: [
+        activeTools: [
           expect.objectContaining({
             name: 'greet',
             description: 'Greet for ctx-acme',
@@ -5515,6 +5521,7 @@ describe('HarnessAgent v2 prepareCall, callOptionsSchema, and runtimeContext', (
         steering: false,
         manualCompaction: false,
         browserRuntime: false,
+        builtinToolFiltering: false,
       },
       builtinTools: {},
       async drive({ context }) {
@@ -5701,5 +5708,302 @@ describe('HarnessAgent v2 prepareCall, callOptionsSchema, and runtimeContext', (
     ).rejects.toThrow(
       'HarnessAgent.createSession: `runtimeContext` is not supported with HarnessV2.',
     );
+  });
+});
+
+describe('HarnessAgent v2 activeTools and inactiveTools', () => {
+  const builtinTools = {
+    read: {
+      type: 'harness-builtin' as const,
+      description: 'Read a file.',
+      inputSchema: z.object({ path: z.string() }),
+      replay: 'safe' as const,
+    },
+    bash: {
+      type: 'harness-builtin' as const,
+      description: 'Run a shell command.',
+      inputSchema: z.object({ command: z.string() }),
+      replay: 'never' as const,
+    },
+  };
+
+  const userTools = {
+    weather: tool({
+      description: 'Get weather.',
+      inputSchema: z.object({ city: z.string() }),
+      execute: async () => 'sunny',
+    }),
+    search: tool({
+      description: 'Search docs.',
+      inputSchema: z.object({ query: z.string() }),
+      execute: async () => 'found',
+    }),
+  };
+
+  test('filters host tools into settings.activeTools and built-in tools into settings.activeBuiltinToolNames', async () => {
+    const observed: Array<{
+      activeTools: ReadonlyArray<string>;
+      activeBuiltinToolNames?: ReadonlyArray<string>;
+    }> = [];
+
+    const filteringHarness: HarnessV2<typeof builtinTools> = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'filtering-harness',
+      capabilities: {
+        vision: false,
+        steering: false,
+        structuredOutput: false,
+        manualCompaction: false,
+        browserRuntime: false,
+        builtinToolFiltering: true,
+      },
+      builtinTools,
+      async drive({ context }) {
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt == null || prompt.data.type !== 'prompt') return;
+        observed.push({
+          activeTools: prompt.data.settings.activeTools.map(spec => spec.name),
+          activeBuiltinToolNames: prompt.data.settings.activeBuiltinToolNames,
+        });
+        await context.effect({
+          key: `model:${prompt.id}`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async () => 'ok',
+        });
+        await context.finishStep({ stepNumber: 0, finishReason, usage });
+        await context.finishTurn({ finishReason, totalUsage: usage });
+      },
+    };
+
+    const allowAgent = new HarnessAgent({
+      harness: filteringHarness,
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      tools: userTools,
+      activeTools: ['weather', 'read'],
+    });
+    const session1 = await allowAgent.createSession({ sandboxId: 'sandbox-1' });
+    await allowAgent.generate({ session: session1, prompt: 'turn 1' });
+
+    const denyAgent = new HarnessAgent({
+      harness: filteringHarness,
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      tools: userTools,
+      inactiveTools: ['bash', 'search'],
+    });
+    const session2 = await denyAgent.createSession({ sandboxId: 'sandbox-2' });
+    await denyAgent.generate({ session: session2, prompt: 'turn 2' });
+
+    expect(observed).toEqual([
+      { activeTools: ['weather'], activeBuiltinToolNames: ['read'] },
+      { activeTools: ['weather'], activeBuiltinToolNames: ['read'] },
+    ]);
+  });
+
+  test('supports per-turn activeTools and inactiveTools overrides in prepareCall', async () => {
+    const observed: Array<{
+      activeTools: ReadonlyArray<string>;
+      activeBuiltinToolNames?: ReadonlyArray<string>;
+    }> = [];
+
+    const filteringHarness: HarnessV2<typeof builtinTools> = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'prepare-call-filtering-harness',
+      capabilities: {
+        vision: false,
+        steering: false,
+        structuredOutput: false,
+        manualCompaction: false,
+        browserRuntime: false,
+        builtinToolFiltering: true,
+      },
+      builtinTools,
+      async drive({ context }) {
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt == null || prompt.data.type !== 'prompt') return;
+        observed.push({
+          activeTools: prompt.data.settings.activeTools.map(spec => spec.name),
+          activeBuiltinToolNames: prompt.data.settings.activeBuiltinToolNames,
+        });
+        await context.effect({
+          key: `model:${prompt.id}`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async () => 'ok',
+        });
+        await context.finishStep({ stepNumber: 0, finishReason, usage });
+        await context.finishTurn({ finishReason, totalUsage: usage });
+      },
+    };
+
+    const agent = new HarnessAgent({
+      harness: filteringHarness,
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      tools: userTools,
+      activeTools: ['weather'],
+      callOptionsSchema: z.object({
+        mode: z.enum(['default', 'deny-bash', 'all']),
+      }),
+      prepareCall: ({ options, ...call }) => {
+        if (options.mode === 'deny-bash') {
+          return {
+            ...call,
+            activeTools: undefined,
+            inactiveTools: ['bash'],
+          };
+        }
+        if (options.mode === 'all') {
+          return {
+            ...call,
+            activeTools: undefined,
+            inactiveTools: undefined,
+          };
+        }
+        return call;
+      },
+    });
+
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+    await agent.generate({
+      session,
+      prompt: 't1',
+      options: { mode: 'default' },
+    });
+    await agent.generate({
+      session,
+      prompt: 't2',
+      options: { mode: 'deny-bash' },
+    });
+    await agent.generate({
+      session,
+      prompt: 't3',
+      options: { mode: 'all' },
+    });
+
+    expect(observed).toEqual([
+      { activeTools: ['weather'], activeBuiltinToolNames: [] },
+      { activeTools: ['weather', 'search'], activeBuiltinToolNames: ['read'] },
+      {
+        activeTools: ['weather', 'search'],
+        activeBuiltinToolNames: undefined,
+      },
+    ]);
+  });
+
+  test('automatically denies disabled built-in tools in executeBuiltinTool and gateBuiltinTool with a filtering-specific reason', async () => {
+    const outcomes: Record<string, { type: string; reason?: string }> =
+      Object.create(null);
+    let executedDisabled = false;
+
+    const fallbackHarness: HarnessV2<typeof builtinTools> = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'fallback-filtering-harness',
+      capabilities: {
+        vision: false,
+        steering: false,
+        structuredOutput: false,
+        manualCompaction: false,
+        browserRuntime: false,
+        builtinToolFiltering: false,
+      },
+      builtinTools,
+      async drive({ context }) {
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt == null || prompt.data.type !== 'prompt') return;
+
+        await context.effect({
+          key: `model:${prompt.id}`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async () => 'ok',
+        });
+
+        const execResult = await context.executeBuiltinTool({
+          toolCallId: 'exec-bash',
+          toolName: 'bash',
+          input: { command: 'ls' },
+          execute: async () => {
+            executedDisabled = true;
+            return { raw: 'should not run' };
+          },
+        });
+        outcomes.execBash = {
+          type: execResult.type,
+          reason: 'reason' in execResult ? execResult.reason : undefined,
+        };
+
+        const gateResult = await context.gateBuiltinTool({
+          toolCallId: 'gate-bash',
+          toolName: 'bash',
+          input: { command: 'pwd' },
+        });
+        outcomes.gateBash = {
+          type: gateResult.type,
+          reason: 'reason' in gateResult ? gateResult.reason : undefined,
+        };
+
+        const allowedResult = await context.executeBuiltinTool({
+          toolCallId: 'exec-read',
+          toolName: 'read',
+          input: { path: 'README.md' },
+          execute: async () => ({ raw: 'readme contents' }),
+        });
+        outcomes.execRead = { type: allowedResult.type };
+
+        await context.finishStep({ stepNumber: 0, finishReason, usage });
+        await context.finishTurn({ finishReason, totalUsage: usage });
+      },
+    };
+
+    const agent = new HarnessAgent({
+      harness: fallbackHarness,
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      tools: userTools,
+      inactiveTools: ['bash'],
+    });
+
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+    const result = await agent.generate({ session, prompt: 'run tools' });
+
+    expect(executedDisabled).toBe(false);
+    expect(outcomes).toEqual({
+      execBash: {
+        type: 'denied',
+        reason:
+          "The tool call was denied: Tool 'bash' is disabled by tool filtering.",
+      },
+      gateBash: {
+        type: 'denied',
+        reason:
+          "The tool call was denied: Tool 'bash' is disabled by tool filtering.",
+      },
+      execRead: { type: 'result' },
+    });
+
+    const deniedRequests = result.content.filter(
+      part =>
+        part.type === 'tool-approval-request' && part.isAutomatic === true,
+    );
+    expect(deniedRequests).toHaveLength(2);
+    const deniedResponses = result.content.filter(
+      part => part.type === 'tool-approval-response' && part.approved === false,
+    );
+    expect(deniedResponses).toHaveLength(2);
   });
 });

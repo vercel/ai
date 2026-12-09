@@ -1032,7 +1032,7 @@ export class FxDrive {
       index,
       mode,
       settings,
-      hostToolNames: new Set(settings.tools.map(spec => spec.name)),
+      hostToolNames: new Set(settings.activeTools.map(spec => spec.name)),
       nextOrdinal: 0,
       nextCatalogOrdinal: 0,
       steps: [],

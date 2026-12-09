@@ -61,7 +61,7 @@ const allEvents: HarnessAgentLogEvent[] = [
     data: {
       type: 'prompt',
       message: { role: 'user', content: 'hello' },
-      settings: { skills: [], tools: [] },
+      settings: { skills: [], activeTools: [] },
     },
   },
   {

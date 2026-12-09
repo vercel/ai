@@ -316,9 +316,15 @@ export async function createOpenCodeHost(options: {
   instructions: string;
 
   /**
-   * Host tools declared in `HarnessV2TurnSettings.tools`.
+   * Host tools declared in `HarnessV2TurnSettings.activeTools`.
    */
   hostTools: readonly HarnessV2ToolSpec[];
+
+  /**
+   * Active built-in tool names when tool filtering disables one or more
+   * built-in tools.
+   */
+  activeBuiltinToolNames?: ReadonlyArray<string>;
 
   /**
    * MCP tools discovered for this turn.
@@ -891,9 +897,19 @@ export async function createOpenCodeHost(options: {
       }
     }
 
+    const activeBuiltinFilter =
+      options.activeBuiltinToolNames != null
+        ? new Set(options.activeBuiltinToolNames)
+        : undefined;
     const activeBuiltins = new Set<OpenCodeBuiltinToolName>();
     for (const builtinName of OPENCODE_BUILTIN_TOOL_NAMES) {
       if (hostToolNames.has(builtinName)) {
+        continue;
+      }
+      if (
+        activeBuiltinFilter != null &&
+        !activeBuiltinFilter.has(builtinName)
+      ) {
         continue;
       }
       if (builtinName === 'skill' && options.skills.length === 0) {

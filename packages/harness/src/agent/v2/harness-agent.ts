@@ -120,6 +120,7 @@ import {
   resolveBuiltinToolApprovalPolicy,
   type NormalizedBuiltinToolApprovalPolicy,
 } from './internal/builtin-tool-approval-policy';
+import { resolveHarnessV2ToolFiltering } from './internal/tool-filtering';
 import {
   assertNoToolApprovalRequirements,
   collectToolApprovalResponses,
@@ -355,6 +356,28 @@ export class HarnessAgent<
   private readonly userTools: ToolSet;
 
   /**
+   * Construction-time `activeTools` allowlist, if configured.
+   */
+  private readonly activeTools: ReadonlyArray<string> | undefined;
+
+  /**
+   * Construction-time `inactiveTools` denylist, if configured.
+   */
+  private readonly inactiveTools: ReadonlyArray<string> | undefined;
+
+  /**
+   * Construction-time filtered host tools, used when `prepareCall` is not
+   * configured.
+   */
+  private readonly activeUserTools: ToolSet;
+
+  /**
+   * Construction-time active built-in tool names when tool filtering disables
+   * one or more built-in tools, used when `prepareCall` is not configured.
+   */
+  private readonly activeBuiltinToolNames: ReadonlyArray<string> | undefined;
+
+  /**
    * Host-only per-tool context used for descriptions and tool execution.
    */
   private readonly toolsContext: InferToolSetContext<TUserTools>;
@@ -490,6 +513,8 @@ export class HarnessAgent<
         key !== 'instructions' &&
         key !== 'skills' &&
         key !== 'tools' &&
+        key !== 'activeTools' &&
+        key !== 'inactiveTools' &&
         key !== 'toolsContext' &&
         key !== 'runtimeContext' &&
         key !== 'callOptionsSchema' &&
@@ -613,6 +638,20 @@ export class HarnessAgent<
       tools: settings.tools ?? {},
     });
     this.userTools = settings.tools ?? {};
+    const initialToolFiltering = resolveHarnessV2ToolFiltering({
+      builtinTools: this.harness.builtinTools,
+      userTools: this.userTools,
+      activeTools: settings.activeTools as ReadonlyArray<string> | undefined,
+      inactiveTools: settings.inactiveTools as
+        | ReadonlyArray<string>
+        | undefined,
+    });
+    this.activeTools =
+      settings.activeTools == null ? undefined : [...settings.activeTools];
+    this.inactiveTools =
+      settings.inactiveTools == null ? undefined : [...settings.inactiveTools];
+    this.activeUserTools = initialToolFiltering.activeUserTools;
+    this.activeBuiltinToolNames = initialToolFiltering.activeBuiltinToolNames;
     this.toolsContext = (settings.toolsContext ??
       {}) as InferToolSetContext<TUserTools>;
     this.runtimeContext = settings.runtimeContext;
@@ -1818,6 +1857,8 @@ export class HarnessAgent<
     instructions?: string;
     skills: ReadonlyArray<HarnessV2Skill>;
     mcpServers?: HarnessV2TurnSettings['mcpServers'];
+    activeUserTools: ToolSet;
+    activeBuiltinToolNames?: ReadonlyArray<string>;
     toolsContext: InferToolSetContext<TUserTools>;
     runtimeContext: RUNTIME_CONTEXT;
   }> {
@@ -1843,6 +1884,8 @@ export class HarnessAgent<
         instructions: this.instructions,
         skills: this.skills,
         mcpServers: this.mcpServers,
+        activeUserTools: this.activeUserTools,
+        activeBuiltinToolNames: this.activeBuiltinToolNames,
         toolsContext: this.toolsContext,
         runtimeContext: this.runtimeContext ?? ({} as RUNTIME_CONTEXT),
       };
@@ -1855,6 +1898,8 @@ export class HarnessAgent<
       instructions?: string;
       mcpServers?: HarnessV2TurnSettings['mcpServers'];
       tools: ToolSet;
+      activeTools?: ReadonlyArray<string>;
+      inactiveTools?: ReadonlyArray<string>;
       runtimeContext?: RUNTIME_CONTEXT;
       toolsContext: InferToolSetContext<TUserTools>;
       prompt?: string | Array<ModelMessage>;
@@ -1870,6 +1915,12 @@ export class HarnessAgent<
       runtimeContext: this.runtimeContext,
       toolsContext: this.toolsContext,
     };
+    if (this.activeTools !== undefined) {
+      baseCallArgs.activeTools = [...this.activeTools];
+    }
+    if (this.inactiveTools !== undefined) {
+      baseCallArgs.inactiveTools = [...this.inactiveTools];
+    }
     if (options.prompt !== undefined) {
       baseCallArgs.prompt = options.prompt;
     }
@@ -1922,6 +1973,16 @@ export class HarnessAgent<
     const mcpServers = validateAndCloneMcpServers({
       mcpServers: preparedCallArgs.mcpServers,
     });
+    const toolFiltering = resolveHarnessV2ToolFiltering({
+      builtinTools: this.harness.builtinTools,
+      userTools: this.userTools,
+      activeTools: preparedCallArgs.activeTools as
+        | ReadonlyArray<string>
+        | undefined,
+      inactiveTools: preparedCallArgs.inactiveTools as
+        | ReadonlyArray<string>
+        | undefined,
+    });
     const message = resolvePromptMessage({
       prompt: preparedCallArgs.prompt,
       messages: preparedCallArgs.messages,
@@ -1935,6 +1996,8 @@ export class HarnessAgent<
       instructions,
       skills,
       mcpServers,
+      activeUserTools: toolFiltering.activeUserTools,
+      activeBuiltinToolNames: toolFiltering.activeBuiltinToolNames,
       toolsContext: preparedCallArgs.toolsContext,
       runtimeContext:
         preparedCallArgs.runtimeContext ?? ({} as RUNTIME_CONTEXT),
@@ -1982,6 +2045,8 @@ export class HarnessAgent<
       instructions?: string;
       skills: ReadonlyArray<HarnessV2Skill>;
       mcpServers?: HarnessV2TurnSettings['mcpServers'];
+      activeUserTools: ToolSet;
+      activeBuiltinToolNames?: ReadonlyArray<string>;
       toolsContext: InferToolSetContext<TUserTools>;
     };
   }): Promise<HarnessV2TurnSettings> {
@@ -1990,7 +2055,8 @@ export class HarnessAgent<
       if (this.turnSettings == null) {
         this.turnSettings = createTurnSettings({
           harness: this.harness,
-          tools: this.userTools,
+          tools: this.activeUserTools,
+          activeBuiltinToolNames: this.activeBuiltinToolNames,
           skills: this.skills,
           model: this.model,
           reasoning: this.reasoning,
@@ -2008,7 +2074,8 @@ export class HarnessAgent<
     } else {
       settings = await createTurnSettings({
         harness: this.harness,
-        tools: this.userTools,
+        tools: options.prepared.activeUserTools,
+        activeBuiltinToolNames: options.prepared.activeBuiltinToolNames,
         skills: options.prepared.skills,
         model: options.prepared.model,
         reasoning: options.prepared.reasoning,
@@ -2017,7 +2084,7 @@ export class HarnessAgent<
         output: this.output,
       });
     }
-    const hasDynamicDescriptions = settings.tools.some(
+    const hasDynamicDescriptions = settings.activeTools.some(
       spec => typeof this.userTools[spec.name]?.description === 'function',
     );
     if (!hasDynamicDescriptions) {
@@ -2045,7 +2112,7 @@ export class HarnessAgent<
     >;
     return {
       ...settings,
-      tools: settings.tools.map(spec => {
+      activeTools: settings.activeTools.map(spec => {
         const description = this.userTools[spec.name]?.description;
         if (typeof description !== 'function') {
           return spec;
@@ -2603,6 +2670,9 @@ async function runDrivePass(options: {
             return cached;
           }
         : undefined;
+    const getActiveBuiltinToolNames = (): ReadonlyArray<string> | undefined =>
+      findLatestPromptSubmission({ log: driveLog })?.data.settings
+        .activeBuiltinToolNames;
     const { executeHostTool, executeBuiltinTool, executeMcpTool } =
       createExecuteToolFunctions({
         log,
@@ -2614,6 +2684,7 @@ async function runDrivePass(options: {
         writer,
         toolApproval,
         builtinToolApprovalPolicy,
+        getActiveBuiltinToolNames,
         getWorkDir,
         getHomeDir,
         stopAbortSignal,
@@ -2626,6 +2697,7 @@ async function runDrivePass(options: {
       effect,
       writer,
       builtinToolApprovalPolicy,
+      getActiveBuiltinToolNames,
       getWorkDir,
       getHomeDir,
       abortSignal: AbortSignal.any([stopAbortSignal, yieldAbortSignal]),
@@ -2968,9 +3040,15 @@ async function createTurnSettings(options: {
   harness: HarnessV2;
 
   /**
-   * The app's own tools.
+   * The app's active host tools for this turn.
    */
   tools: ToolSet;
+
+  /**
+   * Active built-in tool names when tool filtering disables one or more
+   * built-in tools.
+   */
+  activeBuiltinToolNames?: ReadonlyArray<string>;
 
   /**
    * Skills available to the harness for the turn.
@@ -3006,7 +3084,7 @@ async function createTurnSettings(options: {
     harness: options.harness,
     output: options.output,
   });
-  const tools: HarnessV2ToolSpec[] = [];
+  const activeTools: HarnessV2ToolSpec[] = [];
   for (const [name, tool] of Object.entries(options.tools)) {
     const spec: {
       name: string;
@@ -3023,11 +3101,14 @@ async function createTurnSettings(options: {
         );
       } catch {}
     }
-    tools.push(spec);
+    activeTools.push(spec);
   }
   return {
     skills: options.skills,
-    tools,
+    activeTools,
+    ...(options.activeBuiltinToolNames !== undefined && {
+      activeBuiltinToolNames: options.activeBuiltinToolNames,
+    }),
     ...(options.model !== undefined && { model: options.model }),
     ...(options.reasoning !== undefined && { reasoning: options.reasoning }),
     ...(options.instructions !== undefined && {

@@ -108,10 +108,16 @@ export function buildPiSystemPrompt(options: {
   skills?: readonly Skill[];
 }): string {
   const hostToolNames = new Set(
-    (options.settings?.tools ?? []).map(spec => spec.name),
+    (options.settings?.activeTools ?? []).map(spec => spec.name),
   );
+  const activeBuiltinSet =
+    options.settings?.activeBuiltinToolNames != null
+      ? new Set(options.settings.activeBuiltinToolNames)
+      : undefined;
   const activeBuiltins = PI_BUILTIN_TOOL_NAMES.filter(
-    name => !hostToolNames.has(name),
+    name =>
+      !hostToolNames.has(name) &&
+      (activeBuiltinSet == null || activeBuiltinSet.has(name)),
   );
 
   const toolLines = activeBuiltins

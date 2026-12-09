@@ -129,4 +129,27 @@ describe('HarnessAgent v2 tool types', () => {
       Awaited<ReturnType<typeof agent.generate>>['finalStep']['runtimeContext']
     >().toEqualTypeOf<RuntimeContext>();
   });
+
+  test('types activeTools and inactiveTools on constructor and prepareCall', () => {
+    const weather = tool({ inputSchema: z.object({ city: z.string() }) });
+    new HarnessAgent({
+      harness,
+      getSandboxSession,
+      tools: { weather },
+      activeTools: ['weather', 'writeFile'],
+      prepareCall: ({ activeTools, inactiveTools, ...rest }) => {
+        expectTypeOf(activeTools).toEqualTypeOf<
+          ReadonlyArray<'writeFile' | 'weather'> | undefined
+        >();
+        expectTypeOf(inactiveTools).toEqualTypeOf<
+          ReadonlyArray<'writeFile' | 'weather'> | undefined
+        >();
+        return {
+          ...rest,
+          activeTools: undefined,
+          inactiveTools: ['writeFile'],
+        };
+      },
+    });
+  });
 });

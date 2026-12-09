@@ -8,7 +8,7 @@ describe('createFxEngineTools', () => {
     const tools = createFxEngineTools({
       settings: {
         skills: [],
-        tools: [
+        activeTools: [
           { name: 'shell', description: 'Host shell.' },
           { name: 'weather' },
         ],

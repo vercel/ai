@@ -431,6 +431,13 @@ export function createExecuteToolFunctions(options: {
   builtinToolApprovalPolicy?: NormalizedBuiltinToolApprovalPolicy;
 
   /**
+   * Returns the active built-in tool names for the current turn when tool
+   * filtering disables one or more built-in tools, or `undefined` when all
+   * built-in tools are active.
+   */
+  getActiveBuiltinToolNames?: () => ReadonlyArray<string> | undefined;
+
+  /**
    * Resolves the session's absolute POSIX work directory when needed for file
    * path policy rules.
    */
@@ -473,6 +480,7 @@ export function createExecuteToolFunctions(options: {
       status: { type: 'not-applicable' },
       overrides: {},
     },
+    getActiveBuiltinToolNames,
     getWorkDir = async () => '/',
     getHomeDir = async () => undefined,
     stopAbortSignal,
@@ -1001,19 +1009,28 @@ export function createExecuteToolFunctions(options: {
       const key = `${TOOL_EFFECT_KEY_PREFIX}${toolCallId}`;
 
       if (tool != null && log.getEffect({ key })?.end == null) {
+        const activeBuiltinToolNames = getActiveBuiltinToolNames?.();
+        const isDisabledByFiltering =
+          activeBuiltinToolNames != null &&
+          !activeBuiltinToolNames.includes(toolName);
         const canonicalTool =
-          tool.canonicalTool != null
+          !isDisabledByFiltering && tool.canonicalTool != null
             ? resolveCanonicalToolCall({
                 canonicalTool: tool.canonicalTool,
                 input,
               })
             : undefined;
-        const status = await evaluateBuiltinToolApprovalPolicy({
-          policy: builtinToolApprovalPolicy,
-          canonicalTool,
-          getWorkDir,
-          getHomeDir,
-        });
+        const status = isDisabledByFiltering
+          ? ({
+              type: 'denied',
+              reason: `Tool '${toolName}' is disabled by tool filtering.`,
+            } as const)
+          : await evaluateBuiltinToolApprovalPolicy({
+              policy: builtinToolApprovalPolicy,
+              canonicalTool,
+              getWorkDir,
+              getHomeDir,
+            });
         if (status.type !== 'not-applicable') {
           const response = await resolveToolCallApproval({
             log,

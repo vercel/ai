@@ -28,6 +28,7 @@ export function createFx(): HarnessV2<typeof FX_BUILTIN_TOOLS> {
       structuredOutput: true,
       manualCompaction: false,
       browserRuntime: true,
+      builtinToolFiltering: true,
     },
     authentication: FX_AUTHENTICATION_CONFIG,
     async drive({ sessionId, context }) {

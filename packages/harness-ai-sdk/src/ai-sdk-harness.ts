@@ -285,6 +285,7 @@ const AI_SDK_CAPABILITIES: HarnessV2Capabilities = {
   structuredOutput: true,
   manualCompaction: false,
   browserRuntime: true,
+  builtinToolFiltering: true,
 };
 
 /**

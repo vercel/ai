@@ -53,12 +53,20 @@ export function createFxEngineTools(options: {
   execute: FxEngineToolExecute;
 }): FxHostTool[] {
   const { settings, execute } = options;
-  const specs = settings.tools;
+  const specs = settings.activeTools;
   const hostNames = new Set(specs.map(spec => spec.name));
+  const activeBuiltinSet =
+    settings.activeBuiltinToolNames != null
+      ? new Set(settings.activeBuiltinToolNames)
+      : undefined;
   const builtinTools = (
     Object.keys(FX_BUILTIN_TOOL_SPECS) as FxBuiltinToolName[]
   )
-    .filter(name => !hostNames.has(name))
+    .filter(
+      name =>
+        !hostNames.has(name) &&
+        (activeBuiltinSet == null || activeBuiltinSet.has(name)),
+    )
     .map(
       (name): FxHostTool => ({
         name,

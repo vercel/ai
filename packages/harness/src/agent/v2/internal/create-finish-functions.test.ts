@@ -84,7 +84,11 @@ async function submit(options: {
     data:
       options.type === 'steer'
         ? { type: 'steer', message }
-        : { type: 'prompt', message, settings: { skills: [], tools: [] } },
+        : {
+            type: 'prompt',
+            message,
+            settings: { skills: [], activeTools: [] },
+          },
   });
 }
 

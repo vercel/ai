@@ -18,6 +18,7 @@ export function createOpenCode(): HarnessV2<typeof OPENCODE_BUILTIN_TOOLS> {
       structuredOutput: false,
       manualCompaction: false,
       browserRuntime: false,
+      builtinToolFiltering: true,
     },
     authentication: OPENCODE_AUTHENTICATION_CONFIG,
     drive(options) {

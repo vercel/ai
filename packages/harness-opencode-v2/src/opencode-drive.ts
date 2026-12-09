@@ -525,7 +525,7 @@ class OpenCodeDrive {
     } = options;
     const settings: HarnessV2TurnSettings = prompts.at(-1)?.settings ?? {
       skills: [],
-      tools: [],
+      activeTools: [],
     };
     const promptIds = prompts.map(prompt => prompt.id);
 
@@ -912,7 +912,8 @@ class OpenCodeDrive {
           getAbortSignal: () => turnAbortController.signal,
         },
         instructions: combinedInstructions,
-        hostTools: settings.tools,
+        hostTools: settings.activeTools,
+        activeBuiltinToolNames: settings.activeBuiltinToolNames,
         mcpTools,
         skills: allSkills,
         checkpoint,
@@ -1037,7 +1038,7 @@ class OpenCodeDrive {
         activeModelEffects[0]?.effectContext.emit(part);
       };
 
-      const hostToolNameSet = new Set(settings.tools.map(t => t.name));
+      const hostToolNameSet = new Set(settings.activeTools.map(t => t.name));
       const mcpToolNameSet = new Set(mcpTools.map(t => t.name));
       const toolNameByCallId = new Map<string, string>();
 

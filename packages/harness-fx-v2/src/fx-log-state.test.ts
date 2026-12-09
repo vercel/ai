@@ -53,7 +53,7 @@ function prompt(id: string): HarnessV2LogSubmissionEvent {
     data: {
       type: 'prompt',
       message: { role: 'user', content: id },
-      settings: { skills: [], tools: [] },
+      settings: { skills: [], activeTools: [] },
     },
   };
 }
@@ -233,7 +233,7 @@ describe('readFxLogState', () => {
         settings: {
           model: 'anthropic/claude-haiku-4.5',
           skills: [],
-          tools: [],
+          activeTools: [],
         },
       },
     };
@@ -248,7 +248,7 @@ describe('readFxLogState', () => {
       data: {
         type: 'prompt',
         message: { role: 'user', content: 'later' },
-        settings: { model: 'openai/gpt-5', skills: [], tools: [] },
+        settings: { model: 'openai/gpt-5', skills: [], activeTools: [] },
       },
     };
 
@@ -270,7 +270,7 @@ describe('readFxLogState', () => {
         settings: {
           model: 'anthropic/claude-haiku-4.5',
           skills: [],
-          tools: [],
+          activeTools: [],
         },
       },
     ]);
@@ -281,7 +281,7 @@ describe('readFxLogState', () => {
         settings: {
           model: 'anthropic/claude-haiku-4.5',
           skills: [],
-          tools: [],
+          activeTools: [],
         },
       },
     ]);

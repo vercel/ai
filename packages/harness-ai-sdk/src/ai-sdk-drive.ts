@@ -740,7 +740,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
 
     this.checkCancel();
 
-    const hostToolNames = new Set(settings.tools.map(spec => spec.name));
+    const hostToolNames = new Set(settings.activeTools.map(spec => spec.name));
     let mcpRuntime: AiSdkMcpRuntime | undefined;
     let mcpCatalog: AiSdkMcpCatalog | undefined;
     let mcpTools: ReadonlyMap<string, ResolvedAiSdkMcpTool> = new Map();
@@ -1262,7 +1262,15 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
     const { settings, mcpTools } = options;
     const tools: ToolSet = {};
 
+    const activeBuiltinSet =
+      settings.activeBuiltinToolNames != null
+        ? new Set(settings.activeBuiltinToolNames)
+        : undefined;
+
     for (const [name, definition] of this.builtinToolDefinitions) {
+      if (activeBuiltinSet != null && !activeBuiltinSet.has(name)) {
+        continue;
+      }
       const {
         execute: _execute,
         needsApproval: _needsApproval,
@@ -1273,18 +1281,23 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       tools[name] = declaration as Tool;
     }
 
-    tools[LOAD_SKILL_TOOL_NAME] = {
-      type: 'function',
-      description: LOAD_SKILL_BUILTIN_TOOL.description,
-      inputSchema: LOAD_SKILL_BUILTIN_TOOL.inputSchema,
-      outputSchema: LOAD_SKILL_BUILTIN_TOOL.outputSchema,
-    };
+    if (
+      activeBuiltinSet == null ||
+      activeBuiltinSet.has(LOAD_SKILL_TOOL_NAME)
+    ) {
+      tools[LOAD_SKILL_TOOL_NAME] = {
+        type: 'function',
+        description: LOAD_SKILL_BUILTIN_TOOL.description,
+        inputSchema: LOAD_SKILL_BUILTIN_TOOL.inputSchema,
+        outputSchema: LOAD_SKILL_BUILTIN_TOOL.outputSchema,
+      };
+    }
 
     for (const [name, mcpTool] of mcpTools) {
       tools[name] = mcpTool.declaration;
     }
 
-    for (const hostTool of settings.tools) {
+    for (const hostTool of settings.activeTools) {
       tools[hostTool.name] = {
         type: 'function',
         description: hostTool.description,

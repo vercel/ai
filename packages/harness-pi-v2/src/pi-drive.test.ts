@@ -56,6 +56,7 @@ async function setup(
       structuredOutput: false,
       manualCompaction: false,
       browserRuntime: false,
+      builtinToolFiltering: true,
     },
     async drive({ sessionId, context }) {
       const driveContext = hooks.wrapContext?.(context) ?? context;
@@ -1067,7 +1068,7 @@ describe('PiDrive', () => {
           settings: {
             model: 'old-model',
             skills: [],
-            tools: [
+            activeTools: [
               {
                 name: 'oldTool',
                 description: 'old',
@@ -1087,7 +1088,7 @@ describe('PiDrive', () => {
           settings: {
             model: 'latest-model',
             skills: [],
-            tools: [
+            activeTools: [
               {
                 name: 'latestTool',
                 description: 'latest',
@@ -1564,7 +1565,7 @@ describe('PiDrive', () => {
       const priorSettings: HarnessV2TurnSettings = {
         model: 'previous-model',
         skills: [],
-        tools: [
+        activeTools: [
           {
             name: 'customTool',
             description: 'custom',

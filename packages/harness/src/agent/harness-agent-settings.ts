@@ -531,8 +531,8 @@ export type HarnessAgentSettings<
    * With `HarnessV2`, overriding `tools` in `prepareCall` is not supported and
    * throws an error. `prepareCall` may also be invoked more than once for a
    * turn (at submission, when driving the turn, and when reading the stream),
-   * so it should be safe to re-run. `reasoning` and `mcpServers` are only
-   * supported with `HarnessV2`.
+   * so it should be safe to re-run. `reasoning`, `mcpServers`, `activeTools`,
+   * and `inactiveTools` in `prepareCall` are only supported with `HarnessV2`.
    */
   readonly prepareCall?: (
     options: Omit<
@@ -574,6 +574,8 @@ export type HarnessAgentSettings<
         | 'runtimeContext'
       > & {
         toolsContext: InferToolSetContext<TUserTools>;
+        activeTools?: HarnessTools<HarnessAllTools<THarness, TUserTools>>;
+        inactiveTools?: HarnessTools<HarnessAllTools<THarness, TUserTools>>;
       },
   ) => MaybePromiseLike<
     Pick<
@@ -593,6 +595,8 @@ export type HarnessAgentSettings<
       | 'runtimeContext'
     > & {
       toolsContext: InferToolSetContext<TUserTools>;
+      activeTools?: HarnessTools<HarnessAllTools<THarness, TUserTools>>;
+      inactiveTools?: HarnessTools<HarnessAllTools<THarness, TUserTools>>;
     } & Omit<Prompt, 'system' | 'instructions' | 'allowSystemInMessages'>
   >;
 

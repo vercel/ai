@@ -1765,7 +1765,11 @@ describe('createEffectFunction', () => {
         id: options.id,
         data:
           options.type === 'prompt'
-            ? { type: 'prompt', message, settings: { skills: [], tools: [] } }
+            ? {
+                type: 'prompt',
+                message,
+                settings: { skills: [], activeTools: [] },
+              }
             : { type: 'steer', message },
       });
     }
