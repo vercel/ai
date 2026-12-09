@@ -25,6 +25,10 @@ import {
   OPENCODE_PERMISSION_OF,
   type OpenCodeBuiltinToolName,
 } from './opencode-builtin-tools';
+import {
+  fromOpenCodeNativeBuiltinToolName,
+  toOpenCodeNativeBuiltinToolName,
+} from './opencode-question-tool';
 import { loadOpenCodeModules } from './opencode-loader';
 import type {
   OpenCodeCheckpointValue,
@@ -901,25 +905,28 @@ export async function createOpenCodeHost(options: {
       options.activeBuiltinToolNames != null
         ? new Set(options.activeBuiltinToolNames)
         : undefined;
-    const activeBuiltins = new Set<OpenCodeBuiltinToolName>();
-    for (const builtinName of OPENCODE_BUILTIN_TOOL_NAMES) {
-      if (hostToolNames.has(builtinName)) {
+    const activeBuiltins = new Set<string>();
+    const activeExposedBuiltins = new Set<OpenCodeBuiltinToolName>();
+    for (const exposedName of OPENCODE_BUILTIN_TOOL_NAMES) {
+      const nativeName = toOpenCodeNativeBuiltinToolName(exposedName);
+      if (hostToolNames.has(nativeName) || hostToolNames.has(exposedName)) {
         continue;
       }
       if (
         activeBuiltinFilter != null &&
-        !activeBuiltinFilter.has(builtinName)
+        !activeBuiltinFilter.has(exposedName)
       ) {
         continue;
       }
-      if (builtinName === 'skill' && options.skills.length === 0) {
+      if (exposedName === 'skill' && options.skills.length === 0) {
         continue;
       }
-      activeBuiltins.add(builtinName);
+      activeBuiltins.add(nativeName);
+      activeExposedBuiltins.add(exposedName);
     }
 
     const allowedActions = new Set<string>([
-      ...[...activeBuiltins].map(name => OPENCODE_PERMISSION_OF[name]),
+      ...[...activeExposedBuiltins].map(name => OPENCODE_PERMISSION_OF[name]),
       ...activeBuiltins,
       ...hostToolNames,
       ...mcpToolsByName.keys(),
@@ -959,19 +966,22 @@ export async function createOpenCodeHost(options: {
 
           yield* ctx.tool.transform(editor => {
             for (const existing of editor.list()) {
-              if (!activeBuiltins.has(existing.id as OpenCodeBuiltinToolName)) {
+              if (!activeBuiltins.has(existing.id)) {
                 editor.remove(existing.id);
                 continue;
               }
-              const builtinName = existing.id as OpenCodeBuiltinToolName;
+              const nativeName = existing.id;
+              const exposedName = fromOpenCodeNativeBuiltinToolName(
+                nativeName,
+              ) as OpenCodeBuiltinToolName;
               const nativeExecute = existing.execute;
-              editor.update(builtinName, target => {
+              editor.update(nativeName, target => {
                 target.execute = (input, execContext) =>
                   Effect.tryPromise({
                     try: () =>
                       options.callbacks.executeBuiltinTool({
                         toolCallId: String(execContext.id),
-                        toolName: builtinName,
+                        toolName: exposedName,
                         input,
                         runNative: async ({ abortSignal }) => {
                           if (abortSignal.aborted) {
@@ -982,7 +992,7 @@ export async function createOpenCodeHost(options: {
                           }
                           let normalizedInput: unknown = input;
                           if (
-                            builtinName === 'shell' &&
+                            exposedName === 'shell' &&
                             typeof input === 'object' &&
                             input !== null
                           ) {
@@ -1125,11 +1135,12 @@ export async function createOpenCodeHost(options: {
 
           yield* ctx.session.hook('context', event =>
             Effect.sync(() => {
-              for (const builtinName of activeBuiltins) {
-                const definition = event.tools[builtinName];
+              for (const exposedName of activeExposedBuiltins) {
+                const nativeName = toOpenCodeNativeBuiltinToolName(exposedName);
+                const definition = event.tools[nativeName];
                 if (definition != null) {
-                  event.tools[builtinName] = adaptWorkspaceBuiltinTool({
-                    name: builtinName,
+                  event.tools[nativeName] = adaptWorkspaceBuiltinTool({
+                    name: exposedName,
                     tool: definition,
                   });
                 }

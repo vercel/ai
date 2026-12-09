@@ -1,6 +1,9 @@
 import {
+  HARNESS_V2_QUESTIONS_TOOL_NAME,
   HarnessCancellationError,
   HarnessEffectError,
+  harnessV2QuestionsTool,
+  harnessV2QuestionsToolInputSchema,
   type HarnessV2CallWarning,
   type HarnessV2DriveContext,
   type HarnessV2EffectContext,
@@ -22,7 +25,9 @@ import {
   writeSkills,
   type HarnessReasoningLevelV2,
 } from '@ai-sdk/harness/utils';
+import type { JSONSchema7 } from '@ai-sdk/provider';
 import type { UserModelMessage } from '@ai-sdk/provider-utils';
+import { z } from 'zod/v4';
 import {
   createSyntheticSourceInfo,
   type Skill,
@@ -1059,6 +1064,40 @@ export class PiDrive {
           (activeBuiltinSet == null || activeBuiltinSet.has(name)),
       )
       .map(name => this.createBuiltinAgentTool({ toolName: name }));
+    const questionTools: PiHostAgentTool[] =
+      !hostNames.has(HARNESS_V2_QUESTIONS_TOOL_NAME) &&
+      (activeBuiltinSet == null ||
+        activeBuiltinSet.has(HARNESS_V2_QUESTIONS_TOOL_NAME))
+        ? [
+            createPiHostAgentTool({
+              spec: {
+                name: HARNESS_V2_QUESTIONS_TOOL_NAME,
+                description:
+                  typeof harnessV2QuestionsTool.description === 'string'
+                    ? harnessV2QuestionsTool.description
+                    : '',
+                inputSchema: z.toJSONSchema(
+                  harnessV2QuestionsToolInputSchema,
+                ) as JSONSchema7,
+              },
+              execute: async ({ toolCallId, input }) => {
+                this.throwIfHalted();
+                const output = await this.guard(
+                  this.context.executeBuiltinTool({
+                    toolCallId,
+                    toolName: HARNESS_V2_QUESTIONS_TOOL_NAME,
+                    input: toJSONValue({ value: input }),
+                  }),
+                );
+                return this.toToolResult({
+                  output,
+                  toolName: HARNESS_V2_QUESTIONS_TOOL_NAME,
+                  builtin: false,
+                });
+              },
+            }),
+          ]
+        : [];
     const hostTools = specs.map(spec =>
       createPiHostAgentTool({
         spec,
@@ -1079,7 +1118,7 @@ export class PiDrive {
         },
       }),
     );
-    return [...builtinTools, ...hostTools, ...this.mcpTools];
+    return [...builtinTools, ...questionTools, ...hostTools, ...this.mcpTools];
   }
 
   /**

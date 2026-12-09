@@ -1,18 +1,20 @@
-import type {
-  HarnessV2AuthenticationMode,
-  HarnessV2CallWarning,
-  HarnessV2DriveContext,
-  HarnessV2EffectError,
-  HarnessV2FinishReason,
-  HarnessV2LogSubmissionEvent,
-  HarnessV2LogTurn,
-  HarnessV2Reasoning,
-  HarnessV2ResponseFormat,
-  HarnessV2Skill,
-  HarnessV2ToolExecutionOutput,
-  HarnessV2ToolGateOutput,
-  HarnessV2TurnSettings,
-  HarnessV2Usage,
+import {
+  HARNESS_V2_QUESTIONS_TOOL_NAME,
+  type HarnessV2AuthenticationMode,
+  type HarnessV2CallWarning,
+  type HarnessV2DriveContext,
+  type HarnessV2EffectError,
+  type HarnessV2FinishReason,
+  type HarnessV2LogSubmissionEvent,
+  type HarnessV2LogTurn,
+  type HarnessV2QuestionsToolOutput,
+  type HarnessV2Reasoning,
+  type HarnessV2ResponseFormat,
+  type HarnessV2Skill,
+  type HarnessV2ToolExecutionOutput,
+  type HarnessV2ToolGateOutput,
+  type HarnessV2TurnSettings,
+  type HarnessV2Usage,
 } from '@ai-sdk/harness';
 import {
   mapReasoningToHarnessEffortV2,
@@ -38,6 +40,13 @@ import {
 import { randomUUID } from 'node:crypto';
 import { prepareClaudeCodeAuth } from './claude-code-auth';
 import { getClaudeCodeExecutablePath } from './claude-code-binary';
+import {
+  CLAUDE_CODE_NATIVE_QUESTION_TOOL_NAME,
+  toClaudeCodeNativeBuiltinToolName,
+  toClaudeCodeQuestionResult,
+  toHarnessQuestionsInput,
+  type ClaudeCodeQuestionResult,
+} from './claude-code-question-tool';
 import { isClaudeCodeBuiltinToolName } from './claude-code-builtin-tools';
 import {
   createToolServer,
@@ -168,6 +177,18 @@ type PreGatedDeferredDecision =
        * Denial reason passed back to Claude Code.
        */
       reason: string;
+    }
+  | {
+      /**
+       * Identifies a pre-resolved `AskUserQuestion` decision.
+       */
+      type: 'question-result';
+
+      /**
+       * Translated `AskUserQuestion` decision ready for `PreToolUse` /
+       * `canUseTool`.
+       */
+      decision: ClaudeCodeQuestionResult;
     };
 
 /**
@@ -314,6 +335,16 @@ export class ClaudeCodeDrive {
   private readonly preGatedDeferredDecisions = new Map<
     string,
     PreGatedDeferredDecision
+  >();
+
+  /**
+   * Pre-computed `updatedInput` payloads for `AskUserQuestion` calls so
+   * `canUseTool` (`answerPermissionPrompt`) can allow them with the user's
+   * answers even if Claude Code invokes `canUseTool` after `PreToolUse`.
+   */
+  private readonly questionUpdatedInputs = new Map<
+    string,
+    Record<string, unknown>
   >();
 
   /**
@@ -518,6 +549,65 @@ export class ClaudeCodeDrive {
          *    that exact `tool_use_id`, which the CLI loads before `--resume`
          *    replays the deferred tool.
          */
+        if (deferredTool.toolName === CLAUDE_CODE_NATIVE_QUESTION_TOOL_NAME) {
+          const translatedInput = toHarnessQuestionsInput({
+            nativeInput: deferredTool.input,
+          });
+          const output = await this.context.executeBuiltinTool({
+            toolCallId: deferredTool.toolUseId,
+            toolName: HARNESS_V2_QUESTIONS_TOOL_NAME,
+            input: (translatedInput ?? {}) as JSONValue,
+          });
+          if (output.type === 'suspended') {
+            this.suspended = true;
+            return;
+          }
+          const decision: ClaudeCodeQuestionResult =
+            output.type === 'result'
+              ? toClaudeCodeQuestionResult({
+                  nativeInput: deferredTool.input,
+                  output: output.value.raw as HarnessV2QuestionsToolOutput,
+                })
+              : output.type === 'denied'
+                ? { behavior: 'deny', message: output.reason }
+                : output.type === 'error'
+                  ? { behavior: 'deny', message: output.error.message }
+                  : {
+                      behavior: 'deny',
+                      message: 'The question call was interrupted.',
+                    };
+          let deniedDeferredTool:
+            | { toolUseId: string; reason: string }
+            | undefined;
+          if (decision.behavior === 'allow') {
+            this.questionUpdatedInputs.set(
+              deferredTool.toolUseId,
+              decision.updatedInput,
+            );
+          } else {
+            deniedDeferredTool = {
+              toolUseId: deferredTool.toolUseId,
+              reason: decision.message,
+            };
+          }
+          this.preGatedDeferredDecisions.set(deferredTool.toolUseId, {
+            type: 'question-result',
+            decision,
+          });
+          await this.runTurn({
+            turn,
+            resume: sessionId,
+            deniedDeferredTool,
+            onStart: async () => {
+              await this.context.log.append({
+                type: DEFERRED_TOOL_DONE_EVENT_TYPE,
+                id: `deferred-tool-done:${deferredTool.toolUseId}`,
+                data: { toolUseId: deferredTool.toolUseId },
+              });
+            },
+          });
+          return;
+        }
         const gate = await this.context.gateBuiltinTool({
           toolCallId: deferredTool.toolUseId,
           toolName: deferredTool.toolName,
@@ -710,7 +800,9 @@ export class ClaudeCodeDrive {
         permissionMode: 'default',
         tools:
           settings.activeBuiltinToolNames != null
-            ? [...settings.activeBuiltinToolNames]
+            ? settings.activeBuiltinToolNames.map(
+                toClaudeCodeNativeBuiltinToolName,
+              )
             : { type: 'preset', preset: 'claude_code' },
         outputFormat: getOutputFormat({
           responseFormat: settings.responseFormat,
@@ -1097,7 +1189,49 @@ export class ClaudeCodeDrive {
 
       const preGated = this.preGatedDeferredDecisions.get(toolUseId);
       if (preGated != null) {
+        if (preGated.type === 'question-result') {
+          return preGated.decision.behavior === 'allow'
+            ? allow(preGated.decision.updatedInput)
+            : deny(preGated.decision.message);
+        }
         return preGated.type === 'approved' ? allow() : deny(preGated.reason);
+      }
+
+      if (claudeToolName === CLAUDE_CODE_NATIVE_QUESTION_TOOL_NAME) {
+        if (agentId != null) return deny(SUBAGENT_APPROVAL_REASON);
+        if (options.getStepToolUseCount() > 1) {
+          return deny(PARALLEL_APPROVAL_REASON);
+        }
+        const translatedInput = toHarnessQuestionsInput({
+          nativeInput: toolInput,
+        });
+        const output = await this.context.executeBuiltinTool({
+          toolCallId: toolUseId,
+          toolName: HARNESS_V2_QUESTIONS_TOOL_NAME,
+          input: (translatedInput ?? {}) as JSONValue,
+        });
+        if (output.type === 'suspended') {
+          return await this.defer({
+            turnKey: options.turnKey,
+            toolUseId,
+            toolName: claudeToolName,
+            input: toolInput,
+          });
+        }
+        if (output.type === 'result') {
+          const decision = toClaudeCodeQuestionResult({
+            nativeInput: toolInput,
+            output: output.value.raw as HarnessV2QuestionsToolOutput,
+          });
+          if (decision.behavior === 'allow') {
+            this.questionUpdatedInputs.set(toolUseId, decision.updatedInput);
+            return allow(decision.updatedInput);
+          }
+          return deny(decision.message);
+        }
+        if (output.type === 'denied') return deny(output.reason);
+        if (output.type === 'error') return deny(output.error.message);
+        return deny('The question call was interrupted.');
       }
 
       const gate = await this.context.gateBuiltinTool({
@@ -1162,6 +1296,13 @@ export class ClaudeCodeDrive {
     toolUseId: string;
   }): Promise<PermissionResult> {
     const { toolName, input, toolUseId } = options;
+    if (toolName === CLAUDE_CODE_NATIVE_QUESTION_TOOL_NAME) {
+      const updatedInput = this.questionUpdatedInputs.get(toolUseId);
+      if (updatedInput != null) {
+        this.questionUpdatedInputs.delete(toolUseId);
+        return { behavior: 'allow', updatedInput };
+      }
+    }
     const gate = this.gates.get(toolUseId);
     if (toolName === 'ExitPlanMode' && gate != null) {
       return { behavior: 'allow', updatedInput: input };
@@ -2022,13 +2163,19 @@ function cancelledFinishReason(): HarnessV2FinishReason {
 /**
  * Hook output that lets Claude Code run a tool call.
  */
-function allow() {
-  return {
-    hookSpecificOutput: {
-      hookEventName: 'PreToolUse' as const,
-      permissionDecision: 'allow' as const,
-    },
+function allow(updatedInput?: Record<string, unknown>) {
+  const hookSpecificOutput: {
+    hookEventName: 'PreToolUse';
+    permissionDecision: 'allow';
+    updatedInput?: Record<string, unknown>;
+  } = {
+    hookEventName: 'PreToolUse',
+    permissionDecision: 'allow',
   };
+  if (updatedInput != null) {
+    hookSpecificOutput.updatedInput = updatedInput;
+  }
+  return { hookSpecificOutput };
 }
 
 /**

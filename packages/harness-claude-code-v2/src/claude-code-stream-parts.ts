@@ -1,5 +1,12 @@
-import type { HarnessV2StreamPart } from '@ai-sdk/harness';
+import {
+  HARNESS_V2_QUESTIONS_TOOL_NAME,
+  type HarnessV2StreamPart,
+} from '@ai-sdk/harness';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import {
+  CLAUDE_CODE_NATIVE_QUESTION_TOOL_NAME,
+  toHarnessQuestionsInput,
+} from './claude-code-question-tool';
 
 /**
  * Translates Claude Code's messages into stream parts.
@@ -110,6 +117,15 @@ export function createClaudeCodeStreamPartTranslator(options: {
     claudeToolName: string;
     input: unknown;
   }): Extract<HarnessV2StreamPart, { type: 'tool-call' }> {
+    if (call.claudeToolName === CLAUDE_CODE_NATIVE_QUESTION_TOOL_NAME) {
+      const translated = toHarnessQuestionsInput({ nativeInput: call.input });
+      return {
+        type: 'tool-call',
+        toolCallId: call.toolCallId,
+        toolName: HARNESS_V2_QUESTIONS_TOOL_NAME,
+        input: JSON.stringify(translated ?? {}),
+      };
+    }
     const toolName = toToolName(call.claudeToolName);
     const part: Extract<HarnessV2StreamPart, { type: 'tool-call' }> = {
       type: 'tool-call',
@@ -172,6 +188,12 @@ export function createClaudeCodeStreamPartTranslator(options: {
         ) {
           openBlocks.set(event.index, { type: 'output', id });
           return [{ type: 'text-start', id }];
+        }
+        if (
+          block.type === 'tool_use' &&
+          block.name === CLAUDE_CODE_NATIVE_QUESTION_TOOL_NAME
+        ) {
+          return [];
         }
         if (block.type === 'tool_use') {
           const toolName = toToolName(block.name);

@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import {
+  HARNESS_V2_QUESTIONS_TOOL_NAME,
   HarnessCancellationError,
   HarnessEffectError,
   type HarnessV2DriveContext,
   type HarnessV2EffectContext,
   type HarnessV2FinishReason,
+  type HarnessV2QuestionsToolOutput,
   type HarnessV2Skill,
   type HarnessV2StreamPart,
   type HarnessV2ToolExecutionOutput,
@@ -28,6 +30,11 @@ import {
   type OpenCodeHostInstance,
   type OpenCodeToolCallbackResult,
 } from './opencode-host';
+import {
+  OPENCODE_NATIVE_QUESTION_TOOL_NAME,
+  toHarnessQuestionsInput,
+  toOpenCodeQuestionResult,
+} from './opencode-question-tool';
 import {
   collectPendingTurnPrompts,
   type OpenCodeCheckpointValue,
@@ -975,6 +982,42 @@ class OpenCodeDrive {
             input,
             runNative,
           }) => {
+            if (toolName === HARNESS_V2_QUESTIONS_TOOL_NAME) {
+              const translatedInput = toHarnessQuestionsInput({
+                nativeInput: input,
+              });
+              const output = await this.context.executeBuiltinTool({
+                toolCallId,
+                toolName: HARNESS_V2_QUESTIONS_TOOL_NAME,
+                input: (translatedInput ?? {}) as JSONValue,
+              });
+              if (output.type === 'suspended') {
+                suspended = true;
+                return {
+                  ok: false,
+                  message: 'This call waits for a client tool result.',
+                };
+              }
+              if (output.type === 'result') {
+                const result = toOpenCodeQuestionResult({
+                  nativeInput: input,
+                  output: output.value.raw as HarnessV2QuestionsToolOutput,
+                });
+                await enqueueLiveSteers();
+                return result;
+              }
+              const result = toOpenCodeToolResult({
+                output,
+                toolName: HARNESS_V2_QUESTIONS_TOOL_NAME,
+                onSuspended: () => {
+                  suspended = true;
+                },
+              });
+              if (!suspended) {
+                await enqueueLiveSteers();
+              }
+              return result;
+            }
             const normalizedInput = normalizeOpenCodeBuiltinInput({
               input: (input ?? {}) as JSONValue,
               workspaceDir,
@@ -1117,6 +1160,13 @@ class OpenCodeDrive {
                 if (callId.length > 0 && toolName.length > 0) {
                   toolNameByCallId.set(callId, toolName);
                 }
+                if (
+                  toolName === OPENCODE_NATIVE_QUESTION_TOOL_NAME &&
+                  !hostToolNameSet.has(OPENCODE_NATIVE_QUESTION_TOOL_NAME) &&
+                  !hostToolNameSet.has(HARNESS_V2_QUESTIONS_TOOL_NAME)
+                ) {
+                  break;
+                }
                 emitStreamPart({
                   type: 'tool-input-start',
                   id: callId,
@@ -1126,25 +1176,66 @@ class OpenCodeDrive {
                 });
                 break;
               }
-              case 'session.tool.input.delta':
+              case 'session.tool.input.delta': {
+                const callId = String(data.id ?? '');
+                if (
+                  toolNameByCallId.get(callId) ===
+                    OPENCODE_NATIVE_QUESTION_TOOL_NAME &&
+                  !hostToolNameSet.has(OPENCODE_NATIVE_QUESTION_TOOL_NAME) &&
+                  !hostToolNameSet.has(HARNESS_V2_QUESTIONS_TOOL_NAME)
+                ) {
+                  break;
+                }
                 if (typeof data.delta === 'string' && data.delta.length > 0) {
                   emitStreamPart({
                     type: 'tool-input-delta',
-                    id: String(data.id ?? ''),
+                    id: callId,
                     delta: data.delta,
                   });
                 }
                 break;
-              case 'session.tool.input.ended':
+              }
+              case 'session.tool.input.ended': {
+                const callId = String(data.id ?? '');
+                if (
+                  toolNameByCallId.get(callId) ===
+                    OPENCODE_NATIVE_QUESTION_TOOL_NAME &&
+                  !hostToolNameSet.has(OPENCODE_NATIVE_QUESTION_TOOL_NAME) &&
+                  !hostToolNameSet.has(HARNESS_V2_QUESTIONS_TOOL_NAME)
+                ) {
+                  break;
+                }
                 emitStreamPart({
                   type: 'tool-input-end',
-                  id: String(data.id ?? ''),
+                  id: callId,
                 });
                 break;
+              }
               case 'session.tool.called': {
                 const callId = String(data.id ?? '');
                 const toolName =
                   toolNameByCallId.get(callId) ?? String(data.name ?? '');
+                if (
+                  toolName === OPENCODE_NATIVE_QUESTION_TOOL_NAME &&
+                  !hostToolNameSet.has(OPENCODE_NATIVE_QUESTION_TOOL_NAME) &&
+                  !hostToolNameSet.has(HARNESS_V2_QUESTIONS_TOOL_NAME)
+                ) {
+                  let rawInput: unknown = data.input;
+                  if (typeof rawInput === 'string') {
+                    const parsed = await safeParseJSON({ text: rawInput });
+                    rawInput = parsed.success ? parsed.value : {};
+                  }
+                  const translatedInput = toHarnessQuestionsInput({
+                    nativeInput: rawInput,
+                  });
+                  emitStreamPart({
+                    type: 'tool-call',
+                    toolCallId: callId,
+                    toolName: HARNESS_V2_QUESTIONS_TOOL_NAME,
+                    input: JSON.stringify(translatedInput ?? {}),
+                  });
+                  break;
+                }
                 const inputJson =
                   typeof data.input === 'string'
                     ? data.input

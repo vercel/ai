@@ -1,7 +1,8 @@
-import type {
-  HarnessV2BuiltinTool,
-  HarnessV2CanonicalTool,
-  HarnessV2NetworkSandboxSession,
+import {
+  harnessV2QuestionsTool,
+  type HarnessV2BuiltinTool,
+  type HarnessV2CanonicalTool,
+  type HarnessV2NetworkSandboxSession,
 } from '@ai-sdk/harness';
 import type { JSONSchema7, JSONValue } from '@ai-sdk/provider';
 import {
@@ -287,6 +288,7 @@ export const PI_BUILTIN_TOOLS = {
       getDirPath: input => input.path ?? '',
     },
   }),
+  askUserQuestions: harnessV2QuestionsTool,
 };
 
 /**

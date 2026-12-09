@@ -17,6 +17,11 @@ import type { HarnessV2BuiltinToolSet } from '../../v2/harness-v2-builtin-tool';
 import type { HarnessV2Capabilities } from '../../v2/harness-v2-capabilities';
 import type { HarnessV2DriveContext } from '../../v2/harness-v2-drive-context';
 import type { HarnessV2NetworkSandboxSession } from '../../v2/harness-v2-network-sandbox-session';
+import {
+  harnessV2QuestionsTool,
+  type HarnessV2QuestionsToolInput,
+  type HarnessV2QuestionsToolOutput,
+} from '../../v2/harness-v2-questions-tool';
 import type { HarnessV2StreamPart } from '../../v2/harness-v2-stream-part';
 import type { HarnessAgentSettings } from '../harness-agent-settings';
 import { Output } from 'ai';
@@ -7199,5 +7204,186 @@ describe('HarnessAgent v2 pause() and continue()', () => {
     });
     expect(resumed.stoppedBy).toBe('model');
     expect(resumed.text).toBe('Hello, Ada!');
+  });
+
+  test('suspends client-executed built-in askUserQuestions, validates outputSchema, bypasses approval policy, and resumes', async () => {
+    const world = new InMemoryWorld();
+    const questionInput: HarnessV2QuestionsToolInput = {
+      allowPartialAnswers: true,
+      questions: [
+        {
+          id: 'question-1',
+          header: 'Framework',
+          question: 'Which framework do you prefer?',
+          options: [
+            { id: 'option-1', label: 'React' },
+            { id: 'option-2', label: 'Vue' },
+          ],
+          allowFreeForm: true,
+        },
+      ],
+    };
+
+    const harness: HarnessV2<{
+      readonly askUserQuestions: typeof harnessV2QuestionsTool;
+    }> = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'mock',
+      capabilities: defaultCapabilities,
+      builtinTools: {
+        askUserQuestions: harnessV2QuestionsTool,
+      },
+      async drive({ context }) {
+        const currentTurn = context.log.getCurrentTurn();
+        const prompt = currentTurn?.submissions.find(
+          s => s.data.type === 'prompt',
+        );
+        const undelivered = context.log
+          .getUndeliveredSubmissions()
+          .find(s => s.data.type === 'prompt');
+        const target = prompt ?? undelivered;
+        if (target == null) return;
+
+        await context.effect({
+          key: `model:${target.id}:0`,
+          name: 'model',
+          replay: 'safe',
+          input: {},
+          deliveredSubmissionIds: [target.id],
+          fn: async effectContext => {
+            effectContext.emit({
+              type: 'tool-call',
+              toolCallId: `call-${target.id}-0`,
+              toolName: 'askUserQuestions',
+              input: JSON.stringify(questionInput),
+            });
+            return { type: 'result', value: 'step-0' };
+          },
+        });
+        const outcome = await context.executeBuiltinTool({
+          toolCallId: `call-${target.id}-0`,
+          toolName: 'askUserQuestions',
+          input: questionInput,
+        });
+        if (outcome.type === 'suspended') {
+          await context.finishStep({
+            stepNumber: 0,
+            finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+            usage,
+          });
+          return;
+        }
+        await context.finishStep({
+          stepNumber: 0,
+          finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+          usage,
+        });
+
+        const answerOutput =
+          outcome.type === 'result'
+            ? (outcome.value.raw as HarnessV2QuestionsToolOutput)
+            : undefined;
+        const chosen =
+          answerOutput?.action === 'answered'
+            ? (answerOutput.answers['question-1']?.optionIds.join(',') ?? '')
+            : (answerOutput?.action ?? 'none');
+
+        await context.effect({
+          key: `model:${target.id}:1`,
+          name: 'model',
+          replay: 'safe',
+          input: {},
+          fn: async effectContext => {
+            effectContext.emit({ type: 'text-start', id: 't1' });
+            effectContext.emit({
+              type: 'text-delta',
+              id: 't1',
+              delta: `Chosen: ${chosen}`,
+            });
+            effectContext.emit({ type: 'text-end', id: 't1' });
+            return { type: 'result', value: 'step-1' };
+          },
+        });
+        await context.finishStep({
+          stepNumber: 1,
+          finishReason: { unified: 'stop', raw: 'end_turn' },
+          usage,
+        });
+        await context.finishTurn({
+          finishReason: { unified: 'stop', raw: 'end_turn' },
+          totalUsage: usage,
+        });
+      },
+    };
+
+    const agent = new HarnessAgent({
+      harness,
+      world,
+      builtinToolApprovalPolicy: { status: 'user-approval' },
+      getSandboxSession: async () => createMockSandboxSession(),
+    });
+
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+    const first = await agent.generate({
+      session,
+      prompt: 'Ask my preferred framework',
+    });
+    expect(first.stoppedBy).toBe('tool-without-execute');
+    const toolCall = first.toolCalls.find(
+      call => call.toolName === 'askUserQuestions',
+    );
+    expect(toolCall).toBeDefined();
+    expect(toolCall!.input).toEqual(questionInput);
+
+    await expect(
+      agent.sendToolResults({
+        session,
+        results: [
+          {
+            type: 'tool-result',
+            toolCallId: toolCall!.toolCallId,
+            toolName: 'askUserQuestions',
+            output: { type: 'json', value: { action: 'invalid-action' } },
+          },
+        ],
+      }),
+    ).rejects.toThrow(/invalid client tool result output/i);
+
+    const validOutput: HarnessV2QuestionsToolOutput = {
+      action: 'answered',
+      answers: {
+        'question-1': { optionIds: ['option-1'] },
+      },
+    };
+    const resumed = await agent.generate({
+      session,
+      messages: [
+        { role: 'user', content: 'Ask my preferred framework' },
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool-call',
+              toolCallId: toolCall!.toolCallId,
+              toolName: 'askUserQuestions',
+              input: questionInput,
+            },
+          ],
+        },
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: toolCall!.toolCallId,
+              toolName: 'askUserQuestions',
+              output: { type: 'json', value: validOutput },
+            },
+          ],
+        },
+      ],
+    });
+    expect(resumed.stoppedBy).toBe('model');
+    expect(resumed.text).toBe('Chosen: option-1');
   });
 });

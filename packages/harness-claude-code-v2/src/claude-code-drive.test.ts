@@ -1238,7 +1238,7 @@ describe('ClaudeCodeDrive', () => {
 
   test('denies tools that need an answer from the user and ends their gate', async () => {
     const { context } = createContext({
-      submissions: [prompt({ id: 'p1', text: 'Ask me.' })],
+      submissions: [prompt({ id: 'p1', text: 'Write it.' })],
     });
     const gate = {
       type: 'approved',
@@ -1251,18 +1251,19 @@ describe('ClaudeCodeDrive', () => {
     scriptQuery(async function* (options) {
       yield sessionMessage('session-1');
       const input = {
-        questions: [{ question: 'Red or blue?', header: 'Color' }],
+        file_path: 'notes.txt',
+        content: 'hello',
       };
       await callHook({
         options,
         name: 'PreToolUse',
         input: {
-          tool_name: 'AskUserQuestion',
+          tool_name: 'Write',
           tool_use_id: 'toolu_1',
           tool_input: input,
         },
       });
-      permission = await options.canUseTool?.('AskUserQuestion', input, {
+      permission = await options.canUseTool?.('Write', input, {
         signal: new AbortController().signal,
         toolUseID: 'toolu_1',
       } as never);
@@ -1274,11 +1275,100 @@ describe('ClaudeCodeDrive', () => {
     expect(permission).toMatchInlineSnapshot(`
       {
         "behavior": "deny",
-        "message": "The AskUserQuestion call needs a response from the user, which this session cannot ask for. Ask the user in your reply instead.",
+        "message": "The Write call needs a response from the user, which this session cannot ask for. Ask the user in your reply instead.",
       }
     `);
     expect(gate.error).toHaveBeenCalledWith({
       message: (permission as { message: string }).message,
+    });
+  });
+
+  test('defers AskUserQuestion when suspended and passes updatedInput when answered', async () => {
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Ask me.' })],
+    });
+    const nativeInput = {
+      questions: [
+        {
+          question: 'Red or blue?',
+          header: 'Color',
+          options: [
+            { label: 'Red', description: 'Warm color' },
+            { label: 'Blue', description: 'Cool color' },
+          ],
+          multiSelect: false,
+        },
+      ],
+    };
+    vi.mocked(context.executeBuiltinTool).mockResolvedValueOnce({
+      type: 'result',
+      value: {
+        raw: {
+          action: 'answered',
+          answers: {
+            'question-1': { optionIds: ['option-2'] },
+          },
+        },
+      },
+    });
+    let hookOutput: unknown;
+    let permission: unknown;
+    scriptQuery(async function* (options) {
+      yield sessionMessage('session-1');
+      hookOutput = await callHook({
+        options,
+        name: 'PreToolUse',
+        input: {
+          tool_name: 'AskUserQuestion',
+          tool_use_id: 'toolu_q1',
+          tool_input: nativeInput,
+        },
+      });
+      permission = await options.canUseTool?.('AskUserQuestion', nativeInput, {
+        signal: new AbortController().signal,
+        toolUseID: 'toolu_q1',
+      } as never);
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(context.executeBuiltinTool).toHaveBeenCalledWith({
+      toolCallId: 'toolu_q1',
+      toolName: 'askUserQuestions',
+      input: {
+        allowPartialAnswers: true,
+        questions: [
+          {
+            id: 'question-1',
+            header: 'Color',
+            question: 'Red or blue?',
+            options: [
+              { id: 'option-1', label: 'Red', description: 'Warm color' },
+              { id: 'option-2', label: 'Blue', description: 'Cool color' },
+            ],
+            allowMultiple: false,
+            allowFreeForm: true,
+          },
+        ],
+      },
+    });
+    expect(hookOutput).toEqual({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'allow',
+        updatedInput: {
+          ...nativeInput,
+          answers: { 'Red or blue?': 'Blue' },
+        },
+      },
+    });
+    expect(permission).toEqual({
+      behavior: 'allow',
+      updatedInput: {
+        ...nativeInput,
+        answers: { 'Red or blue?': 'Blue' },
+      },
     });
   });
 

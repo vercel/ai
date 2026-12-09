@@ -1,7 +1,8 @@
-import type {
-  HarnessV2BuiltinTool,
-  HarnessV2CanonicalTool,
-  HarnessV2NetworkSandboxSession,
+import {
+  harnessV2QuestionsTool,
+  type HarnessV2BuiltinTool,
+  type HarnessV2CanonicalTool,
+  type HarnessV2NetworkSandboxSession,
 } from '@ai-sdk/harness';
 import {
   jsonSchema,
@@ -146,6 +147,7 @@ export const FX_BUILTIN_TOOLS = {
       getCwd: input => (input.action === 'run' ? input.cwd : undefined),
     },
   }),
+  askUserQuestions: harnessV2QuestionsTool,
 };
 
 /**

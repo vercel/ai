@@ -1,13 +1,13 @@
-import type {
-  HarnessV2BuiltinTool,
-  HarnessV2CanonicalTool,
+import {
+  harnessV2QuestionsTool,
+  type HarnessV2BuiltinTool,
+  type HarnessV2CanonicalTool,
 } from '@ai-sdk/harness';
 import type { JSONSchema7 } from '@ai-sdk/provider';
 import { jsonSchema } from '@ai-sdk/provider-utils';
 import type {
   AgentInput,
   ArtifactInput,
-  AskUserQuestionInput,
   BashInput,
   ClaudeDesignInput,
   CronCreateInput,
@@ -312,10 +312,7 @@ export const CLAUDE_CODE_BUILTIN_TOOLS = {
     description: 'Publishes or lists claude.ai artifacts.',
     replay: 'never',
   }),
-  AskUserQuestion: declareBuiltinTool<AskUserQuestionInput>({
-    description: 'Asks the user questions with answer options.',
-    replay: 'never',
-  }),
+  askUserQuestions: harnessV2QuestionsTool,
   ClaudeDesign: declareBuiltinTool<ClaudeDesignInput>({
     description: 'Works with claude.ai Design projects.',
     replay: 'never',

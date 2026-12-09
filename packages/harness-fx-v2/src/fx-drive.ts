@@ -1803,7 +1803,7 @@ export class FxDrive {
       const result = toFxToolResult({
         output: this.state.toolOutputs.get(executionId),
         toolName,
-        builtin,
+        builtin: builtin && isFxBuiltinToolName(toolName),
       });
       await this.finishToolCall({ run });
       return result;
@@ -1849,23 +1849,29 @@ export class FxDrive {
                 }),
             })
           : builtin
-            ? this.context.executeBuiltinTool({
-                toolCallId: executionId,
-                toolName,
-                input: jsonInput,
-                execute: ({ abortSignal }) =>
-                  this.translateCancel({
-                    run,
-                    work: () =>
-                      this.runBuiltinTool({
-                        run,
-                        toolName,
-                        toolCallId: executionId,
-                        input,
-                        abortSignal,
-                      }),
-                  }),
-              })
+            ? isFxBuiltinToolName(toolName)
+              ? this.context.executeBuiltinTool({
+                  toolCallId: executionId,
+                  toolName,
+                  input: jsonInput,
+                  execute: ({ abortSignal }) =>
+                    this.translateCancel({
+                      run,
+                      work: () =>
+                        this.runBuiltinTool({
+                          run,
+                          toolName,
+                          toolCallId: executionId,
+                          input,
+                          abortSignal,
+                        }),
+                    }),
+                })
+              : this.context.executeBuiltinTool({
+                  toolCallId: executionId,
+                  toolName,
+                  input: jsonInput,
+                })
             : this.context.executeHostTool({
                 toolCallId: executionId,
                 toolName,
@@ -1889,7 +1895,11 @@ export class FxDrive {
             : 'This call waits for approval.',
       });
     }
-    const result = toFxToolResult({ output, toolName, builtin });
+    const result = toFxToolResult({
+      output,
+      toolName,
+      builtin: builtin && isFxBuiltinToolName(toolName),
+    });
     await this.finishToolCall({ run });
     return result;
   }

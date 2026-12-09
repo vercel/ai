@@ -1,4 +1,7 @@
-import type { HarnessV2BuiltinTool } from '@ai-sdk/harness';
+import {
+  harnessV2QuestionsTool,
+  type HarnessV2BuiltinTool,
+} from '@ai-sdk/harness';
 import type { JSONValue } from '@ai-sdk/provider';
 import { jsonSchema } from '@ai-sdk/provider-utils';
 
@@ -275,6 +278,7 @@ export const OPENCODE_BUILTIN_TOOL_NAMES = [
   'glob',
   'grep',
   'skill',
+  'askUserQuestions',
 ] as const;
 
 /**
@@ -305,6 +309,7 @@ export const OPENCODE_PERMISSION_OF: Record<OpenCodeBuiltinToolName, string> = {
   glob: 'glob',
   grep: 'grep',
   skill: 'skill',
+  askUserQuestions: 'question',
 };
 
 const JSON_VALUE_OUTPUT_SCHEMA = jsonSchema<JSONValue>({});
@@ -517,4 +522,5 @@ export const OPENCODE_BUILTIN_TOOLS = {
       getName: input => input.id,
     },
   } satisfies HarnessV2BuiltinTool<OpenCodeSkillInput, OpenCodeSkillOutput>,
+  askUserQuestions: harnessV2QuestionsTool,
 } as const;

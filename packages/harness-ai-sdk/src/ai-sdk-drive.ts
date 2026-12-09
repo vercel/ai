@@ -1596,7 +1596,10 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
     } = options;
 
     const isBuiltinTool = (toolName: string) =>
-      this.builtinToolNames.has(toolName) && !hostToolNames.has(toolName);
+      this.builtinToolNames.has(toolName) &&
+      !hostToolNames.has(toolName) &&
+      (toolName === LOAD_SKILL_TOOL_NAME ||
+        this.builtinToolDefinitions.get(toolName)?.execute != null);
     const isMcpTool = (toolName: string) =>
       mcpTools.has(toolName) && !hostToolNames.has(toolName);
 
@@ -1833,37 +1836,37 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       toolCall.toolName,
     );
     if (builtinDefinition != null) {
+      if (
+        builtinDefinition.needsApproval !== undefined &&
+        builtinDefinition.needsApproval !== false
+      ) {
+        throw new HarnessCapabilityUnsupportedError({
+          message: `Built-in tool "${toolCall.toolName}" cannot set \`needsApproval\`: \`needsApproval\` is not supported in HarnessV2.`,
+          harnessId: this.baseOptions.harnessId ?? 'ai-sdk',
+        });
+      }
+      if (builtinDefinition.execute == null) {
+        return this.context.executeBuiltinTool({
+          toolCallId: toolCall.toolCallId,
+          toolName: toolCall.toolName,
+          input: toolCall.input,
+        });
+      }
+      const executeFn = builtinDefinition.execute;
       return this.context.executeBuiltinTool({
         toolCallId: toolCall.toolCallId,
         toolName: toolCall.toolName,
         input: toolCall.input,
         execute: async ({ abortSignal }) => {
           const signal = AbortSignal.any([abortSignal, turnAbortSignal]);
-          if (
-            builtinDefinition.needsApproval !== undefined &&
-            builtinDefinition.needsApproval !== false
-          ) {
-            throw new HarnessCapabilityUnsupportedError({
-              message: `Built-in tool "${toolCall.toolName}" cannot set \`needsApproval\`: \`needsApproval\` is not supported in HarnessV2.`,
-              harnessId: this.baseOptions.harnessId ?? 'ai-sdk',
-            });
-          }
-          if (builtinDefinition.execute == null) {
-            throw new Error(
-              `Built-in tool "${toolCall.toolName}" has no execute function.`,
-            );
-          }
           const { session: sandbox } = await this.context.sandbox();
-          const output = await builtinDefinition.execute(
-            toolCall.input as never,
-            {
-              toolCallId: toolCall.toolCallId,
-              messages,
-              abortSignal: signal,
-              context: {},
-              experimental_sandbox: sandbox,
-            },
-          );
+          const output = await executeFn(toolCall.input as never, {
+            toolCallId: toolCall.toolCallId,
+            messages,
+            abortSignal: signal,
+            context: {},
+            experimental_sandbox: sandbox,
+          });
 
           if (
             output != null &&

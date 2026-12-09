@@ -75,7 +75,10 @@ describe('FX_BUILTIN_TOOL_SPECS', () => {
       'shell',
     ];
     expect(Object.keys(FX_BUILTIN_TOOL_SPECS)).toEqual(order);
-    expect(Object.keys(FX_BUILTIN_TOOLS)).toEqual(order);
+    expect(Object.keys(FX_BUILTIN_TOOLS)).toEqual([
+      ...order,
+      'askUserQuestions',
+    ]);
   });
 
   test('declares fx built-in tools as harness-builtin with canonical tools', () => {

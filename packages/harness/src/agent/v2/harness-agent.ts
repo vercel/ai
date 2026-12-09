@@ -1152,8 +1152,9 @@ export class HarnessAgent<
       encryption,
     });
     await log.refresh();
-    const selected = selectClientToolResults({
+    const selected = await selectClientToolResults({
       log,
+      tools: this.tools,
       results,
       requireAll: false,
       functionName: 'sendToolResults',
@@ -2037,8 +2038,9 @@ export class HarnessAgent<
       );
       const selectedClientResults =
         awaitingClientTools || matchingClientResults.length > 0
-          ? selectClientToolResults({
+          ? await selectClientToolResults({
               log,
+              tools: this.tools,
               results:
                 matchingClientResults.length > 0
                   ? matchingClientResults
@@ -2047,8 +2049,9 @@ export class HarnessAgent<
               functionName,
             })
           : hasClientResults && !hasApprovals
-            ? selectClientToolResults({
+            ? await selectClientToolResults({
                 log,
+                tools: this.tools,
                 results: clientToolResults ?? [],
                 requireAll: true,
                 functionName,
