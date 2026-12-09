@@ -154,7 +154,7 @@ export type CreateAiSdkSettingsOptions<
 
   /**
    * Default AI Gateway model slug used when the consuming `HarnessAgent`
-   * does not specify a `model`. Defaults to `'anthropic/claude-sonnet-4.6'`.
+   * does not specify a `model`. Defaults to `'anthropic/claude-sonnet-5.5'`.
    */
   readonly defaultModel?: AiSdkModelId;
 
@@ -415,14 +415,37 @@ function validateCompactionOptions(options: {
   }
 }
 
+const UNSUPPORTED_AGENT_SETTINGS = [
+  'output',
+  'callOptionsSchema',
+  'prepareCall',
+  'runtimeContext',
+  'toolApproval',
+  'experimental_toolApprovalSecret',
+  '_internal',
+] as const;
+
 /**
  * Extracts supported `CreateAiSdkSettingsOptions` from a pre-configured
- * `ToolLoopAgent` instance.
+ * `ToolLoopAgent` instance, rejecting any unsupported settings with
+ * `HarnessCapabilityUnsupportedError`.
  */
 function extractOptionsFromAgent<TOOLS extends ToolSet>(
   options: CreateAiSdkAgentOptions<TOOLS>,
 ): CreateAiSdkSettingsOptions<AiSdkBuiltinToolDefinitions> {
   const { agent, defaultModel, defaultReasoning, compaction } = options;
+  const harnessId =
+    options.harnessId ?? (agent.id ? `ai-sdk-${agent.id}` : 'ai-sdk');
+
+  for (const key of UNSUPPORTED_AGENT_SETTINGS) {
+    if (agent.settings[key] !== undefined) {
+      throw new HarnessCapabilityUnsupportedError({
+        harnessId,
+        message: `ToolLoopAgent setting '${key}' is not supported by createAiSdk({ agent }).`,
+      });
+    }
+  }
+
   const {
     model,
     reasoning,
@@ -439,8 +462,6 @@ function extractOptionsFromAgent<TOOLS extends ToolSet>(
   const resolvedDefaultModel =
     defaultModel ?? (isAiSdkModelId(model) ? model : DEFAULT_AI_SDK_MODEL_ID);
   const resolvedDefaultReasoning = defaultReasoning ?? reasoning;
-  const harnessId =
-    options.harnessId ?? (agent.id ? `ai-sdk-${agent.id}` : 'ai-sdk');
 
   const extracted = {
     ...supportedSettings,

@@ -269,8 +269,7 @@ describe('createAiSdk', () => {
       }
     });
 
-    it('extracts instructions, tools, temperature, providerOptions, and stopWhen while stripping omitted settings', async () => {
-      const prepareCallSpy = vi.fn(options => options);
+    it('extracts instructions, tools, temperature, providerOptions, and stopWhen', async () => {
       const greetExecute = vi.fn(
         async ({ name }: { name: string }) => `hello ${name}`,
       );
@@ -285,7 +284,6 @@ describe('createAiSdk', () => {
           anthropic: { cacheControl: { type: 'ephemeral' } },
         },
         stopWhen: isStepCount(2),
-        prepareCall: prepareCallSpy,
         tools: {
           greet: tool({
             description: 'Greet a person by name',
@@ -335,7 +333,6 @@ describe('createAiSdk', () => {
 
         expect(result.text).toBe('Done greeting Ada.');
         expect(greetExecute).toHaveBeenCalledTimes(1);
-        expect(prepareCallSpy).not.toHaveBeenCalled();
         expect(calls).toHaveLength(2);
         expect(calls[0]?.modelId).toBe('openai/gpt-5');
         expect(calls[0]?.options.temperature).toBe(0.2);
@@ -384,6 +381,82 @@ describe('createAiSdk', () => {
         expect((error as HarnessCapabilityUnsupportedError).harnessId).toBe(
           'ai-sdk-guarded',
         );
+      }
+    });
+
+    it('rejects unsupported ToolLoopAgent settings including toolApproval', () => {
+      const unsupportedCases = [
+        {
+          key: 'toolApproval',
+          agent: new ToolLoopAgent({
+            id: 'guarded',
+            model: 'openai/gpt-5',
+            toolApproval: { default: 'user-approval' },
+          }),
+        },
+        {
+          key: 'experimental_toolApprovalSecret',
+          agent: new ToolLoopAgent({
+            id: 'guarded',
+            model: 'openai/gpt-5',
+            experimental_toolApprovalSecret: 'secret',
+          }),
+        },
+        {
+          key: 'output',
+          agent: new ToolLoopAgent({
+            id: 'guarded',
+            model: 'openai/gpt-5',
+            output: {} as never,
+          }),
+        },
+        {
+          key: 'callOptionsSchema',
+          agent: new ToolLoopAgent({
+            id: 'guarded',
+            model: 'openai/gpt-5',
+            callOptionsSchema: {} as never,
+          }),
+        },
+        {
+          key: 'prepareCall',
+          agent: new ToolLoopAgent({
+            id: 'guarded',
+            model: 'openai/gpt-5',
+            prepareCall: ((opts: unknown) => opts) as never,
+          }),
+        },
+        {
+          key: 'runtimeContext',
+          agent: new ToolLoopAgent({
+            id: 'guarded',
+            model: 'openai/gpt-5',
+            runtimeContext: {} as never,
+          }),
+        },
+        {
+          key: '_internal',
+          agent: new ToolLoopAgent({
+            id: 'guarded',
+            model: 'openai/gpt-5',
+            _internal: {},
+          }),
+        },
+      ];
+
+      for (const testCase of unsupportedCases) {
+        try {
+          createAiSdk({ agent: testCase.agent as never });
+          expect.unreachable(
+            `Expected createAiSdk to throw for ${testCase.key}`,
+          );
+        } catch (error) {
+          expect(error).toBeInstanceOf(HarnessCapabilityUnsupportedError);
+          expect((error as HarnessCapabilityUnsupportedError).harnessId).toBe(
+            'ai-sdk-guarded',
+          );
+          expect((error as Error).message).toContain(testCase.key);
+        }
       }
     });
 
