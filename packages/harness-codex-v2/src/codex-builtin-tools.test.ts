@@ -47,3 +47,29 @@ describe('getShellScript', () => {
     ).toMatchInlineSnapshot(`"rm -rf build"`);
   });
 });
+
+describe('apply_patch', () => {
+  test('gives file rules the source and destination of a moved file', () => {
+    const { canonicalTool } = CODEX_BUILTIN_TOOLS.apply_patch;
+
+    expect(
+      canonicalTool.getFilePaths({
+        changes: [
+          { path: '/work/notes.md', kind: { type: 'add' } },
+          {
+            path: '/work/a.txt',
+            kind: { type: 'update', move_path: '/work/.env' },
+          },
+          { path: '/work/b.txt', kind: { type: 'update', move_path: null } },
+        ],
+      }),
+    ).toMatchInlineSnapshot(`
+      [
+        "/work/notes.md",
+        "/work/a.txt",
+        "/work/.env",
+        "/work/b.txt",
+      ]
+    `);
+  });
+});

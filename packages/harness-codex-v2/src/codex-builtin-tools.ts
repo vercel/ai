@@ -97,10 +97,25 @@ export const CODEX_BUILTIN_TOOLS = {
     replay: 'never',
     canonicalTool: {
       kind: 'patchFiles',
-      getFilePaths: input => input.changes.map(change => change.path),
+      getFilePaths: input =>
+        input.changes.flatMap(change => {
+          const movePath = getMovePath(change.kind);
+          return movePath == null ? [change.path] : [change.path, movePath];
+        }),
     },
   } satisfies HarnessV2BuiltinTool<CodexApplyPatchInput>,
 };
+
+/**
+ * Returns the path that a change of a patch moves its file to, if any. Codex
+ * reports a move as an update with a `move_path`, and the file rules must see
+ * both paths.
+ */
+function getMovePath(kind: unknown): string | undefined {
+  if (typeof kind !== 'object' || kind == null) return undefined;
+  const movePath = (kind as { move_path?: unknown }).move_path;
+  return typeof movePath === 'string' ? movePath : undefined;
+}
 
 /**
  * Name of one of Codex's built-in tools.
