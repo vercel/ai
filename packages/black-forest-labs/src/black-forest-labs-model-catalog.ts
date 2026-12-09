@@ -46,30 +46,34 @@ export const blackForestLabsProviderOptions = {
   video: {
     resolution: {
       description:
-        'Output resolution tier. Takes precedence over the top-level `resolution`, which is expressed as `{width}x{height}` and has to be mapped onto a tier.',
+        'Output resolution tier: `hd` or `fhd`, plus `qhd` and `uhd` on FLUX 3.1 video. Takes precedence over the top-level `resolution`, which is expressed as `{width}x{height}` and has to be mapped onto a tier.',
     },
     aspectRatio: {
       description:
-        'Aspect ratio of the generated video. Takes precedence over the top-level `aspectRatio`, and unlike it can be set to `auto`.',
+        'Aspect ratio of the generated video. Takes precedence over the top-level `aspectRatio`, and unlike it can be set to `auto`. `9:21` requires FLUX 3.1 video.',
     },
     keyframes: {
       description:
-        'Keyframes for image-to-video generation, for the shapes the top-level `image` and `frameImages` options cannot express: more than two images, or images pinned to a specific second. Takes precedence over both. One image opens the clip, two open and close it, and with more the extras are spaced evenly in between. Three or more plain images require an explicit `duration`.',
+        'Keyframes for image-to-video generation, for the shapes the top-level `image` and `frameImages` options cannot express: more than two images, or images pinned to a specific second. Takes precedence over both. One image opens the clip, two open and close it, and with more the extras are spaced evenly in between. Three or more plain images require an explicit `duration`. `flux-3-video` only.',
     },
     safetyTolerance: {
       description:
-        'Moderation strictness from 0 (strictest) to 4. Defaults to 2. Sexual content is capped at 3 and hate content at 2 regardless of the request, and any request carrying conditioning media is capped at 2.',
+        'Moderation strictness from 0 (strictest). Defaults to 2. FLUX 3 video accepts up to 4. FLUX 3.1 video accepts up to 6 with an approved organization moderation policy, and up to 4 otherwise. On FLUX 3 video, sexual content is capped at 3 and hate content at 2 regardless of the request, and any request carrying conditioning media is capped at 2.',
     },
     draft: {
       description:
-        'Render a fast, lower-quality preview instead of the finished video. Defaults to `false`.',
+        "Render a fast, lower-quality preview instead of the finished video. Defaults to `false`. `flux-3-video` only; use `mode: 'fast'` on FLUX 3.1 video.",
     },
     draftCache: {
       description:
-        "Encrypted draft-cache bundle from a prior `draft` generation, which switches the request to draft-enhance mode: the bundle is replayed at full quality. Either the base64-encoded `.bin` downloaded from the draft's `draftCache` URL, or that URL itself while it is still in its expiry window.",
+        "Encrypted draft-cache bundle from a prior `draft` generation, which switches the request to draft-enhance mode: the bundle is replayed at full quality. `flux-3-video` only. Either the base64-encoded `.bin` downloaded from the draft's `draftCache` URL, or that URL itself while it is still in its expiry window.",
     },
     version: {
       description: 'Model version to pin. Only `latest` is available today.',
+    },
+    mode: {
+      description:
+        'Speed and quality trade-off for FLUX 3.1 video: `fast` returns sooner, `quality` gives the highest fidelity. Defaults to `quality`. Not supported by `flux-3-video`.',
     },
   } satisfies Record<
     keyof BlackForestLabsVideoModelOptions,
@@ -87,7 +91,7 @@ const imageModelIds = [
   'flux-pro-1.1',
   'flux-pro-1.0-fill',
 ] as const;
-const videoModelIds = ['flux-3-video'] as const;
+const videoModelIds = ['flux-3.1-video', 'flux-3-video'] as const;
 const imageDescriptions: Partial<Record<string, { description: string }>> = {
   'flux-3.1-image': {
     description:
@@ -140,6 +144,10 @@ const imageDescriptions: Partial<Record<string, { description: string }>> = {
   },
 };
 const videoDescriptions: Partial<Record<string, { description: string }>> = {
+  'flux-3.1-video': {
+    description:
+      'Up to 4K and 20 seconds, with synchronized audio, in fast or quality mode. Text-to-video, a start frame, and up to eight image, video, and audio references.',
+  },
   'flux-3-video': {
     description:
       'Up to full-HD and 20 seconds, with synchronized audio. Text-to-video, keyframes, and video continuation.',
@@ -232,7 +240,10 @@ export function getBlackForestLabsImageModelEntry(modelId: string) {
   }>;
 }
 export function getBlackForestLabsVideoModelEntry(modelId: string) {
-  return {
+  // FLUX 3.1 video and unknown model IDs inherit the latest supported video API.
+  const modelApi: 'flux-3-video' | 'latest' =
+    modelId === 'flux-3-video' ? 'flux-3-video' : 'latest';
+  const entry = {
     capabilities: {
       video: {
         ...videoDescriptions[modelId],
@@ -240,11 +251,17 @@ export function getBlackForestLabsVideoModelEntry(modelId: string) {
           text: true,
           image: true,
           firstFrame: true,
-          lastFrame: true,
-          referenceImage: false,
+          lastFrame: modelApi === 'flux-3-video',
+          referenceImage: modelApi === 'latest',
           referenceVideo: true,
         },
-        generateAudio: true,
+        generateAudio:
+          modelApi === 'flux-3-video'
+            ? true
+            : {
+                condition:
+                  'Audio is always generated; disabling it is unsupported.',
+              },
         aspectRatio: true,
         resolution: true,
         duration: true,
@@ -261,7 +278,13 @@ export function getBlackForestLabsVideoModelEntry(modelId: string) {
         ]),
       ),
     },
-  } satisfies ModelEntry;
+    requestConfig: {
+      video: { modelApi },
+    },
+  } as const;
+  return entry satisfies ModelEntry<{
+    video: { modelApi: 'flux-3-video' | 'latest' };
+  }>;
 }
 export const blackForestLabsModelCatalog = Object.fromEntries([
   ...imageModelIds.map(

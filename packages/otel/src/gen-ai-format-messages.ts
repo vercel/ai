@@ -123,6 +123,7 @@ export function mapOperationName(operationId: string): string {
     'ai.generateObject': 'invoke_agent',
     'ai.streamObject': 'invoke_agent',
     'ai.workflowAgent.stream': 'invoke_agent',
+    'ai.harness': 'invoke_agent',
     'ai.embed': 'embeddings',
     'ai.embedMany': 'embeddings',
     'ai.rerank': 'rerank',

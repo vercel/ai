@@ -1,5 +1,16 @@
 # @ai-sdk/react
 
+## 4.0.199
+
+### Patch Changes
+
+- 93b8ff6: chore: remove unnecessary type arguments
+- Updated dependencies [c1966ec]
+- Updated dependencies [93b8ff6]
+  - ai@7.1.4
+  - @ai-sdk/mcp@2.0.113
+  - @ai-sdk/provider-utils@5.0.91
+
 ## 4.0.198
 
 ### Patch Changes
