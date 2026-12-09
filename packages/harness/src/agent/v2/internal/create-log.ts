@@ -5,6 +5,7 @@ import {
   jsonEncodeSerializableValue,
   parseJSON,
   type ModelMessage,
+  type ToolResultOutput,
 } from '@ai-sdk/provider-utils';
 import {
   requireEventSlot,
@@ -127,6 +128,29 @@ export type HarnessAgentSubmission =
        * part of the denial text passed to the model.
        */
       readonly reason?: string;
+    }
+  | {
+      /**
+       * Supplies the client-computed result for a suspended client tool call,
+       * like the AI SDK's `ToolResultPart`. Consumed by the engine when the
+       * call runs again through `executeHostTool()`.
+       */
+      readonly type: 'tool-result';
+
+      /**
+       * ID of the client tool call being answered.
+       */
+      readonly toolCallId: string;
+
+      /**
+       * Name of the client tool being answered.
+       */
+      readonly toolName: string;
+
+      /**
+       * Tool result output (text, json, content, error-text, error-json, etc.).
+       */
+      readonly output: ToolResultOutput;
     };
 
 /**
@@ -309,6 +333,119 @@ export type HarnessAgentLogDriveStartEvent = {
    * Independent of the event's committed log position.
    */
   readonly id: string;
+};
+
+/**
+ * Records that a client tool call (a host tool without `execute`) suspended
+ * awaiting a `tool-result` submission from the app.
+ */
+export type HarnessAgentLogClientToolRequestEvent = {
+  /**
+   * Discriminant of a client tool request event.
+   */
+  readonly type: 'client-tool-request';
+
+  /**
+   * Identity and input of the suspended client tool call.
+   */
+  readonly data: {
+    /**
+     * Turn ID during which the client tool was called.
+     */
+    readonly turnId: string;
+
+    /**
+     * ID of the client tool call.
+     */
+    readonly toolCallId: string;
+
+    /**
+     * Name of the client tool.
+     */
+    readonly toolName: string;
+
+    /**
+     * Validated JSON input passed to the client tool.
+     */
+    readonly input: JSONValue;
+  };
+
+  /**
+   * Event ID (`client-tool-request:${toolCallId}`).
+   */
+  readonly id: string;
+};
+
+/**
+ * Records that a `tool-result` submission was applied to a suspended client
+ * tool call.
+ */
+export type HarnessAgentLogClientToolResultEvent = {
+  /**
+   * Discriminant of a client tool result event.
+   */
+  readonly type: 'client-tool-result';
+
+  /**
+   * Applied client tool result payload.
+   */
+  readonly data: {
+    /**
+     * Turn ID during which the client tool was called.
+     */
+    readonly turnId: string;
+
+    /**
+     * ID of the client tool call.
+     */
+    readonly toolCallId: string;
+
+    /**
+     * Name of the client tool.
+     */
+    readonly toolName: string;
+
+    /**
+     * Client-computed tool result output.
+     */
+    readonly output: ToolResultOutput;
+
+    /**
+     * Submission ID of the `tool-result` submission applied by this event.
+     */
+    readonly submissionId: string;
+  };
+
+  /**
+   * Event ID (`client-tool-result:${toolCallId}`).
+   */
+  readonly id: string;
+};
+
+/**
+ * Projection of a client tool call from its request, optional `tool-result`
+ * submission, and optional applied result event.
+ */
+export type HarnessAgentLogClientToolCall = {
+  /**
+   * Turn ID during which the client tool was called.
+   */
+  readonly turnId: string;
+
+  /**
+   * Recorded request for the client tool call.
+   */
+  readonly request: HarnessAgentLogClientToolRequestEvent;
+
+  /**
+   * First `tool-result` submission for this call, if received.
+   */
+  readonly submission?: HarnessAgentLogSubmissionEvent;
+
+  /**
+   * Applied client tool result event, if recorded.
+   */
+  readonly result?: HarnessAgentLogClientToolResultEvent;
 };
 
 /**
@@ -765,6 +902,8 @@ export type HarnessAgentLogEvent =
   | HarnessAgentLogToolExecutionStartEvent
   | HarnessAgentLogToolApprovalRequestEvent
   | HarnessAgentLogToolApprovalResponseEvent
+  | HarnessAgentLogClientToolRequestEvent
+  | HarnessAgentLogClientToolResultEvent
   | HarnessAgentLogStoreSetEvent
   | HarnessAgentLogStoreDeleteEvent;
 
@@ -1103,6 +1242,27 @@ export type HarnessAgentLog = {
      */
     turnId?: string;
   }): readonly HarnessAgentLogToolApproval[];
+
+  /**
+   * Returns the projected client tool call for `toolCallId`, if recorded.
+   */
+  getClientToolCall(options: {
+    /**
+     * ID of the client tool call.
+     */
+    toolCallId: string;
+  }): HarnessAgentLogClientToolCall | undefined;
+
+  /**
+   * Returns all projected client tool calls, optionally filtered by `turnId`,
+   * in the log order of their requests.
+   */
+  getClientToolCalls(options?: {
+    /**
+     * Only client tool calls requested during this turn.
+     */
+    turnId?: string;
+  }): readonly HarnessAgentLogClientToolCall[];
 
   /**
    * Returns whether the tool call attempt with the given start ID committed
@@ -1459,6 +1619,11 @@ export function createLog({
     string,
     Mutable<HarnessAgentLogToolApproval>
   >();
+  const clientToolCalls: Mutable<HarnessAgentLogClientToolCall>[] = [];
+  const clientToolCallsByToolCallId = new Map<
+    string,
+    Mutable<HarnessAgentLogClientToolCall>
+  >();
   const turns: Mutable<HarnessAgentLogTurn>[] = [];
   const turnsById = new Map<string, Mutable<HarnessAgentLogTurn>>();
   const startedPromptIds = new Set<string>();
@@ -1567,6 +1732,14 @@ export function createLog({
             approval.submission = event;
           }
         }
+        if (event.data.type === 'tool-result') {
+          const clientCall = clientToolCallsByToolCallId.get(
+            event.data.toolCallId,
+          );
+          if (clientCall != null && clientCall.submission == null) {
+            clientCall.submission = event;
+          }
+        }
         const currentTurn = turns.at(-1);
         if (
           event.data.type !== 'prompt' &&
@@ -1637,6 +1810,29 @@ export function createLog({
         toolApprovals.push(approval);
         toolApprovalsByToolCallId.set(toolCallId, approval);
         toolApprovalsByApprovalId.set(approvalId, approval);
+        return;
+      }
+
+      case 'client-tool-request': {
+        const { toolCallId, turnId } = event.data;
+        if (clientToolCallsByToolCallId.has(toolCallId)) {
+          return;
+        }
+        const entry: Mutable<HarnessAgentLogClientToolCall> = {
+          turnId,
+          request: event,
+        };
+        consecutiveDriveErrors.set(turnId, 0);
+        clientToolCalls.push(entry);
+        clientToolCallsByToolCallId.set(toolCallId, entry);
+        return;
+      }
+
+      case 'client-tool-result': {
+        const entry = clientToolCallsByToolCallId.get(event.data.toolCallId);
+        if (entry == null || entry.result != null) return;
+        entry.result = event;
+        delivered.add(event.data.submissionId);
         return;
       }
 
@@ -2469,6 +2665,18 @@ export function createLog({
       checkLookups();
       return toolApprovals.filter(
         approval => turnId == null || approval.turnId === turnId,
+      );
+    },
+
+    getClientToolCall({ toolCallId }) {
+      checkLookups();
+      return clientToolCallsByToolCallId.get(toolCallId);
+    },
+
+    getClientToolCalls({ turnId } = {}) {
+      checkLookups();
+      return clientToolCalls.filter(
+        call => turnId == null || call.turnId === turnId,
       );
     },
 

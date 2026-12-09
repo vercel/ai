@@ -1419,23 +1419,16 @@ export class PiDrive {
       case 'denied':
         throw new Error(describeToolFailure({ output, toolName }));
       case 'suspended':
-        if (output.reason === 'approval') {
-          this.turnSuspended = true;
-          return {
-            content: [{ type: 'text', text: 'This call waits for approval.' }],
-            details: undefined,
-            isError: true,
-          };
-        }
-        /*
-         * TODO: A suspended call waits for a tool approval or a client-side
-         * tool result. Once the harness supports those, end the drive's turn
-         * work here so the call resumes in a later drive, instead of
-         * answering it with an error result.
-         */
+        this.turnSuspended = true;
         return {
           content: [
-            { type: 'text', text: describeToolFailure({ output, toolName }) },
+            {
+              type: 'text',
+              text:
+                output.reason === 'client-tool'
+                  ? 'This call waits for a client tool result.'
+                  : 'This call waits for approval.',
+            },
           ],
           details: undefined,
           isError: true,

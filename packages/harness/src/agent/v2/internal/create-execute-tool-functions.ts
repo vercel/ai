@@ -1,3 +1,4 @@
+import { resolveClientToolCall } from './client-tool';
 import {
   isSerializableValue,
   type JSONValue,
@@ -925,16 +926,28 @@ export function createExecuteToolFunctions(options: {
       const { toolCallId, toolName, input: toolInput } = call;
       const tool = getTool({ tools, toolName });
 
+      assertJSONInput({ input: toolInput, functionName: 'executeHostTool' });
+
       if (
         tool != null &&
         !isProviderExecuted(tool) &&
         !isExecutableTool(tool)
       ) {
-        // TODO: Validate the input before suspending once client tool results are supported.
-        return { type: 'suspended', reason: 'client-tool' };
+        const parsed = await safeValidateTypes({
+          value: toolInput,
+          schema: tool.inputSchema,
+        });
+        if (parsed.success) {
+          return resolveClientToolCall<T>({
+            log,
+            writer,
+            stopAbortSignal,
+            toolCallId,
+            toolName,
+            input: toolInput,
+          });
+        }
       }
-
-      assertJSONInput({ input: toolInput, functionName: 'executeHostTool' });
 
       const key = `${TOOL_EFFECT_KEY_PREFIX}${toolCallId}`;
       const status = resolveToolApprovalStatus({

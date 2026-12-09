@@ -1182,15 +1182,15 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           return true;
         }
 
-        if (turnSuspended) {
-          return false;
-        }
-
         await this.context.finishStep({
           stepNumber: stepOrdinal,
           finishReason: stepOutput.finishReason,
           usage: stepOutput.usage,
         });
+
+        if (turnSuspended) {
+          return false;
+        }
 
         const stepSummary: Partial<StepResult<ToolSet>> = {
           toolCalls: stepOutput.toolCalls as StepResult<ToolSet>['toolCalls'],

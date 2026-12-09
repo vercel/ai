@@ -7028,4 +7028,176 @@ describe('HarnessAgent v2 pause() and continue()', () => {
       warnSpy.mockRestore();
     }
   });
+
+  test('suspends client tools, reports stoppedBy tool-without-execute, and resumes via sendToolResults() and generate()', async () => {
+    const world = new InMemoryWorld();
+    const getUserName = tool({
+      description: 'Ask the client for the user name.',
+      inputSchema: z.object({}),
+    });
+    const harness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'mock',
+      capabilities: defaultCapabilities,
+      builtinTools: {},
+      async drive({ context }) {
+        const currentTurn = context.log.getCurrentTurn();
+        const prompt = currentTurn?.submissions.find(
+          s => s.data.type === 'prompt',
+        );
+        const undelivered = context.log
+          .getUndeliveredSubmissions()
+          .find(s => s.data.type === 'prompt');
+        const target = prompt ?? undelivered;
+        if (target == null) return;
+
+        await context.effect({
+          key: `model:${target.id}:0`,
+          name: 'model',
+          replay: 'safe',
+          input: {},
+          deliveredSubmissionIds: [target.id],
+          fn: async effectContext => {
+            effectContext.emit({
+              type: 'tool-call',
+              toolCallId: `call-${target.id}-0`,
+              toolName: 'getUserName',
+              input: JSON.stringify({}),
+            });
+            return { type: 'result', value: 'step-0' };
+          },
+        });
+        const outcome = await context.executeHostTool({
+          toolCallId: `call-${target.id}-0`,
+          toolName: 'getUserName',
+          input: {},
+        });
+        if (outcome.type === 'suspended') {
+          await context.finishStep({
+            stepNumber: 0,
+            finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+            usage,
+          });
+          return;
+        }
+        await context.finishStep({
+          stepNumber: 0,
+          finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+          usage,
+        });
+
+        const rawName =
+          outcome.type === 'result' &&
+          typeof outcome.value.raw === 'object' &&
+          outcome.value.raw != null &&
+          'name' in outcome.value.raw
+            ? String((outcome.value.raw as { name: unknown }).name)
+            : 'unknown';
+
+        await context.effect({
+          key: `model:${target.id}:1`,
+          name: 'model',
+          replay: 'safe',
+          input: {},
+          fn: async effectContext => {
+            effectContext.emit({ type: 'text-start', id: 't1' });
+            effectContext.emit({
+              type: 'text-delta',
+              id: 't1',
+              delta: `Hello, ${rawName}!`,
+            });
+            effectContext.emit({ type: 'text-end', id: 't1' });
+            return { type: 'result', value: 'step-1' };
+          },
+        });
+        await context.finishStep({
+          stepNumber: 1,
+          finishReason: { unified: 'stop', raw: 'end_turn' },
+          usage,
+        });
+        await context.finishTurn({
+          finishReason: { unified: 'stop', raw: 'end_turn' },
+          totalUsage: usage,
+        });
+      },
+    };
+
+    const agent = new HarnessAgent({
+      harness,
+      world,
+      getSandboxSession,
+      tools: { getUserName },
+    });
+
+    const session1 = await agent.createSession({ sandboxId: 'sandbox-1' });
+    const first = await agent.generate({
+      session: session1,
+      prompt: 'Greet me',
+    });
+    expect(first.stoppedBy).toBe('tool-without-execute');
+    expect(first.finishReason).toBe('tool-calls');
+    const toolCall1 = first.toolCalls.find(
+      item => item.toolName === 'getUserName',
+    );
+    expect(toolCall1).toBeDefined();
+    expect(await agent.drive({ session: session1 })).toBe('skipped');
+
+    await agent.sendToolResults({
+      session: session1,
+      results: [
+        {
+          type: 'tool-result',
+          toolCallId: toolCall1!.toolCallId,
+          toolName: 'getUserName',
+          output: { type: 'json', value: { name: 'Felix' } },
+        },
+      ],
+    });
+    expect(await agent.drive({ session: session1 })).toBe('ran');
+    const finalStream = await agent.readStream({
+      session: session1,
+      start: { type: 'latest-api-response' },
+    });
+    expect(await finalStream.text).toBe('Hello, Felix!');
+    expect(await finalStream.stoppedBy).toBe('model');
+
+    const session2 = await agent.createSession({ sandboxId: 'sandbox-1' });
+    const suspended = await agent.generate({
+      session: session2,
+      prompt: 'Greet me',
+    });
+    expect(suspended.stoppedBy).toBe('tool-without-execute');
+    const toolCall2 = suspended.toolCalls[0];
+
+    const resumed = await agent.generate({
+      session: session2,
+      messages: [
+        { role: 'user', content: 'Greet me' },
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool-call',
+              toolCallId: toolCall2.toolCallId,
+              toolName: 'getUserName',
+              input: {},
+            },
+          ],
+        },
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: toolCall2.toolCallId,
+              toolName: 'getUserName',
+              output: { type: 'json', value: { name: 'Ada' } },
+            },
+          ],
+        },
+      ],
+    });
+    expect(resumed.stoppedBy).toBe('model');
+    expect(resumed.text).toBe('Hello, Ada!');
+  });
 });

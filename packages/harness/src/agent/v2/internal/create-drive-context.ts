@@ -84,7 +84,10 @@ function clone<T>(value: T): T {
 function isAdapterSubmission(
   submission: HarnessAgentLogSubmissionEvent,
 ): submission is HarnessV2LogSubmissionEvent {
-  return submission.data.type !== 'tool-approval-response';
+  return (
+    submission.data.type !== 'tool-approval-response' &&
+    submission.data.type !== 'tool-result'
+  );
 }
 
 /**

@@ -1011,6 +1011,23 @@ export class HarnessAgent<
   }
 
   /**
+   * Records client-computed results for suspended client tool calls of a
+   * HarnessV2 session's open turn without starting a drive, in any process.
+   * Only supported with HarnessV2.
+   */
+  async sendToolResults(options: {
+    session: HarnessAgentV2Session;
+    results: ReadonlyArray<ToolResultPart>;
+  }): Promise<void> {
+    if (this.harnessAgentV2 == null) {
+      throw new Error(
+        'HarnessAgent: sendToolResults() is only supported with HarnessV2.',
+      );
+    }
+    return this.harnessAgentV2.sendToolResults(options);
+  }
+
+  /**
    * Crashes the process of the drive running a HarnessV2 session's current
    * turn, for testing crash recovery. Only supported with HarnessV2.
    */

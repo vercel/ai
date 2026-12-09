@@ -9,13 +9,7 @@ import {
   type HarnessV2TrustPolicy,
   type HarnessV2TurnSettings,
 } from '@ai-sdk/harness';
-import type {
-  McpSdkServerConfigWithInstance,
-  Options,
-  SDKMessage,
-} from '@anthropic-ai/claude-agent-sdk';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 const queryMock = vi.hoisted(() => vi.fn());
@@ -1438,7 +1432,6 @@ describe('ClaudeCodeDrive', () => {
       reason: 'client-tool',
     } as never);
     let decision: unknown;
-    let serverResult: unknown;
     scriptQuery(async function* (options) {
       yield sessionMessage('session-1');
       decision = await callHook({
@@ -1450,19 +1443,6 @@ describe('ClaudeCodeDrive', () => {
           tool_input: { city: 'Oslo' },
         },
       });
-      const server = options.mcpServers
-        ?.harness as McpSdkServerConfigWithInstance;
-      const [clientTransport, serverTransport] =
-        InMemoryTransport.createLinkedPair();
-      await server.instance.connect(serverTransport);
-      const client = new Client({ name: 'test', version: '1.0.0' });
-      await client.connect(clientTransport);
-      serverResult = await client.callTool({
-        name: 'weather',
-        arguments: { city: 'Oslo' },
-        _meta: { 'claudecode/toolUseId': 'toolu_1' },
-      });
-      await client.close();
       yield result();
     });
 
@@ -1471,26 +1451,17 @@ describe('ClaudeCodeDrive', () => {
     expect(decision).toEqual({
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',
-        permissionDecision: 'allow',
+        permissionDecision: 'deny',
+        permissionDecisionReason:
+          "This call waits for the user's response. Stop here; its outcome follows once the user responds.",
       },
     });
-    expect(serverResult).toMatchInlineSnapshot(`
-      {
-        "content": [
-          {
-            "text": "The weather tool must be executed by the client, which is not supported.",
-            "type": "text",
-          },
-        ],
-        "isError": true,
-      }
-    `);
     expect(
       adapterEvents.some(
         event => event.type === 'harness:claude-code-pending-tool',
       ),
-    ).toBe(false);
-    expect(context.finishTurn).toHaveBeenCalledOnce();
+    ).toBe(true);
+    expect(context.finishTurn).not.toHaveBeenCalled();
   });
 
   test('suspends at an app tool that waits for approval', async () => {
@@ -1895,16 +1866,13 @@ describe('ClaudeCodeDrive', () => {
 
     await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
 
-    expect(firstMessage).toMatchInlineSnapshot(`
-      "Your pickColor call (ID toolu_1) was interrupted before its result reached you. The pickColor tool must be executed by the client, which is not supported.
-      Do not call it again; continue without it."
-    `);
+    expect(firstMessage).toBeUndefined();
     expect(
       adapterEvents
         .filter(event => event.type === 'harness:claude-code-pending-tool-done')
         .map(event => event.id),
-    ).toEqual(['pending-tool-done:toolu_1']);
-    expect(context.finishTurn).toHaveBeenCalledOnce();
+    ).toEqual([]);
+    expect(context.finishTurn).not.toHaveBeenCalled();
   });
 
   test('continues a turn whose app tool calls waited, with all their outcomes', async () => {
