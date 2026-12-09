@@ -742,6 +742,8 @@ export type HarnessAgentSettings<
    * Diagnostics configuration. Enables bridge log forwarding (sandbox
    * console + structured `debug-event`s) and the `HARNESS_DEBUG` stderr default.
    * Set `{ enabled: true }` to turn it on in code; env vars fill unset fields.
+   *
+   * @deprecated Use `telemetry` instead.
    */
   readonly debug?: HarnessDebugConfig;
 
@@ -749,6 +751,8 @@ export type HarnessAgentSettings<
    * Programmatic sink for forwarded bridge diagnostics. Receives every
    * captured console line and structured event, normalized. Independent of the
    * stderr default — wire this to capture diagnostics in code.
+   *
+   * @deprecated Use `telemetry` instead.
    */
   readonly onLog?: (event: HarnessDiagnostic) => void;
 } &

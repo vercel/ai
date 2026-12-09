@@ -55,6 +55,11 @@ import {
   runSandboxOnBootstrap,
 } from './internal/sandbox-lifecycle';
 import {
+  createLegacyDiagnosticReporter,
+  reportLegacyStreamPartDiagnostic,
+  type LegacyDiagnosticReporter,
+} from './internal/legacy-debug-helpers';
+import {
   createFinishFunctions,
   type HarnessAgentFinishTurnFunction,
 } from './internal/create-finish-functions';
@@ -511,6 +516,11 @@ export class HarnessAgent<
   private readonly telemetry: TelemetryOptions | undefined;
 
   /**
+   * Minimal deprecated diagnostics sink for `debug` / `onLog`, if active.
+   */
+  private readonly reportDiagnostic: LegacyDiagnosticReporter | undefined;
+
+  /**
    * Construction-time lifecycle callbacks invoked per drive.
    */
   private readonly lifecycleCallbacks:
@@ -577,6 +587,8 @@ export class HarnessAgent<
         key !== 'output' &&
         key !== 'stopWhen' &&
         key !== 'telemetry' &&
+        key !== 'debug' &&
+        key !== 'onLog' &&
         key !== 'onStart' &&
         key !== 'onStepStart' &&
         key !== 'onLanguageModelCallStart' &&
@@ -762,6 +774,11 @@ export class HarnessAgent<
                 condition({ steps: steps as never }),
           );
     this.telemetry = settings.telemetry;
+    this.reportDiagnostic = createLegacyDiagnosticReporter({
+      debug: settings.debug,
+      onLog: settings.onLog,
+      telemetry: settings.telemetry,
+    });
     const lifecycleCallbacks = {
       onStart: settings.onStart,
       onStepStart: settings.onStepStart,
@@ -2421,6 +2438,7 @@ export class HarnessAgent<
         runtimeContext: this.runtimeContext,
         stopConditions: this.stopConditions,
         telemetry: this.telemetry,
+        reportDiagnostic: this.reportDiagnostic,
         lifecycleCallbacks: this.lifecycleCallbacks,
         resolveSubmissionContext:
           this.prepareCall != null
@@ -2695,6 +2713,11 @@ async function runDrivePass(options: {
   telemetry?: TelemetryOptions;
 
   /**
+   * Minimal deprecated diagnostics sink for `debug` / `onLog`, if active.
+   */
+  reportDiagnostic?: LegacyDiagnosticReporter;
+
+  /**
    * Construction-time lifecycle callbacks, if any are configured.
    */
   lifecycleCallbacks?: HarnessV2LifecycleCallbacks<ToolSet, Context, Output>;
@@ -2822,8 +2845,12 @@ async function runDrivePass(options: {
       telemetry: options.telemetry,
     });
     let pendingTelemetryCapture: Promise<void> = Promise.resolve();
+    const reportDiagnostic = options.reportDiagnostic;
     const streamObserver =
-      lifecycleObserver != null || hasStopWhen || telemetryActive
+      lifecycleObserver != null ||
+      hasStopWhen ||
+      telemetryActive ||
+      reportDiagnostic != null
         ? {
             observe(entry: {
               part: Parameters<
@@ -2833,6 +2860,14 @@ async function runDrivePass(options: {
             }) {
               lifecycleObserver?.observe(entry);
               stopWhenTracker?.observe(entry);
+              if (reportDiagnostic != null) {
+                reportLegacyStreamPartDiagnostic({
+                  reportDiagnostic,
+                  part: entry.part,
+                  sessionId: session.sessionId,
+                  harnessId: harness.harnessId,
+                });
+              }
               if (telemetryActive && entry.part.type === 'start-turn') {
                 const activeTurn = driveLogForObservers.getCurrentTurn();
                 const turnId = activeTurn?.start.data.turnId;
@@ -2931,6 +2966,17 @@ async function runDrivePass(options: {
     ) {
       return { outcome: 'skipped', yielded: false, hasWaitingPrompt: false };
     }
+
+    reportDiagnostic?.({
+      level: 'debug',
+      subsystem: 'harness.drive',
+      message: 'drive started',
+      sessionId: session.sessionId,
+      attrs: {
+        driveId,
+        harnessId: harness.harnessId,
+      },
+    });
 
     stopPauseListener = driveLog.onAppend({
       config: { types: ['pause-request'] },

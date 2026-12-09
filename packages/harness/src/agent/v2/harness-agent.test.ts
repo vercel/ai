@@ -6949,4 +6949,94 @@ describe('HarnessAgent v2 pause() and continue()', () => {
     await disabledAgent.generate({ session: disabledSession, prompt: 'go' });
     expect(disabledEvents).toEqual([]);
   });
+
+  test('warns on deprecated debug and onLog settings and forwards diagnostics to onLog', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const world = new InMemoryWorld();
+      const diagnostics: Array<{
+        level: string;
+        subsystem: string;
+        message: string;
+        sessionId?: string;
+      }> = [];
+      const harness: HarnessV2 = {
+        specificationVersion: 'harness-v2',
+        harnessId: 'mock',
+        capabilities: defaultCapabilities,
+        builtinTools: {},
+        async drive({ context }) {
+          const prompt = context.log
+            .getUndeliveredSubmissions()
+            .find(s => s.data.type === 'prompt');
+          if (prompt == null) return;
+          await context.effect({
+            key: `model:${prompt.id}:0`,
+            name: 'model',
+            replay: 'safe',
+            input: {},
+            deliveredSubmissionIds: [prompt.id],
+            fn: async effectContext => {
+              effectContext.emit({ type: 'text-start', id: 't1' });
+              effectContext.emit({
+                type: 'text-delta',
+                id: 't1',
+                delta: 'echo: hello',
+              });
+              effectContext.emit({ type: 'text-end', id: 't1' });
+              return { type: 'result', value: 'ok' };
+            },
+          });
+          await context.finishStep({
+            stepNumber: 0,
+            finishReason: { unified: 'stop', raw: 'end_turn' },
+            usage,
+          });
+          await context.finishTurn({
+            finishReason: { unified: 'stop', raw: 'end_turn' },
+            totalUsage: usage,
+          });
+        },
+      };
+
+      const agent = new HarnessAgent({
+        harness,
+        world,
+        getSandboxSession,
+        debug: { enabled: false },
+        onLog: event => {
+          diagnostics.push({
+            level: event.level,
+            subsystem: event.subsystem,
+            message: event.message,
+            sessionId: event.sessionId,
+          });
+        },
+      });
+
+      expect(warnSpy).toHaveBeenCalledWith(
+        '[@ai-sdk/harness] HarnessAgent: `debug` is deprecated; use `telemetry` instead.',
+      );
+      expect(warnSpy).toHaveBeenCalledWith(
+        '[@ai-sdk/harness] HarnessAgent: `onLog` is deprecated; use `telemetry` instead.',
+      );
+
+      const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+      const result = await agent.generate({ session, prompt: 'hello' });
+      expect(result.text).toBe('echo: hello');
+      expect(diagnostics.map(d => `${d.subsystem}:${d.message}`)).toEqual(
+        expect.arrayContaining([
+          'harness.drive:drive started',
+          'harness.turn:turn started',
+          'harness.step:step finished',
+          'harness.turn:turn finished',
+        ]),
+      );
+      expect(diagnostics.every(d => d.sessionId === session.sessionId)).toBe(
+        true,
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
 });
