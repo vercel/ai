@@ -606,13 +606,19 @@ the consumption of tokens that are not yet requested.
 However, this means that when the client disconnects, e.g. by closing the browser tab or because of a network issue,
 the stream from the LLM will be aborted and the conversation may end up in a broken state.
 
-Assuming that you have a [storage solution](#storing-messages) in place, you can use the `consumeStream` method to consume the stream on the backend,
-and then save the result as usual.
-`consumeStream` effectively removes the backpressure,
+Assuming that you have a [storage solution](#storing-messages) in place, you can consume the response stream on the backend,
+and then save the result from `onEnd` as usual.
+Consuming the response stream removes the backpressure,
 meaning that the result is stored even when the client has already disconnected.
 
-```tsx filename="app/api/chat/route.ts" highlight="19-21"
+Pass the `consumeSseStream` option to `createUIMessageStreamResponse`.
+It receives a `consumeStream` callback whose stream is a copy of the SSE response,
+so the UI message stream created by `toUIMessageStream` keeps running after the client response is aborted,
+and its `onEnd` callback fires with the complete messages.
+
+```tsx filename="app/api/chat/route.ts" highlight="28-30"
 import {
+  consumeStream,
   convertToModelMessages,
   createUIMessageStreamResponse,
   streamText,
@@ -630,10 +636,6 @@ export async function POST(req: Request) {
     messages: await convertToModelMessages(messages),
   });
 
-  // consume the stream to ensure it runs to completion & triggers onEnd
-  // even when the client response is aborted:
-  result.consumeStream(); // no await
-
   return createUIMessageStreamResponse({
     stream: toUIMessageStream({
       stream: result.stream,
@@ -642,6 +644,9 @@ export async function POST(req: Request) {
         saveChat({ chatId, messages });
       },
     }),
+    // consume a copy of the response stream so that it runs to completion
+    // and triggers onEnd even when the client response is aborted:
+    consumeSseStream: consumeStream,
   });
 }
 ```
