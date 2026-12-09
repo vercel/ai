@@ -1032,4 +1032,34 @@ console.log(text);`,
     websiteUrl: 'https://upstash.com',
     npmUrl: 'https://www.npmjs.com/package/@upstash/agentkit-ai-sdk',
   },
+  {
+    slug: 'spider',
+    name: 'Spider',
+    description:
+      'Scrape, crawl and search the web, or drive a cloud browser. Tools return a page as markdown, crawl a site from a start URL, run a web search, and list the links on a page. Browser tools open a page, click, type and take screenshots in one session.',
+    packageName: '@spider-cloud/ai-sdk',
+    tags: ['scraping', 'crawling', 'search', 'browser', 'web'],
+    apiKeyEnvName: 'SPIDER_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @spider-cloud/ai-sdk',
+      npm: 'npm install @spider-cloud/ai-sdk',
+      yarn: 'yarn add @spider-cloud/ai-sdk',
+      bun: 'bun add @spider-cloud/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { spiderTools } from '@spider-cloud/ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt: 'Find the latest Rust release notes and summarize the main changes.',
+  tools: spiderTools(),
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://spider.cloud/docs/integrations/ai-sdk',
+    apiKeyUrl: 'https://spider.cloud/api-keys',
+    websiteUrl: 'https://spider.cloud',
+    npmUrl: 'https://www.npmjs.com/package/@spider-cloud/ai-sdk',
+  },
 ];
