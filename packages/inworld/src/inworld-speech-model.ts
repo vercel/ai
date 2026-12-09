@@ -25,6 +25,7 @@ import type {
   InworldSpeechAPITypes,
   InworldSpeechAudioConfig,
   InworldSpeechAudioEncoding,
+  InworldSpeechSynthesisContext,
 } from './inworld-speech-api-types';
 import { inworldSpeechModelOptionsSchema } from './inworld-speech-model-options';
 import type { InworldSpeechModelId } from './inworld-speech-options';
@@ -204,16 +205,75 @@ export class InworldSpeechModel implements SpeechModelV4 {
         requestBody.enhanceGeneration = inworldOptions.enhanceGeneration;
       }
 
+      // Returns whether an inworld-tts-2-only option can be sent, and warns
+      // when the model is known not to support it.
+      const isSupportedOption = (
+        supported: boolean | 'unknown',
+        option: string,
+      ) => {
+        if (supported === false) {
+          warnings.push({
+            type: 'unsupported',
+            feature: `providerOptions.inworld.${option}`,
+            details: `${option} is only supported by inworld-tts-2 and was not sent for ${this.modelId}.`,
+          });
+          return false;
+        }
+        return true;
+      };
+
       if (inworldOptions.synthesisContext != null) {
-        requestBody.synthesisContext = inworldOptions.synthesisContext;
+        const { previousRequests, reasoning, reasoningContext } =
+          inworldOptions.synthesisContext;
+        const synthesisContext: InworldSpeechSynthesisContext = {};
+
+        if (previousRequests != null) {
+          synthesisContext.previousRequests = previousRequests;
+        }
+
+        if (
+          reasoning != null &&
+          isSupportedOption(
+            speechCapabilities.reasoning,
+            'synthesisContext.reasoning',
+          )
+        ) {
+          synthesisContext.reasoning = reasoning;
+        }
+
+        if (
+          reasoningContext != null &&
+          isSupportedOption(
+            speechCapabilities.reasoning,
+            'synthesisContext.reasoningContext',
+          )
+        ) {
+          synthesisContext.reasoningContext = reasoningContext;
+        }
+
+        if (Object.keys(synthesisContext).length > 0) {
+          requestBody.synthesisContext = synthesisContext;
+        }
       }
 
-      if (inworldOptions.enableCustomPronunciation != null) {
+      if (
+        inworldOptions.enableCustomPronunciation != null &&
+        isSupportedOption(
+          speechCapabilities.customPronunciation,
+          'enableCustomPronunciation',
+        )
+      ) {
         requestBody.enableCustomPronunciation =
           inworldOptions.enableCustomPronunciation;
       }
 
-      if (inworldOptions.pronunciationDictionarySettings != null) {
+      if (
+        inworldOptions.pronunciationDictionarySettings != null &&
+        isSupportedOption(
+          speechCapabilities.customPronunciation,
+          'pronunciationDictionarySettings',
+        )
+      ) {
         requestBody.pronunciationDictionarySettings =
           inworldOptions.pronunciationDictionarySettings;
       }

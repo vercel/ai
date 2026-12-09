@@ -403,6 +403,85 @@ describe('InworldSpeechModel', () => {
       ]);
     });
 
+    it('should warn and omit reasoning and custom pronunciation options on inworld-tts-2-flash while keeping previousRequests', async () => {
+      prepareJsonResponse();
+
+      const flashModel = provider.speech('inworld-tts-2-flash');
+      const result = await flashModel.doGenerate({
+        text: 'Hello, world!',
+        voice: 'Ashley',
+        language: 'en',
+        providerOptions: {
+          inworld: {
+            synthesisContext: {
+              previousRequests: [{ text: 'Earlier line.' }],
+              reasoning: 'REASONING_ON',
+              reasoningContext: 'A calm narrator.',
+            },
+            enableCustomPronunciation: true,
+            pronunciationDictionarySettings: {
+              dictionaries: [
+                { dictionary: 'workspaces/w/pronunciationDictionaries/d' },
+              ],
+            },
+          },
+        },
+      });
+
+      const body = await server.calls[0].requestBodyJson;
+      expect(body.synthesisContext).toStrictEqual({
+        previousRequests: [{ text: 'Earlier line.' }],
+      });
+      expect(body).not.toHaveProperty('enableCustomPronunciation');
+      expect(body).not.toHaveProperty('pronunciationDictionarySettings');
+      expect(result.warnings).toStrictEqual([
+        {
+          type: 'unsupported',
+          feature: 'providerOptions.inworld.synthesisContext.reasoning',
+          details:
+            'synthesisContext.reasoning is only supported by inworld-tts-2 and was not sent for inworld-tts-2-flash.',
+        },
+        {
+          type: 'unsupported',
+          feature: 'providerOptions.inworld.synthesisContext.reasoningContext',
+          details:
+            'synthesisContext.reasoningContext is only supported by inworld-tts-2 and was not sent for inworld-tts-2-flash.',
+        },
+        {
+          type: 'unsupported',
+          feature: 'providerOptions.inworld.enableCustomPronunciation',
+          details:
+            'enableCustomPronunciation is only supported by inworld-tts-2 and was not sent for inworld-tts-2-flash.',
+        },
+        {
+          type: 'unsupported',
+          feature: 'providerOptions.inworld.pronunciationDictionarySettings',
+          details:
+            'pronunciationDictionarySettings is only supported by inworld-tts-2 and was not sent for inworld-tts-2-flash.',
+        },
+      ]);
+    });
+
+    it('should omit synthesisContext on inworld-tts-2-flash when only reasoning options are set', async () => {
+      prepareJsonResponse();
+
+      const flashModel = provider.speech('inworld-tts-2-flash');
+      const result = await flashModel.doGenerate({
+        text: 'Hello, world!',
+        voice: 'Ashley',
+        providerOptions: {
+          inworld: {
+            synthesisContext: { reasoning: 'REASONING_ON' },
+          },
+        },
+      });
+
+      expect(await server.calls[0].requestBodyJson).not.toHaveProperty(
+        'synthesisContext',
+      );
+      expect(result.warnings).toHaveLength(1);
+    });
+
     it('should pass through deliveryMode and temperature for unrecognized model IDs without warning', async () => {
       prepareJsonResponse();
 
