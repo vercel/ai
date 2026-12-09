@@ -1,7 +1,7 @@
 import type { HarnessV2 } from '@ai-sdk/harness';
+import { PI_AUTHENTICATION_CONFIG } from './pi-auth';
 import { PI_BUILTIN_TOOLS } from './pi-builtin-tools';
 import { PiDrive } from './pi-drive';
-import { createPiModelRuntime } from './pi-model-runtime';
 
 /**
  * Creates the Pi harness adapter, which drives durable `HarnessAgent`
@@ -12,9 +12,10 @@ import { createPiModelRuntime } from './pi-model-runtime';
  * agent from the recorded model calls and tool calls, so a session continues
  * in any process. Pi's built-in tools (`read`, `write`, `edit`, `bash`,
  * `grep`, `find` and `ls`) operate on the session's sandbox. Models are
- * reached through AI Gateway (`AI_GATEWAY_API_KEY` or `VERCEL_OIDC_TOKEN`);
- * a turn's `model` setting selects the model, `anthropic/claude-sonnet-4.6`
- * by default.
+ * reached through the configured `HarnessAgent` authentication (AI Gateway,
+ * direct provider API keys, or OAuth login); a turn's `model` setting selects
+ * the model, defaulting to the active provider's default (`anthropic/claude-sonnet-5.5`
+ * on AI Gateway).
  */
 export function createPi(): HarnessV2<typeof PI_BUILTIN_TOOLS> {
   return {
@@ -27,10 +28,11 @@ export function createPi(): HarnessV2<typeof PI_BUILTIN_TOOLS> {
       structuredOutput: false,
       manualCompaction: false,
       browserRuntime: true,
+      builtinToolFiltering: true,
     },
+    authentication: PI_AUTHENTICATION_CONFIG,
     async drive({ sessionId, context }) {
-      const runtime = await createPiModelRuntime();
-      await new PiDrive({ sessionId, context, runtime }).run();
+      await new PiDrive({ sessionId, context }).run();
     },
   };
 }

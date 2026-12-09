@@ -143,7 +143,10 @@ export function toolCallStreamParts(options: {
     toolName: string;
     input: Record<string, unknown>;
   }>;
+  inputTokens?: number;
+  outputTokens?: number;
 }): LanguageModelV4StreamPart[] {
+  const { inputTokens = 12, outputTokens = 6 } = options;
   const parts: LanguageModelV4StreamPart[] = [
     { type: 'stream-start', warnings: [] },
   ];
@@ -177,14 +180,14 @@ export function toolCallStreamParts(options: {
     finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
     usage: {
       inputTokens: {
-        total: 12,
-        noCache: 12,
+        total: inputTokens,
+        noCache: inputTokens,
         cacheRead: 0,
         cacheWrite: 0,
       },
       outputTokens: {
-        total: 6,
-        text: 6,
+        total: outputTokens,
+        text: outputTokens,
         reasoning: 0,
       },
     },

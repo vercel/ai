@@ -2,6 +2,7 @@
 
 import type { AiSdkHarnessAgentMessage as AiSdkAiSdkHarnessAgentMessage } from '@/agent/ai-sdk/ai-sdk';
 import type { AiSdkHarnessAgentMessage as AiSdkBasicHarnessAgentMessage } from '@/agent/ai-sdk/basic';
+import type { AiSdkHarnessAgentMessage as AiSdkBuiltinToolApprovalHarnessAgentMessage } from '@/agent/ai-sdk/builtin-tool-approval';
 import type { AiSdkHarnessAgentMessage as AiSdkMcpContext7HarnessAgentMessage } from '@/agent/ai-sdk/mcp-context7';
 import type { AiSdkHarnessAgentMessage as AiSdkRecipeStructuredOutputHarnessAgentMessage } from '@/agent/ai-sdk/recipe-structured-output';
 import type { AiSdkHarnessAgentMessage as AiSdkStockPriceSkillHarnessAgentMessage } from '@/agent/ai-sdk/stock-price-skill';
@@ -19,6 +20,7 @@ import { isToolUIPart } from 'ai';
 
 type AiSdkHarnessAgentMessage = {
   basic: AiSdkBasicHarnessAgentMessage;
+  'builtin-tool-approval': AiSdkBuiltinToolApprovalHarnessAgentMessage;
   'mcp-context7': AiSdkMcpContext7HarnessAgentMessage;
   'weather-tool-approval': AiSdkWeatherToolApprovalHarnessAgentMessage;
   'stock-price-skill': AiSdkStockPriceSkillHarnessAgentMessage;

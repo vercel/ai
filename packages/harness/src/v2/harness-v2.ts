@@ -1,3 +1,4 @@
+import type { HarnessV2AuthenticationConfig } from './harness-v2-authentication';
 import type { HarnessV2BuiltinToolSet } from './harness-v2-builtin-tool';
 import type { HarnessV2Bootstrap } from './harness-v2-bootstrap';
 import type { HarnessV2Capabilities } from './harness-v2-capabilities';
@@ -32,6 +33,12 @@ export type HarnessV2<
    * Capabilities supported by this adapter.
    */
   readonly capabilities: HarnessV2Capabilities;
+
+  /**
+   * Declarative authentication configuration for direct API keys and login
+   * credentials. When omitted, only AI Gateway authentication is supported.
+   */
+  readonly authentication?: HarnessV2AuthenticationConfig;
 
   /**
    * Returns files and commands required to prepare a sandbox for this adapter.

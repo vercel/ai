@@ -281,6 +281,12 @@ export type HarnessV2Log = {
   /**
    * Returns the latest turn, finished or not.
    */
+  getLatestTurn(): HarnessV2LogTurn | undefined;
+
+  /**
+   * Returns the currently open (unfinished) turn, or `undefined` if no turn
+   * has started or the latest turn has already finished.
+   */
   getCurrentTurn(): HarnessV2LogTurn | undefined;
 
   /**

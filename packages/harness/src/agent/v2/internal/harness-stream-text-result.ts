@@ -1,4 +1,3 @@
-import type { LanguageModelV4Usage } from '@ai-sdk/provider';
 import {
   DelayedPromise,
   getErrorMessage,
@@ -11,6 +10,7 @@ import {
   NoOutputGeneratedError,
   toUIMessageStream as toUIMessageStreamHelper,
   type AsyncIterableStream,
+  type CallWarning,
   type ContentPart,
   type FinishReason,
   type InferGenerateOutput,
@@ -20,6 +20,7 @@ import {
   type OutputInterface as Output,
   type ProviderMetadata,
   type StepResult,
+  type StoppedBy,
   type StreamTextResult,
   type TextStreamPart,
   type UIMessage,
@@ -38,6 +39,7 @@ import type { HarnessV2BuiltinToolSet } from '../../../v2/harness-v2-builtin-too
 import { HarnessAfterFinishError, HarnessBeforeStartError } from './errors';
 import { getReasoningOutput } from './harness-generate-text-result';
 import {
+  translateCallWarning,
   translateFinishReason,
   translateStreamPart,
 } from './translate-stream-part';
@@ -223,6 +225,7 @@ export class HarnessStreamTextResult<
   private readonly providerName: string;
   private readonly callId: string;
   private modelId: string;
+  private stepWarnings: CallWarning[] = [];
   private baseStream: ReadableStream<HarnessStreamEntry<TOOLS>>;
   private readonly controller: ReadableStreamDefaultController<
     HarnessStreamEntry<TOOLS>
@@ -233,6 +236,7 @@ export class HarnessStreamTextResult<
   >();
   private readonly _finishReason = new DelayedPromise<FinishReason>();
   private readonly _rawFinishReason = new DelayedPromise<string | undefined>();
+  private readonly _stoppedBy = new DelayedPromise<StoppedBy | undefined>();
   private readonly _totalUsage = new DelayedPromise<LanguageModelUsage>();
 
   private readonly steps_: Array<StepResult<TOOLS, RUNTIME_CONTEXT>> = [];
@@ -243,6 +247,14 @@ export class HarnessStreamTextResult<
   private readonly seenKeys = new Set<string>();
   private readonly retractedStartIds = new Set<string>();
   private readonly excludeInitialTurnPrompts: boolean;
+  private readonly resolveTurnContext?: (options: {
+    submissionIds?: readonly string[];
+  }) => Promise<{
+    runtimeContext: RUNTIME_CONTEXT;
+    toolsContext: InferToolSetContext<TOOLS>;
+  }>;
+  private currentRuntimeContext: RUNTIME_CONTEXT;
+  private currentToolsContext: InferToolSetContext<TOOLS>;
   private startTurnCount = 0;
   private stepStarted = false;
   private yielded = false;
@@ -254,6 +266,7 @@ export class HarnessStreamTextResult<
     | {
         finishReason: FinishReason;
         rawFinishReason?: string;
+        stoppedBy?: StoppedBy;
         totalUsage: LanguageModelUsage;
       }
     | undefined;
@@ -302,6 +315,29 @@ export class HarnessStreamTextResult<
      * Optional output specification for parsing structured output.
      */
     output?: OUTPUT;
+
+    /**
+     * Initial runtime context attached to `StepResult.runtimeContext` until a
+     * `start-turn` part resolves a turn-specific context.
+     */
+    runtimeContext?: RUNTIME_CONTEXT;
+
+    /**
+     * Initial tools context attached to `StepResult.toolsContext` until a
+     * `start-turn` part resolves a turn-specific context.
+     */
+    toolsContext?: InferToolSetContext<TOOLS>;
+
+    /**
+     * Resolves per-turn `runtimeContext` and `toolsContext` when a `start-turn`
+     * part arrives.
+     */
+    resolveTurnContext?: (options: {
+      submissionIds?: readonly string[];
+    }) => Promise<{
+      runtimeContext: RUNTIME_CONTEXT;
+      toolsContext: InferToolSetContext<TOOLS>;
+    }>;
   }) {
     this.tools = options.tools;
     this.builtinTools = options.builtinTools;
@@ -310,6 +346,11 @@ export class HarnessStreamTextResult<
     this.modelId = options.harnessId;
     this.callId = options.callId;
     this.excludeInitialTurnPrompts = options.excludeInitialTurnPrompts ?? false;
+    this.currentRuntimeContext =
+      options.runtimeContext ?? ({} as RUNTIME_CONTEXT);
+    this.currentToolsContext =
+      options.toolsContext ?? ({} as InferToolSetContext<TOOLS>);
+    this.resolveTurnContext = options.resolveTurnContext;
 
     let controller!: ReadableStreamDefaultController<HarnessStreamEntry<TOOLS>>;
     this.baseStream = new ReadableStream<HarnessStreamEntry<TOOLS>>({
@@ -456,11 +497,17 @@ export class HarnessStreamTextResult<
     switch (part.type) {
       case 'stream-start':
         if (part.modelId != null) this.modelId = part.modelId;
+        if (part.warnings != null && part.warnings.length > 0) {
+          this.stepWarnings.push(
+            ...part.warnings.map(warning => translateCallWarning({ warning })),
+          );
+        }
         return;
 
       case 'reset-step':
         this.resetStepContent();
         this.stepParts = [];
+        this.stepWarnings = [];
         return;
 
       case 'yield':
@@ -478,6 +525,13 @@ export class HarnessStreamTextResult<
       case 'start-turn':
         this.startTurnCount++;
         this.turnFinish = undefined;
+        if (this.resolveTurnContext != null) {
+          const turnContext = await this.resolveTurnContext({
+            submissionIds: part.submissionIds,
+          });
+          this.currentRuntimeContext = turnContext.runtimeContext;
+          this.currentToolsContext = turnContext.toolsContext;
+        }
         this.enqueue({ part: { type: 'custom', kind: START_TURN_KIND } });
         return;
 
@@ -527,12 +581,14 @@ export class HarnessStreamTextResult<
           (total, step) => addLanguageModelUsage(total, step.usage),
           createNullLanguageModelUsage(),
         );
-        this.finish = { finishReason, rawFinishReason, totalUsage };
+        const stoppedBy = part.stoppedBy;
+        this.finish = { finishReason, rawFinishReason, stoppedBy, totalUsage };
         this.enqueue({
           part: {
             type: 'finish',
             finishReason,
             rawFinishReason,
+            stoppedBy,
             totalUsage,
           },
         });
@@ -598,7 +654,13 @@ export class HarnessStreamTextResult<
   private startStep(): void {
     if (this.stepStarted) return;
     this.stepStarted = true;
-    this.enqueue({ part: { type: 'start-step', request: {}, warnings: [] } });
+    this.enqueue({
+      part: {
+        type: 'start-step',
+        request: {},
+        warnings: [...this.stepWarnings],
+      },
+    });
   }
 
   /**
@@ -614,7 +676,7 @@ export class HarnessStreamTextResult<
     this.startStep();
 
     const stepNumber = this.steps_.length;
-    const usage = asLanguageModelUsage(part.usage as LanguageModelV4Usage);
+    const usage = asLanguageModelUsage(part.usage);
     const { finishReason, rawFinishReason } = translateFinishReason({
       finishReason: part.finishReason,
     });
@@ -627,14 +689,15 @@ export class HarnessStreamTextResult<
       stepNumber,
       provider: this.providerName,
       modelId: this.modelId,
-      runtimeContext: {} as RUNTIME_CONTEXT,
-      toolsContext: {} as InferToolSetContext<TOOLS>,
+      runtimeContext: this.currentRuntimeContext,
+      toolsContext: this.currentToolsContext,
       content: this.stepContent,
       finishReason,
       rawFinishReason,
       usage,
       performance,
-      warnings: undefined,
+      warnings:
+        this.stepWarnings.length > 0 ? [...this.stepWarnings] : undefined,
       request: {},
       response: {
         id: `${this.callId}-${stepNumber}`,
@@ -660,6 +723,7 @@ export class HarnessStreamTextResult<
 
     this.resetStepContent();
     this.stepParts = [];
+    this.stepWarnings = [];
     this.stepStarted = false;
   }
 
@@ -714,14 +778,14 @@ export class HarnessStreamTextResult<
       }
       case 'tool-result':
         if (part.preliminary !== true) {
-          this.stepContent.push({ ...part } as ContentPart<TOOLS>);
+          this.stepContent.push({ ...part });
         }
         break;
       case 'tool-call':
       case 'tool-error':
       case 'tool-approval-request':
       case 'tool-approval-response':
-        this.stepContent.push({ ...part } as ContentPart<TOOLS>);
+        this.stepContent.push({ ...part });
         break;
       default:
     }
@@ -740,6 +804,7 @@ export class HarnessStreamTextResult<
       this._steps.reject(error);
       this._finishReason.reject(error);
       this._rawFinishReason.reject(error);
+      this._stoppedBy.reject(error);
       this._totalUsage.reject(error);
       return;
     }
@@ -753,6 +818,7 @@ export class HarnessStreamTextResult<
         ? this.finish.rawFinishReason
         : finalStep.rawFinishReason,
     );
+    this._stoppedBy.resolve(this.finish?.stoppedBy);
     this._totalUsage.resolve(
       this.finish?.totalUsage ??
         this.steps_.reduce(
@@ -883,6 +949,16 @@ export class HarnessStreamTextResult<
    */
   get finishReason() {
     return this._finishReason.promise;
+  }
+
+  /**
+   * Why this API response/stream stopped (`'model'`, `'approval'`, or
+   * `'stop-condition'`). Note that `'approval'` and `'stop-condition'`
+   * indicate the response/stream stopped while the underlying turn remains
+   * open and paused.
+   */
+  get stoppedBy() {
+    return this._stoppedBy.promise;
   }
 
   /**
@@ -1135,7 +1211,7 @@ export class HarnessStreamTextResult<
         },
       }),
     );
-    return createAsyncIterableStream(
+    return createAsyncIterableStream<InferUIMessageChunk<UI_MESSAGE>>(
       toUIMessageStreamHelper<TOOLS, UI_MESSAGE>({
         ...options,
         stream: parts,
@@ -1149,14 +1225,14 @@ export class HarnessStreamTextResult<
           transform(chunk, controller) {
             const uiChunk = chunk as UIMessageChunk;
             controller.enqueue(
-              (uiChunk.type === 'custom' && uiChunk.kind === RESET_STEP_KIND
+              uiChunk.type === 'custom' && uiChunk.kind === RESET_STEP_KIND
                 ? { type: 'reset-step' }
-                : chunk) as InferUIMessageChunk<UI_MESSAGE>,
+                : chunk,
             );
           },
         }),
       ),
-    ) as AsyncIterableStream<InferUIMessageChunk<UI_MESSAGE>>;
+    );
   }
 
   /**
@@ -1365,7 +1441,7 @@ function createOutputTransformStream<
 /**
  * Returns step performance data for a step whose timing is not measured.
  */
-function createEmptyPerformance(): StepResult<ToolSet, Context>['performance'] {
+function createEmptyPerformance(): StepResult<ToolSet>['performance'] {
   return {
     effectiveOutputTokensPerSecond: 0,
     outputTokensPerSecond: undefined,

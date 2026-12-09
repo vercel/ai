@@ -275,6 +275,22 @@ export type HarnessV2CallWarning =
     }
   | {
       /**
+       * A requested feature or value was mapped to a compatible fallback.
+       */
+      type: 'compatibility';
+
+      /**
+       * Name of the feature whose value was adapted.
+       */
+      feature: string;
+
+      /**
+       * Optional explanation of the compatibility mapping.
+       */
+      details?: string;
+    }
+  | {
+      /**
        * A warning that does not fit another structured category.
        */
       type: 'other';

@@ -25,6 +25,7 @@ const FORWARDED_SDK_ENVIRONMENT_PREFIXES = [
  * SDK environment variables that carry credentials and are never forwarded.
  */
 const BLOCKED_SDK_ENVIRONMENT_VARIABLES = new Set([
+  'CLAUDE_CODE_OAUTH_JSON',
   'CLAUDE_CODE_OAUTH_TOKEN',
   'CLAUDE_CODE_SESSION_ACCESS_TOKEN',
 ]);

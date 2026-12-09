@@ -6,6 +6,7 @@ import {
   type HarnessV2EffectOutput,
   type HarnessV2FinishReason,
   type HarnessV2LogSubmissionEvent,
+  type HarnessV2Reasoning,
   type HarnessV2ResponseFormat,
   type HarnessV2Skill,
   type HarnessV2ToolExecutionOutput,
@@ -13,6 +14,7 @@ import {
   type HarnessV2TurnSettings,
 } from '@ai-sdk/harness';
 import {
+  isCustomReasoningV2,
   readWorkDirInstructionsV2,
   readWorkDirSkillsV2,
 } from '@ai-sdk/harness/utils';
@@ -30,14 +32,27 @@ import {
   type UserModelMessage,
 } from '@ai-sdk/provider-utils';
 import {
+  createGateway,
   isLoopFinished,
   isStepCount,
+  splitMessages,
+  streamText,
   ToolLoopAgent,
+  validateModelMessages,
   type OutputInterface,
   type StepResult,
   type StopCondition,
   type ToolLoopAgentSettings,
 } from 'ai';
+import {
+  buildCompactionSummarizationPrompt,
+  createCompactionSummaryMessage,
+  DEFAULT_COMPACTION_KEEP_RECENT_TOKENS,
+  DEFAULT_COMPACTION_RESERVE_TOKENS,
+  estimateContextTokens,
+  estimateInstructionsTokens,
+  estimateMessagesTokens,
+} from './ai-sdk-compaction';
 import type {
   AiSdkBuiltinToolDefinitionEntry,
   AiSdkBuiltinToolDefinitions,
@@ -50,9 +65,12 @@ import {
   type LoadSkillToolInput,
 } from './ai-sdk-load-skill-tool';
 import {
+  formatCompactEffectKey,
   formatModelEffectKey,
   mergeUserMessages,
   readAiSdkLogState,
+  type RecordedAiSdkCompactEffectInput,
+  type RecordedAiSdkCompactEffectOutput,
   type RecordedAiSdkModelEffectInput,
   type RecordedAiSdkModelEffectOutput,
   type RecordedAiSdkToolCall,
@@ -79,6 +97,17 @@ import {
   toHarnessFinishReason,
   toHarnessUsage,
 } from './ai-sdk-usage';
+
+/**
+ * Normalizes an AI Gateway base URL for `createGateway()`.
+ */
+function resolveGatewayBaseUrl(options: { readonly baseUrl: string }): string {
+  const trimmed = options.baseUrl.replace(/\/+$/, '');
+  if (/\/v\d+\/ai$/.test(trimmed)) {
+    return trimmed;
+  }
+  return `${trimmed}/v4/ai`;
+}
 
 const CANCELLED_FINISH_REASON: HarnessV2FinishReason = {
   unified: 'cancelled',
@@ -304,6 +333,93 @@ function withStatelessProviderOptions(options: {
   };
 }
 
+/*
+ * Adaptive thinking (`thinking: { type: 'adaptive', display: 'summarized' }`)
+ * cannot be injected blindly for every `anthropic/` model because setting
+ * `providerOptions.anthropic.thinking` overrides top-level `reasoning`, and
+ * older budget-only Claude models reject `type: 'adaptive'` with a 400 error.
+ *
+ * The newest models per family that do NOT support adaptive thinking are:
+ * - Opus: `claude-opus-4-5` (`claude-opus-4-5-20251101`)
+ * - Sonnet: `claude-sonnet-4-5` (`claude-sonnet-4-5-20250929`)
+ * - Haiku: `claude-haiku-4-5` (`claude-haiku-4-5-20251001`)
+ *
+ * TODO: Once those older models are no longer exposed in the APIs (or once AI
+ * Gateway itself sets `display: 'summarized'` when translating top-level
+ * `reasoning`), remove this pattern check entirely.
+ */
+const ADAPTIVE_ANTHROPIC_MODEL_PATTERN =
+  /(?:^|\/)claude-(?:(?:sonnet|opus)-(?:4[.-][6-9]|[5-9])|(?:haiku|fable)-[5-9])/;
+
+/**
+ * Ensures displayed reasoning is requested when a non-disabled `reasoning`
+ * level is set, so models that default to omitted/redacted thinking (such as
+ * newer Claude models via AI Gateway) never think without displaying it.
+ */
+function withDisplayedReasoningProviderOptions(options: {
+  providerOptions: ProviderOptions;
+  modelId: string;
+  reasoning?: HarnessV2Reasoning;
+}): ProviderOptions {
+  const { providerOptions, modelId, reasoning } = options;
+  if (!isCustomReasoningV2(reasoning) || reasoning === 'none') {
+    return providerOptions;
+  }
+
+  if (ADAPTIVE_ANTHROPIC_MODEL_PATTERN.test(modelId)) {
+    const baseAnthropic =
+      providerOptions.anthropic != null &&
+      typeof providerOptions.anthropic === 'object'
+        ? providerOptions.anthropic
+        : {};
+    if (baseAnthropic.thinking === undefined) {
+      return {
+        ...providerOptions,
+        anthropic: {
+          ...baseAnthropic,
+          thinking: { type: 'adaptive', display: 'summarized' },
+        },
+      };
+    }
+  }
+
+  if (modelId.startsWith('openai/')) {
+    const baseOpenai =
+      providerOptions.openai != null &&
+      typeof providerOptions.openai === 'object'
+        ? providerOptions.openai
+        : {};
+    if (baseOpenai.reasoningSummary === undefined) {
+      return {
+        ...providerOptions,
+        openai: {
+          ...baseOpenai,
+          reasoningSummary: 'auto',
+        },
+      };
+    }
+  }
+
+  if (modelId.startsWith('google/')) {
+    const baseGoogle =
+      providerOptions.google != null &&
+      typeof providerOptions.google === 'object'
+        ? providerOptions.google
+        : {};
+    if (baseGoogle.thinkingConfig === undefined) {
+      return {
+        ...providerOptions,
+        google: {
+          ...baseGoogle,
+          thinkingConfig: { includeThoughts: true },
+        },
+      };
+    }
+  }
+
+  return providerOptions;
+}
+
 /**
  * Executes one `HarnessV2.drive()` pass for `@ai-sdk/harness-ai-sdk`, driving
  * lazily instantiated `ToolLoopAgent` steps through `HarnessV2DriveContext`
@@ -408,6 +524,8 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           const completed = await this.runTurn({
             turnIndex: state.completedTurnCount,
             historyMessages: state.historyMessages,
+            lastStepContextTokens: state.lastStepContextTokens,
+            lastCompactionSummary: state.lastCompactionSummary,
             settings: state.currentTurnSettings,
             initialSubmissions: state.currentTurnSubmissions,
             isResume: true,
@@ -430,6 +548,8 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           const completed = await this.runTurn({
             turnIndex: state.completedTurnCount,
             historyMessages: state.historyMessages,
+            lastStepContextTokens: state.lastStepContextTokens,
+            lastCompactionSummary: state.lastCompactionSummary,
             settings: latestPrompt.data.settings,
             initialSubmissions: submissionsToDeliver,
             isResume: false,
@@ -444,6 +564,8 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           const completed = await this.runTurn({
             turnIndex: state.completedTurnCount,
             historyMessages: state.historyMessages,
+            lastStepContextTokens: state.lastStepContextTokens,
+            lastCompactionSummary: state.lastCompactionSummary,
             settings: state.lastSettings,
             initialSubmissions: state.pendingSteers,
             isResume: false,
@@ -574,6 +696,17 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
     historyMessages: ModelMessage[];
 
     /**
+     * Provider-reported context tokens from the most recent completed model
+     * step since the latest compaction, if any.
+     */
+    lastStepContextTokens?: number;
+
+    /**
+     * Summary text produced by the most recent completed compaction, if any.
+     */
+    lastCompactionSummary?: string;
+
+    /**
      * Turn settings for this turn.
      */
     settings: HarnessV2TurnSettings;
@@ -595,6 +728,8 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       initialSubmissions,
       isResume,
     } = options;
+    let lastStepContextTokens = options.lastStepContextTokens;
+    let lastCompactionSummary = options.lastCompactionSummary;
 
     this.turnCancelled = false;
     this.turnAbortController = new AbortController();
@@ -605,7 +740,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
 
     this.checkCancel();
 
-    const hostToolNames = new Set(settings.tools.map(spec => spec.name));
+    const hostToolNames = new Set(settings.activeTools.map(spec => spec.name));
     let mcpRuntime: AiSdkMcpRuntime | undefined;
     let mcpCatalog: AiSdkMcpCatalog | undefined;
     let mcpTools: ReadonlyMap<string, ResolvedAiSdkMcpTool> = new Map();
@@ -698,6 +833,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       });
 
       const modelId = settings.model ?? this.defaultModel;
+      const reasoning = settings.reasoning ?? this.baseOptions.defaultReasoning;
       const declarationTools = this.buildDeclarationTools({
         settings,
         mcpTools,
@@ -738,8 +874,150 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           return true;
         }
 
+        const compactEffectKey = formatCompactEffectKey({
+          turnIndex,
+          stepOrdinal,
+        });
         const effectKey = formatModelEffectKey({ turnIndex, stepOrdinal });
+        const recordedCompact = this.context.log.getEffect({
+          key: compactEffectKey,
+        });
         const recorded = this.context.log.getEffect({ key: effectKey });
+
+        /*
+         * Check whether auto-compaction should run before this model step.
+         * Replay always honors recorded `compact:*` effects unconditionally
+         * and never injects a new compaction ahead of an already-recorded
+         * `model:*` step so message counts stay deterministic across drives.
+         */
+        const compactionConfig = this.baseOptions.compaction;
+        const pendingToolMessages = pendingAppended.filter(
+          message => message.role === 'tool',
+        );
+        const pendingUserMessages = pendingAppended.filter(
+          message => message.role !== 'tool',
+        );
+        const compactableMessages: ModelMessage[] = [
+          ...messages,
+          ...pendingToolMessages,
+        ];
+
+        const estimatedTokensBefore =
+          recordedCompact != null
+            ? ((
+                recordedCompact.start.data
+                  .input as RecordedAiSdkCompactEffectInput
+              )?.tokensBefore ?? 0)
+            : compactionConfig != null && recorded == null
+              ? estimateContextTokens({
+                  instructions: mergedInstructions,
+                  messages,
+                  trailingMessages: pendingAppended,
+                  lastStepContextTokens,
+                })
+              : 0;
+
+        const compactionThreshold =
+          compactionConfig != null
+            ? compactionConfig.maxContextTokens -
+              (compactionConfig.reserveTokens ??
+                DEFAULT_COMPACTION_RESERVE_TOKENS)
+            : Number.POSITIVE_INFINITY;
+
+        const shouldRunCompact =
+          recordedCompact != null ||
+          (recorded == null &&
+            compactionConfig != null &&
+            estimatedTokensBefore > compactionThreshold);
+
+        if (shouldRunCompact) {
+          if (
+            recordedCompact == null &&
+            this.context.yieldAbortSignal.aborted
+          ) {
+            return false;
+          }
+
+          const keepRecentTokens =
+            compactionConfig?.keepRecentTokens ??
+            DEFAULT_COMPACTION_KEEP_RECENT_TOKENS;
+          const split = splitMessages({
+            messages: compactableMessages,
+            maxRecentTokens: keepRecentTokens,
+            countTokens: slice => estimateMessagesTokens({ messages: slice }),
+            keepCurrentTurn: false,
+          });
+
+          if (recordedCompact != null || split.older.length > 0) {
+            const compactModelId =
+              recordedCompact != null
+                ? ((
+                    recordedCompact.start.data
+                      .input as RecordedAiSdkCompactEffectInput
+                  )?.model ??
+                  compactionConfig?.model ??
+                  modelId)
+                : (compactionConfig?.model ?? modelId);
+
+            const compactDeliveryIds =
+              recordedCompact != null
+                ? [...recordedCompact.start.data.deliveredSubmissionIds]
+                : [...pendingDeliveryIds];
+
+            const compactEffectInput: RecordedAiSdkCompactEffectInput = {
+              model: compactModelId,
+              messageCount: compactableMessages.length,
+              tokensBefore: estimatedTokensBefore,
+            };
+
+            const compactOutcome = await this.executeCompactStep({
+              effectKey: compactEffectKey,
+              effectInput: compactEffectInput,
+              deliveredSubmissionIds: compactDeliveryIds,
+              modelId: compactModelId,
+              instructions: mergedInstructions,
+              previousMessages: compactableMessages,
+              leadingPrefix: [...split.system, ...split.custom],
+              olderMessages: split.older,
+              recentMessages: split.recent,
+              previousSummary: lastCompactionSummary,
+              customInstructions: compactionConfig?.instructions,
+              tokensBefore: estimatedTokensBefore,
+              turnAbortSignal,
+            });
+
+            if (compactOutcome.type === 'interrupted') {
+              if (this.turnCancelled) {
+                await this.context.finishTurn({
+                  finishReason: CANCELLED_FINISH_REASON,
+                  totalUsage,
+                });
+                return true;
+              }
+              return false;
+            }
+
+            if (compactOutcome.type === 'error') {
+              await this.context.finishTurn({
+                finishReason: { unified: 'error', raw: undefined },
+                totalUsage,
+              });
+              return true;
+            }
+
+            const compactOutput = compactOutcome.value;
+            messages.length = 0;
+            messages.push(...compactOutput.compactedMessages);
+            pendingAppended = pendingUserMessages;
+            pendingDeliveryIds = [];
+            lastCompactionSummary = compactOutput.summary;
+            lastStepContextTokens = undefined;
+            totalUsage = addHarnessUsage({
+              total: totalUsage,
+              delta: compactOutput.usage,
+            });
+          }
+        }
 
         /*
          * If yielding and this step has not started yet, stop cleanly before
@@ -792,6 +1070,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           effectInput: stepEffectInput,
           deliveredSubmissionIds: pendingDeliveryIds,
           modelId,
+          reasoning,
           instructions: mergedInstructions,
           declarationTools,
           messages: stepMessages,
@@ -824,6 +1103,12 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
         messages.push(...pendingAppended, ...stepOutput.responseMessages);
         pendingAppended = [];
         pendingDeliveryIds = [];
+
+        if (stepOutput.usage.inputTokens.total !== undefined) {
+          lastStepContextTokens =
+            stepOutput.usage.inputTokens.total +
+            (stepOutput.usage.outputTokens.total ?? 0);
+        }
 
         totalUsage = addHarnessUsage({
           total: totalUsage,
@@ -977,7 +1262,15 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
     const { settings, mcpTools } = options;
     const tools: ToolSet = {};
 
+    const activeBuiltinSet =
+      settings.activeBuiltinToolNames != null
+        ? new Set(settings.activeBuiltinToolNames)
+        : undefined;
+
     for (const [name, definition] of this.builtinToolDefinitions) {
+      if (activeBuiltinSet != null && !activeBuiltinSet.has(name)) {
+        continue;
+      }
       const {
         execute: _execute,
         needsApproval: _needsApproval,
@@ -988,18 +1281,23 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       tools[name] = declaration as Tool;
     }
 
-    tools[LOAD_SKILL_TOOL_NAME] = {
-      type: 'function',
-      description: LOAD_SKILL_BUILTIN_TOOL.description,
-      inputSchema: LOAD_SKILL_BUILTIN_TOOL.inputSchema,
-      outputSchema: LOAD_SKILL_BUILTIN_TOOL.outputSchema,
-    };
+    if (
+      activeBuiltinSet == null ||
+      activeBuiltinSet.has(LOAD_SKILL_TOOL_NAME)
+    ) {
+      tools[LOAD_SKILL_TOOL_NAME] = {
+        type: 'function',
+        description: LOAD_SKILL_BUILTIN_TOOL.description,
+        inputSchema: LOAD_SKILL_BUILTIN_TOOL.inputSchema,
+        outputSchema: LOAD_SKILL_BUILTIN_TOOL.outputSchema,
+      };
+    }
 
     for (const [name, mcpTool] of mcpTools) {
       tools[name] = mcpTool.declaration;
     }
 
-    for (const hostTool of settings.tools) {
+    for (const hostTool of settings.activeTools) {
       tools[hostTool.name] = {
         type: 'function',
         description: hostTool.description,
@@ -1010,6 +1308,212 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
     }
 
     return tools;
+  }
+
+  /**
+   * Resolves an AI Gateway model slug into a `LanguageModel` (or returns the
+   * raw slug when `globalThis.AI_SDK_DEFAULT_PROVIDER` is installed in tests).
+   */
+  private async resolveModel(options: {
+    modelId: string;
+  }): Promise<
+    ToolLoopAgentSettings<never, ToolSet, Context, OutputInterface>['model']
+  > {
+    if (globalThis.AI_SDK_DEFAULT_PROVIDER != null) {
+      return options.modelId;
+    }
+
+    const authentication = await this.context.authentication();
+    if (authentication.mode !== 'ai-gateway') {
+      throw new Error(
+        `AI SDK harness only supports 'ai-gateway' authentication, received '${authentication.mode}'.`,
+      );
+    }
+    const gatewayOptions: {
+      apiKey?: string;
+      baseURL: string;
+      headers?: Readonly<Record<string, string>>;
+    } = {
+      baseURL: resolveGatewayBaseUrl({
+        baseUrl: authentication.baseUrl,
+      }),
+    };
+    if (this.context.headers != null) {
+      gatewayOptions.headers = this.context.headers;
+    }
+    const useProcessEnvOidc =
+      authentication.oidcToken != null &&
+      typeof process !== 'undefined' &&
+      process.env.VERCEL_OIDC_TOKEN === authentication.oidcToken;
+    if (!useProcessEnvOidc) {
+      gatewayOptions.apiKey = authentication.apiKey ?? authentication.oidcToken;
+    }
+    const gateway = createGateway(gatewayOptions);
+    return gateway(options.modelId);
+  }
+
+  /**
+   * Executes one replay-safe auto-compaction summarization step inside
+   * `context.effect()`, emitting a `compaction` stream part and returning the
+   * compacted replacement transcript.
+   */
+  private async executeCompactStep(options: {
+    effectKey: string;
+    effectInput: RecordedAiSdkCompactEffectInput;
+    deliveredSubmissionIds: ReadonlyArray<string>;
+    modelId: string;
+    instructions?: string;
+    previousMessages: ReadonlyArray<ModelMessage>;
+    leadingPrefix: ReadonlyArray<ModelMessage>;
+    olderMessages: ReadonlyArray<ModelMessage>;
+    recentMessages: ReadonlyArray<ModelMessage>;
+    previousSummary?: string;
+    customInstructions?: string;
+    tokensBefore: number;
+    turnAbortSignal: AbortSignal;
+  }): Promise<HarnessV2EffectOutput<RecordedAiSdkCompactEffectOutput>> {
+    const {
+      effectKey,
+      effectInput,
+      deliveredSubmissionIds,
+      modelId,
+      instructions,
+      previousMessages,
+      leadingPrefix,
+      olderMessages,
+      recentMessages,
+      previousSummary,
+      customInstructions,
+      tokensBefore,
+      turnAbortSignal,
+    } = options;
+
+    const { providerOptions: baseProviderOptions, maxRetries } =
+      this.baseOptions;
+    const serializedInput = await toSerializableJson(effectInput);
+
+    const outcome = await this.context.effect<JSONValue>({
+      key: effectKey,
+      name: 'compact',
+      replay: 'safe',
+      input: serializedInput,
+      deliveredSubmissionIds,
+      fn: async effectContext => {
+        const signal = AbortSignal.any([
+          effectContext.abortSignal,
+          turnAbortSignal,
+        ]);
+
+        try {
+          const resolvedModel = await this.resolveModel({ modelId });
+          const { system, prompt } = buildCompactionSummarizationPrompt({
+            olderMessages,
+            previousSummary,
+            customInstructions,
+          });
+
+          const streamOptions: Parameters<typeof streamText>[0] = {
+            model: resolvedModel,
+            system,
+            prompt,
+            providerOptions: withStatelessProviderOptions({
+              providerOptions: baseProviderOptions,
+            }),
+            telemetry: { isEnabled: false },
+            abortSignal: signal,
+          };
+          if (maxRetries !== undefined) {
+            streamOptions.maxRetries = maxRetries;
+          }
+          if (this.context.headers != null) {
+            streamOptions.headers = this.context.headers;
+          }
+          const result = streamText(streamOptions);
+
+          let streamError: unknown;
+          for await (const part of result.fullStream) {
+            if (part.type === 'error') {
+              streamError = part.error;
+            }
+          }
+
+          if (streamError !== undefined) {
+            throw streamError;
+          }
+
+          const [rawText, usage, finishReason] = await Promise.all([
+            result.text,
+            result.usage,
+            result.finishReason,
+          ]);
+
+          if (finishReason === 'error') {
+            throw new Error('Compaction summarization finished with an error.');
+          }
+
+          const summary = rawText.trim();
+          if (summary.length === 0) {
+            throw new Error(
+              'Compaction summarization returned an empty summary.',
+            );
+          }
+
+          const rawCompactedMessages: ModelMessage[] = [
+            ...leadingPrefix,
+            createCompactionSummaryMessage({ summary }),
+            ...recentMessages,
+          ];
+          const validated = validateModelMessages({
+            messages: rawCompactedMessages,
+            previousMessages,
+          });
+          if (!validated.valid) {
+            throw new Error(
+              `Compaction produced invalid message history: ${validated.issues
+                .map(issue => `[${issue.code}] ${issue.message}`)
+                .join('; ')}`,
+            );
+          }
+          const compactedMessages = validated.messages;
+          const tokensAfter =
+            estimateInstructionsTokens({ instructions }) +
+            estimateMessagesTokens({ messages: compactedMessages });
+
+          effectContext.emit({
+            type: 'compaction',
+            trigger: 'auto',
+            summary,
+            tokensBefore,
+            tokensAfter,
+          });
+
+          const compactOutput: RecordedAiSdkCompactEffectOutput = {
+            summary,
+            compactedMessages,
+            tokensBefore,
+            tokensAfter,
+            usage: toHarnessUsage({ usage }),
+          };
+          return await toSerializableJson(compactOutput);
+        } catch (error) {
+          if (this.turnCancelled || isAbortError(error)) {
+            throw new HarnessCancellationError({
+              message: 'Compaction step cancelled.',
+              cause: error,
+            });
+          }
+          if (signal.aborted) {
+            throw new HarnessCancellationError({
+              message: 'Compaction step aborted.',
+              cause: error,
+            });
+          }
+          throw error;
+        }
+      },
+    });
+
+    return outcome as HarnessV2EffectOutput<RecordedAiSdkCompactEffectOutput>;
   }
 
   /**
@@ -1067,6 +1571,11 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
     responseFormat?: HarnessV2ResponseFormat;
 
     /**
+     * Optional reasoning effort level for this turn.
+     */
+    reasoning?: HarnessV2Reasoning;
+
+    /**
      * Abort signal scoped to the current turn.
      */
     turnAbortSignal: AbortSignal;
@@ -1076,6 +1585,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       effectInput,
       deliveredSubmissionIds,
       modelId,
+      reasoning,
       instructions,
       declarationTools,
       messages,
@@ -1093,10 +1603,12 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
     const {
       harnessId: _harnessId,
       defaultModel: _defaultModel,
+      defaultReasoning: _defaultReasoning,
       tools: _tools,
       instructions: _instructions,
       providerOptions: baseProviderOptions,
       stopWhen: _stopWhen,
+      compaction: _compaction,
       ...forwardedSettings
     } = this.baseOptions;
 
@@ -1124,6 +1636,8 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
         ]);
 
         try {
+          const resolvedModel = await this.resolveModel({ modelId });
+
           const agentSettings: ToolLoopAgentSettings<
             never,
             ToolSet,
@@ -1133,18 +1647,33 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
             ...(forwardedSettings as Partial<
               ToolLoopAgentSettings<never, ToolSet, Context, OutputInterface>
             >),
-            model: modelId,
+            model: resolvedModel,
             tools: declarationTools,
-            providerOptions: withStatelessProviderOptions({
-              providerOptions: baseProviderOptions,
+            providerOptions: withDisplayedReasoningProviderOptions({
+              providerOptions: withStatelessProviderOptions({
+                providerOptions: baseProviderOptions,
+              }),
+              modelId,
+              reasoning,
             }),
             stopWhen: isStepCount(1),
+            telemetry: { isEnabled: false },
+            experimental_telemetry: undefined,
           };
           if (instructions !== undefined) {
             agentSettings.instructions = instructions;
           }
+          if (reasoning !== undefined) {
+            agentSettings.reasoning = reasoning;
+          }
           if (responseFormat !== undefined) {
             agentSettings.output = toAiSdkOutput({ responseFormat });
+          }
+          if (this.context.headers != null) {
+            agentSettings.headers = {
+              ...agentSettings.headers,
+              ...this.context.headers,
+            };
           }
           const agent = new ToolLoopAgent(agentSettings);
 

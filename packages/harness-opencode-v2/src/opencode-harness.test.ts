@@ -1,17 +1,18 @@
+import { mapReasoningToHarnessEffortV2 } from '@ai-sdk/harness/utils';
 import { describe, expect, test } from 'vitest';
+import { OPENCODE_AUTHENTICATION_CONFIG } from './opencode-auth';
+import { stripOpenCodeWorkspacePrefix } from './opencode-drive';
 import {
   OPENCODE_BUILTIN_TOOL_NAMES,
   OPENCODE_BUILTIN_TOOLS,
 } from './opencode-builtin-tools';
 import { createOpenCode, openCode } from './opencode-harness';
+import { buildOpenCodeEffortMap } from './opencode-host';
 import {
   formatOpenCodeMcpInstructions,
   formatOpenCodeMcpToolName,
 } from './opencode-mcp';
-import {
-  DEFAULT_OPENCODE_MODEL_ID,
-  toOpenCodeModelId,
-} from './opencode-model-runtime';
+import { toOpenCodeModelId } from './opencode-model-runtime';
 import {
   adaptRipgrepArgs,
   adaptWorkspaceBuiltinTool,
@@ -32,12 +33,14 @@ describe('createOpenCode', () => {
     expect(harness.specificationVersion).toBe('harness-v2');
     expect(harness.harnessId).toBe('opencode');
     expect(harness.getBootstrap).toBeUndefined();
+    expect(harness.authentication).toBe(OPENCODE_AUTHENTICATION_CONFIG);
     expect(harness.capabilities).toEqual({
       vision: true,
       steering: true,
       structuredOutput: false,
       manualCompaction: false,
       browserRuntime: false,
+      builtinToolFiltering: true,
     });
     expect(Object.keys(harness.builtinTools)).toEqual([
       ...OPENCODE_BUILTIN_TOOL_NAMES,
@@ -46,13 +49,40 @@ describe('createOpenCode', () => {
     expect(OPENCODE_BUILTIN_TOOLS.shell.replay).toBe('never');
     expect(OPENCODE_BUILTIN_TOOLS.read.replay).toBe('safe');
     expect(OPENCODE_BUILTIN_TOOLS.skill.canonicalTool?.kind).toBe('skill');
+    expect(OPENCODE_BUILTIN_TOOLS.patch.canonicalTool?.kind).toBe('patchFiles');
+    expect(
+      OPENCODE_BUILTIN_TOOLS.patch.canonicalTool?.kind === 'patchFiles' &&
+        OPENCODE_BUILTIN_TOOLS.patch.canonicalTool.getFilePaths({
+          patchText: [
+            '*** Begin Patch',
+            '*** Add File: src/new.ts',
+            '*** Update File: src/app.ts',
+            '*** Move to: src/app-v2.ts',
+            '*** Delete File: .env',
+            '*** End Patch',
+          ].join('\n'),
+        }),
+    ).toEqual(['src/new.ts', 'src/app.ts', 'src/app-v2.ts', '.env']);
+    expect(
+      OPENCODE_BUILTIN_TOOLS.read.canonicalTool?.kind === 'readFile' &&
+        OPENCODE_BUILTIN_TOOLS.read.canonicalTool.getFilePath({
+          path: 'skill://my-skill/SKILL.md',
+        }),
+    ).toBeUndefined();
+    expect(
+      OPENCODE_BUILTIN_TOOLS.shell.canonicalTool?.kind === 'shell' &&
+        OPENCODE_BUILTIN_TOOLS.shell.canonicalTool.getCwd?.({
+          command: 'ls',
+          workdir: '/tmp',
+        }),
+    ).toBe('/tmp');
   });
 });
 
 describe('toOpenCodeModelId', () => {
   test('prefixes default and custom slugs with vercel/', () => {
     expect(toOpenCodeModelId({ modelId: undefined })).toBe(
-      `vercel/${DEFAULT_OPENCODE_MODEL_ID}`,
+      'vercel/anthropic/claude-sonnet-5.5',
     );
     expect(toOpenCodeModelId({ modelId: 'openai/gpt-5' })).toBe(
       'vercel/openai/gpt-5',
@@ -77,6 +107,24 @@ describe('opencode-sandbox helpers', () => {
         workDir: '/workspace/app',
       }),
     ).toBe('/workspace/app/README.md');
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '//workspace/AGENTS.md',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('AGENTS.md');
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/./workspace/src/../AGENTS.md',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('AGENTS.md');
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/workspace/../etc/passwd',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('/workspace/../etc/passwd');
     expect(() =>
       resolveSandboxWorkDirPath({
         targetPath: '../secret.txt',
@@ -194,5 +242,33 @@ describe('opencode-usage and mcp helpers', () => {
         },
       }),
     ).toContain('# MCP Server: ctx\n\nUse wisely.');
+  });
+
+  test('maps OpenCode model variants for effort and toggle models', () => {
+    const claudeMap = buildOpenCodeEffortMap({
+      variantIds: ['low', 'medium', 'high', 'max'],
+    });
+    expect(
+      mapReasoningToHarnessEffortV2({
+        reasoning: 'xhigh',
+        effortMap: claudeMap,
+      }),
+    ).toBe('high');
+
+    const toggleMap = buildOpenCodeEffortMap({
+      variantIds: ['none', 'thinking'],
+    });
+    expect(
+      mapReasoningToHarnessEffortV2({
+        reasoning: 'none',
+        effortMap: toggleMap,
+      }),
+    ).toBe('none');
+    expect(
+      mapReasoningToHarnessEffortV2({
+        reasoning: 'high',
+        effortMap: toggleMap,
+      }),
+    ).toBe('thinking');
   });
 });

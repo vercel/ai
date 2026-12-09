@@ -17,6 +17,7 @@ import type {
   HarnessV2LogTurn,
 } from '../../../v2/harness-v2-log';
 import type { HarnessV2NetworkSandboxSession } from '../../../v2/harness-v2-network-sandbox-session';
+import type { HarnessV2Store } from '../../../v2/harness-v2-store';
 import type { HarnessV2TrustPolicy } from '../../../v2/harness-v2-trust-policy';
 import type { HarnessAgentEffectFunction } from './create-effect-function';
 import type {
@@ -87,6 +88,23 @@ function isAdapterSubmission(
 }
 
 /**
+ * Maps an engine submission to its adapter-facing shape, stripping
+ * engine-only fields such as `callInput`.
+ */
+function toAdapterSubmission(
+  submission: HarnessAgentLogSubmissionEvent,
+): HarnessV2LogSubmissionEvent {
+  if (submission.data.type === 'prompt' && 'callInput' in submission.data) {
+    const { callInput: _callInput, ...adapterData } = submission.data;
+    return clone({
+      ...submission,
+      data: adapterData,
+    }) as HarnessV2LogSubmissionEvent;
+  }
+  return clone(submission) as HarnessV2LogSubmissionEvent;
+}
+
+/**
  * Maps an engine effect attempt to its adapter-facing shape, without the
  * engine-only progress.
  */
@@ -103,7 +121,9 @@ function toEffectAttempt(
  * turn start and steps.
  */
 function toTurn(turn: HarnessAgentLogTurn): HarnessV2LogTurn {
-  const submissions = turn.submissions.map(clone);
+  const submissions = turn.submissions
+    .filter(isAdapterSubmission)
+    .map(toAdapterSubmission);
   return turn.finish == null
     ? { submissions }
     : { submissions, finish: clone(turn.finish) };
@@ -172,14 +192,17 @@ function adaptHarnessV2Log(options: {
     },
 
     getSubmissions() {
-      return log.getSubmissions().filter(isAdapterSubmission).map(clone);
+      return log
+        .getSubmissions()
+        .filter(isAdapterSubmission)
+        .map(toAdapterSubmission);
     },
 
     getUndeliveredSubmissions() {
       return log
         .getUndeliveredSubmissions()
         .filter(isAdapterSubmission)
-        .map(clone);
+        .map(toAdapterSubmission);
     },
 
     getEffect({ key }) {
@@ -191,6 +214,11 @@ function adaptHarnessV2Log(options: {
       return log
         .getEffects({ keyPrefix: effectsOptions?.keyPrefix })
         .map(toEffectAttempt);
+    },
+
+    getLatestTurn() {
+      const turn = log.getLatestTurn();
+      return turn == null ? undefined : toTurn(turn);
     },
 
     getCurrentTurn() {
@@ -227,6 +255,16 @@ export function createDriveContext(options: {
    * Engine log of the session.
    */
   log: HarnessAgentLog;
+
+  /**
+   * Adapter-scoped durable key-value store for this drive.
+   */
+  store: HarnessV2Store;
+
+  /**
+   * Lazy per-drive authentication resolver.
+   */
+  authentication: HarnessV2DriveContext['authentication'];
 
   /**
    * Effect function of the drive.
@@ -278,6 +316,11 @@ export function createDriveContext(options: {
   trustPolicy: HarnessV2TrustPolicy;
 
   /**
+   * Normalized additional HTTP headers for model requests, if configured.
+   */
+  headers?: Readonly<Record<string, string>>;
+
+  /**
    * Aborts when the drive must stop at once.
    */
   stopAbortSignal: AbortSignal;
@@ -289,6 +332,8 @@ export function createDriveContext(options: {
 }): HarnessV2DriveContext {
   const {
     log,
+    store,
+    authentication,
     effect,
     writer,
     finishStep,
@@ -299,12 +344,15 @@ export function createDriveContext(options: {
     gateBuiltinTool,
     sandbox,
     trustPolicy,
+    headers,
     stopAbortSignal,
     yieldAbortSignal,
   } = options;
 
   return {
     log: adaptHarnessV2Log({ log, abortSignal: stopAbortSignal }),
+    store,
+    authentication,
     effect,
     executeHostTool,
     executeBuiltinTool,
@@ -312,6 +360,7 @@ export function createDriveContext(options: {
     gateBuiltinTool,
     sandbox,
     trustPolicy,
+    ...(headers != null && { headers }),
     finishStep,
     finishTurn,
     unsafeEmit: part => writer.unsafeEmit(part),

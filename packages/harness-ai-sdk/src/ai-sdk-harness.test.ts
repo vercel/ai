@@ -23,6 +23,7 @@ describe('createAiSdk', () => {
       structuredOutput: true,
       manualCompaction: false,
       browserRuntime: true,
+      builtinToolFiltering: true,
     });
     expect(Object.keys(aiSdk.builtinTools)).toEqual(['loadSkill']);
     expect(aiSdk.builtinTools.loadSkill.type).toBe('harness-builtin');
@@ -268,8 +269,7 @@ describe('createAiSdk', () => {
       }
     });
 
-    it('extracts instructions, tools, temperature, providerOptions, and stopWhen while stripping omitted settings', async () => {
-      const prepareCallSpy = vi.fn(options => options);
+    it('extracts instructions, tools, temperature, providerOptions, and stopWhen', async () => {
       const greetExecute = vi.fn(
         async ({ name }: { name: string }) => `hello ${name}`,
       );
@@ -284,7 +284,6 @@ describe('createAiSdk', () => {
           anthropic: { cacheControl: { type: 'ephemeral' } },
         },
         stopWhen: isStepCount(2),
-        prepareCall: prepareCallSpy,
         tools: {
           greet: tool({
             description: 'Greet a person by name',
@@ -334,7 +333,6 @@ describe('createAiSdk', () => {
 
         expect(result.text).toBe('Done greeting Ada.');
         expect(greetExecute).toHaveBeenCalledTimes(1);
-        expect(prepareCallSpy).not.toHaveBeenCalled();
         expect(calls).toHaveLength(2);
         expect(calls[0]?.modelId).toBe('openai/gpt-5');
         expect(calls[0]?.options.temperature).toBe(0.2);
@@ -384,6 +382,199 @@ describe('createAiSdk', () => {
           'ai-sdk-guarded',
         );
       }
+    });
+
+    it('rejects unsupported ToolLoopAgent settings including toolApproval', () => {
+      const unsupportedCases = [
+        {
+          key: 'toolApproval',
+          agent: new ToolLoopAgent({
+            id: 'guarded',
+            model: 'openai/gpt-5',
+            toolApproval: { default: 'user-approval' },
+          }),
+        },
+        {
+          key: 'experimental_toolApprovalSecret',
+          agent: new ToolLoopAgent({
+            id: 'guarded',
+            model: 'openai/gpt-5',
+            experimental_toolApprovalSecret: 'secret',
+          }),
+        },
+        {
+          key: 'output',
+          agent: new ToolLoopAgent({
+            id: 'guarded',
+            model: 'openai/gpt-5',
+            output: {} as never,
+          }),
+        },
+        {
+          key: 'callOptionsSchema',
+          agent: new ToolLoopAgent({
+            id: 'guarded',
+            model: 'openai/gpt-5',
+            callOptionsSchema: {} as never,
+          }),
+        },
+        {
+          key: 'prepareCall',
+          agent: new ToolLoopAgent({
+            id: 'guarded',
+            model: 'openai/gpt-5',
+            prepareCall: ((opts: unknown) => opts) as never,
+          }),
+        },
+        {
+          key: 'runtimeContext',
+          agent: new ToolLoopAgent({
+            id: 'guarded',
+            model: 'openai/gpt-5',
+            runtimeContext: {} as never,
+          }),
+        },
+        {
+          key: '_internal',
+          agent: new ToolLoopAgent({
+            id: 'guarded',
+            model: 'openai/gpt-5',
+            _internal: {},
+          }),
+        },
+      ];
+
+      for (const testCase of unsupportedCases) {
+        try {
+          createAiSdk({ agent: testCase.agent as never });
+          expect.unreachable(
+            `Expected createAiSdk to throw for ${testCase.key}`,
+          );
+        } catch (error) {
+          expect(error).toBeInstanceOf(HarnessCapabilityUnsupportedError);
+          expect((error as HarnessCapabilityUnsupportedError).harnessId).toBe(
+            'ai-sdk-guarded',
+          );
+          expect((error as Error).message).toContain(testCase.key);
+        }
+      }
+    });
+
+    it('validates compaction options for both settings and agent forms', () => {
+      expect(() =>
+        createAiSdk({ compaction: { maxContextTokens: 0 } }),
+      ).toThrow(/maxContextTokens/);
+      expect(() =>
+        createAiSdk({
+          compaction: { maxContextTokens: 10_000, reserveTokens: -1 },
+        }),
+      ).toThrow(/reserveTokens/);
+      expect(() =>
+        createAiSdk({
+          compaction: {
+            maxContextTokens: 10_000,
+            reserveTokens: 1_000,
+            keepRecentTokens: -5,
+          },
+        }),
+      ).toThrow(/keepRecentTokens/);
+      expect(() =>
+        createAiSdk({
+          compaction: { maxContextTokens: 10_000, reserveTokens: 10_000 },
+        }),
+      ).toThrow(/greater than reserveTokens/);
+      expect(() =>
+        createAiSdk({
+          compaction: { maxContextTokens: 10_000 },
+        }),
+      ).toThrow(/greater than reserveTokens/);
+
+      const agent = new ToolLoopAgent({ model: 'openai/gpt-5' });
+      expect(() =>
+        createAiSdk({
+          agent,
+          compaction: { maxContextTokens: 5_000, reserveTokens: 5_000 },
+        }),
+      ).toThrow(/greater than reserveTokens/);
+
+      expect(() =>
+        createAiSdk({
+          agent,
+          compaction: {
+            maxContextTokens: 100_000,
+            reserveTokens: 16_384,
+            keepRecentTokens: 20_000,
+          },
+        }),
+      ).not.toThrow();
+    });
+
+    it('uses ToolLoopAgent reasoning as defaultReasoning and lets HarnessAgent reasoning override it', async () => {
+      const sourceAgent = new ToolLoopAgent({
+        model: 'openai/gpt-5',
+        reasoning: 'medium',
+      });
+      const harness = createAiSdk({ agent: sourceAgent });
+      const { calls, restore } = installTestDefaultProvider({
+        steps: [
+          textStreamParts({ text: 'First.' }),
+          textStreamParts({ text: 'Second.' }),
+        ],
+      });
+      const sandboxSession = await createJustBashNetworkSandboxSession();
+      try {
+        const defaultAgent = new HarnessAgent({
+          harness,
+          getSandboxSession: async () => sandboxSession,
+        });
+        const session1 = await defaultAgent.createSession({ sandboxSession });
+        await defaultAgent.generate({ session: session1, prompt: 'hi' });
+
+        const overrideAgent = new HarnessAgent({
+          harness,
+          reasoning: 'high',
+          getSandboxSession: async () => sandboxSession,
+        });
+        const session2 = await overrideAgent.createSession({ sandboxSession });
+        await overrideAgent.generate({ session: session2, prompt: 'hi' });
+      } finally {
+        restore();
+        await sandboxSession.destroy();
+      }
+
+      expect(calls[0]?.options.reasoning).toBe('medium');
+      expect(calls[1]?.options.reasoning).toBe('high');
+      expect(calls[0]?.options.providerOptions?.openai).toMatchObject({
+        store: false,
+        reasoningSummary: 'auto',
+      });
+    });
+
+    it('requests summarized thinking display for adaptive Anthropic models when reasoning is enabled', async () => {
+      const harness = createAiSdk({
+        defaultModel: 'anthropic/claude-sonnet-5.5',
+      });
+      const { calls, restore } = installTestDefaultProvider({
+        steps: [textStreamParts({ text: 'Done.' })],
+      });
+      const sandboxSession = await createJustBashNetworkSandboxSession();
+      try {
+        const agent = new HarnessAgent({
+          harness,
+          reasoning: 'high',
+          getSandboxSession: async () => sandboxSession,
+        });
+        const session = await agent.createSession({ sandboxSession });
+        await agent.generate({ session, prompt: 'hi' });
+      } finally {
+        restore();
+        await sandboxSession.destroy();
+      }
+
+      expect(calls[0]?.options.reasoning).toBe('high');
+      expect(calls[0]?.options.providerOptions?.anthropic).toEqual({
+        thinking: { type: 'adaptive', display: 'summarized' },
+      });
     });
   });
 });

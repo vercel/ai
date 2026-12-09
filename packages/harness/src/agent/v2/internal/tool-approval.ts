@@ -1,8 +1,10 @@
-import type {
-  ModelMessage,
-  Tool,
-  ToolApprovalResponse,
-  ToolSet,
+import type { JSONValue } from '@ai-sdk/provider';
+import {
+  generateId,
+  type ModelMessage,
+  type Tool,
+  type ToolApprovalResponse,
+  type ToolSet,
 } from '@ai-sdk/provider-utils';
 import type {
   ToolApprovalRequestOutput,
@@ -10,12 +12,16 @@ import type {
   TypedToolCall,
 } from 'ai';
 import { HarnessCapabilityUnsupportedError } from '../../../errors/harness-capability-unsupported-error';
-import { DEFAULT_PERMISSION_MODE } from '../../internal/permission-mode';
+import { HarnessInvalidDriveStateError } from '../../../errors/harness-invalid-drive-state-error';
+import type { HarnessV2BuiltinToolSet } from '../../../v2';
+import { resolveToolMetadata } from './builtin-tools';
 import type {
   HarnessAgentLog,
   HarnessAgentLogToolApproval,
   HarnessAgentLogToolApprovalRequestEvent,
+  HarnessAgentLogToolApprovalResponseEvent,
 } from './create-log';
+import type { HarnessAgentStreamWriter } from './create-stream-writer';
 
 /**
  * What an approval requirement is attached to: one of the app's own tools, or
@@ -95,34 +101,6 @@ export function createToolApprovalUnsupportedError(options: {
     } '${options.toolName}' and use the \`toolApproval\` setting instead.`,
     harnessId: options.harnessId,
   });
-}
-
-/**
- * Throws a `HarnessCapabilityUnsupportedError` for every permission mode but
- * `'allow-all'`, which matches the engine's behavior of running built-in tools
- * without asking. Accepting another mode would run built-in tools that the app
- * expects a user to approve first.
- */
-export function assertNoUnsupportedApprovalSettings(options: {
-  /**
-   * Identifier of the harness adapter, recorded on the error.
-   */
-  harnessId: string;
-
-  /**
-   * The `permissionMode` setting of the agent.
-   */
-  permissionMode?: string;
-}): void {
-  if (
-    options.permissionMode != null &&
-    options.permissionMode !== DEFAULT_PERMISSION_MODE
-  ) {
-    throw new HarnessCapabilityUnsupportedError({
-      message: `HarnessAgent: \`permissionMode: '${options.permissionMode}'\` is not supported with HarnessV2; only 'allow-all' is supported.`,
-      harnessId: options.harnessId,
-    });
-  }
 }
 
 /**
@@ -248,6 +226,44 @@ export function normalizeToolApproval(options: {
 }
 
 /**
+ * Validates and normalizes a single `ToolApprovalStatus` value (excluding
+ * `undefined`) into its object form.
+ */
+export function normalizeApprovalStatusValue(options: {
+  /**
+   * Raw status value to validate.
+   */
+  value: unknown;
+
+  /**
+   * Setting path included in the error message when validation fails.
+   */
+  path: string;
+}): ResolvedToolApprovalStatus {
+  const { value, path } = options;
+  const type =
+    typeof value === 'string'
+      ? value
+      : value != null && typeof value === 'object' && !Array.isArray(value)
+        ? (value as { type?: unknown }).type
+        : undefined;
+  const reason =
+    value != null && typeof value === 'object' && !Array.isArray(value)
+      ? (value as { reason?: unknown }).reason
+      : undefined;
+  if (
+    typeof type !== 'string' ||
+    !TOOL_APPROVAL_STATUSES.has(type) ||
+    (reason !== undefined && typeof reason !== 'string')
+  ) {
+    throw new Error(`HarnessAgent: invalid approval status at \`${path}\`.`);
+  }
+  return type === 'not-applicable' || reason === undefined
+    ? ({ type } as ResolvedToolApprovalStatus)
+    : ({ type, reason } as ResolvedToolApprovalStatus);
+}
+
+/**
  * Returns the approval status of a tool. Tools without an entry do not
  * require approval.
  */
@@ -285,9 +301,9 @@ export function describeToolCallDenial(options: {
 }
 
 /**
- * Creates the tool call of an approval request. Approvals are only requested
- * for valid calls of the agent's own tools, which the harness never executes,
- * so the call is dynamic only if its tool is a dynamic tool.
+ * Creates the tool call of an approval request, attaching `providerExecuted`
+ * for built-in tools and `toolMetadata` (including resolved `canonicalTool`
+ * metadata when available).
  */
 export function createToolApprovalToolCall(options: {
   /**
@@ -296,22 +312,38 @@ export function createToolApprovalToolCall(options: {
   request: HarnessAgentLogToolApprovalRequestEvent['data'];
 
   /**
-   * The agent's tools.
+   * The agent's host tools.
    */
   tools: ToolSet;
+
+  /**
+   * The harness's built-in tools, if available.
+   */
+  builtinTools?: HarnessV2BuiltinToolSet;
 }): TypedToolCall<ToolSet> {
-  const { request, tools } = options;
+  const { request, tools, builtinTools } = options;
+  const isBuiltin =
+    builtinTools != null && Object.hasOwn(builtinTools, request.toolName);
   const tool = Object.hasOwn(tools, request.toolName)
     ? tools[request.toolName]
     : undefined;
+  const toolMetadata = resolveToolMetadata({
+    toolName: request.toolName,
+    tools,
+    builtinTools,
+    input: request.input,
+  });
   const toolCall = {
     type: 'tool-call' as const,
     toolCallId: request.toolCallId,
     toolName: request.toolName,
     input: request.input,
-    ...(tool?.metadata != null && { toolMetadata: { ...tool.metadata } }),
+    ...(isBuiltin && { providerExecuted: true }),
+    ...(toolMetadata != null && { toolMetadata }),
   };
-  return tool?.type === 'dynamic' ? { ...toolCall, dynamic: true } : toolCall;
+  return !isBuiltin && tool?.type === 'dynamic'
+    ? { ...toolCall, dynamic: true }
+    : toolCall;
 }
 
 /**
@@ -324,9 +356,14 @@ export function createToolApprovalRequestPart(options: {
   request: HarnessAgentLogToolApprovalRequestEvent['data'];
 
   /**
-   * The agent's tools.
+   * The agent's host tools.
    */
   tools: ToolSet;
+
+  /**
+   * The harness's built-in tools, if available.
+   */
+  builtinTools?: HarnessV2BuiltinToolSet;
 }): ToolApprovalRequestOutput<ToolSet> {
   const { request } = options;
   return {
@@ -336,6 +373,199 @@ export function createToolApprovalRequestPart(options: {
     ...(request.reason != null && { reason: request.reason }),
     ...(request.isAutomatic != null && { isAutomatic: request.isAutomatic }),
   };
+}
+
+/**
+ * Removes `readonly` modifiers from `T` for building log event payloads.
+ */
+type Mutable<T> = {
+  -readonly [K in keyof T]: T[K];
+};
+
+/**
+ * Resolves a tool call's approval against the session log and stream writer,
+ * shared by host tools and built-in tools.
+ *
+ * Records `tool-approval-request:${toolCallId}` (and emits it when newly
+ * appended). Automatic statuses (`approved`, `denied`) are answered
+ * immediately; `user-approval` returns `'suspended'` until a user response
+ * submission arrives. Denied responses also emit `tool-output-denied`.
+ */
+export async function resolveToolCallApproval(options: {
+  /**
+   * Engine log of the session.
+   */
+  log: HarnessAgentLog;
+
+  /**
+   * Stream writer of the current drive, when available.
+   */
+  writer?: HarnessAgentStreamWriter;
+
+  /**
+   * The agent's host tools.
+   */
+  tools: ToolSet;
+
+  /**
+   * The harness's built-in tools, if available.
+   */
+  builtinTools?: HarnessV2BuiltinToolSet;
+
+  /**
+   * Abort signal fired when the drive stops.
+   */
+  stopAbortSignal: AbortSignal;
+
+  /**
+   * Name of the calling engine function for error messages.
+   */
+  functionName: 'executeHostTool' | 'executeBuiltinTool' | 'gateBuiltinTool';
+
+  /**
+   * ID of the tool call.
+   */
+  toolCallId: string;
+
+  /**
+   * Name of the called tool.
+   */
+  toolName: string;
+
+  /**
+   * Tool input, already parsed from the model's JSON.
+   */
+  toolInput: JSONValue;
+
+  /**
+   * Approval status resolved from `toolApproval` or
+   * `builtinToolApprovalPolicy`.
+   */
+  status: Exclude<ResolvedToolApprovalStatus, { type: 'not-applicable' }>;
+}): Promise<
+  HarnessAgentLogToolApprovalResponseEvent['data'] | 'suspended' | 'stopped'
+> {
+  const {
+    log,
+    writer,
+    tools,
+    builtinTools,
+    stopAbortSignal,
+    functionName,
+    toolCallId,
+    toolName,
+    toolInput,
+    status,
+  } = options;
+  let approval = log.getToolApproval({ toolCallId });
+  if (approval == null) {
+    if (stopAbortSignal.aborted) return 'stopped';
+    const automatic = status.type !== 'user-approval';
+    const data: Mutable<HarnessAgentLogToolApprovalRequestEvent['data']> = {
+      approvalId: generateId(),
+      toolCallId,
+      toolName,
+      input: toolInput,
+    };
+    if (!automatic && status.reason != null) data.reason = status.reason;
+    if (automatic) data.isAutomatic = true;
+    const id = `tool-approval-request:${toolCallId}`;
+    const appended = await log.append({
+      type: 'tool-approval-request',
+      id,
+      data,
+    });
+    approval = log.getToolApproval({ toolCallId });
+    if (approval == null) {
+      throw new HarnessInvalidDriveStateError({
+        message: `HarnessAgent.${functionName}: the approval request of tool call '${toolCallId}' was not recorded.`,
+      });
+    }
+    if (appended && writer != null) {
+      writer.emit({
+        part: createToolApprovalRequestPart({
+          request: approval.request.data,
+          tools,
+          builtinTools,
+        }),
+        key: id,
+      });
+    }
+  }
+
+  const { request } = approval;
+  if (approval.response == null) {
+    /*
+     * An automatic request is answered from the current setting. If the
+     * setting no longer approves the tool without asking (e.g. it changed
+     * between a crash and this drive), the call is denied rather than
+     * waiting for a user who was never asked.
+     */
+    const submission = request.data.isAutomatic
+      ? undefined
+      : approval.submission;
+    if (!request.data.isAutomatic && submission == null) return 'suspended';
+    if (stopAbortSignal.aborted) return 'stopped';
+
+    const data: Mutable<HarnessAgentLogToolApprovalResponseEvent['data']> = {
+      approvalId: request.data.approvalId,
+      toolCallId,
+      approved:
+        submission?.data.type === 'tool-approval-response'
+          ? submission.data.approved
+          : status.type === 'approved',
+    };
+    const reason =
+      submission?.data.type === 'tool-approval-response'
+        ? submission.data.reason
+        : status.reason;
+    if (reason != null) data.reason = reason;
+    if (submission != null) data.submissionId = submission.id;
+    const id = `tool-approval-response:${toolCallId}`;
+    const appended = await log.append({
+      type: 'tool-approval-response',
+      id,
+      data,
+    });
+    approval = log.getToolApproval({ toolCallId });
+    if (approval?.response == null) {
+      throw new HarnessInvalidDriveStateError({
+        message: `HarnessAgent.${functionName}: the approval response of tool call '${toolCallId}' was not recorded.`,
+      });
+    }
+    if (appended && writer != null) {
+      const { response } = approval;
+      if (request.data.isAutomatic) {
+        writer.emit({
+          part: {
+            type: 'tool-approval-response',
+            approvalId: response.data.approvalId,
+            toolCall: createToolApprovalToolCall({
+              request: request.data,
+              tools,
+              builtinTools,
+            }),
+            approved: response.data.approved,
+            ...(response.data.reason != null && {
+              reason: response.data.reason,
+            }),
+          },
+          key: id,
+        });
+      }
+      if (!response.data.approved) {
+        writer.emit({
+          part: {
+            type: 'tool-output-denied',
+            toolCallId,
+            toolName: request.data.toolName,
+          },
+          key: `tool-output-denied:${toolCallId}`,
+        });
+      }
+    }
+  }
+  return approval.response.data;
 }
 
 /**
@@ -420,9 +650,7 @@ export function selectToolApprovalResponses(options: {
   functionName: string;
 }): ToolApprovalResponseInput[] {
   const { log, responses, requireAll, functionName } = options;
-  const turn = log.getCurrentTurn();
-  const runningTurnId =
-    turn != null && turn.finish == null ? turn.start.data.turnId : undefined;
+  const runningTurnId = log.getCurrentTurn()?.start.data.turnId;
   const seen = new Set<string>();
   const selected: ToolApprovalResponseInput[] = [];
   for (const response of responses) {

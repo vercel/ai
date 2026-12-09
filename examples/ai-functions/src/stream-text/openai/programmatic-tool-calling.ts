@@ -64,7 +64,7 @@ run(async () => {
     include: {
       rawChunks: true,
     },
-    onStepFinish: async ({ request, response }) => {
+    onStepFinish: async () => {
       stepIndex++;
       console.log(`\n${'='.repeat(60)}`);
       console.log(`STEP ${stepIndex}`);

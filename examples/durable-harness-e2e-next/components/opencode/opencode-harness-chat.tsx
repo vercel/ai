@@ -2,6 +2,7 @@
 
 import type { OpenCodeHarnessAgentMessage as OpenCodeAiSdkHarnessAgentMessage } from '@/agent/opencode/ai-sdk';
 import type { OpenCodeHarnessAgentMessage as OpenCodeBasicHarnessAgentMessage } from '@/agent/opencode/basic';
+import type { OpenCodeHarnessAgentMessage as OpenCodeBuiltinToolApprovalHarnessAgentMessage } from '@/agent/opencode/builtin-tool-approval';
 import type { OpenCodeHarnessAgentMessage as OpenCodeMcpContext7HarnessAgentMessage } from '@/agent/opencode/mcp-context7';
 import type { OpenCodeHarnessAgentMessage as OpenCodeRecipeStructuredOutputHarnessAgentMessage } from '@/agent/opencode/recipe-structured-output';
 import type { OpenCodeHarnessAgentMessage as OpenCodeStockPriceSkillHarnessAgentMessage } from '@/agent/opencode/stock-price-skill';
@@ -19,6 +20,7 @@ import { isToolUIPart } from 'ai';
 
 type OpenCodeHarnessAgentMessage = {
   basic: OpenCodeBasicHarnessAgentMessage;
+  'builtin-tool-approval': OpenCodeBuiltinToolApprovalHarnessAgentMessage;
   'mcp-context7': OpenCodeMcpContext7HarnessAgentMessage;
   'weather-tool-approval': OpenCodeWeatherToolApprovalHarnessAgentMessage;
   'stock-price-skill': OpenCodeStockPriceSkillHarnessAgentMessage;

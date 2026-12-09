@@ -1,5 +1,21 @@
 # @ai-sdk/mistral
 
+## 4.0.97
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
+## 4.0.96
+
+### Patch Changes
+
+- cb28942: fix(mistral): report reasoning tokens from `completion_tokens_details.reasoning_tokens` in usage
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 4.0.95
 
 ### Patch Changes

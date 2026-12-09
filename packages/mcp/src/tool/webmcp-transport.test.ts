@@ -458,7 +458,7 @@ describe('WebMCPTransport', () => {
       const { client, transport } = await connect({
         executeTool: async () => text,
       });
-      const onmessage = vi.fn(transport.onmessage!);
+      const onmessage = vi.fn(transport.onmessage);
       transport.onmessage = onmessage;
 
       await expect(client.callTool({ name: 'getCart' })).rejects.toMatchObject({

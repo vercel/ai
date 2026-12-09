@@ -1,5 +1,6 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createOpenCode } from './_create';
+import { createOpenCode } from '@ai-sdk/harness-opencode-v2';
+import { getHarnessAgentAuth } from '../_auth';
 import {
   createVercelNetworkSandboxSession,
   resumeVercelNetworkSandboxSession,
@@ -26,6 +27,7 @@ run(async () => {
   });
 
   const agent = new HarnessAgent({
+    auth: getHarnessAgentAuth(),
     harness: createOpenCode(),
     tools: { weather },
     toolApproval: { weather: 'user-approval' },

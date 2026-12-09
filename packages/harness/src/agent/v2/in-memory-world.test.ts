@@ -481,6 +481,82 @@ describe('InMemoryWorld', () => {
       workflowRunIdSchema.parse(`wrun_${world.createRunId()}`),
     ).not.toThrow();
   });
+
+  test('enforces inBandFence compare-and-swap and reports snapshot counters', async () => {
+    const world = new InMemoryWorld();
+    expect(world.capabilities.inBandFence).toBe(true);
+
+    const runId = 'fenced-run';
+    await world.events.create(runId, {
+      eventType: 'run_created',
+      eventData: { deploymentId: 'test', workflowName: 'harness', input: [] },
+    });
+
+    const initial = await world.events.list({
+      runId,
+      pagination: { sortOrder: 'asc' },
+    });
+    expect(initial.snapshot).toEqual({ seq: 1, seqInBand: 1 });
+
+    await world.events.create(runId, {
+      eventType: 'step_created',
+      correlationId: 'oob-1',
+      eventData: { stepName: 'oob', input: [] },
+    });
+    const afterOob = await world.events.list({
+      runId,
+      pagination: { sortOrder: 'asc' },
+    });
+    expect(afterOob.snapshot).toEqual({ seq: 2, seqInBand: 1 });
+
+    const inBandResult = await world.events.create(
+      runId,
+      {
+        eventType: 'step_created',
+        correlationId: 'ib-1',
+        eventData: { stepName: 'ib', input: [] },
+      },
+      { inBand: true, expectedSeqInBand: 1 },
+    );
+    expect(inBandResult.allocated).toBe(1);
+
+    await expect(
+      world.events.create(
+        runId,
+        {
+          eventType: 'step_created',
+          correlationId: 'ib-stale',
+          eventData: { stepName: 'ib', input: [] },
+        },
+        { inBand: true, expectedSeqInBand: 1 },
+      ),
+    ).rejects.toMatchObject({
+      name: 'InBandSupersededError',
+      status: 412,
+      code: 'in-band-superseded',
+      seq: 3,
+      seqInBand: 2,
+    });
+
+    await expect(
+      world.events.create(
+        runId,
+        {
+          eventType: 'step_created',
+          correlationId: 'ib-missing',
+          eventData: { stepName: 'ib', input: [] },
+        },
+        { inBand: true },
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+
+    const finalList = await world.events.list({
+      runId,
+      pagination: { sortOrder: 'asc' },
+    });
+    expect(finalList.data).toHaveLength(3);
+    expect(finalList.snapshot).toEqual({ seq: 3, seqInBand: 2 });
+  });
 });
 
 function getExportedRunData(options: { data: unknown }) {

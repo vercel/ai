@@ -949,7 +949,7 @@ export async function createPiSession(
   }
 
   function trackToolBatch(event: PiSessionEvent, rawEvent: unknown): void {
-    const message = event.message as Record<string, unknown> | undefined;
+    const message = event.message;
     if (event.type === 'message_end' && message?.role === 'assistant') {
       const toolNames = Array.isArray(message.content)
         ? message.content.flatMap(block =>

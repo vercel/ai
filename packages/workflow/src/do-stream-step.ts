@@ -7,7 +7,6 @@ import {
   gateway,
   NoOutputGeneratedError,
   type LanguageModel,
-  type ToolSet,
 } from 'ai';
 import { isOutputChunk, logWarnings, prepareRetries } from 'ai/internal';
 import { createIdGenerator } from '@ai-sdk/provider-utils';
@@ -58,7 +57,7 @@ export type {
 export async function doStreamStep(
   conversationPrompt: LanguageModelV4Prompt,
   modelInit: LanguageModel,
-  writable?: WritableStream<ModelCallStreamPart<ToolSet>>,
+  writable?: WritableStream<ModelCallStreamPart>,
   serializedTools?: Record<string, SerializableToolDef>,
   options?: DoStreamStepOptions,
 ): Promise<DoStreamStepResult> {
@@ -93,7 +92,7 @@ const generateAttemptId = createIdGenerator({ size: 8 });
 
 /** Where one execution of a model step writes its stream parts. */
 interface ModelStepOutput {
-  writer: WritableStreamDefaultWriter<ModelCallStreamPart<ToolSet>>;
+  writer: WritableStreamDefaultWriter<ModelCallStreamPart>;
   /** Identifies this execution on every part it writes. */
   attemptId: string;
   /** Settles when the part that announces this execution was written. */
@@ -103,7 +102,7 @@ interface ModelStepOutput {
 async function streamModelStep(
   conversationPrompt: LanguageModelV4Prompt,
   modelInit: LanguageModel,
-  writable: WritableStream<ModelCallStreamPart<ToolSet>> | undefined,
+  writable: WritableStream<ModelCallStreamPart> | undefined,
   serializedTools: Record<string, SerializableToolDef> | undefined,
   options: DoStreamStepOptions | undefined,
   languageModelCallTelemetry: LanguageModelCallTelemetry | undefined,
@@ -433,7 +432,7 @@ async function streamModelCallToOutput(
           break;
         case 'tool-call': {
           // parseToolCall adds dynamic/invalid/error at runtime
-          const toolCallPart = part as typeof part & Partial<ParsedToolCall>;
+          const toolCallPart = part;
           const toolCallIndex = toolCalls.length;
           const lifecycleToolName = ongoingToolCallToolNames.get(
             toolCallPart.toolCallId,
@@ -481,9 +480,7 @@ async function streamModelCallToOutput(
           }
           break;
         case 'tool-error': {
-          const errorPart = part as typeof part & {
-            providerExecuted?: boolean;
-          };
+          const errorPart = part;
           if (errorPart.providerExecuted) {
             providerExecutedToolResults.set(errorPart.toolCallId, {
               toolCallId: errorPart.toolCallId,

@@ -38,6 +38,16 @@ test.each<Record<string, { url: string }>>([
   );
 });
 
+test.each(['provider-default', 'none', 'low', 'high'] as const)(
+  'rejects top-level reasoning with HarnessV1',
+  reasoning => {
+    const { harness } = mockHarness({ script: () => [] });
+    expect(() => new HarnessAgent({ harness, reasoning })).toThrow(
+      'top-level `reasoning` is only supported with HarnessV2',
+    );
+  },
+);
+
 /**
  * Build a mock harness whose session emits a canned event script. Each
  * event is emitted synchronously; the `done` promise resolves once the
@@ -223,17 +233,28 @@ function mockHarness(options: {
 function makeSandboxSession(
   options: Partial<HarnessV1NetworkSandboxSession> = {},
 ): HarnessV1NetworkSandboxSession {
-  const run = vi.fn(async (args: { command: string }) => ({
-    exitCode: 0,
-    stdout:
-      args.command === 'printf "%s" "$HOME"'
-        ? '/home/agent'
-        : args.command === 'pwd'
-          ? '/work\n'
-          : '',
-    stderr: '',
-  }));
   const files = new Map<string, string>();
+  const run = vi.fn(
+    async (args: { command: string; env?: Record<string, string> }) => {
+      if (args.command === 'test -e "$SANDBOX_PATH"') {
+        return {
+          exitCode: files.has(args.env?.SANDBOX_PATH ?? '') ? 0 : 1,
+          stdout: '',
+          stderr: '',
+        };
+      }
+      return {
+        exitCode: 0,
+        stdout:
+          args.command === 'printf "%s" "$HOME"'
+            ? '/home/agent'
+            : args.command === 'pwd'
+              ? '/work\n'
+              : '',
+        stderr: '',
+      };
+    },
+  );
   const readTextFile = vi.fn(
     async ({ path }: { path: string }) => files.get(path) ?? null,
   );
@@ -277,7 +298,7 @@ function withBootstrapRecipe(harness: HarnessV1): HarnessV1 {
 function getStartedSandbox(
   doStart: ReturnType<typeof mockHarness>['doStart'],
 ): HarnessV1NetworkSandboxSession {
-  return doStart.mock.calls[0]![0]
+  return doStart.mock.calls[0][0]
     .sandboxSession as HarnessV1NetworkSandboxSession;
 }
 
@@ -508,6 +529,7 @@ describe('HarnessAgent', () => {
           structuredOutput: false,
           manualCompaction: false,
           browserRuntime: false,
+          builtinToolFiltering: false,
         },
         drive: async () => {},
       },
@@ -532,6 +554,7 @@ describe('HarnessAgent', () => {
           structuredOutput: false,
           manualCompaction: false,
           browserRuntime: false,
+          builtinToolFiltering: false,
         },
         drive: async () => {},
       },
@@ -541,6 +564,12 @@ describe('HarnessAgent', () => {
 
     await expect(agent.cancel({ session })).rejects.toThrow(
       'HarnessAgent.cancel: the session has no running turn.',
+    );
+    await expect(agent.pause({ session })).rejects.toThrow(
+      'HarnessAgent.pause: the session has no open turn.',
+    );
+    await expect(agent.continue({ session })).rejects.toThrow(
+      'HarnessAgent.continue: the session has no open turn.',
     );
   });
 
@@ -556,6 +585,7 @@ describe('HarnessAgent', () => {
           structuredOutput: false,
           manualCompaction: false,
           browserRuntime: false,
+          builtinToolFiltering: false,
         },
         drive: async () => {},
       },
@@ -582,6 +612,7 @@ describe('HarnessAgent', () => {
               structuredOutput: false,
               manualCompaction: false,
               browserRuntime: false,
+              builtinToolFiltering: false,
             },
             drive: async () => {},
           },
@@ -719,7 +750,7 @@ describe('HarnessAgent', () => {
     const preparedContext = { requestId: 'prepared' };
     const { harness } = mockHarness({
       script: () => [
-        finishEvents()[0]!,
+        finishEvents()[0],
         { type: 'text-delta', id: 'next-step', delta: 'next' },
       ],
       continueScript: () => [
@@ -776,7 +807,7 @@ describe('HarnessAgent', () => {
       const preparedContext = { requestId: 'prepared' };
       const { harness } = mockHarness({
         script: () => [
-          finishEvents()[0]!,
+          finishEvents()[0],
           { type: 'text-delta', id: 'next-step', delta: 'next' },
         ],
         continueScript: () => [
@@ -1579,11 +1610,11 @@ describe('HarnessAgent', () => {
   });
 
   test('does not limit steps when stopWhen is omitted', async () => {
-    const step = finishEvents()[0]!;
+    const step = finishEvents()[0];
     const { harness, doSuspendTurn } = mockHarness({
       script: () => [
         ...Array.from({ length: 21 }, () => step),
-        finishEvents()[1]!,
+        finishEvents()[1],
       ],
     });
     const agent = new HarnessAgent({
@@ -1604,11 +1635,7 @@ describe('HarnessAgent', () => {
   test('generate() stops after a configured step and reuses its captured suspension state', async () => {
     const predicateStepCounts: number[] = [];
     const { harness, doSuspendTurn } = mockHarness({
-      script: () => [
-        finishEvents()[0]!,
-        finishEvents()[0]!,
-        finishEvents()[1]!,
-      ],
+      script: () => [finishEvents()[0], finishEvents()[0], finishEvents()[1]],
     });
     const agent = new HarnessAgent({
       harness,
@@ -1644,14 +1671,14 @@ describe('HarnessAgent', () => {
   test('stream() and continued turns apply stopWhen independently', async () => {
     let continuationCount = 0;
     const continuingTurn = (): HarnessV1StreamPart[] => [
-      finishEvents()[0]!,
+      finishEvents()[0],
       { type: 'text-delta', id: 'next-step', delta: 'next' },
     ];
     const { harness, doSuspendTurn } = mockHarness({
       script: continuingTurn,
       continueScript: () => {
         continuationCount += 1;
-        return continuationCount <= 2 ? continuingTurn() : [finishEvents()[1]!];
+        return continuationCount <= 2 ? continuingTurn() : [finishEvents()[1]];
       },
     });
     const agent = new HarnessAgent({
@@ -1786,7 +1813,7 @@ describe('HarnessAgent', () => {
     expect(result.toolCalls).toEqual([]);
     expect(result.toolResults).toEqual([]);
     expect(result.responseMessages).toHaveLength(1);
-    expect(result.responseMessages[0]!.role).toBe('assistant');
+    expect(result.responseMessages[0].role).toBe('assistant');
 
     await session.destroy();
   });
@@ -3606,6 +3633,7 @@ describe('HarnessAgent', () => {
     expect(run).toHaveBeenCalledWith({
       command: 'mkdir -p "$WORK_DIR"',
       env: { WORK_DIR: '/work/mock-s1' },
+      maxOutputLength: expect.any(Number),
       abortSignal: undefined,
     });
     expect(onSandboxSession).toHaveBeenCalledWith({
@@ -3616,11 +3644,11 @@ describe('HarnessAgent', () => {
     const mkdirCall = run.mock.calls.findIndex(
       ([args]) => args.command === 'mkdir -p "$WORK_DIR"',
     );
-    expect(run.mock.invocationCallOrder[mkdirCall]!).toBeLessThan(
-      onSandboxSession.mock.invocationCallOrder[0]!,
+    expect(run.mock.invocationCallOrder[mkdirCall]).toBeLessThan(
+      onSandboxSession.mock.invocationCallOrder[0],
     );
-    expect(onSandboxSession.mock.invocationCallOrder[0]!).toBeLessThan(
-      doStart.mock.invocationCallOrder[0]!,
+    expect(onSandboxSession.mock.invocationCallOrder[0]).toBeLessThan(
+      doStart.mock.invocationCallOrder[0],
     );
 
     await session.destroy();
@@ -3649,6 +3677,7 @@ describe('HarnessAgent', () => {
     expect(run).toHaveBeenCalledWith({
       command: 'mkdir -p "$WORK_DIR"',
       env: { WORK_DIR: '/work' },
+      maxOutputLength: expect.any(Number),
       abortSignal: undefined,
     });
     expect(onSandboxSession).toHaveBeenCalledWith({
@@ -3706,7 +3735,8 @@ describe('HarnessAgent', () => {
     const stat = vi.fn(async () => null);
     const writeTextFile = vi.fn(async () => {});
     const run = vi.fn(async (args: { command: string }) => ({
-      exitCode: 0,
+      // No marker yet, so the bootstrap recipe is applied.
+      exitCode: args.command === 'test -e "$SANDBOX_PATH"' ? 1 : 0,
       stdout:
         args.command === 'pwd'
           ? '/work\n'
@@ -3742,6 +3772,7 @@ describe('HarnessAgent', () => {
     });
     expect(run).toHaveBeenCalledWith({
       command: 'pwd',
+      maxOutputLength: expect.any(Number),
       abortSignal: undefined,
     });
     expect(base.doStart).toHaveBeenCalledWith(
@@ -3901,19 +3932,25 @@ describe('HarnessAgent', () => {
       getBootstrap: vi.fn(async () => recipe),
     };
     // No marker: the sandbox was bootstrapped by an older recipe, or never.
-    const stat = vi.fn(async (_options: { path: string }) => null);
+    const readTextFile = vi.fn(async (_options: { path: string }) => '');
     const writeTextFile = vi.fn(async () => {});
-    const run = vi.fn(async (args: { command: string }) => ({
-      exitCode: 0,
-      stdout:
-        args.command === 'pwd'
-          ? '/work\n'
-          : args.command === 'printf "%s" "$HOME"'
-            ? '/home/agent'
-            : '',
-      stderr: '',
-    }));
-    const restrictedSession = { run, stat, writeTextFile };
+    const run = vi.fn(
+      async (args: {
+        command: string;
+        env?: Record<string, string>;
+        maxOutputLength?: number;
+      }) => ({
+        exitCode: args.command === 'test -e "$SANDBOX_PATH"' ? 1 : 0,
+        stdout:
+          args.command === 'pwd'
+            ? '/work\n'
+            : args.command === 'printf "%s" "$HOME"'
+              ? '/home/agent'
+              : '',
+        stderr: '',
+      }),
+    );
+    const restrictedSession = { run, readTextFile, writeTextFile };
     const sandboxSession = makeSandboxSession({
       run,
       restricted: () => restrictedSession as never,
@@ -3934,13 +3971,19 @@ describe('HarnessAgent', () => {
       },
     });
 
-    expect(stat.mock.calls[0]![0]).toEqual(
-      expect.objectContaining({
-        path: expect.stringMatching(
-          /^\/home\/agent\/\.ai-sdk-harness\/\.harness-bootstrap\/mock\/\.bootstrap-[0-9a-f]{16}\.ok$/,
-        ),
-      }),
+    const markerProbes = run.mock.calls.filter(
+      ([args]) => args.command === 'test -e "$SANDBOX_PATH"',
     );
+    expect(markerProbes[0]?.[0].env?.SANDBOX_PATH).toMatch(
+      /^\/home\/agent\/\.ai-sdk-harness\/\.harness-bootstrap\/mock\/\.bootstrap-[0-9a-f]{16}\.ok$/,
+    );
+    expect(markerProbes[0]?.[0].maxOutputLength).toBeGreaterThan(0);
+    // The marker is only probed for, never read into the host.
+    expect(
+      readTextFile.mock.calls.some(([args]) =>
+        args.path.includes('.bootstrap-'),
+      ),
+    ).toBe(false);
     const writeCalls = writeTextFile.mock.calls as unknown as Array<
       [{ path: string }]
     >;
@@ -4014,6 +4057,7 @@ describe('HarnessAgent', () => {
     expect(run).toHaveBeenCalledWith({
       command: 'mkdir -p "$WORK_DIR"',
       env: { WORK_DIR: '/work/mock-s1' },
+      maxOutputLength: expect.any(Number),
       abortSignal: undefined,
     });
     expect(onSession).toHaveBeenCalledWith({
@@ -4021,11 +4065,11 @@ describe('HarnessAgent', () => {
       sessionWorkDir: '/work/mock-s1',
       abortSignal: undefined,
     });
-    expect(run.mock.invocationCallOrder[0]!).toBeLessThan(
-      onSession.mock.invocationCallOrder[0]!,
+    expect(run.mock.invocationCallOrder[0]).toBeLessThan(
+      onSession.mock.invocationCallOrder[0],
     );
-    expect(onSession.mock.invocationCallOrder[0]!).toBeLessThan(
-      readTextFile.mock.invocationCallOrder[0]!,
+    expect(onSession.mock.invocationCallOrder[0]).toBeLessThan(
+      readTextFile.mock.invocationCallOrder[0],
     );
 
     await session.destroy();
@@ -4144,7 +4188,7 @@ describe('HarnessAgent', () => {
     });
 
     expect(createSandboxSession).not.toHaveBeenCalled();
-    expect(doStart.mock.calls[0]![0].sessionWorkDir).toBe('/work/mock-s1');
+    expect(doStart.mock.calls[0][0].sessionWorkDir).toBe('/work/mock-s1');
     const startedSandbox = getStartedSandbox(doStart);
     expect(startedSandbox.description).toBe(
       'Sandbox with the working directory /work. It starts on first use.',
@@ -4161,6 +4205,7 @@ describe('HarnessAgent', () => {
         {
           command: 'mkdir -p "$WORK_DIR"',
           env: { WORK_DIR: '/work/mock-s1' },
+          maxOutputLength: expect.any(Number),
           abortSignal: undefined,
         },
       ],
@@ -4225,7 +4270,7 @@ describe('HarnessAgent', () => {
     expect(sandboxSession.run).not.toHaveBeenCalledWith(
       expect.objectContaining({ command: 'pwd' }),
     );
-    expect(base.doStart.mock.calls[0]![0]).toMatchObject({
+    expect(base.doStart.mock.calls[0][0]).toMatchObject({
       sandboxSession,
       sessionWorkDir: '/custom/mock-s1',
     });
@@ -4334,7 +4379,7 @@ describe('HarnessAgent', () => {
       { toolCallId: 'c1', output: { echoed: 'ping' } },
     ]);
     expect(result.toolCalls).toHaveLength(1);
-    expect(result.toolCalls[0]!.toolName).toBe('echo');
+    expect(result.toolCalls[0].toolName).toBe('echo');
 
     await session.destroy();
   });
@@ -4972,7 +5017,7 @@ describe('HarnessAgent', () => {
       expect(session.hasUnfinishedTurn()).toBe(true);
       expect(execute).toHaveBeenCalledTimes(1);
       expect(toolResults).toEqual([{ toolCallId: 'host-1', output: tickets }]);
-      expect((await first.steps)[0]!.content).toEqual([
+      expect((await first.steps)[0].content).toEqual([
         expect.objectContaining({ type: 'tool-call', toolCallId: 'bash-1' }),
         expect.objectContaining({ type: 'tool-call', toolCallId: 'host-1' }),
         expect.objectContaining({
@@ -5422,7 +5467,7 @@ describe('HarnessAgent', () => {
       ],
       generateMessageId: () => 'msg-server-id',
     })) {
-      chunks.push(chunk as { type: string; messageId?: string });
+      chunks.push(chunk);
     }
 
     expect(chunks[0]).toEqual({ type: 'start', messageId: 'msg-server-id' });
@@ -5879,6 +5924,118 @@ describe('HarnessAgent', () => {
         }),
     ).toThrow(
       'HarnessAgent: `sandboxConfig.trustPolicy` is only supported with HarnessV2 adapters.',
+    );
+  });
+
+  test('rejects builtinToolApprovalPolicy with a HarnessV1 adapter', () => {
+    const harness: HarnessV1<Record<string, never>> = {
+      specificationVersion: 'harness-v1',
+      harnessId: 'v1-policy-check',
+      builtinTools: {},
+      doStart: async () => {
+        throw new Error('not called');
+      },
+    };
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          builtinToolApprovalPolicy: { status: 'user-approval' },
+        }),
+    ).toThrow(
+      'HarnessAgent: `builtinToolApprovalPolicy` is only supported with HarnessV2.',
+    );
+  });
+
+  test('rejects auth with a HarnessV1 adapter', () => {
+    const harness: HarnessV1<Record<string, never>> = {
+      specificationVersion: 'harness-v1',
+      harnessId: 'v1-auth-check',
+      builtinTools: {},
+      doStart: async () => {
+        throw new Error('should not start');
+      },
+    };
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          auth: 'ai-gateway',
+        }),
+    ).toThrow('HarnessAgent: `auth` is only supported with HarnessV2.');
+  });
+
+  test('rejects reasoning and mcpServers returned from prepareCall with a HarnessV1 adapter', async () => {
+    const { harness } = mockHarness({ script: () => [] });
+    const agentWithReasoning = new HarnessAgent({
+      harness,
+      prepareCall: call => ({
+        ...call,
+        reasoning: 'high',
+      }),
+    });
+    const session1 = await agentWithReasoning.createSession({
+      sandboxSession: makeSandboxSession(),
+    });
+    await expect(
+      agentWithReasoning.generate({ session: session1, prompt: 'hi' }),
+    ).rejects.toThrow(
+      'HarnessAgent: top-level `reasoning` is only supported with HarnessV2. Configure reasoning on the individual harness instead.',
+    );
+
+    const agentWithMcp = new HarnessAgent({
+      harness,
+      prepareCall: call => ({
+        ...call,
+        mcpServers: { docs: { url: 'https://docs.example/mcp' } },
+      }),
+    });
+    const session2 = await agentWithMcp.createSession({
+      sandboxSession: makeSandboxSession(),
+    });
+    await expect(
+      agentWithMcp.generate({ session: session2, prompt: 'hi' }),
+    ).rejects.toThrow(
+      'HarnessAgent: top-level `mcpServers` is only supported with HarnessV2. Configure MCP servers on the individual harness instead.',
+    );
+  });
+
+  test('rejects toolsContext and runtimeContext on createSession() with a HarnessV2 adapter', async () => {
+    const harness = {
+      specificationVersion: 'harness-v2' as const,
+      harnessId: 'v2-create-session-check',
+      capabilities: {
+        vision: false,
+        structuredOutput: false,
+        steering: false,
+        manualCompaction: false,
+        browserRuntime: false,
+        builtinToolFiltering: false,
+      },
+      builtinTools: {},
+      drive: async () => {},
+    };
+    const agent = new HarnessAgent({
+      harness,
+      getSandboxSession: async () => makeSandboxSession(),
+    });
+
+    await expect(
+      agent.createSession({
+        sandboxId: 'sandbox-1',
+        toolsContext: {} as never,
+      }),
+    ).rejects.toThrow(
+      'HarnessAgent.createSession: `toolsContext` is not supported with HarnessV2.',
+    );
+
+    await expect(
+      agent.createSession({
+        sandboxId: 'sandbox-1',
+        runtimeContext: {},
+      }),
+    ).rejects.toThrow(
+      'HarnessAgent.createSession: `runtimeContext` is not supported with HarnessV2.',
     );
   });
 });

@@ -1,5 +1,6 @@
 import type {
   HarnessV2,
+  HarnessV2CallWarning,
   HarnessV2DriveContext,
   HarnessV2TurnSettings,
 } from '@ai-sdk/harness';
@@ -15,7 +16,7 @@ import {
 import { describe, expect, test, vi } from 'vitest';
 import { z } from 'zod/v4';
 import { PI_BUILTIN_TOOLS } from './pi-builtin-tools';
-import { PiDrive, toPiUserMessage } from './pi-drive';
+import { PiDrive, resolvePiThinkingLevel, toPiUserMessage } from './pi-drive';
 import { hasPendingCancel, readPiLogState } from './pi-log-state';
 import { createTestModelRuntime, createTestMcpServer } from './test-helpers';
 
@@ -55,6 +56,7 @@ async function setup(
       structuredOutput: false,
       manualCompaction: false,
       browserRuntime: true,
+      builtinToolFiltering: true,
     },
     async drive({ sessionId, context }) {
       const driveContext = hooks.wrapContext?.(context) ?? context;
@@ -280,7 +282,7 @@ describe('PiDrive', () => {
           type: 'interrupted',
           retryable: method === 'tools/list',
         });
-        expect(log().getCurrentTurn()?.finish?.data.finishReason.unified).toBe(
+        expect(log().getLatestTurn()?.finish?.data.finishReason.unified).toBe(
           'cancelled',
         );
       } finally {
@@ -387,6 +389,9 @@ describe('PiDrive', () => {
         mcpServers: { remote: { url: server.url } },
       });
       await (await agent.stream({ prompt: 'first', session })).consumeStream();
+      for (let i = 0; i < 8 && !readState().currentTurn?.ended; i++) {
+        await agent.drive({ session }).catch(() => {});
+      }
       expect(readState().currentTurn?.ended).toBe(true);
       expect(readState().modelEffects).toHaveLength(0);
       fail = false;
@@ -703,16 +708,9 @@ describe('PiDrive', () => {
           ),
       },
     });
-    const reading = await agent.readStream({ session });
-    await agent.drive({ session });
-
-    const errors: unknown[] = [];
-    for await (const part of reading.fullStream) {
-      if (part.type === 'error') errors.push(part.error);
-    }
-    expect(errors).toMatchObject([
-      { message: expect.stringContaining('replayed with a different context') },
-    ]);
+    await expect(agent.drive({ session })).rejects.toThrow(
+      'replayed with a different context',
+    );
     expect(runtime.faux.state.callCount).toBe(1);
   });
 
@@ -762,7 +760,7 @@ describe('PiDrive', () => {
       expect(await result.finishReason).toBe('other');
       expect(await result.rawFinishReason).toBe('cancelled');
       expect(runtime.faux.state.callCount).toBe(1);
-      expect(log().getCurrentTurn()?.finish?.data.finishReason).toEqual(
+      expect(log().getLatestTurn()?.finish?.data.finishReason).toEqual(
         cancelled,
       );
       expect(log().getUndeliveredSubmissions()).toEqual([]);
@@ -847,7 +845,7 @@ describe('PiDrive', () => {
 
       expect(await reading.rawFinishReason).toBe('cancelled');
       expect(runtime.faux.state.callCount).toBe(1);
-      expect(log().getCurrentTurn()?.finish?.data.finishReason).toEqual(
+      expect(log().getLatestTurn()?.finish?.data.finishReason).toEqual(
         cancelled,
       );
     });
@@ -969,7 +967,7 @@ describe('PiDrive', () => {
       await agent.cancel({ session });
       await agent.drive({ session });
 
-      expect(log().getCurrentTurn()?.finish?.data.finishReason).toEqual({
+      expect(log().getLatestTurn()?.finish?.data.finishReason).toEqual({
         unified: 'cancelled',
         raw: undefined,
       });
@@ -1070,7 +1068,7 @@ describe('PiDrive', () => {
           settings: {
             model: 'old-model',
             skills: [],
-            tools: [
+            activeTools: [
               {
                 name: 'oldTool',
                 description: 'old',
@@ -1090,7 +1088,7 @@ describe('PiDrive', () => {
           settings: {
             model: 'latest-model',
             skills: [],
-            tools: [
+            activeTools: [
               {
                 name: 'latestTool',
                 description: 'latest',
@@ -1112,10 +1110,22 @@ describe('PiDrive', () => {
           submissions.filter(s => !delivered.includes(s.id)),
         getEffect: () => undefined,
         getEffects: () => [],
+        getLatestTurn: () => undefined,
         getCurrentTurn: () => undefined,
         getTurns: () => [],
         getAdapterEvents: () => [],
       },
+      store: {
+        get: () => undefined,
+        set: async () => {},
+        delete: async () => {},
+        keys: () => [],
+      },
+      authentication: async () => ({
+        mode: 'ai-gateway',
+        apiKey: 'test-key',
+        baseUrl: 'https://ai-gateway.vercel.sh',
+      }),
       effect: async options => {
         delivered = [...delivered, ...(options.deliveredSubmissionIds ?? [])];
         const result = options.fn({
@@ -1556,7 +1566,7 @@ describe('PiDrive', () => {
       const priorSettings: HarnessV2TurnSettings = {
         model: 'previous-model',
         skills: [],
-        tools: [
+        activeTools: [
           {
             name: 'customTool',
             description: 'custom',
@@ -1653,10 +1663,22 @@ describe('PiDrive', () => {
             keyPrefix == null || 'model:0'.startsWith(keyPrefix)
               ? [model0]
               : [],
-          getCurrentTurn: () => finishedTurn,
+          getLatestTurn: () => finishedTurn,
+          getCurrentTurn: () => undefined,
           getTurns: () => [finishedTurn],
           getAdapterEvents: () => [],
         },
+        store: {
+          get: () => undefined,
+          set: async () => {},
+          delete: async () => {},
+          keys: () => [],
+        },
+        authentication: async () => ({
+          mode: 'ai-gateway',
+          apiKey: 'test-key',
+          baseUrl: 'https://ai-gateway.vercel.sh',
+        }),
         effect: async options => {
           effectKeys.push(options.key);
           delivered = [...delivered, ...(options.deliveredSubmissionIds ?? [])];
@@ -1769,6 +1791,58 @@ describe('PiDrive', () => {
         finalState.modelEffects[1]?.input.appended.map(message => message.role),
       ).toEqual(['toolResult']);
       expect(seenContexts[1]?.at(-1)?.role).toBe('toolResult');
+    });
+
+    test('resolves Pi thinkingLevel with Pi default and shared reasoning mapping', () => {
+      const runtime = createTestModelRuntime();
+      const reasoningModel = {
+        ...runtime.faux.models[0]!,
+        reasoning: true,
+        thinkingLevelMap: {
+          off: 'none',
+          low: 'low',
+          medium: 'medium',
+          high: 'high',
+          xhigh: null,
+          max: null,
+        },
+      };
+
+      expect(
+        resolvePiThinkingLevel({
+          model: reasoningModel,
+          reasoning: undefined,
+        }),
+      ).toBe('medium');
+      expect(
+        resolvePiThinkingLevel({
+          model: reasoningModel,
+          reasoning: 'provider-default',
+        }),
+      ).toBe('medium');
+      expect(
+        resolvePiThinkingLevel({
+          model: reasoningModel,
+          reasoning: 'none',
+        }),
+      ).toBe('off');
+
+      const warnings: HarnessV2CallWarning[] = [];
+      expect(
+        resolvePiThinkingLevel({
+          model: reasoningModel,
+          reasoning: 'max',
+          warnings,
+        }),
+      ).toBe('high');
+      expect(warnings).toEqual([
+        {
+          type: 'compatibility',
+          feature: 'reasoning',
+          details:
+            'reasoning "max" is not directly supported by this harness. mapped to effort "high".',
+        },
+      ]);
     });
   });
 });

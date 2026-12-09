@@ -3,6 +3,7 @@ import type {
   Experimental_SandboxSession as SandboxSession,
   ToolResultOutput,
 } from '@ai-sdk/provider-utils';
+import type { HarnessV2ResolvedAuthentication } from './harness-v2-authentication';
 import type {
   HarnessV2Effect,
   HarnessV2EffectContext,
@@ -11,6 +12,7 @@ import type {
 } from './harness-v2-effect';
 import type { HarnessV2Log } from './harness-v2-log';
 import type { HarnessV2NetworkSandboxSession } from './harness-v2-network-sandbox-session';
+import type { HarnessV2Store } from './harness-v2-store';
 import type {
   HarnessV2FinishReason,
   HarnessV2Metadata,
@@ -331,6 +333,15 @@ export type HarnessV2GateBuiltinToolFunction = (call: {
    * Tool input, already parsed from the model's JSON.
    */
   input: JSONValue;
+
+  /**
+   * Whether the adapter can suspend this call for user approval. Defaults to
+   * `true`. When `false`, a call that would require `user-approval` returns
+   * `{ type: 'suspended', reason: 'approval' }` without recording or emitting
+   * a `tool-approval-request`, so the adapter can deny it instead of leaving
+   * an orphaned approval request on the stream.
+   */
+  canSuspend?: boolean;
 }) => Promise<HarnessV2ToolGateOutput>;
 
 /**
@@ -417,6 +428,18 @@ export interface HarnessV2DriveContext {
   log: HarnessV2Log;
 
   /**
+   * Durable, session-scoped key-value store backed by the encrypted log.
+   */
+  readonly store: HarnessV2Store;
+
+  /**
+   * Resolves authentication for this drive. Resolution happens lazily on the
+   * first call and is memoized for the drive (failed resolutions are not
+   * cached).
+   */
+  authentication(): Promise<HarnessV2ResolvedAuthentication>;
+
+  /**
    * Runs a keyed effect under the supplied replay policy and records its output.
    */
   effect: HarnessV2EffectFunction;
@@ -467,6 +490,13 @@ export interface HarnessV2DriveContext {
    * trust flag requires reading from the sandbox.
    */
   readonly trustPolicy: HarnessV2TrustPolicy;
+
+  /**
+   * Normalized additional HTTP headers configured on `HarnessAgentSettings` to
+   * send with every model request. Managed headers (`authorization`,
+   * `x-api-key`, `user-agent`, `x-client-app`) are rejected by the engine.
+   */
+  readonly headers?: Readonly<Record<string, string>>;
 
   /**
    * Finishes the current AI SDK step; every step must end this way.

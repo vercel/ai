@@ -182,7 +182,7 @@ function getApproved(
 
 describe('createGateBuiltinToolFunction', () => {
   test('commits tool-execution-start before approving a call', async () => {
-    const { log, gateBuiltinTool, world } = await setup();
+    const { gateBuiltinTool, world } = await setup();
 
     getApproved(await gateBuiltinTool(call));
 
@@ -199,7 +199,7 @@ describe('createGateBuiltinToolFunction', () => {
   });
 
   test('approves a built-in tool call once its start is committed', async () => {
-    const { log, gateBuiltinTool, world } = await setup();
+    const { gateBuiltinTool, world } = await setup();
 
     expect((await gateBuiltinTool(call)).type).toBe('approved');
 
@@ -217,7 +217,7 @@ describe('createGateBuiltinToolFunction', () => {
   });
 
   test('uses the built-in tool replay policy', async () => {
-    const { log, gateBuiltinTool, world } = await setup();
+    const { gateBuiltinTool, world } = await setup();
 
     await gateBuiltinTool({
       toolCallId: 'call-1',
@@ -231,7 +231,7 @@ describe('createGateBuiltinToolFunction', () => {
   });
 
   test('records the reported result and emits the final tool result', async () => {
-    const { world, log, gateBuiltinTool } = await setup();
+    const { world, gateBuiltinTool } = await setup();
     const approved = getApproved(await gateBuiltinTool(call));
 
     await approved.result({
@@ -264,7 +264,7 @@ describe('createGateBuiltinToolFunction', () => {
   });
 
   test('records partial values in order and emits preliminary results', async () => {
-    const { world, log, gateBuiltinTool } = await setup();
+    const { world, gateBuiltinTool } = await setup();
     const approved = getApproved(await gateBuiltinTool(call));
 
     await approved.partial({ raw: 'a' });
@@ -305,7 +305,7 @@ describe('createGateBuiltinToolFunction', () => {
   });
 
   test('records a reported error and emits an error result', async () => {
-    const { world, log, gateBuiltinTool } = await setup();
+    const { world, gateBuiltinTool } = await setup();
     const approved = getApproved(await gateBuiltinTool(call));
 
     await approved.error({ message: 'command failed' });
@@ -329,7 +329,7 @@ describe('createGateBuiltinToolFunction', () => {
   });
 
   test('keeps the first ending report and ignores later reports', async () => {
-    const { world, log, gateBuiltinTool } = await setup();
+    const { world, gateBuiltinTool } = await setup();
     const approved = getApproved(await gateBuiltinTool(call));
 
     await Promise.all([
@@ -358,7 +358,7 @@ describe('createGateBuiltinToolFunction', () => {
   });
 
   test('records an approved call as interrupted when the drive stops', async () => {
-    const { log, gateBuiltinTool, abortController, world } = await setup();
+    const { gateBuiltinTool, abortController, world } = await setup();
     const approved = getApproved(await gateBuiltinTool(call));
     await approved.partial({ raw: 'partial' });
 
@@ -450,7 +450,7 @@ describe('createGateBuiltinToolFunction', () => {
   );
 
   test('denies a never-replay call that an earlier drive left interrupted', async () => {
-    const { world, log, gateBuiltinTool, abortController } = await setup();
+    const { world, gateBuiltinTool, abortController } = await setup();
     getApproved(await gateBuiltinTool(call));
     abortController.abort();
     await expect
@@ -469,7 +469,7 @@ describe('createGateBuiltinToolFunction', () => {
   });
 
   test('approves a safe-replay call that an earlier drive left interrupted as a new attempt', async () => {
-    const { world, log, gateBuiltinTool, abortController } = await setup();
+    const { world, gateBuiltinTool, abortController } = await setup();
     const readCall = {
       toolCallId: 'call-1',
       toolName: 'Read',
@@ -502,7 +502,7 @@ describe('createGateBuiltinToolFunction', () => {
   });
 
   test('records calls to tools that are not built-in tools as errors', async () => {
-    const { world, log, gateBuiltinTool } = await setup();
+    const { world, gateBuiltinTool } = await setup();
     const message =
       "AI_NoSuchToolError: Model tried to call unavailable tool 'weather'. Available tools: Bash, Read.";
     const weatherCall = {
@@ -544,7 +544,7 @@ describe('createGateBuiltinToolFunction', () => {
   });
 
   test('denies calls once the drive stopped without recording them', async () => {
-    const { log, gateBuiltinTool, abortController, world } = await setup();
+    const { gateBuiltinTool, abortController, world } = await setup();
     abortController.abort();
 
     expect(await gateBuiltinTool(call)).toEqual({
@@ -560,7 +560,7 @@ describe('createGateBuiltinToolFunction', () => {
   });
 
   test('rejects input that is not a JSON value without recording it', async () => {
-    const { log, gateBuiltinTool, world } = await setup();
+    const { gateBuiltinTool, world } = await setup();
 
     await expect(
       gateBuiltinTool({
@@ -575,7 +575,7 @@ describe('createGateBuiltinToolFunction', () => {
   });
 
   test('rejects reported values that cannot be recorded and keeps the call open', async () => {
-    const { log, gateBuiltinTool, world } = await setup();
+    const { gateBuiltinTool, world } = await setup();
     const approved = getApproved(await gateBuiltinTool(call));
 
     await expect(

@@ -67,6 +67,28 @@ export function createFinishFunctions(options: {
    * Abort signal of the drive that owns these functions.
    */
   abortSignal: AbortSignal;
+  /**
+   * Optional hook awaited right after a new `finish-step` event is recorded
+   * and emitted (never called on replayed steps), before `finishStep()`
+   * resolves. Used to evaluate `stopWhen` conditions before the adapter
+   * begins the next step.
+   */
+  onStepRecorded?: (options: {
+    turnId: string;
+    stepNumber: number;
+    finishReason: HarnessV2FinishReason;
+    usage: HarnessV2Usage;
+  }) => Promise<void>;
+  /**
+   * Optional hook awaited right after a new `finish-turn` event is recorded
+   * and emitted (never called on replayed turns), before `finishTurn()`
+   * resolves. Used to report durable turn telemetry once per finished turn.
+   */
+  onTurnRecorded?: (options: {
+    turnId: string;
+    finishReason: HarnessV2FinishReason;
+    error?: unknown;
+  }) => Promise<void>;
 }): {
   /**
    * Finishes the current AI SDK step.
@@ -77,7 +99,7 @@ export function createFinishFunctions(options: {
    */
   finishTurn: HarnessAgentFinishTurnFunction;
 } {
-  const { log, writer, abortSignal } = options;
+  const { log, writer, abortSignal, onStepRecorded, onTurnRecorded } = options;
 
   return {
     async finishStep({ stepNumber, finishReason, usage, harnessMetadata }) {
@@ -88,7 +110,7 @@ export function createFinishFunctions(options: {
         });
       }
       if (abortSignal.aborted) return;
-      const turn = log.getCurrentTurn();
+      const turn = log.getLatestTurn();
       if (turn == null) {
         throw new HarnessAdapterContractError({
           message: 'HarnessAgent.finishStep: no turn has started.',
@@ -129,12 +151,18 @@ export function createFinishFunctions(options: {
       const appended = await log.append({ type: 'finish-step', id, data });
       if (appended) {
         writer.emit({ part, key: id });
+        await onStepRecorded?.({
+          turnId,
+          stepNumber,
+          finishReason,
+          usage,
+        });
       }
     },
 
     async finishTurn({ finishReason, totalUsage, harnessMetadata, error }) {
       if (abortSignal.aborted) return;
-      const turn = log.getCurrentTurn();
+      const turn = log.getLatestTurn();
       if (turn == null) {
         throw new HarnessAdapterContractError({
           message: 'HarnessAgent.finishTurn: no turn has started.',
@@ -168,6 +196,7 @@ export function createFinishFunctions(options: {
           });
         }
         writer.emit({ part, key: id });
+        await onTurnRecorded?.({ turnId, finishReason, error });
       }
     },
   };

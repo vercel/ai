@@ -291,13 +291,26 @@ const EDIT_PARAMS = {
       type: 'string',
       description: 'Path to the file to edit (relative or absolute)',
     },
-    oldText: { type: 'string', description: 'Exact text to find and replace' },
-    newText: {
-      type: 'string',
-      description: 'New text to replace the old text with',
+    edits: {
+      type: 'array',
+      description: 'One or more targeted replacements to apply to the file',
+      items: {
+        type: 'object',
+        properties: {
+          oldText: {
+            type: 'string',
+            description: 'Exact text to find and replace',
+          },
+          newText: {
+            type: 'string',
+            description: 'New text to replace the old text with',
+          },
+        },
+        required: ['oldText', 'newText'],
+      },
     },
   },
-  required: ['path', 'oldText', 'newText'],
+  required: ['path', 'edits'],
 };
 
 const BASH_PARAMS = {
@@ -538,17 +551,19 @@ export function createEditTool(
     async execute(_id, input: EditToolInput) {
       const target = resolveToolPath(cwd, input.path);
       const bytes = await options.operations.readFile(target);
-      const content = decoder.decode(bytes);
-      const index = content.indexOf(input.oldText);
-      if (index === -1) {
-        throw new Error(
-          `Could not find exact text to replace in ${input.path}.`,
-        );
+      let next = decoder.decode(bytes);
+      for (const edit of input.edits) {
+        const index = next.indexOf(edit.oldText);
+        if (index === -1) {
+          throw new Error(
+            `Could not find exact text to replace in ${input.path}.`,
+          );
+        }
+        next =
+          next.slice(0, index) +
+          edit.newText +
+          next.slice(index + edit.oldText.length);
       }
-      const next =
-        content.slice(0, index) +
-        input.newText +
-        content.slice(index + input.oldText.length);
       await options.operations.writeFile(target, next);
       return {
         content: [{ type: 'text', text: `Successfully edited ${input.path}` }],

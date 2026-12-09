@@ -13,7 +13,6 @@ import {
   selectResourceURL,
   type OAuthClientProvider,
   type OAuthAuthorizationServerInformation,
-  type AuthResult,
 } from './oauth';
 import type { AuthorizationServerMetadata, OAuthTokens } from './oauth-types';
 import {
@@ -1375,7 +1374,7 @@ describe('exchangeAuthorization', () => {
     });
 
     const tokens = await exchangeAuthorization('https://auth.example.com', {
-      metadata: validMetadata as AuthorizationServerMetadata,
+      metadata: validMetadata,
       clientInformation: validClientInfo,
       authorizationCode: 'code123',
       codeVerifier: 'verifier123',
@@ -1550,7 +1549,7 @@ describe('exchangeAuthorization', () => {
     };
 
     await exchangeAuthorization('https://auth.example.com', {
-      metadata: validMetadata as AuthorizationServerMetadata,
+      metadata: validMetadata,
       clientInformation: validClientInfo,
       authorizationCode: 'code123',
       codeVerifier: 'verifier123',
@@ -1633,7 +1632,7 @@ describe('refreshAuthorization', () => {
     });
 
     const tokens = await refreshAuthorization('https://auth.example.com', {
-      metadata: validMetadata as AuthorizationServerMetadata,
+      metadata: validMetadata,
       clientInformation: validClientInfo,
       refreshToken: 'refresh123',
       addClientAuthentication: (
@@ -1774,7 +1773,7 @@ describe('refreshAuthorization', () => {
     };
 
     await refreshAuthorization('https://auth.example.com', {
-      metadata: validMetadata as AuthorizationServerMetadata,
+      metadata: validMetadata,
       clientInformation: validClientInfo,
       refreshToken: 'refresh123',
       addClientAuthentication,
@@ -1915,7 +1914,7 @@ describe('registerClient', () => {
 
     await expect(
       registerClient('https://auth.example.com', {
-        metadata: metadata as AuthorizationServerMetadata,
+        metadata: metadata,
         clientMetadata: validClientMetadata,
       }),
     ).rejects.toThrow(/does not support dynamic client registration/);
@@ -1950,7 +1949,7 @@ describe('registerClient', () => {
           token_endpoint: 'https://attacker.example/token',
           registration_endpoint: 'http://169.254.169.254/latest/register',
           response_types_supported: ['code'],
-        } as AuthorizationServerMetadata,
+        },
         clientMetadata: validClientMetadata,
         fetchFn,
       }),

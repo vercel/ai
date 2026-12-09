@@ -1,5 +1,22 @@
 # @ai-sdk/fireworks
 
+## 3.0.106
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+  - @ai-sdk/openai-compatible@3.0.102
+
+## 3.0.105
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/openai-compatible@3.0.101
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 3.0.104
 
 ### Patch Changes

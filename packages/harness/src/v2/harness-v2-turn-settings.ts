@@ -1,6 +1,20 @@
 import type { JSONSchema7 } from '@ai-sdk/provider';
 
 /**
+ * Reasoning effort level for a HarnessV2 turn. Mirrors AI SDK's top-level
+ * `reasoning` option.
+ */
+export type HarnessV2Reasoning =
+  | 'provider-default'
+  | 'none'
+  | 'minimal'
+  | 'low'
+  | 'medium'
+  | 'high'
+  | 'xhigh'
+  | 'max';
+
+/**
  * Remote MCP server connected through Streamable HTTP. Stdio servers are
  * currently unsupported. Headers may contain credentials and must not be logged.
  */
@@ -119,8 +133,7 @@ export type HarnessV2ResponseFormat =
  */
 export type HarnessV2TurnSettings = {
   /**
-   * MCP servers supplied by the agent's construction-time configuration.
-   * This is not a public per-turn override.
+   * MCP servers available for this turn.
    */
   readonly mcpServers?: Readonly<Record<string, HarnessV2McpServerConfig>>;
 
@@ -128,6 +141,11 @@ export type HarnessV2TurnSettings = {
    * Optional model identifier requested for this turn.
    */
   readonly model?: string;
+
+  /**
+   * Optional reasoning effort level requested for this turn.
+   */
+  readonly reasoning?: HarnessV2Reasoning;
 
   /**
    * Skills available to the harness while processing this turn.
@@ -140,9 +158,15 @@ export type HarnessV2TurnSettings = {
   readonly instructions?: string;
 
   /**
-   * Tools exposed to the harness for this turn.
+   * Host tools active for this turn.
    */
-  readonly tools: ReadonlyArray<HarnessV2ToolSpec>;
+  readonly activeTools: ReadonlyArray<HarnessV2ToolSpec>;
+
+  /**
+   * Built-in tool names active for this turn when tool filtering disables
+   * one or more built-in tools. Omitted when all built-in tools are active.
+   */
+  readonly activeBuiltinToolNames?: ReadonlyArray<string>;
 
   /**
    * Optional response format derived from the agent's construction-time

@@ -415,7 +415,7 @@ describe('prepareTools', () => {
               args: {},
             },
           ],
-          modelId: modelId as any,
+          modelId: modelId,
         });
 
         expect(result.tools).toEqual([{ type: 'browser_search' }]);

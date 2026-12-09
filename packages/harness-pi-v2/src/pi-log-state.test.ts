@@ -14,7 +14,7 @@ import {
   type PiModelEffectRecord,
 } from './pi-log-state';
 
-const settings = { skills: [], tools: [] };
+const settings = { skills: [], activeTools: [] };
 const system = { role: 'system', content: '', timestamp: 1 };
 const user = (text: string) => ({ role: 'user', content: text, timestamp: 2 });
 const assistant = ({
@@ -62,7 +62,11 @@ function createStubLog(options: {
         attempt =>
           keyPrefix == null || attempt.start.data.key.startsWith(keyPrefix),
       ),
-    getCurrentTurn: () => currentTurn,
+    getLatestTurn: () => currentTurn,
+    getCurrentTurn: () =>
+      currentTurn != null && currentTurn.finish == null
+        ? currentTurn
+        : undefined,
     getTurns: () => (currentTurn == null ? [] : [currentTurn]),
     getAdapterEvents: () => [],
   };
@@ -330,7 +334,7 @@ describe('readPiLogState', () => {
       model: 'prior-model',
       instructions: 'prior instructions',
       skills: [],
-      tools: [],
+      activeTools: [],
     };
     const priorPrompt: HarnessV2LogSubmissionEvent = {
       type: 'submission',
@@ -370,13 +374,13 @@ describe('readPiLogState', () => {
       model: 'turn-1-model',
       instructions: 'turn 1',
       skills: [],
-      tools: [],
+      activeTools: [],
     };
     const turn3Settings = {
       model: 'turn-3-model',
       instructions: 'turn 3',
       skills: [],
-      tools: [],
+      activeTools: [],
     };
     const p1: HarnessV2LogSubmissionEvent = {
       type: 'submission',

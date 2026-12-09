@@ -1,0 +1,356 @@
+import { describe, expect, test, vi } from 'vitest';
+import {
+  evaluateBuiltinToolApprovalPolicy,
+  resolveBuiltinToolApprovalPolicy,
+  validateBuiltinToolApprovalPolicy,
+} from './builtin-tool-approval-policy';
+
+describe('validateBuiltinToolApprovalPolicy', () => {
+  test('defaults to not-applicable when policy is undefined', () => {
+    expect(validateBuiltinToolApprovalPolicy({ policy: undefined })).toEqual({
+      status: { type: 'not-applicable' },
+      overrides: {},
+    });
+  });
+
+  test('rejects invalid keys, file path prefixes, and command rules', () => {
+    expect(() =>
+      validateBuiltinToolApprovalPolicy({
+        policy: { status: 'approved', unknown: true } as never,
+      }),
+    ).toThrow('`builtinToolApprovalPolicy.unknown` is not supported');
+
+    expect(() =>
+      validateBuiltinToolApprovalPolicy({
+        policy: {
+          status: 'user-approval',
+          overrides: {
+            fileReads: {
+              status: 'user-approval',
+              rules: [{ path: 'relative/*.ts' as never, status: 'approved' }],
+            },
+          },
+        },
+      }),
+    ).toThrow("must start with '/', '$WORKDIR/', or '$HOME/'");
+
+    expect(() =>
+      validateBuiltinToolApprovalPolicy({
+        policy: {
+          status: 'user-approval',
+          overrides: {
+            bashCommands: {
+              status: 'user-approval',
+              rules: [
+                {
+                  prefix: ['git'],
+                  exact: ['git'],
+                  status: 'approved',
+                } as never,
+              ],
+            },
+          },
+        },
+      }),
+    ).toThrow('must specify exactly one of `prefix` or `exact`');
+  });
+});
+
+describe('evaluateBuiltinToolApprovalPolicy', () => {
+  const policy = validateBuiltinToolApprovalPolicy({
+    policy: {
+      status: 'user-approval',
+      overrides: {
+        bashCommands: {
+          status: 'user-approval',
+          rules: [
+            { prefix: ['git', 'commit'], status: 'denied' },
+            { prefix: ['git', ['diff', 'status']], status: 'approved' },
+            { prefix: ['pnpm', 'check'], status: 'approved' },
+          ],
+        },
+        fileEdits: {
+          status: 'user-approval',
+          rules: [
+            { path: '$WORKDIR/**', status: 'approved' },
+            { path: '$WORKDIR/**/AGENTS.md', status: 'user-approval' },
+            { path: '$WORKDIR/**/skills/**', status: 'user-approval' },
+            { path: '/**/.env*', status: 'denied' },
+          ],
+        },
+        fileReads: {
+          status: 'user-approval',
+          rules: [
+            { path: '$WORKDIR/**', status: 'approved' },
+            { path: '/**/.env*', status: 'denied' },
+          ],
+        },
+      },
+    },
+  });
+
+  const getWorkDir = async () => '/workspace/project';
+  const getHomeDir = async () => '/home/user';
+
+  test('resolves overlapping file rules with last-match-wins', async () => {
+    expect(
+      await evaluateBuiltinToolApprovalPolicy({
+        policy,
+        canonicalTool: { kind: 'editFile', filePath: 'src/app.ts' },
+        getWorkDir,
+        getHomeDir,
+      }),
+    ).toEqual({ type: 'approved' });
+
+    expect(
+      await evaluateBuiltinToolApprovalPolicy({
+        policy,
+        canonicalTool: { kind: 'editFile', filePath: 'AGENTS.md' },
+        getWorkDir,
+        getHomeDir,
+      }),
+    ).toEqual({ type: 'user-approval' });
+
+    expect(
+      await evaluateBuiltinToolApprovalPolicy({
+        policy,
+        canonicalTool: { kind: 'readFile', filePath: '.env.local' },
+        getWorkDir,
+        getHomeDir,
+      }),
+    ).toEqual({ type: 'denied' });
+
+    expect(
+      await evaluateBuiltinToolApprovalPolicy({
+        policy,
+        canonicalTool: { kind: 'readFile', filePath: '../outside.txt' },
+        getWorkDir,
+        getHomeDir,
+      }),
+    ).toEqual({ type: 'user-approval' });
+  });
+
+  test('evaluates patchFiles across all paths with most-restrictive-wins', async () => {
+    expect(
+      await evaluateBuiltinToolApprovalPolicy({
+        policy,
+        canonicalTool: {
+          kind: 'patchFiles',
+          filePaths: ['src/a.ts', 'src/b.ts'],
+        },
+        getWorkDir,
+        getHomeDir,
+      }),
+    ).toEqual({ type: 'approved' });
+
+    expect(
+      await evaluateBuiltinToolApprovalPolicy({
+        policy,
+        canonicalTool: {
+          kind: 'patchFiles',
+          filePaths: ['src/a.ts', 'AGENTS.md'],
+        },
+        getWorkDir,
+        getHomeDir,
+      }),
+    ).toEqual({ type: 'user-approval' });
+
+    expect(
+      await evaluateBuiltinToolApprovalPolicy({
+        policy,
+        canonicalTool: {
+          kind: 'patchFiles',
+          filePaths: ['src/a.ts', '.env'],
+        },
+        getWorkDir,
+        getHomeDir,
+      }),
+    ).toEqual({ type: 'denied' });
+  });
+
+  test('falls back to top-level status for glob, grep, and unmapped tools', async () => {
+    for (const canonicalTool of [
+      { kind: 'glob' as const, pattern: '**/*.ts' },
+      { kind: 'grep' as const, pattern: 'API_KEY' },
+      undefined,
+    ]) {
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool,
+          getWorkDir,
+          getHomeDir,
+        }),
+      ).toEqual({ type: 'user-approval' });
+    }
+  });
+});
+
+describe('resolveBuiltinToolApprovalPolicy', () => {
+  const getWorkDir = async () => '/workspace';
+  const getHomeDir = async () => '/home/user';
+
+  test('warns and normalizes allow-all to approved', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const policy = resolveBuiltinToolApprovalPolicy({
+        permissionMode: 'allow-all',
+      });
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(warnSpy.mock.calls[0][0]).toContain(
+        '`permissionMode` is deprecated with HarnessV2',
+      );
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool: { kind: 'shell', command: 'rm -rf /tmp/x' },
+          getWorkDir,
+          getHomeDir,
+        }),
+      ).toEqual({ type: 'approved' });
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  test('warns and normalizes allow-edits with AGENTS.md and .agents protection', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const policy = resolveBuiltinToolApprovalPolicy({
+        permissionMode: 'allow-edits',
+      });
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool: { kind: 'readFile', filePath: 'src/index.ts' },
+          getWorkDir,
+          getHomeDir,
+        }),
+      ).toEqual({ type: 'approved' });
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool: { kind: 'editFile', filePath: 'src/index.ts' },
+          getWorkDir,
+          getHomeDir,
+        }),
+      ).toEqual({ type: 'approved' });
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool: { kind: 'editFile', filePath: 'AGENTS.md' },
+          getWorkDir,
+          getHomeDir,
+        }),
+      ).toEqual({ type: 'user-approval' });
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool: {
+            kind: 'writeFile',
+            filePath: 'packages/foo/AGENTS.md',
+          },
+          getWorkDir,
+          getHomeDir,
+        }),
+      ).toEqual({ type: 'user-approval' });
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool: {
+            kind: 'writeFile',
+            filePath: '.agents/skills/my-skill/SKILL.md',
+          },
+          getWorkDir,
+          getHomeDir,
+        }),
+      ).toEqual({ type: 'user-approval' });
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool: { kind: 'shell', command: 'ls' },
+          getWorkDir,
+          getHomeDir,
+        }),
+      ).toEqual({ type: 'user-approval' });
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  test('warns and normalizes allow-reads', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const policy = resolveBuiltinToolApprovalPolicy({
+        permissionMode: 'allow-reads',
+      });
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool: { kind: 'readFile', filePath: 'src/index.ts' },
+          getWorkDir,
+          getHomeDir,
+        }),
+      ).toEqual({ type: 'approved' });
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool: { kind: 'editFile', filePath: 'src/index.ts' },
+          getWorkDir,
+          getHomeDir,
+        }),
+      ).toEqual({ type: 'user-approval' });
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool: { kind: 'shell', command: 'ls' },
+          getWorkDir,
+          getHomeDir,
+        }),
+      ).toEqual({ type: 'user-approval' });
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  test('warns and ignores permissionMode when builtinToolApprovalPolicy is also set', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const policy = resolveBuiltinToolApprovalPolicy({
+        permissionMode: 'allow-all',
+        builtinToolApprovalPolicy: { status: 'denied' },
+      });
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(warnSpy.mock.calls[0][0]).toContain(
+        '`permissionMode` is deprecated with HarnessV2; use `builtinToolApprovalPolicy` instead.',
+      );
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool: { kind: 'readFile', filePath: 'src/index.ts' },
+          getWorkDir,
+          getHomeDir,
+        }),
+      ).toEqual({ type: 'denied' });
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  test('throws on invalid permissionMode when builtinToolApprovalPolicy is absent', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(() =>
+        resolveBuiltinToolApprovalPolicy({
+          permissionMode: 'allow-nothing' as never,
+        }),
+      ).toThrow(
+        "HarnessAgent: invalid `permissionMode` value 'allow-nothing'.",
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+});

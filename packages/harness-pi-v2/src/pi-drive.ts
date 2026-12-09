@@ -1,10 +1,12 @@
 import {
   HarnessCancellationError,
   HarnessEffectError,
+  type HarnessV2CallWarning,
   type HarnessV2DriveContext,
   type HarnessV2EffectContext,
   type HarnessV2EffectOutput,
   type HarnessV2FinishReason,
+  type HarnessV2Reasoning,
   type HarnessV2ToolExecutionOutput,
   type HarnessV2ToolExecutionValue,
   type HarnessV2TurnSettings,
@@ -13,9 +15,12 @@ import {
 import {
   extractHarnessPromptContent,
   harnessSessionDataDirectoryPathV2,
+  isCustomReasoningV2,
+  mapReasoningToHarnessEffortV2,
   readWorkDirInstructionsV2,
   readWorkDirSkillsV2,
   writeSkills,
+  type HarnessReasoningLevelV2,
 } from '@ai-sdk/harness/utils';
 import type { UserModelMessage } from '@ai-sdk/provider-utils';
 import {
@@ -30,12 +35,15 @@ import {
   type StreamFn,
 } from '@earendil-works/pi-agent-core';
 import {
+  clampThinkingLevel,
   createAssistantMessageEventStream,
+  getSupportedThinkingLevels,
   type Api,
   type AssistantMessage,
   type AssistantMessageEventStream,
   type Message,
   type Model,
+  type ModelThinkingLevel,
   type SimpleStreamOptions,
   type TranscriptContext,
   type UserMessage,
@@ -62,7 +70,7 @@ import {
   type PiRecorded,
   type PiRestoredTranscript,
 } from './pi-log-state';
-import { DEFAULT_PI_MODEL_ID, type PiModelRuntime } from './pi-model-runtime';
+import { createPiModelRuntime, type PiModelRuntime } from './pi-model-runtime';
 import {
   createPiMcpRuntime,
   toPiMcpToolValue,
@@ -176,6 +184,36 @@ function toMergedPiUserMessage(options: {
 }
 
 /**
+ * Resolves Pi's `ModelThinkingLevel` for a turn. Inherits Pi coding agent's
+ * default (`clampThinkingLevel(model, 'medium')`) when `reasoning` is omitted
+ * or `'provider-default'`, and otherwise maps through the shared helper against
+ * the model's supported thinking levels.
+ */
+export function resolvePiThinkingLevel(options: {
+  model: Model<Api>;
+  reasoning?: HarnessV2Reasoning;
+  warnings?: HarnessV2CallWarning[];
+}): ModelThinkingLevel {
+  const { model, reasoning, warnings } = options;
+  if (!isCustomReasoningV2(reasoning)) {
+    return clampThinkingLevel(model, 'medium');
+  }
+  const effortMap: Partial<
+    Record<HarnessReasoningLevelV2 | 'none', ModelThinkingLevel>
+  > = {};
+  for (const level of getSupportedThinkingLevels(model)) {
+    effortMap[level === 'off' ? 'none' : level] = level;
+  }
+  return (
+    mapReasoningToHarnessEffortV2({
+      reasoning,
+      effortMap,
+      warnings,
+    }) ?? clampThinkingLevel(model, 'medium')
+  );
+}
+
+/**
  * Returns the reason of a Pi `done` event for a successful model response.
  */
 function toDoneReason(options: {
@@ -240,6 +278,48 @@ function getErrorMessage(error: unknown): string {
 }
 
 /**
+ * Normalizes a Pi built-in tool path string before policy evaluation.
+ */
+function normalizePiToolPath(path: string): string {
+  let normalized = path
+    .trim()
+    .replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ');
+  if (normalized.startsWith('@')) {
+    normalized = normalized.slice(1);
+  }
+  if (normalized.startsWith('file://')) {
+    try {
+      normalized = decodeURIComponent(new URL(normalized).pathname);
+    } catch {
+      /*
+       * Keep the raw string when `file://` is malformed so the underlying tool
+       * or policy can reject it.
+       */
+    }
+  }
+  return normalized;
+}
+
+/**
+ * Returns a copy of a Pi built-in tool input with its `path` normalized.
+ */
+function normalizePiBuiltinInput<INPUT>(input: INPUT): INPUT {
+  if (input != null && typeof input === 'object' && !Array.isArray(input)) {
+    const rawPath = (input as { path?: unknown }).path;
+    if (typeof rawPath === 'string') {
+      const normalizedPath = normalizePiToolPath(rawPath);
+      if (normalizedPath !== rawPath) {
+        return {
+          ...(input as Record<string, unknown>),
+          path: normalizedPath,
+        } as INPUT;
+      }
+    }
+  }
+  return input;
+}
+
+/**
  * One drive of a Pi session: rebuilds Pi's agent from the log, runs what is
  * left of the current turn, then runs a turn for every pending prompt.
  *
@@ -286,9 +366,10 @@ export class PiDrive {
   private readonly sessionId: string;
 
   /**
-   * Model access of this drive.
+   * Model access of this drive, lazily created from `context.authentication()`
+   * when not injected.
    */
-  private readonly runtime: PiModelRuntime;
+  private runtime: PiModelRuntime | undefined;
 
   /**
    * Pi's agent, created once the log was read.
@@ -346,6 +427,11 @@ export class PiDrive {
    * built-in tools of the same name.
    */
   private hostToolNames = new Set<string>();
+
+  /**
+   * Pending reasoning compatibility warnings emitted on the next model call.
+   */
+  private pendingReasoningWarnings: HarnessV2CallWarning[] = [];
 
   /**
    * Connections of the current turn, never shared with another session.
@@ -429,13 +515,25 @@ export class PiDrive {
     context: HarnessV2DriveContext;
 
     /**
-     * Model access of this drive.
+     * Model access of this drive. When omitted, created from
+     * `context.authentication()` at the start of `run()`.
      */
-    runtime: PiModelRuntime;
+    runtime?: PiModelRuntime;
   }) {
     this.sessionId = options.sessionId;
     this.context = options.context;
     this.runtime = options.runtime;
+  }
+
+  /**
+   * Returns the drive's model runtime, throwing if accessed before `run()`
+   * resolved authentication.
+   */
+  private getRuntime(): PiModelRuntime {
+    if (this.runtime == null) {
+      throw new Error('Pi harness: model runtime has not been initialized.');
+    }
+    return this.runtime;
   }
 
   /**
@@ -445,6 +543,13 @@ export class PiDrive {
   async run(): Promise<void> {
     const { context } = this;
     if (context.stopAbortSignal.aborted) return;
+
+    if (this.runtime == null) {
+      this.runtime = createPiModelRuntime({
+        auth: await context.authentication(),
+        headers: context.headers,
+      });
+    }
 
     const stopListening = context.log.onAppend(() => this.checkCancel());
     const onStop = () => this.halt();
@@ -519,7 +624,9 @@ export class PiDrive {
         : undefined;
     const initialSettings =
       resumedSettings ?? this.state.pendingPrompts.at(-1)?.settings;
-    this.hostToolNames = new Set(initialSettings?.tools.map(spec => spec.name));
+    this.hostToolNames = new Set(
+      initialSettings?.activeTools.map(spec => spec.name),
+    );
     const restored = restorePiTranscript({
       state: this.state,
       isBuiltinTool: toolName => this.isBuiltinTool(toolName),
@@ -542,6 +649,7 @@ export class PiDrive {
       workDirSkills: workDirResources.skills,
     });
     this.unsubscribeAgent?.();
+    const initialModel = this.resolveModel({ settings: initialSettings });
     const agent = new Agent({
       initialState: {
         systemPrompt: buildPiSystemPrompt({
@@ -549,8 +657,11 @@ export class PiDrive {
           projectContextFiles: workDirResources.projectContextFiles,
           skills: mergedInitialSkills,
         }),
-        model: this.resolveModel({ settings: initialSettings }),
-        thinkingLevel: 'off',
+        model: initialModel,
+        thinkingLevel: resolvePiThinkingLevel({
+          model: initialModel,
+          reasoning: initialSettings?.reasoning,
+        }),
         tools: this.createAgentTools({ settings: initialSettings }),
         messages: restored.messages,
       },
@@ -595,7 +706,7 @@ export class PiDrive {
       messages: prompts.map(prompt => prompt.message),
       timestamp: Date.now(),
     });
-    this.hostToolNames = new Set(settings.tools.map(spec => spec.name));
+    this.hostToolNames = new Set(settings.activeTools.map(spec => spec.name));
     const [hydratedSkills, workDirResources] = await Promise.all([
       this.hydrateSkills({ settings }),
       this.loadWorkDirTrustResources(),
@@ -611,7 +722,15 @@ export class PiDrive {
         skills: mergedSkills,
       }),
     });
-    agent.state.model = this.resolveModel({ settings });
+    const turnModel = this.resolveModel({ settings });
+    const reasoningWarnings: HarnessV2CallWarning[] = [];
+    agent.state.model = turnModel;
+    agent.state.thinkingLevel = resolvePiThinkingLevel({
+      model: turnModel,
+      reasoning: settings.reasoning,
+      warnings: reasoningWarnings,
+    });
+    this.pendingReasoningWarnings = reasoningWarnings;
     agent.state.tools = this.createAgentTools({ settings });
     if (Object.keys(settings.mcpServers ?? {}).length === 0) {
       this.handed.push({
@@ -678,7 +797,7 @@ export class PiDrive {
       if (!this.turnCancelled) this.halt();
       return false;
     }
-    const hostNames = new Set(settings.tools.map(tool => tool.name));
+    const hostNames = new Set(settings.activeTools.map(tool => tool.name));
     const names = new Set<string>();
     this.mcpTools = runtime
       .createTools({ catalog: output.value })
@@ -903,8 +1022,8 @@ export class PiDrive {
      */
     settings?: HarnessV2TurnSettings;
   }): Model<Api> {
-    return this.runtime.resolveModel({
-      modelId: options.settings?.model ?? DEFAULT_PI_MODEL_ID,
+    return this.getRuntime().resolveModel({
+      modelId: options.settings?.model,
     });
   }
 
@@ -926,11 +1045,19 @@ export class PiDrive {
      */
     settings?: HarnessV2TurnSettings;
   }): Array<PiBuiltinAgentTool | PiHostAgentTool> {
-    const specs = options.settings?.tools ?? [];
+    const specs = options.settings?.activeTools ?? [];
     const hostNames = new Set(specs.map(spec => spec.name));
+    const activeBuiltinSet =
+      options.settings?.activeBuiltinToolNames != null
+        ? new Set(options.settings.activeBuiltinToolNames)
+        : undefined;
     const builtinTools = Object.keys(PI_BUILTIN_TOOL_DEFINITIONS)
       .filter(isPiBuiltinToolName)
-      .filter(name => !hostNames.has(name))
+      .filter(
+        name =>
+          !hostNames.has(name) &&
+          (activeBuiltinSet == null || activeBuiltinSet.has(name)),
+      )
       .map(name => this.createBuiltinAgentTool({ toolName: name }));
     const hostTools = specs.map(spec =>
       createPiHostAgentTool({
@@ -973,8 +1100,9 @@ export class PiDrive {
       description: definition.description,
       parameters: definition.parameters,
       prepareArguments: definition.prepareArguments,
-      execute: async (toolCallId, input) => {
+      execute: async (toolCallId, rawInput) => {
         this.throwIfHalted();
+        const input = normalizePiBuiltinInput(rawInput);
         const turnSignal = this.turnAbortController.signal;
         const output = await this.guard(
           this.context.executeBuiltinTool({
@@ -1613,10 +1741,17 @@ export class PiDrive {
     const translator = createPiStreamPartTranslator({
       isBuiltinTool: toolName => this.isBuiltinTool(toolName),
     });
-    const response = await this.runtime.streamFn(model, context, {
+    const response = await this.getRuntime().streamFn(model, context, {
       ...options.options,
       signal,
     });
+    if (this.pendingReasoningWarnings.length > 0) {
+      effectContext.emit({
+        type: 'stream-start',
+        warnings: this.pendingReasoningWarnings,
+      });
+      this.pendingReasoningWarnings = [];
+    }
     for await (const event of response) {
       for (const part of translator.translate(event)) {
         effectContext.emit(part);

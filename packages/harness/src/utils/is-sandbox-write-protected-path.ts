@@ -1,5 +1,6 @@
 import type { Experimental_SandboxSession } from '@ai-sdk/provider-utils';
 import path from 'node:path';
+import { isSandboxOutputTruncated } from './sandbox-output-limits';
 import { shellQuote } from './shell-quote';
 import {
   WRITE_PROTECTION_SCAN_LIMIT,
@@ -7,6 +8,14 @@ import {
   isInsideWriteProtectionPath,
   matchesWriteProtectedPath,
 } from './write-protected-path-matching';
+
+/*
+ * The scan budget bounds how many entries a script reports, but the sandbox
+ * controls how long each path is, so cap what the host keeps per stream. The
+ * budget allows 2000 entries; this leaves room for paths well above typical
+ * length while still bounding memory for adversarial ones.
+ */
+const MAX_WRITE_PROTECTION_OUTPUT_LENGTH = 4 * 1024 * 1024;
 
 /*
  * Shell functions shared by every write protection script. They only use
@@ -347,8 +356,13 @@ async function runWriteProtectionScript({
 }): Promise<WriteProtectionRecord[] | undefined> {
   const result = await sandbox.run({
     command: `bash -c ${shellQuote(script)}`,
+    // The entry budget bounds the number of records, but the sandbox controls
+    // the paths inside it. A truncated scan is inconclusive, and every failure
+    // already reports the write as protected.
+    maxOutputLength: MAX_WRITE_PROTECTION_OUTPUT_LENGTH,
     ...(abortSignal ? { abortSignal } : {}),
   });
+  if (isSandboxOutputTruncated(result)) return undefined;
   if (result.exitCode !== 0) return undefined;
 
   const lines = result.stdout.split('\n');
@@ -356,9 +370,9 @@ async function runWriteProtectionScript({
   const records: WriteProtectionRecord[] = [];
   for (const line of lines.slice(0, -1)) {
     const [type, ...fields] = line.split(' ');
-    const flagCount = RECORD_PATH_FIELD_COUNT[type!];
+    const flagCount = RECORD_PATH_FIELD_COUNT[type];
     if (flagCount == null) {
-      if (type === 'C' && fields.length === 1 && /^\d+$/.test(fields[0]!)) {
+      if (type === 'C' && fields.length === 1 && /^\d+$/.test(fields[0])) {
         records.push({ type, flags: fields });
         continue;
       }
@@ -375,16 +389,16 @@ async function runWriteProtectionScript({
         !(
           (flags[0] === '0' && flags[1] === '0' && flags[2] === '0') ||
           (flags[0] === '1' &&
-            /^\d+$/.test(flags[1]!) &&
-            /^[1-9]\d*$/.test(flags[2]!))
+            /^\d+$/.test(flags[1]) &&
+            /^[1-9]\d*$/.test(flags[2]))
         )
       )
         return undefined;
     } else if (!flags.every(flag => flag === '0' || flag === '1'))
       return undefined;
-    const decoded = decodeRecordPath(fields[flagCount]!);
+    const decoded = decodeRecordPath(fields[flagCount]);
     if (decoded == null || !path.posix.isAbsolute(decoded)) return undefined;
-    records.push({ type: type!, flags, path: decoded });
+    records.push({ type: type, flags, path: decoded });
   }
   return records;
 }

@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/mcp",
-  "version": "2.0.110",
+  "version": "2.0.112",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -21,6 +21,7 @@
     "build": "tsdown",
     "build:watch": "tsdown --watch",
     "type-check": "tsc --noEmit",
+    "lint:types": "cd ../.. && oxlint --type-aware packages/mcp",
     "test": "pnpm test:node && pnpm test:edge",
     "test:node22": "node ../../tools/with-node.mjs 22 pnpm test",
     "test:node24": "node ../../tools/with-node.mjs 24 pnpm test",

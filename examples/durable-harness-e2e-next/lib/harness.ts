@@ -18,6 +18,10 @@ export const AGENT_CONFIGURATIONS = Object.assign(
   Object.create(null) as object,
   {
     basic: { name: 'basic', label: 'Basic' },
+    'builtin-tool-approval': {
+      name: 'builtin-tool-approval',
+      label: 'Built-in Tool Approval',
+    },
     'mcp-context7': { name: 'mcp-context7', label: 'MCP (context7)' },
     'weather-tool-approval': {
       name: 'weather-tool-approval',

@@ -41,7 +41,7 @@ import {
  * that this file's system prompt structure mirrors. Not part of the public
  * package API; verified by `pi-system-prompt.test.ts`.
  */
-export const PI_SYSTEM_PROMPT_CODING_AGENT_VERSION = '1.5.0';
+export const PI_SYSTEM_PROMPT_CODING_AGENT_VERSION = '1.7.0';
 
 /*
  * Verbatim preamble from `buildSystemPromptSections`:
@@ -108,10 +108,16 @@ export function buildPiSystemPrompt(options: {
   skills?: readonly Skill[];
 }): string {
   const hostToolNames = new Set(
-    (options.settings?.tools ?? []).map(spec => spec.name),
+    (options.settings?.activeTools ?? []).map(spec => spec.name),
   );
+  const activeBuiltinSet =
+    options.settings?.activeBuiltinToolNames != null
+      ? new Set(options.settings.activeBuiltinToolNames)
+      : undefined;
   const activeBuiltins = PI_BUILTIN_TOOL_NAMES.filter(
-    name => !hostToolNames.has(name),
+    name =>
+      !hostToolNames.has(name) &&
+      (activeBuiltinSet == null || activeBuiltinSet.has(name)),
   );
 
   const toolLines = activeBuiltins

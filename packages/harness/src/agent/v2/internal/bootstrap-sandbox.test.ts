@@ -20,11 +20,15 @@ const recipe: HarnessV2Bootstrap = {
  * other command, and whose bootstrap marker exists when `marker` is set.
  */
 function createSandboxSession(options?: { marker?: boolean }) {
-  const run = vi.fn(async ({ command }: { command: string }) =>
-    command === 'printf "%s" "$HOME"'
-      ? { exitCode: 0, stdout: '/home/user', stderr: '' }
-      : { exitCode: 0, stdout: '', stderr: '' },
-  );
+  const run = vi.fn(async ({ command }: { command: string }) => {
+    if (command === 'printf "%s" "$HOME"') {
+      return { exitCode: 0, stdout: '/home/user', stderr: '' };
+    }
+    if (command === 'test -e "$SANDBOX_PATH"') {
+      return { exitCode: options?.marker ? 0 : 1, stdout: '', stderr: '' };
+    }
+    return { exitCode: 0, stdout: '', stderr: '' };
+  });
   const sandboxSession: SandboxSession = {
     description: 'mock sandbox',
     readFile: vi.fn(),
@@ -73,6 +77,7 @@ describe('bootstrapSandbox', () => {
       {
         "commands": [
           "printf "%s" "$HOME"",
+          "test -e "$SANDBOX_PATH"",
           "mkdir -p "$BOOTSTRAP_DIR"",
           "npm install (in /home/user/.ai-sdk-harness/.harness-bootstrap/mock-harness)",
         ],
@@ -97,6 +102,7 @@ describe('bootstrapSandbox', () => {
       {
         "commands": [
           "printf "%s" "$HOME"",
+          "test -e "$SANDBOX_PATH"",
         ],
         "writtenFiles": [],
       }

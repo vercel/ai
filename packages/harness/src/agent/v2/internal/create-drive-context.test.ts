@@ -7,6 +7,7 @@ import {
   createDriveContext,
   resolveSessionWorkDir,
 } from './create-drive-context';
+import { createStore } from './create-store';
 import {
   createLog,
   type HarnessAgentLog,
@@ -60,7 +61,7 @@ const allEvents: HarnessAgentLogEvent[] = [
     data: {
       type: 'prompt',
       message: { role: 'user', content: 'hello' },
-      settings: { skills: [], tools: [] },
+      settings: { skills: [], activeTools: [] },
     },
   },
   {
@@ -136,8 +137,22 @@ async function setup() {
     workDirAgentSkills: false,
     workDirHarnessSettings: false,
   };
+  const store = createStore({
+    log,
+    namespace: 'harness',
+    abortSignal: abortController.signal,
+  });
+  const authentication: HarnessV2DriveContext['authentication'] = vi.fn(
+    async () => ({
+      mode: 'ai-gateway' as const,
+      apiKey: 'test-key',
+      baseUrl: 'https://ai-gateway.vercel.sh',
+    }),
+  );
   const context = createDriveContext({
     log,
+    store,
+    authentication,
     effect,
     writer,
     finishStep,
@@ -268,7 +283,8 @@ describe('createDriveContext', () => {
       expect(context.log.getEffect({ key: 'model:2' })).toBeUndefined();
       expect(context.log.getEffects()).toEqual([attempt]);
       expect(context.log.getEffects({ keyPrefix: 'tool:' })).toEqual([]);
-      expect(context.log.getCurrentTurn()).toEqual(turn);
+      expect(context.log.getLatestTurn()).toEqual(turn);
+      expect(context.log.getCurrentTurn()).toBeUndefined();
       expect(context.log.getTurns()).toEqual([turn]);
       expect(context.log.getAdapterEvents()).toEqual([allEvents[7]]);
       expect(context.log.getAdapterEvents({ type: 'harness:other' })).toEqual(

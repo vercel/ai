@@ -879,4 +879,115 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
     expect(step3.text).toBe('Paris, Texas is 25C and sunny.');
     expect(callCount).toBe(3);
   });
+
+  test('routes directly to native provider when direct auth is configured', async () => {
+    const requests: Array<{ url: string; headers: Headers }> = [];
+    globalThis.fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = new Request(input, init);
+        requests.push({ url: req.url, headers: req.headers });
+        return createAnthropicTextSseResponse({
+          id: 'msg_direct_1',
+          text: 'Hello direct Anthropic!',
+        });
+      },
+    );
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const agent = new HarnessAgent({
+      harness: createOpenCode(),
+      auth: {
+        mode: 'direct',
+        provider: 'anthropic',
+        env: {
+          ANTHROPIC_API_KEY: 'test-anthropic-direct-key',
+          ANTHROPIC_BASE_URL: 'https://direct-anthropic.example/v1',
+        },
+      },
+      model: 'claude-sonnet-4-6',
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+
+    const result = await agent.generate({
+      session,
+      prompt: 'Say hi.',
+    });
+
+    expect(result.text).toBe('Hello direct Anthropic!');
+    expect(requests.length).toBe(1);
+    expect(requests[0].url).toContain('https://direct-anthropic.example/v1');
+    expect(requests[0].headers.get('x-api-key')).toBe(
+      'test-anthropic-direct-key',
+    );
+    expect(requests[0].headers.get('x-client-app')).toBeNull();
+  });
+
+  test('applies reasoning variant to outgoing model requests', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    globalThis.fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = new Request(input, init);
+        bodies.push(JSON.parse(await req.text()));
+        return createAnthropicTextSseResponse({
+          id: 'msg_reasoning_1',
+          text: 'Thought about it.',
+        });
+      },
+    );
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const agent = new HarnessAgent({
+      harness: createOpenCode(),
+      model: 'anthropic/claude-sonnet-4.6',
+      reasoning: 'high',
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+
+    const result = await agent.generate({
+      session,
+      prompt: 'Solve a puzzle.',
+    });
+
+    expect(result.warnings).toBeUndefined();
+    expect(bodies[0]).toMatchObject({
+      thinking: expect.anything(),
+    });
+  });
+
+  test('applies reasoning variant when credentials are provided only via auth.env', async () => {
+    delete process.env.AI_GATEWAY_API_KEY;
+    const bodies: Array<Record<string, unknown>> = [];
+    globalThis.fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = new Request(input, init);
+        bodies.push(JSON.parse(await req.text()));
+        return createAnthropicTextSseResponse({
+          id: 'msg_reasoning_2',
+          text: 'Thought about it.',
+        });
+      },
+    );
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const agent = new HarnessAgent({
+      harness: createOpenCode(),
+      auth: { mode: 'ai-gateway', env: { AI_GATEWAY_API_KEY: 'isolated-key' } },
+      model: 'anthropic/claude-sonnet-4.6',
+      reasoning: 'high',
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+
+    const result = await agent.generate({
+      session,
+      prompt: 'Solve a puzzle.',
+    });
+
+    expect(result.warnings).toBeUndefined();
+    expect(bodies[0]).toMatchObject({
+      thinking: expect.anything(),
+    });
+  });
 });

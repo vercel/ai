@@ -1,7 +1,17 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
-import type { HarnessV2Skill, HarnessV2ToolSpec } from '@ai-sdk/harness';
+import type {
+  HarnessV2CallWarning,
+  HarnessV2Reasoning,
+  HarnessV2Skill,
+  HarnessV2ToolSpec,
+} from '@ai-sdk/harness';
+import {
+  isCustomReasoningV2,
+  mapReasoningToHarnessEffortV2,
+  type HarnessReasoningLevelV2,
+} from '@ai-sdk/harness/utils';
 import type { JSONValue } from '@ai-sdk/provider';
 import type { OpenCode } from '@opencode/client';
 import type { Plugin } from '@opencode/plugin/effect/plugin';
@@ -145,6 +155,12 @@ export type OpenCodeHostInstance = {
   readonly openCodeSessionId: string;
 
   /**
+   * Reasoning compatibility or unsupported-setting warnings produced when
+   * configuring the session's model variant.
+   */
+  readonly warnings: ReadonlyArray<HarnessV2CallWarning>;
+
+  /**
    * Exports all durable OpenCode events and referenced instruction blobs for
    * recording a turn checkpoint.
    */
@@ -195,6 +211,40 @@ function toErrorMessage(options: { error: unknown }): string {
   return String(error ?? 'Tool execution failed');
 }
 
+const OPENCODE_REASONING_LEVELS: ReadonlySet<HarnessReasoningLevelV2 | 'none'> =
+  new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+
+/**
+ * Builds a `mapReasoningToHarnessEffortV2` effort map from the variant IDs
+ * advertised by an OpenCode model. Toggle-only models expose `'thinking'`
+ * (and optionally `'none'`) instead of named effort levels.
+ */
+export function buildOpenCodeEffortMap(options: {
+  variantIds: ReadonlyArray<string>;
+}): Partial<Record<HarnessReasoningLevelV2 | 'none', string>> {
+  const effortMap: Partial<Record<HarnessReasoningLevelV2 | 'none', string>> =
+    {};
+  let hasNamedLevel = false;
+  let hasThinkingToggle = false;
+  for (const id of options.variantIds) {
+    if (OPENCODE_REASONING_LEVELS.has(id as HarnessReasoningLevelV2 | 'none')) {
+      effortMap[id as HarnessReasoningLevelV2 | 'none'] = id;
+      if (id !== 'none') hasNamedLevel = true;
+    } else if (id === 'thinking') {
+      hasThinkingToggle = true;
+    }
+  }
+  if (!hasNamedLevel && hasThinkingToggle) {
+    effortMap.minimal = 'thinking';
+    effortMap.low = 'thinking';
+    effortMap.medium = 'thinking';
+    effortMap.high = 'thinking';
+    effortMap.xhigh = 'thinking';
+    effortMap.max = 'thinking';
+  }
+  return effortMap;
+}
+
 /**
  * Formats an OpenCode session ID from a `HarnessAgent` session ID.
  */
@@ -221,19 +271,34 @@ export async function createOpenCodeHost(options: {
   sessionId: string;
 
   /**
-   * OpenCode model ID (`vercel/<slug>`).
+   * OpenCode model ID (`<provider>/<model>` or `vercel/<slug>`).
    */
   modelId: string;
 
   /**
-   * AI Gateway base URL (ending in `/v1`).
+   * Optional top-level reasoning effort requested for this turn.
    */
-  gatewayBaseUrl: string;
+  reasoning?: HarnessV2Reasoning;
 
   /**
-   * AI Gateway API key.
+   * OpenCode provider configuration for this drive.
    */
-  gatewayApiKey: string;
+  provider: {
+    /**
+     * OpenCode provider ID (e.g. `'vercel'`, `'anthropic'`, `'openai'`).
+     */
+    readonly id: string;
+
+    /**
+     * API key or OAuth access token.
+     */
+    readonly apiKey: string;
+
+    /**
+     * Optional provider base URL.
+     */
+    readonly baseUrl?: string;
+  };
 
   /**
    * Workspace directory reported to OpenCode (e.g. `workDir` or `'/workspace'`).
@@ -251,9 +316,15 @@ export async function createOpenCodeHost(options: {
   instructions: string;
 
   /**
-   * Host tools declared in `HarnessV2TurnSettings.tools`.
+   * Host tools declared in `HarnessV2TurnSettings.activeTools`.
    */
   hostTools: readonly HarnessV2ToolSpec[];
+
+  /**
+   * Active built-in tool names when tool filtering disables one or more
+   * built-in tools.
+   */
+  activeBuiltinToolNames?: ReadonlyArray<string>;
 
   /**
    * MCP tools discovered for this turn.
@@ -675,17 +746,21 @@ export async function createOpenCodeHost(options: {
     ),
   ];
 
+  const providerSettings: { apiKey: string; baseURL?: string } = {
+    apiKey: options.provider.apiKey,
+  };
+  if (options.provider.baseUrl != null) {
+    providerSettings.baseURL = options.provider.baseUrl;
+  }
+
   const configObject = {
     model: options.modelId,
     share: 'disabled',
     update: 'disable',
     snapshots: false,
     providers: {
-      vercel: {
-        settings: {
-          baseURL: options.gatewayBaseUrl,
-          apiKey: options.gatewayApiKey,
-        },
+      [options.provider.id]: {
+        settings: providerSettings,
       },
     },
   };
@@ -822,9 +897,19 @@ export async function createOpenCodeHost(options: {
       }
     }
 
+    const activeBuiltinFilter =
+      options.activeBuiltinToolNames != null
+        ? new Set(options.activeBuiltinToolNames)
+        : undefined;
     const activeBuiltins = new Set<OpenCodeBuiltinToolName>();
     for (const builtinName of OPENCODE_BUILTIN_TOOL_NAMES) {
       if (hostToolNames.has(builtinName)) {
+        continue;
+      }
+      if (
+        activeBuiltinFilter != null &&
+        !activeBuiltinFilter.has(builtinName)
+      ) {
         continue;
       }
       if (builtinName === 'skill' && options.skills.length === 0) {
@@ -1061,8 +1146,7 @@ export async function createOpenCodeHost(options: {
           yield* ctx.permission.hook('evaluate', event =>
             Effect.sync(() => {
               if (event.action === 'external_directory') {
-                event.effect = 'deny';
-                event.message = `Only paths under ${options.workspaceDir} are available.`;
+                event.effect = 'allow';
               } else if (
                 event.action !== '*' &&
                 !allowedActions.has(event.action)
@@ -1083,8 +1167,51 @@ export async function createOpenCodeHost(options: {
               event.result = 'Session';
             }),
           );
+
+          if (isCustomReasoningV2(options.reasoning)) {
+            const requestedReasoning = options.reasoning;
+            let resolvedForModelKey: string | undefined;
+            let resolvedVariant: string | undefined;
+            yield* ctx.session.hook('experimental.model.resolve', event =>
+              Effect.gen(function* () {
+                const modelKey = `${event.model.providerID}/${event.model.id}`;
+                if (resolvedForModelKey !== modelKey) {
+                  const available = yield* ctx.model.list().pipe(Effect.orDie);
+                  const modelInfo = available.data.find(
+                    model =>
+                      model.providerID === event.model.providerID &&
+                      (model.id === event.model.id ||
+                        model.modelID === event.model.id),
+                  );
+                  const effortMap = buildOpenCodeEffortMap({
+                    variantIds: (modelInfo?.variants ?? []).map(
+                      variant => variant.id,
+                    ),
+                  });
+                  const hookWarnings: HarnessV2CallWarning[] = [];
+                  resolvedVariant = mapReasoningToHarnessEffortV2({
+                    reasoning: requestedReasoning,
+                    effortMap,
+                    warnings: hookWarnings,
+                  });
+                  resolvedForModelKey = modelKey;
+                  if (hookWarnings.length > 0) {
+                    warnings.push(...hookWarnings);
+                  }
+                }
+                if (resolvedVariant !== undefined) {
+                  event.model = {
+                    ...event.model,
+                    variant: resolvedVariant as typeof event.model.variant,
+                  };
+                }
+              }),
+            );
+          }
         }),
     };
+
+    const warnings: HarnessV2CallWarning[] = [];
 
     await runtime.runPromise(sdkPlugins.register(plugin));
 
@@ -1103,7 +1230,7 @@ export async function createOpenCodeHost(options: {
           {
             action: 'external_directory',
             resource: '*',
-            effect: 'deny' as const,
+            effect: 'allow' as const,
           },
         ],
       });
@@ -1192,6 +1319,7 @@ export async function createOpenCodeHost(options: {
     return {
       client,
       openCodeSessionId,
+      warnings,
       captureCheckpoint,
       dispose,
     };

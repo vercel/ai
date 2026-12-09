@@ -559,7 +559,7 @@ describe('HarnessStreamTextResult', () => {
 
       const chunks: Array<{ type: string; delta?: string }> = [];
       for await (const chunk of result.toUIMessageStream()) {
-        chunks.push(chunk as { type: string; delta?: string });
+        chunks.push(chunk);
       }
 
       expect(
@@ -675,13 +675,13 @@ describe('HarnessStreamTextResult', () => {
       const fullParts: Array<{ type: string; kind?: string }> = [];
       const fullStreamPromise = (async () => {
         for await (const part of result.fullStream) {
-          fullParts.push(part as { type: string; kind?: string });
+          fullParts.push(part);
         }
       })();
       const uiChunks: Array<{ type: string; kind?: string }> = [];
       const uiStreamPromise = (async () => {
         for await (const chunk of result.toUIMessageStream()) {
-          uiChunks.push(chunk as { type: string; kind?: string });
+          uiChunks.push(chunk);
         }
       })();
       await Promise.all([fullStreamPromise, uiStreamPromise]);

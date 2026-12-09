@@ -1,5 +1,6 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createClaudeCode } from './_create';
+import { createClaudeCode } from '@ai-sdk/harness-claude-code-v2';
+import { getHarnessAgentAuth } from '../_auth';
 import {
   createVercelNetworkSandboxSession,
   resumeVercelNetworkSandboxSession,
@@ -26,6 +27,7 @@ run(async () => {
   });
 
   const agent = new HarnessAgent({
+    auth: getHarnessAgentAuth(),
     harness: createClaudeCode(),
     tools: { weather },
     toolApproval: { weather: 'user-approval' },

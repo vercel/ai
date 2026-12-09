@@ -419,8 +419,8 @@ describe('HarnessAgentSettings tool filtering types', () => {
       RuntimeContext
     >;
     const predicate: NonNullable<RuntimeSettings['stopWhen']> = ({ steps }) => {
-      expectTypeOf(steps[0]!.runtimeContext).toEqualTypeOf<RuntimeContext>();
-      expectTypeOf(steps[0]!.staticToolCalls[0]!.toolName).toMatchTypeOf<
+      expectTypeOf(steps[0].runtimeContext).toEqualTypeOf<RuntimeContext>();
+      expectTypeOf(steps[0].staticToolCalls[0].toolName).toMatchTypeOf<
         'bash' | 'echo'
       >();
       return false;

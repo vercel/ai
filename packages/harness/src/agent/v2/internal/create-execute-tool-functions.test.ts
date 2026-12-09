@@ -387,7 +387,7 @@ describe('createExecuteToolFunctions', () => {
   describe('executeHostTool', () => {
     test('executes the tool as a recorded effect and emits its result', async () => {
       let executionOptions: ToolExecutionOptions<unknown> | undefined;
-      const { world, log, executeHostTool } = await setup({
+      const { world, executeHostTool } = await setup({
         tools: {
           weather: tool({
             inputSchema: z.object({ city: z.string() }),
@@ -437,7 +437,7 @@ describe('createExecuteToolFunctions', () => {
     });
 
     test('uses the tool replay policy', async () => {
-      const { log, executeHostTool, world } = await setup({
+      const { executeHostTool, world } = await setup({
         tools: {
           weather: tool({
             inputSchema: z.object({ city: z.string() }),
@@ -555,7 +555,7 @@ describe('createExecuteToolFunctions', () => {
     });
 
     test('records preliminary values of generator tools as partial output', async () => {
-      const { world, log, executeHostTool } = await setup({
+      const { world, executeHostTool } = await setup({
         tools: {
           weather: tool({
             inputSchema: z.object({ city: z.string() }),
@@ -670,7 +670,7 @@ describe('createExecuteToolFunctions', () => {
     });
 
     test('records calls to unknown and provider-executed tools as errors', async () => {
-      const { world, log, executeHostTool, getSandboxSession } = await setup({
+      const { world, executeHostTool, getSandboxSession } = await setup({
         tools: {
           weather: tool({
             inputSchema: z.object({ city: z.string() }),
@@ -726,7 +726,7 @@ describe('createExecuteToolFunctions', () => {
 
     test('records input that does not match the input schema as an error', async () => {
       const execute = vi.fn(async () => 'sunny');
-      const { log, executeHostTool, world } = await setup({
+      const { executeHostTool, world } = await setup({
         tools: {
           weather: tool({
             inputSchema: z.object({ city: z.string() }),
@@ -856,7 +856,7 @@ describe('createExecuteToolFunctions', () => {
     });
 
     test('suspends client tools without recording them', async () => {
-      const { world, log, executeHostTool, getSandboxSession } = await setup({
+      const { world, executeHostTool, getSandboxSession } = await setup({
         tools: {
           weather: tool({
             inputSchema: z.object({ city: z.string() }),
@@ -875,7 +875,7 @@ describe('createExecuteToolFunctions', () => {
     });
 
     test('rejects input that is not a JSON value without recording it', async () => {
-      const { log, executeHostTool, world } = await setup({
+      const { executeHostTool, world } = await setup({
         tools: {
           weather: tool({
             inputSchema: z.object({ city: z.string() }),
@@ -1185,7 +1185,7 @@ describe('createExecuteToolFunctions', () => {
 
   describe('executeBuiltinTool', () => {
     test('records the returned value as one partial and the final value, and emits the final tool result', async () => {
-      const { world, log, executeBuiltinTool } = await setup();
+      const { world, executeBuiltinTool } = await setup();
 
       const output = await executeBuiltinTool({
         ...bashCall,
@@ -1229,7 +1229,7 @@ describe('createExecuteToolFunctions', () => {
     });
 
     test('commits tool-execution-start before running execute', async () => {
-      const { log, executeBuiltinTool, world } = await setup();
+      const { executeBuiltinTool, world } = await setup();
       let committedBeforeExecute: unknown[] = [];
 
       await executeBuiltinTool({
@@ -1289,7 +1289,7 @@ describe('createExecuteToolFunctions', () => {
     });
 
     test('records yielded values as partials and the last one as the final value', async () => {
-      const { world, log, executeBuiltinTool } = await setup();
+      const { world, executeBuiltinTool } = await setup();
 
       const output = await executeBuiltinTool({
         ...bashCall,
@@ -1348,7 +1348,7 @@ describe('createExecuteToolFunctions', () => {
     });
 
     test('uses the built-in tool replay policy', async () => {
-      const { log, executeBuiltinTool, world } = await setup();
+      const { executeBuiltinTool, world } = await setup();
 
       await executeBuiltinTool({
         ...readCall,
@@ -1361,7 +1361,7 @@ describe('createExecuteToolFunctions', () => {
     });
 
     test('records a thrown error and emits an error tool result', async () => {
-      const { world, log, executeBuiltinTool } = await setup();
+      const { world, executeBuiltinTool } = await setup();
 
       const output = await executeBuiltinTool({
         ...bashCall,
@@ -1390,7 +1390,7 @@ describe('createExecuteToolFunctions', () => {
     });
 
     test('returns a recorded outcome in a later drive without running execute again', async () => {
-      const { world, log, executeBuiltinTool } = await setup();
+      const { world, executeBuiltinTool } = await setup();
       await executeBuiltinTool({
         ...bashCall,
         execute: async () => ({ raw: 'first' }),
@@ -1441,7 +1441,7 @@ describe('createExecuteToolFunctions', () => {
     });
 
     test('records an attempt as interrupted when the drive stops', async () => {
-      const { log, executeBuiltinTool, abortController, world } = await setup();
+      const { executeBuiltinTool, abortController, world } = await setup();
 
       const pending = executeBuiltinTool({
         ...bashCall,
@@ -1467,7 +1467,7 @@ describe('createExecuteToolFunctions', () => {
     });
 
     test('returns a never-replay interruption without running execute again', async () => {
-      const { world, log, executeBuiltinTool, abortController } = await setup();
+      const { world, executeBuiltinTool, abortController } = await setup();
       const pending = executeBuiltinTool({
         ...bashCall,
         execute: executeUntilAborted,
@@ -1488,7 +1488,7 @@ describe('createExecuteToolFunctions', () => {
     });
 
     test('runs a safe-replay interruption again in a new attempt', async () => {
-      const { world, log, executeBuiltinTool, abortController } = await setup();
+      const { world, executeBuiltinTool, abortController } = await setup();
       const pending = executeBuiltinTool({
         ...readCall,
         execute: executeUntilAborted,
@@ -1575,7 +1575,7 @@ describe('createExecuteToolFunctions', () => {
     test('starts no attempt once the yield signal fired', async () => {
       const yieldController = new AbortController();
       yieldController.abort();
-      const { log, executeBuiltinTool, world } = await setup({
+      const { executeBuiltinTool, world } = await setup({
         yieldAbortSignal: yieldController.signal,
       });
       const execute = vi.fn(async () => ({ raw: null }));
@@ -1591,7 +1591,7 @@ describe('createExecuteToolFunctions', () => {
     });
 
     test('rejects input that is not a JSON value without recording it', async () => {
-      const { log, executeBuiltinTool, world } = await setup();
+      const { executeBuiltinTool, world } = await setup();
 
       await expect(
         executeBuiltinTool({

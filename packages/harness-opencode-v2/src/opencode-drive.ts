@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { posix } from 'node:path';
 import {
   HarnessCancellationError,
   HarnessEffectError,
@@ -153,6 +154,59 @@ function mergeSkills(options: {
     }
   }
   return [...byName.values()];
+}
+
+/**
+ * Strips OpenCode's virtual `workspaceDir` prefix from a path field so the
+ * engine evaluates `$WORKDIR` rules against the session's real work directory.
+ */
+export function stripOpenCodeWorkspacePrefix(options: {
+  value: string;
+  workspaceDir: string;
+}): string {
+  if (!options.value.startsWith('/')) {
+    return options.value;
+  }
+  const normalizedWorkspace = posix.resolve(options.workspaceDir);
+  const normalizedValue = posix.resolve(options.value);
+  const virtualPrefix =
+    normalizedWorkspace === '/' ? '/' : `${normalizedWorkspace}/`;
+  if (normalizedValue === normalizedWorkspace) return '.';
+  if (normalizedValue.startsWith(virtualPrefix)) {
+    return posix.relative(normalizedWorkspace, normalizedValue) || '.';
+  }
+  return options.value;
+}
+
+/**
+ * Normalizes OpenCode's virtual `workspaceDir` paths on a built-in tool input
+ * before passing it to `executeBuiltinTool()`.
+ */
+function normalizeOpenCodeBuiltinInput(options: {
+  input: JSONValue;
+  workspaceDir: string;
+}): JSONValue {
+  const { input, workspaceDir } = options;
+  if (input == null || typeof input !== 'object' || Array.isArray(input)) {
+    return input;
+  }
+  const record = input as Record<string, JSONValue>;
+  let changed = false;
+  const copy: Record<string, JSONValue> = Object.assign(
+    Object.create(null),
+    record,
+  );
+  for (const field of ['path', 'workdir'] as const) {
+    const value = record[field];
+    if (typeof value === 'string') {
+      const stripped = stripOpenCodeWorkspacePrefix({ value, workspaceDir });
+      if (stripped !== value) {
+        copy[field] = stripped;
+        changed = true;
+      }
+    }
+  }
+  return changed ? copy : input;
 }
 
 /**
@@ -447,10 +501,14 @@ class OpenCodeDrive {
   }
 
   /**
-   * Ensures the AI Gateway model runtime is initialized once per drive.
+   * Ensures the model runtime is initialized once per drive from centralized
+   * authentication.
    */
   private async getModelRuntime(): Promise<OpenCodeModelRuntime> {
-    this.modelRuntime ??= await createOpenCodeModelRuntime();
+    this.modelRuntime ??= createOpenCodeModelRuntime({
+      authentication: await this.context.authentication(),
+      headers: this.context.headers,
+    });
     return this.modelRuntime;
   }
 
@@ -474,7 +532,7 @@ class OpenCodeDrive {
     } = options;
     const settings: HarnessV2TurnSettings = prompts.at(-1)?.settings ?? {
       skills: [],
-      tools: [],
+      activeTools: [],
     };
     const promptIds = prompts.map(prompt => prompt.id);
 
@@ -663,7 +721,10 @@ class OpenCodeDrive {
         workDirSkills: workDirResources.skills,
       });
 
-      const resolvedModelId = toOpenCodeModelId({ modelId: settings.model });
+      const resolvedModelId = toOpenCodeModelId({
+        modelId: settings.model,
+        authentication: modelRuntime.authentication,
+      });
       const workspaceDir = checkpoint?.directory ?? '/workspace';
 
       const modelFetch: typeof fetch = async (
@@ -734,7 +795,11 @@ class OpenCodeDrive {
             });
             const body = await response.text();
             if (!response.ok) {
-              const message = `AI Gateway request failed with HTTP ${response.status}${body ? `: ${body.slice(0, 1000)}` : ''}`;
+              const targetLabel =
+                modelRuntime.authentication.mode === 'ai-gateway'
+                  ? 'AI Gateway'
+                  : `Provider '${modelRuntime.providerId}'`;
+              const message = `${targetLabel} request failed with HTTP ${response.status}${body ? `: ${body.slice(0, 1000)}` : ''}`;
               throw new HarnessEffectError({
                 message,
                 isRetryable: response.status === 429 || response.status >= 500,
@@ -842,15 +907,20 @@ class OpenCodeDrive {
       const host = await createOpenCodeHost({
         sessionId: this.sessionId,
         modelId: resolvedModelId,
-        gatewayBaseUrl: modelRuntime.baseUrl,
-        gatewayApiKey: modelRuntime.apiKey,
+        reasoning: settings.reasoning,
+        provider: {
+          id: modelRuntime.providerId,
+          apiKey: modelRuntime.apiKey,
+          baseUrl: modelRuntime.baseUrl,
+        },
         workspaceDir,
         sandboxAccessor: {
           getSandbox: () => this.context.sandbox(),
           getAbortSignal: () => turnAbortController.signal,
         },
         instructions: combinedInstructions,
-        hostTools: settings.tools,
+        hostTools: settings.activeTools,
+        activeBuiltinToolNames: settings.activeBuiltinToolNames,
         mcpTools,
         skills: allSkills,
         checkpoint,
@@ -905,10 +975,14 @@ class OpenCodeDrive {
             input,
             runNative,
           }) => {
+            const normalizedInput = normalizeOpenCodeBuiltinInput({
+              input: (input ?? {}) as JSONValue,
+              workspaceDir,
+            });
             const output = await this.context.executeBuiltinTool({
               toolCallId,
               toolName,
-              input: (input ?? {}) as JSONValue,
+              input: normalizedInput,
               execute: async ({ abortSignal }) => {
                 const nativeResult = await runNative({ abortSignal });
                 if (!nativeResult.ok) {
@@ -952,14 +1026,26 @@ class OpenCodeDrive {
       activeHost = host;
 
       let eventStepIndex = 0;
+      let emittedWarningCount = 0;
       const emitStreamPart = (part: HarnessV2StreamPart) => {
         if (eventStepIndex < initialCompletedSteps) {
           return;
         }
+        if (
+          host.warnings.length > emittedWarningCount &&
+          activeModelEffects[0] != null
+        ) {
+          const nextWarnings = host.warnings.slice(emittedWarningCount);
+          emittedWarningCount = host.warnings.length;
+          activeModelEffects[0].effectContext.emit({
+            type: 'stream-start',
+            warnings: nextWarnings,
+          });
+        }
         activeModelEffects[0]?.effectContext.emit(part);
       };
 
-      const hostToolNameSet = new Set(settings.tools.map(t => t.name));
+      const hostToolNameSet = new Set(settings.activeTools.map(t => t.name));
       const mcpToolNameSet = new Set(mcpTools.map(t => t.name));
       const toolNameByCallId = new Map<string, string>();
 

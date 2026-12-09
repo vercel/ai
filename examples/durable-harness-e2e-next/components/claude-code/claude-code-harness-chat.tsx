@@ -2,6 +2,7 @@
 
 import type { ClaudeCodeHarnessAgentMessage as ClaudeCodeAiSdkHarnessAgentMessage } from '@/agent/claude-code/ai-sdk';
 import type { ClaudeCodeHarnessAgentMessage as ClaudeCodeBasicHarnessAgentMessage } from '@/agent/claude-code/basic';
+import type { ClaudeCodeHarnessAgentMessage as ClaudeCodeBuiltinToolApprovalHarnessAgentMessage } from '@/agent/claude-code/builtin-tool-approval';
 import type { ClaudeCodeHarnessAgentMessage as ClaudeCodeMcpContext7HarnessAgentMessage } from '@/agent/claude-code/mcp-context7';
 import type { ClaudeCodeHarnessAgentMessage as ClaudeCodeRecipeStructuredOutputHarnessAgentMessage } from '@/agent/claude-code/recipe-structured-output';
 import type { ClaudeCodeHarnessAgentMessage as ClaudeCodeStockPriceSkillHarnessAgentMessage } from '@/agent/claude-code/stock-price-skill';
@@ -19,6 +20,7 @@ import { isToolUIPart } from 'ai';
 
 type ClaudeCodeHarnessAgentMessage = {
   basic: ClaudeCodeBasicHarnessAgentMessage;
+  'builtin-tool-approval': ClaudeCodeBuiltinToolApprovalHarnessAgentMessage;
   'mcp-context7': ClaudeCodeMcpContext7HarnessAgentMessage;
   'stock-price-skill': ClaudeCodeStockPriceSkillHarnessAgentMessage;
   'ai-sdk': ClaudeCodeAiSdkHarnessAgentMessage;

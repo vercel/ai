@@ -74,6 +74,7 @@ const defaultCapabilities: HarnessV2Capabilities = {
   structuredOutput: false,
   manualCompaction: false,
   browserRuntime: false,
+  builtinToolFiltering: false,
 };
 
 const harness: HarnessV2 = {
@@ -183,11 +184,35 @@ function createMockSandboxSession(): SandboxSession {
       wait: async () => ({ exitCode: 0 }),
       kill: async () => {},
     }),
-    run: async ({ command }) => ({
-      exitCode: 0,
-      stdout: command === 'pwd' ? '/workspace' : '',
-      stderr: '',
-    }),
+    run: async ({ command }) => {
+      if (command.includes('__AI_SDK_CANONICAL_PATH_FRAME__')) {
+        const out: string[] = [];
+        const lines = command.split('\n');
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i];
+          const match = /^resolve '([^']+)'/.exec(line);
+          if (match != null) {
+            const nextLine = lines[i + 1] ?? '';
+            const tag = nextLine.startsWith('printf "H ') ? 'H' : 'W';
+            out.push(`${tag} ${Buffer.from(match[1]).toString('base64')}`);
+          }
+          const targetMatch =
+            /^if resolve '([^']+)'; then printf "T (\d+) /.exec(line);
+          if (targetMatch != null) {
+            out.push(
+              `T ${targetMatch[2]} ${Buffer.from(targetMatch[1]).toString('base64')}`,
+            );
+          }
+        }
+        out.push('E');
+        return { exitCode: 0, stdout: `${out.join('\n')}\n`, stderr: '' };
+      }
+      return {
+        exitCode: 0,
+        stdout: command === 'pwd' ? '/workspace' : '',
+        stderr: '',
+      };
+    },
   };
 }
 
@@ -236,7 +261,7 @@ describe('HarnessAgent', () => {
     await agent.generate({ session, prompt: 'hello' });
     expect((received as { settings: unknown }).settings).toEqual({
       skills: [],
-      tools: [],
+      activeTools: [],
       mcpServers: {
         remote: {
           url: 'https://mcp.example.com',
@@ -259,6 +284,113 @@ describe('HarnessAgent', () => {
           mcpServers: { remote: config as never },
         }),
     ).toThrow('must contain Streamable HTTP servers with a URL');
+  });
+
+  test('forwards reasoning into persisted turn settings', async () => {
+    let received: unknown;
+    const agent = new HarnessAgent({
+      harness: createFakeHarness({
+        beforeModel: async ({ context }) => {
+          received = context.log.getUndeliveredSubmissions()[0].data;
+        },
+      }),
+      getSandboxSession,
+      reasoning: 'high',
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox' });
+    await agent.generate({ session, prompt: 'hello' });
+    expect((received as { settings: unknown }).settings).toEqual({
+      skills: [],
+      activeTools: [],
+      reasoning: 'high',
+    });
+  });
+
+  test('rejects invalid reasoning values', () => {
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          getSandboxSession,
+          reasoning: 'ultra' as never,
+        }),
+    ).toThrow("HarnessAgent: invalid `reasoning` value 'ultra'.");
+  });
+
+  test('forwards stream-start warnings into start-step and result warnings', async () => {
+    const warningsHarness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'warnings-v2',
+      builtinTools: {},
+      capabilities: defaultCapabilities,
+      async drive({ context }) {
+        for (const event of context.log.getUndeliveredSubmissions()) {
+          if (event.data.type !== 'prompt') continue;
+          const output = await context.effect({
+            key: `model:${event.id}`,
+            name: 'model',
+            replay: 'safe',
+            input: null,
+            deliveredSubmissionIds: [event.id],
+            fn: async ({ emit }) => {
+              emit({
+                type: 'stream-start',
+                warnings: [
+                  {
+                    type: 'compatibility',
+                    feature: 'reasoning',
+                    details:
+                      'reasoning "minimal" is not directly supported by this harness. mapped to effort "low".',
+                  },
+                  {
+                    type: 'unsupported-setting',
+                    setting: 'reasoning',
+                    details:
+                      'reasoning "high" is not supported by this harness.',
+                  },
+                ],
+              });
+              emit({ type: 'text-start', id: 'text' });
+              emit({ type: 'text-delta', id: 'text', delta: 'ok' });
+              emit({ type: 'text-end', id: 'text' });
+              return 'ok';
+            },
+          });
+          if (output.type !== 'result') return;
+          await context.finishStep({ stepNumber: 0, finishReason, usage });
+          await context.finishTurn({ finishReason, totalUsage: usage });
+        }
+      },
+    };
+    const agent = new HarnessAgent({
+      harness: warningsHarness,
+      getSandboxSession,
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox' });
+    const result = await agent.stream({ session, prompt: 'hello' });
+    const parts = [];
+    for await (const part of result.fullStream) {
+      parts.push(part);
+    }
+    const startStep = parts.find(part => part.type === 'start-step');
+    const expectedWarnings = [
+      {
+        type: 'compatibility',
+        feature: 'reasoning',
+        details:
+          'reasoning "minimal" is not directly supported by this harness. mapped to effort "low".',
+      },
+      {
+        type: 'unsupported',
+        feature: 'reasoning',
+        details: 'reasoning "high" is not supported by this harness.',
+      },
+    ];
+    expect(startStep).toMatchObject({
+      type: 'start-step',
+      warnings: expectedWarnings,
+    });
+    expect(await result.warnings).toEqual(expectedWarnings);
   });
 
   test('rejects a harness adapter with a different specification version', () => {
@@ -470,15 +602,30 @@ describe('HarnessAgent', () => {
 
   test('runs onBootstrap (marker-guarded) and onSession lazily with scoped sandbox sessions, and supports getSandboxTemplate', async () => {
     const files = new Map<string, string>();
-    const run = vi.fn(async ({ command }: { command: string }) => {
-      if (command.includes('$HOME')) {
-        return { exitCode: 0, stdout: '/home/u', stderr: '' };
-      }
-      if (command === 'pwd') {
-        return { exitCode: 0, stdout: '/workspace\n', stderr: '' };
-      }
-      return { exitCode: 0, stdout: '', stderr: '' };
-    });
+    const run = vi.fn(
+      async ({
+        command,
+        env,
+      }: {
+        command: string;
+        env?: Record<string, string>;
+      }) => {
+        if (command === 'test -e "$SANDBOX_PATH"') {
+          return {
+            exitCode: files.has(env?.SANDBOX_PATH ?? '') ? 0 : 1,
+            stdout: '',
+            stderr: '',
+          };
+        }
+        if (command.includes('$HOME')) {
+          return { exitCode: 0, stdout: '/home/u', stderr: '' };
+        }
+        if (command === 'pwd') {
+          return { exitCode: 0, stdout: '/workspace\n', stderr: '' };
+        }
+        return { exitCode: 0, stdout: '', stderr: '' };
+      },
+    );
     const writeTextFile = vi.fn(
       async ({ path, content }: { path: string; content: string }) => {
         files.set(path, content);
@@ -792,17 +939,6 @@ describe('HarnessAgent', () => {
     expect(seenSettings[1].skills).toEqual([]);
   });
 
-  test('still rejects the deprecated onSandboxSession setting', () => {
-    expect(
-      () =>
-        new HarnessAgent({
-          harness,
-          getSandboxSession,
-          onSandboxSession: async () => {},
-        } as never),
-    ).toThrow('setting `onSandboxSession` is not supported');
-  });
-
   test.each([
     ['a boolean', true],
     ['a function', async () => true],
@@ -868,6 +1004,13 @@ describe('HarnessAgent', () => {
   });
 
   test('rejects user tools with the names of built-in tools', () => {
+    const genericHarness: HarnessV2 = {
+      ...harness,
+      builtinTools: {
+        writeFile: { type: 'harness-builtin', inputSchema: z.object({}) },
+        readFile: { type: 'harness-builtin', inputSchema: z.object({}) },
+      },
+    };
     expect(
       () =>
         new HarnessAgent({
@@ -875,13 +1018,7 @@ describe('HarnessAgent', () => {
            * Typed as the generic `HarnessV2`, which does not declare its
            * built-in tool names, so only the runtime check rejects the tools.
            */
-          harness: {
-            ...harness,
-            builtinTools: {
-              writeFile: { type: 'harness-builtin', inputSchema: z.object({}) },
-              readFile: { type: 'harness-builtin', inputSchema: z.object({}) },
-            },
-          } as HarnessV2,
+          harness: genericHarness,
           getSandboxSession,
           tools: {
             writeFile: tool({ inputSchema: z.object({}) }),
@@ -948,33 +1085,66 @@ describe('HarnessAgent', () => {
     ).toThrow("invalid `toolApproval` status for tool 'deleteFile'");
   });
 
-  test.each(['allow-reads', 'allow-edits'] as const)(
-    'rejects the approval-implying permission mode %s',
+  test.each(['allow-all', 'allow-reads', 'allow-edits'] as const)(
+    'warns and accepts the deprecated permission mode %s',
     permissionMode => {
-      const error = captureError(
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        expect(
+          () =>
+            new HarnessAgent({
+              harness,
+              getSandboxSession,
+              permissionMode,
+            }),
+        ).not.toThrow();
+
+        expect(warnSpy).toHaveBeenCalledTimes(1);
+        expect(warnSpy.mock.calls[0][0]).toContain(
+          '`permissionMode` is deprecated with HarnessV2; use `builtinToolApprovalPolicy` instead.',
+        );
+      } finally {
+        warnSpy.mockRestore();
+      }
+    },
+  );
+
+  test('warns and ignores deprecated permissionMode when builtinToolApprovalPolicy is set', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(
         () =>
           new HarnessAgent({
             harness,
             getSandboxSession,
-            permissionMode,
+            permissionMode: 'allow-all',
+            builtinToolApprovalPolicy: { status: 'user-approval' },
           }),
+      ).not.toThrow();
+
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(warnSpy.mock.calls[0][0]).toContain(
+        '`permissionMode` is deprecated with HarnessV2; use `builtinToolApprovalPolicy` instead.',
       );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
 
-      expect(error.name).toBe(capabilityErrorName);
-      expect(error.message).toContain(
-        `\`permissionMode: '${permissionMode}'\` is not supported with HarnessV2`,
-      );
-    },
-  );
-
-  test('accepts the allow-all permission mode', () => {
-    const agent = new HarnessAgent({
-      harness,
-      getSandboxSession,
-      permissionMode: 'allow-all',
-    });
-
-    expect(agent.harnessId).toBe('mock-v2');
+  test('rejects an invalid deprecated permissionMode value', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(
+        () =>
+          new HarnessAgent({
+            harness,
+            getSandboxSession,
+            permissionMode: 'unknown' as never,
+          }),
+      ).toThrow("HarnessAgent: invalid `permissionMode` value 'unknown'.");
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 
   test('creates and starts a World run for a new session', async () => {
@@ -1334,8 +1504,9 @@ describe('HarnessAgent turns', () => {
         if (prompt?.data.type === 'prompt') {
           expect(prompt.data.settings).not.toHaveProperty('toolsContext');
           descriptions.push(
-            prompt.data.settings.tools.find(tool => tool.name === 'describe')
-              ?.description,
+            prompt.data.settings.activeTools.find(
+              tool => tool.name === 'describe',
+            )?.description,
           );
         }
       },
@@ -1498,7 +1669,7 @@ describe('HarnessAgent turns', () => {
       data: {
         type: 'prompt',
         message: { role: 'user', content: 'waiting' },
-        settings: { skills: [], tools: [] },
+        settings: { skills: [], activeTools: [] },
       },
     });
 
@@ -1573,7 +1744,7 @@ describe('HarnessAgent turns', () => {
       data: {
         type: 'prompt',
         message: { role: 'user', content: 'two' },
-        settings: { skills: [], tools: [] },
+        settings: { skills: [], activeTools: [] },
       },
     });
     releaseTurn1.resolve();
@@ -1831,7 +2002,7 @@ describe('HarnessAgent turns', () => {
 
   test('hands the adapter a scoped network sandbox and user code its restricted view', async () => {
     const run = vi.fn(async ({ command }: { command: string }) => ({
-      exitCode: 0,
+      exitCode: command === 'test -e "$SANDBOX_PATH"' ? 1 : 0,
       stdout: command.includes('$HOME') ? '/home/u' : '',
       stderr: '',
     }));
@@ -2629,7 +2800,7 @@ describe('HarnessAgent crash recovery', () => {
         data: {
           type: 'prompt',
           message: { role: 'user', content: 'hello' },
-          settings: { skills: [], tools: [] },
+          settings: { skills: [], activeTools: [] },
         },
       });
       void agent.drive({ session, queueJobId: 'message' });
@@ -2751,7 +2922,7 @@ describe('HarnessAgent crash recovery', () => {
       data: {
         type: 'prompt',
         message: { role: 'user', content: 'hello' },
-        settings: { skills: [], tools: [] },
+        settings: { skills: [], activeTools: [] },
       },
     });
 
@@ -3173,7 +3344,7 @@ describe('HarnessAgent cancel', () => {
       data: {
         type: 'prompt',
         message: { role: 'user', content: 'hello' },
-        settings: { skills: [], tools: [] },
+        settings: { skills: [], activeTools: [] },
       },
     });
     await log.append({
@@ -4826,5 +4997,2035 @@ describe('HarnessAgent v2 structured output', () => {
       { title: 'One' },
       { title: 'Two' },
     ]);
+  });
+
+  test('enforces builtinToolApprovalPolicy across executeBuiltinTool and gateBuiltinTool', async () => {
+    const world = new InMemoryWorld();
+    const outcomes: Record<string, string> = Object.create(null);
+    const customHarness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'builtin-policy-test',
+      capabilities: {
+        vision: false,
+        steering: false,
+        structuredOutput: false,
+        manualCompaction: false,
+        browserRuntime: false,
+        builtinToolFiltering: false,
+      },
+      builtinTools: {
+        read: {
+          type: 'harness-builtin',
+          description: 'Read a file.',
+          inputSchema: z.object({ path: z.string() }),
+          canonicalTool: {
+            kind: 'readFile',
+            getFilePath: input => (input as { path: string }).path,
+          },
+        },
+        bash: {
+          type: 'harness-builtin',
+          description: 'Run a shell command.',
+          inputSchema: z.object({ command: z.string() }),
+          canonicalTool: {
+            kind: 'shell',
+            getCommand: input => (input as { command: string }).command,
+          },
+        },
+      },
+      async drive({ context }) {
+        const prompts = context.log.getUndeliveredSubmissions();
+        if (prompts.length > 0 && context.log.getCurrentTurn() == null) {
+          await context.effect({
+            key: 'turn-start',
+            name: 'turn.start',
+            replay: 'never',
+            input: {},
+            deliveredSubmissionIds: prompts.map(p => p.id),
+            fn: async () => 'started',
+          });
+        }
+
+        const usage = {
+          inputTokens: { total: 5, noCache: 5, cacheRead: 0, cacheWrite: 0 },
+          outputTokens: { total: 2, text: 2, reasoning: 0 },
+        };
+
+        const envRead = await context.executeBuiltinTool({
+          toolCallId: 'call-env',
+          toolName: 'read',
+          input: { path: '.env' },
+          execute: async () => ({ raw: 'SECRET' }),
+        });
+        outcomes.envRead = envRead.type;
+
+        const srcRead = await context.executeBuiltinTool({
+          toolCallId: 'call-src',
+          toolName: 'read',
+          input: { path: 'src/index.ts' },
+          execute: async () => ({ raw: 'export {}' }),
+        });
+        outcomes.srcRead = srcRead.type;
+
+        const bashGate = await context.gateBuiltinTool({
+          toolCallId: 'call-bash',
+          toolName: 'bash',
+          input: { command: 'rm -rf dist' },
+        });
+        outcomes.bashGate = bashGate.type;
+        if (bashGate.type === 'suspended') {
+          await context.finishStep({
+            stepNumber: 0,
+            finishReason: { unified: 'tool-calls', raw: 'tool-calls' },
+            usage,
+          });
+          return;
+        }
+        if (bashGate.type === 'approved') {
+          await bashGate.result({ raw: 'done' });
+        }
+
+        await context.finishStep({
+          stepNumber: 1,
+          finishReason: { unified: 'stop', raw: 'stop' },
+          usage,
+        });
+        await context.finishTurn({
+          finishReason: { unified: 'stop', raw: 'stop' },
+          totalUsage: usage,
+        });
+      },
+    };
+
+    const agent = new HarnessAgent({
+      harness: customHarness,
+      world,
+      getSandboxSession,
+      builtinToolApprovalPolicy: {
+        status: 'user-approval',
+        overrides: {
+          fileReads: {
+            status: 'user-approval',
+            rules: [
+              { path: '$WORKDIR/**', status: 'approved' },
+              { path: '/**/.env*', status: 'denied' },
+            ],
+          },
+          bashCommands: {
+            status: 'user-approval',
+            rules: [{ prefix: ['git', 'status'], status: 'approved' }],
+          },
+        },
+      },
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    const first = await agent.generate({ session, prompt: 'check files' });
+    expect(outcomes.envRead).toBe('denied');
+    expect(outcomes.srcRead).toBe('result');
+    expect(outcomes.bashGate).toBe('suspended');
+
+    const pendingApproval = first.content.find(
+      part =>
+        part.type === 'tool-approval-request' &&
+        part.toolCall.toolCallId === 'call-bash',
+    );
+    expect(pendingApproval).toBeDefined();
+    if (pendingApproval?.type !== 'tool-approval-request') {
+      throw new Error('Expected pending approval request for call-bash');
+    }
+
+    await agent.generate({
+      session,
+      messages: [
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-approval-response',
+              approvalId: pendingApproval.approvalId,
+              approved: true,
+            },
+          ],
+        },
+      ],
+    });
+    expect(outcomes.bashGate).toBe('approved');
+  });
+
+  test('fences concurrent drives from separate agents on the same World so only one runs', async () => {
+    const baseWorld = new InMemoryWorld();
+    let releaseListBarrier: (() => void) | undefined;
+    let waitingLists = 0;
+    const listBarrier = new Promise<void>(resolve => {
+      releaseListBarrier = resolve;
+    });
+    const bothEnteredList = new Promise<void>(resolve => {
+      const originalList = baseWorld.events.list.bind(baseWorld.events);
+      baseWorld.events.list = async params => {
+        const result = await originalList(params);
+        if (result.data.length === 3 && waitingLists < 2) {
+          waitingLists++;
+          if (waitingLists >= 2) resolve();
+          await listBarrier;
+        }
+        return result;
+      };
+    });
+
+    const startedDrives: string[] = [];
+    const worldA = new Proxy(baseWorld, {});
+    const worldB = new Proxy(baseWorld, {});
+    const getSandboxSession = async () => createMockSandboxSession();
+    const agentA = new HarnessAgent({
+      harness: createFakeHarness({
+        beforeModel: async () => {
+          startedDrives.push('A');
+        },
+      }),
+      world: worldA,
+      getSandboxSession,
+    });
+    const agentB = new HarnessAgent({
+      harness: createFakeHarness({
+        beforeModel: async () => {
+          startedDrives.push('B');
+        },
+      }),
+      world: worldB,
+      getSandboxSession,
+    });
+    const session = await agentA.createSession({ sandboxId: 'sandbox-1' });
+    await agentA.prompt({ session, prompt: 'hello' });
+
+    const driveA = agentA.drive({ session });
+    const driveB = agentB.drive({ session });
+    await bothEnteredList;
+    releaseListBarrier?.();
+
+    const outcomes = await Promise.all([driveA, driveB]);
+    expect(outcomes.sort()).toEqual(['ran', 'skipped']);
+    expect(startedDrives).toHaveLength(1);
+
+    const events = await readLogEvents({
+      world: baseWorld,
+      runId: session.runId,
+      types: ['drive-start', 'drive-error'],
+    });
+    expect(events.filter(event => event.type === 'drive-start')).toHaveLength(
+      1,
+    );
+    expect(events.filter(event => event.type === 'drive-error')).toHaveLength(
+      0,
+    );
+  });
+
+  test('stops a stalled drive cleanly when a takeover drive supersedes its World log fence', async () => {
+    const world = new InMemoryWorld();
+    const stalledEntered = new DelayedPromise<void>();
+    const releaseStalled = new DelayedPromise<void>();
+    let stalledAbortSignal: AbortSignal | undefined;
+    let stalledSecondEffectRan = false;
+
+    const stalledHarness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'stalled-harness',
+      builtinTools: {},
+      capabilities: defaultCapabilities,
+      async drive({ context }) {
+        const prompt = context.log.getUndeliveredSubmissions()[0];
+        if (!prompt) return;
+        await context.effect({
+          key: 'step-1',
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async ({ abortSignal }) => {
+            stalledAbortSignal = abortSignal;
+            return 'first-ok';
+          },
+        });
+        stalledEntered.resolve();
+        await releaseStalled.promise;
+        await context.effect({
+          key: 'step-2',
+          name: 'tool',
+          replay: 'never',
+          input: null,
+          fn: async () => {
+            stalledSecondEffectRan = true;
+            return 'should-not-run';
+          },
+        });
+      },
+    };
+
+    const takeoverHarness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'takeover-harness',
+      builtinTools: {},
+      capabilities: defaultCapabilities,
+      async drive({ context }) {
+        const prompt = context.log.getUndeliveredSubmissions()[0];
+        if (!prompt) return;
+        await context.effect({
+          key: 'step-1',
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async () => 'first-ok',
+        });
+        await context.effect({
+          key: 'step-2',
+          name: 'tool',
+          replay: 'never',
+          input: null,
+          fn: async () => 'takeover-ok',
+        });
+        await context.finishStep({ stepNumber: 0, finishReason, usage });
+        await context.finishTurn({ finishReason, totalUsage: usage });
+      },
+    };
+
+    const stalledWorld = new Proxy(world, {});
+    const takeoverWorld = new Proxy(world, {});
+    const getSandboxSession = async () => createMockSandboxSession();
+    const stalledAgent = new HarnessAgent({
+      harness: stalledHarness,
+      world: stalledWorld,
+      getSandboxSession,
+    });
+    const takeoverAgent = new HarnessAgent({
+      harness: takeoverHarness,
+      world: takeoverWorld,
+      getSandboxSession,
+    });
+    const session = await stalledAgent.createSession({
+      sandboxId: 'sandbox-1',
+    });
+    await stalledAgent.prompt({ session, prompt: 'work' });
+
+    const stalledDrive = stalledAgent.drive({ session });
+    await stalledEntered.promise;
+
+    await expect(takeoverAgent.drive({ session })).resolves.toBe('ran');
+
+    releaseStalled.resolve();
+    await expect(stalledDrive).resolves.toBe('skipped');
+    expect(stalledSecondEffectRan).toBe(false);
+    expect(stalledAbortSignal?.aborted).toBe(true);
+
+    const driveErrors = await readLogEvents({
+      world,
+      runId: session.runId,
+      types: ['drive-error'],
+    });
+    expect(driveErrors).toHaveLength(0);
+  });
+});
+
+describe('HarnessAgent v2 prepareCall, callOptionsSchema, and runtimeContext', () => {
+  test('attaches configured runtimeContext to generate(), stream(), and readStream() steps', async () => {
+    const world = new InMemoryWorld();
+    const runtimeContext = { tenantId: 'tenant-1', trace: () => 'live' };
+    const agent = new HarnessAgent({
+      harness: createFakeHarness(),
+      world,
+      getSandboxSession,
+      runtimeContext,
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    const generated = await agent.generate({ session, prompt: 'hello' });
+    expect(generated.finalStep.runtimeContext).toBe(runtimeContext);
+
+    const streamed = await agent.stream({ session, prompt: 'again' });
+    await streamed.consumeStream();
+    expect((await streamed.finalStep).runtimeContext).toBe(runtimeContext);
+
+    const read = await agent.readStream({ session });
+    await read.consumeStream();
+    expect((await read.finalStep).runtimeContext).toBe(runtimeContext);
+  });
+
+  test('validates call options with callOptionsSchema and prepares per-turn settings including reasoning and mcpServers', async () => {
+    const observedSettings: Array<Record<string, unknown>> = [];
+    const observedAdapterSubmissions: Array<Record<string, unknown>> = [];
+    const observedToolContexts: Array<string> = [];
+    const observedDescriptions: Array<string | undefined> = [];
+
+    const harness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'prepare-call-harness',
+      capabilities: {
+        vision: false,
+        structuredOutput: false,
+        steering: false,
+        manualCompaction: false,
+        browserRuntime: false,
+        builtinToolFiltering: false,
+      },
+      builtinTools: {},
+      async drive({ context }) {
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt == null || prompt.data.type !== 'prompt') return;
+        observedAdapterSubmissions.push(prompt.data);
+        observedSettings.push(prompt.data.settings);
+        observedDescriptions.push(
+          prompt.data.settings.activeTools[0]?.description,
+        );
+
+        await context.effect({
+          key: `model:${prompt.id}`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async () => 'ok',
+        });
+        await context.executeHostTool({
+          toolCallId: `call:${prompt.id}`,
+          toolName: 'greet',
+          input: { name: 'world' },
+        });
+        await context.finishStep({ stepNumber: 0, finishReason, usage });
+        await context.finishTurn({ finishReason, totalUsage: usage });
+      },
+    };
+
+    const callOptionsSchema = z.object({
+      tenantId: z.string().min(1),
+      reasoning: z.enum(['low', 'high']),
+      mcpUrl: z.string().url(),
+    });
+
+    const agent = new HarnessAgent({
+      harness,
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      model: 'default-model',
+      reasoning: 'low',
+      instructions: 'default instructions',
+      skills: [
+        { name: 'base-skill', description: 'base', content: 'base content' },
+      ],
+      mcpServers: {
+        base: { url: 'https://base.example/mcp' },
+      },
+      tools: {
+        greet: tool({
+          description: ({ context }) => `Greet for ${context.label}`,
+          contextSchema: z.object({ label: z.string() }),
+          inputSchema: z.object({ name: z.string() }),
+          execute: async ({ name }, { context }) => {
+            observedToolContexts.push(context.label);
+            return `hi ${name}`;
+          },
+        }),
+      },
+      toolsContext: { greet: { label: 'default-label' } },
+      runtimeContext: { tenantId: 'default', label: 'default' },
+      callOptionsSchema,
+      prepareCall: ({ options, ...rest }) => ({
+        ...rest,
+        model: `model-${options.tenantId}`,
+        reasoning: options.reasoning,
+        instructions: {
+          role: 'system',
+          content: `Instructions for ${options.tenantId}`,
+        },
+        skills: [
+          {
+            name: `skill-${options.tenantId}`,
+            description: 'dynamic',
+            content: 'dynamic content',
+          },
+        ],
+        mcpServers: {
+          tenant: {
+            url: options.mcpUrl,
+            headers: { 'x-tenant': options.tenantId },
+          },
+        },
+        toolsContext: { greet: { label: `ctx-${options.tenantId}` } },
+        runtimeContext: {
+          tenantId: options.tenantId,
+          label: `rt-${options.tenantId}`,
+        },
+        prompt: `Prepared: ${String(rest.prompt)}`,
+      }),
+    });
+
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    await expect(
+      agent.generate({
+        session,
+        prompt: 'invalid',
+        options: {
+          tenantId: '',
+          reasoning: 'high',
+          mcpUrl: 'https://tenant.example/mcp',
+        },
+      }),
+    ).rejects.toThrow();
+    expect(observedSettings).toHaveLength(0);
+
+    const result = await agent.generate({
+      session,
+      prompt: 'hello',
+      options: {
+        tenantId: 'acme',
+        reasoning: 'high',
+        mcpUrl: 'https://acme.example/mcp',
+      },
+    });
+
+    expect(result.finalStep.runtimeContext).toEqual({
+      tenantId: 'acme',
+      label: 'rt-acme',
+    });
+    expect(observedToolContexts).toEqual(['ctx-acme']);
+    expect(observedDescriptions).toEqual(['Greet for ctx-acme']);
+    expect(observedSettings).toEqual([
+      {
+        model: 'model-acme',
+        reasoning: 'high',
+        instructions: 'Instructions for acme',
+        skills: [
+          {
+            name: 'skill-acme',
+            description: 'dynamic',
+            content: 'dynamic content',
+          },
+        ],
+        mcpServers: {
+          tenant: {
+            url: 'https://acme.example/mcp',
+            headers: { 'x-tenant': 'acme' },
+          },
+        },
+        activeTools: [
+          expect.objectContaining({
+            name: 'greet',
+            description: 'Greet for ctx-acme',
+          }),
+        ],
+      },
+    ]);
+    expect(observedAdapterSubmissions[0]).not.toHaveProperty('callInput');
+  });
+
+  test('re-derives toolsContext and runtimeContext across processes via prompt(), drive(), and readStream()', async () => {
+    const world = new InMemoryWorld();
+    const observedToolContexts: Array<string> = [];
+    const seenTransforms: Array<string> = [];
+
+    const makeHarness = (): HarnessV2 => ({
+      specificationVersion: 'harness-v2',
+      harnessId: 'durable-prepare-harness',
+      capabilities: {
+        vision: false,
+        structuredOutput: false,
+        steering: false,
+        manualCompaction: false,
+        browserRuntime: false,
+        builtinToolFiltering: false,
+      },
+      builtinTools: {},
+      async drive({ context }) {
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt == null || prompt.data.type !== 'prompt') return;
+
+        await context.effect({
+          key: `model:${prompt.id}`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async () => 'ok',
+        });
+        await context.executeHostTool({
+          toolCallId: `call:${prompt.id}`,
+          toolName: 'lookup',
+          input: {},
+        });
+        await context.finishStep({ stepNumber: 0, finishReason, usage });
+        await context.finishTurn({ finishReason, totalUsage: usage });
+      },
+    });
+
+    const createAgent = () =>
+      new HarnessAgent({
+        id: 'durable-prepare-agent',
+        harness: makeHarness(),
+        world,
+        getSandboxSession,
+        tools: {
+          lookup: tool({
+            contextSchema: z.object({ token: z.string() }),
+            inputSchema: z.object({}),
+            execute: async (_input, { context }) => {
+              observedToolContexts.push(context.token);
+              return 'found';
+            },
+          }),
+        },
+        toolsContext: { lookup: { token: 'default' } },
+        runtimeContext: { requestId: 'default', helper: () => 'default' },
+        callOptionsSchema: z.object({ requestId: z.string() }),
+        prepareCall: ({ options, ...rest }) => {
+          const getHelper = () => `helper-${options.requestId}`;
+          seenTransforms.push(getHelper());
+          return {
+            ...rest,
+            toolsContext: { lookup: { token: `secret-${options.requestId}` } },
+            runtimeContext: {
+              requestId: options.requestId,
+              helper: getHelper,
+            },
+          };
+        },
+      });
+
+    const submitterAgent = createAgent();
+    const session = await submitterAgent.createSession({
+      sandboxId: 'sandbox-1',
+    });
+    await submitterAgent.prompt({
+      session,
+      prompt: 'run in worker',
+      options: { requestId: 'req-42' },
+    });
+
+    const workerAgent = createAgent();
+    const restoredSession = await workerAgent.createSession({
+      runId: session.runId,
+    });
+    await expect(workerAgent.drive({ session: restoredSession })).resolves.toBe(
+      'ran',
+    );
+    expect(observedToolContexts).toEqual(['secret-req-42']);
+
+    const readerAgent = createAgent();
+    const readerSession = await readerAgent.createSession({
+      runId: session.runId,
+    });
+    const stream = await readerAgent.readStream({ session: readerSession });
+    await stream.consumeStream();
+    const finalStep = await stream.finalStep;
+    expect(finalStep.runtimeContext.requestId).toBe('req-42');
+    expect(finalStep.runtimeContext.helper()).toBe('helper-req-42');
+    expect(seenTransforms).toEqual([
+      'helper-req-42',
+      'helper-req-42',
+      'helper-req-42',
+    ]);
+  });
+
+  test('clears runtimeContext to empty object when prepareCall returns undefined', async () => {
+    const agent = new HarnessAgent({
+      harness: createFakeHarness(),
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      runtimeContext: { tenantId: 'configured' },
+      prepareCall: call => ({ ...call, runtimeContext: undefined }),
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    const result = await agent.generate({ session, prompt: 'clear it' });
+    expect(result.finalStep.runtimeContext).toEqual({});
+  });
+
+  test('rejects overriding tools or returning tool continuations from prepareCall', async () => {
+    const extraTool = tool({
+      inputSchema: z.object({}),
+      execute: async () => 'nope',
+    });
+    const agentWithToolOverride = new HarnessAgent({
+      harness: createFakeHarness(),
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      prepareCall: call => ({
+        ...call,
+        tools: { extra: extraTool },
+      }),
+    });
+    const session1 = await agentWithToolOverride.createSession({
+      sandboxId: 'sandbox-1',
+    });
+    await expect(
+      agentWithToolOverride.generate({ session: session1, prompt: 'hi' }),
+    ).rejects.toThrow(
+      'HarnessAgent: `prepareCall` cannot override `tools` with HarnessV2.',
+    );
+
+    const agentWithContinuation = new HarnessAgent({
+      harness: createFakeHarness(),
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      prepareCall: call => ({
+        ...call,
+        prompt: undefined,
+        messages: [
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-approval-response',
+                approvalId: 'approval-1',
+                approved: true,
+              },
+            ],
+          },
+        ],
+      }),
+    });
+    const session2 = await agentWithContinuation.createSession({
+      sandboxId: 'sandbox-1',
+    });
+    await expect(
+      agentWithContinuation.generate({ session: session2, prompt: 'hi' }),
+    ).rejects.toThrow(
+      'HarnessAgent.prepareCall must return a fresh user prompt, not a tool continuation.',
+    );
+  });
+
+  test('rejects toolsContext and runtimeContext on createSession()', async () => {
+    const agent = new HarnessAgent({
+      harness: createFakeHarness(),
+      world: new InMemoryWorld(),
+      getSandboxSession,
+    });
+
+    await expect(
+      agent.createSession({
+        sandboxId: 'sandbox-1',
+        toolsContext: {},
+      } as Parameters<typeof agent.createSession>[0]),
+    ).rejects.toThrow(
+      'HarnessAgent.createSession: `toolsContext` is not supported with HarnessV2.',
+    );
+
+    await expect(
+      agent.createSession({
+        sandboxId: 'sandbox-1',
+        runtimeContext: {},
+      } as Parameters<typeof agent.createSession>[0]),
+    ).rejects.toThrow(
+      'HarnessAgent.createSession: `runtimeContext` is not supported with HarnessV2.',
+    );
+  });
+});
+
+describe('HarnessAgent v2 activeTools and inactiveTools', () => {
+  const builtinTools = {
+    read: {
+      type: 'harness-builtin' as const,
+      description: 'Read a file.',
+      inputSchema: z.object({ path: z.string() }),
+      replay: 'safe' as const,
+    },
+    bash: {
+      type: 'harness-builtin' as const,
+      description: 'Run a shell command.',
+      inputSchema: z.object({ command: z.string() }),
+      replay: 'never' as const,
+    },
+  };
+
+  const userTools = {
+    weather: tool({
+      description: 'Get weather.',
+      inputSchema: z.object({ city: z.string() }),
+      execute: async () => 'sunny',
+    }),
+    search: tool({
+      description: 'Search docs.',
+      inputSchema: z.object({ query: z.string() }),
+      execute: async () => 'found',
+    }),
+  };
+
+  test('filters host tools into settings.activeTools and built-in tools into settings.activeBuiltinToolNames', async () => {
+    const observed: Array<{
+      activeTools: ReadonlyArray<string>;
+      activeBuiltinToolNames?: ReadonlyArray<string>;
+    }> = [];
+
+    const filteringHarness: HarnessV2<typeof builtinTools> = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'filtering-harness',
+      capabilities: {
+        vision: false,
+        steering: false,
+        structuredOutput: false,
+        manualCompaction: false,
+        browserRuntime: false,
+        builtinToolFiltering: true,
+      },
+      builtinTools,
+      async drive({ context }) {
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt == null || prompt.data.type !== 'prompt') return;
+        observed.push({
+          activeTools: prompt.data.settings.activeTools.map(spec => spec.name),
+          activeBuiltinToolNames: prompt.data.settings.activeBuiltinToolNames,
+        });
+        await context.effect({
+          key: `model:${prompt.id}`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async () => 'ok',
+        });
+        await context.finishStep({ stepNumber: 0, finishReason, usage });
+        await context.finishTurn({ finishReason, totalUsage: usage });
+      },
+    };
+
+    const allowAgent = new HarnessAgent({
+      harness: filteringHarness,
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      tools: userTools,
+      activeTools: ['weather', 'read'],
+    });
+    const session1 = await allowAgent.createSession({ sandboxId: 'sandbox-1' });
+    await allowAgent.generate({ session: session1, prompt: 'turn 1' });
+
+    const denyAgent = new HarnessAgent({
+      harness: filteringHarness,
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      tools: userTools,
+      inactiveTools: ['bash', 'search'],
+    });
+    const session2 = await denyAgent.createSession({ sandboxId: 'sandbox-2' });
+    await denyAgent.generate({ session: session2, prompt: 'turn 2' });
+
+    expect(observed).toEqual([
+      { activeTools: ['weather'], activeBuiltinToolNames: ['read'] },
+      { activeTools: ['weather'], activeBuiltinToolNames: ['read'] },
+    ]);
+  });
+
+  test('supports per-turn activeTools and inactiveTools overrides in prepareCall', async () => {
+    const observed: Array<{
+      activeTools: ReadonlyArray<string>;
+      activeBuiltinToolNames?: ReadonlyArray<string>;
+    }> = [];
+
+    const filteringHarness: HarnessV2<typeof builtinTools> = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'prepare-call-filtering-harness',
+      capabilities: {
+        vision: false,
+        steering: false,
+        structuredOutput: false,
+        manualCompaction: false,
+        browserRuntime: false,
+        builtinToolFiltering: true,
+      },
+      builtinTools,
+      async drive({ context }) {
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt == null || prompt.data.type !== 'prompt') return;
+        observed.push({
+          activeTools: prompt.data.settings.activeTools.map(spec => spec.name),
+          activeBuiltinToolNames: prompt.data.settings.activeBuiltinToolNames,
+        });
+        await context.effect({
+          key: `model:${prompt.id}`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async () => 'ok',
+        });
+        await context.finishStep({ stepNumber: 0, finishReason, usage });
+        await context.finishTurn({ finishReason, totalUsage: usage });
+      },
+    };
+
+    const agent = new HarnessAgent({
+      harness: filteringHarness,
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      tools: userTools,
+      activeTools: ['weather'],
+      callOptionsSchema: z.object({
+        mode: z.enum(['default', 'deny-bash', 'all']),
+      }),
+      prepareCall: ({ options, ...call }) => {
+        if (options.mode === 'deny-bash') {
+          return {
+            ...call,
+            activeTools: undefined,
+            inactiveTools: ['bash'],
+          };
+        }
+        if (options.mode === 'all') {
+          return {
+            ...call,
+            activeTools: undefined,
+            inactiveTools: undefined,
+          };
+        }
+        return call;
+      },
+    });
+
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+    await agent.generate({
+      session,
+      prompt: 't1',
+      options: { mode: 'default' },
+    });
+    await agent.generate({
+      session,
+      prompt: 't2',
+      options: { mode: 'deny-bash' },
+    });
+    await agent.generate({
+      session,
+      prompt: 't3',
+      options: { mode: 'all' },
+    });
+
+    expect(observed).toEqual([
+      { activeTools: ['weather'], activeBuiltinToolNames: [] },
+      { activeTools: ['weather', 'search'], activeBuiltinToolNames: ['read'] },
+      {
+        activeTools: ['weather', 'search'],
+        activeBuiltinToolNames: undefined,
+      },
+    ]);
+  });
+
+  test('automatically denies disabled built-in tools in executeBuiltinTool and gateBuiltinTool with a filtering-specific reason', async () => {
+    const outcomes: Record<string, { type: string; reason?: string }> =
+      Object.create(null);
+    let executedDisabled = false;
+
+    const fallbackHarness: HarnessV2<typeof builtinTools> = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'fallback-filtering-harness',
+      capabilities: {
+        vision: false,
+        steering: false,
+        structuredOutput: false,
+        manualCompaction: false,
+        browserRuntime: false,
+        builtinToolFiltering: false,
+      },
+      builtinTools,
+      async drive({ context }) {
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt == null || prompt.data.type !== 'prompt') return;
+
+        await context.effect({
+          key: `model:${prompt.id}`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async () => 'ok',
+        });
+
+        const execResult = await context.executeBuiltinTool({
+          toolCallId: 'exec-bash',
+          toolName: 'bash',
+          input: { command: 'ls' },
+          execute: async () => {
+            executedDisabled = true;
+            return { raw: 'should not run' };
+          },
+        });
+        outcomes.execBash = {
+          type: execResult.type,
+          reason: 'reason' in execResult ? execResult.reason : undefined,
+        };
+
+        const gateResult = await context.gateBuiltinTool({
+          toolCallId: 'gate-bash',
+          toolName: 'bash',
+          input: { command: 'pwd' },
+        });
+        outcomes.gateBash = {
+          type: gateResult.type,
+          reason: 'reason' in gateResult ? gateResult.reason : undefined,
+        };
+
+        const allowedResult = await context.executeBuiltinTool({
+          toolCallId: 'exec-read',
+          toolName: 'read',
+          input: { path: 'README.md' },
+          execute: async () => ({ raw: 'readme contents' }),
+        });
+        outcomes.execRead = { type: allowedResult.type };
+
+        await context.finishStep({ stepNumber: 0, finishReason, usage });
+        await context.finishTurn({ finishReason, totalUsage: usage });
+      },
+    };
+
+    const agent = new HarnessAgent({
+      harness: fallbackHarness,
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      tools: userTools,
+      inactiveTools: ['bash'],
+    });
+
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+    const result = await agent.generate({ session, prompt: 'run tools' });
+
+    expect(executedDisabled).toBe(false);
+    expect(outcomes).toEqual({
+      execBash: {
+        type: 'denied',
+        reason:
+          "The tool call was denied: Tool 'bash' is disabled by tool filtering.",
+      },
+      gateBash: {
+        type: 'denied',
+        reason:
+          "The tool call was denied: Tool 'bash' is disabled by tool filtering.",
+      },
+      execRead: { type: 'result' },
+    });
+
+    const deniedRequests = result.content.filter(
+      part =>
+        part.type === 'tool-approval-request' && part.isAutomatic === true,
+    );
+    expect(deniedRequests).toHaveLength(2);
+    const deniedResponses = result.content.filter(
+      part => part.type === 'tool-approval-response' && part.approved === false,
+    );
+    expect(deniedResponses).toHaveLength(2);
+  });
+});
+
+describe('HarnessAgent v2 headers', () => {
+  test('normalizes headers and exposes them on drive context', async () => {
+    const observedHeaders: Array<Readonly<Record<string, string>> | undefined> =
+      [];
+    const headerHarness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'headers-harness',
+      capabilities: {
+        vision: false,
+        steering: false,
+        structuredOutput: false,
+        manualCompaction: false,
+        browserRuntime: false,
+        builtinToolFiltering: false,
+      },
+      builtinTools: {},
+      async drive({ context }) {
+        observedHeaders.push(context.headers);
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt == null || prompt.data.type !== 'prompt') return;
+        await context.effect({
+          key: `model:${prompt.id}`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async () => 'ok',
+        });
+        await context.finishStep({ stepNumber: 0, finishReason, usage });
+        await context.finishTurn({ finishReason, totalUsage: usage });
+      },
+    };
+
+    const agent = new HarnessAgent({
+      harness: headerHarness,
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      headers: {
+        'X-Tenant-Id': 'tenant-1',
+        'X-Ignored': undefined,
+      },
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+    await agent.generate({ session, prompt: 'hi' });
+
+    expect(observedHeaders).toEqual([{ 'x-tenant-id': 'tenant-1' }]);
+  });
+
+  test('omits headers on drive context when headers has no defined entries', async () => {
+    const observedHeaders: Array<Readonly<Record<string, string>> | undefined> =
+      [];
+    const headerHarness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'empty-headers-harness',
+      capabilities: {
+        vision: false,
+        steering: false,
+        structuredOutput: false,
+        manualCompaction: false,
+        browserRuntime: false,
+        builtinToolFiltering: false,
+      },
+      builtinTools: {},
+      async drive({ context }) {
+        observedHeaders.push(context.headers);
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt == null || prompt.data.type !== 'prompt') return;
+        await context.effect({
+          key: `model:${prompt.id}`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async () => 'ok',
+        });
+        await context.finishStep({ stepNumber: 0, finishReason, usage });
+        await context.finishTurn({ finishReason, totalUsage: usage });
+      },
+    };
+
+    const agent = new HarnessAgent({
+      harness: headerHarness,
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      headers: { 'X-Ignored': undefined },
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+    await agent.generate({ session, prompt: 'hi' });
+
+    expect(observedHeaders).toEqual([undefined]);
+  });
+
+  test.each(['Authorization', 'x-api-key', 'User-Agent', 'X-Client-App'])(
+    'rejects managed header %s',
+    headerName => {
+      expect(
+        () =>
+          new HarnessAgent({
+            harness,
+            world: new InMemoryWorld(),
+            getSandboxSession,
+            headers: { [headerName]: 'value' },
+          }),
+      ).toThrow(
+        `HarnessAgent: \`headers\` must not include the managed header \`${headerName.toLowerCase()}\`.`,
+      );
+    },
+  );
+});
+
+describe('HarnessAgent v2 lifecycle callbacks', () => {
+  const weatherTool = tool({
+    description: 'Get weather.',
+    contextSchema: z.object({ unit: z.string() }),
+    inputSchema: z.object({ city: z.string() }),
+    execute: async ({ city }, { context }) => ({
+      city,
+      unit: context.unit,
+      temp: 12,
+    }),
+  });
+
+  function createToolCallingHarness(): HarnessV2 {
+    return {
+      specificationVersion: 'harness-v2',
+      harnessId: 'lifecycle-harness',
+      capabilities: {
+        vision: false,
+        steering: false,
+        structuredOutput: false,
+        manualCompaction: false,
+        browserRuntime: false,
+        builtinToolFiltering: false,
+      },
+      builtinTools: {},
+      async drive({ context }) {
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt == null || prompt.data.type !== 'prompt') return;
+
+        await context.effect({
+          key: `model:${prompt.id}:0`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async effectContext => {
+            effectContext.emit({
+              type: 'stream-start',
+              modelId: 'test-model',
+            });
+            effectContext.emit({
+              type: 'tool-call',
+              toolCallId: `call-${prompt.id}`,
+              toolName: 'weather',
+              input: JSON.stringify({ city: 'Paris' }),
+            });
+            return 'step-0';
+          },
+        });
+        await context.executeHostTool({
+          toolCallId: `call-${prompt.id}`,
+          toolName: 'weather',
+          input: { city: 'Paris' },
+        });
+        await context.finishStep({
+          stepNumber: 0,
+          finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+          usage,
+        });
+
+        await context.effect({
+          key: `model:${prompt.id}:1`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          fn: async effectContext => {
+            effectContext.emit({ type: 'text-start', id: 't1' });
+            effectContext.emit({
+              type: 'text-delta',
+              id: 't1',
+              delta: 'Paris is 12C.',
+            });
+            effectContext.emit({ type: 'text-end', id: 't1' });
+            return 'step-1';
+          },
+        });
+        await context.finishStep({ stepNumber: 1, finishReason, usage });
+        await context.finishTurn({ finishReason, totalUsage: usage });
+      },
+    };
+  }
+
+  test('fires all 8 lifecycle callbacks in order on generate(), stream(), and background drive(), and does not re-fire on readStream()', async () => {
+    const world = new InMemoryWorld();
+    const events: string[] = [];
+    const seenRuntimeContexts: Array<unknown> = [];
+    const seenModelIds: Array<string> = [];
+
+    const agent = new HarnessAgent({
+      harness: createToolCallingHarness(),
+      world,
+      getSandboxSession,
+      tools: { weather: weatherTool },
+      toolsContext: { weather: { unit: 'C' } },
+      runtimeContext: { tenantId: 'default' },
+      callOptionsSchema: z.object({ tenantId: z.string() }),
+      prepareCall: ({ options, ...call }) => ({
+        ...call,
+        runtimeContext: { tenantId: options.tenantId },
+        toolsContext: { weather: { unit: 'F' } },
+      }),
+      onStart: event => {
+        events.push('onStart');
+        seenRuntimeContexts.push(event.runtimeContext);
+      },
+      onStepStart: event => {
+        events.push(`onStepStart:${event.stepNumber}`);
+        seenRuntimeContexts.push(event.runtimeContext);
+      },
+      onLanguageModelCallStart: event => {
+        events.push('onLanguageModelCallStart');
+        seenModelIds.push(event.modelId);
+      },
+      onLanguageModelCallEnd: () => {
+        events.push('onLanguageModelCallEnd');
+      },
+      onToolExecutionStart: event => {
+        events.push(`onToolExecutionStart:${event.toolCall.toolName}`);
+      },
+      onToolExecutionEnd: event => {
+        events.push(`onToolExecutionEnd:${event.toolCall.toolName}`);
+      },
+      onStepEnd: event => {
+        events.push(`onStepEnd:${event.stepNumber}`);
+        seenRuntimeContexts.push(event.runtimeContext);
+      },
+      onEnd: event => {
+        events.push(`onEnd:${event.steps.length}`);
+        seenRuntimeContexts.push(event.runtimeContext);
+      },
+    });
+
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+    await agent.generate({
+      session,
+      prompt: 'weather?',
+      options: { tenantId: 'acme' },
+    });
+
+    expect(events).toEqual([
+      'onStart',
+      'onStepStart:0',
+      'onLanguageModelCallStart',
+      'onLanguageModelCallEnd',
+      'onToolExecutionStart:weather',
+      'onToolExecutionEnd:weather',
+      'onStepEnd:0',
+      'onStepStart:1',
+      'onLanguageModelCallStart',
+      'onLanguageModelCallEnd',
+      'onStepEnd:1',
+      'onEnd:2',
+    ]);
+    expect(seenModelIds).toEqual(['test-model', 'test-model']);
+    expect(seenRuntimeContexts).toEqual(
+      Array(seenRuntimeContexts.length).fill({ tenantId: 'acme' }),
+    );
+
+    const countBeforeReadStream = events.length;
+    const read = await agent.readStream({ session });
+    await read.consumeStream();
+    expect(events).toHaveLength(countBeforeReadStream);
+
+    events.length = 0;
+    await agent.prompt({
+      session,
+      prompt: 'background weather?',
+      options: { tenantId: 'bg' },
+    });
+    await expect(agent.drive({ session })).resolves.toBe('ran');
+    expect(events).toEqual([
+      'onStart',
+      'onStepStart:0',
+      'onLanguageModelCallStart',
+      'onLanguageModelCallEnd',
+      'onToolExecutionStart:weather',
+      'onToolExecutionEnd:weather',
+      'onStepEnd:0',
+      'onStepStart:1',
+      'onLanguageModelCallStart',
+      'onLanguageModelCallEnd',
+      'onStepEnd:1',
+      'onEnd:2',
+    ]);
+  });
+
+  test('isolates errors thrown by lifecycle callbacks without breaking the turn', async () => {
+    const events: string[] = [];
+    const agent = new HarnessAgent({
+      harness: createToolCallingHarness(),
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      tools: { weather: weatherTool },
+      toolsContext: { weather: { unit: 'C' } },
+      onStart: () => {
+        events.push('onStart');
+        throw new Error('boom in onStart');
+      },
+      onEnd: () => {
+        events.push('onEnd');
+      },
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+    const result = await agent.generate({ session, prompt: 'hi' });
+
+    expect(result.text).toBe('Paris is 12C.');
+    expect(events).toEqual(['onStart', 'onEnd']);
+  });
+});
+
+describe('HarnessAgent v2 pause() and continue()', () => {
+  test('pauses an open turn at the next safe boundary, skips drives while paused, and resumes on continue() + drive()', async () => {
+    const world = new InMemoryWorld();
+    const step0Started = Promise.withResolvers<void>();
+    const releaseStep0 = Promise.withResolvers<void>();
+    const observedAdapterEvents: string[] = [];
+
+    const twoStepHarness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'pause-continue-harness',
+      capabilities: {
+        vision: false,
+        steering: true,
+        structuredOutput: false,
+        manualCompaction: false,
+        browserRuntime: false,
+        builtinToolFiltering: false,
+      },
+      builtinTools: {},
+      async drive({ context }) {
+        const undelivered = context.log.getUndeliveredSubmissions();
+        const currentTurn = context.log.getCurrentTurn();
+        const openTurn =
+          currentTurn != null && currentTurn.finish == null
+            ? currentTurn
+            : undefined;
+        const prompt =
+          openTurn?.submissions.find(s => s.data.type === 'prompt') ??
+          undelivered.find(s => s.data.type === 'prompt');
+        if (prompt == null || prompt.data.type !== 'prompt') return;
+
+        const step0 = await context.effect({
+          key: `model:${prompt.id}:0`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: openTurn == null ? [prompt.id] : [],
+          fn: async effectContext => {
+            step0Started.resolve();
+            await releaseStep0.promise;
+            effectContext.emit({ type: 'text-start', id: 's0' });
+            effectContext.emit({
+              type: 'text-delta',
+              id: 's0',
+              delta: 'step-0',
+            });
+            effectContext.emit({ type: 'text-end', id: 's0' });
+            return 'step-0';
+          },
+        });
+        if (step0.type !== 'result') return;
+        await context.finishStep({
+          stepNumber: 0,
+          finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+          usage,
+        });
+
+        if (context.yieldAbortSignal.aborted) return;
+
+        const steers = context.log
+          .getUndeliveredSubmissions()
+          .filter(s => s.data.type === 'steer');
+        const steerText = steers
+          .map(s =>
+            s.data.type === 'steer' ? String(s.data.message.content) : '',
+          )
+          .join(',');
+
+        const step1 = await context.effect({
+          key: `model:${prompt.id}:1`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: steers.map(s => s.id),
+          fn: async effectContext => {
+            effectContext.emit({ type: 'text-start', id: 's1' });
+            effectContext.emit({
+              type: 'text-delta',
+              id: 's1',
+              delta: steerText ? `step-1:${steerText}` : 'step-1',
+            });
+            effectContext.emit({ type: 'text-end', id: 's1' });
+            return 'step-1';
+          },
+        });
+        if (step1.type !== 'result') return;
+        await context.finishStep({ stepNumber: 1, finishReason, usage });
+        await context.finishTurn({ finishReason, totalUsage: usage });
+        observedAdapterEvents.push(
+          ...context.log.getSubmissions().map(s => s.data.type),
+        );
+      },
+    };
+
+    const agent = new HarnessAgent({
+      harness: twoStepHarness,
+      world,
+      getSandboxSession,
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    const firstStream = await agent.stream({ session, prompt: 'start work' });
+    await step0Started.promise;
+
+    await agent.pause({ session });
+    await agent.pause({ session });
+    releaseStep0.resolve();
+
+    await firstStream.consumeStream();
+    expect((await firstStream.steps).map(step => step.text)).toEqual([
+      'step-0',
+    ]);
+
+    await expect(agent.drive({ session })).resolves.toBe('skipped');
+
+    await agent.steer({ session, prompt: 'adjust course' });
+    await expect(agent.drive({ session })).resolves.toBe('skipped');
+
+    const { submissionId: queuedPromptId } = await agent.prompt({
+      session,
+      prompt: 'next turn prompt',
+    });
+    await expect(agent.drive({ session })).resolves.toBe('skipped');
+
+    await agent.continue({ session });
+    await agent.continue({ session });
+
+    const continuedDrive = agent.drive({ session });
+    const continuedStream = await agent.readStream({
+      session,
+      start: { type: 'local-drive', drive: continuedDrive },
+      end: { type: 'local-drive', drive: continuedDrive },
+    });
+    await continuedStream.consumeStream();
+    await expect(continuedDrive).resolves.toBe('ran');
+
+    const continuedSteps = await continuedStream.steps;
+    expect(continuedSteps[0]?.text).toBe('step-1:adjust course');
+    expect(observedAdapterEvents).not.toContain('pause-request');
+    expect(observedAdapterEvents).not.toContain('continue-request');
+    expect(
+      await agent.withdraw({ session, submissionId: queuedPromptId }),
+    ).toBe('already-delivered');
+  });
+
+  test('rejects pause() and continue() when there is no open turn, and allows cancel() to override a pause', async () => {
+    const world = new InMemoryWorld();
+    const step0Started = Promise.withResolvers<void>();
+    const releaseStep0 = Promise.withResolvers<void>();
+
+    const cancellableHarness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'pause-cancel-harness',
+      capabilities: {
+        vision: false,
+        steering: false,
+        structuredOutput: false,
+        manualCompaction: false,
+        browserRuntime: false,
+        builtinToolFiltering: false,
+      },
+      builtinTools: {},
+      async drive({ context }) {
+        const currentTurn = context.log.getCurrentTurn();
+        const hasCancel = context.log
+          .getUndeliveredSubmissions()
+          .some(s => s.data.type === 'cancel');
+        if (currentTurn != null && currentTurn.finish == null && hasCancel) {
+          await context.finishTurn({
+            finishReason: { unified: 'other', raw: 'cancelled' },
+            totalUsage: usage,
+          });
+          return;
+        }
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(s => s.data.type === 'prompt');
+        if (prompt == null || prompt.data.type !== 'prompt') return;
+        await context.effect({
+          key: `model:${prompt.id}:0`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async effectContext => {
+            step0Started.resolve();
+            await releaseStep0.promise;
+            effectContext.emit({ type: 'text-start', id: 's0' });
+            effectContext.emit({ type: 'text-delta', id: 's0', delta: 'part' });
+            effectContext.emit({ type: 'text-end', id: 's0' });
+            return 'ok';
+          },
+        });
+        await context.finishStep({
+          stepNumber: 0,
+          finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+          usage,
+        });
+      },
+    };
+
+    const agent = new HarnessAgent({
+      harness: cancellableHarness,
+      world,
+      getSandboxSession,
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    await expect(agent.pause({ session })).rejects.toThrow(
+      'HarnessAgent.pause: the session has no open turn.',
+    );
+    await expect(agent.continue({ session })).rejects.toThrow(
+      'HarnessAgent.continue: the session has no open turn.',
+    );
+
+    const stream = await agent.stream({ session, prompt: 'go' });
+    await step0Started.promise;
+    await agent.continue({ session });
+    await agent.pause({ session });
+    releaseStep0.resolve();
+    await stream.consumeStream();
+    expect(await stream.stoppedBy).toBe('stop-condition');
+
+    await expect(agent.drive({ session })).resolves.toBe('skipped');
+    await agent.cancel({ session });
+    await expect(agent.drive({ session })).resolves.toBe('ran');
+
+    await expect(agent.pause({ session })).rejects.toThrow(
+      'HarnessAgent.pause: the session has no open turn.',
+    );
+    await expect(agent.continue({ session })).rejects.toThrow(
+      'HarnessAgent.continue: the session has no open turn.',
+    );
+  });
+
+  test('stopWhen pauses the turn, reports stoppedBy, and auto-continues via generate()/stream()', async () => {
+    const world = new InMemoryWorld();
+    const lookup = tool({
+      description: 'Look up a clue.',
+      inputSchema: z.object({ step: z.number() }),
+      execute: async ({ step }) => ({ clue: `clue-${step}` }),
+    });
+    const harness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'mock',
+      capabilities: defaultCapabilities,
+      builtinTools: {},
+      async drive({ context }) {
+        const currentTurn = context.log.getCurrentTurn();
+        const prompt = currentTurn?.submissions.find(
+          s => s.data.type === 'prompt',
+        );
+        const undelivered = context.log
+          .getUndeliveredSubmissions()
+          .find(s => s.data.type === 'prompt');
+        const target = prompt ?? undelivered;
+        if (target == null) return;
+
+        await context.effect({
+          key: `model:${target.id}:0`,
+          name: 'model',
+          replay: 'safe',
+          input: {},
+          deliveredSubmissionIds: [target.id],
+          fn: async effectContext => {
+            effectContext.emit({
+              type: 'tool-call',
+              toolCallId: `call-${target.id}-0`,
+              toolName: 'lookup',
+              input: JSON.stringify({ step: 0 }),
+            });
+            return { type: 'result', value: 'step-0' };
+          },
+        });
+        await context.executeHostTool({
+          toolCallId: `call-${target.id}-0`,
+          toolName: 'lookup',
+          input: { step: 0 },
+        });
+        await context.finishStep({
+          stepNumber: 0,
+          finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+          usage,
+        });
+
+        if (context.yieldAbortSignal.aborted) return;
+
+        await context.effect({
+          key: `model:${target.id}:1`,
+          name: 'model',
+          replay: 'safe',
+          input: {},
+          fn: async effectContext => {
+            effectContext.emit({ type: 'text-start', id: 't1' });
+            effectContext.emit({
+              type: 'text-delta',
+              id: 't1',
+              delta: 'done after stopWhen',
+            });
+            effectContext.emit({ type: 'text-end', id: 't1' });
+            return { type: 'result', value: 'step-1' };
+          },
+        });
+        await context.finishStep({
+          stepNumber: 1,
+          finishReason: { unified: 'stop', raw: 'end_turn' },
+          usage,
+        });
+        await context.finishTurn({
+          finishReason: { unified: 'stop', raw: 'end_turn' },
+          totalUsage: usage,
+        });
+      },
+    };
+
+    const agent = new HarnessAgent({
+      harness,
+      world,
+      getSandboxSession,
+      tools: { lookup },
+      stopWhen: ({ steps }) => steps.length >= 1,
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    const first = await agent.generate({ session, prompt: 'start' });
+    expect(first.stoppedBy).toBe('stop-condition');
+    expect(first.finishReason).toBe('tool-calls');
+    expect(first.steps).toHaveLength(1);
+    expect(await agent.drive({ session })).toBe('skipped');
+
+    const second = await agent.generate({ session, messages: [] });
+    expect(second.stoppedBy).toBe('model');
+    expect(second.finishReason).toBe('stop');
+    expect(second.text).toBe('done after stopWhen');
+
+    const session2 = await agent.createSession({ sandboxId: 'sandbox-1' });
+    const third = await agent.generate({ session: session2, prompt: 'start' });
+    expect(third.stoppedBy).toBe('stop-condition');
+
+    const fourth = await agent.generate({
+      session: session2,
+      messages: [
+        { role: 'user', content: 'start' },
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool-call',
+              toolCallId: 'call-0',
+              toolName: 'lookup',
+              input: { step: 0 },
+            },
+          ],
+        },
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: 'call-0',
+              toolName: 'lookup',
+              output: { type: 'json', value: { clue: 'clue-0' } },
+            },
+          ],
+        },
+      ],
+    });
+    expect(fourth.stoppedBy).toBe('model');
+    expect(fourth.text).toBe('done after stopWhen');
+
+    await expect(
+      agent.generate({
+        session: session2,
+        messages: [
+          { role: 'user', content: 'start' },
+          { role: 'assistant', content: 'already answered' },
+        ],
+      }),
+    ).rejects.toThrow(
+      'HarnessAgent: messages must end with a `role: "user"` entry.',
+    );
+  });
+
+  test('reports durable telemetry across multi-drive turns, respects isEnabled: false, and supports experimental_durable', async () => {
+    const world = new InMemoryWorld();
+    const lookup = tool({
+      description: 'Look up a clue.',
+      inputSchema: z.object({ step: z.number() }),
+      execute: async ({ step }) => ({ clue: `clue-${step}` }),
+    });
+    const harness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'mock',
+      capabilities: defaultCapabilities,
+      builtinTools: {},
+      async drive({ context }) {
+        const currentTurn = context.log.getCurrentTurn();
+        const prompt = currentTurn?.submissions.find(
+          s => s.data.type === 'prompt',
+        );
+        const undelivered = context.log
+          .getUndeliveredSubmissions()
+          .find(s => s.data.type === 'prompt');
+        const target = prompt ?? undelivered;
+        if (target == null) return;
+
+        await context.effect({
+          key: `model:${target.id}:0`,
+          name: 'model',
+          replay: 'safe',
+          input: {},
+          deliveredSubmissionIds: [target.id],
+          fn: async effectContext => {
+            effectContext.emit({
+              type: 'tool-call',
+              toolCallId: `call-${target.id}-0`,
+              toolName: 'lookup',
+              input: JSON.stringify({ step: 0 }),
+            });
+            return { type: 'result', value: 'step-0' };
+          },
+        });
+        await context.executeHostTool({
+          toolCallId: `call-${target.id}-0`,
+          toolName: 'lookup',
+          input: { step: 0 },
+        });
+        await context.finishStep({
+          stepNumber: 0,
+          finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+          usage,
+        });
+
+        if (context.yieldAbortSignal.aborted) return;
+
+        await context.effect({
+          key: `model:${target.id}:1`,
+          name: 'model',
+          replay: 'safe',
+          input: {},
+          fn: async effectContext => {
+            effectContext.emit({ type: 'text-start', id: 't1' });
+            effectContext.emit({
+              type: 'text-delta',
+              id: 't1',
+              delta: 'durable telemetry done',
+            });
+            effectContext.emit({ type: 'text-end', id: 't1' });
+            return { type: 'result', value: 'step-1' };
+          },
+        });
+        await context.finishStep({
+          stepNumber: 1,
+          finishReason: { unified: 'stop', raw: 'end_turn' },
+          usage,
+        });
+        await context.finishTurn({
+          finishReason: { unified: 'stop', raw: 'end_turn' },
+          totalUsage: usage,
+        });
+      },
+    };
+
+    const recordedEvents: Array<string> = [];
+    let observedDurableContext: unknown;
+    let observedFunctionId: string | undefined;
+    let observedEndSteps = 0;
+
+    const createIntegration = (): NonNullable<
+      HarnessAgentSettings<HarnessV2>['telemetry']
+    >['integrations'] => ({
+      experimental_durable: {
+        captureContext: () => ({
+          traceId: 'trace-123',
+          rootSpanId: 'span-456',
+          traceFlags: 1,
+          samplingDecision: 2 as const,
+        }),
+      },
+      onStart: event => {
+        recordedEvents.push('onStart');
+        observedFunctionId = event.functionId;
+        observedDurableContext = event.durableContext;
+      },
+      onStepStart: event => {
+        recordedEvents.push(`onStepStart:${event.stepNumber}`);
+      },
+      onLanguageModelCallStart: () => {
+        recordedEvents.push('onLanguageModelCallStart');
+      },
+      onLanguageModelCallEnd: () => {
+        recordedEvents.push('onLanguageModelCallEnd');
+      },
+      onToolExecutionStart: () => {
+        recordedEvents.push('onToolExecutionStart');
+      },
+      onToolExecutionEnd: () => {
+        recordedEvents.push('onToolExecutionEnd');
+      },
+      onStepEnd: event => {
+        recordedEvents.push(`onStepEnd:${event.stepNumber}`);
+      },
+      onEnd: event => {
+        recordedEvents.push('onEnd');
+        observedEndSteps = 'steps' in event ? event.steps.length : 0;
+      },
+    });
+
+    // Drive 1 in process/agent A stops after step 0 due to stopWhen.
+    const agentA = new HarnessAgent({
+      harness,
+      world,
+      getSandboxSession,
+      tools: { lookup },
+      stopWhen: ({ steps }) => steps.length >= 1,
+      telemetry: {
+        functionId: 'durable-agent',
+        integrations: createIntegration(),
+      },
+    });
+    const session = await agentA.createSession({ sandboxId: 'sandbox-1' });
+    const slice1 = await agentA.generate({ session, prompt: 'go' });
+    expect(slice1.stoppedBy).toBe('stop-condition');
+    // Turn has not finished yet, so telemetry has not reported a split turn.
+    expect(recordedEvents).toEqual([]);
+
+    // Drive 2 in a separate agent B continues and finishes the same turn.
+    const agentB = new HarnessAgent({
+      harness,
+      world,
+      getSandboxSession,
+      tools: { lookup },
+      stopWhen: ({ steps }) => steps.length >= 1,
+      telemetry: {
+        functionId: 'durable-agent',
+        integrations: createIntegration(),
+      },
+    });
+    const slice2 = await agentB.generate({ session, messages: [] });
+    expect(slice2.stoppedBy).toBe('model');
+    expect(slice2.text).toBe('durable telemetry done');
+
+    // Both steps reported together as ONE complete turn with durableContext.
+    expect(observedFunctionId).toBe('durable-agent');
+    expect(observedDurableContext).toEqual({
+      run: {
+        traceId: 'trace-123',
+        rootSpanId: 'span-456',
+        traceFlags: 1,
+        samplingDecision: 2,
+      },
+      phase: 'replay',
+    });
+    expect(observedEndSteps).toBe(2);
+    expect(recordedEvents).toEqual([
+      'onStart',
+      'onStepStart:0',
+      'onLanguageModelCallStart',
+      'onLanguageModelCallEnd',
+      'onToolExecutionStart',
+      'onToolExecutionEnd',
+      'onStepEnd:0',
+      'onStepStart:1',
+      'onLanguageModelCallStart',
+      'onLanguageModelCallEnd',
+      'onStepEnd:1',
+      'onEnd',
+    ]);
+
+    // telemetry: { isEnabled: false } disables reporting.
+    const disabledEvents: Array<string> = [];
+    const disabledAgent = new HarnessAgent({
+      harness,
+      world,
+      getSandboxSession,
+      tools: { lookup },
+      telemetry: {
+        isEnabled: false,
+        integrations: {
+          onStart: () => {
+            disabledEvents.push('onStart');
+          },
+        },
+      },
+    });
+    const disabledSession = await disabledAgent.createSession({
+      sandboxId: 'sandbox-1',
+    });
+    await disabledAgent.generate({ session: disabledSession, prompt: 'go' });
+    expect(disabledEvents).toEqual([]);
+  });
+
+  test('warns on deprecated debug and onLog settings and forwards diagnostics to onLog', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const world = new InMemoryWorld();
+      const diagnostics: Array<{
+        level: string;
+        subsystem: string;
+        message: string;
+        sessionId?: string;
+      }> = [];
+      const harness: HarnessV2 = {
+        specificationVersion: 'harness-v2',
+        harnessId: 'mock',
+        capabilities: defaultCapabilities,
+        builtinTools: {},
+        async drive({ context }) {
+          const prompt = context.log
+            .getUndeliveredSubmissions()
+            .find(s => s.data.type === 'prompt');
+          if (prompt == null) return;
+          await context.effect({
+            key: `model:${prompt.id}:0`,
+            name: 'model',
+            replay: 'safe',
+            input: {},
+            deliveredSubmissionIds: [prompt.id],
+            fn: async effectContext => {
+              effectContext.emit({ type: 'text-start', id: 't1' });
+              effectContext.emit({
+                type: 'text-delta',
+                id: 't1',
+                delta: 'echo: hello',
+              });
+              effectContext.emit({ type: 'text-end', id: 't1' });
+              return { type: 'result', value: 'ok' };
+            },
+          });
+          await context.finishStep({
+            stepNumber: 0,
+            finishReason: { unified: 'stop', raw: 'end_turn' },
+            usage,
+          });
+          await context.finishTurn({
+            finishReason: { unified: 'stop', raw: 'end_turn' },
+            totalUsage: usage,
+          });
+        },
+      };
+
+      const agent = new HarnessAgent({
+        harness,
+        world,
+        getSandboxSession,
+        debug: { enabled: false },
+        onLog: event => {
+          diagnostics.push({
+            level: event.level,
+            subsystem: event.subsystem,
+            message: event.message,
+            sessionId: event.sessionId,
+          });
+        },
+      });
+
+      expect(warnSpy).toHaveBeenCalledWith(
+        '[@ai-sdk/harness] HarnessAgent: `debug` is deprecated; use `telemetry` instead.',
+      );
+      expect(warnSpy).toHaveBeenCalledWith(
+        '[@ai-sdk/harness] HarnessAgent: `onLog` is deprecated; use `telemetry` instead.',
+      );
+
+      const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+      const result = await agent.generate({ session, prompt: 'hello' });
+      expect(result.text).toBe('echo: hello');
+      expect(diagnostics.map(d => `${d.subsystem}:${d.message}`)).toEqual(
+        expect.arrayContaining([
+          'harness.drive:drive started',
+          'harness.turn:turn started',
+          'harness.step:step finished',
+          'harness.turn:turn finished',
+        ]),
+      );
+      expect(diagnostics.every(d => d.sessionId === session.sessionId)).toBe(
+        true,
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });

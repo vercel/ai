@@ -19,7 +19,7 @@ export async function POST(req: Request) {
     const { messages }: { messages: UIMessage[] } = await req.json();
 
     const langchainMessages = await toBaseMessages(messages);
-    const stream = await model.stream(langchainMessages as never);
+    const stream = await model.stream(langchainMessages);
 
     return createUIMessageStreamResponse({
       stream: toUIMessageStream(stream),

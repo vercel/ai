@@ -4,6 +4,7 @@ import {
   type HarnessV2LogAdapterEvent,
   type HarnessV2LogSubmissionEvent,
   type HarnessV2LogTurn,
+  type HarnessV2ResolvedAuthentication,
   type HarnessV2StreamPart,
   type HarnessV2TrustPolicy,
   type HarnessV2TurnSettings,
@@ -15,7 +16,7 @@ import type {
 } from '@anthropic-ai/claude-agent-sdk';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 const queryMock = vi.hoisted(() => vi.fn());
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({ query: queryMock }));
@@ -32,7 +33,7 @@ const { ClaudeCodeDrive } = await import('./claude-code-drive');
 
 const settings: HarnessV2TurnSettings = {
   skills: [],
-  tools: [{ name: 'weather', inputSchema: { type: 'object' } }],
+  activeTools: [{ name: 'weather', inputSchema: { type: 'object' } }],
 };
 
 function prompt(options: {
@@ -61,6 +62,7 @@ function createContext(options: {
   turns?: HarnessV2LogTurn[];
   adapterEvents?: HarnessV2LogAdapterEvent[];
   trustPolicy?: Partial<HarnessV2TrustPolicy>;
+  authentication?: HarnessV2ResolvedAuthentication;
 }) {
   const submissions = [...options.submissions];
   const turns: Array<{
@@ -99,7 +101,11 @@ function createContext(options: {
       }),
     getEffect: () => undefined,
     getEffects: () => [],
-    getCurrentTurn: () => turns.at(-1) as HarnessV2LogTurn | undefined,
+    getLatestTurn: () => turns.at(-1) as HarnessV2LogTurn | undefined,
+    getCurrentTurn: () => {
+      const latest = turns.at(-1) as HarnessV2LogTurn | undefined;
+      return latest != null && latest.finish == null ? latest : undefined;
+    },
     getTurns: () => turns as never,
     getAdapterEvents: query =>
       adapterEvents.filter(
@@ -148,6 +154,15 @@ function createContext(options: {
     executeMcpTool: vi.fn(),
     gateBuiltinTool: vi.fn(),
     sandbox: vi.fn(async () => ({ session: sandboxSession, workDir: '/work' })),
+    authentication: vi.fn(
+      async (): Promise<HarnessV2ResolvedAuthentication> =>
+        options.authentication ?? {
+          mode: 'direct',
+          provider: 'anthropic',
+          apiKey: 'sk-ant-test-key',
+          env: { ANTHROPIC_API_KEY: 'sk-ant-test-key' },
+        },
+    ),
     finishStep: vi.fn(async () => {}),
     finishTurn: vi.fn(async (finish: unknown) => {
       const current = turns.at(-1);
@@ -281,10 +296,6 @@ async function callHook({
     signal: new AbortController().signal,
   });
 }
-
-beforeEach(() => {
-  vi.stubEnv('ANTHROPIC_API_KEY', 'sk-ant-test-key');
-});
 
 afterEach(() => {
   queryMock.mockReset();
@@ -491,6 +502,7 @@ describe('ClaudeCodeDrive', () => {
         "systemPrompt": {
           "append": undefined,
           "preset": "claude_code",
+          "snapshot": false,
           "type": "preset",
         },
       }
@@ -532,6 +544,7 @@ describe('ClaudeCodeDrive', () => {
 
       Run the tests.",
         "preset": "claude_code",
+        "snapshot": false,
         "type": "preset",
       }
     `);
@@ -577,7 +590,6 @@ describe('ClaudeCodeDrive', () => {
 
     await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
 
-    const options: Options = queryMock.mock.calls[0][0].options;
     expect(workDirFiles.readWorkDirSkillsV2).toHaveBeenCalledWith(
       expect.objectContaining({
         directoryPaths: ['.claude/skills', '.agents/skills'],
@@ -807,6 +819,82 @@ describe('ClaudeCodeDrive', () => {
     });
   });
 
+  test('passes summarized adaptive thinking by default and maps reasoning levels', async () => {
+    const { context: defaultContext } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Hi.' })],
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield result();
+    });
+    await new ClaudeCodeDrive({
+      context: defaultContext,
+      sessionId: 'session-1',
+    }).run();
+    const defaultOptions: Options = queryMock.mock.calls[0][0].options;
+    expect(defaultOptions.thinking).toEqual({
+      type: 'adaptive',
+      display: 'summarized',
+    });
+    expect(defaultOptions.effort).toBeUndefined();
+
+    const { context: noneContext } = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Hi.',
+          turnSettings: { ...settings, reasoning: 'none' },
+        }),
+      ],
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-2');
+      yield result();
+    });
+    await new ClaudeCodeDrive({
+      context: noneContext,
+      sessionId: 'session-2',
+    }).run();
+    const noneOptions: Options = queryMock.mock.calls[1][0].options;
+    expect(noneOptions.thinking).toEqual({ type: 'disabled' });
+    expect(noneOptions.effort).toBeUndefined();
+
+    const { context: minimalContext, emitted: minimalEmitted } = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Hi.',
+          turnSettings: { ...settings, reasoning: 'minimal' },
+        }),
+      ],
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-3');
+      yield result();
+    });
+    await new ClaudeCodeDrive({
+      context: minimalContext,
+      sessionId: 'session-3',
+    }).run();
+    const minimalOptions: Options = queryMock.mock.calls[2][0].options;
+    expect(minimalOptions.thinking).toEqual({
+      type: 'adaptive',
+      display: 'summarized',
+    });
+    expect(minimalOptions.effort).toBe('low');
+    expect(minimalEmitted).toContainEqual({
+      type: 'stream-start',
+      warnings: [
+        {
+          type: 'compatibility',
+          feature: 'reasoning',
+          details:
+            'reasoning "minimal" is not directly supported by this harness. mapped to effort "low".',
+        },
+      ],
+    });
+  });
+
   test('starts Claude Code without the host environment', async () => {
     vi.stubEnv('CLAUDE_CODE_HOST_CREDS_FILE', '/host/credentials.json');
     const { context } = createContext({
@@ -826,8 +914,7 @@ describe('ClaudeCodeDrive', () => {
     ]);
   });
 
-  test('keeps the AI Gateway model ID when AI Gateway is forced while ANTHROPIC_API_KEY is set', async () => {
-    vi.stubEnv('AI_GATEWAY_API_KEY', 'gateway-test-key');
+  test('keeps the AI Gateway model ID when authentication resolves to ai-gateway', async () => {
     const { context } = createContext({
       submissions: [
         prompt({
@@ -836,6 +923,11 @@ describe('ClaudeCodeDrive', () => {
           turnSettings: { ...settings, model: 'anthropic/claude-opus-5.5' },
         }),
       ],
+      authentication: {
+        mode: 'ai-gateway',
+        apiKey: 'gateway-test-key',
+        baseUrl: 'https://ai-gateway.vercel.sh',
+      },
     });
     scriptQuery(async function* () {
       yield sessionMessage('session-1');
@@ -845,11 +937,12 @@ describe('ClaudeCodeDrive', () => {
     await new ClaudeCodeDrive({
       context,
       sessionId: 'session-1',
-      authMode: 'ai-gateway',
     }).run();
 
     const options: Options = queryMock.mock.calls[0][0].options;
-    expect(options.env?.ANTHROPIC_BASE_URL).not.toContain('anthropic.com');
+    expect(options.env?.ANTHROPIC_BASE_URL).toBe(
+      'https://ai-gateway.vercel.sh',
+    );
     expect(options.model).toBe('anthropic/claude-opus-5.5');
     expect(options.settings).toMatchInlineSnapshot(`
       {
@@ -859,6 +952,38 @@ describe('ClaudeCodeDrive', () => {
         },
       }
     `);
+  });
+
+  test('normalizes Anthropic model IDs and forwards OAuth placeholder for login authentication', async () => {
+    const { context } = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Hi.',
+          turnSettings: { ...settings, model: 'anthropic/claude-opus-5.5' },
+        }),
+      ],
+      authentication: {
+        mode: 'login',
+        provider: 'claude',
+        token: { accessToken: 'oauth-access-token' },
+      },
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+    }).run();
+
+    const options: Options = queryMock.mock.calls[0][0].options;
+    expect(options.env?.ANTHROPIC_BASE_URL).toBe('https://api.anthropic.com');
+    expect(options.env?.CLAUDE_CODE_OAUTH_TOKEN).toBeDefined();
+    expect(options.env?.CLAUDE_CODE_OAUTH_TOKEN).not.toBe('oauth-access-token');
+    expect(options.model).toBe('claude-opus-5-5');
   });
 
   test('resumes the Claude Code session of the previous turn', async () => {

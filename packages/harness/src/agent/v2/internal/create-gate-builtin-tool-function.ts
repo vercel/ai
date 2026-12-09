@@ -3,7 +3,11 @@ import {
   type JSONValue,
   type SerializableValue,
 } from '@ai-sdk/provider';
-import { getErrorMessage, type ToolSet } from '@ai-sdk/provider-utils';
+import {
+  getErrorMessage,
+  type Experimental_SandboxSession as SandboxSession,
+  type ToolSet,
+} from '@ai-sdk/provider-utils';
 import { NoSuchToolError } from 'ai';
 import { HarnessEffectError } from '../../../errors/harness-effect-error';
 import type { HarnessV2BuiltinToolSet } from '../../../v2/harness-v2-builtin-tool';
@@ -16,7 +20,11 @@ import type {
   HarnessV2EffectError,
   HarnessV2EffectOutput,
 } from '../../../v2/harness-v2-effect';
-import { resolveToolMetadata } from './builtin-tools';
+import {
+  evaluateBuiltinToolApprovalPolicy,
+  type NormalizedBuiltinToolApprovalPolicy,
+} from './builtin-tool-approval-policy';
+import { resolveCanonicalToolCall, resolveToolMetadata } from './builtin-tools';
 import { isPlainJSONValue } from './utils';
 import { isDynamicToolCall } from './create-execute-tool-functions';
 import type {
@@ -24,6 +32,11 @@ import type {
   HarnessAgentEffectFunction,
 } from './create-effect-function';
 import type { HarnessAgentLog } from './create-log';
+import type { HarnessAgentStreamWriter } from './create-stream-writer';
+import {
+  describeToolCallDenial,
+  resolveToolCallApproval,
+} from './tool-approval';
 
 /**
  * Gates one of the harness's built-in tools before the runtime runs it. Same
@@ -238,11 +251,63 @@ export function createGateBuiltinToolFunction(options: {
   effect: HarnessAgentEffectFunction;
 
   /**
+   * Writer for the session's stream, owned by the current drive, used for
+   * built-in tool approval parts.
+   */
+  writer?: HarnessAgentStreamWriter;
+
+  /**
+   * The agent's normalized `builtinToolApprovalPolicy` setting. Defaults to
+   * `{ status: { type: 'not-applicable' }, overrides: {} }`.
+   */
+  builtinToolApprovalPolicy?: NormalizedBuiltinToolApprovalPolicy;
+
+  /**
+   * Returns the active built-in tool names for the current turn when tool
+   * filtering disables one or more built-in tools, or `undefined` when all
+   * built-in tools are active.
+   */
+  getActiveBuiltinToolNames?: () => ReadonlyArray<string> | undefined;
+
+  /**
+   * Resolves the session's absolute POSIX work directory when needed for file
+   * path policy rules.
+   */
+  getWorkDir?: () => Promise<string>;
+
+  /**
+   * Resolves the sandbox user's `$HOME` directory when needed for `$HOME/...`
+   * policy rules or `~` tool paths.
+   */
+  getHomeDir?: () => Promise<string | undefined>;
+
+  /**
+   * Lazily resolves the session's sandbox session for canonicalizing symlinked
+   * file paths during approval evaluation.
+   */
+  getSandboxSession?: () => Promise<SandboxSession>;
+
+  /**
    * Abort signal of the drive that owns this function.
    */
   abortSignal: AbortSignal;
 }): HarnessAgentGateBuiltinToolFunction {
-  const { log, tools, builtinTools, effect, abortSignal } = options;
+  const {
+    log,
+    tools,
+    builtinTools,
+    effect,
+    writer,
+    builtinToolApprovalPolicy = {
+      status: { type: 'not-applicable' },
+      overrides: {},
+    },
+    getActiveBuiltinToolNames,
+    getWorkDir = async () => '/',
+    getHomeDir = async () => undefined,
+    getSandboxSession,
+    abortSignal,
+  } = options;
 
   /**
    * Records a call to a tool that is not a built-in tool as an `error` effect
@@ -513,8 +578,9 @@ export function createGateBuiltinToolFunction(options: {
     toolCallId: string;
     toolName: string;
     input: JSONValue;
+    canSuspend?: boolean;
   }): Promise<HarnessV2ToolGateOutput> {
-    const { toolCallId, toolName, input } = call;
+    const { toolCallId, toolName, input, canSuspend = true } = call;
 
     /*
      * `input` is typed `JSONValue`, but adapters often hold runtime payloads
@@ -531,6 +597,67 @@ export function createGateBuiltinToolFunction(options: {
 
     const tool = getTool({ builtinTools, toolName });
     if (tool == null) return denyUnknownTool({ toolCallId, toolName, input });
+
+    const key = `tool:${toolCallId}`;
+    if (log.getEffect({ key })?.end == null) {
+      const activeBuiltinToolNames = getActiveBuiltinToolNames?.();
+      const isDisabledByFiltering =
+        activeBuiltinToolNames != null &&
+        !activeBuiltinToolNames.includes(toolName);
+      const canonicalTool =
+        !isDisabledByFiltering && tool.canonicalTool != null
+          ? resolveCanonicalToolCall({
+              canonicalTool: tool.canonicalTool,
+              input,
+            })
+          : undefined;
+      const status = isDisabledByFiltering
+        ? ({
+            type: 'denied',
+            reason: `Tool '${toolName}' is disabled by tool filtering.`,
+          } as const)
+        : await evaluateBuiltinToolApprovalPolicy({
+            policy: builtinToolApprovalPolicy,
+            canonicalTool,
+            getWorkDir,
+            getHomeDir,
+            getSandboxSession,
+            abortSignal,
+          });
+      if (status.type !== 'not-applicable') {
+        if (
+          !canSuspend &&
+          status.type === 'user-approval' &&
+          log.getToolApproval({ toolCallId }) == null
+        ) {
+          return { type: 'suspended', reason: 'approval' };
+        }
+        const response = await resolveToolCallApproval({
+          log,
+          writer,
+          tools,
+          builtinTools,
+          stopAbortSignal: abortSignal,
+          functionName: 'gateBuiltinTool',
+          toolCallId,
+          toolName,
+          toolInput: input,
+          status,
+        });
+        if (response === 'suspended') {
+          return { type: 'suspended', reason: 'approval' };
+        }
+        if (response === 'stopped') {
+          return { type: 'denied', reason: stoppedReason };
+        }
+        if (!response.approved) {
+          return {
+            type: 'denied',
+            reason: describeToolCallDenial({ reason: response.reason }),
+          };
+        }
+      }
+    }
 
     return startBuiltinTool({ toolCallId, toolName, input, tool });
   };

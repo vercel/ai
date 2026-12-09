@@ -1,7 +1,2 @@
-export {
-  claudeCode,
-  createClaudeCode,
-  type ClaudeCodeSettings,
-} from './claude-code-harness';
-export type { ClaudeCodeAuthMode } from './claude-code-auth';
+export { claudeCode, createClaudeCode } from './claude-code-harness';
 export { VERSION } from './version';

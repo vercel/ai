@@ -231,7 +231,6 @@ describe('createPiGrepTool', () => {
 
   test('drops a match with an unsafe line number', async () => {
     const { session, grep } = await setup();
-    const run = session.run.bind(session);
     const framed = framedOutput([
       './crafted.txt',
       '99999999999999999999:match\n',

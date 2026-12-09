@@ -171,7 +171,7 @@ const MODEL_KEY_PATTERN = /^model:(\d+)$/;
 const TOOL_KEY_PREFIX = 'tool:';
 const EMPTY_TURN_SETTINGS: HarnessV2TurnSettings = {
   skills: [],
-  tools: [],
+  activeTools: [],
 };
 
 /**
@@ -354,7 +354,7 @@ export function readPiLogState(options: {
   const allPrompts = toPromptSubmissions(allSubmissions);
 
   let currentTurn: PiCurrentTurn | undefined;
-  const turn = log.getCurrentTurn();
+  const turn = log.getLatestTurn();
   const turnPrompts =
     turn == null
       ? []

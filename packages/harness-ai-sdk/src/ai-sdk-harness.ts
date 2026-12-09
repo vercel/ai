@@ -4,6 +4,7 @@ import {
   type HarnessV2BuiltinTool,
   type HarnessV2CanonicalTool,
   type HarnessV2Capabilities,
+  type HarnessV2Reasoning,
 } from '@ai-sdk/harness';
 import type {
   Context,
@@ -12,6 +13,10 @@ import type {
   ToolSet,
 } from '@ai-sdk/provider-utils';
 import type { ToolLoopAgent, ToolLoopAgentSettings } from 'ai';
+import {
+  DEFAULT_COMPACTION_KEEP_RECENT_TOKENS,
+  DEFAULT_COMPACTION_RESERVE_TOKENS,
+} from './ai-sdk-compaction';
 import { AiSdkDrive } from './ai-sdk-drive';
 import {
   LOAD_SKILL_BUILTIN_TOOL,
@@ -22,6 +27,46 @@ import {
  * AI Gateway model slug formatted as `<provider>/<model>`.
  */
 export type AiSdkModelId = `${string}/${string}`;
+
+/**
+ * Configuration for built-in automatic context compaction in
+ * `@ai-sdk/harness-ai-sdk`.
+ */
+export type AiSdkCompactionOptions = {
+  /**
+   * Maximum context window size in tokens for the active model.
+   * Auto-compaction triggers when estimated context tokens exceed
+   * `maxContextTokens - reserveTokens`.
+   *
+   * TODO: Consider fetching per-model context window limits dynamically from
+   * a central API (e.g. AI Gateway) so callers do not need to configure
+   * `maxContextTokens` manually.
+   */
+  readonly maxContextTokens: number;
+
+  /**
+   * Token headroom reserved for the model's response and compaction overhead.
+   * Defaults to `16_384`.
+   */
+  readonly reserveTokens?: number;
+
+  /**
+   * Approximate token budget of recent conversation messages kept verbatim
+   * after compaction. Defaults to `20_000`.
+   */
+  readonly keepRecentTokens?: number;
+
+  /**
+   * Optional AI Gateway model slug used for the compaction summarization call.
+   * Defaults to the active turn's model.
+   */
+  readonly model?: AiSdkModelId;
+
+  /**
+   * Optional custom instructions appended to the built-in summarization prompt.
+   */
+  readonly instructions?: string;
+};
 
 /**
  * Built-in tool definition accepted by `createAiSdk({ tools })`.
@@ -87,6 +132,7 @@ export type CreateAiSdkSettingsOptions<
 > = Omit<
   ToolLoopAgentSettings<never, TOOLS>,
   | 'model'
+  | 'reasoning'
   | 'tools'
   | 'output'
   | 'callOptionsSchema'
@@ -108,9 +154,15 @@ export type CreateAiSdkSettingsOptions<
 
   /**
    * Default AI Gateway model slug used when the consuming `HarnessAgent`
-   * does not specify a `model`. Defaults to `'anthropic/claude-sonnet-4.6'`.
+   * does not specify a `model`. Defaults to `'anthropic/claude-sonnet-5.5'`.
    */
   readonly defaultModel?: AiSdkModelId;
+
+  /**
+   * Default reasoning effort level used when the consuming `HarnessAgent`
+   * does not specify `reasoning`.
+   */
+  readonly defaultReasoning?: HarnessV2Reasoning;
 
   /**
    * Built-in tools provided by this custom harness.
@@ -118,6 +170,12 @@ export type CreateAiSdkSettingsOptions<
    * Cannot overwrite the enforced `loadSkill` built-in tool.
    */
   readonly tools?: TOOLS;
+
+  /**
+   * Optional built-in automatic context compaction configuration.
+   * When omitted, automatic compaction is disabled.
+   */
+  readonly compaction?: AiSdkCompactionOptions;
 };
 
 /**
@@ -144,6 +202,19 @@ export type CreateAiSdkAgentOptions<TOOLS extends ToolSet = {}> = {
    * and is used when `agent.settings.model` is not an AI Gateway model slug.
    */
   readonly defaultModel?: AiSdkModelId;
+
+  /**
+   * Default reasoning effort level used when the consuming `HarnessAgent`
+   * does not specify `reasoning`. Overrides `agent.settings.reasoning` when
+   * set.
+   */
+  readonly defaultReasoning?: HarnessV2Reasoning;
+
+  /**
+   * Optional built-in automatic context compaction configuration.
+   * When omitted, automatic compaction is disabled.
+   */
+  readonly compaction?: AiSdkCompactionOptions;
 };
 
 /**
@@ -206,7 +277,7 @@ export type AiSdkHarness<TOOLS extends ToolSet = {}> = HarnessV2<
  * nor `HarnessAgent`'s `model` option specifies one.
  */
 export const DEFAULT_AI_SDK_MODEL_ID: AiSdkModelId =
-  'anthropic/claude-sonnet-4.6';
+  'anthropic/claude-sonnet-5.5';
 
 const AI_SDK_CAPABILITIES: HarnessV2Capabilities = {
   vision: true,
@@ -214,6 +285,7 @@ const AI_SDK_CAPABILITIES: HarnessV2Capabilities = {
   structuredOutput: true,
   manualCompaction: false,
   browserRuntime: true,
+  builtinToolFiltering: true,
 };
 
 /**
@@ -255,19 +327,23 @@ function buildBuiltinTools<TOOLS extends ToolSet>(options: {
         type: _type,
         execute: _execute,
         needsApproval: _needsApproval,
-        replay: _replay,
+        replay,
         canonicalTool,
         ...rest
       } = definition;
 
       const builtinTool: {
         type: 'harness-builtin';
+        replay?: HarnessV2BuiltinTool['replay'];
         canonicalTool?: HarnessV2BuiltinTool['canonicalTool'];
         [key: string]: unknown;
       } = Object.assign(Object.create(null) as object, {
         ...rest,
         type: 'harness-builtin' as const,
       });
+      if (replay !== undefined) {
+        builtinTool.replay = replay;
+      }
       if (canonicalTool !== undefined) {
         builtinTool.canonicalTool = canonicalTool;
       }
@@ -301,15 +377,78 @@ function isCreateAiSdkAgentOptions<TOOLS extends ToolSet>(
 }
 
 /**
+ * Validates `AiSdkCompactionOptions` eagerly when `createAiSdk()` is called.
+ */
+function validateCompactionOptions(options: {
+  compaction?: AiSdkCompactionOptions;
+}): void {
+  const { compaction } = options;
+  if (compaction == null) {
+    return;
+  }
+
+  const {
+    maxContextTokens,
+    reserveTokens = DEFAULT_COMPACTION_RESERVE_TOKENS,
+    keepRecentTokens = DEFAULT_COMPACTION_KEEP_RECENT_TOKENS,
+  } = compaction;
+
+  if (!Number.isFinite(maxContextTokens) || maxContextTokens <= 0) {
+    throw new Error(
+      `Invalid compaction.maxContextTokens (${String(maxContextTokens)}): must be a positive finite number.`,
+    );
+  }
+  if (!Number.isFinite(reserveTokens) || reserveTokens < 0) {
+    throw new Error(
+      `Invalid compaction.reserveTokens (${String(reserveTokens)}): must be a non-negative finite number.`,
+    );
+  }
+  if (!Number.isFinite(keepRecentTokens) || keepRecentTokens < 0) {
+    throw new Error(
+      `Invalid compaction.keepRecentTokens (${String(keepRecentTokens)}): must be a non-negative finite number.`,
+    );
+  }
+  if (maxContextTokens <= reserveTokens) {
+    throw new Error(
+      `Invalid compaction thresholds: maxContextTokens (${maxContextTokens}) must be greater than reserveTokens (${reserveTokens}).`,
+    );
+  }
+}
+
+const UNSUPPORTED_AGENT_SETTINGS = [
+  'output',
+  'callOptionsSchema',
+  'prepareCall',
+  'runtimeContext',
+  'toolApproval',
+  'experimental_toolApprovalSecret',
+  '_internal',
+] as const;
+
+/**
  * Extracts supported `CreateAiSdkSettingsOptions` from a pre-configured
- * `ToolLoopAgent` instance.
+ * `ToolLoopAgent` instance, rejecting any unsupported settings with
+ * `HarnessCapabilityUnsupportedError`.
  */
 function extractOptionsFromAgent<TOOLS extends ToolSet>(
   options: CreateAiSdkAgentOptions<TOOLS>,
 ): CreateAiSdkSettingsOptions<AiSdkBuiltinToolDefinitions> {
-  const { agent, defaultModel } = options;
+  const { agent, defaultModel, defaultReasoning, compaction } = options;
+  const harnessId =
+    options.harnessId ?? (agent.id ? `ai-sdk-${agent.id}` : 'ai-sdk');
+
+  for (const key of UNSUPPORTED_AGENT_SETTINGS) {
+    if (agent.settings[key] !== undefined) {
+      throw new HarnessCapabilityUnsupportedError({
+        harnessId,
+        message: `ToolLoopAgent setting '${key}' is not supported by createAiSdk({ agent }).`,
+      });
+    }
+  }
+
   const {
     model,
+    reasoning,
     output: _output,
     callOptionsSchema: _callOptionsSchema,
     prepareCall: _prepareCall,
@@ -322,14 +461,22 @@ function extractOptionsFromAgent<TOOLS extends ToolSet>(
 
   const resolvedDefaultModel =
     defaultModel ?? (isAiSdkModelId(model) ? model : DEFAULT_AI_SDK_MODEL_ID);
-  const harnessId =
-    options.harnessId ?? (agent.id ? `ai-sdk-${agent.id}` : 'ai-sdk');
+  const resolvedDefaultReasoning = defaultReasoning ?? reasoning;
 
-  return {
+  const extracted = {
     ...supportedSettings,
     harnessId,
     defaultModel: resolvedDefaultModel,
-  } as CreateAiSdkSettingsOptions<AiSdkBuiltinToolDefinitions>;
+  } as {
+    -readonly [K in keyof CreateAiSdkSettingsOptions<AiSdkBuiltinToolDefinitions>]: CreateAiSdkSettingsOptions<AiSdkBuiltinToolDefinitions>[K];
+  };
+  if (resolvedDefaultReasoning !== undefined) {
+    extracted.defaultReasoning = resolvedDefaultReasoning;
+  }
+  if (compaction !== undefined) {
+    extracted.compaction = compaction;
+  }
+  return extracted;
 }
 
 /**
@@ -377,6 +524,7 @@ export function createAiSdk<TOOLS extends ToolSet = {}>(
       ? extractOptionsFromAgent(options)
       : ((options ??
           {}) as CreateAiSdkSettingsOptions<AiSdkBuiltinToolDefinitions>);
+  validateCompactionOptions({ compaction: baseOptions.compaction });
   const harnessId = baseOptions.harnessId ?? 'ai-sdk';
   const builtinTools = buildBuiltinTools<TOOLS>({
     harnessId,

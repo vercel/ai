@@ -367,23 +367,14 @@ export class HarnessAgent<
             );
           },
         },
-      } as HarnessAgentSettings<
-        THarness,
-        TUserTools,
-        RUNTIME_CONTEXT,
-        OUTPUT,
-        CALL_OPTIONS
-      > & { readonly harness: HarnessV1<any> };
+      };
       this.stopConditions = [];
       this.sandboxConfig = {};
       this.builtinToolFiltering = undefined;
       this.permissionMode = 'allow-all';
       this.headers = undefined;
       this.id = harnessAgentV2.id;
-      this.tools = harnessAgentV2.tools as HarnessAllTools<
-        THarness,
-        TUserTools
-      >;
+      this.tools = harnessAgentV2.tools;
       return;
     }
 
@@ -402,6 +393,22 @@ export class HarnessAgent<
     if (inputSettings.getSandboxSession !== undefined) {
       throw new Error(
         'HarnessAgent: `getSandboxSession` is only supported with HarnessV2.',
+      );
+    }
+
+    if (inputSettings.builtinToolApprovalPolicy !== undefined) {
+      throw new Error(
+        'HarnessAgent: `builtinToolApprovalPolicy` is only supported with HarnessV2.',
+      );
+    }
+
+    if (inputSettings.auth !== undefined) {
+      throw new Error('HarnessAgent: `auth` is only supported with HarnessV2.');
+    }
+
+    if (inputSettings.reasoning !== undefined) {
+      throw new Error(
+        'HarnessAgent: top-level `reasoning` is only supported with HarnessV2. Configure reasoning on the individual harness instead.',
       );
     }
 
@@ -512,6 +519,18 @@ export class HarnessAgent<
     options: HarnessAgentCreateSessionOptions<TUserTools, RUNTIME_CONTEXT>,
   ): Promise<HarnessAgentSession | HarnessAgentV2Session> {
     if (this.harnessAgentV2 != null) {
+      if (options.toolsContext !== undefined) {
+        throw new Error(
+          'HarnessAgent.createSession: `toolsContext` is not supported with HarnessV2.',
+        );
+      }
+
+      if (options.runtimeContext !== undefined) {
+        throw new Error(
+          'HarnessAgent.createSession: `runtimeContext` is not supported with HarnessV2.',
+        );
+      }
+
       if (
         options.sandboxSession != null &&
         'createSandboxSession' in options.sandboxSession
@@ -855,10 +874,14 @@ export class HarnessAgent<
    * Appends a `prompt` submission to a HarnessV2 session's log without
    * starting a drive, in any process. Only supported with HarnessV2.
    */
-  async prompt(options: {
-    session: HarnessAgentV2Session;
-    prompt: string | Array<ModelMessage>;
-  }): Promise<{ readonly submissionId: string }> {
+  async prompt(
+    options: {
+      session: HarnessAgentV2Session;
+      prompt: string | Array<ModelMessage>;
+    } & ([CALL_OPTIONS] extends [never]
+      ? { options?: never }
+      : { options: CALL_OPTIONS }),
+  ): Promise<{ readonly submissionId: string }> {
     if (this.harnessAgentV2 == null) {
       throw new Error(
         'HarnessAgent: prompt() is only supported with HarnessV2.',
@@ -921,6 +944,32 @@ export class HarnessAgent<
       );
     }
     return this.harnessAgentV2.cancel(options);
+  }
+
+  /**
+   * Requests pausing the running turn of a HarnessV2 session at the next safe
+   * point, in any process. Only supported with HarnessV2.
+   */
+  async pause(options: { session: HarnessAgentV2Session }): Promise<void> {
+    if (this.harnessAgentV2 == null) {
+      throw new Error(
+        'HarnessAgent: pause() is only supported with HarnessV2.',
+      );
+    }
+    return this.harnessAgentV2.pause(options);
+  }
+
+  /**
+   * Clears an active pause on a HarnessV2 session's open turn so a subsequent
+   * `drive()` resumes it, in any process. Only supported with HarnessV2.
+   */
+  async continue(options: { session: HarnessAgentV2Session }): Promise<void> {
+    if (this.harnessAgentV2 == null) {
+      throw new Error(
+        'HarnessAgent: continue() is only supported with HarnessV2.',
+      );
+    }
+    return this.harnessAgentV2.continue(options);
   }
 
   /**
@@ -1280,10 +1329,11 @@ export class HarnessAgent<
         schema: this.settings.callOptionsSchema,
         context: { field: 'options' },
       });
-      callOptions = {
+      const validatedCallOptions = {
         ...options,
         options: validatedOptions,
-      } as unknown as typeof options;
+      };
+      callOptions = validatedCallOptions;
     }
 
     const {
@@ -1330,6 +1380,18 @@ export class HarnessAgent<
           >
         >[0],
       )) ?? baseCallArgs;
+    if (
+      (preparedCallArgs as { mcpServers?: unknown }).mcpServers !== undefined
+    ) {
+      throw new Error(
+        'HarnessAgent: top-level `mcpServers` is only supported with HarnessV2. Configure MCP servers on the individual harness instead.',
+      );
+    }
+    if ((preparedCallArgs as { reasoning?: unknown }).reasoning !== undefined) {
+      throw new Error(
+        'HarnessAgent: top-level `reasoning` is only supported with HarnessV2. Configure reasoning on the individual harness instead.',
+      );
+    }
     if (this._resolveContinueTurnInput(preparedCallArgs) != null) {
       throw new Error(
         'HarnessAgent.prepareCall must return a fresh user prompt, not a tool continuation.',

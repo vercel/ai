@@ -2,6 +2,15 @@ export { HarnessAgent } from './harness-agent';
 export { createHarnessSandboxTemplate } from './create-harness-sandbox-template';
 export type { HarnessAllTools } from './harness-agent-tool-types';
 export type {
+  AbsoluteFilePathGlobPattern,
+  BashCommandRule,
+  BashCommandToken,
+  BuiltinToolApprovalPolicy,
+  BuiltinToolCategoryPolicy,
+  FilePathRule,
+  HarnessAgentAuthentication,
+  HarnessAgentAuthenticationConfig,
+  HarnessAgentAuthenticationMode,
   HarnessAgentMcpServerConfig,
   HarnessAgentSandboxConfig,
   HarnessAgentSandboxCreator,

@@ -265,7 +265,7 @@ describe('doGenerate', () => {
     const defaultModel = provider.image('amazon.nova-canvas-v1:0');
     expect(defaultModel.maxImagesPerCall).toBe(5); // 'amazon.nova-canvas-v1:0','s default from settings
 
-    const unknownModel = provider.image('unknown-model' as any);
+    const unknownModel = provider.image('unknown-model');
     expect(unknownModel.maxImagesPerCall).toBe(1); // fallback for unknown models
   });
 

@@ -69,7 +69,7 @@ type McpToolBase<INPUT = unknown, OUTPUT = CallToolResult> = Tool<
 export type McpToolSet<TOOL_SCHEMAS extends ToolSchemas = 'automatic'> =
   TOOL_SCHEMAS extends Record<
     string,
-    { inputSchema: FlexibleSchema<any>; outputSchema?: FlexibleSchema<any> }
+    { inputSchema: FlexibleSchema; outputSchema?: FlexibleSchema }
   >
     ? {
         [K in keyof TOOL_SCHEMAS]: TOOL_SCHEMAS[K] extends {
@@ -80,10 +80,10 @@ export type McpToolSet<TOOL_SCHEMAS extends ToolSchemas = 'automatic'> =
           : TOOL_SCHEMAS[K] extends {
                 inputSchema: FlexibleSchema<infer INPUT>;
               }
-            ? McpToolBase<INPUT, CallToolResult>
+            ? McpToolBase<INPUT>
             : never;
       }
-    : Record<string, McpToolBase<unknown, CallToolResult>>;
+    : Record<string, McpToolBase>;
 
 const ClientOrServerImplementationSchema = z.looseObject({
   name: z.string(),

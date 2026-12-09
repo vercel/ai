@@ -3,6 +3,8 @@ import type {
   HarnessDiagnostic,
 } from './observability/types';
 import type { HarnessV1NetworkSandboxSession } from '../v1';
+import type { HarnessV2AuthenticationMode } from '../v2/harness-v2-authentication';
+import type { HarnessV2Reasoning } from '../v2/harness-v2-turn-settings';
 import type { HarnessAgentSandboxSessionResolver } from './v2/harness-agent-session';
 import type {
   HarnessAgentAdapter,
@@ -44,6 +46,228 @@ import type { InMemoryWorld } from './v2/in-memory-world';
 export type HarnessAgentToolApprovalConfiguration = Readonly<
   Record<string, ToolApprovalStatus>
 >;
+
+/**
+ * Authentication mode accepted by `HarnessAgent` (`HarnessV2` adapters only).
+ */
+export type HarnessAgentAuthenticationMode =
+  | 'auto'
+  | HarnessV2AuthenticationMode;
+
+/**
+ * Authentication configuration for `HarnessAgent` (`HarnessV2` adapters only).
+ */
+export type HarnessAgentAuthenticationConfig = {
+  /**
+   * Authentication mode. Defaults to `'auto'`, which resolves to one of the
+   * concrete modes depending on which credentials are present.
+   */
+  readonly mode?: HarnessAgentAuthenticationMode;
+
+  /**
+   * Optional provider selector for multi-provider harnesses when using
+   * `'direct'` or `'login'` mode.
+   */
+  readonly provider?: string;
+
+  /**
+   * Explicit environment map replacing `process.env` completely for strict
+   * multitenant isolation. When provided, ambient `process.env` is never read.
+   */
+  readonly env?: Readonly<Record<string, string | undefined>>;
+
+  /**
+   * Opt-in local development fallback to read the local OS user's credential
+   * files (such as `$HOME/.claude`, `$HOME/.fx`) and OS keyring. Defaults to
+   * `false`.
+   */
+  readonly readHostUserCredentials?: boolean;
+
+  /**
+   * Called after an OAuth token is refreshed so the host application can
+   * persist updated env values for future sessions.
+   */
+  readonly onCredentialsRefresh?: (options: {
+    readonly sessionId: string;
+    readonly env: Readonly<Record<string, string>>;
+  }) => PromiseLike<void> | void;
+};
+
+/**
+ * Static or per-session authentication option for `HarnessAgent` (`HarnessV2`
+ * adapters only).
+ */
+export type HarnessAgentAuthentication =
+  | HarnessAgentAuthenticationMode
+  | HarnessAgentAuthenticationConfig
+  | ((options: {
+      readonly sessionId: string;
+      readonly abortSignal: AbortSignal;
+    }) =>
+      | PromiseLike<
+          HarnessAgentAuthenticationMode | HarnessAgentAuthenticationConfig
+        >
+      | HarnessAgentAuthenticationMode
+      | HarnessAgentAuthenticationConfig);
+
+/**
+ * Approval status for a built-in tool policy or rule.
+ */
+type BuiltinToolApprovalStatus = Exclude<ToolApprovalStatus, undefined>;
+
+/**
+ * Absolute POSIX file path glob pattern used in file read and edit rules.
+ *
+ * Supported prefixes:
+ * - `/...`: absolute path from the filesystem root
+ * - `$WORKDIR/...`: path relative to the session's work directory
+ * - `$HOME/...`: path relative to the sandbox user's home directory
+ *
+ * Before matching, tool paths are expanded (`~` to `$HOME`), resolved against
+ * `$WORKDIR` when relative, and POSIX-normalized. Glob matching includes
+ * dotfiles (such as `.env` and `.claude/`).
+ */
+export type AbsoluteFilePathGlobPattern =
+  | `/${string}`
+  | `$WORKDIR/${string}`
+  | `$HOME/${string}`;
+
+/**
+ * A single file path rule within a file read or edit category policy.
+ */
+export type FilePathRule = {
+  /**
+   * Absolute POSIX glob pattern matched against the normalized target path.
+   */
+  readonly path: AbsoluteFilePathGlobPattern;
+
+  /**
+   * Approval status applied when `path` matches.
+   */
+  readonly status: BuiltinToolApprovalStatus;
+};
+
+/**
+ * A single argument-vector token matcher in a bash command rule.
+ *
+ * A string matches that exact token. A non-empty tuple matches any one of the
+ * listed exact tokens at that argument position (for example,
+ * `['diff', 'status']`).
+ */
+export type BashCommandToken = string | readonly [string, ...string[]];
+
+/**
+ * A single bash command rule within a `bashCommands` category policy,
+ * evaluated against a parsed simple command's argument vector (`argv`).
+ *
+ * Compound shell commands (`&&`, `||`, `;`, `|`, newlines) are decomposed into
+ * individual simple commands, each evaluated independently against `rules`,
+ * and combined using most-restrictive-wins (`denied` > `user-approval` >
+ * `approved` / `not-applicable`).
+ *
+ * Unanalyzable or side-effect-hiding shell constructs (such as redirections,
+ * command substitution `$(...)` or backticks, process substitution, dynamic
+ * command names, or parse errors) fail closed as unmatched, falling back to
+ * the category's `status` so they are never auto-approved by a rule.
+ */
+export type BashCommandRule = (
+  | {
+      /**
+       * Matches when the parsed simple command starts with these tokens,
+       * followed by zero or more additional arguments.
+       */
+      readonly prefix: readonly [BashCommandToken, ...BashCommandToken[]];
+
+      /**
+       * Mutually exclusive with `prefix`.
+       */
+      readonly exact?: never;
+    }
+  | {
+      /**
+       * Matches only when the parsed simple command equals these exact tokens
+       * with no additional arguments.
+       */
+      readonly exact: readonly [BashCommandToken, ...BashCommandToken[]];
+
+      /**
+       * Mutually exclusive with `exact`.
+       */
+      readonly prefix?: never;
+    }
+) & {
+  /**
+   * Approval status applied when the command matcher matches.
+   */
+  readonly status: BuiltinToolApprovalStatus;
+};
+
+/**
+ * Category-level approval policy with a default status and ordered rules.
+ *
+ * Rules in `rules` are evaluated top-to-bottom and the last matching rule
+ * wins. When no rule matches, `status` is used.
+ */
+export type BuiltinToolCategoryPolicy<RULE> = {
+  /**
+   * Default approval status for this category when no entry in `rules` matches.
+   */
+  readonly status: BuiltinToolApprovalStatus;
+
+  /**
+   * Ordered rules evaluated top-to-bottom; the last matching rule wins.
+   */
+  readonly rules?: ReadonlyArray<RULE>;
+};
+
+/**
+ * Intent-based approval policy for a harness's built-in tools.
+ *
+ * Built-in tools matching a configured override category (`bashCommands`,
+ * `fileEdits`, or `fileReads`) are evaluated against that category's policy.
+ * All other built-in tools (such as `glob`, `grep`, `listDirectory`,
+ * `webSearch`, `webFetch`, and `skill`) fall back to the top-level `status`.
+ *
+ * Within each category, `rules` are evaluated top-to-bottom and the last
+ * matching rule wins. If no rule matches, the category's `status` applies.
+ *
+ * Security caveat: if the top-level `status` is `'approved'` without a
+ * `bashCommands` override that sets a more restrictive `status`, or if the
+ * `bashCommands` override has `status: 'approved'`, the agent can technically
+ * work around any other restrictions in this policy by running shell commands
+ * that are auto-approved. Similarly, if the top-level `status` is `'approved'`,
+ * `grep` tools may return matching lines from files restricted by `fileReads`.
+ * In those configurations, other category restrictions only limit direct tool
+ * access and are not security boundaries.
+ */
+export type BuiltinToolApprovalPolicy = {
+  /**
+   * Default approval status for all built-in tools not matched by a more
+   * specific category in `overrides`.
+   */
+  readonly status: BuiltinToolApprovalStatus;
+
+  /**
+   * Optional per-category policies that override the top-level `status` for
+   * matching built-in tools.
+   */
+  readonly overrides?: {
+    /**
+     * Approval policy for built-in shell command tools.
+     */
+    readonly bashCommands?: BuiltinToolCategoryPolicy<BashCommandRule>;
+
+    /**
+     * Approval policy for built-in file write, edit, patch, and delete tools.
+     */
+    readonly fileEdits?: BuiltinToolCategoryPolicy<FilePathRule>;
+
+    /**
+     * Approval policy for built-in file read tools.
+     */
+    readonly fileReads?: BuiltinToolCategoryPolicy<FilePathRule>;
+  };
+};
 
 /**
  * Remote MCP server connected through Streamable HTTP. Stdio servers are
@@ -221,6 +445,14 @@ export type HarnessAgentSettings<
   readonly model?: string;
 
   /**
+   * Reasoning effort level for the harness (`HarnessV2` adapters only).
+   * Mirrors AI SDK's top-level `reasoning` option. When omitted or set to
+   * `'provider-default'`, the harness uses its own default reasoning behavior.
+   * Rejected when using a `HarnessV1` adapter.
+   */
+  readonly reasoning?: HarnessV2Reasoning;
+
+  /**
    * Tools available to the underlying runtime in addition to the harness's
    * own builtins. The agent forwards each tool to the harness as a
    * `HarnessAgentToolSpec`; when the runtime calls one, the agent executes
@@ -295,6 +527,12 @@ export type HarnessAgentSettings<
    *   instructions: options.instructions,
    * })
    * ```
+   *
+   * With `HarnessV2`, overriding `tools` in `prepareCall` is not supported and
+   * throws an error. `prepareCall` may also be invoked more than once for a
+   * turn (at submission, when driving the turn, and when reading the stream),
+   * so it should be safe to re-run. `reasoning`, `mcpServers`, `activeTools`,
+   * and `inactiveTools` in `prepareCall` are only supported with `HarnessV2`.
    */
   readonly prepareCall?: (
     options: Omit<
@@ -327,9 +565,17 @@ export type HarnessAgentSettings<
           NoInfer<OUTPUT>,
           CALL_OPTIONS
         >,
-        'model' | 'skills' | 'instructions' | 'tools' | 'runtimeContext'
+        | 'model'
+        | 'reasoning'
+        | 'skills'
+        | 'instructions'
+        | 'mcpServers'
+        | 'tools'
+        | 'runtimeContext'
       > & {
         toolsContext: InferToolSetContext<TUserTools>;
+        activeTools?: HarnessTools<HarnessAllTools<THarness, TUserTools>>;
+        inactiveTools?: HarnessTools<HarnessAllTools<THarness, TUserTools>>;
       },
   ) => MaybePromiseLike<
     Pick<
@@ -340,9 +586,17 @@ export type HarnessAgentSettings<
         NoInfer<OUTPUT>,
         CALL_OPTIONS
       >,
-      'model' | 'skills' | 'instructions' | 'tools' | 'runtimeContext'
+      | 'model'
+      | 'reasoning'
+      | 'skills'
+      | 'instructions'
+      | 'mcpServers'
+      | 'tools'
+      | 'runtimeContext'
     > & {
       toolsContext: InferToolSetContext<TUserTools>;
+      activeTools?: HarnessTools<HarnessAllTools<THarness, TUserTools>>;
+      inactiveTools?: HarnessTools<HarnessAllTools<THarness, TUserTools>>;
     } & Omit<Prompt, 'system' | 'instructions' | 'allowSystemInMessages'>
   >;
 
@@ -430,10 +684,35 @@ export type HarnessAgentSettings<
   >;
 
   /**
-   * Built-in tool permission mode. Defaults to `'allow-all'`, preserving the
-   * existing bypass-permissions behavior unless users opt in.
+   * Built-in tool permission mode (HarnessV1; deprecated with HarnessV2).
+   * Defaults to `'allow-all'` with HarnessV1. With `HarnessV2` adapters, emits
+   * a runtime deprecation warning and is normalized to an equivalent
+   * `builtinToolApprovalPolicy` when `builtinToolApprovalPolicy` is omitted, or
+   * ignored when `builtinToolApprovalPolicy` is also provided. Use
+   * `builtinToolApprovalPolicy` instead.
    */
   readonly permissionMode?: HarnessAgentPermissionMode;
+
+  /**
+   * Granular approval policy for the harness's built-in tools (HarnessV2
+   * only). Replaces `permissionMode`.
+   *
+   * When omitted, defaults to `{ status: 'not-applicable' }`: every built-in
+   * tool runs automatically without prompting for user approval and without
+   * emitting `tool-approval-request` or `tool-approval-response` stream parts.
+   * Passing `{ status: 'approved' }` explicitly also auto-approves every
+   * built-in tool, while emitting automatic (`isAutomatic: true`) approval
+   * request and response parts.
+   */
+  readonly builtinToolApprovalPolicy?: BuiltinToolApprovalPolicy;
+
+  /**
+   * Authentication configuration for `HarnessV2` adapters. Supports mode
+   * selection (`'auto'`, `'ai-gateway'`, `'direct'`, `'login'`), isolated
+   * per-tenant `env`, opt-in local host user credential stores, and a
+   * per-session async resolver for durable multitenant agents.
+   */
+  readonly auth?: HarnessAgentAuthentication;
 
   /**
    * Per custom-tool approval statuses. This mirrors AI SDK `toolApproval`
@@ -463,6 +742,8 @@ export type HarnessAgentSettings<
    * Diagnostics configuration. Enables bridge log forwarding (sandbox
    * console + structured `debug-event`s) and the `HARNESS_DEBUG` stderr default.
    * Set `{ enabled: true }` to turn it on in code; env vars fill unset fields.
+   *
+   * @deprecated Use `telemetry` instead.
    */
   readonly debug?: HarnessDebugConfig;
 
@@ -470,6 +751,8 @@ export type HarnessAgentSettings<
    * Programmatic sink for forwarded bridge diagnostics. Receives every
    * captured console line and structured event, normalized. Independent of the
    * stderr default — wire this to capture diagnostics in code.
+   *
+   * @deprecated Use `telemetry` instead.
    */
   readonly onLog?: (event: HarnessDiagnostic) => void;
 } &

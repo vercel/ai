@@ -40,7 +40,11 @@ function createStubLog(options: {
         attempt =>
           keyPrefix == null || attempt.start.data.key.startsWith(keyPrefix),
       ),
-    getCurrentTurn: () => turns.at(-1),
+    getLatestTurn: () => turns.at(-1),
+    getCurrentTurn: () => {
+      const latest = turns.at(-1);
+      return latest != null && latest.finish == null ? latest : undefined;
+    },
     getTurns: () => turns,
     getAdapterEvents: () => [],
   };
@@ -53,7 +57,7 @@ function prompt(id: string): HarnessV2LogSubmissionEvent {
     data: {
       type: 'prompt',
       message: { role: 'user', content: id },
-      settings: { skills: [], tools: [] },
+      settings: { skills: [], activeTools: [] },
     },
   };
 }
@@ -233,7 +237,7 @@ describe('readFxLogState', () => {
         settings: {
           model: 'anthropic/claude-haiku-4.5',
           skills: [],
-          tools: [],
+          activeTools: [],
         },
       },
     };
@@ -248,7 +252,7 @@ describe('readFxLogState', () => {
       data: {
         type: 'prompt',
         message: { role: 'user', content: 'later' },
-        settings: { model: 'openai/gpt-5', skills: [], tools: [] },
+        settings: { model: 'openai/gpt-5', skills: [], activeTools: [] },
       },
     };
 
@@ -270,7 +274,7 @@ describe('readFxLogState', () => {
         settings: {
           model: 'anthropic/claude-haiku-4.5',
           skills: [],
-          tools: [],
+          activeTools: [],
         },
       },
     ]);
@@ -281,7 +285,7 @@ describe('readFxLogState', () => {
         settings: {
           model: 'anthropic/claude-haiku-4.5',
           skills: [],
-          tools: [],
+          activeTools: [],
         },
       },
     ]);

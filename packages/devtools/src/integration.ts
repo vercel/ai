@@ -1,13 +1,8 @@
 import type {
   GenerateTextStartEvent,
   GenerateTextStepStartEvent,
-  GenerateTextStepEndEvent,
-  GenerateTextStepErrorEvent,
   GenerateObjectStartEvent,
-  GenerateObjectStepStartEvent,
-  GenerateObjectStepEndEvent,
   Telemetry,
-  ToolSet,
 } from 'ai';
 import {
   createRun,
@@ -227,7 +222,7 @@ export function DevToolsTelemetry(
       }
 
       const startEvent = event as (
-        | GenerateTextStartEvent<ToolSet>
+        | GenerateTextStartEvent
         | GenerateObjectStartEvent
       ) & {
         functionId?: string | undefined;
@@ -250,7 +245,7 @@ export function DevToolsTelemetry(
     },
 
     onStepStart: async event => {
-      const stepStartEvent = event as GenerateTextStepStartEvent<ToolSet> & {
+      const stepStartEvent = event as GenerateTextStepStartEvent & {
         promptMessages?: unknown[];
       };
 
@@ -303,9 +298,7 @@ export function DevToolsTelemetry(
     },
 
     onObjectStepStart: async event => {
-      const stepStartEvent = event as GenerateObjectStepStartEvent & {
-        promptMessages?: unknown[];
-      };
+      const stepStartEvent = event;
 
       const state = callStates.get(stepStartEvent.callId);
       if (!state) return;
@@ -345,7 +338,7 @@ export function DevToolsTelemetry(
     },
 
     onStepEnd: async event => {
-      const stepResult = event as GenerateTextStepEndEvent<ToolSet>;
+      const stepResult = event;
 
       const state = callStates.get(stepResult.callId);
       if (!state) return;
@@ -386,7 +379,7 @@ export function DevToolsTelemetry(
     },
 
     onObjectStepEnd: async event => {
-      const stepResult = event as GenerateObjectStepEndEvent;
+      const stepResult = event;
 
       const state = callStates.get(stepResult.callId);
       if (!state) return;
@@ -425,7 +418,7 @@ export function DevToolsTelemetry(
     },
 
     onStepError: async event => {
-      const stepErrorEvent = event as GenerateTextStepErrorEvent<ToolSet>;
+      const stepErrorEvent = event;
 
       const state = callStates.get(stepErrorEvent.callId);
       if (!state) return;

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { parseJSON } from '@ai-sdk/provider-utils';
-import type { FxModelRuntime } from './fx-model-runtime';
+import type { FxGatewayModelRuntime } from './fx-model-runtime';
 
 /**
  * A request the test model runtime received.
@@ -42,7 +42,7 @@ export type TestModelResponse =
  * Scripted model access for adapter tests: responses from a queue instead of
  * AI Gateway requests.
  */
-export type TestModelRuntime = FxModelRuntime & {
+export type TestModelRuntime = FxGatewayModelRuntime & {
   /**
    * Model requests received, in order.
    */
@@ -83,6 +83,7 @@ export function createTestModelRuntime(
   const catalogRequests: TestModelRequest[] = [];
   const catalog = options.catalog ?? '{"object":"list","data":[]}';
   return {
+    provider: 'gateway',
     apiKey: 'test-api-key',
     requests,
     catalogRequests,

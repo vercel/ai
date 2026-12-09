@@ -15,12 +15,17 @@ const eventTypes = {
   'turn-start': true,
   'finish-turn': true,
   'drive-start': true,
+  'pause-request': true,
+  'continue-request': true,
+  'telemetry-context': true,
   'crash-request': true,
   'drive-crash': true,
   'drive-error': true,
   'tool-execution-start': true,
   'tool-approval-request': true,
   'tool-approval-response': true,
+  'store:set': true,
+  'store:delete': true,
 } satisfies Record<
   Exclude<HarnessAgentLogEvent['type'], `harness:${string}`>,
   true

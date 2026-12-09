@@ -1,5 +1,6 @@
 import type { SerializableValue } from '@ai-sdk/provider';
 import { generateId, type ToolSet } from '@ai-sdk/provider-utils';
+import type { StoppedBy } from 'ai';
 import type { World } from '@workflow/world';
 import type { HarnessAgentSession } from '../harness-agent-session';
 import type { HarnessAgentStorageEncryption } from './create-storage-encryption';
@@ -24,6 +25,7 @@ import {
   isDriveProcessGone,
   type HarnessAgentDriveProcess,
 } from './drive-process';
+import { HarnessDriveSupersededError } from './errors';
 import {
   createToolApprovalRequestPart,
   isPendingToolApproval,
@@ -177,9 +179,8 @@ export async function startDrive(options: {
   }
 
   const turn = log.getCurrentTurn();
-  const turnUnfinished = turn != null && turn.finish == null;
   if (abandoned.length === 0 && isSessionIdle({ log })) {
-    if (turn == null || !turnUnfinished) return false;
+    if (turn == null) return false;
     const records = await readStreamKeys({ encryption, world, session });
     const pending = log
       .getToolApprovals({ turnId: turn.start.data.turnId })
@@ -187,17 +188,35 @@ export async function startDrive(options: {
     const requestPositions = pending.map(approval =>
       records.positions.get(approval.request.id),
     );
+    const startKey = `turn-start:${turn.start.data.turnId}`;
+    const startPosition = records.positions.get(startKey);
+    const lastStep = turn.steps.at(-1);
+    const lastStepPosition =
+      lastStep != null ? records.positions.get(lastStep.id) : undefined;
+    const pausedNeedsRepair =
+      isTurnPaused({ log }) &&
+      (startPosition == null ||
+        startPosition > records.lastIdle ||
+        (lastStep != null &&
+          (lastStepPosition == null || lastStepPosition > records.lastIdle)));
     const repair =
       requestPositions.some(position => position == null) ||
-      requestPositions.some(position => position! > records.lastIdle);
+      requestPositions.some(position => position! > records.lastIdle) ||
+      pausedNeedsRepair;
     if (!repair) return false;
 
     await onBeforeStart?.();
-    await log.append({
-      type: 'drive-start',
-      id: `drive-start:${driveIdentity.driveId}`,
-      data: driveIdentity,
-    });
+    await log.armFence();
+    try {
+      await log.append({
+        type: 'drive-start',
+        id: `drive-start:${driveIdentity.driveId}`,
+        data: driveIdentity,
+      });
+    } catch (error) {
+      if (HarnessDriveSupersededError.isInstance(error)) return false;
+      throw error;
+    }
     repairTurnStream({
       log,
       writer,
@@ -212,20 +231,44 @@ export async function startDrive(options: {
         part: createToolApprovalRequestPart({
           request: approval.request.data,
           tools,
+          builtinTools,
         }),
         key: approval.request.id,
       });
     }
-    writer.unsafeEmit({ type: 'session-idle' });
+    writer.unsafeEmit({
+      type: 'session-idle',
+      stoppedBy: resolveSessionIdleStoppedBy({ log }),
+    });
     return false;
   }
 
   await onBeforeStart?.();
-  await log.append({
-    type: 'drive-start',
-    id: `drive-start:${driveIdentity.driveId}`,
-    data: driveIdentity,
-  });
+  /*
+   * Ownership fencing is enforced at the World event log via the World's
+   * in-band writer fence, which prevents concurrent or stale drives from
+   * committing log events or starting new effects.
+   *
+   * Sandbox-level fencing is intentionally out of scope here: enforcing a
+   * fencing token inside the sandbox would require extending the general
+   * sandbox abstraction with a specialized fencing API even though no
+   * sandbox provider natively supports it. Omitting sandbox fencing does not
+   * introduce cross-session or credential-leak security vulnerabilities
+   * because each session already uses its own isolated sandbox and API keys
+   * remain outside the sandbox; it only leaves a narrow correctness window
+   * for already-running sandbox processes after an ungraceful host crash.
+   */
+  await log.armFence();
+  try {
+    await log.append({
+      type: 'drive-start',
+      id: `drive-start:${driveIdentity.driveId}`,
+      data: driveIdentity,
+    });
+  } catch (error) {
+    if (HarnessDriveSupersededError.isInstance(error)) return false;
+    throw error;
+  }
 
   for (const { start, progress } of abandoned) {
     const retryable =
@@ -242,7 +285,7 @@ export async function startDrive(options: {
     });
   }
 
-  if (turn == null || !turnUnfinished) return true;
+  if (turn == null) return true;
   const records = await readStreamKeys({ encryption, world, session });
   repairTurnStream({
     log,
@@ -492,7 +535,7 @@ export function isAwaitingToolApproval(options: {
 }): boolean {
   const { log } = options;
   const turn = log.getCurrentTurn();
-  if (turn == null || turn.finish != null) return false;
+  if (turn == null) return false;
   if (
     log
       .getUndeliveredSubmissions()
@@ -506,11 +549,58 @@ export function isAwaitingToolApproval(options: {
 }
 
 /**
+ * Returns whether the session's current turn is paused: it is unfinished, no
+ * `cancel` submission waits for it, and its latest `pause-request` appears
+ * after its latest `continue-request`.
+ */
+export function isTurnPaused(options: {
+  /**
+   * Engine log of the session.
+   */
+  log: HarnessAgentLog;
+}): boolean {
+  const { log } = options;
+  const turn = log.getCurrentTurn();
+  if (turn == null) return false;
+  if (
+    log
+      .getUndeliveredSubmissions()
+      .some(submission => submission.data.type === 'cancel')
+  ) {
+    return false;
+  }
+  return log.isTurnPauseRequested({ turnId: turn.start.data.turnId });
+}
+
+/**
+ * Returns why the current API response/stream stopped when the session became
+ * idle. Note that `'approval'` and `'stop-condition'` indicate the response
+ * stopped while the underlying turn remains open and paused.
+ */
+export function resolveSessionIdleStoppedBy(options: {
+  /**
+   * Engine log of the session.
+   */
+  log: HarnessAgentLog;
+}): StoppedBy {
+  const { log } = options;
+  if (isAwaitingToolApproval({ log })) return 'approval';
+  if (isTurnPaused({ log })) {
+    /*
+     * TODO: Consider widening `StoppedBy` in `ai` to distinguish between
+     * `stopWhen`-invoked pauses and manually invoked `agent.pause()` pauses.
+     */
+    return 'stop-condition';
+  }
+  return 'model';
+}
+
+/**
  * Returns whether the session is idle (no drive can make further progress
  * until external input arrives): the current turn waits for tool approval
- * responses (blocking any waiting prompts until approvals or a cancel arrive),
- * or no prompt waits to start a turn and the current turn is absent or
- * finished.
+ * responses or is explicitly paused (blocking any waiting prompts until
+ * approvals, a continue, or a cancel arrive), or no prompt waits to start a
+ * turn and the current turn is absent or finished.
  */
 export function isSessionIdle(options: {
   /**
@@ -519,10 +609,9 @@ export function isSessionIdle(options: {
   log: HarnessAgentLog;
 }): boolean {
   const { log } = options;
-  if (isAwaitingToolApproval({ log })) return true;
+  if (isAwaitingToolApproval({ log }) || isTurnPaused({ log })) return true;
   if (hasWaitingPrompt({ log })) return false;
-  const turn = log.getCurrentTurn();
-  return turn == null || turn.finish != null;
+  return log.getCurrentTurn() == null;
 }
 
 /**
@@ -543,8 +632,7 @@ export function hasWaitingPrompt(options: {
       .getTurns()
       .flatMap(turn => turn.submissions.map(submission => submission.id)),
   );
-  const turn = log.getCurrentTurn();
-  const hasOpenTurn = turn != null && turn.finish == null;
+  const hasOpenTurn = log.getCurrentTurn() != null;
   return log.getUndeliveredSubmissions().some(submission => {
     if (startedPrompts.has(submission.id)) return false;
     if (submission.data.type === 'prompt') return true;

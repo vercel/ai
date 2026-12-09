@@ -1,21 +1,8 @@
 import type { HarnessV2 } from '@ai-sdk/harness';
-import type { ClaudeCodeAuthMode } from './claude-code-auth';
+import { CLAUDE_CODE_AUTHENTICATION_CONFIG } from './claude-code-auth';
 import { getClaudeCodeBootstrap } from './claude-code-binary';
 import { CLAUDE_CODE_BUILTIN_TOOLS } from './claude-code-builtin-tools';
 import { ClaudeCodeDrive } from './claude-code-drive';
-
-/**
- * Settings of the Claude Code harness adapter.
- */
-export type ClaudeCodeSettings = {
-  /**
-   * How Claude Code reaches the model: `anthropic` for the Anthropic API
-   * (`ANTHROPIC_API_KEY`), `ai-gateway` for AI Gateway (`AI_GATEWAY_API_KEY`
-   * or `VERCEL_OIDC_TOKEN`). By default the Anthropic API when
-   * `ANTHROPIC_API_KEY` is set, otherwise AI Gateway.
-   */
-  auth?: ClaudeCodeAuthMode;
-};
 
 /**
  * Creates the Claude Code harness adapter, which drives durable `HarnessAgent`
@@ -29,19 +16,21 @@ export type ClaudeCodeSettings = {
  * `TodoWrite`) run in the sandbox and are gated by the host; the app's own
  * tools run in the host. A turn's `model` setting selects the model.
  */
-export function createClaudeCode(
-  settings: ClaudeCodeSettings = {},
-): HarnessV2<typeof CLAUDE_CODE_BUILTIN_TOOLS> {
+export function createClaudeCode(): HarnessV2<
+  typeof CLAUDE_CODE_BUILTIN_TOOLS
+> {
   return {
     specificationVersion: 'harness-v2',
     harnessId: 'claude-code',
     builtinTools: CLAUDE_CODE_BUILTIN_TOOLS,
+    authentication: CLAUDE_CODE_AUTHENTICATION_CONFIG,
     capabilities: {
       vision: true,
       steering: true,
       structuredOutput: true,
       manualCompaction: false,
       browserRuntime: false,
+      builtinToolFiltering: true,
     },
     async getBootstrap() {
       return getClaudeCodeBootstrap();
@@ -50,7 +39,6 @@ export function createClaudeCode(
       await new ClaudeCodeDrive({
         context,
         sessionId,
-        authMode: settings.auth,
       }).run();
     },
   };

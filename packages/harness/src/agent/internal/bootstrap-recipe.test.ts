@@ -1,6 +1,7 @@
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import { describe, expect, it, vi } from 'vitest';
 import type { HarnessV1Bootstrap } from '../../v1';
+import { MAX_DIAGNOSTIC_OUTPUT_LENGTH } from '../../utils/sandbox-output-limits';
 import {
   BOOTSTRAP_SCHEMA_VERSION,
   applyBootstrapRecipe,
@@ -114,9 +115,11 @@ describe('applyBootstrapRecipe', () => {
 
   function makeMockSession(opts?: {
     markerExists?: boolean;
+    markerCheckExitCode?: number;
     directoryExitCode?: number;
     commandExitCode?: number;
     runFailureMessage?: string;
+    truncatedOutput?: boolean;
   }): {
     session: SandboxSession;
     readTextFile: ReturnType<typeof vi.fn>;
@@ -146,6 +149,13 @@ describe('applyBootstrapRecipe', () => {
         workingDirectory?: string;
         env?: Record<string, string>;
       }) => {
+        if (args.command === 'test -e "$SANDBOX_PATH"') {
+          return {
+            exitCode: opts?.markerCheckExitCode ?? (opts?.markerExists ? 0 : 1),
+            stdout: '',
+            stderr: '',
+          };
+        }
         const isDirectoryCreation =
           args.command === 'mkdir -p "$BOOTSTRAP_DIR"';
         return {
@@ -154,6 +164,7 @@ describe('applyBootstrapRecipe', () => {
             : (opts?.commandExitCode ?? 0),
           stdout: 'ok',
           stderr: opts?.runFailureMessage ?? '',
+          ...(opts?.truncatedOutput ? { stderrLength: 100_000 } : {}),
         };
       },
     );
@@ -168,7 +179,12 @@ describe('applyBootstrapRecipe', () => {
   }
 
   it('skips when the marker file is present', async () => {
-    const { session, stat, writeTextFile, run } = makeMockSession({
+    const markerPath = bootstrapMarkerPath({
+      recipe: baseRecipe,
+      identity,
+      stateDirectory,
+    });
+    const { session, readTextFile, writeTextFile, run } = makeMockSession({
       markerExists: true,
     });
     await applyBootstrapRecipe({
@@ -177,30 +193,32 @@ describe('applyBootstrapRecipe', () => {
       identity,
       stateDirectory,
     });
-    expect(stat).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledWith({
+      command: 'test -e "$SANDBOX_PATH"',
+      env: { SANDBOX_PATH: markerPath },
+      maxOutputLength: expect.any(Number),
+      abortSignal: undefined,
+    });
+    // The sandbox-writable marker is probed for, never read into the host.
+    expect(readTextFile).not.toHaveBeenCalled();
     expect(writeTextFile).not.toHaveBeenCalled();
-    expect(run).not.toHaveBeenCalled();
   });
 
-  it('checks the marker without reading its contents', async () => {
-    const { session, readTextFile, stat } = makeMockSession({
-      markerExists: true,
+  it('does not treat a failed marker check as an existing marker', async () => {
+    const { session, writeTextFile, run } = makeMockSession({
+      markerCheckExitCode: 2,
     });
-    await applyBootstrapRecipe({
-      session,
-      recipe: baseRecipe,
-      identity,
-      stateDirectory,
-    });
-    expect(stat).toHaveBeenCalledWith({
-      path: bootstrapMarkerPath({
+    await expect(
+      applyBootstrapRecipe({
+        session,
         recipe: baseRecipe,
         identity,
         stateDirectory,
       }),
-      abortSignal: undefined,
-    });
-    expect(readTextFile).not.toHaveBeenCalled();
+    ).rejects.toThrow(/Failed to check whether sandbox path exists \(exit 2\)/);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(writeTextFile).not.toHaveBeenCalled();
   });
 
   it('creates the bootstrap directory, writes files, runs commands there, and writes the marker', async () => {
@@ -214,20 +232,34 @@ describe('applyBootstrapRecipe', () => {
     expect(writeTextFile).toHaveBeenCalledTimes(
       baseRecipe.files.length + 1, // recipe files + marker
     );
-    expect(run).toHaveBeenCalledTimes(baseRecipe.commands.length + 1);
+    // One marker probe plus the directory creation and recipe commands.
+    expect(run).toHaveBeenCalledTimes(baseRecipe.commands.length + 2);
     expect(run).toHaveBeenNthCalledWith(1, {
-      command: 'mkdir -p "$BOOTSTRAP_DIR"',
-      env: { BOOTSTRAP_DIR: '/tmp/harness/demo' },
-      maxOutputLength: 8192,
+      command: 'test -e "$SANDBOX_PATH"',
+      env: {
+        SANDBOX_PATH: '/tmp/harness/demo/.bootstrap-idtest1234567890.ok',
+      },
+      maxOutputLength: expect.any(Number),
       abortSignal: undefined,
     });
+    expect(run).toHaveBeenNthCalledWith(2, {
+      command: 'mkdir -p "$BOOTSTRAP_DIR"',
+      env: { BOOTSTRAP_DIR: '/tmp/harness/demo' },
+      maxOutputLength: expect.any(Number),
+      abortSignal: undefined,
+    });
+    // Recipe command output is only used in error messages.
+    expect(run.mock.calls[2]?.[0].maxOutputLength).toBe(
+      MAX_DIAGNOSTIC_OUTPUT_LENGTH,
+    );
     expect(run.mock.calls.map(([args]) => args.workingDirectory)).toEqual([
+      undefined,
       undefined,
       '/tmp/harness/demo',
       '/tmp/harness/demo',
     ]);
-    expect(run.mock.invocationCallOrder[0]!).toBeLessThan(
-      writeTextFile.mock.invocationCallOrder[0]!,
+    expect(run.mock.invocationCallOrder[0]).toBeLessThan(
+      writeTextFile.mock.invocationCallOrder[0],
     );
     const lastWrite = writeTextFile.mock.calls.at(-1)![0];
     expect(lastWrite.path).toBe(
@@ -251,7 +283,7 @@ describe('applyBootstrapRecipe', () => {
       ],
       commands: [{ command: 'echo first' }, { command: 'echo second' }],
     };
-    const { session, stat, writeTextFile, run } = makeMockSession();
+    const { session, readTextFile, writeTextFile, run } = makeMockSession();
 
     await applyBootstrapRecipe({
       session,
@@ -260,8 +292,14 @@ describe('applyBootstrapRecipe', () => {
       stateDirectory,
     });
 
-    expect(stat).toHaveBeenCalledWith({
-      path: '/work/.harness-bootstrap/demo/.bootstrap-idtest1234567890.ok',
+    expect(readTextFile).not.toHaveBeenCalled();
+    expect(run).toHaveBeenNthCalledWith(1, {
+      command: 'test -e "$SANDBOX_PATH"',
+      env: {
+        SANDBOX_PATH:
+          '/work/.harness-bootstrap/demo/.bootstrap-idtest1234567890.ok',
+      },
+      maxOutputLength: expect.any(Number),
       abortSignal: undefined,
     });
     expect(writeTextFile.mock.calls.map(([args]) => args.path)).toEqual([
@@ -269,6 +307,7 @@ describe('applyBootstrapRecipe', () => {
       '/work/.harness-bootstrap/demo/.bootstrap-idtest1234567890.ok',
     ]);
     expect(run.mock.calls.map(([args]) => args.workingDirectory)).toEqual([
+      undefined,
       undefined,
       '/work/.harness-bootstrap/demo',
       '/work/.harness-bootstrap/demo',
@@ -288,7 +327,8 @@ describe('applyBootstrapRecipe', () => {
         stateDirectory,
       }),
     ).rejects.toThrow(/Bootstrap command failed.*exit 7.*boom/s);
-    expect(run).toHaveBeenCalledTimes(2);
+    // One marker probe, the directory creation, and the first recipe command.
+    expect(run).toHaveBeenCalledTimes(3);
     const markerWrites = writeTextFile.mock.calls.filter(
       ([args]) =>
         args.path ===
@@ -299,6 +339,22 @@ describe('applyBootstrapRecipe', () => {
         }),
     );
     expect(markerWrites).toHaveLength(0);
+  });
+
+  it('notes when a failed command output was truncated', async () => {
+    const { session } = makeMockSession({
+      commandExitCode: 7,
+      runFailureMessage: 'boom',
+      truncatedOutput: true,
+    });
+    await expect(
+      applyBootstrapRecipe({
+        session,
+        recipe: baseRecipe,
+        identity,
+        stateDirectory,
+      }),
+    ).rejects.toThrow(/boom\n\(output truncated at 4 of 100000 characters\)/);
   });
 
   it('stops before writing files when bootstrap directory creation fails', async () => {
@@ -317,7 +373,8 @@ describe('applyBootstrapRecipe', () => {
     ).rejects.toThrow(
       /Failed to create bootstrap directory.*exit 9.*mkdir failed/s,
     );
-    expect(run).toHaveBeenCalledTimes(1);
+    // The marker probe and the failed directory creation.
+    expect(run).toHaveBeenCalledTimes(2);
     expect(writeTextFile).not.toHaveBeenCalled();
   });
 });

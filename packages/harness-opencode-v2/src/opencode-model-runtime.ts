@@ -1,4 +1,4 @@
-import { getAiGatewayAuthFromEnvV2 } from '@ai-sdk/harness/utils';
+import type { HarnessV2ResolvedAuthentication } from '@ai-sdk/harness';
 import { VERSION } from './version';
 
 /**
@@ -8,49 +8,112 @@ import { VERSION } from './version';
 export const OPENCODE_CLIENT_APP = `ai-sdk-harness-opencode-v2/${VERSION}`;
 
 /**
- * Default model used when turn settings do not specify a model ID.
+ * Default `<provider>/<model>` IDs used when turn settings do not specify a
+ * model ID.
  */
-export const DEFAULT_OPENCODE_MODEL_ID = 'anthropic/claude-sonnet-4.6';
+const DEFAULT_PROVIDER_MODEL_IDS: Readonly<Record<string, string>> = {
+  vercel: 'vercel/anthropic/claude-sonnet-5.5',
+  anthropic: 'anthropic/claude-sonnet-5-5',
+  openai: 'openai/gpt-6.2-sol',
+  google: 'google/gemini-4-argon',
+  xai: 'xai/grok-4.7',
+  'github-copilot': 'github-copilot/claude-sonnet-5-5',
+  poe: 'poe/claude-sonnet-5.5',
+  'opencode-go': 'opencode-go/claude-sonnet-5-5',
+  gitlab: 'gitlab/duo-chat-sonnet-5',
+};
 
 /**
- * Network access of one drive: resolved AI Gateway credentials and base URL
- * for OpenCode's native `vercel` provider, plus a `fetch` that adds the
- * adapter's client headers.
+ * Network access of one drive: resolved provider ID, credential, optional base
+ * URL for OpenCode's provider configuration, and a `fetch` function.
  */
 export type OpenCodeModelRuntime = {
   /**
-   * AI Gateway credential.
+   * Resolved `HarnessV2` authentication mode and payload.
    */
-  apiKey: string;
+  readonly authentication: HarnessV2ResolvedAuthentication;
 
   /**
-   * Base URL for OpenCode's `vercel` provider (ending in `/v1`).
+   * OpenCode provider ID (`'vercel'` for AI Gateway, or the native provider ID).
    */
-  baseUrl: string;
+  readonly providerId: string;
 
   /**
-   * Performs a live HTTP request with the adapter's client headers attached.
+   * API key or OAuth access token configured on OpenCode's provider.
+   */
+  readonly apiKey: string;
+
+  /**
+   * Optional base URL configured on OpenCode's provider.
+   */
+  readonly baseUrl?: string;
+
+  /**
+   * Performs a live HTTP request with the adapter's client headers attached
+   * when routing through AI Gateway.
    */
   // oxlint-disable-next-line ai-sdk/require-object-parameter -- `fetch` signature.
   fetch(input: string | URL | Request, init?: RequestInit): Promise<Response>;
 };
 
 /**
- * Formats an AI Gateway model slug (e.g. `'anthropic/claude-sonnet-4.6'`) as
- * an OpenCode `<provider>/<model>` reference (`'vercel/anthropic/claude-sonnet-4.6'`).
+ * Formats a model ID as an OpenCode `<provider>/<model>` reference according
+ * to the active authentication mode:
+ * - `'ai-gateway'` (default): prefixes models with `vercel/`.
+ * - `'direct'` / `'login'`: normalizes for `<provider>/<model>` without forcing
+ *   `vercel/`.
  */
 export function toOpenCodeModelId(options: {
   /**
-   * Requested model ID, or `undefined` to use `DEFAULT_OPENCODE_MODEL_ID`.
+   * Requested model ID, or `undefined` to use the active provider's default.
    */
   modelId?: string;
+
+  /**
+   * Resolved authentication mode and optional provider ID. Defaults to
+   * `'ai-gateway'` behavior when omitted.
+   */
+  authentication?:
+    | { readonly mode: 'ai-gateway' }
+    | { readonly mode: 'direct' | 'login'; readonly provider: string };
 }): string {
   const raw = options.modelId?.trim();
-  const slug = raw != null && raw.length > 0 ? raw : DEFAULT_OPENCODE_MODEL_ID;
-  if (slug.startsWith('vercel/')) {
-    return slug;
+  const mode = options.authentication?.mode ?? 'ai-gateway';
+
+  if (mode === 'ai-gateway') {
+    if (raw == null || raw.length === 0) {
+      return DEFAULT_PROVIDER_MODEL_IDS.vercel!;
+    }
+    if (raw.startsWith('vercel/')) {
+      return raw;
+    }
+    return `vercel/${raw}`;
   }
-  return `vercel/${slug}`;
+
+  const provider =
+    options.authentication != null && 'provider' in options.authentication
+      ? options.authentication.provider
+      : undefined;
+
+  if (raw == null || raw.length === 0) {
+    if (
+      provider != null &&
+      Object.hasOwn(DEFAULT_PROVIDER_MODEL_IDS, provider)
+    ) {
+      return DEFAULT_PROVIDER_MODEL_IDS[provider]!;
+    }
+    return DEFAULT_PROVIDER_MODEL_IDS.anthropic!;
+  }
+
+  const normalized = raw.startsWith('vercel/')
+    ? raw.slice('vercel/'.length)
+    : raw;
+
+  if (normalized.includes('/')) {
+    return normalized;
+  }
+
+  return provider != null ? `${provider}/${normalized}` : normalized;
 }
 
 /**
@@ -58,7 +121,7 @@ export function toOpenCodeModelId(options: {
  */
 function normalizeGatewayBaseUrl(options: {
   /**
-   * Raw base URL from `getAiGatewayAuthFromEnvV2`.
+   * Raw base URL from resolved AI Gateway authentication.
    */
   baseUrl: string;
 }): string {
@@ -70,33 +133,130 @@ function normalizeGatewayBaseUrl(options: {
 }
 
 /**
- * Creates the AI Gateway model runtime for one drive.
- *
- * Resolves `AI_GATEWAY_API_KEY` (or `VERCEL_OIDC_TOKEN`) once per drive and
- * throws when no credential is available.
+ * Resolves the optional custom base URL environment variable for a direct
+ * provider.
  */
-export async function createOpenCodeModelRuntime(): Promise<OpenCodeModelRuntime> {
-  /*
-   * TODO: Only AI Gateway authentication is supported so far. Support other
-   * providers once the harness offers a way to configure them.
-   */
-  const { apiKey, baseUrl } = await getAiGatewayAuthFromEnvV2();
-  if (apiKey == null) {
-    throw new Error(
-      'OpenCode harness: no AI Gateway credential found. Set AI_GATEWAY_API_KEY or VERCEL_OIDC_TOKEN.',
-    );
+function resolveDirectBaseUrl(options: {
+  readonly provider: string;
+  readonly env: Readonly<Record<string, string>>;
+}): string | undefined {
+  switch (options.provider) {
+    case 'anthropic':
+      return options.env.ANTHROPIC_BASE_URL;
+    case 'openai':
+      return options.env.OPENAI_BASE_URL;
+    case 'xai':
+      return options.env.XAI_BASE_URL;
+    case 'gitlab':
+      return options.env.GITLAB_INSTANCE_URL;
   }
-  const normalizedBaseUrl = normalizeGatewayBaseUrl({ baseUrl });
+}
 
-  return {
-    apiKey,
-    baseUrl: normalizedBaseUrl,
+/**
+ * Creates the model runtime for one drive from centralized
+ * `HarnessV2DriveContext.authentication()`.
+ */
+export function createOpenCodeModelRuntime(options: {
+  /**
+   * Resolved authentication from `await context.authentication()`.
+   */
+  readonly authentication: HarnessV2ResolvedAuthentication;
+
+  /**
+   * Optional additional HTTP headers to attach to model requests.
+   */
+  readonly headers?: Readonly<Record<string, string>>;
+}): OpenCodeModelRuntime {
+  const { authentication, headers: customHeaders } = options;
+
+  const applyCustomHeaders = (headers: Headers): void => {
+    if (customHeaders == null) return;
+    for (const [name, value] of Object.entries(customHeaders)) {
+      headers.set(name, value);
+    }
+  };
+
+  if (authentication.mode === 'ai-gateway') {
+    const normalizedBaseUrl = normalizeGatewayBaseUrl({
+      baseUrl: authentication.baseUrl,
+    });
+    return {
+      authentication,
+      providerId: 'vercel',
+      apiKey: authentication.apiKey ?? authentication.oidcToken,
+      baseUrl: normalizedBaseUrl,
+      // oxlint-disable-next-line ai-sdk/require-object-parameter -- `fetch` signature.
+      fetch(input, init) {
+        const request = new Request(input, init);
+        const headers = new Headers(request.headers);
+        applyCustomHeaders(headers);
+        headers.set('User-Agent', OPENCODE_CLIENT_APP);
+        headers.set('x-client-app', OPENCODE_CLIENT_APP);
+        return globalThis.fetch(request, {
+          ...init,
+          method: request.method,
+          headers,
+        });
+      },
+    };
+  }
+
+  if (authentication.mode === 'direct') {
+    const baseUrl = resolveDirectBaseUrl({
+      provider: authentication.provider,
+      env: authentication.env,
+    });
+    const runtime: {
+      authentication: HarnessV2ResolvedAuthentication;
+      providerId: string;
+      apiKey: string;
+      baseUrl?: string;
+      fetch: OpenCodeModelRuntime['fetch'];
+    } = {
+      authentication,
+      providerId: authentication.provider,
+      apiKey: authentication.apiKey,
+      // oxlint-disable-next-line ai-sdk/require-object-parameter -- `fetch` signature.
+      fetch(input, init) {
+        if (customHeaders == null) {
+          return globalThis.fetch(input, init);
+        }
+        const request = new Request(input, init);
+        const headers = new Headers(request.headers);
+        applyCustomHeaders(headers);
+        return globalThis.fetch(request, {
+          ...init,
+          method: request.method,
+          headers,
+        });
+      },
+    };
+    if (baseUrl != null) {
+      runtime.baseUrl = baseUrl;
+    }
+    return runtime;
+  }
+
+  const enterpriseUrl = authentication.token.metadata?.enterpriseUrl;
+  const runtime: {
+    authentication: HarnessV2ResolvedAuthentication;
+    providerId: string;
+    apiKey: string;
+    baseUrl?: string;
+    // oxlint-disable-next-line ai-sdk/require-object-parameter -- `fetch` signature.
+    fetch(input: string | URL | Request, init?: RequestInit): Promise<Response>;
+  } = {
+    authentication,
+    providerId: authentication.provider,
+    apiKey: authentication.token.accessToken,
     // oxlint-disable-next-line ai-sdk/require-object-parameter -- `fetch` signature.
     fetch(input, init) {
+      if (customHeaders == null) {
+        return globalThis.fetch(input, init);
+      }
       const request = new Request(input, init);
       const headers = new Headers(request.headers);
-      headers.set('User-Agent', OPENCODE_CLIENT_APP);
-      headers.set('x-client-app', OPENCODE_CLIENT_APP);
+      applyCustomHeaders(headers);
       return globalThis.fetch(request, {
         ...init,
         method: request.method,
@@ -104,4 +264,8 @@ export async function createOpenCodeModelRuntime(): Promise<OpenCodeModelRuntime
       });
     },
   };
+  if (enterpriseUrl != null) {
+    runtime.baseUrl = enterpriseUrl;
+  }
+  return runtime;
 }

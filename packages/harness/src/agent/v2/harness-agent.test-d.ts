@@ -53,6 +53,8 @@ describe('HarnessAgent v2 tool types', () => {
     expectTypeOf(agent.cancel).returns.toEqualTypeOf<
       Promise<{ readonly submissionId: string }>
     >();
+    expectTypeOf(agent.pause).returns.toEqualTypeOf<Promise<void>>();
+    expectTypeOf(agent.continue).returns.toEqualTypeOf<Promise<void>>();
     expectTypeOf(agent.withdraw).returns.toEqualTypeOf<
       Promise<HarnessAgentWithdrawResult>
     >();
@@ -86,5 +88,70 @@ describe('HarnessAgent v2 tool types', () => {
     expectTypeOf<
       Awaited<ReturnType<typeof agent.stream>>['output']
     >().toEqualTypeOf<PromiseLike<{ name: string; servings: number }>>();
+  });
+
+  test('infers callOptionsSchema, prepareCall reasoning/mcpServers, and runtimeContext types', () => {
+    type RuntimeContext = { tenantId: string };
+    const runtimeContext: RuntimeContext = { tenantId: 'default' };
+    const agent = new HarnessAgent({
+      harness,
+      getSandboxSession,
+      runtimeContext,
+      callOptionsSchema: z.object({
+        tenantId: z.string(),
+        reasoning: z.enum(['low', 'high']),
+      }),
+      prepareCall: ({
+        options,
+        reasoning,
+        mcpServers,
+        runtimeContext,
+        ...rest
+      }) => {
+        expectTypeOf(options).toEqualTypeOf<{
+          tenantId: string;
+          reasoning: 'low' | 'high';
+        }>();
+        expectTypeOf(runtimeContext).toEqualTypeOf<
+          RuntimeContext | undefined
+        >();
+        return {
+          ...rest,
+          reasoning: options.reasoning ?? reasoning,
+          mcpServers,
+          runtimeContext: { tenantId: options.tenantId },
+        };
+      },
+    });
+
+    expectTypeOf<
+      Parameters<typeof agent.prompt>[0]['options']
+    >().toEqualTypeOf<{ tenantId: string; reasoning: 'low' | 'high' }>();
+    expectTypeOf<
+      Awaited<ReturnType<typeof agent.generate>>['finalStep']['runtimeContext']
+    >().toEqualTypeOf<RuntimeContext>();
+  });
+
+  test('types activeTools and inactiveTools on constructor and prepareCall', () => {
+    const weather = tool({ inputSchema: z.object({ city: z.string() }) });
+    new HarnessAgent({
+      harness,
+      getSandboxSession,
+      tools: { weather },
+      activeTools: ['weather', 'writeFile'],
+      prepareCall: ({ activeTools, inactiveTools, ...rest }) => {
+        expectTypeOf(activeTools).toEqualTypeOf<
+          ReadonlyArray<'writeFile' | 'weather'> | undefined
+        >();
+        expectTypeOf(inactiveTools).toEqualTypeOf<
+          ReadonlyArray<'writeFile' | 'weather'> | undefined
+        >();
+        return {
+          ...rest,
+          activeTools: undefined,
+          inactiveTools: ['writeFile'],
+        };
+      },
+    });
   });
 });

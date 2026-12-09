@@ -1020,7 +1020,7 @@ An adapter runs every host tool call through `executeHostTool()` instead of wrap
 
 ### Host tool approvals
 
-The agent's `toolApproval` setting (per tool: `'not-applicable'`, `'approved'`, `'denied'`, `'user-approval'`, or an object `{ type, reason? }`) decides whether a host tool call needs approval before `executeHostTool()` runs it. Function values, unknown tool names and invalid statuses reject at construction. A tool's own `needsApproval` is not supported with HarnessV2 and rejects at construction, as does any `permissionMode` other than `'allow-all'`. Approval of built-in tools and MCP tools is out of scope.
+The agent's `toolApproval` setting (per tool: `'not-applicable'`, `'approved'`, `'denied'`, `'user-approval'`, or an object `{ type, reason? }`) decides whether a host tool call needs approval before `executeHostTool()` runs it. Function values, unknown tool names and invalid statuses reject at construction. A tool's own `needsApproval` is not supported with HarnessV2 and rejects at construction, as does any `permissionMode` (use `builtinToolApprovalPolicy` for built-in tools instead). Approval of MCP tools is out of scope.
 
 - Approval is only resolved for valid calls whose tool has a status other than `not-applicable`, and never for a call that is already recorded. Invalid calls are recorded as errors as before.
 - The terminology follows the AI SDK's `ToolApprovalRequest` and `ToolApprovalResponse`. The engine-only log events are:
@@ -1046,7 +1046,8 @@ An in-process runtime (e.g. Pi) runs its built-in tools through callbacks the ad
 - `execute` returns the final value, or is an async iterable whose yielded values are partial values and whose last yielded value is the final value. Values have the shape of `HarnessV2ToolExecutionValue` (`{ raw, modelOutput? }`), like everywhere else. `input` is not validated against the tool's `inputSchema`, since the runtime validates its own tools.
 - A thrown error, a value that is not a valid tool value, or an iterable that yields nothing becomes an `error` outcome. A tool that is not one of the harness's built-in tools is recorded as an `error` without running `execute`.
 - The engine emits the call's `tool-result` parts (preliminary, final and error) through the attempt's `emit()`. The adapter emits the call's `tool-call` part, but never its results.
-- Not supported yet: tool approvals (`suspended`) and active tool filtering.
+- Built-in tool approvals are enforced by `builtinToolApprovalPolicy` before `execute` runs, reusing the same durable `tool-approval-request` / `tool-approval-response` / `tool-output-denied` flow as `executeHostTool()`.
+- Not supported yet: active tool filtering.
 
 ### MCP configuration and execution (`executeMcpTool()`)
 
@@ -1099,73 +1100,25 @@ A closed runtime (e.g. Claude Code) runs its built-in tools itself, so the engin
 - A recorded retryable interruption (a `replay: 'safe'` built-in tool) starts a new attempt, so a call the runtime dispatches again with the same `toolCallId` is `approved` again, the same as a host tool call. A `'never'` built-in tool's interruption is not retryable, so it is denied.
 - A call to a tool that is not one of the harness's built-in tools is recorded as an `error` effect and `denied` with that error, so a replay gives the same answer.
 - A call made after the drive stopped is `denied` without being recorded. An approved call that has not ended when the drive stops is recorded as `interrupted`, with its last committed partial. Reporting such calls as a development error comes with wiring the drive.
-- Not supported yet: tool approvals (`suspended`) and active tool filtering.
+- Built-in tool approvals are enforced by `builtinToolApprovalPolicy` before `startBuiltinTool()` runs, reusing the same durable approval flow as `executeHostTool()`. Adapters that cannot suspend a specific call (e.g. Claude Code on parallel multi-tool steps or subagent calls) pass `canSuspend: false` so calls requiring `user-approval` return `suspended` without recording or emitting an orphaned `tool-approval-request`.
+- Not supported yet: active tool filtering.
+
+### Built-in tool approvals (`builtinToolApprovalPolicy`)
+
+`HarnessAgentSettings.builtinToolApprovalPolicy` replaces the legacy V1 `permissionMode` setting (which is categorically rejected with `HarnessV2`; `HarnessV1` rejects `builtinToolApprovalPolicy`).
+
+- **Default when omitted:** `{ status: 'not-applicable' }`. All built-in tools run automatically without prompting and without emitting approval stream parts. Passing `{ status: 'approved' }` explicitly also runs all built-in tools without prompting, while emitting automatic (`isAutomatic: true`) `tool-approval-request` and `tool-approval-response` parts.
+- **Category mapping via `HarnessV2CanonicalTool`:**
+  - `readFile` -> `overrides.fileReads`
+  - `writeFile`, `editFile`, `deleteFile`, `patchFiles` -> `overrides.fileEdits` (`patchFiles` evaluates every path and aggregates with most-restrictive-wins)
+  - `shell` -> `overrides.bashCommands`
+  - All other built-in tools (`glob`, `grep`, `listDirectory`, `webSearch`, `webFetch`, `skill`, or tools without `canonicalTool`) -> top-level `status`.
+- **Rule precedence:** Within each category, `rules` is an ordered array evaluated top-to-bottom where the last matching rule wins; unmatched calls fall back to the category `status` (or top-level `status` when the category is omitted).
+- **File path matching:** Rules accept absolute POSIX globs prefixed with `/`, `$WORKDIR/`, or `$HOME/`. Tool paths are expanded (`~` to `$HOME`), resolved against `$WORKDIR` when relative, and POSIX-normalized, with dotfile matching enabled.
+- **Bash command matching:** Rules match parsed simple command `argv` vectors via `prefix` or `exact` token arrays (each token is a string or non-empty tuple of string alternatives). Compound commands (`&&`, `||`, `;`, `|`, newlines) are decomposed into simple commands, evaluated independently, and combined with most-restrictive-wins (`denied` > `user-approval` > `approved` > `not-applicable`). Unanalyzable constructs (redirections, `$`, backticks, subshells, brace groups, `&`, comments, leading env assignments, parse errors) fail closed to `bashCommands.status`.
+- **Security caveats:** Auto-approving `bashCommands` allows bypassing other category restrictions via shell commands, and auto-approving `grep` via top-level `status: 'approved'` can expose contents of files restricted by `fileReads`.
 
 ## Scratchpad
-
-### Built-in tool approval policy draft
-
-```ts
-import type { ToolApprovalStatus } from 'ai';
-
-type RegexBashCommandPattern = `^${string}`;
-
-type AbsoluteFilePathGlobPattern =
-  | `/${string}`
-  | `$WORKDIR/${string}`
-  | `$HOME/${string}`;
-
-type BuiltinToolApprovalMode<KEY extends string = string> = {
-  status: ToolApprovalStatus;
-  overrides?: Record<KEY, ToolApprovalStatus>;
-};
-
-export type BuiltinToolPolicy = {
-  status: ToolApprovalStatus;
-  overrides?: {
-    bashCommands?: BuiltinToolApprovalMode<RegexBashCommandPattern>;
-    fileEdits?: BuiltinToolApprovalMode<AbsoluteFilePathGlobPattern>;
-    fileReads?: BuiltinToolApprovalMode<AbsoluteFilePathGlobPattern>;
-  };
-};
-
-// Basic example:
-export const autoAllowEverythingPolicy: BuiltinToolPolicy = {
-  status: 'approved',
-};
-
-// Complex example:
-export const autoAllowWorkDirWritesAndReadsPolicy: BuiltinToolPolicy = {
-  status: 'user-approval',
-  overrides: {
-    bashCommands: {
-      status: 'user-approval',
-      overrides: {
-        '^git commit .*$': 'denied',
-        '^git diff .*$': 'approved',
-        '^git status .*$': 'approved',
-        '^pnpm check .*$': 'approved',
-      },
-    },
-    fileEdits: {
-      status: 'user-approval',
-      overrides: {
-        '$WORKDIR/**': 'approved',
-        '$WORKDIR/**/AGENTS.md': 'user-approval',
-        '$WORKDIR/**/skills/**': 'user-approval',
-        '/**/.env*': 'denied',
-      },
-    },
-    fileReads: {
-      status: 'user-approval',
-      overrides: {
-        '$WORKDIR/**': 'approved',
-        '/**/.env*': 'denied',
-      },
-    },
-  },
-};
-```
 
 ### HarnessAgent with durability API sketch
 

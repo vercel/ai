@@ -512,7 +512,7 @@ describe('VercelSandboxSession', () => {
       const nodeStream = new Readable({
         read() {},
       });
-      nodeStream.destroy = destroy as unknown as typeof nodeStream.destroy;
+      nodeStream.destroy = destroy;
       spies.readFile.mockResolvedValueOnce(nodeStream);
 
       const stream = await new VercelSandboxSession(sandbox).readFile({

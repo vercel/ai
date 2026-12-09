@@ -724,4 +724,337 @@ describe('AiSdkDrive integration', () => {
       await sandboxSession.destroy();
     }
   });
+
+  describe('auto-compaction', () => {
+    it('does not auto-compact when compaction is omitted even on high usage', async () => {
+      const { calls, restore } = installTestDefaultProvider({
+        steps: [
+          textStreamParts({
+            text: 'First reply.',
+            inputTokens: 500_000,
+            outputTokens: 500,
+          }),
+          textStreamParts({ text: 'Second reply.' }),
+        ],
+      });
+
+      const sandboxSession = await createJustBashNetworkSandboxSession();
+      try {
+        const agent = new HarnessAgent({
+          harness: createAiSdk(),
+          getSandboxSession: async () => sandboxSession,
+        });
+
+        const session = await agent.createSession({ sandboxSession });
+        await agent.generate({ session, prompt: 'Turn 1' });
+        const second = await agent.generate({ session, prompt: 'Turn 2' });
+
+        expect(second.text).toBe('Second reply.');
+        expect(calls).toHaveLength(2);
+      } finally {
+        restore();
+        await sandboxSession.destroy();
+      }
+    });
+
+    it('auto-compacts pre-turn when usage exceeds threshold, emits compaction part, and preserves history on subsequent turns', async () => {
+      const { calls, restore } = installTestDefaultProvider({
+        steps: [
+          textStreamParts({
+            text: 'Turn 1 reply.',
+            inputTokens: 900,
+            outputTokens: 100,
+          }),
+          textStreamParts({
+            text: '## Goal\nSummarized turn 1.',
+            inputTokens: 200,
+            outputTokens: 50,
+          }),
+          textStreamParts({
+            text: 'Turn 2 reply after compaction.',
+            inputTokens: 120,
+            outputTokens: 30,
+          }),
+          textStreamParts({
+            text: 'Turn 3 reply using compacted baseline.',
+            inputTokens: 160,
+            outputTokens: 25,
+          }),
+        ],
+      });
+
+      const sandboxSession = await createJustBashNetworkSandboxSession();
+      try {
+        const agent = new HarnessAgent({
+          harness: createAiSdk({
+            defaultModel: 'openai/gpt-5',
+            compaction: {
+              maxContextTokens: 1_000,
+              reserveTokens: 200,
+              keepRecentTokens: 0,
+              model: 'anthropic/claude-haiku-4.5',
+              instructions: 'Keep file paths.',
+            },
+          }),
+          getSandboxSession: async () => sandboxSession,
+        });
+
+        const session = await agent.createSession({ sandboxSession });
+        const first = await agent.generate({ session, prompt: 'Turn 1' });
+        expect(first.text).toBe('Turn 1 reply.');
+
+        const secondStream = await agent.stream({ session, prompt: 'Turn 2' });
+        const streamParts: unknown[] = [];
+        for await (const part of secondStream.fullStream) {
+          streamParts.push(part);
+        }
+        expect(await secondStream.text).toBe('Turn 2 reply after compaction.');
+
+        const compactionToolResult = streamParts.find(
+          part =>
+            typeof part === 'object' &&
+            part != null &&
+            (part as { type?: string }).type === 'tool-result' &&
+            (part as { toolName?: string }).toolName === 'compaction',
+        ) as
+          | {
+              output?: {
+                summary?: string;
+                tokensBefore?: number;
+                tokensAfter?: number;
+              };
+            }
+          | undefined;
+        expect(compactionToolResult?.output).toMatchObject({
+          summary: '## Goal\nSummarized turn 1.',
+        });
+        expect(compactionToolResult?.output?.tokensBefore).toBeGreaterThan(800);
+
+        const third = await agent.generate({ session, prompt: 'Turn 3' });
+        expect(third.text).toBe('Turn 3 reply using compacted baseline.');
+
+        // Call 0: Turn 1 model, Call 1: compaction model, Call 2: Turn 2 model, Call 3: Turn 3 model
+        expect(calls).toHaveLength(4);
+        expect(calls[1]?.modelId).toBe('anthropic/claude-haiku-4.5');
+        const compactionPromptText = JSON.stringify(calls[1]?.options.prompt);
+        expect(compactionPromptText).toContain('Turn 1');
+        expect(compactionPromptText).toContain('Keep file paths.');
+
+        // Turn 2 model receives the summary + Turn 2 prompt (not raw Turn 1)
+        const turn2PromptText = JSON.stringify(calls[2]?.options.prompt);
+        expect(turn2PromptText).toContain('Summarized turn 1.');
+        expect(turn2PromptText).toContain('Turn 2');
+        expect(turn2PromptText).not.toContain('Turn 1 reply.');
+
+        // Turn 3 model reconstructs from compacted baseline without re-compacting
+        const turn3PromptText = JSON.stringify(calls[3]?.options.prompt);
+        expect(turn3PromptText).toContain('Summarized turn 1.');
+        expect(turn3PromptText).toContain('Turn 2 reply after compaction.');
+        expect(turn3PromptText).toContain('Turn 3');
+        expect(turn3PromptText).not.toContain('Turn 1 reply.');
+      } finally {
+        restore();
+        await sandboxSession.destroy();
+      }
+    });
+
+    it('auto-compacts mid-turn across tool calls while preserving the active tool-call/tool-result pair', async () => {
+      const { calls, restore } = installTestDefaultProvider({
+        steps: [
+          textStreamParts({
+            text: `Earlier turn answer. ${'detail '.repeat(120)}`,
+            inputTokens: 100,
+            outputTokens: 20,
+          }),
+          toolCallStreamParts({
+            calls: [
+              {
+                toolCallId: 'call-mid-1',
+                toolName: 'lookup',
+                input: { key: 'info' },
+              },
+            ],
+            inputTokens: 900,
+            outputTokens: 50,
+          }),
+          textStreamParts({
+            text: '## Goal\nEarlier turn summarized.',
+            inputTokens: 150,
+            outputTokens: 40,
+          }),
+          textStreamParts({
+            text: 'Final answer after mid-turn compaction.',
+            inputTokens: 180,
+            outputTokens: 20,
+          }),
+        ],
+      });
+
+      const sandboxSession = await createJustBashNetworkSandboxSession();
+      try {
+        const agent = new HarnessAgent({
+          harness: createAiSdk({
+            compaction: {
+              maxContextTokens: 1_000,
+              reserveTokens: 200,
+              keepRecentTokens: 120,
+            },
+          }),
+          tools: {
+            lookup: tool({
+              description: 'Look up a value by key.',
+              inputSchema: z.object({ key: z.string() }),
+              execute: async ({ key }) => `payload:${key}`,
+            }),
+          },
+          getSandboxSession: async () => sandboxSession,
+        });
+
+        const session = await agent.createSession({ sandboxSession });
+        await agent.generate({
+          session,
+          prompt: `Earlier turn prompt ${'context '.repeat(120)}`,
+        });
+        const second = await agent.generate({
+          session,
+          prompt: 'Look up info now',
+        });
+
+        expect(second.text).toBe('Final answer after mid-turn compaction.');
+        expect(calls).toHaveLength(4);
+
+        // Call 3 (model step after mid-turn compaction) must contain both the summary and the intact tool-call/tool-result pair
+        const finalPrompt = calls[3]?.options.prompt ?? [];
+        const finalPromptJson = JSON.stringify(finalPrompt);
+        expect(finalPromptJson).toContain('Earlier turn summarized.');
+        expect(finalPromptJson).toContain('call-mid-1');
+        expect(finalPromptJson).toContain('payload:info');
+        expect(finalPromptJson).not.toContain('Earlier turn answer.');
+        expect(finalPrompt.some(m => m.role === 'tool')).toBe(true);
+      } finally {
+        restore();
+        await sandboxSession.destroy();
+      }
+    });
+
+    it('passes previous-summary on iterative compactions', async () => {
+      const { calls, restore } = installTestDefaultProvider({
+        steps: [
+          textStreamParts({
+            text: 'Reply 1',
+            inputTokens: 900,
+            outputTokens: 50,
+          }),
+          textStreamParts({
+            text: 'Summary v1',
+            inputTokens: 100,
+            outputTokens: 20,
+          }),
+          textStreamParts({
+            text: 'Reply 2',
+            inputTokens: 900,
+            outputTokens: 50,
+          }),
+          textStreamParts({
+            text: 'Summary v2',
+            inputTokens: 100,
+            outputTokens: 20,
+          }),
+          textStreamParts({
+            text: 'Reply 3',
+            inputTokens: 100,
+            outputTokens: 20,
+          }),
+        ],
+      });
+
+      const sandboxSession = await createJustBashNetworkSandboxSession();
+      try {
+        const agent = new HarnessAgent({
+          harness: createAiSdk({
+            compaction: {
+              maxContextTokens: 1_000,
+              reserveTokens: 200,
+              keepRecentTokens: 0,
+            },
+          }),
+          getSandboxSession: async () => sandboxSession,
+        });
+
+        const session = await agent.createSession({ sandboxSession });
+        await agent.generate({ session, prompt: 'Turn 1' });
+        await agent.generate({ session, prompt: 'Turn 2' });
+        const third = await agent.generate({ session, prompt: 'Turn 3' });
+
+        expect(third.text).toBe('Reply 3');
+        expect(calls).toHaveLength(5);
+
+        const secondCompactionPrompt = JSON.stringify(calls[3]?.options.prompt);
+        expect(secondCompactionPrompt).toContain('<previous-summary>');
+        expect(secondCompactionPrompt).toContain('Summary v1');
+
+        const turn3Prompt = JSON.stringify(calls[4]?.options.prompt);
+        expect(turn3Prompt).toContain('Summary v2');
+        expect(turn3Prompt).not.toContain('Summary v1');
+      } finally {
+        restore();
+        await sandboxSession.destroy();
+      }
+    });
+
+    it('fails the turn when compaction summarization fails without proceeding uncompacted', async () => {
+      const failingCompactionStep = [
+        { type: 'stream-start' as const, warnings: [] },
+        {
+          type: 'error' as const,
+          error: new Error('Compaction upstream failed'),
+        },
+      ];
+      const { calls, restore } = installTestDefaultProvider({
+        steps: [
+          textStreamParts({
+            text: 'Turn 1 reply.',
+            inputTokens: 900,
+            outputTokens: 100,
+          }),
+          failingCompactionStep,
+          failingCompactionStep,
+          failingCompactionStep,
+        ],
+      });
+
+      const sandboxSession = await createJustBashNetworkSandboxSession();
+      try {
+        const agent = new HarnessAgent({
+          harness: createAiSdk({
+            maxRetries: 0,
+            compaction: {
+              maxContextTokens: 1_000,
+              reserveTokens: 200,
+              keepRecentTokens: 0,
+            },
+          }),
+          getSandboxSession: async () => sandboxSession,
+        });
+
+        const session = await agent.createSession({ sandboxSession });
+        await agent.generate({ session, prompt: 'Turn 1' });
+
+        await expect(
+          agent.generate({ session, prompt: 'Turn 2' }),
+        ).rejects.toThrow(/Compaction upstream failed/);
+
+        // Call 0: Turn 1 model, Calls 1-3: compaction retries (no uncompacted Turn 2 model call)
+        expect(calls).toHaveLength(4);
+        for (const call of calls.slice(1)) {
+          expect(JSON.stringify(call.options.prompt)).toContain(
+            '<conversation>',
+          );
+        }
+      } finally {
+        restore();
+        await sandboxSession.destroy();
+      }
+    });
+  });
 });

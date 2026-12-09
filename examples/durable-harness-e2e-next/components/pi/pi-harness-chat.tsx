@@ -2,6 +2,7 @@
 
 import type { PiHarnessAgentMessage as PiAiSdkHarnessAgentMessage } from '@/agent/pi/ai-sdk';
 import type { PiHarnessAgentMessage as PiBasicHarnessAgentMessage } from '@/agent/pi/basic';
+import type { PiHarnessAgentMessage as PiBuiltinToolApprovalHarnessAgentMessage } from '@/agent/pi/builtin-tool-approval';
 import type { PiHarnessAgentMessage as PiMcpContext7HarnessAgentMessage } from '@/agent/pi/mcp-context7';
 import type { PiHarnessAgentMessage as PiRecipeStructuredOutputHarnessAgentMessage } from '@/agent/pi/recipe-structured-output';
 import type { PiHarnessAgentMessage as PiStockPriceSkillHarnessAgentMessage } from '@/agent/pi/stock-price-skill';
@@ -19,6 +20,7 @@ import { isToolUIPart } from 'ai';
 
 type PiHarnessAgentMessage = {
   basic: PiBasicHarnessAgentMessage;
+  'builtin-tool-approval': PiBuiltinToolApprovalHarnessAgentMessage;
   'mcp-context7': PiMcpContext7HarnessAgentMessage;
   'weather-tool-approval': PiWeatherToolApprovalHarnessAgentMessage;
   'stock-price-skill': PiStockPriceSkillHarnessAgentMessage;

@@ -1,15 +1,23 @@
 import { posix } from 'node:path';
-import { isSerializableValue, type JSONSchema7 } from '@ai-sdk/provider';
+import {
+  isSerializableValue,
+  type JSONSchema7,
+  type SerializableValue,
+} from '@ai-sdk/provider';
 import {
   asSchema,
   generateId,
   getErrorMessage,
   getTopLevelMediaType,
+  normalizeHeaders,
   safeParseJSON,
+  validateTypes,
   type Context,
   type Experimental_SandboxSession as SandboxSession,
+  type FlexibleSchema,
   type InferToolSetContext,
   type ModelMessage,
+  type SystemModelMessage,
   type ToolSet,
   type UserModelMessage,
   WORKFLOW_SERIALIZE,
@@ -20,7 +28,9 @@ import {
   type AgentStreamParameters,
   type GenerateTextResult,
   type OutputInterface as Output,
+  type StopCondition,
   type StreamTextResult,
+  type TelemetryOptions,
 } from 'ai';
 import { monotonicFactory } from 'ulid';
 import {
@@ -40,17 +50,44 @@ import {
   createScopedSandboxSession,
   restrictSandboxSession,
 } from './internal/create-scoped-sandbox-session';
-import { runSandboxOnBootstrap } from './internal/sandbox-lifecycle';
+import {
+  resolveSandboxHomeDir,
+  runSandboxOnBootstrap,
+} from './internal/sandbox-lifecycle';
+import {
+  createLegacyDiagnosticReporter,
+  reportLegacyStreamPartDiagnostic,
+  type LegacyDiagnosticReporter,
+} from './internal/legacy-debug-helpers';
 import {
   createFinishFunctions,
   type HarnessAgentFinishTurnFunction,
 } from './internal/create-finish-functions';
 import { createGateBuiltinToolFunction } from './internal/create-gate-builtin-tool-function';
-import { createLog, type HarnessAgentLog } from './internal/create-log';
+import {
+  createLog,
+  type HarnessAgentLog,
+  type HarnessAgentLogSubmissionEvent,
+  type HarnessAgentPromptCallInput,
+  type HarnessAgentSubmission,
+} from './internal/create-log';
+import { createStore } from './internal/create-store';
+import { resolveAuthentication } from './internal/resolve-authentication';
 import {
   createStorageEncryption,
   type HarnessAgentStorageEncryption,
 } from './internal/create-storage-encryption';
+import {
+  createDriveLifecycleObserver,
+  hasLifecycleCallbacks,
+  type HarnessV2DriveLifecycleObserver,
+  type HarnessV2LifecycleCallbacks,
+} from './internal/create-drive-lifecycle';
+import {
+  createStopWhenTracker,
+  reconstructCurrentResponseSteps,
+  type HarnessV2StopWhenTracker,
+} from './internal/create-stop-when-tracker';
 import {
   createStreamWriter,
   type HarnessAgentStreamWriter,
@@ -71,6 +108,7 @@ import {
 import {
   HarnessAfterFinishError,
   HarnessBeforeStartError,
+  HarnessDriveSupersededError,
   HarnessStorageEncryptionError,
 } from './internal/errors';
 import { HarnessGenerateTextResult } from './internal/harness-generate-text-result';
@@ -88,9 +126,16 @@ import {
   sendDurableHarnessAgentDriveRetry,
 } from './internal/durable-agent-queue';
 import {
+  captureTurnTelemetryContext,
+  hasActiveTelemetry,
+  reportFinishedTurnTelemetry,
+} from './internal/report-turn-telemetry';
+import {
   hasWaitingPrompt,
   isAwaitingToolApproval,
   isSessionIdle,
+  isTurnPaused,
+  resolveSessionIdleStoppedBy,
   startDrive,
 } from './internal/start-drive';
 import {
@@ -98,8 +143,12 @@ import {
   getNonDurableHarnessAgentWorkflowName,
 } from './internal/workflow-name';
 import {
+  resolveBuiltinToolApprovalPolicy,
+  type NormalizedBuiltinToolApprovalPolicy,
+} from './internal/builtin-tool-approval-policy';
+import { resolveHarnessV2ToolFiltering } from './internal/tool-filtering';
+import {
   assertNoToolApprovalRequirements,
-  assertNoUnsupportedApprovalSettings,
   collectToolApprovalResponses,
   normalizeToolApproval,
   selectToolApprovalResponses,
@@ -108,6 +157,7 @@ import {
 } from './internal/tool-approval';
 import { createHarnessSandboxTemplate } from '../create-harness-sandbox-template';
 import type {
+  HarnessAgentAuthentication,
   HarnessAgentSandboxConfig,
   HarnessAgentSettings,
 } from '../harness-agent-settings';
@@ -117,6 +167,7 @@ import type { HarnessV2NetworkSandboxSession } from '../../v2/harness-v2-network
 import type { HarnessV2TrustPolicy } from '../../v2/harness-v2-trust-policy';
 import type { HarnessV2Usage } from '../../v2/harness-v2-stream-part';
 import type {
+  HarnessV2Reasoning,
   HarnessV2ResponseFormat,
   HarnessV2Skill,
   HarnessV2ToolSpec,
@@ -331,9 +382,52 @@ export class HarnessAgent<
   private readonly userTools: ToolSet;
 
   /**
+   * Construction-time `activeTools` allowlist, if configured.
+   */
+  private readonly activeTools: ReadonlyArray<string> | undefined;
+
+  /**
+   * Construction-time `inactiveTools` denylist, if configured.
+   */
+  private readonly inactiveTools: ReadonlyArray<string> | undefined;
+
+  /**
+   * Construction-time filtered host tools, used when `prepareCall` is not
+   * configured.
+   */
+  private readonly activeUserTools: ToolSet;
+
+  /**
+   * Construction-time active built-in tool names when tool filtering disables
+   * one or more built-in tools, used when `prepareCall` is not configured.
+   */
+  private readonly activeBuiltinToolNames: ReadonlyArray<string> | undefined;
+
+  /**
    * Host-only per-tool context used for descriptions and tool execution.
    */
   private readonly toolsContext: InferToolSetContext<TUserTools>;
+
+  /**
+   * Host-only runtime context attached to `StepResult.runtimeContext`.
+   */
+  private readonly runtimeContext: RUNTIME_CONTEXT | undefined;
+
+  /**
+   * Optional schema validating per-call `options` before `prepareCall`.
+   */
+  private readonly callOptionsSchema: FlexibleSchema<CALL_OPTIONS> | undefined;
+
+  /**
+   * Optional callback preparing per-turn prompt and settings from call options.
+   */
+  private readonly prepareCall: HarnessAgentSettings<
+    THarness,
+    TUserTools,
+    RUNTIME_CONTEXT,
+    OUTPUT,
+    CALL_OPTIONS
+  >['prepareCall'];
 
   /**
    * Independent construction-time copy, persisted with each prompt's settings.
@@ -345,6 +439,12 @@ export class HarnessAgent<
    * settings.
    */
   private readonly model: string | undefined;
+
+  /**
+   * Optional reasoning effort level forwarded to the harness in each prompt's
+   * turn settings.
+   */
+  private readonly reasoning: HarnessV2Reasoning | undefined;
 
   /**
    * Optional system-level instructions forwarded to the harness in each
@@ -362,6 +462,11 @@ export class HarnessAgent<
    * The `toolApproval` setting, validated and normalized to object statuses.
    */
   private readonly toolApproval: ToolApprovalPolicy;
+
+  /**
+   * The `builtinToolApprovalPolicy` setting, validated and normalized.
+   */
+  private readonly builtinToolApprovalPolicy: NormalizedBuiltinToolApprovalPolicy;
 
   /**
    * Pre-drive World stream offsets (`tailIndex + 1`) captured for in-process
@@ -386,6 +491,41 @@ export class HarnessAgent<
   private readonly sandboxConfig: HarnessAgentSandboxConfig & {
     readonly trustPolicy: HarnessV2TrustPolicy;
   };
+
+  /**
+   * Authentication configuration or per-session resolver for `HarnessV2`
+   * drives.
+   */
+  private readonly auth: HarnessAgentAuthentication | undefined;
+
+  /**
+   * Normalized additional HTTP headers sent with every model request.
+   */
+  private readonly headers: Readonly<Record<string, string>> | undefined;
+
+  /**
+   * Construction-time `stopWhen` conditions evaluated after each non-terminal step.
+   */
+  private readonly stopConditions:
+    | ReadonlyArray<StopCondition<ToolSet>>
+    | undefined;
+
+  /**
+   * Construction-time telemetry configuration, if provided.
+   */
+  private readonly telemetry: TelemetryOptions | undefined;
+
+  /**
+   * Minimal deprecated diagnostics sink for `debug` / `onLog`, if active.
+   */
+  private readonly reportDiagnostic: LegacyDiagnosticReporter | undefined;
+
+  /**
+   * Construction-time lifecycle callbacks invoked per drive.
+   */
+  private readonly lifecycleCallbacks:
+    | HarnessV2LifecycleCallbacks<ToolSet, Context, Output>
+    | undefined;
 
   /**
    * Creates the agent from its settings.
@@ -418,29 +558,7 @@ export class HarnessAgent<
     }
 
     this.harness = settings.harness;
-
-    const unsupportedSetting = Reflect.ownKeys(settings).find(
-      key =>
-        key !== 'harness' &&
-        key !== 'model' &&
-        key !== 'instructions' &&
-        key !== 'skills' &&
-        key !== 'tools' &&
-        key !== 'toolsContext' &&
-        key !== 'mcpServers' &&
-        key !== 'world' &&
-        key !== 'id' &&
-        key !== 'getSandboxSession' &&
-        key !== 'sandboxConfig' &&
-        key !== 'permissionMode' &&
-        key !== 'toolApproval' &&
-        key !== 'output',
-    );
-    if (unsupportedSetting !== undefined) {
-      throw new Error(
-        `HarnessAgent: setting \`${String(unsupportedSetting)}\` is not supported.`,
-      );
-    }
+    this.auth = settings.auth;
 
     const conflictingToolNames = Object.keys(settings.tools ?? {}).filter(
       name => Object.hasOwn(settings.harness.builtinTools, name),
@@ -456,17 +574,6 @@ export class HarnessAgent<
         }.`,
       );
     }
-
-    /*
-     * Permission modes other than 'allow-all' are rejected instead of
-     * ignored: the engine cannot request consent for built-in tools, so
-     * accepting them would run tools that the app expects a user to approve
-     * first.
-     */
-    assertNoUnsupportedApprovalSettings({
-      harnessId: settings.harness.harnessId,
-      permissionMode: settings.permissionMode,
-    });
 
     const sandboxConfig = settings.sandboxConfig ?? {};
     const unsupportedSandboxSetting = Reflect.ownKeys(sandboxConfig).find(
@@ -555,81 +662,94 @@ export class HarnessAgent<
       tools: settings.tools ?? {},
     });
     this.userTools = settings.tools ?? {};
+    const initialToolFiltering = resolveHarnessV2ToolFiltering({
+      builtinTools: this.harness.builtinTools,
+      userTools: this.userTools,
+      activeTools: settings.activeTools as ReadonlyArray<string> | undefined,
+      inactiveTools: settings.inactiveTools as
+        | ReadonlyArray<string>
+        | undefined,
+    });
+    this.activeTools =
+      settings.activeTools == null ? undefined : [...settings.activeTools];
+    this.inactiveTools =
+      settings.inactiveTools == null ? undefined : [...settings.inactiveTools];
+    this.activeUserTools = initialToolFiltering.activeUserTools;
+    this.activeBuiltinToolNames = initialToolFiltering.activeBuiltinToolNames;
     this.toolsContext = (settings.toolsContext ??
       {}) as InferToolSetContext<TUserTools>;
+    this.runtimeContext = settings.runtimeContext;
+    this.callOptionsSchema = settings.callOptionsSchema;
+    this.prepareCall = settings.prepareCall as typeof this.prepareCall;
     this.toolApproval = normalizeToolApproval({
       harnessId: this.harnessId,
       toolApproval: settings.toolApproval,
       tools: this.userTools,
     });
-    if (settings.model !== undefined) {
-      if (typeof settings.model !== 'string' || settings.model.trim() === '') {
-        throw new Error('HarnessAgent: `model` must be a non-empty string.');
-      }
-      this.model = settings.model;
+    this.builtinToolApprovalPolicy = resolveBuiltinToolApprovalPolicy({
+      builtinToolApprovalPolicy: settings.builtinToolApprovalPolicy,
+      permissionMode: settings.permissionMode,
+    });
+    this.model = validateModel({ model: settings.model });
+    this.reasoning = validateReasoning({ reasoning: settings.reasoning });
+    this.instructions = normalizeInstructions({
+      instructions: settings.instructions,
+    });
+    this.skills = validateAndCloneSkills({ skills: settings.skills });
+    this.mcpServers = validateAndCloneMcpServers({
+      mcpServers: settings.mcpServers,
+    });
+    const forbiddenHeaders = new Set([
+      'authorization',
+      'x-api-key',
+      'user-agent',
+      'x-client-app',
+    ]);
+    const forbiddenHeader = Object.keys(settings.headers ?? {})
+      .map(name => name.toLowerCase())
+      .find(name => forbiddenHeaders.has(name));
+    if (forbiddenHeader != null) {
+      throw new Error(
+        `HarnessAgent: \`headers\` must not include the managed header \`${forbiddenHeader}\`.`,
+      );
     }
-    if (settings.instructions !== undefined) {
-      if (typeof settings.instructions === 'string') {
-        this.instructions = settings.instructions;
-      } else if (
-        settings.instructions != null &&
-        typeof settings.instructions === 'object' &&
-        settings.instructions.role === 'system' &&
-        typeof settings.instructions.content === 'string'
-      ) {
-        this.instructions = settings.instructions.content;
-      } else {
-        throw new Error(
-          'HarnessAgent: `instructions` must be a string or a SystemModelMessage.',
-        );
-      }
-    }
-    if (settings.skills !== undefined) {
-      if (!Array.isArray(settings.skills)) {
-        throw new Error('HarnessAgent: `skills` must be an array.');
-      }
-      for (const skill of settings.skills) {
-        if (
-          skill == null ||
-          typeof skill !== 'object' ||
-          typeof skill.name !== 'string' ||
-          skill.name.trim() === '' ||
-          typeof skill.description !== 'string' ||
-          typeof skill.content !== 'string' ||
-          (skill.files !== undefined &&
-            (!Array.isArray(skill.files) ||
-              skill.files.some(
-                (file: { path?: unknown; content?: unknown } | null) =>
-                  file == null ||
-                  typeof file !== 'object' ||
-                  typeof file.path !== 'string' ||
-                  typeof file.content !== 'string',
-              )))
-        ) {
-          throw new Error(
-            'HarnessAgent: each entry in `skills` must have non-empty `name`, string `description` and `content`, and optional `files` with string `path` and `content`.',
+    const normalizedHeaders = normalizeHeaders(settings.headers);
+    this.headers =
+      Object.keys(normalizedHeaders).length === 0
+        ? undefined
+        : normalizedHeaders;
+    this.stopConditions =
+      settings.stopWhen == null
+        ? undefined
+        : (Array.isArray(settings.stopWhen)
+            ? settings.stopWhen
+            : [settings.stopWhen]
+          ).map(
+            condition =>
+              ({ steps }) =>
+                condition({ steps: steps as never }),
           );
-        }
-      }
-      this.skills = structuredClone(settings.skills);
-    } else {
-      this.skills = [];
-    }
-    if (settings.mcpServers !== undefined) {
-      for (const server of Object.values(settings.mcpServers)) {
-        if (
-          server == null ||
-          typeof server.url !== 'string' ||
-          server.url.length === 0 ||
-          (server.type !== undefined && server.type !== 'http')
-        ) {
-          throw new Error(
-            'HarnessAgent: `mcpServers` must contain Streamable HTTP servers with a URL. Stdio servers are currently unsupported.',
-          );
-        }
-      }
-      this.mcpServers = structuredClone(settings.mcpServers);
-    }
+    this.telemetry = settings.telemetry;
+    this.reportDiagnostic = createLegacyDiagnosticReporter({
+      debug: settings.debug,
+      onLog: settings.onLog,
+      telemetry: settings.telemetry,
+    });
+    const lifecycleCallbacks = {
+      onStart: settings.onStart,
+      onStepStart: settings.onStepStart,
+      onLanguageModelCallStart: settings.onLanguageModelCallStart,
+      onLanguageModelCallEnd: settings.onLanguageModelCallEnd,
+      onToolExecutionStart: settings.onToolExecutionStart,
+      onToolExecutionEnd: settings.onToolExecutionEnd,
+      onStepEnd: settings.onStepEnd,
+      onEnd: settings.onEnd,
+    } as HarnessV2LifecycleCallbacks<ToolSet, Context, Output>;
+    this.lifecycleCallbacks = hasLifecycleCallbacks({
+      callbacks: lifecycleCallbacks,
+    })
+      ? lifecycleCallbacks
+      : undefined;
     this.tools = {
       ...toAiSdkBuiltinTools({ builtinTools: this.harness.builtinTools }),
       ...settings.tools,
@@ -703,6 +823,18 @@ export class HarnessAgent<
     sandboxSession?: SandboxSession | HarnessV2NetworkSandboxSession;
     runId?: string;
   }): Promise<HarnessAgentSession> {
+    if ((options as { toolsContext?: unknown }).toolsContext !== undefined) {
+      throw new Error(
+        'HarnessAgent.createSession: `toolsContext` is not supported with HarnessV2.',
+      );
+    }
+    if (
+      (options as { runtimeContext?: unknown }).runtimeContext !== undefined
+    ) {
+      throw new Error(
+        'HarnessAgent.createSession: `runtimeContext` is not supported with HarnessV2.',
+      );
+    }
     this.connectQueue();
     const sandboxSession = options.sandboxSession;
     const sandboxSessionId =
@@ -857,18 +989,23 @@ export class HarnessAgent<
     if (end.reason === 'failed' || end.reason === 'incomplete') {
       throw unsuccessful();
     }
-    const [steps, finishReason, rawFinishReason, totalUsage, output] =
-      await Promise.all([
-        result.steps,
-        result.finishReason,
-        result.rawFinishReason,
-        result.totalUsage,
-        this.output != null
-          ? result.output
-          : Promise.resolve(undefined as never),
-      ]).catch(error => {
-        throw end.error ?? error;
-      });
+    const [
+      steps,
+      finishReason,
+      rawFinishReason,
+      stoppedBy,
+      totalUsage,
+      output,
+    ] = await Promise.all([
+      result.steps,
+      result.finishReason,
+      result.rawFinishReason,
+      result.stoppedBy,
+      result.totalUsage,
+      this.output != null ? result.output : Promise.resolve(undefined as never),
+    ]).catch(error => {
+      throw end.error ?? error;
+    });
     if (finishReason === 'error') {
       throw unsuccessful();
     }
@@ -877,6 +1014,7 @@ export class HarnessAgent<
       totalUsage,
       finishReason,
       rawFinishReason,
+      stoppedBy,
       output,
       hasOutput: this.output != null,
     });
@@ -1050,22 +1188,51 @@ export class HarnessAgent<
    * `readStream()` to read the response once delivered, or to `withdraw()` to
    * withdraw the prompt before delivery.
    */
-  async prompt(options: {
-    /**
-     * Session the prompt is submitted to.
-     */
-    session: HarnessAgentSession;
+  async prompt(
+    options: {
+      /**
+       * Session the prompt is submitted to.
+       */
+      session: HarnessAgentSession;
 
-    /**
-     * Prompt text or message array whose trailing user message is submitted.
-     */
-    prompt: string | Array<ModelMessage>;
-  }): Promise<{ readonly submissionId: string }> {
-    const { session, prompt } = options;
-    const message = resolvePromptMessage({ prompt });
-    assertUserMessageSupported({ harness: this.harness, message });
+      /**
+       * Prompt text or message array whose trailing user message is submitted.
+       */
+      prompt: string | Array<ModelMessage>;
+    } & ([CALL_OPTIONS] extends [never]
+      ? { options?: never }
+      : { options: CALL_OPTIONS }),
+  ): Promise<{ readonly submissionId: string }> {
+    assertCallOptionsSerializable({ callOptions: options });
+    const { submissionId } = await this.submitPrompt({
+      session: options.session,
+      prompt: options.prompt,
+      callOptions: options.options,
+    });
+    return { submissionId };
+  }
+
+  /**
+   * Prepares and appends a `prompt` submission to the session's log.
+   */
+  private async submitPrompt(options: {
+    session: HarnessAgentSession;
+    prompt?: string | Array<ModelMessage>;
+    messages?: Array<ModelMessage>;
+    callOptions?: unknown;
+  }): Promise<{
+    readonly submissionId: string;
+    readonly runtimeContext: RUNTIME_CONTEXT;
+    readonly toolsContext: InferToolSetContext<TUserTools>;
+  }> {
+    const { session, prompt, messages, callOptions } = options;
+    const prepared = await this.preparePromptCall({
+      prompt,
+      messages,
+      callOptions,
+    });
     this.connectQueue();
-    const settings = await this.getTurnSettings({ session });
+    const settings = await this.getTurnSettings({ session, prepared });
     const encryption = await this.getStorageEncryption({ session });
     const log = createLog({
       world: this.world,
@@ -1073,13 +1240,32 @@ export class HarnessAgent<
       encryption,
     });
     const submissionId = generateId();
+    const callInput: HarnessAgentPromptCallInput | undefined =
+      this.prepareCall != null
+        ? {
+            ...(prompt !== undefined && { prompt }),
+            ...(messages !== undefined && { messages }),
+            ...(callOptions !== undefined && {
+              options: callOptions as SerializableValue,
+            }),
+          }
+        : undefined;
     await log.append({
       type: 'submission',
       id: submissionId,
-      data: { type: 'prompt', message, settings },
+      data: {
+        type: 'prompt',
+        message: prepared.message,
+        settings,
+        ...(callInput != null && { callInput }),
+      },
     });
     markSessionDriveQueuedWork({ world: this.world, session });
-    return { submissionId };
+    return {
+      submissionId,
+      runtimeContext: prepared.runtimeContext,
+      toolsContext: prepared.toolsContext,
+    };
   }
 
   /**
@@ -1135,6 +1321,10 @@ export class HarnessAgent<
     start?: HarnessAgentReadStreamStart;
     end?: HarnessAgentReadStreamEnd;
     abortSignal?: AbortSignal;
+    initialContext?: {
+      runtimeContext: RUNTIME_CONTEXT;
+      toolsContext: InferToolSetContext<TUserTools>;
+    };
   }): Promise<
     HarnessStreamTextResult<
       HarnessAllTools<THarness, TUserTools>,
@@ -1147,6 +1337,7 @@ export class HarnessAgent<
       start = { type: 'latest-api-response' },
       end = { type: 'session-idle' },
       abortSignal,
+      initialContext,
     } = options;
     this.connectQueue();
     const encryption = await this.getStorageEncryption({ session });
@@ -1154,16 +1345,24 @@ export class HarnessAgent<
     let startTurnId: string | undefined;
     let startSubmissionId: string | undefined;
     let startIndex = 0;
+    let sharedLog: HarnessAgentLog | undefined;
 
-    switch (start.type) {
-      case 'latest-api-response': {
-        const log = createLog({
+    const getLog = async (): Promise<HarnessAgentLog> => {
+      if (sharedLog == null) {
+        sharedLog = createLog({
           world: this.world,
           runId: session.runId,
           encryption,
         });
-        await log.refresh();
-        const latestTurnId = log.getCurrentTurn()?.start.data.turnId;
+        await sharedLog.refresh();
+      }
+      return sharedLog;
+    };
+
+    switch (start.type) {
+      case 'latest-api-response': {
+        const log = await getLog();
+        const latestTurnId = log.getLatestTurn()?.start.data.turnId;
         if (latestTurnId == null) {
           throw new Error('HarnessAgent.readStream: the session has no turn.');
         }
@@ -1199,6 +1398,90 @@ export class HarnessAgent<
 
     const driveEnd = end.type === 'local-drive' ? end.drive : undefined;
 
+    let initialRuntimeContext =
+      initialContext?.runtimeContext ??
+      this.runtimeContext ??
+      ({} as RUNTIME_CONTEXT);
+    let initialToolsContext = (initialContext?.toolsContext ??
+      this.toolsContext) as InferToolSetContext<
+      HarnessAllTools<THarness, TUserTools>
+    >;
+    let resolveTurnContext:
+      | ((options: { submissionIds?: readonly string[] }) => Promise<{
+          runtimeContext: RUNTIME_CONTEXT;
+          toolsContext: InferToolSetContext<
+            HarnessAllTools<THarness, TUserTools>
+          >;
+        }>)
+      | undefined;
+
+    if (this.prepareCall != null) {
+      const turnContextCache = new Map<
+        string,
+        Promise<{
+          runtimeContext: RUNTIME_CONTEXT;
+          toolsContext: InferToolSetContext<
+            HarnessAllTools<THarness, TUserTools>
+          >;
+        }>
+      >();
+      if (initialContext != null && start.type === 'submission') {
+        turnContextCache.set(
+          start.submissionId,
+          Promise.resolve({
+            runtimeContext: initialRuntimeContext,
+            toolsContext: initialToolsContext,
+          }),
+        );
+      }
+
+      resolveTurnContext = async ({ submissionIds }) => {
+        const log = await getLog();
+        let promptSubmission = findLatestPromptSubmission({
+          log,
+          submissionIds,
+        });
+        if (
+          promptSubmission == null &&
+          submissionIds != null &&
+          submissionIds.length > 0
+        ) {
+          await log.refresh();
+          promptSubmission = findLatestPromptSubmission({
+            log,
+            submissionIds,
+          });
+        }
+        if (promptSubmission == null) {
+          return {
+            runtimeContext: this.runtimeContext ?? ({} as RUNTIME_CONTEXT),
+            toolsContext: this.toolsContext as InferToolSetContext<
+              HarnessAllTools<THarness, TUserTools>
+            >,
+          };
+        }
+        let cached = turnContextCache.get(promptSubmission.id);
+        if (cached == null) {
+          cached = this.resolvePromptSubmissionContext({
+            submission: promptSubmission,
+          }).then(context => ({
+            runtimeContext: context.runtimeContext,
+            toolsContext: context.toolsContext as InferToolSetContext<
+              HarnessAllTools<THarness, TUserTools>
+            >,
+          }));
+          turnContextCache.set(promptSubmission.id, cached);
+        }
+        return cached;
+      };
+
+      if (initialContext == null && start.type === 'local-drive') {
+        const resolved = await resolveTurnContext({});
+        initialRuntimeContext = resolved.runtimeContext;
+        initialToolsContext = resolved.toolsContext;
+      }
+    }
+
     return new HarnessStreamTextResult({
       records: readResponseRecordStream({
         encryption,
@@ -1217,6 +1500,9 @@ export class HarnessAgent<
       callId: generateId(),
       excludeInitialTurnPrompts: start.type !== 'local-drive',
       output: this.output,
+      runtimeContext: initialRuntimeContext,
+      toolsContext: initialToolsContext,
+      resolveTurnContext,
     });
   }
 
@@ -1261,7 +1547,7 @@ export class HarnessAgent<
     });
     await log.refresh();
     const turn = log.getCurrentTurn();
-    if (turn == null || turn.finish != null) {
+    if (turn == null) {
       throw new Error('HarnessAgent.steer: the session has no running turn.');
     }
     const submissionId = generateId();
@@ -1309,7 +1595,7 @@ export class HarnessAgent<
     });
     await log.refresh();
     const turn = log.getCurrentTurn();
-    if (turn == null || turn.finish != null) {
+    if (turn == null) {
       throw new Error('HarnessAgent.cancel: the session has no running turn.');
     }
     const waitingCancel = log
@@ -1326,6 +1612,81 @@ export class HarnessAgent<
       data: { type: 'cancel' },
     });
     return { submissionId };
+  }
+
+  /**
+   * Requests pausing the session's open turn at the next safe effect/step
+   * boundary, without waiting for the drive to stop and without starting a
+   * drive, in any process.
+   *
+   * Rejects without writing if the session has no open turn. Idempotent:
+   * resolves without writing if the current turn is already paused.
+   */
+  async pause(options: {
+    /**
+     * Session whose open turn is paused.
+     */
+    session: HarnessAgentSession;
+  }): Promise<void> {
+    const { session } = options;
+    this.connectQueue();
+    const encryption = await this.getStorageEncryption({ session });
+    const log = createLog({
+      world: this.world,
+      runId: session.runId,
+      encryption,
+    });
+    await log.refresh();
+    const turn = log.getCurrentTurn();
+    if (turn == null) {
+      throw new Error('HarnessAgent.pause: the session has no open turn.');
+    }
+    const { turnId } = turn.start.data;
+    if (log.isTurnPauseRequested({ turnId })) {
+      return;
+    }
+    await log.append({
+      type: 'pause-request',
+      id: generateId(),
+      data: { turnId },
+    });
+  }
+
+  /**
+   * Clears an active pause on the session's open turn so a subsequent `drive()`
+   * resumes it from where it stopped, without starting a drive, in any process.
+   *
+   * Rejects without writing if the session has no open turn. Idempotent:
+   * resolves without writing if the current turn is not paused.
+   */
+  async continue(options: {
+    /**
+     * Session whose paused turn is continued.
+     */
+    session: HarnessAgentSession;
+  }): Promise<void> {
+    const { session } = options;
+    this.connectQueue();
+    const encryption = await this.getStorageEncryption({ session });
+    const log = createLog({
+      world: this.world,
+      runId: session.runId,
+      encryption,
+    });
+    await log.refresh();
+    const turn = log.getCurrentTurn();
+    if (turn == null) {
+      throw new Error('HarnessAgent.continue: the session has no open turn.');
+    }
+    const { turnId } = turn.start.data;
+    if (!log.isTurnPauseRequested({ turnId })) {
+      return;
+    }
+    await log.append({
+      type: 'continue-request',
+      id: generateId(),
+      data: { turnId },
+    });
   }
 
   /**
@@ -1426,12 +1787,7 @@ export class HarnessAgent<
     await log.refresh();
     const turn = log.getCurrentTurn();
     const drive = log.getLatestDrive();
-    if (
-      turn == null ||
-      turn.finish != null ||
-      drive == null ||
-      drive.crash != null
-    ) {
+    if (turn == null || drive == null || drive.crash != null) {
       throw new Error(
         'HarnessAgent.experimental_crash: there is no current drive to crash.',
       );
@@ -1577,14 +1933,26 @@ export class HarnessAgent<
       if (getActiveSessionDrive({ world: this.world, session }) != null) {
         throw createTurnRunningError();
       }
+      const encryption = await this.getStorageEncryption({ session });
+      const log = createLog({ world: this.world, runId, encryption });
+      await log.refresh();
       if (approvalResponses.length === 0) {
+        if (call.session != null && isTurnPaused({ log })) {
+          await this.continue({ session });
+          const drive = this.drive({ session });
+          void drive.catch(() => {});
+
+          return this.openStream({
+            session,
+            start: { type: 'local-drive', drive },
+            end: { type: 'local-drive', drive },
+            abortSignal,
+          });
+        }
         throw new Error(
           `HarnessAgent.${functionName}: a trailing \`tool\` message must contain tool approval responses.`,
         );
       }
-      const encryption = await this.getStorageEncryption({ session });
-      const log = createLog({ world: this.world, runId, encryption });
-      await log.refresh();
       const selected = selectToolApprovalResponses({
         log,
         responses: approvalResponses,
@@ -1609,21 +1977,48 @@ export class HarnessAgent<
       });
     }
 
-    const message = resolvePromptMessage({
-      prompt: call.prompt,
-      messages: call.messages,
-    });
-    const { submissionId } = await this.prompt({
-      session,
-      prompt: [message],
-    });
+    if (
+      call.session != null &&
+      isPausedTurnContinuationInput({
+        prompt: call.prompt,
+        messages: call.messages,
+      })
+    ) {
+      const encryption = await this.getStorageEncryption({ session });
+      const log = createLog({ world: this.world, runId, encryption });
+      await log.refresh();
+      if (isTurnPaused({ log })) {
+        if (getActiveSessionDrive({ world: this.world, session }) != null) {
+          throw createTurnRunningError();
+        }
+        await this.continue({ session });
+        const drive = this.drive({ session });
+        void drive.catch(() => {});
+
+        return this.openStream({
+          session,
+          start: { type: 'local-drive', drive },
+          end: { type: 'local-drive', drive },
+          abortSignal,
+        });
+      }
+    }
+
+    const { submissionId, runtimeContext, toolsContext } =
+      await this.submitPrompt({
+        session,
+        prompt: call.prompt,
+        messages: call.messages,
+        callOptions: call.options,
+      });
     const encryption = await this.getStorageEncryption({ session });
     const log = createLog({ world: this.world, runId, encryption });
     await log.refresh();
-    const drive = isAwaitingToolApproval({ log })
-      ? undefined
-      : (getActiveSessionDrive({ world: this.world, session }) ??
-        this.drive({ session }));
+    const drive =
+      isAwaitingToolApproval({ log }) || isTurnPaused({ log })
+        ? undefined
+        : (getActiveSessionDrive({ world: this.world, session }) ??
+          this.drive({ session }));
     void drive?.catch(() => {});
 
     return this.openStream({
@@ -1634,35 +2029,253 @@ export class HarnessAgent<
           ? { type: 'local-drive', drive }
           : { type: 'session-idle' },
       abortSignal,
+      initialContext: { runtimeContext, toolsContext },
     });
   }
 
   /**
+   * Validates `callOptions` against `callOptionsSchema` and runs `prepareCall`
+   * when configured, returning normalized turn settings and host-only context.
+   */
+  private async preparePromptCall(options: {
+    prompt?: string | Array<ModelMessage>;
+    messages?: Array<ModelMessage>;
+    callOptions?: unknown;
+  }): Promise<{
+    message: UserModelMessage;
+    model?: string;
+    reasoning?: HarnessV2Reasoning;
+    instructions?: string;
+    skills: ReadonlyArray<HarnessV2Skill>;
+    mcpServers?: HarnessV2TurnSettings['mcpServers'];
+    activeUserTools: ToolSet;
+    activeBuiltinToolNames?: ReadonlyArray<string>;
+    toolsContext: InferToolSetContext<TUserTools>;
+    runtimeContext: RUNTIME_CONTEXT;
+  }> {
+    let validatedOptions = options.callOptions;
+    if (this.callOptionsSchema != null && options.callOptions !== undefined) {
+      validatedOptions = await validateTypes({
+        value: options.callOptions,
+        schema: this.callOptionsSchema,
+        context: { field: 'options' },
+      });
+    }
+
+    if (this.prepareCall == null) {
+      const message = resolvePromptMessage({
+        prompt: options.prompt,
+        messages: options.messages,
+      });
+      assertUserMessageSupported({ harness: this.harness, message });
+      return {
+        message,
+        model: this.model,
+        reasoning: this.reasoning,
+        instructions: this.instructions,
+        skills: this.skills,
+        mcpServers: this.mcpServers,
+        activeUserTools: this.activeUserTools,
+        activeBuiltinToolNames: this.activeBuiltinToolNames,
+        toolsContext: this.toolsContext,
+        runtimeContext: this.runtimeContext ?? ({} as RUNTIME_CONTEXT),
+      };
+    }
+
+    const baseCallArgs: {
+      model?: string;
+      reasoning?: HarnessV2Reasoning;
+      skills: ReadonlyArray<HarnessV2Skill>;
+      instructions?: string;
+      mcpServers?: HarnessV2TurnSettings['mcpServers'];
+      tools: ToolSet;
+      activeTools?: ReadonlyArray<string>;
+      inactiveTools?: ReadonlyArray<string>;
+      runtimeContext?: RUNTIME_CONTEXT;
+      toolsContext: InferToolSetContext<TUserTools>;
+      prompt?: string | Array<ModelMessage>;
+      messages?: Array<ModelMessage>;
+      options?: unknown;
+    } = {
+      model: this.model,
+      reasoning: this.reasoning,
+      skills: this.skills,
+      instructions: this.instructions,
+      mcpServers: this.mcpServers,
+      tools: this.userTools,
+      runtimeContext: this.runtimeContext,
+      toolsContext: this.toolsContext,
+    };
+    if (this.activeTools !== undefined) {
+      baseCallArgs.activeTools = [...this.activeTools];
+    }
+    if (this.inactiveTools !== undefined) {
+      baseCallArgs.inactiveTools = [...this.inactiveTools];
+    }
+    if (options.prompt !== undefined) {
+      baseCallArgs.prompt = options.prompt;
+    }
+    if (options.messages !== undefined) {
+      baseCallArgs.messages = options.messages;
+    }
+    if (validatedOptions !== undefined) {
+      baseCallArgs.options = validatedOptions;
+    }
+
+    const preparedCallArgs = await this.prepareCall(
+      baseCallArgs as Parameters<
+        NonNullable<
+          HarnessAgentSettings<
+            THarness,
+            TUserTools,
+            RUNTIME_CONTEXT,
+            OUTPUT,
+            CALL_OPTIONS
+          >['prepareCall']
+        >
+      >[0],
+    );
+
+    if (preparedCallArgs.tools !== this.userTools) {
+      throw new Error(
+        'HarnessAgent: `prepareCall` cannot override `tools` with HarnessV2.',
+      );
+    }
+
+    if (
+      collectToolApprovalResponses({
+        prompt: preparedCallArgs.prompt,
+        messages: preparedCallArgs.messages,
+      }) != null
+    ) {
+      throw new Error(
+        'HarnessAgent.prepareCall must return a fresh user prompt, not a tool continuation.',
+      );
+    }
+
+    const model = validateModel({ model: preparedCallArgs.model });
+    const reasoning = validateReasoning({
+      reasoning: preparedCallArgs.reasoning,
+    });
+    const instructions = normalizeInstructions({
+      instructions: preparedCallArgs.instructions,
+    });
+    const skills = validateAndCloneSkills({ skills: preparedCallArgs.skills });
+    const mcpServers = validateAndCloneMcpServers({
+      mcpServers: preparedCallArgs.mcpServers,
+    });
+    const toolFiltering = resolveHarnessV2ToolFiltering({
+      builtinTools: this.harness.builtinTools,
+      userTools: this.userTools,
+      activeTools: preparedCallArgs.activeTools as
+        | ReadonlyArray<string>
+        | undefined,
+      inactiveTools: preparedCallArgs.inactiveTools as
+        | ReadonlyArray<string>
+        | undefined,
+    });
+    const message = resolvePromptMessage({
+      prompt: preparedCallArgs.prompt,
+      messages: preparedCallArgs.messages,
+    });
+    assertUserMessageSupported({ harness: this.harness, message });
+
+    return {
+      message,
+      model,
+      reasoning,
+      instructions,
+      skills,
+      mcpServers,
+      activeUserTools: toolFiltering.activeUserTools,
+      activeBuiltinToolNames: toolFiltering.activeBuiltinToolNames,
+      toolsContext: preparedCallArgs.toolsContext,
+      runtimeContext:
+        preparedCallArgs.runtimeContext ?? ({} as RUNTIME_CONTEXT),
+    };
+  }
+
+  /**
+   * Re-derives host-only `toolsContext` and `runtimeContext` for a persisted
+   * `prompt` submission by re-running `callOptionsSchema` and `prepareCall`.
+   */
+  private async resolvePromptSubmissionContext(options: {
+    submission: HarnessAgentPromptSubmissionEvent;
+  }): Promise<{
+    runtimeContext: RUNTIME_CONTEXT;
+    toolsContext: InferToolSetContext<TUserTools>;
+  }> {
+    const { callInput } = options.submission.data;
+    if (this.prepareCall == null || callInput == null) {
+      return {
+        runtimeContext: this.runtimeContext ?? ({} as RUNTIME_CONTEXT),
+        toolsContext: this.toolsContext,
+      };
+    }
+    const prepared = await this.preparePromptCall({
+      prompt: callInput.prompt,
+      messages: callInput.messages,
+      callOptions: callInput.options,
+    });
+    return {
+      runtimeContext: prepared.runtimeContext,
+      toolsContext: prepared.toolsContext,
+    };
+  }
+
+  /**
    * Returns the turn settings for a prompt submission. Static settings and tool
-   * schemas are built once; dynamic descriptions are resolved for each prompt.
+   * schemas are built once when `prepareCall` is not configured; dynamic
+   * descriptions are resolved for each prompt.
    */
   private async getTurnSettings(options: {
     session: HarnessAgentSession;
+    prepared: {
+      model?: string;
+      reasoning?: HarnessV2Reasoning;
+      instructions?: string;
+      skills: ReadonlyArray<HarnessV2Skill>;
+      mcpServers?: HarnessV2TurnSettings['mcpServers'];
+      activeUserTools: ToolSet;
+      activeBuiltinToolNames?: ReadonlyArray<string>;
+      toolsContext: InferToolSetContext<TUserTools>;
+    };
   }): Promise<HarnessV2TurnSettings> {
-    if (this.turnSettings == null) {
-      this.turnSettings = createTurnSettings({
+    let settings: HarnessV2TurnSettings;
+    if (this.prepareCall == null) {
+      if (this.turnSettings == null) {
+        this.turnSettings = createTurnSettings({
+          harness: this.harness,
+          tools: this.activeUserTools,
+          activeBuiltinToolNames: this.activeBuiltinToolNames,
+          skills: this.skills,
+          model: this.model,
+          reasoning: this.reasoning,
+          instructions: this.instructions,
+          mcpServers: this.mcpServers,
+          output: this.output,
+        });
+      }
+      try {
+        settings = await this.turnSettings;
+      } catch (error) {
+        this.turnSettings = undefined;
+        throw error;
+      }
+    } else {
+      settings = await createTurnSettings({
         harness: this.harness,
-        tools: this.userTools,
-        skills: this.skills,
-        model: this.model,
-        instructions: this.instructions,
-        mcpServers: this.mcpServers,
+        tools: options.prepared.activeUserTools,
+        activeBuiltinToolNames: options.prepared.activeBuiltinToolNames,
+        skills: options.prepared.skills,
+        model: options.prepared.model,
+        reasoning: options.prepared.reasoning,
+        instructions: options.prepared.instructions,
+        mcpServers: options.prepared.mcpServers,
         output: this.output,
       });
     }
-    let settings: HarnessV2TurnSettings;
-    try {
-      settings = await this.turnSettings;
-    } catch (error) {
-      this.turnSettings = undefined;
-      throw error;
-    }
-    const hasDynamicDescriptions = settings.tools.some(
+    const hasDynamicDescriptions = settings.activeTools.some(
       spec => typeof this.userTools[spec.name]?.description === 'function',
     );
     if (!hasDynamicDescriptions) {
@@ -1684,16 +2297,20 @@ export class HarnessAgent<
       }),
     });
 
+    const activeToolsContext = options.prepared.toolsContext as Record<
+      string,
+      unknown
+    >;
     return {
       ...settings,
-      tools: settings.tools.map(spec => {
+      activeTools: settings.activeTools.map(spec => {
         const description = this.userTools[spec.name]?.description;
         if (typeof description !== 'function') {
           return spec;
         }
 
-        const context = Object.hasOwn(this.toolsContext, spec.name)
-          ? (this.toolsContext as Record<string, unknown>)[spec.name]
+        const context = Object.hasOwn(activeToolsContext, spec.name)
+          ? activeToolsContext[spec.name]
           : undefined;
         return {
           ...spec,
@@ -1754,13 +2371,43 @@ export class HarnessAgent<
         onBeforeStart,
         harness: this.harness,
         userTools: this.userTools,
-        toolsContext: this.toolsContext as Readonly<Record<string, unknown>>,
+        toolsContext: this.toolsContext,
+        resolveSubmissionToolsContext:
+          this.prepareCall != null
+            ? async ({ submission }) => {
+                const { toolsContext } =
+                  await this.resolvePromptSubmissionContext({ submission });
+                return toolsContext;
+              }
+            : undefined,
         toolApproval: this.toolApproval,
+        builtinToolApprovalPolicy: this.builtinToolApprovalPolicy,
         workDir: this.sandboxConfig.workDir,
         bootstrapHash: this.sandboxConfig.bootstrapHash,
         onBootstrap: this.sandboxConfig.onBootstrap,
         onSession: this.sandboxConfig.onSession,
         trustPolicy: this.sandboxConfig.trustPolicy,
+        auth: this.auth,
+        headers: this.headers,
+        allTools: this.tools,
+        output: this.output,
+        runtimeContext: this.runtimeContext,
+        stopConditions: this.stopConditions,
+        telemetry: this.telemetry,
+        reportDiagnostic: this.reportDiagnostic,
+        lifecycleCallbacks: this.lifecycleCallbacks,
+        resolveSubmissionContext:
+          this.prepareCall != null
+            ? async ({ submission }) => {
+                const resolved = await this.resolvePromptSubmissionContext({
+                  submission,
+                });
+                return {
+                  runtimeContext: resolved.runtimeContext,
+                  toolsContext: resolved.toolsContext,
+                };
+              }
+            : undefined,
       });
       if (pass.outcome === 'ran') ran = true;
       if (pass.yielded || pass.outcome === 'skipped') {
@@ -1944,9 +2591,22 @@ async function runDrivePass(options: {
   toolsContext: Readonly<Record<string, unknown>>;
 
   /**
+   * Resolves per-turn host-only `toolsContext` from a persisted `prompt`
+   * submission when `prepareCall` is configured.
+   */
+  resolveSubmissionToolsContext?: (options: {
+    submission: HarnessAgentPromptSubmissionEvent;
+  }) => Promise<Readonly<Record<string, unknown>>>;
+
+  /**
    * The agent's normalized `toolApproval` setting.
    */
   toolApproval: ToolApprovalPolicy;
+
+  /**
+   * The agent's normalized `builtinToolApprovalPolicy` setting.
+   */
+  builtinToolApprovalPolicy: NormalizedBuiltinToolApprovalPolicy;
 
   /**
    * Normalized `sandboxConfig.workDir`, if configured.
@@ -1972,6 +2632,62 @@ async function runDrivePass(options: {
    * Normalized `sandboxConfig.trustPolicy`.
    */
   trustPolicy: HarnessV2TrustPolicy;
+
+  /**
+   * Authentication option from `HarnessAgentSettings`.
+   */
+  auth?: HarnessAgentAuthentication;
+
+  /**
+   * Normalized additional HTTP headers from `HarnessAgentSettings`.
+   */
+  headers?: Readonly<Record<string, string>>;
+
+  /**
+   * Combined built-in and host tools exposed by the agent.
+   */
+  allTools: ToolSet;
+
+  /**
+   * Optional structured output specification.
+   */
+  output?: Output;
+
+  /**
+   * Construction-time runtime context, if configured.
+   */
+  runtimeContext?: Context;
+
+  /**
+   * Construction-time `stopWhen` conditions, if configured.
+   */
+  stopConditions?: ReadonlyArray<StopCondition<ToolSet>>;
+
+  /**
+   * Construction-time telemetry configuration, if provided.
+   */
+  telemetry?: TelemetryOptions;
+
+  /**
+   * Minimal deprecated diagnostics sink for `debug` / `onLog`, if active.
+   */
+  reportDiagnostic?: LegacyDiagnosticReporter;
+
+  /**
+   * Construction-time lifecycle callbacks, if any are configured.
+   */
+  lifecycleCallbacks?: HarnessV2LifecycleCallbacks<ToolSet, Context, Output>;
+
+  /**
+   * Resolves per-turn host-only `runtimeContext` and `toolsContext` when
+   * `prepareCall` is configured.
+   */
+  resolveSubmissionContext?: (options: {
+    submission: HarnessAgentPromptSubmissionEvent;
+  }) => Promise<{
+    runtimeContext: Context;
+    toolsContext: InferToolSetContext<ToolSet>;
+  }>;
 }): Promise<{
   outcome: SessionDriveOutcome;
   yielded: boolean;
@@ -1985,7 +2701,9 @@ async function runDrivePass(options: {
     harness,
     userTools,
     toolsContext,
+    resolveSubmissionToolsContext,
     toolApproval,
+    builtinToolApprovalPolicy,
     workDir,
     encryption,
   } = options;
@@ -1999,9 +2717,11 @@ async function runDrivePass(options: {
   let yieldTimer: ReturnType<typeof setTimeout> | undefined;
   let log: HarnessAgentLog | undefined;
   let writer: HarnessAgentStreamWriter | undefined;
+  let lifecycleObserver: HarnessV2DriveLifecycleObserver | undefined;
   let finishTurn: HarnessAgentFinishTurnFunction | undefined;
   let driveId: string | undefined;
   let stopCrashListener: (() => void) | undefined;
+  let stopPauseListener: (() => void) | undefined;
   let untrackDrive: (() => void) | undefined;
 
   try {
@@ -2018,12 +2738,131 @@ async function runDrivePass(options: {
       (yieldTimer as { unref?: () => void }).unref?.();
     }
 
-    log = createLog({ world, runId, encryption });
+    log = createLog({
+      world,
+      runId,
+      encryption,
+      onFenceRefused: () => {
+        stopController.abort(new HarnessDriveSupersededError());
+      },
+    });
+    const driveLogForObservers = log;
+    const observerContextCache = new Map<
+      string,
+      Promise<{
+        runtimeContext: Context;
+        toolsContext: InferToolSetContext<ToolSet>;
+      }>
+    >();
+    const resolveObserverTurnContext = async ({
+      submissionIds,
+    }: {
+      submissionIds?: readonly string[];
+    }) => {
+      const promptSubmission = findLatestPromptSubmission({
+        log: driveLogForObservers,
+        submissionIds,
+      });
+      if (
+        promptSubmission == null ||
+        options.resolveSubmissionContext == null
+      ) {
+        return {
+          runtimeContext: options.runtimeContext ?? {},
+          toolsContext,
+        };
+      }
+      let cached = observerContextCache.get(promptSubmission.id);
+      if (cached == null) {
+        cached = options.resolveSubmissionContext({
+          submission: promptSubmission,
+        });
+        observerContextCache.set(promptSubmission.id, cached);
+      }
+      return cached;
+    };
+
+    if (hasLifecycleCallbacks({ callbacks: options.lifecycleCallbacks })) {
+      lifecycleObserver = createDriveLifecycleObserver({
+        log: driveLogForObservers,
+        harnessId: harness.harnessId,
+        tools: options.allTools,
+        builtinTools: harness.builtinTools,
+        output: options.output,
+        headers: options.headers,
+        callbacks: options.lifecycleCallbacks!,
+        resolveTurnContext: resolveObserverTurnContext,
+      });
+    }
+    let stopWhenTracker: HarnessV2StopWhenTracker | undefined;
+    const hasStopWhen =
+      options.stopConditions != null && options.stopConditions.length > 0;
+    const telemetryActive = hasActiveTelemetry({
+      telemetry: options.telemetry,
+    });
+    let pendingTelemetryCapture: Promise<void> = Promise.resolve();
+    const reportDiagnostic = options.reportDiagnostic;
+    const streamObserver =
+      lifecycleObserver != null ||
+      hasStopWhen ||
+      telemetryActive ||
+      reportDiagnostic != null
+        ? {
+            observe(entry: {
+              part: Parameters<
+                HarnessV2DriveLifecycleObserver['observe']
+              >[0]['part'];
+              startId?: string;
+            }) {
+              lifecycleObserver?.observe(entry);
+              stopWhenTracker?.observe(entry);
+              if (reportDiagnostic != null) {
+                reportLegacyStreamPartDiagnostic({
+                  reportDiagnostic,
+                  part: entry.part,
+                  sessionId: session.sessionId,
+                  harnessId: harness.harnessId,
+                });
+              }
+              if (telemetryActive && entry.part.type === 'start-turn') {
+                const activeTurn = driveLogForObservers.getCurrentTurn();
+                const turnId = activeTurn?.start.data.turnId;
+                if (turnId != null) {
+                  const submissionIds = entry.part.submissionIds;
+                  pendingTelemetryCapture = pendingTelemetryCapture.then(
+                    async () => {
+                      const resolved = await resolveObserverTurnContext({
+                        submissionIds,
+                      });
+                      await captureTurnTelemetryContext({
+                        log: driveLogForObservers,
+                        turnId,
+                        harnessId: harness.harnessId,
+                        telemetry: options.telemetry,
+                        tools: options.allTools,
+                        output: options.output,
+                        headers: options.headers,
+                        runtimeContext: resolved.runtimeContext,
+                        toolsContext: resolved.toolsContext,
+                      });
+                    },
+                  );
+                }
+              }
+            },
+            retract(entry: { startIds: readonly string[] }) {
+              lifecycleObserver?.retract(entry);
+              stopWhenTracker?.retract(entry);
+            },
+          }
+        : undefined;
     writer = createStreamWriter({
       encryption,
       world,
       session,
       abortSignal: stopAbortSignal,
+      observer: streamObserver,
+      recordTimestamps: telemetryActive,
     });
 
     const currentDriveId = generateId();
@@ -2084,16 +2923,115 @@ async function runDrivePass(options: {
       return { outcome: 'skipped', yielded: false, hasWaitingPrompt: false };
     }
 
+    reportDiagnostic?.({
+      level: 'debug',
+      subsystem: 'harness.drive',
+      message: 'drive started',
+      sessionId: session.sessionId,
+      attrs: {
+        driveId,
+        harnessId: harness.harnessId,
+      },
+    });
+
+    stopPauseListener = driveLog.onAppend({
+      config: { types: ['pause-request'] },
+      listener: event => {
+        if (event.type !== 'pause-request') return;
+        const activeTurn = driveLog.getCurrentTurn();
+        if (
+          activeTurn == null ||
+          activeTurn.start.data.turnId !== event.data.turnId ||
+          !driveLog.isTurnPauseRequested({ turnId: event.data.turnId })
+        ) {
+          return;
+        }
+        if (!yieldController.signal.aborted) {
+          yieldController.abort(
+            new Error('HarnessAgent: the turn was paused.'),
+          );
+        }
+      },
+    });
+
+    if (hasStopWhen) {
+      const activeTurn = driveLog.getCurrentTurn();
+      const initialSteps =
+        activeTurn != null && activeTurn.steps.length > 0
+          ? await reconstructCurrentResponseSteps({
+              encryption,
+              world,
+              session,
+              harnessId: harness.harnessId,
+              tools: options.allTools,
+              builtinTools: harness.builtinTools,
+              resolveTurnContext: resolveObserverTurnContext,
+            })
+          : [];
+      stopWhenTracker = createStopWhenTracker({
+        stopConditions: options.stopConditions!,
+        harnessId: harness.harnessId,
+        tools: options.allTools,
+        builtinTools: harness.builtinTools,
+        initialSteps,
+        resolveTurnContext: resolveObserverTurnContext,
+      });
+    }
+
     const effect = createEffectFunction({
       log,
       stopAbortSignal,
       yieldAbortSignal,
       writer,
     });
+    const activeStopWhenTracker = stopWhenTracker;
     const finishFunctions = createFinishFunctions({
       log,
       writer,
       abortSignal: stopAbortSignal,
+      onStepRecorded:
+        activeStopWhenTracker != null
+          ? async ({ turnId, finishReason, usage }) => {
+              const shouldStop =
+                await activeStopWhenTracker.evaluateAfterFinishStep({
+                  finishReason,
+                  usage,
+                });
+              if (!shouldStop) return;
+              await driveLog.append({
+                type: 'pause-request',
+                id: generateId(),
+                data: { turnId },
+              });
+              if (!yieldController.signal.aborted) {
+                yieldController.abort(
+                  new Error('HarnessAgent: stopped by stopWhen condition.'),
+                );
+              }
+            }
+          : undefined,
+      onTurnRecorded: telemetryActive
+        ? async ({ turnId, finishReason, error }) => {
+            await pendingTelemetryCapture;
+            await driveWriter.flush();
+            await reportFinishedTurnTelemetry({
+              world,
+              session,
+              encryption,
+              log: driveLog,
+              turnId,
+              finishReason,
+              error,
+              harnessId: harness.harnessId,
+              telemetry: options.telemetry,
+              tools: options.allTools,
+              builtinTools: harness.builtinTools,
+              output: options.output,
+              headers: options.headers,
+              resolveTurnContext: resolveObserverTurnContext,
+            });
+          }
+        : undefined,
     });
     finishTurn = finishFunctions.finishTurn;
     let sessionWorkDirPromise: Promise<string> | undefined;
@@ -2170,15 +3108,60 @@ async function runDrivePass(options: {
       }
       return scopedSandboxSession;
     };
+    let resolvedHomeDir: Promise<string | undefined> | undefined;
+    const getHomeDir = (): Promise<string | undefined> => {
+      if (resolvedHomeDir == null) {
+        resolvedHomeDir = getSandboxSession()
+          .then(session =>
+            resolveSandboxHomeDir({
+              session,
+              abortSignal: stopAbortSignal,
+            }),
+          )
+          .catch(() => undefined);
+      }
+      return resolvedHomeDir;
+    };
+    const turnToolsContextCache = new Map<
+      string,
+      Promise<Readonly<Record<string, unknown>>>
+    >();
+    const getToolsContext =
+      resolveSubmissionToolsContext != null
+        ? (): Promise<Readonly<Record<string, unknown>>> => {
+            const promptSubmission = findLatestPromptSubmission({
+              log: driveLog,
+            });
+            if (promptSubmission == null) {
+              return Promise.resolve(toolsContext);
+            }
+            let cached = turnToolsContextCache.get(promptSubmission.id);
+            if (cached == null) {
+              cached = resolveSubmissionToolsContext({
+                submission: promptSubmission,
+              });
+              turnToolsContextCache.set(promptSubmission.id, cached);
+            }
+            return cached;
+          }
+        : undefined;
+    const getActiveBuiltinToolNames = (): ReadonlyArray<string> | undefined =>
+      findLatestPromptSubmission({ log: driveLog })?.data.settings
+        .activeBuiltinToolNames;
     const { executeHostTool, executeBuiltinTool, executeMcpTool } =
       createExecuteToolFunctions({
         log,
         tools: userTools,
         toolsContext,
+        getToolsContext,
         builtinTools: harness.builtinTools,
         effect,
         writer,
         toolApproval,
+        builtinToolApprovalPolicy,
+        getActiveBuiltinToolNames,
+        getWorkDir,
+        getHomeDir,
         stopAbortSignal,
         getSandboxSession,
       });
@@ -2187,11 +3170,49 @@ async function runDrivePass(options: {
       tools: userTools,
       builtinTools: harness.builtinTools,
       effect,
+      writer,
+      builtinToolApprovalPolicy,
+      getActiveBuiltinToolNames,
+      getWorkDir,
+      getHomeDir,
+      getSandboxSession,
       abortSignal: AbortSignal.any([stopAbortSignal, yieldAbortSignal]),
     });
 
+    const engineStore = createStore({
+      log,
+      namespace: 'engine',
+      abortSignal: stopAbortSignal,
+    });
+    const adapterStore = createStore({
+      log,
+      namespace: 'harness',
+      abortSignal: stopAbortSignal,
+    });
+    let resolvedAuthenticationPromise:
+      | ReturnType<typeof resolveAuthentication>
+      | undefined;
+    const getAuthentication = (): ReturnType<typeof resolveAuthentication> => {
+      if (resolvedAuthenticationPromise == null) {
+        resolvedAuthenticationPromise = resolveAuthentication({
+          auth: options.auth,
+          spec: harness.authentication,
+          harnessId: harness.harnessId,
+          sessionId: session.sessionId,
+          store: engineStore,
+          abortSignal: stopAbortSignal,
+        }).catch(error => {
+          resolvedAuthenticationPromise = undefined;
+          throw error;
+        });
+      }
+      return resolvedAuthenticationPromise;
+    };
+
     const context = createDriveContext({
       log,
+      store: adapterStore,
+      authentication: getAuthentication,
       effect,
       writer,
       finishStep: finishFunctions.finishStep,
@@ -2208,6 +3229,7 @@ async function runDrivePass(options: {
         return { session: scopedSession, workDir: sessionWorkDir };
       },
       trustPolicy: options.trustPolicy,
+      headers: options.headers,
       stopAbortSignal,
       yieldAbortSignal,
     });
@@ -2216,6 +3238,9 @@ async function runDrivePass(options: {
       .getTurns()
       .filter(turn => turn.finish != null).length;
     await harness.drive({ sessionId: session.sessionId, context });
+    if (log.isFenceRefused()) {
+      return { outcome: 'skipped', yielded: false, hasWaitingPrompt: false };
+    }
     const { hasWaitingPrompt: waitingPrompt } = await writeDriveEnd({
       log,
       writer,
@@ -2229,6 +3254,12 @@ async function runDrivePass(options: {
     };
   } catch (error) {
     if (HarnessStorageEncryptionError.isInstance(error)) throw error;
+    if (
+      HarnessDriveSupersededError.isInstance(error) ||
+      log?.isFenceRefused()
+    ) {
+      return { outcome: 'skipped', yielded: false, hasWaitingPrompt: false };
+    }
     /*
      * The log, the stream writer and the turn finish function are created
      * at the start of the drive, e.g. after asking the World for its runtime
@@ -2245,7 +3276,7 @@ async function runDrivePass(options: {
     ) {
       throw new HarnessBeforeStartError({ cause: error });
     }
-    const turn = log.getCurrentTurn();
+    const turn = log.getLatestTurn();
     if (turn == null) {
       throw new HarnessBeforeStartError({ cause: error });
     }
@@ -2322,9 +3353,10 @@ async function runDrivePass(options: {
   } finally {
     try {
       stopCrashListener?.();
+      stopPauseListener?.();
       clearTimeout(yieldTimer);
       try {
-        await writer?.flush();
+        await Promise.all([writer?.flush(), lifecycleObserver?.flush()]);
       } finally {
         stopController.abort(new Error('HarnessAgent: the drive ended.'));
       }
@@ -2365,7 +3397,10 @@ async function writeDriveEnd(options: {
   const { log, writer, yielded, previousFinishedTurns } = options;
   await log.refresh();
   if (isSessionIdle({ log })) {
-    writer.unsafeEmit({ type: 'session-idle' });
+    writer.unsafeEmit({
+      type: 'session-idle',
+      stoppedBy: resolveSessionIdleStoppedBy({ log }),
+    });
     return { hasWaitingPrompt: false };
   }
   if (yielded) {
@@ -2375,11 +3410,10 @@ async function writeDriveEnd(options: {
   const finishedTurns = log
     .getTurns()
     .filter(turn => turn.finish != null).length;
-  const turn = log.getCurrentTurn();
   return {
     hasWaitingPrompt:
       finishedTurns > previousFinishedTurns &&
-      (turn == null || turn.finish != null) &&
+      log.getCurrentTurn() == null &&
       hasWaitingPrompt({ log }),
   };
 }
@@ -2414,7 +3448,7 @@ async function failCurrentTurn(options: {
   error: unknown;
 }): Promise<void> {
   const { log, writer, finishTurn, error } = options;
-  const turn = log.getCurrentTurn();
+  const turn = log.getLatestTurn();
   if (turn == null) {
     throw new HarnessBeforeStartError({ cause: error });
   }
@@ -2486,9 +3520,15 @@ async function createTurnSettings(options: {
   harness: HarnessV2;
 
   /**
-   * The app's own tools.
+   * The app's active host tools for this turn.
    */
   tools: ToolSet;
+
+  /**
+   * Active built-in tool names when tool filtering disables one or more
+   * built-in tools.
+   */
+  activeBuiltinToolNames?: ReadonlyArray<string>;
 
   /**
    * Skills available to the harness for the turn.
@@ -2499,6 +3539,11 @@ async function createTurnSettings(options: {
    * Optional model identifier requested for the turn.
    */
   model?: string;
+
+  /**
+   * Optional reasoning effort level requested for the turn.
+   */
+  reasoning?: HarnessV2Reasoning;
 
   /**
    * Optional system-level instructions for the turn.
@@ -2519,7 +3564,7 @@ async function createTurnSettings(options: {
     harness: options.harness,
     output: options.output,
   });
-  const tools: HarnessV2ToolSpec[] = [];
+  const activeTools: HarnessV2ToolSpec[] = [];
   for (const [name, tool] of Object.entries(options.tools)) {
     const spec: {
       name: string;
@@ -2536,12 +3581,16 @@ async function createTurnSettings(options: {
         );
       } catch {}
     }
-    tools.push(spec);
+    activeTools.push(spec);
   }
   return {
     skills: options.skills,
-    tools,
+    activeTools,
+    ...(options.activeBuiltinToolNames !== undefined && {
+      activeBuiltinToolNames: options.activeBuiltinToolNames,
+    }),
     ...(options.model !== undefined && { model: options.model }),
+    ...(options.reasoning !== undefined && { reasoning: options.reasoning }),
     ...(options.instructions !== undefined && {
       instructions: options.instructions,
     }),
@@ -2571,7 +3620,7 @@ async function resolveResponseFormat(options: {
   return {
     type: 'json',
     ...(raw.schema != null && {
-      schema: structuredClone(raw.schema) as JSONSchema7,
+      schema: structuredClone<JSONSchema7>(raw.schema),
     }),
     ...(raw.name != null && { name: raw.name }),
     ...(raw.description != null && { description: raw.description }),
@@ -2579,8 +3628,24 @@ async function resolveResponseFormat(options: {
 }
 
 /**
+ * Returns whether the call's `prompt`/`messages` array has no trailing
+ * `role: "user"` message (either an empty array or ending in a non-user
+ * message such as `assistant` or `tool`), which can continue a paused turn.
+ */
+function isPausedTurnContinuationInput(options: {
+  prompt?: string | ModelMessage[];
+  messages?: ModelMessage[];
+}): boolean {
+  const messages = Array.isArray(options.prompt)
+    ? options.prompt
+    : options.messages;
+  if (!Array.isArray(messages)) return false;
+  return messages.length === 0 || messages.at(-1)?.role !== 'user';
+}
+
+/**
  * Reduces the call's input to the user message that starts the turn: a string
- * prompt becomes a user message, and a message array resolves to its last
+ * prompt becomes a user message, and a message array resolves to its trailing
  * user message. The session already holds every earlier message, so nothing
  * else is replayed.
  */
@@ -2602,12 +3667,10 @@ function resolvePromptMessage(options: {
     ? options.prompt
     : options.messages;
   if (Array.isArray(messages)) {
-    for (let index = messages.length - 1; index >= 0; index--) {
-      const message = messages[index];
-      if (message?.role === 'user') return message;
-    }
+    const lastMessage = messages.at(-1);
+    if (lastMessage?.role === 'user') return lastMessage;
     throw new Error(
-      'HarnessAgent: messages must contain at least one `role: "user"` entry.',
+      'HarnessAgent: messages must end with a `role: "user"` entry.',
     );
   }
   throw new Error('HarnessAgent: either `prompt` or `messages` is required.');
@@ -2831,6 +3894,181 @@ function assertCallOptionsSerializable(options: { callOptions: object }): void {
       );
     }
   }
+}
+
+/**
+ * Prompt submission event stored in the engine log.
+ */
+type HarnessAgentPromptSubmissionEvent = Omit<
+  HarnessAgentLogSubmissionEvent,
+  'data'
+> & {
+  /**
+   * Prompt submission payload.
+   */
+  readonly data: Extract<
+    HarnessAgentSubmission,
+    {
+      /**
+       * Prompt submission discriminant.
+       */
+      type: 'prompt';
+    }
+  >;
+};
+
+/**
+ * Finds the latest `prompt` submission among `submissionIds` (or in the
+ * current turn when `submissionIds` is omitted).
+ */
+function findLatestPromptSubmission(options: {
+  log: HarnessAgentLog;
+  submissionIds?: readonly string[];
+}): HarnessAgentPromptSubmissionEvent | undefined {
+  const { log, submissionIds } = options;
+  if (submissionIds != null && submissionIds.length > 0) {
+    const submissionsById = new Map(
+      log.getSubmissions().map(submission => [submission.id, submission]),
+    );
+    for (let index = submissionIds.length - 1; index >= 0; index--) {
+      const candidate = submissionsById.get(submissionIds[index]);
+      if (candidate?.data.type === 'prompt') {
+        return candidate as HarnessAgentPromptSubmissionEvent;
+      }
+    }
+    return undefined;
+  }
+
+  const latestTurn = log.getLatestTurn();
+  if (latestTurn == null) return undefined;
+  for (let index = latestTurn.submissions.length - 1; index >= 0; index--) {
+    const candidate = latestTurn.submissions[index];
+    if (candidate?.data.type === 'prompt') {
+      return candidate as HarnessAgentPromptSubmissionEvent;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Validates that `model`, when provided, is a non-empty string.
+ */
+function validateModel(options: { model?: unknown }): string | undefined {
+  const { model } = options;
+  if (model === undefined) return undefined;
+  if (typeof model !== 'string' || model.trim() === '') {
+    throw new Error('HarnessAgent: `model` must be a non-empty string.');
+  }
+  return model;
+}
+
+/**
+ * Validates that `reasoning`, when provided, is a supported `HarnessV2Reasoning` level.
+ */
+function validateReasoning(options: {
+  reasoning?: unknown;
+}): HarnessV2Reasoning | undefined {
+  const { reasoning } = options;
+  if (reasoning === undefined) return undefined;
+  if (
+    reasoning !== 'provider-default' &&
+    reasoning !== 'none' &&
+    reasoning !== 'minimal' &&
+    reasoning !== 'low' &&
+    reasoning !== 'medium' &&
+    reasoning !== 'high' &&
+    reasoning !== 'xhigh' &&
+    reasoning !== 'max'
+  ) {
+    throw new Error(
+      `HarnessAgent: invalid \`reasoning\` value '${String(reasoning)}'.`,
+    );
+  }
+  return reasoning;
+}
+
+/**
+ * Validates and normalizes `instructions` from a string or `SystemModelMessage`.
+ */
+function normalizeInstructions(options: {
+  instructions?: string | SystemModelMessage;
+}): string | undefined {
+  const { instructions } = options;
+  if (instructions === undefined) return undefined;
+  if (typeof instructions === 'string') {
+    return instructions;
+  }
+  if (
+    instructions != null &&
+    typeof instructions === 'object' &&
+    instructions.role === 'system' &&
+    typeof instructions.content === 'string'
+  ) {
+    return instructions.content;
+  }
+  throw new Error(
+    'HarnessAgent: `instructions` must be a string or a SystemModelMessage.',
+  );
+}
+
+/**
+ * Validates and deep-clones configured `skills`.
+ */
+function validateAndCloneSkills(options: {
+  skills?: ReadonlyArray<HarnessV2Skill>;
+}): ReadonlyArray<HarnessV2Skill> {
+  const { skills } = options;
+  if (skills === undefined) return [];
+  if (!Array.isArray(skills)) {
+    throw new Error('HarnessAgent: `skills` must be an array.');
+  }
+  for (const skill of skills) {
+    if (
+      skill == null ||
+      typeof skill !== 'object' ||
+      typeof skill.name !== 'string' ||
+      skill.name.trim() === '' ||
+      typeof skill.description !== 'string' ||
+      typeof skill.content !== 'string' ||
+      (skill.files !== undefined &&
+        (!Array.isArray(skill.files) ||
+          skill.files.some(
+            (file: { path?: unknown; content?: unknown } | null) =>
+              file == null ||
+              typeof file !== 'object' ||
+              typeof file.path !== 'string' ||
+              typeof file.content !== 'string',
+          )))
+    ) {
+      throw new Error(
+        'HarnessAgent: each entry in `skills` must have non-empty `name`, string `description` and `content`, and optional `files` with string `path` and `content`.',
+      );
+    }
+  }
+  return structuredClone(skills);
+}
+
+/**
+ * Validates and deep-clones configured `mcpServers`.
+ */
+function validateAndCloneMcpServers(options: {
+  mcpServers?: HarnessV2TurnSettings['mcpServers'];
+}): HarnessV2TurnSettings['mcpServers'] {
+  const { mcpServers } = options;
+  if (mcpServers === undefined) return undefined;
+  for (const server of Object.values(mcpServers)) {
+    if (
+      server == null ||
+      typeof server.url !== 'string' ||
+      server.url.length === 0 ||
+      (server.type !== undefined && server.type !== 'http')
+    ) {
+      throw new Error(
+        'HarnessAgent: `mcpServers` must contain Streamable HTTP servers with a URL. Stdio servers are currently unsupported.',
+      );
+    }
+  }
+  return structuredClone(mcpServers);
 }
 
 /**

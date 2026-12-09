@@ -60,7 +60,7 @@ const prompt: HarnessAgentLogEvent = {
   data: {
     type: 'prompt',
     message: { role: 'user', content: 'hi' },
-    settings: { skills: [], tools: [] },
+    settings: { skills: [], activeTools: [] },
   },
 };
 
@@ -772,7 +772,7 @@ describe('startDrive', () => {
           },
           key: 'tool-approval-request:call-1',
         },
-        { part: { type: 'session-idle' } },
+        { part: { type: 'session-idle', stoppedBy: 'approval' } },
       ]);
       expect(
         await readLogEvents({ world, types: ['drive-start'] }),
@@ -859,7 +859,7 @@ describe('startDrive', () => {
             data: {
               type: 'prompt',
               message: { role: 'user', content: 'next' },
-              settings: { skills: [], tools: [] },
+              settings: { skills: [], activeTools: [] },
             },
           },
         ],
