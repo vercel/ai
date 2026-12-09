@@ -4,6 +4,7 @@ import {
   zodSchema,
   type InferSchema,
   combineHeaders,
+  convertBase64ToUint8Array,
   createJsonResponseHandler,
   parseProviderOptions,
   postToApi,
@@ -142,6 +143,11 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV3 {
   ): Promise<Awaited<ReturnType<TranscriptionModelV3['doGenerate']>>> {
     const currentDate = this.config._internal?.currentDate?.() ?? new Date();
     const { queryParams, warnings } = await this.getArgs(options);
+    // The listen endpoint takes the raw file, so a base64 string is decoded.
+    const audio =
+      typeof options.audio === 'string'
+        ? convertBase64ToUint8Array(options.audio)
+        : options.audio;
 
     const {
       value: response,
@@ -160,8 +166,8 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV3 {
         'Content-Type': options.mediaType,
       },
       body: {
-        content: options.audio,
-        values: options.audio,
+        content: audio,
+        values: audio,
       },
       failedResponseHandler: deepgramFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(
