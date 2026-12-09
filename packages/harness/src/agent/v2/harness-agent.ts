@@ -560,50 +560,6 @@ export class HarnessAgent<
     this.harness = settings.harness;
     this.auth = settings.auth;
 
-    const unsupportedSetting = Reflect.ownKeys(settings).find(
-      key =>
-        key !== 'harness' &&
-        key !== 'model' &&
-        key !== 'reasoning' &&
-        key !== 'instructions' &&
-        key !== 'headers' &&
-        key !== 'skills' &&
-        key !== 'tools' &&
-        key !== 'activeTools' &&
-        key !== 'inactiveTools' &&
-        key !== 'toolsContext' &&
-        key !== 'runtimeContext' &&
-        key !== 'callOptionsSchema' &&
-        key !== 'prepareCall' &&
-        key !== 'mcpServers' &&
-        key !== 'world' &&
-        key !== 'id' &&
-        key !== 'getSandboxSession' &&
-        key !== 'sandboxConfig' &&
-        key !== 'permissionMode' &&
-        key !== 'builtinToolApprovalPolicy' &&
-        key !== 'toolApproval' &&
-        key !== 'auth' &&
-        key !== 'output' &&
-        key !== 'stopWhen' &&
-        key !== 'telemetry' &&
-        key !== 'debug' &&
-        key !== 'onLog' &&
-        key !== 'onStart' &&
-        key !== 'onStepStart' &&
-        key !== 'onLanguageModelCallStart' &&
-        key !== 'onLanguageModelCallEnd' &&
-        key !== 'onToolExecutionStart' &&
-        key !== 'onToolExecutionEnd' &&
-        key !== 'onStepEnd' &&
-        key !== 'onEnd',
-    );
-    if (unsupportedSetting !== undefined) {
-      throw new Error(
-        `HarnessAgent: setting \`${String(unsupportedSetting)}\` is not supported.`,
-      );
-    }
-
     const conflictingToolNames = Object.keys(settings.tools ?? {}).filter(
       name => Object.hasOwn(settings.harness.builtinTools, name),
     );

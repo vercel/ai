@@ -939,17 +939,6 @@ describe('HarnessAgent', () => {
     expect(seenSettings[1].skills).toEqual([]);
   });
 
-  test('still rejects the deprecated onSandboxSession setting', () => {
-    expect(
-      () =>
-        new HarnessAgent({
-          harness,
-          getSandboxSession,
-          onSandboxSession: async () => {},
-        } as never),
-    ).toThrow('setting `onSandboxSession` is not supported');
-  });
-
   test.each([
     ['a boolean', true],
     ['a function', async () => true],
