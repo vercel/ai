@@ -29,6 +29,7 @@ run(async () => {
       meta: {
         outputFormat: 'png',
         reasoningStrength: 'low',
+        user: 'ai-sdk-example',
       } satisfies MetaImageModelOptions,
     },
   });

@@ -6,8 +6,12 @@ import {
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
 } from '@ai-sdk/provider-utils';
-import { convertReadableStreamToArray } from '@ai-sdk/provider-utils/test';
+import {
+  convertReadableStreamToArray,
+  mockId,
+} from '@ai-sdk/provider-utils/test';
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
+import fs from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { createMeta } from './meta-provider';
 import { MetaResponsesLanguageModel } from './meta-responses-language-model';
@@ -27,59 +31,30 @@ const server = createTestServer({ [RESPONSES_URL]: {} });
 const provider = createMeta({ apiKey: 'test-api-key' });
 const model = provider('muse-spark-1.3');
 
-// Shaped after the response examples in the Meta Model API documentation.
-const textResponse = {
-  id: 'resp_abc123',
-  object: 'response',
-  created_at: 1714502400,
-  status: 'completed',
-  model: 'muse-spark-1.3',
-  store: false,
-  tools: [],
-  tool_choice: 'auto',
-  parallel_tool_calls: true,
-  service_tier: 'auto',
-  output: [
-    {
-      id: 'rs_abc123',
-      type: 'reasoning',
-      encrypted_content: 'Q-PaDgencrypted',
-      summary: [{ type: 'summary_text', text: 'Recalling the capital.' }],
-    },
-    {
-      id: 'msg_abc123:456',
-      type: 'message',
-      role: 'assistant',
-      status: 'completed',
-      content: [
-        {
-          type: 'output_text',
-          text: 'The capital of France is **Paris**.',
-          annotations: [],
-        },
-      ],
-    },
-  ],
-  usage: {
-    input_tokens: 69,
-    input_tokens_details: { cached_tokens: 0 },
-    output_tokens: 163,
-    output_tokens_details: { reasoning_tokens: 120 },
-    total_tokens: 232,
-  },
-};
-
-function prepareJsonResponse() {
+function prepareJsonFixtureResponse(filename: string) {
   server.urls[RESPONSES_URL].response = {
     type: 'json-value',
-    body: textResponse,
+    body: JSON.parse(
+      fs.readFileSync(`src/__fixtures__/${filename}.json`, 'utf8'),
+    ),
   };
+}
+
+function prepareChunksFixtureResponse(filename: string) {
+  const chunks = fs
+    .readFileSync(`src/__fixtures__/${filename}.chunks.txt`, 'utf8')
+    .split('\n')
+    .filter(line => line.trim().length > 0)
+    .map(line => `data: ${line}\n\n`);
+  chunks.push('data: [DONE]\n\n');
+
+  server.urls[RESPONSES_URL].response = { type: 'stream-chunks', chunks };
 }
 
 async function generateRequestBody(
   options: Partial<LanguageModelV4CallOptions> = {},
 ) {
-  prepareJsonResponse();
+  prepareJsonFixtureResponse('meta-text.1');
   const result = await model.doGenerate({ prompt: TEST_PROMPT, ...options });
   return { body: await server.calls[0].requestBodyJson, result };
 }
@@ -285,33 +260,87 @@ describe('MetaResponsesLanguageModel', () => {
       ]);
     });
 
-    it('returns provider metadata under the meta key', async () => {
+    it('returns text and encrypted reasoning with meta provider metadata', async () => {
       const { result } = await generateRequestBody();
 
       expect(result.content).toEqual([
         {
           type: 'reasoning',
-          text: 'Recalling the capital.',
+          text: '',
           providerMetadata: {
             meta: {
-              itemId: 'rs_abc123',
-              reasoningEncryptedContent: 'Q-PaDgencrypted',
+              itemId:
+                'rs_6b19cade681651974c0b48e6:rs_01a25cc071827040bcad53fa9014b4dd',
+              reasoningEncryptedContent: expect.stringMatching(/^Q-PaDg/),
             },
           },
         },
         {
           type: 'text',
-          text: 'The capital of France is **Paris**.',
-          providerMetadata: { meta: { itemId: 'msg_abc123:456' } },
+          text: 'The capital of France is Paris.',
+          providerMetadata: {
+            meta: { itemId: 'msg_01a25cc073737182bb79ce739ba48371' },
+          },
         },
       ]);
-      expect(result.providerMetadata).toMatchObject({
-        meta: { responseId: 'resp_abc123', serviceTier: 'auto' },
+      expect(result.finishReason).toEqual({ unified: 'stop' });
+      expect(result.providerMetadata).toEqual({
+        meta: {
+          responseId: 'resp_6b19cade681651974c0b48e6',
+          serviceTier: 'default',
+        },
       });
       expect(result.usage).toMatchObject({
-        inputTokens: { total: 69 },
-        outputTokens: { total: 163, reasoning: 120 },
+        inputTokens: { total: 20, noCache: 20, cacheRead: 0 },
+        outputTokens: { total: 202, text: 16, reasoning: 186 },
       });
+    });
+
+    it('returns commentary and tool calls', async () => {
+      prepareJsonFixtureResponse('meta-tool-call.1');
+
+      const result = await model.doGenerate({ prompt: TEST_PROMPT });
+
+      expect(result.content).toMatchSnapshot();
+      expect(result.content[1]).toEqual({
+        type: 'text',
+        text: 'I will check the weather in San Francisco and New York and compare them.',
+        providerMetadata: {
+          meta: {
+            itemId: 'rs_01a25cc161c574f49af314bba0784290',
+            phase: 'commentary',
+          },
+        },
+      });
+      expect(result.finishReason).toEqual({ unified: 'tool-calls' });
+    });
+
+    it('returns web search calls, results, and sources', async () => {
+      prepareJsonFixtureResponse('meta-web-search-tool.1');
+
+      // Source IDs are generated, so the snapshot needs predictable IDs.
+      const result = await new MetaResponsesLanguageModel('muse-ember-1.1', {
+        provider: 'meta.responses',
+        baseURL: 'https://api.meta.ai/v1',
+        headers: { authorization: 'Bearer test-api-key' },
+        generateId: mockId(),
+      }).doGenerate({
+        prompt: TEST_PROMPT,
+        tools: [
+          {
+            type: 'provider',
+            id: 'openai.web_search',
+            name: 'web_search',
+            args: { searchContextSize: 'low' },
+          },
+        ],
+      });
+
+      expect(result.content).toMatchSnapshot();
+      expect(result.content.map(part => part.type)).toEqual(
+        expect.arrayContaining(['tool-call', 'tool-result', 'source']),
+      );
+      expect(result.finishReason).toEqual({ unified: 'stop' });
     });
 
     it('replays reasoning from provider metadata', async () => {
@@ -402,73 +431,8 @@ describe('MetaResponsesLanguageModel', () => {
   });
 
   describe('doStream', () => {
-    function prepareStreamResponse() {
-      const message = {
-        id: 'msg_abc123:456',
-        type: 'message',
-        role: 'assistant',
-      };
-      const events = [
-        {
-          type: 'response.created',
-          response: {
-            id: 'resp_abc123',
-            created_at: 1714502400,
-            model: 'muse-spark-1.3',
-          },
-        },
-        {
-          type: 'response.output_item.added',
-          output_index: 0,
-          item: { ...message, status: 'in_progress', content: [] },
-        },
-        {
-          type: 'response.output_text.delta',
-          item_id: message.id,
-          output_index: 0,
-          content_index: 0,
-          delta: 'Paris.',
-        },
-        {
-          type: 'response.output_item.done',
-          output_index: 0,
-          item: {
-            ...message,
-            status: 'completed',
-            content: [{ type: 'output_text', text: 'Paris.', annotations: [] }],
-          },
-        },
-        {
-          type: 'response.completed',
-          response: {
-            id: 'resp_abc123',
-            created_at: 1714502400,
-            model: 'muse-spark-1.3',
-            status: 'completed',
-            output: [],
-            service_tier: 'auto',
-            usage: {
-              input_tokens: 69,
-              input_tokens_details: { cached_tokens: 0 },
-              output_tokens: 3,
-              output_tokens_details: { reasoning_tokens: 0 },
-              total_tokens: 72,
-            },
-          },
-        },
-      ];
-
-      server.urls[RESPONSES_URL].response = {
-        type: 'stream-chunks',
-        chunks: [
-          ...events.map(event => `data: ${JSON.stringify(event)}\n\n`),
-          'data: [DONE]\n\n',
-        ],
-      };
-    }
-
-    it('streams text with provider metadata under the meta key', async () => {
-      prepareStreamResponse();
+    it('streams the reasoning summary and text with meta provider metadata', async () => {
+      prepareChunksFixtureResponse('meta-text.1');
 
       const { stream } = await model.doStream({ prompt: TEST_PROMPT });
       const parts = await convertReadableStreamToArray(stream);
@@ -480,18 +444,41 @@ describe('MetaResponsesLanguageModel', () => {
         store: false,
         include: ['reasoning.encrypted_content'],
       });
-      expect(parts).toContainEqual(
-        expect.objectContaining({ type: 'text-delta', delta: 'Paris.' }),
-      );
+      expect(parts).toMatchSnapshot();
       expect(parts.at(0)).toEqual({ type: 'stream-start', warnings: [] });
+      expect(parts).toContainEqual(
+        expect.objectContaining({
+          type: 'reasoning-delta',
+          delta:
+            'Counting primes in a numeric range under abstract output constraints.',
+        }),
+      );
+      expect(parts).toContainEqual(
+        expect.objectContaining({
+          type: 'reasoning-end',
+          providerMetadata: {
+            meta: {
+              itemId:
+                'rs_6b19cb5f847b9d9ab5f140f4:rs_01a25cc26de47614a54ebad4c9ac9e3c',
+              reasoningEncryptedContent: expect.stringMatching(/^Q-PaDg/),
+            },
+          },
+        }),
+      );
       expect(parts.at(-1)).toMatchObject({
         type: 'finish',
-        providerMetadata: { meta: { responseId: 'resp_abc123' } },
+        finishReason: { unified: 'stop' },
+        providerMetadata: {
+          meta: {
+            responseId: 'resp_6b19cb5f847b9d9ab5f140f4',
+            serviceTier: 'default',
+          },
+        },
       });
     });
 
     it('adds the Meta warnings to the stream start', async () => {
-      prepareStreamResponse();
+      prepareChunksFixtureResponse('meta-text.1');
 
       const { stream } = await model.doStream({
         prompt: TEST_PROMPT,
@@ -544,7 +531,7 @@ describe('MetaResponsesLanguageModel', () => {
       expect(restored.provider).toBe('meta.responses');
       expect(restored.modelId).toBe('muse-spark-1.3');
 
-      prepareJsonResponse();
+      prepareJsonFixtureResponse('meta-text.1');
       await restored.doGenerate({ prompt: TEST_PROMPT });
 
       expect(server.calls[0].requestHeaders).toMatchObject({

@@ -126,9 +126,9 @@ function prepareMessage(
       return { ...part, providerOptions };
     }
 
-    // Meta reads assistant text without a phase as a final answer. It rejects
-    // a final answer directly before a function call, and a model can end its
-    // turn after one line of narration when earlier narration looks final.
+    // Meta reads assistant text without a phase as a final answer, and a model
+    // can end its turn after one line of narration when its earlier narration
+    // looks final. Meta's own models mark text before a tool call as commentary.
     if (
       part.type === 'text' &&
       index < lastToolCallIndex &&

@@ -120,9 +120,10 @@ uses `high`.
 
 The raw reasoning is never returned. Reasoning text comes from reasoning
 summaries, which the provider requests with the `detailed` level by default.
-Reasoning tokens are included in `usage.outputTokens.total` and reported in
-`usage.outputTokens.reasoning`. `maxOutputTokens` limits reasoning and answer
-tokens together.
+Meta does not return a summary for every response. Reasoning tokens are included
+in `usage.outputTokens` and reported in
+`usage.outputTokenDetails.reasoningTokens`. `maxOutputTokens` limits reasoning
+and answer tokens together.
 
 To set the effort or the summary level for Meta only, use the provider options:
 
@@ -186,8 +187,8 @@ const second = await generateText({
 
 Meta labels assistant text with a `phase`. Text that the model writes before it
 calls a tool has the phase `commentary`, and text without a phase is a final
-answer. Meta rejects a final answer directly before a tool call, and a model can
-end its turn early when its earlier narration looks like a final answer.
+answer. A model can end its turn early when its earlier narration looks like a
+final answer, so Meta asks for the phase to be sent back.
 
 The provider returns the phase under `providerMetadata.meta.phase` and sends it
 back with the response messages. Assistant text that comes before a tool call
@@ -270,10 +271,36 @@ const result = await generateText({
 const sources = result.sources;
 ```
 
+### Safety Identifiers
+
+Meta recommends a stable identifier for the end user behind a request, and
+requires one for some accounts. Requests without an identifier then fail with
+the message `This request requires an end-user identifier`. Set
+`safetyIdentifier` for language models, and `user` for
+[image models](#image-model-options):
+
+```ts
+import { meta, type MetaLanguageModelResponsesOptions } from '@ai-sdk/meta';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: meta('muse-spark-1.3'),
+  prompt: 'Explain why the sky is blue in two sentences.',
+  providerOptions: {
+    meta: {
+      safetyIdentifier: 'user-1234', // for example a hash of your user ID
+    } satisfies MetaLanguageModelResponsesOptions,
+  },
+});
+```
+
 ### Restrictions
 
 - **temperature** and **topP**: Omitted with an unsupported warning. Meta tunes
   its models for the default values.
+- **Image and PDF URLs**: Meta downloads URLs itself and follows the
+  `robots.txt` of their origin. Pass the file data when Meta cannot download a
+  URL.
 - **Audio and video input**: Not supported by the provider.
 
 ### Moving from `@ai-sdk/openai`
@@ -296,7 +323,7 @@ When you move such an application to `@ai-sdk/meta`:
 | ---------------------------- | ----------- | ----------------- | ---------- | -------------- | --------- | -------------------------------------- |
 | `muse-wonder-1.0`            | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> | minimal, low, medium, high, xhigh, max |
 | `muse-spark-1.3`             | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> | minimal, low, medium, high, xhigh, max |
-| `muse-spark-1.3-contributor` | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> | minimal, low, medium, high, xhigh      |
+| `muse-spark-1.3-contributor` | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> | minimal, low, medium, high, xhigh, max |
 | `muse-spark-1.2`             | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> | minimal, low, medium, high, xhigh      |
 | `muse-spark-1.2-contributor` | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> | minimal, low, medium, high, xhigh      |
 | `muse-spark-1.1`             | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> | minimal, low, medium, high, xhigh      |

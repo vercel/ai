@@ -1,4 +1,4 @@
-import { meta } from '@ai-sdk/meta';
+import { meta, type MetaLanguageModelResponsesOptions } from '@ai-sdk/meta';
 import { generateText } from 'ai';
 import { run } from '../../lib/run';
 
@@ -15,6 +15,11 @@ run(async () => {
           region: 'California',
         },
       }),
+    },
+    providerOptions: {
+      meta: {
+        safetyIdentifier: 'ai-sdk-example',
+      } satisfies MetaLanguageModelResponsesOptions,
     },
   });
 

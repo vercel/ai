@@ -1,4 +1,4 @@
-import { meta } from '@ai-sdk/meta';
+import { meta, type MetaLanguageModelResponsesOptions } from '@ai-sdk/meta';
 import { isStepCount, streamText, tool } from 'ai';
 import { z } from 'zod';
 import { run } from '../../lib/run';
@@ -22,6 +22,11 @@ run(async () => {
     stopWhen: isStepCount(5),
     prompt:
       'Say what you are about to do, then check the weather in San Francisco and in New York with the weather tool, and compare them.',
+    providerOptions: {
+      meta: {
+        safetyIdentifier: 'ai-sdk-example',
+      } satisfies MetaLanguageModelResponsesOptions,
+    },
   });
 
   for await (const part of result.fullStream) {

@@ -165,17 +165,20 @@ describe('prepareMetaResponsesCallOptions', () => {
       ]);
     });
 
-    it.each(['muse-wonder-1.0', 'muse-spark-1.3', 'muse-ember-1.1'])(
-      'keeps top-level reasoning "max" for %s',
-      modelId => {
-        const { options, warnings } = prepare({ reasoning: 'max' }, modelId);
+    it.each([
+      'muse-wonder-1.0',
+      'muse-spark-1.3',
+      'muse-spark-1.3-contributor',
+      'muse-ember-1.1',
+      'muse-ember-1.0',
+    ])('keeps top-level reasoning "max" for %s', modelId => {
+      const { options, warnings } = prepare({ reasoning: 'max' }, modelId);
 
-        expect(options.reasoning).toBe('max');
-        expect(warnings).toEqual([]);
-      },
-    );
+      expect(options.reasoning).toBe('max');
+      expect(warnings).toEqual([]);
+    });
 
-    it.each(['muse-spark-1.3-contributor', 'muse-spark-1.2', 'muse-spark-1.1'])(
+    it.each(['muse-spark-1.2', 'muse-spark-1.2-contributor', 'muse-spark-1.1'])(
       'maps top-level reasoning "max" to "xhigh" for %s',
       modelId => {
         const { options, warnings } = prepare({ reasoning: 'max' }, modelId);

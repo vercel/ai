@@ -71,7 +71,7 @@ type MetaReasoningEfforts =
 const languageModelDefinitions = {
   'muse-wonder-1.0': { reasoningEfforts: reasoningEffortsWithMax },
   'muse-spark-1.3': { reasoningEfforts: reasoningEffortsWithMax },
-  'muse-spark-1.3-contributor': { reasoningEfforts },
+  'muse-spark-1.3-contributor': { reasoningEfforts: reasoningEffortsWithMax },
   'muse-spark-1.2': { reasoningEfforts },
   'muse-spark-1.2-contributor': { reasoningEfforts },
   'muse-spark-1.1': { reasoningEfforts },

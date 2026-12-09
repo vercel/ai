@@ -3,6 +3,7 @@ import {
   WORKFLOW_SERIALIZE,
 } from '@ai-sdk/provider-utils';
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
+import fs from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { MetaImageModel } from './meta-image-model';
 import { createMeta } from './meta-provider';
@@ -35,24 +36,17 @@ const callOptions = {
   providerOptions: {},
 } as const;
 
-// Shaped after the `ImagesResponse` schema in the Meta Model API reference.
-function prepareJsonResponse(
-  url: typeof GENERATIONS_URL | typeof EDITS_URL = GENERATIONS_URL,
+function prepareJsonFixtureResponse(
+  filename: 'meta-image.1' | 'meta-image-edit.1' = 'meta-image.1',
 ) {
-  server.urls[url].response = {
+  server.urls[
+    filename === 'meta-image.1' ? GENERATIONS_URL : EDITS_URL
+  ].response = {
     type: 'json-value',
     headers: { 'x-request-id': 'req_abc123' },
-    body: {
-      created: 1714502400,
-      data: [{ b64_json: 'base64-image-1' }, { b64_json: 'base64-image-2' }],
-      output_format: 'webp',
-      usage: {
-        input_tokens: 12,
-        input_tokens_details: { image_tokens: 0, text_tokens: 12 },
-        output_tokens: 4096,
-        total_tokens: 4108,
-      },
-    },
+    body: JSON.parse(
+      fs.readFileSync(`src/__fixtures__/${filename}.json`, 'utf8'),
+    ),
   };
 }
 
@@ -68,7 +62,7 @@ describe('MetaImageModel', () => {
 
   describe('image generation', () => {
     it('sends the request to the generations endpoint', async () => {
-      prepareJsonResponse();
+      prepareJsonFixtureResponse();
 
       await model.doGenerate({
         ...callOptions,
@@ -96,7 +90,7 @@ describe('MetaImageModel', () => {
     });
 
     it('sends the Meta options', async () => {
-      prepareJsonResponse();
+      prepareJsonFixtureResponse();
 
       await model.doGenerate({
         ...callOptions,
@@ -127,7 +121,7 @@ describe('MetaImageModel', () => {
     });
 
     it('returns the images, usage, and response information', async () => {
-      prepareJsonResponse();
+      prepareJsonFixtureResponse();
       const testDate = new Date('2026-01-01T00:00:00Z');
 
       const result = await new MetaImageModel('muse-image-1.0', {
@@ -137,14 +131,16 @@ describe('MetaImageModel', () => {
         _internal: { currentDate: () => testDate },
       }).doGenerate(callOptions);
 
-      expect(result.images).toEqual(['base64-image-1', 'base64-image-2']);
+      expect(result.images).toEqual([
+        'UklGRnKXAQBXRUJQVlA4WAoAAAAEAAAAfwcA/wQAVlA4IBpMAQBw9wWdASqABwAF',
+      ]);
       expect(result.warnings).toEqual([]);
       expect(result.usage).toEqual({
-        inputTokens: 12,
-        outputTokens: 4096,
-        totalTokens: 4108,
+        inputTokens: 4012,
+        outputTokens: 638,
+        totalTokens: 4650,
       });
-      expect(result.providerMetadata).toEqual({ meta: { images: [{}, {}] } });
+      expect(result.providerMetadata).toEqual({ meta: { images: [{}] } });
       expect(result.response).toMatchObject({
         timestamp: testDate,
         modelId: 'muse-image-1.0',
@@ -170,7 +166,7 @@ describe('MetaImageModel', () => {
     });
 
     it('warns about unsupported settings', async () => {
-      prepareJsonResponse();
+      prepareJsonFixtureResponse();
 
       const result = await model.doGenerate({
         ...callOptions,
@@ -215,7 +211,7 @@ describe('MetaImageModel', () => {
 
   describe('image editing', () => {
     it('sends the input images in a JSON body', async () => {
-      prepareJsonResponse(EDITS_URL);
+      prepareJsonFixtureResponse('meta-image-edit.1');
 
       await model.doGenerate({
         ...callOptions,
@@ -251,7 +247,7 @@ describe('MetaImageModel', () => {
     });
 
     it('warns that masks are not supported', async () => {
-      prepareJsonResponse(EDITS_URL);
+      prepareJsonFixtureResponse('meta-image-edit.1');
 
       const result = await model.doGenerate({
         ...callOptions,
@@ -288,10 +284,10 @@ describe('MetaImageModel', () => {
         JSON.parse(JSON.stringify(serialized)),
       );
 
-      prepareJsonResponse();
+      prepareJsonFixtureResponse();
       const result = await restored.doGenerate(callOptions);
 
-      expect(result.images).toHaveLength(2);
+      expect(result.images).toHaveLength(1);
       expect(server.calls[0].requestHeaders).toMatchObject({
         authorization: 'Bearer test-api-key',
       });
