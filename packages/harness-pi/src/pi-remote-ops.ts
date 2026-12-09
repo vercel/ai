@@ -5,6 +5,8 @@ import type { Experimental_SandboxSession } from '@ai-sdk/provider-utils';
 import {
   createPiPathMapper,
   isDeniedMissingPath,
+  isInsidePosixPathFolded,
+  relativePosixPathsUnderFolded,
   type PiPathMapper,
 } from './pi-paths';
 
@@ -186,6 +188,16 @@ pi_ancestor_match_mask() {
     fi
   done
 }
+pi_detect_kernel_identity() {
+  pi_has_kernel_identity=0
+  local pi_stat_probe
+  if pi_stat_probe=$(stat -L -c '%d:%i' / 2>/dev/null) || pi_stat_probe=$(stat -L -f '%d:%i' / 2>/dev/null); then
+    case "$pi_stat_probe" in
+      *[!0-9:]*|*:*:*|''|:|*:|*:0) ;;
+      *:*) pi_has_kernel_identity=1 ;;
+    esac
+  fi
+}
 `;
 
 function realpathShellLines(targetVariable: string): string[] {
@@ -240,10 +252,44 @@ function parseFramedPath(output: string): string | undefined {
 export interface PiDeniedCheckResult {
   readonly efDenied: boolean;
   readonly targetExists: boolean;
+  readonly hasKernelIdentity: boolean;
   readonly rawExistingDepth: number;
   readonly resolvedExistingDepth: number;
   readonly rawMatchingDeniedRoots: ReadonlyArray<string>;
   readonly resolvedMatchingDeniedRoots: ReadonlyArray<string>;
+}
+
+export function isDeniedBySandboxCheck({
+  deniedCheck,
+  allDeniedRoots,
+  rawCandidate,
+  resolvedCandidate,
+}: {
+  deniedCheck: PiDeniedCheckResult;
+  allDeniedRoots: ReadonlyArray<string>;
+  rawCandidate: string;
+  resolvedCandidate: string;
+}): boolean {
+  if (deniedCheck.efDenied) return true;
+  if (!deniedCheck.hasKernelIdentity) {
+    return allDeniedRoots.some(
+      root =>
+        isInsidePosixPathFolded(root, rawCandidate) ||
+        isInsidePosixPathFolded(root, resolvedCandidate),
+    );
+  }
+  return (
+    isDeniedMissingPath({
+      deniedRoots: deniedCheck.rawMatchingDeniedRoots,
+      candidate: rawCandidate,
+      existingDepth: deniedCheck.rawExistingDepth,
+    }) ||
+    isDeniedMissingPath({
+      deniedRoots: deniedCheck.resolvedMatchingDeniedRoots,
+      candidate: resolvedCandidate,
+      existingDepth: deniedCheck.resolvedExistingDepth,
+    })
+  );
 }
 
 function parseDeniedMetaLine(
@@ -253,55 +299,80 @@ function parseDeniedMetaLine(
   const trimmed = section.endsWith('\n') ? section.slice(0, -1) : section;
   const parts = trimmed.split(' ');
   if (
-    parts.length !== 8 ||
+    parts.length !== 9 ||
     parts[0] !== DENIED_META_MARKER ||
-    parts[7] !== DENIED_META_END ||
+    parts[8] !== DENIED_META_END ||
     (parts[1] !== '0' && parts[1] !== '1') ||
     (parts[2] !== '0' && parts[2] !== '1') ||
-    !/^\d+$/.test(parts[3]) ||
+    (parts[3] !== '0' && parts[3] !== '1') ||
     !/^\d+$/.test(parts[4]) ||
-    parts[5].length !== checkedDeniedRoots.length ||
+    !/^\d+$/.test(parts[5]) ||
     parts[6].length !== checkedDeniedRoots.length ||
-    !/^[01]+$/.test(parts[5]) ||
-    !/^[01]+$/.test(parts[6])
+    parts[7].length !== checkedDeniedRoots.length ||
+    !/^[01]+$/.test(parts[6]) ||
+    !/^[01]+$/.test(parts[7])
   ) {
     return undefined;
   }
   return {
     efDenied: parts[1] === '1',
     targetExists: parts[2] === '1',
-    rawExistingDepth: Number(parts[3]),
-    resolvedExistingDepth: Number(parts[4]),
+    hasKernelIdentity: parts[3] === '1',
+    rawExistingDepth: Number(parts[4]),
+    resolvedExistingDepth: Number(parts[5]),
     rawMatchingDeniedRoots: checkedDeniedRoots.filter(
-      (_, index) => parts[5][index] === '1',
-    ),
-    resolvedMatchingDeniedRoots: checkedDeniedRoots.filter(
       (_, index) => parts[6][index] === '1',
     ),
+    resolvedMatchingDeniedRoots: checkedDeniedRoots.filter(
+      (_, index) => parts[7][index] === '1',
+    ),
   };
+}
+
+function expandUnicodeNormalizationVariants(
+  patterns: ReadonlyArray<string>,
+): string[] {
+  return [
+    ...new Set(
+      patterns.flatMap(pattern => [
+        pattern,
+        pattern.normalize('NFC'),
+        pattern.normalize('NFD'),
+      ]),
+    ),
+  ];
 }
 
 function buildFindPruneSetup({
   searchRoot,
   relativeDeniedRoots,
+  foldedRelativeDeniedRoots,
   samefileDeniedRoots,
 }: {
   searchRoot: string;
   relativeDeniedRoots: ReadonlyArray<string>;
+  foldedRelativeDeniedRoots: ReadonlyArray<string>;
   samefileDeniedRoots: ReadonlyArray<string>;
 }): string[] {
-  if (relativeDeniedRoots.length === 0 && samefileDeniedRoots.length === 0) {
+  if (
+    relativeDeniedRoots.length === 0 &&
+    foldedRelativeDeniedRoots.length === 0 &&
+    samefileDeniedRoots.length === 0
+  ) {
     return [];
   }
   const prefix = searchRoot.endsWith('/') ? searchRoot : `${searchRoot}/`;
   const exactPatterns = relativeDeniedRoots.map(root =>
     escapeFindPathPattern(`${prefix}${root}`),
   );
-  return [
-    'pi_prune=()',
+  const fallbackPatterns = expandUnicodeNormalizationVariants([
+    ...relativeDeniedRoots,
+    ...foldedRelativeDeniedRoots,
+  ]).map(root => escapeFindPathPattern(`${prefix}${root}`));
+  const exactBranch = [
     ...(samefileDeniedRoots.length > 0
       ? [
-          `if pi_samefile_out=$(find /dev/null -samefile /dev/null 2>&1); then for pi_denied in ${samefileDeniedRoots.map(shellQuote).join(' ')}; do if [ -e "$pi_denied" ]; then if [ "\${#pi_prune[@]}" -gt 0 ]; then pi_prune+=(-o); fi; pi_prune+=(-samefile "$pi_denied"); fi; done; fi`,
+          `for pi_denied in ${samefileDeniedRoots.map(shellQuote).join(' ')}; do if [ -e "$pi_denied" ]; then if [ "\${#pi_prune[@]}" -gt 0 ]; then pi_prune+=(-o); fi; pi_prune+=(-samefile "$pi_denied"); fi; done`,
         ]
       : []),
     ...(exactPatterns.length > 0
@@ -309,6 +380,14 @@ function buildFindPruneSetup({
           `for pi_pattern in ${exactPatterns.map(shellQuote).join(' ')}; do if [ "\${#pi_prune[@]}" -gt 0 ]; then pi_prune+=(-o); fi; pi_prune+=(-path "$pi_pattern"); done`,
         ]
       : []),
+  ].join('; ');
+  const fallbackBranch =
+    fallbackPatterns.length > 0
+      ? `for pi_pattern in ${fallbackPatterns.map(shellQuote).join(' ')}; do if [ "\${#pi_prune[@]}" -gt 0 ]; then pi_prune+=(-o); fi; pi_prune+=(-ipath "$pi_pattern"); done`
+      : ':';
+  return [
+    'pi_prune=()',
+    `if pi_samefile_out=$(find /dev/null -samefile /dev/null 2>&1); then ${exactBranch || ':'}; else ${fallbackBranch}; fi`,
     'if [ "${#pi_prune[@]}" -gt 0 ]; then pi_prune=(\'(\' "${pi_prune[@]}" \')\' -prune -o); fi',
   ];
 }
@@ -361,11 +440,12 @@ export async function resolvePiSandboxPaths(input: {
       ? [
           'pi_ef_denied=0',
           'if pi_check_denied_ef "$pi_raw_target" "${pi_denied_roots[@]}" || pi_check_denied_ef "$pi_resolved_target" "${pi_denied_roots[@]}"; then pi_ef_denied=1; fi',
+          'pi_detect_kernel_identity',
           'pi_existing_depth "$pi_raw_target"; pi_raw_depth=$pi_depth; pi_raw_prefix=$pi_existing_prefix',
           'pi_existing_depth "$pi_resolved_target"; pi_resolved_depth=$pi_depth; pi_resolved_prefix=$pi_existing_prefix',
           'pi_ancestor_match_mask "$pi_raw_prefix" "$pi_raw_depth" "${pi_denied_roots[@]}"; pi_raw_mask=$pi_mask',
           'pi_ancestor_match_mask "$pi_resolved_prefix" "$pi_resolved_depth" "${pi_denied_roots[@]}"; pi_resolved_mask=$pi_mask',
-          `printf '%s %s %s %s %s %s %s %s\\n' ${shellQuote(DENIED_META_MARKER)} "$pi_ef_denied" "$pi_target_exists" "$pi_raw_depth" "$pi_resolved_depth" "$pi_raw_mask" "$pi_resolved_mask" ${shellQuote(DENIED_META_END)}`,
+          `printf '%s %s %s %s %s %s %s %s %s\\n' ${shellQuote(DENIED_META_MARKER)} "$pi_ef_denied" "$pi_target_exists" "$pi_has_kernel_identity" "$pi_raw_depth" "$pi_resolved_depth" "$pi_raw_mask" "$pi_resolved_mask" ${shellQuote(DENIED_META_END)}`,
         ]
       : []),
   ];
@@ -457,6 +537,7 @@ export async function resolvePiSandboxPathOrParent(input: {
 interface ResolvedSandboxPath {
   readonly path: string;
   readonly paths: PiPathMapper;
+  readonly hasKernelIdentity: boolean;
 }
 
 export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
@@ -541,17 +622,12 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
 
     if (
       deniedCheck != null &&
-      (deniedCheck.efDenied ||
-        isDeniedMissingPath({
-          deniedRoots: deniedCheck.rawMatchingDeniedRoots,
-          candidate: input.remotePath,
-          existingDepth: deniedCheck.rawExistingDepth,
-        }) ||
-        isDeniedMissingPath({
-          deniedRoots: deniedCheck.resolvedMatchingDeniedRoots,
-          candidate: resolvedTarget,
-          existingDepth: deniedCheck.resolvedExistingDepth,
-        }))
+      isDeniedBySandboxCheck({
+        deniedCheck,
+        allDeniedRoots,
+        rawCandidate: input.remotePath,
+        resolvedCandidate: resolvedTarget,
+      })
     ) {
       throw new Error(`Pi path is inside a denied root: ${input.inputPath}`);
     }
@@ -569,6 +645,7 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
     return {
       path: checkedPath,
       paths,
+      hasKernelIdentity: deniedCheck?.hasKernelIdentity ?? true,
     };
   };
 
@@ -579,6 +656,22 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
     ...new Set([
       ...options.paths.relativeDeniedRootsUnder(input.remotePath),
       ...input.resolved.paths.relativeDeniedRootsUnder(input.resolved.path),
+    ]),
+  ];
+
+  const getFoldedRelativeDeniedRoots = (input: {
+    remotePath: string;
+    resolved: ResolvedSandboxPath;
+  }): string[] => [
+    ...new Set([
+      ...relativePosixPathsUnderFolded(
+        input.remotePath,
+        input.resolved.paths.deniedSandboxRoots,
+      ),
+      ...relativePosixPathsUnderFolded(
+        input.resolved.path,
+        input.resolved.paths.deniedSandboxRoots,
+      ),
     ]),
   ];
 
@@ -686,14 +779,22 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
     return output
       .split('\n')
       .filter(Boolean)
-      .filter(
-        line =>
-          !deniedEntries.has(
-            line.endsWith('/')
-              ? line.slice(0, -1)
-              : line.replace(/[*=@|]$/, ''),
-          ),
-      )
+      .filter(line => {
+        const entryName = line.endsWith('/')
+          ? line.slice(0, -1)
+          : line.replace(/[*=@|]$/, '');
+        if (deniedEntries.has(entryName)) return false;
+        if (!resolved.hasKernelIdentity && deniedRootPaths.length > 0) {
+          const resolvedEntry = path.posix.join(resolvedPath, entryName);
+          const rawEntry = path.posix.join(remotePath, entryName);
+          return !deniedRootPaths.some(
+            root =>
+              isInsidePosixPathFolded(root, resolvedEntry) ||
+              isInsidePosixPathFolded(root, rawEntry),
+          );
+        }
+        return true;
+      })
       .map(line => line.replace(/[*=@|]$/, ''))
       .sort((left, right) =>
         left.toLowerCase().localeCompare(right.toLowerCase()),
@@ -717,10 +818,15 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
       remotePath,
       resolved,
     });
+    const foldedRelativeDeniedRoots = getFoldedRelativeDeniedRoots({
+      remotePath,
+      resolved,
+    });
     const samefileDeniedRoots = resolved.paths.deniedSandboxRoots;
     const pruneSetup = buildFindPruneSetup({
       searchRoot: resolvedPath,
       relativeDeniedRoots,
+      foldedRelativeDeniedRoots,
       samefileDeniedRoots,
     });
     const findCommand = `find ${shellQuote(resolvedPath)} ${pruneSetup.length > 0 ? '"${pi_prune[@]}" ' : ''}-type f -print`;
@@ -747,10 +853,21 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
         }
         return path.posix.relative(searchRoot, absolutePath);
       })
-      .filter(
-        candidate =>
-          candidate.length > 0 && path.matchesGlob(candidate, pattern),
-      )
+      .filter(candidate => {
+        if (candidate.length === 0 || !path.matchesGlob(candidate, pattern)) {
+          return false;
+        }
+        if (
+          !resolved.hasKernelIdentity &&
+          resolved.paths.deniedSandboxRoots.length > 0
+        ) {
+          const candidatePath = path.posix.join(searchRoot, candidate);
+          return !resolved.paths.deniedSandboxRoots.some(root =>
+            isInsidePosixPathFolded(root, candidatePath),
+          );
+        }
+        return true;
+      })
       .sort((left, right) =>
         left.toLowerCase().localeCompare(right.toLowerCase()),
       )
@@ -786,10 +903,15 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
       remotePath,
       resolved,
     });
+    const foldedRelativeDeniedRoots = getFoldedRelativeDeniedRoots({
+      remotePath,
+      resolved,
+    });
     const samefileDeniedRoots = resolved.paths.deniedSandboxRoots;
     const pruneSetup = buildFindPruneSetup({
       searchRoot: targetPath,
       relativeDeniedRoots,
+      foldedRelativeDeniedRoots,
       samefileDeniedRoots,
     });
     const hasDeniedRootsUnderTarget = pruneSetup.length > 0;

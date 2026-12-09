@@ -99,6 +99,18 @@ export function isInsidePosixPathFolded(
   return true;
 }
 
+export function relativePosixPathsUnderFolded(
+  parentDir: string,
+  candidates: ReadonlyArray<string>,
+): string[] {
+  const parentSegmentCount = posixSegments(parentDir).length;
+  return candidates
+    .filter(candidate => isInsidePosixPathFolded(parentDir, candidate))
+    .map(candidate =>
+      posixSegments(candidate).slice(parentSegmentCount).join('/'),
+    );
+}
+
 /**
  * Checks whether a candidate path whose deepest existing prefix has
  * `existingDepth` segments falls inside any denied root under Unicode NFKC and

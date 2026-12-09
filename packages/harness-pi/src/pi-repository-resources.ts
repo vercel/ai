@@ -10,8 +10,9 @@ import type {
   Experimental_SandboxSession,
 } from '@ai-sdk/provider-utils';
 import path from 'node:path';
-import { createPiPathMapper, isDeniedMissingPath } from './pi-paths';
+import { createPiPathMapper } from './pi-paths';
 import {
+  isDeniedBySandboxCheck,
   PiSandboxPathResolutionError,
   resolvePiSandboxPathOrParent,
   resolvePiSandboxPaths,
@@ -112,17 +113,12 @@ export async function loadPiRepositoryResources({
     ];
     if (
       resolved.deniedCheck != null &&
-      (resolved.deniedCheck.efDenied ||
-        isDeniedMissingPath({
-          deniedRoots: resolved.deniedCheck.rawMatchingDeniedRoots,
-          candidate: remotePath,
-          existingDepth: resolved.deniedCheck.rawExistingDepth,
-        }) ||
-        isDeniedMissingPath({
-          deniedRoots: resolved.deniedCheck.resolvedMatchingDeniedRoots,
-          candidate: canonicalPath,
-          existingDepth: resolved.deniedCheck.resolvedExistingDepth,
-        }))
+      isDeniedBySandboxCheck({
+        deniedCheck: resolved.deniedCheck,
+        allDeniedRoots,
+        rawCandidate: remotePath,
+        resolvedCandidate: canonicalPath,
+      })
     ) {
       return null;
     }
