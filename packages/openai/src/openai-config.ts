@@ -14,6 +14,13 @@ export type OpenAIConfig = {
   provider: string;
   /** Model ID sent to the API. Defaults to the model's reported ID. */
   requestModelId?: string;
+  /**
+   * `providerOptions` and `providerMetadata` key used by the Responses API
+   * model, for providers that are built on it. Defaults to `azure` for Azure
+   * providers and `openai` otherwise. Options under `openai` are still
+   * accepted when this key is absent.
+   */
+  providerOptionsName?: string;
   baseURL?: string;
   url: (options: { modelId: string; path: string }) => string;
   headers?: Resolvable<OpenAIHeaders>;

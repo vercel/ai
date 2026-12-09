@@ -341,10 +341,10 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
       warnings.push({ type: 'unsupported', feature: 'stopSequences' });
     }
 
-    const providerOptionsName = config.provider.includes('azure')
-      ? 'azure'
-      : 'openai';
-    // The provider key (`azure`) and `openai` are alternatives: the first
+    const providerOptionsName =
+      config.providerOptionsName ??
+      (config.provider.includes('azure') ? 'azure' : 'openai');
+    // The provider key (e.g. `azure`) and `openai` are alternatives: the first
     // present one is used as a whole.
     const { options: openaiOptions } = await resolveProviderOptions({
       providerOptions,

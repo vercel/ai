@@ -49,6 +49,7 @@
         "KLINGAI_SECRET_KEY",
         "LIQUID_API_KEY",
         "LUMA_API_KEY",
+        "META_API_KEY",
         "MISTRAL_API_KEY",
         "NEXT_RUNTIME",
         "NIM_API_KEY",

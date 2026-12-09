@@ -1,0 +1,423 @@
+---
+title: Meta
+description: Use Meta Muse models with the AI SDK through the Meta Model API.
+---
+
+# Meta Provider
+
+The [Meta](https://dev.meta.ai) provider supports Muse language models through
+the [Responses API](https://dev.meta.ai/docs/protocols/responses) and Muse Image
+through the [images API](https://dev.meta.ai/docs/image-generation) of the Meta
+Model API.
+
+## Setup
+
+The Meta provider is available in the `@ai-sdk/meta` module. You can install it
+with:
+
+<InstallPackages packages="ai @ai-sdk/meta" />
+
+Create an API key by following the
+[Meta quickstart](https://dev.meta.ai/docs/quickstart) and set it in the
+`META_API_KEY` environment variable:
+
+```bash
+export META_API_KEY=your_api_key_here
+```
+
+<Note>
+  Meta's own documentation stores the key in `MODEL_API_KEY`. The provider does
+  not read that variable. Set `META_API_KEY`, or pass the key with the `apiKey`
+  setting.
+</Note>
+
+## Provider Instance
+
+Import the default instance:
+
+```ts
+import { meta } from '@ai-sdk/meta';
+```
+
+Or create a customized instance:
+
+```ts
+import { createMeta } from '@ai-sdk/meta';
+
+const meta = createMeta({
+  apiKey: process.env.META_API_KEY,
+});
+```
+
+The following settings are optional:
+
+- **apiKey** _string | PromiseLike&lt;string&gt; | (() =&gt; string | PromiseLike&lt;string&gt;)_: The key sent as a bearer token in the `Authorization` header. Defaults to the `META_API_KEY` environment variable.
+
+  Pass a function to resolve credentials before each request, including when keys
+  rotate. The function can return a string or a promise. Credential caching and
+  refresh are managed by the function.
+
+- **baseURL** _string_: The API URL prefix. Defaults to `https://api.meta.ai/v1`.
+- **headers** _Record&lt;string, string&gt;_: Additional request headers.
+- **fetch** _typeof fetch_: A custom fetch implementation.
+
+## Model Capabilities
+
+Use `metaModelCapabilities(modelId)` from `@ai-sdk/meta` to look up a model's
+declared capabilities and provider options, grouped by endpoint.
+
+## Language Models
+
+Create a Muse model with the provider instance, or with `meta.responses()` or
+`meta.languageModel()`:
+
+```ts
+import { meta } from '@ai-sdk/meta';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: meta('muse-spark-1.3'),
+  prompt: 'Explain why the sky is blue in two sentences.',
+});
+```
+
+Language models use Meta's Responses API, which is the only Meta endpoint that
+keeps reasoning across turns. They accept text, image, and PDF input, and
+support streaming, tool calls, and structured outputs.
+
+Meta's Responses API follows the OpenAI Responses API. The provider is built on
+the Responses API model of `@ai-sdk/openai` and adapts the requests where Meta
+differs, as described in the following sections.
+
+### Reasoning
+
+Muse Wonder, Muse Spark, and Muse Ember always reason before they answer. Set
+the effort with the top-level `reasoning` option:
+
+```ts
+import { meta } from '@ai-sdk/meta';
+import { generateText } from 'ai';
+
+const { text, finalStep } = await generateText({
+  model: meta('muse-spark-1.3'),
+  prompt: 'How many prime numbers are there between 100 and 200?',
+  reasoning: 'high',
+});
+
+console.log(finalStep.reasoningText);
+```
+
+Meta accepts `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`. When
+`reasoning` is omitted, Muse Wonder and Muse Ember use `max`, and Muse Spark
+uses `high`.
+
+- **none**: Reasoning cannot be turned off, so `none` is sent as `minimal` with
+  a compatibility warning.
+- **max**: For models that do not support `max`, `reasoning: 'max'` is sent as
+  `xhigh` with a compatibility warning. The
+  [capabilities table](#language-model-capabilities) lists the efforts of each
+  model.
+
+The raw reasoning is never returned. Reasoning text comes from reasoning
+summaries, which the provider requests with the `detailed` level by default.
+Reasoning tokens are included in `usage.outputTokens.total` and reported in
+`usage.outputTokens.reasoning`. `maxOutputTokens` limits reasoning and answer
+tokens together.
+
+To set the effort or the summary level for Meta only, use the provider options:
+
+```ts
+import { meta, type MetaLanguageModelResponsesOptions } from '@ai-sdk/meta';
+import { generateText } from 'ai';
+
+const result = await generateText({
+  model: meta('muse-spark-1.3'),
+  prompt: 'How many prime numbers are there between 100 and 200?',
+  providerOptions: {
+    meta: {
+      reasoningEffort: 'max',
+      reasoningSummary: 'auto',
+    } satisfies MetaLanguageModelResponsesOptions,
+  },
+});
+```
+
+### Multi-turn Conversations
+
+Meta recommends carrying reasoning across turns as encrypted reasoning, without
+storing responses on its servers. The provider follows that recommendation:
+
+- Requests set `store: false` and ask for the encrypted reasoning.
+- The encrypted reasoning is returned in the reasoning parts, under
+  `providerMetadata.meta.reasoningEncryptedContent`.
+- When the response messages (`responseMessages`) are sent back on a later turn,
+  the provider returns the reasoning to Meta, so the model keeps its earlier
+  reasoning. This also applies between the steps of a tool-calling loop.
+
+To let Meta manage the history, continue from a stored response with
+`previousResponseId`. Responses are stored in that case, because the `store`
+default of the provider only applies without `previousResponseId`:
+
+```ts
+import { meta, type MetaLanguageModelResponsesOptions } from '@ai-sdk/meta';
+import { generateText } from 'ai';
+
+const first = await generateText({
+  model: meta('muse-spark-1.3'),
+  prompt: 'What is the capital of France?',
+  providerOptions: {
+    meta: { store: true } satisfies MetaLanguageModelResponsesOptions,
+  },
+});
+
+const second = await generateText({
+  model: meta('muse-spark-1.3'),
+  prompt: 'What is the population of that city?',
+  providerOptions: {
+    meta: {
+      previousResponseId: first.finalStep.providerMetadata?.meta
+        ?.responseId as string,
+    } satisfies MetaLanguageModelResponsesOptions,
+  },
+});
+```
+
+### Message Phase
+
+Meta labels assistant text with a `phase`. Text that the model writes before it
+calls a tool has the phase `commentary`, and text without a phase is a final
+answer. Meta rejects a final answer directly before a tool call, and a model can
+end its turn early when its earlier narration looks like a final answer.
+
+The provider returns the phase under `providerMetadata.meta.phase` and sends it
+back with the response messages. Assistant text that comes before a tool call
+in the same message is sent as `commentary` when it has no phase, for example
+when the conversation comes from another provider. To set the phase yourself,
+use the provider options of the text part:
+
+```ts
+const messages = [
+  {
+    role: 'assistant',
+    content: [
+      {
+        type: 'text',
+        text: 'Let me check the weather first.',
+        providerOptions: { meta: { phase: 'commentary' } },
+      },
+      // ...
+    ],
+  },
+];
+```
+
+### Provider Options
+
+The following options are available under `providerOptions.meta`. Their type is
+`MetaLanguageModelResponsesOptions`.
+
+- **reasoningEffort** _string_: The reasoning effort. Takes precedence over the
+  top-level `reasoning` option. `none` is sent as `minimal`. Other values are
+  sent as given.
+- **reasoningSummary** _string_: The reasoning summary level: `auto`, `concise`,
+  or `detailed`. Defaults to `detailed`. Set it to `null` to request no summary.
+- **store** _boolean_: Whether Meta stores the response. Defaults to `false`,
+  unless `previousResponseId` is set. See
+  [Multi-turn Conversations](#multi-turn-conversations).
+- **previousResponseId** _string_: The ID of a stored response to continue from.
+- **instructions** _string_: Developer-level instructions for the request.
+- **maxToolCalls** _number_: The maximum number of built-in tool calls.
+- **metadata** _Record&lt;string, string&gt;_: Metadata to store with the
+  response.
+- **parallelToolCalls** _boolean_: Whether the model may call several tools in
+  one turn.
+- **promptCacheKey** _string_: Groups similar requests to improve cache hit
+  rates.
+- **promptCacheRetention** _'in_memory' | '24h'_: The prompt cache retention
+  policy.
+- **safetyIdentifier** _string_: A stable identifier for the end user, which
+  helps Meta detect abuse.
+- **strictJsonSchema** _boolean_: Whether to use strict JSON schema validation
+  for structured outputs and tools. Defaults to `true`.
+- **systemMessageMode** _'system' | 'developer' | 'remove'_: The role used for
+  system messages. Defaults to `developer`.
+
+### Web Search
+
+The reasoning models can ground their answers in web search results with the
+`meta.tools.webSearch` tool:
+
+```ts
+import { meta } from '@ai-sdk/meta';
+import { generateText } from 'ai';
+
+const result = await generateText({
+  model: meta('muse-spark-1.3'),
+  prompt: 'What happened in San Francisco last week?',
+  tools: {
+    web_search: meta.tools.webSearch({
+      // optional configuration:
+      searchContextSize: 'medium',
+      userLocation: {
+        type: 'approximate',
+        city: 'San Francisco',
+        region: 'California',
+      },
+    }),
+  },
+});
+
+const sources = result.sources;
+```
+
+### Restrictions
+
+- **temperature** and **topP**: Omitted with an unsupported warning. Meta tunes
+  its models for the default values.
+- **Audio and video input**: Not supported by the provider.
+
+### Moving from `@ai-sdk/openai`
+
+Meta models can also be used through `@ai-sdk/openai` with a custom base URL.
+When you move such an application to `@ai-sdk/meta`:
+
+- Options under `providerOptions.openai` still apply when
+  `providerOptions.meta` is not set. `forceReasoning` is no longer needed.
+- Provider metadata is returned under `providerMetadata.meta`.
+- Encrypted reasoning that Meta produced and that earlier responses returned
+  under `providerMetadata.openai` is still sent back to Meta. Reasoning from
+  other providers is skipped with a warning.
+
+### Language Model Capabilities
+
+{/* model-capabilities:meta-language:start */}
+
+| Model                        | Image Input | Object Generation | Tool Usage | Tool Streaming | Reasoning | Reasoning Efforts                      |
+| ---------------------------- | ----------- | ----------------- | ---------- | -------------- | --------- | -------------------------------------- |
+| `muse-wonder-1.0`            | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> | minimal, low, medium, high, xhigh, max |
+| `muse-spark-1.3`             | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> | minimal, low, medium, high, xhigh, max |
+| `muse-spark-1.3-contributor` | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> | minimal, low, medium, high, xhigh      |
+| `muse-spark-1.2`             | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> | minimal, low, medium, high, xhigh      |
+| `muse-spark-1.2-contributor` | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> | minimal, low, medium, high, xhigh      |
+| `muse-spark-1.1`             | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> | minimal, low, medium, high, xhigh      |
+| `muse-ember-1.1`             | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> | minimal, low, medium, high, xhigh, max |
+| `muse-ember-1.0`             | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> | minimal, low, medium, high, xhigh, max |
+
+{/* model-capabilities:meta-language:end */}
+
+## Image Models
+
+Create a Muse Image model with `meta.image()` or `meta.imageModel()`:
+
+```ts
+import { meta } from '@ai-sdk/meta';
+import { generateImage } from 'ai';
+
+const { image } = await generateImage({
+  model: meta.image('muse-image-1.0'),
+  prompt: 'A watercolor painting of a red fox in a snowy pine forest',
+  size: '1792x1024',
+});
+```
+
+`size` sets the aspect ratio of the image. Meta produces the image at its own
+resolution, so the dimensions of the image can differ from the requested size.
+`aspectRatio`, `seed`, and masks are not supported.
+
+### Image Editing
+
+Pass input images with `prompt.images` to edit an image or to combine several
+images:
+
+```ts
+import { meta } from '@ai-sdk/meta';
+import { generateImage } from 'ai';
+import { readFileSync } from 'node:fs';
+
+const { images } = await generateImage({
+  model: meta.image('muse-image-1.0'),
+  prompt: {
+    text: 'Add a small red wool hat on the head of the fox',
+    images: [readFileSync('./fox.png')],
+  },
+});
+```
+
+### Image Model Options
+
+The following options are available under `providerOptions.meta`. Their type is
+`MetaImageModelOptions`.
+
+```ts
+import { meta, type MetaImageModelOptions } from '@ai-sdk/meta';
+import { generateImage } from 'ai';
+
+const { image } = await generateImage({
+  model: meta.image('muse-image-1.0'),
+  prompt: 'An infographic of the tallest mountains on each continent',
+  providerOptions: {
+    meta: {
+      outputFormat: 'png',
+      reasoningStrength: 'low',
+      toolEnablement: { enableWebSearch: false },
+    } satisfies MetaImageModelOptions,
+  },
+});
+```
+
+- **outputFormat** _'png' | 'jpeg' | 'webp'_: The file type of the images.
+  Defaults to `webp`.
+- **reasoningStrength** _'low' | 'high'_: How much the model refines the image.
+  `low` returns after a single pass. Defaults to `high`.
+- **toolEnablement** _object_: Muse Image can look up references and facts
+  before it renders. All tools are available by default. Set a tool to `false`
+  to turn it off:
+  - **enableImageSearch** _boolean_: Search the web for visual references.
+  - **enableWebSearch** _boolean_: Search the web for facts.
+  - **enableShell** _boolean_: Run code to build layouts and charts.
+- **temperature** _number_: The sampling temperature of the planning step,
+  between 0 and 2. It does not change how the image itself is sampled.
+- **moderation** _'auto' | 'low'_: The moderation level. Only supported by
+  models that enable it.
+- **user** _string_: A stable identifier for the end user, which helps Meta
+  detect abuse.
+
+### Image Model Capabilities
+
+{/* model-capabilities:meta-image:start */}
+
+| Model            | Sizes                                                                      | Image Editing | Mask Input | Max Images Per Call |
+| ---------------- | -------------------------------------------------------------------------- | ------------- | ---------- | ------------------- |
+| `muse-image-1.0` | A `WxH` string that sets the aspect ratio. The output resolution is fixed. | <Check />     | <Cross />  | 10                  |
+
+{/* model-capabilities:meta-image:end */}
+
+## Provider Option Reference
+
+The following option definitions are generated from the provider catalog.
+
+{/* model-capabilities:meta-provider-options:start */}
+
+| Operation | Option                 | Description                                                                  |
+| --------- | ---------------------- | ---------------------------------------------------------------------------- |
+| language  | `instructions`         | Developer-level instructions for the request.                                |
+| language  | `maxToolCalls`         | Maximum number of built-in tool calls.                                       |
+| language  | `metadata`             | Metadata to store with the response.                                         |
+| language  | `parallelToolCalls`    | Allow multiple tool calls in a single turn.                                  |
+| language  | `previousResponseId`   | Previous response ID to continue from.                                       |
+| language  | `promptCacheKey`       | Groups similar requests to improve cache hit rates.                          |
+| language  | `promptCacheRetention` | Prompt cache retention policy.                                               |
+| language  | `reasoningEffort`      | Reasoning effort. Reasoning cannot be disabled; `none` is sent as `minimal`. |
+| language  | `reasoningSummary`     | Reasoning summary level. Defaults to `detailed`.                             |
+| language  | `safetyIdentifier`     | Stable end-user identifier for abuse detection.                              |
+| language  | `store`                | Store the response for later retrieval. Defaults to `false`.                 |
+| language  | `strictJsonSchema`     | Use strict JSON schema validation.                                           |
+| language  | `systemMessageMode`    | Role used for system messages.                                               |
+| image     | `outputFormat`         | File type of the generated images.                                           |
+| image     | `reasoningStrength`    | How much the image generator refines its output.                             |
+| image     | `moderation`           | Moderation level.                                                            |
+| image     | `temperature`          | Sampling temperature for the planning step.                                  |
+| image     | `user`                 | End-user identifier for abuse detection.                                     |
+| image     | `toolEnablement`       | Tools the image generator may use before it renders.                         |
+
+{/* model-capabilities:meta-provider-options:end */}

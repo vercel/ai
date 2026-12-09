@@ -7267,6 +7267,72 @@ describe('OpenAIResponsesLanguageModel', () => {
         });
       });
 
+      it('should use the configured providerOptionsName for provider options and metadata', async () => {
+        server.urls['https://api.openai.com/v1/responses'].response = {
+          type: 'json-value',
+          body: {
+            ...baseResponseBody,
+            id: 'resp_provider_metadata_custom',
+            output: [
+              {
+                id: 'msg_custom_text',
+                type: 'message',
+                status: 'completed',
+                role: 'assistant',
+                content: [
+                  {
+                    type: 'output_text',
+                    text: 'Hello from a custom provider!',
+                    annotations: [],
+                  },
+                ],
+              },
+            ],
+          },
+        };
+
+        const model = new OpenAIResponsesLanguageModel('custom-model', {
+          provider: 'custom.responses',
+          providerOptionsName: 'custom',
+          url: ({ path }) => `https://api.openai.com/v1${path}`,
+          headers: () => ({ Authorization: `Bearer APIKEY` }),
+          generateId: mockId(),
+        });
+
+        const { content, providerMetadata } = await model.doGenerate({
+          prompt: [
+            { role: 'user', content: [{ type: 'text', text: 'Hello' }] },
+            {
+              role: 'assistant',
+              content: [
+                {
+                  type: 'text',
+                  text: 'Checking.',
+                  providerOptions: { custom: { phase: 'commentary' } },
+                },
+              ],
+            },
+          ],
+          providerOptions: { custom: { user: 'custom-user' } },
+        });
+
+        const requestBody = await server.calls[0].requestBodyJson;
+        expect(requestBody.user).toBe('custom-user');
+        expect(requestBody.input[1]).toMatchObject({
+          role: 'assistant',
+          phase: 'commentary',
+        });
+
+        expect(providerMetadata).toHaveProperty('custom');
+        expect(providerMetadata).not.toHaveProperty('openai');
+        expect(providerMetadata?.custom).toMatchObject({
+          responseId: 'resp_provider_metadata_custom',
+        });
+        expect(content[0]?.providerMetadata).toEqual({
+          custom: { itemId: 'msg_custom_text' },
+        });
+      });
+
       it('should use "azure" as providerMetadata key in tool call content when provider includes "azure"', async () => {
         server.urls['https://api.openai.com/v1/responses'].response = {
           type: 'json-value',
