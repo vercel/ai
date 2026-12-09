@@ -1,5 +1,11 @@
 # @ai-sdk/deepgram
 
+## 2.1.1
+
+### Patch Changes
+
+- 86de1cf: fix(deepgram): decode base64 audio before uploading it for transcription
+
 ## 2.1.0
 
 ### Minor Changes
