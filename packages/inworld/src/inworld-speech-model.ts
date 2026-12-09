@@ -38,7 +38,6 @@ const OUTPUT_FORMAT_TO_ENCODING: Record<string, InworldSpeechAudioEncoding> = {
   ogg: 'OGG_OPUS',
   flac: 'FLAC',
   mulaw: 'MULAW',
-  ulaw: 'MULAW',
   alaw: 'ALAW',
 };
 

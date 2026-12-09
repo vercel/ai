@@ -153,7 +153,6 @@ describe('InworldSpeechModel', () => {
         ['ogg', 'OGG_OPUS'],
         ['flac', 'FLAC'],
         ['mulaw', 'MULAW'],
-        ['ulaw', 'MULAW'],
         ['alaw', 'ALAW'],
         ['WAV', 'WAV'],
       ] as const;
@@ -191,7 +190,7 @@ describe('InworldSpeechModel', () => {
           type: 'unsupported',
           feature: 'outputFormat',
           details:
-            'Inworld does not support the output format "aac". Falling back to mp3. Supported formats are mp3, wav, pcm, opus, ogg, flac, mulaw, ulaw, alaw.',
+            'Inworld does not support the output format "aac". Falling back to mp3. Supported formats are mp3, wav, pcm, opus, ogg, flac, mulaw, alaw.',
         },
       ]);
     });
