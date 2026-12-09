@@ -152,10 +152,26 @@ export function formatKlingV4BillingMetadata(
 export const KLING_V4_PENDING_STATUSES = new Set(['submitted', 'processing']);
 
 /**
+ * Consecutive missing-task responses tolerated on `GET /tasks` before failing,
+ * protecting against brief read-after-write lag immediately after task creation.
+ */
+export const MAX_KLING_MISSING_TASK_POLLS = 3;
+
+/**
  * Maximum allowed download size per generated image (100 MiB).
  * Accommodates large 8K PNG outputs while preventing unbounded memory growth.
  */
 export const MAX_KLING_IMAGE_DOWNLOAD_BYTES = 100 * 1024 * 1024;
+
+export function isKlingAbortError(error: unknown): boolean {
+  return (
+    (error instanceof Error ||
+      (typeof DOMException === 'function' && error instanceof DOMException)) &&
+    (error.name === 'AbortError' ||
+      error.name === 'ResponseAborted' ||
+      error.name === 'TimeoutError')
+  );
+}
 
 /**
  * Creates a portable combined timeout + caller abort signal without relying on

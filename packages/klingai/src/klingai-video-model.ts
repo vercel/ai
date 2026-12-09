@@ -25,8 +25,10 @@ import { z } from 'zod/v4';
 import { klingaiFailedResponseHandler } from './klingai-error';
 import {
   createTimeoutAbortSignal,
+  isKlingAbortError,
   KLING_V4_PENDING_STATUSES,
   klingaiV4CreateTaskSchema,
+  MAX_KLING_MISSING_TASK_POLLS,
   queryKlingV4Task,
   type KlingAIV4TaskItem,
 } from './klingai-v4-tasks';
@@ -925,6 +927,7 @@ export class KlingAIVideoModel implements Experimental_VideoModelV3 {
     } = createTimeoutAbortSignal(options.abortSignal, pollTimeoutMs);
     let finalTask: KlingAIV4TaskItem | undefined;
     let responseHeaders: Record<string, string> | undefined = createHeaders;
+    let missingTaskPolls = 0;
 
     try {
       while (true) {
@@ -955,11 +958,17 @@ export class KlingAIVideoModel implements Experimental_VideoModelV3 {
         }
 
         if (task == null) {
-          throw new AISDKError({
-            name: 'KLINGAI_VIDEO_GENERATION_FAILED',
-            message: `Task ${taskId} not found in KlingAI status response.`,
-          });
+          missingTaskPolls++;
+          if (missingTaskPolls >= MAX_KLING_MISSING_TASK_POLLS) {
+            throw new AISDKError({
+              name: 'KLINGAI_VIDEO_GENERATION_FAILED',
+              message: `Task ${taskId} not found in KlingAI status response.`,
+            });
+          }
+          continue;
         }
+
+        missingTaskPolls = 0;
 
         if (task.status === 'succeeded') {
           finalTask = task;
@@ -981,7 +990,11 @@ export class KlingAIVideoModel implements Experimental_VideoModelV3 {
         }
       }
     } catch (error) {
-      if (didTimeout() && !options.abortSignal?.aborted) {
+      if (
+        didTimeout() &&
+        !options.abortSignal?.aborted &&
+        isKlingAbortError(error)
+      ) {
         throw new AISDKError({
           name: 'KLINGAI_VIDEO_GENERATION_TIMEOUT',
           message: `Video generation task ${taskId} timed out after ${pollTimeoutMs}ms`,

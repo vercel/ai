@@ -29,9 +29,11 @@ import {
   createTimeoutAbortSignal,
   fileToKlingBase64OrUrl,
   formatKlingV4BillingMetadata,
+  isKlingAbortError,
   KLING_V4_PENDING_STATUSES,
   klingaiV4CreateTaskSchema,
   MAX_KLING_IMAGE_DOWNLOAD_BYTES,
+  MAX_KLING_MISSING_TASK_POLLS,
   queryKlingV4Task,
 } from './klingai-v4-tasks';
 
@@ -124,7 +126,7 @@ export class KlingAIImageModel implements ImageModelV3 {
 
     if (prompt == null || prompt.trim() === '') {
       throw new AISDKError({
-        name: 'KLINGAI_IMAGE_GENERATION_FAILED',
+        name: 'KLINGAI_IMAGE_GENERATION_ERROR',
         message: 'KlingAI image generation requires a non-empty prompt.',
       });
     }
@@ -249,7 +251,7 @@ export class KlingAIImageModel implements ImageModelV3 {
 
     if (createResponse.code !== 0) {
       throw new AISDKError({
-        name: 'KLINGAI_IMAGE_GENERATION_FAILED',
+        name: 'KLINGAI_IMAGE_GENERATION_ERROR',
         message: `KlingAI image generation failed (code ${createResponse.code}): ${createResponse.message}`,
       });
     }
@@ -257,7 +259,7 @@ export class KlingAIImageModel implements ImageModelV3 {
     const taskId = createResponse.data?.id;
     if (!taskId) {
       throw new AISDKError({
-        name: 'KLINGAI_IMAGE_GENERATION_FAILED',
+        name: 'KLINGAI_IMAGE_GENERATION_ERROR',
         message: `No task id returned from KlingAI API. Response: ${JSON.stringify(createResponse)}`,
       });
     }
@@ -277,6 +279,7 @@ export class KlingAIImageModel implements ImageModelV3 {
       | Awaited<ReturnType<typeof queryKlingV4Task>>['task']
       | undefined;
     let finalResponseHeaders: Record<string, string> | undefined;
+    let missingTaskPolls = 0;
 
     try {
       while (true) {
@@ -294,17 +297,24 @@ export class KlingAIImageModel implements ImageModelV3 {
 
         if (response.code !== 0) {
           throw new AISDKError({
-            name: 'KLINGAI_IMAGE_GENERATION_FAILED',
+            name: 'KLINGAI_IMAGE_GENERATION_ERROR',
             message: `KlingAI image status query failed for task ${taskId} (code ${response.code}): ${response.message}`,
           });
         }
 
         if (task == null) {
-          throw new AISDKError({
-            name: 'KLINGAI_IMAGE_GENERATION_FAILED',
-            message: `Task ${taskId} not found in KlingAI image status response.`,
-          });
+          missingTaskPolls++;
+          if (missingTaskPolls >= MAX_KLING_MISSING_TASK_POLLS) {
+            throw new AISDKError({
+              name: 'KLINGAI_IMAGE_GENERATION_ERROR',
+              message: `Task ${taskId} not found in KlingAI image status response.`,
+            });
+          }
+          await delay(pollIntervalMs, { abortSignal: pollingAbortSignal });
+          continue;
         }
+
+        missingTaskPolls = 0;
 
         if (task.status === 'succeeded') {
           completedTask = task;
@@ -314,14 +324,14 @@ export class KlingAIImageModel implements ImageModelV3 {
 
         if (task.status === 'failed') {
           throw new AISDKError({
-            name: 'KLINGAI_IMAGE_GENERATION_FAILED',
+            name: 'KLINGAI_IMAGE_GENERATION_ERROR',
             message: `Image generation failed for task ${taskId}: ${task.message || 'Unknown error'}`,
           });
         }
 
         if (!KLING_V4_PENDING_STATUSES.has(task.status)) {
           throw new AISDKError({
-            name: 'KLINGAI_IMAGE_GENERATION_FAILED',
+            name: 'KLINGAI_IMAGE_GENERATION_ERROR',
             message: `Unexpected status "${task.status}" for KlingAI image task ${taskId}.`,
           });
         }
@@ -329,7 +339,7 @@ export class KlingAIImageModel implements ImageModelV3 {
         await delay(pollIntervalMs, { abortSignal: pollingAbortSignal });
       }
     } catch (error) {
-      if (didTimeout() && !abortSignal?.aborted) {
+      if (didTimeout() && !abortSignal?.aborted && isKlingAbortError(error)) {
         throw new AISDKError({
           name: 'KLINGAI_IMAGE_GENERATION_TIMEOUT',
           message: `KlingAI image generation task ${taskId} timed out after ${pollTimeoutMs}ms.`,
@@ -350,7 +360,7 @@ export class KlingAIImageModel implements ImageModelV3 {
 
     if (imageOutputs.length === 0) {
       throw new AISDKError({
-        name: 'KLINGAI_IMAGE_GENERATION_FAILED',
+        name: 'KLINGAI_IMAGE_GENERATION_ERROR',
         message: `No images in KlingAI task response for task ${taskId}.`,
       });
     }

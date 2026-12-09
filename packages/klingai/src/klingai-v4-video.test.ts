@@ -453,10 +453,13 @@ describe('KlingAIVideoModel (Kling 4.0+)', () => {
           klingai: { pollIntervalMs: 5, pollTimeoutMs: 15 },
         },
       }),
-    ).rejects.toThrow(/v4-task-987.*timed out/);
+    ).rejects.toMatchObject({
+      name: 'KLINGAI_VIDEO_GENERATION_TIMEOUT',
+      message: expect.stringMatching(/v4-task-987.*timed out/),
+    });
   });
 
-  it('aborts v4 polling when caller abortSignal fires', async () => {
+  it('aborts v4 polling when caller abortSignal fires without reporting a timeout', async () => {
     server.urls[`${TEST_BASE_URL}/tasks`].response = {
       type: 'json-value',
       body: {
@@ -470,27 +473,60 @@ describe('KlingAIVideoModel (Kling 4.0+)', () => {
     setTimeout(() => controller.abort(new Error('caller cancelled')), 10);
 
     const model = createModel();
-    await expect(
-      model.doGenerate({
+    let caught: unknown;
+    try {
+      await model.doGenerate({
         ...baseOptions,
         abortSignal: controller.signal,
         providerOptions: {
           klingai: { pollIntervalMs: 50, pollTimeoutMs: 5000 },
         },
-      }),
-    ).rejects.toThrow();
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeDefined();
+    expect((caught as { name?: string }).name).not.toBe(
+      'KLINGAI_VIDEO_GENERATION_TIMEOUT',
+    );
   });
 
-  it('throws immediately on non-zero code, empty data, or unexpected status during polling', async () => {
+  it('tolerates brief missing-task lag and fails after consecutive misses, non-zero code, HTTP 500, or unexpected status', async () => {
+    let lagPollCount = 0;
+    const lagFetch: FetchFunction = async url => {
+      if (url.toString().includes('/text-to-video/kling-4.0')) {
+        return new Response(JSON.stringify(createV4TaskResponse), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      lagPollCount++;
+      const body =
+        lagPollCount <= 2
+          ? { code: 0, message: 'SUCCEED', data: [] }
+          : succeededV4TaskResponse;
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+
+    const lagModel = createModel({ fetch: lagFetch });
+    const lagResult = await lagModel.doGenerate({ ...baseOptions });
+    expect(lagPollCount).toBe(3);
+    expect(lagResult.videos).toHaveLength(1);
+
     const model = createModel();
 
     server.urls[`${TEST_BASE_URL}/tasks`].response = {
       type: 'json-value',
       body: { code: 1201, message: 'Internal error', data: [] },
     };
-    await expect(model.doGenerate({ ...baseOptions })).rejects.toThrow(
-      /v4-task-987.*1201/,
-    );
+    await expect(model.doGenerate({ ...baseOptions })).rejects.toMatchObject({
+      name: 'KLINGAI_VIDEO_GENERATION_FAILED',
+      message: expect.stringMatching(/v4-task-987.*1201/),
+    });
 
     server.urls[`${TEST_BASE_URL}/tasks`].response = {
       type: 'json-value',
@@ -500,9 +536,10 @@ describe('KlingAIVideoModel (Kling 4.0+)', () => {
         data: [{ id: 'other-task', status: 'succeeded' }],
       },
     };
-    await expect(model.doGenerate({ ...baseOptions })).rejects.toThrow(
-      /v4-task-987.*not found/,
-    );
+    await expect(model.doGenerate({ ...baseOptions })).rejects.toMatchObject({
+      name: 'KLINGAI_VIDEO_GENERATION_FAILED',
+      message: expect.stringMatching(/v4-task-987.*not found/),
+    });
 
     server.urls[`${TEST_BASE_URL}/tasks`].response = {
       type: 'json-value',
@@ -512,12 +549,64 @@ describe('KlingAIVideoModel (Kling 4.0+)', () => {
         data: [{ id: 'v4-task-987', status: 'cancelled' }],
       },
     };
-    await expect(model.doGenerate({ ...baseOptions })).rejects.toThrow(
-      /Unexpected status "cancelled".*v4-task-987/,
-    );
+    await expect(model.doGenerate({ ...baseOptions })).rejects.toMatchObject({
+      name: 'KLINGAI_VIDEO_GENERATION_FAILED',
+      message: expect.stringMatching(
+        /Unexpected status "cancelled".*v4-task-987/,
+      ),
+    });
+
+    server.urls[`${TEST_BASE_URL}/tasks`].response = {
+      type: 'error',
+      status: 500,
+      body: JSON.stringify({ code: 500, message: 'Upstream failure' }),
+    };
+    await expect(model.doGenerate({ ...baseOptions })).rejects.toMatchObject({
+      name: 'AI_APICallError',
+      statusCode: 500,
+    });
   });
 
-  it('omits id from first_frame on kling-4.0-flash image-to-video and warns on last/middle frame', async () => {
+  it('does not misreport a real polling failure as a timeout when pollTimeoutMs elapses', async () => {
+    const slowFailFetch: FetchFunction = async url => {
+      if (url.toString().includes('/text-to-video/kling-4.0')) {
+        return new Response(JSON.stringify(createV4TaskResponse), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      await new Promise(resolve => setTimeout(resolve, 25));
+      return new Response(
+        JSON.stringify({
+          code: 0,
+          message: 'SUCCEED',
+          data: [
+            {
+              id: 'v4-task-987',
+              status: 'failed',
+              message: 'Provider rejected prompt',
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    };
+
+    const model = createModel({ fetch: slowFailFetch });
+    await expect(
+      model.doGenerate({
+        ...baseOptions,
+        providerOptions: {
+          klingai: { pollIntervalMs: 1, pollTimeoutMs: 5 },
+        },
+      }),
+    ).rejects.toMatchObject({
+      name: 'KLINGAI_VIDEO_GENERATION_FAILED',
+      message: expect.stringContaining('Provider rejected prompt'),
+    });
+  });
+
+  it('omits id from first_frame on kling-4.0-flash image-to-video and warns on last_frame, imageTail, and middle_frame', async () => {
     const model = createModel({ modelId: 'kling-4.0-flash' });
 
     const r1 = await model.doGenerate({
@@ -566,6 +655,49 @@ describe('KlingAIVideoModel (Kling 4.0+)', () => {
     expect(await server.calls[2].requestBodyJson).toStrictEqual({
       contents: [
         { type: 'prompt', text: baseOptions.prompt },
+        { type: 'first_frame', url: 'https://example.com/start.png' },
+      ],
+    });
+
+    const r3 = await model.doGenerate({
+      ...baseOptions,
+      image: {
+        type: 'url',
+        url: 'https://example.com/start.png',
+        mediaType: 'image/png',
+      },
+      providerOptions: {
+        klingai: {
+          pollIntervalMs: 1,
+          imageTail: 'https://example.com/end.png',
+        },
+      },
+    });
+    expect(r3.warnings).toContainEqual(
+      expect.objectContaining({
+        type: 'unsupported',
+        feature: 'providerOptions.klingai.imageTail',
+      }),
+    );
+
+    const r4 = await model.doGenerate({
+      ...baseOptions,
+      providerOptions: {
+        klingai: {
+          pollIntervalMs: 1,
+          contents: [
+            { type: 'prompt', text: 'Flash prompt' },
+            { type: 'first_frame', url: 'https://example.com/start.png' },
+            { type: 'middle_frame', url: 'https://example.com/mid.png' },
+            { type: 'last_frame', url: 'https://example.com/end.png' },
+          ],
+        },
+      },
+    });
+    expect(r4.warnings).toHaveLength(2);
+    expect(await server.calls[6].requestBodyJson).toStrictEqual({
+      contents: [
+        { type: 'prompt', text: 'Flash prompt' },
         { type: 'first_frame', url: 'https://example.com/start.png' },
       ],
     });
