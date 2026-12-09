@@ -1,6 +1,6 @@
 # AI SDK - Kling AI Provider
 
-The **Kling AI provider** for the [AI SDK](https://ai-sdk.dev/docs) contains video model support for the [Kling AI API](https://app.klingai.com/global/dev/document-api/quickStart/productIntroduction/overview).
+The **Kling AI provider** for the [AI SDK](https://ai-sdk.dev/docs) contains video and image model support for the [Kling AI API](https://kling.ai/document-api).
 
 > **Deploying to Vercel?** With Vercel's AI Gateway you can access Kling AI (and hundreds of models from other providers) — no additional packages, API keys, or extra cost. [Get started with AI Gateway](https://vercel.com/ai-gateway).
 
@@ -28,9 +28,9 @@ You can import the default provider instance `klingai` from `@ai-sdk/klingai`:
 import { klingai } from '@ai-sdk/klingai';
 ```
 
-## Video Models
+## Video & Image Models
 
-This provider currently supports three video generation modes: text-to-video, image-to-video, and motion control.
+This provider supports Kling 4.0+ unified video (`kling-4.0`, `kling-4.0-flash`), Kling Image 4.0 (`kling-image-4.0`), and legacy v1–v3 video modes (text-to-video, image-to-video, reference-to-video, and motion control).
 
 > **Note:** Not all options are supported by every model version and mode combination. See the [KlingAI Capability Map](https://app.klingai.com/global/dev/document-api/apiReference/model/skillsMap) for detailed compatibility.
 
