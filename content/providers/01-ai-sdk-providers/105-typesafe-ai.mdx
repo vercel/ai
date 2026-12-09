@@ -95,6 +95,20 @@ An explicit `baseURL` passed to `createTypeSafeAi` takes precedence over the
 environment variable. API key callbacks are called before each request and are responsible for caching and refreshing credentials. The configured server receives the API key and decision
 state and must implement the TypeSafe `POST /systemone` API.
 
+For example, [Drex](https://console.nace.ai/docs/integrations/ai-sdk-typesafe) by Nace implements the TypeSafe API:
+
+```ts
+const drex = createTypeSafeAi({
+  baseURL: 'https://console.nace.ai/v1',
+  apiKey: process.env.NACE_API_KEY,
+});
+
+const { answers } = await experimental_decide({
+  model: drex.decisionModel('drex-latest'),
+  // ...
+});
+```
+
 ## Model Capabilities
 
 Use `typeSafeAiModelCapabilities(modelId)` from `@ai-sdk/typesafe-ai` to look up a model's
