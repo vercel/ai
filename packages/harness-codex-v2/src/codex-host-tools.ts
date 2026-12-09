@@ -73,19 +73,21 @@ export type CodexToolResponse = {
 };
 
 /**
- * Returns the dynamic tools of the app's tools. Codex accepts names of up to
- * 128 letters, digits, underscores, and dashes, except `mcp` and names that
- * start with `mcp__`; other names get a stable alias derived from the name.
+ * Returns the dynamic tools of the app's tools and the tools of MCP servers.
+ * Codex accepts names of up to 128 letters, digits, underscores, and dashes,
+ * except `mcp` and names that start with `mcp__`, which it keeps for its own
+ * MCP tools: an `mcp__` prefix becomes `mcp_`, and other names get a stable
+ * alias derived from the name.
  */
 export function createCodexDynamicTools(
   tools: ReadonlyArray<HarnessV2ToolSpec>,
 ): CodexDynamicTool[] {
   const validNames = new Set(
-    tools.map(tool => tool.name).filter(isValidToolName),
+    tools.map(tool => toCodexName(tool.name)).filter(isValidToolName),
   );
   const usedNames = new Set<string>();
   return tools.map((tool, index) => {
-    let name = tool.name;
+    let name = toCodexName(tool.name);
     if (!isValidToolName(name) || usedNames.has(name)) {
       const base = `ai_sdk_tool_${createHash('sha256').update(tool.name).digest('hex').slice(0, 16)}`;
       name = base;
@@ -102,6 +104,13 @@ export function createCodexDynamicTools(
       inputSchema: tool.inputSchema ?? { type: 'object' },
     };
   });
+}
+
+/**
+ * Name that Codex gets for a tool name, before any alias.
+ */
+function toCodexName(name: string): string {
+  return name.startsWith('mcp__') ? `mcp_${name.slice('mcp__'.length)}` : name;
 }
 
 /**

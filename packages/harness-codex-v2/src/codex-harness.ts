@@ -16,6 +16,9 @@ import { CodexDrive } from './codex-drive';
  * the app's own tools run in the host. A turn's `model` setting selects the
  * model. Codex fixes its tools when a thread starts, so it does not hide the
  * built-in tools that tool filtering turns off: their calls are denied.
+ * Steering messages join the running Codex turn before its next model call,
+ * and structured output uses Codex's output schema, which needs a JSON schema
+ * in OpenAI's strict mode.
  */
 export function createCodex(): HarnessV2<typeof CODEX_BUILTIN_TOOLS> {
   return {
@@ -25,8 +28,8 @@ export function createCodex(): HarnessV2<typeof CODEX_BUILTIN_TOOLS> {
     authentication: CODEX_AUTHENTICATION_CONFIG,
     capabilities: {
       vision: true,
-      steering: false,
-      structuredOutput: false,
+      steering: true,
+      structuredOutput: true,
       manualCompaction: false,
       browserRuntime: false,
       builtinToolFiltering: false,

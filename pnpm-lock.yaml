@@ -963,6 +963,9 @@ importers:
       '@ai-sdk/harness-claude-code-v2':
         specifier: workspace:*
         version: link:../../packages/harness-claude-code-v2
+      '@ai-sdk/harness-codex-v2':
+        specifier: workspace:*
+        version: link:../../packages/harness-codex-v2
       '@ai-sdk/harness-fx-v2':
         specifier: workspace:*
         version: link:../../packages/harness-fx-v2
@@ -3730,6 +3733,9 @@ importers:
       '@ai-sdk/harness':
         specifier: workspace:*
         version: link:../harness
+      '@ai-sdk/mcp':
+        specifier: workspace:*
+        version: link:../mcp
       '@ai-sdk/provider':
         specifier: workspace:*
         version: link:../provider

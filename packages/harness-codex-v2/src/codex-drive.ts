@@ -7,14 +7,16 @@ import {
   type HarnessV2LogSubmissionEvent,
   type HarnessV2LogTurn,
   type HarnessV2Reasoning,
+  type HarnessV2ResponseFormat,
   type HarnessV2Skill,
   type HarnessV2StreamPart,
   type HarnessV2ToolExecutionOutput,
+  type HarnessV2ToolSpec,
   type HarnessV2ToolGateOutput,
   type HarnessV2TurnSettings,
   type HarnessV2Usage,
 } from '@ai-sdk/harness';
-import type { JSONValue } from '@ai-sdk/provider';
+import type { JSONSchema7, JSONValue } from '@ai-sdk/provider';
 import {
   harnessSessionDataDirectoryPathV2,
   isCustomReasoningV2,
@@ -57,6 +59,13 @@ import {
   resetCodexHome,
   type CodexHome,
 } from './codex-skills';
+import {
+  createCodexMcpRuntime,
+  getMcpToolSpecs,
+  parseMcpToolName,
+  type CodexMcpCatalog,
+  type CodexMcpRuntime,
+} from './codex-mcp';
 import { CodexStreamParts } from './codex-stream-parts';
 import {
   addHarnessUsage,
@@ -354,6 +363,11 @@ type ActiveTurn = {
   builtinSuspended: boolean;
 
   /**
+   * Whether Codex took a steering message that did not reach the model yet.
+   */
+  steered: boolean;
+
+  /**
    * Step that is open.
    */
   step?: Step;
@@ -409,6 +423,11 @@ export class CodexDrive {
   private workDirResources: Promise<CodexWorkDirResources> | undefined;
 
   private active: ActiveTurn | undefined;
+
+  /**
+   * MCP servers of the turn that runs, connected from the host.
+   */
+  private mcp: TurnMcp | undefined;
 
   /**
    * Notifications in processing, in the order the app-server sent them.
@@ -480,6 +499,7 @@ export class CodexDrive {
       context.stopAbortSignal.removeEventListener('abort', halt);
       context.yieldAbortSignal.removeEventListener('abort', halt);
       await this.closeServer();
+      await this.closeMcp();
     }
   }
 
@@ -580,6 +600,11 @@ export class CodexDrive {
     }
 
     const turnKey = getTurnKey({ turn });
+    await this.prepareMcp({
+      turnKey,
+      settings: getTurnSettings({ turn, log: this.context.log }),
+    });
+    if (this.halted) return;
     const pendingTools = this.getPendingTools({ turnKey });
     const outcomes = new Map<string, string>();
     for (const pendingTool of pendingTools.filter(
@@ -634,6 +659,17 @@ export class CodexDrive {
   }): Promise<string | undefined> {
     const { turnKey, pendingTool } = options;
     const { toolCallId, toolName, input } = pendingTool;
+    const mcpTool = parseMcpToolName({ toolName, catalog: this.mcp?.catalog });
+    if (!pendingTool.builtin && mcpTool != null && this.mcp != null) {
+      const output = await this.callMcpTool({
+        runtime: this.mcp.runtime,
+        toolCallId,
+        toolName,
+        input,
+        mcpTool,
+      });
+      return describePendingToolOutcome({ pendingTool, output });
+    }
     if (!pendingTool.builtin) {
       const output = await this.context.executeHostTool({
         toolCallId,
@@ -683,12 +719,9 @@ export class CodexDrive {
     const { turn, input } = options;
     const turnKey = getTurnKey({ turn });
     const settings = getTurnSettings({ turn, log: context.log });
-    if (Object.keys(settings.mcpServers ?? {}).length > 0) {
-      throw new HarnessCapabilityUnsupportedError({
-        harnessId: 'codex',
-        message: 'Codex does not support MCP servers yet.',
-      });
-    }
+    const outputSchema = getOutputSchema({
+      responseFormat: settings.responseFormat,
+    });
 
     const { session: sandboxSession, workDir } = await context.sandbox();
     if (this.halted) return;
@@ -725,17 +758,23 @@ export class CodexDrive {
       if (this.halted) return;
     }
 
+    const mcp = await this.prepareMcp({ turnKey, settings });
+    if (this.halted) return;
+
     if (this.cancelled || this.hasPendingCancel()) {
       this.cancelled = true;
       await this.finishCancelledTurn({ turn });
       return;
     }
 
+    const tools = [...settings.activeTools, ...getMcpToolSpecs(mcp?.catalog)];
     const thread = await this.prepareThread({
       server,
       codexHome,
       sandboxSession,
       settings,
+      tools,
+      catalog: mcp?.catalog,
       workDir,
       provider,
       turnKey,
@@ -743,7 +782,7 @@ export class CodexDrive {
     if (thread == null) return;
     const { threadId } = thread;
     const registered = new Set(thread.tools.map(tool => tool.toolName));
-    for (const tool of settings.activeTools) {
+    for (const tool of tools) {
       if (registered.has(tool.name)) continue;
       warnings.push({
         type: 'unsupported-tool',
@@ -764,11 +803,12 @@ export class CodexDrive {
         toolNames: new Map(
           thread.tools.map(tool => [tool.name, tool.toolName]),
         ),
-        activeToolNames: new Set(settings.activeTools.map(tool => tool.name)),
+        activeToolNames: new Set(tools.map(tool => tool.name)),
         suspendedItemIds: new Set(),
         builtinCalls: new Map(),
         gates: new Map(),
         builtinSuspended: false,
+        steered: false,
         parts: new CodexStreamParts(),
         settle: resolve,
       };
@@ -788,6 +828,7 @@ export class CodexDrive {
             input,
             model: getModel({ settings, provider }),
             ...(effort != null && { effort }),
+            ...(outputSchema != null && { outputSchema }),
           },
         }),
       );
@@ -795,6 +836,7 @@ export class CodexDrive {
       await this.recordCodexTurn({ turnKey, codexTurnId: response.turn.id });
       await options.onStart?.();
       if (this.cancelled) this.interrupt();
+      else this.enqueue(() => this.deliverSteers());
 
       const outcome = await Promise.race([done, closed]);
       await this.notifications;
@@ -872,6 +914,16 @@ export class CodexDrive {
     codexHome: CodexHome;
     sandboxSession: SandboxSession;
     settings: HarnessV2TurnSettings;
+
+    /**
+     * Tools of the turn: the app's active tools and those of its MCP servers.
+     */
+    tools: ReadonlyArray<HarnessV2ToolSpec>;
+
+    /**
+     * Tools and instructions of the turn's MCP servers.
+     */
+    catalog?: CodexMcpCatalog;
     workDir: string;
     provider: CodexModelProvider;
     turnKey: string;
@@ -881,6 +933,8 @@ export class CodexDrive {
       codexHome,
       sandboxSession,
       settings,
+      tools,
+      catalog,
       workDir,
       provider,
       turnKey,
@@ -894,10 +948,12 @@ export class CodexDrive {
         settings,
         workDir,
         workDirInstructions: workDirResources.instructions,
+        catalog,
       });
       let thread = await this.getThread({
         server,
         settings,
+        tools,
         workDir,
         provider,
         instructions,
@@ -948,8 +1004,9 @@ export class CodexDrive {
   /**
    * Returns the session's Codex thread, loaded in the app-server: the
    * recorded thread is resumed, or a new thread is started and recorded. The
-   * app's tools are fixed when the thread starts, since Codex only takes
-   * dynamic tools then: those that the first turn allows. So are the
+   * app's tools and those of its MCP servers are fixed when the thread
+   * starts, since Codex only takes dynamic tools then: those that the first
+   * turn allows. So are the
    * instructions, which Codex ignores when it resumes a thread. Codex's web
    * search is off, since it runs on the model provider without an approval
    * request, so the engine could neither gate nor filter it.
@@ -957,6 +1014,7 @@ export class CodexDrive {
   private async getThread(options: {
     server: CodexAppServer;
     settings: HarnessV2TurnSettings;
+    tools: ReadonlyArray<HarnessV2ToolSpec>;
     workDir: string;
     provider: CodexModelProvider;
     instructions: string;
@@ -987,7 +1045,7 @@ export class CodexDrive {
       return this.loadedThread;
     }
 
-    const tools = createCodexDynamicTools(settings.activeTools);
+    const tools = createCodexDynamicTools(options.tools);
     const response = codexThreadResponseSchema.parse(
       await server.request({
         method: 'thread/start',
@@ -1112,6 +1170,18 @@ export class CodexDrive {
       input: input as JSONValue,
       builtin: false,
     });
+    const mcpTool = parseMcpToolName({ toolName, catalog: this.mcp?.catalog });
+    if (mcpTool != null && this.mcp != null) {
+      return toCodexToolResponse(
+        await this.callMcpTool({
+          runtime: this.mcp.runtime,
+          toolCallId: callId,
+          toolName,
+          input: input as JSONValue,
+          mcpTool,
+        }),
+      );
+    }
     const output = await this.context.executeHostTool({
       toolCallId: callId,
       toolName,
@@ -1124,6 +1194,88 @@ export class CodexDrive {
       return this.waitForApproval({ active, server, toolCallId: callId });
     }
     return toCodexToolResponse(output);
+  }
+
+  /**
+   * Runs a call of a tool of one of the turn's MCP servers on the host. A
+   * call that cannot run now is denied, since the turn does not wait for
+   * it.
+   */
+  private async callMcpTool(options: {
+    runtime: CodexMcpRuntime;
+    toolCallId: string;
+    toolName: string;
+    input: JSONValue;
+    mcpTool: { server: string; tool: string };
+  }): Promise<Exclude<HarnessV2ToolExecutionOutput, { type: 'suspended' }>> {
+    const { runtime, toolCallId, toolName, input, mcpTool } = options;
+    const output = await this.context.executeMcpTool({
+      toolCallId,
+      toolName,
+      input,
+      execute: ({ abortSignal }) =>
+        runtime.callTool({ ...mcpTool, input, abortSignal }),
+    });
+    return output.type === 'suspended'
+      ? { type: 'denied', reason: 'The MCP tool call cannot run now.' }
+      : output;
+  }
+
+  /**
+   * Connects the MCP servers of a turn from the host and records their tools
+   * once per turn. Returns nothing for a turn without MCP servers, or when
+   * the drive halted.
+   */
+  private async prepareMcp(options: {
+    turnKey: string;
+    settings: HarnessV2TurnSettings;
+  }): Promise<TurnMcp | undefined> {
+    const { turnKey, settings } = options;
+    if (this.mcp?.turnKey === turnKey) return this.mcp;
+    await this.closeMcp();
+    const { mcpServers } = settings;
+    if (mcpServers == null || Object.keys(mcpServers).length === 0) {
+      return undefined;
+    }
+    const runtime = createCodexMcpRuntime({
+      mcpServers,
+      abortSignal: this.context.stopAbortSignal,
+    });
+    try {
+      const output = await this.context.effect({
+        key: `mcp-discovery:${turnKey}`,
+        name: 'mcp.discovery',
+        replay: 'safe',
+        input: { servers: Object.keys(mcpServers) },
+        fn: () => runtime.discover() as Promise<never>,
+      });
+      if (output.type === 'result') {
+        this.mcp = {
+          turnKey,
+          runtime,
+          catalog: output.value as CodexMcpCatalog,
+        };
+        return this.mcp;
+      }
+      await runtime.close();
+      if (output.type === 'interrupted') {
+        this.halt();
+        return undefined;
+      }
+      throw new Error(`MCP discovery failed: ${output.error.message}`);
+    } catch (error) {
+      await runtime.close();
+      throw error;
+    }
+  }
+
+  /**
+   * Closes the host connections to the MCP servers of the turn.
+   */
+  private async closeMcp(): Promise<void> {
+    const { mcp } = this;
+    this.mcp = undefined;
+    await mcp?.runtime.close();
   }
 
   /**
@@ -1279,7 +1431,12 @@ export class CodexDrive {
           ],
         },
       })
-      .catch(() => {});
+      .then(
+        () => {
+          active.steered = true;
+        },
+        () => {},
+      );
   }
 
   /**
@@ -1335,6 +1492,13 @@ export class CodexDrive {
         return;
       }
       const { item } = parsed.data;
+      if (method === 'item/started' && item.type === 'userMessage') {
+        if (active.steered) {
+          active.steered = false;
+          await this.finishSteeredStep({ active });
+        }
+        return;
+      }
       if (!MODEL_ITEM_TYPES.has(item.type) && !TOOL_ITEM_TYPES.has(item.type)) {
         return;
       }
@@ -1509,7 +1673,33 @@ export class CodexDrive {
   }
 
   /**
-   * Finishes the open step of a turn, if any.
+   * Finishes the open step once a steering message reaches Codex before its
+   * next model call, since Codex reports no usage for a model call that a
+   * steering message follows. Codex drops a model response that still
+   * streams when a steering message arrives and samples the model again, so
+   * the dropped response's open text closes and its step finishes as
+   * steered.
+   */
+  private async finishSteeredStep(options: {
+    active: ActiveTurn;
+  }): Promise<void> {
+    const { active } = options;
+    const { step } = active;
+    if (step == null || step.runningToolItemIds.size > 0) return;
+    const cut = active.parts.close();
+    this.emit(cut);
+    await this.finishOpenStep({
+      active,
+      finishReason:
+        step.toolItemIds.size === 0 && (step.usage == null || cut.length > 0)
+          ? { unified: 'other', raw: 'steer' }
+          : stepFinishReason(step),
+    });
+  }
+
+  /**
+   * Finishes the open step of a turn, if any, closing the text and reasoning
+   * of items that never completed.
    */
   private async finishOpenStep(options: {
     active: ActiveTurn;
@@ -1519,6 +1709,7 @@ export class CodexDrive {
     const { step } = active;
     if (step == null) return;
     active.step = undefined;
+    this.emit(active.parts.close());
     await this.finishStep({
       turnKey: active.turnKey,
       finishReason,
@@ -1562,12 +1753,72 @@ export class CodexDrive {
   }
 
   /**
-   * Cancels the running Codex turn once a cancel waits in the log.
+   * Reacts to submissions recorded while the drive runs: a cancel stops the
+   * running Codex turn, and steering messages join it.
    */
   private onLogAppend(): void {
-    if (this.halted || this.cancelled || !this.hasPendingCancel()) return;
-    this.cancelled = true;
-    this.interrupt();
+    if (this.halted || this.cancelled) return;
+    if (this.hasPendingCancel()) {
+      this.cancelled = true;
+      this.interrupt();
+      return;
+    }
+    this.enqueue(() => this.deliverSteers());
+  }
+
+  /**
+   * Gives the steering messages that wait in the log to the running Codex
+   * turn, in order with its notifications. They count as delivered once
+   * Codex took them: Codex rejects them once its turn ended, so they stay
+   * waiting and start the next turn.
+   */
+  private async deliverSteers(): Promise<void> {
+    const { active, server } = this;
+    if (
+      active?.codexTurnId == null ||
+      server == null ||
+      this.halted ||
+      this.suspended ||
+      this.cancelled
+    ) {
+      return;
+    }
+    const steers = this.context.log
+      .getUndeliveredSubmissions()
+      .filter(
+        submission =>
+          submission.data.type === 'steer' && !this.given.has(submission.id),
+      );
+    if (steers.length === 0) return;
+
+    const taken = await server
+      .request({
+        method: 'turn/steer',
+        params: {
+          threadId: active.threadId,
+          expectedTurnId: active.codexTurnId,
+          input: toCodexInput({
+            messages: steers.map(submission => getMessage(submission)),
+          }),
+        },
+      })
+      .then(
+        () => true,
+        () => false,
+      );
+    if (!taken) return;
+    active.steered = true;
+
+    const submissionIds = steers.map(submission => submission.id);
+    for (const id of submissionIds) this.given.add(id);
+    await this.context.effect({
+      key: `steer:${submissionIds.at(-1)}`,
+      name: 'codex.steer',
+      replay: 'safe',
+      input: { submissionIds },
+      deliveredSubmissionIds: submissionIds,
+      fn: async () => ({ submissionIds }),
+    });
   }
 
   /**
@@ -1791,6 +2042,27 @@ export class CodexDrive {
 }
 
 /**
+ * MCP servers of a turn: their host connections and the tools that the
+ * discovery effect recorded.
+ */
+type TurnMcp = {
+  /**
+   * Key of the turn.
+   */
+  turnKey: string;
+
+  /**
+   * Host connections to the servers.
+   */
+  runtime: CodexMcpRuntime;
+
+  /**
+   * Tools and instructions of the servers.
+   */
+  catalog: CodexMcpCatalog;
+};
+
+/**
  * Codex thread of the session.
  */
 type CodexThread = {
@@ -1800,7 +2072,8 @@ type CodexThread = {
   threadId: string;
 
   /**
-   * Dynamic tool names of the app's tools, fixed when the thread started.
+   * Dynamic tool names of the app's tools and those of its MCP servers,
+   * fixed when the thread started.
    */
   tools: ReadonlyArray<Pick<CodexDynamicTool, 'name' | 'toolName'>>;
 
@@ -1873,7 +2146,7 @@ function describePendingToolOutcome(options: {
   const text = toCodexToolText(output);
   return output.type === 'error' || !toCodexToolResponse(output).success
     ? `${call} ${ran} and failed:\n${text}\nThis is the outcome of that call, so do not call it again just to retry it.`
-    : `${call} ${ran}. This is its result:\n${text}\nUse this result and continue; do not call the tool again for it.`;
+    : `${call} ${ran}. This is its result:\n${text}\nUse this result and continue; do not repeat this exact call.`;
 }
 
 /**
@@ -1956,19 +2229,22 @@ function stepFinishReason(step: Step): HarnessV2FinishReason {
 
 /**
  * Developer instructions of a turn: its own, those of the trusted instruction
- * file of the work directory, and the final message instruction.
+ * file of the work directory, those of its MCP servers, and the final message
+ * instruction.
  */
 function getDeveloperInstructions(options: {
   settings: HarnessV2TurnSettings;
   workDir: string;
   workDirInstructions: CodexWorkDirResources['instructions'];
+  catalog?: CodexMcpCatalog;
 }): string {
-  const { settings, workDir, workDirInstructions } = options;
+  const { settings, workDir, workDirInstructions, catalog } = options;
   return [
     settings.instructions,
     workDirInstructions == null
       ? undefined
       : `# AGENTS.md instructions for ${workDir}\n\n<INSTRUCTIONS>\n${workDirInstructions.content}\n</INSTRUCTIONS>`,
+    ...(catalog?.servers ?? []).map(server => server.instructions),
     FINAL_MESSAGE_INSTRUCTION,
   ]
     .filter(instruction => instruction != null && instruction.length > 0)
@@ -2079,6 +2355,26 @@ function getMessage(
     throw new Error(`Submission ${submission.id} has no message.`);
   }
   return data.message;
+}
+
+/**
+ * JSON Schema that Codex constrains the final message of a turn to. Codex
+ * needs a schema for JSON output and uses OpenAI's strict mode, so every
+ * object of the schema must list all its properties as required and disallow
+ * additional properties.
+ */
+function getOutputSchema(options: {
+  responseFormat?: HarnessV2ResponseFormat;
+}): JSONSchema7 | undefined {
+  const { responseFormat } = options;
+  if (responseFormat?.type !== 'json') return undefined;
+  if (responseFormat.schema == null) {
+    throw new HarnessCapabilityUnsupportedError({
+      harnessId: 'codex',
+      message: 'Codex needs a JSON schema for structured output.',
+    });
+  }
+  return responseFormat.schema;
 }
 
 /**

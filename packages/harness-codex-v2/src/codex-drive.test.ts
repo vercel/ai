@@ -21,9 +21,42 @@ vi.mock('@ai-sdk/harness/utils', async importOriginal => ({
   ...workDirFiles,
 }));
 
+const mcpClient = vi.hoisted(() => ({
+  instructions: 'Search the docs before answering.',
+  listTools: vi.fn(async () => ({
+    tools: [
+      {
+        name: 'search',
+        description: 'Searches the docs',
+        inputSchema: {
+          type: 'object',
+          properties: { query: { type: 'string' } },
+        },
+      },
+    ],
+  })),
+  callTool: vi.fn(
+    async (call: { name: string; arguments: Record<string, unknown> }) => ({
+      content: [
+        { type: 'text', text: `Found ${String(call.arguments.query)}` },
+      ],
+    }),
+  ),
+  close: vi.fn(async () => {}),
+}));
+const createMCPClient = vi.hoisted(() =>
+  vi.fn(
+    async (_options: { transport: { url: string; headers?: unknown } }) =>
+      mcpClient,
+  ),
+);
+vi.mock('@ai-sdk/mcp', () => ({ createMCPClient }));
+
 afterEach(() => {
   workDirFiles.readWorkDirInstructionsV2.mockClear();
   workDirFiles.readWorkDirSkillsV2.mockClear();
+  createMCPClient.mockClear();
+  mcpClient.close.mockClear();
 });
 
 const settings: HarnessV2TurnSettings = { skills: [], activeTools: [] };
@@ -76,6 +109,17 @@ function prompt(options: {
       message: { role: 'user', content: text },
       settings: turnSettings,
     },
+  };
+}
+
+function steer(options: {
+  id: string;
+  text: string;
+}): HarnessV2LogSubmissionEvent {
+  return {
+    type: 'submission',
+    id: options.id,
+    data: { type: 'steer', message: { role: 'user', content: options.text } },
   };
 }
 
@@ -132,6 +176,15 @@ function started(turnId: string) {
 function createFakeCodex(options: {
   turns: TurnScript[];
   onInterrupt?: (send: (message: Message) => void) => void;
+
+  /**
+   * Answers a `turn/steer` request in place of the default success.
+   */
+  onSteer?: (options: {
+    params: Record<string, unknown>;
+    reply: (response: Message) => void;
+    send: (message: Message) => void;
+  }) => void;
 
   /**
    * Skills that `skills/list` reports, for each call.
@@ -221,7 +274,15 @@ function createFakeCodex(options: {
           });
         }
         if (method === 'turn/steer') {
-          send({ id, result: { turnId: params?.expectedTurnId } });
+          if (options.onSteer == null) {
+            send({ id, result: { turnId: params?.expectedTurnId } });
+          } else {
+            options.onSteer({
+              params: params ?? {},
+              reply: reply => send({ id, ...reply }),
+              send,
+            });
+          }
         }
         if (method === 'skills/list') {
           const skills = options.skills?.(skillLists++) ?? [];
@@ -342,6 +403,7 @@ function createContext(options: {
     log,
     effect: vi.fn(
       async (effect: {
+        name?: string;
         deliveredSubmissionIds?: string[];
         fn: () => unknown;
       }) => {
@@ -1059,27 +1121,194 @@ describe('CodexDrive', () => {
     expect(codex.spawn).not.toHaveBeenCalled();
   });
 
-  test('rejects a turn with MCP servers before Codex starts', async () => {
-    const codex = createFakeCodex({ turns: [] });
-    const { context } = createContext({
+  test('gives Codex the tools of the MCP servers of the first turn and runs their calls on the host', async () => {
+    const answers: Message[] = [];
+    const codex = createFakeCodex({
+      turns: [
+        ({ threadId, turnId, send, response }) => {
+          void (async () => {
+            send({
+              method: 'turn/started',
+              params: { threadId, turn: started(turnId) },
+            });
+            answers.push(
+              await callTool({
+                threadId,
+                turnId,
+                send,
+                response,
+                id: 'call-1',
+                tool: 'mcp_docs__search',
+                args: { query: 'steering' },
+              }),
+            );
+            textTurn('Done')({ threadId, turnId, send, response });
+          })();
+        },
+      ],
+    });
+    const { context, emitted, adapterEvents } = createContext({
       submissions: [
         prompt({
           id: 'p1',
-          text: 'Hi',
+          text: 'Docs?',
           turnSettings: {
             ...settings,
-            mcpServers: { docs: { url: 'https://mcp.example.com' } },
+            mcpServers: {
+              docs: {
+                url: 'https://mcp.example.com/mcp',
+                headers: { authorization: 'Bearer mcp-secret' },
+              },
+            },
           },
         }),
       ],
       codex,
     });
+    context.executeMcpTool.mockImplementation(
+      async (call: {
+        execute: (options: { abortSignal: AbortSignal }) => Promise<unknown>;
+      }) => ({
+        type: 'result',
+        value: await call.execute({
+          abortSignal: new AbortController().signal,
+        }),
+      }),
+    );
 
-    await expect(
-      new CodexDrive({ context, sessionId: 'session-1' }).run(),
-    ).rejects.toThrow(HarnessCapabilityUnsupportedError);
-    expect(context.sandbox).not.toHaveBeenCalled();
-    expect(codex.spawn).not.toHaveBeenCalled();
+    await new CodexDrive({ context, sessionId: 'session-1' }).run();
+
+    const start = requests(codex).find(
+      request => request.method === 'thread/start',
+    );
+    expect(start?.params?.dynamicTools).toMatchInlineSnapshot(`
+      [
+        {
+          "description": "Searches the docs",
+          "inputSchema": {
+            "properties": {
+              "query": {
+                "type": "string",
+              },
+            },
+            "type": "object",
+          },
+          "name": "mcp_docs__search",
+          "type": "function",
+        },
+      ]
+    `);
+    expect(start?.params?.developerInstructions).toMatchInlineSnapshot(`
+      "Search the docs before answering.
+
+      Only respond with your \`final\` message once you have fully addressed the user request."
+    `);
+    expect(context.effect.mock.calls.map(([effect]) => effect.name))
+      .toMatchInlineSnapshot(`
+      [
+        "codex.turn",
+        "mcp.discovery",
+      ]
+    `);
+    expect(context.executeMcpTool.mock.calls[0]?.[0]).toMatchObject({
+      toolCallId: 'call-1',
+      toolName: 'mcp__docs__search',
+      input: { query: 'steering' },
+    });
+    expect(answers[0]?.result).toMatchInlineSnapshot(`
+      {
+        "contentItems": [
+          {
+            "text": "Found steering",
+            "type": "inputText",
+          },
+        ],
+        "success": true,
+      }
+    `);
+    expect(
+      emitted
+        .filter(part => part.type === 'tool-call')
+        .map(part => part.toolName),
+    ).toMatchInlineSnapshot(`
+      [
+        "mcp__docs__search",
+      ]
+    `);
+    expect(createMCPClient.mock.calls[0]?.[0].transport).toMatchInlineSnapshot(`
+      {
+        "headers": {
+          "authorization": "Bearer mcp-secret",
+        },
+        "type": "http",
+        "url": "https://mcp.example.com/mcp",
+      }
+    `);
+    expect(JSON.stringify([adapterEvents, requests(codex)])).not.toContain(
+      'mcp-secret',
+    );
+    expect(mcpClient.close).toHaveBeenCalled();
+  });
+
+  test('denies a call of an MCP tool whose server a later turn does not have', async () => {
+    const answers: Message[] = [];
+    const codex = createFakeCodex({
+      turns: [
+        ({ threadId, turnId, send, response }) => {
+          void (async () => {
+            send({
+              method: 'turn/started',
+              params: { threadId, turn: started(turnId) },
+            });
+            answers.push(
+              await callTool({
+                threadId,
+                turnId,
+                send,
+                response,
+                id: 'call-1',
+                tool: 'mcp_docs__search',
+                args: { query: 'steering' },
+              }),
+            );
+            textTurn('Done')({ threadId, turnId, send, response });
+          })();
+        },
+      ],
+    });
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p2', text: 'Docs?' })],
+      adapterEvents: [
+        {
+          type: 'harness:codex-thread',
+          id: 'harness:codex-thread',
+          data: {
+            threadId: 'thread-1',
+            tools: [
+              { name: 'mcp_docs__search', toolName: 'mcp__docs__search' },
+            ],
+            instructions: threadInstructions,
+          },
+        },
+      ],
+      codex,
+    });
+
+    await new CodexDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(answers[0]?.result).toMatchInlineSnapshot(`
+      {
+        "contentItems": [
+          {
+            "text": "Tool 'mcp__docs__search' is disabled by tool filtering.",
+            "type": "inputText",
+          },
+        ],
+        "success": false,
+      }
+    `);
+    expect(context.executeMcpTool).not.toHaveBeenCalled();
+    expect(createMCPClient).not.toHaveBeenCalled();
   });
 
   test('finishes a step once its model call ended and its tool calls completed', async () => {
@@ -2890,7 +3119,7 @@ describe('CodexDrive', () => {
             {
               "text": "Your weather call (ID call-1) was paused until the user responded. It then ran. This is its result:
       weather of call-1
-      Use this result and continue; do not call the tool again for it.",
+      Use this result and continue; do not repeat this exact call.",
               "text_elements": [],
               "type": "text",
             },
@@ -3522,5 +3751,546 @@ describe('CodexDrive', () => {
       'thread/resume',
       'turn/start',
     ]);
+  });
+
+  test('gives a steering message to the running Codex turn', async () => {
+    const scope = { threadId: 'thread-1', turnId: 'turn-1-1' };
+    const codex = createFakeCodex({
+      turns: [
+        ({ threadId, turnId, send }) => {
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          send({
+            method: 'item/agentMessage/delta',
+            params: { ...scope, itemId: 'msg-1', delta: 'Working' },
+          });
+          setTimeout(() => {
+            harness.submissions.push(steer({ id: 's1', text: 'Say STEERED.' }));
+            harness.notify();
+          }, 10);
+        },
+      ],
+      onSteer: ({ params, reply, send }) => {
+        reply({ result: { turnId: params.expectedTurnId } });
+        send({
+          method: 'item/started',
+          params: { ...scope, item: { type: 'userMessage', id: 'user-2' } },
+        });
+        send({
+          method: 'item/completed',
+          params: {
+            ...scope,
+            item: { type: 'agentMessage', id: 'msg-2', text: 'STEERED' },
+          },
+        });
+        send({
+          method: 'thread/tokenUsage/updated',
+          params: { ...scope, tokenUsage: { last: usage, total: usage } },
+        });
+        send({
+          method: 'turn/completed',
+          params: {
+            threadId: 'thread-1',
+            turn: { ...started('turn-1-1'), status: 'completed' },
+          },
+        });
+      },
+    });
+    const harness = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Work' })],
+      codex,
+    });
+
+    await new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+    }).run();
+
+    expect(
+      requests(codex)
+        .filter(request => request.method === 'turn/steer')
+        .map(request => request.params),
+    ).toMatchInlineSnapshot(`
+      [
+        {
+          "expectedTurnId": "turn-1-1",
+          "input": [
+            {
+              "text": "Say STEERED.",
+              "text_elements": [],
+              "type": "text",
+            },
+          ],
+          "threadId": "thread-1",
+        },
+      ]
+    `);
+    expect(
+      harness.context.effect.mock.calls.map(([effect]) => [
+        effect.name,
+        effect.deliveredSubmissionIds,
+      ]),
+    ).toMatchInlineSnapshot(`
+      [
+        [
+          "codex.turn",
+          [
+            "p1",
+          ],
+        ],
+        [
+          "codex.steer",
+          [
+            "s1",
+          ],
+        ],
+      ]
+    `);
+    expect(
+      harness.emitted.map(part =>
+        part.type === 'text-delta' ? `${part.id}: ${part.delta}` : part.type,
+      ),
+    ).toMatchInlineSnapshot(`
+      [
+        "text-start",
+        "msg-1: Working",
+        "text-end",
+        "text-start",
+        "msg-2: STEERED",
+        "text-end",
+      ]
+    `);
+    expect(
+      harness.context.finishStep.mock.calls.map(([step]) => step.finishReason),
+    ).toMatchInlineSnapshot(`
+      [
+        {
+          "raw": "steer",
+          "unified": "other",
+        },
+        {
+          "raw": "completed",
+          "unified": "stop",
+        },
+      ]
+    `);
+    expect(harness.context.finishTurn).toHaveBeenCalledTimes(1);
+  });
+
+  test('starts the next turn with a steering message that Codex rejects after its turn ended', async () => {
+    const codex = createFakeCodex({
+      turns: [
+        ({ threadId, turnId, send }) => {
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          setTimeout(() => {
+            harness.submissions.push(steer({ id: 's1', text: 'Late' }));
+            harness.notify();
+          }, 10);
+        },
+        textTurn('Ok'),
+      ],
+      onSteer: ({ reply, send }) => {
+        reply({ error: { code: -32600, message: 'no active turn to steer' } });
+        send({
+          method: 'turn/completed',
+          params: {
+            threadId: 'thread-1',
+            turn: { ...started('turn-1-1'), status: 'completed' },
+          },
+        });
+      },
+    });
+    const harness = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Work' })],
+      codex,
+    });
+
+    await new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+    }).run();
+
+    expect(
+      requests(codex)
+        .filter(request => request.method !== 'thread/start')
+        .map(request => [
+          request.method,
+          (request.params?.input as Array<{ text: string }> | undefined)?.[0]
+            ?.text,
+        ]),
+    ).toMatchInlineSnapshot(`
+      [
+        [
+          "turn/start",
+          "Work",
+        ],
+        [
+          "turn/steer",
+          "Late",
+        ],
+        [
+          "turn/start",
+          "Late",
+        ],
+      ]
+    `);
+    expect(
+      harness.context.effect.mock.calls.map(([effect]) => [
+        effect.name,
+        effect.deliveredSubmissionIds,
+      ]),
+    ).toMatchInlineSnapshot(`
+      [
+        [
+          "codex.turn",
+          [
+            "p1",
+          ],
+        ],
+        [
+          "codex.turn",
+          [
+            "s1",
+          ],
+        ],
+      ]
+    `);
+    expect(harness.context.finishTurn).toHaveBeenCalledTimes(2);
+  });
+
+  test('finishes the step of a message that a steering message cut off', async () => {
+    const scope = { threadId: 'thread-1', turnId: 'turn-1-1' };
+    const codex = createFakeCodex({
+      turns: [
+        ({ threadId, turnId, send }) => {
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          send({
+            method: 'item/started',
+            params: { ...scope, item: { type: 'userMessage', id: 'user-1' } },
+          });
+          send({
+            method: 'item/started',
+            params: {
+              ...scope,
+              item: { type: 'agentMessage', id: 'msg-1', text: '' },
+            },
+          });
+          send({
+            method: 'item/agentMessage/delta',
+            params: { ...scope, itemId: 'msg-1', delta: 'The sea' },
+          });
+          setTimeout(() => {
+            harness.submissions.push(steer({ id: 's1', text: 'Say APPLE.' }));
+            harness.notify();
+          }, 10);
+        },
+      ],
+      onSteer: ({ params, reply, send }) => {
+        reply({ result: { turnId: params.expectedTurnId } });
+        send({
+          method: 'item/started',
+          params: { ...scope, item: { type: 'userMessage', id: 'user-2' } },
+        });
+        send({
+          method: 'item/agentMessage/delta',
+          params: { ...scope, itemId: 'msg-2', delta: 'The sea. APPLE' },
+        });
+        send({
+          method: 'item/completed',
+          params: {
+            ...scope,
+            item: { type: 'agentMessage', id: 'msg-2', text: 'The sea. APPLE' },
+          },
+        });
+        send({
+          method: 'thread/tokenUsage/updated',
+          params: { ...scope, tokenUsage: { last: usage, total: usage } },
+        });
+        send({
+          method: 'turn/completed',
+          params: {
+            threadId: 'thread-1',
+            turn: { ...started('turn-1-1'), status: 'completed' },
+          },
+        });
+      },
+    });
+    const harness = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Write about the sea' })],
+      codex,
+    });
+
+    await new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+    }).run();
+
+    expect(
+      harness.emitted.map(part =>
+        part.type === 'text-delta' ? `${part.id}: ${part.delta}` : part.type,
+      ),
+    ).toMatchInlineSnapshot(`
+      [
+        "text-start",
+        "msg-1: The sea",
+        "text-end",
+        "text-start",
+        "msg-2: The sea. APPLE",
+        "text-end",
+      ]
+    `);
+    expect(
+      harness.context.finishStep.mock.calls.map(([step]) => [
+        step.finishReason,
+        step.usage.inputTokens.total,
+      ]),
+    ).toMatchInlineSnapshot(`
+      [
+        [
+          {
+            "raw": "steer",
+            "unified": "other",
+          },
+          undefined,
+        ],
+        [
+          {
+            "raw": "completed",
+            "unified": "stop",
+          },
+          100,
+        ],
+      ]
+    `);
+  });
+
+  test('closes a message that a steering message cut off after Codex reported its usage', async () => {
+    const scope = { threadId: 'thread-1', turnId: 'turn-1-1' };
+    const codex = createFakeCodex({
+      turns: [
+        ({ threadId, turnId, send }) => {
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          send({
+            method: 'item/agentMessage/delta',
+            params: { ...scope, itemId: 'msg-1', delta: 'The sea' },
+          });
+          send({
+            method: 'thread/tokenUsage/updated',
+            params: { ...scope, tokenUsage: { last: usage, total: usage } },
+          });
+          setTimeout(() => {
+            harness.submissions.push(steer({ id: 's1', text: 'Say APPLE.' }));
+            harness.notify();
+          }, 10);
+        },
+      ],
+      onSteer: ({ params, reply, send }) => {
+        reply({ result: { turnId: params.expectedTurnId } });
+        send({
+          method: 'item/started',
+          params: { ...scope, item: { type: 'userMessage', id: 'user-2' } },
+        });
+        send({
+          method: 'item/agentMessage/delta',
+          params: { ...scope, itemId: 'msg-2', delta: 'APPLE' },
+        });
+        send({
+          method: 'item/completed',
+          params: {
+            ...scope,
+            item: { type: 'agentMessage', id: 'msg-2', text: 'APPLE' },
+          },
+        });
+        send({
+          method: 'turn/completed',
+          params: {
+            threadId: 'thread-1',
+            turn: { ...started('turn-1-1'), status: 'completed' },
+          },
+        });
+      },
+    });
+    const harness = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Write about the sea' })],
+      codex,
+    });
+
+    await new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+    }).run();
+
+    expect(
+      harness.emitted.map(part =>
+        part.type === 'text-delta' || part.type === 'text-end'
+          ? `${part.type} ${part.id}`
+          : part.type,
+      ),
+    ).toMatchInlineSnapshot(`
+      [
+        "text-start",
+        "text-delta msg-1",
+        "text-end msg-1",
+        "text-start",
+        "text-delta msg-2",
+        "text-end msg-2",
+      ]
+    `);
+    expect(
+      harness.context.finishStep.mock.calls.map(([step]) => step.finishReason),
+    ).toMatchInlineSnapshot(`
+      [
+        {
+          "raw": "steer",
+          "unified": "other",
+        },
+        {
+          "raw": "completed",
+          "unified": "stop",
+        },
+      ]
+    `);
+  });
+
+  test('finishes the tool step before a steering message when Codex reports no usage for it', async () => {
+    const scope = { threadId: 'thread-1', turnId: 'turn-1-1' };
+    const codex = createFakeCodex({
+      turns: [
+        ({ threadId, turnId, send, response }) => {
+          void (async () => {
+            send({
+              method: 'turn/started',
+              params: { threadId, turn: started(turnId) },
+            });
+            await callTool({
+              threadId,
+              turnId,
+              send,
+              response,
+              id: 'call-1',
+              tool: 'weather',
+              args: { city: 'Oslo' },
+            });
+            send({
+              method: 'item/started',
+              params: { ...scope, item: { type: 'userMessage', id: 'user-2' } },
+            });
+            send({
+              method: 'item/completed',
+              params: {
+                ...scope,
+                item: { type: 'agentMessage', id: 'msg-2', text: 'Sunny' },
+              },
+            });
+            send({
+              method: 'thread/tokenUsage/updated',
+              params: { ...scope, tokenUsage: { last: usage, total: usage } },
+            });
+            send({
+              method: 'turn/completed',
+              params: {
+                threadId,
+                turn: { ...started(turnId), status: 'completed' },
+              },
+            });
+          })();
+        },
+      ],
+    });
+    const harness = createContext({
+      submissions: [
+        prompt({ id: 'p1', text: 'Weather?', turnSettings: toolSettings }),
+      ],
+      codex,
+    });
+    harness.context.executeHostTool.mockImplementation(async () => {
+      harness.submissions.push(steer({ id: 's1', text: 'Be brief.' }));
+      harness.notify();
+      await new Promise(resolve => setTimeout(resolve, 10));
+      return { type: 'result', value: { raw: 'sunny' } };
+    });
+
+    await new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+    }).run();
+
+    expect(
+      harness.context.finishStep.mock.calls.map(([step]) => [
+        step.finishReason.unified,
+        step.usage.inputTokens.total,
+      ]),
+    ).toMatchInlineSnapshot(`
+      [
+        [
+          "tool-calls",
+          undefined,
+        ],
+        [
+          "stop",
+          100,
+        ],
+      ]
+    `);
+  });
+
+  test('sends the output schema of the turn to Codex', async () => {
+    const schema = {
+      type: 'object' as const,
+      properties: { name: { type: 'string' as const } },
+      required: ['name'],
+      additionalProperties: false,
+    };
+    const codex = createFakeCodex({ turns: [textTurn('{"name":"Pancakes"}')] });
+    const { context } = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Recipe',
+          turnSettings: {
+            ...settings,
+            responseFormat: { type: 'json', schema },
+          },
+        }),
+      ],
+      codex,
+    });
+
+    await new CodexDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(
+      requests(codex).find(request => request.method === 'turn/start')?.params
+        ?.outputSchema,
+    ).toEqual(schema);
+  });
+
+  test('rejects a turn with JSON output without a schema before Codex starts', async () => {
+    const codex = createFakeCodex({ turns: [textTurn('{}')] });
+    const { context } = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Recipe',
+          turnSettings: { ...settings, responseFormat: { type: 'json' } },
+        }),
+      ],
+      codex,
+    });
+
+    await expect(
+      new CodexDrive({ context, sessionId: 'session-1' }).run(),
+    ).rejects.toThrow(HarnessCapabilityUnsupportedError);
+    expect(codex.spawn).not.toHaveBeenCalled();
   });
 });
