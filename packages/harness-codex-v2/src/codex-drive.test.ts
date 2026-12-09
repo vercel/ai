@@ -1644,6 +1644,39 @@ describe('CodexDrive', () => {
     `);
   });
 
+  test('starts no Codex turn when a cancel arrives while the thread is prepared', async () => {
+    const codex = createFakeCodex({
+      turns: [textTurn('Hi')],
+      skills: () => {
+        harness.submissions.push({
+          type: 'submission',
+          id: 'c1',
+          data: { type: 'cancel' },
+        });
+        harness.notify();
+        return [];
+      },
+    });
+    const harness = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Hi' })],
+      codex,
+    });
+
+    await new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+    }).run();
+
+    expect(requests(codex).map(request => request.method)).not.toContain(
+      'turn/start',
+    );
+    expect(harness.context.finishTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'cancelled', raw: undefined },
+      }),
+    );
+  });
+
   test('does not run a tool call that Codex makes after a cancel', async () => {
     const answers: Message[] = [];
     const codex = createFakeCodex({
@@ -2527,6 +2560,97 @@ describe('CodexDrive', () => {
       ]
     `);
     expect(context.finishTurn).toHaveBeenCalledTimes(1);
+  });
+
+  test('declines the repeat of an approved built-in tool call after a cancel', async () => {
+    const answers: Message[] = [];
+    const command = "/bin/bash -lc 'rm -rf build'";
+    const codex = createFakeCodex({
+      turns: [
+        ({ threadId, turnId, send }) => {
+          const scope = { threadId, turnId };
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          send({
+            method: 'item/started',
+            params: { ...scope, item: commandItem({ id: 'call-1', command }) },
+          });
+          send({
+            id: 'approval-call-1',
+            method: 'item/commandExecution/requestApproval',
+            params: {
+              ...scope,
+              itemId: 'call-1',
+              kind: 'command',
+              command,
+              cwd: '/work',
+            },
+          });
+        },
+        ({ threadId, turnId, send, response }) => {
+          void (async () => {
+            send({
+              method: 'turn/started',
+              params: { threadId, turn: started(turnId) },
+            });
+            harness.submissions.push({
+              type: 'submission',
+              id: 'c1',
+              data: { type: 'cancel' },
+            });
+            harness.notify();
+            answers.push(
+              await runCommand({
+                threadId,
+                turnId,
+                send,
+                response,
+                id: 'call-9',
+                command,
+              }),
+            );
+            send({
+              method: 'turn/completed',
+              params: {
+                threadId,
+                turn: { ...started(turnId), status: 'interrupted' },
+              },
+            });
+          })();
+        },
+      ],
+    });
+    const harness = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Clean' })],
+      codex,
+    });
+    harness.context.gateBuiltinTool
+      .mockResolvedValueOnce({ type: 'suspended', reason: 'approval' })
+      .mockResolvedValueOnce(approvedGate());
+
+    await new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+    }).run();
+    await new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+    }).run();
+
+    expect(answers.map(answer => answer.result)).toMatchInlineSnapshot(`
+      [
+        {
+          "decision": "decline",
+        },
+      ]
+    `);
+    expect(harness.context.finishTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'cancelled', raw: undefined },
+      }),
+    );
   });
 
   test('gates a different call again instead of running it on an approval', async () => {

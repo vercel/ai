@@ -770,12 +770,6 @@ export class CodexDrive {
     const mcp = await this.prepareMcp({ turnKey, settings });
     if (this.halted) return;
 
-    if (this.cancelled || this.hasPendingCancel()) {
-      this.cancelled = true;
-      await this.finishCancelledTurn({ turn });
-      return;
-    }
-
     const tools = [...settings.activeTools, ...getMcpToolSpecs(mcp?.catalog)];
     const thread = await this.prepareThread({
       server,
@@ -789,6 +783,11 @@ export class CodexDrive {
       turnKey,
     });
     if (thread == null) return;
+    if (this.cancelled || this.hasPendingCancel()) {
+      this.cancelled = true;
+      await this.finishCancelledTurn({ turn });
+      return;
+    }
     const { threadId } = thread;
     const registered = new Set(thread.tools.map(tool => tool.toolName));
     for (const tool of tools) {
@@ -1327,6 +1326,7 @@ export class CodexDrive {
     }
     const { itemId, command, cwd } = parsed.data;
     await this.notifications;
+    if (this.cancelled) return { decision: 'decline' };
     const item = active.builtinCalls.get(itemId);
     const call: BuiltinCall | undefined =
       item?.toolName === 'shell' && command != null && cwd != null
