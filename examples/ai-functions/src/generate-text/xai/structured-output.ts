@@ -23,4 +23,6 @@ run(async () => {
     }),
     prompt: 'Generate an example person for testing.',
   });
+
+  console.log(output);
 });

@@ -1,7 +1,7 @@
 {
   "name": "@ai-sdk/gateway",
   "private": false,
-  "version": "4.0.163",
+  "version": "4.0.164",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -29,6 +29,7 @@
     "postpack": "del-cli docs",
     "generate-model-settings": "tsx scripts/generate-model-settings.ts",
     "type-check": "tsc --noEmit",
+    "lint:types": "cd ../.. && oxlint --type-aware packages/gateway",
     "test": "pnpm test:node && pnpm test:edge",
     "test:node22": "node ../../tools/with-node.mjs 22 pnpm test",
     "test:node24": "node ../../tools/with-node.mjs 24 pnpm test",

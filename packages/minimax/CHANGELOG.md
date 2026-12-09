@@ -1,5 +1,21 @@
 # @ai-sdk/minimax
 
+## 3.0.94
+
+### Patch Changes
+
+- Updated dependencies [9415f5c]
+  - @ai-sdk/anthropic@4.0.117
+
+## 3.0.93
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/anthropic@4.0.116
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 3.0.92
 
 ### Patch Changes

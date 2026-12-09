@@ -166,7 +166,7 @@ export function asSchema<OBJECT>(
       : '~standard' in schema
         ? schema['~standard'].vendor === 'zod'
           ? zodSchema(schema as ZodSchema<OBJECT>)
-          : standardSchema(schema as StandardSchema<OBJECT>)
+          : standardSchema(schema)
         : schema();
 }
 
@@ -184,7 +184,7 @@ function standardSchema<OBJECT>(
       return addAdditionalPropertiesToJsonSchema(
         standardSchema['~standard'].jsonSchema.input({
           target: 'draft-07',
-        }) as JSONSchema7,
+        }),
       );
     },
     {

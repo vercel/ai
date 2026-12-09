@@ -107,7 +107,7 @@ export function createWorkflowAgentTelemetryRecorder(): {
     };
   }
 
-  return { integration: integration as Telemetry, events, callId };
+  return { integration: integration, events, callId };
 }
 
 /**
@@ -208,10 +208,7 @@ export async function reportWorkflowAgentTelemetry({
 
       for (const record of events) {
         timestamp = Math.max(timestamp, record.timestamp);
-        const event = deserializeEvent(record.event, callId) as Record<
-          string,
-          unknown
-        >;
+        const event = deserializeEvent(record.event, callId);
 
         switch (record.type) {
           case 'onStart': {

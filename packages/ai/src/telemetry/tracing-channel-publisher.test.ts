@@ -104,7 +104,7 @@ describe.runIf(runningOnNode)(
         // The Node branch loads the channel and traces execution, so the
         // subscriber receives the start event with our message context.
         expect(start).toHaveBeenCalledTimes(1);
-        expect(start.mock.calls[0]![0]).toMatchObject(message);
+        expect(start.mock.calls[0][0]).toMatchObject(message);
       } finally {
         unsubscribe();
       }

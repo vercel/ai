@@ -119,7 +119,8 @@
   "scripts": {
     "test:e2e:all": "vitest run src/e2e/*.test.ts",
     "test:file": "vitest run",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit",
+    "lint:types": "cd ../.. && oxlint --type-aware examples/ai-functions"
   },
   "devDependencies": {
     "@types/node": "22.19.19",

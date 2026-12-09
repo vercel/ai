@@ -1,5 +1,14 @@
 # @ai-sdk/tencent
 
+## 3.0.12
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/openai-compatible@3.0.101
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 3.0.11
 
 ### Patch Changes

@@ -43,7 +43,7 @@ function createMockController(
     close: () => {},
     error: () => {},
     desiredSize: 1,
-  } as ReadableStreamDefaultController<UIMessageChunk>;
+  };
 }
 
 const objectPrototypeProperties = ['text', 'reasoning', 'tool', '0'] as const;

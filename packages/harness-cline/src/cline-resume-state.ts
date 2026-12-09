@@ -138,6 +138,6 @@ export async function pullHistoryFromSandbox(args: {
   if (content == null) return undefined;
   const parsed = await safeParseJSON({ text: content });
   return parsed.success && Array.isArray(parsed.value)
-    ? (parsed.value as unknown as AgentMessage[])
+    ? parsed.value
     : undefined;
 }

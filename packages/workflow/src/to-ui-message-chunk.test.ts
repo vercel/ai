@@ -633,7 +633,7 @@ describe('toUIMessageChunk delegation to AI SDK Core', () => {
         preliminary: true,
         providerMetadata: { openai: { itemId: 'ig_1' } },
         dynamic: true,
-      } as ModelCallStreamPart),
+      }),
     ).toEqual({
       type: 'tool-output-available',
       toolCallId: 'ig_1',
@@ -651,7 +651,7 @@ describe('toUIMessageChunk delegation to AI SDK Core', () => {
         toolName: 'noop',
         input: {},
         output: undefined,
-      } as ModelCallStreamPart),
+      }),
     ).toEqual({
       type: 'tool-output-available',
       toolCallId: 'call_1',
@@ -667,7 +667,7 @@ describe('toUIMessageChunk delegation to AI SDK Core', () => {
         error: { code: 'rate_limited' },
         providerExecuted: true,
         providerMetadata: { openai: { itemId: 'pt_1' } },
-      } as ModelCallStreamPart),
+      }),
     ).toEqual({
       type: 'tool-output-error',
       toolCallId: 'call_2',

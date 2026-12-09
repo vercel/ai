@@ -218,7 +218,7 @@ export async function createFxSession(options: {
         steers: [],
       };
     }
-    const turnState = state.turn!;
+    const turnState = state.turn;
     const emitted = new Set(turnState.emittedKeys);
     let suspending = false;
     const controller = new AbortController();
@@ -821,7 +821,7 @@ export async function createFxSession(options: {
         runtimeTurn = runtime.prompt(turnState.prompt, { signal });
         notify();
         const draining = (async () => {
-          for await (const event of runtimeTurn!) {
+          for await (const event of runtimeTurn) {
             flushOutput();
             if (
               event.type === 'text_delta' ||

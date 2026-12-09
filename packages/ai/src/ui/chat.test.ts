@@ -1154,6 +1154,7 @@ describe('Chat', () => {
     'NetworkError when attempting to fetch resource.',
     'fetch failed',
     'Load failed',
+    'Error in input stream',
   ])(
     'should continue an active text part after a disconnect with "%s"',
     async errorMessage => {
@@ -7155,8 +7156,7 @@ describe('Chat', () => {
     });
 
     it('should send right away while a response is in progress when the queue is disabled', async () => {
-      const { transport, requests, startAnswer, waitForRequest } =
-        createQueueTransport();
+      const { transport, startAnswer, waitForRequest } = createQueueTransport();
       const chat = new TestChat({ id: '123', generateId: mockId(), transport });
 
       void chat.sendMessage({ text: 'first' });

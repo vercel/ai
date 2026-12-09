@@ -8,8 +8,6 @@ const byteDance = createByteDance({
   apiKey: 'example-key',
   baseURL,
   fetch: async (input, init) => {
-    const url = input.toString();
-
     if (init?.method === 'POST') {
       return Response.json({ id: 'example-task' });
     }

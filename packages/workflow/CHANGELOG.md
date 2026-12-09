@@ -1,5 +1,15 @@
 # @ai-sdk/workflow
 
+## 2.0.124
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [f6c4ee4]
+- Updated dependencies [4c55494]
+  - ai@7.1.2
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 2.0.123
 
 ### Patch Changes

@@ -737,10 +737,15 @@ describe('OpenAI batch service', () => {
   });
 
   it('omits status provider metadata when OpenAI returns no file ids', async () => {
-    const { output_file_id, error_file_id, ...body } = batchResponse({
-      status: 'in_progress',
-    });
-    server.urls[urls.batch].response = { type: 'json-value', body };
+    server.urls[urls.batch].response = {
+      type: 'json-value',
+      // undefined values are dropped when the body is serialized to JSON
+      body: batchResponse({
+        status: 'in_progress',
+        output_file_id: undefined,
+        error_file_id: undefined,
+      }),
+    };
     const batch = createOpenAI({ apiKey: 'test-api-key' }).experimental_batch();
 
     const status = await batch.doGetBatchStatus({ batchId: 'batch_123' });

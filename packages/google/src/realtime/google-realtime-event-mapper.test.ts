@@ -1,5 +1,4 @@
 import { beforeEach, describe, it, expect } from 'vitest';
-import type { JSONSchema7 } from '@ai-sdk/provider';
 import {
   GoogleRealtimeEventMapper,
   buildGoogleSessionConfig,
@@ -1334,7 +1333,7 @@ describe('buildGoogleSessionConfig', () => {
               $defs: {
                 Locale: { type: 'string', enum: ['de', 'en'] },
               },
-            } as JSONSchema7,
+            },
           },
         ],
       },

@@ -433,7 +433,7 @@ async function streamModelCallToOutput(
           break;
         case 'tool-call': {
           // parseToolCall adds dynamic/invalid/error at runtime
-          const toolCallPart = part as typeof part & Partial<ParsedToolCall>;
+          const toolCallPart = part;
           const toolCallIndex = toolCalls.length;
           const lifecycleToolName = ongoingToolCallToolNames.get(
             toolCallPart.toolCallId,
@@ -481,9 +481,7 @@ async function streamModelCallToOutput(
           }
           break;
         case 'tool-error': {
-          const errorPart = part as typeof part & {
-            providerExecuted?: boolean;
-          };
+          const errorPart = part;
           if (errorPart.providerExecuted) {
             providerExecutedToolResults.set(errorPart.toolCallId, {
               toolCallId: errorPart.toolCallId,
