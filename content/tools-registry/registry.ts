@@ -1032,4 +1032,37 @@ console.log(text);`,
     websiteUrl: 'https://upstash.com',
     npmUrl: 'https://www.npmjs.com/package/@upstash/agentkit-ai-sdk',
   },
+  {
+    slug: 'pixelvault',
+    name: 'PixelVault',
+    description:
+      'PixelVault gives AI SDK agents hosted media tools to persist expiring image, video, and audio URLs, generate and edit images, apply CDN transforms, extract alt text and OCR, and search or transcribe media with zero egress fees and server-locked tenant guardrails.',
+    packageName: '@pixelvault-dev/ai-sdk',
+    tags: ['media', 'images', 'cdn', 'storage'],
+    apiKeyEnvName: 'PIXELVAULT_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @pixelvault-dev/ai-sdk',
+      npm: 'npm install @pixelvault-dev/ai-sdk',
+      yarn: 'yarn add @pixelvault-dev/ai-sdk',
+      bun: 'bun add @pixelvault-dev/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { pixelvaultTools } from '@pixelvault-dev/ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt: 'Generate a flat vector lighthouse icon and return a 400px WebP URL.',
+  tools: pixelvaultTools({
+    folder: 'tenant_acme',
+    allowedModels: ['flux-1-schnell'],
+  }),
+  stopWhen: isStepCount(4),
+});
+
+console.log(text);`,
+    docsUrl: 'https://pixelvault.dev/docs/ai-sdk/',
+    apiKeyUrl: 'https://pixelvault.dev/dashboard/settings/keys/',
+    websiteUrl: 'https://pixelvault.dev',
+    npmUrl: 'https://www.npmjs.com/package/@pixelvault-dev/ai-sdk',
+  },
 ];
