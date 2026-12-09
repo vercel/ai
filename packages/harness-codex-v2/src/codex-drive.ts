@@ -140,6 +140,12 @@ const BLOCKED_REASON =
   'Another tool call of this step waits for approval, so this tool call cannot run now. Repeat it exactly in the next step.';
 
 /**
+ * Denial of a tool call that Codex makes after the user cancelled the turn,
+ * before it stopped: the call must not run.
+ */
+const CANCELLED_REASON = 'The user cancelled the turn.';
+
+/**
  * Model of turns without a `model` setting. Not the latest Codex model:
  * GPT-5.6 models do not expose their code-mode tools through a custom model
  * provider (https://github.com/openai/codex/issues/31894).
@@ -612,16 +618,14 @@ export class CodexDrive {
     if (this.halted) return;
     const pendingTools = this.getPendingTools({ turnKey });
     const outcomes = new Map<string, string>();
-    for (const pendingTool of pendingTools.filter(
-      tool => !(tool.builtin && tool.waited),
-    )) {
-      const outcome = await this.resolvePendingTool({ turnKey, pendingTool });
-      if (outcome == null) return;
-      outcomes.set(pendingTool.toolCallId, outcome);
-    }
-    for (const pendingTool of pendingTools.filter(
-      tool => tool.builtin && tool.waited,
-    )) {
+    for (const pendingTool of [
+      ...pendingTools.filter(tool => !(tool.builtin && tool.waited)),
+      ...pendingTools.filter(tool => tool.builtin && tool.waited),
+    ]) {
+      if (this.cancelled) {
+        await this.finishCancelledTurn({ turn });
+        return;
+      }
       const outcome = await this.resolvePendingTool({ turnKey, pendingTool });
       if (outcome == null) return;
       outcomes.set(pendingTool.toolCallId, outcome);
@@ -1185,6 +1189,9 @@ export class CodexDrive {
       input: input as JSONValue,
       builtin: false,
     });
+    if (this.cancelled) {
+      return toCodexToolResponse({ type: 'denied', reason: CANCELLED_REASON });
+    }
     const mcpTool = parseMcpToolName({ toolName, catalog: this.mcp?.catalog });
     if (mcpTool != null && this.mcp != null) {
       return toCodexToolResponse(
@@ -1369,6 +1376,7 @@ export class CodexDrive {
       input: call.input,
       canSuspend: !active.builtinSuspended,
     });
+    if (this.cancelled) return { decision: 'decline' };
     if (gate.type === 'approved') {
       active.gates.set(itemId, { toolCallId: itemId, gate });
       if (!active.builtinSuspended) return { decision: 'accept' };

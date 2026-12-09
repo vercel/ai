@@ -1644,6 +1644,165 @@ describe('CodexDrive', () => {
     `);
   });
 
+  test('does not run a tool call that Codex makes after a cancel', async () => {
+    const answers: Message[] = [];
+    const codex = createFakeCodex({
+      turns: [
+        ({ threadId, turnId, send, response }) => {
+          void (async () => {
+            send({
+              method: 'turn/started',
+              params: { threadId, turn: started(turnId) },
+            });
+            harness.submissions.push({
+              type: 'submission',
+              id: 'c1',
+              data: { type: 'cancel' },
+            });
+            harness.notify();
+            answers.push(
+              await callTool({
+                threadId,
+                turnId,
+                send,
+                response,
+                id: 'call-1',
+                tool: 'mcp_docs__search',
+                args: { query: 'steering' },
+              }),
+              await callTool({
+                threadId,
+                turnId,
+                send,
+                response,
+                id: 'call-2',
+                tool: 'weather',
+                args: { city: 'Paris' },
+              }),
+            );
+            send({
+              method: 'turn/completed',
+              params: {
+                threadId,
+                turn: { ...started(turnId), status: 'interrupted' },
+              },
+            });
+          })();
+        },
+      ],
+    });
+    const harness = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Docs?',
+          turnSettings: {
+            ...toolSettings,
+            mcpServers: { docs: { url: 'https://mcp.example.com/mcp' } },
+          },
+        }),
+      ],
+      codex,
+    });
+
+    await new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+    }).run();
+
+    expect(harness.context.executeMcpTool).not.toHaveBeenCalled();
+    expect(harness.context.executeHostTool).not.toHaveBeenCalled();
+    expect(answers.map(answer => answer.result)).toMatchInlineSnapshot(`
+      [
+        {
+          "contentItems": [
+            {
+              "text": "The user cancelled the turn.",
+              "type": "inputText",
+            },
+          ],
+          "success": false,
+        },
+        {
+          "contentItems": [
+            {
+              "text": "The user cancelled the turn.",
+              "type": "inputText",
+            },
+          ],
+          "success": false,
+        },
+      ]
+    `);
+    expect(harness.context.finishTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'cancelled', raw: undefined },
+      }),
+    );
+  });
+
+  test('declines a built-in tool call that Codex makes after a cancel', async () => {
+    const answers: Message[] = [];
+    const codex = createFakeCodex({
+      turns: [
+        ({ threadId, turnId, send, response }) => {
+          void (async () => {
+            send({
+              method: 'turn/started',
+              params: { threadId, turn: started(turnId) },
+            });
+            harness.submissions.push({
+              type: 'submission',
+              id: 'c1',
+              data: { type: 'cancel' },
+            });
+            harness.notify();
+            answers.push(
+              await runCommand({
+                threadId,
+                turnId,
+                send,
+                response,
+                id: 'cmd-1',
+                command: 'ls',
+              }),
+            );
+            send({
+              method: 'turn/completed',
+              params: {
+                threadId,
+                turn: { ...started(turnId), status: 'interrupted' },
+              },
+            });
+          })();
+        },
+      ],
+    });
+    const harness = createContext({
+      submissions: [prompt({ id: 'p1', text: 'List' })],
+      codex,
+    });
+    harness.context.gateBuiltinTool.mockResolvedValue(approvedGate());
+
+    await new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+    }).run();
+
+    expect(answers.map(answer => answer.result)).toMatchInlineSnapshot(`
+      [
+        {
+          "decision": "decline",
+        },
+      ]
+    `);
+    expect(harness.context.finishTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'cancelled', raw: undefined },
+      }),
+    );
+  });
+
   test('resumes the recorded thread and continues a turn that reached Codex', async () => {
     const turn = { submissions: [prompt({ id: 'p1', text: 'Work' })] };
     const codex = createFakeCodex({ turns: [textTurn('Continued')] });
@@ -3176,6 +3335,91 @@ describe('CodexDrive', () => {
       ]
     `);
     expect(context.finishTurn).toHaveBeenCalledTimes(1);
+  });
+
+  test('runs no further waiting call once a cancel arrives in a later drive', async () => {
+    const codex = createFakeCodex({
+      turns: [
+        ({ threadId, turnId, send }) => {
+          const scope = { threadId, turnId };
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          for (const [id, city] of [
+            ['call-1', 'Berlin'],
+            ['call-2', 'Paris'],
+          ]) {
+            send({
+              method: 'item/started',
+              params: {
+                ...scope,
+                item: toolItem({ id, tool: 'weather', args: { city } }),
+              },
+            });
+            send({
+              id: `request-${id}`,
+              method: 'item/tool/call',
+              params: {
+                ...scope,
+                callId: id,
+                tool: 'weather',
+                arguments: { city },
+              },
+            });
+          }
+        },
+      ],
+    });
+    const harness = createContext({
+      submissions: [
+        prompt({ id: 'p1', text: 'Weather?', turnSettings: toolSettings }),
+      ],
+      codex,
+    });
+    let approved = false;
+    harness.context.executeHostTool.mockImplementation(async () => {
+      if (!approved) return { type: 'suspended', reason: 'approval' };
+      harness.submissions.push({
+        type: 'submission',
+        id: 'c1',
+        data: { type: 'cancel' },
+      });
+      harness.notify();
+      return { type: 'result', value: { raw: 'sunny' } };
+    });
+
+    await new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+    }).run();
+    expect(harness.context.finishTurn).not.toHaveBeenCalled();
+
+    approved = true;
+    harness.context.executeHostTool.mockClear();
+    codex.received.length = 0;
+    await new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+    }).run();
+
+    expect(
+      harness.context.executeHostTool.mock.calls.map(
+        ([call]) => call.toolCallId,
+      ),
+    ).toMatchInlineSnapshot(`
+      [
+        "call-1",
+      ]
+    `);
+    expect(
+      requests(codex).map(request => request.method),
+    ).toMatchInlineSnapshot(`[]`);
+    expect(harness.context.finishTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'cancelled', raw: undefined },
+      }),
+    );
   });
 
   test('suspends again while the call still waits for approval', async () => {
