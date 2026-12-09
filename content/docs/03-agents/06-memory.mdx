@@ -327,6 +327,33 @@ The tools read `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` from the 
 
 See the [Upstash AgentKit provider documentation](/providers/community-providers/upstash-agentkit) for full setup and configuration. It also covers chat history, search tools for RAG, rate limiting, and tool caching.
 
+### MIND
+
+[MIND](https://m-i-n-d.ai) is a hosted long-term memory and knowledge graph for agents. The [`@astramindapp/ai-sdk`](https://www.npmjs.com/package/@astramindapp/ai-sdk) package provides tools to store entries, search the knowledge graph, load the user's context, and list and create to-dos.
+
+```bash
+pnpm add @astramindapp/ai-sdk
+```
+
+```ts
+__PROVIDER_IMPORT__;
+import { mindTools } from '@astramindapp/ai-sdk';
+import { ToolLoopAgent } from 'ai';
+
+const agent = new ToolLoopAgent({
+  model: __MODEL__,
+  tools: mindTools({ apiKey: process.env.MIND_API_KEY! }),
+});
+
+const result = await agent.generate({
+  prompt: 'Remember that my favorite editor is Neovim',
+});
+```
+
+The tools give the model `mind_remember`, `mind_query`, `mind_context`, `mind_list_todos`, `mind_create_todo`, and `mind_list_projects`. The `withMindContext` helper loads the user's context into the system prompt before a call. Each API key belongs to one MIND account, so in multi-user apps create the tools inside your request handler with the signed-in user's key. The package supports AI SDK 6 and 7 and works with any AI SDK provider.
+
+See the [MIND provider documentation](/providers/community-providers/mind) for full setup and configuration.
+
 ## Custom Tool
 
 Building your own memory tool from scratch is the most flexible approach. You control the storage format, the interface, and the retrieval logic. This requires the most upfront work but gives you full ownership of how memory works, with no provider lock-in and no external dependencies.
