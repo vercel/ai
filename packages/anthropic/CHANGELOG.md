@@ -1,5 +1,11 @@
 # @ai-sdk/anthropic
 
+## 3.0.147
+
+### Patch Changes
+
+- 09db2ee: fix(anthropic): preserve per-iteration cache-write usage
+
 ## 3.0.146
 
 ### Patch Changes
