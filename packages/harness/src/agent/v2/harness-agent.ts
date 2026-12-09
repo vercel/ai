@@ -117,6 +117,7 @@ import {
   hasWaitingPrompt,
   isAwaitingToolApproval,
   isSessionIdle,
+  isTurnPaused,
   startDrive,
 } from './internal/start-drive';
 import {
@@ -1596,6 +1597,81 @@ export class HarnessAgent<
   }
 
   /**
+   * Requests pausing the session's open turn at the next safe effect/step
+   * boundary, without waiting for the drive to stop and without starting a
+   * drive, in any process.
+   *
+   * Rejects without writing if the session has no open turn. Idempotent:
+   * resolves without writing if the current turn is already paused.
+   */
+  async pause(options: {
+    /**
+     * Session whose open turn is paused.
+     */
+    session: HarnessAgentSession;
+  }): Promise<void> {
+    const { session } = options;
+    this.connectQueue();
+    const encryption = await this.getStorageEncryption({ session });
+    const log = createLog({
+      world: this.world,
+      runId: session.runId,
+      encryption,
+    });
+    await log.refresh();
+    const turn = log.getCurrentTurn();
+    if (turn == null || turn.finish != null) {
+      throw new Error('HarnessAgent.pause: the session has no open turn.');
+    }
+    const { turnId } = turn.start.data;
+    if (log.isTurnPauseRequested({ turnId })) {
+      return;
+    }
+    await log.append({
+      type: 'pause-request',
+      id: generateId(),
+      data: { turnId },
+    });
+  }
+
+  /**
+   * Clears an active pause on the session's open turn so a subsequent `drive()`
+   * resumes it from where it stopped, without starting a drive, in any process.
+   *
+   * Rejects without writing if the session has no open turn. Idempotent:
+   * resolves without writing if the current turn is not paused.
+   */
+  async continue(options: {
+    /**
+     * Session whose paused turn is continued.
+     */
+    session: HarnessAgentSession;
+  }): Promise<void> {
+    const { session } = options;
+    this.connectQueue();
+    const encryption = await this.getStorageEncryption({ session });
+    const log = createLog({
+      world: this.world,
+      runId: session.runId,
+      encryption,
+    });
+    await log.refresh();
+    const turn = log.getCurrentTurn();
+    if (turn == null || turn.finish != null) {
+      throw new Error('HarnessAgent.continue: the session has no open turn.');
+    }
+    const { turnId } = turn.start.data;
+    if (!log.isTurnPauseRequested({ turnId })) {
+      return;
+    }
+    await log.append({
+      type: 'continue-request',
+      id: generateId(),
+      data: { turnId },
+    });
+  }
+
+  /**
    * Withdraws a previously submitted prompt, steering message, or cancel
    * before it is delivered, in any process, without starting a drive.
    *
@@ -1886,10 +1962,11 @@ export class HarnessAgent<
     const encryption = await this.getStorageEncryption({ session });
     const log = createLog({ world: this.world, runId, encryption });
     await log.refresh();
-    const drive = isAwaitingToolApproval({ log })
-      ? undefined
-      : (getActiveSessionDrive({ world: this.world, session }) ??
-        this.drive({ session }));
+    const drive =
+      isAwaitingToolApproval({ log }) || isTurnPaused({ log })
+        ? undefined
+        : (getActiveSessionDrive({ world: this.world, session }) ??
+          this.drive({ session }));
     void drive?.catch(() => {});
 
     return this.openStream({
@@ -2574,6 +2651,7 @@ async function runDrivePass(options: {
   let finishTurn: HarnessAgentFinishTurnFunction | undefined;
   let driveId: string | undefined;
   let stopCrashListener: (() => void) | undefined;
+  let stopPauseListener: (() => void) | undefined;
   let untrackDrive: (() => void) | undefined;
 
   try {
@@ -2705,6 +2783,27 @@ async function runDrivePass(options: {
     ) {
       return { outcome: 'skipped', yielded: false, hasWaitingPrompt: false };
     }
+
+    stopPauseListener = driveLog.onAppend({
+      config: { types: ['pause-request'] },
+      listener: event => {
+        if (event.type !== 'pause-request') return;
+        const activeTurn = driveLog.getCurrentTurn();
+        if (
+          activeTurn == null ||
+          activeTurn.finish != null ||
+          activeTurn.start.data.turnId !== event.data.turnId ||
+          !driveLog.isTurnPauseRequested({ turnId: event.data.turnId })
+        ) {
+          return;
+        }
+        if (!yieldController.signal.aborted) {
+          yieldController.abort(
+            new Error('HarnessAgent: the turn was paused.'),
+          );
+        }
+      },
+    });
 
     const effect = createEffectFunction({
       log,
@@ -3037,6 +3136,7 @@ async function runDrivePass(options: {
   } finally {
     try {
       stopCrashListener?.();
+      stopPauseListener?.();
       clearTimeout(yieldTimer);
       try {
         await Promise.all([writer?.flush(), lifecycleObserver?.flush()]);

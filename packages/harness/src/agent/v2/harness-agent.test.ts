@@ -6357,3 +6357,238 @@ describe('HarnessAgent v2 lifecycle callbacks', () => {
     expect(events).toEqual(['onStart', 'onEnd']);
   });
 });
+
+describe('HarnessAgent v2 pause() and continue()', () => {
+  test('pauses an open turn at the next safe boundary, skips drives while paused, and resumes on continue() + drive()', async () => {
+    const world = new InMemoryWorld();
+    const step0Started = Promise.withResolvers<void>();
+    const releaseStep0 = Promise.withResolvers<void>();
+    const observedAdapterEvents: string[] = [];
+
+    const twoStepHarness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'pause-continue-harness',
+      capabilities: {
+        vision: false,
+        steering: true,
+        structuredOutput: false,
+        manualCompaction: false,
+        browserRuntime: false,
+        builtinToolFiltering: false,
+      },
+      builtinTools: {},
+      async drive({ context }) {
+        const undelivered = context.log.getUndeliveredSubmissions();
+        const currentTurn = context.log.getCurrentTurn();
+        const openTurn =
+          currentTurn != null && currentTurn.finish == null
+            ? currentTurn
+            : undefined;
+        const prompt =
+          openTurn?.submissions.find(s => s.data.type === 'prompt') ??
+          undelivered.find(s => s.data.type === 'prompt');
+        if (prompt == null || prompt.data.type !== 'prompt') return;
+
+        const step0 = await context.effect({
+          key: `model:${prompt.id}:0`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: openTurn == null ? [prompt.id] : [],
+          fn: async effectContext => {
+            step0Started.resolve();
+            await releaseStep0.promise;
+            effectContext.emit({ type: 'text-start', id: 's0' });
+            effectContext.emit({
+              type: 'text-delta',
+              id: 's0',
+              delta: 'step-0',
+            });
+            effectContext.emit({ type: 'text-end', id: 's0' });
+            return 'step-0';
+          },
+        });
+        if (step0.type !== 'result') return;
+        await context.finishStep({
+          stepNumber: 0,
+          finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+          usage,
+        });
+
+        if (context.yieldAbortSignal.aborted) return;
+
+        const steers = context.log
+          .getUndeliveredSubmissions()
+          .filter(s => s.data.type === 'steer');
+        const steerText = steers
+          .map(s =>
+            s.data.type === 'steer' ? String(s.data.message.content) : '',
+          )
+          .join(',');
+
+        const step1 = await context.effect({
+          key: `model:${prompt.id}:1`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: steers.map(s => s.id),
+          fn: async effectContext => {
+            effectContext.emit({ type: 'text-start', id: 's1' });
+            effectContext.emit({
+              type: 'text-delta',
+              id: 's1',
+              delta: steerText ? `step-1:${steerText}` : 'step-1',
+            });
+            effectContext.emit({ type: 'text-end', id: 's1' });
+            return 'step-1';
+          },
+        });
+        if (step1.type !== 'result') return;
+        await context.finishStep({ stepNumber: 1, finishReason, usage });
+        await context.finishTurn({ finishReason, totalUsage: usage });
+        observedAdapterEvents.push(
+          ...context.log.getSubmissions().map(s => s.data.type),
+        );
+      },
+    };
+
+    const agent = new HarnessAgent({
+      harness: twoStepHarness,
+      world,
+      getSandboxSession,
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    const firstStream = await agent.stream({ session, prompt: 'start work' });
+    await step0Started.promise;
+
+    await agent.pause({ session });
+    await agent.pause({ session });
+    releaseStep0.resolve();
+
+    await firstStream.consumeStream();
+    expect((await firstStream.steps).map(step => step.text)).toEqual([
+      'step-0',
+    ]);
+
+    await expect(agent.drive({ session })).resolves.toBe('skipped');
+
+    await agent.steer({ session, prompt: 'adjust course' });
+    await expect(agent.drive({ session })).resolves.toBe('skipped');
+
+    const { submissionId: queuedPromptId } = await agent.prompt({
+      session,
+      prompt: 'next turn prompt',
+    });
+    await expect(agent.drive({ session })).resolves.toBe('skipped');
+
+    await agent.continue({ session });
+    await agent.continue({ session });
+
+    const continuedDrive = agent.drive({ session });
+    const continuedStream = await agent.readStream({
+      session,
+      start: { type: 'local-drive', drive: continuedDrive },
+      end: { type: 'local-drive', drive: continuedDrive },
+    });
+    await continuedStream.consumeStream();
+    await expect(continuedDrive).resolves.toBe('ran');
+
+    const continuedSteps = await continuedStream.steps;
+    expect(continuedSteps[0]?.text).toBe('step-1:adjust course');
+    expect(observedAdapterEvents).not.toContain('pause-request');
+    expect(observedAdapterEvents).not.toContain('continue-request');
+    expect(
+      await agent.withdraw({ session, submissionId: queuedPromptId }),
+    ).toBe('already-delivered');
+  });
+
+  test('rejects pause() and continue() when there is no open turn, and allows cancel() to override a pause', async () => {
+    const world = new InMemoryWorld();
+    const step0Started = Promise.withResolvers<void>();
+    const releaseStep0 = Promise.withResolvers<void>();
+
+    const cancellableHarness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'pause-cancel-harness',
+      capabilities: {
+        vision: false,
+        steering: false,
+        structuredOutput: false,
+        manualCompaction: false,
+        browserRuntime: false,
+        builtinToolFiltering: false,
+      },
+      builtinTools: {},
+      async drive({ context }) {
+        const currentTurn = context.log.getCurrentTurn();
+        const hasCancel = context.log
+          .getUndeliveredSubmissions()
+          .some(s => s.data.type === 'cancel');
+        if (currentTurn != null && currentTurn.finish == null && hasCancel) {
+          await context.finishTurn({
+            finishReason: { unified: 'other', raw: 'cancelled' },
+            totalUsage: usage,
+          });
+          return;
+        }
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(s => s.data.type === 'prompt');
+        if (prompt == null || prompt.data.type !== 'prompt') return;
+        await context.effect({
+          key: `model:${prompt.id}:0`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async effectContext => {
+            step0Started.resolve();
+            await releaseStep0.promise;
+            effectContext.emit({ type: 'text-start', id: 's0' });
+            effectContext.emit({ type: 'text-delta', id: 's0', delta: 'part' });
+            effectContext.emit({ type: 'text-end', id: 's0' });
+            return 'ok';
+          },
+        });
+        await context.finishStep({
+          stepNumber: 0,
+          finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+          usage,
+        });
+      },
+    };
+
+    const agent = new HarnessAgent({
+      harness: cancellableHarness,
+      world,
+      getSandboxSession,
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    await expect(agent.pause({ session })).rejects.toThrow(
+      'HarnessAgent.pause: the session has no open turn.',
+    );
+    await expect(agent.continue({ session })).rejects.toThrow(
+      'HarnessAgent.continue: the session has no open turn.',
+    );
+
+    const stream = await agent.stream({ session, prompt: 'go' });
+    await step0Started.promise;
+    await agent.continue({ session });
+    await agent.pause({ session });
+    releaseStep0.resolve();
+    await stream.consumeStream();
+
+    await expect(agent.drive({ session })).resolves.toBe('skipped');
+    await agent.cancel({ session });
+    await expect(agent.drive({ session })).resolves.toBe('ran');
+
+    await expect(agent.pause({ session })).rejects.toThrow(
+      'HarnessAgent.pause: the session has no open turn.',
+    );
+    await expect(agent.continue({ session })).rejects.toThrow(
+      'HarnessAgent.continue: the session has no open turn.',
+    );
+  });
+});

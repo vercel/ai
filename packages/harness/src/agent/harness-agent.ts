@@ -947,6 +947,32 @@ export class HarnessAgent<
   }
 
   /**
+   * Requests pausing the running turn of a HarnessV2 session at the next safe
+   * point, in any process. Only supported with HarnessV2.
+   */
+  async pause(options: { session: HarnessAgentV2Session }): Promise<void> {
+    if (this.harnessAgentV2 == null) {
+      throw new Error(
+        'HarnessAgent: pause() is only supported with HarnessV2.',
+      );
+    }
+    return this.harnessAgentV2.pause(options);
+  }
+
+  /**
+   * Clears an active pause on a HarnessV2 session's open turn so a subsequent
+   * `drive()` resumes it, in any process. Only supported with HarnessV2.
+   */
+  async continue(options: { session: HarnessAgentV2Session }): Promise<void> {
+    if (this.harnessAgentV2 == null) {
+      throw new Error(
+        'HarnessAgent: continue() is only supported with HarnessV2.',
+      );
+    }
+    return this.harnessAgentV2.continue(options);
+  }
+
+  /**
    * Withdraws a previously submitted prompt, steering message, or cancel from
    * a HarnessV2 session before delivery, without starting a drive, in any
    * process. Only supported with HarnessV2.

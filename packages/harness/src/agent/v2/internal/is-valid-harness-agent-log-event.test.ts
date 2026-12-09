@@ -12,6 +12,8 @@ describe('isValidHarnessAgentLogEvent', () => {
     'finish-step',
     'finish-turn',
     'drive-start',
+    'pause-request',
+    'continue-request',
     'crash-request',
     'drive-crash',
     'drive-error',

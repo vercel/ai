@@ -64,6 +64,8 @@ test('keeps engine-only events internal to the agent', () => {
           | 'turn-start'
           | 'finish-step'
           | 'drive-start'
+          | 'pause-request'
+          | 'continue-request'
           | 'crash-request'
           | 'drive-crash'
           | 'drive-error'

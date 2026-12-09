@@ -15,6 +15,8 @@ const eventTypes = {
   'turn-start': true,
   'finish-turn': true,
   'drive-start': true,
+  'pause-request': true,
+  'continue-request': true,
   'crash-request': true,
   'drive-crash': true,
   'drive-error': true,

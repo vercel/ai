@@ -188,9 +188,21 @@ export async function startDrive(options: {
     const requestPositions = pending.map(approval =>
       records.positions.get(approval.request.id),
     );
+    const startKey = `turn-start:${turn.start.data.turnId}`;
+    const startPosition = records.positions.get(startKey);
+    const lastStep = turn.steps.at(-1);
+    const lastStepPosition =
+      lastStep != null ? records.positions.get(lastStep.id) : undefined;
+    const pausedNeedsRepair =
+      isTurnPaused({ log }) &&
+      (startPosition == null ||
+        startPosition > records.lastIdle ||
+        (lastStep != null &&
+          (lastStepPosition == null || lastStepPosition > records.lastIdle)));
     const repair =
       requestPositions.some(position => position == null) ||
-      requestPositions.some(position => position! > records.lastIdle);
+      requestPositions.some(position => position! > records.lastIdle) ||
+      pausedNeedsRepair;
     if (!repair) return false;
 
     await onBeforeStart?.();
@@ -534,11 +546,35 @@ export function isAwaitingToolApproval(options: {
 }
 
 /**
+ * Returns whether the session's current turn is paused: it is unfinished, no
+ * `cancel` submission waits for it, and its latest `pause-request` appears
+ * after its latest `continue-request`.
+ */
+export function isTurnPaused(options: {
+  /**
+   * Engine log of the session.
+   */
+  log: HarnessAgentLog;
+}): boolean {
+  const { log } = options;
+  const turn = log.getCurrentTurn();
+  if (turn == null || turn.finish != null) return false;
+  if (
+    log
+      .getUndeliveredSubmissions()
+      .some(submission => submission.data.type === 'cancel')
+  ) {
+    return false;
+  }
+  return log.isTurnPauseRequested({ turnId: turn.start.data.turnId });
+}
+
+/**
  * Returns whether the session is idle (no drive can make further progress
  * until external input arrives): the current turn waits for tool approval
- * responses (blocking any waiting prompts until approvals or a cancel arrive),
- * or no prompt waits to start a turn and the current turn is absent or
- * finished.
+ * responses or is explicitly paused (blocking any waiting prompts until
+ * approvals, a continue, or a cancel arrive), or no prompt waits to start a
+ * turn and the current turn is absent or finished.
  */
 export function isSessionIdle(options: {
   /**
@@ -547,7 +583,7 @@ export function isSessionIdle(options: {
   log: HarnessAgentLog;
 }): boolean {
   const { log } = options;
-  if (isAwaitingToolApproval({ log })) return true;
+  if (isAwaitingToolApproval({ log }) || isTurnPaused({ log })) return true;
   if (hasWaitingPrompt({ log })) return false;
   const turn = log.getCurrentTurn();
   return turn == null || turn.finish != null;

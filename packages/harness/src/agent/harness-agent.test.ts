@@ -565,6 +565,12 @@ describe('HarnessAgent', () => {
     await expect(agent.cancel({ session })).rejects.toThrow(
       'HarnessAgent.cancel: the session has no running turn.',
     );
+    await expect(agent.pause({ session })).rejects.toThrow(
+      'HarnessAgent.pause: the session has no open turn.',
+    );
+    await expect(agent.continue({ session })).rejects.toThrow(
+      'HarnessAgent.continue: the session has no open turn.',
+    );
   });
 
   test('routes prompt() and withdraw() to the HarnessV2 implementation', async () => {

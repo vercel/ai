@@ -53,6 +53,8 @@ describe('HarnessAgent v2 tool types', () => {
     expectTypeOf(agent.cancel).returns.toEqualTypeOf<
       Promise<{ readonly submissionId: string }>
     >();
+    expectTypeOf(agent.pause).returns.toEqualTypeOf<Promise<void>>();
+    expectTypeOf(agent.continue).returns.toEqualTypeOf<Promise<void>>();
     expectTypeOf(agent.withdraw).returns.toEqualTypeOf<
       Promise<HarnessAgentWithdrawResult>
     >();

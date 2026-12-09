@@ -312,6 +312,60 @@ export type HarnessAgentLogDriveStartEvent = {
 };
 
 /**
+ * Requests pausing the session's current open turn at the next safe
+ * effect/step boundary, visible only to the agent engine.
+ */
+export type HarnessAgentLogPauseRequestEvent = {
+  /**
+   * Requests pausing the turn. Written by `pause()`.
+   */
+  readonly type: 'pause-request';
+
+  /**
+   * Target turn to pause.
+   */
+  readonly data: {
+    /**
+     * ID of the turn to pause.
+     */
+    readonly turnId: string;
+  };
+
+  /**
+   * Stable event identity within the session, used for deduplication.
+   * Independent of the event's committed log position.
+   */
+  readonly id: string;
+};
+
+/**
+ * Requests continuing a previously paused turn, visible only to the agent
+ * engine.
+ */
+export type HarnessAgentLogContinueRequestEvent = {
+  /**
+   * Requests continuing the turn. Written by `continue()`.
+   */
+  readonly type: 'continue-request';
+
+  /**
+   * Target turn to continue.
+   */
+  readonly data: {
+    /**
+     * ID of the turn to continue.
+     */
+    readonly turnId: string;
+  };
+
+  /**
+   * Stable event identity within the session, used for deduplication.
+   * Independent of the event's committed log position.
+   */
+  readonly id: string;
+};
+
+/**
  * Asks the drive running the session's current turn to crash its process,
  * visible only to the agent engine.
  */
@@ -665,6 +719,8 @@ export type HarnessAgentLogEvent =
   | HarnessAgentLogFinishStepEvent
   | HarnessAgentLogTurnStartEvent
   | HarnessAgentLogDriveStartEvent
+  | HarnessAgentLogPauseRequestEvent
+  | HarnessAgentLogContinueRequestEvent
   | HarnessAgentLogCrashRequestEvent
   | HarnessAgentLogDriveCrashEvent
   | HarnessAgentLogDriveErrorEvent
@@ -934,6 +990,17 @@ export type HarnessAgentLog = {
   }): number;
 
   /**
+   * Returns whether the given turn currently has an active pause request
+   * (its latest `pause-request` appears after its latest `continue-request`).
+   */
+  isTurnPauseRequested(options: {
+    /**
+     * ID of the turn to inspect.
+     */
+    turnId: string;
+  }): boolean;
+
+  /**
    * Returns the adapter's own events, in log order. Backs the adapter-facing
    * log's `getAdapterEvents()`.
    */
@@ -1032,6 +1099,8 @@ const REFRESH_INTERVAL_MS = 15_000;
 function isOutOfBandEvent(options: { event: HarnessAgentLogEvent }): boolean {
   return (
     options.event.type === 'submission' ||
+    options.event.type === 'pause-request' ||
+    options.event.type === 'continue-request' ||
     options.event.type === 'crash-request'
   );
 }
@@ -1342,6 +1411,7 @@ export function createLog({
   const crashes = new Map<string, HarnessAgentLogDriveCrashEvent>();
   const driveErrors = new Map<string, HarnessAgentLogDriveErrorEvent>();
   const consecutiveDriveErrors = new Map<string, number>();
+  const pausedTurns = new Set<string>();
   let latestDrive: HarnessAgentLogDrive | undefined;
   const adapterEvents: HarnessAgentLogAdapterEvent[] = [];
   const storeEvents: HarnessAgentLogStoreEvent[] = [];
@@ -1626,6 +1696,14 @@ export function createLog({
         );
         return;
       }
+
+      case 'pause-request':
+        pausedTurns.add(event.data.turnId);
+        return;
+
+      case 'continue-request':
+        pausedTurns.delete(event.data.turnId);
+        return;
 
       case 'crash-request':
         return;
@@ -2280,6 +2358,11 @@ export function createLog({
     getConsecutiveDriveErrorCount({ turnId }) {
       checkLookups();
       return consecutiveDriveErrors.get(turnId) ?? 0;
+    },
+
+    isTurnPauseRequested({ turnId }) {
+      checkLookups();
+      return pausedTurns.has(turnId);
     },
 
     getAdapterEvents({ type } = {}) {
