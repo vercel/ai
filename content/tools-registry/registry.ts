@@ -1032,4 +1032,36 @@ console.log(text);`,
     websiteUrl: 'https://upstash.com',
     npmUrl: 'https://www.npmjs.com/package/@upstash/agentkit-ai-sdk',
   },
+  {
+    slug: 'blueping',
+    name: 'Blueping',
+    description:
+      'Give an AI agent its own email inboxes. Create an address in one call, wait for a verification code or sign-in link, read mail as JSON with its links and attachments, and send, reply and forward.',
+    packageName: '@blueping/ai-sdk',
+    tags: ['email', 'inbox', 'verification-code', 'agents'],
+    apiKeyEnvName: 'BLUEPING_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @blueping/ai-sdk',
+      npm: 'npm install @blueping/ai-sdk',
+      yarn: 'yarn add @blueping/ai-sdk',
+      bun: 'bun add @blueping/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { bluepingTools } from '@blueping/ai-sdk';
+
+// reads BLUEPING_API_KEY
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-5.5',
+  tools: bluepingTools(),
+  stopWhen: isStepCount(5),
+  prompt:
+    'Create an email inbox for yourself, tell me its address, then check it for new mail.',
+});
+
+console.log(text);`,
+    docsUrl: 'https://blueping.dev/integrations/vercel-ai-sdk',
+    apiKeyUrl: 'https://blueping.dev/signup',
+    websiteUrl: 'https://blueping.dev',
+    npmUrl: 'https://www.npmjs.com/package/@blueping/ai-sdk',
+  },
 ];
