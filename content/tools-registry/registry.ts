@@ -1032,4 +1032,35 @@ console.log(text);`,
     websiteUrl: 'https://upstash.com',
     npmUrl: 'https://www.npmjs.com/package/@upstash/agentkit-ai-sdk',
   },
+  {
+    slug: 'sv-number',
+    name: 'SV Number',
+    description:
+      'Give your agents phone numbers for SMS verification. Order a number, wait for the code already parsed out of the SMS, close the activation, or cancel it to get the money back.',
+    packageName: 'sv-number-mcp',
+    tags: ['sms', 'phone', 'verification', 'otp', 'agents'],
+    apiKeyEnvName: 'SVN_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add sv-number-mcp',
+      npm: 'npm install sv-number-mcp',
+      yarn: 'yarn add sv-number-mcp',
+      bun: 'bun add sv-number-mcp',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { svNumberTools } from 'sv-number-mcp/ai-sdk';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-4-5',
+  tools: svNumberTools(),
+  stopWhen: isStepCount(10),
+  prompt:
+    'Order a number for my app in Germany, wait for the verification code, then finish the activation.',
+});
+
+console.log(text);`,
+    docsUrl: 'https://sms-verification-number.com/en/vercel-ai-sdk/',
+    apiKeyUrl: 'https://sms-verification-number.com/en/user/profile/',
+    websiteUrl: 'https://sms-verification-number.com',
+    npmUrl: 'https://www.npmjs.com/package/sv-number-mcp',
+  },
 ];
