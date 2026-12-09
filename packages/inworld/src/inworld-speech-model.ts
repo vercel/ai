@@ -20,6 +20,7 @@ import type {
   InworldSpeechAPITypes,
   InworldSpeechAudioConfig,
   InworldSpeechAudioEncoding,
+  InworldSpeechSynthesisContext,
 } from './inworld-speech-api-types';
 import { inworldSpeechModelOptionsSchema } from './inworld-speech-model-options';
 import type { InworldSpeechModelId } from './inworld-speech-options';
@@ -185,16 +186,60 @@ export class InworldSpeechModel implements SpeechModelV3 {
         requestBody.enhanceGeneration = inworldOptions.enhanceGeneration;
       }
 
+      // Returns whether an inworld-tts-2-only option can be sent, and warns
+      // on inworld-tts-2-flash. Unrecognized model IDs are passed through.
+      const isSupportedOption = (option: string) => {
+        if (this.modelId === 'inworld-tts-2-flash') {
+          warnings.push({
+            type: 'unsupported',
+            feature: `providerOptions.inworld.${option}`,
+            details: `${option} is only supported by inworld-tts-2 and was not sent for ${this.modelId}.`,
+          });
+          return false;
+        }
+        return true;
+      };
+
       if (inworldOptions.synthesisContext != null) {
-        requestBody.synthesisContext = inworldOptions.synthesisContext;
+        const { previousRequests, reasoning, reasoningContext } =
+          inworldOptions.synthesisContext;
+        const synthesisContext: InworldSpeechSynthesisContext = {};
+
+        if (previousRequests != null) {
+          synthesisContext.previousRequests = previousRequests;
+        }
+
+        if (
+          reasoning != null &&
+          isSupportedOption('synthesisContext.reasoning')
+        ) {
+          synthesisContext.reasoning = reasoning;
+        }
+
+        if (
+          reasoningContext != null &&
+          isSupportedOption('synthesisContext.reasoningContext')
+        ) {
+          synthesisContext.reasoningContext = reasoningContext;
+        }
+
+        if (Object.keys(synthesisContext).length > 0) {
+          requestBody.synthesisContext = synthesisContext;
+        }
       }
 
-      if (inworldOptions.enableCustomPronunciation != null) {
+      if (
+        inworldOptions.enableCustomPronunciation != null &&
+        isSupportedOption('enableCustomPronunciation')
+      ) {
         requestBody.enableCustomPronunciation =
           inworldOptions.enableCustomPronunciation;
       }
 
-      if (inworldOptions.pronunciationDictionarySettings != null) {
+      if (
+        inworldOptions.pronunciationDictionarySettings != null &&
+        isSupportedOption('pronunciationDictionarySettings')
+      ) {
         requestBody.pronunciationDictionarySettings =
           inworldOptions.pronunciationDictionarySettings;
       }
@@ -239,7 +284,6 @@ export class InworldSpeechModel implements SpeechModelV3 {
 
     const inworldMetadata: JSONObject = {
       ...(processedCharactersCount != null ? { processedCharactersCount } : {}),
-      ...(responseModelId != null ? { modelId: responseModelId } : {}),
       ...(timestampInfo != null ? { timestampInfo } : {}),
       ...(reasoningInstruction != null ? { reasoningInstruction } : {}),
     };

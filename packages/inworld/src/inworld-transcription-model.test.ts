@@ -247,11 +247,7 @@ describe('InworldTranscriptionModel', () => {
       expect(result.durationInSeconds).toBe(3.447);
       expect(result).not.toHaveProperty('usage');
       expect(result.warnings).toStrictEqual([]);
-      expect(result.providerMetadata).toStrictEqual({
-        inworld: {
-          modelId: 'inworld/inworld-stt-1',
-        },
-      });
+      expect(result.providerMetadata).toBeUndefined();
       expect(result.response).toMatchObject({
         timestamp: testDate,
         modelId: 'inworld/inworld-stt-1',
@@ -274,11 +270,7 @@ describe('InworldTranscriptionModel', () => {
       );
       expect(result.segments).toStrictEqual([]);
       expect(result.durationInSeconds).toBe(3.447);
-      expect(result.providerMetadata).toStrictEqual({
-        inworld: {
-          modelId: 'inworld/inworld-stt-1',
-        },
-      });
+      expect(result.providerMetadata).toBeUndefined();
     });
 
     it('should expose voiceProfile in providerMetadata when enabled', async () => {
@@ -299,7 +291,6 @@ describe('InworldTranscriptionModel', () => {
       expect(result.durationInSeconds).toBe(3.447);
       expect(result.providerMetadata).toStrictEqual({
         inworld: {
-          modelId: 'inworld/inworld-stt-1',
           voiceProfile: voiceProfileFixture.transcription.voiceProfile,
         },
       });
@@ -317,11 +308,7 @@ describe('InworldTranscriptionModel', () => {
       expect(result.segments).toStrictEqual([]);
       expect(result.language).toBeUndefined();
       expect(result.durationInSeconds).toBe(1);
-      expect(result.providerMetadata).toStrictEqual({
-        inworld: {
-          modelId: 'inworld/inworld-stt-1',
-        },
-      });
+      expect(result.providerMetadata).toBeUndefined();
     });
 
     it('should tolerate usage: null without throwing', async () => {

@@ -165,16 +165,17 @@ The following provider options are available under `providerOptions.inworld`:
   - **reasoning** _'REASONING_ON'_: Enables steering reasoning on `inworld-tts-2`; the applied instruction is returned in `providerMetadata.inworld.reasoningInstruction`.
   - **reasoningContext** _string_: Scene or character notes for reasoning (up to 600 characters).
 
+  `reasoning` and `reasoningContext` are only supported by `inworld-tts-2`. Setting them on `inworld-tts-2-flash` emits an `unsupported` warning and omits them; `previousRequests` is still sent.
   Optional.
 
 - **enableCustomPronunciation** _boolean_
 
-  Applies workspace custom pronunciations saved in the Inworld Portal. Requires `inworld-tts-2` and a matching `language`. Do not combine with `pronunciationDictionarySettings`.
+  Applies workspace custom pronunciations saved in the Inworld Portal. Requires `inworld-tts-2` and a matching `language`. Do not combine with `pronunciationDictionarySettings`. Setting it on `inworld-tts-2-flash` emits an `unsupported` warning and omits the field.
   Optional.
 
 - **pronunciationDictionarySettings** _\{ dictionaries: Array&lt;\{ dictionary: string \}&gt; \}_
 
-  Selects 1–3 saved pronunciation dictionaries in priority order using full resource names (`workspaces/{workspace_id}/pronunciationDictionaries/{dictionary_id}`). Requires `inworld-tts-2` and an explicit `language`. Do not combine with `enableCustomPronunciation`.
+  Selects 1–3 saved pronunciation dictionaries in priority order using full resource names (`workspaces/{workspace_id}/pronunciationDictionaries/{dictionary_id}`). Requires `inworld-tts-2` and an explicit `language`. Do not combine with `enableCustomPronunciation`. Setting it on `inworld-tts-2-flash` emits an `unsupported` warning and omits the field.
   Optional.
 
 - **lipsyncConfig** _\{ visemeSet?: 'OPENXR' \}_
@@ -206,7 +207,7 @@ console.log(result.providerMetadata?.inworld);
 
 ### Provider Metadata
 
-When reported by Inworld, `providerMetadata.inworld` includes `processedCharactersCount`, `modelId`, `timestampInfo` (word, character, and lip-sync alignments), and `reasoningInstruction`.
+When reported by Inworld, `providerMetadata.inworld` includes `processedCharactersCount`, `timestampInfo` (word, character, and lip-sync alignments), and `reasoningInstruction`. The model ID reported by Inworld (`usage.modelId`) is returned as `response.modelId`.
 
 ### Model Capabilities
 
@@ -323,7 +324,7 @@ console.log(result.providerMetadata?.inworld);
 - `result.segments` is populated from `transcription.wordTimestamps` (converted from milliseconds to seconds).
 - `result.language` is `undefined`, because the Inworld STT API does not return a detected language code.
 - `result.durationInSeconds` is populated from `usage.transcribedAudioMs` when the API returns usage metadata.
-- `result.providerMetadata.inworld` includes `modelId` (from `usage.modelId`) and `voiceProfile` when present.
+- `result.providerMetadata.inworld` includes `voiceProfile` when requested. The model ID reported by Inworld (`usage.modelId`) is returned as `response.modelId`.
 
 ### Model Capabilities
 
