@@ -2859,6 +2859,7 @@ async function runDrivePass(options: {
       getActiveBuiltinToolNames,
       getWorkDir,
       getHomeDir,
+      getSandboxSession,
       abortSignal: AbortSignal.any([stopAbortSignal, yieldAbortSignal]),
     });
 

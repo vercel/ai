@@ -1,3 +1,4 @@
+import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import type { HarnessV2CanonicalToolCall } from '../../../v2';
 import type {
   AbsoluteFilePathGlobPattern,
@@ -18,6 +19,7 @@ import {
   matchPosixGlob,
   normalizeToolFilePath,
 } from './match-file-path-glob';
+import { resolveSandboxCanonicalPaths } from './resolve-sandbox-canonical-paths';
 import {
   normalizeApprovalStatusValue,
   type ResolvedToolApprovalStatus,
@@ -422,19 +424,102 @@ export function validateBuiltinToolApprovalPolicy(options: {
 }
 
 /**
+ * Expands a raw tool file path to an uncollapsed absolute POSIX path so
+ * `realpath` resolves `symlink/../target` against the symlink target rather
+ * than lexically collapsing `..` first.
+ */
+function expandUncollapsedToolFilePath(options: {
+  readonly filePath: string;
+  readonly workDir: string;
+  readonly homeDir?: string;
+}): string | undefined {
+  const { filePath, workDir, homeDir } = options;
+  if (
+    filePath.length === 0 ||
+    filePath.includes('\0') ||
+    filePath.includes('\\')
+  ) {
+    return undefined;
+  }
+  if (filePath === '~') {
+    return homeDir;
+  }
+  if (filePath.startsWith('~/')) {
+    if (homeDir == null) return undefined;
+    const base = homeDir.endsWith('/') ? homeDir.slice(0, -1) : homeDir;
+    return `${base}/${filePath.slice(2)}`;
+  }
+  if (filePath.startsWith('/')) {
+    return filePath;
+  }
+  const base = workDir.endsWith('/') ? workDir.slice(0, -1) : workDir;
+  return `${base}/${filePath}`;
+}
+
+/**
+ * Evaluates one absolute file path against `categoryPolicy` using the supplied
+ * `(workDir, homeDir)` roots.
+ */
+function evaluateSingleFilePath(options: {
+  readonly filePath: string;
+  readonly categoryPolicy: NormalizedFilePathCategoryPolicy;
+  readonly workDir: string;
+  readonly homeDir?: string;
+}): ResolvedToolApprovalStatus {
+  const { filePath, categoryPolicy, workDir, homeDir } = options;
+  let decision = categoryPolicy.status;
+  for (const rule of categoryPolicy.rules) {
+    const expandedPattern = expandPolicyGlobPattern({
+      pattern: rule.path,
+      workDir,
+      homeDir,
+    });
+    if (
+      expandedPattern != null &&
+      matchPosixGlob({ path: filePath, pattern: expandedPattern })
+    ) {
+      decision = rule.status;
+    }
+  }
+  return decision;
+}
+
+/**
  * Evaluates one or more target file paths against a file category policy and
  * aggregates per-path decisions with most-restrictive-wins.
+ *
+ * When `getSandboxSession` is provided, also canonicalizes `workDir`,
+ * `homeDir`, and every target path inside the sandbox (following symlinks) and
+ * takes the most restrictive outcome of the lexical and canonical evaluations.
+ * Resolution failures (dangling/looping symlinks, probe errors, or truncated
+ * output) fail closed to the most restrictive status declared in the category.
  */
 async function evaluateFilePathCategory(options: {
   filePaths: readonly string[];
   categoryPolicy: NormalizedFilePathCategoryPolicy;
   getWorkDir: () => Promise<string>;
   getHomeDir: () => Promise<string | undefined>;
+  getSandboxSession?: () => Promise<SandboxSession>;
+  abortSignal?: AbortSignal;
 }): Promise<ResolvedToolApprovalStatus> {
-  const { filePaths, categoryPolicy, getWorkDir, getHomeDir } = options;
+  const {
+    filePaths,
+    categoryPolicy,
+    getWorkDir,
+    getHomeDir,
+    getSandboxSession,
+    abortSignal,
+  } = options;
   if (filePaths.length === 0 || categoryPolicy.rules.length === 0) {
     return categoryPolicy.status;
   }
+
+  const failClosedStatus = mostRestrictiveApprovalStatus({
+    statuses: [
+      categoryPolicy.status,
+      ...categoryPolicy.rules.map(rule => rule.status),
+    ],
+  });
 
   const needsHomeDir =
     categoryPolicy.rules.some(rule => rule.path.startsWith('$HOME/')) ||
@@ -446,6 +531,7 @@ async function evaluateFilePathCategory(options: {
   ]);
 
   const statuses: ResolvedToolApprovalStatus[] = [];
+  const rawTargets: Array<string | undefined> = [];
   for (const filePath of filePaths) {
     const normalizedPath = normalizeToolFilePath({
       filePath,
@@ -453,25 +539,57 @@ async function evaluateFilePathCategory(options: {
       homeDir,
     });
     if (normalizedPath == null) {
-      statuses.push(categoryPolicy.status);
+      statuses.push(failClosedStatus);
+      rawTargets.push(undefined);
       continue;
     }
 
-    let decision = categoryPolicy.status;
-    for (const rule of categoryPolicy.rules) {
-      const expandedPattern = expandPolicyGlobPattern({
-        pattern: rule.path,
+    statuses.push(
+      evaluateSingleFilePath({
+        filePath: normalizedPath,
+        categoryPolicy,
         workDir,
         homeDir,
+      }),
+    );
+    rawTargets.push(
+      expandUncollapsedToolFilePath({ filePath, workDir, homeDir }),
+    );
+  }
+
+  if (getSandboxSession != null) {
+    const validRawTargets = rawTargets.filter(
+      (target): target is string => target != null,
+    );
+    if (validRawTargets.length > 0) {
+      const sandbox = await getSandboxSession();
+      const canonical = await resolveSandboxCanonicalPaths({
+        sandbox,
+        workDir,
+        homeDir,
+        targetPaths: validRawTargets,
+        abortSignal,
       });
-      if (
-        expandedPattern != null &&
-        matchPosixGlob({ path: normalizedPath, pattern: expandedPattern })
-      ) {
-        decision = rule.status;
+      if (canonical == null) {
+        statuses.push(failClosedStatus);
+      } else {
+        for (const rawTarget of validRawTargets) {
+          const canonicalTarget = canonical.targets[rawTarget];
+          if (canonicalTarget == null) {
+            statuses.push(failClosedStatus);
+            continue;
+          }
+          statuses.push(
+            evaluateSingleFilePath({
+              filePath: canonicalTarget,
+              categoryPolicy,
+              workDir: canonical.workDir,
+              homeDir: canonical.homeDir,
+            }),
+          );
+        }
       }
     }
-    statuses.push(decision);
   }
 
   return mostRestrictiveApprovalStatus({ statuses });
@@ -501,8 +619,26 @@ export async function evaluateBuiltinToolApprovalPolicy(options: {
    * Lazily resolves the sandbox user's `$HOME` directory, if available.
    */
   getHomeDir: () => Promise<string | undefined>;
+
+  /**
+   * Optional lazy sandbox session resolver used to canonicalize symlinked file
+   * paths when `fileReads` or `fileEdits` rules are configured.
+   */
+  getSandboxSession?: () => Promise<SandboxSession>;
+
+  /**
+   * Optional abort signal cancelling sandbox path canonicalization.
+   */
+  abortSignal?: AbortSignal;
 }): Promise<ResolvedToolApprovalStatus> {
-  const { policy, canonicalTool, getWorkDir, getHomeDir } = options;
+  const {
+    policy,
+    canonicalTool,
+    getWorkDir,
+    getHomeDir,
+    getSandboxSession,
+    abortSignal,
+  } = options;
   if (canonicalTool == null) {
     return policy.status;
   }
@@ -516,6 +652,8 @@ export async function evaluateBuiltinToolApprovalPolicy(options: {
         categoryPolicy,
         getWorkDir,
         getHomeDir,
+        getSandboxSession,
+        abortSignal,
       });
     }
     case 'writeFile':
@@ -528,6 +666,8 @@ export async function evaluateBuiltinToolApprovalPolicy(options: {
         categoryPolicy,
         getWorkDir,
         getHomeDir,
+        getSandboxSession,
+        abortSignal,
       });
     }
     case 'patchFiles': {
@@ -538,6 +678,8 @@ export async function evaluateBuiltinToolApprovalPolicy(options: {
         categoryPolicy,
         getWorkDir,
         getHomeDir,
+        getSandboxSession,
+        abortSignal,
       });
     }
     case 'shell': {

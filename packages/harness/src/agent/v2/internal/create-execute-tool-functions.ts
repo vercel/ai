@@ -1030,6 +1030,8 @@ export function createExecuteToolFunctions(options: {
               canonicalTool,
               getWorkDir,
               getHomeDir,
+              getSandboxSession,
+              abortSignal: stopAbortSignal,
             });
         if (status.type !== 'not-applicable') {
           const response = await resolveToolCallApproval({

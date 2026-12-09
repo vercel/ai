@@ -184,11 +184,35 @@ function createMockSandboxSession(): SandboxSession {
       wait: async () => ({ exitCode: 0 }),
       kill: async () => {},
     }),
-    run: async ({ command }) => ({
-      exitCode: 0,
-      stdout: command === 'pwd' ? '/workspace' : '',
-      stderr: '',
-    }),
+    run: async ({ command }) => {
+      if (command.includes('__AI_SDK_CANONICAL_PATH_FRAME__')) {
+        const out: string[] = [];
+        const lines = command.split('\n');
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i];
+          const match = /^resolve '([^']+)'/.exec(line);
+          if (match != null) {
+            const nextLine = lines[i + 1] ?? '';
+            const tag = nextLine.startsWith('printf "H ') ? 'H' : 'W';
+            out.push(`${tag} ${Buffer.from(match[1]).toString('base64')}`);
+          }
+          const targetMatch =
+            /^if resolve '([^']+)'; then printf "T (\d+) /.exec(line);
+          if (targetMatch != null) {
+            out.push(
+              `T ${targetMatch[2]} ${Buffer.from(targetMatch[1]).toString('base64')}`,
+            );
+          }
+        }
+        out.push('E');
+        return { exitCode: 0, stdout: `${out.join('\n')}\n`, stderr: '' };
+      }
+      return {
+        exitCode: 0,
+        stdout: command === 'pwd' ? '/workspace' : '',
+        stderr: '',
+      };
+    },
   };
 }
 

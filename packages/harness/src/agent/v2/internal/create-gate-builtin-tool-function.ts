@@ -3,7 +3,11 @@ import {
   type JSONValue,
   type SerializableValue,
 } from '@ai-sdk/provider';
-import { getErrorMessage, type ToolSet } from '@ai-sdk/provider-utils';
+import {
+  getErrorMessage,
+  type Experimental_SandboxSession as SandboxSession,
+  type ToolSet,
+} from '@ai-sdk/provider-utils';
 import { NoSuchToolError } from 'ai';
 import { HarnessEffectError } from '../../../errors/harness-effect-error';
 import type { HarnessV2BuiltinToolSet } from '../../../v2/harness-v2-builtin-tool';
@@ -278,6 +282,12 @@ export function createGateBuiltinToolFunction(options: {
   getHomeDir?: () => Promise<string | undefined>;
 
   /**
+   * Lazily resolves the session's sandbox session for canonicalizing symlinked
+   * file paths during approval evaluation.
+   */
+  getSandboxSession?: () => Promise<SandboxSession>;
+
+  /**
    * Abort signal of the drive that owns this function.
    */
   abortSignal: AbortSignal;
@@ -295,6 +305,7 @@ export function createGateBuiltinToolFunction(options: {
     getActiveBuiltinToolNames,
     getWorkDir = async () => '/',
     getHomeDir = async () => undefined,
+    getSandboxSession,
     abortSignal,
   } = options;
 
@@ -610,6 +621,8 @@ export function createGateBuiltinToolFunction(options: {
             canonicalTool,
             getWorkDir,
             getHomeDir,
+            getSandboxSession,
+            abortSignal,
           });
       if (status.type !== 'not-applicable') {
         if (
