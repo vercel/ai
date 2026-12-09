@@ -279,7 +279,7 @@ describe('HarnessAgent telemetry integration', () => {
       await agent.generate({ session, prompt: 'go' });
       await session.destroy();
 
-      const rootSpan = getExportedSpan(exporter, 'ai.harness context-model');
+      const rootSpan = getExportedSpan(exporter, 'invoke_agent context-model');
       expect(rootSpan.attributes['ai.settings.context.conversationId']).toBe(
         expectedAttribute,
       );
@@ -741,7 +741,7 @@ describe('HarnessAgent telemetry integration', () => {
       );
     });
     expect(chatSpan).toBeDefined();
-    const rootSpan = getExportedSpan(exporter, 'ai.harness otel-model');
+    const rootSpan = getExportedSpan(exporter, 'invoke_agent otel-model');
 
     expect(chatSpan!.attributes).toMatchObject({
       'gen_ai.request.model': 'otel-model',
@@ -798,6 +798,7 @@ describe('HarnessAgent telemetry integration', () => {
     );
 
     expect(rootSpan.attributes).toMatchObject({
+      'gen_ai.operation.name': 'invoke_agent',
       'gen_ai.request.model': 'otel-model',
       'gen_ai.system_instructions': JSON.stringify([
         {
