@@ -1,7 +1,9 @@
-import type {
-  HarnessV2BuiltinTool,
-  HarnessV2CanonicalTool,
-  HarnessV2NetworkSandboxSession,
+import {
+  harnessV2BuiltinTool,
+  HARNESS_V2_QUESTIONS_TOOL,
+  type HarnessV2BuiltinTool,
+  type HarnessV2CanonicalTool,
+  type HarnessV2NetworkSandboxSession,
 } from '@ai-sdk/harness';
 import type { JSONSchema7, JSONValue } from '@ai-sdk/provider';
 import {
@@ -213,8 +215,7 @@ function declareBuiltinTool<INPUT>(options: {
    */
   canonicalTool: HarnessV2CanonicalTool<INPUT>;
 }): HarnessV2BuiltinTool<INPUT, PiBuiltinToolOutput> {
-  return {
-    type: 'harness-builtin',
+  return harnessV2BuiltinTool({
     description: options.definition.description,
     inputSchema: jsonSchema<INPUT>(
       toJSONSchema({ schema: options.definition.parameters }),
@@ -222,7 +223,7 @@ function declareBuiltinTool<INPUT>(options: {
     outputSchema: PI_BUILTIN_TOOL_OUTPUT_SCHEMA,
     replay: options.replay,
     canonicalTool: options.canonicalTool,
-  };
+  });
 }
 
 /**
@@ -287,6 +288,7 @@ export const PI_BUILTIN_TOOLS = {
       getDirPath: input => input.path ?? '',
     },
   }),
+  askUserQuestions: HARNESS_V2_QUESTIONS_TOOL,
 };
 
 /**

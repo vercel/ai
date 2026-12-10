@@ -17,6 +17,11 @@ import type { HarnessV2BuiltinToolSet } from '../../v2/harness-v2-builtin-tool';
 import type { HarnessV2Capabilities } from '../../v2/harness-v2-capabilities';
 import type { HarnessV2DriveContext } from '../../v2/harness-v2-drive-context';
 import type { HarnessV2NetworkSandboxSession } from '../../v2/harness-v2-network-sandbox-session';
+import {
+  HARNESS_V2_QUESTIONS_TOOL,
+  type HarnessV2QuestionsToolInput,
+  type HarnessV2QuestionsToolOutput,
+} from '../../v2/harness-v2-questions-tool';
 import type { HarnessV2StreamPart } from '../../v2/harness-v2-stream-part';
 import type { HarnessAgentSettings } from '../harness-agent-settings';
 import { Output } from 'ai';
@@ -4072,12 +4077,12 @@ describe('HarnessAgent tool approvals', () => {
     expect(await stored.text).toBe('done');
   });
 
-  test('records responses with respondToToolApprovals() and continues the turn with drive()', async () => {
+  test('records responses with sendToolApprovalResponses() and continues the turn with drive()', async () => {
     const { world, agent, session, weather } = await setup();
     const first = await agent.generate({ prompt: 'go', session });
     const ids = await getApprovalIds(first);
 
-    await agent.respondToToolApprovals({
+    await agent.sendToolApprovalResponses({
       session,
       responses: [{ approvalId: ids.weather, approved: true }],
     });
@@ -4091,7 +4096,7 @@ describe('HarnessAgent tool approvals', () => {
       }),
     ).toHaveLength(1);
 
-    await agent.respondToToolApprovals({
+    await agent.sendToolApprovalResponses({
       session,
       responses: [
         { approvalId: ids.weather, approved: false },
@@ -4104,7 +4109,7 @@ describe('HarnessAgent tool approvals', () => {
     const stored = await agent.readStream({ session });
     expect(await stored.text).toBe('done');
     await expect(
-      agent.respondToToolApprovals({
+      agent.sendToolApprovalResponses({
         session,
         responses: [{ approvalId: 'unknown', approved: true }],
       }),
@@ -4122,7 +4127,7 @@ describe('HarnessAgent tool approvals', () => {
     const stored = await agent.readStream({ session });
     expect(await stored.rawFinishReason).toBe('cancelled');
     await expect(
-      agent.respondToToolApprovals({
+      agent.sendToolApprovalResponses({
         session,
         responses: [{ approvalId: ids.weather, approved: true }],
       }),
@@ -5819,6 +5824,114 @@ describe('HarnessAgent v2 activeTools and inactiveTools', () => {
     ]);
   });
 
+  test('forwards deferLoading: true onto HarnessV2ToolSpec and omits it when false or undefined', async () => {
+    const observedTools: Array<
+      ReadonlyArray<{
+        name: string;
+        description?: string;
+        deferLoading?: boolean;
+      }>
+    > = [];
+
+    const deferHarness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'defer-harness',
+      capabilities: {
+        vision: false,
+        steering: false,
+        structuredOutput: false,
+        manualCompaction: false,
+        browserRuntime: false,
+        builtinToolFiltering: false,
+      },
+      builtinTools: {},
+      async drive({ context }) {
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt == null || prompt.data.type !== 'prompt') return;
+        observedTools.push(
+          prompt.data.settings.activeTools.map(spec => ({
+            name: spec.name,
+            ...(spec.description !== undefined && {
+              description: spec.description,
+            }),
+            ...(Object.hasOwn(spec, 'deferLoading') && {
+              deferLoading: spec.deferLoading,
+            }),
+          })),
+        );
+        await context.effect({
+          key: `model:${prompt.id}`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async () => 'ok',
+        });
+        await context.finishStep({ stepNumber: 0, finishReason, usage });
+        await context.finishTurn({ finishReason, totalUsage: usage });
+      },
+    };
+
+    const agent = new HarnessAgent({
+      harness: deferHarness,
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      tools: {
+        deferredStatic: tool({
+          deferLoading: true,
+          description: 'Static deferred tool.',
+          inputSchema: z.object({ query: z.string() }),
+          execute: async () => 'ok',
+        }),
+        deferredDynamic: tool({
+          deferLoading: true,
+          description: () => 'Dynamic deferred tool.',
+          inputSchema: z.object({ query: z.string() }),
+          execute: async () => 'ok',
+        }),
+        eagerExplicit: tool({
+          deferLoading: false,
+          description: 'Explicitly eager tool.',
+          inputSchema: z.object({}),
+          execute: async () => 'ok',
+        }),
+        eagerDefault: tool({
+          description: 'Default eager tool.',
+          inputSchema: z.object({}),
+          execute: async () => 'ok',
+        }),
+      },
+    });
+
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+    await agent.generate({ session, prompt: 'test deferLoading' });
+
+    expect(observedTools).toEqual([
+      [
+        {
+          name: 'deferredStatic',
+          description: 'Static deferred tool.',
+          deferLoading: true,
+        },
+        {
+          name: 'deferredDynamic',
+          description: 'Dynamic deferred tool.',
+          deferLoading: true,
+        },
+        {
+          name: 'eagerExplicit',
+          description: 'Explicitly eager tool.',
+        },
+        {
+          name: 'eagerDefault',
+          description: 'Default eager tool.',
+        },
+      ],
+    ]);
+  });
+
   test('supports per-turn activeTools and inactiveTools overrides in prepareCall', async () => {
     const observed: Array<{
       activeTools: ReadonlyArray<string>;
@@ -7027,5 +7140,358 @@ describe('HarnessAgent v2 pause() and continue()', () => {
     } finally {
       warnSpy.mockRestore();
     }
+  });
+
+  test('suspends client tools, reports stoppedBy tool-without-execute, and resumes via sendToolResults() and generate()', async () => {
+    const world = new InMemoryWorld();
+    const getUserName = tool({
+      description: 'Ask the client for the user name.',
+      inputSchema: z.object({}),
+    });
+    const harness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'mock',
+      capabilities: defaultCapabilities,
+      builtinTools: {},
+      async drive({ context }) {
+        const currentTurn = context.log.getCurrentTurn();
+        const prompt = currentTurn?.submissions.find(
+          s => s.data.type === 'prompt',
+        );
+        const undelivered = context.log
+          .getUndeliveredSubmissions()
+          .find(s => s.data.type === 'prompt');
+        const target = prompt ?? undelivered;
+        if (target == null) return;
+
+        await context.effect({
+          key: `model:${target.id}:0`,
+          name: 'model',
+          replay: 'safe',
+          input: {},
+          deliveredSubmissionIds: [target.id],
+          fn: async effectContext => {
+            effectContext.emit({
+              type: 'tool-call',
+              toolCallId: `call-${target.id}-0`,
+              toolName: 'getUserName',
+              input: JSON.stringify({}),
+            });
+            return { type: 'result', value: 'step-0' };
+          },
+        });
+        const outcome = await context.executeHostTool({
+          toolCallId: `call-${target.id}-0`,
+          toolName: 'getUserName',
+          input: {},
+        });
+        if (outcome.type === 'suspended') {
+          await context.finishStep({
+            stepNumber: 0,
+            finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+            usage,
+          });
+          return;
+        }
+        await context.finishStep({
+          stepNumber: 0,
+          finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+          usage,
+        });
+
+        const rawName =
+          outcome.type === 'result' &&
+          typeof outcome.value.raw === 'object' &&
+          outcome.value.raw != null &&
+          'name' in outcome.value.raw
+            ? String((outcome.value.raw as { name: unknown }).name)
+            : 'unknown';
+
+        await context.effect({
+          key: `model:${target.id}:1`,
+          name: 'model',
+          replay: 'safe',
+          input: {},
+          fn: async effectContext => {
+            effectContext.emit({ type: 'text-start', id: 't1' });
+            effectContext.emit({
+              type: 'text-delta',
+              id: 't1',
+              delta: `Hello, ${rawName}!`,
+            });
+            effectContext.emit({ type: 'text-end', id: 't1' });
+            return { type: 'result', value: 'step-1' };
+          },
+        });
+        await context.finishStep({
+          stepNumber: 1,
+          finishReason: { unified: 'stop', raw: 'end_turn' },
+          usage,
+        });
+        await context.finishTurn({
+          finishReason: { unified: 'stop', raw: 'end_turn' },
+          totalUsage: usage,
+        });
+      },
+    };
+
+    const agent = new HarnessAgent({
+      harness,
+      world,
+      getSandboxSession,
+      tools: { getUserName },
+    });
+
+    const session1 = await agent.createSession({ sandboxId: 'sandbox-1' });
+    const first = await agent.generate({
+      session: session1,
+      prompt: 'Greet me',
+    });
+    expect(first.stoppedBy).toBe('tool-without-execute');
+    expect(first.finishReason).toBe('tool-calls');
+    const toolCall1 = first.toolCalls.find(
+      item => item.toolName === 'getUserName',
+    );
+    expect(toolCall1).toBeDefined();
+    expect(await agent.drive({ session: session1 })).toBe('skipped');
+
+    await agent.sendToolResults({
+      session: session1,
+      results: [
+        {
+          type: 'tool-result',
+          toolCallId: toolCall1!.toolCallId,
+          toolName: 'getUserName',
+          output: { type: 'json', value: { name: 'Felix' } },
+        },
+      ],
+    });
+    expect(await agent.drive({ session: session1 })).toBe('ran');
+    const finalStream = await agent.readStream({
+      session: session1,
+      start: { type: 'latest-api-response' },
+    });
+    expect(await finalStream.text).toBe('Hello, Felix!');
+    expect(await finalStream.stoppedBy).toBe('model');
+
+    const session2 = await agent.createSession({ sandboxId: 'sandbox-1' });
+    const suspended = await agent.generate({
+      session: session2,
+      prompt: 'Greet me',
+    });
+    expect(suspended.stoppedBy).toBe('tool-without-execute');
+    const toolCall2 = suspended.toolCalls[0];
+
+    const resumed = await agent.generate({
+      session: session2,
+      messages: [
+        { role: 'user', content: 'Greet me' },
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool-call',
+              toolCallId: toolCall2.toolCallId,
+              toolName: 'getUserName',
+              input: {},
+            },
+          ],
+        },
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: toolCall2.toolCallId,
+              toolName: 'getUserName',
+              output: { type: 'json', value: { name: 'Ada' } },
+            },
+          ],
+        },
+      ],
+    });
+    expect(resumed.stoppedBy).toBe('model');
+    expect(resumed.text).toBe('Hello, Ada!');
+  });
+
+  test('suspends client-executed built-in askUserQuestions, validates outputSchema, bypasses approval policy, and resumes', async () => {
+    const world = new InMemoryWorld();
+    const questionInput: HarnessV2QuestionsToolInput = {
+      allowPartialAnswers: true,
+      questions: [
+        {
+          id: 'question-1',
+          header: 'Framework',
+          question: 'Which framework do you prefer?',
+          options: [
+            { id: 'option-1', label: 'React' },
+            { id: 'option-2', label: 'Vue' },
+          ],
+          allowFreeForm: true,
+        },
+      ],
+    };
+
+    const harness: HarnessV2<{
+      readonly askUserQuestions: typeof HARNESS_V2_QUESTIONS_TOOL;
+    }> = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'mock',
+      capabilities: defaultCapabilities,
+      builtinTools: {
+        askUserQuestions: HARNESS_V2_QUESTIONS_TOOL,
+      },
+      async drive({ context }) {
+        const currentTurn = context.log.getCurrentTurn();
+        const prompt = currentTurn?.submissions.find(
+          s => s.data.type === 'prompt',
+        );
+        const undelivered = context.log
+          .getUndeliveredSubmissions()
+          .find(s => s.data.type === 'prompt');
+        const target = prompt ?? undelivered;
+        if (target == null) return;
+
+        await context.effect({
+          key: `model:${target.id}:0`,
+          name: 'model',
+          replay: 'safe',
+          input: {},
+          deliveredSubmissionIds: [target.id],
+          fn: async effectContext => {
+            effectContext.emit({
+              type: 'tool-call',
+              toolCallId: `call-${target.id}-0`,
+              toolName: 'askUserQuestions',
+              input: JSON.stringify(questionInput),
+            });
+            return { type: 'result', value: 'step-0' };
+          },
+        });
+        const outcome = await context.executeBuiltinTool({
+          toolCallId: `call-${target.id}-0`,
+          toolName: 'askUserQuestions',
+          input: questionInput,
+        });
+        if (outcome.type === 'suspended') {
+          await context.finishStep({
+            stepNumber: 0,
+            finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+            usage,
+          });
+          return;
+        }
+        await context.finishStep({
+          stepNumber: 0,
+          finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+          usage,
+        });
+
+        const answerOutput =
+          outcome.type === 'result'
+            ? (outcome.value.raw as HarnessV2QuestionsToolOutput)
+            : undefined;
+        const chosen =
+          answerOutput?.action === 'answered'
+            ? (answerOutput.answers['question-1']?.optionIds.join(',') ?? '')
+            : (answerOutput?.action ?? 'none');
+
+        await context.effect({
+          key: `model:${target.id}:1`,
+          name: 'model',
+          replay: 'safe',
+          input: {},
+          fn: async effectContext => {
+            effectContext.emit({ type: 'text-start', id: 't1' });
+            effectContext.emit({
+              type: 'text-delta',
+              id: 't1',
+              delta: `Chosen: ${chosen}`,
+            });
+            effectContext.emit({ type: 'text-end', id: 't1' });
+            return { type: 'result', value: 'step-1' };
+          },
+        });
+        await context.finishStep({
+          stepNumber: 1,
+          finishReason: { unified: 'stop', raw: 'end_turn' },
+          usage,
+        });
+        await context.finishTurn({
+          finishReason: { unified: 'stop', raw: 'end_turn' },
+          totalUsage: usage,
+        });
+      },
+    };
+
+    const agent = new HarnessAgent({
+      harness,
+      world,
+      builtinToolApprovalPolicy: { status: 'user-approval' },
+      getSandboxSession: async () => createMockSandboxSession(),
+    });
+
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+    const first = await agent.generate({
+      session,
+      prompt: 'Ask my preferred framework',
+    });
+    expect(first.stoppedBy).toBe('tool-without-execute');
+    const toolCall = first.toolCalls.find(
+      call => call.toolName === 'askUserQuestions',
+    );
+    expect(toolCall).toBeDefined();
+    expect(toolCall!.input).toEqual(questionInput);
+
+    await expect(
+      agent.sendToolResults({
+        session,
+        results: [
+          {
+            type: 'tool-result',
+            toolCallId: toolCall!.toolCallId,
+            toolName: 'askUserQuestions',
+            output: { type: 'json', value: { action: 'invalid-action' } },
+          },
+        ],
+      }),
+    ).rejects.toThrow(/invalid client tool result output/i);
+
+    const validOutput: HarnessV2QuestionsToolOutput = {
+      action: 'answered',
+      answers: {
+        'question-1': { optionIds: ['option-1'] },
+      },
+    };
+    const resumed = await agent.generate({
+      session,
+      messages: [
+        { role: 'user', content: 'Ask my preferred framework' },
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool-call',
+              toolCallId: toolCall!.toolCallId,
+              toolName: 'askUserQuestions',
+              input: questionInput,
+            },
+          ],
+        },
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: toolCall!.toolCallId,
+              toolName: 'askUserQuestions',
+              output: { type: 'json', value: validOutput },
+            },
+          ],
+        },
+      ],
+    });
+    expect(resumed.stoppedBy).toBe('model');
+    expect(resumed.text).toBe('Chosen: option-1');
   });
 });

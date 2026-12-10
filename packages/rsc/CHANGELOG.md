@@ -1,5 +1,22 @@
 # @ai-sdk/rsc
 
+## 3.0.195
+
+### Patch Changes
+
+- 8d8902b: fix(rsc): prevent heap OOM during `createAI` `done()` state diffing by replacing quadratic LCS array diffing with linear positional diffing and consistent cycle-safe state cloning (preserving `Date` values instead of stringifying them)
+  - ai@7.1.4
+
+## 3.0.194
+
+### Patch Changes
+
+- 93b8ff6: chore: remove unnecessary type arguments
+- Updated dependencies [c1966ec]
+- Updated dependencies [93b8ff6]
+  - ai@7.1.4
+  - @ai-sdk/provider-utils@5.0.91
+
 ## 3.0.193
 
 ### Patch Changes

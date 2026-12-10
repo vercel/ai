@@ -1,3 +1,4 @@
+import { resolveClientToolCall } from './client-tool';
 import {
   isSerializableValue,
   type JSONValue,
@@ -757,7 +758,9 @@ export function createExecuteToolFunctions(options: {
     /**
      * Runs the tool, supplied by the adapter.
      */
-    execute: Parameters<HarnessAgentExecuteBuiltinToolFunction>[0]['execute'];
+    execute: NonNullable<
+      Parameters<HarnessAgentExecuteBuiltinToolFunction>[0]['execute']
+    >;
 
     /**
      * Tool input, already parsed from the model's JSON.
@@ -925,16 +928,28 @@ export function createExecuteToolFunctions(options: {
       const { toolCallId, toolName, input: toolInput } = call;
       const tool = getTool({ tools, toolName });
 
+      assertJSONInput({ input: toolInput, functionName: 'executeHostTool' });
+
       if (
         tool != null &&
         !isProviderExecuted(tool) &&
         !isExecutableTool(tool)
       ) {
-        // TODO: Validate the input before suspending once client tool results are supported.
-        return { type: 'suspended', reason: 'client-tool' };
+        const parsed = await safeValidateTypes({
+          value: toolInput,
+          schema: tool.inputSchema,
+        });
+        if (parsed.success) {
+          return resolveClientToolCall<T>({
+            log,
+            writer,
+            stopAbortSignal,
+            toolCallId,
+            toolName,
+            input: toolInput,
+          });
+        }
       }
-
-      assertJSONInput({ input: toolInput, functionName: 'executeHostTool' });
 
       const key = `${TOOL_EFFECT_KEY_PREFIX}${toolCallId}`;
       const status = resolveToolApprovalStatus({
@@ -993,7 +1008,7 @@ export function createExecuteToolFunctions(options: {
       toolCallId: string;
       toolName: string;
       input: JSONValue;
-      execute: (options: {
+      execute?: (options: {
         abortSignal: AbortSignal;
       }) =>
         | PromiseLike<HarnessV2ToolExecutionValue<T>>
@@ -1007,6 +1022,108 @@ export function createExecuteToolFunctions(options: {
         ? builtinTools[toolName]
         : undefined;
       const key = `${TOOL_EFFECT_KEY_PREFIX}${toolCallId}`;
+
+      if (execute == null) {
+        if (tool == null) {
+          const output = await effect({
+            key,
+            name: `${TOOL_EFFECT_NAME_PREFIX}${toolName}`,
+            replay: 'never',
+            input,
+            fn: async context => {
+              const error = new NoSuchToolError({
+                toolName,
+                availableTools: Object.keys(builtinTools),
+              });
+              const message = getToolErrorMessage({ context, error });
+              if (message != null) {
+                context.emit({
+                  type: 'tool-error',
+                  toolCallId,
+                  toolName,
+                  input,
+                  dynamic: true as const,
+                  error: message,
+                });
+              }
+              throw error;
+            },
+          });
+          return output as HarnessV2ToolExecutionOutput<T>;
+        }
+
+        const activeBuiltinToolNames = getActiveBuiltinToolNames?.();
+        const isDisabledByFiltering =
+          activeBuiltinToolNames != null &&
+          !activeBuiltinToolNames.includes(toolName);
+        if (isDisabledByFiltering && log.getEffect({ key })?.end == null) {
+          const response = await resolveToolCallApproval({
+            log,
+            writer,
+            tools,
+            builtinTools,
+            stopAbortSignal,
+            functionName: 'executeBuiltinTool',
+            toolCallId,
+            toolName,
+            toolInput: input,
+            status: {
+              type: 'denied',
+              reason: `Tool '${toolName}' is disabled by tool filtering.`,
+            },
+          });
+          if (response === 'stopped') {
+            return { type: 'interrupted', retryable: true };
+          }
+          if (response !== 'suspended' && !response.approved) {
+            return {
+              type: 'denied',
+              reason: describeToolCallDenial({ reason: response.reason }),
+            };
+          }
+        }
+
+        const parsed = await safeValidateTypes({
+          value: input,
+          schema: tool.inputSchema,
+        });
+        if (parsed.success) {
+          return resolveClientToolCall<T>({
+            log,
+            writer,
+            stopAbortSignal,
+            toolCallId,
+            toolName,
+            input,
+          });
+        }
+
+        const output = await effect({
+          key,
+          name: `${TOOL_EFFECT_NAME_PREFIX}${toolName}`,
+          replay: tool.replay ?? 'never',
+          input,
+          fn: async context => {
+            const error = new InvalidToolInputError({
+              toolName,
+              toolInput: JSON.stringify(input),
+              cause: parsed.error,
+            });
+            const message = getToolErrorMessage({ context, error });
+            if (message != null) {
+              context.emit({
+                type: 'tool-error',
+                toolCallId,
+                toolName,
+                input,
+                error: message,
+              });
+            }
+            throw error;
+          },
+        });
+        return output as HarnessV2ToolExecutionOutput<T>;
+      }
 
       if (tool != null && log.getEffect({ key })?.end == null) {
         const activeBuiltinToolNames = getActiveBuiltinToolNames?.();

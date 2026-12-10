@@ -69,7 +69,7 @@ describe('bootstrapSandbox', () => {
 
     await bootstrapSandbox({
       sandboxSession,
-      getBootstrap: async () => recipe,
+      bootstrap: recipe,
       abortSignal: new AbortController().signal,
     });
 
@@ -94,7 +94,7 @@ describe('bootstrapSandbox', () => {
 
     await bootstrapSandbox({
       sandboxSession,
-      getBootstrap: async () => recipe,
+      bootstrap: recipe,
       abortSignal: new AbortController().signal,
     });
 
@@ -123,7 +123,7 @@ describe('bootstrapSandbox', () => {
     const bootstrap = () =>
       bootstrapSandbox({
         sandboxSession,
-        getBootstrap: async () => recipe,
+        bootstrap: recipe,
         abortSignal: new AbortController().signal,
       });
     const markerWrites = () =>
@@ -146,7 +146,7 @@ describe('bootstrapSandbox', () => {
 
     await bootstrapSandbox({
       sandboxSession,
-      getBootstrap: () => undefined,
+      bootstrap: undefined,
       abortSignal: new AbortController().signal,
     });
 

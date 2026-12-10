@@ -1,5 +1,13 @@
 # @ai-sdk/valibot
 
+## 3.0.91
+
+### Patch Changes
+
+- 93b8ff6: chore: remove unnecessary type arguments
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+
 ## 3.0.90
 
 ### Patch Changes

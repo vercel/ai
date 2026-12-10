@@ -1,5 +1,11 @@
 # @ai-sdk/provider-utils
 
+## 5.0.91
+
+### Patch Changes
+
+- 93b8ff6: chore: remove unnecessary type arguments
+
 ## 5.0.90
 
 ### Patch Changes

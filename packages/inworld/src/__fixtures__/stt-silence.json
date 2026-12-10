@@ -1,0 +1,13 @@
+{
+  "transcription": {
+    "transcript": "",
+    "isFinal": true,
+    "wordTimestamps": [],
+    "voiceProfile": null,
+    "silenceDurationMs": 0
+  },
+  "usage": {
+    "transcribedAudioMs": 1000,
+    "modelId": "inworld/inworld-stt-1"
+  }
+}

@@ -24,6 +24,8 @@ const eventTypes = {
   'tool-execution-start': true,
   'tool-approval-request': true,
   'tool-approval-response': true,
+  'client-tool-request': true,
+  'client-tool-result': true,
   'store:set': true,
   'store:delete': true,
 } satisfies Record<

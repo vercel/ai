@@ -1,5 +1,22 @@
 # @ai-sdk/otel
 
+## 1.0.195
+
+### Patch Changes
+
+- d367b8c: fix(otel): serialize binary file data in content tool results as base64
+- 7889526: fix(otel): map `ai.harness` operationId to `invoke_agent` for `gen_ai.operation.name`
+  - ai@7.1.4
+
+## 1.0.194
+
+### Patch Changes
+
+- 93b8ff6: chore: remove unnecessary type arguments
+- Updated dependencies [c1966ec]
+- Updated dependencies [93b8ff6]
+  - ai@7.1.4
+
 ## 1.0.193
 
 ### Patch Changes

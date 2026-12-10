@@ -1057,4 +1057,103 @@ describe('AiSdkDrive integration', () => {
       }
     });
   });
+
+  it('suspends and resumes built-in askUserQuestions from createAiSdkBuiltinTools()', async () => {
+    const questionInput = {
+      allowPartialAnswers: true,
+      questions: [
+        {
+          id: 'question-1',
+          header: 'Framework',
+          question: 'Which framework do you prefer?',
+          options: [
+            { id: 'option-1', label: 'React' },
+            { id: 'option-2', label: 'Vue' },
+          ],
+          allowFreeForm: true,
+        },
+      ],
+    };
+
+    const { calls, restore } = installTestDefaultProvider({
+      steps: [
+        toolCallStreamParts({
+          calls: [
+            {
+              toolCallId: 'ask-1',
+              toolName: 'askUserQuestions',
+              input: questionInput,
+            },
+          ],
+        }),
+        textStreamParts({ text: 'You chose React!' }),
+      ],
+    });
+
+    const sandboxSession = await createJustBashNetworkSandboxSession();
+    try {
+      const agent = new HarnessAgent({
+        harness: createAiSdk({
+          tools: createAiSdkBuiltinTools(),
+        }),
+        getSandboxSession: async () => sandboxSession,
+      });
+
+      const session = await agent.createSession({ sandboxSession });
+      const first = await agent.generate({
+        session,
+        prompt: 'Ask which framework I prefer.',
+      });
+
+      expect(first.stoppedBy).toBe('tool-without-execute');
+      const toolCall = first.toolCalls.find(
+        call => call.toolName === 'askUserQuestions',
+      );
+      expect(toolCall).toBeDefined();
+      expect(toolCall?.input).toEqual(questionInput);
+
+      const answerOutput = {
+        action: 'answered' as const,
+        answers: {
+          'question-1': { optionIds: ['option-1'] },
+        },
+      };
+
+      const resumed = await agent.generate({
+        session,
+        messages: [
+          { role: 'user', content: 'Ask which framework I prefer.' },
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-call',
+                toolCallId: toolCall!.toolCallId,
+                toolName: 'askUserQuestions',
+                input: questionInput,
+              },
+            ],
+          },
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-result',
+                toolCallId: toolCall!.toolCallId,
+                toolName: 'askUserQuestions',
+                output: { type: 'json', value: answerOutput },
+              },
+            ],
+          },
+        ],
+      });
+
+      expect(resumed.stoppedBy).toBe('model');
+      expect(resumed.text).toBe('You chose React!');
+      expect(calls).toHaveLength(2);
+    } finally {
+      restore();
+      await sandboxSession.destroy();
+    }
+  });
 });

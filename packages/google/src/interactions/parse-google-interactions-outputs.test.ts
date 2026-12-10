@@ -174,6 +174,138 @@ describe('parseGoogleInteractionsOutputs', () => {
         providerExecuted: true,
       });
     });
+
+    it('preserves signature, interactionId, searchType, serverName, and isError on built-in tool steps', () => {
+      const { content } = parseGoogleInteractionsOutputs({
+        steps: [
+          {
+            type: 'google_search_call',
+            id: 'search-1',
+            search_type: 'web_search',
+            signature: 'search-call-sig',
+            arguments: { queries: ['zod latest'] },
+          },
+          {
+            type: 'google_search_result',
+            call_id: 'search-1',
+            signature: 'search-result-sig',
+            result: [{ url: 'https://zod.dev', title: 'Zod' }],
+          },
+          {
+            type: 'mcp_server_tool_call',
+            id: 'mcp-1',
+            name: 'lookup_ticket',
+            server_name: 'tickets',
+            signature: 'mcp-call-sig',
+            arguments: { id: 'T-1' },
+          },
+          {
+            type: 'mcp_server_tool_result',
+            call_id: 'mcp-1',
+            name: 'lookup_ticket',
+            server_name: 'tickets',
+            signature: 'mcp-result-sig',
+            is_error: true,
+            result: { error: 'not found' },
+          },
+        ],
+        generateId,
+        interactionId: 'interaction-1',
+      });
+
+      expect(content.filter(part => part.type !== 'source')).toEqual([
+        {
+          type: 'tool-call',
+          toolCallId: 'search-1',
+          toolName: 'google_search',
+          input: '{"queries":["zod latest"]}',
+          providerExecuted: true,
+          providerMetadata: {
+            google: {
+              signature: 'search-call-sig',
+              interactionId: 'interaction-1',
+              searchType: 'web_search',
+            },
+          },
+        },
+        {
+          type: 'tool-result',
+          toolCallId: 'search-1',
+          toolName: 'google_search',
+          result: [{ url: 'https://zod.dev', title: 'Zod' }],
+          providerMetadata: {
+            google: {
+              signature: 'search-result-sig',
+              interactionId: 'interaction-1',
+            },
+          },
+        },
+        {
+          type: 'tool-call',
+          toolCallId: 'mcp-1',
+          toolName: 'lookup_ticket',
+          input: '{"id":"T-1"}',
+          providerExecuted: true,
+          providerMetadata: {
+            google: {
+              signature: 'mcp-call-sig',
+              interactionId: 'interaction-1',
+              serverName: 'tickets',
+            },
+          },
+        },
+        {
+          type: 'tool-result',
+          toolCallId: 'mcp-1',
+          toolName: 'lookup_ticket',
+          result: { error: 'not found' },
+          isError: true,
+          providerMetadata: {
+            google: {
+              signature: 'mcp-result-sig',
+              interactionId: 'interaction-1',
+              serverName: 'tickets',
+            },
+          },
+        },
+      ]);
+    });
+
+    it('omits empty signatures on built-in tool steps', () => {
+      const { content } = parseGoogleInteractionsOutputs({
+        steps: [
+          {
+            type: 'google_search_call',
+            id: 'search-1',
+            signature: '',
+            arguments: { queries: ['weather'] },
+          },
+          {
+            type: 'google_search_result',
+            call_id: 'search-1',
+            signature: '',
+            result: [],
+          },
+        ],
+        generateId,
+      });
+
+      expect(content).toEqual([
+        {
+          type: 'tool-call',
+          toolCallId: 'search-1',
+          toolName: 'google_search',
+          input: '{"queries":["weather"]}',
+          providerExecuted: true,
+        },
+        {
+          type: 'tool-result',
+          toolCallId: 'search-1',
+          toolName: 'google_search',
+          result: [],
+        },
+      ]);
+    });
   });
 
   describe('agentic video processing steps', () => {

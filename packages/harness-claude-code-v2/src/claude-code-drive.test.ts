@@ -9,13 +9,7 @@ import {
   type HarnessV2TrustPolicy,
   type HarnessV2TurnSettings,
 } from '@ai-sdk/harness';
-import type {
-  McpSdkServerConfigWithInstance,
-  Options,
-  SDKMessage,
-} from '@anthropic-ai/claude-agent-sdk';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 const queryMock = vi.hoisted(() => vi.fn());
@@ -1244,7 +1238,7 @@ describe('ClaudeCodeDrive', () => {
 
   test('denies tools that need an answer from the user and ends their gate', async () => {
     const { context } = createContext({
-      submissions: [prompt({ id: 'p1', text: 'Ask me.' })],
+      submissions: [prompt({ id: 'p1', text: 'Write it.' })],
     });
     const gate = {
       type: 'approved',
@@ -1257,18 +1251,19 @@ describe('ClaudeCodeDrive', () => {
     scriptQuery(async function* (options) {
       yield sessionMessage('session-1');
       const input = {
-        questions: [{ question: 'Red or blue?', header: 'Color' }],
+        file_path: 'notes.txt',
+        content: 'hello',
       };
       await callHook({
         options,
         name: 'PreToolUse',
         input: {
-          tool_name: 'AskUserQuestion',
+          tool_name: 'Write',
           tool_use_id: 'toolu_1',
           tool_input: input,
         },
       });
-      permission = await options.canUseTool?.('AskUserQuestion', input, {
+      permission = await options.canUseTool?.('Write', input, {
         signal: new AbortController().signal,
         toolUseID: 'toolu_1',
       } as never);
@@ -1280,11 +1275,100 @@ describe('ClaudeCodeDrive', () => {
     expect(permission).toMatchInlineSnapshot(`
       {
         "behavior": "deny",
-        "message": "The AskUserQuestion call needs a response from the user, which this session cannot ask for. Ask the user in your reply instead.",
+        "message": "The Write call needs a response from the user, which this session cannot ask for. Ask the user in your reply instead.",
       }
     `);
     expect(gate.error).toHaveBeenCalledWith({
       message: (permission as { message: string }).message,
+    });
+  });
+
+  test('defers AskUserQuestion when suspended and passes updatedInput when answered', async () => {
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Ask me.' })],
+    });
+    const nativeInput = {
+      questions: [
+        {
+          question: 'Red or blue?',
+          header: 'Color',
+          options: [
+            { label: 'Red', description: 'Warm color' },
+            { label: 'Blue', description: 'Cool color' },
+          ],
+          multiSelect: false,
+        },
+      ],
+    };
+    vi.mocked(context.executeBuiltinTool).mockResolvedValueOnce({
+      type: 'result',
+      value: {
+        raw: {
+          action: 'answered',
+          answers: {
+            'question-1': { optionIds: ['option-2'] },
+          },
+        },
+      },
+    });
+    let hookOutput: unknown;
+    let permission: unknown;
+    scriptQuery(async function* (options) {
+      yield sessionMessage('session-1');
+      hookOutput = await callHook({
+        options,
+        name: 'PreToolUse',
+        input: {
+          tool_name: 'AskUserQuestion',
+          tool_use_id: 'toolu_q1',
+          tool_input: nativeInput,
+        },
+      });
+      permission = await options.canUseTool?.('AskUserQuestion', nativeInput, {
+        signal: new AbortController().signal,
+        toolUseID: 'toolu_q1',
+      } as never);
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(context.executeBuiltinTool).toHaveBeenCalledWith({
+      toolCallId: 'toolu_q1',
+      toolName: 'askUserQuestions',
+      input: {
+        allowPartialAnswers: true,
+        questions: [
+          {
+            id: 'question-1',
+            header: 'Color',
+            question: 'Red or blue?',
+            options: [
+              { id: 'option-1', label: 'Red', description: 'Warm color' },
+              { id: 'option-2', label: 'Blue', description: 'Cool color' },
+            ],
+            allowMultiple: false,
+            allowFreeForm: true,
+          },
+        ],
+      },
+    });
+    expect(hookOutput).toEqual({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'allow',
+        updatedInput: {
+          ...nativeInput,
+          answers: { 'Red or blue?': 'Blue' },
+        },
+      },
+    });
+    expect(permission).toEqual({
+      behavior: 'allow',
+      updatedInput: {
+        ...nativeInput,
+        answers: { 'Red or blue?': 'Blue' },
+      },
     });
   });
 
@@ -1438,7 +1522,6 @@ describe('ClaudeCodeDrive', () => {
       reason: 'client-tool',
     } as never);
     let decision: unknown;
-    let serverResult: unknown;
     scriptQuery(async function* (options) {
       yield sessionMessage('session-1');
       decision = await callHook({
@@ -1450,19 +1533,6 @@ describe('ClaudeCodeDrive', () => {
           tool_input: { city: 'Oslo' },
         },
       });
-      const server = options.mcpServers
-        ?.harness as McpSdkServerConfigWithInstance;
-      const [clientTransport, serverTransport] =
-        InMemoryTransport.createLinkedPair();
-      await server.instance.connect(serverTransport);
-      const client = new Client({ name: 'test', version: '1.0.0' });
-      await client.connect(clientTransport);
-      serverResult = await client.callTool({
-        name: 'weather',
-        arguments: { city: 'Oslo' },
-        _meta: { 'claudecode/toolUseId': 'toolu_1' },
-      });
-      await client.close();
       yield result();
     });
 
@@ -1471,26 +1541,17 @@ describe('ClaudeCodeDrive', () => {
     expect(decision).toEqual({
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',
-        permissionDecision: 'allow',
+        permissionDecision: 'deny',
+        permissionDecisionReason:
+          "This call waits for the user's response. Stop here; its outcome follows once the user responds.",
       },
     });
-    expect(serverResult).toMatchInlineSnapshot(`
-      {
-        "content": [
-          {
-            "text": "The weather tool must be executed by the client, which is not supported.",
-            "type": "text",
-          },
-        ],
-        "isError": true,
-      }
-    `);
     expect(
       adapterEvents.some(
         event => event.type === 'harness:claude-code-pending-tool',
       ),
-    ).toBe(false);
-    expect(context.finishTurn).toHaveBeenCalledOnce();
+    ).toBe(true);
+    expect(context.finishTurn).not.toHaveBeenCalled();
   });
 
   test('suspends at an app tool that waits for approval', async () => {
@@ -1895,16 +1956,13 @@ describe('ClaudeCodeDrive', () => {
 
     await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
 
-    expect(firstMessage).toMatchInlineSnapshot(`
-      "Your pickColor call (ID toolu_1) was interrupted before its result reached you. The pickColor tool must be executed by the client, which is not supported.
-      Do not call it again; continue without it."
-    `);
+    expect(firstMessage).toBeUndefined();
     expect(
       adapterEvents
         .filter(event => event.type === 'harness:claude-code-pending-tool-done')
         .map(event => event.id),
-    ).toEqual(['pending-tool-done:toolu_1']);
-    expect(context.finishTurn).toHaveBeenCalledOnce();
+    ).toEqual([]);
+    expect(context.finishTurn).not.toHaveBeenCalled();
   });
 
   test('continues a turn whose app tool calls waited, with all their outcomes', async () => {

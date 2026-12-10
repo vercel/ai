@@ -1,7 +1,9 @@
 import path from 'node:path';
 import {
+  createEmptyHarnessV2Usage,
   HarnessCancellationError,
   HarnessCapabilityUnsupportedError,
+  mergeHarnessV2Usage,
   type HarnessV2DriveContext,
   type HarnessV2EffectOutput,
   type HarnessV2FinishReason,
@@ -86,17 +88,12 @@ import {
 import {
   formatAiSdkSkillsInstructions,
   formatWorkDirInstructions,
-  hydrateAiSdkSkills,
+  hydrateAiSdkSandboxSkills,
   mergeResolvedAiSdkSkills,
   type ResolvedAiSdkSkill,
 } from './ai-sdk-skills';
 import { translateAiSdkStreamPart } from './ai-sdk-stream-parts';
-import {
-  addHarnessUsage,
-  emptyAiSdkUsage,
-  toHarnessFinishReason,
-  toHarnessUsage,
-} from './ai-sdk-usage';
+import { toHarnessFinishReason, toHarnessUsage } from './ai-sdk-usage';
 
 /**
  * Normalizes an AI Gateway base URL for `createGateway()`.
@@ -421,6 +418,32 @@ function withDisplayedReasoningProviderOptions(options: {
 }
 
 /**
+ * Options for constructing an `AiSdkDrive` instance.
+ */
+export type AiSdkDriveOptions<TOOLS extends AiSdkBuiltinToolDefinitions = {}> =
+  {
+    /**
+     * Current session identifier.
+     */
+    sessionId: string;
+
+    /**
+     * Engine-provided drive context.
+     */
+    context: HarnessV2DriveContext;
+
+    /**
+     * Default AI Gateway model slug.
+     */
+    defaultModel: string;
+
+    /**
+     * Base options passed to `createAiSdk(options)`.
+     */
+    baseOptions: CreateAiSdkSettingsOptions<TOOLS>;
+  };
+
+/**
  * Executes one `HarnessV2.drive()` pass for `@ai-sdk/harness-ai-sdk`, driving
  * lazily instantiated `ToolLoopAgent` steps through `HarnessV2DriveContext`
  * effects with full log-based history reconstruction.
@@ -448,27 +471,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
   /**
    * Initializes a per-drive `AiSdkDrive` instance.
    */
-  constructor(options: {
-    /**
-     * Current session identifier.
-     */
-    sessionId: string;
-
-    /**
-     * Engine-provided drive context.
-     */
-    context: HarnessV2DriveContext;
-
-    /**
-     * Default AI Gateway model slug.
-     */
-    defaultModel: string;
-
-    /**
-     * Base options passed to `createAiSdk(options)`.
-     */
-    baseOptions: CreateAiSdkSettingsOptions<TOOLS>;
-  }) {
+  constructor(options: AiSdkDriveOptions<TOOLS>) {
     this.sessionId = options.sessionId;
     this.context = options.context;
     this.defaultModel = options.defaultModel;
@@ -796,7 +799,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           if (this.turnCancelled) {
             await this.context.finishTurn({
               finishReason: CANCELLED_FINISH_REASON,
-              totalUsage: emptyAiSdkUsage(),
+              totalUsage: createEmptyHarnessV2Usage(),
             });
             return true;
           }
@@ -805,7 +808,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       }
 
       const [configuredSkills, workDirResources] = await Promise.all([
-        hydrateAiSdkSkills({
+        hydrateAiSdkSandboxSkills({
           sessionId: this.sessionId,
           skills: settings.skills,
           context: this.context,
@@ -849,7 +852,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
         : [...initialSubmissionIds];
 
       let stepOrdinal = 0;
-      let totalUsage = emptyAiSdkUsage();
+      let totalUsage = createEmptyHarnessV2Usage();
       let lastFinishReason: HarnessV2FinishReason = {
         unified: 'stop',
         raw: undefined,
@@ -1012,10 +1015,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
             pendingDeliveryIds = [];
             lastCompactionSummary = compactOutput.summary;
             lastStepContextTokens = undefined;
-            totalUsage = addHarnessUsage({
-              total: totalUsage,
-              delta: compactOutput.usage,
-            });
+            totalUsage = mergeHarnessV2Usage([totalUsage, compactOutput.usage]);
           }
         }
 
@@ -1110,10 +1110,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
             (stepOutput.usage.outputTokens.total ?? 0);
         }
 
-        totalUsage = addHarnessUsage({
-          total: totalUsage,
-          delta: stepOutput.usage,
-        });
+        totalUsage = mergeHarnessV2Usage([totalUsage, stepOutput.usage]);
         lastFinishReason = stepOutput.finishReason;
 
         if (stepOutput.toolCalls.length === 0) {
@@ -1182,15 +1179,15 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           return true;
         }
 
-        if (turnSuspended) {
-          return false;
-        }
-
         await this.context.finishStep({
           stepNumber: stepOrdinal,
           finishReason: stepOutput.finishReason,
           usage: stepOutput.usage,
         });
+
+        if (turnSuspended) {
+          return false;
+        }
 
         const stepSummary: Partial<StepResult<ToolSet>> = {
           toolCalls: stepOutput.toolCalls as StepResult<ToolSet>['toolCalls'],
@@ -1596,7 +1593,10 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
     } = options;
 
     const isBuiltinTool = (toolName: string) =>
-      this.builtinToolNames.has(toolName) && !hostToolNames.has(toolName);
+      this.builtinToolNames.has(toolName) &&
+      !hostToolNames.has(toolName) &&
+      (toolName === LOAD_SKILL_TOOL_NAME ||
+        this.builtinToolDefinitions.get(toolName)?.execute != null);
     const isMcpTool = (toolName: string) =>
       mcpTools.has(toolName) && !hostToolNames.has(toolName);
 
@@ -1833,37 +1833,37 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       toolCall.toolName,
     );
     if (builtinDefinition != null) {
+      if (
+        builtinDefinition.needsApproval !== undefined &&
+        builtinDefinition.needsApproval !== false
+      ) {
+        throw new HarnessCapabilityUnsupportedError({
+          message: `Built-in tool "${toolCall.toolName}" cannot set \`needsApproval\`: \`needsApproval\` is not supported in HarnessV2.`,
+          harnessId: this.baseOptions.harnessId ?? 'ai-sdk',
+        });
+      }
+      if (builtinDefinition.execute == null) {
+        return this.context.executeBuiltinTool({
+          toolCallId: toolCall.toolCallId,
+          toolName: toolCall.toolName,
+          input: toolCall.input,
+        });
+      }
+      const executeFn = builtinDefinition.execute;
       return this.context.executeBuiltinTool({
         toolCallId: toolCall.toolCallId,
         toolName: toolCall.toolName,
         input: toolCall.input,
         execute: async ({ abortSignal }) => {
           const signal = AbortSignal.any([abortSignal, turnAbortSignal]);
-          if (
-            builtinDefinition.needsApproval !== undefined &&
-            builtinDefinition.needsApproval !== false
-          ) {
-            throw new HarnessCapabilityUnsupportedError({
-              message: `Built-in tool "${toolCall.toolName}" cannot set \`needsApproval\`: \`needsApproval\` is not supported in HarnessV2.`,
-              harnessId: this.baseOptions.harnessId ?? 'ai-sdk',
-            });
-          }
-          if (builtinDefinition.execute == null) {
-            throw new Error(
-              `Built-in tool "${toolCall.toolName}" has no execute function.`,
-            );
-          }
           const { session: sandbox } = await this.context.sandbox();
-          const output = await builtinDefinition.execute(
-            toolCall.input as never,
-            {
-              toolCallId: toolCall.toolCallId,
-              messages,
-              abortSignal: signal,
-              context: {},
-              experimental_sandbox: sandbox,
-            },
-          );
+          const output = await executeFn(toolCall.input as never, {
+            toolCallId: toolCall.toolCallId,
+            messages,
+            abortSignal: signal,
+            context: {},
+            experimental_sandbox: sandbox,
+          });
 
           if (
             output != null &&

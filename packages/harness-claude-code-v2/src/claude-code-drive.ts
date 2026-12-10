@@ -1,26 +1,35 @@
-import type {
-  HarnessV2AuthenticationMode,
-  HarnessV2CallWarning,
-  HarnessV2DriveContext,
-  HarnessV2EffectError,
-  HarnessV2FinishReason,
-  HarnessV2LogSubmissionEvent,
-  HarnessV2LogTurn,
-  HarnessV2Reasoning,
-  HarnessV2ResponseFormat,
-  HarnessV2Skill,
-  HarnessV2ToolExecutionOutput,
-  HarnessV2ToolGateOutput,
-  HarnessV2TurnSettings,
-  HarnessV2Usage,
+import {
+  createEmptyHarnessV2Usage,
+  HARNESS_V2_QUESTIONS_TOOL_NAME,
+  HarnessCapabilityUnsupportedError,
+  mergeHarnessV2Usage,
+  type HarnessV2AuthenticationMode,
+  type HarnessV2CallWarning,
+  type HarnessV2DriveContext,
+  type HarnessV2EffectError,
+  type HarnessV2FinishReason,
+  type HarnessV2LogSubmissionEvent,
+  type HarnessV2LogTurn,
+  type HarnessV2QuestionsToolOutput,
+  type HarnessV2Reasoning,
+  type HarnessV2ResponseFormat,
+  type HarnessV2Skill,
+  type HarnessV2ToolExecutionOutput,
+  type HarnessV2ToolGateOutput,
+  type HarnessV2TrustPolicy,
+  type HarnessV2TurnSettings,
+  type HarnessV2Usage,
 } from '@ai-sdk/harness';
 import {
   mapReasoningToHarnessEffortV2,
+  readWorkDirInstructionsV2,
+  readWorkDirSkillsV2,
   resolveSandboxHomeDir,
   shellQuote,
   type HarnessReasoningLevelV2,
 } from '@ai-sdk/harness/utils';
 import type { JSONValue } from '@ai-sdk/provider';
+import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import {
   query,
   type EffortLevel,
@@ -36,8 +45,15 @@ import {
   type SpawnedProcess,
 } from '@anthropic-ai/claude-agent-sdk';
 import { randomUUID } from 'node:crypto';
-import { prepareClaudeCodeAuth } from './claude-code-auth';
+import { prepareClaudeCodeSandboxAuth } from './claude-code-auth';
 import { getClaudeCodeExecutablePath } from './claude-code-binary';
+import {
+  CLAUDE_CODE_NATIVE_QUESTION_TOOL_NAME,
+  toClaudeCodeNativeBuiltinToolName,
+  toClaudeCodeQuestionResult,
+  toHarnessQuestionsInput,
+  type ClaudeCodeQuestionResult,
+} from './claude-code-question-tool';
 import { isClaudeCodeBuiltinToolName } from './claude-code-builtin-tools';
 import {
   createToolServer,
@@ -60,20 +76,13 @@ import {
   toClaudeCodeUserContent,
 } from './claude-code-messages';
 import { createSandboxSpawn } from './claude-code-process';
-import { prepareClaudeCodeSkills } from './claude-code-skills';
-import {
-  assertSupportedTrustPolicy,
-  loadClaudeCodeWorkDirResources,
-  type ClaudeCodeWorkDirResources,
-} from './claude-code-work-dir';
+import { hydrateClaudeCodeSandboxSkills } from './claude-code-skills';
 import {
   CLAUDE_CODE_STRUCTURED_OUTPUT_TOOL_NAME,
   createClaudeCodeStreamPartTranslator,
   type ClaudeCodeStreamPartTranslator,
 } from './claude-code-stream-parts';
 import {
-  addHarnessUsage,
-  emptyHarnessUsage,
   toHarnessFinishReason,
   toHarnessUsage,
   type ClaudeCodeMessageUsage,
@@ -168,6 +177,18 @@ type PreGatedDeferredDecision =
        * Denial reason passed back to Claude Code.
        */
       reason: string;
+    }
+  | {
+      /**
+       * Identifies a pre-resolved `AskUserQuestion` decision.
+       */
+      type: 'question-result';
+
+      /**
+       * Translated `AskUserQuestion` decision ready for `PreToolUse` /
+       * `canUseTool`.
+       */
+      decision: ClaudeCodeQuestionResult;
     };
 
 /**
@@ -233,6 +254,21 @@ type Step = {
    * ends the turn with its output.
    */
   structuredOutput?: boolean;
+};
+
+/**
+ * Options for constructing a `ClaudeCodeDrive` instance.
+ */
+export type ClaudeCodeDriveOptions = {
+  /**
+   * Context of the drive.
+   */
+  context: HarnessV2DriveContext;
+
+  /**
+   * ID of the session the drive runs.
+   */
+  sessionId: string;
 };
 
 /**
@@ -317,19 +353,19 @@ export class ClaudeCodeDrive {
   >();
 
   /**
+   * Pre-computed `updatedInput` payloads for `AskUserQuestion` calls so
+   * `canUseTool` (`answerPermissionPrompt`) can allow them with the user's
+   * answers even if Claude Code invokes `canUseTool` after `PreToolUse`.
+   */
+  private readonly questionUpdatedInputs = new Map<
+    string,
+    Record<string, unknown>
+  >();
+
+  /**
    * Creates the drive of one `drive()` call.
    */
-  constructor(options: {
-    /**
-     * Context of the drive.
-     */
-    context: HarnessV2DriveContext;
-
-    /**
-     * ID of the session the drive runs.
-     */
-    sessionId: string;
-  }) {
+  constructor(options: ClaudeCodeDriveOptions) {
     this.context = options.context;
     this.sessionId = options.sessionId;
   }
@@ -518,6 +554,65 @@ export class ClaudeCodeDrive {
          *    that exact `tool_use_id`, which the CLI loads before `--resume`
          *    replays the deferred tool.
          */
+        if (deferredTool.toolName === CLAUDE_CODE_NATIVE_QUESTION_TOOL_NAME) {
+          const translatedInput = toHarnessQuestionsInput({
+            nativeInput: deferredTool.input,
+          });
+          const output = await this.context.executeBuiltinTool({
+            toolCallId: deferredTool.toolUseId,
+            toolName: HARNESS_V2_QUESTIONS_TOOL_NAME,
+            input: (translatedInput ?? {}) as JSONValue,
+          });
+          if (output.type === 'suspended') {
+            this.suspended = true;
+            return;
+          }
+          const decision: ClaudeCodeQuestionResult =
+            output.type === 'result'
+              ? toClaudeCodeQuestionResult({
+                  nativeInput: deferredTool.input,
+                  output: output.value.raw as HarnessV2QuestionsToolOutput,
+                })
+              : output.type === 'denied'
+                ? { behavior: 'deny', message: output.reason }
+                : output.type === 'error'
+                  ? { behavior: 'deny', message: output.error.message }
+                  : {
+                      behavior: 'deny',
+                      message: 'The question call was interrupted.',
+                    };
+          let deniedDeferredTool:
+            | { toolUseId: string; reason: string }
+            | undefined;
+          if (decision.behavior === 'allow') {
+            this.questionUpdatedInputs.set(
+              deferredTool.toolUseId,
+              decision.updatedInput,
+            );
+          } else {
+            deniedDeferredTool = {
+              toolUseId: deferredTool.toolUseId,
+              reason: decision.message,
+            };
+          }
+          this.preGatedDeferredDecisions.set(deferredTool.toolUseId, {
+            type: 'question-result',
+            decision,
+          });
+          await this.runTurn({
+            turn,
+            resume: sessionId,
+            deniedDeferredTool,
+            onStart: async () => {
+              await this.context.log.append({
+                type: DEFERRED_TOOL_DONE_EVENT_TYPE,
+                id: `deferred-tool-done:${deferredTool.toolUseId}`,
+                data: { toolUseId: deferredTool.toolUseId },
+              });
+            },
+          });
+          return;
+        }
         const gate = await this.context.gateBuiltinTool({
           toolCallId: deferredTool.toolUseId,
           toolName: deferredTool.toolName,
@@ -578,7 +673,7 @@ export class ClaudeCodeDrive {
         toolName: pendingTool.toolName,
         input: pendingTool.input,
       });
-      if (output.type === 'suspended' && output.reason === 'approval') {
+      if (output.type === 'suspended') {
         this.suspended = true;
         return;
       }
@@ -627,7 +722,7 @@ export class ClaudeCodeDrive {
     if (this.halted) return;
     const authentication = await context.authentication();
     if (this.halted) return;
-    const environment = await prepareClaudeCodeAuth({
+    const environment = await prepareClaudeCodeSandboxAuth({
       sandboxSession,
       log: context.log,
       authentication,
@@ -638,7 +733,7 @@ export class ClaudeCodeDrive {
       abortSignal: context.stopAbortSignal,
     });
     const workDirResources = await this.getWorkDirResources({ sandboxSession });
-    const skills = await prepareClaudeCodeSkills({
+    const skills = await hydrateClaudeCodeSandboxSkills({
       sandboxSession,
       sandboxHomeDir,
       sessionId: this.sessionId,
@@ -710,7 +805,9 @@ export class ClaudeCodeDrive {
         permissionMode: 'default',
         tools:
           settings.activeBuiltinToolNames != null
-            ? [...settings.activeBuiltinToolNames]
+            ? settings.activeBuiltinToolNames.map(
+                toClaudeCodeNativeBuiltinToolName,
+              )
             : { type: 'preset', preset: 'claude_code' },
         outputFormat: getOutputFormat({
           responseFormat: settings.responseFormat,
@@ -1078,22 +1175,6 @@ export class ClaudeCodeDrive {
           toolName: hostToolName,
           input: toolInput,
         });
-        if (output.type === 'suspended' && output.reason === 'client-tool') {
-          options.hostToolResults.set({
-            toolUseId,
-            toolName: hostToolName,
-            result: {
-              content: [
-                {
-                  type: 'text',
-                  text: getClientToolError({ toolName: hostToolName }),
-                },
-              ],
-              isError: true,
-            },
-          });
-          return allow();
-        }
         if (output.type === 'suspended') {
           await this.suspendForHostTool({
             turnKey: options.turnKey,
@@ -1113,7 +1194,49 @@ export class ClaudeCodeDrive {
 
       const preGated = this.preGatedDeferredDecisions.get(toolUseId);
       if (preGated != null) {
+        if (preGated.type === 'question-result') {
+          return preGated.decision.behavior === 'allow'
+            ? allow(preGated.decision.updatedInput)
+            : deny(preGated.decision.message);
+        }
         return preGated.type === 'approved' ? allow() : deny(preGated.reason);
+      }
+
+      if (claudeToolName === CLAUDE_CODE_NATIVE_QUESTION_TOOL_NAME) {
+        if (agentId != null) return deny(SUBAGENT_APPROVAL_REASON);
+        if (options.getStepToolUseCount() > 1) {
+          return deny(PARALLEL_APPROVAL_REASON);
+        }
+        const translatedInput = toHarnessQuestionsInput({
+          nativeInput: toolInput,
+        });
+        const output = await this.context.executeBuiltinTool({
+          toolCallId: toolUseId,
+          toolName: HARNESS_V2_QUESTIONS_TOOL_NAME,
+          input: (translatedInput ?? {}) as JSONValue,
+        });
+        if (output.type === 'suspended') {
+          return await this.defer({
+            turnKey: options.turnKey,
+            toolUseId,
+            toolName: claudeToolName,
+            input: toolInput,
+          });
+        }
+        if (output.type === 'result') {
+          const decision = toClaudeCodeQuestionResult({
+            nativeInput: toolInput,
+            output: output.value.raw as HarnessV2QuestionsToolOutput,
+          });
+          if (decision.behavior === 'allow') {
+            this.questionUpdatedInputs.set(toolUseId, decision.updatedInput);
+            return allow(decision.updatedInput);
+          }
+          return deny(decision.message);
+        }
+        if (output.type === 'denied') return deny(output.reason);
+        if (output.type === 'error') return deny(output.error.message);
+        return deny('The question call was interrupted.');
       }
 
       const gate = await this.context.gateBuiltinTool({
@@ -1178,6 +1301,13 @@ export class ClaudeCodeDrive {
     toolUseId: string;
   }): Promise<PermissionResult> {
     const { toolName, input, toolUseId } = options;
+    if (toolName === CLAUDE_CODE_NATIVE_QUESTION_TOOL_NAME) {
+      const updatedInput = this.questionUpdatedInputs.get(toolUseId);
+      if (updatedInput != null) {
+        this.questionUpdatedInputs.delete(toolUseId);
+        return { behavior: 'allow', updatedInput };
+      }
+    }
     const gate = this.gates.get(toolUseId);
     if (toolName === 'ExitPlanMode' && gate != null) {
       return { behavior: 'allow', updatedInput: input };
@@ -1610,7 +1740,7 @@ export class ClaudeCodeDrive {
       await this.finishStep({
         turnKey,
         finishReason: cancelledFinishReason(),
-        usage: emptyHarnessUsage(),
+        usage: createEmptyHarnessV2Usage(),
       });
     }
     await this.finishTurn({
@@ -1627,9 +1757,8 @@ export class ClaudeCodeDrive {
     finishReason: HarnessV2FinishReason;
     error?: HarnessV2EffectError;
   }): Promise<void> {
-    const totalUsage = this.getSteps({ turnKey: getTurnKey(options) }).reduce(
-      (total, step) => addHarnessUsage({ total, usage: step.usage }),
-      emptyHarnessUsage(),
+    const totalUsage = mergeHarnessV2Usage(
+      this.getSteps({ turnKey: getTurnKey(options) }).map(step => step.usage),
     );
     await this.context.finishTurn({
       finishReason: options.finishReason,
@@ -2038,13 +2167,19 @@ function cancelledFinishReason(): HarnessV2FinishReason {
 /**
  * Hook output that lets Claude Code run a tool call.
  */
-function allow() {
-  return {
-    hookSpecificOutput: {
-      hookEventName: 'PreToolUse' as const,
-      permissionDecision: 'allow' as const,
-    },
+function allow(updatedInput?: Record<string, unknown>) {
+  const hookSpecificOutput: {
+    hookEventName: 'PreToolUse';
+    permissionDecision: 'allow';
+    updatedInput?: Record<string, unknown>;
+  } = {
+    hookEventName: 'PreToolUse',
+    permissionDecision: 'allow',
   };
+  if (updatedInput != null) {
+    hookSpecificOutput.updatedInput = updatedInput;
+  }
+  return { hookSpecificOutput };
 }
 
 /**
@@ -2058,4 +2193,128 @@ function deny(reason: string) {
       permissionDecisionReason: reason,
     },
   };
+}
+
+/**
+ * Instruction files of the work directory, in the order Claude Code reads
+ * them: its own `CLAUDE.md` files, then the cross-harness `AGENTS.md`.
+ */
+const WORK_DIR_INSTRUCTION_FILES = [
+  'CLAUDE.md',
+  '.claude/CLAUDE.md',
+  'AGENTS.md',
+];
+
+/**
+ * Skill directories of the work directory: Claude Code's own, then the
+ * cross-harness one.
+ */
+const WORK_DIR_SKILL_DIRECTORIES = ['.claude/skills', '.agents/skills'];
+
+/**
+ * Files of the work directory that the trust policy lets Claude Code use.
+ */
+type ClaudeCodeWorkDirResources = {
+  /**
+   * Instruction files, by path relative to the work directory, without empty
+   * files and files whose content an earlier file already has.
+   */
+  instructions: Array<{
+    /**
+     * Path of the file, relative to the work directory.
+     */
+    path: string;
+
+    /**
+     * Content of the file.
+     */
+    content: string;
+  }>;
+
+  /**
+   * Skills, without later skills of the same name.
+   */
+  skills: HarnessV2Skill[];
+};
+
+/**
+ * Rejects a trust policy the adapter cannot follow. Claude Code reads its
+ * settings files only through its `project` and `local` settings sources,
+ * which also load `CLAUDE.md`, skills, subagents and commands of the work
+ * directory, so trusting the settings files alone is not possible. The
+ * adapter keeps those sources off.
+ */
+function assertSupportedTrustPolicy(trustPolicy: HarnessV2TrustPolicy): void {
+  if (trustPolicy.workDirHarnessSettings) {
+    throw new HarnessCapabilityUnsupportedError({
+      message:
+        "Harness 'claude-code' does not support `sandboxConfig.trustPolicy.workDirHarnessSettings`: Claude Code loads `.claude/settings.json` only together with the work directory's `CLAUDE.md`, skills, subagents and commands, which the other trust policy flags control.",
+      harnessId: 'claude-code',
+    });
+  }
+}
+
+/**
+ * Reads the instruction files and skills of the work directory that the
+ * trust policy allows. Claude Code itself reads nothing from the work
+ * directory, because the adapter keeps its settings sources off, so these are
+ * the only work directory files it sees. The reads follow symlinks only
+ * within the work directory.
+ */
+async function loadClaudeCodeWorkDirResources(options: {
+  /**
+   * Sandbox session scoped to the work directory.
+   */
+  sandboxSession: SandboxSession;
+
+  /**
+   * Trust policy of the drive.
+   */
+  trustPolicy: HarnessV2TrustPolicy;
+
+  /**
+   * Aborts the reads.
+   */
+  abortSignal: AbortSignal;
+}): Promise<ClaudeCodeWorkDirResources> {
+  const { sandboxSession, trustPolicy, abortSignal } = options;
+  const resources: ClaudeCodeWorkDirResources = {
+    instructions: [],
+    skills: [],
+  };
+
+  if (trustPolicy.workDirAgentInstructions) {
+    const files = await readWorkDirInstructionsV2({
+      sandboxSession,
+      filePaths: WORK_DIR_INSTRUCTION_FILES,
+      abortSignal,
+    });
+    const contents = new Set<string>();
+    for (const path of WORK_DIR_INSTRUCTION_FILES) {
+      const content = files[path];
+      if (content == null || content.trim().length === 0) continue;
+      if (contents.has(content)) continue;
+      contents.add(content);
+      resources.instructions.push({ path, content });
+    }
+  }
+
+  if (trustPolicy.workDirAgentSkills) {
+    const skillsByDirectory = await readWorkDirSkillsV2({
+      sandboxSession,
+      directoryPaths: WORK_DIR_SKILL_DIRECTORIES,
+      includeReferenceFiles: true,
+      abortSignal,
+    });
+    const names = new Set<string>();
+    for (const directory of WORK_DIR_SKILL_DIRECTORIES) {
+      for (const skill of skillsByDirectory[directory] ?? []) {
+        if (names.has(skill.name)) continue;
+        names.add(skill.name);
+        resources.skills.push(skill);
+      }
+    }
+  }
+
+  return resources;
 }

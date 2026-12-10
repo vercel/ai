@@ -22,6 +22,7 @@ function isMessageEvent(event: string | undefined): boolean {
 }
 
 export class SseMCPTransport implements MCPTransport {
+  readonly sendsCancellationNotification = true;
   private endpoint?: URL;
   private abortController?: AbortController;
   private url: URL;

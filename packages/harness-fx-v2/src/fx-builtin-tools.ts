@@ -1,7 +1,9 @@
-import type {
-  HarnessV2BuiltinTool,
-  HarnessV2CanonicalTool,
-  HarnessV2NetworkSandboxSession,
+import {
+  harnessV2BuiltinTool,
+  HARNESS_V2_QUESTIONS_TOOL,
+  type HarnessV2BuiltinTool,
+  type HarnessV2CanonicalTool,
+  type HarnessV2NetworkSandboxSession,
 } from '@ai-sdk/harness';
 import {
   jsonSchema,
@@ -81,14 +83,13 @@ function declareBuiltinTool<NAME extends FxBuiltinToolName>(options: {
   canonicalTool: HarnessV2CanonicalTool<FxBuiltinToolInputs[NAME]>;
 }): HarnessV2BuiltinTool<FxBuiltinToolInputs[NAME], FxBuiltinToolOutput> {
   const spec = FX_BUILTIN_TOOL_SPECS[options.name];
-  return {
-    type: 'harness-builtin',
+  return harnessV2BuiltinTool({
     description: spec.description,
     inputSchema: jsonSchema<FxBuiltinToolInputs[NAME]>(spec.inputSchema),
     outputSchema: FX_BUILTIN_TOOL_OUTPUT_SCHEMA,
     replay: options.replay,
     canonicalTool: options.canonicalTool,
-  };
+  });
 }
 
 /**
@@ -146,6 +147,7 @@ export const FX_BUILTIN_TOOLS = {
       getCwd: input => (input.action === 'run' ? input.cwd : undefined),
     },
   }),
+  askUserQuestions: HARNESS_V2_QUESTIONS_TOOL,
 };
 
 /**

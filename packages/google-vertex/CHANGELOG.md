@@ -1,5 +1,25 @@
 # @ai-sdk/google-vertex
 
+## 5.0.160
+
+### Patch Changes
+
+- Updated dependencies [c04b754]
+- Updated dependencies [738d87e]
+  - @ai-sdk/google@4.0.138
+  - @ai-sdk/openai-compatible@3.0.104
+
+## 5.0.159
+
+### Patch Changes
+
+- 93b8ff6: chore: remove unnecessary type arguments
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+  - @ai-sdk/anthropic@4.0.119
+  - @ai-sdk/google@4.0.137
+  - @ai-sdk/openai-compatible@3.0.103
+
 ## 5.0.158
 
 ### Patch Changes

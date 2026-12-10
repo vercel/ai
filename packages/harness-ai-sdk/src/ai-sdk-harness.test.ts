@@ -40,6 +40,7 @@ describe('createAiSdk', () => {
 
     expect(harness.harnessId).toBe('custom-ai-sdk');
     expect(Object.keys(harness.builtinTools).sort()).toEqual([
+      'askUserQuestions',
       'bash',
       'loadSkill',
       'readFile',

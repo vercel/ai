@@ -8,14 +8,16 @@ import {
 describe('CLAUDE_CODE_BUILTIN_TOOLS', () => {
   test('declares every built-in tool that the Claude Agent SDK lists', () => {
     expect(
-      BUILTIN_TOOL_NAMES.filter(name => !isClaudeCodeBuiltinToolName(name)),
+      BUILTIN_TOOL_NAMES.map(name =>
+        name === 'AskUserQuestion' ? 'askUserQuestions' : name,
+      ).filter(name => !isClaudeCodeBuiltinToolName(name)),
     ).toEqual([]);
   });
 
   test("declares the tools of Claude Code's default preset", () => {
     const presetTools = [
       'Agent',
-      'AskUserQuestion',
+      'askUserQuestions',
       'Bash',
       'CronCreate',
       'CronDelete',

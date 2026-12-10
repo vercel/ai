@@ -4,9 +4,15 @@ import { Response } from '@/components/ai-elements/response';
 import { useChatId } from '@/components/chat-id-provider';
 import ChatInput from '@/components/chat-input';
 import NewSessionDialog from '@/components/new-session-dialog';
+import AskUserQuestionsToolView from '@/components/tool/ask-user-questions-tool-view';
 import DynamicToolView from '@/components/tool/dynamic-tool-view';
 import HarnessToolView from '@/components/tool/harness-tool-view';
 import ToolApprovalControls from '@/components/tool/tool-approval-controls';
+import {
+  HARNESS_V2_QUESTIONS_TOOL_NAME,
+  type HarnessV2QuestionsToolInput,
+  type HarnessV2QuestionsToolOutput,
+} from '@ai-sdk/harness';
 import { createAgentSession } from '@/lib/create-agent-session';
 import { getHarnessLabel } from '@/lib/harness';
 import { formatPartialJson } from '@/lib/format-partial-json';
@@ -30,6 +36,7 @@ import {
   type FileUIPart,
   type TextUIPart,
   type UIMessage,
+  type UIToolInvocation,
 } from 'ai';
 import { useEffect, useRef, useState, type ComponentType } from 'react';
 
@@ -120,6 +127,7 @@ export default function HarnessChat<MESSAGE extends UIMessage>({
     regenerate,
     resumeStream,
     addToolApprovalResponse,
+    addToolOutput,
   } = useChat<MESSAGE>({
     id: chatId,
     messages: initialMessages,
@@ -212,7 +220,16 @@ export default function HarnessChat<MESSAGE extends UIMessage>({
     lastMessage.parts.some(
       part => isToolUIPart(part) && part.state === 'approval-requested',
     );
-  const isTurnOpen = streamInProgress || hasPendingApproval;
+  const hasPendingClientTool =
+    lastMessage?.role === 'assistant' &&
+    lastMessage.parts.some(
+      part =>
+        isStaticToolUIPart(part) &&
+        getStaticToolName(part) === HARNESS_V2_QUESTIONS_TOOL_NAME &&
+        part.state === 'input-available',
+    );
+  const isTurnOpen =
+    streamInProgress || hasPendingApproval || hasPendingClientTool;
 
   useEffect(() => {
     if (queuedPrompts.length === 0) return;
@@ -495,11 +512,32 @@ export default function HarnessChat<MESSAGE extends UIMessage>({
           <strong>{message.role === 'user' ? 'You: ' : 'AI: '}</strong>
           {message.parts.map((part, index) => (
             <div key={index}>
-              <PartView part={part} />
-              <ToolApprovalControls
-                part={part}
-                addToolApprovalResponse={addToolApprovalResponse}
-              />
+              {isStaticToolUIPart(part) &&
+              getStaticToolName(part) === HARNESS_V2_QUESTIONS_TOOL_NAME ? (
+                <AskUserQuestionsToolView
+                  invocation={
+                    part as UIToolInvocation<{
+                      input: HarnessV2QuestionsToolInput;
+                      output: HarnessV2QuestionsToolOutput;
+                    }>
+                  }
+                  onResponse={({ toolCallId, output }) => {
+                    void addToolOutput({
+                      tool: HARNESS_V2_QUESTIONS_TOOL_NAME as never,
+                      toolCallId,
+                      output: output as never,
+                    });
+                  }}
+                />
+              ) : (
+                <>
+                  <PartView part={part} />
+                  <ToolApprovalControls
+                    part={part}
+                    addToolApprovalResponse={addToolApprovalResponse}
+                  />
+                </>
+              )}
             </div>
           ))}
         </div>

@@ -21,6 +21,8 @@ describe('isValidHarnessAgentLogEvent', () => {
     'tool-execution-start',
     'tool-approval-request',
     'tool-approval-response',
+    'client-tool-request',
+    'client-tool-result',
     'harness:journal',
     'harness:custom:event',
     'harness:',
