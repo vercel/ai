@@ -642,7 +642,7 @@
           "must": {
             "importValues": [
               {
-                "name": "get${harnessId.toPascalCase()}Bootstrap",
+                "name": "${harnessId.toConstantCase()}_BOOTSTRAP",
                 "from": "./${harnessId}-binary"
               }
             ]
@@ -660,15 +660,13 @@
                 "from": "@ai-sdk/harness"
               }
             ],
-            "exportFunctions": [
-              {
-                "name": "get${harnessId.toPascalCase()}Bootstrap",
-                "returnValueOfType": "HarnessV2Bootstrap"
-              }
-            ],
             "exportConstants": [
               "${harnessId.toConstantCase()}_BINARY_VERSION",
-              "${harnessId.toConstantCase()}_BOOTSTRAP_DIR"
+              "${harnessId.toConstantCase()}_BOOTSTRAP_DIR",
+              {
+                "name": "${harnessId.toConstantCase()}_BOOTSTRAP",
+                "type": "HarnessV2Bootstrap"
+              }
             ]
           }
         },

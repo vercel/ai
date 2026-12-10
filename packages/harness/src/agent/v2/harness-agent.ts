@@ -3181,7 +3181,7 @@ async function runDrivePass(options: {
           const sandboxSession = await session.getSandboxSession();
           await bootstrapSandbox({
             sandboxSession,
-            getBootstrap: options => harness.getBootstrap?.(options),
+            bootstrap: harness.bootstrap,
             abortSignal: stopAbortSignal,
           });
           if (options.onBootstrap != null && options.bootstrapHash != null) {

@@ -1,6 +1,6 @@
 import type { HarnessV2 } from '@ai-sdk/harness';
 import { CLAUDE_CODE_AUTHENTICATION } from './claude-code-auth';
-import { getClaudeCodeBootstrap } from './claude-code-binary';
+import { CLAUDE_CODE_BOOTSTRAP } from './claude-code-binary';
 import { CLAUDE_CODE_BUILTIN_TOOLS } from './claude-code-builtin-tools';
 import { ClaudeCodeDrive } from './claude-code-drive';
 
@@ -34,9 +34,7 @@ export function createClaudeCode(): HarnessV2<
       browserRuntime: false,
       builtinToolFiltering: true,
     },
-    async getBootstrap() {
-      return getClaudeCodeBootstrap();
-    },
+    bootstrap: CLAUDE_CODE_BOOTSTRAP,
     async drive({ sessionId, context }) {
       await new ClaudeCodeDrive({
         context,

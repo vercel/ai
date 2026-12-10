@@ -17,31 +17,29 @@ export const CLAUDE_CODE_BINARY_VERSION = '2.1.319';
 export const CLAUDE_CODE_BOOTSTRAP_DIR = '.harness-bootstrap/claude-code-v2';
 
 /**
- * Returns the bootstrap recipe that prepares a sandbox for Claude Code. It
- * installs Claude Code's official npm package, whose install script picks the
- * native binary of the sandbox's platform, then checks that the binary runs.
+ * Bootstrap recipe that prepares a sandbox for Claude Code. It installs Claude
+ * Code's official npm package, whose install script picks the native binary of
+ * the sandbox's platform, then checks that the binary runs.
  */
-export function getClaudeCodeBootstrap(): HarnessV2Bootstrap {
-  return {
-    harnessId: 'claude-code',
-    bootstrapDir: CLAUDE_CODE_BOOTSTRAP_DIR,
-    files: [
-      {
-        path: posix.join(CLAUDE_CODE_BOOTSTRAP_DIR, 'package.json'),
-        content: `${JSON.stringify({
-          private: true,
-          dependencies: {
-            '@anthropic-ai/claude-code': CLAUDE_CODE_BINARY_VERSION,
-          },
-        })}\n`,
-      },
-    ],
-    commands: [
-      { command: 'npm install --no-audit --no-fund' },
-      { command: './node_modules/.bin/claude --version' },
-    ],
-  };
-}
+export const CLAUDE_CODE_BOOTSTRAP: HarnessV2Bootstrap = {
+  harnessId: 'claude-code',
+  bootstrapDir: CLAUDE_CODE_BOOTSTRAP_DIR,
+  files: [
+    {
+      path: posix.join(CLAUDE_CODE_BOOTSTRAP_DIR, 'package.json'),
+      content: `${JSON.stringify({
+        private: true,
+        dependencies: {
+          '@anthropic-ai/claude-code': CLAUDE_CODE_BINARY_VERSION,
+        },
+      })}\n`,
+    },
+  ],
+  commands: [
+    { command: 'npm install --no-audit --no-fund' },
+    { command: './node_modules/.bin/claude --version' },
+  ],
+};
 
 /**
  * Returns the absolute path of the `claude` binary that the bootstrap recipe

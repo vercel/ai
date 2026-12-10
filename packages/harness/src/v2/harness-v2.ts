@@ -41,11 +41,9 @@ export type HarnessV2<
   readonly authentication?: HarnessV2Authentication;
 
   /**
-   * Returns files and commands required to prepare a sandbox for this adapter.
+   * Files and commands required to prepare a sandbox for this adapter.
    */
-  getBootstrap?(options: {
-    abortSignal?: AbortSignal;
-  }): PromiseLike<HarnessV2Bootstrap>;
+  readonly bootstrap?: HarnessV2Bootstrap;
 
   /**
    * Drives one session using the host-provided effects, tools, streams, and

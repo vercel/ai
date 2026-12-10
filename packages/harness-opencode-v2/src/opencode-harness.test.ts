@@ -27,7 +27,7 @@ describe('createOpenCode', () => {
     const harness = createOpenCode();
     expect(harness.specificationVersion).toBe('harness-v2');
     expect(harness.harnessId).toBe('opencode');
-    expect(harness.getBootstrap).toBeUndefined();
+    expect(harness.bootstrap).toBeUndefined();
     expect(harness.authentication).toBe(OPENCODE_AUTHENTICATION);
     expect(harness.capabilities).toEqual({
       vision: true,
