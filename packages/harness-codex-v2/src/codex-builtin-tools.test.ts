@@ -40,10 +40,11 @@ describe('getShellScript', () => {
     const { canonicalTool } = CODEX_BUILTIN_TOOLS.shell;
 
     expect(
-      canonicalTool.getCommand({
-        command: "/bin/zsh -lc 'rm -rf build'",
-        cwd: '/work',
-      }),
+      canonicalTool?.kind === 'shell' &&
+        canonicalTool.getCommand({
+          command: "/bin/zsh -lc 'rm -rf build'",
+          cwd: '/work',
+        }),
     ).toMatchInlineSnapshot(`"rm -rf build"`);
   });
 });
@@ -53,16 +54,17 @@ describe('apply_patch', () => {
     const { canonicalTool } = CODEX_BUILTIN_TOOLS.apply_patch;
 
     expect(
-      canonicalTool.getFilePaths({
-        changes: [
-          { path: '/work/notes.md', kind: { type: 'add' } },
-          {
-            path: '/work/a.txt',
-            kind: { type: 'update', move_path: '/work/.env' },
-          },
-          { path: '/work/b.txt', kind: { type: 'update', move_path: null } },
-        ],
-      }),
+      canonicalTool?.kind === 'patchFiles' &&
+        canonicalTool.getFilePaths({
+          changes: [
+            { path: '/work/notes.md', kind: { type: 'add' } },
+            {
+              path: '/work/a.txt',
+              kind: { type: 'update', move_path: '/work/.env' },
+            },
+            { path: '/work/b.txt', kind: { type: 'update', move_path: null } },
+          ],
+        }),
     ).toMatchInlineSnapshot(`
       [
         "/work/notes.md",

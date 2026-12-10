@@ -1,8 +1,10 @@
 import type { HarnessV2 } from '@ai-sdk/harness';
-import { CODEX_AUTHENTICATION_CONFIG } from './codex-auth';
-import { getCodexBootstrap } from './codex-binary';
+import { CODEX_AUTHENTICATION } from './codex-auth';
+import { CODEX_BOOTSTRAP } from './codex-binary';
 import { CODEX_BUILTIN_TOOLS } from './codex-builtin-tools';
 import { CodexDrive } from './codex-drive';
+
+const CODEX_HARNESS_ID = 'codex' as const;
 
 /**
  * Creates the Codex harness adapter, which drives durable `HarnessAgent`
@@ -23,9 +25,9 @@ import { CodexDrive } from './codex-drive';
 export function createCodex(): HarnessV2<typeof CODEX_BUILTIN_TOOLS> {
   return {
     specificationVersion: 'harness-v2',
-    harnessId: 'codex',
+    harnessId: CODEX_HARNESS_ID,
     builtinTools: CODEX_BUILTIN_TOOLS,
-    authentication: CODEX_AUTHENTICATION_CONFIG,
+    authentication: CODEX_AUTHENTICATION,
     capabilities: {
       vision: true,
       steering: true,
@@ -34,9 +36,7 @@ export function createCodex(): HarnessV2<typeof CODEX_BUILTIN_TOOLS> {
       browserRuntime: false,
       builtinToolFiltering: false,
     },
-    async getBootstrap() {
-      return getCodexBootstrap();
-    },
+    bootstrap: CODEX_BOOTSTRAP,
     async drive({ sessionId, context }) {
       await new CodexDrive({ context, sessionId }).run();
     },

@@ -1,5 +1,7 @@
 import {
+  createEmptyHarnessV2Usage,
   HarnessCapabilityUnsupportedError,
+  mergeHarnessV2Usage,
   type HarnessV2CallWarning,
   type HarnessV2DriveContext,
   type HarnessV2EffectError,
@@ -13,6 +15,7 @@ import {
   type HarnessV2ToolExecutionOutput,
   type HarnessV2ToolSpec,
   type HarnessV2ToolGateOutput,
+  type HarnessV2TrustPolicy,
   type HarnessV2TurnSettings,
   type HarnessV2Usage,
 } from '@ai-sdk/harness';
@@ -21,6 +24,8 @@ import {
   harnessSessionDataDirectoryPathV2,
   isCustomReasoningV2,
   mapReasoningToHarnessEffortV2,
+  readWorkDirInstructionsV2,
+  readWorkDirSkillsV2,
   resolveSandboxHomeDir,
   stopPreviousBridge,
   type HarnessReasoningLevelV2,
@@ -31,7 +36,7 @@ import {
   type CodexAppServerNotification,
   type CodexAppServerRequest,
 } from './codex-app-server';
-import { prepareCodexAuth, type CodexModelProvider } from './codex-auth';
+import { prepareCodexSandboxAuth, type CodexModelProvider } from './codex-auth';
 import { getCodexExecutablePath } from './codex-binary';
 import {
   APP_SERVER_TYPE,
@@ -60,7 +65,7 @@ import {
   type CodexItem,
 } from './codex-protocol';
 import {
-  prepareCodexSkills,
+  hydrateCodexSandboxSkills,
   resetCodexHome,
   type CodexHome,
 } from './codex-skills';
@@ -73,17 +78,49 @@ import {
 } from './codex-mcp';
 import { CodexStreamParts } from './codex-stream-parts';
 import {
-  addHarnessUsage,
-  emptyHarnessUsage,
+  toHarnessFinishReason,
   toHarnessUsage,
   type CodexTokenUsage,
 } from './codex-usage';
-import {
-  assertSupportedTrustPolicy,
-  loadCodexWorkDirResources,
-  type CodexWorkDirResources,
-} from './codex-work-dir';
 import { VERSION } from './version';
+
+/**
+ * Instruction files of the work directory, in the order Codex picks them:
+ * `AGENTS.override.md` replaces `AGENTS.md`.
+ */
+const WORK_DIR_INSTRUCTION_FILES = ['AGENTS.override.md', 'AGENTS.md'];
+
+/**
+ * Skill directories of the work directory: the cross-harness one, then
+ * Codex's own.
+ */
+const WORK_DIR_SKILL_DIRECTORIES = ['.agents/skills', '.codex/skills'];
+
+/**
+ * Files of the work directory that the trust policy lets Codex use.
+ */
+type CodexWorkDirResources = {
+  /**
+   * Instruction file, unless the work directory has none or the trust policy
+   * does not allow it.
+   */
+  instructions?: {
+    /**
+     * Path of the file, relative to the work directory.
+     */
+    path: string;
+
+    /**
+     * Content of the file.
+     */
+    content: string;
+  };
+
+  /**
+   * Skills, without later skills of the same name.
+   */
+  skills: HarnessV2Skill[];
+};
 
 /**
  * Type of the adapter log event that records the session's Codex thread.
@@ -390,6 +427,21 @@ type ActiveTurn = {
 };
 
 /**
+ * Options for constructing a `CodexDrive`.
+ */
+export type CodexDriveOptions = {
+  /**
+   * Context of the drive.
+   */
+  context: HarnessV2DriveContext;
+
+  /**
+   * ID of the session the drive runs.
+   */
+  sessionId: string;
+};
+
+/**
  * Drives one Codex session. Codex runs its own agent loop in the sandbox as
  * an app-server process that the drive talks to over its stdio, so its model
  * calls and built-in tools happen inside its process: the drive streams its
@@ -461,17 +513,7 @@ export class CodexDrive {
   /**
    * Creates the drive of one `drive()` call.
    */
-  constructor(options: {
-    /**
-     * Context of the drive.
-     */
-    context: HarnessV2DriveContext;
-
-    /**
-     * ID of the session the drive runs.
-     */
-    sessionId: string;
-  }) {
+  constructor(options: CodexDriveOptions) {
     this.context = options.context;
     this.sessionId = options.sessionId;
   }
@@ -736,7 +778,7 @@ export class CodexDrive {
     if (this.halted) return;
     const authentication = await context.authentication();
     if (this.halted) return;
-    const provider = await prepareCodexAuth({
+    const provider = await prepareCodexSandboxAuth({
       sandboxSession,
       log: context.log,
       authentication,
@@ -986,7 +1028,7 @@ export class CodexDrive {
         });
         if (this.halted) return undefined;
       }
-      await prepareCodexSkills({
+      await hydrateCodexSandboxSkills({
         server,
         sandboxSession,
         codexHome,
@@ -1011,12 +1053,56 @@ export class CodexDrive {
   private getWorkDirResources(options: {
     sandboxSession: SandboxSession;
   }): Promise<CodexWorkDirResources> {
-    this.workDirResources ??= loadCodexWorkDirResources({
+    this.workDirResources ??= this.loadWorkDirResources({
       sandboxSession: options.sandboxSession,
-      trustPolicy: this.context.trustPolicy,
-      abortSignal: this.context.stopAbortSignal,
     });
     return this.workDirResources;
+  }
+
+  /**
+   * Reads the instruction file and skills of the work directory that the trust
+   * policy allows. Codex itself reads neither from the work directory, so these
+   * are the only work directory files it sees. The reads follow symlinks only
+   * within the work directory.
+   */
+  private async loadWorkDirResources(options: {
+    sandboxSession: SandboxSession;
+  }): Promise<CodexWorkDirResources> {
+    const { sandboxSession } = options;
+    const { trustPolicy, stopAbortSignal: abortSignal } = this.context;
+    const resources: CodexWorkDirResources = { skills: [] };
+
+    if (trustPolicy.workDirAgentInstructions) {
+      const files = await readWorkDirInstructionsV2({
+        sandboxSession,
+        filePaths: WORK_DIR_INSTRUCTION_FILES,
+        abortSignal,
+      });
+      const path = WORK_DIR_INSTRUCTION_FILES.find(
+        file => (files[file]?.trim().length ?? 0) > 0,
+      );
+      if (path != null)
+        resources.instructions = { path, content: files[path]! };
+    }
+
+    if (trustPolicy.workDirAgentSkills) {
+      const skillsByDirectory = await readWorkDirSkillsV2({
+        sandboxSession,
+        directoryPaths: WORK_DIR_SKILL_DIRECTORIES,
+        includeReferenceFiles: true,
+        abortSignal,
+      });
+      const names = new Set<string>();
+      for (const directory of WORK_DIR_SKILL_DIRECTORIES) {
+        for (const skill of skillsByDirectory[directory] ?? []) {
+          if (names.has(skill.name)) continue;
+          names.add(skill.name);
+          resources.skills.push(skill);
+        }
+      }
+    }
+
+    return resources;
   }
 
   /**
@@ -1737,7 +1823,9 @@ export class CodexDrive {
       turnKey: active.turnKey,
       finishReason,
       usage:
-        step.usage == null ? emptyHarnessUsage() : toHarnessUsage(step.usage),
+        step.usage == null
+          ? createEmptyHarnessV2Usage()
+          : toHarnessUsage(step.usage),
     });
   }
 
@@ -1754,19 +1842,12 @@ export class CodexDrive {
       await this.finishCancelledTurn({ turn: active.turn, active });
       return;
     }
+    const finishReason = toHarnessFinishReason(status);
     if (status === 'completed') {
-      const finishReason: HarnessV2FinishReason = {
-        unified: 'stop',
-        raw: status,
-      };
       await this.finishOpenStep({ active, finishReason });
       await this.finishTurn({ turn: active.turn, finishReason });
       return;
     }
-    const finishReason: HarnessV2FinishReason = {
-      unified: 'error',
-      raw: status,
-    };
     await this.finishOpenStep({ active, finishReason });
     await this.finishTurn({
       turn: active.turn,
@@ -2028,7 +2109,7 @@ export class CodexDrive {
       await this.finishStep({
         turnKey,
         finishReason: cancelledFinishReason(),
-        usage: emptyHarnessUsage(),
+        usage: createEmptyHarnessV2Usage(),
       });
     }
     await this.finishTurn({
@@ -2045,9 +2126,8 @@ export class CodexDrive {
     finishReason: HarnessV2FinishReason;
     error?: HarnessV2EffectError;
   }): Promise<void> {
-    const totalUsage = this.getSteps({ turnKey: getTurnKey(options) }).reduce(
-      (total, step) => addHarnessUsage({ total, usage: step.usage }),
-      emptyHarnessUsage(),
+    const totalUsage = mergeHarnessV2Usage(
+      this.getSteps({ turnKey: getTurnKey(options) }).map(step => step.usage),
     );
     await this.context.finishTurn({
       finishReason: options.finishReason,
@@ -2398,6 +2478,22 @@ function getOutputSchema(options: {
     });
   }
   return responseFormat.schema;
+}
+
+/**
+ * Rejects a trust policy the adapter cannot follow. Codex's settings files
+ * of the work directory, `.codex/config.toml` and `.codex/rules`, can change
+ * the model provider and run commands without an approval request, which the
+ * adapter must keep in its own hands.
+ */
+function assertSupportedTrustPolicy(trustPolicy: HarnessV2TrustPolicy): void {
+  if (trustPolicy.workDirHarnessSettings) {
+    throw new HarnessCapabilityUnsupportedError({
+      message:
+        "Harness 'codex' does not support `sandboxConfig.trustPolicy.workDirHarnessSettings`: Codex's `.codex/config.toml` and `.codex/rules` can change the model provider and run commands without an approval request.",
+      harnessId: 'codex',
+    });
+  }
 }
 
 /**

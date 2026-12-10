@@ -1,4 +1,4 @@
-import type { HarnessV2BuiltinTool } from '@ai-sdk/harness';
+import { harnessV2BuiltinTool } from '@ai-sdk/harness';
 import { jsonSchema } from '@ai-sdk/provider-utils';
 
 /**
@@ -53,8 +53,7 @@ const OUTPUT_SCHEMA = jsonSchema<unknown>({});
  * runs again after an interrupted execution.
  */
 export const CODEX_BUILTIN_TOOLS = {
-  shell: {
-    type: 'harness-builtin',
+  shell: harnessV2BuiltinTool<CodexShellInput>({
     description: 'Runs a shell command in the sandbox.',
     inputSchema: jsonSchema<CodexShellInput>({
       type: 'object',
@@ -71,9 +70,8 @@ export const CODEX_BUILTIN_TOOLS = {
       getCommand: input => getShellScript(input.command),
       getCwd: input => input.cwd,
     },
-  } satisfies HarnessV2BuiltinTool<CodexShellInput>,
-  apply_patch: {
-    type: 'harness-builtin',
+  }),
+  apply_patch: harnessV2BuiltinTool<CodexApplyPatchInput>({
     description: 'Creates, edits, or deletes files with a patch.',
     inputSchema: jsonSchema<CodexApplyPatchInput>({
       type: 'object',
@@ -103,7 +101,7 @@ export const CODEX_BUILTIN_TOOLS = {
           return movePath == null ? [change.path] : [change.path, movePath];
         }),
     },
-  } satisfies HarnessV2BuiltinTool<CodexApplyPatchInput>,
+  }),
 };
 
 /**

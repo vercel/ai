@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest';
-import { getCodexBootstrap, getCodexExecutablePath } from './codex-binary';
+import { CODEX_BOOTSTRAP, getCodexExecutablePath } from './codex-binary';
 
-describe('getCodexBootstrap', () => {
+describe('CODEX_BOOTSTRAP', () => {
   test('installs the official npm package and checks that the binary runs', () => {
-    expect(getCodexBootstrap()).toMatchInlineSnapshot(`
+    expect(CODEX_BOOTSTRAP).toMatchInlineSnapshot(`
       {
         "bootstrapDir": ".harness-bootstrap/codex-v2",
         "commands": [

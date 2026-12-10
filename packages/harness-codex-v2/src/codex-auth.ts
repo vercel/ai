@@ -1,6 +1,6 @@
 import {
   HarnessCapabilityUnsupportedError,
-  type HarnessV2AuthenticationConfig,
+  type HarnessV2Authentication,
   type HarnessV2Log,
   type HarnessV2NetworkSandboxSession,
   type HarnessV2ResolvedAuthentication,
@@ -29,7 +29,7 @@ const DEFAULT_OPENAI_BASE_URL = 'https://api.openai.com/v1';
  * Authentication modes that Codex supports: the OpenAI API with an API key,
  * or AI Gateway.
  */
-export const CODEX_AUTHENTICATION_CONFIG: HarnessV2AuthenticationConfig = {
+export const CODEX_AUTHENTICATION: HarnessV2Authentication = {
   direct: {
     providers: {
       openai: {
@@ -69,7 +69,7 @@ export type CodexModelProvider = {
  * on requests to the model provider, so the sandbox must support request
  * transformations.
  */
-export async function prepareCodexAuth(options: {
+export async function prepareCodexSandboxAuth(options: {
   /**
    * Sandbox session that runs Codex.
    */

@@ -5,7 +5,7 @@ import {
   type HarnessV2ResolvedAuthentication,
 } from '@ai-sdk/harness';
 import { describe, expect, test, vi } from 'vitest';
-import { prepareCodexAuth } from './codex-auth';
+import { prepareCodexSandboxAuth } from './codex-auth';
 
 /**
  * In-memory log that keeps the adapter events it receives.
@@ -32,7 +32,7 @@ async function prepare(options: {
   log?: ReturnType<typeof createLog>;
 }) {
   const addRequestTransformations = vi.fn(async () => {});
-  const provider = await prepareCodexAuth({
+  const provider = await prepareCodexSandboxAuth({
     sandboxSession: { addRequestTransformations } as never,
     log: options.log ?? createLog(),
     authentication: options.authentication,
@@ -53,7 +53,7 @@ async function prepare(options: {
   };
 }
 
-describe('prepareCodexAuth', () => {
+describe('prepareCodexSandboxAuth', () => {
   test('sends a placeholder to the OpenAI API and swaps in the API key', async () => {
     const { provider, transformations } = await prepare({
       authentication: {
@@ -214,7 +214,7 @@ describe('prepareCodexAuth', () => {
 
   test('refuses a sandbox without request transformations', async () => {
     await expect(
-      prepareCodexAuth({
+      prepareCodexSandboxAuth({
         sandboxSession: {} as never,
         log: createLog(),
         authentication: {

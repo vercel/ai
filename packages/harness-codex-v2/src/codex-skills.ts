@@ -88,7 +88,7 @@ export async function resetCodexHome(options: {
  * are listed again after the reload, and the turn fails if one of them is
  * still on.
  */
-export async function prepareCodexSkills(options: {
+export async function hydrateCodexSandboxSkills(options: {
   /**
    * App-server of the drive.
    */
