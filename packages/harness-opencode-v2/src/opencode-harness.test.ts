@@ -1,8 +1,10 @@
+import { posix } from 'node:path';
 import { mapReasoningToHarnessEffortV2 } from '@ai-sdk/harness/utils';
 import { describe, expect, test } from 'vitest';
 import { OPENCODE_AUTHENTICATION_CONFIG } from './opencode-auth';
 import { stripOpenCodeWorkspacePrefix } from './opencode-drive';
 import {
+  mapOpenCodePatchFilePaths,
   OPENCODE_BUILTIN_TOOL_NAMES,
   OPENCODE_BUILTIN_TOOLS,
 } from './opencode-builtin-tools';
@@ -76,6 +78,194 @@ describe('createOpenCode', () => {
           workdir: '/tmp',
         }),
     ).toBe('/tmp');
+  });
+});
+
+describe('opencode patch header paths', () => {
+  const workspaceDir = '/workspace';
+  const workDir = '/home/user/project';
+
+  const mapPath = (filePath: string) =>
+    stripOpenCodeWorkspacePrefix({ value: filePath, workspaceDir });
+
+  const rewriteHeaderPath = (headerPath: string): string => {
+    const prefix = '*** Update File: ';
+    const mapped = mapOpenCodePatchFilePaths({
+      patchText: `${prefix}${headerPath}`,
+      mapPath,
+    });
+    return mapped.slice(prefix.length);
+  };
+
+  test('rewrites add, update, delete, and move-to header paths', () => {
+    const patchText = [
+      '*** Begin Patch',
+      '*** Add File: /workspace/protected/added.txt',
+      '+created',
+      '*** Update File: /workspace/protected/updated.txt',
+      '@@',
+      '-before',
+      '+after',
+      '*** Move to: /workspace/protected/moved.txt',
+      '*** Delete File: /workspace/protected/deleted.txt',
+      '*** End Patch',
+    ].join('\n');
+
+    const mapped = mapOpenCodePatchFilePaths({ patchText, mapPath });
+
+    expect(mapped.split('\n')).toEqual([
+      '*** Begin Patch',
+      '*** Add File: protected/added.txt',
+      '+created',
+      '*** Update File: protected/updated.txt',
+      '@@',
+      '-before',
+      '+after',
+      '*** Move to: protected/moved.txt',
+      '*** Delete File: protected/deleted.txt',
+      '*** End Patch',
+    ]);
+    expect(
+      OPENCODE_BUILTIN_TOOLS.patch.canonicalTool?.kind === 'patchFiles' &&
+        OPENCODE_BUILTIN_TOOLS.patch.canonicalTool.getFilePaths({
+          patchText: mapped,
+        }),
+    ).toEqual([
+      'protected/added.txt',
+      'protected/updated.txt',
+      'protected/moved.txt',
+      'protected/deleted.txt',
+    ]);
+  });
+
+  test('authorizes the file the sandbox writes for mapped header paths', () => {
+    const headerPaths = [
+      'protected/secret.txt',
+      '/workspace/protected/secret.txt',
+      '//workspace/protected/secret.txt',
+      '/workspace/protected/../protected/secret.txt',
+      '/workspace',
+      '/home/user/project/protected/secret.txt',
+    ];
+
+    expect(
+      headerPaths.map(headerPath => ({
+        headerPath,
+        authorizationPath: posix.resolve(
+          workDir,
+          rewriteHeaderPath(headerPath),
+        ),
+        executionPath: resolveSandboxWorkDirPath({
+          targetPath: headerPath,
+          workDir,
+          workspaceDir,
+        }),
+      })),
+    ).toEqual([
+      {
+        headerPath: 'protected/secret.txt',
+        authorizationPath: '/home/user/project/protected/secret.txt',
+        executionPath: '/home/user/project/protected/secret.txt',
+      },
+      {
+        headerPath: '/workspace/protected/secret.txt',
+        authorizationPath: '/home/user/project/protected/secret.txt',
+        executionPath: '/home/user/project/protected/secret.txt',
+      },
+      {
+        headerPath: '//workspace/protected/secret.txt',
+        authorizationPath: '/home/user/project/protected/secret.txt',
+        executionPath: '/home/user/project/protected/secret.txt',
+      },
+      {
+        headerPath: '/workspace/protected/../protected/secret.txt',
+        authorizationPath: '/home/user/project/protected/secret.txt',
+        executionPath: '/home/user/project/protected/secret.txt',
+      },
+      {
+        headerPath: '/workspace',
+        authorizationPath: '/home/user/project',
+        executionPath: '/home/user/project',
+      },
+      {
+        headerPath: '/home/user/project/protected/secret.txt',
+        authorizationPath: '/home/user/project/protected/secret.txt',
+        executionPath: '/home/user/project/protected/secret.txt',
+      },
+    ]);
+  });
+
+  test('keeps header paths the sandbox rejects outside the work directory', () => {
+    const headerPaths = [
+      '/workspace2/protected/secret.txt',
+      '/workspace/../etc/passwd',
+      '../secret.txt',
+    ];
+
+    expect(
+      headerPaths.map(headerPath => ({
+        headerPath,
+        authorizationPath: posix.resolve(
+          workDir,
+          rewriteHeaderPath(headerPath),
+        ),
+      })),
+    ).toEqual([
+      {
+        headerPath: '/workspace2/protected/secret.txt',
+        authorizationPath: '/workspace2/protected/secret.txt',
+      },
+      {
+        headerPath: '/workspace/../etc/passwd',
+        authorizationPath: '/etc/passwd',
+      },
+      {
+        headerPath: '../secret.txt',
+        authorizationPath: '/home/user/secret.txt',
+      },
+    ]);
+    for (const headerPath of headerPaths) {
+      expect(() =>
+        resolveSandboxWorkDirPath({
+          targetPath: headerPath,
+          workDir,
+          workspaceDir,
+        }),
+      ).toThrow('outside the workspace directory');
+    }
+  });
+
+  test('keeps mapped header paths on the same file when workDir is the virtual directory', () => {
+    const headerPaths = [
+      '/home/user/project/protected/secret.txt',
+      'protected/secret.txt',
+    ];
+
+    expect(
+      headerPaths.map(headerPath => ({
+        headerPath,
+        authorizationPath: posix.resolve(
+          workDir,
+          rewriteHeaderPath(headerPath),
+        ),
+        executionPath: resolveSandboxWorkDirPath({
+          targetPath: headerPath,
+          workDir,
+          workspaceDir: workDir,
+        }),
+      })),
+    ).toEqual([
+      {
+        headerPath: '/home/user/project/protected/secret.txt',
+        authorizationPath: '/home/user/project/protected/secret.txt',
+        executionPath: '/home/user/project/protected/secret.txt',
+      },
+      {
+        headerPath: 'protected/secret.txt',
+        authorizationPath: '/home/user/project/protected/secret.txt',
+        executionPath: '/home/user/project/protected/secret.txt',
+      },
+    ]);
   });
 });
 

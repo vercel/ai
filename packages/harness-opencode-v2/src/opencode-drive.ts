@@ -25,6 +25,7 @@ import {
   safeParseJSON,
   type UserModelMessage,
 } from '@ai-sdk/provider-utils';
+import { mapOpenCodePatchFilePaths } from './opencode-builtin-tools';
 import {
   createOpenCodeHost,
   type OpenCodeHostInstance,
@@ -188,6 +189,10 @@ export function stripOpenCodeWorkspacePrefix(options: {
 /**
  * Normalizes OpenCode's virtual `workspaceDir` paths on a built-in tool input
  * before passing it to `executeBuiltinTool()`.
+ *
+ * `patch` inputs are rewritten the same way the sandbox maps paths when it runs
+ * a patch, so `fileEdits` rules are evaluated against the file that the patch
+ * writes.
  */
 function normalizeOpenCodeBuiltinInput(options: {
   input: JSONValue;
@@ -211,6 +216,16 @@ function normalizeOpenCodeBuiltinInput(options: {
         copy[field] = stripped;
         changed = true;
       }
+    }
+  }
+  if (typeof record.patchText === 'string') {
+    const mapped = mapOpenCodePatchFilePaths({
+      patchText: record.patchText,
+      mapPath: value => stripOpenCodeWorkspacePrefix({ value, workspaceDir }),
+    });
+    if (mapped !== record.patchText) {
+      copy.patchText = mapped;
+      changed = true;
     }
   }
   return changed ? copy : input;
