@@ -13,6 +13,7 @@ Even if you only use a single model provider, AI SDK gives you a cleaner, safer 
 - **Type-safe structured outputs** — Validate model responses directly against Zod, Valibot, or JSON Schema via `Output.object()`.
 - **Automatic multi-step tool loops** — Define typed tools with `tool()` and let `generateText`, `streamText`, or `ToolLoopAgent` handle execution loops and message state.
 - **Ergonomic streaming** — Consume `textStream` or `fullStream` as standard async iterables without manual SSE parsing.
+- **Beyond text** — First-class APIs for embeddings, reranking, image generation, speech, transcription, video, and realtime—not just chat.
 - **Built for production & testing** — Includes mock models (`ai/test`), middleware, MCP clients, OpenTelemetry, batch and file APIs, and local [DevTools](https://ai-sdk.dev/docs/ai-sdk-core/devtools).
 - **Any model, zero lock-in** — Access 100+ models out of the box through [Vercel AI Gateway](https://vercel.com/docs/ai-gateway) with `'provider/model'` strings, or connect directly via provider packages like `@ai-sdk/openai`, `@ai-sdk/anthropic`, and `@ai-sdk/google`.
 - **Optional UI layer** — Add `@ai-sdk/react`, `@ai-sdk/vue`, `@ai-sdk/svelte`, `@ai-sdk/angular`, or `@ai-sdk/tui` only when you need streaming UI state.
@@ -143,6 +144,20 @@ const { text } = await generateText({
   prompt: 'Hello, test!',
 });
 ```
+
+### Beyond Text (Images, Audio, Video, Embeddings & More)
+
+Use the same library across modalities—no need to install separate provider SDKs for media or retrieval:
+
+| Capability          | Functions                           | Docs                                                                     |
+| ------------------- | ----------------------------------- | ------------------------------------------------------------------------ |
+| Embeddings          | `embed`, `embedMany`                | [Embeddings](https://ai-sdk.dev/docs/ai-sdk-core/embeddings)             |
+| Reranking           | `rerank`                            | [Reranking](https://ai-sdk.dev/docs/ai-sdk-core/reranking)               |
+| Image Generation    | `generateImage`                     | [Image Generation](https://ai-sdk.dev/docs/ai-sdk-core/image-generation) |
+| Speech (TTS)        | `generateSpeech`                    | [Speech](https://ai-sdk.dev/docs/ai-sdk-core/speech)                     |
+| Transcription (STT) | `transcribe`, `streamTranscription` | [Transcription](https://ai-sdk.dev/docs/ai-sdk-core/transcription)       |
+| Video Generation    | `experimental_generateVideo`        | [Video Generation](https://ai-sdk.dev/docs/ai-sdk-core/video-generation) |
+| Realtime Audio      | Realtime sessions                   | [Realtime](https://ai-sdk.dev/docs/ai-sdk-core/realtime)                 |
 
 ## Models and Providers
 
