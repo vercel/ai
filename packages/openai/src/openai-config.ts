@@ -42,6 +42,15 @@ export type OpenAIConfig = {
    */
   supportsWebSearchSourcesInclude?: boolean;
   /**
+   * Whether the provider supports the `reasoning.encrypted_content` Responses
+   * API include value in requests that continue from a previous response.
+   * When `false`, the value is not added automatically to requests with
+   * `previousResponseId`.
+   *
+   * Defaults to `true`.
+   */
+  supportsEncryptedReasoningWithPreviousResponseId?: boolean;
+  /**
    * This is soft-deprecated. Use provider references (e.g. `{ openai: 'file-abc123' }`)
    * in file part data instead. File ID prefixes used to identify file IDs
    * in Responses API. When undefined, all string file data is treated as

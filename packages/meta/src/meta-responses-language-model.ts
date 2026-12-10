@@ -58,6 +58,9 @@ export class MetaResponsesLanguageModel implements LanguageModelV4 {
     this.model = new OpenAIResponsesLanguageModel(modelId, {
       provider: config.provider,
       providerOptionsName: 'meta',
+      // Meta rejects requests that ask for encrypted reasoning and continue
+      // from a previous response.
+      supportsEncryptedReasoningWithPreviousResponseId: false,
       url: ({ path }) => `${config.baseURL}${path}`,
       headers: config.headers,
       fetch: config.fetch,

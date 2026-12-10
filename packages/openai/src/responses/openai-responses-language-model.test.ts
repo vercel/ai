@@ -301,7 +301,10 @@ const nonReasoningModelIds = openaiResponsesModelIds.filter(
 
 function createModel(
   modelId: string,
-  config: { supportsWebSearchSourcesInclude?: boolean } = {},
+  config: {
+    supportsWebSearchSourcesInclude?: boolean;
+    supportsEncryptedReasoningWithPreviousResponseId?: boolean;
+  } = {},
 ) {
   return new OpenAIResponsesLanguageModel(modelId, {
     provider: 'openai',
@@ -936,6 +939,83 @@ describe('OpenAIResponsesLanguageModel', () => {
         `);
 
         expect(warnings).toStrictEqual([]);
+      });
+
+      it('should opt into reasoning.encrypted_content with store = false and previousResponseId', async () => {
+        await createModel('gpt-5-mini').doGenerate({
+          prompt: TEST_PROMPT,
+          providerOptions: {
+            openai: {
+              store: false,
+              previousResponseId: 'resp_123',
+            } satisfies OpenAILanguageModelResponsesOptions,
+          },
+        });
+
+        expect(await server.calls[0].requestBodyJson).toMatchObject({
+          include: ['reasoning.encrypted_content'],
+          previous_response_id: 'resp_123',
+          store: false,
+        });
+      });
+
+      it('should not opt into reasoning.encrypted_content with previousResponseId when the provider does not support the combination', async () => {
+        const model = createModel('gpt-5-mini', {
+          supportsEncryptedReasoningWithPreviousResponseId: false,
+        });
+
+        await model.doGenerate({
+          prompt: TEST_PROMPT,
+          providerOptions: {
+            openai: {
+              store: false,
+              previousResponseId: 'resp_123',
+            } satisfies OpenAILanguageModelResponsesOptions,
+          },
+        });
+
+        const body = await server.calls[0].requestBodyJson;
+        expect(body).toMatchObject({
+          previous_response_id: 'resp_123',
+          store: false,
+        });
+        expect(body).not.toHaveProperty('include');
+      });
+
+      it('should still opt into reasoning.encrypted_content without previousResponseId when the provider does not support the combination', async () => {
+        await createModel('gpt-5-mini', {
+          supportsEncryptedReasoningWithPreviousResponseId: false,
+        }).doGenerate({
+          prompt: TEST_PROMPT,
+          providerOptions: {
+            openai: {
+              store: false,
+            } satisfies OpenAILanguageModelResponsesOptions,
+          },
+        });
+
+        expect((await server.calls[0].requestBodyJson).include).toStrictEqual([
+          'reasoning.encrypted_content',
+        ]);
+      });
+
+      it('should keep an explicit reasoning.encrypted_content include with previousResponseId when the provider does not support the combination', async () => {
+        await createModel('gpt-5-mini', {
+          supportsEncryptedReasoningWithPreviousResponseId: false,
+        }).doGenerate({
+          prompt: TEST_PROMPT,
+          providerOptions: {
+            openai: {
+              include: ['reasoning.encrypted_content'],
+              previousResponseId: 'resp_123',
+              store: false,
+            } satisfies OpenAILanguageModelResponsesOptions,
+          },
+        });
+
+        expect((await server.calls[0].requestBodyJson).include).toStrictEqual([
+          'reasoning.encrypted_content',
+        ]);
       });
 
       it('should send store = true provider option without reasoning.encrypted_content', async () => {

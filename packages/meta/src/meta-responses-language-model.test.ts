@@ -174,6 +174,18 @@ describe('MetaResponsesLanguageModel', () => {
       expect(body).not.toHaveProperty('include');
     });
 
+    it('does not request encrypted reasoning when continuing from a stored response without storing', async () => {
+      const { body } = await generateRequestBody({
+        providerOptions: {
+          meta: { previousResponseId: 'resp_previous', store: false },
+        },
+      });
+
+      expect(body.previous_response_id).toBe('resp_previous');
+      expect(body.store).toBe(false);
+      expect(body).not.toHaveProperty('include');
+    });
+
     it('marks assistant text before a tool call as commentary', async () => {
       const { body } = await generateRequestBody({
         prompt: [
@@ -380,6 +392,44 @@ describe('MetaResponsesLanguageModel', () => {
         },
         { role: 'assistant', content: 'Paris.' },
       ]);
+    });
+
+    it('replays a reasoning-only turn directly before the next user message', async () => {
+      const { body, result } = await generateRequestBody({
+        prompt: [
+          ...TEST_PROMPT,
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'reasoning',
+                text: '',
+                providerOptions: {
+                  meta: {
+                    itemId: 'rs_abc123',
+                    reasoningEncryptedContent: 'Q-PaDgencrypted',
+                  },
+                },
+              },
+            ],
+          },
+          { role: 'user', content: [{ type: 'text', text: 'Continue.' }] },
+        ],
+      });
+
+      // Meta accepts a reasoning item that is followed by a user message, for
+      // example after a response that reached the output token limit.
+      expect(body.input).toEqual([
+        { role: 'user', content: [{ type: 'input_text', text: 'Hello' }] },
+        {
+          type: 'reasoning',
+          id: 'rs_abc123',
+          encrypted_content: 'Q-PaDgencrypted',
+          summary: [],
+        },
+        { role: 'user', content: [{ type: 'input_text', text: 'Continue.' }] },
+      ]);
+      expect(result.warnings).toEqual([]);
     });
 
     it('replays Meta reasoning that was recorded under providerOptions.openai', async () => {

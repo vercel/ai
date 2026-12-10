@@ -183,6 +183,10 @@ const second = await generateText({
 });
 ```
 
+Requests with `previousResponseId` do not return encrypted reasoning, because
+Meta does not support the two together. This also applies when `store` is set to
+`false`, which continues from a stored response without storing the new one.
+
 ### Message Phase
 
 Meta labels assistant text with a `phase`. Text that the model writes before it

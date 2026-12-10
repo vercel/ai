@@ -641,7 +641,12 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
     const store = openaiOptions?.store;
 
     // store defaults to true in the OpenAI responses API, so check for false exactly:
-    if (store === false && isReasoningModel) {
+    if (
+      store === false &&
+      isReasoningModel &&
+      (config.supportsEncryptedReasoningWithPreviousResponseId !== false ||
+        openaiOptions?.previousResponseId == null)
+    ) {
       addInclude('reasoning.encrypted_content');
     }
 
