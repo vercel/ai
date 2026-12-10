@@ -537,8 +537,47 @@ describe('createDeniedPathLineMatcher', () => {
 
       // Folding only ever sees a single path segment, never a growing prefix.
       expect(normalizedLengths.length).toBeLessThan(200);
-      expect(Math.max(0, ...normalizedLengths)).toBeLessThanOrEqual(255);
+      expect(Math.max(0, ...normalizedLengths)).toBeLessThanOrEqual(56);
       expect(normalizedCharacters).toBeLessThan(100_000);
+    }
+  });
+
+  it('bounds folding for separator chunks that pop back up with ..', () => {
+    const matcher = createDeniedPathLineMatcher({
+      sandboxWorkDir,
+      deniedRoots: [`${sandboxWorkDir}/private`],
+    });
+    // Each chunk pushes a segment that cannot match and pops it again with
+    // `..`, which restores the denied root, so the separators inside the next
+    // chunk are candidates again.
+    const chunk = (name: string) => `${name}${':1:'.repeat(20)}/../`;
+    const lines = [
+      `public.txt:1:${chunk('p'.repeat(40)).repeat(400)}`,
+      `public.txt:1:${chunk('\u00e9'.repeat(20)).repeat(400)}`,
+    ];
+
+    for (const line of lines) {
+      const normalizeSpy = vi.spyOn(String.prototype, 'normalize');
+      let normalizedLengths: number[];
+      try {
+        expect(matcher(line)).toBe(false);
+        normalizedLengths = normalizeSpy.mock.calls.map(
+          (_call, index) => String(normalizeSpy.mock.contexts[index]).length,
+        );
+      } finally {
+        normalizeSpy.mockRestore();
+      }
+      const normalizedCharacters = normalizedLengths.reduce(
+        (total, length) => total + length,
+        0,
+      );
+
+      // ASCII candidates that cannot match the denied segment length are never
+      // folded, and folded candidates stay within the denied segment bound. The
+      // longest fold is the completed segment itself, folded once per segment.
+      expect(normalizedLengths.length).toBeLessThan(20_000);
+      expect(Math.max(0, ...normalizedLengths)).toBeLessThanOrEqual(120);
+      expect(normalizedCharacters).toBeLessThan(1_000_000);
     }
   });
 });

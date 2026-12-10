@@ -253,12 +253,14 @@ export function createDeniedPathLineMatcher({
     const isDeniedAtBoundary = (
       boundary: number,
       segmentStart: number,
+      segmentHasNonAscii: boolean,
     ): boolean => {
+      const candidateLength = boundary - segmentStart;
       // A `..` candidate drops the segment that is being built, so it is
       // compared against the match state from before that segment was pushed
       // instead of against the finished segments.
       if (
-        boundary - segmentStart === 2 &&
+        candidateLength === 2 &&
         line.charCodeAt(segmentStart) === 46 /* . */ &&
         line.charCodeAt(segmentStart + 1) === 46 /* . */
       ) {
@@ -271,35 +273,56 @@ export function createDeniedPathLineMatcher({
         return hasFullyMatchedRoot(frame ? frame.matchedBefore : matched);
       }
       if (hasFullyMatchedRoot(matched)) return true;
+      if (candidateLength === 0) return false;
+      if (candidateLength === 1 && line.charCodeAt(segmentStart) === 46) {
+        return false;
+      }
       // A segment that folds to a denied segment is at most
       // `MAX_SEGMENT_FOLD_EXPANSION` times as long, so longer candidates cannot
       // be denied and are not compared.
-      if (boundary - segmentStart > maxComparableSegmentLength) return false;
-      const candidate = line.slice(segmentStart, boundary);
-      if (candidate === '' || candidate === '.') return false;
+      if (segmentHasNonAscii && candidateLength > maxComparableSegmentLength) {
+        return false;
+      }
+      let candidate: string | undefined;
       let folded: string | undefined;
       for (let rootIndex = 0; rootIndex < rootSegments.length; rootIndex++) {
         const root = rootSegments[rootIndex];
         if (matched[rootIndex] !== depth || root.length !== depth + 1) continue;
+        const deniedSegment = root[depth];
+        // ASCII text keeps its length under NFKC and case folding, so a length
+        // mismatch rules the denied segment out without folding anything.
+        if (!segmentHasNonAscii && candidateLength !== deniedSegment.length) {
+          continue;
+        }
+        candidate ??= line.slice(segmentStart, boundary);
         folded ??= normalizeDeniedSegment(candidate);
-        if (root[depth] === folded) return true;
+        if (deniedSegment === folded) return true;
       }
       return false;
     };
 
     let segmentStart = 0;
     let index = 0;
+    let segmentHasNonAscii = false;
     while (index < line.length) {
       const separatorEnd = grepSeparatorEnd(line, index);
       if (separatorEnd !== undefined) {
         // An empty prefix before the first separator is not a candidate.
-        if (index > 0 && isDeniedAtBoundary(index, segmentStart)) return true;
+        if (
+          index > 0 &&
+          isDeniedAtBoundary(index, segmentStart, segmentHasNonAscii)
+        )
+          return true;
         index = separatorEnd;
         continue;
       }
-      if (line.charCodeAt(index) === 47 /* / */) {
+      const code = line.charCodeAt(index);
+      if (code === 47 /* / */) {
         pushSegment(line.slice(segmentStart, index));
         segmentStart = index + 1;
+        segmentHasNonAscii = false;
+      } else if (code > 127) {
+        segmentHasNonAscii = true;
       }
       index++;
     }
