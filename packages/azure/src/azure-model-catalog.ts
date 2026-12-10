@@ -150,6 +150,7 @@ export const azureModelCatalog: Readonly<Record<string, AzureModelEntry>> = {
   'mai-voice-2.1': speechEntry('MAI-Voice-2.1'),
   'mai-voice-2-flash': speechEntry('MAI-Voice-2-Flash'),
   'mai-voice-2': speechEntry('MAI-Voice-2'),
+  'mai-transcribe-2.5': transcriptionEntry('MAI-Transcribe-2.5', true),
   'mai-transcribe-2': transcriptionEntry('MAI-Transcribe-2', true),
   'mai-transcribe-1.5': transcriptionEntry('MAI-Transcribe-1.5', false),
   'mai-transcribe-2-streaming': {

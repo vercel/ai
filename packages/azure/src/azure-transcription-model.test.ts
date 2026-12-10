@@ -85,6 +85,8 @@ afterEach(() => {
 
 describe('API routing', () => {
   it.each([
+    ['mai-transcribe-2.5', undefined, 'speech', 'MAI-Transcribe-2.5'],
+    ['MAI-Transcribe-2.5', undefined, 'speech', 'MAI-Transcribe-2.5'],
     ['mai-transcribe-2', undefined, 'speech', 'MAI-Transcribe-2'],
     ['MAI-Transcribe-2', undefined, 'speech', 'MAI-Transcribe-2'],
     ['MaI-TrAnScRiBe-2', undefined, 'speech', 'MAI-Transcribe-2'],
