@@ -562,6 +562,7 @@ export class CodexDrive {
       context.stopAbortSignal.removeEventListener('abort', halt);
       context.yieldAbortSignal.removeEventListener('abort', halt);
       await this.closeServer();
+      await this.closeUnusedReruns({ markDone: !this.suspended });
       await this.closeMcp();
     }
   }
@@ -585,6 +586,36 @@ export class CodexDrive {
     this.loadedThread = undefined;
     this.effort = undefined;
     await server?.close();
+  }
+
+  /**
+   * Closes any approved rerun gates that Codex never repeated before the turn
+   * or drive ended, so no open built-in tool effect attempt is leaked in the
+   * log.
+   */
+  private async closeUnusedReruns(options?: {
+    turnKey?: string;
+    markDone?: boolean;
+  }): Promise<void> {
+    const remaining: Rerun[] = [];
+    const toClose: Rerun[] = [];
+    for (const rerun of this.reruns) {
+      if (options?.turnKey == null || rerun.turnKey === options.turnKey) {
+        toClose.push(rerun);
+      } else {
+        remaining.push(rerun);
+      }
+    }
+    this.reruns = remaining;
+    for (const rerun of toClose) {
+      await rerun.gate.error({
+        message:
+          'The approved tool call was not repeated before the drive ended.',
+      });
+      if (options?.markDone ?? true) {
+        await this.recordToolDone({ toolCallId: rerun.toolCallId });
+      }
+    }
   }
 
   /**
@@ -922,6 +953,13 @@ export class CodexDrive {
       if (this.halted || this.suspended) return;
       throw error;
     } finally {
+      for (const running of active.gates.values()) {
+        await running.gate.error({
+          message: 'The tool call did not complete before Codex stopped.',
+        });
+        await this.recordToolDone({ toolCallId: running.toolCallId });
+      }
+      active.gates.clear();
       if (this.active === active) this.active = undefined;
     }
   }
@@ -2252,8 +2290,10 @@ export class CodexDrive {
     finishReason: HarnessV2FinishReason;
     error?: HarnessV2EffectError;
   }): Promise<void> {
+    const turnKey = getTurnKey(options);
+    await this.closeUnusedReruns({ turnKey });
     const totalUsage = mergeHarnessV2Usage(
-      this.getSteps({ turnKey: getTurnKey(options) }).map(step => step.usage),
+      this.getSteps({ turnKey }).map(step => step.usage),
     );
     await this.context.finishTurn({
       finishReason: options.finishReason,

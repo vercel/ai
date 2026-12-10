@@ -5066,4 +5066,121 @@ describe('CodexDrive', () => {
       ]
     `);
   });
+
+  test('closes an approved rerun gate when Codex suspends on a different built-in tool without repeating it', async () => {
+    const firstCodex = createFakeCodex({
+      turns: [
+        ({ threadId, turnId, send }) => {
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          send({
+            method: 'item/started',
+            params: {
+              threadId,
+              turnId,
+              item: {
+                type: 'commandExecution',
+                id: 'cmd-1',
+                command: '/bin/bash -lc "cat readme.txt"',
+                cwd: '/work',
+                status: 'inProgress',
+              },
+            },
+          });
+          send({
+            id: 'req-1',
+            method: 'item/commandExecution/requestApproval',
+            params: {
+              threadId,
+              turnId,
+              itemId: 'cmd-1',
+              command: '/bin/bash -lc "cat readme.txt"',
+              cwd: '/work',
+            },
+          });
+        },
+      ],
+    });
+    const first = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Read both files' })],
+      codex: firstCodex,
+    });
+    first.context.gateBuiltinTool.mockResolvedValueOnce({
+      type: 'suspended',
+      reason: 'approval',
+    });
+
+    await new CodexDrive({
+      context: first.context,
+      sessionId: 'session-1',
+    }).run();
+
+    const approvedGate = {
+      type: 'approved' as const,
+      partial: vi.fn(async () => {}),
+      result: vi.fn(async () => {}),
+      error: vi.fn(async () => {}),
+    };
+    const secondCodex = createFakeCodex({
+      turns: [
+        ({ threadId, turnId, send }) => {
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          send({
+            method: 'item/started',
+            params: {
+              threadId,
+              turnId,
+              item: {
+                type: 'commandExecution',
+                id: 'cmd-2',
+                command: '/bin/bash -lc "cat .env.local"',
+                cwd: '/work',
+                status: 'inProgress',
+              },
+            },
+          });
+          send({
+            id: 'req-2',
+            method: 'item/commandExecution/requestApproval',
+            params: {
+              threadId,
+              turnId,
+              itemId: 'cmd-2',
+              command: '/bin/bash -lc "cat .env.local"',
+              cwd: '/work',
+            },
+          });
+        },
+      ],
+    });
+    const second = createContext({
+      submissions: first.submissions,
+      turns: [first.context.log.getCurrentTurn()!],
+      adapterEvents: first.adapterEvents,
+      codex: secondCodex,
+    });
+    second.context.gateBuiltinTool
+      .mockResolvedValueOnce(approvedGate)
+      .mockResolvedValueOnce({ type: 'suspended', reason: 'approval' });
+
+    await new CodexDrive({
+      context: second.context,
+      sessionId: 'session-1',
+    }).run();
+
+    expect(approvedGate.error.mock.calls).toMatchInlineSnapshot(`
+      [
+        [
+          {
+            "message": "The approved tool call was not repeated before the drive ended.",
+          },
+        ],
+      ]
+    `);
+  });
 });
