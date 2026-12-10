@@ -30,7 +30,7 @@ import {
   type InferSchema,
   type ParseResult,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z, type ZodInfer } from './zod';
 import {
   alibabaLanguageModelChatOptions,
   type AlibabaChatModelId,
@@ -330,7 +330,7 @@ export class AlibabaChatLanguageModel implements LanguageModelV4 {
       unified: 'interrupted',
       raw: undefined,
     };
-    let usage: z.infer<ReturnType<typeof alibabaUsageSchema>> | undefined =
+    let usage: ZodInfer<ReturnType<typeof alibabaUsageSchema>> | undefined =
       undefined;
 
     let isFirstChunk = true;
