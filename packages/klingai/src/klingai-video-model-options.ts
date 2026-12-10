@@ -2,11 +2,36 @@ import { lazySchema, zodSchema } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
 
 /**
+ * Structured content item for KlingAI 4.0+ video generation (`contents` array).
+ */
+export type KlingAIV4VideoContent =
+  | {
+      type: 'prompt';
+      text: string;
+    }
+  | {
+      type:
+        | 'first_frame'
+        | 'middle_frame'
+        | 'last_frame'
+        | 'refer_image'
+        | 'feature_video'
+        | 'base_video';
+      url: string;
+      id?: string | null;
+    }
+  | {
+      type: 'element';
+      elementId: string;
+      id: string;
+    };
+
+/**
  * Provider-specific options for KlingAI video generation.
  *
  * Not all options are supported by every model version and video mode (T2V, I2V,
- * motion control). See the KlingAI capability map for detailed compatibility:
- * https://app.klingai.com/global/dev/document-api/apiReference/model/skillsMap
+ * motion control, or Kling 4.0+). See the KlingAI documentation for detailed
+ * compatibility.
  */
 export type KlingAIVideoModelOptions = {
   /**
@@ -194,84 +219,211 @@ export type KlingAIVideoModelOptions = {
    */
   keepOriginalSound?: 'yes' | 'no' | null;
 
+  // --- Kling 4.0+ options ---
+
+  /**
+   * Output video resolution tier for Kling 4.0+ models (`'720p'`, `'1080p'`, or `'4k'`).
+   * Overrides the top-level `resolution` option.
+   * `kling-4.0` supports `'720p'`, `'1080p'` (default), and `'4k'`;
+   * `kling-4.0-flash` supports `'720p'` only.
+   */
+  resolution?: '720p' | '1080p' | '4k' | null;
+
+  /**
+   * Aspect ratio of the generated video for Kling 4.0+ models.
+   * Overrides the top-level `aspectRatio` option.
+   */
+  aspectRatio?:
+    | '21:9'
+    | '16:9'
+    | '9:16'
+    | '1:1'
+    | '4:3'
+    | '3:4'
+    | 'adaptive'
+    | null;
+
+  /**
+   * Audio handling mode for Kling 4.0+ Omni video generation.
+   * - `'native'`: Generate audio alongside the video (default).
+   * - `'original'`: Preserve original audio from an input video.
+   */
+  audio?: 'native' | 'original' | null;
+
+  /**
+   * Explicit endpoint selection for Kling 4.0+ video models.
+   * When omitted, the endpoint is selected automatically from the provided inputs.
+   */
+  endpoint?: 'text-to-video' | 'image-to-video' | 'omni-video' | null;
+
+  /**
+   * Role for video files passed via top-level `inputReferences` on Kling 4.0+ models.
+   * - `'feature'`: Feature reference video (`feature_video`, default).
+   * - `'base'`: Base video to edit (`base_video`, at most one per request).
+   */
+  referenceVideoType?: 'feature' | 'base' | null;
+
+  /**
+   * Explicit structured `contents` array for Kling 4.0+ image-to-video and Omni
+   * requests (supports `middle_frame`, custom `@id` names, and mixing keyframes
+   * with reference images, videos, and elements). Overrides top-level
+   * media inputs when provided.
+   */
+  contents?: Array<KlingAIV4VideoContent> | null;
+
+  /**
+   * Reference elements for Kling 4.0+ Omni video generation, referenced in the
+   * prompt as `@id`.
+   */
+  elements?: Array<{
+    elementId: string;
+    id: string;
+  }> | null;
+
+  /**
+   * Callback URL for asynchronous Kling 4.0+ task status notifications.
+   * Overrides top-level `webhookUrl` when both are provided.
+   */
+  callbackUrl?: string | null;
+
+  /**
+   * User-defined external task ID for Kling 4.0+ video tasks.
+   */
+  externalTaskId?: string | null;
+
   [key: string]: unknown; // For passthrough
 };
+
+const legacyVideoModelOptionsShape = {
+  mode: z.enum(['std', 'pro']).nullish(),
+  pollIntervalMs: z.number().positive().nullish(),
+  pollTimeoutMs: z.number().positive().nullish(),
+  // T2V and I2V
+  negativePrompt: z.string().nullish(),
+  sound: z.enum(['on', 'off']).nullish(),
+  cfgScale: z.number().nullish(),
+  cameraControl: z
+    .object({
+      type: z.enum([
+        'simple',
+        'down_back',
+        'forward_up',
+        'right_turn_forward',
+        'left_turn_forward',
+      ]),
+      config: z
+        .object({
+          horizontal: z.number().nullish(),
+          vertical: z.number().nullish(),
+          pan: z.number().nullish(),
+          tilt: z.number().nullish(),
+          roll: z.number().nullish(),
+          zoom: z.number().nullish(),
+        })
+        .nullish(),
+    })
+    .nullish(),
+  // v3.0 multi-shot
+  multiShot: z.boolean().nullish(),
+  shotType: z.enum(['customize', 'intelligence']).nullish(),
+  multiPrompt: z
+    .array(
+      z.object({
+        index: z.number(),
+        prompt: z.string(),
+        duration: z.string(),
+      }),
+    )
+    .nullish(),
+  // v3.0 element control (I2V)
+  elementList: z
+    .array(
+      z.object({
+        element_id: z.number(),
+      }),
+    )
+    .nullish(),
+  // v3.0 voice control
+  voiceList: z
+    .array(
+      z.object({
+        voice_id: z.string(),
+      }),
+    )
+    .nullish(),
+  // I2V-specific
+  imageTail: z.string().nullish(),
+  staticMask: z.string().nullish(),
+  dynamicMasks: z
+    .array(
+      z.object({
+        mask: z.string(),
+        trajectories: z.array(z.object({ x: z.number(), y: z.number() })),
+      }),
+    )
+    .nullish(),
+  // Motion-control-specific
+  videoUrl: z.string().nullish(),
+  characterOrientation: z.enum(['image', 'video']).nullish(),
+  keepOriginalSound: z.enum(['yes', 'no']).nullish(),
+  watermarkEnabled: z.boolean().nullish(),
+};
+
+export const klingaiLegacyVideoModelOptionsSchema = lazySchema(() =>
+  zodSchema(z.looseObject(legacyVideoModelOptionsShape)),
+);
 
 export const klingaiVideoModelOptionsSchema = lazySchema(() =>
   zodSchema(
     z.looseObject({
-      mode: z.enum(['std', 'pro']).nullish(),
-      pollIntervalMs: z.number().positive().nullish(),
-      pollTimeoutMs: z.number().positive().nullish(),
-      // T2V and I2V
-      negativePrompt: z.string().nullish(),
-      sound: z.enum(['on', 'off']).nullish(),
-      cfgScale: z.number().nullish(),
-      cameraControl: z
-        .object({
-          type: z.enum([
-            'simple',
-            'down_back',
-            'forward_up',
-            'right_turn_forward',
-            'left_turn_forward',
+      ...legacyVideoModelOptionsShape,
+      // Kling 4.0+
+      resolution: z.enum(['720p', '1080p', '4k']).nullish(),
+      aspectRatio: z
+        .enum(['21:9', '16:9', '9:16', '1:1', '4:3', '3:4', 'adaptive'])
+        .nullish(),
+      audio: z.enum(['native', 'original']).nullish(),
+      endpoint: z
+        .enum(['text-to-video', 'image-to-video', 'omni-video'])
+        .nullish(),
+      referenceVideoType: z.enum(['feature', 'base']).nullish(),
+      contents: z
+        .array(
+          z.discriminatedUnion('type', [
+            z.object({
+              type: z.literal('prompt'),
+              text: z.string(),
+            }),
+            z.object({
+              type: z.enum([
+                'first_frame',
+                'middle_frame',
+                'last_frame',
+                'refer_image',
+                'feature_video',
+                'base_video',
+              ]),
+              url: z.string(),
+              id: z.string().nullish(),
+            }),
+            z.object({
+              type: z.literal('element'),
+              elementId: z.string(),
+              id: z.string(),
+            }),
           ]),
-          config: z
-            .object({
-              horizontal: z.number().nullish(),
-              vertical: z.number().nullish(),
-              pan: z.number().nullish(),
-              tilt: z.number().nullish(),
-              roll: z.number().nullish(),
-              zoom: z.number().nullish(),
-            })
-            .nullish(),
-        })
+        )
         .nullish(),
-      // v3.0 multi-shot
-      multiShot: z.boolean().nullish(),
-      shotType: z.enum(['customize', 'intelligence']).nullish(),
-      multiPrompt: z
+      elements: z
         .array(
           z.object({
-            index: z.number(),
-            prompt: z.string(),
-            duration: z.string(),
+            elementId: z.string(),
+            id: z.string(),
           }),
         )
         .nullish(),
-      // v3.0 element control (I2V)
-      elementList: z
-        .array(
-          z.object({
-            element_id: z.number(),
-          }),
-        )
-        .nullish(),
-      // v3.0 voice control
-      voiceList: z
-        .array(
-          z.object({
-            voice_id: z.string(),
-          }),
-        )
-        .nullish(),
-      // I2V-specific
-      imageTail: z.string().nullish(),
-      staticMask: z.string().nullish(),
-      dynamicMasks: z
-        .array(
-          z.object({
-            mask: z.string(),
-            trajectories: z.array(z.object({ x: z.number(), y: z.number() })),
-          }),
-        )
-        .nullish(),
-      // Motion-control-specific
-      videoUrl: z.string().nullish(),
-      characterOrientation: z.enum(['image', 'video']).nullish(),
-      keepOriginalSound: z.enum(['yes', 'no']).nullish(),
-      watermarkEnabled: z.boolean().nullish(),
+      callbackUrl: z.string().nullish(),
+      externalTaskId: z.string().nullish(),
     }),
   ),
 );

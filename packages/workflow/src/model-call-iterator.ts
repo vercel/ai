@@ -245,7 +245,7 @@ export async function* modelCallIterator({
   initialInstructions?: Instructions;
   initialMessages?: Array<ModelMessage>;
   tools: ToolSet;
-  writable?: WritableStream<ModelCallStreamPart<ToolSet>>;
+  writable?: WritableStream<ModelCallStreamPart>;
   /**
    * Holds the parts that the workflow writes around the model calls. Created
    * for `writable` when the caller does not share one.
@@ -264,7 +264,7 @@ export async function* modelCallIterator({
   toolOrder?: ToolOrder<ToolSet>;
   runtimeContext?: Context;
   toolsContext?: Record<string, Context | undefined>;
-  telemetry?: TelemetryOptions<Context, ToolSet>;
+  telemetry?: TelemetryOptions;
   /**
    * Records telemetry events instead of dispatching them, so a durable run
    * can report them when it ends. Model-call events then use the timing
@@ -1079,10 +1079,10 @@ async function repairToolCallInStep({
 /** The stream parts of tool calls that the model step did not write. */
 function deferredToolCallParts(
   toolCalls: ParsedToolCall[],
-): Array<ModelCallStreamPart<ToolSet>> {
-  const parts: Array<ModelCallStreamPart<ToolSet>> = [];
+): Array<ModelCallStreamPart> {
+  const parts: Array<ModelCallStreamPart> = [];
   for (const toolCall of toolCalls) {
-    parts.push(toolCall as ModelCallStreamPart<ToolSet>);
+    parts.push(toolCall as ModelCallStreamPart);
     // Match streamModelCall, which follows an invalid call with a tool-error.
     if (toolCall.invalid && !toolCall.providerExecuted) {
       parts.push({

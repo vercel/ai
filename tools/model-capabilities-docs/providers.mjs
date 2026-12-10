@@ -180,6 +180,7 @@ export const providers = [
           ['Default Dimensions', 'defaultDimensions', String],
           ['Supported Dimensions', 'dimensions', values => values.join(', ')],
           ['Custom Dimensions', 'customDimensions'],
+          ['Image Input', 'imageInput'],
         ],
       },
       {
@@ -189,6 +190,17 @@ export const providers = [
           ['Text Documents', 'documents.text'],
           ['Object Documents', 'documents.object'],
           ['Top N', 'topN'],
+          ['Relevant Spans', 'relevantSpans'],
+        ],
+      },
+      {
+        id: 'cohere-transcription',
+        capability: 'transcription',
+        columns: [
+          ['Duration', 'duration'],
+          ['Word Timestamps', 'wordTimestamps'],
+          ['Language Detection', 'languageDetection'],
+          ['Clean Transcripts', 'cleanTranscripts'],
         ],
       },
     ],

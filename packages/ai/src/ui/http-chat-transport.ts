@@ -307,6 +307,6 @@ export abstract class HttpChatTransport<
   }
 
   protected abstract processResponseStream(
-    stream: ReadableStream<Uint8Array<ArrayBufferLike>>,
+    stream: ReadableStream<Uint8Array>,
   ): ReadableStream<UIMessageChunk>;
 }

@@ -142,7 +142,7 @@ describe('AI SDK tool bridge', () => {
 
   it('passes abort signals to nested tools', async () => {
     const controller = new AbortController();
-    const started = deferred<void>();
+    const started = deferred();
 
     const run = runCodeMode({
       js: 'return await tools.wait({});',

@@ -1608,21 +1608,11 @@ describe('createPiSession', () => {
     const sandboxSession = createSandboxSession();
     const run = vi.mocked(sandboxSession.run);
     const runWithoutRealpath = run.getMockImplementation()!;
-    run.mockImplementation(async input => {
-      const targets = [...input.command.matchAll(/target='([^']+)'/g)].map(
-        match => match[1],
-      );
-      const marker = input.command.match(/realpath_marker='([^']+)'/)?.[1];
-      if (targets.length === 0 || marker == null)
-        return runWithoutRealpath(input);
-      return {
-        stdout: targets
-          .map(target => `${Buffer.from(target).toString('base64')}${marker}`)
-          .join(''),
-        stderr: '',
-        exitCode: 0,
-      };
-    });
+    run.mockImplementation(
+      async input =>
+        mockCanonicalPathResolution({ command: input.command }) ??
+        runWithoutRealpath(input),
+    );
     vi.mocked(sandboxSession.readBinaryFile).mockImplementation(
       async ({ path: filePath }) => {
         const content = files.get(filePath);
@@ -1681,25 +1671,14 @@ describe('createPiSession', () => {
     const sandboxSession = createSandboxSession();
     const run = vi.mocked(sandboxSession.run);
     const runWithoutRealpath = run.getMockImplementation()!;
-    run.mockImplementation(async input => {
-      const remotePaths = [...input.command.matchAll(/target='([^']+)'/g)].map(
-        match => match[1],
-      );
-      const marker = input.command.match(/realpath_marker='([^']+)'/)?.[1];
-      if (remotePaths.length === 0 || marker == null) {
-        return runWithoutRealpath(input);
-      }
-      return {
-        stdout: remotePaths
-          .map(
-            remotePath =>
-              `${Buffer.from(remotePath === alias ? target : remotePath).toString('base64')}${marker}`,
-          )
-          .join(''),
-        stderr: '',
-        exitCode: 0,
-      };
-    });
+    run.mockImplementation(
+      async input =>
+        mockCanonicalPathResolution({
+          command: input.command,
+          resolvePath: remotePath =>
+            remotePath === alias ? target : remotePath,
+        }) ?? runWithoutRealpath(input),
+    );
     vi.mocked(sandboxSession.readBinaryFile).mockImplementation(
       async ({ path: filePath }) =>
         filePath === `${target}/notes.txt`

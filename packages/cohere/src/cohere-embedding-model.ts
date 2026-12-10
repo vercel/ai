@@ -1,4 +1,5 @@
 import {
+  InvalidArgumentError,
   TooManyEmbeddingValuesForCallError,
   type EmbeddingModelV4,
 } from '@ai-sdk/provider';
@@ -12,6 +13,8 @@ import {
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
+  EXPERIMENTAL_EMBEDDING_MODEL_PROVIDER_OPTIONS_TRANSFORMER,
+  type EmbeddingModelProviderOptionsTransformer,
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
@@ -39,6 +42,28 @@ export class CohereEmbeddingModel implements EmbeddingModelV4 {
 
   readonly maxEmbeddingsPerCall: number;
   readonly supportsParallelCalls: boolean;
+
+  // `content` has one entry per value, so it is sliced together with the
+  // values when a call is split into batches.
+  readonly [EXPERIMENTAL_EMBEDDING_MODEL_PROVIDER_OPTIONS_TRANSFORMER]: EmbeddingModelProviderOptionsTransformer =
+    ({ providerOptions, values, startIndex, endIndex }) => {
+      const content = providerOptions?.cohere?.content;
+
+      // Leave schema validation to doEmbed, after middleware transforms options.
+      if (!Array.isArray(content)) {
+        return providerOptions;
+      }
+
+      validateContentLength({ content, values });
+
+      return {
+        ...providerOptions,
+        cohere: {
+          ...providerOptions?.cohere,
+          content: content.slice(startIndex, endIndex),
+        },
+      };
+    };
 
   private readonly config: CohereEmbeddingConfig;
 
@@ -88,6 +113,9 @@ export class CohereEmbeddingModel implements EmbeddingModelV4 {
       .embedding;
     const embeddingType =
       embeddingOptions?.embeddingType ?? defaults.embeddingType;
+    const content = embeddingOptions?.content;
+
+    validateContentLength({ content, values });
 
     if (values.length > this.maxEmbeddingsPerCall) {
       throw new TooManyEmbeddingValuesForCallError({
@@ -108,7 +136,22 @@ export class CohereEmbeddingModel implements EmbeddingModelV4 {
       body: {
         model: this.modelId,
         embedding_types: [embeddingType],
-        texts: values,
+        // only one of `texts` and `inputs` can be sent:
+        ...(content == null
+          ? { texts: values }
+          : {
+              inputs: values.map((value, index) => {
+                const parts = content[index];
+                const textPart = { type: 'text' as const, text: value };
+
+                return {
+                  content:
+                    parts == null
+                      ? [textPart]
+                      : [...(value !== '' ? [textPart] : []), ...parts],
+                };
+              }),
+            }),
         input_type: embeddingOptions?.inputType ?? defaults.inputType,
         truncate: embeddingOptions?.truncate,
         output_dimension: embeddingOptions?.outputDimension ?? dimensions,
@@ -124,7 +167,13 @@ export class CohereEmbeddingModel implements EmbeddingModelV4 {
     return {
       warnings: [],
       embeddings: response.embeddings[embeddingType],
-      usage: { tokens: response.meta.billed_units.input_tokens },
+      usage: {
+        // Image inputs are billed in image tokens. Embed v3.0 models bill
+        // images per image and report no tokens for them.
+        tokens:
+          (response.meta.billed_units.input_tokens ?? 0) +
+          (response.meta.billed_units.image_tokens ?? 0),
+      },
       response: { headers: responseHeaders, body: rawValue },
     };
   }
@@ -141,7 +190,23 @@ const cohereTextEmbeddingResponseSchema = (
     }),
     meta: z.object({
       billed_units: z.object({
-        input_tokens: z.number(),
+        input_tokens: z.number().nullish(),
+        image_tokens: z.number().nullish(),
       }),
     }),
   });
+
+function validateContentLength({
+  content,
+  values,
+}: {
+  content: Array<unknown> | undefined;
+  values: Array<string>;
+}) {
+  if (content != null && content.length !== values.length) {
+    throw new InvalidArgumentError({
+      argument: 'providerOptions',
+      message: `The number of providerOptions.cohere.content entries (${content.length}) must match the number of values (${values.length}).`,
+    });
+  }
+}

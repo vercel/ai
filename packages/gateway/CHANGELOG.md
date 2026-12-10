@@ -1,5 +1,29 @@
 # @ai-sdk/gateway
 
+## 4.0.166
+
+### Patch Changes
+
+- eda9568: chore(provider/gateway): update gateway model settings files
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+
+## 4.0.165
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
+## 4.0.164
+
+### Patch Changes
+
+- d6fd347: chore(provider/gateway): update gateway model settings files
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 4.0.163
 
 ### Patch Changes

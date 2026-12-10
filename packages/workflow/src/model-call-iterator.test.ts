@@ -8,7 +8,6 @@
  */
 import type {
   LanguageModelV4Prompt,
-  LanguageModelV4StreamPart,
   LanguageModelV4ToolCall,
   LanguageModelV4ToolResultPart,
 } from '@ai-sdk/provider';
@@ -16,7 +15,6 @@ import {
   tool,
   type Experimental_LanguageModelStreamPart,
   type ModelMessage,
-  type StepResult,
   type ToolSet,
 } from 'ai';
 import { jsonSchema } from '@ai-sdk/provider-utils';
@@ -42,9 +40,7 @@ const { doStreamStep } = await import('./do-stream-step.js');
 /**
  * Helper to create a mock writable stream
  */
-function createMockWritable(): WritableStream<
-  Experimental_LanguageModelStreamPart<ToolSet>
-> {
+function createMockWritable(): WritableStream<Experimental_LanguageModelStreamPart> {
   return new WritableStream({
     write: vi.fn(),
     close: vi.fn(),

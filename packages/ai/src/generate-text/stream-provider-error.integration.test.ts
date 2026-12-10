@@ -24,7 +24,7 @@ function createAmazonBedrockExceptionStream({
 }: {
   type: string;
   data: unknown;
-}): ReadableStream<Uint8Array<ArrayBufferLike>> {
+}): ReadableStream<Uint8Array> {
   const frame = amazonBedrockEventStreamCodec.encode({
     headers: {
       ':message-type': { type: 'string', value: 'exception' },

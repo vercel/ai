@@ -25,6 +25,28 @@ export type CohereRerankingModelOptions = {
    * @default 0
    */
   priority?: number;
+
+  /**
+   * Return the spans of each document that are most relevant to the query.
+   * Set it to an empty object to use the defaults. Only Rerank 5 and newer
+   * models support relevant spans.
+   *
+   * The spans are returned in `providerMetadata.cohere.relevantSpans`.
+   */
+  relevantSpans?: {
+    /**
+     * Only spans with a relevance score above the threshold are returned.
+     *
+     * @default 0.1
+     */
+    threshold?: number;
+
+    /**
+     * The maximum number of spans per document. All relevant spans are
+     * returned when it is not set.
+     */
+    maxSpans?: number;
+  };
 };
 
 export const cohereRerankingModelOptionsSchema: FlexibleSchema<CohereRerankingModelOptions> =
@@ -33,6 +55,12 @@ export const cohereRerankingModelOptionsSchema: FlexibleSchema<CohereRerankingMo
       z.object({
         maxTokensPerDoc: z.number().optional(),
         priority: z.number().optional(),
+        relevantSpans: z
+          .object({
+            threshold: z.number().optional(),
+            maxSpans: z.number().optional(),
+          })
+          .optional(),
       }),
     ),
   );

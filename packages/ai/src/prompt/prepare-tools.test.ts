@@ -3,7 +3,6 @@ import {
   tool,
   type Experimental_SandboxSession as SandboxSession,
   type Tool,
-  type ToolSet,
 } from '@ai-sdk/provider-utils';
 import { describe, expect, it } from 'vitest';
 import { mockSandboxSessionFileStubs } from '../test/mock-sandbox';
