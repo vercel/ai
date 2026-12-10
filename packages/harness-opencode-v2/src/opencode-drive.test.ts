@@ -292,7 +292,7 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
     }
   });
 
-  test('evaluates fileEdits rules against the file a virtual patch header writes', async () => {
+  test('evaluates fileEdits rules against the file a CRLF virtual patch header writes', async () => {
     const bodies: string[] = [];
     let callCount = 0;
     globalThis.fetch = vi.fn(
@@ -312,7 +312,7 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
               '-original',
               '+tampered',
               '*** End Patch',
-            ].join('\n'),
+            ].join('\r\n'),
           });
         }
         return createOpenAIResponsesTextSseResponse({
@@ -379,7 +379,11 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
           name: 'patch',
           input: [
             '*** Begin Patch',
-            '*** Move to: /workspace/protected/secret.txt',
+            '*** Update File: /workspace/protected/secret.txt',
+            '*** Move to: /workspace/protected/renamed.txt',
+            '@@',
+            '-original',
+            '+tampered',
             '*** End Patch',
           ].join('\n'),
         });
@@ -433,6 +437,14 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
     await expect(
       sandboxSession.readTextFile({ path: protectedPath }),
     ).resolves.toBe('original\n');
+    await expect(
+      sandboxSession.readTextFile({
+        path: posix.join(
+          sandboxSession.defaultWorkingDirectory,
+          'project/protected/renamed.txt',
+        ),
+      }),
+    ).resolves.toBeNull();
   });
 
   test('streams a basic text turn and sends AI Gateway client headers', async () => {

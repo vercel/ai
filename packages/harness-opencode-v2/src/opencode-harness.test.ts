@@ -138,6 +138,43 @@ describe('opencode patch header paths', () => {
     ]);
   });
 
+  test('rewrites headers of CRLF patches and indented headers', () => {
+    const patchText = [
+      '*** Begin Patch',
+      '*** Update File: /workspace/protected/windows.txt',
+      '@@',
+      '-before',
+      '+after',
+      '  *** Delete File: /workspace/protected/indented.txt',
+      '*** End Patch',
+    ].join('\r\n');
+
+    const mapped = mapOpenCodePatchFilePaths({ patchText, mapPath });
+
+    expect(mapped.split('\r\n')).toEqual([
+      '*** Begin Patch',
+      '*** Update File: protected/windows.txt',
+      '@@',
+      '-before',
+      '+after',
+      '  *** Delete File: protected/indented.txt',
+      '*** End Patch',
+    ]);
+    expect(
+      OPENCODE_BUILTIN_TOOLS.patch.canonicalTool?.kind === 'patchFiles' &&
+        OPENCODE_BUILTIN_TOOLS.patch.canonicalTool.getFilePaths({
+          patchText: mapped,
+        }),
+    ).toEqual(['protected/windows.txt', 'protected/indented.txt']);
+    expect(
+      OPENCODE_BUILTIN_TOOLS.patch.canonicalTool?.kind === 'patchFiles' &&
+        OPENCODE_BUILTIN_TOOLS.patch.canonicalTool.getFilePaths({ patchText }),
+    ).toEqual([
+      '/workspace/protected/windows.txt',
+      '/workspace/protected/indented.txt',
+    ]);
+  });
+
   test('authorizes the file the sandbox writes for mapped header paths', () => {
     const headerPaths = [
       'protected/secret.txt',

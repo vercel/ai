@@ -317,15 +317,44 @@ const JSON_VALUE_OUTPUT_SCHEMA = jsonSchema<JSONValue>({});
 /**
  * OpenCode `patch` header kinds that name a target file path.
  */
-const OPENCODE_PATCH_HEADER_KINDS = 'Add File|Update File|Delete File|Move to';
+const OPENCODE_PATCH_HEADER_KINDS = [
+  'Add File',
+  'Update File',
+  'Delete File',
+  'Move to',
+] as const;
 
 /**
- * Matches one OpenCode `patch` header line and captures its header kind and
- * target file path.
+ * Header kind of an OpenCode `patch` line that names a target file path.
  */
-const OPENCODE_PATCH_HEADER_LINE_PATTERN = new RegExp(
-  `^\\*\\*\\* (${OPENCODE_PATCH_HEADER_KINDS}): (.+)$`,
-);
+type OpenCodePatchHeaderKind = (typeof OPENCODE_PATCH_HEADER_KINDS)[number];
+
+/**
+ * Reads the target file path of one OpenCode `patch` line, if it is a file
+ * header.
+ *
+ * Mirrors OpenCode's patch parser (`Patch.parse` in `@opencode/util`): lines are
+ * split on `\n` with one trailing `\r` removed, and the header is matched on the
+ * trimmed line. A CRLF patch, or a header indented by the model, must name the
+ * same file for authorization as it does for execution.
+ */
+function readOpenCodePatchHeader(
+  line: string,
+):
+  | { readonly kind: OpenCodePatchHeaderKind; readonly filePath: string }
+  | undefined {
+  const header = (line.endsWith('\r') ? line.slice(0, -1) : line).trim();
+  for (const kind of OPENCODE_PATCH_HEADER_KINDS) {
+    const prefix = `*** ${kind}: `;
+    if (header.startsWith(prefix)) {
+      const filePath = header.slice(prefix.length).trim();
+      if (filePath.length > 0) {
+        return { kind, filePath };
+      }
+    }
+  }
+  return undefined;
+}
 
 /**
  * Extracts every target file path referenced in an OpenCode `patch` header.
@@ -337,14 +366,10 @@ function extractOpenCodePatchFilePaths(
     return undefined;
   }
   const paths: string[] = [];
-  const headerPattern = new RegExp(
-    `^\\*\\*\\* (?:${OPENCODE_PATCH_HEADER_KINDS}): (.+)$`,
-    'gm',
-  );
-  for (const match of patchText.matchAll(headerPattern)) {
-    const filePath = match[1].trim();
-    if (filePath.length > 0) {
-      paths.push(filePath);
+  for (const line of patchText.split('\n')) {
+    const header = readOpenCodePatchHeader(line);
+    if (header != null) {
+      paths.push(header.filePath);
     }
   }
   return paths.length > 0 ? paths : undefined;
@@ -379,21 +404,18 @@ export function mapOpenCodePatchFilePaths(options: {
   const mapped = patchText
     .split('\n')
     .map(line => {
-      const match = OPENCODE_PATCH_HEADER_LINE_PATTERN.exec(line);
-      if (match == null) {
+      const header = readOpenCodePatchHeader(line);
+      if (header == null) {
         return line;
       }
-      const filePath = match[2].trim();
-      if (filePath.length === 0) {
-        return line;
-      }
-      const mappedPath = mapPath(filePath);
-      if (mappedPath === filePath) {
+      const mappedPath = mapPath(header.filePath);
+      if (mappedPath === header.filePath) {
         return line;
       }
       changed = true;
+      const indentation = line.slice(0, line.length - line.trimStart().length);
       const carriageReturn = line.endsWith('\r') ? '\r' : '';
-      return `*** ${match[1]}: ${mappedPath}${carriageReturn}`;
+      return `${indentation}*** ${header.kind}: ${mappedPath}${carriageReturn}`;
     })
     .join('\n');
   return changed ? mapped : patchText;
