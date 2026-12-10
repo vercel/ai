@@ -341,6 +341,11 @@ export async function createOpenCodeHost(options: {
   skills: readonly HarnessV2Skill[];
 
   /**
+   * Optional map of skill name to hydrated `SKILL.md` path in the sandbox.
+   */
+  hydratedSkillPaths?: ReadonlyMap<string, string>;
+
+  /**
    * Optional checkpoint from the latest completed turn to restore into SQLite.
    */
   checkpoint?: OpenCodeCheckpointValue;
@@ -957,7 +962,8 @@ export async function createOpenCodeHost(options: {
                   name: Skill.Name.make(skill.name),
                   description: skill.description,
                   autoinvoke: true,
-                  path: `skill://${skill.name}/SKILL.md` as never,
+                  path: (options.hydratedSkillPaths?.get(skill.name) ??
+                    `skill://${skill.name}/SKILL.md`) as never,
                   content,
                 });
               }

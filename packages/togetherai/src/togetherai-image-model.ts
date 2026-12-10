@@ -16,7 +16,7 @@ import {
 } from '@ai-sdk/provider-utils';
 import { togetheraiImageModelOptionsSchema } from './togetherai-image-model-options';
 import type { TogetherAIImageModelId } from './togetherai-image-settings';
-import { z } from 'zod/v4';
+import { z } from './zod';
 
 interface TogetherAIImageModelConfig {
   provider: string;

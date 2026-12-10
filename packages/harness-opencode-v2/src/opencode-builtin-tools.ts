@@ -1,6 +1,6 @@
 import {
-  harnessV2QuestionsTool,
-  type HarnessV2BuiltinTool,
+  HARNESS_V2_QUESTIONS_TOOL,
+  harnessV2BuiltinTool,
 } from '@ai-sdk/harness';
 import type { JSONValue } from '@ai-sdk/provider';
 import { jsonSchema } from '@ai-sdk/provider-utils';
@@ -339,8 +339,7 @@ function extractOpenCodePatchFilePaths(
  * Built-in tools declared by `@ai-sdk/harness-opencode-v2`.
  */
 export const OPENCODE_BUILTIN_TOOLS = {
-  shell: {
-    type: 'harness-builtin',
+  shell: harnessV2BuiltinTool({
     description: 'Run a shell command in the session sandbox.',
     inputSchema: jsonSchema<OpenCodeShellInput>({
       type: 'object',
@@ -369,9 +368,8 @@ export const OPENCODE_BUILTIN_TOOLS = {
       getCommand: input => input.command,
       getCwd: input => input.workdir,
     },
-  } satisfies HarnessV2BuiltinTool<OpenCodeShellInput, OpenCodeShellOutput>,
-  read: {
-    type: 'harness-builtin',
+  }),
+  read: harnessV2BuiltinTool({
     description: 'Read a file, directory, or skill resource from the sandbox.',
     inputSchema: jsonSchema<OpenCodeReadInput>({
       type: 'object',
@@ -394,9 +392,8 @@ export const OPENCODE_BUILTIN_TOOLS = {
           ? undefined
           : input.path,
     },
-  } satisfies HarnessV2BuiltinTool<OpenCodeReadInput, OpenCodeReadOutput>,
-  write: {
-    type: 'harness-builtin',
+  }),
+  write: harnessV2BuiltinTool({
     description: 'Write a file in the session sandbox.',
     inputSchema: jsonSchema<OpenCodeWriteInput>({
       type: 'object',
@@ -413,9 +410,8 @@ export const OPENCODE_BUILTIN_TOOLS = {
       kind: 'writeFile',
       getFilePath: input => input.path,
     },
-  } satisfies HarnessV2BuiltinTool<OpenCodeWriteInput, string>,
-  edit: {
-    type: 'harness-builtin',
+  }),
+  edit: harnessV2BuiltinTool({
     description: 'Edit an existing file in the session sandbox.',
     inputSchema: jsonSchema<OpenCodeEditInput>({
       type: 'object',
@@ -434,9 +430,8 @@ export const OPENCODE_BUILTIN_TOOLS = {
       kind: 'editFile',
       getFilePath: input => input.path,
     },
-  } satisfies HarnessV2BuiltinTool<OpenCodeEditInput, string>,
-  patch: {
-    type: 'harness-builtin',
+  }),
+  patch: harnessV2BuiltinTool({
     description: 'Apply a multi-file patch in the session sandbox.',
     inputSchema: jsonSchema<OpenCodePatchInput>({
       type: 'object',
@@ -452,9 +447,8 @@ export const OPENCODE_BUILTIN_TOOLS = {
       kind: 'patchFiles',
       getFilePaths: input => extractOpenCodePatchFilePaths(input.patchText),
     },
-  } satisfies HarnessV2BuiltinTool<OpenCodePatchInput, JSONValue>,
-  glob: {
-    type: 'harness-builtin',
+  }),
+  glob: harnessV2BuiltinTool({
     description: 'Find files matching a glob pattern in the session sandbox.',
     inputSchema: jsonSchema<OpenCodeGlobInput>({
       type: 'object',
@@ -473,9 +467,8 @@ export const OPENCODE_BUILTIN_TOOLS = {
       kind: 'glob',
       getPattern: input => input.pattern,
     },
-  } satisfies HarnessV2BuiltinTool<OpenCodeGlobInput, JSONValue>,
-  grep: {
-    type: 'harness-builtin',
+  }),
+  grep: harnessV2BuiltinTool({
     description: 'Search file contents in the session sandbox.',
     inputSchema: jsonSchema<OpenCodeGrepInput>({
       type: 'object',
@@ -496,9 +489,8 @@ export const OPENCODE_BUILTIN_TOOLS = {
       kind: 'grep',
       getPattern: input => input.pattern,
     },
-  } satisfies HarnessV2BuiltinTool<OpenCodeGrepInput, JSONValue>,
-  skill: {
-    type: 'harness-builtin',
+  }),
+  skill: harnessV2BuiltinTool({
     description: 'Load a skill by ID.',
     inputSchema: jsonSchema<OpenCodeSkillInput>({
       type: 'object',
@@ -521,6 +513,6 @@ export const OPENCODE_BUILTIN_TOOLS = {
       kind: 'skill',
       getName: input => input.id,
     },
-  } satisfies HarnessV2BuiltinTool<OpenCodeSkillInput, OpenCodeSkillOutput>,
-  askUserQuestions: harnessV2QuestionsTool,
+  }),
+  askUserQuestions: HARNESS_V2_QUESTIONS_TOOL,
 } as const;

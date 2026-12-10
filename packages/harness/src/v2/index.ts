@@ -13,4 +13,5 @@ export * from './harness-v2-store';
 export * from './harness-v2-stream-part';
 export * from './harness-v2-trust-policy';
 export * from './harness-v2-turn-settings';
+export * from './harness-v2-usage';
 export * from './harness-v2-submission';

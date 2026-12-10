@@ -3,7 +3,7 @@ import {
   zodSchema,
   type InferSchema,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z } from './zod';
 import type { PerplexityModelIds } from './perplexity-model-catalog';
 
 export type PerplexityDecisionModelId =

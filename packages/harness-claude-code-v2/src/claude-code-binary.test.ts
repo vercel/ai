@@ -1,12 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, test } from 'vitest';
 import {
-  CLAUDE_CODE_VERSION,
-  getClaudeCodeBootstrap,
+  CLAUDE_CODE_BINARY_VERSION,
+  CLAUDE_CODE_BOOTSTRAP,
   getClaudeCodeExecutablePath,
 } from './claude-code-binary';
 
-describe('getClaudeCodeBootstrap', () => {
+describe('CLAUDE_CODE_BOOTSTRAP', () => {
   test('installs the Claude Code release that the Claude Agent SDK bundles', async () => {
     const sdkPackage: { claudeCodeVersion?: string } = JSON.parse(
       await readFile(
@@ -18,11 +18,11 @@ describe('getClaudeCodeBootstrap', () => {
       ),
     );
 
-    expect(CLAUDE_CODE_VERSION).toBe(sdkPackage.claudeCodeVersion);
+    expect(CLAUDE_CODE_BINARY_VERSION).toBe(sdkPackage.claudeCodeVersion);
   });
 
   test('installs the official npm package and checks that the binary runs', () => {
-    expect(getClaudeCodeBootstrap()).toMatchInlineSnapshot(`
+    expect(CLAUDE_CODE_BOOTSTRAP).toMatchInlineSnapshot(`
       {
         "bootstrapDir": ".harness-bootstrap/claude-code-v2",
         "commands": [

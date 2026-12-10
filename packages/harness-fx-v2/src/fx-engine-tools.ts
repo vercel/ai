@@ -1,6 +1,6 @@
 import {
   HARNESS_V2_QUESTIONS_TOOL_NAME,
-  harnessV2QuestionsTool,
+  HARNESS_V2_QUESTIONS_TOOL,
   harnessV2QuestionsToolInputSchema,
   type HarnessV2TurnSettings,
 } from '@ai-sdk/harness';
@@ -101,8 +101,8 @@ export function createFxEngineTools(options: {
           {
             name: HARNESS_V2_QUESTIONS_TOOL_NAME,
             description:
-              typeof harnessV2QuestionsTool.description === 'string'
-                ? harnessV2QuestionsTool.description
+              typeof HARNESS_V2_QUESTIONS_TOOL.description === 'string'
+                ? HARNESS_V2_QUESTIONS_TOOL.description
                 : '',
             inputSchema: ASK_USER_QUESTIONS_INPUT_SCHEMA,
             idempotent: false,

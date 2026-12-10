@@ -18,7 +18,7 @@ function streamResponse(chunks: string[]): Response {
 }
 
 describe('readFxModelResponse', () => {
-  test('returns the exact body and the summary of the finish part', async () => {
+  test('returns the exact body and the finish part', async () => {
     const body = await readFixture({ name: 'gateway-text.sse.txt' });
     const parts: FxModelStreamPart[] = [];
 
@@ -28,7 +28,7 @@ describe('readFxModelResponse', () => {
     });
 
     expect(result.body).toBe(body);
-    expect(result.summary?.finishReason).toEqual({
+    expect(result.finishPart?.finishReason).toEqual({
       unified: 'stop',
       raw: 'end_turn',
     });
@@ -45,7 +45,7 @@ describe('readFxModelResponse', () => {
     `);
   });
 
-  test('returns no summary for a response without a finish part', async () => {
+  test('returns no finish part for a response without a finish part', async () => {
     const result = await readFxModelResponse({
       response: streamResponse([
         'data: {"type":"text-start","id":"0"}\n\ndata: not json\n\n',

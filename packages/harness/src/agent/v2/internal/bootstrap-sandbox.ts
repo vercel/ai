@@ -20,19 +20,16 @@ export async function bootstrapSandbox(options: {
   sandboxSession: SandboxSession | HarnessV2NetworkSandboxSession;
 
   /**
-   * Returns the adapter's bootstrap recipe, if it has one.
+   * Adapter's bootstrap recipe, if it has one.
    */
-  getBootstrap?: (options: {
-    abortSignal: AbortSignal;
-  }) => PromiseLike<HarnessV2Bootstrap> | undefined;
+  bootstrap?: HarnessV2Bootstrap;
 
   /**
    * Aborts the recipe.
    */
   abortSignal: AbortSignal;
 }): Promise<void> {
-  const { sandboxSession, getBootstrap, abortSignal } = options;
-  const recipe = await getBootstrap?.({ abortSignal });
+  const { sandboxSession, bootstrap: recipe, abortSignal } = options;
   if (recipe == null) {
     return;
   }

@@ -9,22 +9,22 @@ import type { HarnessBuiltinToolsOf } from '../agent/harness-agent-tool-types';
 import type { HarnessAgentAdapter } from '../agent/harness-agent-types';
 import type { HarnessAgent } from '../agent/harness-agent';
 import type { HarnessV2 } from './harness-v2';
-import type {
-  HarnessV2BuiltinTool,
-  HarnessV2BuiltinToolSet,
+import {
+  harnessV2BuiltinTool,
+  type HarnessV2BuiltinTool,
+  type HarnessV2BuiltinToolSet,
 } from './harness-v2-builtin-tool';
 
 const builtinTools = {
-  read: {
-    type: 'harness-builtin',
+  read: harnessV2BuiltinTool({
     inputSchema: z.object({ path: z.string() }),
     outputSchema: z.string(),
     replay: 'safe',
     canonicalTool: {
       kind: 'readFile',
-      getFilePath: (input: { path: string }) => input.path,
+      getFilePath: input => input.path,
     },
-  },
+  }),
 } as const satisfies HarnessV2BuiltinToolSet;
 
 test('declares harness-builtin tools and translates them to FunctionTool for inference', () => {

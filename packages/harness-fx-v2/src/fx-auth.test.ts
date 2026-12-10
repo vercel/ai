@@ -17,11 +17,11 @@ import {
   CODEX_OAUTH_TOKEN_URL,
   DEFAULT_GROK_ISSUER,
   DEFAULT_VERCEL_OAUTH_CLIENT_ID,
-  FX_AUTHENTICATION_CONFIG,
+  FX_AUTHENTICATION,
   GROK_OAUTH_CLIENT_ID,
   VERCEL_KEYCHAIN_SERVICE,
   VERCEL_OAUTH_TOKEN_URL,
-  createFxAuthenticationConfig,
+  createFxHostUserStore,
   type FxKeyring,
 } from './fx-auth';
 
@@ -68,9 +68,9 @@ afterEach(async () => {
   }
 });
 
-describe('FX_AUTHENTICATION_CONFIG', () => {
+describe('FX_AUTHENTICATION', () => {
   test('declares direct ai-gateway provider and login providers with defaults', () => {
-    expect(FX_AUTHENTICATION_CONFIG.direct).toEqual({
+    expect(FX_AUTHENTICATION.direct).toEqual({
       providers: {
         'ai-gateway': {
           apiKeyEnvVars: ['AI_GATEWAY_API_KEY', 'VERCEL_OIDC_TOKEN'],
@@ -79,16 +79,18 @@ describe('FX_AUTHENTICATION_CONFIG', () => {
       },
       defaultProvider: 'ai-gateway',
     });
-    expect(FX_AUTHENTICATION_CONFIG.login?.defaultProvider).toBe('vercel');
-    expect(
-      Object.keys(FX_AUTHENTICATION_CONFIG.login?.providers ?? {}),
-    ).toEqual(['vercel', 'codex', 'grok']);
+    expect(FX_AUTHENTICATION.login?.defaultProvider).toBe('vercel');
+    expect(Object.keys(FX_AUTHENTICATION.login?.providers ?? {})).toEqual([
+      'vercel',
+      'codex',
+      'grok',
+    ]);
   });
 });
 
 describe('vercel login provider', () => {
   test('decodes and encodes FX_VERCEL_AUTH_JSON', () => {
-    const vercel = FX_AUTHENTICATION_CONFIG.login!.providers.vercel!;
+    const vercel = FX_AUTHENTICATION.login!.providers.vercel!;
     expect(vercel.envVars).toEqual(['FX_VERCEL_AUTH_JSON']);
 
     const raw = JSON.stringify({
@@ -138,7 +140,7 @@ describe('vercel login provider', () => {
   });
 
   test('resolves oauth clientId from token metadata, env, or default', () => {
-    const oauth = FX_AUTHENTICATION_CONFIG.login!.providers.vercel!.oauth!;
+    const oauth = FX_AUTHENTICATION.login!.providers.vercel!.oauth!;
     expect(oauth.tokenUrl).toBe(VERCEL_OAUTH_TOKEN_URL);
     expect(oauth.requestFormat).toBe('form');
     const resolveClientId = oauth.clientId as (options: {
@@ -182,12 +184,12 @@ describe('vercel login provider', () => {
       }),
     );
 
-    const spec = createFxAuthenticationConfig({
+    const store = createFxHostUserStore({
+      provider: 'vercel',
       homeDirectory: home,
       platform: 'darwin',
       keyring,
     });
-    const store = spec.login!.providers.vercel!.hostUserStore!;
 
     const token = await store.read({ env: { USER: 'alice' } });
     expect(token).toEqual({
@@ -224,12 +226,12 @@ describe('vercel login provider', () => {
     const home = await makeTempDir();
     const fxHome = join(home, 'custom-fx');
     const { keyring } = createMemoryKeyring();
-    const spec = createFxAuthenticationConfig({
+    const store = createFxHostUserStore({
+      provider: 'vercel',
       homeDirectory: home,
       platform: 'darwin',
       keyring,
     });
-    const store = spec.login!.providers.vercel!.hostUserStore!;
 
     await store.write!({
       token: {
@@ -255,7 +257,7 @@ describe('vercel login provider', () => {
 
 describe('codex login provider', () => {
   test('decodes fx and native Codex JSON formats from FX_CODEX_AUTH_JSON', () => {
-    const codex = FX_AUTHENTICATION_CONFIG.login!.providers.codex!;
+    const codex = FX_AUTHENTICATION.login!.providers.codex!;
     expect(codex.envVars).toEqual(['FX_CODEX_AUTH_JSON']);
     expect(codex.oauth).toEqual({
       tokenUrl: CODEX_OAUTH_TOKEN_URL,
@@ -320,12 +322,12 @@ describe('codex login provider', () => {
     );
 
     const { keyring, entries } = createMemoryKeyring();
-    const spec = createFxAuthenticationConfig({
+    const store = createFxHostUserStore({
+      provider: 'codex',
       homeDirectory: home,
       platform: 'darwin',
       keyring,
     });
-    const store = spec.login!.providers.codex!.hostUserStore!;
 
     const fromCodexFile = await store.read({ env: { CODEX_HOME: codexHome } });
     expect(fromCodexFile?.accessToken).toBe(jwt);
@@ -388,7 +390,7 @@ describe('codex login provider', () => {
 
 describe('grok login provider', () => {
   test('decodes fx and Grok CLI formats from FX_GROK_AUTH_JSON', () => {
-    const grok = FX_AUTHENTICATION_CONFIG.login!.providers.grok!;
+    const grok = FX_AUTHENTICATION.login!.providers.grok!;
     expect(grok.envVars).toEqual(['FX_GROK_AUTH_JSON']);
     expect(grok.oauth?.clientId).toBe(GROK_OAUTH_CLIENT_ID);
     expect(grok.oauth?.requestFormat).toBe('form');
@@ -437,8 +439,8 @@ describe('grok login provider', () => {
   });
 
   test('discovers OAuth token_endpoint via OIDC well-known configuration', async () => {
-    const tokenUrlResolver = FX_AUTHENTICATION_CONFIG.login!.providers.grok!
-      .oauth!.tokenUrl as (options: {
+    const tokenUrlResolver = FX_AUTHENTICATION.login!.providers.grok!.oauth!
+      .tokenUrl as (options: {
       token: { accessToken: string; metadata?: Record<string, string> };
       fetch: typeof globalThis.fetch;
     }) => Promise<string>;
@@ -492,11 +494,11 @@ describe('grok login provider', () => {
       }),
     );
 
-    const spec = createFxAuthenticationConfig({
+    const store = createFxHostUserStore({
+      provider: 'grok',
       homeDirectory: home,
       platform: 'linux',
     });
-    const store = spec.login!.providers.grok!.hostUserStore!;
 
     const fromGrokFile = await store.read({ env: { GROK_HOME: grokHome } });
     expect(fromGrokFile).toEqual({
