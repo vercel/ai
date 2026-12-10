@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { getDeepgramTranscriptionModelEntry } from './deepgram-model-catalog';
+import {
+  deepgramProviderOptions,
+  getDeepgramTranscriptionModelEntry,
+} from './deepgram-model-catalog';
 
 // The entries spread every option in from the provider option definitions,
 // so the inferred types do not name each key.
@@ -18,5 +21,30 @@ describe('getDeepgramTranscriptionModelEntry', () => {
 
   it('lists mipOptOut as supported on nova-3', () => {
     expect(transcriptionOptions('nova-3').mipOptOut).toBe(true);
+  });
+
+  it('lists detectEntities as supported on nova-3, batch and streaming', () => {
+    expect(transcriptionOptions('nova-3').detectEntities).toBe(true);
+  });
+
+  it.each(['flux-general-en', 'flux-general-multi'])(
+    'lists detectEntities as unsupported on %s',
+    modelId => {
+      expect(transcriptionOptions(modelId).detectEntities).toBe(false);
+    },
+  );
+
+  it.each(['nova-3', 'flux-general-en', 'flux-general-multi'])(
+    'lists redactUsage and keyterm as supported on %s',
+    modelId => {
+      expect(transcriptionOptions(modelId).redactUsage).toBe(true);
+      expect(transcriptionOptions(modelId).keyterm).toBe(true);
+    },
+  );
+
+  it("describes replace as Deepgram's find and replace", () => {
+    expect(deepgramProviderOptions.transcription.replace.description).toBe(
+      'Find and replace terms in the transcript, as `find:replacement`.',
+    );
   });
 });
