@@ -2,8 +2,10 @@ import {
   LoadSettingError,
   NoSuchModelError,
   type Experimental_VideoModelV4 as VideoModelV4,
+  type ExtensibleProviderOptions,
   type LanguageModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   type FetchFunction,
@@ -16,11 +18,13 @@ import {
   withUserAgentSuffix,
 } from '@ai-sdk/provider-utils';
 import { TencentChatLanguageModel } from './tencent-chat-language-model';
+import type { TencentLanguageModelChatOptions } from './tencent-chat-language-model-options';
 import type { TencentChatModelId } from './tencent-chat-options';
 import {
   TencentVideoModel,
   type TencentVodCredentials,
 } from './tencent-video-model';
+import type { TencentVideoModelOptions } from './tencent-video-model-options';
 import type { TencentVideoModelId } from './tencent-video-settings';
 import { VERSION } from './version';
 
@@ -84,33 +88,48 @@ export interface TencentProviderSettings {
   fetch?: FetchFunction;
 }
 
+type TencentTypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  { tencent?: ExtensibleProviderOptions<OPTIONS> }
+>;
+
 export interface TencentProvider extends ProviderV4 {
   /**
    * Creates a TokenHub model for text generation.
    */
-  (modelId: TencentChatModelId): LanguageModelV4;
+  (
+    modelId: TencentChatModelId,
+  ): TencentTypedModel<LanguageModelV4, TencentLanguageModelChatOptions>;
 
   /**
    * Creates a TokenHub model for text generation.
    */
-  languageModel(modelId: TencentChatModelId): LanguageModelV4;
+  languageModel(
+    modelId: TencentChatModelId,
+  ): TencentTypedModel<LanguageModelV4, TencentLanguageModelChatOptions>;
 
   /**
    * Creates a TokenHub chat model for text generation.
    */
-  chat(modelId: TencentChatModelId): LanguageModelV4;
+  chat(
+    modelId: TencentChatModelId,
+  ): TencentTypedModel<LanguageModelV4, TencentLanguageModelChatOptions>;
 
   /**
    * Creates a model for video generation. TokenHub Kling models use their
    * TokenHub ID (e.g. `kling-video-v3`); VOD AIGC models use
    * `vod/<ModelName>/<ModelVersion>` (e.g. `vod/VS/2.0`).
    */
-  video(modelId: TencentVideoModelId): VideoModelV4;
+  video(
+    modelId: TencentVideoModelId,
+  ): TencentTypedModel<VideoModelV4, TencentVideoModelOptions>;
 
   /**
    * Creates a model for video generation.
    */
-  videoModel(modelId: TencentVideoModelId): VideoModelV4;
+  videoModel(
+    modelId: TencentVideoModelId,
+  ): TencentTypedModel<VideoModelV4, TencentVideoModelOptions>;
 
   /**
    * @deprecated Use `embeddingModel` instead.

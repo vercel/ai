@@ -2,14 +2,17 @@ import { basetenRequestDefaults } from './baseten-model-catalog';
 import {
   OpenAICompatibleChatLanguageModel,
   OpenAICompatibleEmbeddingModel,
+  type OpenAICompatibleLanguageModelChatOptions,
 } from '@ai-sdk/openai-compatible';
 import {
   NoSuchModelError,
   type EmbeddingModelV4,
   type Experimental_DecisionModelV4 as DecisionModelV4,
+  type ExtensibleProviderOptions,
   type LanguageModelV4,
   type ProviderV4,
   type SharedV4Warning,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   type Resolvable,
@@ -22,8 +25,14 @@ import {
 } from '@ai-sdk/provider-utils';
 import type { BasetenChatModelId } from './baseten-chat-options';
 import { DecisionBasetenModel } from './baseten-decision-model';
-import type { BasetenDecisionModelId } from './baseten-decision-model-options';
-import type { BasetenEmbeddingModelId } from './baseten-embedding-options';
+import type {
+  BasetenDecisionModelId,
+  BasetenDecisionModelOptions,
+} from './baseten-decision-model-options';
+import type {
+  BasetenEmbeddingModelId,
+  BasetenEmbeddingModelOptions,
+} from './baseten-embedding-options';
 import { basetenErrorStructure } from './baseten-error';
 import { VERSION } from './version';
 
@@ -139,37 +148,63 @@ export interface BasetenProviderSettings {
   performanceClient?: BasetenPerformanceClientConstructor;
 }
 
+type BasetenTypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  { baseten?: ExtensibleProviderOptions<OPTIONS> }
+>;
+
 export interface BasetenProvider extends ProviderV4 {
   /**
    * Creates a chat model for text generation.
    */
-  (modelId?: BasetenChatModelId): LanguageModelV4;
+  (
+    modelId?: BasetenChatModelId,
+  ): BasetenTypedModel<
+    LanguageModelV4,
+    OpenAICompatibleLanguageModelChatOptions
+  >;
 
   /**
    * Creates a chat model for text generation.
    */
-  chatModel(modelId?: BasetenChatModelId): LanguageModelV4;
+  chatModel(
+    modelId?: BasetenChatModelId,
+  ): BasetenTypedModel<
+    LanguageModelV4,
+    OpenAICompatibleLanguageModelChatOptions
+  >;
 
   /**
    * Creates a language model for text generation. Alias for chatModel.
    */
-  languageModel(modelId?: BasetenChatModelId): LanguageModelV4;
+  languageModel(
+    modelId?: BasetenChatModelId,
+  ): BasetenTypedModel<
+    LanguageModelV4,
+    OpenAICompatibleLanguageModelChatOptions
+  >;
 
   /**
    * Creates a embedding model for text generation.
    */
-  embeddingModel(modelId?: BasetenEmbeddingModelId): EmbeddingModelV4;
+  embeddingModel(
+    modelId?: BasetenEmbeddingModelId,
+  ): BasetenTypedModel<EmbeddingModelV4, BasetenEmbeddingModelOptions>;
 
   /**
    * @deprecated Use `embeddingModel` instead.
    */
-  textEmbeddingModel(modelId?: BasetenEmbeddingModelId): EmbeddingModelV4;
+  textEmbeddingModel(
+    modelId?: BasetenEmbeddingModelId,
+  ): BasetenTypedModel<EmbeddingModelV4, BasetenEmbeddingModelOptions>;
 
   /**
    * Creates an experimental decision model using the Model APIs System One
    * endpoint. Decision models ignore `modelURL`.
    */
-  decisionModel(modelId: BasetenDecisionModelId): DecisionModelV4;
+  decisionModel(
+    modelId: BasetenDecisionModelId,
+  ): BasetenTypedModel<DecisionModelV4, BasetenDecisionModelOptions>;
 }
 
 // by default, we use the Model APIs

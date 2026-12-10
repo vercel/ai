@@ -1,7 +1,9 @@
 import {
   NoSuchModelError,
+  type ExtensibleProviderOptions,
   type LanguageModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   resolveWith,
@@ -12,6 +14,7 @@ import {
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import { GmicloudChatLanguageModel } from './gmicloud-chat-language-model';
+import type { GmicloudLanguageModelChatOptions } from './gmicloud-chat-language-model-options';
 import type { GmicloudChatModelId } from './gmicloud-chat-options';
 import { gmicloudErrorStructure } from './gmicloud-error';
 import { VERSION } from './version';
@@ -38,21 +41,26 @@ export interface GmicloudProviderSettings {
   fetch?: FetchFunction;
 }
 
+type GmicloudTypedLanguageModel = WithProviderOptions<
+  LanguageModelV4,
+  { gmicloud?: ExtensibleProviderOptions<GmicloudLanguageModelChatOptions> }
+>;
+
 export interface GmicloudProvider extends ProviderV4 {
   /**
    * Creates a GMI Cloud model for text generation.
    */
-  (modelId: GmicloudChatModelId): LanguageModelV4;
+  (modelId: GmicloudChatModelId): GmicloudTypedLanguageModel;
 
   /**
    * Creates a GMI Cloud model for text generation.
    */
-  languageModel(modelId: GmicloudChatModelId): LanguageModelV4;
+  languageModel(modelId: GmicloudChatModelId): GmicloudTypedLanguageModel;
 
   /**
    * Creates a GMI Cloud chat model for text generation.
    */
-  chat(modelId: GmicloudChatModelId): LanguageModelV4;
+  chat(modelId: GmicloudChatModelId): GmicloudTypedLanguageModel;
 
   /**
    * @deprecated Use `embeddingModel` instead.
