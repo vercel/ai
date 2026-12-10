@@ -20,10 +20,12 @@ const MAX_STDERR_LENGTH = 8192;
  * Bytes of encoded messages that may queue behind the message whose write is
  * still running. A process that stops reading its stdin makes every later
  * write wait, so this queue is the memory the host retains for one connection.
- * The message in flight is not counted, so a single large message, such as a
- * prompt with inline images or a tool result with an image, is written even
- * when it exceeds the limit. A session whose process reads its stdin queues a
- * couple of messages, and the connection fails beyond this limit.
+ * A message that is larger than this budget on its own, such as a prompt with
+ * inline images or a tool result with an image, passes while the bytes queued
+ * behind the message in flight stay within the budget, so the queue holds at
+ * most this budget plus one such message. A session whose process reads its
+ * stdin queues a couple of messages, and the connection fails beyond this
+ * limit.
  */
 const MAX_QUEUED_WRITE_BYTES = 32 * 1024 * 1024;
 
@@ -358,13 +360,17 @@ export class CodexAppServer {
     if (this.failure != null) return;
     const chunk = this.encoder.encode(`${JSON.stringify(message)}\n`);
     // The message whose write is still running is not part of the queue behind
-    // it, so that one large message does not fail the connection.
+    // it, and a message can be larger than the budget on its own, as when a
+    // prompt or a tool result carries inline images, so such a message passes
+    // while the bytes queued behind the message in flight stay within the
+    // budget. No message is rejected for its own size alone.
     const queuedBehind =
       this.queuedWriteBytes - (this.queuedWriteSizes[0] ?? 0);
-    if (
-      this.queuedWriteSizes.length >= MAX_QUEUED_WRITES ||
-      queuedBehind + chunk.byteLength > MAX_QUEUED_WRITE_BYTES
-    ) {
+    const exceedsQueue =
+      chunk.byteLength > MAX_QUEUED_WRITE_BYTES
+        ? queuedBehind > MAX_QUEUED_WRITE_BYTES
+        : queuedBehind + chunk.byteLength > MAX_QUEUED_WRITE_BYTES;
+    if (this.queuedWriteSizes.length >= MAX_QUEUED_WRITES || exceedsQueue) {
       this.fail(new Error('Codex app-server stopped reading its stdin.'));
       return;
     }

@@ -331,6 +331,36 @@ describe('CodexAppServer', () => {
     expect(fake.kill).toHaveBeenCalledTimes(1);
   });
 
+  test('writes one message larger than the byte limit when nothing waits', async () => {
+    const { server, fake } = await startServer();
+    const text = 'x'.repeat(QUEUED_WRITE_BYTE_LIMIT + 1);
+
+    // A prompt or a tool result with inline images can be larger than the
+    // budget on its own, which must not fail the connection.
+    server.notify({ method: 'initialized', params: { text } });
+
+    await vi.waitFor(() => expect(fake.messages).toHaveLength(3));
+    expect(fake.messages.at(-1)?.params).toEqual({ text });
+    expect(fake.kill).not.toHaveBeenCalled();
+  });
+
+  test('writes one message larger than the byte limit behind the message in flight', async () => {
+    let blocked = false;
+    const { server, fake } = await startServer({ blockWrites: () => blocked });
+    blocked = true;
+
+    // The first message waits in its write; the large message queues behind it
+    // without failing the connection, because nothing else queues there.
+    server.notify({ method: 'initialized' });
+    server.notify({
+      method: 'initialized',
+      params: { text: 'x'.repeat(QUEUED_WRITE_BYTE_LIMIT + 1) },
+    });
+
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(fake.kill).not.toHaveBeenCalled();
+  });
+
   test('fails the connection once replies queued behind a stalled stdin exceed their byte limit', async () => {
     let blocked = false;
     // The handler mirrors the drive and rejects unknown methods, so the error
