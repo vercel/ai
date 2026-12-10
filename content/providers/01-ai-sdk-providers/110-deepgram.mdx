@@ -535,10 +535,13 @@ const result = await transcribe({
 const metadata = (
   result.providerMetadata as DeepgramTranscriptionProviderMetadata | undefined
 )?.deepgram;
-console.log(metadata?.summary?.short);
-console.log(metadata?.topics?.segments);
-console.log(metadata?.speakerLabels);
-console.log(metadata?.usage?.summary?.inputTokens);
+
+// These hold recognized speech, so keep them out of logs.
+const summary = metadata?.summary?.short; // the summary text
+const topics = metadata?.topics?.segments; // topic segments, each with its text
+const speakerLabels = metadata?.speakerLabels; // one entry per diarized word
+
+console.log(metadata?.usage?.summary?.inputTokens); // token counts only
 ```
 
 - **summary** _object_: `short` (the summary text) and `result` (Deepgram's
