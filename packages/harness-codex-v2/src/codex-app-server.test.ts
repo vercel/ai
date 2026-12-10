@@ -104,12 +104,13 @@ async function startServer(
 }
 
 /**
- * App-server requests that may wait for an answer at once, and bytes of
- * encoded replies that may queue behind a write that did not settle. The
- * tests mirror the limits of the transport to assert that it fails the
- * connection beyond them.
+ * App-server requests that may wait for an answer at once, messages that may
+ * queue behind a write that did not settle, and bytes of those queued
+ * messages. The tests mirror the limits of the transport to assert that it
+ * fails the connection beyond them.
  */
 const OUTSTANDING_REQUEST_LIMIT = 64;
+const QUEUED_WRITE_LIMIT = 256;
 const QUEUED_WRITE_BYTE_LIMIT = 32 * 1024 * 1024;
 
 describe('CodexAppServer', () => {
@@ -336,11 +337,30 @@ describe('CodexAppServer', () => {
     // Later requests of the flood are neither answered nor retained.
     expect(answered.length).toBeGreaterThan(0);
     expect(answered.length).toBeLessThanOrEqual(
-      QUEUED_WRITE_BYTE_LIMIT / method.length + 1,
+      QUEUED_WRITE_BYTE_LIMIT / method.length + 2,
     );
     await expect(
       server.request({ method: 'thread/start' }),
     ).rejects.toThrowErrorMatchingInlineSnapshot(
+      `[Error: Codex app-server stopped reading its stdin.]`,
+    );
+  });
+
+  test('fails the connection once more replies than may queue wait behind a stalled stdin', async () => {
+    let blocked = false;
+    const { server, fake } = await startServer({ blockWrites: () => blocked });
+    blocked = true;
+
+    // The replies are small, so the count of queued messages reaches its limit
+    // before their bytes reach the byte limit.
+    for (let i = 0; i < QUEUED_WRITE_LIMIT + 100; i++) {
+      void fake
+        .send({ id: `request-${i}`, method: 'mock/answer' })
+        .catch(() => {});
+    }
+
+    await vi.waitFor(() => expect(fake.kill).toHaveBeenCalledTimes(1));
+    await expect(server.closed).resolves.toMatchInlineSnapshot(
       `[Error: Codex app-server stopped reading its stdin.]`,
     );
   });
@@ -387,6 +407,55 @@ describe('CodexAppServer', () => {
         params: { text: 'x'.repeat(1024 * 1024) },
       }),
     ).resolves.toEqual({ echo: { text: 'x'.repeat(1024 * 1024) } });
+    expect(fake.kill).not.toHaveBeenCalled();
+  });
+
+  test('answers more server requests than may wait at once over one connection', async () => {
+    const answers = new Map<string, unknown>();
+    const waiters = new Map<string, () => void>();
+    const { fake } = await startServer({
+      onRequest: async () => ({ success: true }),
+      onMessage: message => {
+        if (message.result == null) return;
+        const id = String(message.id);
+        answers.set(id, message.result);
+        waiters.get(id)?.();
+      },
+    });
+
+    // Each request is answered before the next one arrives, so the released
+    // slots keep the number of requests waiting for their answer low.
+    for (let i = 0; i < OUTSTANDING_REQUEST_LIMIT * 3; i++) {
+      const id = `request-${i}`;
+      const answered = new Promise<void>(resolve => waiters.set(id, resolve));
+      await fake.send({ id, method: 'thread/start' });
+      await answered;
+    }
+
+    expect(answers.size).toBe(OUTSTANDING_REQUEST_LIMIT * 3);
+    expect(fake.kill).not.toHaveBeenCalled();
+  });
+
+  test('writes more than the byte limit in total to a process that reads its stdin', async () => {
+    const { server, fake } = await startServer({
+      onMessage: (message, fake) => {
+        void fake.send({ id: message.id, result: { id: message.id } });
+      },
+    });
+
+    // The messages are written one after another, so the released bytes keep
+    // the queue below its limit although their total exceeds it.
+    const totalBytes = QUEUED_WRITE_BYTE_LIMIT * 1.1;
+    const messageBytes = 1024 * 1024;
+    for (let i = 0; i < Math.ceil(totalBytes / messageBytes); i++) {
+      await expect(
+        server.request({
+          method: 'thread/start',
+          params: { text: 'x'.repeat(messageBytes) },
+        }),
+      ).resolves.toEqual({ id: i + 2 });
+    }
+
     expect(fake.kill).not.toHaveBeenCalled();
   });
 });

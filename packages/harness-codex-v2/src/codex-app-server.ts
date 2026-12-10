@@ -17,13 +17,23 @@ const MAX_LINE_LENGTH = 16 * 1024 * 1024;
 const MAX_STDERR_LENGTH = 8192;
 
 /**
- * Bytes of encoded messages the client may keep queued behind a stalled
- * stdin. A process that stops reading its stdin makes every later write wait,
- * so this queue is the memory the host retains for one connection. The limit
- * leaves room for two maximal messages in flight, far more than a session
- * whose process reads its stdin needs, and fails the connection beyond it.
+ * Bytes of encoded messages that may queue behind the message whose write is
+ * still running. A process that stops reading its stdin makes every later
+ * write wait, so this queue is the memory the host retains for one connection.
+ * The message in flight is not counted, so a single large message, such as a
+ * prompt with inline images or a tool result with an image, is written even
+ * when it exceeds the limit. A session whose process reads its stdin queues a
+ * couple of messages, and the connection fails beyond this limit.
  */
 const MAX_QUEUED_WRITE_BYTES = 32 * 1024 * 1024;
+
+/**
+ * Messages that may queue behind the message whose write is still running. A
+ * queued message also retains its encoded buffer, its promise links, and its
+ * closure, so this count bounds that memory for replies that are small, which
+ * the byte limit alone would leave effectively unbounded.
+ */
+const MAX_QUEUED_WRITES = 256;
 
 /**
  * App-server requests that may wait for their answer at once. Handlers run
@@ -142,6 +152,11 @@ export class CodexAppServer {
    * Bytes of the encoded messages queued behind writes that have not settled.
    */
   private queuedWriteBytes = 0;
+
+  /**
+   * Sizes of the encoded messages whose writes have not settled, in order.
+   */
+  private queuedWriteSizes: number[] = [];
 
   /**
    * Requests whose handler has not settled yet.
@@ -277,21 +292,30 @@ export class CodexAppServer {
 
   /**
    * Writes a message as one line, in order. A failed write, or a queue that
-   * a process which stopped reading grew beyond its limit, fails the
+   * a process which stopped reading grew beyond its limits, fails the
    * connection.
    */
   private write(message: Record<string, unknown>): void {
     if (this.failure != null) return;
     const chunk = this.encoder.encode(`${JSON.stringify(message)}\n`);
-    if (this.queuedWriteBytes + chunk.byteLength > MAX_QUEUED_WRITE_BYTES) {
+    // The message whose write is still running is not part of the queue behind
+    // it, so that one large message does not fail the connection.
+    const queuedBehind =
+      this.queuedWriteBytes - (this.queuedWriteSizes[0] ?? 0);
+    if (
+      this.queuedWriteSizes.length >= MAX_QUEUED_WRITES ||
+      queuedBehind + chunk.byteLength > MAX_QUEUED_WRITE_BYTES
+    ) {
       this.fail(new Error('Codex app-server stopped reading its stdin.'));
       return;
     }
+    this.queuedWriteSizes.push(chunk.byteLength);
     this.queuedWriteBytes += chunk.byteLength;
     this.writes = this.writes
       .then(() => {
         const written = this.writer.write(chunk);
         const release = () => {
+          this.queuedWriteSizes.shift();
           this.queuedWriteBytes -= chunk.byteLength;
         };
         // Release the queued bytes once the write settles, without adding a
