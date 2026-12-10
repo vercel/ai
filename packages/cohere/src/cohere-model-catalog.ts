@@ -402,7 +402,9 @@ const languageModelDefinitions = {
     strictTools: false,
     logprobs: true,
   },
-} satisfies Record<string, CohereLanguageModelRow>;
+} as const satisfies Record<string, CohereLanguageModelRow>;
+
+export type CohereLanguageModelDefinitions = typeof languageModelDefinitions;
 
 /**
  * Maps a matrix row to its entry. Nothing here inspects the model ID.
@@ -626,7 +628,9 @@ const embeddingModelDefinitions = {
     embeddingTypes: ['float', 'int8', 'uint8', 'binary', 'ubinary'],
     images: singleImageWithoutText,
   },
-} satisfies Record<string, CohereEmbeddingModelRow>;
+} as const satisfies Record<string, CohereEmbeddingModelRow>;
+
+export type CohereEmbeddingModelDefinitions = typeof embeddingModelDefinitions;
 
 const cohereEmbeddingModelEntries = Object.fromEntries(
   Object.entries<CohereEmbeddingModelRow>(embeddingModelDefinitions).map(
@@ -646,7 +650,9 @@ const rerankingModelDefinitions = {
   'rerank-v3.5': { relevantSpans: false },
   'rerank-english-v3.0': { relevantSpans: false },
   'rerank-multilingual-v3.0': { relevantSpans: false },
-} satisfies Record<string, CohereRerankingModelRow>;
+} as const satisfies Record<string, CohereRerankingModelRow>;
+
+export type CohereRerankingModelDefinitions = typeof rerankingModelDefinitions;
 
 const cohereRerankingModelEntries = Object.fromEntries(
   Object.entries<CohereRerankingModelRow>(rerankingModelDefinitions).map(
@@ -700,7 +706,10 @@ const transcriptionModelDefinitions = {
     verboseJson: false,
     cleanTranscripts: false,
   },
-} satisfies Record<string, CohereTranscriptionModelRow>;
+} as const satisfies Record<string, CohereTranscriptionModelRow>;
+
+export type CohereTranscriptionModelDefinitions =
+  typeof transcriptionModelDefinitions;
 
 /**
  * Maps a matrix row to its entry. Nothing here inspects the model ID.

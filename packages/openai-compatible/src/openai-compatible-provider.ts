@@ -1,8 +1,10 @@
 import type {
   EmbeddingModelV4,
+  ExtensibleProviderOptions,
   ImageModelV4,
   LanguageModelV4,
   ProviderV4,
+  WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   resolveWith,
@@ -15,11 +17,20 @@ import {
   OpenAICompatibleChatLanguageModel,
   type OpenAICompatibleChatConfig,
 } from './chat/openai-compatible-chat-language-model';
+import type { OpenAICompatibleLanguageModelChatOptions } from './chat/openai-compatible-chat-language-model-options';
 import type { MetadataExtractor } from './chat/openai-compatible-metadata-extractor';
 import { OpenAICompatibleCompletionLanguageModel } from './completion/openai-compatible-completion-language-model';
+import type { OpenAICompatibleLanguageModelCompletionOptions } from './completion/openai-compatible-completion-language-model-options';
 import { OpenAICompatibleEmbeddingModel } from './embedding/openai-compatible-embedding-model';
+import type { OpenAICompatibleEmbeddingModelOptions } from './embedding/openai-compatible-embedding-model-options';
 import { OpenAICompatibleImageModel } from './image/openai-compatible-image-model';
+import type { OpenAICompatibleImageModelOptions } from './image/openai-compatible-image-model-options';
 import { VERSION } from './version';
+
+type OpenAICompatibleModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  { openaiCompatible?: ExtensibleProviderOptions<OPTIONS> }
+>;
 
 export interface OpenAICompatibleProvider<
   CHAT_MODEL_IDS extends string = string,
@@ -27,25 +38,55 @@ export interface OpenAICompatibleProvider<
   EMBEDDING_MODEL_IDS extends string = string,
   IMAGE_MODEL_IDS extends string = string,
 > extends ProviderV4 {
-  (modelId: CHAT_MODEL_IDS): LanguageModelV4;
+  (
+    modelId: CHAT_MODEL_IDS,
+  ): OpenAICompatibleModel<
+    LanguageModelV4,
+    OpenAICompatibleLanguageModelChatOptions
+  >;
 
   languageModel(
     modelId: CHAT_MODEL_IDS,
     config?: Partial<OpenAICompatibleChatConfig>,
-  ): LanguageModelV4;
+  ): OpenAICompatibleModel<
+    LanguageModelV4,
+    OpenAICompatibleLanguageModelChatOptions
+  >;
 
-  chatModel(modelId: CHAT_MODEL_IDS): LanguageModelV4;
+  chatModel(
+    modelId: CHAT_MODEL_IDS,
+  ): OpenAICompatibleModel<
+    LanguageModelV4,
+    OpenAICompatibleLanguageModelChatOptions
+  >;
 
-  completionModel(modelId: COMPLETION_MODEL_IDS): LanguageModelV4;
+  completionModel(
+    modelId: COMPLETION_MODEL_IDS,
+  ): OpenAICompatibleModel<
+    LanguageModelV4,
+    OpenAICompatibleLanguageModelCompletionOptions
+  >;
 
-  embeddingModel(modelId: EMBEDDING_MODEL_IDS): EmbeddingModelV4;
+  embeddingModel(
+    modelId: EMBEDDING_MODEL_IDS,
+  ): OpenAICompatibleModel<
+    EmbeddingModelV4,
+    OpenAICompatibleEmbeddingModelOptions
+  >;
 
   /**
    * @deprecated Use `embeddingModel` instead.
    */
-  textEmbeddingModel(modelId: EMBEDDING_MODEL_IDS): EmbeddingModelV4;
+  textEmbeddingModel(
+    modelId: EMBEDDING_MODEL_IDS,
+  ): OpenAICompatibleModel<
+    EmbeddingModelV4,
+    OpenAICompatibleEmbeddingModelOptions
+  >;
 
-  imageModel(modelId: IMAGE_MODEL_IDS): ImageModelV4;
+  imageModel(
+    modelId: IMAGE_MODEL_IDS,
+  ): OpenAICompatibleModel<ImageModelV4, OpenAICompatibleImageModelOptions>;
 }
 
 export interface OpenAICompatibleProviderSettings {
