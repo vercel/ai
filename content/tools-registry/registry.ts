@@ -1083,7 +1083,7 @@ import { createAinsBrainTools } from 'ains-brain-ai-sdk';
 const brain = new AinsBrain({ apiKey: process.env.AINS_BRAIN_API_KEY });
 
 const { text } = await generateText({
-  model: yourModel,
+  model: 'openai/gpt-5-mini',
   prompt: 'I moved to Tokyo. Where do I live?',
   tools: createAinsBrainTools(brain, 'user-123'),
   stopWhen: isStepCount(4),
