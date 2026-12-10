@@ -452,8 +452,16 @@ Each feature is read on its own: if Deepgram returns a feature in an
 unexpected shape, that key is left out and the transcription is still returned.
 In a list (entities, speaker labels, utterances, and the segments of topics,
 intents and sentiments) each item is read on its own: a malformed item is left
-out and the others are kept, and the key is left out only when no item is well
-formed.
+out and the others are kept. An empty list stays empty; the key is left out
+when the list has items and none is well formed. Three results look the same
+for different causes:
+
+- `entities` is `[]` when one channel returned an empty list and another
+  returned only unreadable entities.
+- `speakerLabels` is never empty: it is absent both when no word carries a
+  speaker and when none of those words is readable.
+- `sentiments.segments` is `[]` both when Deepgram returned no segments and
+  when none was readable but the `average` was.
 A feature's `usage` entry is kept even when its output is missing.
 
 When Deepgram accepts a feature but does not run it (for example `topics` on
