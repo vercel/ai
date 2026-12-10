@@ -1038,9 +1038,12 @@ describe('Codex app-server runtime lifecycle', () => {
       server.backgroundTerminalResponses = [{ data: [], nextCursor: null }];
       const emitted: Array<Record<string, unknown>> = [];
       const baseOptions = createOptions();
+      const stepTracker = createCodexStepTracker({
+        send: event => emitted.push(event),
+      });
       const emitStreamEvent = createEmitStreamEvent({
         send: event => emitted.push(event),
-        stepTracker: baseOptions.stepTracker,
+        stepTracker,
         setTurnUsage: () => {},
         setThreadId: () => {},
         emitWarning: vi.fn(),
@@ -1049,7 +1052,7 @@ describe('Codex app-server runtime lifecycle', () => {
       const runtime = createCodexAppServerRuntime();
       let settled = false;
       const pending = runtime
-        .runTurn({ ...baseOptions, emitStreamEvent })
+        .runTurn({ ...baseOptions, stepTracker, emitStreamEvent })
         .then(() => {
           settled = true;
         });
@@ -1079,6 +1082,18 @@ describe('Codex app-server runtime lifecycle', () => {
         },
       });
       client.onNotification({
+        method: 'item/completed',
+        params: {
+          threadId: 'thread-1',
+          turnId: 'turn-1',
+          item: {
+            type: 'agentMessage',
+            id: 'msg-1',
+            text: 'Command finished cleanly.',
+          },
+        },
+      });
+      client.onNotification({
         method: 'turn/completed',
         params: {
           threadId: 'thread-1',
@@ -1092,6 +1107,7 @@ describe('Codex app-server runtime lifecycle', () => {
       );
       expect(settled).toBe(false);
       expect(emitted.filter(event => event.type === 'tool-result')).toEqual([]);
+      expect(emitted.filter(event => event.type === 'finish-step')).toEqual([]);
 
       client.onNotification({
         method: 'item/completed',
@@ -1111,8 +1127,21 @@ describe('Codex app-server runtime lifecycle', () => {
 
       await pending;
       expect(settled).toBe(true);
+      expect(emitted.map(event => event.type)).toEqual([
+        'bridge-thread',
+        'tool-call',
+        'text-start',
+        'text-delta',
+        'text-end',
+        'tool-result',
+        'finish-step',
+      ]);
       expect(emitted).toEqual(
         expect.arrayContaining([
+          expect.objectContaining({
+            type: 'text-delta',
+            delta: 'Command finished cleanly.',
+          }),
           expect.objectContaining({ type: 'tool-call', toolCallId: 'cmd-1' }),
           expect.objectContaining({
             type: 'tool-result',

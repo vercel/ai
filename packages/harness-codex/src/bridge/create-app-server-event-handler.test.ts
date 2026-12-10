@@ -600,6 +600,25 @@ describe('createAppServerEventHandler', () => {
       params: {
         threadId: 'thread-1',
         turnId: 'turn-1',
+        item: { type: 'agentMessage', id: 'msg-1', text: 'Done' },
+      },
+    });
+    handler.handle({
+      method: 'turn/completed',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        turn: { id: 'turn-1', status: 'completed' },
+      },
+    });
+    expect(resolved).toBe(false);
+    expect(emittedEvents).not.toContain('turn.completed');
+
+    handler.handle({
+      method: 'item/completed',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
         item: {
           type: 'commandExecution',
           id: 'cmd-1',
@@ -616,7 +635,9 @@ describe('createAppServerEventHandler', () => {
     expect(emittedEvents).toEqual([
       'thread.started',
       'item.started:command_execution',
+      'item.completed:agent_message',
       'item.completed:command_execution',
+      'turn.completed',
     ]);
   });
 });

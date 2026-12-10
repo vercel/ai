@@ -50,6 +50,7 @@ export function createAppServerEventHandler({
   const nativeToolCalls = new Map<string, NativeToolCall>();
   const pendingCommandExecutionIds = new Set<string>();
   const commandExecutionWaiters = new Set<() => void>();
+  let pendingTurnCompletedUsage: Record<string, number> | undefined;
   let resolveCompletion: (result: AppServerTurnResult) => void = () => {};
   const completion = new Promise<AppServerTurnResult>(resolve => {
     resolveCompletion = resolve;
@@ -100,6 +101,14 @@ export function createAppServerEventHandler({
     ) {
       pendingCommandExecutionIds.delete(normalized.id);
       if (pendingCommandExecutionIds.size === 0) {
+        if (pendingTurnCompletedUsage != null) {
+          const usage = pendingTurnCompletedUsage;
+          pendingTurnCompletedUsage = undefined;
+          emitStreamEvent({
+            type: 'turn.completed',
+            usage,
+          });
+        }
         for (const resolve of commandExecutionWaiters) resolve();
         commandExecutionWaiters.clear();
       }
@@ -309,10 +318,20 @@ export function createAppServerEventHandler({
             });
           }
         }
-        emitStreamEvent({
-          type: 'turn.completed',
-          usage: toLegacyUsage(accumulatedUsage),
-        });
+        const usage = toLegacyUsage(accumulatedUsage);
+        if (status === 'completed' && pendingCommandExecutionIds.size > 0) {
+          pendingTurnCompletedUsage = usage;
+        } else {
+          if (status !== 'completed' && pendingCommandExecutionIds.size > 0) {
+            pendingCommandExecutionIds.clear();
+            for (const resolve of commandExecutionWaiters) resolve();
+            commandExecutionWaiters.clear();
+          }
+          emitStreamEvent({
+            type: 'turn.completed',
+            usage,
+          });
+        }
         resolveCompletion({
           status,
           ...(typeof turnError?.message === 'string'
