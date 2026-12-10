@@ -1,5 +1,6 @@
 import {
   UnsupportedFunctionalityError,
+  type SharedV4ProviderMetadata,
   type SharedV4Warning,
   type TranscriptionModelV4,
 } from '@ai-sdk/provider';
@@ -22,6 +23,7 @@ import type { DeepgramConfig } from './deepgram-config';
 import { deepgramFailedResponseHandler } from './deepgram-error';
 import { isDeepgramFluxTranscriptionModelId } from './deepgram-flux-streaming-transcription';
 import { deepgramTranscriptionModelOptionsSchema } from './deepgram-transcription-model-options';
+import { extractDeepgramTranscriptionProviderMetadata } from './deepgram-transcription-provider-metadata';
 import type { DeepgramTranscriptionModelId } from './deepgram-transcription-options';
 import { streamDeepgramTranscription } from './deepgram-streaming-transcription';
 
@@ -175,6 +177,10 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV4 {
       fetch: this.config.fetch,
     });
     const durationInSeconds = response.metadata?.duration ?? undefined;
+    // Audio intelligence, entities and speakers, from the raw body so that the
+    // transcript schema above stays minimal and these never fail the call.
+    const deepgramMetadata =
+      await extractDeepgramTranscriptionProviderMetadata(rawResponse);
 
     return {
       text:
@@ -196,6 +202,11 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV4 {
         ? { usage: { seconds: durationInSeconds } }
         : {}),
       warnings,
+      ...(deepgramMetadata != null && {
+        providerMetadata: {
+          deepgram: deepgramMetadata,
+        } as SharedV4ProviderMetadata,
+      }),
       response: {
         timestamp: currentDate,
         modelId: this.modelId,

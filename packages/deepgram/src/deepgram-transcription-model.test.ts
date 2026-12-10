@@ -361,4 +361,525 @@ describe('doGenerate', () => {
       expect(result.language).toBeUndefined();
     });
   });
+
+  describe('provider metadata', () => {
+    const words = [
+      { word: 'hello', start: 0.1, end: 0.4, confidence: 0.99 },
+      { word: 'from', start: 0.5, end: 0.7, confidence: 0.98 },
+      { word: 'acme', start: 0.8, end: 1.1, confidence: 0.97 },
+    ];
+
+    function respondWith({
+      metadata = {},
+      results = {},
+      channels,
+    }: {
+      metadata?: Record<string, unknown>;
+      results?: Record<string, unknown>;
+      channels?: unknown[];
+    }) {
+      server.urls['https://api.deepgram.com/v1/listen'].response = {
+        type: 'json-value',
+        body: {
+          metadata: { duration: 1.2, ...metadata },
+          results: {
+            channels: channels ?? [
+              {
+                alternatives: [
+                  { transcript: 'hello from acme', confidence: 0.98, words },
+                ],
+              },
+            ],
+            ...results,
+          },
+        },
+      };
+    }
+
+    async function generate() {
+      return model.doGenerate({ audio: audioData, mediaType: 'audio/wav' });
+    }
+
+    const summary = { result: 'success', short: 'A greeting from Acme.' };
+    const topics = {
+      segments: [
+        {
+          text: 'hello from acme',
+          start_word: 0,
+          end_word: 2,
+          topics: [{ topic: 'Greeting', confidence_score: 0.81 }],
+        },
+      ],
+    };
+    const intents = {
+      segments: [
+        {
+          text: 'hello from acme',
+          start_word: 0,
+          end_word: 2,
+          intents: [{ intent: 'Introduce company', confidence_score: 0.72 }],
+        },
+      ],
+    };
+    const sentiments = {
+      segments: [
+        {
+          text: 'hello from acme',
+          start_word: 0,
+          end_word: 2,
+          sentiment: 'positive',
+          sentiment_score: 0.42,
+        },
+      ],
+      average: { sentiment: 'positive', sentiment_score: 0.42 },
+    };
+    const featureInfo = (inputTokens: number, outputTokens: number) => ({
+      model_uuid: '00000000-0000-4000-8000-000000000000',
+      input_tokens: inputTokens,
+      output_tokens: outputTokens,
+    });
+
+    it('should not return provider metadata when no feature is returned', async () => {
+      respondWith({});
+
+      const result = await generate();
+
+      expect(result.providerMetadata).toBeUndefined();
+    });
+
+    it('should return the summary and its usage', async () => {
+      respondWith({
+        metadata: { summary_info: featureInfo(120, 40) },
+        results: { summary },
+      });
+
+      const result = await generate();
+
+      expect(result.providerMetadata).toStrictEqual({
+        deepgram: {
+          summary: { short: 'A greeting from Acme.', result: 'success' },
+          usage: {
+            summary: {
+              modelUuid: '00000000-0000-4000-8000-000000000000',
+              inputTokens: 120,
+              outputTokens: 40,
+            },
+          },
+        },
+      });
+    });
+
+    it('should return topics and their usage', async () => {
+      respondWith({
+        metadata: { topics_info: featureInfo(118, 22) },
+        results: { topics },
+      });
+
+      const result = await generate();
+
+      expect(result.providerMetadata).toStrictEqual({
+        deepgram: {
+          topics: {
+            segments: [
+              {
+                text: 'hello from acme',
+                startWord: 0,
+                endWord: 2,
+                topics: [{ topic: 'Greeting', confidenceScore: 0.81 }],
+              },
+            ],
+          },
+          usage: {
+            topics: {
+              modelUuid: '00000000-0000-4000-8000-000000000000',
+              inputTokens: 118,
+              outputTokens: 22,
+            },
+          },
+        },
+      });
+    });
+
+    it('should return intents and their usage', async () => {
+      respondWith({
+        metadata: { intents_info: featureInfo(118, 4) },
+        results: { intents },
+      });
+
+      const result = await generate();
+
+      expect(result.providerMetadata).toStrictEqual({
+        deepgram: {
+          intents: {
+            segments: [
+              {
+                text: 'hello from acme',
+                startWord: 0,
+                endWord: 2,
+                intents: [
+                  { intent: 'Introduce company', confidenceScore: 0.72 },
+                ],
+              },
+            ],
+          },
+          usage: {
+            intents: {
+              modelUuid: '00000000-0000-4000-8000-000000000000',
+              inputTokens: 118,
+              outputTokens: 4,
+            },
+          },
+        },
+      });
+    });
+
+    it('should return sentiments with their average and usage', async () => {
+      respondWith({
+        metadata: { sentiment_info: featureInfo(118, 118) },
+        results: { sentiments },
+      });
+
+      const result = await generate();
+
+      expect(result.providerMetadata).toStrictEqual({
+        deepgram: {
+          sentiments: {
+            segments: [
+              {
+                text: 'hello from acme',
+                startWord: 0,
+                endWord: 2,
+                sentiment: 'positive',
+                sentimentScore: 0.42,
+              },
+            ],
+            average: { sentiment: 'positive', sentimentScore: 0.42 },
+          },
+          usage: {
+            sentiment: {
+              modelUuid: '00000000-0000-4000-8000-000000000000',
+              inputTokens: 118,
+              outputTokens: 118,
+            },
+          },
+        },
+      });
+    });
+
+    it('should return entities', async () => {
+      respondWith({
+        channels: [
+          {
+            alternatives: [
+              {
+                transcript: 'hello from acme',
+                words,
+                entities: [
+                  {
+                    label: 'ORGANIZATION',
+                    value: 'acme',
+                    raw_value: 'acme',
+                    confidence: 0.93,
+                    start_word: 2,
+                    end_word: 3,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+
+      const result = await generate();
+
+      expect(result.providerMetadata).toStrictEqual({
+        deepgram: {
+          entities: [
+            {
+              channelIndex: 0,
+              label: 'ORGANIZATION',
+              value: 'acme',
+              confidence: 0.93,
+              startWord: 2,
+              endWord: 3,
+            },
+          ],
+        },
+      });
+    });
+
+    it('should return an empty entity list when Deepgram returns one', async () => {
+      respondWith({
+        channels: [
+          {
+            alternatives: [
+              { transcript: 'hello from acme', words, entities: [] },
+            ],
+          },
+        ],
+      });
+
+      const result = await generate();
+
+      expect(result.providerMetadata).toStrictEqual({
+        deepgram: { entities: [] },
+      });
+    });
+
+    it('should return a speaker label for each diarized word', async () => {
+      respondWith({
+        channels: [
+          {
+            alternatives: [
+              {
+                transcript: 'hello from acme',
+                words: [
+                  { ...words[0], speaker: 0, speaker_confidence: 0.6 },
+                  { ...words[1], speaker: 0, speaker_confidence: 0.6 },
+                  { ...words[2], speaker: 1 },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+
+      const result = await generate();
+
+      expect(result.providerMetadata).toStrictEqual({
+        deepgram: {
+          speakerLabels: [
+            {
+              channelIndex: 0,
+              text: 'hello',
+              startSecond: 0.1,
+              endSecond: 0.4,
+              speaker: 0,
+              speakerConfidence: 0.6,
+            },
+            {
+              channelIndex: 0,
+              text: 'from',
+              startSecond: 0.5,
+              endSecond: 0.7,
+              speaker: 0,
+              speakerConfidence: 0.6,
+            },
+            {
+              channelIndex: 0,
+              text: 'acme',
+              startSecond: 0.8,
+              endSecond: 1.1,
+              speaker: 1,
+            },
+          ],
+        },
+      });
+    });
+
+    it('should return utterances', async () => {
+      respondWith({
+        results: {
+          utterances: [
+            {
+              id: '00000000-0000-4000-8000-000000000001',
+              start: 0.1,
+              end: 1.1,
+              confidence: 0.97,
+              channel: 0,
+              transcript: 'hello from acme',
+              speaker: 0,
+              words,
+            },
+          ],
+        },
+      });
+
+      const result = await generate();
+
+      expect(result.providerMetadata).toStrictEqual({
+        deepgram: {
+          utterances: [
+            {
+              channelIndex: 0,
+              text: 'hello from acme',
+              startSecond: 0.1,
+              endSecond: 1.1,
+              speaker: 0,
+              confidence: 0.97,
+            },
+          ],
+        },
+      });
+    });
+
+    it('should return every feature together', async () => {
+      respondWith({
+        metadata: {
+          summary_info: featureInfo(120, 40),
+          topics_info: featureInfo(118, 11),
+          intents_info: featureInfo(118, 4),
+          sentiment_info: featureInfo(118, 118),
+        },
+        results: { summary, topics, intents, sentiments },
+        channels: [
+          {
+            alternatives: [
+              {
+                transcript: 'hello from acme',
+                words: words.map(word => ({ ...word, speaker: 0 })),
+                entities: [
+                  {
+                    label: 'ORGANIZATION',
+                    value: 'acme',
+                    confidence: 0.93,
+                    start_word: 2,
+                    end_word: 3,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+
+      const result = await generate();
+
+      expect(result.text).toBe('hello from acme');
+      expect(result.providerMetadata).toMatchSnapshot();
+    });
+
+    it('should pass token counts through exactly and drop counts that are not non-negative integers', async () => {
+      respondWith({
+        metadata: {
+          summary_info: {
+            model_uuid: '00000000-0000-4000-8000-000000000000',
+            input_tokens: 0,
+            output_tokens: 9007199254740991,
+          },
+          topics_info: { input_tokens: -1, output_tokens: 2.5 },
+          intents_info: { input_tokens: '118', output_tokens: null },
+          sentiment_info: { output_tokens: 7 },
+        },
+        results: { summary, topics, intents, sentiments },
+      });
+
+      const result = await generate();
+
+      expect(result.providerMetadata?.deepgram?.usage).toStrictEqual({
+        summary: {
+          modelUuid: '00000000-0000-4000-8000-000000000000',
+          inputTokens: 0,
+          outputTokens: 9007199254740991,
+        },
+        sentiment: { outputTokens: 7 },
+      });
+    });
+
+    it('should drop a malformed feature block and keep the rest', async () => {
+      respondWith({
+        metadata: {
+          summary_info: 'unexpected',
+          topics_info: featureInfo(118, 22),
+        },
+        results: {
+          summary: { short: 42 },
+          topics,
+          intents: null,
+          sentiments: { segments: 'unexpected' },
+          utterances: [{ transcript: 'hello' }],
+        },
+        channels: [
+          {
+            alternatives: [
+              {
+                transcript: 'hello from acme',
+                words: [{ ...words[0], speaker: 'zero' }],
+                entities: [{ label: 'ORGANIZATION' }],
+              },
+            ],
+          },
+        ],
+      });
+
+      const result = await generate();
+
+      expect(result.text).toBe('hello from acme');
+      expect(result.segments).toStrictEqual([
+        { text: 'hello', startSecond: 0.1, endSecond: 0.4 },
+      ]);
+      expect(result.providerMetadata).toStrictEqual({
+        deepgram: {
+          topics: {
+            segments: [
+              {
+                text: 'hello from acme',
+                startWord: 0,
+                endWord: 2,
+                topics: [{ topic: 'Greeting', confidenceScore: 0.81 }],
+              },
+            ],
+          },
+          usage: {
+            topics: {
+              modelUuid: '00000000-0000-4000-8000-000000000000',
+              inputTokens: 118,
+              outputTokens: 22,
+            },
+          },
+        },
+      });
+    });
+
+    it('should keep the channel of entities and speaker labels with multichannel audio', async () => {
+      respondWith({
+        channels: [0, 1].map(channel => ({
+          alternatives: [
+            {
+              transcript: `channel ${channel}`,
+              words: [
+                {
+                  word: 'channel',
+                  start: 0.1,
+                  end: 0.5,
+                  speaker: channel,
+                },
+              ],
+              entities: [
+                {
+                  label: 'CARDINAL',
+                  value: String(channel),
+                  confidence: 0.9,
+                  start_word: 1,
+                  end_word: 2,
+                },
+              ],
+            },
+          ],
+        })),
+      });
+
+      const result = await generate();
+
+      expect(result.providerMetadata).toStrictEqual({
+        deepgram: {
+          entities: [0, 1].map(channel => ({
+            channelIndex: channel,
+            label: 'CARDINAL',
+            value: String(channel),
+            confidence: 0.9,
+            startWord: 1,
+            endWord: 2,
+          })),
+          speakerLabels: [0, 1].map(channel => ({
+            channelIndex: channel,
+            text: 'channel',
+            startSecond: 0.1,
+            endSecond: 0.5,
+            speaker: channel,
+          })),
+        },
+      });
+    });
+  });
 });
