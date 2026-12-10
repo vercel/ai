@@ -77,6 +77,7 @@ export async function streamDeepgramTranscription(
     punctuate: 'punctuate',
     diarize: 'diarize',
     fillerWords: 'filler_words',
+    detectEntities: 'detect_entities',
     redact: 'redact',
     replace: 'replace',
     search: 'search',

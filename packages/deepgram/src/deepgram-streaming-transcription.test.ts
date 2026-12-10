@@ -604,6 +604,28 @@ describe('Deepgram streaming transcription', () => {
     expect(warnings).toEqual([]);
   });
 
+  it.each([true, false])(
+    'sends detectEntities %s as detect_entities on /v1/listen',
+    async detectEntities => {
+      const { url, warnings } = await connect({ detectEntities });
+      expect(url.searchParams.getAll('detect_entities')).toEqual([
+        String(detectEntities),
+      ]);
+      expect(warnings).toEqual([]);
+    },
+  );
+
+  it.each([
+    ['unset', {}],
+    ['null', { detectEntities: null }],
+  ])(
+    'omits detect_entities on /v1/listen when detectEntities is %s',
+    async (_, deepgram) => {
+      const { url } = await connect(deepgram);
+      expect(url.searchParams.has('detect_entities')).toBe(false);
+    },
+  );
+
   it('builds the /v1/listen query with keyterm, mipOptOut and redactUsage', async () => {
     const { url } = await connect({
       keyterm: ['Acme', 'Jane Doe'],

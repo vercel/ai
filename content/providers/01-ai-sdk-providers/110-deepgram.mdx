@@ -417,7 +417,9 @@ The following provider options are available:
 
 - **detectEntities** _boolean_
 
-  Whether to detect entities in the transcription.
+  Whether to detect entities in the transcription. Sent as `detect_entities`
+  on pre-recorded and live (Nova) transcription; Flux has no entity detection
+  and ignores it with a warning.
   Optional.
 
 - **redact** _string | array of strings_
@@ -599,8 +601,8 @@ const deepgram = createDeepgram({
 ```
 
 Live transcription supports `language`, `smartFormat`, `punctuate`, `diarize`,
-`fillerWords`, `redact`, `replace`, `search`, `keyterm`, `mipOptOut`, and
-`redactUsage`.
+`fillerWords`, `detectEntities`, `redact`, `replace`, `search`, `keyterm`,
+`mipOptOut`, and `redactUsage`.
 Batch-only settings produce warnings. The optional
 `providerOptions.deepgram.streaming` object accepts:
 

@@ -20,6 +20,17 @@ describe('getDeepgramTranscriptionModelEntry', () => {
     expect(transcriptionOptions('nova-3').mipOptOut).toBe(true);
   });
 
+  it('lists detectEntities as supported on nova-3, batch and streaming', () => {
+    expect(transcriptionOptions('nova-3').detectEntities).toBe(true);
+  });
+
+  it.each(['flux-general-en', 'flux-general-multi'])(
+    'lists detectEntities as unsupported on %s',
+    modelId => {
+      expect(transcriptionOptions(modelId).detectEntities).toBe(false);
+    },
+  );
+
   it.each(['nova-3', 'flux-general-en', 'flux-general-multi'])(
     'lists redactUsage and keyterm as supported on %s',
     modelId => {

@@ -694,6 +694,17 @@ describe('Deepgram Flux streaming transcription', () => {
     expect(warnings).toEqual([]);
   });
 
+  it('does not send detectEntities on /v2/listen and warns, as Flux has no entity detection', async () => {
+    const { url, warnings } = await connect({ detectEntities: true });
+    expect(url.searchParams.has('detect_entities')).toBe(false);
+    expect(warnings).toEqual([
+      expect.objectContaining({
+        type: 'unsupported',
+        feature: 'providerOptions.deepgram.detectEntities',
+      }),
+    ]);
+  });
+
   it('builds the /v2/listen query with keyterm, mipOptOut and redactUsage', async () => {
     const { url } = await connect({
       keyterm: ['Acme', 'Jane Doe'],

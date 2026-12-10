@@ -261,7 +261,6 @@ export function getDeepgramTranscriptionModelEntry(modelId: string) {
         topics: { condition: 'Batch transcription only.' },
         intents: { condition: 'Batch transcription only.' },
         sentiment: { condition: 'Batch transcription only.' },
-        detectEntities: { condition: 'Batch transcription only.' },
         utterances: { condition: 'Batch transcription only.' },
         uttSplit: { condition: 'Batch transcription only.' },
       },
