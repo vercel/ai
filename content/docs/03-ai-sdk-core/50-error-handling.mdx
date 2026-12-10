@@ -103,9 +103,13 @@ try {
 
 ## Retrying provider errors after streaming starts
 
-`maxRetries` retries failures that happen while starting a model call. To retry
-well-formed provider error events received after response streaming has begun,
-set `streamRetries`:
+`maxRetries` retries failures that happen while starting a model call. It also
+retries a retryable provider error that the response stream reports before the
+attempt produced any output, such as an OpenAI `server_is_overloaded` event that
+arrives after `response.in_progress`. Both kinds share one budget, so a step
+makes at most `maxRetries + 1` model call attempts. To retry well-formed
+provider error events received after a response stream has begun to produce
+output, set `streamRetries`:
 
 ```ts highlight="7"
 import { streamText } from 'ai';

@@ -472,7 +472,7 @@ retain the content their contracts require.
       type: 'number',
       isOptional: true,
       description:
-        'Maximum number of retries. Set to 0 to disable retries. Default: 2.',
+        'Maximum number of retries. Set to 0 to disable retries. It also retries a retryable provider error that the response stream reports before the attempt produced any output. Default: 2.',
     },
     {
       name: 'streamRetries',
