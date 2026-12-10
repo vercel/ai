@@ -8,7 +8,7 @@ import {
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js';
 import type { HarnessV1BridgeToolWire } from '@ai-sdk/harness';
-import { isRecord } from '@ai-sdk/provider-utils';
+import { isRecord } from './is-record';
 import {
   convertHarnessToolModelOutput,
   type BridgeTurn,

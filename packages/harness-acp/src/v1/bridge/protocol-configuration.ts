@@ -1,5 +1,5 @@
 import type { AgentCapabilities } from '@agentclientprotocol/sdk';
-import { isRecord } from '@ai-sdk/provider-utils';
+import { isRecord } from './is-record';
 import type { ACPResolvedProviderAuthentication } from './acp-v1-bridge-environment';
 import type { ACPClientApp } from '../../acp-auth';
 import type { ACPAuthentication } from '../acp-v1-settings';

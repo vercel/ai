@@ -1,4 +1,4 @@
-import { isRecord } from '@ai-sdk/provider-utils';
+import { isRecord } from './is-record';
 import { z } from 'zod/v4';
 import type {
   ACPInstructionMapping,

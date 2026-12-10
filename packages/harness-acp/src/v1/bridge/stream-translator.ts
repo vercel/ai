@@ -1,5 +1,5 @@
 import type { HarnessV1StreamPart } from '@ai-sdk/harness';
-import { isRecord } from '@ai-sdk/provider-utils';
+import { isRecord } from './is-record';
 import type { PromptResponse, SessionUpdate } from '@agentclientprotocol/sdk';
 import type {
   ACPToolCall,

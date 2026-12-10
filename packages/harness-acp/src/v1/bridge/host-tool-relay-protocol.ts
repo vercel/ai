@@ -1,7 +1,11 @@
 import type { HarnessV1BridgeToolWire } from '@ai-sdk/harness';
-import type { ToolResultOutput, ToolResultPart } from '@ai-sdk/provider-utils';
+import type { BridgeTurn } from '@ai-sdk/harness/bridge';
 import { z } from 'zod/v4';
 
+type ToolResultPart = NonNullable<
+  Awaited<ReturnType<BridgeTurn['requestToolResult']>>['toolResult']
+>;
+type ToolResultOutput = ToolResultPart['output'];
 type JSONValue = Extract<ToolResultOutput, { type: 'json' }>['value'];
 type ProviderReference = Extract<
   Extract<ToolResultOutput, { type: 'content' }>['value'][number],

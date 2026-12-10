@@ -2,7 +2,7 @@ import type {
   ActiveSessionMessage,
   ToolCallUpdate,
 } from '@agentclientprotocol/sdk';
-import { isRecord } from '@ai-sdk/provider-utils';
+import { isRecord } from './is-record';
 import type { ACPToolCall } from '../../acp-tool-call';
 import { canonicalFingerprint } from './canonical-json-fingerprint';
 import type {
