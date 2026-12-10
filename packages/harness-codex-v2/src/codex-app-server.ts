@@ -44,6 +44,15 @@ const MAX_QUEUED_WRITES = 256;
 const MAX_OUTSTANDING_REQUESTS = 64;
 
 /**
+ * Characters of JSON text of the app-server requests that may wait for their
+ * answer at once, so that their parameters cannot grow to the request limit
+ * times the longest line. A request passes when nothing else waits for an
+ * answer, and the requests that wait together stay within this budget. Approvals
+ * and tool calls of one model step are small and far below it.
+ */
+const MAX_OUTSTANDING_REQUEST_CHARS = 32 * 1024 * 1024;
+
+/**
  * Notifications that may wait for their handler at once. The drive hands each
  * notification to a queue that processes it in order and waits on durable log
  * writes at item and step boundaries, so a process that writes notifications
@@ -56,14 +65,18 @@ const MAX_OUTSTANDING_REQUESTS = 64;
 const MAX_PENDING_NOTIFICATIONS = 10_000;
 
 /**
- * Bytes of encoded notifications that may wait behind the notification whose
- * handler is still running. The handler in progress is not counted, and a
- * single notification can be larger than this budget on its own, as when a
- * completed command reports its full output, so one such notification passes
- * while the queue behind the front stays within the budget. A few thousand
- * streamed deltas of a few hundred bytes stay far below this limit.
+ * Characters of JSON text of the notifications that may wait behind the
+ * notification whose handler is still running. The handler in progress is not
+ * counted, and a single notification can be larger than this budget on its
+ * own, as when a completed command reports its full output, so one such
+ * notification passes while the queue behind the front stays within the
+ * budget. The queue behind the front therefore holds at most this budget plus
+ * one such notification. The parsed parameters can take several times the
+ * heap of their text for heavily punctuated payloads, which the limits leave
+ * room for; a few thousand streamed deltas of a few hundred characters stay
+ * far below this budget.
  */
-const MAX_QUEUED_NOTIFICATION_BYTES = 8 * 1024 * 1024;
+const MAX_QUEUED_NOTIFICATION_CHARS = 8 * 1024 * 1024;
 
 /**
  * JSON-RPC error code for a server request that the client failed to handle.
@@ -186,15 +199,20 @@ export class CodexAppServer {
   private outstandingRequests = 0;
 
   /**
-   * Encoded sizes of the notifications that were passed on and whose handler
-   * has not settled yet, in order.
+   * Text length of the requests whose handler has not settled yet.
    */
-  private pendingNotificationSizes: number[] = [];
+  private outstandingRequestLength = 0;
 
   /**
-   * Encoded bytes of the notifications whose handler has not settled yet.
+   * Text lengths of the notifications that were passed on and whose handler
+   * has not settled yet, in order.
    */
-  private pendingNotificationBytes = 0;
+  private pendingNotificationLengths: number[] = [];
+
+  /**
+   * Text length of all notifications whose handler has not settled yet.
+   */
+  private pendingNotificationLength = 0;
 
   private stderr = '';
 
@@ -261,8 +279,10 @@ export class CodexAppServer {
 
     /**
      * Receives the app-server's notifications in order. The connection counts
-     * a notification as waiting until the returned promise settles, and fails
-     * when too many of them wait at once.
+     * a notification as waiting until the returned promise settles, which must
+     * happen in the order the notifications arrive, as a queue settles them,
+     * and fails when too many of them wait at once. Returning nothing drops
+     * the notification, which is not counted.
      */
     onNotification: (
       notification: CodexAppServerNotification,
@@ -378,6 +398,11 @@ export class CodexAppServer {
         buffer += decoder.decode(chunk, { stream: true });
         let newline = buffer.indexOf('\n');
         while (newline !== -1) {
+          // A chunk can carry a whole oversized line, so the line is measured
+          // before it is split off, not only the partial line that remains.
+          if (newline > MAX_LINE_LENGTH) {
+            throw new Error('Codex app-server wrote an oversized message.');
+          }
           const line = buffer.slice(0, newline).trim();
           buffer = buffer.slice(newline + 1);
           if (line.length > 0) this.receive(line);
@@ -427,20 +452,27 @@ export class CodexAppServer {
     const { id, method, params } = message;
     if (typeof method === 'string') {
       if (typeof id === 'number' || typeof id === 'string') {
-        if (this.outstandingRequests >= MAX_OUTSTANDING_REQUESTS) {
+        if (
+          this.outstandingRequests >= MAX_OUTSTANDING_REQUESTS ||
+          (this.outstandingRequestLength > 0 &&
+            this.outstandingRequestLength + line.length >
+              MAX_OUTSTANDING_REQUEST_CHARS)
+        ) {
           this.fail(
             new Error('Codex app-server sent too many requests at once.'),
           );
           return;
         }
         this.outstandingRequests += 1;
+        this.outstandingRequestLength += line.length;
         void this.answer({ id, method, params }).finally(() => {
           this.outstandingRequests -= 1;
+          this.outstandingRequestLength -= line.length;
         });
       } else {
         this.dispatchNotification({
           notification: { method, params },
-          bytes: this.encoder.encode(line).byteLength,
+          length: line.length,
         });
       }
       return;
@@ -470,22 +502,28 @@ export class CodexAppServer {
    */
   private dispatchNotification(options: {
     notification: CodexAppServerNotification;
-    bytes: number;
+    length: number;
   }): void {
-    const { notification, bytes } = options;
+    const { notification, length } = options;
+    // A notification that the handler drops does not wait, so it neither
+    // counts nor counts toward the limits, which is why the handler runs first.
+    const pending = this.onNotification(notification);
+    if (pending == null) return;
     // The notification whose handler is still running is not part of the queue
     // behind it, and a single notification can be larger than the budget on
     // its own, as when a completed command reports its full output, so one
     // such notification passes while the queue behind the front stays within
-    // the budget.
+    // the budget. A notification that trips a limit is already queued, and the
+    // failure ends the connection with it.
     const queuedBehind =
-      this.pendingNotificationBytes - (this.pendingNotificationSizes[0] ?? 0);
+      this.pendingNotificationLength -
+      (this.pendingNotificationLengths[0] ?? 0);
     const exceedsQueue =
-      bytes > MAX_QUEUED_NOTIFICATION_BYTES
-        ? queuedBehind > MAX_QUEUED_NOTIFICATION_BYTES
-        : queuedBehind + bytes > MAX_QUEUED_NOTIFICATION_BYTES;
+      length > MAX_QUEUED_NOTIFICATION_CHARS
+        ? queuedBehind > MAX_QUEUED_NOTIFICATION_CHARS
+        : queuedBehind + length > MAX_QUEUED_NOTIFICATION_CHARS;
     if (
-      this.pendingNotificationSizes.length >= MAX_PENDING_NOTIFICATIONS ||
+      this.pendingNotificationLengths.length >= MAX_PENDING_NOTIFICATIONS ||
       exceedsQueue
     ) {
       this.fail(
@@ -493,15 +531,15 @@ export class CodexAppServer {
       );
       return;
     }
-    this.pendingNotificationSizes.push(bytes);
-    this.pendingNotificationBytes += bytes;
+    this.pendingNotificationLengths.push(length);
+    this.pendingNotificationLength += length;
     const settle = () => {
-      this.pendingNotificationSizes.shift();
-      this.pendingNotificationBytes -= bytes;
+      this.pendingNotificationLengths.shift();
+      this.pendingNotificationLength -= length;
     };
     // A handler that rejects ends the connection, as its settlement releases
     // the slot either way.
-    void Promise.resolve(this.onNotification(notification))
+    void Promise.resolve(pending)
       .catch(error => this.fail(toError(error)))
       .then(settle);
   }

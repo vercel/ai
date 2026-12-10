@@ -122,8 +122,9 @@ async function startServer(
  * them.
  */
 const OUTSTANDING_REQUEST_LIMIT = 64;
+const OUTSTANDING_REQUEST_CHARS_LIMIT = 32 * 1024 * 1024;
 const PENDING_NOTIFICATION_LIMIT = 10_000;
-const QUEUED_NOTIFICATION_BYTE_LIMIT = 8 * 1024 * 1024;
+const QUEUED_NOTIFICATION_CHARS_LIMIT = 8 * 1024 * 1024;
 const QUEUED_WRITE_LIMIT = 256;
 const QUEUED_WRITE_BYTE_LIMIT = 32 * 1024 * 1024;
 
@@ -261,6 +262,18 @@ describe('CodexAppServer', () => {
     );
   });
 
+  test('fails the connection on a message beyond the size limit within one chunk', async () => {
+    const { server, fake } = await startServer();
+    const pending = server.request({ method: 'thread/start' });
+
+    await fake.sendRaw(`${'x'.repeat(16 * 1024 * 1024 + 1)}\n`);
+
+    await expect(pending).rejects.toThrowErrorMatchingInlineSnapshot(
+      `[Error: Codex app-server wrote an oversized message.]`,
+    );
+    await vi.waitFor(() => expect(fake.kill).toHaveBeenCalledTimes(1));
+  });
+
   test('fails the connection on a message without its line end beyond the size limit', async () => {
     const { server, fake } = await startServer();
     const pending = server.request({ method: 'thread/start' });
@@ -379,6 +392,53 @@ describe('CodexAppServer', () => {
     );
   });
 
+  test('fails the connection once request parameters waiting for an answer exceed their budget', async () => {
+    const never = new Promise<unknown>(() => {});
+    const { server, fake } = await startServer({
+      onRequest: async () => never,
+    });
+
+    // The first request passes with nothing else waiting; the requests behind
+    // it reach the size budget after a few of them.
+    const text = 'x'.repeat(OUTSTANDING_REQUEST_CHARS_LIMIT / 8);
+    for (let i = 0; i < 12; i++) {
+      void fake
+        .send({
+          id: `request-${i}`,
+          method: 'item/tool/call',
+          params: { text },
+        })
+        .catch(() => {});
+    }
+
+    await vi.waitFor(() => expect(fake.kill).toHaveBeenCalledTimes(1));
+    await expect(server.closed).resolves.toMatchInlineSnapshot(
+      `[Error: Codex app-server sent too many requests at once.]`,
+    );
+  });
+
+  test('answers more request parameters in total than may wait at once', async () => {
+    const waiters = new Map<string, () => void>();
+    const { fake } = await startServer({
+      onMessage: message => {
+        if (message.result == null) return;
+        waiters.get(String(message.id))?.();
+      },
+    });
+
+    // Each answer releases the parameters of its request, so one connection
+    // answers more of them in total than may wait at once together.
+    const text = 'x'.repeat(OUTSTANDING_REQUEST_CHARS_LIMIT / 4);
+    for (let i = 0; i < 6; i++) {
+      const id = `request-${i}`;
+      const answered = new Promise<void>(resolve => waiters.set(id, resolve));
+      await fake.send({ id, method: 'item/tool/call', params: { text } });
+      await answered;
+    }
+
+    expect(fake.kill).not.toHaveBeenCalled();
+  });
+
   test('fails the connection when too many requests wait for their answer at once', async () => {
     const never = new Promise<unknown>(() => {});
     const { server, fake } = await startServer({
@@ -466,7 +526,9 @@ describe('CodexAppServer', () => {
     await expect(server.closed).resolves.toMatchInlineSnapshot(
       `[Error: Codex app-server sent too many notifications at once.]`,
     );
-    expect(notifications).toHaveLength(PENDING_NOTIFICATION_LIMIT);
+    // The notification that reaches the limit was passed on before the check,
+    // and fails with the connection.
+    expect(notifications).toHaveLength(PENDING_NOTIFICATION_LIMIT + 1);
   });
 
   test('fails the connection once notifications queued behind a slow handler exceed their byte limit', async () => {
@@ -495,8 +557,49 @@ describe('CodexAppServer', () => {
     // The notifications behind the one whose handler waits stay within the
     // byte limit; later ones of the flood are not retained.
     expect(notifications.length).toBeLessThanOrEqual(
-      QUEUED_NOTIFICATION_BYTE_LIMIT / text.length + 2,
+      QUEUED_NOTIFICATION_CHARS_LIMIT / text.length + 2,
     );
+  });
+
+  test('does not count notifications that the handler drops', async () => {
+    const { fake, notifications } = await startServer({
+      // The drive drops notifications it does not process, which therefore do
+      // not wait for anything.
+      onNotification: () => undefined,
+    });
+
+    for (let i = 0; i < PENDING_NOTIFICATION_LIMIT + 100; i++) {
+      await fake.send({
+        method: 'item/commandExecution/outputDelta',
+        params: { i },
+      });
+    }
+
+    expect(notifications).toHaveLength(PENDING_NOTIFICATION_LIMIT + 100);
+    expect(fake.kill).not.toHaveBeenCalled();
+  });
+
+  test('does not fail a full queue for a notification that the handler drops', async () => {
+    const waiting = new Promise<void>(() => {});
+    const { fake } = await startServer({
+      // The first notification waits, so the queue fills up behind it; the
+      // dropped notification must not count toward the budget.
+      onNotification: notification =>
+        (notification.params as { drop?: boolean }).drop === true
+          ? undefined
+          : waiting,
+    });
+
+    const text = 'x'.repeat(1024 * 1024);
+    for (let i = 0; i < 7; i++) {
+      await fake.send({ method: 'item/agentMessage/delta', params: { text } });
+    }
+    await fake.send({
+      method: 'item/commandExecution/outputDelta',
+      params: { drop: true, text: 'x'.repeat(4 * 1024 * 1024) },
+    });
+
+    expect(fake.kill).not.toHaveBeenCalled();
   });
 
   test('passes one notification that is larger than the queue budget', async () => {
@@ -511,7 +614,7 @@ describe('CodexAppServer', () => {
     await fake.send({ method: 'turn/started', params: { n: 0 } });
     await fake.send({
       method: 'item/completed',
-      params: { n: 1, output: 'x'.repeat(QUEUED_NOTIFICATION_BYTE_LIMIT + 1) },
+      params: { n: 1, output: 'x'.repeat(QUEUED_NOTIFICATION_CHARS_LIMIT + 1) },
     });
 
     await vi.waitFor(() => expect(notifications).toHaveLength(2));

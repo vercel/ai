@@ -729,6 +729,11 @@ describe('CodexDrive notifications', () => {
   });
 
   test('passes on notifications that waited for a slow log write in order', async () => {
+    let release!: () => void;
+    const blockedWrite = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    let writing = false;
     const codex = createFakeCodex({
       turns: [
         ({ threadId, turnId, send }) => {
@@ -786,9 +791,22 @@ describe('CodexDrive notifications', () => {
     const { context, emitted } = createContext({
       submissions: [prompt({ id: 'p1', text: 'Say hello' })],
       codex,
+      beforeAppend: event => {
+        // The durable write of the completed tool call holds the notification
+        // queue until the test releases it.
+        if (event.type === 'harness:codex-tool-done') {
+          writing = true;
+          return blockedWrite;
+        }
+      },
     });
 
-    await new CodexDrive({ context, sessionId: 'session-1' }).run();
+    const run = new CodexDrive({ context, sessionId: 'session-1' }).run();
+    await vi.waitFor(() => expect(writing).toBe(true));
+    // The deltas wait behind the blocked write and stream once it settles.
+    expect(emitted.filter(part => part.type === 'text-delta')).toHaveLength(0);
+    release();
+    await run;
 
     expect(
       emitted

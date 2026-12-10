@@ -124,6 +124,21 @@ const PENDING_TOOL_EVENT_TYPE = 'harness:codex-pending-tool';
 const TOOL_DONE_EVENT_TYPE = 'harness:codex-tool-done';
 
 /**
+ * Notifications that the drive processes. It drops the others, such as streamed
+ * command output, before they reach its queue, so that Codex traffic the drive
+ * never reads does not count against the connection's notification limits.
+ */
+const HANDLED_NOTIFICATION_METHODS: ReadonlySet<string> = new Set([
+  'turn/started',
+  'turn/completed',
+  'item/started',
+  'item/completed',
+  'item/agentMessage/delta',
+  'item/reasoning/summaryTextDelta',
+  'thread/tokenUsage/updated',
+]);
+
+/**
  * Denial of a built-in tool call that needs approval while another built-in
  * tool call of its step waits for approval: a drive can only pass the outcome
  * of one waiting built-in tool call on to Codex.
@@ -1465,11 +1480,12 @@ export class CodexDrive {
   /**
    * Queues a notification of the app-server for processing in order. The
    * connection counts the notification as waiting until the returned promise
-   * settles.
+   * settles, and counts nothing for a notification that the drive drops.
    */
   private onNotification(
     notification: CodexAppServerNotification,
-  ): Promise<void> {
+  ): Promise<void> | undefined {
+    if (!HANDLED_NOTIFICATION_METHODS.has(notification.method)) return;
     return this.enqueue(() => this.handleNotification(notification));
   }
 
