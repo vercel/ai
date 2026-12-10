@@ -30,6 +30,13 @@ const CODEX_CLI_PATH = fileURLToPath(
   new URL('./node_modules/@openai/codex/bin/codex.js', import.meta.url),
 );
 const BACKGROUND_TERMINAL_POLL_INTERVAL_MS = 1_000;
+/*
+ * How long to wait for a command execution's completion after the app-server
+ * stopped listing the thread's background terminals. That notification is
+ * already in flight at that point; the bound only stops a completion the
+ * app-server never sends from holding the host turn open.
+ */
+const BACKGROUND_COMPLETION_GRACE_MS = 5_000;
 
 type RunTurnOptions = {
   start: StartMessage;
@@ -208,18 +215,31 @@ export function createCodexAppServerRuntime(): {
         );
       });
     let removeAbortListener = () => {};
+    /* True between sending a `turn/start` and observing its completion. */
+    let turnInFlight = false;
+    const interruptTurn = (target: { threadId: string; turnId: string }) => {
+      void runningClient
+        .request({
+          method: 'turn/interrupt',
+          params: { threadId: target.threadId, turnId: target.turnId },
+        })
+        .catch(() => {});
+    };
     const abortFailure = new Promise<never>((_, reject) => {
       const onAbort = () => {
         if (currentTurn.threadId != null && currentTurn.turnId != null) {
-          void runningClient
-            .request({
-              method: 'turn/interrupt',
-              params: {
-                threadId: currentTurn.threadId,
-                turnId: currentTurn.turnId,
-              },
-            })
-            .catch(() => {});
+          interruptTurn({
+            threadId: currentTurn.threadId,
+            turnId: currentTurn.turnId,
+          });
+        }
+        /*
+         * The host turn may be waiting for spawned sub-agents, whose own turns
+         * keep running and calling the model after the parent turn ended. They
+         * belong to this app-server process, so stop them as well.
+         */
+        for (const childTurn of handler.activeChildTurns()) {
+          interruptTurn(childTurn);
         }
         reject(
           turn.abortSignal.reason ?? new DOMException('Aborted', 'AbortError'),
@@ -271,21 +291,44 @@ export function createCodexAppServerRuntime(): {
     const steeringStopped = new Promise<void>(resolve => {
       stopSteering = resolve;
     });
+    /*
+     * `turn/steer` needs the active turn's id. Between turns (including the
+     * gap before a follow-up `turn/start` is answered) there is none, so a
+     * message waits for the id instead of being steered at the finished turn.
+     */
+    let turnIdWaiters: Array<() => void> = [];
+    const notifyTurnIdKnown = () => {
+      for (const resolve of turnIdWaiters.splice(0)) resolve();
+    };
+    const waitForTurnId = (): Promise<void> =>
+      currentTurn.turnId != null
+        ? Promise.resolve()
+        : new Promise<void>(resolve => turnIdWaiters.push(resolve));
     const userMessageLoop = async () => {
       for await (const message of turn.experimental_userMessages) {
         try {
+          /*
+           * Pin the target turn: the live `turnId` is cleared as soon as the
+           * turn completes, which can happen between requesting the steer and
+           * observing its reply. Comparing against the captured id keeps an
+           * accepted steer from being reported as rejected.
+           */
+          let steeredTurnId: string | undefined;
           const response = await Promise.race([
             raceWithProcess({
-              operation: runningClient.request({
-                method: 'turn/steer',
-                params: {
-                  threadId: currentTurn.threadId!,
-                  expectedTurnId: currentTurn.turnId!,
-                  clientUserMessageId: message.messageId,
-                  input: [
-                    { type: 'text', text: message.text, text_elements: [] },
-                  ],
-                },
+              operation: waitForTurnId().then(() => {
+                steeredTurnId = currentTurn.turnId;
+                return runningClient.request({
+                  method: 'turn/steer',
+                  params: {
+                    threadId: currentTurn.threadId!,
+                    expectedTurnId: steeredTurnId!,
+                    clientUserMessageId: message.messageId,
+                    input: [
+                      { type: 'text', text: message.text, text_elements: [] },
+                    ],
+                  },
+                });
               }),
             }),
             steeringStopped.then(() => {
@@ -294,7 +337,7 @@ export function createCodexAppServerRuntime(): {
               );
             }),
           ]);
-          if (asRecord(response)?.turnId !== currentTurn.turnId) {
+          if (asRecord(response)?.turnId !== steeredTurnId) {
             throw new Error(
               'Codex app-server turn/steer returned an unexpected turn ID.',
             );
@@ -397,6 +440,7 @@ export function createCodexAppServerRuntime(): {
           handler.beginTurn();
         }
         currentTurn.turnId = undefined;
+        turnInFlight = true;
         const turnResponse = await raceWithProcess({
           operation: runningClient.request({
             method: 'turn/start',
@@ -415,13 +459,22 @@ export function createCodexAppServerRuntime(): {
           method: 'turn/start',
         });
         handler.setTurnId(currentTurn.turnId);
+        notifyTurnIdKnown();
         const result = await raceWithProcess({
           operation: handler.waitForCompletion(),
         });
+        turnInFlight = false;
         if (result.status !== 'completed') {
           keepClient = true;
           assertSuccessfulTurn(result);
         }
+        /*
+         * The turn is over, so it can neither accept a steer nor be
+         * interrupted. Clearing the id makes a message sent during the
+         * background wait below wait for the follow-up turn instead of being
+         * steered at a finished turn.
+         */
+        currentTurn.turnId = undefined;
         /*
          * Codex reports turn completion while background terminals or spawned
          * sub-agents started by the turn may still be running. Keep the host
@@ -429,18 +482,51 @@ export function createCodexAppServerRuntime(): {
          * while Codex was idle, send one follow-up `turn/start` on the same
          * thread so the agent can report the final outcome.
          */
-        await Promise.all([
-          waitForBackgroundTerminals(),
-          raceWithProcess({ operation: handler.waitForCommandExecutions() }),
-          raceWithProcess({ operation: handler.waitForSubagents() }),
-        ]);
+        do {
+          const subagentsDone = raceWithProcess({
+            operation: handler.waitForSubagents(),
+          });
+          /* A terminal-list failure below must not leave this rejection unhandled. */
+          void subagentsDone.catch(() => {});
+          await waitForBackgroundTerminals();
+          /*
+           * The terminal list no longer reports this thread's terminals, so any
+           * remaining command completion is already in flight. Bound the wait so
+           * a completion the app-server never sends cannot hold the turn open.
+           */
+          const commandExecutions = await raceWithProcess({
+            operation: handler.waitForCommandExecutions({
+              timeoutMs: BACKGROUND_COMPLETION_GRACE_MS,
+            }),
+          });
+          if (commandExecutions.timedOut) {
+            turn.bridgeLog({
+              level: 'debug',
+              subsystem: 'codex.backgroundWork',
+              message:
+                'No command completion arrived after the background terminal list emptied.',
+            });
+          }
+          await subagentsDone;
+          /*
+           * A re-tasked sub-agent can start its turn while the terminals above
+           * are polled, so keep waiting until no sub-agent is running.
+           */
+        } while (handler.hasUnsettledSubagents());
         const completions = handler.consumeIdleCompletions();
         if (completions.length === 0) break;
         nextPrompt = formatBackgroundCompletionsPrompt({ completions });
       }
       keepClient = true;
     } catch (error) {
-      if (turn.abortSignal.aborted && currentTurn.turnId != null) {
+      /*
+       * Wait for the app-server to confirm the abort only when a turn the host
+       * knows about is running. An abort while a `turn/start` is still
+       * unanswered has no turn id to interrupt or wait for; closing the
+       * app-server is what stops that turn.
+       */
+      const canConfirmAbort = !turnInFlight || currentTurn.turnId != null;
+      if (turn.abortSignal.aborted && canConfirmAbort) {
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
           keepClient = await Promise.race([
@@ -808,10 +894,11 @@ const BACKGROUND_COMMAND_LABEL_MAX_CHARS = 200;
 
 /*
  * The follow-up prompt only names what finished. Command output and sub-agent
- * result text are third-party content that Codex already recorded in the
- * thread (as the command's tool result and as the sub-agent completion
- * message), so restating them here would promote untrusted content into the
- * user input channel that drives the next model turn. Keep it out.
+ * result text are third-party content that Codex records in the thread, so
+ * restating them here would promote untrusted content into the user input
+ * channel that drives the next model turn. Keep it out, and do not claim where
+ * the output is: whether Codex adds a background terminal's final output to the
+ * model's context is not established.
  */
 function formatBackgroundCompletionsPrompt({
   completions,
@@ -833,7 +920,7 @@ function formatBackgroundCompletionsPrompt({
   });
 
   return [
-    'Background work started during this turn has finished while the thread was idle. Its output is already in the thread as the result of the corresponding tool call. Review it and provide a concise response:',
+    'Background work started during this turn has finished while the thread was idle. Its output is not part of this message: read it from the thread if it is there, and say so when it is not. Then provide a concise response:',
     ...sections,
   ].join('\n\n');
 }

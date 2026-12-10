@@ -75,9 +75,15 @@ export function createAppServerEventHandler({
   handle(notification: CodexAppServerNotification): void;
   setTurnId(turnId: string): void;
   waitForCompletion(): Promise<AppServerTurnResult>;
-  waitForCommandExecutions(): Promise<void>;
+  waitForCommandExecutions(options?: {
+    timeoutMs?: number;
+  }): Promise<{ timedOut: boolean }>;
   waitForSubagents(): Promise<void>;
+  /** True while a tracked sub-agent has not reported its completion yet. */
+  hasUnsettledSubagents(): boolean;
   consumeIdleCompletions(): ReadonlyArray<AppServerBackgroundCompletion>;
+  /** Running turns of spawned threads, for interrupting them on abort. */
+  activeChildTurns(): ReadonlyArray<{ threadId: string; turnId: string }>;
 } {
   let activeThreadId: string | undefined;
   let activeTurnId: string | undefined;
@@ -94,8 +100,25 @@ export function createAppServerEventHandler({
   let pendingTurnCompletedUsage: Record<string, number> | undefined;
   const trackedSubagents = new Map<
     string,
-    { settled: boolean; status: string; hasRun: boolean }
+    { settled: boolean; status: string; hasRun: boolean; turnId?: string }
   >();
+  /*
+   * Running turns of threads other than the active one. A spawned thread can
+   * start its first turn before the collab tool call that names it completes,
+   * so interrupts read from here instead of from per-sub-agent tracking.
+   */
+  const runningChildTurns = new Map<string, string>();
+  /*
+   * Threads of spawned sub-agents that reported a completed turn. A child can
+   * finish before the collab tool call that names it lands, and tracking it
+   * afterwards would wait for a completion that already passed.
+   */
+  const finishedChildThreads = new Set<string>();
+  /*
+   * Every thread a collab tool call named as a receiver. A later turn of such a
+   * thread means an agent that was handed more work is running again.
+   */
+  const knownChildThreads = new Set<string>();
   const subagentWaiters = new Set<() => void>();
   const idleCompletions: AppServerBackgroundCompletion[] = [];
   let resolveCompletion: (result: AppServerTurnResult) => void = () => {};
@@ -127,6 +150,7 @@ export function createAppServerEventHandler({
     if (entry == null || entry.settled) return;
     entry.settled = true;
     entry.status = status;
+    runningChildTurns.delete(threadId);
     if (turnIdle) {
       idleCompletions.push({
         kind: 'subagent',
@@ -135,6 +159,13 @@ export function createAppServerEventHandler({
       });
     }
     notifySubagentWaitersIfDone();
+  };
+
+  const flushPendingTurnCompleted = (): void => {
+    if (pendingTurnCompletedUsage == null) return;
+    const usage = pendingTurnCompletedUsage;
+    pendingTurnCompletedUsage = undefined;
+    emitStreamEvent({ type: 'turn.completed', usage });
   };
 
   const removeQueuedSubagentCompletion = (threadId: string): void => {
@@ -146,37 +177,20 @@ export function createAppServerEventHandler({
     }
   };
 
-  const openSubagent = ({
-    threadId,
-    status,
-  }: {
-    threadId: string;
-    status?: string;
-  }): void => {
-    const existing = trackedSubagents.get(threadId);
-    if (existing != null && !existing.settled) return;
-    trackedSubagents.set(threadId, {
-      settled: false,
-      status: status ?? 'running',
-      hasRun: false,
-    });
-    /*
-     * The agent has work in flight again, so a completion queued for it while
-     * the thread was idle must not trigger a follow-up turn.
-     */
-    removeQueuedSubagentCompletion(threadId);
-  };
-
   const handleSubAgentActivity = (item: Record<string, unknown>): void => {
     const threadId =
       typeof item.agentThreadId === 'string' ? item.agentThreadId : undefined;
     const kind = typeof item.kind === 'string' ? item.kind : undefined;
     if (threadId == null || kind == null) return;
-    if (TERMINAL_SUBAGENT_ACTIVITY_KINDS.has(kind)) {
-      settleSubagent({ threadId, status: kind });
-      return;
-    }
-    openSubagent({ threadId, status: 'running' });
+    /*
+     * Only terminal activities settle a tracked sub-agent. `started` and
+     * `interacted` describe an agent that may still be running, so they carry
+     * no completion information, and an unrecognized kind must not open a wait
+     * that nothing can end. A newly spawned or re-tasked agent is tracked from
+     * its `collabAgentToolCall` receiver instead.
+     */
+    if (!TERMINAL_SUBAGENT_ACTIVITY_KINDS.has(kind)) return;
+    settleSubagent({ threadId, status: kind });
   };
 
   const handleCollabItem = ({
@@ -211,11 +225,30 @@ export function createAppServerEventHandler({
             : itemFailed
               ? 'errored'
               : 'running';
-        if (itemFailed || TERMINAL_COLLAB_AGENT_STATUSES.has(status)) {
+        knownChildThreads.add(receiverId);
+        /*
+         * Only a spawn starts a turn of its own, so only a spawn opens a wait
+         * here. `resumeAgent`, `sendInput` and `followupTask` may leave the
+         * agent idle; their work is picked up when the child's own
+         * `turn/started` arrives, which is why every receiver is remembered as
+         * a known child thread. A child that already completed its turn has
+         * nothing left to report either, so it is not tracked again.
+         */
+        const running =
+          runningChildTurns.has(receiverId) ||
+          (!itemFailed && !TERMINAL_COLLAB_AGENT_STATUSES.has(status));
+        const opensWait =
+          (tool === 'spawnAgent' || runningChildTurns.has(receiverId)) &&
+          running &&
+          !finishedChildThreads.has(receiverId);
+        if (!opensWait) {
           const existing = trackedSubagents.get(receiverId);
           if (existing != null && !existing.settled) {
             existing.settled = true;
             existing.status = status;
+          }
+          if (itemFailed || TERMINAL_COLLAB_AGENT_STATUSES.has(status)) {
+            runningChildTurns.delete(receiverId);
           }
           continue;
         }
@@ -251,6 +284,7 @@ export function createAppServerEventHandler({
           const entry = trackedSubagents.get(receiverId);
           if (entry != null) entry.settled = true;
           removeQueuedSubagentCompletion(receiverId);
+          runningChildTurns.delete(receiverId);
         }
       }
       notifySubagentWaitersIfDone();
@@ -305,8 +339,13 @@ export function createAppServerEventHandler({
       normalized.type === 'command_execution' &&
       normalized.id != null
     ) {
-      pendingCommandExecutionIds.delete(normalized.id);
-      if (turnIdle) {
+      const wasPending = pendingCommandExecutionIds.delete(normalized.id);
+      /*
+       * Queue the completion only for a command this turn was still waiting on:
+       * a repeated `item/completed`, or one whose `item/started` never arrived,
+       * must not trigger an extra follow-up turn.
+       */
+      if (wasPending && turnIdle) {
         idleCompletions.push({
           kind: 'command_execution',
           itemId: normalized.id,
@@ -316,14 +355,7 @@ export function createAppServerEventHandler({
         });
       }
       if (pendingCommandExecutionIds.size === 0) {
-        if (pendingTurnCompletedUsage != null) {
-          const usage = pendingTurnCompletedUsage;
-          pendingTurnCompletedUsage = undefined;
-          emitStreamEvent({
-            type: 'turn.completed',
-            usage,
-          });
-        }
+        flushPendingTurnCompleted();
         for (const resolve of commandExecutionWaiters) resolve();
         commandExecutionWaiters.clear();
       }
@@ -418,21 +450,13 @@ export function createAppServerEventHandler({
       const params = asRecord(notification.params);
       if (notification.method === 'thread/started') {
         const thread = asRecord(params?.thread);
-        if (typeof thread?.id === 'string') {
-          if (
-            activeThreadId != null &&
-            thread.parentThreadId === activeThreadId &&
-            !trackedSubagents.has(thread.id)
-          ) {
-            trackedSubagents.set(thread.id, {
-              settled: false,
-              status: 'running',
-              hasRun: false,
-            });
-          } else {
-            announceThread(thread.id);
-          }
-        }
+        /*
+         * Spawned sub-agents are tracked from the `collabAgentToolCall` whose
+         * `receiverThreadIds` name them. Tracking a child thread here instead
+         * would open a wait for a thread whose completion signal is not
+         * guaranteed to arrive on this thread.
+         */
+        if (typeof thread?.id === 'string') announceThread(thread.id);
         return;
       }
       if (
@@ -463,11 +487,35 @@ export function createAppServerEventHandler({
       }
       if (notification.method === 'turn/started') {
         const turn = asRecord(params?.turn);
-        if (
-          params?.threadId === activeThreadId &&
-          typeof turn?.id === 'string'
-        ) {
-          activeTurnId = turn.id;
+        const turnId = typeof turn?.id === 'string' ? turn.id : undefined;
+        if (params?.threadId === activeThreadId) {
+          if (turnId != null) activeTurnId = turnId;
+          return;
+        }
+        if (typeof params?.threadId === 'string' && turnId != null) {
+          /*
+           * A spawned thread may start its turn before the collab tool call
+           * that names it lands, so record the running turn for every thread
+           * that is not the active one and pick it up from tracking later.
+           */
+          runningChildTurns.set(params.threadId, turnId);
+          finishedChildThreads.delete(params.threadId);
+          const subagent = trackedSubagents.get(params.threadId);
+          if (subagent != null) {
+            subagent.turnId = turnId;
+          } else if (knownChildThreads.has(params.threadId)) {
+            /*
+             * An agent that was handed more work runs again, even when the
+             * collab call that queued it reported a final status.
+             */
+            removeQueuedSubagentCompletion(params.threadId);
+            trackedSubagents.set(params.threadId, {
+              settled: false,
+              status: 'running',
+              hasRun: true,
+              turnId,
+            });
+          }
         }
         return;
       }
@@ -562,16 +610,17 @@ export function createAppServerEventHandler({
       }
       if (notification.method === 'turn/completed' && params != null) {
         if (!matchesActiveTurn({ params, activeThreadId, activeTurnId })) {
-          if (
-            typeof params.threadId === 'string' &&
-            trackedSubagents.has(params.threadId)
-          ) {
-            const turn = asRecord(params.turn);
-            settleSubagent({
-              threadId: params.threadId,
-              status:
-                typeof turn?.status === 'string' ? turn.status : 'completed',
-            });
+          if (typeof params.threadId === 'string') {
+            runningChildTurns.delete(params.threadId);
+            finishedChildThreads.add(params.threadId);
+            if (trackedSubagents.has(params.threadId)) {
+              const turn = asRecord(params.turn);
+              settleSubagent({
+                threadId: params.threadId,
+                status:
+                  typeof turn?.status === 'string' ? turn.status : 'completed',
+              });
+            }
           }
           return;
         }
@@ -618,12 +667,36 @@ export function createAppServerEventHandler({
       }
     },
     waitForCompletion: () => completion,
-    waitForCommandExecutions: () =>
-      pendingCommandExecutionIds.size === 0
-        ? Promise.resolve()
-        : new Promise<void>(resolve => {
-            commandExecutionWaiters.add(resolve);
-          }),
+    waitForCommandExecutions: async ({
+      timeoutMs,
+    }: { timeoutMs?: number } = {}): Promise<{ timedOut: boolean }> => {
+      if (pendingCommandExecutionIds.size === 0) return { timedOut: false };
+      const completed = new Promise<void>(resolve => {
+        commandExecutionWaiters.add(resolve);
+      });
+      const timedOut =
+        timeoutMs == null
+          ? new Promise<boolean>(() => {})
+          : new Promise<boolean>(resolve => {
+              const timer = setTimeout(() => resolve(true), timeoutMs);
+              void completed.then(() => clearTimeout(timer));
+            });
+      const didTimeOut = await Promise.race([
+        completed.then(() => false),
+        timedOut,
+      ]);
+      commandExecutionWaiters.clear();
+      if (didTimeOut) {
+        /*
+         * The app-server reported no running background terminal and no
+         * completion arrived for these items, so stop waiting: a missing
+         * notification must not hold the host turn open forever.
+         */
+        pendingCommandExecutionIds.clear();
+        flushPendingTurnCompleted();
+      }
+      return { timedOut: didTimeOut };
+    },
     waitForSubagents: () => {
       for (const subagent of trackedSubagents.values()) {
         if (!subagent.settled) {
@@ -634,6 +707,12 @@ export function createAppServerEventHandler({
       }
       return Promise.resolve();
     },
+    hasUnsettledSubagents: () => {
+      for (const subagent of trackedSubagents.values()) {
+        if (!subagent.settled) return true;
+      }
+      return false;
+    },
     consumeIdleCompletions: () => {
       const drained = idleCompletions.splice(0);
       for (const [threadId, subagent] of trackedSubagents) {
@@ -641,6 +720,11 @@ export function createAppServerEventHandler({
       }
       return drained;
     },
+    activeChildTurns: () =>
+      [...runningChildTurns].map(([threadId, turnId]) => ({
+        threadId,
+        turnId,
+      })),
   };
 }
 
