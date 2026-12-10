@@ -1,7 +1,9 @@
 import {
   NoSuchModelError,
+  type ExtensibleProviderOptions,
   type LanguageModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   type Resolvable,
@@ -13,6 +15,7 @@ import {
 } from '@ai-sdk/provider-utils';
 import { VERSION } from './version';
 import { ZaiChatLanguageModel } from './zai-chat-language-model';
+import type { ZaiLanguageModelChatOptions } from './zai-chat-language-model-options';
 import type { ZaiChatModelId } from './zai-chat-options';
 
 export interface ZaiProviderSettings {
@@ -39,21 +42,26 @@ export interface ZaiProviderSettings {
   fetch?: FetchFunction;
 }
 
+type ZaiTypedLanguageModel = WithProviderOptions<
+  LanguageModelV4,
+  { zai?: ExtensibleProviderOptions<ZaiLanguageModelChatOptions> }
+>;
+
 export interface ZaiProvider extends ProviderV4 {
   /**
    * Creates a Z.AI chat model for text generation.
    */
-  (modelId: ZaiChatModelId): LanguageModelV4;
+  (modelId: ZaiChatModelId): ZaiTypedLanguageModel;
 
   /**
    * Creates a Z.AI language model.
    */
-  languageModel(modelId: ZaiChatModelId): LanguageModelV4;
+  languageModel(modelId: ZaiChatModelId): ZaiTypedLanguageModel;
 
   /**
    * Creates a Z.AI chat model.
    */
-  chat(modelId: ZaiChatModelId): LanguageModelV4;
+  chat(modelId: ZaiChatModelId): ZaiTypedLanguageModel;
 
   /**
    * @deprecated Use `embeddingModel` instead.

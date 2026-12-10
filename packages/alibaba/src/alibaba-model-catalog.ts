@@ -408,7 +408,9 @@ const languageModelDefinitions = {
     jsonSchema: false,
     reasoningEfforts: ['low', 'high', 'max'],
   },
-} satisfies Record<string, AlibabaLanguageModelRow>;
+} as const satisfies Record<string, AlibabaLanguageModelRow>;
+
+export type AlibabaLanguageModelDefinitions = typeof languageModelDefinitions;
 
 /** Maps a matrix row to its entry. Nothing here inspects the model ID. */
 function createLanguageModelEntry(row: AlibabaLanguageModelRow) {
@@ -685,7 +687,9 @@ const videoModelDefinitions = {
     resolutionTiers: undefined,
     durationRange: undefined,
   },
-} satisfies Record<string, AlibabaVideoModelRow>;
+} as const satisfies Record<string, AlibabaVideoModelRow>;
+
+export type AlibabaVideoModelDefinitions = typeof videoModelDefinitions;
 
 /** Maps a matrix row to its entry. Nothing here inspects the model ID. */
 function createVideoModelEntry(row: AlibabaVideoModelRow) {
