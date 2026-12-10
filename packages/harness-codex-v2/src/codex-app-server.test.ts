@@ -694,6 +694,45 @@ describe('CodexAppServer', () => {
     expect(fake.kill).not.toHaveBeenCalled();
   });
 
+  test('passes a notification behind one that is larger than the queue budget', async () => {
+    const waiting = new Promise<void>(() => {});
+    const { fake, notifications } = await startServer({
+      // No handler settles, so the notifications queue behind the first one.
+      onNotification: () => waiting,
+    });
+
+    // The handler of the first notification waits, the large one is exempt from
+    // the budget, and the small one behind it still fits the budget.
+    await fake.send({ method: 'turn/started', params: { n: 0 } });
+    await fake.send({
+      method: 'item/completed',
+      params: { n: 1, output: 'x'.repeat(QUEUED_NOTIFICATION_CHARS_LIMIT + 1) },
+    });
+    await fake.send({ method: 'item/started', params: { n: 2 } });
+
+    await vi.waitFor(() => expect(notifications).toHaveLength(3));
+    expect(fake.kill).not.toHaveBeenCalled();
+  });
+
+  test('fails the connection on a second notification larger than the queue budget', async () => {
+    const waiting = new Promise<void>(() => {});
+    const { server, fake } = await startServer({
+      onNotification: () => waiting,
+    });
+
+    // One oversized notification is exempt behind the front; a second one fails
+    // the connection.
+    const output = 'x'.repeat(QUEUED_NOTIFICATION_CHARS_LIMIT + 1);
+    await fake.send({ method: 'turn/started' });
+    await fake.send({ method: 'item/completed', params: { output } });
+    await fake.send({ method: 'item/completed', params: { output } });
+
+    await vi.waitFor(() => expect(fake.kill).toHaveBeenCalledTimes(1));
+    await expect(server.closed).resolves.toMatchInlineSnapshot(
+      `[Error: Codex app-server sent too many notifications at once.]`,
+    );
+  });
+
   test('does not fail a full queue for a notification that the handler drops', async () => {
     const waiting = new Promise<void>(() => {});
     const { fake } = await startServer({

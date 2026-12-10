@@ -30,10 +30,11 @@ const MAX_STDERR_LENGTH = 8192;
 const MAX_QUEUED_WRITE_BYTES = 32 * 1024 * 1024;
 
 /**
- * Messages that may queue behind the message whose write is still running. A
- * queued message also retains its encoded buffer, its promise links, and its
- * closure, so this count bounds that memory for replies that are small, which
- * the byte limit alone would leave effectively unbounded.
+ * Messages whose writes have not settled, including the one in flight, that a
+ * connection may hold. A queued message also retains its encoded buffer, its
+ * promise links, and its closure, so this count bounds that memory for replies
+ * that are small, which the byte limit alone would leave effectively
+ * unbounded.
  */
 const MAX_QUEUED_WRITES = 256;
 
@@ -55,7 +56,8 @@ const MAX_OUTSTANDING_REQUESTS = 64;
 const MAX_OUTSTANDING_REQUEST_CHARS = 32 * 1024 * 1024;
 
 /**
- * Notifications that may wait for their handler at once. The drive hands each
+ * Notifications that may wait for their handler at once, including the one
+ * whose handler runs. The drive hands each
  * notification to a queue that processes it in order and waits on durable log
  * writes at item and step boundaries, so a process that writes notifications
  * faster than those writes settle retains each payload in the host. A long
@@ -186,7 +188,8 @@ export class CodexAppServer {
   private writes: Promise<void> = Promise.resolve();
 
   /**
-   * Bytes of the encoded messages queued behind writes that have not settled.
+   * Bytes of the encoded messages whose writes have not settled, including the
+   * one in flight.
    */
   private queuedWriteBytes = 0;
 
@@ -206,10 +209,11 @@ export class CodexAppServer {
   private outstandingRequestLength = 0;
 
   /**
-   * Text lengths of the notifications that were passed on and whose handler
-   * has not settled yet, in order.
+   * Notifications that were passed on and whose handler has not settled yet,
+   * oldest first.
    */
-  private pendingNotificationLengths: number[] = [];
+  private pendingNotifications: Array<{ length: number; oversized: boolean }> =
+    [];
 
   /**
    * Text length of all notifications whose handler has not settled yet.
@@ -525,20 +529,28 @@ export class CodexAppServer {
     const pending = this.onNotification(notification);
     if (pending == null) return;
     // The notification whose handler is still running is not part of the queue
-    // behind it, and a single notification can be larger than the budget on
-    // its own, as when a completed command reports its full output, so one
-    // such notification passes while the queue behind the front stays within
-    // the budget. A notification that trips a limit is already queued, and the
+    // behind it, and one notification behind it may exceed the budget on its
+    // own, as when a completed command reports its full output. That one is
+    // exempt, so the queue behind the front holds at most the budget plus one
+    // such notification, and no notification is rejected for its own length
+    // alone. A notification that trips a limit is already queued, and the
     // failure ends the connection with it.
-    const queuedBehind =
-      this.pendingNotificationLength -
-      (this.pendingNotificationLengths[0] ?? 0);
-    const exceedsQueue =
-      length > MAX_QUEUED_NOTIFICATION_CHARS
-        ? queuedBehind > MAX_QUEUED_NOTIFICATION_CHARS
-        : queuedBehind + length > MAX_QUEUED_NOTIFICATION_CHARS;
+    const front = this.pendingNotifications[0]?.length ?? 0;
+    let exempt = 0;
+    for (let index = 1; index < this.pendingNotifications.length; index++) {
+      const queued = this.pendingNotifications[index]!;
+      if (queued.oversized) {
+        exempt = queued.length;
+        break;
+      }
+    }
+    const queuedBehind = this.pendingNotificationLength - front - exempt;
+    const oversized = length > MAX_QUEUED_NOTIFICATION_CHARS;
+    const exceedsQueue = oversized
+      ? exempt > 0 || queuedBehind > MAX_QUEUED_NOTIFICATION_CHARS
+      : queuedBehind + length > MAX_QUEUED_NOTIFICATION_CHARS;
     if (
-      this.pendingNotificationLengths.length >= MAX_PENDING_NOTIFICATIONS ||
+      this.pendingNotifications.length >= MAX_PENDING_NOTIFICATIONS ||
       exceedsQueue
     ) {
       this.fail(
@@ -546,10 +558,10 @@ export class CodexAppServer {
       );
       return;
     }
-    this.pendingNotificationLengths.push(length);
+    this.pendingNotifications.push({ length, oversized });
     this.pendingNotificationLength += length;
     const settle = () => {
-      this.pendingNotificationLengths.shift();
+      this.pendingNotifications.shift();
       this.pendingNotificationLength -= length;
     };
     // A handler that rejects ends the connection, as its settlement releases
