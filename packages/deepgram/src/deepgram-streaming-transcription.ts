@@ -23,7 +23,10 @@ import {
   isDeepgramFluxTranscriptionModelId,
   streamDeepgramFluxTranscription,
 } from './deepgram-flux-streaming-transcription';
-import { deepgramTranscriptionModelOptionsSchema } from './deepgram-transcription-model-options';
+import {
+  deepgramTranscriptionModelOptionsSchema,
+  getDeepgramKeyterms,
+} from './deepgram-transcription-model-options';
 import { sanitizeWarningText } from './deepgram-warning-text';
 import { resolveDeepgramWebSocketAuth } from './deepgram-websocket-auth';
 
@@ -98,7 +101,13 @@ export async function streamDeepgramTranscription(
       });
       continue;
     }
-    for (const entry of Array.isArray(value) ? value : [value]) {
+    const sent =
+      key === 'keyterm' ? getDeepgramKeyterms(providerOptions?.keyterm) : value;
+    for (const entry of Array.isArray(sent)
+      ? sent
+      : sent == null
+        ? []
+        : [sent]) {
       url.searchParams.append(parameter, String(entry));
     }
   }

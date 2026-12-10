@@ -666,18 +666,55 @@ describe('Deepgram Flux streaming transcription', () => {
 
   it('sends each keyterm entry as its own parameter on /v2/listen', async () => {
     const { url, warnings } = await connect({
-      keyterm: ['Acme', 'Jane Doe', 'one, two'],
+      keyterm: ['Acme', 'Jane Doe', 'one, two', 'R&D', 'C++', 'Zürich'],
     });
     expect(url.searchParams.getAll('keyterm')).toEqual([
       'Acme',
       'Jane Doe',
       'one, two',
+      'R&D',
+      'C++',
+      'Zürich',
     ]);
     expect(url.search).toContain(
-      'keyterm=Acme&keyterm=Jane+Doe&keyterm=one%2C+two',
+      'keyterm=Acme&keyterm=Jane+Doe&keyterm=one%2C+two&keyterm=R%26D&keyterm=C%2B%2B&keyterm=Z%C3%BCrich',
     );
     expect(warnings).toEqual([]);
   });
+
+  it.each([
+    [['Acme', ''], ['Acme']],
+    [['  ', 'Acme', '\t'], ['Acme']],
+    [[' Acme '], [' Acme ']],
+    [[''], []],
+    [[' '], []],
+  ])(
+    'skips empty and whitespace-only keyterm entries in %j on /v2/listen',
+    async (keyterm, expected) => {
+      const { url, warnings } = await connect({ keyterm });
+      expect(url.searchParams.getAll('keyterm')).toEqual(expected);
+      expect(warnings).toEqual([]);
+    },
+  );
+
+  it('sends a single empty keyterm string as given on /v2/listen', async () => {
+    const { url } = await connect({ keyterm: '' });
+    expect(url.searchParams.getAll('keyterm')).toEqual(['']);
+  });
+
+  it.each(['true', 1, 'yes'])(
+    'rejects a non-boolean redactUsage %j on /v2/listen',
+    async redactUsage => {
+      await expect(
+        model().doStream!({
+          audio: audio(),
+          inputAudioFormat,
+          providerOptions: { deepgram: { redactUsage } as never },
+        }),
+      ).rejects.toThrow();
+      expect(MockWebSocket.instances).toHaveLength(0);
+    },
+  );
 
   it('sends a single keyterm string as one parameter on /v2/listen', async () => {
     const { url } = await connect({ keyterm: 'Jane Doe' });

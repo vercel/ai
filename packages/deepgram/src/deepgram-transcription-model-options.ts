@@ -101,3 +101,17 @@ export const deepgramTranscriptionModelOptionsSchema = lazySchema(() =>
 export type DeepgramTranscriptionModelOptions = InferSchema<
   typeof deepgramTranscriptionModelOptionsSchema
 >;
+
+/**
+ * The `keyterm` entries to send. Deepgram treats an empty `keyterm` parameter
+ * as a term, so a list skips empty and whitespace-only entries, and a list
+ * with nothing left sends nothing. A single string is sent as given.
+ */
+export function getDeepgramKeyterms(
+  keyterm: DeepgramTranscriptionModelOptions['keyterm'],
+): string | string[] | undefined {
+  if (keyterm == null) return undefined;
+  if (!Array.isArray(keyterm)) return keyterm;
+  const entries = keyterm.filter(entry => entry.trim() !== '');
+  return entries.length > 0 ? entries : undefined;
+}

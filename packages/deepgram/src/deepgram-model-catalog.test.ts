@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { getDeepgramTranscriptionModelEntry } from './deepgram-model-catalog';
+import {
+  deepgramProviderOptions,
+  getDeepgramTranscriptionModelEntry,
+} from './deepgram-model-catalog';
 
 // The entries spread every option in from the provider option definitions,
 // so the inferred types do not name each key.
@@ -38,4 +41,10 @@ describe('getDeepgramTranscriptionModelEntry', () => {
       expect(transcriptionOptions(modelId).keyterm).toBe(true);
     },
   );
+
+  it("describes replace as Deepgram's find and replace", () => {
+    expect(deepgramProviderOptions.transcription.replace.description).toBe(
+      'Find and replace terms in the transcript, as `find:replacement`.',
+    );
+  });
 });

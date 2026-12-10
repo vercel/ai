@@ -21,7 +21,10 @@ import type { DeepgramTranscriptionAPITypes } from './deepgram-api-types';
 import type { DeepgramConfig } from './deepgram-config';
 import { deepgramFailedResponseHandler } from './deepgram-error';
 import { isDeepgramFluxTranscriptionModelId } from './deepgram-flux-streaming-transcription';
-import { deepgramTranscriptionModelOptionsSchema } from './deepgram-transcription-model-options';
+import {
+  deepgramTranscriptionModelOptionsSchema,
+  getDeepgramKeyterms,
+} from './deepgram-transcription-model-options';
 import type { DeepgramTranscriptionModelId } from './deepgram-transcription-options';
 import { streamDeepgramTranscription } from './deepgram-streaming-transcription';
 
@@ -89,7 +92,7 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV4 {
       body.diarize = deepgramOptions.diarize ?? undefined;
       body.filler_words = deepgramOptions.fillerWords ?? undefined;
       body.intents = deepgramOptions.intents ?? undefined;
-      body.keyterm = deepgramOptions.keyterm ?? undefined;
+      body.keyterm = getDeepgramKeyterms(deepgramOptions.keyterm);
       body.language = deepgramOptions.language ?? undefined;
       body.mip_opt_out = deepgramOptions.mipOptOut ?? undefined;
       body.paragraphs = deepgramOptions.paragraphs ?? undefined;

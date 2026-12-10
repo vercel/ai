@@ -472,7 +472,8 @@ The following provider options are available:
 - **keyterm** _string | array of strings_
 
   Key terms to improve recognition accuracy for. Each entry of an array is
-  sent as its own `keyterm` parameter; a single string is one term. Do not
+  sent as its own `keyterm` parameter, and empty or whitespace-only entries
+  are skipped; a single string is one term, sent as given. Do not
   join several terms into one string: Deepgram treats a comma-separated value
   as one literal term. Sent on pre-recorded, live (Nova) and Flux
   transcription.
