@@ -1,5 +1,11 @@
 # @ai-sdk/mcp
 
+## 0.0.50
+
+### Patch Changes
+
+- a01237d: fix(mcp): include the canonical MCP resource in OAuth authorization, code exchange, and refresh requests when protected resource metadata is unavailable or custom resource validation returns undefined, preventing unbound authorization grants.
+
 ## 0.0.49
 
 ### Patch Changes
