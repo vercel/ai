@@ -1,6 +1,5 @@
 import {
   AISDKError,
-  APICallError,
   getErrorMessage,
   UnsupportedFunctionalityError,
   type LanguageModelV4,
@@ -25,7 +24,6 @@ import {
   type ToolSet,
   type UserModelMessage,
 } from '@ai-sdk/provider-utils';
-import { GatewayError } from '@ai-sdk/gateway';
 import type { ServerResponse } from 'node:http';
 import {
   NoOutputGeneratedError,
@@ -99,6 +97,7 @@ import {
   DEFAULT_INITIAL_RETRY_DELAY_IN_MS,
   DEFAULT_RETRY_BACKOFF_FACTOR,
   getRetryDelayInMs,
+  isRetryableError,
 } from '../util/retry-with-exponential-backoff';
 import { setAbortTimeout } from '../util/set-abort-timeout';
 import type { ActiveTools } from './active-tools';
@@ -252,11 +251,10 @@ const isPreOutputAttemptContentChunkType = {
   raw: false,
 } as const satisfies Record<LanguageModelStreamPart<any>['type'], boolean>;
 
-function isRetryablePreOutputStreamError(error: unknown): boolean {
+function isRetryableStreamError(error: unknown): boolean {
   return (
-    (StreamProviderError.isInstance(error) && error.isRetryable === true) ||
-    (APICallError.isInstance(error) && error.isRetryable === true) ||
-    (GatewayError.isInstance(error) && error.isRetryable === true)
+    isRetryableError(error) ||
+    (StreamProviderError.isInstance(error) && error.isRetryable === true)
   );
 }
 
@@ -3234,7 +3232,7 @@ class DefaultStreamTextResult<
                   !hasReceivedAttemptContent &&
                   !isToolChoiceViolation &&
                   maxRetryAttemptsUsed < maxRetries &&
-                  isRetryablePreOutputStreamError(error);
+                  isRetryableStreamError(error);
 
                 if (canPreOutputRetry) {
                   maxRetryAttemptsUsed++;

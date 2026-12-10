@@ -66,6 +66,19 @@ export function getRetryDelayInMs({
 }
 
 /**
+ * Whether a failed model call is retryable. Used for failures while starting a
+ * model call and for retryable errors in a response stream that produced no
+ * output yet, so both retry kinds share the same definition.
+ */
+export function isRetryableError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    ((APICallError.isInstance(error) && error.isRetryable === true) ||
+      (GatewayError.isInstance(error) && error.isRetryable === true))
+  );
+}
+
+/**
  * The `retryWithExponentialBackoffRespectingRetryHeaders` strategy retries a failed API call with an exponential backoff,
  * while respecting rate limit headers (retry-after-ms and retry-after) if they are provided and reasonable (0-60 seconds).
  * You can configure the maximum number of retries, the initial delay, and the backoff factor.
@@ -89,9 +102,7 @@ export const retryWithExponentialBackoffRespectingRetryHeaders = ({
     backoffFactor,
     abortSignal,
     shouldRetry: async error =>
-      (error instanceof Error &&
-        ((APICallError.isInstance(error) && error.isRetryable === true) ||
-          (GatewayError.isInstance(error) && error.isRetryable === true))) ||
+      isRetryableError(error) ||
       (additionalRetryableError != null &&
         (await additionalRetryableError(error))),
     getDelayInMs: ({ error, exponentialBackoffDelay }) =>
