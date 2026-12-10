@@ -85,6 +85,8 @@ export function createAppServerEventHandler({
   const nativeToolCalls = new Map<string, NativeToolCall>();
   const pendingCommandExecutionIds = new Set<string>();
   const commandExecutionWaiters = new Set<() => void>();
+  const openedCollabReceivers = new Map<string, Set<string>>();
+  let pendingTurnCompletedUsage: Record<string, number> | undefined;
   const trackedSubagents = new Map<
     string,
     { settled: boolean; status: string; message?: string }
@@ -123,12 +125,14 @@ export function createAppServerEventHandler({
     entry.settled = true;
     entry.status = status;
     if (message != null) entry.message = message;
-    idleCompletions.push({
-      kind: 'subagent',
-      threadId,
-      status: entry.status,
-      message: entry.message,
-    });
+    if (turnIdle) {
+      idleCompletions.push({
+        kind: 'subagent',
+        threadId,
+        status: entry.status,
+        message: entry.message,
+      });
+    }
     notifySubagentWaitersIfDone();
   };
 
@@ -152,22 +156,52 @@ export function createAppServerEventHandler({
     const receiverThreadIds = stringArray(item.receiverThreadIds);
     const agentsStates = asRecord(item.agentsStates);
     if (tool != null && SUBAGENT_SPAWN_TOOLS.has(tool)) {
+      const callId = typeof item.id === 'string' ? item.id : undefined;
+      const itemFailed =
+        eventType === 'item.completed' && item.status === 'failed';
+      let openedForCall =
+        callId != null ? openedCollabReceivers.get(callId) : undefined;
+      if (
+        eventType === 'item.started' &&
+        callId != null &&
+        openedForCall == null
+      ) {
+        openedForCall = new Set<string>();
+        openedCollabReceivers.set(callId, openedForCall);
+      }
       for (const receiverId of receiverThreadIds) {
         const state = asRecord(agentsStates?.[receiverId]);
         const status =
-          typeof state?.status === 'string' ? state.status : 'running';
+          typeof state?.status === 'string'
+            ? state.status
+            : itemFailed
+              ? 'errored'
+              : 'running';
         const message =
           typeof state?.message === 'string' ? state.message : undefined;
-        if (
-          !TERMINAL_COLLAB_AGENT_STATUSES.has(status) &&
-          !trackedSubagents.has(receiverId)
-        ) {
+        if (itemFailed || TERMINAL_COLLAB_AGENT_STATUSES.has(status)) {
+          const existing = trackedSubagents.get(receiverId);
+          if (existing != null && !existing.settled) {
+            existing.settled = true;
+            existing.status = status;
+            if (message != null) existing.message = message;
+          }
+          continue;
+        }
+        if (eventType === 'item.started' || !openedForCall?.has(receiverId)) {
           trackedSubagents.set(receiverId, {
             settled: false,
             status,
             ...(message != null ? { message } : {}),
           });
+          if (eventType === 'item.started') {
+            openedForCall?.add(receiverId);
+          }
         }
+      }
+      if (eventType === 'item.completed') {
+        if (callId != null) openedCollabReceivers.delete(callId);
+        notifySubagentWaitersIfDone();
       }
       return;
     }
@@ -264,6 +298,14 @@ export function createAppServerEventHandler({
         });
       }
       if (pendingCommandExecutionIds.size === 0) {
+        if (pendingTurnCompletedUsage != null) {
+          const usage = pendingTurnCompletedUsage;
+          pendingTurnCompletedUsage = undefined;
+          emitStreamEvent({
+            type: 'turn.completed',
+            usage,
+          });
+        }
         for (const resolve of commandExecutionWaiters) resolve();
         commandExecutionWaiters.clear();
       }
@@ -344,6 +386,8 @@ export function createAppServerEventHandler({
       activeTurnId = undefined;
       settled = false;
       turnIdle = false;
+      pendingTurnCompletedUsage = undefined;
+      openedCollabReceivers.clear();
       nativeToolCalls.clear();
       completion = new Promise<AppServerTurnResult>(resolve => {
         resolveCompletion = resolve;
@@ -380,7 +424,14 @@ export function createAppServerEventHandler({
       ) {
         const status = asRecord(params.status);
         const statusType = status?.type;
-        if (
+        if (statusType === 'active') {
+          const entry = trackedSubagents.get(params.threadId);
+          if (entry != null) {
+            entry.settled = false;
+            entry.status = 'running';
+            entry.message = undefined;
+          }
+        } else if (
           statusType === 'idle' ||
           statusType === 'notLoaded' ||
           statusType === 'systemError'
@@ -531,10 +582,20 @@ export function createAppServerEventHandler({
             });
           }
         }
-        emitStreamEvent({
-          type: 'turn.completed',
-          usage: toLegacyUsage(accumulatedUsage),
-        });
+        const usage = toLegacyUsage(accumulatedUsage);
+        if (status === 'completed' && pendingCommandExecutionIds.size > 0) {
+          pendingTurnCompletedUsage = usage;
+        } else {
+          if (status !== 'completed' && pendingCommandExecutionIds.size > 0) {
+            pendingCommandExecutionIds.clear();
+            for (const resolve of commandExecutionWaiters) resolve();
+            commandExecutionWaiters.clear();
+          }
+          emitStreamEvent({
+            type: 'turn.completed',
+            usage,
+          });
+        }
         resolveCompletion({
           status,
           ...(typeof turnError?.message === 'string'
