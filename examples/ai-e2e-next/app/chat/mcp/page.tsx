@@ -2,13 +2,7 @@
 
 import ChatInput from '@/components/chat-input';
 import { useChat } from '@ai-sdk/react';
-import {
-  DefaultChatTransport,
-  getToolName,
-  isToolUIPart,
-  type DynamicToolUIPart,
-  type ToolUIPart,
-} from 'ai';
+import { DefaultChatTransport, getToolName, isToolUIPart } from 'ai';
 import type { McpProviderMetadata } from '@ai-sdk/mcp';
 export default function Chat() {
   const { error, status, sendMessage, messages, regenerate, stop } = useChat({

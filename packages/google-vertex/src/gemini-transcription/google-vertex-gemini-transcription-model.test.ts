@@ -706,12 +706,7 @@ describe('doStream', () => {
       },
     });
 
-    let settled = false;
-    const partsPromise = convertReadableStreamToArray(result.stream).finally(
-      () => {
-        settled = true;
-      },
-    );
+    const partsPromise = convertReadableStreamToArray(result.stream);
     const ws = MockWebSocket.instances[0];
     ws.open();
     ws.message({ setupComplete: {} });
@@ -783,12 +778,7 @@ describe('doStream', () => {
       },
     });
 
-    let settled = false;
-    const partsPromise = convertReadableStreamToArray(result.stream).finally(
-      () => {
-        settled = true;
-      },
-    );
+    const partsPromise = convertReadableStreamToArray(result.stream);
     const ws = MockWebSocket.instances[0];
     ws.open();
     ws.message({ setupComplete: {} });

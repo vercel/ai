@@ -363,7 +363,7 @@ describe('doGenerate', () => {
     `);
   });
 
-  it('should handle array tag', async () => {
+  it('should send array tags as repeated query parameters', async () => {
     prepareAudioResponse();
 
     await model.doGenerate({
@@ -377,7 +377,24 @@ describe('doGenerate', () => {
     });
 
     const url = new URL(server.calls[0].requestUrl);
-    expect(url.searchParams.get('tag')).toBe('tag1,tag2');
+    expect(url.searchParams.getAll('tag')).toEqual(['tag1', 'tag2']);
+  });
+
+  it('should omit tag query parameter for an empty tag array', async () => {
+    prepareAudioResponse();
+
+    await model.doGenerate({
+      text: 'Hello, welcome to Deepgram!',
+      voice: 'helena',
+      providerOptions: {
+        deepgram: {
+          tag: [],
+        },
+      },
+    });
+
+    const url = new URL(server.calls[0].requestUrl);
+    expect(url.searchParams.getAll('tag')).toEqual([]);
   });
 
   it('should return audio data', async () => {

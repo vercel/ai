@@ -1,0 +1,36 @@
+{"id":"7f73daf8-9217-4d06-b553-fd3dc71054fd","type":"message-start","delta":{"message":{"role":"assistant","content":[],"tool_plan":"","tool_calls":[],"citations":[]}}}
+{"type":"content-start","index":0,"delta":{"message":{"content":{"type":"thinking","thinking":""}}}}
+{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":"The"}}},"logprobs":{"text":"The","token_ids":[669],"logprobs":[-0.034885142]}}
+{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":" user"}}},"logprobs":{"text":" user","token_ids":[1756],"logprobs":[-0.00016246906]}}
+{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":" asks"}}},"logprobs":{"text":" asks","token_ids":[23570],"logprobs":[-0.000057576428]}}
+{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":":"}}},"logprobs":{"text":":","token_ids":[30],"logprobs":[-0.13967775]}}
+{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":" \""}}},"logprobs":{"text":" \"","token_ids":[373],"logprobs":[-0.0000040531077]}}
+{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":"What"}}},"logprobs":{"text":"What","token_ids":[1974],"logprobs":[-0.000016808368]}}
+{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":" is"}}},"logprobs":{"text":" is","token_ids":[341],"logprobs":[-0.000046490542]}}
+{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":" 2"}}},"logprobs":{"text":" 2","token_ids":[225,22],"logprobs":[-0.0000053644035,-0.000017046783]}}
+{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":" +"}}},"logprobs":{"text":" +","token_ids":[692],"logprobs":[-0.00062791654]}}
+{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":" 2"}}},"logprobs":{"text":" 2","token_ids":[225,22],"logprobs":[-0.00002801379,-0.00014208737]}}
+{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":"?"}}},"logprobs":{"text":"?","token_ids":[35],"logprobs":[-0.00001239769]}}
+{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":" Answer"}}},"logprobs":{"text":" Answer","token_ids":[6431],"logprobs":[-1.1920928e-7]}}
+{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":" with"}}},"logprobs":{"text":" with","token_ids":[402],"logprobs":[-0.00003981511]}}
+{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":" the"}}},"logprobs":{"text":" the","token_ids":[277],"logprobs":[-0.000060556486]}}
+{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":" number"}}},"logprobs":{"text":" number","token_ids":[1435],"logprobs":[-0.000015973917]}}
+{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":" only"}}},"logprobs":{"text":" only","token_ids":[1094],"logprobs":[-0.00010358751]}}
+{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":".\""}}},"logprobs":{"text":".\"","token_ids":[1304],"logprobs":[-0.20157383]}}
+{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":" So"}}},"logprobs":{"text":" So","token_ids":[2586],"logprobs":[-0.13993025]}}
+{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":" we"}}},"logprobs":{"text":" we","token_ids":[539],"logprobs":[-1.3454251]}}
+{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":" should"}}},"logprobs":{"text":" should","token_ids":[1196],"logprobs":[-0.19032627]}}
+{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":" respond"}}},"logprobs":{"text":" respond","token_ids":[6508],"logprobs":[-0.06796336]}}
+{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":" with"}}},"logprobs":{"text":" with","token_ids":[402],"logprobs":[-0.018269947]}}
+{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":" \""}}},"logprobs":{"text":" \"","token_ids":[373],"logprobs":[-0.12808174]}}
+{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":"4"}}},"logprobs":{"text":"4","token_ids":[24],"logprobs":[-0.0000035762723]}}
+{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":"\"."}}},"logprobs":{"text":"\".","token_ids":[3210],"logprobs":[-0.008619249]}}
+{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":" No"}}},"logprobs":{"text":" No","token_ids":[2523],"logprobs":[-0.05837996]}}
+{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":" extra"}}},"logprobs":{"text":" extra","token_ids":[4814],"logprobs":[-0.0038400972]}}
+{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":" text"}}},"logprobs":{"text":" text","token_ids":[1541],"logprobs":[-0.002049966]}}
+{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":"."}}},"logprobs":{"text":".","token_ids":[18],"logprobs":[-0.0019402741]}}
+{"type":"content-end","index":0}
+{"type":"content-start","index":1,"delta":{"message":{"content":{"type":"text","text":""}}}}
+{"type":"content-delta","index":1,"delta":{"message":{"content":{"text":"4"}}},"logprobs":{"text":"4","token_ids":[255011,255012,24],"logprobs":[-0.051340215,-1.1920928e-7,-0.0000019073468]}}
+{"type":"content-end","index":1}
+{"type":"message-end","delta":{"finish_reason":"COMPLETE","usage":{"billed_units":{"input_tokens":14,"output_tokens":32},"tokens":{"input_tokens":39,"output_tokens":36,"reasoning_tokens":31},"cached_tokens":0}}}

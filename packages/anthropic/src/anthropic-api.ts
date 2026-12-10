@@ -1,4 +1,4 @@
-import type { JSONSchema7 } from '@ai-sdk/provider';
+import type { JSONSchema7, JSONValue } from '@ai-sdk/provider';
 import {
   lazySchema,
   zodSchema,
@@ -570,6 +570,9 @@ export type AnthropicTool =
       max_uses?: number;
       allowed_domains?: string[];
       blocked_domains?: string[];
+      allowed_callers?: Array<
+        'direct' | 'code_execution_20250825' | 'code_execution_20260120'
+      >;
       citations?: { enabled: boolean };
       max_content_tokens?: number;
       use_cache?: boolean;
@@ -585,6 +588,9 @@ export type AnthropicTool =
       max_uses?: number;
       allowed_domains?: string[];
       blocked_domains?: string[];
+      allowed_callers?: Array<
+        'direct' | 'code_execution_20250825' | 'code_execution_20260120'
+      >;
       user_location?: {
         type: 'approximate';
         city?: string;
@@ -828,6 +834,24 @@ const anthropicInputTransformationSchema = () =>
 
 // limited version of the schema, focussed on what is needed for the implementation
 // this approach limits breakages when the API changes and increases efficiency
+const anthropicUsageIterationSchema = () =>
+  z.object({
+    type: z.union([
+      z.literal('compaction'),
+      z.literal('message'),
+      z.literal('advisor_message'),
+      z.literal('fallback_message'),
+    ]),
+    model: z.string().nullish(),
+    input_tokens: z.number(),
+    output_tokens: z.number(),
+    cache_creation_input_tokens: z.number().nullish(),
+    cache_read_input_tokens: z.number().nullish(),
+    // Keep the provider's value in raw usage without rejecting an otherwise
+    // valid response if the optional breakdown is malformed.
+    cache_creation: z.custom<JSONValue>().optional(),
+  });
+
 export const anthropicResponseSchema = lazySchema(() =>
   zodSchema(
     z.object({
@@ -1102,23 +1126,7 @@ export const anthropicResponseSchema = lazySchema(() =>
           .nullish(),
         cache_creation_input_tokens: z.number().nullish(),
         cache_read_input_tokens: z.number().nullish(),
-        iterations: z
-          .array(
-            z.object({
-              type: z.union([
-                z.literal('compaction'),
-                z.literal('message'),
-                z.literal('advisor_message'),
-                z.literal('fallback_message'),
-              ]),
-              model: z.string().nullish(),
-              input_tokens: z.number(),
-              output_tokens: z.number(),
-              cache_creation_input_tokens: z.number().nullish(),
-              cache_read_input_tokens: z.number().nullish(),
-            }),
-          )
-          .nullish(),
+        iterations: z.array(anthropicUsageIterationSchema()).nullish(),
       }),
       container: z
         .object({
@@ -1540,23 +1548,7 @@ export const anthropicChunkSchema = lazySchema(() =>
             .nullish(),
           cache_creation_input_tokens: z.number().nullish(),
           cache_read_input_tokens: z.number().nullish(),
-          iterations: z
-            .array(
-              z.object({
-                type: z.union([
-                  z.literal('compaction'),
-                  z.literal('message'),
-                  z.literal('advisor_message'),
-                  z.literal('fallback_message'),
-                ]),
-                model: z.string().nullish(),
-                input_tokens: z.number(),
-                output_tokens: z.number(),
-                cache_creation_input_tokens: z.number().nullish(),
-                cache_read_input_tokens: z.number().nullish(),
-              }),
-            )
-            .nullish(),
+          iterations: z.array(anthropicUsageIterationSchema()).nullish(),
         }),
         input_transformations: z
           .array(anthropicInputTransformationSchema())

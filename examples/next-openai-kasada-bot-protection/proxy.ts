@@ -1,12 +1,12 @@
-import type { NextFetchEvent, NextRequest } from 'next/server';
+import type { NextRequest } from 'next/server';
 import { kasadaHandler } from './kasada/kasada-server';
 
-export async function proxy(req: NextRequest, ev: NextFetchEvent) {
+export async function proxy(req: NextRequest) {
   if (req.method === 'POST') {
     if (process.env.NODE_ENV === 'development') {
       return;
     }
-    return kasadaHandler(req, ev);
+    return kasadaHandler(req);
   }
 }
 

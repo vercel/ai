@@ -1,5 +1,5 @@
 import type { MCPAppResource } from '@ai-sdk/mcp';
-import type { DynamicToolUIPart, ToolUIPart, UITools } from 'ai';
+import type { DynamicToolUIPart, ToolUIPart } from 'ai';
 import type { CSSProperties, ReactNode } from 'react';
 import type { MCPAppPermission } from './sandbox';
 
@@ -76,7 +76,7 @@ export type MCPAppFrameProps = {
 };
 
 export type MCPAppRendererProps = {
-  part: ToolUIPart<UITools> | DynamicToolUIPart;
+  part: ToolUIPart | DynamicToolUIPart;
   sandbox: MCPAppSandboxConfig;
   resource?: MCPAppResource;
   loadResource?: (app: MCPAppMetadata) => Promise<MCPAppResource>;

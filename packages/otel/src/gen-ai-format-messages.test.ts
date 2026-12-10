@@ -93,9 +93,11 @@ describe('mapOperationName', () => {
       generateText: mapOperationName('ai.generateText'),
       streamText: mapOperationName('ai.streamText'),
       workflowAgent: mapOperationName('ai.workflowAgent.stream'),
+      harness: mapOperationName('ai.harness'),
     }).toMatchInlineSnapshot(`
       {
         "generateText": "invoke_agent",
+        "harness": "invoke_agent",
         "streamText": "invoke_agent",
         "workflowAgent": "invoke_agent",
       }
