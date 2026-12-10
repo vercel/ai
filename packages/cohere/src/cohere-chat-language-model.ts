@@ -474,6 +474,7 @@ const cohereUsageSchema = () =>
         output_tokens: z.number().nullish(),
       })
       .nullish(),
+    cached_tokens: z.number().nullish(),
   });
 
 type CohereUsage = InferSchema<ReturnType<typeof cohereUsageSchema>>;
@@ -491,6 +492,9 @@ function convertCohereUsage(
   return {
     inputTokens,
     outputTokens,
+    ...(usage?.cached_tokens != null && {
+      cachedInputTokens: usage.cached_tokens,
+    }),
     totalTokens:
       inputTokens != null && outputTokens != null
         ? inputTokens + outputTokens

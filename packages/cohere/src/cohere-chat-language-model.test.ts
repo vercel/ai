@@ -1056,7 +1056,7 @@ describe('doGenerate', () => {
       });
     });
 
-    it('should return the billed units as provider metadata', async () => {
+    it('should return cached input tokens and the billed units', async () => {
       server.urls['https://api.cohere.com/v2/chat'].response = {
         type: 'json-value',
         body: {
@@ -1080,6 +1080,7 @@ describe('doGenerate', () => {
       expect(usage).toStrictEqual({
         inputTokens: 500,
         outputTokens: 4,
+        cachedInputTokens: 464,
         totalTokens: 504,
       });
       expect(providerMetadata).toStrictEqual({
@@ -1837,7 +1838,7 @@ describe('doStream', () => {
     });
   });
 
-  it('should return the billed units with the finish part', async () => {
+  it('should return cached input tokens and the billed units with the finish part', async () => {
     prepareChunkLinesResponse([
       {
         type: 'message-end',
@@ -1860,7 +1861,12 @@ describe('doStream', () => {
     expect((await convertReadableStreamToArray(stream)).at(-1)).toStrictEqual({
       type: 'finish',
       finishReason: 'stop',
-      usage: { inputTokens: 500, outputTokens: 4, totalTokens: 504 },
+      usage: {
+        inputTokens: 500,
+        outputTokens: 4,
+        cachedInputTokens: 464,
+        totalTokens: 504,
+      },
       providerMetadata: {
         cohere: { billedUnits: { inputTokens: 5, outputTokens: 1 } },
       },
