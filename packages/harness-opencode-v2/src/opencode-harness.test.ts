@@ -1,8 +1,13 @@
+import { posix } from 'node:path';
 import { mapReasoningToHarnessEffortV2 } from '@ai-sdk/harness/utils';
 import { describe, expect, test } from 'vitest';
 import { OPENCODE_AUTHENTICATION } from './opencode-auth';
-import { stripOpenCodeWorkspacePrefix } from './opencode-drive';
 import {
+  stripOpenCodeWorkspacePrefix,
+  toOpenCodePatchHeaderPath,
+} from './opencode-drive';
+import {
+  mapOpenCodePatchFilePaths,
   OPENCODE_BUILTIN_TOOL_NAMES,
   OPENCODE_BUILTIN_TOOLS,
 } from './opencode-builtin-tools';
@@ -74,6 +79,354 @@ describe('createOpenCode', () => {
   });
 });
 
+describe('opencode patch header paths', () => {
+  const workspaceDir = '/workspace';
+  const workDir = '/home/user/project';
+
+  const mapPath = (filePath: string) =>
+    stripOpenCodeWorkspacePrefix({ value: filePath, workspaceDir });
+
+  const rewriteHeaderPath = (headerPath: string): string => {
+    const prefix = '*** Update File: ';
+    const mapped = mapOpenCodePatchFilePaths({
+      patchText: `${prefix}${headerPath}`,
+      mapPath,
+    });
+    return mapped.slice(prefix.length);
+  };
+
+  test('rewrites add, update, delete, and move-to header paths', () => {
+    const patchText = [
+      '*** Begin Patch',
+      '*** Add File: /workspace/protected/added.txt',
+      '+created',
+      '*** Update File: /workspace/protected/updated.txt',
+      '@@',
+      '-before',
+      '+after',
+      '*** Move to: /workspace/protected/moved.txt',
+      '*** Delete File: /workspace/protected/deleted.txt',
+      '*** End Patch',
+    ].join('\n');
+
+    const mapped = mapOpenCodePatchFilePaths({ patchText, mapPath });
+
+    expect(mapped.split('\n')).toEqual([
+      '*** Begin Patch',
+      '*** Add File: ./protected/added.txt',
+      '+created',
+      '*** Update File: ./protected/updated.txt',
+      '@@',
+      '-before',
+      '+after',
+      '*** Move to: ./protected/moved.txt',
+      '*** Delete File: ./protected/deleted.txt',
+      '*** End Patch',
+    ]);
+    expect(
+      OPENCODE_BUILTIN_TOOLS.patch.canonicalTool?.kind === 'patchFiles' &&
+        OPENCODE_BUILTIN_TOOLS.patch.canonicalTool.getFilePaths({
+          patchText: mapped,
+        }),
+    ).toEqual([
+      './protected/added.txt',
+      './protected/updated.txt',
+      './protected/moved.txt',
+      './protected/deleted.txt',
+    ]);
+  });
+
+  test('rewrites headers of CRLF patches and indented headers', () => {
+    const patchText = [
+      '*** Begin Patch',
+      '*** Update File: /workspace/protected/windows.txt',
+      '@@',
+      '-before',
+      '+after',
+      '  *** Delete File: /workspace/protected/indented.txt',
+      '*** End Patch',
+    ].join('\r\n');
+
+    const mapped = mapOpenCodePatchFilePaths({ patchText, mapPath });
+
+    expect(mapped.split('\r\n')).toEqual([
+      '*** Begin Patch',
+      '*** Update File: ./protected/windows.txt',
+      '@@',
+      '-before',
+      '+after',
+      '  *** Delete File: ./protected/indented.txt',
+      '*** End Patch',
+    ]);
+    expect(
+      OPENCODE_BUILTIN_TOOLS.patch.canonicalTool?.kind === 'patchFiles' &&
+        OPENCODE_BUILTIN_TOOLS.patch.canonicalTool.getFilePaths({
+          patchText: mapped,
+        }),
+    ).toEqual(['./protected/windows.txt', './protected/indented.txt']);
+    expect(
+      OPENCODE_BUILTIN_TOOLS.patch.canonicalTool?.kind === 'patchFiles' &&
+        OPENCODE_BUILTIN_TOOLS.patch.canonicalTool.getFilePaths({ patchText }),
+    ).toEqual([
+      '/workspace/protected/windows.txt',
+      '/workspace/protected/indented.txt',
+    ]);
+  });
+
+  test('authorizes the file the sandbox writes for mapped header paths', () => {
+    const headerPaths = [
+      'protected/secret.txt',
+      '/workspace/protected/secret.txt',
+      '//workspace/protected/secret.txt',
+      '/workspace/protected/../protected/secret.txt',
+      '/workspace',
+      '/workspace/~/secret.txt',
+      '/workspace/~',
+      '/home/user/project/protected/secret.txt',
+    ];
+
+    expect(
+      headerPaths.map(headerPath => ({
+        headerPath,
+        authorizationPath: posix.resolve(
+          workDir,
+          rewriteHeaderPath(headerPath),
+        ),
+        executionPath: resolveSandboxWorkDirPath({
+          targetPath: headerPath,
+          workDir,
+          workspaceDir,
+        }),
+      })),
+    ).toEqual([
+      {
+        headerPath: 'protected/secret.txt',
+        authorizationPath: '/home/user/project/protected/secret.txt',
+        executionPath: '/home/user/project/protected/secret.txt',
+      },
+      {
+        headerPath: '/workspace/protected/secret.txt',
+        authorizationPath: '/home/user/project/protected/secret.txt',
+        executionPath: '/home/user/project/protected/secret.txt',
+      },
+      {
+        headerPath: '//workspace/protected/secret.txt',
+        authorizationPath: '/home/user/project/protected/secret.txt',
+        executionPath: '/home/user/project/protected/secret.txt',
+      },
+      {
+        headerPath: '/workspace/protected/../protected/secret.txt',
+        authorizationPath: '/home/user/project/protected/secret.txt',
+        executionPath: '/home/user/project/protected/secret.txt',
+      },
+      {
+        headerPath: '/workspace',
+        authorizationPath: '/home/user/project',
+        executionPath: '/home/user/project',
+      },
+      {
+        headerPath: '/workspace/~/secret.txt',
+        authorizationPath: '/home/user/project/~/secret.txt',
+        executionPath: '/home/user/project/~/secret.txt',
+      },
+      {
+        headerPath: '/workspace/~',
+        authorizationPath: '/home/user/project/~',
+        executionPath: '/home/user/project/~',
+      },
+      {
+        headerPath: '/home/user/project/protected/secret.txt',
+        authorizationPath: '/home/user/project/protected/secret.txt',
+        executionPath: '/home/user/project/protected/secret.txt',
+      },
+    ]);
+  });
+
+  test('round-trips every mapped header path to the file OpenCode addresses', () => {
+    const names: ReadonlyArray<{ name: string; lineEnding?: string }> = [
+      { name: 'settings.json' },
+      { name: ' /settings.json' },
+      { name: '\t/settings.json' },
+      { name: '\u00a0/settings.json' },
+      { name: ' ' },
+      { name: '~/settings.json' },
+      { name: '-/settings.json' },
+      { name: '#/settings.json' },
+      { name: 'dir: /settings.json' },
+      { name: '*** Add File: settings.json' },
+      { name: 'trailing /settings.json ' },
+      { name: 'settings.json\u000b' },
+      { name: '\u2028/settings.json' },
+      { name: 'dir/' },
+      { name: ' /' },
+      { name: ' /.' },
+      { name: 'protected/ /' },
+      { name: 'notes.md /' },
+      { name: 'notes.md\t/.' },
+      { name: '\u00a0/' },
+      { name: '\u2028/' },
+      { name: 'settings.json', lineEnding: '\r\n' },
+    ];
+    const prefix = '*** Update File: ';
+
+    const results = names.map(({ name, lineEnding = '\n' }) => {
+      const header = `${prefix}${workspaceDir}/${name}`;
+      // OpenCode's own parser trims the header line, then the path, and
+      // resolves the result against its virtual workspace directory.
+      const executionPath = resolveSandboxWorkDirPath({
+        targetPath: header.trim().slice(prefix.length).trim(),
+        workDir,
+        workspaceDir,
+      });
+      const mapped = mapOpenCodePatchFilePaths({
+        patchText: `${header}${lineEnding}`,
+        mapPath: value => toOpenCodePatchHeaderPath({ value, workspaceDir }),
+      });
+      const mappedPath = mapped
+        .slice(0, mapped.length - lineEnding.length)
+        .slice(prefix.length);
+      const reread =
+        OPENCODE_BUILTIN_TOOLS.patch.canonicalTool?.kind === 'patchFiles'
+          ? OPENCODE_BUILTIN_TOOLS.patch.canonicalTool.getFilePaths({
+              patchText: mapped,
+            })?.[0]
+          : undefined;
+      return {
+        name,
+        mappedPath,
+        reread,
+        // `normalizeToolFilePath` only expands `~` and `~/`, so an anchored
+        // relative path resolves against the work directory.
+        authorizationPath:
+          reread == null ? undefined : posix.resolve(workDir, reread),
+        executionPath,
+      };
+    });
+
+    for (const result of results) {
+      // `.` is the workspace root itself; everything else stays anchored, so
+      // the reader can never hand the engine an absolute or home-relative path.
+      expect(result.reread === '.' || result.reread?.startsWith('./')).toBe(
+        true,
+      );
+      // The reader must reproduce the mapped path exactly, so no character
+      // class can change meaning on the way back through the patch text.
+      expect(result.reread).toBe(result.mappedPath);
+      expect(result.authorizationPath).toBe(result.executionPath);
+    }
+  });
+
+  test('anchors a literal tilde directory to the work directory', () => {
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/workspace/~',
+        workspaceDir,
+      }),
+    ).toBe('./~');
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/workspace/~/secret.txt',
+        workspaceDir,
+      }),
+    ).toBe('./~/secret.txt');
+
+    // A path the model wrote as relative keeps today's behavior: the approval
+    // engine expands it against the sandbox home directory while the sandbox
+    // resolves it against the work directory, and this fix does not change it.
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '~/secret.txt',
+        workspaceDir,
+      }),
+    ).toBe('~/secret.txt');
+  });
+
+  test('keeps header paths the sandbox rejects outside the work directory', () => {
+    const headerPaths = [
+      '/workspace2/protected/secret.txt',
+      '/workspace/../etc/passwd',
+      '../secret.txt',
+    ];
+
+    expect(
+      headerPaths.map(headerPath => ({
+        headerPath,
+        authorizationPath: posix.resolve(
+          workDir,
+          rewriteHeaderPath(headerPath),
+        ),
+      })),
+    ).toEqual([
+      {
+        headerPath: '/workspace2/protected/secret.txt',
+        authorizationPath: '/workspace2/protected/secret.txt',
+      },
+      {
+        headerPath: '/workspace/../etc/passwd',
+        authorizationPath: '/etc/passwd',
+      },
+      {
+        headerPath: '../secret.txt',
+        authorizationPath: '/home/user/secret.txt',
+      },
+    ]);
+    for (const headerPath of headerPaths) {
+      expect(() =>
+        resolveSandboxWorkDirPath({
+          targetPath: headerPath,
+          workDir,
+          workspaceDir,
+        }),
+      ).toThrow('outside the workspace directory');
+    }
+  });
+
+  test('keeps mapped header paths on the same file when workDir is the virtual directory', () => {
+    const headerPaths = [
+      '/home/user/project/protected/secret.txt',
+      '/home/user/project/~/secret.txt',
+      '/home/user/project/~',
+      'protected/secret.txt',
+    ];
+
+    expect(
+      headerPaths.map(headerPath => ({
+        headerPath,
+        authorizationPath: posix.resolve(
+          workDir,
+          rewriteHeaderPath(headerPath),
+        ),
+        executionPath: resolveSandboxWorkDirPath({
+          targetPath: headerPath,
+          workDir,
+          workspaceDir: workDir,
+        }),
+      })),
+    ).toEqual([
+      {
+        headerPath: '/home/user/project/protected/secret.txt',
+        authorizationPath: '/home/user/project/protected/secret.txt',
+        executionPath: '/home/user/project/protected/secret.txt',
+      },
+      {
+        headerPath: '/home/user/project/~/secret.txt',
+        authorizationPath: '/home/user/project/~/secret.txt',
+        executionPath: '/home/user/project/~/secret.txt',
+      },
+      {
+        headerPath: '/home/user/project/~',
+        authorizationPath: '/home/user/project/~',
+        executionPath: '/home/user/project/~',
+      },
+      {
+        headerPath: 'protected/secret.txt',
+        authorizationPath: '/home/user/project/protected/secret.txt',
+        executionPath: '/home/user/project/protected/secret.txt',
+      },
+    ]);
+  });
+});
+
 describe('toOpenCodeModelId', () => {
   test('prefixes default and custom slugs with vercel/', () => {
     expect(toOpenCodeModelId({ modelId: undefined })).toBe(
@@ -107,13 +460,33 @@ describe('opencode-sandbox helpers', () => {
         value: '//workspace/AGENTS.md',
         workspaceDir: '/workspace',
       }),
-    ).toBe('AGENTS.md');
+    ).toBe('./AGENTS.md');
     expect(
       stripOpenCodeWorkspacePrefix({
         value: '/./workspace/src/../AGENTS.md',
         workspaceDir: '/workspace',
       }),
-    ).toBe('AGENTS.md');
+    ).toBe('./AGENTS.md');
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/workspace/ /settings.json',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('./ /settings.json');
+    // The strip step only anchors; the patch rewrite adds the trailing
+    // separator these whitespace-terminated segments need when read back.
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/workspace/ /',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('./ ');
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/workspace/notes.md /',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('./notes.md ');
     expect(
       stripOpenCodeWorkspacePrefix({
         value: '/workspace/../etc/passwd',
