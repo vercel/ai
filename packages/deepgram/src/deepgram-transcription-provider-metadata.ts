@@ -287,7 +287,7 @@ async function parseEntities(
  * SDK's `unsupported` and `other` warnings.
  */
 export type DeepgramResponseWarning =
-  | { type: 'unsupported'; feature: string; details: string }
+  | { type: 'unsupported'; feature: string; details?: string }
   | { type: 'other'; message: string };
 
 function toOptionName(parameter: string): string {
@@ -298,8 +298,9 @@ function toOptionName(parameter: string): string {
 
 /**
  * Deepgram reports features it accepted but did not run (for example an
- * unsupported language) in `metadata.warnings`. Entries that are not objects
- * with a string `message` are skipped.
+ * unsupported language) in `metadata.warnings`. An `unsupported_*` entry that
+ * names a parameter is kept even without a message, so a consumer learns the
+ * feature did not run. Other entries without a string `message` are skipped.
  */
 export function extractDeepgramResponseWarnings(
   rawResponse: unknown,
@@ -308,10 +309,15 @@ export function extractDeepgramResponseWarnings(
   const warnings = rawResponse.metadata.warnings;
   if (!Array.isArray(warnings)) return [];
   return warnings.flatMap<DeepgramResponseWarning>(warning => {
-    if (!isRecord(warning) || typeof warning.message !== 'string') return [];
-    const message = sanitizeWarningText(warning.message);
+    if (!isRecord(warning)) return [];
+    const message =
+      typeof warning.message === 'string'
+        ? sanitizeWarningText(warning.message)
+        : undefined;
     const parameter =
-      typeof warning.parameter === 'string' ? warning.parameter : undefined;
+      typeof warning.parameter === 'string' && warning.parameter.trim() !== ''
+        ? warning.parameter.trim()
+        : undefined;
     if (
       parameter != null &&
       typeof warning.type === 'string' &&
@@ -321,10 +327,11 @@ export function extractDeepgramResponseWarnings(
         {
           type: 'unsupported',
           feature: `providerOptions.deepgram.${sanitizeWarningText(toOptionName(parameter))}`,
-          details: message,
+          ...(message != null && { details: message }),
         },
       ];
     }
+    if (message == null) return [];
     return [
       {
         type: 'other',

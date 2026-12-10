@@ -713,6 +713,34 @@ describe('doGenerate', () => {
       });
     });
 
+    it('should keep the channel of utterances with multichannel audio', async () => {
+      respondWith({
+        results: {
+          utterances: [0, 1].map(channel => ({
+            start: 0.1,
+            end: 1.1,
+            confidence: 0.9,
+            channel,
+            transcript: `channel ${channel}`,
+          })),
+        },
+      });
+
+      const result = await generate();
+
+      expect(result.providerMetadata).toStrictEqual({
+        deepgram: {
+          utterances: [0, 1].map(channel => ({
+            channelIndex: channel,
+            text: `channel ${channel}`,
+            startSecond: 0.1,
+            endSecond: 1.1,
+            confidence: 0.9,
+          })),
+        },
+      });
+    });
+
     it('should return every feature together', async () => {
       respondWith({
         metadata: {
@@ -904,6 +932,7 @@ describe('doGenerate', () => {
         },
         { type: 'other', message: 'Deepgram: An option is deprecated.' },
         { type: 'other', message: 'Deepgram summarize: Slow.' },
+        { type: 'unsupported', feature: 'providerOptions.deepgram.intents' },
       ]);
       expect(result.providerMetadata).toStrictEqual({
         deepgram: {
@@ -913,6 +942,123 @@ describe('doGenerate', () => {
           },
         },
       });
+    });
+
+    it('should keep an unsupported feature warning whose message is missing, null or not a string', async () => {
+      respondWith({
+        metadata: {
+          warnings: [
+            { parameter: 'summarize', type: 'unsupported_language' },
+            {
+              parameter: 'topics',
+              type: 'unsupported_language',
+              message: null,
+            },
+            {
+              parameter: 'sentiment',
+              type: 'unsupported_language',
+              message: 7,
+            },
+            { type: 'deprecation', message: null },
+            { parameter: 'intents', type: 'other' },
+          ],
+        },
+      });
+
+      const result = await generate();
+
+      expect(result.text).toBe('hello from acme');
+      expect(result.warnings).toStrictEqual([
+        { type: 'unsupported', feature: 'providerOptions.deepgram.summarize' },
+        { type: 'unsupported', feature: 'providerOptions.deepgram.topics' },
+        { type: 'unsupported', feature: 'providerOptions.deepgram.sentiment' },
+      ]);
+    });
+
+    it('should report an unsupported warning without a usable parameter as an other warning', async () => {
+      respondWith({
+        metadata: {
+          warnings: [
+            { type: 'unsupported_language', message: 'Not supported.' },
+            { parameter: '', type: 'unsupported_language', message: 'Empty.' },
+            {
+              parameter: '  ',
+              type: 'unsupported_language',
+              message: 'Blank.',
+            },
+            { parameter: 3, type: 'unsupported_language', message: 'Number.' },
+            { parameter: '', type: 'unsupported_language' },
+          ],
+        },
+      });
+
+      const result = await generate();
+
+      expect(result.text).toBe('hello from acme');
+      expect(result.warnings).toStrictEqual([
+        { type: 'other', message: 'Deepgram: Not supported.' },
+        { type: 'other', message: 'Deepgram: Empty.' },
+        { type: 'other', message: 'Deepgram: Blank.' },
+        { type: 'other', message: 'Deepgram: Number.' },
+      ]);
+    });
+
+    it('should escape control characters in the feature name', async () => {
+      respondWith({
+        metadata: {
+          warnings: [
+            {
+              parameter: 'detect_entities\nsecond_line',
+              type: 'unsupported_language',
+              message: 'Not supported.',
+            },
+          ],
+        },
+      });
+
+      const result = await generate();
+
+      expect(result.warnings).toStrictEqual([
+        {
+          type: 'unsupported',
+          feature: 'providerOptions.deepgram.detectEntities\\nsecondLine',
+          details: 'Not supported.',
+        },
+      ]);
+    });
+
+    it('should return request warnings before Deepgram response warnings', async () => {
+      respondWith({
+        metadata: {
+          warnings: [
+            {
+              parameter: 'topics',
+              type: 'unsupported_language',
+              message: 'Topics are only supported for English.',
+            },
+          ],
+        },
+      });
+
+      const result = await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        providerOptions: { deepgram: { streaming: { interimResults: true } } },
+      });
+
+      expect(result.warnings).toStrictEqual([
+        {
+          type: 'unsupported',
+          feature: 'providerOptions.deepgram.streaming',
+          details:
+            'Deepgram batch transcription does not support streaming options.',
+        },
+        {
+          type: 'unsupported',
+          feature: 'providerOptions.deepgram.topics',
+          details: 'Topics are only supported for English.',
+        },
+      ]);
     });
 
     it('should not add warnings when Deepgram reports none', async () => {

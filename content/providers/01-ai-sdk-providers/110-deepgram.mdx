@@ -544,7 +544,10 @@ console.log(metadata?.usage?.summary?.inputTokens);
   feature (`summary`, `topics`, `intents`, `sentiment`), each with
   `modelUuid`, `inputTokens` and `outputTokens`. Token counts are passed
   through as Deepgram reports them; a count that Deepgram does not report as a
-  non-negative integer is left out.
+  non-negative integer is left out. The summary's key is `summary`, while its
+  option and warning feature name are `summarize`. Each count is reported on
+  its own, so check each count rather than whether the feature's key is
+  present.
 
 Each feature is read on its own: if Deepgram returns a feature in an
 unexpected shape, that key is left out and the transcription is still returned.
@@ -554,7 +557,7 @@ When Deepgram accepts a feature but does not run it (for example `topics` on
 audio in a language it does not support), it reports that in the response, and
 the result's `warnings` contains an `unsupported` warning whose `feature` is the
 option (for example `providerOptions.deepgram.topics`) and whose `details` is
-Deepgram's message. Other warnings Deepgram reports appear as `other`
+Deepgram's message, when it sends one. Other warnings Deepgram reports appear as `other`
 warnings.
 
 ### Model Capabilities
