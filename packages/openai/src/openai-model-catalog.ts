@@ -2113,7 +2113,10 @@ const openaiEmbeddingModelEntries = {
       embedding: { defaultDimensions: 1536, customDimensions: false },
     },
   },
-} satisfies Readonly<Record<string, OperationModelEntry<'embedding'>>>;
+} as const satisfies Readonly<Record<string, OperationModelEntry<'embedding'>>>;
+
+export type OpenAIEmbeddingModelDefinitions =
+  typeof openaiEmbeddingModelEntries;
 
 const gptImageSizes = ['1024x1024', '1536x1024', '1024x1536'];
 const customImageSizes = {
