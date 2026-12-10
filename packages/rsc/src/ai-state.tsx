@@ -15,10 +15,18 @@ type DiffContextConstructor = new (
   right: unknown,
 ) => jsondiffpatch.DiffContext;
 
+const MAX_SHARED_AI_STATE_NODES = 1_000_000;
+
 const sameValueDiffFilter: jsondiffpatch.Filter<
   jsondiffpatch.DiffContext
 > = context => {
-  if (Object.is(context.left, context.right)) {
+  if (
+    Object.is(context.left, context.right) ||
+    (context.left instanceof RegExp &&
+      context.right instanceof RegExp &&
+      context.left.source === context.right.source &&
+      context.left.flags === context.right.flags)
+  ) {
     context.setResult(undefined).exit();
   }
 };
@@ -30,15 +38,16 @@ sameValueDiffFilter.filterName = 'sameValue';
 const positionalArraysDiffFilter: jsondiffpatch.Filter<
   jsondiffpatch.DiffContext
 > = context => {
-  if (!context.leftIsArray) {
+  if (!Array.isArray(context.left) || !Array.isArray(context.right)) {
     return;
   }
 
-  const array1 = context.left as unknown[];
-  const array2 = context.right as unknown[];
+  const array1 = context.left;
+  const array2 = context.right;
   const len1 = array1.length;
   const len2 = array2.length;
   const minLen = Math.min(len1, len2);
+  // jsondiffpatch exports DiffContext as a type only, not a runtime class.
   const DiffContextCtor = context.constructor as DiffContextConstructor;
 
   let result: jsondiffpatch.ArrayDelta | undefined;
@@ -77,9 +86,8 @@ const positionalArraysDiffFilter: jsondiffpatch.Filter<
   } else if (len1 > len2) {
     result = result ?? { _t: 'a' };
     for (let index = len2; index < len1; index++) {
-      const key = `_${index}` as const;
-      result[key] = [array1[index], 0, 0];
-      context.prepareDeltaResult(result[key]);
+      result[`_${index}`] = [array1[index], 0, 0];
+      context.prepareDeltaResult(result[`_${index}`]);
     }
   }
 
@@ -94,43 +102,90 @@ aiStateDiffPatcher.processor.pipes.diff
   .before('trivial', sameValueDiffFilter)
   .replace('arrays', positionalArraysDiffFilter);
 
-function cloneAIState<T>(value: T): T {
+type CloneFrame =
+  | {
+      kind: 'array';
+      source: unknown[];
+      target: unknown[];
+      index: number;
+      inSharedSubtree: boolean;
+    }
+  | {
+      kind: 'object';
+      source: object;
+      target: Record<string, unknown>;
+      entries: Array<[string, unknown]>;
+      index: number;
+      inSharedSubtree: boolean;
+    };
+
+function cloneAIState(value: unknown): unknown {
   if (typeof value !== 'object' || value === null) {
     return value;
   }
   if (value instanceof Date) {
-    return new Date(value) as T;
+    return new Date(value);
   }
   if (value instanceof RegExp) {
-    return new RegExp(value.source, value.flags) as T;
+    return new RegExp(value.source, value.flags);
   }
 
   const ancestors = new WeakSet<object>();
-  const root: Record<string, unknown> | unknown[] = Array.isArray(value)
-    ? new Array(value.length)
-    : {};
-  ancestors.add(value);
+  const seen = new WeakSet<object>();
+  let sharedNodes = 0;
 
-  const stack: Array<{
-    source: object;
-    target: Record<string, unknown> | unknown[];
-    keys: string[] | null;
-    index: number;
-  }> = [
-    {
-      source: value,
-      target: root,
-      keys: Array.isArray(value) ? null : Object.keys(value),
+  function createFrame(
+    source: object,
+    parentInSharedSubtree: boolean,
+  ): CloneFrame {
+    if (ancestors.has(source)) {
+      throw new TypeError('Converting circular structure to AI state');
+    }
+
+    const inSharedSubtree = parentInSharedSubtree || seen.has(source);
+    if (inSharedSubtree) {
+      sharedNodes++;
+      if (
+        sharedNodes > MAX_SHARED_AI_STATE_NODES ||
+        (Array.isArray(source) &&
+          sharedNodes + source.length > MAX_SHARED_AI_STATE_NODES)
+      ) {
+        throw new RangeError(
+          'AI state shared-reference expansion limit exceeded',
+        );
+      }
+    }
+
+    ancestors.add(source);
+    seen.add(source);
+
+    if (Array.isArray(source)) {
+      return {
+        kind: 'array',
+        source,
+        target: new Array(source.length),
+        index: 0,
+        inSharedSubtree,
+      };
+    }
+
+    return {
+      kind: 'object',
+      source,
+      target: {},
+      entries: Object.entries(source),
       index: 0,
-    },
-  ];
+      inSharedSubtree,
+    };
+  }
+
+  const rootFrame = createFrame(value, false);
+  const stack: CloneFrame[] = [rootFrame];
 
   while (stack.length > 0) {
     const frame = stack[stack.length - 1];
-    const isArray = frame.keys === null;
-    const length = isArray
-      ? (frame.source as unknown[]).length
-      : frame.keys!.length;
+    const length =
+      frame.kind === 'array' ? frame.source.length : frame.entries.length;
 
     if (frame.index >= length) {
       ancestors.delete(frame.source);
@@ -138,46 +193,48 @@ function cloneAIState<T>(value: T): T {
       continue;
     }
 
-    const i = frame.index++;
-    const key = isArray ? i : frame.keys![i];
-    if (!isArray && key === '__proto__') {
-      continue;
+    if (frame.inSharedSubtree && ++sharedNodes > MAX_SHARED_AI_STATE_NODES) {
+      throw new RangeError(
+        'AI state shared-reference expansion limit exceeded',
+      );
     }
 
-    const child = isArray
-      ? (frame.source as unknown[])[i]
-      : (frame.source as Record<string, unknown>)[key as string];
+    const i = frame.index++;
+    let child: unknown;
+    let objectKey = '';
 
-    if (typeof child !== 'object' || child === null) {
-      (frame.target as Record<string | number, unknown>)[key] = child;
-    } else if (child instanceof Date) {
-      (frame.target as Record<string | number, unknown>)[key] = new Date(child);
-    } else if (child instanceof RegExp) {
-      (frame.target as Record<string | number, unknown>)[key] = new RegExp(
-        child.source,
-        child.flags,
-      );
+    if (frame.kind === 'array') {
+      child = frame.source[i];
     } else {
-      if (ancestors.has(child)) {
-        throw new TypeError('Converting circular structure to AI state');
+      const [key, entryValue] = frame.entries[i];
+      if (key === '__proto__') {
+        continue;
       }
-      ancestors.add(child);
-      const childTarget: Record<string, unknown> | unknown[] = Array.isArray(
-        child,
-      )
-        ? new Array(child.length)
-        : {};
-      (frame.target as Record<string | number, unknown>)[key] = childTarget;
-      stack.push({
-        source: child,
-        target: childTarget,
-        keys: Array.isArray(child) ? null : Object.keys(child),
-        index: 0,
-      });
+      objectKey = key;
+      child = entryValue;
+    }
+
+    let cloned: unknown;
+    if (typeof child !== 'object' || child === null) {
+      cloned = child;
+    } else if (child instanceof Date) {
+      cloned = new Date(child);
+    } else if (child instanceof RegExp) {
+      cloned = new RegExp(child.source, child.flags);
+    } else {
+      const childFrame = createFrame(child, frame.inSharedSubtree);
+      cloned = childFrame.target;
+      stack.push(childFrame);
+    }
+
+    if (frame.kind === 'array') {
+      frame.target[i] = cloned;
+    } else {
+      frame.target[objectKey] = cloned;
     }
   }
 
-  return root as T;
+  return rootFrame.target;
 }
 
 // It is possible that multiple AI requests get in concurrently, for different

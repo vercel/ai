@@ -170,11 +170,11 @@ describe('AI State Management', () => {
       const patched = jsondiffpatch.patch(
         jsondiffpatch.clone(initialState),
         delta,
-      ) as typeof initialState;
-      expect(patched).toHaveLength(2);
-      expect(patched[1]).toEqual({ role: 'assistant', content: 'reply' });
-      expect(Number.isNaN(patched[0].junk[0])).toBe(true);
-      expect(Number.isNaN(patched[0].junk[25_001])).toBe(true);
+      );
+      expect(patched).toEqual([
+        initialState[0],
+        { role: 'assistant', content: 'reply' },
+      ]);
     });
   });
 
@@ -268,11 +268,12 @@ describe('AI State Management', () => {
     }
   });
 
-  it('should preserve Date, Infinity, undefined, and shared non-circular references without spurious diffs', async () => {
+  it('should preserve Date, RegExp, Infinity, undefined, and shared non-circular references without spurious diffs', async () => {
     const createdAt = new Date('2026-01-01T00:00:00.000Z');
     const shared = { tag: 'shared' };
     const initialState = {
       createdAt,
+      pattern: /hello/gi,
       score: Number.POSITIVE_INFINITY,
       optional: undefined,
       a: shared,
@@ -282,6 +283,7 @@ describe('AI State Management', () => {
     await withAIState({ state: initialState, options: {} }, async () => {
       const mutableState = getMutableAIState();
       expect(mutableState.get().createdAt).toBeInstanceOf(Date);
+      expect(mutableState.get().pattern).toBeInstanceOf(RegExp);
       mutableState.done();
 
       const delta = await getAIStateDeltaPromise();
@@ -304,5 +306,25 @@ describe('AI State Management', () => {
     expect(() =>
       withAIState({ state: circular, options: {} }, () => getAIState()),
     ).toThrow('Converting circular structure to AI state');
+  });
+
+  it('should reject exponential shared-reference DAGs while allowing normal large arrays', () => {
+    let binaryDag: unknown = [];
+    for (let i = 0; i < 30; i++) {
+      binaryDag = [binaryDag, binaryDag];
+    }
+
+    expect(() =>
+      withAIState({ state: binaryDag, options: {} }, () => getAIState()),
+    ).toThrow('AI state shared-reference expansion limit exceeded');
+
+    let largeLeafDag: unknown = new Array(10_000).fill(0);
+    for (let i = 0; i < 10; i++) {
+      largeLeafDag = [largeLeafDag, largeLeafDag];
+    }
+
+    expect(() =>
+      withAIState({ state: largeLeafDag, options: {} }, () => getAIState()),
+    ).toThrow('AI state shared-reference expansion limit exceeded');
   });
 });
