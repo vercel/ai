@@ -1,4 +1,7 @@
-import { InvalidResponseDataError } from '@ai-sdk/provider';
+import {
+  InvalidResponseDataError,
+  type ModelProviderOptionsInput,
+} from '@ai-sdk/provider';
 import {
   createIdGenerator,
   type Context,
@@ -59,7 +62,12 @@ const originalGenerateCallId = createIdGenerator({
  *
  * @returns A result object that contains the embeddings, the value, and additional information.
  */
-export async function embedMany<RUNTIME_CONTEXT extends Context = Context>({
+export async function embedMany<
+  RUNTIME_CONTEXT extends Context = Context,
+  MODEL extends EmbeddingModel = EmbeddingModel,
+  const OPTIONS extends ModelProviderOptionsInput<MODEL, OPTIONS> =
+    ModelProviderOptionsInput<MODEL, never>,
+>({
   model: modelArg,
   values,
   dimensions,
@@ -67,7 +75,7 @@ export async function embedMany<RUNTIME_CONTEXT extends Context = Context>({
   maxRetries: maxRetriesArg,
   abortSignal,
   headers,
-  providerOptions,
+  providerOptions: providerOptionsInput,
   experimental_telemetry,
   telemetry = experimental_telemetry,
   runtimeContext = {} as RUNTIME_CONTEXT,
@@ -80,7 +88,7 @@ export async function embedMany<RUNTIME_CONTEXT extends Context = Context>({
   /**
    * The embedding model to use.
    */
-  model: EmbeddingModel;
+  model: MODEL;
 
   /**
    * The values that should be embedded.
@@ -134,7 +142,7 @@ export async function embedMany<RUNTIME_CONTEXT extends Context = Context>({
    * to the provider from the AI SDK and enable provider-specific
    * functionality that can be fully encapsulated in the provider.
    */
-  providerOptions?: ProviderOptions;
+  providerOptions?: OPTIONS;
 
   /**
    * Maximum number of concurrent requests when a request is split into multiple model calls.
@@ -179,6 +187,7 @@ export async function embedMany<RUNTIME_CONTEXT extends Context = Context>({
     generateCallId?: () => string;
   };
 }): Promise<EmbedManyResult> {
+  const providerOptions = providerOptionsInput as ProviderOptions | undefined;
   validateEmbeddingDimensions(dimensions);
 
   const model = resolveEmbeddingModel(modelArg);

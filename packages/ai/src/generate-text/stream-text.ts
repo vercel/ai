@@ -3,6 +3,7 @@ import {
   getErrorMessage,
   UnsupportedFunctionalityError,
   type LanguageModelV4,
+  type ModelProviderOptionsInput,
   type SharedV4Warning,
 } from '@ai-sdk/provider';
 import {
@@ -322,7 +323,11 @@ type StreamTextOptions<
   TOOLS extends ToolSet,
   RUNTIME_CONTEXT extends Context,
   OUTPUT extends Output,
-> = Parameters<typeof streamTextInternal<TOOLS, RUNTIME_CONTEXT, OUTPUT>>[0];
+  MODEL extends LanguageModel = LanguageModel,
+  OPTIONS = ProviderOptions,
+> = Parameters<
+  typeof streamTextInternal<TOOLS, RUNTIME_CONTEXT, OUTPUT, MODEL, OPTIONS>
+>[0];
 
 /**
  * Generate a text and call tools for a given prompt using a language model.
@@ -399,10 +404,13 @@ export function streamText<
   TOOLS extends ToolSet,
   RUNTIME_CONTEXT extends Context = Context,
   OUTPUT extends Output = Output<string, string, never>,
+  MODEL extends LanguageModel = LanguageModel,
+  const OPTIONS extends ModelProviderOptionsInput<MODEL, OPTIONS> =
+    ModelProviderOptionsInput<MODEL, never>,
 >(
-  options: StreamTextOptions<TOOLS, RUNTIME_CONTEXT, OUTPUT>,
+  options: StreamTextOptions<TOOLS, RUNTIME_CONTEXT, OUTPUT, MODEL, OPTIONS>,
 ): StreamTextResult<TOOLS, RUNTIME_CONTEXT, OUTPUT> {
-  return startStreamText<TOOLS, RUNTIME_CONTEXT, OUTPUT>(options);
+  return startStreamText<TOOLS, RUNTIME_CONTEXT, OUTPUT, MODEL>(options);
 }
 
 /**
@@ -413,8 +421,11 @@ export function streamTextLowMemory<
   TOOLS extends ToolSet,
   RUNTIME_CONTEXT extends Context = Context,
   OUTPUT extends Output = Output<string, string, never>,
+  MODEL extends LanguageModel = LanguageModel,
+  const OPTIONS extends ModelProviderOptionsInput<MODEL, OPTIONS> =
+    ModelProviderOptionsInput<MODEL, never>,
 >(
-  options: StreamTextOptions<TOOLS, RUNTIME_CONTEXT, OUTPUT>,
+  options: StreamTextOptions<TOOLS, RUNTIME_CONTEXT, OUTPUT, MODEL, OPTIONS>,
 ): StreamTextSingleConsumerResult<TOOLS, RUNTIME_CONTEXT, OUTPUT> {
   const telemetry = options.telemetry ?? options.experimental_telemetry;
   const integrations =
@@ -439,7 +450,7 @@ export function streamTextLowMemory<
     (telemetry?.isEnabled !== false && integrations.length > 0);
 
   return createSingleConsumerStreamTextResult(
-    startStreamText<TOOLS, RUNTIME_CONTEXT, OUTPUT>({
+    startStreamText<TOOLS, RUNTIME_CONTEXT, OUTPUT, MODEL>({
       ...options,
       _internal: {
         ...options._internal,
@@ -453,13 +464,14 @@ function startStreamText<
   TOOLS extends ToolSet,
   RUNTIME_CONTEXT extends Context,
   OUTPUT extends Output,
+  MODEL extends LanguageModel = LanguageModel,
 >(
-  options: StreamTextOptions<TOOLS, RUNTIME_CONTEXT, OUTPUT>,
+  options: StreamTextOptions<TOOLS, RUNTIME_CONTEXT, OUTPUT, MODEL, unknown>,
 ): StreamTextResult<TOOLS, RUNTIME_CONTEXT, OUTPUT> {
   const steeringRun = startSteeringRun(options.experimental_steering);
 
   try {
-    return streamTextInternal<TOOLS, RUNTIME_CONTEXT, OUTPUT>(
+    return streamTextInternal<TOOLS, RUNTIME_CONTEXT, OUTPUT, MODEL>(
       options,
       steeringRun,
     );
@@ -474,6 +486,8 @@ function streamTextInternal<
   TOOLS extends ToolSet,
   RUNTIME_CONTEXT extends Context = Context,
   OUTPUT extends Output = Output<string, string, never>,
+  MODEL extends LanguageModel = LanguageModel,
+  OPTIONS = unknown,
 >(
   {
     model,
@@ -498,7 +512,7 @@ function streamTextInternal<
     experimental_telemetry,
     telemetry = experimental_telemetry,
     prepareStep,
-    providerOptions,
+    providerOptions: providerOptionsInput,
     activeTools,
     toolOrder,
     toolCallConcurrency,
@@ -547,7 +561,7 @@ function streamTextInternal<
       /**
        * The language model to use.
        */
-      model: LanguageModel;
+      model: MODEL;
 
       /**
        * The tool choice strategy. Default: 'auto'.
@@ -582,7 +596,7 @@ function streamTextInternal<
        * to the provider from the AI SDK and enable provider-specific
        * functionality that can be fully encapsulated in the provider.
        */
-      providerOptions?: ProviderOptions;
+      providerOptions?: OPTIONS;
 
       /**
        * The sandbox environment that is passed through to tool execution.
@@ -944,6 +958,7 @@ function streamTextInternal<
     },
   steeringRun: SteeringRun | undefined,
 ): StreamTextResult<TOOLS, RUNTIME_CONTEXT, OUTPUT> {
+  const providerOptions = providerOptionsInput as ProviderOptions | undefined;
   const resolvedToolCallConcurrency =
     prepareToolCallConcurrency(toolCallConcurrency);
   const totalTimeoutMs = getTotalTimeoutMs(timeout);
