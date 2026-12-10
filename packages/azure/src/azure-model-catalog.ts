@@ -38,6 +38,9 @@ export const azureProviderOptions = {
     locales: { description: 'Language to use for transcription.' },
     diarization: { description: 'Enable speaker diarization.' },
     phraseList: { description: 'Phrases to bias transcription toward.' },
+    profanityFilterMode: {
+      description: 'Profanity filtering mode for Speech API transcriptions.',
+    },
   } satisfies Record<
     | ('api' & keyof AzureTranscriptionModelOptions)
     | keyof AzureTranscriptionModelSpeechOptions

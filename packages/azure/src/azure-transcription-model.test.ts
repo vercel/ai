@@ -203,7 +203,7 @@ describe('API routing', () => {
     { diarization: { enabled: 'yes' } },
     { diarization: { enabled: true, maxSpeakers: 2 } },
     { phraseList: { phrases: ['Vercel'], biasingWeight: 1.5 } },
-    { profanityFilterMode: 'Masked' },
+    { profanityFilterMode: 'Invalid' },
     { timestamp: 'word' },
   ])('rejects invalid options %j before fetching', async azure => {
     const { provider, fetch } = setup();
@@ -797,7 +797,7 @@ describe('provider', () => {
   });
 
   it('forwards profanityFilterMode in the Speech API definition', async () => {
-    prepareSpeechResponse();
+    const { provider, definition } = setup();
 
     await provider.transcription('mai-transcribe-2').doGenerate({
       ...input,
@@ -808,9 +808,6 @@ describe('provider', () => {
       },
     });
 
-    const definition = JSON.parse(
-      (await server.calls[0].requestBodyMultipart).definition as string,
-    );
-    expect(definition.profanityFilterMode).toBe('None');
+    expect(definition()).toMatchObject({ profanityFilterMode: 'None' });
   });
 });
