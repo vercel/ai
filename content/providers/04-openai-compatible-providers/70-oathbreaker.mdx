@@ -5,7 +5,7 @@ description: Use the Oathbreaker OpenAI compatible API with the AI SDK.
 
 # Oathbreaker Provider
 
-[Oathbreaker](https://oathbreaker.ai) serves abliterated versions of open-weight models, including GLM-5.3, DeepSeek V4.1 Flash and Kimi K3.1 Pro, through an OpenAI-compatible Chat Completions API. You can use it with the AI SDK through the `@ai-sdk/openai-compatible` module.
+[Oathbreaker](https://oathbreaker.ai) serves abliterated versions of open-weight models, including GLM-5.3, DeepSeek V4.1 Flash, Kimi K3.1 Pro and Qwen4-35B-A3B, through an OpenAI-compatible Chat Completions API. You can use it with the AI SDK through the `@ai-sdk/openai-compatible` module. 
 
 <Note type="warning">
   Abliterated models have had their refusal behavior weakened. Review outputs
@@ -58,6 +58,7 @@ const model = oathbreaker('oathbreaker-glm-5.3-flash');
 | `oathbreaker-deepseek-v4.1-flash`      | DeepSeek V4.1 Flash Abliterated               | 32,768            |
 | `oathbreaker-deepseek-v4.1-flash-fast` | DeepSeek V4.1 Flash Abliterated, faster route | 32,768            |
 | `oathbreaker-kimi-k3.1-pro`            | Kimi K3.1 Pro Abliterated                     | 24,576            |
+| `oathbreaker-qwen4-35b-a3b`            | Qwen4-35B-A3B Abliterated                     | 24,576            |
 
 All models take text input and support tool calling. Reasoning tokens count toward `maxOutputTokens`, which defaults to 8,192 when you don't set it. See the [API reference](https://oathbreaker.ai/docs) or `GET https://oathbreaker.ai/v1/models` for current model IDs and context limits, and [pricing](https://oathbreaker.ai/pricing) for current rates.
 
