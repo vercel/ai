@@ -35,6 +35,9 @@ type AlibabaVideoUnsupportedKeys<Row> =
   | (Row extends { readonly protocol: 'legacy' }
       ? 'media' | 'ratio'
       : 'shotType')
+  | (Row extends { readonly protocol: 'wan3' }
+      ? never
+      : 'referenceTaskType' | 'returnLastFrame' | 'outputFormat')
   | (Row extends { readonly protocol: 'wan27' } ? 'audio' : never)
   | (Row extends { readonly protocol: 'wan27'; readonly mode: 'i2v' }
       ? 'ratio'
