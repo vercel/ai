@@ -439,6 +439,15 @@ export function createExecuteToolFunctions(options: {
   getActiveBuiltinToolNames?: () => ReadonlyArray<string> | undefined;
 
   /**
+   * Returns the names of the host tools that are active in the current turn.
+   * A call for a configured host tool that is missing from this list was
+   * filtered out by `activeTools`, `inactiveTools` or `prepareCall`, so it is
+   * denied instead of running the tool. Returns `undefined` when the active
+   * host tools are unknown, which keeps the call allowed.
+   */
+  getActiveHostToolNames?: () => ReadonlyArray<string> | undefined;
+
+  /**
    * Resolves the session's absolute POSIX work directory when needed for file
    * path policy rules.
    */
@@ -482,6 +491,7 @@ export function createExecuteToolFunctions(options: {
       overrides: {},
     },
     getActiveBuiltinToolNames,
+    getActiveHostToolNames,
     getWorkDir = async () => '/',
     getHomeDir = async () => undefined,
     stopAbortSignal,
@@ -930,6 +940,48 @@ export function createExecuteToolFunctions(options: {
 
       assertJSONInput({ input: toolInput, functionName: 'executeHostTool' });
 
+      const key = `${TOOL_EFFECT_KEY_PREFIX}${toolCallId}`;
+      /*
+       * The turn's settings decide which host tools are active. An adapter may
+       * still forward a call for a tool that `activeTools`, `inactiveTools` or
+       * `prepareCall` filtered out, for example when the sandboxed runtime
+       * controls the tool call it reports. Deny such a call before asking for
+       * approval and before running the tool, like a filtered built-in tool. A
+       * call whose effect already finished keeps its recorded result, so
+       * durable replay is unaffected.
+       */
+      const activeHostToolNames = getActiveHostToolNames?.();
+      const isDisabledByFiltering =
+        tool != null &&
+        activeHostToolNames != null &&
+        !activeHostToolNames.includes(toolName);
+      if (isDisabledByFiltering && log.getEffect({ key })?.end == null) {
+        const response = await resolveToolCallApproval({
+          log,
+          writer,
+          tools,
+          builtinTools,
+          stopAbortSignal,
+          functionName: 'executeHostTool',
+          toolCallId,
+          toolName,
+          toolInput,
+          status: {
+            type: 'denied',
+            reason: `Tool '${toolName}' is disabled by tool filtering.`,
+          },
+        });
+        if (response === 'stopped') {
+          return { type: 'interrupted', retryable: true };
+        }
+        if (response !== 'suspended' && !response.approved) {
+          return {
+            type: 'denied',
+            reason: describeToolCallDenial({ reason: response.reason }),
+          };
+        }
+      }
+
       if (
         tool != null &&
         !isProviderExecuted(tool) &&
@@ -951,7 +1003,6 @@ export function createExecuteToolFunctions(options: {
         }
       }
 
-      const key = `${TOOL_EFFECT_KEY_PREFIX}${toolCallId}`;
       const status = resolveToolApprovalStatus({
         policy: toolApproval,
         toolName,

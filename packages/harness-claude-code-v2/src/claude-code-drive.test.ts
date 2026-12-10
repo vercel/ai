@@ -11,6 +11,7 @@ import {
 } from '@ai-sdk/harness';
 import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { toCallToolResult } from './claude-code-host-tools';
 
 const queryMock = vi.hoisted(() => vi.fn());
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({ query: queryMock }));
@@ -1041,6 +1042,50 @@ describe('ClaudeCodeDrive', () => {
         hookEventName: 'PreToolUse',
         permissionDecision: 'allow',
       },
+    });
+  });
+
+  test('continues with an error tool result when the host denies an app tool call', async () => {
+    /*
+     * The host denies a call the turn's settings exclude, for example a tool
+     * that `inactiveTools` filtered out. The denial reaches Claude Code as an
+     * error tool result, so the turn continues instead of stopping.
+     */
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Weather?' })],
+    });
+    const reason =
+      "The tool call was denied: Tool 'weather' is disabled by tool filtering.";
+    vi.mocked(context.executeHostTool).mockResolvedValue({
+      type: 'denied',
+      reason,
+    } as never);
+    let decision: unknown;
+    scriptQuery(async function* (options) {
+      yield sessionMessage('session-1');
+      decision = await callHook({
+        options,
+        name: 'PreToolUse',
+        input: {
+          tool_name: 'mcp__harness__weather',
+          tool_use_id: 'toolu_1',
+          tool_input: { city: 'Oslo' },
+        },
+      });
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(decision).toEqual({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'allow',
+      },
+    });
+    expect(toCallToolResult({ type: 'denied', reason })).toEqual({
+      content: [{ type: 'text', text: reason }],
+      isError: true,
     });
   });
 

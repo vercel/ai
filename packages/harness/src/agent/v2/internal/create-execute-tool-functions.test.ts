@@ -80,6 +80,7 @@ function createDrive(options: {
   builtinTools?: HarnessV2BuiltinToolSet;
   yieldAbortSignal?: AbortSignal;
   toolApproval?: ToolApprovalPolicy;
+  getActiveHostToolNames?: () => ReadonlyArray<string> | undefined;
 }): {
   executeHostTool: HarnessAgentExecuteHostToolFunction;
   executeBuiltinTool: HarnessAgentExecuteBuiltinToolFunction;
@@ -111,6 +112,7 @@ function createDrive(options: {
       effect,
       writer,
       toolApproval: options.toolApproval,
+      getActiveHostToolNames: options.getActiveHostToolNames,
       stopAbortSignal: abortController.signal,
       getSandboxSession,
     });
@@ -129,6 +131,7 @@ async function setup(options?: {
   builtinTools?: HarnessV2BuiltinToolSet;
   yieldAbortSignal?: AbortSignal;
   toolApproval?: ToolApprovalPolicy;
+  getActiveHostToolNames?: () => ReadonlyArray<string> | undefined;
 }) {
   const world = new InMemoryWorld();
   await world.events.create(runId, {
@@ -147,6 +150,7 @@ async function createNextDrive(options: {
   world: InMemoryWorld;
   tools?: ToolSet;
   toolApproval?: ToolApprovalPolicy;
+  getActiveHostToolNames?: () => ReadonlyArray<string> | undefined;
 }) {
   const log = createLog({ encryption, world: options.world, runId });
   await log.refresh();
@@ -157,6 +161,7 @@ async function createNextDrive(options: {
       log,
       tools: options.tools,
       toolApproval: options.toolApproval,
+      getActiveHostToolNames: options.getActiveHostToolNames,
     }),
   };
 }
@@ -924,6 +929,141 @@ describe('createExecuteToolFunctions', () => {
       expect(execute).toHaveBeenCalledTimes(1);
       expect(next.getSandboxSession).not.toHaveBeenCalled();
       expect(await readStream({ world })).toEqual(records);
+    });
+  });
+
+  describe('executeHostTool tool filtering', () => {
+    function weatherTools(execute: () => Promise<string>) {
+      return {
+        weather: tool({
+          inputSchema: z.object({ city: z.string() }),
+          execute,
+        }),
+        search: tool({
+          inputSchema: z.object({ query: z.string() }),
+          execute,
+        }),
+      };
+    }
+
+    test('denies a call for a tool that is not active in the turn without running it', async () => {
+      const execute = vi.fn(async () => 'sunny');
+      const { world, log, executeHostTool } = await setup({
+        tools: weatherTools(execute),
+        getActiveHostToolNames: () => ['search'],
+      });
+
+      expect(await executeHostTool(call)).toEqual({
+        type: 'denied',
+        reason:
+          "The tool call was denied: Tool 'weather' is disabled by tool filtering.",
+      });
+      expect(execute).not.toHaveBeenCalled();
+      expect(log.getEffect({ key: 'tool:call-1' })).toBeUndefined();
+      expect(await readEffectEvents({ world, type: 'effect-start' })).toEqual(
+        [],
+      );
+      const approvalId = log.getToolApproval({ toolCallId: 'call-1' })!.request
+        .data.approvalId;
+      expect(
+        (await readLogEvents({ world, types: ['tool-approval-request'] })).map(
+          event => event.data,
+        ),
+      ).toEqual([
+        {
+          approvalId,
+          toolCallId: 'call-1',
+          toolName: 'weather',
+          input: { city: 'Paris' },
+          isAutomatic: true,
+        },
+      ]);
+      expect(await readParts({ world })).toEqual([
+        {
+          type: 'tool-approval-request',
+          approvalId,
+          toolCall: {
+            type: 'tool-call',
+            toolCallId: 'call-1',
+            toolName: 'weather',
+            input: { city: 'Paris' },
+          },
+          isAutomatic: true,
+        },
+        {
+          type: 'tool-approval-response',
+          approvalId,
+          toolCall: {
+            type: 'tool-call',
+            toolCallId: 'call-1',
+            toolName: 'weather',
+            input: { city: 'Paris' },
+          },
+          approved: false,
+          reason: "Tool 'weather' is disabled by tool filtering.",
+        },
+        {
+          type: 'tool-output-denied',
+          toolCallId: 'call-1',
+          toolName: 'weather',
+        },
+      ]);
+    });
+
+    test('denies the call again in a later drive without running it', async () => {
+      const execute = vi.fn(async () => 'sunny');
+      const tools = weatherTools(execute);
+      const getActiveHostToolNames = () => ['search'];
+      const { world, executeHostTool } = await setup({
+        tools,
+        getActiveHostToolNames,
+      });
+      expect((await executeHostTool(call)).type).toBe('denied');
+
+      const next = await createNextDrive({
+        world,
+        tools,
+        getActiveHostToolNames,
+      });
+      expect((await next.executeHostTool(call)).type).toBe('denied');
+      expect(execute).not.toHaveBeenCalled();
+    });
+
+    test('runs a call for an active tool', async () => {
+      const execute = vi.fn(async () => 'sunny');
+      const { executeHostTool } = await setup({
+        tools: weatherTools(execute),
+        getActiveHostToolNames: () => ['weather', 'search'],
+      });
+
+      expect(await executeHostTool(call)).toEqual({
+        type: 'result',
+        value: { raw: 'sunny' },
+      });
+      expect(execute).toHaveBeenCalledTimes(1);
+    });
+
+    test('replays a finished call that a later turn filters out', async () => {
+      const execute = vi.fn(async () => 'sunny');
+      const tools = weatherTools(execute);
+      const { world, log, executeHostTool } = await setup({ tools });
+      expect(await executeHostTool(call)).toEqual({
+        type: 'result',
+        value: { raw: 'sunny' },
+      });
+
+      const next = createDrive({
+        world,
+        log,
+        tools,
+        getActiveHostToolNames: () => ['search'],
+      });
+      expect(await next.executeHostTool(call)).toEqual({
+        type: 'result',
+        value: { raw: 'sunny' },
+      });
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(next.getSandboxSession).not.toHaveBeenCalled();
     });
   });
 
