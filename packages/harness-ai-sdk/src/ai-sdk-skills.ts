@@ -49,7 +49,7 @@ export type ResolvedAiSdkSkill = {
  *
  * Skips acquiring a sandbox session when `skills` is empty.
  */
-export async function hydrateAiSdkSkills(options: {
+export async function hydrateAiSdkSandboxSkills(options: {
   /**
    * Current session identifier.
    */

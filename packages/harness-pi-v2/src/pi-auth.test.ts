@@ -4,14 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
-  PI_AUTHENTICATION_CONFIG,
+  PI_AUTHENTICATION,
   PI_AUTH_JSON_ENV,
   PI_CODING_AGENT_DIR_ENV,
   resolveDirectProviderBaseUrl,
   resolvePiAuthFilePath,
 } from './pi-auth';
 
-describe('PI_AUTHENTICATION_CONFIG', () => {
+describe('PI_AUTHENTICATION', () => {
   const tempDirs: string[] = [];
 
   afterEach(async () => {
@@ -28,10 +28,8 @@ describe('PI_AUTHENTICATION_CONFIG', () => {
   }
 
   test('declares direct providers with anthropic as default', () => {
-    expect(PI_AUTHENTICATION_CONFIG.direct?.defaultProvider).toBe('anthropic');
-    expect(
-      Object.keys(PI_AUTHENTICATION_CONFIG.direct?.providers ?? {}),
-    ).toEqual([
+    expect(PI_AUTHENTICATION.direct?.defaultProvider).toBe('anthropic');
+    expect(Object.keys(PI_AUTHENTICATION.direct?.providers ?? {})).toEqual([
       'anthropic',
       'openai',
       'google',
@@ -40,18 +38,18 @@ describe('PI_AUTHENTICATION_CONFIG', () => {
       'mistral',
       'openrouter',
     ]);
-    expect(PI_AUTHENTICATION_CONFIG.direct?.providers.anthropic).toEqual({
+    expect(PI_AUTHENTICATION.direct?.providers.anthropic).toEqual({
       apiKeyEnvVars: ['ANTHROPIC_API_KEY'],
       extraEnvVars: ['ANTHROPIC_BASE_URL'],
     });
-    expect(PI_AUTHENTICATION_CONFIG.direct?.providers.openai).toEqual({
+    expect(PI_AUTHENTICATION.direct?.providers.openai).toEqual({
       apiKeyEnvVars: ['OPENAI_API_KEY'],
       extraEnvVars: ['OPENAI_BASE_URL'],
     });
   });
 
   test('declares login providers and OAuth refresh configurations', () => {
-    const loginProviders = PI_AUTHENTICATION_CONFIG.login?.providers;
+    const loginProviders = PI_AUTHENTICATION.login?.providers;
     expect(Object.keys(loginProviders ?? {})).toEqual([
       'anthropic',
       'openai-codex',
@@ -72,7 +70,7 @@ describe('PI_AUTHENTICATION_CONFIG', () => {
   });
 
   test('decodes and encodes PI_AUTH_JSON oauth credentials', async () => {
-    const spec = PI_AUTHENTICATION_CONFIG.login!.providers.anthropic!;
+    const spec = PI_AUTHENTICATION.login!.providers.anthropic!;
     const raw = JSON.stringify({
       anthropic: {
         type: 'oauth',
@@ -105,7 +103,7 @@ describe('PI_AUTHENTICATION_CONFIG', () => {
   });
 
   test('returns undefined when PI_AUTH_JSON is missing, invalid, or non-oauth', () => {
-    const spec = PI_AUTHENTICATION_CONFIG.login!.providers.anthropic!;
+    const spec = PI_AUTHENTICATION.login!.providers.anthropic!;
 
     expect(spec.decodeEnv({ env: {} })).toBeUndefined();
     expect(
@@ -150,7 +148,7 @@ describe('PI_AUTHENTICATION_CONFIG', () => {
     const authPath = join(dir, 'auth.json');
     const env = { [PI_CODING_AGENT_DIR_ENV]: dir };
     const anthropicStore =
-      PI_AUTHENTICATION_CONFIG.login!.providers.anthropic!.hostUserStore!;
+      PI_AUTHENTICATION.login!.providers.anthropic!.hostUserStore!;
 
     expect(await anthropicStore.read({ env })).toBeUndefined();
 

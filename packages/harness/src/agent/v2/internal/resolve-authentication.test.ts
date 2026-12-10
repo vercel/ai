@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { HarnessV2AuthenticationConfig } from '../../../v2/harness-v2-authentication';
+import type { HarnessV2Authentication } from '../../../v2/harness-v2-authentication';
 import { InMemoryWorld } from '../in-memory-world';
 import { createLog } from './create-log';
 import { createStorageEncryption } from './create-storage-encryption';
@@ -33,7 +33,7 @@ async function setupEngineStore() {
   return { world, runId, encryption, log, store, abortController };
 }
 
-const sampleSpec: HarnessV2AuthenticationConfig = {
+const sampleSpec: HarnessV2Authentication = {
   direct: {
     providers: {
       anthropic: {
@@ -173,7 +173,7 @@ describe('resolveAuthentication', () => {
       accessToken: 'host-tok',
       expiresAt: Date.now() + 3_600_000,
     }));
-    const specWithHost: HarnessV2AuthenticationConfig = {
+    const specWithHost: HarnessV2Authentication = {
       login: {
         providers: {
           claude: {

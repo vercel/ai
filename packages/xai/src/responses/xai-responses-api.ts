@@ -3,7 +3,7 @@ import {
   zodSchema,
   type InferSchema,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z, type ZodInfer } from '../zod';
 
 export type XaiResponsesIncludeValue =
   | 'file_search_call.results'
@@ -667,10 +667,10 @@ export const xaiResponsesChunkSchema = lazySchema(() =>
   ),
 );
 
-export type XaiResponsesResponse = z.infer<
+export type XaiResponsesResponse = ZodInfer<
   ReturnType<typeof xaiResponsesResponseSchema>
 >;
 export type XaiResponsesChunk = InferSchema<typeof xaiResponsesChunkSchema>;
-export type XaiResponsesUsage = z.infer<
+export type XaiResponsesUsage = ZodInfer<
   ReturnType<typeof xaiResponsesUsageSchema>
 >;

@@ -325,6 +325,37 @@ Keys that Cohere omits are absent from `providerMetadata.cohere`. Citations that
 only reference tool output have no document to cite and are not emitted as
 sources.
 
+#### Billed Units
+
+Cohere does not bill the tokens it adds to the prompt itself, so the billed
+units of a call can be lower than its token usage. They are returned in
+`providerMetadata.cohere.billedUnits`, next to the regular token usage:
+
+```ts
+import {
+  cohere,
+  type CohereLanguageModelChatProviderMetadata,
+} from '@ai-sdk/cohere';
+import { generateText } from 'ai';
+
+const { usage, providerMetadata } = await generateText({
+  model: cohere('command-a-03-2025'),
+  prompt: 'Write a haiku about the ocean.',
+});
+
+const { billedUnits } =
+  (providerMetadata as CohereLanguageModelChatProviderMetadata | undefined)
+    ?.cohere ?? {};
+
+console.log(usage.inputTokens); // tokens the model processed
+console.log(billedUnits?.inputTokens); // input tokens Cohere bills
+```
+
+`billedUnits` can contain `inputTokens`, `outputTokens`, `searchUnits`, and
+`classifications`. Keys that Cohere omits are absent. With `streamText`, the
+billed units are returned on the `finish` part and in the final
+`providerMetadata`.
+
 #### Provider Options
 
 Cohere language models support additional provider options that can be passed via `providerOptions.cohere`:

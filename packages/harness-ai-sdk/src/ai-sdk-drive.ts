@@ -1,7 +1,9 @@
 import path from 'node:path';
 import {
+  createEmptyHarnessV2Usage,
   HarnessCancellationError,
   HarnessCapabilityUnsupportedError,
+  mergeHarnessV2Usage,
   type HarnessV2DriveContext,
   type HarnessV2EffectOutput,
   type HarnessV2FinishReason,
@@ -87,17 +89,12 @@ import {
 import {
   formatAiSdkSkillsInstructions,
   formatWorkDirInstructions,
-  hydrateAiSdkSkills,
+  hydrateAiSdkSandboxSkills,
   mergeResolvedAiSdkSkills,
   type ResolvedAiSdkSkill,
 } from './ai-sdk-skills';
 import { translateAiSdkStreamPart } from './ai-sdk-stream-parts';
-import {
-  addHarnessUsage,
-  emptyAiSdkUsage,
-  toHarnessFinishReason,
-  toHarnessUsage,
-} from './ai-sdk-usage';
+import { toHarnessFinishReason, toHarnessUsage } from './ai-sdk-usage';
 
 /**
  * Normalizes an AI Gateway base URL for `createGateway()`.
@@ -465,6 +462,32 @@ function withDisplayedReasoningProviderOptions(options: {
 }
 
 /**
+ * Options for constructing an `AiSdkDrive` instance.
+ */
+export type AiSdkDriveOptions<TOOLS extends AiSdkBuiltinToolDefinitions = {}> =
+  {
+    /**
+     * Current session identifier.
+     */
+    sessionId: string;
+
+    /**
+     * Engine-provided drive context.
+     */
+    context: HarnessV2DriveContext;
+
+    /**
+     * Default AI Gateway model slug.
+     */
+    defaultModel: string;
+
+    /**
+     * Base options passed to `createAiSdk(options)`.
+     */
+    baseOptions: CreateAiSdkSettingsOptions<TOOLS>;
+  };
+
+/**
  * Executes one `HarnessV2.drive()` pass for `@ai-sdk/harness-ai-sdk`, driving
  * lazily instantiated `ToolLoopAgent` steps through `HarnessV2DriveContext`
  * effects with full log-based history reconstruction.
@@ -492,27 +515,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
   /**
    * Initializes a per-drive `AiSdkDrive` instance.
    */
-  constructor(options: {
-    /**
-     * Current session identifier.
-     */
-    sessionId: string;
-
-    /**
-     * Engine-provided drive context.
-     */
-    context: HarnessV2DriveContext;
-
-    /**
-     * Default AI Gateway model slug.
-     */
-    defaultModel: string;
-
-    /**
-     * Base options passed to `createAiSdk(options)`.
-     */
-    baseOptions: CreateAiSdkSettingsOptions<TOOLS>;
-  }) {
+  constructor(options: AiSdkDriveOptions<TOOLS>) {
     this.sessionId = options.sessionId;
     this.context = options.context;
     this.defaultModel = options.defaultModel;
@@ -840,7 +843,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           if (this.turnCancelled) {
             await this.context.finishTurn({
               finishReason: CANCELLED_FINISH_REASON,
-              totalUsage: emptyAiSdkUsage(),
+              totalUsage: createEmptyHarnessV2Usage(),
             });
             return true;
           }
@@ -849,7 +852,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       }
 
       const [configuredSkills, workDirResources] = await Promise.all([
-        hydrateAiSdkSkills({
+        hydrateAiSdkSandboxSkills({
           sessionId: this.sessionId,
           skills: settings.skills,
           context: this.context,
@@ -893,7 +896,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
         : [...initialSubmissionIds];
 
       let stepOrdinal = 0;
-      let totalUsage = emptyAiSdkUsage();
+      let totalUsage = createEmptyHarnessV2Usage();
       let lastFinishReason: HarnessV2FinishReason = {
         unified: 'stop',
         raw: undefined,
@@ -1056,10 +1059,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
             pendingDeliveryIds = [];
             lastCompactionSummary = compactOutput.summary;
             lastStepContextTokens = undefined;
-            totalUsage = addHarnessUsage({
-              total: totalUsage,
-              delta: compactOutput.usage,
-            });
+            totalUsage = mergeHarnessV2Usage([totalUsage, compactOutput.usage]);
           }
         }
 
@@ -1154,10 +1154,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
             (stepOutput.usage.outputTokens.total ?? 0);
         }
 
-        totalUsage = addHarnessUsage({
-          total: totalUsage,
-          delta: stepOutput.usage,
-        });
+        totalUsage = mergeHarnessV2Usage([totalUsage, stepOutput.usage]);
         lastFinishReason = stepOutput.finishReason;
 
         if (stepOutput.toolCalls.length === 0) {

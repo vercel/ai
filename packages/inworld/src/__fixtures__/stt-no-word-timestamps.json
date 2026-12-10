@@ -1,0 +1,13 @@
+{
+  "transcription": {
+    "transcript": "Hello from the AISDK. This is a transcription test.",
+    "isFinal": true,
+    "wordTimestamps": [],
+    "voiceProfile": null,
+    "silenceDurationMs": 0
+  },
+  "usage": {
+    "transcribedAudioMs": 3447,
+    "modelId": "inworld/inworld-stt-1"
+  }
+}

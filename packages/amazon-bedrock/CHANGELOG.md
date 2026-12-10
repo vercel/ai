@@ -1,5 +1,11 @@
 # @ai-sdk/amazon-bedrock
 
+## 5.0.160
+
+### Patch Changes
+
+- 6df3f0b: chore: remove unnecessary template expression
+
 ## 5.0.159
 
 ### Patch Changes

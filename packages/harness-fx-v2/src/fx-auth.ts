@@ -1,5 +1,6 @@
 import type {
-  HarnessV2AuthenticationConfig,
+  HarnessV2Authentication,
+  HarnessV2LoginProviderAuthentication,
   HarnessV2LoginToken,
 } from '@ai-sdk/harness';
 import {
@@ -91,9 +92,14 @@ export type FxKeyring = {
 };
 
 /**
- * Optional host environment overrides for `createFxAuthenticationConfig`.
+ * Options for `createFxHostUserStore`.
  */
-export type CreateFxAuthenticationConfigOptions = {
+export type FxHostUserStoreOptions = {
+  /**
+   * Login provider whose host credential store should be created.
+   */
+  provider: 'vercel' | 'codex' | 'grok';
+
   /**
    * Override for the user's home directory (`~/.fx`, `~/.codex`, `~/.grok`).
    */
@@ -721,394 +727,398 @@ public static class FxCodexCredentialManager {
 }
 
 /**
- * Creates the declarative `HarnessV2AuthenticationConfig` for `harness-fx-v2`.
- * Options allow tests to override the home directory, platform, and OS keyring.
+ * Creates the host credential store for one fx login provider. Options allow
+ * tests to override the home directory, platform, and OS keyring.
  */
-export function createFxAuthenticationConfig(
-  options: CreateFxAuthenticationConfigOptions = {},
-): HarnessV2AuthenticationConfig {
+export function createFxHostUserStore(
+  options: FxHostUserStoreOptions,
+): NonNullable<HarnessV2LoginProviderAuthentication['hostUserStore']> {
   const getHomeDirectory = () => options.homeDirectory ?? homedir();
   const getPlatform = () => options.platform ?? process.platform;
   const getKeyring = () =>
     options.keyring ?? createOsKeyring({ platform: getPlatform() });
 
-  return {
-    direct: {
-      providers: {
-        'ai-gateway': {
-          apiKeyEnvVars: ['AI_GATEWAY_API_KEY', 'VERCEL_OIDC_TOKEN'],
-          extraEnvVars: ['AI_GATEWAY_BASE_URL'],
-        },
-      },
-      defaultProvider: 'ai-gateway',
-    },
-    login: {
-      defaultProvider: 'vercel',
-      providers: {
-        vercel: {
-          envVars: ['FX_VERCEL_AUTH_JSON'],
-          decodeEnv({ env }) {
-            const raw = env.FX_VERCEL_AUTH_JSON;
-            if (!isNonEmptyString(raw)) return;
-            const document = parseJsonRecordSync({ text: raw });
+  switch (options.provider) {
+    case 'vercel':
+      return {
+        async read({ env }) {
+          if (isMacOS(getPlatform()) && !isKeychainDisabled({ env })) {
+            const keyring = getKeyring();
+            if (keyring == null) return;
+            const text = await keyring.read({
+              service: VERCEL_KEYCHAIN_SERVICE,
+              account: env.USER ?? '',
+            });
+            if (text == null) return;
+            const document = await parseJsonRecord({ text });
             return document == null
               ? undefined
               : decodeVercelDocument({ document });
-          },
-          encodeEnv({ token }) {
-            return {
-              FX_VERCEL_AUTH_JSON: JSON.stringify(
-                encodeVercelDocument({ token }),
-              ),
-            };
-          },
-          oauth: {
-            tokenUrl: VERCEL_OAUTH_TOKEN_URL,
-            clientId: ({ token, env }) =>
-              token.metadata?.clientId ??
-              env.FX_OAUTH_CLIENT_ID ??
-              DEFAULT_VERCEL_OAUTH_CLIENT_ID,
-            requestFormat: 'form',
-          },
-          hostUserStore: {
-            async read({ env }) {
-              if (isMacOS(getPlatform()) && !isKeychainDisabled({ env })) {
-                const keyring = getKeyring();
-                if (keyring == null) return;
-                const text = await keyring.read({
-                  service: VERCEL_KEYCHAIN_SERVICE,
-                  account: env.USER ?? '',
-                });
-                if (text == null) return;
-                const document = await parseJsonRecord({ text });
-                return document == null
-                  ? undefined
-                  : decodeVercelDocument({ document });
-              }
-              const filePath = join(
-                resolveFxHome({ env, homeDirectory: getHomeDirectory() }),
-                'auth.json',
-              );
-              const document = await readJsonFile({ filePath });
-              return document == null
-                ? undefined
-                : decodeVercelDocument({ document });
-            },
-            async write({ token, env }) {
-              if (isMacOS(getPlatform()) && !isKeychainDisabled({ env })) {
-                const keyring = getKeyring();
-                if (keyring == null) return;
-                const account = env.USER ?? '';
-                const existingText = await keyring.read({
-                  service: VERCEL_KEYCHAIN_SERVICE,
-                  account,
-                });
-                const existing =
-                  existingText == null
-                    ? undefined
-                    : await parseJsonRecord({ text: existingText });
-                const next = encodeVercelDocument({ token, existing });
-                await keyring.write({
-                  service: VERCEL_KEYCHAIN_SERVICE,
-                  account,
-                  value: JSON.stringify(next),
-                });
-                return;
-              }
-              const filePath = join(
-                resolveFxHome({ env, homeDirectory: getHomeDirectory() }),
-                'auth.json',
-              );
-              const existing = await readJsonFile({ filePath });
-              await writeJsonFile({
-                filePath,
-                value: encodeVercelDocument({ token, existing }),
-              });
-            },
-          },
+          }
+          const filePath = join(
+            resolveFxHome({ env, homeDirectory: getHomeDirectory() }),
+            'auth.json',
+          );
+          const document = await readJsonFile({ filePath });
+          return document == null
+            ? undefined
+            : decodeVercelDocument({ document });
         },
-        codex: {
-          envVars: ['FX_CODEX_AUTH_JSON'],
-          decodeEnv({ env }) {
-            const raw = env.FX_CODEX_AUTH_JSON;
-            if (!isNonEmptyString(raw)) return;
-            const document = parseJsonRecordSync({ text: raw });
-            if (document == null) return;
-            return (
-              decodeCodexFxDocument({ document }) ??
-              decodeCodexNativeDocument({ document })
-            );
-          },
-          encodeEnv({ token }) {
-            return {
-              FX_CODEX_AUTH_JSON: JSON.stringify(
-                encodeCodexFxDocument({ token }),
-              ),
-            };
-          },
-          oauth: {
-            tokenUrl: CODEX_OAUTH_TOKEN_URL,
-            clientId: CODEX_OAUTH_CLIENT_ID,
-            requestFormat: 'json',
-          },
-          hostUserStore: {
-            async read({ env }) {
-              const homeDirectory = getHomeDirectory();
-              const fxPath = join(
-                resolveFxHome({ env, homeDirectory }),
-                'chatgpt-auth.json',
-              );
-              const fxDocument = await readJsonFile({ filePath: fxPath });
-              if (fxDocument != null) {
-                const token = decodeCodexFxDocument({ document: fxDocument });
-                if (token != null) return token;
-              }
+        async write({ token, env }) {
+          if (isMacOS(getPlatform()) && !isKeychainDisabled({ env })) {
+            const keyring = getKeyring();
+            if (keyring == null) return;
+            const account = env.USER ?? '';
+            const existingText = await keyring.read({
+              service: VERCEL_KEYCHAIN_SERVICE,
+              account,
+            });
+            const existing =
+              existingText == null
+                ? undefined
+                : await parseJsonRecord({ text: existingText });
+            const next = encodeVercelDocument({ token, existing });
+            await keyring.write({
+              service: VERCEL_KEYCHAIN_SERVICE,
+              account,
+              value: JSON.stringify(next),
+            });
+            return;
+          }
+          const filePath = join(
+            resolveFxHome({ env, homeDirectory: getHomeDirectory() }),
+            'auth.json',
+          );
+          const existing = await readJsonFile({ filePath });
+          await writeJsonFile({
+            filePath,
+            value: encodeVercelDocument({ token, existing }),
+          });
+        },
+      };
+    case 'codex':
+      return {
+        async read({ env }) {
+          const homeDirectory = getHomeDirectory();
+          const fxPath = join(
+            resolveFxHome({ env, homeDirectory }),
+            'chatgpt-auth.json',
+          );
+          const fxDocument = await readJsonFile({ filePath: fxPath });
+          if (fxDocument != null) {
+            const token = decodeCodexFxDocument({ document: fxDocument });
+            if (token != null) return token;
+          }
 
-              const codexHome = resolve(
-                isNonEmptyString(env.CODEX_HOME)
-                  ? env.CODEX_HOME
-                  : join(homeDirectory, '.codex'),
-              );
-              const mode = await readCodexCredentialsStoreMode({ codexHome });
-              if (mode === 'keyring' || mode === 'auto') {
-                const keyring = getKeyring();
-                if (keyring != null) {
-                  const account = await computeCodexKeyringAccount({
-                    codexHome,
-                  });
-                  const text = await keyring.read({
-                    service: CODEX_KEYRING_SERVICE,
-                    account,
-                  });
-                  if (text != null) {
-                    const document = await parseJsonRecord({ text });
-                    if (document != null) {
-                      const token = decodeCodexNativeDocument({ document });
-                      if (token != null) return token;
-                    }
-                  }
-                }
-              }
-              if (mode === 'file' || mode === 'auto') {
-                const codexDocument = await readJsonFile({
-                  filePath: join(codexHome, 'auth.json'),
-                });
-                if (codexDocument != null) {
-                  const token = decodeCodexNativeDocument({
-                    document: codexDocument,
-                  });
+          const codexHome = resolve(
+            isNonEmptyString(env.CODEX_HOME)
+              ? env.CODEX_HOME
+              : join(homeDirectory, '.codex'),
+          );
+          const mode = await readCodexCredentialsStoreMode({ codexHome });
+          if (mode === 'keyring' || mode === 'auto') {
+            const keyring = getKeyring();
+            if (keyring != null) {
+              const account = await computeCodexKeyringAccount({
+                codexHome,
+              });
+              const text = await keyring.read({
+                service: CODEX_KEYRING_SERVICE,
+                account,
+              });
+              if (text != null) {
+                const document = await parseJsonRecord({ text });
+                if (document != null) {
+                  const token = decodeCodexNativeDocument({ document });
                   if (token != null) return token;
                 }
               }
-            },
-            async write({ token, env }) {
-              const homeDirectory = getHomeDirectory();
-              const fxPath = join(
-                resolveFxHome({ env, homeDirectory }),
-                'chatgpt-auth.json',
-              );
-              const fxDocument = await readJsonFile({ filePath: fxPath });
-              if (
-                fxDocument != null &&
-                decodeCodexFxDocument({ document: fxDocument }) != null
-              ) {
-                await writeJsonFile({
-                  filePath: fxPath,
-                  value: encodeCodexFxDocument({ token, existing: fxDocument }),
-                });
-                return;
-              }
+            }
+          }
+          if (mode === 'file' || mode === 'auto') {
+            const codexDocument = await readJsonFile({
+              filePath: join(codexHome, 'auth.json'),
+            });
+            if (codexDocument != null) {
+              const token = decodeCodexNativeDocument({
+                document: codexDocument,
+              });
+              if (token != null) return token;
+            }
+          }
+        },
+        async write({ token, env }) {
+          const homeDirectory = getHomeDirectory();
+          const fxPath = join(
+            resolveFxHome({ env, homeDirectory }),
+            'chatgpt-auth.json',
+          );
+          const fxDocument = await readJsonFile({ filePath: fxPath });
+          if (
+            fxDocument != null &&
+            decodeCodexFxDocument({ document: fxDocument }) != null
+          ) {
+            await writeJsonFile({
+              filePath: fxPath,
+              value: encodeCodexFxDocument({ token, existing: fxDocument }),
+            });
+            return;
+          }
 
-              const codexHome = resolve(
-                isNonEmptyString(env.CODEX_HOME)
-                  ? env.CODEX_HOME
-                  : join(homeDirectory, '.codex'),
-              );
-              const mode = await readCodexCredentialsStoreMode({ codexHome });
-              if (mode === 'keyring' || mode === 'auto') {
-                const keyring = getKeyring();
-                if (keyring != null) {
-                  const account = await computeCodexKeyringAccount({
-                    codexHome,
-                  });
-                  const text = await keyring.read({
-                    service: CODEX_KEYRING_SERVICE,
-                    account,
-                  });
-                  const document =
-                    text == null ? undefined : await parseJsonRecord({ text });
-                  if (
-                    document != null &&
-                    decodeCodexNativeDocument({ document }) != null
-                  ) {
-                    await keyring.write({
-                      service: CODEX_KEYRING_SERVICE,
-                      account,
-                      value: JSON.stringify(
-                        encodeCodexNativeDocument({
-                          token,
-                          existing: document,
-                        }),
-                      ),
-                    });
-                    return;
-                  }
-                }
-              }
-              if (mode === 'file' || mode === 'auto') {
-                const codexFilePath = join(codexHome, 'auth.json');
-                const codexDocument = await readJsonFile({
-                  filePath: codexFilePath,
-                });
-                if (
-                  codexDocument != null &&
-                  decodeCodexNativeDocument({ document: codexDocument }) != null
-                ) {
-                  await writeJsonFile({
-                    filePath: codexFilePath,
-                    value: encodeCodexNativeDocument({
+          const codexHome = resolve(
+            isNonEmptyString(env.CODEX_HOME)
+              ? env.CODEX_HOME
+              : join(homeDirectory, '.codex'),
+          );
+          const mode = await readCodexCredentialsStoreMode({ codexHome });
+          if (mode === 'keyring' || mode === 'auto') {
+            const keyring = getKeyring();
+            if (keyring != null) {
+              const account = await computeCodexKeyringAccount({
+                codexHome,
+              });
+              const text = await keyring.read({
+                service: CODEX_KEYRING_SERVICE,
+                account,
+              });
+              const document =
+                text == null ? undefined : await parseJsonRecord({ text });
+              if (
+                document != null &&
+                decodeCodexNativeDocument({ document }) != null
+              ) {
+                await keyring.write({
+                  service: CODEX_KEYRING_SERVICE,
+                  account,
+                  value: JSON.stringify(
+                    encodeCodexNativeDocument({
                       token,
-                      existing: codexDocument,
+                      existing: document,
                     }),
-                  });
-                  return;
-                }
+                  ),
+                });
+                return;
               }
+            }
+          }
+          if (mode === 'file' || mode === 'auto') {
+            const codexFilePath = join(codexHome, 'auth.json');
+            const codexDocument = await readJsonFile({
+              filePath: codexFilePath,
+            });
+            if (
+              codexDocument != null &&
+              decodeCodexNativeDocument({ document: codexDocument }) != null
+            ) {
+              await writeJsonFile({
+                filePath: codexFilePath,
+                value: encodeCodexNativeDocument({
+                  token,
+                  existing: codexDocument,
+                }),
+              });
+              return;
+            }
+          }
 
-              await writeJsonFile({
-                filePath: fxPath,
-                value: encodeCodexFxDocument({ token }),
-              });
-            },
-          },
+          await writeJsonFile({
+            filePath: fxPath,
+            value: encodeCodexFxDocument({ token }),
+          });
         },
-        grok: {
-          envVars: ['FX_GROK_AUTH_JSON'],
-          decodeEnv({ env }) {
-            const raw = env.FX_GROK_AUTH_JSON;
-            if (!isNonEmptyString(raw)) return;
-            const document = parseJsonRecordSync({ text: raw });
-            if (document == null) return;
-            return (
-              decodeGrokFxDocument({ document }) ??
-              decodeGrokNativeDocument({ document })
-            );
-          },
-          encodeEnv({ token }) {
-            return {
-              FX_GROK_AUTH_JSON: JSON.stringify(
-                encodeGrokFxDocument({ token }),
-              ),
-            };
-          },
-          oauth: {
-            async tokenUrl({ token, fetch }) {
-              const issuer = (
-                token.metadata?.issuer ?? DEFAULT_GROK_ISSUER
-              ).replace(/\/+$/, '');
-              const response = await fetch(
-                `${issuer}/.well-known/openid-configuration`,
-                { headers: { accept: 'application/json' } },
-              );
-              if (!response.ok) {
-                throw new Error(
-                  `Grok OIDC discovery failed with status ${response.status}.`,
-                );
-              }
-              const document = await parseJsonRecord({
-                text: await response.text(),
-              });
-              if (
-                document == null ||
-                !isNonEmptyString(document.token_endpoint)
-              ) {
-                throw new Error(
-                  'Grok OIDC discovery response is missing token_endpoint.',
-                );
-              }
-              return document.token_endpoint;
-            },
-            clientId: GROK_OAUTH_CLIENT_ID,
-            requestFormat: 'form',
-          },
-          hostUserStore: {
-            async read({ env }) {
-              const homeDirectory = getHomeDirectory();
-              const fxPath = join(
-                resolveFxHome({ env, homeDirectory }),
-                'grok-auth.json',
-              );
-              const fxDocument = await readJsonFile({ filePath: fxPath });
-              if (fxDocument != null) {
-                const token = decodeGrokFxDocument({ document: fxDocument });
-                if (token != null) return token;
-              }
-              const grokPath = join(
-                resolve(
-                  isNonEmptyString(env.GROK_HOME)
-                    ? env.GROK_HOME
-                    : join(homeDirectory, '.grok'),
-                ),
-                'auth.json',
-              );
-              const grokDocument = await readJsonFile({ filePath: grokPath });
-              return grokDocument == null
-                ? undefined
-                : decodeGrokNativeDocument({ document: grokDocument });
-            },
-            async write({ token, env }) {
-              const homeDirectory = getHomeDirectory();
-              const fxPath = join(
-                resolveFxHome({ env, homeDirectory }),
-                'grok-auth.json',
-              );
-              const fxDocument = await readJsonFile({ filePath: fxPath });
-              if (
-                fxDocument != null &&
-                decodeGrokFxDocument({ document: fxDocument }) != null
-              ) {
-                await writeJsonFile({
-                  filePath: fxPath,
-                  value: encodeGrokFxDocument({ token, existing: fxDocument }),
-                });
-                return;
-              }
-              const grokPath = join(
-                resolve(
-                  isNonEmptyString(env.GROK_HOME)
-                    ? env.GROK_HOME
-                    : join(homeDirectory, '.grok'),
-                ),
-                'auth.json',
-              );
-              const grokDocument = await readJsonFile({ filePath: grokPath });
-              if (
-                grokDocument != null &&
-                decodeGrokNativeDocument({ document: grokDocument }) != null
-              ) {
-                await writeJsonFile({
-                  filePath: grokPath,
-                  value: encodeGrokNativeDocument({
-                    token,
-                    existing: grokDocument,
-                  }),
-                });
-                return;
-              }
-              await writeJsonFile({
-                filePath: fxPath,
-                value: encodeGrokFxDocument({ token }),
-              });
-            },
-          },
+      };
+    case 'grok':
+      return {
+        async read({ env }) {
+          const homeDirectory = getHomeDirectory();
+          const fxPath = join(
+            resolveFxHome({ env, homeDirectory }),
+            'grok-auth.json',
+          );
+          const fxDocument = await readJsonFile({ filePath: fxPath });
+          if (fxDocument != null) {
+            const token = decodeGrokFxDocument({ document: fxDocument });
+            if (token != null) return token;
+          }
+          const grokPath = join(
+            resolve(
+              isNonEmptyString(env.GROK_HOME)
+                ? env.GROK_HOME
+                : join(homeDirectory, '.grok'),
+            ),
+            'auth.json',
+          );
+          const grokDocument = await readJsonFile({ filePath: grokPath });
+          return grokDocument == null
+            ? undefined
+            : decodeGrokNativeDocument({ document: grokDocument });
         },
-      },
-    },
-  };
+        async write({ token, env }) {
+          const homeDirectory = getHomeDirectory();
+          const fxPath = join(
+            resolveFxHome({ env, homeDirectory }),
+            'grok-auth.json',
+          );
+          const fxDocument = await readJsonFile({ filePath: fxPath });
+          if (
+            fxDocument != null &&
+            decodeGrokFxDocument({ document: fxDocument }) != null
+          ) {
+            await writeJsonFile({
+              filePath: fxPath,
+              value: encodeGrokFxDocument({ token, existing: fxDocument }),
+            });
+            return;
+          }
+          const grokPath = join(
+            resolve(
+              isNonEmptyString(env.GROK_HOME)
+                ? env.GROK_HOME
+                : join(homeDirectory, '.grok'),
+            ),
+            'auth.json',
+          );
+          const grokDocument = await readJsonFile({ filePath: grokPath });
+          if (
+            grokDocument != null &&
+            decodeGrokNativeDocument({ document: grokDocument }) != null
+          ) {
+            await writeJsonFile({
+              filePath: grokPath,
+              value: encodeGrokNativeDocument({
+                token,
+                existing: grokDocument,
+              }),
+            });
+            return;
+          }
+          await writeJsonFile({
+            filePath: fxPath,
+            value: encodeGrokFxDocument({ token }),
+          });
+        },
+      };
+  }
 }
 
 /**
  * Declarative authentication specification for `harness-fx-v2`.
  */
-export const FX_AUTHENTICATION_CONFIG: HarnessV2AuthenticationConfig =
-  createFxAuthenticationConfig();
+export const FX_AUTHENTICATION: HarnessV2Authentication = {
+  direct: {
+    providers: {
+      'ai-gateway': {
+        apiKeyEnvVars: ['AI_GATEWAY_API_KEY', 'VERCEL_OIDC_TOKEN'],
+        extraEnvVars: ['AI_GATEWAY_BASE_URL'],
+      },
+    },
+    defaultProvider: 'ai-gateway',
+  },
+  login: {
+    defaultProvider: 'vercel',
+    providers: {
+      vercel: {
+        envVars: ['FX_VERCEL_AUTH_JSON'],
+        decodeEnv({ env }) {
+          const raw = env.FX_VERCEL_AUTH_JSON;
+          if (!isNonEmptyString(raw)) return;
+          const document = parseJsonRecordSync({ text: raw });
+          return document == null
+            ? undefined
+            : decodeVercelDocument({ document });
+        },
+        encodeEnv({ token }) {
+          return {
+            FX_VERCEL_AUTH_JSON: JSON.stringify(
+              encodeVercelDocument({ token }),
+            ),
+          };
+        },
+        oauth: {
+          tokenUrl: VERCEL_OAUTH_TOKEN_URL,
+          clientId: ({ token, env }) =>
+            token.metadata?.clientId ??
+            env.FX_OAUTH_CLIENT_ID ??
+            DEFAULT_VERCEL_OAUTH_CLIENT_ID,
+          requestFormat: 'form',
+        },
+        hostUserStore: createFxHostUserStore({ provider: 'vercel' }),
+      },
+      codex: {
+        envVars: ['FX_CODEX_AUTH_JSON'],
+        decodeEnv({ env }) {
+          const raw = env.FX_CODEX_AUTH_JSON;
+          if (!isNonEmptyString(raw)) return;
+          const document = parseJsonRecordSync({ text: raw });
+          if (document == null) return;
+          return (
+            decodeCodexFxDocument({ document }) ??
+            decodeCodexNativeDocument({ document })
+          );
+        },
+        encodeEnv({ token }) {
+          return {
+            FX_CODEX_AUTH_JSON: JSON.stringify(
+              encodeCodexFxDocument({ token }),
+            ),
+          };
+        },
+        oauth: {
+          tokenUrl: CODEX_OAUTH_TOKEN_URL,
+          clientId: CODEX_OAUTH_CLIENT_ID,
+          requestFormat: 'json',
+        },
+        hostUserStore: createFxHostUserStore({ provider: 'codex' }),
+      },
+      grok: {
+        envVars: ['FX_GROK_AUTH_JSON'],
+        decodeEnv({ env }) {
+          const raw = env.FX_GROK_AUTH_JSON;
+          if (!isNonEmptyString(raw)) return;
+          const document = parseJsonRecordSync({ text: raw });
+          if (document == null) return;
+          return (
+            decodeGrokFxDocument({ document }) ??
+            decodeGrokNativeDocument({ document })
+          );
+        },
+        encodeEnv({ token }) {
+          return {
+            FX_GROK_AUTH_JSON: JSON.stringify(encodeGrokFxDocument({ token })),
+          };
+        },
+        oauth: {
+          async tokenUrl({ token, fetch }) {
+            const issuer = (
+              token.metadata?.issuer ?? DEFAULT_GROK_ISSUER
+            ).replace(/\/+$/, '');
+            const response = await fetch(
+              `${issuer}/.well-known/openid-configuration`,
+              { headers: { accept: 'application/json' } },
+            );
+            if (!response.ok) {
+              throw new Error(
+                `Grok OIDC discovery failed with status ${response.status}.`,
+              );
+            }
+            const document = await parseJsonRecord({
+              text: await response.text(),
+            });
+            if (
+              document == null ||
+              !isNonEmptyString(document.token_endpoint)
+            ) {
+              throw new Error(
+                'Grok OIDC discovery response is missing token_endpoint.',
+              );
+            }
+            return document.token_endpoint;
+          },
+          clientId: GROK_OAUTH_CLIENT_ID,
+          requestFormat: 'form',
+        },
+        hostUserStore: createFxHostUserStore({ provider: 'grok' }),
+      },
+    },
+  },
+};
