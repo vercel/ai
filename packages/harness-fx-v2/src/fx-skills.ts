@@ -29,7 +29,7 @@ export type HydratedFxSkill = {
  * Returns an empty array without acquiring a sandbox session when `skills` is
  * empty.
  */
-export async function hydrateFxSkills(options: {
+export async function hydrateFxSandboxSkills(options: {
   /**
    * Current session identifier.
    */

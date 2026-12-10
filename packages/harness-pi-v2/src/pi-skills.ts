@@ -18,7 +18,7 @@ import type { PiToolSandbox } from './pi-builtin-tools';
  * Returns an empty array without touching `getToolSandbox` when no skills are
  * configured.
  */
-export async function hydratePiSkills(options: {
+export async function hydratePiSandboxSkills(options: {
   /**
    * Session identifier used to scope the hydrated skills directory.
    */

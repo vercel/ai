@@ -88,7 +88,7 @@ import {
 import {
   formatAiSdkSkillsInstructions,
   formatWorkDirInstructions,
-  hydrateAiSdkSkills,
+  hydrateAiSdkSandboxSkills,
   mergeResolvedAiSdkSkills,
   type ResolvedAiSdkSkill,
 } from './ai-sdk-skills';
@@ -808,7 +808,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       }
 
       const [configuredSkills, workDirResources] = await Promise.all([
-        hydrateAiSdkSkills({
+        hydrateAiSdkSandboxSkills({
           sessionId: this.sessionId,
           skills: settings.skills,
           context: this.context,

@@ -88,7 +88,7 @@ import {
   toAgentToolResult,
   toBuiltinToolValue,
 } from './pi-tool-results';
-import { hydratePiSkills } from './pi-skills';
+import { hydratePiSandboxSkills } from './pi-skills';
 import { toHarnessFinishReason, toHarnessUsage } from './pi-usage';
 import { toJSONValue } from './to-json-value';
 
@@ -1373,7 +1373,7 @@ export class PiDrive {
      */
     settings?: HarnessV2TurnSettings;
   }): Promise<Skill[]> {
-    return hydratePiSkills({
+    return hydratePiSandboxSkills({
       sessionId: this.sessionId,
       skills: options.settings?.skills ?? [],
       getToolSandbox: () => this.getToolSandbox(),

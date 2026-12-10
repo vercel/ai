@@ -29,7 +29,7 @@ export type HydratedOpenCodeSkill = {
  * Returns an empty array without acquiring a sandbox session when `skills` is
  * empty.
  */
-export async function hydrateOpenCodeSkills(options: {
+export async function hydrateOpenCodeSandboxSkills(options: {
   /**
    * Current session identifier.
    */

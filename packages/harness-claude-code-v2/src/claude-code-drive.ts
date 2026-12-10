@@ -76,7 +76,7 @@ import {
   toClaudeCodeUserContent,
 } from './claude-code-messages';
 import { createSandboxSpawn } from './claude-code-process';
-import { hydrateClaudeCodeSkills } from './claude-code-skills';
+import { hydrateClaudeCodeSandboxSkills } from './claude-code-skills';
 import {
   CLAUDE_CODE_STRUCTURED_OUTPUT_TOOL_NAME,
   createClaudeCodeStreamPartTranslator,
@@ -733,7 +733,7 @@ export class ClaudeCodeDrive {
       abortSignal: context.stopAbortSignal,
     });
     const workDirResources = await this.getWorkDirResources({ sandboxSession });
-    const skills = await hydrateClaudeCodeSkills({
+    const skills = await hydrateClaudeCodeSandboxSkills({
       sandboxSession,
       sandboxHomeDir,
       sessionId: this.sessionId,

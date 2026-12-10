@@ -73,7 +73,7 @@ import {
   type FxModelRuntime,
 } from './fx-model-runtime';
 import { createFxSseParser } from './fx-sse';
-import { hydrateFxSkills } from './fx-skills';
+import { hydrateFxSandboxSkills } from './fx-skills';
 import { translateFxStreamPart } from './fx-stream-parts';
 import { toFxErrorResult, toFxToolResult } from './fx-tool-results';
 import {
@@ -1236,7 +1236,7 @@ export class FxDrive {
               fetch: engineFetch,
             };
     }
-    await hydrateFxSkills({
+    await hydrateFxSandboxSkills({
       sessionId: this.sessionId,
       skills: run.settings.skills,
       context: this.context,

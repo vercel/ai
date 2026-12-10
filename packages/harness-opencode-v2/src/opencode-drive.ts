@@ -62,7 +62,7 @@ import {
   toHarnessFinishReason,
   toHarnessUsage,
 } from './opencode-usage';
-import { hydrateOpenCodeSkills } from './opencode-skills';
+import { hydrateOpenCodeSandboxSkills } from './opencode-skills';
 
 /**
  * Formats a `HarnessV2` submission ID as an OpenCode message ID (`msg_...`).
@@ -729,7 +729,7 @@ export class OpenCodeDrive {
         )
         .join('\n\n');
 
-      const hydratedSkills = await hydrateOpenCodeSkills({
+      const hydratedSkills = await hydrateOpenCodeSandboxSkills({
         sessionId: this.sessionId,
         skills: settings.skills,
         context: this.context,

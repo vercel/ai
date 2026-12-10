@@ -507,7 +507,7 @@
                 "from": "./${harnessId}-mcp"
               },
               {
-                "name": "hydrate${harnessId.toPascalCase()}Skills",
+                "name": "hydrate${harnessId.toPascalCase()}SandboxSkills",
                 "from": "./${harnessId}-skills"
               },
               {
@@ -569,7 +569,7 @@
             ],
             "exportFunctions": [
               {
-                "name": "hydrate${harnessId.toPascalCase()}Skills"
+                "name": "hydrate${harnessId.toPascalCase()}SandboxSkills"
               }
             ],
             "callFunction": ["writeSkills"]
