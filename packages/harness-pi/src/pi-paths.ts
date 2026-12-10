@@ -72,6 +72,73 @@ function isInsidePosixPath(parent: string, candidate: string): boolean {
   );
 }
 
+function normalizeDeniedSegment(segment: string): string {
+  return segment
+    .normalize('NFKC')
+    .toLowerCase()
+    .toUpperCase()
+    .toLowerCase()
+    .normalize('NFKC');
+}
+
+function posixSegments(filePath: string): string[] {
+  return path.posix.normalize(filePath).split('/').filter(Boolean);
+}
+
+export function isInsidePosixPathFolded(
+  parent: string,
+  candidate: string,
+): boolean {
+  const parentSegments = posixSegments(parent);
+  const candidateSegments = posixSegments(candidate);
+  if (parentSegments.length > candidateSegments.length) return false;
+  for (let index = 0; index < parentSegments.length; index++) {
+    if (
+      parentSegments[index] !== candidateSegments[index] &&
+      normalizeDeniedSegment(parentSegments[index]) !==
+        normalizeDeniedSegment(candidateSegments[index])
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function relativePosixPathsUnderFolded(
+  parentDir: string,
+  candidates: ReadonlyArray<string>,
+): string[] {
+  const parentSegmentCount = posixSegments(parentDir).length;
+  return candidates
+    .filter(candidate => isInsidePosixPathFolded(parentDir, candidate))
+    .map(candidate =>
+      posixSegments(candidate).slice(parentSegmentCount).join('/'),
+    );
+}
+
+/**
+ * Checks whether a candidate path whose deepest existing prefix has
+ * `existingDepth` segments falls inside any denied root under Unicode NFKC and
+ * case folding, when the corresponding prefix at the denied root's depth does
+ * not exist on disk yet. Existing prefixes are compared by kernel filesystem
+ * identity (`[ -ef ]`) in the sandbox instead.
+ */
+export function isDeniedMissingPath({
+  deniedRoots,
+  candidate,
+  existingDepth,
+}: {
+  deniedRoots: ReadonlyArray<string>;
+  candidate: string;
+  existingDepth: number;
+}): boolean {
+  return deniedRoots.some(
+    root =>
+      existingDepth < posixSegments(root).length &&
+      isInsidePosixPathFolded(root, candidate),
+  );
+}
+
 export function createPiPathMapper(
   options: CreatePiPathMapperOptions,
 ): PiPathMapper {
@@ -88,7 +155,10 @@ export function createPiPathMapper(
         throw new Error(
           `Pi ${kind} root must be an absolute sandbox path: ${root}`,
         );
-      return path.posix.normalize(root);
+      const normalized = path.posix.normalize(root);
+      return normalized.length > 1 && normalized.endsWith('/')
+        ? normalized.slice(0, -1)
+        : normalized;
     });
   const readableRoots = normalizeRoots({
     roots: options.readableRoots?.map(root => root.sandboxDir),

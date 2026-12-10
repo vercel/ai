@@ -81,6 +81,8 @@ class GetterOnlyProtocolVersionTransport implements MCPTransport {
 class ProtocolDiscoveryTransport implements MCPTransport {
   readonly supportsProtocolVersionDiscovery = true;
   readonly sentMessages: JSONRPCMessage[] = [];
+  readonly sentSignals = new Map<string | number, AbortSignal | undefined>();
+  sendsCancellationNotification?: boolean;
   protocolVersion?: string;
 
   onmessage?: (message: JSONRPCMessage) => void;
@@ -114,8 +116,14 @@ class ProtocolDiscoveryTransport implements MCPTransport {
     this.protocolVersion = version;
   }
 
-  async send(message: JSONRPCMessage): Promise<void> {
+  async send(
+    message: JSONRPCMessage,
+    options?: { signal?: AbortSignal },
+  ): Promise<void> {
     this.sentMessages.push(message);
+    if ('method' in message && 'id' in message) {
+      this.sentSignals.set(message.id, options?.signal);
+    }
 
     if (!('method' in message) || !('id' in message)) {
       return;
@@ -3755,6 +3763,948 @@ describe('MCPClient', () => {
       await expect(client.listTools()).rejects.toThrow(
         'Modern MCP result is missing resultType',
       );
+    });
+  });
+
+  describe('incoming notifications', () => {
+    it('should dispatch notifications to registered handlers, support unsubscribe, and ignore notifications without handlers', async () => {
+      const onUncaughtError = vi.fn();
+      client = await createMCPClient({
+        transport: { type: 'sse', url: 'https://example.com/sse' },
+        onUncaughtError,
+      });
+
+      const transportInstance = createMockTransport.mock.results.at(-1)
+        ?.value as MockMCPTransport;
+      const sendSpy = vi.spyOn(transportInstance, 'send');
+
+      // Notification with no registered handlers is safely ignored
+      transportInstance.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/unknown',
+        params: { detail: 'ignored' },
+      });
+      expect(onUncaughtError).not.toHaveBeenCalled();
+      expect(sendSpy).not.toHaveBeenCalled();
+
+      const receivedFirst: unknown[] = [];
+      const receivedSecond: unknown[] = [];
+      const unsubscribeFirst = client.onNotification(notification => {
+        receivedFirst.push(notification);
+      });
+      client.onNotification(notification => {
+        receivedSecond.push(notification);
+      });
+
+      const firstNotification = {
+        jsonrpc: '2.0' as const,
+        method: 'notifications/tools/list_changed',
+      };
+      transportInstance.onmessage?.(firstNotification);
+
+      expect(receivedFirst).toEqual([firstNotification]);
+      expect(receivedSecond).toEqual([firstNotification]);
+
+      unsubscribeFirst();
+
+      const secondNotification = {
+        jsonrpc: '2.0' as const,
+        method: 'notifications/resources/updated',
+        params: { uri: 'file:///demo.txt' },
+      };
+      transportInstance.onmessage?.(secondNotification);
+
+      expect(receivedFirst).toEqual([firstNotification]);
+      expect(receivedSecond).toEqual([firstNotification, secondNotification]);
+      expect(sendSpy).not.toHaveBeenCalled();
+      expect(onUncaughtError).not.toHaveBeenCalled();
+    });
+
+    it('should forward sync and async notification handler errors to onUncaughtError without breaking other handlers', async () => {
+      const onUncaughtError = vi.fn();
+      client = await createMCPClient({
+        transport: { type: 'sse', url: 'https://example.com/sse' },
+        onUncaughtError,
+      });
+
+      const transportInstance = createMockTransport.mock.results.at(-1)
+        ?.value as MockMCPTransport;
+
+      const syncError = new Error('sync notification failure');
+      const asyncError = new Error('async notification failure');
+      const healthyHandler = vi.fn();
+
+      client.onNotification(() => {
+        throw syncError;
+      });
+      client.onNotification(async () => {
+        throw asyncError;
+      });
+      client.onNotification(healthyHandler);
+
+      const notification = {
+        jsonrpc: '2.0' as const,
+        method: 'notifications/message',
+        params: { level: 'info', data: 'hello' },
+      };
+      transportInstance.onmessage?.(notification);
+
+      await vi.waitFor(() => {
+        expect(onUncaughtError).toHaveBeenCalledTimes(2);
+      });
+      expect(onUncaughtError).toHaveBeenCalledWith(syncError);
+      expect(onUncaughtError).toHaveBeenCalledWith(asyncError);
+      expect(healthyHandler).toHaveBeenCalledWith(notification);
+    });
+  });
+
+  describe('request cancellation', () => {
+    it('should send notifications/cancelled on abort and timeout when transport enables sendsCancellationNotification', async () => {
+      const transport = Object.assign(new HangingToolCallTransport(), {
+        sendsCancellationNotification: true as const,
+      });
+      client = await createMCPClient({ transport });
+
+      const abortController = new AbortController();
+      const abortedCall = client.callTool({
+        name: 'hanging-tool',
+        arguments: {},
+        options: { signal: abortController.signal },
+      });
+
+      const abortedRequest = transport.sentMessages.find(
+        (message): message is JSONRPCRequest =>
+          'method' in message &&
+          'id' in message &&
+          message.method === 'tools/call',
+      );
+      expect(abortedRequest).toBeDefined();
+
+      abortController.abort(new Error('user cancelled'));
+      await expect(abortedCall).rejects.toThrow('Request was aborted');
+
+      await vi.waitFor(() => {
+        expect(transport.sentMessages).toContainEqual({
+          jsonrpc: '2.0',
+          method: 'notifications/cancelled',
+          params: {
+            requestId: abortedRequest!.id,
+            reason: 'user cancelled',
+          },
+        });
+      });
+
+      const timedOutCall = client.callTool({
+        name: 'hanging-tool',
+        arguments: {},
+        options: { timeout: 10 },
+      });
+
+      const timedOutRequest = transport.sentMessages.findLast(
+        (message): message is JSONRPCRequest =>
+          'method' in message &&
+          'id' in message &&
+          message.method === 'tools/call',
+      );
+      expect(timedOutRequest).toBeDefined();
+
+      await expect(timedOutCall).rejects.toThrow(
+        'Request timed out after 10ms',
+      );
+
+      await vi.waitFor(() => {
+        expect(transport.sentMessages).toContainEqual({
+          jsonrpc: '2.0',
+          method: 'notifications/cancelled',
+          params: {
+            requestId: timedOutRequest!.id,
+            reason: 'Request timed out after 10ms',
+          },
+        });
+      });
+    });
+
+    it('should not send notifications/cancelled when sendsCancellationNotification is not enabled and should ignore late responses for cancelled requests', async () => {
+      const transport = new HangingToolCallTransport();
+      client = await createMCPClient({ transport });
+
+      const abortController = new AbortController();
+      const callPromise = client.callTool({
+        name: 'hanging-tool',
+        arguments: {},
+        options: { signal: abortController.signal },
+      });
+
+      const sentRequest = transport.sentMessages.find(
+        (message): message is JSONRPCRequest =>
+          'method' in message &&
+          'id' in message &&
+          message.method === 'tools/call',
+      );
+      expect(sentRequest).toBeDefined();
+
+      abortController.abort('stop');
+      await expect(callPromise).rejects.toThrow('Request was aborted');
+
+      expect(
+        transport.sentMessages.some(
+          message =>
+            'method' in message && message.method === 'notifications/cancelled',
+        ),
+      ).toBe(false);
+
+      // Late response for the cancelled request ID is silently ignored
+      expect(() => {
+        transport.onmessage?.({
+          jsonrpc: '2.0',
+          id: sentRequest!.id,
+          result: { content: [{ type: 'text', text: 'late' }] },
+        });
+      }).not.toThrow();
+
+      // Truly unknown message ID still throws a protocol error
+      expect(() => {
+        transport.onmessage?.({
+          jsonrpc: '2.0',
+          id: 999999,
+          result: { content: [{ type: 'text', text: 'unknown' }] },
+        });
+      }).toThrow(
+        'Protocol error: Received a response for an unknown message ID',
+      );
+    });
+
+    it('should not retain cancelled request tombstones when dropsAbortedResponses is true', async () => {
+      const transport = Object.assign(new HangingToolCallTransport(), {
+        dropsAbortedResponses: true as const,
+      });
+      client = await createMCPClient({ transport });
+
+      const abortController = new AbortController();
+      const callPromise = client.callTool({
+        name: 'hanging-tool',
+        arguments: {},
+        options: { signal: abortController.signal },
+      });
+
+      const sentRequest = transport.sentMessages.find(
+        (message): message is JSONRPCRequest =>
+          'method' in message &&
+          'id' in message &&
+          message.method === 'tools/call',
+      );
+      expect(sentRequest).toBeDefined();
+
+      abortController.abort('stop');
+      await expect(callPromise).rejects.toThrow('Request was aborted');
+
+      // Transport guarantees no late response arrives, so no tombstone is kept
+      expect(() => {
+        transport.onmessage?.({
+          jsonrpc: '2.0',
+          id: sentRequest!.id,
+          result: { content: [{ type: 'text', text: 'late' }] },
+        });
+      }).toThrow(
+        'Protocol error: Received a response for an unknown message ID',
+      );
+    });
+
+    it('should bound and expire cancelled request tombstones', async () => {
+      vi.useFakeTimers();
+      try {
+        const transport = new HangingToolCallTransport();
+        client = await createMCPClient({ transport });
+
+        const cancelledIds: Array<string | number> = [];
+        for (let i = 0; i < 1025; i++) {
+          const abortController = new AbortController();
+          const callPromise = client.callTool({
+            name: 'hanging-tool',
+            arguments: {},
+            options: { signal: abortController.signal },
+          });
+          const sentRequest = transport.sentMessages.at(-1) as JSONRPCRequest;
+          cancelledIds.push(sentRequest.id);
+          abortController.abort('stop');
+          await expect(callPromise).rejects.toThrow('Request was aborted');
+        }
+
+        // Oldest tombstone was evicted once the 1024 cap was exceeded
+        expect(() => {
+          transport.onmessage?.({
+            jsonrpc: '2.0',
+            id: cancelledIds[0],
+            result: { content: [{ type: 'text', text: 'evicted' }] },
+          });
+        }).toThrow(
+          'Protocol error: Received a response for an unknown message ID',
+        );
+
+        // Most recent tombstone is still tracked
+        expect(() => {
+          transport.onmessage?.({
+            jsonrpc: '2.0',
+            id: cancelledIds[cancelledIds.length - 1],
+            result: { content: [{ type: 'text', text: 'recent' }] },
+          });
+        }).not.toThrow();
+
+        // Remaining tombstones expire after the 60s TTL
+        vi.advanceTimersByTime(60_001);
+        expect(() => {
+          transport.onmessage?.({
+            jsonrpc: '2.0',
+            id: cancelledIds[cancelledIds.length - 2],
+            result: { content: [{ type: 'text', text: 'expired' }] },
+          });
+        }).toThrow(
+          'Protocol error: Received a response for an unknown message ID',
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe('progress notifications', () => {
+    it.each(['modern', 'legacy'] as const)(
+      'should attach _meta.progressToken in %s era, route matching notifications, and ignore unknown or completed tokens',
+      async era => {
+        const transport = new ProtocolDiscoveryTransport(era);
+        const onUncaughtError = vi.fn();
+        client = await createMCPClient({ transport, onUncaughtError });
+
+        const globalNotifications: unknown[] = [];
+        client.onNotification(notification => {
+          globalNotifications.push(notification);
+        });
+
+        const progressEvents: unknown[] = [];
+        const callPromise = client.callTool({
+          name: 'progress-tool',
+          arguments: { task: 'demo' },
+          options: {
+            onProgress: progress => {
+              progressEvents.push(progress);
+            },
+          },
+        });
+
+        const sentRequest = transport.sentMessages.find(
+          (message): message is JSONRPCRequest =>
+            'method' in message &&
+            'id' in message &&
+            message.method === 'tools/call',
+        );
+        expect(sentRequest).toBeDefined();
+        expect(sentRequest?.params?._meta).toMatchObject({
+          progressToken: sentRequest?.id,
+          ...(era === 'modern'
+            ? {
+                'io.modelcontextprotocol/protocolVersion':
+                  LATEST_PROTOCOL_VERSION,
+              }
+            : {}),
+        });
+
+        const progressToken = sentRequest!.id;
+
+        // Matching progress notification is routed to onProgress and onNotification
+        transport.onmessage?.({
+          jsonrpc: '2.0',
+          method: 'notifications/progress',
+          params: {
+            progressToken,
+            progress: 1,
+            total: 2,
+            message: 'halfway',
+          },
+        });
+
+        // Unknown token is ignored by progress handler without error
+        transport.onmessage?.({
+          jsonrpc: '2.0',
+          method: 'notifications/progress',
+          params: {
+            progressToken: 'unknown-token',
+            progress: 1,
+          },
+        });
+
+        // Complete the tool call
+        transport.onmessage?.({
+          jsonrpc: '2.0',
+          id: sentRequest!.id,
+          result: {
+            ...(era === 'modern' ? { resultType: 'complete' } : {}),
+            content: [{ type: 'text', text: 'done' }],
+          },
+        });
+
+        await expect(callPromise).resolves.toMatchObject({
+          content: [{ type: 'text', text: 'done' }],
+        });
+
+        // Late progress for already-completed token is ignored
+        transport.onmessage?.({
+          jsonrpc: '2.0',
+          method: 'notifications/progress',
+          params: {
+            progressToken,
+            progress: 2,
+            total: 2,
+            message: 'too-late',
+          },
+        });
+
+        expect(progressEvents).toEqual([
+          {
+            progressToken,
+            progress: 1,
+            total: 2,
+            message: 'halfway',
+          },
+        ]);
+        expect(globalNotifications).toHaveLength(3);
+        expect(onUncaughtError).not.toHaveBeenCalled();
+      },
+    );
+
+    it('should reset timeout on matching progress updates on modern callTool while enforcing maxTotalTimeout', async () => {
+      vi.useFakeTimers();
+      const transport = new ProtocolDiscoveryTransport('modern');
+      client = await createMCPClient({ transport });
+
+      // 1. Progress resets timeout so a call longer than `timeout` succeeds
+      const receivedProgress: number[] = [];
+      const succeedingCall = client.callTool({
+        name: 'long-tool',
+        options: {
+          timeout: 100,
+          maxTotalTimeout: 350,
+          resetTimeoutOnProgress: true,
+          onProgress: progress => {
+            receivedProgress.push(progress.progress);
+          },
+        },
+      });
+
+      const firstRequest = transport.sentMessages.findLast(
+        (message): message is JSONRPCRequest =>
+          'method' in message &&
+          'id' in message &&
+          message.method === 'tools/call',
+      );
+      expect(firstRequest).toBeDefined();
+
+      await vi.advanceTimersByTimeAsync(70);
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/progress',
+        params: { progressToken: firstRequest!.id, progress: 1, total: 3 },
+      });
+
+      await vi.advanceTimersByTimeAsync(70);
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/progress',
+        params: { progressToken: firstRequest!.id, progress: 2, total: 3 },
+      });
+
+      await vi.advanceTimersByTimeAsync(70);
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        id: firstRequest!.id,
+        result: {
+          resultType: 'complete',
+          content: [{ type: 'text', text: 'finished' }],
+        },
+      });
+
+      await expect(succeedingCall).resolves.toMatchObject({
+        content: [{ type: 'text', text: 'finished' }],
+      });
+      expect(receivedProgress).toEqual([1, 2]);
+
+      // 2. Continuous progress still hits maxTotalTimeout
+      const boundedCall = client.callTool({
+        name: 'unbounded-tool',
+        options: {
+          timeout: 100,
+          maxTotalTimeout: 250,
+          resetTimeoutOnProgress: true,
+          onProgress: () => {},
+        },
+      });
+      const boundedRejection = expect(boundedCall).rejects.toSatisfy(
+        error =>
+          MCPClientError.isInstance(error) &&
+          error.message === 'Request timed out after 250ms',
+      );
+
+      const secondRequest = transport.sentMessages.findLast(
+        (message): message is JSONRPCRequest =>
+          'method' in message &&
+          'id' in message &&
+          message.method === 'tools/call',
+      );
+      expect(secondRequest).toBeDefined();
+
+      for (let step = 1; step <= 4; step++) {
+        await vi.advanceTimersByTimeAsync(70);
+        transport.onmessage?.({
+          jsonrpc: '2.0',
+          method: 'notifications/progress',
+          params: { progressToken: secondRequest!.id, progress: step },
+        });
+      }
+
+      await boundedRejection;
+
+      // 3. Zero timeouts reject cleanly without sending
+      const sentBeforeZero = transport.sentMessages.length;
+      await expect(
+        client.callTool({
+          name: 'zero-timeout',
+          options: {
+            timeout: 0,
+            resetTimeoutOnProgress: true,
+            onProgress: () => {},
+          },
+        }),
+      ).rejects.toThrow('Request timed out after 0ms');
+      await expect(
+        client.callTool({
+          name: 'zero-max-timeout',
+          options: {
+            timeout: 100,
+            maxTotalTimeout: 0,
+            resetTimeoutOnProgress: true,
+            onProgress: () => {},
+          },
+        }),
+      ).rejects.toThrow('Request timed out after 0ms');
+      expect(transport.sentMessages.length).toBe(sentBeforeZero);
+    });
+  });
+
+  describe('subscriptions/listen', () => {
+    it('should send subscriptions/listen, resolve on acknowledgment, demultiplex change notifications across concurrent subscriptions, and ignore unacknowledged events', async () => {
+      vi.useFakeTimers();
+      const transport = new ProtocolDiscoveryTransport('modern');
+      const onUncaughtError = vi.fn();
+      client = await createMCPClient({ transport, onUncaughtError });
+
+      const globalNotifications: unknown[] = [];
+      client.onNotification(notification => {
+        globalNotifications.push(notification);
+      });
+
+      const sub1Events: unknown[] = [];
+      const sub2Events: unknown[] = [];
+
+      const sub1Promise = client.subscribe({
+        notifications: {
+          toolsListChanged: true,
+          promptsListChanged: true,
+          resourcesListChanged: true,
+          resourceSubscriptions: ['file:///a.txt', 'file:///b.txt'],
+        },
+        onNotification: notification => {
+          sub1Events.push(notification);
+        },
+        options: { timeout: 100 },
+      });
+
+      const sub2Promise = client.subscribe({
+        notifications: {
+          resourcesListChanged: true,
+          resourceSubscriptions: ['file:///c.txt'],
+        },
+        onNotification: notification => {
+          sub2Events.push(notification);
+        },
+      });
+
+      const listenRequests = transport.sentMessages.filter(
+        (message): message is JSONRPCRequest =>
+          'method' in message &&
+          'id' in message &&
+          message.method === 'subscriptions/listen',
+      );
+      expect(listenRequests).toHaveLength(2);
+      expect(listenRequests[0].params).toMatchObject({
+        notifications: {
+          toolsListChanged: true,
+          promptsListChanged: true,
+          resourcesListChanged: true,
+          resourceSubscriptions: ['file:///a.txt', 'file:///b.txt'],
+        },
+        _meta: {
+          'io.modelcontextprotocol/protocolVersion': LATEST_PROTOCOL_VERSION,
+          'io.modelcontextprotocol/clientCapabilities': {},
+          'io.modelcontextprotocol/clientInfo': {
+            name: 'ai-sdk-mcp-client',
+            version: '1.0.0',
+          },
+        },
+      });
+
+      const sub1Id = listenRequests[0].id as number;
+      const sub2Id = listenRequests[1].id as number;
+
+      // Change notification before acknowledgment must not reach subscription callback
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/tools/list_changed',
+        params: {
+          _meta: { 'io.modelcontextprotocol/subscriptionId': sub1Id },
+        },
+      });
+      expect(sub1Events).toEqual([]);
+      expect(onUncaughtError).toHaveBeenCalledTimes(1);
+
+      // Acknowledge sub2 first (interleaved), then sub1 with honored subset
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/subscriptions/acknowledged',
+        params: {
+          notifications: {
+            resourcesListChanged: true,
+            resourceSubscriptions: ['file:///c.txt'],
+          },
+          _meta: { 'io.modelcontextprotocol/subscriptionId': sub2Id },
+        },
+      });
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/subscriptions/acknowledged',
+        params: {
+          notifications: {
+            toolsListChanged: true,
+            promptsListChanged: true,
+            resourcesListChanged: true,
+            resourceSubscriptions: ['file:///a.txt'],
+          },
+          _meta: { 'io.modelcontextprotocol/subscriptionId': sub1Id },
+        },
+      });
+
+      const [sub1, sub2] = await Promise.all([sub1Promise, sub2Promise]);
+      expect(sub1.id).toBe(sub1Id);
+      expect(sub1.notifications).toEqual({
+        toolsListChanged: true,
+        promptsListChanged: true,
+        resourcesListChanged: true,
+        resourceSubscriptions: ['file:///a.txt'],
+      });
+      expect(sub2.id).toBe(sub2Id);
+      expect(sub2.notifications).toEqual({
+        resourcesListChanged: true,
+        resourceSubscriptions: ['file:///c.txt'],
+      });
+
+      // Advancing past initial ack timeout must not kill an already-acknowledged stream
+      await vi.advanceTimersByTimeAsync(500);
+
+      // Deliver all four change notification types across both subscriptions
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/tools/list_changed',
+        params: {
+          _meta: { 'io.modelcontextprotocol/subscriptionId': sub1Id },
+        },
+      });
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/prompts/list_changed',
+        params: {
+          _meta: { 'io.modelcontextprotocol/subscriptionId': sub1Id },
+        },
+      });
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/resources/list_changed',
+        params: {
+          _meta: { 'io.modelcontextprotocol/subscriptionId': sub2Id },
+        },
+      });
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/resources/updated',
+        params: {
+          uri: 'file:///a.txt',
+          _meta: { 'io.modelcontextprotocol/subscriptionId': sub1Id },
+        },
+      });
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/resources/updated',
+        params: {
+          uri: 'file:///c.txt',
+          _meta: { 'io.modelcontextprotocol/subscriptionId': sub2Id },
+        },
+      });
+
+      expect(sub1Events).toEqual([
+        {
+          method: 'notifications/tools/list_changed',
+          params: {
+            _meta: { 'io.modelcontextprotocol/subscriptionId': sub1Id },
+          },
+        },
+        {
+          method: 'notifications/prompts/list_changed',
+          params: {
+            _meta: { 'io.modelcontextprotocol/subscriptionId': sub1Id },
+          },
+        },
+        {
+          method: 'notifications/resources/updated',
+          params: {
+            uri: 'file:///a.txt',
+            _meta: { 'io.modelcontextprotocol/subscriptionId': sub1Id },
+          },
+        },
+      ]);
+      expect(sub2Events).toEqual([
+        {
+          method: 'notifications/resources/list_changed',
+          params: {
+            _meta: { 'io.modelcontextprotocol/subscriptionId': sub2Id },
+          },
+        },
+        {
+          method: 'notifications/resources/updated',
+          params: {
+            uri: 'file:///c.txt',
+            _meta: { 'io.modelcontextprotocol/subscriptionId': sub2Id },
+          },
+        },
+      ]);
+      // Global onNotification observes all incoming notifications (1 early + 2 ack + 5 change)
+      expect(globalNotifications).toHaveLength(8);
+
+      // Graceful close via SubscriptionsListenResultResponse
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        id: sub1Id,
+        result: {
+          resultType: 'complete',
+          _meta: { 'io.modelcontextprotocol/subscriptionId': sub1Id },
+        },
+      });
+      await expect(sub1.closed).resolves.toEqual({ graceful: true });
+
+      await sub2.close();
+      await expect(sub2.closed).resolves.toEqual({
+        graceful: false,
+        reason: 'Subscription closed by client',
+      });
+    });
+
+    it('should handle server cancellation, abrupt disconnect, client close on stdio and HTTP, and legacy rejection', async () => {
+      // 1. Legacy protocol era rejects subscriptions/listen
+      const legacyTransport = new ProtocolDiscoveryTransport('legacy');
+      const legacyClient = await createMCPClient({
+        transport: legacyTransport,
+      });
+      await expect(
+        legacyClient.subscribe({
+          notifications: { toolsListChanged: true },
+          onNotification: () => {},
+        }),
+      ).rejects.toThrow(
+        'subscriptions/listen requires MCP protocol version 2026-07-28',
+      );
+      await legacyClient.close();
+
+      // 2. Stdio-style transport: server cancellation, client close, and abrupt disconnect
+      const transport = new ProtocolDiscoveryTransport('modern');
+      transport.sendsCancellationNotification = true;
+      const onUncaughtError = vi.fn();
+      client = await createMCPClient({ transport, onUncaughtError });
+
+      // 2a. Server cancels acknowledged subscription via notifications/cancelled
+      const cancelledSubPromise = client.subscribe({
+        notifications: { toolsListChanged: true },
+        onNotification: () => {},
+      });
+      const cancelledReq = transport.sentMessages.at(-1) as JSONRPCRequest;
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/subscriptions/acknowledged',
+        params: {
+          notifications: { toolsListChanged: true },
+          _meta: { 'io.modelcontextprotocol/subscriptionId': cancelledReq.id },
+        },
+      });
+      const cancelledSub = await cancelledSubPromise;
+
+      // Unknown cancellation ID is ignored cleanly
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/cancelled',
+        params: { requestId: 999999, reason: 'unknown' },
+      });
+
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/cancelled',
+        params: { requestId: cancelledReq.id, reason: 'server shutdown' },
+      });
+      await expect(cancelledSub.closed).resolves.toEqual({
+        graceful: false,
+        reason: 'server shutdown',
+      });
+
+      // 2b. Client subscription.close() is idempotent, aborts per-subscription signal, and sends notifications/cancelled
+      const clientClosedPromise = client.subscribe({
+        notifications: { promptsListChanged: true },
+        onNotification: () => {},
+      });
+      const clientClosedReq = transport.sentMessages.at(-1) as JSONRPCRequest;
+      const subSignal = transport.sentSignals.get(clientClosedReq.id);
+      expect(subSignal?.aborted).toBe(false);
+
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/subscriptions/acknowledged',
+        params: {
+          notifications: { promptsListChanged: true },
+          _meta: {
+            'io.modelcontextprotocol/subscriptionId': clientClosedReq.id,
+          },
+        },
+      });
+      const clientClosedSub = await clientClosedPromise;
+      await clientClosedSub.close();
+      await clientClosedSub.close();
+
+      expect(subSignal?.aborted).toBe(true);
+      await expect(clientClosedSub.closed).resolves.toEqual({
+        graceful: false,
+        reason: 'Subscription closed by client',
+      });
+      const cancelNotifications = transport.sentMessages.filter(
+        message =>
+          'method' in message &&
+          !('id' in message) &&
+          message.method === 'notifications/cancelled',
+      );
+      expect(cancelNotifications).toEqual([
+        {
+          jsonrpc: '2.0',
+          method: 'notifications/cancelled',
+          params: {
+            requestId: clientClosedReq.id,
+            reason: 'Subscription closed by client',
+          },
+        },
+      ]);
+
+      // 2c. Response received before acknowledgment rejects subscribe()
+      const prematurePromise = client.subscribe({
+        notifications: { toolsListChanged: true },
+        onNotification: () => {},
+      });
+      const prematureReq = transport.sentMessages.at(-1) as JSONRPCRequest;
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        id: prematureReq.id,
+        result: { resultType: 'complete' },
+      });
+      await expect(prematurePromise).rejects.toThrow(
+        'Server closed subscription before sending acknowledgment',
+      );
+
+      // 2d. Abrupt transport disconnect resolves closed with { graceful: false, error }
+      const disconnectSubPromise = client.subscribe({
+        notifications: { resourcesListChanged: true },
+        onNotification: () => {},
+      });
+      const disconnectReq = transport.sentMessages.at(-1) as JSONRPCRequest;
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/subscriptions/acknowledged',
+        params: {
+          notifications: { resourcesListChanged: true },
+          _meta: {
+            'io.modelcontextprotocol/subscriptionId': disconnectReq.id,
+          },
+        },
+      });
+      const disconnectSub = await disconnectSubPromise;
+
+      transport.onclose?.();
+      const disconnectResult = await disconnectSub.closed;
+      expect(disconnectResult.graceful).toBe(false);
+      expect(MCPClientError.isInstance(disconnectResult.error)).toBe(true);
+      expect(onUncaughtError).not.toHaveBeenCalled();
+
+      // 3. HTTP-style transport: client.close() aborts SSE without sending notifications/cancelled
+      const httpTransport = new ProtocolDiscoveryTransport('modern');
+      const httpClient = await createMCPClient({ transport: httpTransport });
+      const httpSubPromise = httpClient.subscribe({
+        notifications: { toolsListChanged: true },
+        onNotification: () => {},
+      });
+      const httpReq = httpTransport.sentMessages.at(-1) as JSONRPCRequest;
+      const httpSubSignal = httpTransport.sentSignals.get(httpReq.id);
+      httpTransport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/subscriptions/acknowledged',
+        params: {
+          notifications: { toolsListChanged: true },
+          _meta: { 'io.modelcontextprotocol/subscriptionId': httpReq.id },
+        },
+      });
+      const httpSub = await httpSubPromise;
+      await httpSub.close();
+      expect(httpSubSignal?.aborted).toBe(true);
+      expect(
+        httpTransport.sentMessages.some(
+          m => 'method' in m && m.method === 'notifications/cancelled',
+        ),
+      ).toBe(false);
+      await httpClient.close();
+    });
+
+    it('should abort the underlying subscription transport signal on graceful server completion', async () => {
+      const transport = new ProtocolDiscoveryTransport('modern');
+      client = await createMCPClient({ transport });
+
+      const subPromise = client.subscribe({
+        notifications: { toolsListChanged: true },
+        onNotification: () => {},
+      });
+      const req = transport.sentMessages.at(-1) as JSONRPCRequest;
+      const subSignal = transport.sentSignals.get(req.id);
+      expect(subSignal?.aborted).toBe(false);
+
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/subscriptions/acknowledged',
+        params: {
+          notifications: { toolsListChanged: true },
+          _meta: { 'io.modelcontextprotocol/subscriptionId': req.id },
+        },
+      });
+      const sub = await subPromise;
+
+      // Server sends terminal result without closing the underlying stream
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        id: req.id,
+        result: {
+          resultType: 'complete',
+          _meta: { 'io.modelcontextprotocol/subscriptionId': req.id },
+        },
+      });
+
+      await expect(sub.closed).resolves.toEqual({ graceful: true });
+      expect(subSignal?.aborted).toBe(true);
     });
   });
 });
