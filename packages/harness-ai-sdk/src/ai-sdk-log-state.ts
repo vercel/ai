@@ -34,6 +34,22 @@ export type RecordedAiSdkToolCall = {
    * Parsed JSON input of the tool call.
    */
   readonly input: JSONValue;
+
+  /**
+   * Whether the AI SDK rejected this call's input against the tool's input
+   * schema. An invalid call is never dispatched: the AI SDK already recorded
+   * its validation error as the only tool result for this call in the step's
+   * response messages.
+   *
+   * Omitted on step outputs recorded before this field existed, which replay
+   * as valid calls.
+   */
+  readonly invalid?: boolean;
+
+  /**
+   * Message of the validation error that made the call invalid.
+   */
+  readonly errorMessage?: string;
 };
 
 /**

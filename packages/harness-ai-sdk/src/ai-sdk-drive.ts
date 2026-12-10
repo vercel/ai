@@ -268,6 +268,49 @@ async function toSerializableJson(value: unknown): Promise<JSONValue> {
 }
 
 /**
+ * Extracts a stable message from an arbitrary error value so a rejected tool
+ * call can record why the AI SDK refused to accept its input.
+ */
+function toErrorMessage(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return typeof error === 'string' ? error : String(error);
+}
+
+/**
+ * Returns whether `messages` already contain a tool result for `toolCallId`,
+ * which is how the AI SDK records the outcome of a call it rejected before
+ * execution.
+ */
+function hasToolResultForCall(options: {
+  /**
+   * Messages to search, typically a step's recorded response messages.
+   */
+  messages: ReadonlyArray<ModelMessage>;
+
+  /**
+   * Tool call identifier to look for.
+   */
+  toolCallId: string;
+}): boolean {
+  for (const message of options.messages) {
+    if (message.role !== 'tool' || !Array.isArray(message.content)) {
+      continue;
+    }
+    for (const part of message.content) {
+      if (
+        part.type === 'tool-result' &&
+        part.toolCallId === options.toolCallId
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
  * Returns whether an error represents cancellation or an AbortError.
  */
 function isAbortError(error: unknown): boolean {
@@ -1138,6 +1181,44 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
             return false;
           }
 
+          /*
+           * Never dispatch a call whose input the AI SDK rejected against the
+           * tool's input schema. The AI SDK already recorded the validation
+           * error as this call's only tool result in the step's response
+           * messages, so executing it would run a tool with input that its
+           * schema forbids (bypassing schema-level restrictions) and would add
+           * a second tool result for the same tool call.
+           *
+           * The check is a property of the recorded call, so it applies to
+           * every tool kind this drive dispatches (built-in, host, MCP, and
+           * client-side) and holds when replaying a recorded step.
+           */
+          if (toolCall.invalid === true) {
+            /*
+             * Keep exactly one result per call: only fall back to the recorded
+             * error when the step carries no AI SDK result for this call.
+             */
+            if (
+              !hasToolResultForCall({
+                messages: stepOutput.responseMessages,
+                toolCallId: toolCall.toolCallId,
+              })
+            ) {
+              toolResults.push({
+                type: 'tool-result',
+                toolCallId: toolCall.toolCallId,
+                toolName: toolCall.toolName,
+                output: {
+                  type: 'error-text',
+                  value:
+                    toolCall.errorMessage ??
+                    'Tool call input was rejected before execution.',
+                },
+              });
+            }
+            continue;
+          }
+
           const outcome = await this.executeToolCall({
             toolCall,
             messages,
@@ -1209,12 +1290,16 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           return true;
         }
 
-        const nextAppended: ModelMessage[] = [
-          {
-            role: 'tool',
-            content: toolResults,
-          },
-        ];
+        /*
+         * Only add a tool message when this drive produced results for it: a
+         * step whose calls were all rejected by the AI SDK already carries
+         * their error results in the step's response messages, and an empty
+         * tool message is not a valid model input.
+         */
+        const nextAppended: ModelMessage[] =
+          toolResults.length > 0
+            ? [{ role: 'tool', content: toolResults }]
+            : [];
 
         const nextSteers = this.context.log
           .getUndeliveredSubmissions()
@@ -1724,11 +1809,22 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
 
           const recordedToolCalls: RecordedAiSdkToolCall[] = [];
           for (const call of toolCalls) {
-            recordedToolCalls.push({
-              toolCallId: call.toolCallId,
-              toolName: call.toolName,
-              input: await toSerializableJson(call.input),
-            });
+            const input = await toSerializableJson(call.input);
+            recordedToolCalls.push(
+              call.invalid === true
+                ? {
+                    toolCallId: call.toolCallId,
+                    toolName: call.toolName,
+                    input,
+                    invalid: true,
+                    errorMessage: toErrorMessage(call.error),
+                  }
+                : {
+                    toolCallId: call.toolCallId,
+                    toolName: call.toolName,
+                    input,
+                  },
+            );
           }
 
           const stepOutput: RecordedAiSdkModelEffectOutput = {
