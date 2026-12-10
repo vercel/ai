@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import {
   secureJsonParse,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_Sandbox as Sandbox,
+  type Experimental_SandboxWriteFile as SandboxWriteFile,
 } from '@ai-sdk/provider-utils';
 import type { HarnessV1StreamPart } from '@ai-sdk/harness';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
@@ -11,6 +12,87 @@ import { createFx } from './fx-harness';
 import { createFxRuntime } from './fx-runtime';
 import type { FxSessionState } from './fx-resume-state';
 import * as subscriptions from './fx-subscription';
+
+function createInlineSandbox(
+  onCommand?: (command: string) => string | undefined,
+): Sandbox {
+  const files = new Map<string, string>();
+  const textStream = (text: string): ReadableStream<Uint8Array> => {
+    const bytes = new TextEncoder().encode(text);
+    return new ReadableStream({
+      start(controller) {
+        if (bytes.byteLength > 0) {
+          controller.enqueue(bytes);
+        }
+        controller.close();
+      },
+    });
+  };
+  const run = async ({ command }: { command: string }) => {
+    let stdout = '';
+    if (command === 'pwd') stdout = '/workspace';
+    else if (command.includes('"$HOME"'))
+      stdout = Buffer.from('/home/sandbox').toString('base64');
+    else if (command.startsWith('mv --')) {
+      const paths = [...command.matchAll(/'([^']+)'/g)].map(match => match[1]);
+      files.set(paths[1], files.get(paths[0])!);
+    } else {
+      stdout = onCommand?.(command) ?? '';
+    }
+    return { exitCode: 0, stdout, stderr: '' };
+  };
+  return {
+    id: 'test-sandbox',
+    workspace: {
+      run,
+      spawn: async ({ command }: { command: string }) => {
+        const result = await run({ command });
+        return {
+          stdout: textStream(result.stdout),
+          stderr: textStream(result.stderr),
+          exited: Promise.resolve({ exitCode: result.exitCode }),
+          kill: async () => {},
+        };
+      },
+      readFiles: async ({ paths }: { paths: ReadonlyArray<string> }) =>
+        paths.map(path => ({
+          path,
+          content: files.has(path) ? textStream(files.get(path)!) : null,
+        })),
+      readFile: async ({ path }: { path: string }) =>
+        files.has(path) ? textStream(files.get(path)!) : null,
+      readBinaryFile: async ({ path }: { path: string }) =>
+        files.has(path) ? new TextEncoder().encode(files.get(path)) : null,
+      readTextFile: async ({ path }: { path: string }) =>
+        files.get(path) ?? null,
+      writeFiles: async ({
+        files: entries,
+      }: {
+        files: ReadonlyArray<SandboxWriteFile>;
+      }) => {
+        for (const entry of entries) {
+          files.set(
+            entry.path,
+            typeof entry.content === 'string'
+              ? entry.content
+              : entry.content instanceof Uint8Array
+                ? new TextDecoder().decode(entry.content)
+                : await new Response(entry.content).text(),
+          );
+        }
+      },
+    },
+    getStatus: async () => 'running' as const,
+    stop: async () => {},
+    resume: async () => {},
+    delete: async () => {},
+    getPortEndpoint: async ({ port }: { port: number }) => ({
+      url: `http://example.test:${port}`,
+    }),
+    setNetworkPolicy: async () => {},
+    addRequestTransformations: async () => {},
+  } as unknown as Sandbox;
+}
 
 function sessionStateOf(state: { data: unknown }): FxSessionState {
   return (state.data as { session: FxSessionState }).session;
@@ -53,7 +135,7 @@ describe('native libfx subscription engines', () => {
     });
     let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
     try {
-      session = await agent.createSession({ sandboxSession: sandbox });
+      session = await agent.createSession({ sandbox });
       await expect(
         agent.generate({ session, prompt: 'Reply.' }),
       ).rejects.toThrow(
@@ -193,7 +275,7 @@ describe('native libfx subscription engines', () => {
       });
       let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
       try {
-        session = await agent.createSession({ sandboxSession: sandbox });
+        session = await agent.createSession({ sandbox });
         const result = await agent.generate({
           session,
           prompt: 'Calculate (12 + 7) * 3 * 10.',
@@ -239,36 +321,81 @@ function createParallelFixtureContext(input: {
   );
   const files = new Map<string, string>();
   const effects: string[] = [];
+  const textStream = (text: string): ReadableStream<Uint8Array> => {
+    const bytes = new TextEncoder().encode(text);
+    return new ReadableStream({
+      start(controller) {
+        if (bytes.byteLength > 0) {
+          controller.enqueue(bytes);
+        }
+        controller.close();
+      },
+    });
+  };
+  const run = async ({ command }: { command: string }) => {
+    let stdout = '';
+    if (command === 'pwd') stdout = '/workspace';
+    else if (command.includes('"$HOME"'))
+      stdout = Buffer.from('/home/sandbox').toString('base64');
+    else if (command.startsWith('mv --')) {
+      const paths = [...command.matchAll(/'([^']+)'/g)].map(match => match[1]);
+      files.set(paths[1], files.get(paths[0])!);
+    } else if (/^printf (PARIS|TOKYO|MIXED)/.test(command)) {
+      effects.push(command);
+    }
+    return { exitCode: 0, stdout, stderr: '' };
+  };
   const sandbox = {
-    description: 'remote sandbox',
-    run: async ({ command }: { command: string }) => {
-      let stdout = '';
-      if (command === 'pwd') stdout = '/workspace';
-      else if (command.includes('"$HOME"'))
-        stdout = Buffer.from('/home/sandbox').toString('base64');
-      else if (command.startsWith('mv --')) {
-        const paths = [...command.matchAll(/'([^']+)'/g)].map(
-          match => match[1],
-        );
-        files.set(paths[1], files.get(paths[0])!);
-      } else if (/^printf (PARIS|TOKYO|MIXED)/.test(command)) {
-        effects.push(command);
-      }
-      return { exitCode: 0, stdout, stderr: '' };
+    id: 'test-sandbox',
+    workspace: {
+      run,
+      spawn: async ({ command }: { command: string }) => {
+        const result = await run({ command });
+        return {
+          stdout: textStream(result.stdout),
+          stderr: textStream(result.stderr),
+          exited: Promise.resolve({ exitCode: result.exitCode }),
+          kill: async () => {},
+        };
+      },
+      readFiles: async ({ paths }: { paths: ReadonlyArray<string> }) =>
+        paths.map(path => ({
+          path,
+          content: files.has(path) ? textStream(files.get(path)!) : null,
+        })),
+      readFile: async ({ path }: { path: string }) =>
+        files.has(path) ? textStream(files.get(path)!) : null,
+      readBinaryFile: async ({ path }: { path: string }) =>
+        files.has(path) ? new TextEncoder().encode(files.get(path)) : null,
+      readTextFile: async ({ path }: { path: string }) =>
+        files.get(path) ?? null,
+      writeFiles: async ({
+        files: entries,
+      }: {
+        files: ReadonlyArray<SandboxWriteFile>;
+      }) => {
+        for (const entry of entries) {
+          files.set(
+            entry.path,
+            typeof entry.content === 'string'
+              ? entry.content
+              : entry.content instanceof Uint8Array
+                ? new TextDecoder().decode(entry.content)
+                : await new Response(entry.content).text(),
+          );
+        }
+      },
     },
-    readTextFile: async ({ path }: { path: string }) => files.get(path) ?? null,
-    writeTextFile: async ({
-      path,
-      content,
-    }: {
-      path: string;
-      content: string;
-    }) => {
-      files.set(path, content);
-    },
+    getStatus: async () => 'running' as const,
     stop: async () => {},
-    destroy: async () => {},
-  } as unknown as SandboxSession;
+    resume: async () => {},
+    delete: async () => {},
+    getPortEndpoint: async ({ port }: { port: number }) => ({
+      url: `http://example.test:${port}`,
+    }),
+    setNetworkPolicy: async () => {},
+    addRequestTransformations: async () => {},
+  } as unknown as Sandbox;
   const requests: string[] = [];
   const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
     if (init?.method === 'GET') {
@@ -322,7 +449,7 @@ describe('parallel fx approvals', () => {
         },
         toolApproval: { weather: 'user-approval' },
       });
-      const session = await agent.createSession({ sandboxSession: sandbox });
+      const session = await agent.createSession({ sandbox });
       try {
         const first = await agent.stream({
           session,
@@ -349,7 +476,7 @@ describe('parallel fx approvals', () => {
         const resumeFrom = await session.detach();
         const resumed = await agent.createSession({
           sessionId: session.sessionId,
-          sandboxSession: sandbox,
+          sandbox,
           resumeFrom,
         });
         try {
@@ -420,7 +547,7 @@ describe('parallel fx approvals', () => {
         },
         toolApproval: { weather: decision },
       });
-      const session = await agent.createSession({ sandboxSession: sandbox });
+      const session = await agent.createSession({ sandbox });
       try {
         const result = await agent.stream({
           session,
@@ -463,7 +590,7 @@ describe('parallel fx approvals', () => {
       },
       toolApproval: { weather: 'user-approval' },
     });
-    const session = await agent.createSession({ sandboxSession: sandbox });
+    const session = await agent.createSession({ sandbox });
     try {
       const first = await agent.stream({
         session,
@@ -541,7 +668,7 @@ describe('parallel fx approvals', () => {
       backend: 'native',
     });
     const start = {
-      sandboxSession: sandbox,
+      sandbox,
       sessionId: 'parallel-custom',
       sessionWorkDir: '/workspace',
     };
@@ -659,7 +786,7 @@ describe('parallel fx approvals', () => {
       backend: 'native',
     });
     const start = {
-      sandboxSession: sandbox,
+      sandbox,
       sessionId: 'parallel-builtin',
       sessionWorkDir: '/workspace',
       permissionMode: 'allow-edits' as const,
@@ -851,7 +978,7 @@ describe('stable fx continuation', () => {
       vi.stubGlobal('fetch', fetch);
       const harness = createFx({ auth: 'direct', backend: 'native' });
       const start = {
-        sandboxSession: sandbox,
+        sandbox,
         sessionId: `parsed-${provider}`,
         sessionWorkDir: '/workspace',
       };
@@ -959,34 +1086,7 @@ describe('stable fx continuation', () => {
       new URL('./__fixtures__/gateway-models.json', import.meta.url),
       'utf8',
     );
-    const files = new Map<string, string>();
-    const sandbox = {
-      description: 'remote sandbox',
-      run: async ({ command }: { command: string }) => {
-        let stdout = '';
-        if (command === 'pwd') stdout = '/workspace';
-        else if (command.includes('"$HOME"'))
-          stdout = Buffer.from('/home/sandbox').toString('base64');
-        else if (command.startsWith('mv --')) {
-          const paths = [...command.matchAll(/'([^']+)'/g)].map(
-            match => match[1],
-          );
-          files.set(paths[1], files.get(paths[0])!);
-        }
-        return { exitCode: 0, stdout, stderr: '' };
-      },
-      readTextFile: async ({ path }: { path: string }) =>
-        files.get(path) ?? null,
-      writeTextFile: async ({
-        path,
-        content,
-      }: {
-        path: string;
-        content: string;
-      }) => {
-        files.set(path, content);
-      },
-    } as unknown as SandboxSession;
+    const sandbox = createInlineSandbox();
     let requests = 0;
     vi.stubGlobal('fetch', async (_url: unknown, init?: RequestInit) => {
       if (init?.method === 'GET') return new Response(models);
@@ -1001,7 +1101,7 @@ describe('stable fx continuation', () => {
       model: 'anthropic/claude-haiku-4-5',
       activeTools: [],
     });
-    const session = await agent.createSession({ sandboxSession: sandbox });
+    const session = await agent.createSession({ sandbox });
     try {
       const controller = new AbortController();
       const reason = new Error('Stop the first turn');
@@ -1047,33 +1147,7 @@ describe('stable fx continuation', () => {
         'utf8',
       ),
     );
-    const files = new Map<string, string>();
-    const sandbox = {
-      description: 'remote sandbox',
-      run: async ({ command }: { command: string }) => {
-        let stdout = '';
-        if (command.includes('"$HOME"'))
-          stdout = Buffer.from('/home/sandbox').toString('base64');
-        else if (command.startsWith('mv --')) {
-          const paths = [...command.matchAll(/'([^']+)'/g)].map(
-            match => match[1],
-          );
-          files.set(paths[1], files.get(paths[0])!);
-        }
-        return { exitCode: 0, stdout, stderr: '' };
-      },
-      readTextFile: async ({ path }: { path: string }) =>
-        files.get(path) ?? null,
-      writeTextFile: async ({
-        path,
-        content,
-      }: {
-        path: string;
-        content: string;
-      }) => {
-        files.set(path, content);
-      },
-    } as unknown as SandboxSession;
+    const sandbox = createInlineSandbox();
     const fetch = vi.fn<typeof globalThis.fetch>(
       async () => new Response(fixtures[0]),
     );
@@ -1083,7 +1157,7 @@ describe('stable fx continuation', () => {
       backend: 'native',
     });
     const start = {
-      sandboxSession: sandbox,
+      sandbox,
       sessionId: 'steered-replay',
       sessionWorkDir: '/workspace',
     };
@@ -1199,37 +1273,13 @@ describe('stable fx continuation', () => {
         'utf8',
       ),
     );
-    const files = new Map<string, string>();
     let effects = 0;
-    const sandbox = {
-      description: 'remote sandbox',
-      run: async ({ command }: { command: string }) => {
-        let stdout = '';
-        if (command.includes('"$HOME"'))
-          stdout = Buffer.from('/home/sandbox').toString('base64');
-        else if (command.startsWith('mv --')) {
-          const paths = [...command.matchAll(/'([^']+)'/g)].map(
-            match => match[1],
-          );
-          files.set(paths[1], files.get(paths[0])!);
-        } else if (command === 'printf LIBFX_FIXTURE') {
-          effects++;
-          stdout = 'LIBFX_FIXTURE';
-        }
-        return { exitCode: 0, stdout, stderr: '' };
-      },
-      readTextFile: async ({ path }: { path: string }) =>
-        files.get(path) ?? null,
-      writeTextFile: async ({
-        path,
-        content,
-      }: {
-        path: string;
-        content: string;
-      }) => {
-        files.set(path, content);
-      },
-    } as unknown as SandboxSession;
+    const sandbox = createInlineSandbox(command => {
+      if (command === 'printf LIBFX_FIXTURE') {
+        effects++;
+        return 'LIBFX_FIXTURE';
+      }
+    });
     const fetch = vi.fn<typeof globalThis.fetch>(
       async () => new Response(fixtures[0]),
     );
@@ -1239,7 +1289,7 @@ describe('stable fx continuation', () => {
       backend: 'native',
     });
     const start = {
-      sandboxSession: sandbox,
+      sandbox,
       sessionId: 'native-replay',
       sessionWorkDir: '/workspace',
     };

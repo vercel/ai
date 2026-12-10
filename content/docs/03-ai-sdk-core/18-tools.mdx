@@ -18,15 +18,15 @@ For defining your own tools and configuring tool execution, see
 ## Bash Tool
 
 `createBashTool` lets agents run Bash commands to search, analyze, and transform files.
-Pass an `Experimental_SandboxSession` through `experimental_sandbox` on your
+Pass an `Experimental_Sandbox` through `experimental_sandbox` on your
 agent or generation call to choose where commands run. Use
 `@ai-sdk/sandbox-just-bash` for an in-memory environment,
-`@ai-sdk/sandbox-vercel` for Vercel Sandbox, or your own implementation.
+`@ai-sdk/sandbox-vercel` for Vercel Sandbox, or your own `Experimental_SandboxProviderV4` implementation.
 The tool has no direct dependency on either runtime.
 
 ### Installation
 
-Install the tool and the sandbox adapter you want to use. The following examples
+Install the tool and the sandbox provider you want to use. The following examples
 use just-bash:
 
 <InstallPackages packages="ai @ai-sdk/tool-bash @ai-sdk/sandbox-just-bash" />
@@ -36,18 +36,23 @@ Requires Node.js 22.13 or newer.
 ### Usage
 
 ```ts
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
+import { justBashSandbox } from '@ai-sdk/sandbox-just-bash';
 import { createBashTool } from '@ai-sdk/tool-bash';
-import { generateText, isStepCount } from 'ai';
+import { experimental_createSandbox, generateText, isStepCount } from 'ai';
 
 const bash = createBashTool();
-const session = await createJustBashNetworkSandboxSession();
+const sandbox = await experimental_createSandbox({
+  provider: justBashSandbox,
+});
 
 try {
-  const sandbox = session.restricted();
-  await sandbox.writeTextFile({
-    path: 'notes.txt',
-    content: 'Apples: 10\nPears: 20\n',
+  await sandbox.workspace.writeFiles({
+    files: [
+      {
+        path: 'notes.txt',
+        content: 'Apples: 10\nPears: 20\n',
+      },
+    ],
   });
 
   const result = await generateText({
@@ -59,31 +64,37 @@ try {
   });
 
   console.log(result.text);
-  console.log(await sandbox.readTextFile({ path: 'summary.txt' }));
+  console.log(await sandbox.workspace.readTextFile({ path: 'summary.txt' }));
 } finally {
-  await session.destroy();
+  await sandbox.delete();
 }
 ```
 
 ### Vercel Sandbox
 
-Install `@ai-sdk/sandbox-vercel` and `@vercel/sandbox` to use an existing native
-Vercel Sandbox. Wrap it with the adapter and pass it through `experimental_sandbox`:
+Install `@ai-sdk/sandbox-vercel` to run commands in Vercel Sandbox:
 
 ```ts
-import { createVercelSandboxSessionFromNativeSandbox } from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
 import { createBashTool } from '@ai-sdk/tool-bash';
-import { Sandbox } from '@vercel/sandbox';
-import { generateText, isStepCount } from 'ai';
+import { experimental_createSandbox, generateText, isStepCount } from 'ai';
 
 const bash = createBashTool();
-const nativeSandbox = await Sandbox.create();
+const sandbox = await experimental_createSandbox({
+  provider: vercelSandbox,
+  providerOptions: {
+    vercel: { runtime: 'node24' },
+  },
+});
 
 try {
-  const sandbox = createVercelSandboxSessionFromNativeSandbox(nativeSandbox);
-  await sandbox.writeTextFile({
-    path: 'notes.txt',
-    content: 'Hello from Vercel Sandbox',
+  await sandbox.workspace.writeFiles({
+    files: [
+      {
+        path: 'notes.txt',
+        content: 'Hello from Vercel Sandbox',
+      },
+    ],
   });
 
   const result = await generateText({
@@ -95,17 +106,14 @@ try {
   });
   console.log(result.text);
 } finally {
-  await nativeSandbox.stop();
+  await sandbox.delete();
 }
 ```
 
-You can also create a managed session with
-`createVercelNetworkSandboxSession()` from `@ai-sdk/sandbox-vercel` and pass
-`session.restricted()` through `experimental_sandbox`. For an existing native
-just-bash `Sandbox`, use
-`createJustBashSandboxSessionFromNativeSandbox()` from `@ai-sdk/sandbox-just-bash`.
-Raw runtime instances need their respective adapters; a custom
-`Experimental_SandboxSession` can be passed directly as `experimental_sandbox`.
+You can also use `experimental_lazySandbox({ provider: vercelSandbox })` to
+defer sandbox creation until the tool is called, or `createVercelSandbox(...)`
+to configure credentials and default settings. See the
+[Sandbox reference](/docs/reference/ai-sdk-core/sandbox) for full details.
 
 ### Options
 
@@ -169,26 +177,26 @@ Commands use the sandbox's default working directory unless `workingDirectory`
 is provided. Creating the tool does not require a sandbox or run any commands.
 An explicit working directory is created, if needed, before each execution in
 the sandbox supplied for that call.
-Seed files through `sandbox.writeTextFile({ path, content })` before running the
-tool. With an explicit working directory, use absolute paths to write files there.
+Seed files through `sandbox.workspace.writeFiles({ files: [{ path, content }] })`
+before running the tool. With an explicit working directory, use absolute paths
+to write files there.
 
 The sandbox controls which files commands can access. Available programs, network
-access, shell state, and persistence depend on the supplied sandbox. Its
-description is resolved from the current `experimental_sandbox` and included in
-the tool's instructions.
+access, shell state, and persistence depend on the supplied sandbox.
 
-Tools using the same session share files. Creating a tool does not reset existing
-files or create a new sandbox. Use separate sessions for independent workflows.
+Tools using the same sandbox share files. Creating a tool does not reset existing
+files or create a new sandbox. Use separate sandboxes for independent workflows.
 The same tool can be reused with different sandboxes on different calls.
-The caller creates, reconnects, and destroys the sandbox. Execution fails with a
+The caller creates, reconnects, and deletes the sandbox. Execution fails with a
 clear error if `experimental_sandbox` is missing.
 
 `createBashTool()` returns the tool synchronously, ready to use as `tools: { bash }`.
-Use the supplied sandbox's `readTextFile({ path })` to read generated text files;
-it returns `null` if the file is missing. Relative read paths depend on the
-sandbox adapter; just-bash resolves them against its default directory. With an
-explicit working directory, use absolute paths to read files from that directory.
-The same session provides other file operations.
+Use `sandbox.workspace.readTextFile({ path })` to read generated text files;
+it returns `null` if the file is missing. Relative read paths resolve against
+the sandbox's default working directory. With an explicit working directory, use
+absolute paths to read files from that directory.
+The same workspace provides other file operations (`readFiles`, `readFile`,
+`readBinaryFile`, `writeFiles`).
 
 ## Web Fetch Tool
 

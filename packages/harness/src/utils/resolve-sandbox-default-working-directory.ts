@@ -1,23 +1,24 @@
 import { posix } from 'node:path';
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
-import type { HarnessV1NetworkSandboxSession } from '../v1';
+import type {
+  Experimental_Sandbox as Sandbox,
+  Experimental_SandboxWorkspace as SandboxWorkspace,
+} from '@ai-sdk/provider-utils';
+import { runBoundedSandboxCommand } from './run-sandbox-command';
 import {
   MAX_PATH_OUTPUT_LENGTH,
   isSandboxOutputTruncated,
 } from './sandbox-output-limits';
 
 export async function resolveSandboxDefaultWorkingDirectory({
-  sandboxSession,
+  sandbox,
   abortSignal,
 }: {
-  readonly sandboxSession: HarnessV1NetworkSandboxSession | SandboxSession;
+  readonly sandbox: Sandbox | SandboxWorkspace;
   readonly abortSignal?: AbortSignal;
 }): Promise<string> {
-  if ('defaultWorkingDirectory' in sandboxSession) {
-    return sandboxSession.defaultWorkingDirectory;
-  }
-
-  const result = await sandboxSession.run({
+  const workspace = 'workspace' in sandbox ? sandbox.workspace : sandbox;
+  const result = await runBoundedSandboxCommand({
+    workspace,
     command: 'pwd',
     maxOutputLength: MAX_PATH_OUTPUT_LENGTH,
     abortSignal,

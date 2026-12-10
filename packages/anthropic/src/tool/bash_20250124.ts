@@ -1,7 +1,7 @@
 import {
   createProviderDefinedToolFactory,
   lazySchema,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_SandboxWorkspace as SandboxWorkspace,
   type ProviderDefinedTool,
   type Tool,
   type ToolExecuteFunction,
@@ -54,12 +54,7 @@ type Bash20250124OptionsWithNullableExecute<OUTPUT> = Omit<
   execute?: Bash20250124Options<OUTPUT>['execute'] | null;
 };
 
-// The default execute function does not pass `maxOutputLength`, so the
-// sandbox returns the full output without the original stream lengths.
-type Bash20250124DefaultOutput = Pick<
-  Awaited<ReturnType<SandboxSession['run']>>,
-  'exitCode' | 'stdout' | 'stderr'
->;
+type Bash20250124DefaultOutput = Awaited<ReturnType<SandboxWorkspace['run']>>;
 
 export function bash_20250124(
   options?: Omit<Bash20250124Options<Bash20250124DefaultOutput>, 'execute'> & {
@@ -86,13 +81,13 @@ export function bash_20250124<OUTPUT>(
       ...rest,
       execute: async (
         { command },
-        { abortSignal, experimental_sandbox: sandbox },
+        { abortSignal, experimental_sandboxWorkspace: workspace },
       ) => {
-        if (!sandbox) {
-          throw new Error('Sandbox session is not available');
+        if (!workspace) {
+          throw new Error('Sandbox workspace is not available');
         }
 
-        return await sandbox.run({
+        return await workspace.run({
           command,
           abortSignal,
         });

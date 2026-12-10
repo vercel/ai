@@ -38,7 +38,7 @@ import {
   type LanguageModel,
   type TelemetryOptions as CoreTelemetryOptions,
   type Instructions,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_Sandbox as Sandbox,
   InvalidToolApprovalSignatureError,
   type TypedToolCall,
   type ToolApprovalConfiguration,
@@ -360,7 +360,7 @@ export interface PrepareStepInfo<
   /**
    * The sandbox environment that the step is operating in.
    */
-  experimental_sandbox?: SandboxSession;
+  experimental_sandbox?: Sandbox;
 }
 
 /**
@@ -426,7 +426,7 @@ export interface PrepareStepResult<
   /**
    * Override the sandbox environment for this step.
    */
-  experimental_sandbox?: SandboxSession;
+  experimental_sandbox?: Sandbox;
 }
 
 /**
@@ -671,7 +671,7 @@ export type WorkflowAgentOptions<
      *
      * Per-stream `experimental_sandbox` values passed to `stream()` override this default.
      */
-    experimental_sandbox?: SandboxSession;
+    experimental_sandbox?: Sandbox;
 
     /**
      * Default approval configuration for tool calls. This configuration takes
@@ -1234,7 +1234,7 @@ export type WorkflowAgentCallOptions<
      * Sandbox environment passed through to tool execution as
      * `experimental_sandbox`. Overrides the constructor-level value if provided.
      */
-    experimental_sandbox?: SandboxSession;
+    experimental_sandbox?: Sandbox;
 
     /**
      * Approval configuration for tool calls. This configuration takes
@@ -1711,7 +1711,7 @@ export class WorkflowAgent<
   private repairToolCall?: ToolCallRepairFunction<TBaseTools>;
   private refineToolInput?: ToolInputRefinement<TBaseTools>;
   private experimentalDownload?: DownloadFunction;
-  private experimentalSandbox?: SandboxSession;
+  private experimentalSandbox?: Sandbox;
   private toolApproval?: ToolApprovalConfiguration<TBaseTools, TRuntimeContext>;
   private experimentalToolApprovalSecret?: WorkflowToolApprovalSecret;
   private prepareStep?: PrepareStepCallback<TBaseTools, TRuntimeContext>;
@@ -2650,7 +2650,7 @@ export class WorkflowAgent<
       messages: LanguageModelV4Prompt,
       perToolContexts: Record<string, Context | undefined>,
       currentStepNumber: number = 0,
-      stepSandbox?: SandboxSession,
+      stepSandbox?: Sandbox,
     ): Promise<WorkflowToolExecutionResult> {
       const toolCallEvent: ToolCall = {
         type: 'tool-call',
@@ -4084,7 +4084,7 @@ async function executeTool(
   context?: unknown,
   abortSignal?: AbortSignal,
   download?: DownloadFunction,
-  sandbox?: SandboxSession,
+  sandbox?: Sandbox,
 ): Promise<WorkflowToolExecutionResult> {
   const tool = tools[toolCall.toolName];
   if (!tool) throw new Error(`Tool "${toolCall.toolName}" not found`);
@@ -4113,7 +4113,7 @@ async function executeTool(
       abortSignal,
       // Pass per-tool context to the tool (resolved from `toolsContext`)
       context,
-      experimental_sandbox: sandbox,
+      experimental_sandboxWorkspace: sandbox?.workspace,
     });
     // For an async generator, the last yielded value is the tool result.
     // Like in `ToolLoopAgent`, the earlier values are preliminary results,

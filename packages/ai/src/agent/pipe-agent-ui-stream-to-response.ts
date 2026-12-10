@@ -1,7 +1,7 @@
 import type {
   Arrayable,
   Context,
-  Experimental_SandboxSession as SandboxSession,
+  Experimental_Sandbox as Sandbox,
   ToolSet,
 } from '@ai-sdk/provider-utils';
 import type { ServerResponse } from 'node:http';
@@ -73,7 +73,7 @@ export async function pipeAgentUIStreamToResponse<
   >['convertDataPart'];
   abortSignal?: AbortSignal;
   timeout?: TimeoutConfiguration<TOOLS>;
-  experimental_sandbox?: SandboxSession;
+  experimental_sandbox?: Sandbox;
   experimental_steering?: Steering;
   options?: CALL_OPTIONS;
   experimental_transform?: Arrayable<StreamTextTransform<TOOLS>>;

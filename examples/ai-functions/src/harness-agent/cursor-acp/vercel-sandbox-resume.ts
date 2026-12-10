@@ -1,5 +1,6 @@
 import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
-import { resumeVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_getSandbox } from 'ai';
 import {
   createACPHandoffSandbox,
   getACPHandoffArguments,
@@ -30,11 +31,11 @@ run(async () => {
 
   if (phase === 'start') {
     const sandboxName = `harness-${crypto.randomUUID()}`;
-    const sandboxSession = await createACPHandoffSandbox({
+    const sandbox = await createACPHandoffSandbox({
       sandboxId: sandboxName,
     });
     try {
-      const session = await agent.createSession({ sandboxSession });
+      const session = await agent.createSession({ sandbox });
       const result = await agent.generate({
         session,
         prompt:
@@ -73,20 +74,22 @@ run(async () => {
         'Run the resume phase with the current Cursor API key; credentials were not persisted.',
       );
     } catch (error) {
-      await sandboxSession.destroy();
+      await sandbox.delete();
       throw error;
     }
     process.exit(0);
   }
 
   const saved = await readACPResumeHandoffState({ statePath });
-  const sandboxSession = await resumeVercelNetworkSandboxSession({
+  const sandbox = await experimental_getSandbox({
+    provider: vercelSandbox,
     sandboxId: saved.sandboxName,
   });
+  await sandbox.resume();
   let session: HarnessAgentSession | undefined;
   try {
     session = await agent.createSession({
-      sandboxSession,
+      sandbox,
       sessionId: saved.sessionId,
       resumeFrom: saved.state,
     });
@@ -103,7 +106,7 @@ run(async () => {
     }
   } finally {
     await session?.destroy();
-    await sandboxSession.destroy();
+    await sandbox.delete();
   }
   await removeACPHandoffState({ statePath });
   console.log(

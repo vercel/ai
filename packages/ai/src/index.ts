@@ -24,10 +24,33 @@ export {
   type InferSchema,
   type InferToolInput,
   type InferToolOutput,
-  type Experimental_SandboxSession,
+  type Experimental_Sandbox,
+  type Experimental_SandboxAddRequestTransformationsOptions,
+  type Experimental_SandboxCallOptions,
+  type Experimental_SandboxGetPortEndpointOptions,
+  type Experimental_SandboxKeyValueMatcher,
+  type Experimental_SandboxNetworkPolicy,
+  type Experimental_SandboxPortEndpoint,
   type Experimental_SandboxProcess,
-  type Experimental_SandboxFileStat,
-  type Experimental_SandboxDirectoryEntry,
+  type Experimental_SandboxReadBinaryFileOptions,
+  type Experimental_SandboxReadFileEntry,
+  type Experimental_SandboxReadFileOptions,
+  type Experimental_SandboxReadFilesOptions,
+  type Experimental_SandboxReadTextFileOptions,
+  type Experimental_SandboxRequestTransformation,
+  type Experimental_SandboxRunOptions,
+  type Experimental_SandboxRunResult,
+  type Experimental_SandboxSetNetworkPolicyOptions,
+  type Experimental_SandboxSpawnOptions,
+  type Experimental_SandboxSpawnOptionsWithoutStdin,
+  type Experimental_SandboxSpawnOptionsWithStdin,
+  type Experimental_SandboxStatus,
+  type Experimental_SandboxStringMatcher,
+  type Experimental_SandboxTemplate,
+  type Experimental_SandboxWorkspace,
+  type Experimental_SandboxWriteFile,
+  type Experimental_SandboxWriteFilesOptions,
+  type Experimental_WritableSandboxProcess,
   type Experimental_ToolCallerTool,
   type Schema,
   type Tool,
@@ -57,6 +80,7 @@ export * from './prompt';
 export * from './realtime';
 export * from './registry';
 export * from './rerank';
+export * from './sandbox';
 export * from './telemetry';
 export * from './text-stream';
 export { toolSearch } from './tool-search/tool-search';

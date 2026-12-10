@@ -19,8 +19,9 @@ session for the lifetime of the terminal UI.
 ```ts filename='tui.ts'
 import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
 import { codex } from '@ai-sdk/harness-codex';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
 import { runAgentTUI, type AgentTUIAgent } from '@ai-sdk/tui';
+import { experimental_createSandbox } from 'ai';
 
 const agent = new HarnessAgent({
   harness: codex,
@@ -52,12 +53,15 @@ function createTUIAgent({
   } as AgentTUIAgent;
 }
 
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
-  ports: [4000],
+const sandbox = await experimental_createSandbox({
+  provider: vercelSandbox,
+  ports: [4319],
   template: await agent.getSandboxTemplate(),
+  providerOptions: {
+    vercel: { runtime: 'node24' },
+  },
 });
-const session = await agent.createSession({ sandboxSession });
+const session = await agent.createSession({ sandbox });
 
 try {
   await runAgentTUI({
@@ -68,7 +72,7 @@ try {
   });
 } finally {
   await session.destroy();
-  await sandboxSession.destroy();
+  await sandbox.delete();
 }
 ```
 

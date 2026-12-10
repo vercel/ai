@@ -1,11 +1,12 @@
 import {
   HarnessCapabilityUnsupportedError,
-  type HarnessV1NetworkSandboxSession,
   type HarnessV1Prompt,
 } from '@ai-sdk/harness';
+import { UnsupportedFunctionalityError } from '@ai-sdk/provider';
 import {
   convertBase64ToUint8Array,
   safeValidateTypes,
+  type Experimental_Sandbox as Sandbox,
 } from '@ai-sdk/provider-utils';
 import type * as HarnessUtils from '@ai-sdk/harness/utils';
 import type * as NodeFsPromises from 'node:fs/promises';
@@ -178,78 +179,93 @@ function textStream(text: string): ReadableStream<Uint8Array> {
   });
 }
 
-function fakeNetworkSandboxSessionForStartupSuccess({
-  bridgePortUrl,
-  bridgePortHeaders,
-  runs,
-  spawns,
-  spawnEnvs,
-  writes,
-  addRequestTransformations = async () => {},
-}: {
+function fakeNetworkSandboxSessionForStartupSuccess(options: {
+  id?: string | undefined;
   bridgePortUrl: string;
   bridgePortHeaders?: Readonly<Record<string, string>>;
   runs: string[];
   spawns: string[];
   spawnEnvs?: Array<Record<string, string | undefined>>;
   writes: Array<{ path: string; content: string }>;
-  addRequestTransformations?: NonNullable<
-    HarnessV1NetworkSandboxSession['addRequestTransformations']
-  >;
-}): HarnessV1NetworkSandboxSession {
-  const session = {
-    run: async ({ command }: { command: string }) => {
-      runs.push(command);
-      return {
-        exitCode: 0,
-        stdout:
-          command === 'pwd'
-            ? '/vercel/sandbox\n'
-            : command === 'printf "%s" "$HOME"'
-              ? '/home/vercel-sandbox'
-              : '',
-        stderr: '',
-      };
-    },
-    readTextFile: async () => null,
-    writeTextFile: async ({
-      path,
-      content,
-    }: {
-      path: string;
-      content: string;
-    }) => {
-      writes.push({ path, content });
-    },
-    spawn: async ({
-      command,
-      env,
-    }: {
-      command: string;
-      env?: Record<string, string | undefined>;
-    }) => {
-      spawns.push(command);
-      if (env) spawnEnvs?.push(env);
-      return {
-        stdout: textStream('{"type":"bridge-ready","port":4319}\n'),
-        stderr: textStream(''),
-        kill: async () => {},
-        wait: async () => ({ exitCode: 0 }),
-      };
-    },
+  addRequestTransformations?: Sandbox['addRequestTransformations'];
+  getPortEndpoint?: Sandbox['getPortEndpoint'];
+}): Sandbox {
+  const {
+    bridgePortUrl,
+    bridgePortHeaders,
+    runs,
+    spawns,
+    spawnEnvs,
+    writes,
+    addRequestTransformations = async () => {},
+    getPortEndpoint,
+  } = options;
+  const id = 'id' in options ? options.id : 'test-sandbox';
+  const run = async ({ command }: { command: string }) => {
+    runs.push(command);
+    return {
+      exitCode: 0,
+      stdout:
+        command === 'pwd'
+          ? '/vercel/sandbox\n'
+          : command === 'printf "%s" "$HOME"'
+            ? '/home/vercel-sandbox'
+            : '',
+      stderr: '',
+    };
   };
   return {
-    id: 'test-sandbox',
-    defaultWorkingDirectory: '/vercel/sandbox',
-    restricted: () => session,
-    ports: [4319],
-    async getPortEndpoint() {
-      return { url: bridgePortUrl, headers: bridgePortHeaders };
+    id,
+    workspace: {
+      run,
+      readFiles: async ({ paths }) =>
+        paths.map(path => ({ path, content: null })),
+      readFile: async () => null,
+      readBinaryFile: async () => null,
+      readTextFile: async () => null,
+      writeFiles: async ({ files: filesToWrite }) => {
+        for (const file of filesToWrite) {
+          const content =
+            typeof file.content === 'string'
+              ? file.content
+              : file.content instanceof Uint8Array
+                ? new TextDecoder().decode(file.content)
+                : await new Response(file.content).text();
+          writes.push({ path: file.path, content });
+        }
+      },
+      spawn: async ({ command, env }) => {
+        if (command.includes('bridge.mjs')) {
+          spawns.push(command);
+          if (env) spawnEnvs?.push(env);
+          return {
+            stdout: textStream('{"type":"bridge-ready","port":4319}\n'),
+            stderr: textStream(''),
+            stdin: new WritableStream<Uint8Array>(),
+            kill: async () => {},
+            exited: Promise.resolve({ exitCode: 0 }),
+          };
+        }
+        const result = await run({ command });
+        return {
+          stdout: textStream(result.stdout),
+          stderr: textStream(result.stderr),
+          stdin: new WritableStream<Uint8Array>(),
+          kill: async () => {},
+          exited: Promise.resolve({ exitCode: result.exitCode }),
+        };
+      },
     },
+    getStatus: async () => (id == null ? 'not-created' : 'running'),
+    stop: async () => {},
+    resume: async () => {},
+    delete: async () => {},
+    getPortEndpoint:
+      getPortEndpoint ??
+      (async () => ({ url: bridgePortUrl, headers: bridgePortHeaders })),
+    setNetworkPolicy: async () => {},
     addRequestTransformations,
-    async stop() {},
-    ...session,
-  } as unknown as HarnessV1NetworkSandboxSession;
+  };
 }
 
 describe('createCodex adapter', () => {
@@ -285,7 +301,7 @@ describe('createCodex adapter', () => {
   it('waits for Codex to accept steering and rejects messages after the turn finishes', async () => {
     const session = await createCodex().doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         runs: [],
         spawns: [],
@@ -332,79 +348,49 @@ describe('createCodex adapter', () => {
     await expect(
       harness.doStart({
         sessionId: 's1',
-        sandboxSession: {} as HarnessV1NetworkSandboxSession,
+        sandbox: {} as Sandbox,
         sessionWorkDir: '/vercel/sandbox/codex-s1',
         permissionMode: 'allow-edits',
       }),
     ).rejects.toBeInstanceOf(HarnessCapabilityUnsupportedError);
   });
 
-  it('throws HarnessCapabilityUnsupportedError when the network sandbox session exposes no ports', async () => {
+  it('throws HarnessCapabilityUnsupportedError when the sandbox does not support exposing ports', async () => {
     const harness = createCodex();
-    const sandboxSession = {
-      id: 'test-sandbox',
-      defaultWorkingDirectory: '/vercel/sandbox',
-      restricted: () =>
-        ({
-          run: async () => ({
-            exitCode: 0,
-            stdout: '/home/vercel-sandbox',
-            stderr: '',
-          }),
-          readTextFile: async () => null,
-          writeTextFile: async () => {},
-        }) as never,
-      ports: [] as ReadonlyArray<number>,
-      async getPortEndpoint() {
-        return { url: '' };
+    const sandbox = fakeNetworkSandboxSessionForStartupSuccess({
+      bridgePortUrl: 'ws://127.0.0.1:4319',
+      runs: [],
+      spawns: [],
+      writes: [],
+      getPortEndpoint: async () => {
+        throw new UnsupportedFunctionalityError({
+          functionality: 'sandbox port endpoints',
+        });
       },
-      async stop() {},
-    } as unknown as HarnessV1NetworkSandboxSession;
+    });
     await expect(
       harness.doStart({
         sessionId: 's1',
-        sandboxSession,
+        sandbox,
         sessionWorkDir: '/vercel/sandbox/codex-s1',
       }),
     ).rejects.toSatisfy(HarnessCapabilityUnsupportedError.isInstance);
   });
 
-  it('requires explicit bridge settings for a basic sandbox session', async () => {
-    const networkSession = fakeNetworkSandboxSessionForStartupSuccess({
-      bridgePortUrl: 'ws://127.0.0.1:4319',
-      runs: [],
-      spawns: [],
-      writes: [],
-    });
-    const sandboxSession = networkSession.restricted();
-
-    await expect(
-      createCodex({
-        portEndpoint: { url: 'ws://127.0.0.1:4319' },
-      }).doStart({
-        sessionId: 's1',
-        sandboxSession,
-        sessionWorkDir: '/vercel/sandbox/codex-s1',
-      }),
-    ).rejects.toThrow(/explicit `port`/);
-
-    await expect(
-      createCodex({ port: 4319 }).doStart({
-        sessionId: 's1',
-        sandboxSession,
-        sessionWorkDir: '/vercel/sandbox/codex-s1',
-      }),
-    ).rejects.toThrow(/explicit `portEndpoint`/);
-  });
-
-  it('uses a basic sandbox session with explicit bridge settings', async () => {
+  it('uses explicit bridge settings when the sandbox does not support exposing ports', async () => {
     channelMocks.connectOnOpen = true;
     const runs: string[] = [];
-    const networkSession = fakeNetworkSandboxSessionForStartupSuccess({
+    const sandbox = fakeNetworkSandboxSessionForStartupSuccess({
+      id: undefined,
       bridgePortUrl: 'ws://unused.example',
       runs,
       spawns: [],
       writes: [],
+      getPortEndpoint: async () => {
+        throw new UnsupportedFunctionalityError({
+          functionality: 'sandbox port endpoints',
+        });
+      },
     });
     const portEndpoint = {
       url: 'wss://sandbox.example/bridge',
@@ -415,7 +401,7 @@ describe('createCodex adapter', () => {
       portEndpoint,
     }).doStart({
       sessionId: 's1',
-      sandboxSession: networkSession.restricted(),
+      sandbox,
       sessionWorkDir: '/vercel/sandbox/codex-s1',
     });
 
@@ -463,7 +449,7 @@ describe('createCodex adapter', () => {
       });
       const session = await harness.doStart({
         sessionId: 's1',
-        sandboxSession: networkSession.restricted(),
+        sandbox: networkSession,
         sessionWorkDir: '/vercel/sandbox/codex-s1',
       });
       await session.doDestroy();
@@ -491,7 +477,7 @@ describe('createCodex adapter', () => {
     const harness = createCodex();
     const session = await harness.doStart({
       sessionId: 's1; env > /tmp/leak #',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         runs,
         spawns,
@@ -528,7 +514,7 @@ describe('createCodex adapter', () => {
       const spawns: string[] = [];
       const session = await createCodex({ hostDisconnectTimeoutMs }).doStart({
         sessionId: 's1',
-        sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+        sandbox: fakeNetworkSandboxSessionForStartupSuccess({
           bridgePortUrl: 'ws://127.0.0.1:1',
           runs: [],
           spawns,
@@ -547,7 +533,7 @@ describe('createCodex adapter', () => {
   it('falls back to the default model, overridden by the per-turn model', async () => {
     const session = await createCodex().doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         runs: [],
         spawns: [],
@@ -593,7 +579,7 @@ describe('createCodex adapter', () => {
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
     const session = await createCodex().doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         runs: [],
         spawns: [],
@@ -640,7 +626,7 @@ describe('createCodex adapter', () => {
     };
     const session = await createCodex().doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         runs: [],
         spawns: [],
@@ -668,7 +654,7 @@ describe('createCodex adapter', () => {
   it('forwards deferLoading on tools to the bridge', async () => {
     const session = await createCodex().doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         runs: [],
         spawns: [],
@@ -710,7 +696,7 @@ describe('createCodex adapter', () => {
     }).doStart({
       sessionId: 'gateway',
       headers: { 'x-tenant': 'acme' },
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         runs: [],
         spawns: [],
@@ -739,7 +725,7 @@ describe('createCodex adapter', () => {
     }).doStart({
       sessionId: 'direct',
       headers: { 'x-tenant': 'acme' },
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         runs: [],
         spawns: [],
@@ -792,27 +778,30 @@ describe('createCodex adapter', () => {
 
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/codex-s1',
     });
 
-    expect(addRequestTransformations).toHaveBeenCalledWith([
-      {
-        match: {
-          host: 'openai.example',
-          path: { startsWith: '/v1' },
-          headers: [
-            {
-              key: { exact: 'Authorization' },
-              value: { exact: 'Bearer ephemeral-CODEX_API_KEY' },
-            },
-          ],
+    expect(addRequestTransformations).toHaveBeenCalledWith({
+      transformations: [
+        {
+          match: {
+            host: 'openai.example',
+            path: { startsWith: '/v1' },
+            headers: [
+              {
+                key: { exact: 'Authorization' },
+                value: { exact: 'Bearer ephemeral-CODEX_API_KEY' },
+              },
+            ],
+          },
+          transform: {
+            headers: { Authorization: 'Bearer openai-secret' },
+          },
         },
-        transform: {
-          headers: { Authorization: 'Bearer openai-secret' },
-        },
-      },
-    ]);
+      ],
+      abortSignal: undefined,
+    });
     expect(forwardedCredentials).toEqual([
       {
         credential: expect.stringMatching(/^aisdkhc_[A-Za-z0-9_-]{43}$/),
@@ -832,14 +821,19 @@ describe('createCodex adapter', () => {
       credential: string;
       environmentVariableName: string;
     }> = [];
+    const unsupportedAddRequestTransformations = async () => {
+      throw new UnsupportedFunctionalityError({
+        functionality: 'sandbox request transformations',
+      });
+    };
     const sandboxSession = fakeNetworkSandboxSessionForStartupSuccess({
       bridgePortUrl: 'ws://127.0.0.1:1',
       runs: [],
       spawns: [],
       spawnEnvs,
       writes: [],
+      addRequestTransformations: unsupportedAddRequestTransformations,
     });
-    Object.assign(sandboxSession, { addRequestTransformations: undefined });
     const harness = createCodex({
       auth: { OPENAI_API_KEY: 'openai-secret' },
       credentialForwarding: options => {
@@ -850,11 +844,15 @@ describe('createCodex adapter', () => {
 
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/codex-s1',
     });
 
     expect(forwardedCredentials).toEqual([
+      {
+        credential: expect.stringMatching(/^aisdkhc_[A-Za-z0-9_-]{43}$/),
+        environmentVariableName: 'CODEX_API_KEY',
+      },
       {
         credential: 'openai-secret',
         environmentVariableName: 'CODEX_API_KEY',
@@ -876,13 +874,11 @@ describe('createCodex adapter', () => {
       spawns: [],
       spawnEnvs: [],
       writes: [],
-    });
-    Object.assign(identitySandboxSession, {
-      addRequestTransformations: undefined,
+      addRequestTransformations: unsupportedAddRequestTransformations,
     });
     const identitySession = await identityHarness.doStart({
       sessionId: 's2',
-      sandboxSession: identitySandboxSession,
+      sandbox: identitySandboxSession,
       sessionWorkDir: '/vercel/sandbox/codex-s2',
     });
 
@@ -909,7 +905,7 @@ describe('createCodex adapter', () => {
       auth: { AI_GATEWAY_API_KEY: 'current-gateway-secret' },
     }).doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/codex-s1',
       resumeFrom: {
         type: 'resume-session',
@@ -930,23 +926,26 @@ describe('createCodex adapter', () => {
     expect(JSON.stringify(spawnEnvs[0])).not.toContain(
       'current-gateway-secret',
     );
-    expect(addRequestTransformations).toHaveBeenCalledWith([
-      {
-        match: {
-          host: 'ai-gateway.vercel.sh',
-          path: { startsWith: '/v1' },
-          headers: [
-            {
-              key: { exact: 'Authorization' },
-              value: { exact: 'Bearer saved-codex-placeholder' },
-            },
-          ],
+    expect(addRequestTransformations).toHaveBeenCalledWith({
+      transformations: [
+        {
+          match: {
+            host: 'ai-gateway.vercel.sh',
+            path: { startsWith: '/v1' },
+            headers: [
+              {
+                key: { exact: 'Authorization' },
+                value: { exact: 'Bearer saved-codex-placeholder' },
+              },
+            ],
+          },
+          transform: {
+            headers: { Authorization: 'Bearer current-gateway-secret' },
+          },
         },
-        transform: {
-          headers: { Authorization: 'Bearer current-gateway-secret' },
-        },
-      },
-    ]);
+      ],
+      abortSignal: undefined,
+    });
     await session.doDestroy();
   });
 
@@ -967,30 +966,33 @@ describe('createCodex adapter', () => {
 
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/codex-s1',
     });
 
     const sandboxCredential = spawnEnvs.at(0)?.CODEX_API_KEY;
     expect(sandboxCredential).toMatch(/^aisdkhc_[A-Za-z0-9_-]{43}$/);
 
-    expect(addRequestTransformations).toHaveBeenCalledWith([
-      {
-        match: {
-          host: 'api.openai.com',
-          path: { startsWith: '/v1' },
-          headers: [
-            {
-              key: { exact: 'Authorization' },
-              value: { exact: `Bearer ${sandboxCredential}` },
-            },
-          ],
+    expect(addRequestTransformations).toHaveBeenCalledWith({
+      transformations: [
+        {
+          match: {
+            host: 'api.openai.com',
+            path: { startsWith: '/v1' },
+            headers: [
+              {
+                key: { exact: 'Authorization' },
+                value: { exact: `Bearer ${sandboxCredential}` },
+              },
+            ],
+          },
+          transform: {
+            headers: { Authorization: 'Bearer openai-secret' },
+          },
         },
-        transform: {
-          headers: { Authorization: 'Bearer openai-secret' },
-        },
-      },
-    ]);
+      ],
+      abortSignal: undefined,
+    });
     expect(spawnEnvs.at(0)?.CODEX_API_KEY).toBe(sandboxCredential);
     expect(spawnEnvs.at(0)?.OPENAI_BASE_URL).toBe('https://api.openai.com/v1');
 
@@ -1003,7 +1005,7 @@ describe('createCodex adapter', () => {
     };
     const session = await createCodex({ mcpServers }).doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         runs: [],
         spawns: [],
@@ -1036,7 +1038,7 @@ describe('createCodex adapter', () => {
     };
     const session = await createCodex({ codexConfig }).doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         runs: [],
         spawns: [],
@@ -1082,7 +1084,7 @@ describe('createCodex adapter', () => {
     });
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/codex-s1',
     });
 
@@ -1098,7 +1100,7 @@ describe('createCodex adapter', () => {
 
     const attachedSession = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/codex-s1',
       resumeFrom,
     });
@@ -1121,14 +1123,14 @@ describe('createCodex adapter', () => {
     });
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/codex-s1',
     });
 
     const resumeFrom = await session.doDetach();
     const attachedSession = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/codex-s1',
       resumeFrom,
     });

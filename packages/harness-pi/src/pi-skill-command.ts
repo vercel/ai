@@ -1,5 +1,5 @@
 import { stripFrontmatter, type Skill } from '@earendil-works/pi-coding-agent';
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import type { Experimental_SandboxWorkspace as SandboxWorkspace } from '@ai-sdk/provider-utils';
 
 const SKILL_COMMAND_PREFIX = '/skill:';
 
@@ -21,7 +21,7 @@ export async function expandPiSkillCommand({
 }: {
   text: string;
   skills: ReadonlyArray<Pick<Skill, 'name' | 'filePath' | 'baseDir'>>;
-  sandbox: Pick<SandboxSession, 'readTextFile'>;
+  sandbox: Pick<SandboxWorkspace, 'readTextFile'>;
   abortSignal?: AbortSignal;
 }): Promise<string> {
   if (!text.startsWith(SKILL_COMMAND_PREFIX)) return text;

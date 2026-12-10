@@ -1,6 +1,9 @@
 import type * as os from 'node:os';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import type {
+  Experimental_Sandbox as Sandbox,
+  Experimental_SandboxWriteFile as SandboxWriteFile,
+} from '@ai-sdk/provider-utils';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import type {
   HarnessV1PromptTurnOptions,
@@ -78,6 +81,18 @@ vi.mock('./fx-runtime', () => ({
   }),
 }));
 
+function textStream(text: string): ReadableStream<Uint8Array> {
+  const bytes = new TextEncoder().encode(text);
+  return new ReadableStream({
+    start(controller) {
+      if (bytes.byteLength > 0) {
+        controller.enqueue(bytes);
+      }
+      controller.close();
+    },
+  });
+}
+
 function createSandbox() {
   const files = new Map<string, string>();
   const run = vi.fn(async ({ command }: { command: string }) => {
@@ -95,26 +110,72 @@ function createSandbox() {
     }
     return { exitCode: 0, stdout: '', stderr: '' };
   });
+  const spawn = vi.fn(async ({ command }: { command: string }) => {
+    const result = await run({ command });
+    return {
+      stdout: textStream(result.stdout),
+      stderr: textStream(result.stderr),
+      exited: Promise.resolve({ exitCode: result.exitCode }),
+      kill: async () => {},
+    };
+  });
+  const stop = vi.fn(async () => {});
+  const deleteSandbox = vi.fn(async () => {});
   const sandbox = {
-    description: 'remote test sandbox',
-    run,
-    readTextFile: vi.fn(
-      async ({ path }: { path: string }) => files.get(path) ?? null,
-    ),
-    writeTextFile: vi.fn(
-      async ({ path, content }: { path: string; content: string }) => {
-        files.set(path, content);
-      },
-    ),
-    stop: vi.fn(),
-    destroy: vi.fn(),
+    id: 'test-sandbox',
+    workspace: {
+      run,
+      spawn,
+      readFiles: vi.fn(async ({ paths }: { paths: ReadonlyArray<string> }) =>
+        paths.map(path => ({
+          path,
+          content: files.has(path) ? textStream(files.get(path)!) : null,
+        })),
+      ),
+      readFile: vi.fn(async ({ path }: { path: string }) =>
+        files.has(path) ? textStream(files.get(path)!) : null,
+      ),
+      readBinaryFile: vi.fn(async ({ path }: { path: string }) =>
+        files.has(path) ? new TextEncoder().encode(files.get(path)) : null,
+      ),
+      readTextFile: vi.fn(
+        async ({ path }: { path: string }) => files.get(path) ?? null,
+      ),
+      writeFiles: vi.fn(
+        async ({
+          files: entries,
+        }: {
+          files: ReadonlyArray<SandboxWriteFile>;
+        }) => {
+          for (const entry of entries) {
+            files.set(
+              entry.path,
+              typeof entry.content === 'string'
+                ? entry.content
+                : entry.content instanceof Uint8Array
+                  ? new TextDecoder().decode(entry.content)
+                  : await new Response(entry.content).text(),
+            );
+          }
+        },
+      ),
+    },
+    getStatus: vi.fn(async () => 'running' as const),
+    stop,
+    resume: vi.fn(async () => {}),
+    delete: deleteSandbox,
+    getPortEndpoint: vi.fn(async ({ port }: { port: number }) => ({
+      url: `http://example.test:${port}`,
+    })),
+    setNetworkPolicy: vi.fn(async () => {}),
+    addRequestTransformations: vi.fn(async () => {}),
   };
   return {
-    sandbox: sandbox as unknown as SandboxSession,
+    sandbox: sandbox as unknown as Sandbox,
     files,
     run,
-    stop: sandbox.stop,
-    destroy: sandbox.destroy,
+    stop,
+    destroy: deleteSandbox,
   };
 }
 
@@ -205,7 +266,7 @@ describe('fx harness', () => {
       };
       const { sandbox } = createSandbox();
       const session = await createFx({ auth: 'direct' }).doStart({
-        sandboxSession: sandbox,
+        sandbox,
         sessionId: 'credential-failure',
         sessionWorkDir: '/workspace',
       });
@@ -241,7 +302,7 @@ describe('fx harness', () => {
     const { sandbox, files } = createSandbox();
     const harness = createFx();
     const start = {
-      sandboxSession: sandbox,
+      sandbox,
       sessionId: 'subscription-resume',
       sessionWorkDir: '/workspace',
     };
@@ -288,7 +349,7 @@ describe('fx harness', () => {
         });
       const { sandbox } = createSandbox();
       const session = await createFx({ auth: 'direct' }).doStart({
-        sandboxSession: sandbox,
+        sandbox,
         sessionId: 'subscription-model',
         sessionWorkDir: '/workspace',
       });
@@ -354,7 +415,7 @@ describe('fx harness', () => {
   it('leaves the model default to libfx and reapplies per-turn settings', async () => {
     const { sandbox, stop, destroy } = createSandbox();
     const session = await createFx().doStart({
-      sandboxSession: sandbox,
+      sandbox,
       sessionId: 'settings',
       sessionWorkDir: '/workspace',
     });
@@ -394,7 +455,7 @@ describe('fx harness', () => {
   it('forwards inline image file prompts to libfx', async () => {
     const { sandbox } = createSandbox();
     const session = await createFx().doStart({
-      sandboxSession: sandbox,
+      sandbox,
       sessionId: 'image-input',
       sessionWorkDir: '/workspace',
     });
@@ -436,7 +497,7 @@ describe('fx harness', () => {
     ] as const) {
       const { sandbox } = createSandbox();
       const session = await createFx({ serviceTier }).doStart({
-        sandboxSession: sandbox,
+        sandbox,
         sessionId: 'service-tier',
         sessionWorkDir: '/workspace',
       });
@@ -493,7 +554,7 @@ describe('fx harness', () => {
       },
     };
     const session = await createFx().doStart({
-      sandboxSession: sandbox,
+      sandbox,
       sessionId: 'filter',
       sessionWorkDir: '/workspace',
       builtinToolFiltering: { mode: 'allow', toolNames: ['read'] },
@@ -558,7 +619,7 @@ describe('fx harness', () => {
     async ({ filtering, names }) => {
       const { sandbox } = createSandbox();
       const session = await createFx().doStart({
-        sandboxSession: sandbox,
+        sandbox,
         sessionId: 'filtering',
         sessionWorkDir: '/workspace',
         builtinToolFiltering: filtering,
@@ -581,7 +642,7 @@ describe('fx harness', () => {
   it('preserves custom tools that override filtered built-in names', async () => {
     const { sandbox } = createSandbox();
     const session = await createFx().doStart({
-      sandboxSession: sandbox,
+      sandbox,
       sessionId: 'override',
       sessionWorkDir: '/workspace',
       builtinToolFiltering: { mode: 'allow', toolNames: [] },
@@ -626,7 +687,7 @@ describe('fx harness', () => {
     };
     const harness = createFx();
     const start = {
-      sandboxSession: sandbox,
+      sandbox,
       sessionId: 'resume',
       sessionWorkDir: '/workspace',
     };
@@ -718,7 +779,7 @@ describe('fx harness', () => {
         });
       };
       const session = await createFx().doStart({
-        sandboxSession: sandbox,
+        sandbox,
         sessionId: 'mutation',
         sessionWorkDir: '/workspace',
       });
@@ -785,7 +846,7 @@ describe('fx harness', () => {
         }).catch(() => {});
       };
       const session = await createFx().doStart({
-        sandboxSession: sandbox,
+        sandbox,
         sessionId: 'write-approval',
         sessionWorkDir: '/workspace',
         permissionMode: 'allow-edits',
@@ -833,7 +894,7 @@ describe('fx harness', () => {
       }).catch(() => {});
     };
     const session = await createFx().doStart({
-      sandboxSession: sandbox,
+      sandbox,
       sessionId: 'approval',
       sessionWorkDir: '/workspace',
       permissionMode: 'allow-reads',
@@ -876,7 +937,7 @@ describe('fx harness', () => {
       });
     };
     const session = await createFx().doStart({
-      sandboxSession: sandbox,
+      sandbox,
       sessionId: 'live',
       sessionWorkDir: '/workspace',
     });
@@ -944,7 +1005,7 @@ describe('fx harness', () => {
     };
     const harness = createFx();
     const start = {
-      sandboxSession: sandbox,
+      sandbox,
       sessionId: 'interrupted',
       sessionWorkDir: '/workspace',
     };
@@ -990,7 +1051,7 @@ describe('fx turn failures', () => {
     async phase => {
       const { sandbox } = createSandbox();
       const session = await createFx().doStart({
-        sandboxSession: sandbox,
+        sandbox,
         sessionId: 'failed-turn',
         sessionWorkDir: '/workspace',
       });
@@ -1057,7 +1118,7 @@ describe('fx turn failures', () => {
       const harness = createFx();
       const start = vi.spyOn(harness, 'doStart');
       const agent = new HarnessAgent({ harness, activeTools: [] });
-      const session = await agent.createSession({ sandboxSession: sandbox });
+      const session = await agent.createSession({ sandbox });
       const failure = new Error('First turn failed');
       const controller = new AbortController();
       let release!: () => void;
@@ -1123,7 +1184,7 @@ describe('fx turn failures', () => {
     async promptFailed => {
       const { sandbox } = createSandbox();
       const session = await createFx().doStart({
-        sandboxSession: sandbox,
+        sandbox,
         sessionId: 'cleanup-failed',
         sessionWorkDir: '/workspace',
       });
@@ -1158,7 +1219,7 @@ describe('fx turn failures', () => {
     const { sandbox } = createSandbox();
     const harness = createFx();
     const start = {
-      sandboxSession: sandbox,
+      sandbox,
       sessionId: 'failed-continuation',
       sessionWorkDir: '/workspace',
     };
@@ -1223,7 +1284,7 @@ describe('Gateway authentication', () => {
       const harness = createFx();
       await expect(
         harness.doStart({
-          sandboxSession: sandbox,
+          sandbox,
           sessionId: 'missing-auth',
           sessionWorkDir: '/workspace',
         }),
@@ -1231,8 +1292,8 @@ describe('Gateway authentication', () => {
         'fx requires AI_GATEWAY_API_KEY or VERCEL_OIDC_TOKEN in the host environment or an explicit authentication environment.',
       );
       expect(run).not.toHaveBeenCalled();
-      expect(sandbox.readTextFile).not.toHaveBeenCalled();
-      expect(sandbox.writeTextFile).not.toHaveBeenCalled();
+      expect(sandbox.workspace.readTextFile).not.toHaveBeenCalled();
+      expect(sandbox.workspace.writeFiles).not.toHaveBeenCalled();
       expect(files.size).toBe(0);
       expect(runtime.options).toHaveLength(0);
     },
@@ -1250,7 +1311,7 @@ describe('Gateway authentication', () => {
     async ({ auth, expected }) => {
       const { sandbox } = createSandbox();
       const session = await createFx({ auth }).doStart({
-        sandboxSession: sandbox,
+        sandbox,
         sessionId: 'auth',
         sessionWorkDir: '/workspace',
       });
@@ -1273,7 +1334,7 @@ describe('Gateway authentication', () => {
     const { sandbox, run } = createSandbox();
     await expect(
       createFx({ auth: {} }).doStart({
-        sandboxSession: sandbox,
+        sandbox,
         sessionId: 'isolated-auth',
         sessionWorkDir: '/workspace',
       }),
@@ -1548,8 +1609,8 @@ describe('tool conversion and permissions', () => {
 });
 
 describe('fx session state', () => {
-  const start = (sandbox: SandboxSession, sessionId = 'state-session') => ({
-    sandboxSession: sandbox,
+  const start = (sandbox: Sandbox, sessionId = 'state-session') => ({
+    sandbox,
     sessionId,
     sessionWorkDir: '/workspace',
   });

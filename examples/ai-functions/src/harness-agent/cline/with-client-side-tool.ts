@@ -1,7 +1,7 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createCline } from './_create';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
-import { tool } from 'ai';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { tool, experimental_createSandbox } from 'ai';
 import { z } from 'zod';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
@@ -19,12 +19,17 @@ run(async () => {
   });
 
   let exitCode = 0;
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
+  const sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
+    providerOptions: {
+      vercel: {
+        runtime: 'node24',
+      },
+    },
   });
-  let session = await agent.createSession({ sandboxSession });
+  let session = await agent.createSession({ sandbox });
   try {
     const first = await agent.stream({
       session,
@@ -56,7 +61,7 @@ run(async () => {
     }
 
     session = await agent.createSession({
-      sandboxSession,
+      sandbox,
       sessionId,
       continueFrom,
     });
@@ -85,7 +90,7 @@ run(async () => {
     console.error('[example] failed:', err);
   } finally {
     await session.destroy();
-    await sandboxSession.destroy();
+    await sandbox.delete();
     process.exit(exitCode);
   }
 });

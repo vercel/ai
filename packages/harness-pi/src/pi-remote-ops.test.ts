@@ -15,15 +15,20 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { shellQuote } from '@ai-sdk/harness/utils';
-import type { Experimental_SandboxSession } from '@ai-sdk/provider-utils';
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
+import type {
+  Experimental_SandboxWorkspace,
+  Experimental_SandboxWriteFile,
+} from '@ai-sdk/provider-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { createPiPathMapper, type PiFileToolPathPolicy } from './pi-paths';
 import {
   createPiRemoteOps,
   resolvePiSandboxPathOrParent,
 } from './pi-remote-ops';
-import { formatMockDeniedMetaLine } from './test-helpers';
+import {
+  createJustBashTestSandbox,
+  formatMockDeniedMetaLine,
+} from './test-helpers';
 
 type RunCalls = Array<{
   command: string;
@@ -44,7 +49,7 @@ function makeMockSandbox(behaviors: {
   realpathBytes?: (path: string) => Uint8Array | undefined;
   readBinary?: (path: string) => Uint8Array | null;
 }): {
-  sandbox: Experimental_SandboxSession;
+  sandbox: Experimental_SandboxWorkspace;
   runCalls: RunCalls;
   readCalls: ReadCalls;
   writeCalls: WriteCalls;
@@ -53,8 +58,7 @@ function makeMockSandbox(behaviors: {
   const readCalls: ReadCalls = [];
   const writeCalls: WriteCalls = [];
 
-  const sandbox: Experimental_SandboxSession = {
-    description: 'mock',
+  const sandbox: Experimental_SandboxWorkspace = {
     run: vi.fn(
       async ({
         command,
@@ -83,17 +87,30 @@ function makeMockSandbox(behaviors: {
       readCalls.push(path);
       return behaviors.readBinary?.(path) ?? null;
     }),
+    readFiles: vi.fn(),
     readFile: vi.fn(),
     readTextFile: vi.fn(),
-    writeFile: vi.fn(),
-    writeBinaryFile: vi.fn(),
-    writeTextFile: vi.fn(
-      async ({ path, content }: { path: string; content: string }) => {
-        writeCalls.push({ path, content });
+    writeFiles: vi.fn(
+      async ({
+        files,
+      }: {
+        files: ReadonlyArray<Experimental_SandboxWriteFile>;
+      }) => {
+        for (const entry of files) {
+          writeCalls.push({
+            path: entry.path,
+            content:
+              typeof entry.content === 'string'
+                ? entry.content
+                : entry.content instanceof Uint8Array
+                  ? new TextDecoder().decode(entry.content)
+                  : await new Response(entry.content).text(),
+          });
+        }
       },
     ),
     spawn: vi.fn(),
-  } as unknown as Experimental_SandboxSession;
+  };
 
   return { sandbox, runCalls, readCalls, writeCalls };
 }
@@ -148,18 +165,22 @@ function makeOps(behaviors: Parameters<typeof makeMockSandbox>[0]) {
 
 describe('createPiRemoteOps with just-bash', () => {
   it('supports file operations with the seeded realpath command', async () => {
-    const session = await createJustBashNetworkSandboxSession({
+    const session = await createJustBashTestSandbox({
       cwd: sandboxWorkDir,
     });
-    const sandbox = session.restricted();
+    const sandbox = session.workspace;
 
     try {
       const realpath = await sandbox.run({ command: 'realpath /tmp' });
       expect(realpath.exitCode).toBe(0);
       expect(realpath.stdout).toBe('/tmp\n');
-      await sandbox.writeTextFile({
-        path: `${sandboxWorkDir}/notes.md`,
-        content: 'alpha\n',
+      await sandbox.writeFiles({
+        files: [
+          {
+            path: `${sandboxWorkDir}/notes.md`,
+            content: 'alpha\n',
+          },
+        ],
       });
 
       const ops = createPiRemoteOps({
@@ -179,15 +200,15 @@ describe('createPiRemoteOps with just-bash', () => {
         'notes.md',
       ]);
     } finally {
-      await session.destroy();
+      await session.delete();
     }
   });
 
   it('resolves chained workspace symlinks for file operations', async () => {
-    const session = await createJustBashNetworkSandboxSession({
+    const session = await createJustBashTestSandbox({
       cwd: sandboxWorkDir,
     });
-    const sandbox = session.restricted();
+    const sandbox = session.workspace;
 
     try {
       const setup = await sandbox.run({
@@ -272,7 +293,7 @@ describe('createPiRemoteOps with just-bash', () => {
       expect(grepCommands[0]).toContain('target/docs');
       expect(grepCommands[0]).not.toContain('linked-docs');
     } finally {
-      await session.destroy();
+      await session.delete();
     }
   });
 
@@ -284,21 +305,37 @@ describe('createPiRemoteOps with just-bash', () => {
     const insideWritePath = `${sandboxWorkDir}/write-target `;
 
     try {
-      await sandbox.writeTextFile({
-        path: outsideReadPath,
-        content: 'outside read\n',
+      await sandbox.writeFiles({
+        files: [
+          {
+            path: outsideReadPath,
+            content: 'outside read\n',
+          },
+        ],
       });
-      await sandbox.writeTextFile({
-        path: outsideWritePath,
-        content: 'outside write\n',
+      await sandbox.writeFiles({
+        files: [
+          {
+            path: outsideWritePath,
+            content: 'outside write\n',
+          },
+        ],
       });
-      await sandbox.writeTextFile({
-        path: insideReadPath,
-        content: 'inside read\n',
+      await sandbox.writeFiles({
+        files: [
+          {
+            path: insideReadPath,
+            content: 'inside read\n',
+          },
+        ],
       });
-      await sandbox.writeTextFile({
-        path: insideWritePath,
-        content: 'inside write\n',
+      await sandbox.writeFiles({
+        files: [
+          {
+            path: insideWritePath,
+            content: 'inside write\n',
+          },
+        ],
       });
 
       const setup = await sandbox.run({
@@ -322,7 +359,7 @@ describe('createPiRemoteOps with just-bash', () => {
         sandbox.readTextFile({ path: outsideWritePath }),
       ).resolves.toBe('outside write\n');
     } finally {
-      await sandboxSession.destroy();
+      await sandboxSession.delete();
     }
   });
 
@@ -332,13 +369,21 @@ describe('createPiRemoteOps with just-bash', () => {
     const insideWritePath = `${sandboxWorkDir}/write\nname`;
 
     try {
-      await sandbox.writeTextFile({
-        path: insideReadPath,
-        content: 'newline read\n',
+      await sandbox.writeFiles({
+        files: [
+          {
+            path: insideReadPath,
+            content: 'newline read\n',
+          },
+        ],
       });
-      await sandbox.writeTextFile({
-        path: insideWritePath,
-        content: 'newline write\n',
+      await sandbox.writeFiles({
+        files: [
+          {
+            path: insideWritePath,
+            content: 'newline write\n',
+          },
+        ],
       });
 
       const setup = await sandbox.run({
@@ -357,7 +402,7 @@ describe('createPiRemoteOps with just-bash', () => {
         sandbox.readTextFile({ path: insideWritePath }),
       ).resolves.toBe('updated newline\n');
     } finally {
-      await sandboxSession.destroy();
+      await sandboxSession.delete();
     }
   });
 
@@ -369,21 +414,37 @@ describe('createPiRemoteOps with just-bash', () => {
     const insideWritePath = `${sandboxWorkDir}/trailing-write\n`;
 
     try {
-      await sandbox.writeTextFile({
-        path: outsideReadPath,
-        content: 'outside trailing read\n',
+      await sandbox.writeFiles({
+        files: [
+          {
+            path: outsideReadPath,
+            content: 'outside trailing read\n',
+          },
+        ],
       });
-      await sandbox.writeTextFile({
-        path: outsideWritePath,
-        content: 'outside trailing write\n',
+      await sandbox.writeFiles({
+        files: [
+          {
+            path: outsideWritePath,
+            content: 'outside trailing write\n',
+          },
+        ],
       });
-      await sandbox.writeTextFile({
-        path: insideReadPath,
-        content: 'inside trailing read\n',
+      await sandbox.writeFiles({
+        files: [
+          {
+            path: insideReadPath,
+            content: 'inside trailing read\n',
+          },
+        ],
       });
-      await sandbox.writeTextFile({
-        path: insideWritePath,
-        content: 'inside trailing write\n',
+      await sandbox.writeFiles({
+        files: [
+          {
+            path: insideWritePath,
+            content: 'inside trailing write\n',
+          },
+        ],
       });
 
       const setup = await sandbox.run({
@@ -407,15 +468,15 @@ describe('createPiRemoteOps with just-bash', () => {
         sandbox.readTextFile({ path: outsideWritePath }),
       ).resolves.toBe('outside trailing write\n');
     } finally {
-      await sandboxSession.destroy();
+      await sandboxSession.delete();
     }
   });
 
   it('rejects intermediate workspace symlinks outside readable roots', async () => {
-    const session = await createJustBashNetworkSandboxSession({
+    const session = await createJustBashTestSandbox({
       cwd: sandboxWorkDir,
     });
-    const sandbox = session.restricted();
+    const sandbox = session.workspace;
 
     try {
       const outsideDir = '/sandbox/outside';
@@ -460,16 +521,16 @@ describe('createPiRemoteOps with just-bash', () => {
         sandbox.readTextFile({ path: `${outsideDir}/written.txt` }),
       ).resolves.toBeNull();
     } finally {
-      await session.destroy();
+      await session.delete();
     }
   });
 });
 
 async function makeJustBashOps() {
-  const sandboxSession = await createJustBashNetworkSandboxSession({
+  const sandboxSession = await createJustBashTestSandbox({
     cwd: sandboxWorkDir,
   });
-  const sandbox = sandboxSession.restricted();
+  const sandbox = sandboxSession.workspace;
   const ops = createPiRemoteOps({
     sandbox,
     paths: createPiPathMapper({ sandboxWorkDir }),
@@ -481,7 +542,6 @@ async function makeJustBashOps() {
 function makeNativeShellOps(workDir: string) {
   const canonicalWorkDir = realpathSync.native(workDir);
   const sandbox = {
-    description: 'native shell',
     async run({
       command,
       workingDirectory,
@@ -511,7 +571,7 @@ function makeNativeShellOps(workDir: string) {
         };
       }
     },
-  } as unknown as Experimental_SandboxSession;
+  } as unknown as Experimental_SandboxWorkspace;
 
   return createPiRemoteOps({
     sandbox,
@@ -525,7 +585,7 @@ function createNativeFileSandbox(options: {
   readonly readCalls: string[];
   readonly writeCalls: WriteCalls;
   readonly shellPrelude?: string;
-}): Experimental_SandboxSession {
+}): Experimental_SandboxWorkspace {
   const decodeOutput = (value: unknown): string => {
     if (typeof value === 'string') return value;
     if (value instanceof Uint8Array) return new TextDecoder().decode(value);
@@ -533,7 +593,6 @@ function createNativeFileSandbox(options: {
   };
 
   return {
-    description: 'native shell with lossy log decoding',
     run: vi.fn(
       async ({
         command,
@@ -581,24 +640,29 @@ function createNativeFileSandbox(options: {
         throw error;
       }
     }),
+    readFiles: vi.fn(),
     readFile: vi.fn(),
     readTextFile: vi.fn(),
-    writeFile: vi.fn(),
-    writeBinaryFile: vi.fn(),
-    writeTextFile: vi.fn(
+    writeFiles: vi.fn(
       async ({
-        path: inputPath,
-        content,
+        files,
       }: {
-        path: string;
-        content: string;
+        files: ReadonlyArray<Experimental_SandboxWriteFile>;
       }) => {
-        options.writeCalls.push({ path: inputPath, content });
-        await writeFile(inputPath, content);
+        for (const entry of files) {
+          const content =
+            typeof entry.content === 'string'
+              ? entry.content
+              : entry.content instanceof Uint8Array
+                ? new TextDecoder().decode(entry.content)
+                : await new Response(entry.content).text();
+          options.writeCalls.push({ path: entry.path, content });
+          await writeFile(entry.path, content);
+        }
       },
     ),
     spawn: vi.fn(),
-  } as unknown as Experimental_SandboxSession;
+  };
 }
 
 describe('createPiRemoteOps.readBuffer', () => {
@@ -771,7 +835,7 @@ describe('createPiRemoteOps.readBuffer', () => {
 });
 
 describe('createPiRemoteOps.writeFile', () => {
-  it('mkdir -p the parent and writes via writeTextFile', async () => {
+  it('mkdir -p the parent and writes via writeFiles', async () => {
     const env = makeOps({ readBinary: () => null });
     await env.ops.writeFile('src/new.ts', 'export {};');
     expect(env.runCalls[1]?.command).toContain('mkdir -p');
@@ -1055,20 +1119,28 @@ describe('createPiRemoteOps.grepFiles', () => {
     const { sandboxSession, sandbox, ops } = await makeJustBashOps();
 
     try {
-      await sandbox.writeTextFile({
-        path: `${sandboxWorkDir}/text.txt`,
-        content: 'hello from text\n',
+      await sandbox.writeFiles({
+        files: [
+          {
+            path: `${sandboxWorkDir}/text.txt`,
+            content: 'hello from text\n',
+          },
+        ],
       });
-      await sandbox.writeBinaryFile({
-        path: `${sandboxWorkDir}/data.bin`,
-        content: new Uint8Array([0, 104, 101, 108, 108, 111, 10]),
+      await sandbox.writeFiles({
+        files: [
+          {
+            path: `${sandboxWorkDir}/data.bin`,
+            content: new Uint8Array([0, 104, 101, 108, 108, 111, 10]),
+          },
+        ],
       });
 
       await expect(
         ops.grepFiles('hello', { literal: true }),
       ).resolves.toContain('text.txt:1:hello from text');
     } finally {
-      await sandboxSession.destroy();
+      await sandboxSession.delete();
     }
   });
 
@@ -1076,16 +1148,20 @@ describe('createPiRemoteOps.grepFiles', () => {
     const { sandboxSession, sandbox, ops } = await makeJustBashOps();
 
     try {
-      await sandbox.writeTextFile({
-        path: `${sandboxWorkDir}/-notes.txt`,
-        content: 'hello\n',
+      await sandbox.writeFiles({
+        files: [
+          {
+            path: `${sandboxWorkDir}/-notes.txt`,
+            content: 'hello\n',
+          },
+        ],
       });
 
       await expect(
         ops.grepFiles('hello', { path: '-notes.txt', literal: true }),
       ).resolves.toContain('hello');
     } finally {
-      await sandboxSession.destroy();
+      await sandboxSession.delete();
     }
   });
 
@@ -1093,16 +1169,20 @@ describe('createPiRemoteOps.grepFiles', () => {
     const { sandboxSession, sandbox, ops } = await makeJustBashOps();
 
     try {
-      await sandbox.writeTextFile({
-        path: `${sandboxWorkDir}/text.txt`,
-        content: 'hello\n',
+      await sandbox.writeFiles({
+        files: [
+          {
+            path: `${sandboxWorkDir}/text.txt`,
+            content: 'hello\n',
+          },
+        ],
       });
 
       await expect(ops.grepFiles('[', {})).rejects.toThrow(
         'grep: invalid regular expression',
       );
     } finally {
-      await sandboxSession.destroy();
+      await sandboxSession.delete();
     }
   });
 
@@ -1110,12 +1190,16 @@ describe('createPiRemoteOps.grepFiles', () => {
     const { sandboxSession, sandbox, ops } = await makeJustBashOps();
 
     try {
-      await sandbox.writeTextFile({
-        path: `${sandboxWorkDir}/many.txt`,
-        content: `${Array.from(
-          { length: 5_000 },
-          (_, index) => `match ${index}`,
-        ).join('\n')}\n`,
+      await sandbox.writeFiles({
+        files: [
+          {
+            path: `${sandboxWorkDir}/many.txt`,
+            content: `${Array.from(
+              { length: 5_000 },
+              (_, index) => `match ${index}`,
+            ).join('\n')}\n`,
+          },
+        ],
       });
 
       const output = await ops.grepFiles('match', {
@@ -1126,7 +1210,7 @@ describe('createPiRemoteOps.grepFiles', () => {
       expect(output.split('\n')).toHaveLength(3);
       expect(output).toContain('many.txt:1:match 0');
     } finally {
-      await sandboxSession.destroy();
+      await sandboxSession.delete();
     }
   });
 
@@ -1136,9 +1220,13 @@ describe('createPiRemoteOps.grepFiles', () => {
     try {
       await Promise.all(
         Array.from({ length: 250 }, (_, index) =>
-          sandbox.writeTextFile({
-            path: `${sandboxWorkDir}/match-${String(index).padStart(3, '0')}.ts`,
-            content: `match ${index}\n`,
+          sandbox.writeFiles({
+            files: [
+              {
+                path: `${sandboxWorkDir}/match-${String(index).padStart(3, '0')}.ts`,
+                content: `match ${index}\n`,
+              },
+            ],
           }),
         ),
       );
@@ -1152,7 +1240,7 @@ describe('createPiRemoteOps.grepFiles', () => {
       expect(output.split('\n')).toHaveLength(3);
       expect(output).toContain('match-000.ts:1:match 0');
     } finally {
-      await sandboxSession.destroy();
+      await sandboxSession.delete();
     }
   });
 });
@@ -1424,10 +1512,10 @@ describe('createPiRemoteOps with denied roots', () => {
   });
 
   it('skips denied roots in the per-file grep fallback', async () => {
-    const session = await createJustBashNetworkSandboxSession({
+    const session = await createJustBashTestSandbox({
       cwd: sandboxWorkDir,
     });
-    const sandbox = session.restricted();
+    const sandbox = session.workspace;
 
     try {
       const setup = await sandbox.run({
@@ -1460,15 +1548,15 @@ describe('createPiRemoteOps with denied roots', () => {
       expect(output).not.toContain('needle token');
       expect(output).not.toContain('needle dotted secret');
     } finally {
-      await session.destroy();
+      await session.delete();
     }
   });
 
   it('resolves denied symlinks and excludes their targets in just-bash', async () => {
-    const session = await createJustBashNetworkSandboxSession({
+    const session = await createJustBashTestSandbox({
       cwd: sandboxWorkDir,
     });
-    const sandbox = session.restricted();
+    const sandbox = session.workspace;
     const target = `${sandboxWorkDir}/private`;
     const alias = `${sandboxWorkDir}/blocked`;
 
@@ -1508,15 +1596,15 @@ describe('createPiRemoteOps with denied roots', () => {
       expect(output).toContain('public.txt:1:needle public');
       expect(output).not.toContain('needle private');
     } finally {
-      await session.destroy();
+      await session.delete();
     }
   });
 
   it('resolves a missing denied directory beneath a symlinked parent', async () => {
-    const session = await createJustBashNetworkSandboxSession({
+    const session = await createJustBashTestSandbox({
       cwd: sandboxWorkDir,
     });
-    const sandbox = session.restricted();
+    const sandbox = session.workspace;
 
     try {
       const setup = await sandbox.run({
@@ -1536,7 +1624,7 @@ describe('createPiRemoteOps with denied roots', () => {
         }),
       ).resolves.toBe(`${sandboxWorkDir}/actual/future/private`);
     } finally {
-      await session.destroy();
+      await session.delete();
     }
   });
 
@@ -1911,10 +1999,10 @@ describe('createPiRemoteOps with denied roots', () => {
   });
 
   it('fails closed on case-variant reads, writes, ls, find, and grep in just-bash where kernel identity is unavailable', async () => {
-    const session = await createJustBashNetworkSandboxSession({
+    const session = await createJustBashTestSandbox({
       cwd: sandboxWorkDir,
     });
-    const sandbox = session.restricted();
+    const sandbox = session.workspace;
 
     try {
       const setup = await sandbox.run({
@@ -1983,7 +2071,7 @@ describe('createPiRemoteOps with denied roots', () => {
         ops.grepFiles('needle', { path: 'SUB', literal: true }),
       ).resolves.toBe('No matches found');
     } finally {
-      await session.destroy();
+      await session.delete();
     }
   });
 

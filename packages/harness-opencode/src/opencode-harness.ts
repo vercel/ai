@@ -34,7 +34,6 @@ import {
   createBridgeStartupError,
   drainBridgeProcessStream,
   forwardBridgeProcessStream,
-  getRestrictedSandboxSession,
   extractHarnessPromptContent,
   harnessSessionDataDirectoryPath,
   harnessStateDirectoryPath,
@@ -44,7 +43,6 @@ import {
   resolveSandboxHomeDir,
   SandboxChannel,
   shellQuote,
-  validateBridgeSandboxSettings,
   warnCredentialBrokeringUnavailable,
   warnMintBridgeTokenIgnored,
   waitForBridgeReady,
@@ -52,10 +50,11 @@ import {
   type SandboxChannelReconnectOptions,
   type WriteSkillsResult,
 } from '@ai-sdk/harness/utils';
+import { UnsupportedFunctionalityError } from '@ai-sdk/provider';
 import {
   tool,
   type Experimental_SandboxProcess,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_SandboxWorkspace as SandboxWorkspace,
 } from '@ai-sdk/provider-utils';
 import { WebSocket } from 'ws';
 import { z } from 'zod/v4';
@@ -122,8 +121,8 @@ export type OpenCodeHarnessSettings = {
   readonly reasoningVariant?: string;
   readonly port?: number;
   /**
-   * Override the host endpoint used to connect to the sandbox bridge. Required
-   * together with `port` when using a basic sandbox session.
+   * Override the host endpoint used to connect to the sandbox bridge. Use this
+   * when the sandbox does not support exposing ports via `getPortEndpoint`.
    */
   readonly portEndpoint?: HarnessV1PortEndpoint;
   readonly startupTimeoutMs?: number;
@@ -308,15 +307,9 @@ export function createOpenCode(
     getBootstrap: getOpenCodeBootstrap,
     doStart: async startOpts => {
       validateBuiltinToolFiltering(startOpts.builtinToolFiltering);
-      const sandboxSession = startOpts.sandboxSession;
-      const toolSafeSandboxSession =
-        getRestrictedSandboxSession(sandboxSession);
-      const sandboxId = 'id' in sandboxSession ? sandboxSession.id : undefined;
-      validateBridgeSandboxSettings({
-        sandboxSession,
-        portOverride: settings.port,
-        portEndpointOverride: settings.portEndpoint,
-      });
+      const sandbox = startOpts.sandbox;
+      const workspace = sandbox.workspace;
+      const sandboxId = sandbox.id;
       const lifecycleState = startOpts.continueFrom ?? startOpts.resumeFrom;
       const isResume = lifecycleState != null;
       const isContinue = startOpts.continueFrom != null;
@@ -348,87 +341,97 @@ export function createOpenCode(
       let sandboxAuthEnvironment = resolvedAuthEnvironment;
       let sandboxCredentialEnvironment: Record<string, string> | undefined;
       let credentialsBrokered = false;
+      const candidateSandboxCredentialEnvironment =
+        await resolveSandboxCredentialEnvironment({
+          environment: resolvedAuthEnvironment,
+          credentialEnvironmentVariables:
+            OPENCODE_CREDENTIAL_ENVIRONMENT_VARIABLES,
+          credentialForwarding: settings.credentialForwarding,
+          previousSandboxCredentialEnvironment:
+            resumeData?.sandboxCredentialEnvironment,
+        });
+      const candidateSandboxAuthEnvironment = {
+        ...resolvedAuthEnvironment,
+        ...candidateSandboxCredentialEnvironment,
+      };
+      const transformationSources = {
+        env: resolvedAuthEnvironment,
+        sandboxEnv: candidateSandboxAuthEnvironment,
+        auth: authenticationMode,
+      };
+      const sandboxSubscriptionAccessToken =
+        candidateSandboxAuthEnvironment[
+          OPENCODE_SUBSCRIPTION_ACCESS_TOKEN_ENVIRONMENT_VARIABLE
+        ];
+      let candidateOpenCodeConfig = settings.openCodeConfig;
+      let candidateTransformModel:
+        | ((model: string | undefined) => string | undefined)
+        | undefined;
+      let candidateGitLabSubscriptionBrokered = false;
+      let requestTransformations: HarnessV1RequestTransformation[];
       if (
-        'addRequestTransformations' in sandboxSession &&
-        sandboxSession.addRequestTransformations != null
+        authentication.subscription?.providerId === 'gitlab' &&
+        sandboxSubscriptionAccessToken != null
       ) {
-        sandboxCredentialEnvironment =
-          await resolveSandboxCredentialEnvironment({
-            environment: resolvedAuthEnvironment,
-            credentialEnvironmentVariables:
-              OPENCODE_CREDENTIAL_ENVIRONMENT_VARIABLES,
-            credentialForwarding: settings.credentialForwarding,
-            previousSandboxCredentialEnvironment:
-              resumeData?.sandboxCredentialEnvironment,
-          });
-        sandboxAuthEnvironment = {
-          ...resolvedAuthEnvironment,
-          ...sandboxCredentialEnvironment,
-        };
-        const transformationSources = {
-          env: resolvedAuthEnvironment,
-          sandboxEnv: sandboxAuthEnvironment,
-          auth: authenticationMode,
-        };
-        const sandboxSubscriptionAccessToken =
-          sandboxAuthEnvironment[
-            OPENCODE_SUBSCRIPTION_ACCESS_TOKEN_ENVIRONMENT_VARIABLE
-          ];
-        let requestTransformations: HarnessV1RequestTransformation[];
-        if (
-          authentication.subscription?.providerId === 'gitlab' &&
-          sandboxSubscriptionAccessToken != null
-        ) {
-          const directAccess = await requestOpenCodeGitLabDirectAccess({
-            accessToken: authentication.subscription.accessToken,
-            ...(authentication.subscription.enterpriseUrl == null
-              ? {}
-              : { instanceUrl: authentication.subscription.enterpriseUrl }),
-            ...(process.env.GITLAB_AI_GATEWAY_URL == null
-              ? {}
-              : { aiGatewayUrl: process.env.GITLAB_AI_GATEWAY_URL }),
-          });
-          requestTransformations =
-            createOpenCodeGitLabSubscriptionRequestTransformations({
-              directAccess,
-              sandboxAccessToken: sandboxSubscriptionAccessToken,
-            });
-          resolvedOpenCodeConfig = createOpenCodeGitLabSubscriptionConfig({
-            openCodeConfig: settings.openCodeConfig,
+        const directAccess = await requestOpenCodeGitLabDirectAccess({
+          accessToken: authentication.subscription.accessToken,
+          ...(authentication.subscription.enterpriseUrl == null
+            ? {}
+            : { instanceUrl: authentication.subscription.enterpriseUrl }),
+          ...(process.env.GITLAB_AI_GATEWAY_URL == null
+            ? {}
+            : { aiGatewayUrl: process.env.GITLAB_AI_GATEWAY_URL }),
+        });
+        requestTransformations =
+          createOpenCodeGitLabSubscriptionRequestTransformations({
+            directAccess,
             sandboxAccessToken: sandboxSubscriptionAccessToken,
-            aiGatewayUrl: directAccess.aiGatewayUrl,
-            ...(startOpts.headers == null
-              ? {}
-              : { headers: startOpts.headers }),
           });
-          transformModel = model =>
-            resolveOpenCodeGitLabSubscriptionModel({
-              model,
-              provider: settings.provider,
-            });
-          gitLabSubscriptionBrokered = true;
-        } else {
-          requestTransformations =
-            authentication.subscription == null ||
-            sandboxSubscriptionAccessToken == null
-              ? createOpenCodeRequestTransformations(transformationSources)
-              : createOpenCodeSubscriptionRequestTransformations({
-                  authentication: authentication.subscription,
-                  sandboxAccessToken: sandboxSubscriptionAccessToken,
-                });
+        candidateOpenCodeConfig = createOpenCodeGitLabSubscriptionConfig({
+          openCodeConfig: settings.openCodeConfig,
+          sandboxAccessToken: sandboxSubscriptionAccessToken,
+          aiGatewayUrl: directAccess.aiGatewayUrl,
+          ...(startOpts.headers == null ? {} : { headers: startOpts.headers }),
+        });
+        candidateTransformModel = model =>
+          resolveOpenCodeGitLabSubscriptionModel({
+            model,
+            provider: settings.provider,
+          });
+        candidateGitLabSubscriptionBrokered = true;
+      } else {
+        requestTransformations =
+          authentication.subscription == null ||
+          sandboxSubscriptionAccessToken == null
+            ? createOpenCodeRequestTransformations(transformationSources)
+            : createOpenCodeSubscriptionRequestTransformations({
+                authentication: authentication.subscription,
+                sandboxAccessToken: sandboxSubscriptionAccessToken,
+              });
+      }
+      if (requestTransformations.length > 0) {
+        try {
+          await sandbox.addRequestTransformations({
+            transformations: requestTransformations,
+            abortSignal: startOpts.abortSignal,
+          });
+          sandboxCredentialEnvironment = candidateSandboxCredentialEnvironment;
+          sandboxAuthEnvironment = candidateSandboxAuthEnvironment;
+          resolvedOpenCodeConfig = candidateOpenCodeConfig;
+          transformModel = candidateTransformModel;
+          gitLabSubscriptionBrokered = candidateGitLabSubscriptionBrokered;
+          credentialsBrokered = true;
+        } catch (error) {
+          if (!UnsupportedFunctionalityError.isInstance(error)) {
+            throw error;
+          }
         }
-        if (requestTransformations.length > 0) {
-          await sandboxSession.addRequestTransformations(
-            requestTransformations,
-          );
-        }
-        credentialsBrokered = true;
       }
       // Harness SDK state (bootstrap, per-session runs) always lives under
       // the sandbox's own HOME, never the working directory, so it stays
       // out of a user-owned workspace.
       const sandboxHomeDir = await resolveSandboxHomeDir({
-        sandbox: toolSafeSandboxSession,
+        sandbox: workspace,
         abortSignal: startOpts.abortSignal,
       });
       const stateDir = harnessStateDirectoryPath({ sandboxHomeDir });
@@ -460,9 +463,10 @@ export function createOpenCode(
       if (coords) {
         try {
           const attachEndpoint = await resolveBridgeEndpoint({
-            sandboxSession,
+            sandbox,
             port: coords.port,
             portEndpointOverride: settings.portEndpoint,
+            abortSignal: startOpts.abortSignal,
           });
           let supportsUserMessageResponses = false;
           const attachChannel: OpenCodeChannel = new SandboxChannel({
@@ -504,7 +508,7 @@ export function createOpenCode(
             debug: startOpts.observability?.debug,
             permissionMode: startOpts.permissionMode,
             builtinToolFiltering: startOpts.builtinToolFiltering,
-            sandbox: toolSafeSandboxSession,
+            sandbox: workspace,
             sandboxHomeDir,
             transformModel,
             supportsUserMessageResponses: () => supportsUserMessageResponses,
@@ -517,7 +521,7 @@ export function createOpenCode(
         : undefined;
       if (coords && isContinue) {
         const logRaw = await Promise.resolve(
-          toolSafeSandboxSession.readTextFile({
+          workspace.readTextFile({
             path: `${bridgeStateDir}/event-log.ndjson`,
             abortSignal: startOpts.abortSignal,
           }),
@@ -528,7 +532,6 @@ export function createOpenCode(
       }
 
       const port = resolveBridgePort({
-        sandboxSession,
         portOverride: settings.port,
       });
       const bridgeAuth = createBridgeAuthKeyPair();
@@ -579,20 +582,20 @@ export function createOpenCode(
       };
 
       if (respawnStrategy === undefined) {
-        await toolSafeSandboxSession.run({
+        await workspace.run({
           command: `mkdir -p ${shellQuote(workDir)} ${shellQuote(bridgeStateDir)}`,
           abortSignal: startOpts.abortSignal,
         });
       }
 
       await markBridgeStarting({
-        sandbox: toolSafeSandboxSession,
+        sandbox: workspace,
         bridgeStateDir,
         bridgeType: 'opencode',
         abortSignal: startOpts.abortSignal,
       });
 
-      const proc = await toolSafeSandboxSession.spawn({
+      const proc = await workspace.spawn({
         command: `node ${shellQuote(`${bootstrapDir}/bridge.mjs`)} --workdir ${shellQuote(workDir)} --bridge-state-dir ${shellQuote(bridgeStateDir)} --bootstrap-dir ${shellQuote(bootstrapDir)} --skills-dir ${shellQuote(skillsDir)}${settings.hostDisconnectTimeoutMs !== undefined ? ` --host-disconnect-timeout-ms ${shellQuote(String(settings.hostDisconnectTimeoutMs))}` : ''}`,
         env,
         abortSignal: startOpts.abortSignal,
@@ -607,7 +610,7 @@ export function createOpenCode(
 
       const { port: boundPort } = await waitForBridgeReady({
         proc,
-        sandbox: toolSafeSandboxSession,
+        sandbox: workspace,
         bridgeStateDir,
         bridgeType: 'opencode',
         timeoutMs,
@@ -632,9 +635,10 @@ export function createOpenCode(
       void drainBridgeProcessStream(proc.stdout);
 
       const bridgeEndpoint = await resolveBridgeEndpoint({
-        sandboxSession,
+        sandbox,
         port: boundPort,
         portEndpointOverride: settings.portEndpoint,
+        abortSignal: startOpts.abortSignal,
       });
       let supportsUserMessageResponses = false;
 
@@ -683,7 +687,7 @@ export function createOpenCode(
         debug: startOpts.observability?.debug,
         permissionMode: startOpts.permissionMode,
         builtinToolFiltering: startOpts.builtinToolFiltering,
-        sandbox: toolSafeSandboxSession,
+        sandbox: workspace,
         sandboxHomeDir,
         transformModel,
         supportsUserMessageResponses: () => supportsUserMessageResponses,
@@ -760,7 +764,7 @@ function createSession({
   debug: HarnessV1DebugConfig | undefined;
   permissionMode: HarnessV1PermissionMode | undefined;
   builtinToolFiltering: HarnessV1BuiltinToolFiltering | undefined;
-  sandbox: SandboxSession;
+  sandbox: SandboxWorkspace;
   sandboxHomeDir: string;
   transformModel:
     | ((model: string | undefined) => string | undefined)
@@ -1156,7 +1160,7 @@ function createSession({
         try {
           if (proc) {
             await Promise.race([
-              proc.wait(),
+              proc.exited,
               new Promise<void>(resolve => {
                 stopTimer = setTimeout(resolve, 5000);
                 stopTimer.unref?.();
@@ -1211,7 +1215,7 @@ function createSession({
       try {
         if (proc) {
           await Promise.race([
-            proc.wait(),
+            proc.exited,
             new Promise<void>(resolve => {
               stopTimer = setTimeout(resolve, 5000);
               stopTimer.unref?.();

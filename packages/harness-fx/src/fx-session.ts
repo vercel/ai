@@ -16,7 +16,6 @@ import {
 } from '@ai-sdk/harness';
 import {
   extractHarnessPromptContent,
-  getRestrictedSandboxSession,
   isSandboxWriteProtectedPath,
 } from '@ai-sdk/harness/utils';
 import { asSchema, secureJsonParse } from '@ai-sdk/provider-utils';
@@ -145,7 +144,7 @@ export async function createFxSession(options: {
         ? { leafId: resumeData.leafId, savedState: restored }
         : {}),
     });
-  const sandbox = getRestrictedSandboxSession(startOpts.sandboxSession);
+  const sandbox = startOpts.sandbox.workspace;
   const remote = createFxRemoteOps({
     sandbox,
     workDir: startOpts.sessionWorkDir,
@@ -413,10 +412,11 @@ export async function createFxSession(options: {
           ? (toolInput as { file_path?: unknown }).file_path
           : undefined;
       if (typeof filePath !== 'string') return true;
+      const workDir = await remote.resolveWorkDir(signal);
       return isSandboxWriteProtectedPath({
         sandbox,
-        workDir: startOpts.sessionWorkDir,
-        paths: [path.posix.resolve(startOpts.sessionWorkDir, filePath)],
+        workDir,
+        paths: [path.posix.resolve(workDir, filePath)],
         writeProtectedPaths: FX_WRITE_PROTECTED_PATHS,
         abortSignal: signal,
       });

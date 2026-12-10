@@ -1,6 +1,6 @@
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import { describe, expect, it, vi } from 'vitest';
 import type { HarnessV1, HarnessV1Bootstrap } from '../v1';
+import { createMockSandbox, createMockWorkspace } from '../test/mock-sandbox';
 import { createHarnessSandboxTemplate } from './create-harness-sandbox-template';
 
 function harness(harnessId: string, command?: string): HarnessV1 {
@@ -21,7 +21,7 @@ function harness(harnessId: string, command?: string): HarnessV1 {
   };
 }
 
-function sandbox() {
+function makeSandbox() {
   const files = new Map<string, string>();
   const run = vi.fn(
     async (args: { command: string; env?: Record<string, string> }) => {
@@ -44,18 +44,31 @@ function sandbox() {
       };
     },
   );
-  const session = {
+  const workspace = createMockWorkspace({
     run,
-    readTextFile: vi.fn(
-      async ({ path }: { path: string }) => files.get(path) ?? null,
-    ),
-    writeTextFile: vi.fn(
-      async ({ path, content }: { path: string; content: string }) => {
-        files.set(path, content);
-      },
-    ),
-  } as unknown as SandboxSession;
-  return { session, run, files };
+    overrides: {
+      readTextFile: vi.fn(
+        async ({ path }: { path: string }) => files.get(path) ?? null,
+      ),
+      writeFiles: vi.fn(async ({ files: entries }) => {
+        for (const entry of entries) {
+          files.set(
+            entry.path,
+            typeof entry.content === 'string'
+              ? entry.content
+              : entry.content instanceof Uint8Array
+                ? new TextDecoder().decode(entry.content)
+                : '',
+          );
+        }
+      }),
+    },
+  });
+  const sandbox = {
+    ...createMockSandbox({ id: 'test-sandbox', workspace }),
+    id: 'test-sandbox',
+  };
+  return { sandbox, workspace, run, files };
 }
 
 describe('createHarnessSandboxTemplate', () => {
@@ -78,9 +91,9 @@ describe('createHarnessSandboxTemplate', () => {
     expect(template?.identity).toBeDefined();
     expect(reversed?.identity).toBe(template?.identity);
 
-    const { session, run } = sandbox();
-    await template?.prepare({ session });
-    await template?.prepare({ session });
+    const { sandbox, run } = makeSandbox();
+    await template?.prepare({ sandbox });
+    await template?.prepare({ sandbox });
     expect(
       run.mock.calls
         .map(([args]) => args.command)
@@ -95,8 +108,8 @@ describe('createHarnessSandboxTemplate', () => {
     const template = await createHarnessSandboxTemplate({
       harnesses: [first, last],
     });
-    const { session, run } = sandbox();
-    await template?.prepare({ session });
+    const { sandbox, run } = makeSandbox();
+    await template?.prepare({ sandbox });
     expect(first.getBootstrap).not.toHaveBeenCalled();
     expect(last.getBootstrap).toHaveBeenCalledOnce();
     expect(run.mock.calls.map(([args]) => args.command)).toContain('last');
@@ -121,14 +134,14 @@ describe('createHarnessSandboxTemplate', () => {
         onBootstrap,
       },
     });
-    const { session } = sandbox();
+    const { sandbox, workspace } = makeSandbox();
 
-    await template?.prepare({ session });
+    await template?.prepare({ sandbox });
 
     expect(template?.identity).toBeDefined();
     expect(template?.identity).not.toBe(subdirectoryTemplate?.identity);
     expect(onBootstrap).toHaveBeenCalledWith({
-      session,
+      workspace,
       workDir: '/work',
       abortSignal: undefined,
     });

@@ -12,16 +12,16 @@ export async function runCursorStep(
     await import('@/agent/harness/cursor/basic-stepped-agent');
   const { acquireHarnessSandboxSession } =
     await import('@/util/harness-sandbox-session');
-  const sandboxSession = await acquireHarnessSandboxSession({
+  const sandbox = await acquireHarnessSandboxSession({
     agent: cursorSteppedWorkflowAgent,
     sessionId: state.sessionId,
-    ports: [4000],
+    ports: [4319],
     resumeFrom: state.resumeFrom,
     continueFrom: state.continueFrom,
   });
   return runHarnessAgentStep({
     agent: cursorSteppedWorkflowAgent,
     state,
-    sandboxSession,
+    sandbox,
   });
 }

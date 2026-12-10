@@ -1,9 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { HarnessCapabilityUnsupportedError } from '@ai-sdk/harness';
+import { UnsupportedFunctionalityError } from '@ai-sdk/provider';
 import { type NetworkPolicy, Sandbox } from '@vercel/sandbox';
 import { describe, expect, it, vi } from 'vitest';
 import { VercelNetworkPolicyManager } from './vercel-network-policy-manager';
-import { VercelNetworkSandboxSession } from './vercel-network-sandbox-session';
 
 const fixture = JSON.parse(
   readFileSync(
@@ -81,7 +80,7 @@ describe('Vercel network policy response rules', () => {
       });
 
       await expect(mutate(manager, operation)).rejects.toBeInstanceOf(
-        HarnessCapabilityUnsupportedError,
+        UnsupportedFunctionalityError,
       );
       await expect(mutate(manager, operation)).rejects.toThrow(
         'response rules',
@@ -143,15 +142,15 @@ describe('Vercel network policy response rules', () => {
         projectId: 'test-project',
         fetch: fetchMock,
       });
-      const session = new VercelNetworkSandboxSession({
+      const manager = new VercelNetworkPolicyManager({
         sandbox,
       });
 
       expect(sandbox.currentSession().networkPolicy).toEqual(
         fixture.nativeReadback,
       );
-      await expect(mutate(session, operation)).rejects.toBeInstanceOf(
-        HarnessCapabilityUnsupportedError,
+      await expect(mutate(manager, operation)).rejects.toBeInstanceOf(
+        UnsupportedFunctionalityError,
       );
       expect(fetchMock).toHaveBeenCalledTimes(3);
       expect(

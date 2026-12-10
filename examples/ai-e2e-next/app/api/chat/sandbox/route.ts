@@ -2,15 +2,22 @@ import {
   sandboxAgent,
   type SandboxAgentUIMessage,
 } from '@/agent/openai/sandbox-agent';
-import { createVercelNetworkSandboxSessionFromNativeSandbox } from '@ai-sdk/sandbox-vercel';
-import { createAgentUIStreamResponse } from 'ai';
-import { Sandbox } from '@vercel/sandbox';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import {
+  createAgentUIStreamResponse,
+  experimental_createSandbox,
+  experimental_getSandbox,
+} from 'ai';
 
-async function getSandbox(sandboxName?: string) {
+async function getOrCreateSandbox(sandboxName?: string) {
   if (sandboxName != null) {
     try {
-      const sandbox = await Sandbox.get({ name: sandboxName });
-      if (sandbox.status !== 'stopped' && sandbox.status !== 'failed') {
+      const sandbox = await experimental_getSandbox({
+        provider: vercelSandbox,
+        sandboxId: sandboxName,
+      });
+      const status = await sandbox.getStatus();
+      if (status !== 'stopped' && status !== 'failed') {
         return sandbox;
       }
     } catch {
@@ -18,7 +25,10 @@ async function getSandbox(sandboxName?: string) {
     }
   }
 
-  return Sandbox.create({ timeout: 60_000 * 3 });
+  return experimental_createSandbox({
+    provider: vercelSandbox,
+    timeout: 60_000 * 3,
+  });
 }
 
 function getLatestSandboxName(messages: SandboxAgentUIMessage[]) {
@@ -29,10 +39,7 @@ function getLatestSandboxName(messages: SandboxAgentUIMessage[]) {
 export async function POST(req: Request) {
   const { messages }: { messages: SandboxAgentUIMessage[] } = await req.json();
 
-  const vercelSandbox = await getSandbox(getLatestSandboxName(messages));
-
-  const sandbox =
-    createVercelNetworkSandboxSessionFromNativeSandbox(vercelSandbox);
+  const sandbox = await getOrCreateSandbox(getLatestSandboxName(messages));
 
   return createAgentUIStreamResponse({
     agent: sandboxAgent,
@@ -41,7 +48,7 @@ export async function POST(req: Request) {
     experimental_sandbox: sandbox,
     messageMetadata: ({ part }) => {
       if (part.type === 'start') {
-        return { sandboxName: vercelSandbox.name };
+        return { sandboxName: sandbox.id };
       }
     },
   });

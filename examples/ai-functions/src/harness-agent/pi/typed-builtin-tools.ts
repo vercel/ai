@@ -1,7 +1,7 @@
 import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
 import { createPi } from './_create';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
-import { tool } from 'ai';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { tool, experimental_createSandbox } from 'ai';
 import { z } from 'zod';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
@@ -27,14 +27,19 @@ run(async () => {
     tools: { today },
   });
 
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
+  const sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
+    providerOptions: {
+      vercel: {
+        runtime: 'node24',
+      },
+    },
   });
   let session: HarnessAgentSession | undefined;
   try {
-    session = await agent.createSession({ sandboxSession });
+    session = await agent.createSession({ sandbox });
     const result = await agent.stream({
       session,
       prompt:
@@ -44,6 +49,6 @@ run(async () => {
     await printFullStream({ result });
   } finally {
     await session?.destroy();
-    await sandboxSession.destroy();
+    await sandbox.delete();
   }
 });

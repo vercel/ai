@@ -33,7 +33,6 @@ import {
   drainBridgeProcessStream,
   extractHarnessPromptContent,
   forwardBridgeProcessStream,
-  getRestrictedSandboxSession,
   harnessSessionDataDirectoryPath,
   harnessStateDirectoryPath,
   markBridgeStarting,
@@ -43,7 +42,6 @@ import {
   SandboxChannel,
   shellQuote,
   stopPreviousBridge,
-  validateBridgeSandboxSettings,
   warnCredentialBrokeringUnavailable,
   warnMintBridgeTokenIgnored,
   waitForBridgeReady,
@@ -52,10 +50,11 @@ import {
   type SandboxChannelDebugEvent,
   type SandboxChannelReconnectOptions,
 } from '@ai-sdk/harness/utils';
+import { UnsupportedFunctionalityError } from '@ai-sdk/provider';
 import {
   generateId,
   tool,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_SandboxWorkspace as SandboxWorkspace,
   type Experimental_SandboxProcess,
 } from '@ai-sdk/provider-utils';
 import { WebSocket } from 'ws';
@@ -191,15 +190,12 @@ export type ClaudeCodeHarnessSettings = {
    */
   readonly effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
   /**
-   * Override the port the bridge binds inside the sandbox. By default the
-   * adapter uses the first port the sandbox declares via `sandbox.ports`.
-   * Only set this if the sandbox declares multiple ports and the first one
-   * is reserved for something else.
+   * Override the port the bridge binds inside the sandbox. Defaults to `4319`.
    */
   readonly port?: number;
   /**
-   * Override the host endpoint used to connect to the sandbox bridge. Required
-   * together with `port` when using a basic sandbox session.
+   * Override the host endpoint used to connect to the sandbox bridge. Use this
+   * when the sandbox does not support exposing ports via `getPortEndpoint`.
    */
   readonly portEndpoint?: HarnessV1PortEndpoint;
   /** Maximum milliseconds to wait for the bridge to advertise its port. Defaults to 120000. */
@@ -948,15 +944,9 @@ export function createClaudeCode(
     lifecycleStateSchema: claudeCodeResumeStateSchema,
     getBootstrap: getClaudeCodeBootstrap,
     doStart: async startOpts => {
-      const sandboxSession = startOpts.sandboxSession;
-      const toolSafeSandboxSession =
-        getRestrictedSandboxSession(sandboxSession);
-      const sandboxId = 'id' in sandboxSession ? sandboxSession.id : undefined;
-      validateBridgeSandboxSettings({
-        sandboxSession,
-        portOverride: settings.port,
-        portEndpointOverride: settings.portEndpoint,
-      });
+      const sandbox = startOpts.sandbox;
+      const workspace = sandbox.workspace;
+      const sandboxId = sandbox.id;
       const lifecycleState = startOpts.continueFrom ?? startOpts.resumeFrom;
       const isResume = lifecycleState != null;
       const isContinue = startOpts.continueFrom != null;
@@ -996,58 +986,68 @@ export function createClaudeCode(
       };
       let sandboxClaudeEnvironment = claudeEnvironment;
       let sandboxCredentialEnvironment: Record<string, string> | undefined;
-      if (
-        'addRequestTransformations' in sandboxSession &&
-        sandboxSession.addRequestTransformations != null
-      ) {
-        sandboxCredentialEnvironment =
-          await resolveSandboxCredentialEnvironment({
+      const candidateSandboxCredentialEnvironment =
+        await resolveSandboxCredentialEnvironment({
+          environment: claudeEnvironment,
+          credentialEnvironmentVariables:
+            CLAUDE_CODE_CREDENTIAL_ENVIRONMENT_VARIABLES,
+          credentialForwarding: settings.credentialForwarding,
+          previousSandboxCredentialEnvironment:
+            resumeData?.sandboxCredentialEnvironment,
+        });
+      const candidateSandboxClaudeEnvironment = {
+        ...claudeEnvironment,
+        ...candidateSandboxCredentialEnvironment,
+      };
+      const transformationSources = {
+        env: claudeEnvironment,
+        sandboxEnv: candidateSandboxClaudeEnvironment,
+        auth: authenticationMode,
+      };
+      const requestTransformations = [
+        ...createClaudeCodeRequestTransformations(transformationSources),
+        ...createClaudeCodeSubscriptionRequestTransformations(
+          transformationSources,
+        ),
+      ];
+      if (requestTransformations.length > 0) {
+        try {
+          await sandbox.addRequestTransformations({
+            transformations: requestTransformations,
+            abortSignal: startOpts.abortSignal,
+          });
+          sandboxCredentialEnvironment = candidateSandboxCredentialEnvironment;
+          sandboxClaudeEnvironment = candidateSandboxClaudeEnvironment;
+        } catch (error) {
+          if (!UnsupportedFunctionalityError.isInstance(error)) {
+            throw error;
+          }
+          sandboxClaudeEnvironment = await applyCredentialForwarding({
             environment: claudeEnvironment,
             credentialEnvironmentVariables:
               CLAUDE_CODE_CREDENTIAL_ENVIRONMENT_VARIABLES,
             credentialForwarding: settings.credentialForwarding,
-            previousSandboxCredentialEnvironment:
-              resumeData?.sandboxCredentialEnvironment,
           });
-        sandboxClaudeEnvironment = {
-          ...claudeEnvironment,
-          ...sandboxCredentialEnvironment,
-        };
-        const transformationSources = {
-          env: claudeEnvironment,
-          sandboxEnv: sandboxClaudeEnvironment,
-          auth: authenticationMode,
-        };
-        const requestTransformations = [
-          ...createClaudeCodeRequestTransformations(transformationSources),
-          ...createClaudeCodeSubscriptionRequestTransformations(
-            transformationSources,
-          ),
-        ];
-        if (requestTransformations.length > 0) {
-          await sandboxSession.addRequestTransformations(
-            requestTransformations,
-          );
+          warnCredentialBrokeringUnavailable({
+            environment: claudeEnvironment,
+            forwardedEnvironment: sandboxClaudeEnvironment,
+            credentialEnvironmentVariables:
+              CLAUDE_CODE_CREDENTIAL_ENVIRONMENT_VARIABLES,
+          });
         }
       } else {
         sandboxClaudeEnvironment = await applyCredentialForwarding({
-          environment: sandboxClaudeEnvironment,
+          environment: claudeEnvironment,
           credentialEnvironmentVariables:
             CLAUDE_CODE_CREDENTIAL_ENVIRONMENT_VARIABLES,
           credentialForwarding: settings.credentialForwarding,
-        });
-        warnCredentialBrokeringUnavailable({
-          environment: claudeEnvironment,
-          forwardedEnvironment: sandboxClaudeEnvironment,
-          credentialEnvironmentVariables:
-            CLAUDE_CODE_CREDENTIAL_ENVIRONMENT_VARIABLES,
         });
       }
       // Harness SDK state (bootstrap, per-session runs) always lives under
       // the sandbox's own HOME, never the working directory, so it stays
       // out of a user-owned workspace.
       const sandboxHomeDir = await resolveSandboxHomeDir({
-        sandbox: toolSafeSandboxSession,
+        sandbox: workspace,
         abortSignal: startOpts.abortSignal,
       });
       const stateDir = harnessStateDirectoryPath({ sandboxHomeDir });
@@ -1102,9 +1102,10 @@ export function createClaudeCode(
       if (coords) {
         try {
           const attachEndpoint = await resolveBridgeEndpoint({
-            sandboxSession,
+            sandbox,
             port: coords.port,
             portEndpointOverride: settings.portEndpoint,
+            abortSignal: startOpts.abortSignal,
           });
           const attachChannel: ClaudeCodeChannel = new SandboxChannel({
             connect: createBridgeWebSocketConnect({
@@ -1163,7 +1164,7 @@ export function createClaudeCode(
             debug: startOpts.observability?.debug,
             permissionMode: startOpts.permissionMode,
             builtinToolFiltering: startOpts.builtinToolFiltering,
-            sandbox: toolSafeSandboxSession,
+            sandbox: workspace,
             sandboxHomeDir,
             mcpServers: settings.mcpServers,
             toolHints: settings.toolHints,
@@ -1180,7 +1181,7 @@ export function createClaudeCode(
            * overwrites that record.
            */
           await stopPreviousBridge({
-            sandbox: toolSafeSandboxSession,
+            sandbox: workspace,
             bridgeStateDir,
             bridgeType: 'claude-code',
             abortSignal: startOpts.abortSignal,
@@ -1202,7 +1203,7 @@ export function createClaudeCode(
         : undefined;
       if (coords && isContinue) {
         const logRaw = await Promise.resolve(
-          toolSafeSandboxSession.readTextFile({
+          workspace.readTextFile({
             path: `${bridgeStateDir}/event-log.ndjson`,
             abortSignal: startOpts.abortSignal,
           }),
@@ -1213,7 +1214,6 @@ export function createClaudeCode(
       }
 
       const port = resolveBridgePort({
-        sandboxSession,
         portOverride: settings.port,
       });
       const bridgeAuth = createBridgeAuthKeyPair();
@@ -1231,20 +1231,20 @@ export function createClaudeCode(
        * the bridge authentication key pair rotates per start.
        */
       if (respawnStrategy === undefined) {
-        await toolSafeSandboxSession.run({
+        await workspace.run({
           command: `mkdir -p ${shellQuote(workDir)} ${shellQuote(bridgeStateDir)}`,
           abortSignal: startOpts.abortSignal,
         });
       }
 
       await markBridgeStarting({
-        sandbox: toolSafeSandboxSession,
+        sandbox: workspace,
         bridgeStateDir,
         bridgeType: 'claude-code',
         abortSignal: startOpts.abortSignal,
       });
 
-      const proc = await toolSafeSandboxSession.spawn({
+      const proc = await workspace.spawn({
         command: `node ${shellQuote(`${bootstrapDir}/bridge.mjs`)} --workdir ${shellQuote(workDir)} --bridge-state-dir ${shellQuote(bridgeStateDir)}${settings.hostDisconnectTimeoutMs !== undefined ? ` --host-disconnect-timeout-ms ${shellQuote(String(settings.hostDisconnectTimeoutMs))}` : ''}`,
         env,
         abortSignal: startOpts.abortSignal,
@@ -1260,7 +1260,7 @@ export function createClaudeCode(
       void bridgeStartupStderrDone;
       const { port: boundPort } = await waitForBridgeReady({
         proc,
-        sandbox: toolSafeSandboxSession,
+        sandbox: workspace,
         bridgeStateDir,
         bridgeType: 'claude-code',
         timeoutMs,
@@ -1285,9 +1285,10 @@ export function createClaudeCode(
       void drainBridgeProcessStream(proc.stdout);
 
       const bridgeEndpoint = await resolveBridgeEndpoint({
-        sandboxSession,
+        sandbox,
         port: boundPort,
         portEndpointOverride: settings.portEndpoint,
+        abortSignal: startOpts.abortSignal,
       });
 
       const channel: ClaudeCodeChannel = new SandboxChannel({
@@ -1364,7 +1365,7 @@ export function createClaudeCode(
         debug: startOpts.observability?.debug,
         permissionMode: startOpts.permissionMode,
         builtinToolFiltering: startOpts.builtinToolFiltering,
-        sandbox: toolSafeSandboxSession,
+        sandbox: workspace,
         sandboxHomeDir,
         mcpServers: settings.mcpServers,
         toolHints: settings.toolHints,
@@ -1463,7 +1464,7 @@ function createSession({
   debug: HarnessV1DebugConfig | undefined;
   permissionMode: HarnessV1PermissionMode | undefined;
   builtinToolFiltering: HarnessV1BuiltinToolFiltering | undefined;
-  sandbox: SandboxSession;
+  sandbox: SandboxWorkspace;
   sandboxHomeDir: string;
   mcpServers: Record<string, unknown> | undefined;
   toolHints: ClaudeCodeHarnessSettings['toolHints'];
@@ -1807,6 +1808,13 @@ function createSession({
         harnessId: 'claude-code',
       });
     }
+    if (turnOpts.abortSignal?.aborted) {
+      return wireTurn({
+        emit: turnOpts.emit,
+        abortSignal: turnOpts.abortSignal,
+        startId: turnOpts.startId,
+      });
+    }
     await writeSkills({
       sandbox,
       homePath: sandboxHomeDir,
@@ -2054,7 +2062,7 @@ function createSession({
         try {
           if (proc) {
             await Promise.race([
-              proc.wait(),
+              proc.exited,
               new Promise<void>(resolve => {
                 stopTimer = setTimeout(resolve, 5000);
                 stopTimer.unref?.();
@@ -2122,7 +2130,7 @@ function createSession({
       try {
         if (proc) {
           await Promise.race([
-            proc.wait(),
+            proc.exited,
             new Promise<void>(resolve => {
               stopTimer = setTimeout(resolve, 5000);
               stopTimer.unref?.();

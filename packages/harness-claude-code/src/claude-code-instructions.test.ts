@@ -1,11 +1,11 @@
 import type {
   HarnessV1ContinueTurnState,
-  HarnessV1NetworkSandboxSession,
   HarnessV1ResumeSessionState,
   HarnessV1Session,
 } from '@ai-sdk/harness';
 import type * as HarnessUtils from '@ai-sdk/harness/utils';
 import { createBridgeAuthKeyPair } from '@ai-sdk/harness/utils';
+import type { Experimental_Sandbox as Sandbox } from '@ai-sdk/provider-utils';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -86,32 +86,62 @@ function emptyStream(): ReadableStream<Uint8Array> {
   });
 }
 
-function fakeNetworkSandboxSession(): HarnessV1NetworkSandboxSession {
+function textStream(text: string): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      if (text.length > 0) {
+        controller.enqueue(new TextEncoder().encode(text));
+      }
+      controller.close();
+    },
+  });
+}
+
+function fakeSandbox(): Sandbox {
   const port = 4319;
-  const session = {
-    run: async ({ command }: { command: string }) => ({
-      exitCode: 0,
-      stdout: command === 'printf "%s" "$HOME"' ? '/home/vercel-sandbox' : '',
-      stderr: '',
-    }),
-    readTextFile: async () => null,
-    writeTextFile: async () => {},
-    spawn: async () => ({
-      stdout: readyStream(port),
-      stderr: emptyStream(),
-      kill: async () => {},
-      wait: async () => ({ exitCode: 0 }),
-    }),
-  };
+  const run = async ({ command }: { command: string }) => ({
+    exitCode: 0,
+    stdout: command === 'printf "%s" "$HOME"' ? '/home/vercel-sandbox' : '',
+    stderr: '',
+  });
   return {
     id: 'sbx',
-    defaultWorkingDirectory: '/wd',
-    ports: [port],
-    getPortEndpoint: async () => ({ url: `ws://127.0.0.1:${port}` }),
+    workspace: {
+      run,
+      readFiles: async ({ paths }) =>
+        paths.map(path => ({ path, content: null })),
+      readFile: async () => null,
+      readBinaryFile: async () => null,
+      readTextFile: async () => null,
+      writeFiles: async () => {},
+      spawn: async ({ command }) => {
+        if (command.includes('bridge.mjs')) {
+          return {
+            stdout: readyStream(port),
+            stderr: emptyStream(),
+            stdin: new WritableStream<Uint8Array>(),
+            kill: async () => {},
+            exited: Promise.resolve({ exitCode: 0 }),
+          };
+        }
+        const result = await run({ command });
+        return {
+          stdout: textStream(result.stdout),
+          stderr: textStream(result.stderr),
+          stdin: new WritableStream<Uint8Array>(),
+          kill: async () => {},
+          exited: Promise.resolve({ exitCode: result.exitCode }),
+        };
+      },
+    },
+    getStatus: async () => 'running',
     stop: async () => {},
-    restricted: () => session,
-    ...session,
-  } as unknown as HarnessV1NetworkSandboxSession;
+    resume: async () => {},
+    delete: async () => {},
+    getPortEndpoint: async () => ({ url: `http://127.0.0.1:${port}` }),
+    setNetworkPolicy: async () => {},
+    addRequestTransformations: async () => {},
+  };
 }
 
 async function startSession(options?: {
@@ -121,7 +151,7 @@ async function startSession(options?: {
   const harness = createClaudeCode();
   return harness.doStart({
     sessionId: 's1',
-    sandboxSession: fakeNetworkSandboxSession(),
+    sandbox: fakeSandbox(),
     sessionWorkDir: '/wd/claude-code-s1',
     ...(options?.resumeFrom ? { resumeFrom: options.resumeFrom } : {}),
     ...(options?.continueFrom ? { continueFrom: options.continueFrom } : {}),

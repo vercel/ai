@@ -822,175 +822,60 @@
       "paths": ["packages/sandbox-{sandboxId}/src/index.ts"],
       "must": [
         {
-          "name": "sandbox-package-must-export-sandbox-creator-and-settings",
-          "description": "Every sandbox package must export a sandbox creator function and settings from its index.ts file.",
+          "name": "sandbox-package-must-export-sandbox-provider-and-settings",
+          "description": "Every sandbox package must export a sandbox provider factory, default instance, and option types from its index.ts file.",
           "must": {
             "exportValues": [
               {
-                "name": "create${sandboxId.toPascalCase()}NetworkSandboxSession",
-                "from": "./${sandboxId}-sandbox"
+                "name": "create${sandboxId.toPascalCase()}Sandbox",
+                "from": "./${sandboxId}-sandbox-provider"
               },
               {
-                "name": "create${sandboxId.toPascalCase()}SandboxSessionFromNativeSandbox",
-                "from": "./${sandboxId}-sandbox"
-              },
-              {
-                "name": "create${sandboxId.toPascalCase()}NetworkSandboxSessionFromNativeSandbox",
-                "from": "./${sandboxId}-sandbox"
+                "name": "${sandboxId.toCamelCase()}Sandbox",
+                "from": "./${sandboxId}-sandbox-provider"
               }
             ],
             "exportTypes": [
               {
-                "name": "${sandboxId.toPascalCase()}NativeSandboxSession",
-                "from": "./${sandboxId}-sandbox"
+                "name": "${sandboxId.toPascalCase()}SandboxProvider",
+                "from": "./${sandboxId}-sandbox-provider"
               },
               {
-                "name": "${sandboxId.toPascalCase()}NetworkSandboxSessionCreateOptions",
-                "from": "./${sandboxId}-sandbox"
+                "name": "${sandboxId.toPascalCase()}SandboxProviderOptions",
+                "from": "./${sandboxId}-sandbox-provider"
+              },
+              {
+                "name": "${sandboxId.toPascalCase()}SandboxProviderSettings",
+                "from": "./${sandboxId}-sandbox-provider"
               }
             ],
-            "haveFiles": [
-              "${sandboxId}-sandbox.ts",
-              "${sandboxId}-sandbox-session.ts",
-              "${sandboxId}-network-sandbox-session.ts"
-            ]
+            "haveFiles": ["${sandboxId}-sandbox-provider.ts"]
           }
         },
         {
-          "name": "sandbox-file-must-export-sandbox-creator-and-settings-type",
-          "description": "Every sandbox file must export sandbox creator functions and sandbox settings types.",
-          "for": { "files": ["${sandboxId}-sandbox.ts"] },
+          "name": "sandbox-provider-file-must-export-factory-and-types",
+          "description": "Every sandbox provider file must import Experimental_SandboxProviderV4 and export its factory function and option types.",
+          "for": { "files": ["${sandboxId}-sandbox-provider.ts"] },
           "must": {
             "importTypes": [
               {
-                "name": "HarnessV1NetworkSandboxSession",
-                "from": "@ai-sdk/harness"
-              },
-              {
-                "name": "HarnessV1SandboxSessionCreateOptions",
-                "from": "@ai-sdk/harness"
-              },
-              {
-                "name": "HarnessV1SandboxSessionResumeOptions",
-                "from": "@ai-sdk/harness"
-              },
-              {
-                "name": "Experimental_SandboxSession",
-                "alias": "SandboxSession",
-                "from": "@ai-sdk/provider-utils"
+                "name": "Experimental_SandboxProviderV4",
+                "alias": "SandboxProviderV4",
+                "from": "@ai-sdk/provider"
               }
             ],
             "exportFunctions": [
               {
-                "name": "create${sandboxId.toPascalCase()}NetworkSandboxSession",
+                "name": "create${sandboxId.toPascalCase()}Sandbox",
                 "receiveParamsOfTypes": [
-                  "${sandboxId.toPascalCase()}NetworkSandboxSessionCreateOptions"
+                  "${sandboxId.toPascalCase()}SandboxProviderSettings"
                 ],
-                "returnValueOfType": "Promise<HarnessV1NetworkSandboxSession>"
-              },
-              {
-                "name": "resume${sandboxId.toPascalCase()}NetworkSandboxSession",
-                "receiveParamsOfTypes": [
-                  "${sandboxId.toPascalCase()}NetworkSandboxSessionResumeOptions"
-                ],
-                "returnValueOfType": "Promise<HarnessV1NetworkSandboxSession>"
-              },
-              {
-                "name": "create${sandboxId.toPascalCase()}SandboxSessionFromNativeSandbox",
-                "receiveParamsOfTypes": [
-                  "${sandboxId.toPascalCase()}NativeSandboxSession"
-                ],
-                "returnValueOfType": "SandboxSession"
-              },
-              {
-                "name": "create${sandboxId.toPascalCase()}NetworkSandboxSessionFromNativeSandbox",
-                "receiveParamsOfTypes": [
-                  "${sandboxId.toPascalCase()}NativeSandboxSession"
-                ],
-                "returnValueOfType": "HarnessV1NetworkSandboxSession"
+                "returnValueOfType": "${sandboxId.toPascalCase()}SandboxProvider"
               }
-            ],
-            "declareTypes": [
-              "${sandboxId.toPascalCase()}CreationSettings",
-              "${sandboxId.toPascalCase()}LookupSettings"
             ],
             "exportTypes": [
-              "${sandboxId.toPascalCase()}NativeSandboxSession",
-              {
-                "name": "${sandboxId.toPascalCase()}NetworkSandboxSessionCreateOptions",
-                "type": "Prettify<HarnessV1SandboxSessionCreateOptions<${sandboxId.toPascalCase()}CreationSettings>>"
-              },
-              {
-                "name": "${sandboxId.toPascalCase()}NetworkSandboxSessionResumeOptions",
-                "type": "Prettify<HarnessV1SandboxSessionResumeOptions<${sandboxId.toPascalCase()}LookupSettings>>"
-              }
-            ],
-            "useDeclarationOrder": [
-              "${sandboxId.toPascalCase()}NativeSandboxSession",
-              "${sandboxId.toPascalCase()}CreationSettings",
-              "${sandboxId.toPascalCase()}NetworkSandboxSessionCreateOptions",
-              "${sandboxId.toPascalCase()}LookupSettings",
-              "${sandboxId.toPascalCase()}NetworkSandboxSessionResumeOptions",
-              "create${sandboxId.toPascalCase()}NetworkSandboxSession",
-              "resume${sandboxId.toPascalCase()}NetworkSandboxSession",
-              "create${sandboxId.toPascalCase()}SandboxSessionFromNativeSandbox",
-              "create${sandboxId.toPascalCase()}NetworkSandboxSessionFromNativeSandbox"
-            ]
-          }
-        },
-        {
-          "name": "sandbox-session-file-must-export-sandbox-session-class",
-          "description": "Every sandbox session file must export a sandbox session class.",
-          "for": { "files": ["${sandboxId}-sandbox-session.ts"] },
-          "must": {
-            "importTypes": [
-              {
-                "name": "Experimental_SandboxSession",
-                "alias": "SandboxSession",
-                "from": "@ai-sdk/provider-utils"
-              },
-              {
-                "name": "Experimental_SandboxProcess",
-                "alias": "SandboxProcess",
-                "from": "@ai-sdk/provider-utils"
-              }
-            ],
-            "exportClasses": [
-              {
-                "name": "${sandboxId.toPascalCase()}SandboxSession",
-                "implement": ["SandboxSession"]
-              }
-            ]
-          }
-        },
-        {
-          "name": "network-sandbox-session-file-must-export-network-sandbox-session-class",
-          "description": "Every network sandbox session file must export a network sandbox session class.",
-          "for": { "files": ["${sandboxId}-network-sandbox-session.ts"] },
-          "must": {
-            "importTypes": [
-              {
-                "name": "HarnessV1NetworkSandboxSession",
-                "from": "@ai-sdk/harness"
-              },
-              {
-                "name": "Experimental_SandboxSession",
-                "alias": "SandboxSession",
-                "from": "@ai-sdk/provider-utils"
-              }
-            ],
-            "importValues": [
-              {
-                "name": "${sandboxId.toPascalCase()}SandboxSession",
-                "from": "./${sandboxId}-sandbox-session"
-              }
-            ],
-            "exportClasses": [
-              {
-                "name": "${sandboxId.toPascalCase()}NetworkSandboxSession",
-                "extend": "${sandboxId.toPascalCase()}SandboxSession",
-                "implement": ["HarnessV1NetworkSandboxSession"]
-              }
+              "${sandboxId.toPascalCase()}SandboxProviderSettings",
+              "${sandboxId.toPascalCase()}SandboxProviderOptions"
             ]
           }
         }

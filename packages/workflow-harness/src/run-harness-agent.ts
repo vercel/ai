@@ -14,9 +14,7 @@ import type {
 
 /** The non-string arm of {@link HarnessV1Prompt} — a single `UserModelMessage`. */
 type HarnessV1UserMessage = Exclude<HarnessV1Prompt, string>;
-type WorkflowSandboxSession = Parameters<
-  HarnessAgent['createSession']
->[0]['sandboxSession'];
+type WorkflowSandbox = Parameters<HarnessAgent['createSession']>[0]['sandbox'];
 
 /** A UI-message-stream chunk. Kept structural so this package need not depend on `ai`. */
 export interface HarnessWorkflowChunk {
@@ -50,7 +48,7 @@ export interface HarnessWorkflowAgent<OUTPUT = unknown> {
     sessionId?: string;
     resumeFrom?: HarnessV1ResumeSessionState;
     continueFrom?: HarnessV1ContinueTurnState;
-    sandboxSession: WorkflowSandboxSession;
+    sandbox: WorkflowSandbox;
   }): Promise<HarnessAgentSession>;
   stream(
     options:
@@ -78,12 +76,12 @@ export interface HarnessWorkflowAgent<OUTPUT = unknown> {
 export interface RunHarnessAgentOptions<OUTPUT = unknown> {
   readonly agent: HarnessWorkflowAgent<OUTPUT>;
   readonly state: HarnessWorkflowState;
-  readonly sandboxSession: WorkflowSandboxSession;
+  readonly sandbox: WorkflowSandbox;
   readonly timeSliceSeconds?: number;
   /**
    * When the run finishes or fails, whether to destroy the harness session.
    * Defaults to `false`: the session is parked and a fresh resume state is
-   * returned in `resumeFrom`. A supplied sandbox session remains caller-owned
+   * returned in `resumeFrom`. A supplied sandbox remains caller-owned
    * even when this is `true`.
    */
   readonly destroyOnFinish?: boolean;
@@ -118,17 +116,17 @@ export async function runHarnessAgent<OUTPUT = unknown>(
       ? await agent.createSession({
           sessionId: state.sessionId,
           continueFrom: state.continueFrom,
-          sandboxSession: options.sandboxSession,
+          sandbox: options.sandbox,
         })
       : state.resumeFrom != null
         ? await agent.createSession({
             sessionId: state.sessionId,
             resumeFrom: state.resumeFrom,
-            sandboxSession: options.sandboxSession,
+            sandbox: options.sandbox,
           })
         : await agent.createSession({
             sessionId: state.sessionId,
-            sandboxSession: options.sandboxSession,
+            sandbox: options.sandbox,
           });
 
   let result: HarnessWorkflowStreamResult<OUTPUT>;

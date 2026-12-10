@@ -3,7 +3,7 @@ import { z } from 'zod/v4';
 import {
   dynamicTool,
   tool,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_Sandbox as Sandbox,
   type InferUITools,
   type Instructions,
   type ModelMessage,
@@ -180,9 +180,7 @@ describe('WorkflowAgent types', () => {
     new WorkflowAgent({
       model,
       prepareStep: ({ experimental_sandbox }) => {
-        expectTypeOf(experimental_sandbox).toEqualTypeOf<
-          SandboxSession | undefined
-        >();
+        expectTypeOf(experimental_sandbox).toEqualTypeOf<Sandbox | undefined>();
         return { experimental_sandbox };
       },
     });

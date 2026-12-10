@@ -82,10 +82,10 @@ export async function* streamAgent(
     },
     {
       name: 'experimental_sandbox',
-      type: 'Experimental_SandboxSession',
+      type: 'Experimental_Sandbox',
       isRequired: false,
       description:
-        'Optional experimental sandbox environment that is passed through to tool execution. Tools can access it from their execution context.',
+        'Optional experimental sandbox whose workspace is exposed to tool execution as `experimental_sandboxWorkspace`.',
     },
     {
       name: 'options',

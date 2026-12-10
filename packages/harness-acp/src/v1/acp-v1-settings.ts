@@ -7,7 +7,7 @@ import type {
   HarnessV1StreamPart,
 } from '@ai-sdk/harness';
 import type {
-  Experimental_SandboxSession,
+  Experimental_SandboxWorkspace,
   ToolResultPart,
 } from '@ai-sdk/provider-utils';
 import type { ACPResolveHostToolCall, ACPToolCall } from '../acp-tool-call';
@@ -209,11 +209,11 @@ export type ACPV1Settings = {
   /**
    * Prepares runtime-specific sandbox configuration before a bridge process
    * starts, after authentication files have been written. Receives only the
-   * restricted sandbox session. Not invoked when reattaching to a live bridge.
+   * sandbox workspace. Not invoked when reattaching to a live bridge.
    * Errors reject startup without launching the bridge.
    */
   readonly prepareSandbox?: (options: {
-    readonly sandbox: Experimental_SandboxSession;
+    readonly sandbox: Experimental_SandboxWorkspace;
     readonly workDir: string;
     readonly abortSignal?: AbortSignal;
   }) => void | PromiseLike<void>;

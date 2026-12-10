@@ -16,7 +16,7 @@ import {
   isToolUIPart,
   type ChatTransport,
   type StepResultPerformance,
-  type Experimental_SandboxSession,
+  type Experimental_Sandbox,
   type LanguageModelUsage,
   type TextStreamPart,
   type ToolSet,
@@ -95,7 +95,7 @@ export class AgentTUIRunner {
   private readonly reasoning: TerminalPartDisplayMode;
   private readonly responseStatistics: ResponseStatisticsMode;
   private readonly contextSize?: number;
-  private readonly sandbox?: Experimental_SandboxSession;
+  private readonly sandbox?: Experimental_Sandbox;
 
   constructor(options: AgentTUIRunnerOptions) {
     this.agent = options.agent;

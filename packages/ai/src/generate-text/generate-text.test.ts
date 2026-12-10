@@ -17,7 +17,8 @@ import {
   safeParseJSON,
   tool,
   type ModelMessage,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_Sandbox as Sandbox,
+  type Experimental_SandboxWorkspace as SandboxWorkspace,
   type ToolExecuteFunction,
   type ToolResultOutput,
 } from '@ai-sdk/provider-utils';
@@ -36,7 +37,7 @@ import {
 } from 'vitest';
 import { NoObjectGeneratedError } from '../error/no-object-generated-error';
 import { ToolChoiceViolationError } from '../error/tool-choice-violation-error';
-import { mockSandboxSessionFileStubs } from '../test/mock-sandbox';
+import { createMockSandbox } from '../test/mock-sandbox';
 import { signToolApproval } from './tool-approval-signature';
 import { z } from 'zod/v4';
 import * as logWarningsModule from '../logger/log-warnings';
@@ -11182,16 +11183,8 @@ describe('generateText', () => {
     });
 
     it('should pass sandbox to tool execution', async () => {
-      const sandbox = {
-        description: 'test sandbox',
-        run: vi.fn(async () => ({
-          exitCode: 0,
-          stdout: 'ok',
-          stderr: '',
-        })),
-        ...mockSandboxSessionFileStubs,
-      } satisfies SandboxSession;
-      let recordedSandbox: SandboxSession | undefined;
+      const sandbox = createMockSandbox();
+      let recordedWorkspace: SandboxWorkspace | undefined;
 
       await generateText({
         model: new MockLanguageModelV4({
@@ -11212,8 +11205,11 @@ describe('generateText', () => {
         tools: {
           t1: tool({
             inputSchema: z.object({ value: z.string() }),
-            execute: async ({ value }, { experimental_sandbox: sandbox }) => {
-              recordedSandbox = sandbox;
+            execute: async (
+              { value },
+              { experimental_sandboxWorkspace: workspace },
+            ) => {
+              recordedWorkspace = workspace;
               return { value };
             },
           }),
@@ -11222,7 +11218,7 @@ describe('generateText', () => {
         prompt: 'test-input',
       });
 
-      expect(recordedSandbox).toBe(sandbox);
+      expect(recordedWorkspace).toBe(sandbox.workspace);
     });
 
     it('should pass runtimeContext to prepareStep', async () => {
@@ -11246,16 +11242,8 @@ describe('generateText', () => {
     });
 
     it('should pass sandbox to prepareStep', async () => {
-      const sandbox = {
-        description: 'test sandbox',
-        run: vi.fn(async () => ({
-          exitCode: 0,
-          stdout: 'ok',
-          stderr: '',
-        })),
-        ...mockSandboxSessionFileStubs,
-      } satisfies SandboxSession;
-      let capturedSandbox: SandboxSession | undefined;
+      const sandbox = createMockSandbox();
+      let capturedSandbox: Sandbox | undefined;
 
       await generateText({
         model: new MockLanguageModelV4({
@@ -11275,25 +11263,9 @@ describe('generateText', () => {
     });
 
     it('should use sandbox returned from prepareStep for that step only', async () => {
-      const sandbox = {
-        description: 'default sandbox',
-        run: vi.fn(async () => ({
-          exitCode: 0,
-          stdout: 'ok',
-          stderr: '',
-        })),
-        ...mockSandboxSessionFileStubs,
-      } satisfies SandboxSession;
-      const stepSandbox = {
-        description: 'step sandbox',
-        run: vi.fn(async () => ({
-          exitCode: 0,
-          stdout: 'ok',
-          stderr: '',
-        })),
-        ...mockSandboxSessionFileStubs,
-      } satisfies SandboxSession;
-      const recordedSandboxes: Array<SandboxSession | undefined> = [];
+      const sandbox = createMockSandbox({ id: 'default-sandbox' });
+      const stepSandbox = createMockSandbox({ id: 'step-sandbox' });
+      const recordedWorkspaces: Array<SandboxWorkspace | undefined> = [];
       let responseCount = 0;
 
       await generateText({
@@ -11339,8 +11311,11 @@ describe('generateText', () => {
         tools: {
           t1: tool({
             inputSchema: z.object({ value: z.string() }),
-            execute: async ({ value }, { experimental_sandbox: sandbox }) => {
-              recordedSandboxes.push(sandbox);
+            execute: async (
+              { value },
+              { experimental_sandboxWorkspace: workspace },
+            ) => {
+              recordedWorkspaces.push(workspace);
               return { value };
             },
           }),
@@ -11352,7 +11327,10 @@ describe('generateText', () => {
         stopWhen: isStepCount(3),
       });
 
-      expect(recordedSandboxes).toEqual([stepSandbox, sandbox]);
+      expect(recordedWorkspaces).toEqual([
+        stepSandbox.workspace,
+        sandbox.workspace,
+      ]);
     });
 
     it('should send runtimeContext in onFinish callback', async () => {

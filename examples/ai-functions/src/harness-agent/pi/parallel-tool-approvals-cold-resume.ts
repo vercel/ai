@@ -11,12 +11,16 @@ import {
   type HarnessAgentResumeSessionState,
 } from '@ai-sdk/harness/agent';
 import { createPi } from './_create';
-import { tool, type ToolApprovalRequestOutput } from 'ai';
+import {
+  tool,
+  type ToolApprovalRequestOutput,
+  experimental_createSandbox,
+} from 'ai';
 import { z } from 'zod';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
 import { createToolApprovalResponsesMessages } from '../../lib/harness-tool-approval';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
 
 const pi = createPi({ reattachInProcess: false });
 
@@ -45,17 +49,22 @@ run(async () => {
     });
 
   const firstAgent = createAgent();
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
+  const sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
     timeout: 10 * 60 * 1000,
     template: await firstAgent.getSandboxTemplate(),
+    providerOptions: {
+      vercel: {
+        runtime: 'node24',
+      },
+    },
   });
   try {
     const approvals: ToolApprovalRequestOutput<any>[] = [];
     let sessionId: string;
     let resumeState: HarnessAgentResumeSessionState;
     {
-      const session = await firstAgent.createSession({ sandboxSession });
+      const session = await firstAgent.createSession({ sandbox });
       sessionId = session.sessionId;
       const first = await firstAgent.stream({
         session,
@@ -84,7 +93,7 @@ run(async () => {
 
     const secondAgent = createAgent();
     const session = await secondAgent.createSession({
-      sandboxSession,
+      sandbox,
       sessionId,
       resumeFrom: resumeState,
     });
@@ -117,6 +126,6 @@ run(async () => {
       await session.destroy();
     }
   } finally {
-    await sandboxSession.destroy();
+    await sandbox.delete();
   }
 });

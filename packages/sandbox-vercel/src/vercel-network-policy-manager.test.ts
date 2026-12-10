@@ -1,7 +1,7 @@
 import type {
-  HarnessV1RequestTransformation,
-  HarnessV1NetworkPolicy,
-} from '@ai-sdk/harness';
+  Experimental_SandboxV4RequestTransformation as HarnessV1RequestTransformation,
+  Experimental_SandboxV4NetworkPolicy as HarnessV1NetworkPolicy,
+} from '@ai-sdk/provider';
 import type {
   NetworkPolicy,
   NetworkPolicyRule,

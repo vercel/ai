@@ -1,7 +1,8 @@
 import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
 import { createFx } from './_create';
 import { run } from '../../lib/run';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox } from 'ai';
 
 const fx = createFx();
 
@@ -10,14 +11,19 @@ run(async () => {
     harness: fx,
   });
 
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
+  const sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
+    providerOptions: {
+      vercel: {
+        runtime: 'node24',
+      },
+    },
   });
   let session: HarnessAgentSession | undefined;
   try {
-    session = await agent.createSession({ sandboxSession });
+    session = await agent.createSession({ sandbox });
     const result = await agent.generate({
       session,
       prompt: 'In one sentence, what is the capital of France?',
@@ -27,6 +33,6 @@ run(async () => {
     console.log('usage:', result.usage);
   } finally {
     await session?.destroy();
-    await sandboxSession.destroy();
+    await sandbox.delete();
   }
 });

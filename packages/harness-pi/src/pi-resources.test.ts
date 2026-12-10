@@ -1,10 +1,10 @@
 import type { HarnessV1StreamPart } from '@ai-sdk/harness';
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import { describe, expect, it } from 'vitest';
 import { piResumeStateSchema } from './pi-resume-state';
 import {
   createFakePi,
   createEmptyRepositorySandboxSession,
+  createJustBashTestSandbox,
   runPromptTurn,
   toolCallChunks,
   useScriptedPiModel,
@@ -29,7 +29,7 @@ describe('Pi with a scripted model', () => {
 
   it('lists configured skills in the system prompt', async () => {
     const sessionWorkDir = '/sandbox/work';
-    const sandboxSession = createEmptyRepositorySandboxSession();
+    const sandbox = createEmptyRepositorySandboxSession();
     const firstRequest = model.requests.length;
     const harness = createFakePi(scripted.url, {
       resources: {
@@ -45,7 +45,7 @@ describe('Pi with a scripted model', () => {
 
     const session = await harness.doStart({
       sessionId: 'session-resources',
-      sandboxSession,
+      sandbox,
       sessionWorkDir,
     });
     try {
@@ -61,27 +61,31 @@ describe('Pi with a scripted model', () => {
 
   it('loads and refreshes repository instructions and skill listings in native Pi', async () => {
     const sessionWorkDir = '/sandbox/work';
-    const sandboxSession = await createJustBashNetworkSandboxSession({
+    const sandbox = await createJustBashTestSandbox({
       cwd: sessionWorkDir,
     });
     const agentsPath = `${sessionWorkDir}/AGENTS.md`;
     const skillPath = `${sessionWorkDir}/.agents/skills/get-stock-price/SKILL.md`;
-    await sandboxSession.writeTextFile({
-      path: agentsPath,
-      content: 'Always respond in French. REPOSITORY-FRENCH-17',
-    });
-    await sandboxSession.writeTextFile({
-      path: skillPath,
-      content: '---\ndescription: STOCK-SKILL-17\n---\nGOOG: 123.45 USD',
-    });
-    await sandboxSession.writeTextFile({
-      path: `${sessionWorkDir}/.pi/settings.json`,
-      content: '{"appendSystemPrompt":"REPOSITORY-CONFIG-MUST-NOT-LOAD"}',
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: agentsPath,
+          content: 'Always respond in French. REPOSITORY-FRENCH-17',
+        },
+        {
+          path: skillPath,
+          content: '---\ndescription: STOCK-SKILL-17\n---\nGOOG: 123.45 USD',
+        },
+        {
+          path: `${sessionWorkDir}/.pi/settings.json`,
+          content: '{"appendSystemPrompt":"REPOSITORY-CONFIG-MUST-NOT-LOAD"}',
+        },
+      ],
     });
     const firstRequest = model.requests.length;
     const session = await createFakePi(scripted.url).doStart({
       sessionId: 'session-native-repository-resources',
-      sandboxSession,
+      sandbox,
       sessionWorkDir,
     });
 
@@ -93,14 +97,18 @@ describe('Pi with a scripted model', () => {
       expect(systemPrompt).toContain(skillPath);
       expect(systemPrompt).not.toContain('REPOSITORY-CONFIG-MUST-NOT-LOAD');
 
-      await sandboxSession.writeTextFile({
-        path: agentsPath,
-        content: 'Always respond in German. REPOSITORY-GERMAN-29',
-      });
-      await sandboxSession.writeTextFile({
-        path: skillPath,
-        content:
-          '---\ndescription: UPDATED-STOCK-SKILL-29\n---\nGOOG: 234.56 USD',
+      await sandbox.workspace.writeFiles({
+        files: [
+          {
+            path: agentsPath,
+            content: 'Always respond in German. REPOSITORY-GERMAN-29',
+          },
+          {
+            path: skillPath,
+            content:
+              '---\ndescription: UPDATED-STOCK-SKILL-29\n---\nGOOG: 234.56 USD',
+          },
+        ],
       });
       await runPromptTurn(session, 'Look up the price again.');
       const updatedRequest = requestText(model.requests[firstRequest + 1]);
@@ -109,19 +117,24 @@ describe('Pi with a scripted model', () => {
       expect(updatedRequest).not.toContain('REPOSITORY-CONFIG-MUST-NOT-LOAD');
     } finally {
       await session.doDestroy();
-      await sandboxSession.destroy();
+      await sandbox.delete();
     }
   });
 
   it('reads a repository skill but waits for approval before writing under allow-reads', async () => {
     const sessionWorkDir = '/sandbox/work';
-    const sandboxSession = await createJustBashNetworkSandboxSession({
+    const sandbox = await createJustBashTestSandbox({
       cwd: sessionWorkDir,
     });
     const skillPath = `${sessionWorkDir}/.agents/skills/get-stock-price/SKILL.md`;
-    await sandboxSession.writeTextFile({
-      path: skillPath,
-      content: '---\ndescription: Look up a stock price\n---\nGOOG: 123.45 USD',
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: skillPath,
+          content:
+            '---\ndescription: Look up a stock price\n---\nGOOG: 123.45 USD',
+        },
+      ],
     });
     model.enqueue(
       toolCallChunks('read', { file_path: skillPath }),
@@ -132,7 +145,7 @@ describe('Pi with a scripted model', () => {
     );
     const session = await createFakePi(scripted.url).doStart({
       sessionId: 'session-repository-skill-write-approval',
-      sandboxSession,
+      sandbox,
       sessionWorkDir,
       permissionMode: 'allow-reads',
     });
@@ -164,7 +177,7 @@ describe('Pi with a scripted model', () => {
         }),
       ]);
       expect(
-        await sandboxSession.readTextFile({
+        await sandbox.workspace.readTextFile({
           path: `${sessionWorkDir}/goog-price.md`,
         }),
       ).toBeNull();
@@ -194,26 +207,30 @@ describe('Pi with a scripted model', () => {
       });
       await control.done;
       expect(
-        await sandboxSession.readTextFile({
+        await sandbox.workspace.readTextFile({
           path: `${sessionWorkDir}/goog-price.md`,
         }),
       ).toBe('GOOG: 123.45 USD');
       expect(parts.filter(part => part.type === 'error')).toEqual([]);
     } finally {
       await session.doDestroy();
-      await sandboxSession.destroy();
+      await sandbox.delete();
     }
   });
 
   it('waits for approval only before writing to write-protected paths under allow-edits', async () => {
     const sessionWorkDir = '/sandbox/work';
-    const sandboxSession = await createJustBashNetworkSandboxSession({
+    const sandbox = await createJustBashTestSandbox({
       cwd: sessionWorkDir,
     });
     const skillPath = `${sessionWorkDir}/.agents/skills/test/SKILL.md`;
-    await sandboxSession.writeTextFile({
-      path: skillPath,
-      content: '---\ndescription: Test skill\n---\nOriginal.',
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: skillPath,
+          content: '---\ndescription: Test skill\n---\nOriginal.',
+        },
+      ],
     });
     model.enqueue(
       toolCallChunks('write', { file_path: 'notes.md', content: 'notes' }),
@@ -224,7 +241,7 @@ describe('Pi with a scripted model', () => {
     );
     const session = await createFakePi(scripted.url).doStart({
       sessionId: 'session-write-protected-approval',
-      sandboxSession,
+      sandbox,
       sessionWorkDir,
       permissionMode: 'allow-edits',
     });
@@ -256,13 +273,13 @@ describe('Pi with a scripted model', () => {
         }),
       ]);
       expect(
-        await sandboxSession.readTextFile({
+        await sandbox.workspace.readTextFile({
           path: `${sessionWorkDir}/notes.md`,
         }),
       ).toBe('notes');
-      expect(await sandboxSession.readTextFile({ path: skillPath })).toContain(
-        'Original.',
-      );
+      expect(
+        await sandbox.workspace.readTextFile({ path: skillPath }),
+      ).toContain('Original.');
       expect(parts).toContainEqual(
         expect.objectContaining({
           type: 'tool-call',
@@ -280,20 +297,20 @@ describe('Pi with a scripted model', () => {
       expect(
         parts.filter(part => part.type === 'tool-approval-request'),
       ).toHaveLength(1);
-      expect(await sandboxSession.readTextFile({ path: skillPath })).toContain(
-        'Edited.',
-      );
+      expect(
+        await sandbox.workspace.readTextFile({ path: skillPath }),
+      ).toContain('Edited.');
     } finally {
       await session.doDestroy();
-      await sandboxSession.destroy();
+      await sandbox.delete();
     }
   });
 
   it('resumes the conversation from lifecycle data only reading repository resources', async () => {
-    const sandboxSession = createEmptyRepositorySandboxSession();
+    const sandbox = createEmptyRepositorySandboxSession();
     const sessionStart = {
       sessionId: 'session-pelican',
-      sandboxSession,
+      sandbox,
       sessionWorkDir: '/sandbox/work',
     };
 
@@ -389,7 +406,7 @@ describe('Pi with a scripted model', () => {
     const firstRequest = model.requests.length;
     const session = await createFakePi(scripted.url).doStart({
       sessionId: 'session-heron',
-      sandboxSession: createEmptyRepositorySandboxSession(),
+      sandbox: createEmptyRepositorySandboxSession(),
       sessionWorkDir: '/sandbox/work',
       resumeFrom: {
         type: 'resume-session',

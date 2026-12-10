@@ -1,5 +1,6 @@
-import type { Experimental_SandboxSession } from '@ai-sdk/provider-utils';
+import type { Experimental_SandboxWorkspace } from '@ai-sdk/provider-utils';
 import { readBridgeMeta } from './bridge-ready';
+import { runBoundedSandboxCommand } from './run-sandbox-command';
 import { MAX_DIAGNOSTIC_OUTPUT_LENGTH } from './sandbox-output-limits';
 import { sleep } from './sleep';
 
@@ -54,7 +55,7 @@ export async function stopPreviousBridge({
   gracePeriodMs = 5_000,
   abortSignal,
 }: {
-  sandbox: Experimental_SandboxSession;
+  sandbox: Experimental_SandboxWorkspace;
   bridgeStateDir: string;
   bridgeType: string;
   gracePeriodMs?: number;
@@ -70,7 +71,8 @@ export async function stopPreviousBridge({
   // `kill` reads 0 and negative ids as process groups, so only accept a pid.
   if (pid === undefined || !Number.isSafeInteger(pid) || pid <= 0) return;
 
-  const { stdout: commandLine } = await sandbox.run({
+  const { stdout: commandLine } = await runBoundedSandboxCommand({
+    workspace: sandbox,
     // Linux exposes the command line in /proc; `ps` covers other systems.
     command: `{ tr '\\0' ' ' < /proc/${pid}/cmdline || ps -ww -o args= -p ${pid}; } 2>/dev/null`,
     maxOutputLength: MAX_CMDLINE_OUTPUT_LENGTH,
@@ -79,7 +81,8 @@ export async function stopPreviousBridge({
   if (!commandLine.includes(bridgeStateDir)) return;
 
   const listProcesses = async () => {
-    const { stdout, stdoutLength } = await sandbox.run({
+    const { stdout, stdoutLength } = await runBoundedSandboxCommand({
+      workspace: sandbox,
       command: LIST_PROCESSES,
       maxOutputLength: MAX_PROCESS_LIST_OUTPUT_LENGTH,
       abortSignal,
@@ -102,7 +105,8 @@ export async function stopPreviousBridge({
     if (remaining.length === 0) return;
     for (let i = 0; i < remaining.length; i += KILL_BATCH_SIZE) {
       const batch = remaining.slice(i, i + KILL_BATCH_SIZE);
-      await sandbox.run({
+      await runBoundedSandboxCommand({
+        workspace: sandbox,
         command: `kill -${signal} ${batch.join(' ')}`,
         // The output is ignored, so keep it bounded as well.
         maxOutputLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,

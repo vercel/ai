@@ -1,15 +1,20 @@
 import { existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { HarnessV1NetworkSandboxSession } from '@ai-sdk/harness';
 import type { HarnessAgent, HarnessAgentSession } from '@ai-sdk/harness/agent';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
 import {
   runAgentTUI,
   type AgentTUIAgent,
   type RunAgentTUIOptions,
 } from '@ai-sdk/tui';
+import {
+  experimental_createSandbox,
+  type Experimental_Sandbox as Sandbox,
+} from 'ai';
 import { config } from 'dotenv';
+
+const DEFAULT_BRIDGE_PORT = 4319;
 
 type TUIHarnessAgent = HarnessAgent<any, any, any>;
 
@@ -26,16 +31,24 @@ export async function runTUI(options: RunTUIOptions) {
   const { agent, entrypointUrl, ports, ...tuiOptions } = options;
   loadEnvFiles({ entrypointUrl });
 
-  let sandboxSession: HarnessV1NetworkSandboxSession | undefined;
+  let sandbox: Sandbox | undefined;
   let session: HarnessAgentSession | undefined;
 
   try {
-    sandboxSession = await createVercelNetworkSandboxSession({
-      runtime: 'node24',
-      ...(ports == null ? {} : { ports }),
+    const exposedPorts = Array.from(
+      new Set([DEFAULT_BRIDGE_PORT, ...(ports ?? [])]),
+    );
+    sandbox = await experimental_createSandbox({
+      provider: vercelSandbox,
+      ports: exposedPorts,
       template: await agent.getSandboxTemplate(),
+      providerOptions: {
+        vercel: {
+          runtime: 'node24',
+        },
+      },
     });
-    session = await agent.createSession({ sandboxSession });
+    session = await agent.createSession({ sandbox });
     await runAgentTUI({
       ...tuiOptions,
       agent: createTUIAgent({ agent, session }),
@@ -46,7 +59,7 @@ export async function runTUI(options: RunTUIOptions) {
   } finally {
     await session?.destroy().catch(() => {});
     try {
-      await sandboxSession?.destroy();
+      await sandbox?.delete();
     } catch {}
   }
 }

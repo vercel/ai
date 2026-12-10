@@ -24,7 +24,6 @@ import {
   classifyDiskLog,
   drainBridgeProcessStream,
   forwardBridgeProcessStream,
-  getRestrictedSandboxSession,
   harnessStateDirectoryPath,
   markBridgeStarting,
   resolveBridgeEndpoint,
@@ -32,7 +31,6 @@ import {
   resolveSandboxHomeDir,
   SandboxChannel,
   shellQuote,
-  validateBridgeSandboxSettings,
   warnCredentialBrokeringUnavailable,
   warnMintBridgeTokenIgnored,
   waitForBridgeReady,
@@ -40,10 +38,11 @@ import {
   writeSkills,
   type SandboxChannelReconnectOptions,
 } from '@ai-sdk/harness/utils';
+import { UnsupportedFunctionalityError } from '@ai-sdk/provider';
 import {
   asSchema,
   type Experimental_SandboxProcess,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_SandboxWorkspace as SandboxWorkspace,
   type ToolResultPart,
   type ToolSet,
 } from '@ai-sdk/provider-utils';
@@ -221,15 +220,9 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
         env: authenticationEnvironment,
         compatibility: providerAuthenticationCompatibility,
       });
-      const sandboxSession = startOptions.sandboxSession;
-      const toolSafeSandboxSession =
-        getRestrictedSandboxSession(sandboxSession);
-      const sandboxId = 'id' in sandboxSession ? sandboxSession.id : undefined;
-      validateBridgeSandboxSettings({
-        sandboxSession,
-        portOverride,
-        portEndpointOverride,
-      });
+      const sandbox = startOptions.sandbox;
+      const workspace = sandbox.workspace;
+      const sandboxId = sandbox.id;
       const continueFrom =
         startOptions.continueFrom ?? startOptions.resumeFrom?.continueFrom;
       const lifecycleState = continueFrom ?? startOptions.resumeFrom;
@@ -278,11 +271,7 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
         | Readonly<Record<string, string>>
         | undefined;
 
-      if (
-        settings.credentialBrokering != null &&
-        'addRequestTransformations' in sandboxSession &&
-        sandboxSession.addRequestTransformations != null
-      ) {
+      if (settings.credentialBrokering != null) {
         const providerEnvironment = resolveProviderEnvironment({
           resolvedProviderAuthentication,
           clientApp,
@@ -291,7 +280,7 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
           ...agentEnvironment,
           ...providerEnvironment,
         };
-        sandboxCredentialEnvironment =
+        const candidateSandboxCredentialEnvironment =
           await resolveSandboxCredentialEnvironment({
             environment: brokeringEnvironment,
             credentialEnvironmentVariables:
@@ -300,27 +289,41 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
             previousSandboxCredentialEnvironment:
               lifecycleData?.sandboxCredentialEnvironment,
           });
-        sandboxAgentEnvironment = {
+        const candidateSandboxAgentEnvironment = {
           ...brokeringEnvironment,
-          ...sandboxCredentialEnvironment,
+          ...candidateSandboxCredentialEnvironment,
         };
         const requestTransformations = settings.credentialBrokering({
           env: brokeringEnvironment,
-          sandboxEnv: sandboxAgentEnvironment,
+          sandboxEnv: candidateSandboxAgentEnvironment,
           ...(startOptions.headers == null
             ? {}
             : { headers: startOptions.headers }),
         });
+        let brokeringSupported = true;
         if (requestTransformations.length > 0) {
-          await sandboxSession.addRequestTransformations(
-            requestTransformations,
-          );
+          try {
+            await sandbox.addRequestTransformations({
+              transformations: requestTransformations,
+              abortSignal: startOptions.abortSignal,
+            });
+          } catch (error) {
+            if (UnsupportedFunctionalityError.isInstance(error)) {
+              brokeringSupported = false;
+            } else {
+              throw error;
+            }
+          }
         }
-        sandboxProviderEnvironment =
-          resolvedProviderAuthentication.providerAuthentication?.type ===
-          'ai-gateway'
-            ? {}
-            : undefined;
+        if (brokeringSupported) {
+          sandboxCredentialEnvironment = candidateSandboxCredentialEnvironment;
+          sandboxAgentEnvironment = candidateSandboxAgentEnvironment;
+          sandboxProviderEnvironment =
+            resolvedProviderAuthentication.providerAuthentication?.type ===
+            'ai-gateway'
+              ? {}
+              : undefined;
+        }
       }
       if (
         settings.credentialForwarding != null &&
@@ -349,7 +352,7 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
       // Harness SDK state always lives under the sandbox's own HOME, never
       // the working directory, so it stays out of a user-owned workspace.
       const sandboxHomeDir = await resolveSandboxHomeDir({
-        sandbox: toolSafeSandboxSession,
+        sandbox: workspace,
         abortSignal: startOptions.abortSignal,
       });
       const stateDirectory = harnessStateDirectoryPath({ sandboxHomeDir });
@@ -408,9 +411,10 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
         if (coords != null) {
           try {
             const attachEndpoint = await resolveBridgeEndpoint({
-              sandboxSession,
+              sandbox,
               port: coords.port,
               portEndpointOverride,
+              abortSignal: startOptions.abortSignal,
             });
             const attachChannel: ACPChannel = new SandboxChannel({
               connect: createBridgeWebSocketConnect({
@@ -450,7 +454,7 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
                 lifecycleState: lifecycleData,
               }),
               instructionsFingerprint: lifecycleData.instructionsFingerprint,
-              sandbox: toolSafeSandboxSession,
+              sandbox: workspace,
               homePath: agentHomeDir,
               skillsDir,
               skillsDirectory,
@@ -471,7 +475,7 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
           } catch (error) {
             if (isContinue) {
               const eventLog = await Promise.resolve(
-                toolSafeSandboxSession.readTextFile({
+                workspace.readTextFile({
                   path: `${bridgeStateDir}/event-log.ndjson`,
                   abortSignal: startOptions.abortSignal,
                 }),
@@ -575,7 +579,7 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
         });
       }
       await writeACPAuthenticationFiles({
-        sandbox: toolSafeSandboxSession,
+        sandbox: workspace,
         homePath: agentHomeDir,
         files:
           settings.authenticationFiles?.({
@@ -588,29 +592,28 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
       if (settings.prepareSandbox != null) {
         startOptions.abortSignal?.throwIfAborted();
         await settings.prepareSandbox({
-          sandbox: toolSafeSandboxSession,
+          sandbox: workspace,
           workDir,
           abortSignal: startOptions.abortSignal,
         });
         startOptions.abortSignal?.throwIfAborted();
       }
       const port = resolveBridgePort({
-        sandboxSession,
         portOverride,
       });
       const bridgeAuth = createBridgeAuthKeyPair();
-      await toolSafeSandboxSession.run({
+      await workspace.run({
         command: `mkdir -p ${shellQuote(workDir)} ${shellQuote(bridgeStateDir)}`,
         abortSignal: startOptions.abortSignal,
       });
       await markBridgeStarting({
-        sandbox: toolSafeSandboxSession,
+        sandbox: workspace,
         bridgeStateDir,
         bridgeType: settings.harnessId,
         abortSignal: startOptions.abortSignal,
       });
 
-      const proc = await toolSafeSandboxSession.spawn({
+      const proc = await workspace.spawn({
         command:
           `node ${shellQuote(`${resolvedBridgeDir}/bridge.mjs`)}` +
           ` --workdir ${shellQuote(workDir)}` +
@@ -658,7 +661,7 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
       const timeoutMs = startupTimeoutMs ?? 120_000;
       const { port: boundPort } = await waitForBridgeReady({
         proc,
-        sandbox: toolSafeSandboxSession,
+        sandbox: workspace,
         bridgeStateDir,
         bridgeType: settings.harnessId,
         timeoutMs,
@@ -683,9 +686,10 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
       void drainBridgeProcessStream(proc.stdout);
 
       const bridgeEndpoint = await resolveBridgeEndpoint({
-        sandboxSession,
+        sandbox,
         port: boundPort,
         portEndpointOverride,
+        abortSignal: startOptions.abortSignal,
       });
       const channel: ACPChannel = new SandboxChannel({
         connect: createBridgeWebSocketConnect({
@@ -773,7 +777,7 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
           lifecycleState: lifecycleData,
         }),
         instructionsFingerprint: lifecycleData?.instructionsFingerprint,
-        sandbox: toolSafeSandboxSession,
+        sandbox: workspace,
         homePath: agentHomeDir,
         skillsDir,
         skillsDirectory,
@@ -817,7 +821,7 @@ async function writeACPAuthenticationFiles({
   files,
   abortSignal,
 }: {
-  sandbox: SandboxSession;
+  sandbox: SandboxWorkspace;
   homePath: string;
   files: ReadonlyArray<{ readonly path: string; readonly content: string }>;
   abortSignal?: AbortSignal;
@@ -835,14 +839,15 @@ async function writeACPAuthenticationFiles({
     return posix.join(homePath, file.path);
   });
 
-  for (let index = 0; index < files.length; index++) {
-    await sandbox.writeTextFile({
-      path: targetPaths[index],
-      content: files[index].content,
-      abortSignal,
-    });
-  }
   if (targetPaths.length === 0) return;
+
+  await sandbox.writeFiles({
+    files: files.map((file, index) => ({
+      path: targetPaths[index],
+      content: file.content,
+    })),
+    abortSignal,
+  });
 
   const result = await sandbox.run({
     command: `chmod 600 -- ${targetPaths.map(shellQuote).join(' ')}`,
@@ -1078,7 +1083,7 @@ function createSession({
   resolveHostToolCall: ACPResolveHostToolCall;
   initialGuidanceApplied: boolean;
   instructionsFingerprint: string | undefined;
-  sandbox: SandboxSession;
+  sandbox: SandboxWorkspace;
   homePath: string;
   skillsDir: string;
   skillsDirectory: string;
@@ -1545,7 +1550,7 @@ function createSession({
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
-        proc == null ? channelClosed : proc.wait(),
+        proc == null ? channelClosed : proc.exited,
         new Promise<void>(resolve => {
           timer = setTimeout(resolve, 5000);
           timer.unref?.();

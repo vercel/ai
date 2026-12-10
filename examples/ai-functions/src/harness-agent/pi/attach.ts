@@ -7,10 +7,8 @@ import {
   HarnessAgent,
   type HarnessAgentResumeSessionState,
 } from '@ai-sdk/harness/agent';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox, experimental_getSandbox } from 'ai';
 import { createPi } from './_create';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
@@ -18,19 +16,24 @@ import { run } from '../../lib/run';
 run(async () => {
   const harness = createPi();
   const sandboxName = `harness-${crypto.randomUUID()}`;
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    sandboxId: sandboxName,
-    runtime: 'node24',
+  const sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
     timeout: 10 * 60 * 1000,
+    providerOptions: {
+      vercel: {
+        name: sandboxName,
+        runtime: 'node24',
+      },
+    },
   });
-  let activeSandboxSession = sandboxSession;
+  let activeSandbox = sandbox;
   try {
     let sessionId: string;
     let resumeState: HarnessAgentResumeSessionState;
     {
       const agent = new HarnessAgent({ harness });
       const session = await agent.createSession({
-        sandboxSession: activeSandboxSession,
+        sandbox: activeSandbox,
       });
       sessionId = session.sessionId;
       console.log('--- turn 1 ---');
@@ -44,12 +47,14 @@ run(async () => {
     }
 
     {
-      activeSandboxSession = await resumeVercelNetworkSandboxSession({
+      activeSandbox = await experimental_getSandbox({
+        provider: vercelSandbox,
         sandboxId: sandboxName,
       });
+      await activeSandbox.resume();
       const agent = new HarnessAgent({ harness });
       const session = await agent.createSession({
-        sandboxSession: activeSandboxSession,
+        sandbox: activeSandbox,
         sessionId,
         resumeFrom: resumeState,
       });
@@ -78,6 +83,6 @@ run(async () => {
 
     process.exitCode = 0;
   } finally {
-    await activeSandboxSession.destroy();
+    await activeSandbox.delete();
   }
 });

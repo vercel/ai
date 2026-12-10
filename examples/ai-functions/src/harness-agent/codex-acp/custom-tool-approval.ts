@@ -1,6 +1,10 @@
 import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
-import { tool, type ToolApprovalRequestOutput } from 'ai';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import {
+  tool,
+  type ToolApprovalRequestOutput,
+  experimental_createSandbox,
+} from 'ai';
 import { z } from 'zod';
 import { createCodexACP } from './_create';
 import { createToolApprovalResponseMessages } from '../../lib/harness-tool-approval';
@@ -25,15 +29,20 @@ run(async () => {
       weather: 'user-approval',
     },
   });
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
-    ports: [4000],
+  const sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
+    ports: [4319],
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
+    providerOptions: {
+      vercel: {
+        runtime: 'node24',
+      },
+    },
   });
   let session: HarnessAgentSession | undefined;
   try {
-    session = await agent.createSession({ sandboxSession });
+    session = await agent.createSession({ sandbox });
     const first = await agent.stream({
       session,
       prompt:
@@ -72,6 +81,6 @@ run(async () => {
     }
   } finally {
     await session?.destroy();
-    await sandboxSession.destroy();
+    await sandbox.delete();
   }
 });

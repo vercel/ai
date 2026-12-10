@@ -161,10 +161,10 @@ To see `WorkflowAgent` in action, check out [these examples](#examples).
     },
     {
       name: 'experimental_sandbox',
-      type: 'Experimental_SandboxSession',
+      type: 'Experimental_Sandbox',
       isOptional: true,
       description:
-        'Default sandbox session passed to tool descriptions and execution as `experimental_sandbox`, and exposed to `prepareStep`. Per-stream values override this default.',
+        'Default sandbox passed to `prepareStep` as `experimental_sandbox` and exposed to tool execution as `experimental_sandboxWorkspace`. Per-stream values override this default.',
     },
     {
       name: 'toolApproval',
@@ -723,10 +723,10 @@ In addition to the options in the table, `stream()` accepts the generation setti
     },
     {
       name: 'experimental_sandbox',
-      type: 'Experimental_SandboxSession',
+      type: 'Experimental_Sandbox',
       isOptional: true,
       description:
-        'Sandbox session passed to tool descriptions and execution as `experimental_sandbox`, and exposed to `prepareStep`. Overrides the constructor default.',
+        'Sandbox passed to `prepareStep` as `experimental_sandbox` and exposed to tool execution as `experimental_sandboxWorkspace`. Overrides the constructor default.',
     },
     {
       name: 'toolApproval',

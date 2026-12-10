@@ -1,6 +1,6 @@
 import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
-import { tool } from 'ai';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { tool, experimental_createSandbox } from 'ai';
 import { z } from 'zod';
 import {
   assertHarnessToolModelOutputResult,
@@ -11,12 +11,17 @@ import { run } from '../../lib/run';
 import { createFx } from './_create';
 
 run(async () => {
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
+  const sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
     timeout: 10 * 60 * 1000,
     template: await new HarnessAgent({
       harness: createFx(),
     }).getSandboxTemplate(),
+    providerOptions: {
+      vercel: {
+        runtime: 'node24',
+      },
+    },
   });
 
   try {
@@ -57,7 +62,7 @@ run(async () => {
 
       let session: HarnessAgentSession | undefined;
       try {
-        session = await agent.createSession({ sandboxSession });
+        session = await agent.createSession({ sandbox });
         const options = { session, prompt: harnessToolModelOutputPrompt };
         const result =
           mode === 'generate'
@@ -79,6 +84,6 @@ run(async () => {
       }
     }
   } finally {
-    await sandboxSession.destroy();
+    await sandbox.delete();
   }
 });

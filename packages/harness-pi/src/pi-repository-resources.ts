@@ -5,10 +5,11 @@ import {
   type Skill,
   type SkillFrontmatter,
 } from '@earendil-works/pi-coding-agent';
-import type {
-  Experimental_SandboxDirectoryEntry,
-  Experimental_SandboxSession,
-} from '@ai-sdk/provider-utils';
+import {
+  resolveSandboxDefaultWorkingDirectory,
+  shellQuote,
+} from '@ai-sdk/harness/utils';
+import type { Experimental_SandboxWorkspace } from '@ai-sdk/provider-utils';
 import path from 'node:path';
 import { createPiPathMapper } from './pi-paths';
 import {
@@ -17,13 +18,76 @@ import {
   resolvePiSandboxPaths,
 } from './pi-remote-ops';
 
+const LIST_DIRECTORY_MARKER = '__PI_LIST_DIR__';
+const LIST_DIRECTORY_NOT_FOUND_EXIT = 44;
+
+type SandboxDirectoryEntry = {
+  readonly name: string;
+  readonly type: 'file' | 'directory' | 'symlink' | 'other';
+};
+
+async function listSandboxDirectory({
+  sandbox,
+  directory,
+  abortSignal,
+}: {
+  sandbox: Experimental_SandboxWorkspace;
+  directory: string;
+  abortSignal?: AbortSignal;
+}): Promise<SandboxDirectoryEntry[] | null> {
+  const result = await sandbox.run({
+    command: [
+      `pi_list_dir_marker=${shellQuote(LIST_DIRECTORY_MARKER)}`,
+      `dir=${shellQuote(directory)}`,
+      `if [ ! -d "$dir" ]; then exit ${LIST_DIRECTORY_NOT_FOUND_EXIT}; fi`,
+      'shopt -s dotglob nullglob',
+      'for entry in "$dir"/*; do',
+      '  name=${entry##*/}',
+      '  if [ "$name" = "." ] || [ "$name" = ".." ]; then continue; fi',
+      '  if [ -L "$entry" ]; then type=symlink',
+      '  elif [ -d "$entry" ]; then type=directory',
+      '  elif [ -f "$entry" ]; then type=file',
+      '  else type=other; fi',
+      '  printf \'%s\\t%s\\0\' "$type" "$name"',
+      'done',
+    ].join('\n'),
+    ...(abortSignal ? { abortSignal } : {}),
+  });
+  if (result.exitCode === LIST_DIRECTORY_NOT_FOUND_EXIT) {
+    return null;
+  }
+  if (result.exitCode !== 0) {
+    throw new Error(
+      result.stderr.trim() || `Failed to list sandbox directory: ${directory}`,
+    );
+  }
+  if (!result.stdout) {
+    return [];
+  }
+  const entries: SandboxDirectoryEntry[] = [];
+  for (const record of result.stdout.split('\0')) {
+    if (!record) continue;
+    const tabIndex = record.indexOf('\t');
+    if (tabIndex === -1) continue;
+    const rawType = record.slice(0, tabIndex);
+    const name = record.slice(tabIndex + 1);
+    if (!name) continue;
+    const type: SandboxDirectoryEntry['type'] =
+      rawType === 'file' || rawType === 'directory' || rawType === 'symlink'
+        ? rawType
+        : 'other';
+    entries.push({ name, type });
+  }
+  return entries;
+}
+
 export async function loadPiRepositoryResources({
   sandbox,
   workDir,
   deniedRoots = [],
   abortSignal,
 }: {
-  sandbox: Experimental_SandboxSession;
+  sandbox: Experimental_SandboxWorkspace;
   workDir: string;
   deniedRoots?: ReadonlyArray<string>;
   abortSignal?: AbortSignal;
@@ -33,12 +97,18 @@ export async function loadPiRepositoryResources({
   diagnostics: ResourceDiagnostic[];
 }> {
   abortSignal?.throwIfAborted();
+  const effectiveWorkDir = path.posix.isAbsolute(workDir)
+    ? workDir
+    : path.posix.resolve(
+        await resolveSandboxDefaultWorkingDirectory({ sandbox, abortSignal }),
+        workDir,
+      );
   let canonicalWorkDir: string;
   let canonicalDeniedRoots: string[];
   try {
     canonicalWorkDir = await resolvePiSandboxPathOrParent({
       sandbox,
-      remotePath: workDir,
+      remotePath: effectiveWorkDir,
       inputPath: workDir,
       abortSignal,
     });
@@ -65,7 +135,7 @@ export async function loadPiRepositoryResources({
     ]),
   ];
   const paths = createPiPathMapper({
-    sandboxWorkDir: workDir,
+    sandboxWorkDir: effectiveWorkDir,
     readableRoots: [{ sandboxDir: canonicalWorkDir }],
     deniedRoots: normalizedDeniedRoots,
   });
@@ -114,7 +184,7 @@ export async function loadPiRepositoryResources({
       return null;
     }
     const checkedPaths = createPiPathMapper({
-      sandboxWorkDir: workDir,
+      sandboxWorkDir: effectiveWorkDir,
       readableRoots: [{ sandboxDir: canonicalWorkDir }],
       deniedRoots: allDeniedRoots,
     });
@@ -126,7 +196,7 @@ export async function loadPiRepositoryResources({
     }
   }
 
-  const agentsPath = path.posix.join(workDir, 'AGENTS.md');
+  const agentsPath = path.posix.join(effectiveWorkDir, 'AGENTS.md');
   const resolvedAgentsPath = await resolveAllowedResourcePath(agentsPath);
   const instructions =
     resolvedAgentsPath == null
@@ -142,11 +212,11 @@ export async function loadPiRepositoryResources({
     abortSignal?.throwIfAborted();
     const resolvedDirectory = await resolveAllowedResourcePath(directory);
     if (resolvedDirectory == null) return;
-    const entries: Experimental_SandboxDirectoryEntry[] | null =
-      await sandbox.listDirectory({
-        path: resolvedDirectory,
-        abortSignal,
-      });
+    const entries = await listSandboxDirectory({
+      sandbox,
+      directory: resolvedDirectory,
+      abortSignal,
+    });
     abortSignal?.throwIfAborted();
     if (entries == null) return;
 
@@ -231,7 +301,9 @@ export async function loadPiRepositoryResources({
     }
   }
 
-  await loadSkillsDirectory(path.posix.join(workDir, '.agents', 'skills'));
+  await loadSkillsDirectory(
+    path.posix.join(effectiveWorkDir, '.agents', 'skills'),
+  );
   return {
     agentsFiles: instructions
       ? [{ path: agentsPath, content: instructions }]

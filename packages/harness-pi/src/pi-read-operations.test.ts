@@ -1,24 +1,28 @@
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import { describe, expect, it, vi } from 'vitest';
 import { createPiPathMapper } from './pi-paths';
 import { executePiSandboxRead } from './pi-read-operations';
 import { createPiRemoteOps, type PiRemoteOps } from './pi-remote-ops';
+import { createJustBashTestSandbox } from './test-helpers';
 
 describe('executePiSandboxRead with just-bash', () => {
   it("lets Pi's read tool return a sandbox image as an image block", async () => {
     const sandboxWorkDir = '/sandbox/workspace';
-    const session = await createJustBashNetworkSandboxSession({
+    const session = await createJustBashTestSandbox({
       cwd: sandboxWorkDir,
     });
-    const sandbox = session.restricted();
+    const sandbox = session.workspace;
 
     try {
-      await sandbox.writeBinaryFile({
-        path: `${sandboxWorkDir}/pixel.png`,
-        content: Buffer.from(
-          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
-          'base64',
-        ),
+      await sandbox.writeFiles({
+        files: [
+          {
+            path: `${sandboxWorkDir}/pixel.png`,
+            content: Buffer.from(
+              'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+              'base64',
+            ),
+          },
+        ],
       });
       const remoteOps = createPiRemoteOps({
         sandbox,
@@ -42,21 +46,25 @@ describe('executePiSandboxRead with just-bash', () => {
         { type: 'image', mimeType: 'image/png', data: expect.any(String) },
       ]);
     } finally {
-      await session.destroy();
+      await session.delete();
     }
   });
 
   it('reads a file that only starts like an image as text', async () => {
     const sandboxWorkDir = '/sandbox/workspace';
-    const session = await createJustBashNetworkSandboxSession({
+    const session = await createJustBashTestSandbox({
       cwd: sandboxWorkDir,
     });
-    const sandbox = session.restricted();
+    const sandbox = session.workspace;
 
     try {
-      await sandbox.writeTextFile({
-        path: `${sandboxWorkDir}/notes.txt`,
-        content: 'BM is a text file',
+      await sandbox.writeFiles({
+        files: [
+          {
+            path: `${sandboxWorkDir}/notes.txt`,
+            content: 'BM is a text file',
+          },
+        ],
       });
       const remoteOps = createPiRemoteOps({
         sandbox,
@@ -79,7 +87,7 @@ describe('executePiSandboxRead with just-bash', () => {
         { type: 'text', text: 'BM is a text file' },
       ]);
     } finally {
-      await session.destroy();
+      await session.delete();
     }
   });
   it('reads the mapped sandbox path, not the path Pi resolved on the host', async () => {

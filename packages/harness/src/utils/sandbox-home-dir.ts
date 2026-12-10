@@ -1,5 +1,6 @@
 import path from 'node:path';
-import type { Experimental_SandboxSession } from '@ai-sdk/provider-utils';
+import type { Experimental_SandboxWorkspace } from '@ai-sdk/provider-utils';
+import { runBoundedSandboxCommand } from './run-sandbox-command';
 import {
   MAX_PATH_OUTPUT_LENGTH,
   isSandboxOutputTruncated,
@@ -9,10 +10,11 @@ export async function resolveSandboxHomeDir({
   sandbox,
   abortSignal,
 }: {
-  sandbox: Experimental_SandboxSession;
+  sandbox: Experimental_SandboxWorkspace;
   abortSignal?: AbortSignal;
 }): Promise<string> {
-  const result = await sandbox.run({
+  const result = await runBoundedSandboxCommand({
+    workspace: sandbox,
     command: 'printf "%s" "$HOME"',
     maxOutputLength: MAX_PATH_OUTPUT_LENGTH,
     abortSignal,

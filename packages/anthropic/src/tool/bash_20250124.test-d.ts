@@ -11,9 +11,9 @@ type BashInput = {
 };
 
 type BashDefaultOutput = {
-  exitCode: number;
-  stdout: string;
-  stderr: string;
+  readonly exitCode: number;
+  readonly stdout: string;
+  readonly stderr: string;
 };
 
 describe('bash_20250124 tool type', () => {
@@ -43,11 +43,11 @@ describe('bash_20250124 tool type', () => {
     const bashTool = bash_20250124({
       execute: async (
         { command, restart },
-        { experimental_sandbox: sandbox },
+        { experimental_sandboxWorkspace: workspace },
       ) => {
         expectTypeOf(command).toEqualTypeOf<string>();
         expectTypeOf(restart).toEqualTypeOf<boolean | undefined>();
-        expectTypeOf(sandbox).not.toEqualTypeOf<undefined>();
+        expectTypeOf(workspace).not.toEqualTypeOf<undefined>();
 
         return {
           command,

@@ -10,12 +10,12 @@ import { describe, expect, test } from 'vitest';
 import { z } from 'zod/v4';
 import type {
   HarnessV1,
-  HarnessV1NetworkSandboxSession,
   HarnessV1PromptControl,
   HarnessV1PromptTurnOptions,
   HarnessV1Session,
   HarnessV1StreamPart,
 } from '../v1';
+import { createMockSandbox } from '../test/mock-sandbox';
 import { HarnessAgent } from './harness-agent';
 
 const usage = {
@@ -94,17 +94,15 @@ function scriptedHarness(script: HarnessV1StreamPart[]): HarnessV1 {
   };
 }
 
-function makeSandboxSession(): HarnessV1NetworkSandboxSession {
-  return {
+function makeSandbox() {
+  return createMockSandbox({
     id: 'sandbox',
-    defaultWorkingDirectory: '/work',
-    ports: [],
-    getPortEndpoint: async () => ({ url: 'ws://example.test/' }),
-    run: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
-    stop: async () => {},
-    destroy: async () => {},
-    restricted: () => ({}),
-  } as unknown as HarnessV1NetworkSandboxSession;
+    run: async ({ command }) => ({
+      exitCode: 0,
+      stdout: command === 'pwd' ? '/work\n' : '',
+      stderr: '',
+    }),
+  });
 }
 
 function createSdkTracer() {
@@ -167,7 +165,7 @@ describe('HarnessAgent telemetry integration', () => {
       harness: scriptedHarness(completedTurnScript('global-model')),
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     try {
       const result = await agent.generate({ session, prompt: 'go' });
@@ -218,7 +216,7 @@ describe('HarnessAgent telemetry integration', () => {
       });
 
       const session = await agent.createSession({
-        sandboxSession: makeSandboxSession(),
+        sandbox: makeSandbox(),
       });
       await agent.generate({ session, prompt: 'go' });
       await session.destroy();
@@ -274,7 +272,7 @@ describe('HarnessAgent telemetry integration', () => {
       });
 
       const session = await agent.createSession({
-        sandboxSession: makeSandboxSession(),
+        sandbox: makeSandbox(),
       });
       await agent.generate({ session, prompt: 'go' });
       await session.destroy();
@@ -326,7 +324,7 @@ describe('HarnessAgent telemetry integration', () => {
       telemetry: { integrations: [integration] },
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     expect(calls).toEqual([]);
     await agent.generate({ session, prompt: 'go' });
@@ -469,7 +467,7 @@ describe('HarnessAgent telemetry integration', () => {
       }),
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     await agent.generate({
@@ -655,7 +653,7 @@ describe('HarnessAgent telemetry integration', () => {
       telemetry: { integrations: [integration] },
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     await agent.generate({ session, prompt: 'go' });
     await session.destroy();
@@ -727,7 +725,7 @@ describe('HarnessAgent telemetry integration', () => {
     });
 
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     await agent.generate({ session, prompt: 'go' });
     await session.destroy();
@@ -869,7 +867,7 @@ describe('HarnessAgent telemetry integration', () => {
     });
 
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     await agent.generate({ session, prompt: 'private prompt' });
     await session.destroy();
@@ -897,7 +895,7 @@ describe('HarnessAgent telemetry integration', () => {
     const agent = new HarnessAgent({ harness });
     void integration;
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     await agent.generate({ session, prompt: 'go' });
     await session.destroy();

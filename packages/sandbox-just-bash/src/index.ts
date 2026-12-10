@@ -1,9 +1,7 @@
 export {
-  createJustBashNetworkSandboxSession,
-  resumeJustBashNetworkSandboxSession,
-  createJustBashSandboxSessionFromNativeSandbox,
-  createJustBashNetworkSandboxSessionFromNativeSandbox,
-  type JustBashNativeSandboxSession,
-  type JustBashNetworkSandboxSessionCreateOptions,
-  type JustBashNetworkSandboxSessionResumeOptions,
-} from './just-bash-sandbox';
+  createJustBashSandbox,
+  justBashSandbox,
+  type JustBashSandboxProvider,
+  type JustBashSandboxProviderOptions,
+  type JustBashSandboxProviderSettings,
+} from './just-bash-sandbox-provider';

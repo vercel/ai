@@ -36,19 +36,23 @@ import { openCode, createOpenCode } from '@ai-sdk/harness-opencode';
 ```ts
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { openCode } from '@ai-sdk/harness-opencode';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox } from 'ai';
 
 const agent = new HarnessAgent({
   harness: openCode,
   model: 'anthropic/claude-sonnet-4-6',
 });
 
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
-  ports: [4000],
+const sandbox = await experimental_createSandbox({
+  provider: vercelSandbox,
+  ports: [4319],
   template: await agent.getSandboxTemplate(),
+  providerOptions: {
+    vercel: { runtime: 'node24' },
+  },
 });
-const session = await agent.createSession({ sandboxSession });
+const session = await agent.createSession({ sandbox });
 
 let exitCode = 0;
 try {
@@ -67,7 +71,7 @@ try {
   console.error(err);
 } finally {
   await session.destroy();
-  await sandboxSession.destroy();
+  await sandbox.delete();
   process.exit(exitCode);
 }
 ```
@@ -113,7 +117,7 @@ Settings:
 - `provider`: provider id to use when `model` on `HarnessAgent` is unprefixed.
 - `reasoningVariant`: OpenCode reasoning/thinking variant for supported models,
   such as `low`, `medium`, or `high`.
-- `port`: bridge port override.
+- `port`: bridge port override (defaults to `4319`).
 - `startupTimeoutMs`: maximum time to wait for the bridge to start.
 - `hostDisconnectTimeoutMs`: aborts a running turn when the host disconnects
   and no host reconnects within this many milliseconds. A suspended turn is
@@ -201,14 +205,20 @@ For OpenAI-compatible endpoints, select `openai` and set `OPENAI_BASE_URL`.
 
 ## Sandbox
 
-OpenCode requires a network sandbox with at least one exposed port,
-e.g. `@ai-sdk/sandbox-vercel`:
+OpenCode requires a sandbox provider that supports exposed ports (default port
+`4319`), such as `@ai-sdk/sandbox-vercel`:
 
 ```ts
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
-  ports: [4000],
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox } from 'ai';
+
+const sandbox = await experimental_createSandbox({
+  provider: vercelSandbox,
+  ports: [4319],
   template: await agent.getSandboxTemplate(),
+  providerOptions: {
+    vercel: { runtime: 'node24' },
+  },
 });
 ```
 

@@ -1,10 +1,10 @@
 import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
 import { createGitHubCopilot } from './_create';
-import type { ToolApprovalRequestOutput } from 'ai';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
 import { createToolApprovalResponseMessages } from '../../lib/harness-tool-approval';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox, type ToolApprovalRequestOutput } from 'ai';
 
 const githubCopilot = createGitHubCopilot();
 
@@ -14,15 +14,20 @@ run(async () => {
     permissionMode: 'allow-edits',
   });
 
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
-    ports: [4000],
+  const sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
+    ports: [4319],
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
+    providerOptions: {
+      vercel: {
+        runtime: 'node24',
+      },
+    },
   });
   let session: HarnessAgentSession | undefined;
   try {
-    session = await agent.createSession({ sandboxSession });
+    session = await agent.createSession({ sandbox });
     const first = await agent.stream({
       session,
       prompt:
@@ -49,6 +54,6 @@ run(async () => {
     await printFullStream({ result: second });
   } finally {
     await session?.destroy();
-    await sandboxSession.destroy();
+    await sandbox.delete();
   }
 });

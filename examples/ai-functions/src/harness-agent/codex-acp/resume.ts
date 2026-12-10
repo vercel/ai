@@ -2,23 +2,26 @@ import {
   HarnessAgent,
   type HarnessAgentResumeSessionState,
 } from '@ai-sdk/harness/agent';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox, experimental_getSandbox } from 'ai';
 import { createCodexACP } from './_create';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
 
 run(async () => {
   const sandboxName = `harness-${crypto.randomUUID()}`;
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    sandboxId: sandboxName,
-    runtime: 'node24',
-    ports: [4000],
+  const sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
+    ports: [4319],
     timeout: 10 * 60 * 1000,
+    providerOptions: {
+      vercel: {
+        name: sandboxName,
+        runtime: 'node24',
+      },
+    },
   });
-  let activeSandboxSession = sandboxSession;
+  let activeSandbox = sandbox;
   try {
     let sessionId: string;
     let resumeState: HarnessAgentResumeSessionState;
@@ -27,7 +30,7 @@ run(async () => {
         harness: createCodexACP(),
       });
       const session = await agent.createSession({
-        sandboxSession: activeSandboxSession,
+        sandbox: activeSandbox,
       });
       sessionId = session.sessionId;
       const result = await agent.stream({
@@ -38,14 +41,16 @@ run(async () => {
       resumeState = await session.stop();
     }
 
-    activeSandboxSession = await resumeVercelNetworkSandboxSession({
+    activeSandbox = await experimental_getSandbox({
+      provider: vercelSandbox,
       sandboxId: sandboxName,
     });
+    await activeSandbox.resume();
     const agent = new HarnessAgent({
       harness: createCodexACP(),
     });
     const session = await agent.createSession({
-      sandboxSession: activeSandboxSession,
+      sandbox: activeSandbox,
       sessionId,
       resumeFrom: resumeState,
     });
@@ -70,6 +75,6 @@ run(async () => {
       await session.destroy();
     }
   } finally {
-    await activeSandboxSession.destroy();
+    await activeSandbox.delete();
   }
 });

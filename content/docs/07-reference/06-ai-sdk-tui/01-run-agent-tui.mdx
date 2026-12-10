@@ -97,10 +97,10 @@ await runAgentTUI({
             },
             {
               name: 'sandbox',
-              type: 'Experimental_SandboxSession',
+              type: 'Experimental_Sandbox',
               isOptional: true,
               description:
-                'Sandbox session that is passed through to the agent as `experimental_sandbox` on every call.',
+                'Sandbox that is passed through to the agent as `experimental_sandbox` on every call.',
             },
           ],
         },
@@ -194,28 +194,32 @@ await runAgentTUI({
 ## Example with Sandbox
 
 ```ts
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
+import { justBashSandbox } from '@ai-sdk/sandbox-just-bash';
+import { experimental_createSandbox } from 'ai';
 
-const sandboxSession = await createJustBashNetworkSandboxSession({
-  cwd: '/home/user',
+const sandbox = await experimental_createSandbox({
+  provider: justBashSandbox,
+  providerOptions: {
+    justBash: { cwd: '/home/user' },
+  },
 });
 
 try {
   await runAgentTUI({
     title: 'Sandbox Assistant',
     agent,
-    sandbox: sandboxSession.restricted(),
+    sandbox,
   });
 } finally {
-  await sandboxSession.destroy();
+  await sandbox.delete();
 }
 ```
 
 The sandbox is forwarded to every `agent.stream()` call as
-`experimental_sandbox`, making it available to tool description functions and
-tool `execute` functions. Include the sandbox description in the agent
-instructions when the model should know sandbox-specific details such as the
-working directory or exposed ports.
+`experimental_sandbox`, exposing its workspace to tool `execute` functions as
+`experimental_sandboxWorkspace`. Include any sandbox-specific details the model
+should know (such as the working directory or exposed ports) in the agent
+instructions.
 
 ## Compatibility
 

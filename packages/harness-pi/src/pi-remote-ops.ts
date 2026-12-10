@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { shellQuote } from '@ai-sdk/harness/utils';
-import type { Experimental_SandboxSession } from '@ai-sdk/provider-utils';
+import {
+  resolveSandboxDefaultWorkingDirectory,
+  shellQuote,
+} from '@ai-sdk/harness/utils';
+import type { Experimental_SandboxWorkspace } from '@ai-sdk/provider-utils';
 import {
   createPiPathMapper,
   isDeniedMissingPath,
@@ -13,7 +16,7 @@ import {
 export type PiRemoteFileChangeKind = 'create' | 'modify';
 
 export interface PiRemoteOpsOptions {
-  readonly sandbox: Experimental_SandboxSession;
+  readonly sandbox: Experimental_SandboxWorkspace;
   readonly paths: PiPathMapper;
   readonly env?: Record<string, string>;
   readonly onFileChange?: (
@@ -407,7 +410,7 @@ function buildFindPruneSetup({
 }
 
 export async function resolvePiSandboxPaths(input: {
-  sandbox: Experimental_SandboxSession;
+  sandbox: Experimental_SandboxWorkspace;
   targets: ReadonlyArray<{
     remotePath: string;
     inputPath: string;
@@ -534,7 +537,7 @@ export async function resolvePiSandboxPaths(input: {
 }
 
 export async function resolvePiSandboxPathOrParent(input: {
-  sandbox: Experimental_SandboxSession;
+  sandbox: Experimental_SandboxWorkspace;
   remotePath: string;
   inputPath: string;
   env?: Record<string, string>;
@@ -564,18 +567,42 @@ interface ResolvedSandboxPath {
 }
 
 export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
+  const workDirIsAbsolute = path.posix.isAbsolute(options.paths.sandboxWorkDir);
+  let resolvedDefaultWorkingDir: Promise<string> | undefined;
+
+  const resolveRelativeSandboxPath = async (
+    sandboxPath: string,
+    signal?: AbortSignal,
+  ): Promise<string> => {
+    if (workDirIsAbsolute || path.posix.isAbsolute(sandboxPath)) {
+      return sandboxPath;
+    }
+    resolvedDefaultWorkingDir ??= resolveSandboxDefaultWorkingDirectory({
+      sandbox: options.sandbox,
+      abortSignal: signal,
+    }).catch(error => {
+      resolvedDefaultWorkingDir = undefined;
+      throw error;
+    });
+    return path.posix.resolve(await resolvedDefaultWorkingDir, sandboxPath);
+  };
+
   const runShell = async (
     command: string,
     input: RunShellInput = {},
   ): Promise<RunShellResult> => {
+    const workingDirectory = input.cwd
+      ? await resolveRelativeSandboxPath(
+          options.paths.toSandboxPath(input.cwd),
+          input.signal,
+        )
+      : undefined;
     // `sandbox.run({ command })` already wraps in `bash -c`; we pass the
     // shell snippet directly. shellQuote is still used inside `command`
     // for path/value interpolation by the callers.
     const result = await options.sandbox.run({
       command,
-      ...(input.cwd
-        ? { workingDirectory: options.paths.toSandboxPath(input.cwd) }
-        : {}),
+      ...(workingDirectory ? { workingDirectory } : {}),
       ...(options.env ? { env: options.env } : {}),
       ...(input.signal ? { abortSignal: input.signal } : {}),
     });
@@ -598,9 +625,15 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
     inputPath: string;
     mustExist: boolean;
   }): Promise<ResolvedSandboxPath> => {
+    const resolvedWorkDirInput = await resolveRelativeSandboxPath(
+      options.paths.sandboxWorkDir,
+    );
+    const resolvedRemoteTarget = await resolveRelativeSandboxPath(
+      input.remotePath,
+    );
     const roots = [
       ...new Set([
-        options.paths.sandboxWorkDir,
+        resolvedWorkDirInput,
         ...options.paths.readableSandboxRoots,
         ...options.paths.writableSandboxRoots,
         ...options.paths.deniedSandboxRoots,
@@ -617,7 +650,7 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
     } = await resolvePiSandboxPaths({
       sandbox: options.sandbox,
       targets: [
-        input,
+        { ...input, remotePath: resolvedRemoteTarget },
         ...roots.map(remotePath => ({
           remotePath,
           inputPath: remotePath,
@@ -637,7 +670,7 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
       ]),
     ];
     const paths = createPiPathMapper({
-      sandboxWorkDir: resolvedRoot(options.paths.sandboxWorkDir),
+      sandboxWorkDir: resolvedRoot(resolvedWorkDirInput),
       readableRoots: options.paths.readableSandboxRoots.map(root => ({
         sandboxDir: resolvedRoot(root),
       })),
@@ -731,7 +764,9 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
       path: resolvedPath,
     });
     await runShell(`mkdir -p ${shellQuote(path.posix.dirname(resolvedPath))}`);
-    await options.sandbox.writeTextFile({ path: resolvedPath, content });
+    await options.sandbox.writeFiles({
+      files: [{ path: resolvedPath, content }],
+    });
     if (resolved.paths.isWorkspacePath(resolvedPath)) {
       options.onFileChange?.(
         previous ? 'modify' : 'create',

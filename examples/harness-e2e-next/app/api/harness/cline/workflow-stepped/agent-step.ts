@@ -12,7 +12,7 @@ export async function agentStep(
     await import('@/agent/harness/cline/basic-stepped-agent');
   const { acquireHarnessSandboxSession } =
     await import('@/util/harness-sandbox-session');
-  const sandboxSession = await acquireHarnessSandboxSession({
+  const sandbox = await acquireHarnessSandboxSession({
     agent: clineSteppedWorkflowAgent,
     sessionId: state.sessionId,
     resumeFrom: state.resumeFrom,
@@ -21,6 +21,6 @@ export async function agentStep(
   return runHarnessAgentStep({
     agent: clineSteppedWorkflowAgent,
     state,
-    sandboxSession,
+    sandbox,
   });
 }

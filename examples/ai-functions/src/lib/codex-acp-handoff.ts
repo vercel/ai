@@ -5,12 +5,9 @@ import type {
   HarnessAgentResumeSessionState,
 } from '@ai-sdk/harness/agent';
 import { classifyDiskLog } from '@ai-sdk/harness/utils';
-import {
-  isRecord,
-  parseJSON,
-  type Experimental_SandboxSession,
-} from '@ai-sdk/provider-utils';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { isRecord, parseJSON } from '@ai-sdk/provider-utils';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox, type Experimental_Sandbox } from 'ai';
 
 type HandoffPhase = 'start' | 'resume';
 
@@ -50,11 +47,16 @@ export function getACPHandoffArguments({
 }
 
 export function createACPHandoffSandbox({ sandboxId }: { sandboxId: string }) {
-  return createVercelNetworkSandboxSession({
-    sandboxId,
-    runtime: 'node24',
-    ports: [4000],
+  return experimental_createSandbox({
+    provider: vercelSandbox,
+    ports: [4319],
     timeout: 10 * 60 * 1000,
+    providerOptions: {
+      vercel: {
+        name: sandboxId,
+        runtime: 'node24',
+      },
+    },
   });
 }
 
@@ -125,18 +127,18 @@ export async function removeACPHandoffState({
 }
 
 export async function waitForACPCompletedRecoveryLog({
-  sandboxSession,
+  sandbox,
   state,
   timeoutMs = 60_000,
 }: {
-  sandboxSession: Experimental_SandboxSession;
+  sandbox: Experimental_Sandbox;
   state: HarnessAgentContinueTurnState;
   timeoutMs?: number;
 }): Promise<void> {
   const { stateDir } = getACPBridgeRecoveryCoordinates({ state });
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    const eventLog = await sandboxSession.readTextFile({
+    const eventLog = await sandbox.workspace.readTextFile({
       path: `${stateDir}/event-log.ndjson`,
     });
     const recoveryMode = await classifyDiskLog(eventLog);
@@ -151,14 +153,14 @@ export async function waitForACPCompletedRecoveryLog({
 }
 
 export async function terminateACPBridgeForRecovery({
-  sandboxSession,
+  sandbox,
   state,
 }: {
-  sandboxSession: Experimental_SandboxSession;
+  sandbox: Experimental_Sandbox;
   state: HarnessAgentContinueTurnState;
 }): Promise<void> {
   const { stateDir } = getACPBridgeRecoveryCoordinates({ state });
-  const rawMeta = await sandboxSession.readTextFile({
+  const rawMeta = await sandbox.workspace.readTextFile({
     path: `${stateDir}/bridge-meta.json`,
   });
   if (rawMeta == null) {
@@ -173,7 +175,7 @@ export async function terminateACPBridgeForRecovery({
   ) {
     throw new Error(`ACP bridge metadata in ${stateDir} has no valid PID.`);
   }
-  const terminated = await sandboxSession.run({
+  const terminated = await sandbox.workspace.run({
     command: `pkill -TERM -P ${meta.pid}; kill -TERM ${meta.pid}`,
   });
   if (terminated.exitCode !== 0) {
@@ -184,11 +186,11 @@ export async function terminateACPBridgeForRecovery({
 }
 
 export async function assertACPRecoveryArtifactsExcludeSecrets({
-  sandboxSession,
+  sandbox,
   state,
   secrets,
 }: {
-  sandboxSession: Experimental_SandboxSession;
+  sandbox: Experimental_Sandbox;
   state: HarnessAgentContinueTurnState;
   secrets: ReadonlyArray<string | undefined>;
 }): Promise<void> {
@@ -201,7 +203,7 @@ export async function assertACPRecoveryArtifactsExcludeSecrets({
     'event-log.ndjson',
   ]) {
     contents.push(
-      (await sandboxSession.readTextFile({ path: `${stateDir}/${name}` })) ??
+      (await sandbox.workspace.readTextFile({ path: `${stateDir}/${name}` })) ??
         '',
     );
   }

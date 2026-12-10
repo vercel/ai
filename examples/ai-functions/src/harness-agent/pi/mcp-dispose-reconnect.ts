@@ -1,8 +1,8 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
-import { tool } from 'ai';
+import { justBashSandbox } from '@ai-sdk/sandbox-just-bash';
+import { experimental_createSandbox, tool } from 'ai';
 import { z } from 'zod/v4';
 import { run } from '../../lib/run';
 import { createPi } from './_create';
@@ -89,8 +89,13 @@ run(async () => {
       tools: options.includeTool ? { rebuildTool } : undefined,
     }),
   });
-  const sandboxSession = await createJustBashNetworkSandboxSession({
-    cwd: '/home/user',
+  const sandbox = await experimental_createSandbox({
+    provider: justBashSandbox,
+    providerOptions: {
+      justBash: {
+        cwd: '/home/user',
+      },
+    },
   });
   let session: HarnessAgentSession | undefined;
   try {
@@ -102,7 +107,7 @@ run(async () => {
       throw new Error('Malformed MCP requests must return HTTP 400.');
     }
 
-    session = await agent.createSession({ sandboxSession });
+    session = await agent.createSession({ sandbox });
     const first = await agent.generate({
       session,
       prompt: 'Reply with the single word: ok',
@@ -138,7 +143,7 @@ run(async () => {
   } finally {
     console.error = consoleError;
     await session?.destroy();
-    await sandboxSession.destroy();
+    await sandbox.delete();
     mcpServer.close();
   }
 });

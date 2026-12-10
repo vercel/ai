@@ -1,5 +1,6 @@
 import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox } from 'ai';
 import { createPi } from './_create';
 import { run } from '../../lib/run';
 
@@ -9,22 +10,31 @@ run(async () => {
     sandboxConfig: {
       workDir: 'repo',
       bootstrapHash: 'project-tools-v1',
-      onBootstrap: async ({ session, workDir, abortSignal }) => {
-        await session.writeTextFile({
-          path: `${workDir}/TOOLS.md`,
-          content: 'Project tools ready.\n',
+      onBootstrap: async ({ workspace, workDir, abortSignal }) => {
+        await workspace.writeFiles({
+          files: [
+            {
+              path: `${workDir}/TOOLS.md`,
+              content: 'Project tools ready.\n',
+            },
+          ],
           abortSignal,
         });
       },
     },
   });
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
+  const sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
     template: await agent.getSandboxTemplate(),
+    providerOptions: {
+      vercel: {
+        runtime: 'node24',
+      },
+    },
   });
   let session: HarnessAgentSession | undefined;
   try {
-    session = await agent.createSession({ sandboxSession });
+    session = await agent.createSession({ sandbox });
     const result = await agent.generate({
       session,
       prompt: 'In one sentence, what is the capital of France?',
@@ -32,6 +42,6 @@ run(async () => {
     console.log(result.text);
   } finally {
     await session?.destroy();
-    await sandboxSession.destroy();
+    await sandbox.delete();
   }
 });

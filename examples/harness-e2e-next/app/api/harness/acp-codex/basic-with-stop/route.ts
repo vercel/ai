@@ -27,10 +27,10 @@ export async function POST(request: Request) {
   return createUIMessageStreamResponse({
     stream: createUIMessageStream({
       execute: async ({ writer }) => {
-        const { session, sandboxSession } = await resumeOrCreateSession({
+        const { session, sandbox } = await resumeOrCreateSession({
           agent: codexACPHarnessAgent,
           chatId,
-          ports: [4000],
+          ports: [4319],
         });
         const result = await codexACPHarnessAgent.stream({
           session,
@@ -40,7 +40,7 @@ export async function POST(request: Request) {
           toUIMessageStream({
             stream: result.stream,
             onError: getHarnessE2EErrorMessage,
-            onFinish: () => stopAndPersist({ chatId, session, sandboxSession }),
+            onFinish: () => stopAndPersist({ chatId, session, sandbox }),
           }),
         );
       },

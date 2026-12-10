@@ -27,17 +27,17 @@ export async function runCursorSlice(
     await import('@/agent/harness/cursor/basic-agent');
   const { acquireHarnessSandboxSession } =
     await import('@/util/harness-sandbox-session');
-  const sandboxSession = await acquireHarnessSandboxSession({
+  const sandbox = await acquireHarnessSandboxSession({
     agent: cursorHarnessAgent,
     sessionId: state.sessionId,
-    ports: [4000],
+    ports: [4319],
     resumeFrom: state.resumeFrom,
     continueFrom: state.continueFrom,
   });
   return runHarnessAgentTimeSlice({
     agent: cursorHarnessAgent,
     state,
-    sandboxSession,
+    sandbox,
     timeSliceSeconds: DEMO_TIME_SLICE_SECONDS,
   });
 }

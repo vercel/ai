@@ -2,7 +2,6 @@ import type {
   HarnessDebugConfig,
   HarnessDiagnostic,
 } from './observability/types';
-import type { HarnessV1NetworkSandboxSession } from '../v1';
 import type {
   HarnessAgentAdapter,
   HarnessAgentPermissionMode,
@@ -11,7 +10,7 @@ import type {
 import type {
   Arrayable,
   Context,
-  Experimental_SandboxSession as SandboxSession,
+  Experimental_SandboxWorkspace as SandboxWorkspace,
   FlexibleSchema,
   InferToolSetContext,
   MaybePromiseLike,
@@ -42,26 +41,6 @@ export type HarnessAgentToolApprovalConfiguration = Readonly<
   Record<string, ToolApprovalStatus>
 >;
 
-/**
- * Creates the sandbox session for `HarnessAgent.createSession()` when it is
- * needed instead of upfront.
- *
- * For a harness without a sandbox bootstrap recipe (such as Pi),
- * `createSandboxSession` runs on the first file, exec, or spawn operation, so
- * a session that never touches the sandbox never creates it. For any other
- * harness, it runs in `createSession()`.
- */
-export type HarnessAgentSandboxCreator = {
-  /**
-   * Working directory of the sandbox that `createSandboxSession` returns. The
-   * session work directory is derived from it before the sandbox exists.
-   */
-  readonly defaultWorkingDirectory: string;
-  readonly createSandboxSession: (options: {
-    abortSignal?: AbortSignal;
-  }) => PromiseLike<HarnessV1NetworkSandboxSession | SandboxSession>;
-};
-
 export type HarnessAgentSandboxConfig = {
   /**
    * Optional fixed working directory for all sessions, relative to the
@@ -84,26 +63,26 @@ export type HarnessAgentSandboxConfig = {
    * `bootstrapHash` must be provided with this callback.
    */
   readonly onBootstrap?: (opts: {
-    readonly session: SandboxSession;
+    readonly workspace: SandboxWorkspace;
     readonly workDir: string;
     readonly abortSignal?: AbortSignal;
   }) => Promise<void>;
 
   /**
-   * Called after each sandbox session is acquired and the session work
-   * directory exists. Runs for fresh and resumed sessions.
+   * Called after each sandbox is acquired and the session work directory
+   * exists. Runs for fresh and resumed sessions.
    *
    * For a harness adapter with a sandbox bootstrap recipe (such as Claude
    * Code or Codex), it runs before the adapter starts. For any other adapter,
-   * it runs on the first file, exec, or spawn operation on the session's
-   * sandbox, so a session that never touches the sandbox never calls it.
+   * it runs on the first workspace operation on the session's sandbox, so a
+   * session that never touches the sandbox never calls it.
    *
    * Use this to write per-session config, install lightweight tools, activate
    * licenses, or prepare files in `sessionWorkDir`. Keep it idempotent if the
    * agent may resume sessions.
    */
   readonly onSession?: (opts: {
-    readonly session: SandboxSession;
+    readonly workspace: SandboxWorkspace;
     readonly sessionWorkDir: string;
     readonly abortSignal?: AbortSignal;
   }) => Promise<void>;

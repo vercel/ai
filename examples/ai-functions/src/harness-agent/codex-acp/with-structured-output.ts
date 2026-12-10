@@ -1,6 +1,6 @@
 import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
-import { Output } from 'ai';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { Output, experimental_createSandbox } from 'ai';
 import { z } from 'zod';
 import { createCodexACP } from './_create';
 import { run } from '../../lib/run';
@@ -26,15 +26,20 @@ run(async () => {
     harness: createCodexACP(),
     output,
   });
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
-    ports: [4000],
+  const sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
+    ports: [4319],
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
+    providerOptions: {
+      vercel: {
+        runtime: 'node24',
+      },
+    },
   });
   let session: HarnessAgentSession | undefined;
   try {
-    session = await agent.createSession({ sandboxSession });
+    session = await agent.createSession({ sandbox });
     const result = await agent.stream({
       session,
       prompt: 'Generate a lasagna recipe.',
@@ -48,6 +53,6 @@ run(async () => {
     await result.output;
   } finally {
     await session?.destroy();
-    await sandboxSession.destroy();
+    await sandbox.delete();
   }
 });

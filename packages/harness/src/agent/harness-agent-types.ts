@@ -1,4 +1,7 @@
-import type { ToolSet } from '@ai-sdk/provider-utils';
+import type {
+  Experimental_SandboxTemplate,
+  ToolSet,
+} from '@ai-sdk/provider-utils';
 import type {
   HARNESS_V1_BUILTIN_TOOLS,
   HarnessV1,
@@ -15,7 +18,6 @@ import type {
   HarnessV1PromptControl,
   HarnessV1PromptTurnOptions,
   HarnessV1ResumeSessionState,
-  HarnessV1SandboxTemplate,
   HarnessV1Session,
   HarnessV1Skill,
   HarnessV1StartOptions,
@@ -25,7 +27,7 @@ import type {
 
 export type HarnessAgentAdapter<TBuiltinTools extends ToolSet = ToolSet> =
   HarnessV1<TBuiltinTools>;
-export type HarnessSandboxTemplate = HarnessV1SandboxTemplate;
+export type HarnessSandboxTemplate = Experimental_SandboxTemplate;
 
 export type HarnessAgentBuiltinTool<
   INPUT = unknown,

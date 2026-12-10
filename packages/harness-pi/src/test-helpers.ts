@@ -1,8 +1,10 @@
-import type {
-  HarnessV1NetworkSandboxSession,
-  HarnessV1Session,
-  HarnessV1StreamPart,
-} from '@ai-sdk/harness';
+import type { HarnessV1Session, HarnessV1StreamPart } from '@ai-sdk/harness';
+import type { Experimental_Sandbox } from '@ai-sdk/provider-utils';
+import {
+  createJustBashSandbox,
+  type JustBashSandboxProviderSettings,
+} from '@ai-sdk/sandbox-just-bash';
+import { experimental_createSandbox } from 'ai';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -203,38 +205,45 @@ export function mockCanonicalPathResolution({
   };
 }
 
-export const createEmptyRepositorySandboxSession =
-  (): HarnessV1NetworkSandboxSession => {
-    const sandbox: HarnessV1NetworkSandboxSession = {
-      id: 'sandbox',
-      description: 'throwing sandbox',
-      defaultWorkingDirectory: '/sandbox',
-      ports: [],
+export async function createJustBashTestSandbox(
+  settings?: JustBashSandboxProviderSettings,
+) {
+  return experimental_createSandbox({
+    provider: createJustBashSandbox(settings),
+  });
+}
+
+export const createEmptyRepositorySandboxSession = (): Experimental_Sandbox => {
+  const sandbox: Experimental_Sandbox = {
+    id: 'sandbox',
+    workspace: {
       run: vi.fn(async ({ command }: { command: string }) => {
         const result = mockCanonicalPathResolution({ command });
         if (result != null) return result;
+        if (command.includes('pi_list_dir_marker=')) {
+          const dir = command.match(/dir='([^']+)'/)?.[1];
+          expect(dir).toBe('/sandbox/work/.agents/skills');
+          return { exitCode: 44, stdout: '', stderr: '' };
+        }
         throw new Error('sandbox must not be touched');
       }),
       spawn: untouchable(),
+      readFiles: untouchable(),
       readFile: untouchable(),
       readBinaryFile: untouchable(),
       readTextFile: vi.fn(async ({ path }) => {
         expect(path).toBe('/sandbox/work/AGENTS.md');
         return null;
       }),
-      writeFile: untouchable(),
-      writeBinaryFile: untouchable(),
-      writeTextFile: untouchable(),
-      stat: untouchable(),
-      listDirectory: vi.fn(async ({ path }) => {
-        expect(path).toBe('/sandbox/work/.agents/skills');
-        return null;
-      }),
-      deleteFile: untouchable(),
-      stop: untouchable(),
-      destroy: untouchable(),
-      getPortEndpoint: untouchable(),
-      restricted: () => sandbox,
-    };
-    return sandbox;
+      writeFiles: untouchable(),
+    },
+    getStatus: untouchable(),
+    stop: untouchable(),
+    resume: untouchable(),
+    delete: untouchable(),
+    getPortEndpoint: untouchable(),
+    setNetworkPolicy: untouchable(),
+    addRequestTransformations: untouchable(),
   };
+  return sandbox;
+};

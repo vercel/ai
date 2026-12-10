@@ -23,10 +23,14 @@ export const weatherApprovalGrokBuildACPHarnessAgent = new HarnessAgent({
   },
   permissionMode: 'allow-edits',
   sandboxConfig: {
-    onSession: async ({ session, sessionWorkDir, abortSignal }) => {
-      await session.writeTextFile({
-        path: `${sessionWorkDir}/weather-codes.md`,
-        content: WEATHER_CODES_REFERENCE,
+    onSession: async ({ workspace, sessionWorkDir, abortSignal }) => {
+      await workspace.writeFiles({
+        files: [
+          {
+            path: `${sessionWorkDir}/weather-codes.md`,
+            content: WEATHER_CODES_REFERENCE,
+          },
+        ],
         abortSignal,
       });
     },

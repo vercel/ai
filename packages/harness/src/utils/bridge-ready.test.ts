@@ -1,20 +1,10 @@
 import type {
   Experimental_SandboxProcess,
-  Experimental_SandboxSession,
+  Experimental_SandboxWorkspace,
 } from '@ai-sdk/provider-utils';
 import { describe, expect, it, vi } from 'vitest';
+import { createMockWorkspace, textToStream } from '../test/mock-sandbox';
 import { markBridgeStarting, waitForBridgeReady } from './bridge-ready';
-
-function textStream(text: string): ReadableStream<Uint8Array> {
-  return new ReadableStream<Uint8Array>({
-    start(controller) {
-      if (text.length > 0) {
-        controller.enqueue(new TextEncoder().encode(text));
-      }
-      controller.close();
-    },
-  });
-}
 
 function pendingStream(): ReadableStream<Uint8Array> {
   return new ReadableStream<Uint8Array>();
@@ -27,41 +17,34 @@ function makeProcess({
 }): Experimental_SandboxProcess {
   return {
     stdout,
-    stderr: textStream(''),
-    wait: vi.fn(async () => ({ exitCode: 0 })),
+    stderr: textToStream(''),
+    exited: Promise.resolve({ exitCode: 0 }),
     kill: vi.fn(async () => {}),
   };
 }
 
 function makeSandbox({
   readTextFile = async () => null,
-  writeTextFile = async () => {},
+  writeFiles = async () => {},
 }: {
-  readTextFile?: Experimental_SandboxSession['readTextFile'];
-  writeTextFile?: Experimental_SandboxSession['writeTextFile'];
-} = {}): Experimental_SandboxSession {
-  return {
-    description: 'test sandbox',
-    readFile: async () => null,
-    readBinaryFile: async () => null,
-    readTextFile,
-    writeFile: async () => {},
-    writeBinaryFile: async () => {},
-    writeTextFile,
-    stat: async () => null,
-    listDirectory: async () => null,
-    deleteFile: async () => false,
-    spawn: async () => {
-      throw new Error('spawn is not implemented in this mock.');
+  readTextFile?: Experimental_SandboxWorkspace['readTextFile'];
+  writeFiles?: Experimental_SandboxWorkspace['writeFiles'];
+} = {}): Experimental_SandboxWorkspace {
+  return createMockWorkspace({
+    overrides: {
+      readTextFile,
+      writeFiles,
+      spawn: async () => {
+        throw new Error('spawn is not implemented in this mock.');
+      },
     },
-    run: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
-  };
+  });
 }
 
 describe('bridge readiness utilities', () => {
   it('resolves from stdout bridge-ready', async () => {
     const proc = makeProcess({
-      stdout: textStream('{"type":"bridge-ready","port":4319}\n'),
+      stdout: textToStream('{"type":"bridge-ready","port":4319}\n'),
     });
 
     await expect(
@@ -175,12 +158,12 @@ describe('bridge readiness utilities', () => {
   });
 
   it('marks bridge startup metadata', async () => {
-    const writes: Array<{ path: string; content: string }> = [];
+    const writes: Array<{ path: string; content: unknown }> = [];
 
     await markBridgeStarting({
       sandbox: makeSandbox({
-        writeTextFile: async ({ path, content }) => {
-          writes.push({ path, content });
+        writeFiles: async ({ files }) => {
+          writes.push(...files);
         },
       }),
       bridgeStateDir: '/state',

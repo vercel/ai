@@ -1,9 +1,7 @@
 export {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-  createVercelSandboxSessionFromNativeSandbox,
-  createVercelNetworkSandboxSessionFromNativeSandbox,
-  type VercelNativeSandboxSession,
-  type VercelNetworkSandboxSessionCreateOptions,
-  type VercelNetworkSandboxSessionResumeOptions,
-} from './vercel-sandbox';
+  createVercelSandbox,
+  vercelSandbox,
+  type VercelSandboxProvider,
+  type VercelSandboxProviderOptions,
+  type VercelSandboxProviderSettings,
+} from './vercel-sandbox-provider';

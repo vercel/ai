@@ -8,10 +8,8 @@ import {
   type HarnessAgentResumeSessionState,
 } from '@ai-sdk/harness/agent';
 import { createClaudeCode } from './_create';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
+import { createVercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox, experimental_getSandbox } from 'ai';
 import { run } from '../../lib/run';
 
 const claudeCode = createClaudeCode();
@@ -28,39 +26,41 @@ run(async () => {
     );
   }
 
+  const provider = createVercelSandbox({ token, teamId, projectId });
   const sandboxName = `harness-${crypto.randomUUID()}`;
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    sandboxId: sandboxName,
-    token,
-    teamId,
-    projectId,
-    runtime: 'node24',
-    ports: [4000],
+  const sandbox = await experimental_createSandbox({
+    provider: provider,
+    ports: [4319],
     timeout: 10 * 60 * 1000,
+    providerOptions: {
+      vercel: {
+        name: sandboxName,
+        runtime: 'node24',
+      },
+    },
   });
-  let activeSandboxSession = sandboxSession;
+  let activeSandbox = sandbox;
   try {
     let sessionId: string;
     let resumeState: HarnessAgentResumeSessionState;
     {
       const agent = new HarnessAgent({ harness: claudeCode });
       const session = await agent.createSession({
-        sandboxSession: activeSandboxSession,
+        sandbox: activeSandbox,
       });
       sessionId = session.sessionId;
       resumeState = await session.stop();
     }
 
     {
-      activeSandboxSession = await resumeVercelNetworkSandboxSession({
+      activeSandbox = await experimental_getSandbox({
+        provider: provider,
         sandboxId: sandboxName,
-        token,
-        teamId,
-        projectId,
       });
+      await activeSandbox.resume();
       const agent = new HarnessAgent({ harness: claudeCode });
       const session = await agent.createSession({
-        sandboxSession: activeSandboxSession,
+        sandbox: activeSandbox,
         sessionId,
         resumeFrom: resumeState,
       });
@@ -73,6 +73,6 @@ run(async () => {
     console.log('Successfully resumed the named Vercel Sandbox session.');
     process.exitCode = 0;
   } finally {
-    await activeSandboxSession.destroy();
+    await activeSandbox.delete();
   }
 });

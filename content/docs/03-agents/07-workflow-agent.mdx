@@ -576,10 +576,10 @@ This differs from `ToolLoopAgent`, which runs in memory and can carry richer Jav
 
 ### experimental_sandbox
 
-Pass a sandbox session when tools need an execution environment. The sandbox is
-available to tool descriptions and `execute` functions as
-`experimental_sandbox`, and to `prepareStep`, where you can override it for the
-current step:
+Pass an `Experimental_Sandbox` when tools need an execution environment. Tools
+receive only its workspace (`Experimental_SandboxWorkspace`) as
+`experimental_sandboxWorkspace` in `execute`, while `prepareStep` receives the
+full `experimental_sandbox` and can override it for the current step:
 
 ```ts
 const agent = new WorkflowAgent({
@@ -588,12 +588,12 @@ const agent = new WorkflowAgent({
     shell: tool({
       description: 'Run a shell command in the sandbox.',
       inputSchema: z.object({ command: z.string() }),
-      execute: async ({ command }, { experimental_sandbox }) => {
-        if (!experimental_sandbox) {
-          throw new Error('Sandbox is not available');
+      execute: async ({ command }, { experimental_sandboxWorkspace }) => {
+        if (!experimental_sandboxWorkspace) {
+          throw new Error('Sandbox workspace is not available');
         }
 
-        return experimental_sandbox.run({ command });
+        return experimental_sandboxWorkspace.run({ command });
       },
     }),
   },

@@ -22,17 +22,17 @@ export async function timeSliceStep(
     await import('@/agent/harness/codex/basic-agent');
   const { acquireHarnessSandboxSession } =
     await import('@/util/harness-sandbox-session');
-  const sandboxSession = await acquireHarnessSandboxSession({
+  const sandbox = await acquireHarnessSandboxSession({
     agent: codexHarnessAgent,
     sessionId: state.sessionId,
-    ports: [4000],
+    ports: [4319],
     resumeFrom: state.resumeFrom,
     continueFrom: state.continueFrom,
   });
   return runHarnessAgentTimeSlice({
     agent: codexHarnessAgent,
     state,
-    sandboxSession,
+    sandbox,
     timeSliceSeconds: DEMO_TIME_SLICE_SECONDS,
   });
 }

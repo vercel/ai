@@ -34,19 +34,23 @@ import { codex, createCodex } from '@ai-sdk/harness-codex';
 ```ts
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { codex } from '@ai-sdk/harness-codex';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox } from 'ai';
 
 const agent = new HarnessAgent({
   harness: codex,
   model: 'gpt-5.6-luna',
 });
 
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
-  ports: [4000],
+const sandbox = await experimental_createSandbox({
+  provider: vercelSandbox,
+  ports: [4319],
   template: await agent.getSandboxTemplate(),
+  providerOptions: {
+    vercel: { runtime: 'node24' },
+  },
 });
-const session = await agent.createSession({ sandboxSession });
+const session = await agent.createSession({ sandbox });
 
 let exitCode = 0;
 try {
@@ -65,7 +69,7 @@ try {
   console.error(err);
 } finally {
   await session.destroy();
-  await sandboxSession.destroy();
+  await sandbox.delete();
   process.exit(exitCode);
 }
 ```
@@ -106,7 +110,7 @@ Settings:
 - `mcpServers`: MCP server definitions keyed by server name.
 - `reasoningEffort`: `low`, `medium`, `high`, `xhigh`, or `max`.
 - `webSearch`: allow live web search.
-- `port`: bridge port override.
+- `port`: bridge port override (defaults to `4319`).
 - `startupTimeoutMs`: maximum time to wait for the bridge to start.
 - `hostDisconnectTimeoutMs`: aborts a running turn when the host disconnects
   and no host reconnects within this many milliseconds. A suspended turn is
@@ -148,12 +152,15 @@ const agent = new HarnessAgent({
   inactiveTools: ['apply_patch'],
 });
 
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
-  ports: [4000],
+const sandbox = await experimental_createSandbox({
+  provider: vercelSandbox,
+  ports: [4319],
   template: await agent.getSandboxTemplate(),
+  providerOptions: {
+    vercel: { runtime: 'node24' },
+  },
 });
-const session = await agent.createSession({ sandboxSession });
+const session = await agent.createSession({ sandbox });
 ```
 
 ## Structured Output
@@ -215,14 +222,20 @@ For OpenAI-compatible endpoints, select `direct` and set `OPENAI_BASE_URL`.
 
 ## Sandbox
 
-Codex requires a network sandbox with at least one exposed port,
-e.g. `@ai-sdk/sandbox-vercel`:
+Codex requires a sandbox provider that supports exposed ports (default port
+`4319`), such as `@ai-sdk/sandbox-vercel`:
 
 ```ts
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
-  ports: [4000],
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox } from 'ai';
+
+const sandbox = await experimental_createSandbox({
+  provider: vercelSandbox,
+  ports: [4319],
   template: await agent.getSandboxTemplate(),
+  providerOptions: {
+    vercel: { runtime: 'node24' },
+  },
 });
 ```
 

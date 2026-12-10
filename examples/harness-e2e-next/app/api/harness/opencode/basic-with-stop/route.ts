@@ -27,10 +27,10 @@ export async function POST(request: Request) {
   return createUIMessageStreamResponse({
     stream: createUIMessageStream({
       execute: async ({ writer }) => {
-        const { session, sandboxSession } = await resumeOrCreateSession({
+        const { session, sandbox } = await resumeOrCreateSession({
           agent: openCodeHarnessAgent,
           chatId,
-          ports: [4000],
+          ports: [4319],
         });
 
         const result = await openCodeHarnessAgent.stream({ session, messages });
@@ -43,7 +43,7 @@ export async function POST(request: Request) {
              * Stop the harness and sandbox after the turn. The next request
              * resumes the sandbox before starting the harness again.
              */
-            onFinish: () => stopAndPersist({ chatId, session, sandboxSession }),
+            onFinish: () => stopAndPersist({ chatId, session, sandbox }),
           }),
         );
       },
