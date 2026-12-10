@@ -1,5 +1,9 @@
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
-import type { HarnessV2CanonicalToolCall } from '../../../v2';
+import { HarnessCapabilityUnsupportedError } from '../../../errors/harness-capability-unsupported-error';
+import type {
+  HarnessV2BuiltinToolSet,
+  HarnessV2CanonicalToolCall,
+} from '../../../v2';
 import type {
   AbsoluteFilePathGlobPattern,
   BashCommandRule,
@@ -786,6 +790,71 @@ function permissionModeToBuiltinToolApprovalPolicy(options: {
 }
 
 /**
+ * Validates that every explicitly configured category override in
+ * `policy.overrides` (`fileReads`, `fileEdits`, `bashCommands`) matches at
+ * least one built-in tool declared by `builtinTools` via its
+ * `canonicalTool.kind`. Throws `HarnessCapabilityUnsupportedError` when a
+ * configured category cannot be enforced by the harness.
+ */
+export function assertBuiltinToolApprovalPolicySupported(options: {
+  /**
+   * Harness identifier, included on the thrown error.
+   */
+  harnessId: string;
+
+  /**
+   * Built-in tools declared by the harness adapter.
+   */
+  builtinTools: HarnessV2BuiltinToolSet;
+
+  /**
+   * Normalized `builtinToolApprovalPolicy` (when explicitly provided).
+   */
+  policy: NormalizedBuiltinToolApprovalPolicy;
+}): void {
+  const { harnessId, builtinTools, policy } = options;
+  const kinds = new Set<string>();
+  for (const tool of Object.values(builtinTools)) {
+    const kind = tool.canonicalTool?.kind;
+    if (kind != null) {
+      kinds.add(kind);
+    }
+  }
+
+  const hasShell = kinds.has('shell');
+  const shellHint = hasShell
+    ? ' Configure `overrides.bashCommands` instead.'
+    : '';
+
+  if (policy.overrides.fileReads != null && !kinds.has('readFile')) {
+    throw new HarnessCapabilityUnsupportedError({
+      harnessId,
+      message: `HarnessAgent: harness '${harnessId}' has no built-in file-read tool, so \`builtinToolApprovalPolicy.overrides.fileReads\` cannot be enforced.${shellHint}`,
+    });
+  }
+
+  if (
+    policy.overrides.fileEdits != null &&
+    !kinds.has('writeFile') &&
+    !kinds.has('editFile') &&
+    !kinds.has('deleteFile') &&
+    !kinds.has('patchFiles')
+  ) {
+    throw new HarnessCapabilityUnsupportedError({
+      harnessId,
+      message: `HarnessAgent: harness '${harnessId}' has no built-in file-edit tool, so \`builtinToolApprovalPolicy.overrides.fileEdits\` cannot be enforced.${shellHint}`,
+    });
+  }
+
+  if (policy.overrides.bashCommands != null && !hasShell) {
+    throw new HarnessCapabilityUnsupportedError({
+      harnessId,
+      message: `HarnessAgent: harness '${harnessId}' has no built-in shell tool, so \`builtinToolApprovalPolicy.overrides.bashCommands\` cannot be enforced.`,
+    });
+  }
+}
+
+/**
  * Resolves the effective `NormalizedBuiltinToolApprovalPolicy` for a
  * `HarnessV2` agent, emitting a deprecation warning when legacy
  * `permissionMode` is passed and normalizing it when
@@ -801,22 +870,56 @@ export function resolveBuiltinToolApprovalPolicy(options: {
    * Deprecated legacy `permissionMode` setting, if provided.
    */
   permissionMode?: HarnessAgentPermissionMode;
+
+  /**
+   * Harness identifier, used when validating category overrides against
+   * `builtinTools`.
+   */
+  harnessId?: string;
+
+  /**
+   * Built-in tools declared by the harness adapter. When provided alongside an
+   * explicit `builtinToolApprovalPolicy`, category overrides with no matching
+   * built-in tool throw `HarnessCapabilityUnsupportedError`.
+   */
+  builtinTools?: HarnessV2BuiltinToolSet;
 }): NormalizedBuiltinToolApprovalPolicy {
-  const { builtinToolApprovalPolicy, permissionMode } = options;
+  const { builtinToolApprovalPolicy, permissionMode, harnessId, builtinTools } =
+    options;
   if (permissionMode !== undefined) {
     console.warn(
       '[@ai-sdk/harness] HarnessAgent: `permissionMode` is deprecated with HarnessV2; use `builtinToolApprovalPolicy` instead.',
     );
     if (builtinToolApprovalPolicy !== undefined) {
-      return validateBuiltinToolApprovalPolicy({
+      const policy = validateBuiltinToolApprovalPolicy({
         policy: builtinToolApprovalPolicy,
       });
+      if (builtinTools != null && harnessId != null) {
+        assertBuiltinToolApprovalPolicySupported({
+          harnessId,
+          builtinTools,
+          policy,
+        });
+      }
+      return policy;
     }
     return validateBuiltinToolApprovalPolicy({
       policy: permissionModeToBuiltinToolApprovalPolicy({ permissionMode }),
     });
   }
-  return validateBuiltinToolApprovalPolicy({
+  const policy = validateBuiltinToolApprovalPolicy({
     policy: builtinToolApprovalPolicy,
   });
+  if (
+    builtinToolApprovalPolicy !== undefined &&
+    builtinTools != null &&
+    harnessId != null
+  ) {
+    assertBuiltinToolApprovalPolicySupported({
+      harnessId,
+      builtinTools,
+      policy,
+    });
+  }
+  return policy;
 }

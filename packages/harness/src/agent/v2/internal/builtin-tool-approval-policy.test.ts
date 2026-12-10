@@ -526,4 +526,91 @@ describe('resolveBuiltinToolApprovalPolicy', () => {
       }),
     ).toEqual({ type: 'denied' });
   });
+
+  test('rejects category overrides when the harness declares no matching built-in tool', () => {
+    const shellOnlyTools = {
+      shell: {
+        type: 'harness-builtin' as const,
+        description: 'Run shell commands.',
+        inputSchema: {} as never,
+        canonicalTool: {
+          kind: 'shell' as const,
+          getCommand: () => 'ls',
+        },
+      },
+    };
+
+    expect(() =>
+      resolveBuiltinToolApprovalPolicy({
+        harnessId: 'shell-only',
+        builtinTools: shellOnlyTools,
+        builtinToolApprovalPolicy: {
+          status: 'approved',
+          overrides: {
+            fileReads: { status: 'denied' },
+          },
+        },
+      }),
+    ).toThrow(
+      "HarnessAgent: harness 'shell-only' has no built-in file-read tool, so `builtinToolApprovalPolicy.overrides.fileReads` cannot be enforced. Configure `overrides.bashCommands` instead.",
+    );
+
+    expect(() =>
+      resolveBuiltinToolApprovalPolicy({
+        harnessId: 'shell-only',
+        builtinTools: shellOnlyTools,
+        builtinToolApprovalPolicy: {
+          status: 'approved',
+          overrides: {
+            fileEdits: { status: 'denied' },
+          },
+        },
+      }),
+    ).toThrow(
+      "HarnessAgent: harness 'shell-only' has no built-in file-edit tool, so `builtinToolApprovalPolicy.overrides.fileEdits` cannot be enforced. Configure `overrides.bashCommands` instead.",
+    );
+
+    expect(() =>
+      resolveBuiltinToolApprovalPolicy({
+        harnessId: 'no-shell',
+        builtinTools: {},
+        builtinToolApprovalPolicy: {
+          status: 'approved',
+          overrides: {
+            bashCommands: { status: 'denied' },
+          },
+        },
+      }),
+    ).toThrow(
+      "HarnessAgent: harness 'no-shell' has no built-in shell tool, so `builtinToolApprovalPolicy.overrides.bashCommands` cannot be enforced.",
+    );
+
+    // Matching category succeeds.
+    expect(() =>
+      resolveBuiltinToolApprovalPolicy({
+        harnessId: 'shell-only',
+        builtinTools: shellOnlyTools,
+        builtinToolApprovalPolicy: {
+          status: 'approved',
+          overrides: {
+            bashCommands: { status: 'user-approval' },
+          },
+        },
+      }),
+    ).not.toThrow();
+
+    // Legacy permissionMode without explicit builtinToolApprovalPolicy does not throw.
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(() =>
+        resolveBuiltinToolApprovalPolicy({
+          harnessId: 'shell-only',
+          builtinTools: shellOnlyTools,
+          permissionMode: 'allow-reads',
+        }),
+      ).not.toThrow();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
 });
