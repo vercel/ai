@@ -400,6 +400,68 @@ describe('buildGoogleInteractionsStreamTransform — tool call IDs', () => {
       },
     ]);
   });
+  it('reuses the MCP call name for results that omit it', async () => {
+    const parts = await runTransform([
+      {
+        event_type: 'interaction.created',
+        interaction: { id: 'interaction-3', status: 'in_progress' },
+      },
+      {
+        event_type: 'step.start',
+        index: 0,
+        step: {
+          type: 'mcp_server_tool_call',
+          id: 'mcp-call-9',
+          name: 'lookup_ticket',
+          server_name: 'support_mcp',
+          arguments: {},
+        },
+      },
+      { event_type: 'step.stop', index: 0 },
+      {
+        event_type: 'step.start',
+        index: 1,
+        step: {
+          type: 'mcp_server_tool_result',
+          call_id: 'mcp-call-9',
+          result: 'ok',
+        },
+      },
+      { event_type: 'step.stop', index: 1 },
+      {
+        event_type: 'interaction.completed',
+        interaction: { id: 'interaction-3', status: 'completed' },
+      },
+    ] as Array<GoogleInteractionsEvent>);
+
+    expect(parts.filter(part => part.type.startsWith('tool-'))).toEqual([
+      {
+        type: 'tool-call',
+        toolCallId: 'mcp-call-9',
+        toolName: 'lookup_ticket',
+        input: '{}',
+        providerExecuted: true,
+        providerMetadata: {
+          google: {
+            serverName: 'support_mcp',
+            interactionId: 'interaction-3',
+          },
+        },
+      },
+      {
+        type: 'tool-result',
+        toolCallId: 'mcp-call-9',
+        toolName: 'lookup_ticket',
+        result: 'ok',
+        providerMetadata: {
+          google: {
+            serverName: 'support_mcp',
+            interactionId: 'interaction-3',
+          },
+        },
+      },
+    ]);
+  });
 });
 
 describe('buildGoogleInteractionsStreamTransform — errors', () => {

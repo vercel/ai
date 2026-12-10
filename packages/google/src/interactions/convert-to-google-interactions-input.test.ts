@@ -2551,5 +2551,50 @@ describe('convertToGoogleInteractionsInput', () => {
         },
       ]);
     });
+
+    it('pairs MCP results that only carry the server name with their call name', () => {
+      const prompt: LanguageModelV4Prompt = [
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool-call',
+              toolCallId: 'mcp-1',
+              toolName: 'lookup_ticket',
+              input: { id: 'T-1' },
+              providerExecuted: true,
+              providerOptions: { google: { serverName: 'tracker' } },
+            },
+            {
+              type: 'tool-result',
+              toolCallId: 'mcp-1',
+              toolName: 'mcp_server_tool',
+              output: { type: 'text', value: 'ok' },
+              providerOptions: { google: { serverName: 'tracker' } },
+            },
+          ],
+        },
+      ];
+
+      const result = convertToGoogleInteractionsInput({ prompt });
+
+      expect(result.warnings).toEqual([]);
+      expect(result.input).toEqual([
+        {
+          type: 'mcp_server_tool_call',
+          id: 'mcp-1',
+          name: 'lookup_ticket',
+          server_name: 'tracker',
+          arguments: { id: 'T-1' },
+        },
+        {
+          type: 'mcp_server_tool_result',
+          call_id: 'mcp-1',
+          name: 'lookup_ticket',
+          server_name: 'tracker',
+          result: 'ok',
+        },
+      ]);
+    });
   });
 });

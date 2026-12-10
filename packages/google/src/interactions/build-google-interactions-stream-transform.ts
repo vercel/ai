@@ -174,6 +174,7 @@ export function buildGoogleInteractionsStreamTransform({
    */
   const emittedSourceKeys = new Set<string>();
   const mcpServerByCallId = new Map<string, string>();
+  const mcpToolNameByCallId = new Map<string, string>();
 
   function sourceKey(source: LanguageModelV4Source): string {
     return source.sourceType === 'url'
@@ -383,11 +384,11 @@ export function buildGoogleInteractionsStreamTransform({
             stepType != null &&
             BUILTIN_TOOL_CALL_TYPES.has(stepType)
           ) {
+            const toolCallId = step?.id || blockId;
             const toolName =
               stepType === 'mcp_server_tool_call'
                 ? (step?.name ?? 'mcp_server_tool')
                 : builtinToolNameFromCallType(stepType);
-            const toolCallId = step?.id || blockId;
             const state: Extract<
               OpenBlockState,
               { kind: 'builtin_tool_call' }
@@ -407,22 +408,26 @@ export function buildGoogleInteractionsStreamTransform({
                 : {}),
               callEmitted: false,
             };
-            if (
-              stepType === 'mcp_server_tool_call' &&
-              step?.server_name != null
-            ) {
-              mcpServerByCallId.set(toolCallId, step.server_name);
+            if (stepType === 'mcp_server_tool_call') {
+              if (step?.server_name != null) {
+                mcpServerByCallId.set(toolCallId, step.server_name);
+              }
+              if (step?.name != null) {
+                mcpToolNameByCallId.set(toolCallId, step.name);
+              }
             }
             openBlocks.set(index, state);
           } else if (
             stepType != null &&
             BUILTIN_TOOL_RESULT_TYPES.has(stepType)
           ) {
+            const callId = step?.call_id || blockId;
             const toolName =
               stepType === 'mcp_server_tool_result'
-                ? (step?.name ?? 'mcp_server_tool')
+                ? (step?.name ??
+                  mcpToolNameByCallId.get(callId) ??
+                  'mcp_server_tool')
                 : builtinToolNameFromResultType(stepType);
-            const callId = step?.call_id || blockId;
             const state: Extract<
               OpenBlockState,
               { kind: 'builtin_tool_result' }
@@ -711,6 +716,9 @@ export function buildGoogleInteractionsStreamTransform({
             ) {
               mcpServerByCallId.set(open.toolCallId, open.serverName);
             }
+            if (open.blockType === 'mcp_server_tool_call') {
+              mcpToolNameByCallId.set(open.toolCallId, open.toolName);
+            }
             if (delta.search_type != null) {
               open.searchType = delta.search_type;
             }
@@ -839,6 +847,11 @@ export function buildGoogleInteractionsStreamTransform({
               (open.blockType === 'mcp_server_tool_result'
                 ? mcpServerByCallId.get(open.callId)
                 : undefined);
+            const toolName =
+              open.blockType === 'mcp_server_tool_result' &&
+              open.toolName === 'mcp_server_tool'
+                ? (mcpToolNameByCallId.get(open.callId) ?? open.toolName)
+                : open.toolName;
             const google: Record<string, string> = {};
             if (open.signature != null) google.signature = open.signature;
             if (serverName != null) google.serverName = serverName;
@@ -850,7 +863,7 @@ export function buildGoogleInteractionsStreamTransform({
             controller.enqueue({
               type: 'tool-result',
               toolCallId: open.callId,
-              toolName: open.toolName,
+              toolName,
               result: (open.result ?? null) as NonNullable<JSONValue>,
               ...(open.isError === true ? { isError: true } : {}),
               ...(providerMetadata ? { providerMetadata } : {}),

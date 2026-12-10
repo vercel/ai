@@ -114,6 +114,7 @@ export function parseGoogleInteractionsOutputs({
   const content: Array<LanguageModelV4Content> = [];
   let hasFunctionCall = false;
   const mcpServerByCallId = new Map<string, string>();
+  const mcpToolNameByCallId = new Map<string, string>();
 
   if (steps == null) {
     return { content, hasFunctionCall };
@@ -288,8 +289,13 @@ export function parseGoogleInteractionsOutputs({
             type === 'mcp_server_tool_call'
               ? (call.name ?? 'mcp_server_tool')
               : builtinToolNameFromCallType(type);
-          if (type === 'mcp_server_tool_call' && call.server_name != null) {
-            mcpServerByCallId.set(toolCallId, call.server_name);
+          if (type === 'mcp_server_tool_call') {
+            if (call.server_name != null) {
+              mcpServerByCallId.set(toolCallId, call.server_name);
+            }
+            if (call.name != null) {
+              mcpToolNameByCallId.set(toolCallId, call.name);
+            }
           }
           const input = JSON.stringify(call.arguments ?? {});
           content.push({
@@ -317,7 +323,9 @@ export function parseGoogleInteractionsOutputs({
           const callId = result.call_id || generateId();
           const toolName =
             type === 'mcp_server_tool_result'
-              ? (result.name ?? 'mcp_server_tool')
+              ? (result.name ??
+                mcpToolNameByCallId.get(callId) ??
+                'mcp_server_tool')
               : builtinToolNameFromResultType(type);
           const serverName =
             result.server_name ??

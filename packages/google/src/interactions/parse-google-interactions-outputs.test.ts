@@ -247,6 +247,48 @@ describe('parseGoogleInteractionsOutputs', () => {
         },
       ]);
     });
+
+    it('reuses the MCP call name for results that omit it', () => {
+      const { content } = parseGoogleInteractionsOutputs({
+        steps: [
+          {
+            type: 'mcp_server_tool_call',
+            id: 'mcp-2',
+            name: 'lookup_ticket',
+            server_name: 'support_mcp',
+            arguments: {},
+          },
+          {
+            type: 'mcp_server_tool_result',
+            call_id: 'mcp-2',
+            result: 'ok',
+          },
+        ] as Array<GoogleInteractionsStep>,
+        generateId,
+      });
+
+      expect(content).toEqual([
+        {
+          type: 'tool-call',
+          toolCallId: 'mcp-2',
+          toolName: 'lookup_ticket',
+          input: '{}',
+          providerExecuted: true,
+          providerMetadata: {
+            google: { serverName: 'support_mcp' },
+          },
+        },
+        {
+          type: 'tool-result',
+          toolCallId: 'mcp-2',
+          toolName: 'lookup_ticket',
+          result: 'ok',
+          providerMetadata: {
+            google: { serverName: 'support_mcp' },
+          },
+        },
+      ]);
+    });
   });
 
   describe('agentic video processing steps', () => {
