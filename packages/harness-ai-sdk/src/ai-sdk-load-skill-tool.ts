@@ -1,6 +1,7 @@
-import type {
-  HarnessV2BuiltinTool,
-  HarnessV2ToolExecutionValue,
+import {
+  harnessV2BuiltinTool,
+  type HarnessV2BuiltinTool,
+  type HarnessV2ToolExecutionValue,
 } from '@ai-sdk/harness';
 import { jsonSchema } from '@ai-sdk/provider-utils';
 import {
@@ -78,8 +79,7 @@ export const LOAD_SKILL_OUTPUT_SCHEMA = jsonSchema<LoadSkillToolOutput>({
 export const LOAD_SKILL_BUILTIN_TOOL: HarnessV2BuiltinTool<
   LoadSkillToolInput,
   LoadSkillToolOutput
-> = {
-  type: 'harness-builtin',
+> = harnessV2BuiltinTool({
   description:
     'Load the full instructions and file path of an available skill by name. Use this when a task matches one of the skills listed in your instructions.',
   inputSchema: LOAD_SKILL_INPUT_SCHEMA,
@@ -88,7 +88,7 @@ export const LOAD_SKILL_BUILTIN_TOOL: HarnessV2BuiltinTool<
     kind: 'skill',
     getName: input => input.name,
   },
-};
+});
 
 /**
  * Executes a `loadSkill` built-in tool call against the turn's resolved skills.

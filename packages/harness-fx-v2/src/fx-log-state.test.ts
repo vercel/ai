@@ -1,10 +1,11 @@
-import type {
-  HarnessV2Log,
-  HarnessV2LogEffectAttempt,
-  HarnessV2LogEffectEndEvent,
-  HarnessV2LogFinishTurnEvent,
-  HarnessV2LogSubmissionEvent,
-  HarnessV2LogTurn,
+import {
+  createEmptyHarnessV2Usage,
+  type HarnessV2Log,
+  type HarnessV2LogEffectAttempt,
+  type HarnessV2LogEffectEndEvent,
+  type HarnessV2LogFinishTurnEvent,
+  type HarnessV2LogSubmissionEvent,
+  type HarnessV2LogTurn,
 } from '@ai-sdk/harness';
 import type { SerializableValue } from '@ai-sdk/provider';
 import { describe, expect, test } from 'vitest';
@@ -14,7 +15,6 @@ import {
   hasPendingCancel,
   readFxLogState,
 } from './fx-log-state';
-import { createUnknownHarnessUsage } from './fx-usage';
 
 /**
  * Returns a log whose lookups return the given values as they are.
@@ -97,7 +97,7 @@ const finishTurn: HarnessV2LogFinishTurnEvent = {
   data: {
     turnId: 'turn',
     finishReason: { unified: 'stop', raw: undefined },
-    totalUsage: createUnknownHarnessUsage(),
+    totalUsage: createEmptyHarnessV2Usage(),
   },
 };
 
@@ -153,7 +153,7 @@ describe('readFxLogState', () => {
     const checkpoint = {
       data: new Uint8Array([1, 2, 3]).buffer,
       finishReason: { unified: 'stop', raw: 'end_turn' },
-      totalUsage: createUnknownHarnessUsage(),
+      totalUsage: createEmptyHarnessV2Usage(),
     };
     const steer: HarnessV2LogSubmissionEvent = {
       type: 'submission',

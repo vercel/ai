@@ -2,7 +2,7 @@ import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai';
 import { describe, expect, test, vi } from 'vitest';
-import { PI_AUTHENTICATION_CONFIG } from './pi-auth';
+import { PI_AUTHENTICATION } from './pi-auth';
 import { PI_BUILTIN_TOOLS } from './pi-builtin-tools';
 import { createPi, pi } from './pi-harness';
 import type * as PiModelRuntimeModule from './pi-model-runtime';
@@ -28,7 +28,7 @@ describe('createPi', () => {
     expect(harness.specificationVersion).toBe('harness-v2');
     expect(harness.harnessId).toBe('pi');
     expect(harness.builtinTools).toBe(PI_BUILTIN_TOOLS);
-    expect(harness.authentication).toBe(PI_AUTHENTICATION_CONFIG);
+    expect(harness.authentication).toBe(PI_AUTHENTICATION);
     expect(harness.capabilities).toEqual({
       vision: true,
       steering: true,

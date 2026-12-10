@@ -1,11 +1,6 @@
 import type { AssistantMessage, Usage } from '@earendil-works/pi-ai';
 import { describe, expect, test } from 'vitest';
-import {
-  addHarnessUsage,
-  createUnknownHarnessUsage,
-  toHarnessFinishReason,
-  toHarnessUsage,
-} from './pi-usage';
+import { toHarnessFinishReason, toHarnessUsage } from './pi-usage';
 
 const usage: Usage = {
   input: 10,
@@ -32,24 +27,6 @@ describe('toHarnessUsage', () => {
       total: 5,
       text: undefined,
       reasoning: undefined,
-    });
-  });
-});
-
-describe('addHarnessUsage', () => {
-  test('treats unknown counts as absent', () => {
-    const step = toHarnessUsage({ usage });
-    expect(
-      addHarnessUsage({
-        left: addHarnessUsage({
-          left: createUnknownHarnessUsage(),
-          right: step,
-        }),
-        right: step,
-      }),
-    ).toEqual({
-      inputTokens: { total: 30, noCache: 20, cacheRead: 6, cacheWrite: 4 },
-      outputTokens: { total: 10, text: 8, reasoning: 2 },
     });
   });
 });

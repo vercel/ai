@@ -1,5 +1,13 @@
 # @ai-sdk/mcp
 
+## 2.0.114
+
+### Patch Changes
+
+- 92d5878: feat(mcp): support incoming notifications (`onNotification`) and request cancellation (`notifications/cancelled`, SSE stream reader cancellation, and late-response ignoring)
+- 92d16a9: feat(mcp): support progress notifications (`onProgress`, `_meta.progressToken`, `notifications/progress`) and `resetTimeoutOnProgress` with `maxTotalTimeout` enforcement
+- 5a21b58: feat(mcp): support `subscriptions/listen`, `notifications/subscriptions/acknowledged`, and demultiplexed change notifications
+
 ## 2.0.113
 
 ### Patch Changes

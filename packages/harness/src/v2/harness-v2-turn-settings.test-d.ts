@@ -4,6 +4,7 @@ import type {
   HarnessV2McpServerConfig,
   HarnessV2Reasoning,
   HarnessV2ResponseFormat,
+  HarnessV2ToolSpec,
   HarnessV2TurnSettings,
 } from './harness-v2-turn-settings';
 
@@ -40,4 +41,15 @@ test('exposes optional reasoning on HarnessV2TurnSettings', () => {
   expectTypeOf<HarnessV2Reasoning>().toEqualTypeOf<
     NonNullable<LanguageModelV4CallOptions['reasoning']>
   >();
+});
+
+test('exposes optional deferLoading on HarnessV2ToolSpec', () => {
+  expectTypeOf<HarnessV2ToolSpec['deferLoading']>().toEqualTypeOf<
+    boolean | undefined
+  >();
+  expectTypeOf<{ name: string }>().toExtend<HarnessV2ToolSpec>();
+  expectTypeOf<{
+    name: string;
+    deferLoading: true;
+  }>().toExtend<HarnessV2ToolSpec>();
 });

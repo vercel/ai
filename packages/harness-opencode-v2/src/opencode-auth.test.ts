@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   createOpenCodeHostUserStore,
-  OPENCODE_AUTHENTICATION_CONFIG,
+  OPENCODE_AUTHENTICATION,
   resolveOpenCodeAuthJsonPaths,
 } from './opencode-auth';
 import {
@@ -13,9 +13,9 @@ import {
   toOpenCodeModelId,
 } from './opencode-model-runtime';
 
-describe('OPENCODE_AUTHENTICATION_CONFIG', () => {
+describe('OPENCODE_AUTHENTICATION', () => {
   test('declares direct providers with exact V1 env vars and anthropic default', () => {
-    const direct = OPENCODE_AUTHENTICATION_CONFIG.direct;
+    const direct = OPENCODE_AUTHENTICATION.direct;
     expect(direct).toBeDefined();
     expect(direct?.defaultProvider).toBe('anthropic');
     expect(direct?.providers).toEqual({
@@ -55,7 +55,7 @@ describe('OPENCODE_AUTHENTICATION_CONFIG', () => {
   });
 
   test('declares login providers with OPENCODE_AUTH_CONTENT and exact OAuth configs', async () => {
-    const login = OPENCODE_AUTHENTICATION_CONFIG.login;
+    const login = OPENCODE_AUTHENTICATION.login;
     expect(login).toBeDefined();
     expect(Object.keys(login!.providers)).toEqual([
       'openai',
@@ -130,7 +130,7 @@ describe('OPENCODE_AUTHENTICATION_CONFIG', () => {
   });
 
   test('decodes and encodes OPENCODE_AUTH_CONTENT for each login provider', () => {
-    const providers = OPENCODE_AUTHENTICATION_CONFIG.login!.providers;
+    const providers = OPENCODE_AUTHENTICATION.login!.providers;
 
     const openaiToken = providers.openai.decodeEnv({
       env: {
@@ -309,7 +309,7 @@ describe('hostUserStore', () => {
     );
 
     const openaiStore =
-      OPENCODE_AUTHENTICATION_CONFIG.login!.providers.openai.hostUserStore!;
+      OPENCODE_AUTHENTICATION.login!.providers.openai.hostUserStore!;
     const readToken = await openaiStore.read({
       env: { XDG_DATA_HOME: tempDir },
     });

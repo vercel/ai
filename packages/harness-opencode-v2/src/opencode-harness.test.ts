@@ -1,7 +1,7 @@
 import { posix } from 'node:path';
 import { mapReasoningToHarnessEffortV2 } from '@ai-sdk/harness/utils';
 import { describe, expect, test } from 'vitest';
-import { OPENCODE_AUTHENTICATION_CONFIG } from './opencode-auth';
+import { OPENCODE_AUTHENTICATION } from './opencode-auth';
 import { stripOpenCodeWorkspacePrefix } from './opencode-drive';
 import {
   mapOpenCodePatchFilePaths,
@@ -22,20 +22,15 @@ import {
   formatSandboxCommand,
   resolveSandboxWorkDirPath,
 } from './opencode-sandbox';
-import {
-  addHarnessUsage,
-  createUnknownHarnessUsage,
-  toHarnessFinishReason,
-  toHarnessUsage,
-} from './opencode-usage';
+import { toHarnessFinishReason, toHarnessUsage } from './opencode-usage';
 
 describe('createOpenCode', () => {
   test('declares HarnessV2 metadata, capabilities, and built-in tools', () => {
     const harness = createOpenCode();
     expect(harness.specificationVersion).toBe('harness-v2');
     expect(harness.harnessId).toBe('opencode');
-    expect(harness.getBootstrap).toBeUndefined();
-    expect(harness.authentication).toBe(OPENCODE_AUTHENTICATION_CONFIG);
+    expect(harness.bootstrap).toBeUndefined();
+    expect(harness.authentication).toBe(OPENCODE_AUTHENTICATION);
     expect(harness.capabilities).toEqual({
       vision: true,
       steering: true,
@@ -490,9 +485,6 @@ describe('opencode-usage and mcp helpers', () => {
         reasoning: 5,
       },
     });
-    expect(
-      addHarnessUsage({ total: createUnknownHarnessUsage(), step: stepUsage }),
-    ).toEqual(stepUsage);
     expect(toHarnessFinishReason({ finish: 'tool-calls' })).toEqual({
       unified: 'tool-calls',
       raw: 'tool-calls',
