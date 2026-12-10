@@ -164,6 +164,19 @@ export function createClaudeCodeStreamPartTranslator(options: {
     heldBackTextBytes = 0;
   }
 
+  /**
+   * Opens a block, forgetting the tool call of the block that it replaces at
+   * the index, so that a stream that starts blocks at one index without
+   * ending them keeps no more tool calls than it has open blocks.
+   */
+  function openBlock(options: { index: number; block: OpenBlock }): void {
+    const previous = openBlocks.get(options.index);
+    if (previous?.type === 'tool') {
+      openToolBlockIndexById.delete(previous.id);
+    }
+    openBlocks.set(options.index, options.block);
+  }
+
   function toolCall(call: {
     toolCallId: string;
     claudeToolName: string;
@@ -219,7 +232,7 @@ export function createClaudeCodeStreamPartTranslator(options: {
           dropHeldBackText();
         }
         if (block.type === 'text') {
-          openBlocks.set(event.index, { type: 'text', id });
+          openBlock({ index: event.index, block: { type: 'text', id } });
           if (structuredOutput) {
             if (heldBackTextByIndex.has(event.index)) return [];
             /*
@@ -242,14 +255,14 @@ export function createClaudeCodeStreamPartTranslator(options: {
           return [{ type: 'text-start', id }];
         }
         if (block.type === 'thinking') {
-          openBlocks.set(event.index, { type: 'reasoning', id });
+          openBlock({ index: event.index, block: { type: 'reasoning', id } });
           return [{ type: 'reasoning-start', id }];
         }
         if (
           block.type === 'tool_use' &&
           block.name === CLAUDE_CODE_STRUCTURED_OUTPUT_TOOL_NAME
         ) {
-          openBlocks.set(event.index, { type: 'output', id });
+          openBlock({ index: event.index, block: { type: 'output', id } });
           return [{ type: 'text-start', id }];
         }
         if (
@@ -260,7 +273,10 @@ export function createClaudeCodeStreamPartTranslator(options: {
         }
         if (block.type === 'tool_use') {
           const toolName = toToolName(block.name);
-          openBlocks.set(event.index, { type: 'tool', id: block.id });
+          openBlock({
+            index: event.index,
+            block: { type: 'tool', id: block.id },
+          });
           openToolBlockIndexById.set(block.id, event.index);
           const part: Extract<
             HarnessV2StreamPart,

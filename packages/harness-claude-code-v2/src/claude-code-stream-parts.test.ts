@@ -521,6 +521,52 @@ describe('createClaudeCodeStreamPartTranslator', () => {
     ).toEqual([{ type: 'text-delta', id: 'msg_1:0', delta: 'Hello' }]);
   });
 
+  test('forgets the tool call of a block that a new block replaces at its index', () => {
+    const translator = createTranslator();
+    const parts = [
+      messageStart,
+      streamEvent({
+        type: 'content_block_start',
+        index: 0,
+        content_block: {
+          type: 'tool_use',
+          id: 'toolu_1',
+          name: 'Bash',
+          input: {},
+        },
+      }),
+      streamEvent({
+        type: 'content_block_start',
+        index: 0,
+        content_block: {
+          type: 'tool_use',
+          id: 'toolu_2',
+          name: 'Bash',
+          input: {},
+        },
+      }),
+      assistant([
+        {
+          type: 'tool_use',
+          id: 'toolu_1',
+          name: 'Bash',
+          input: { command: 'ls' },
+        },
+      ]),
+    ].flatMap(message => translator.translate(message));
+
+    /* The replaced call gets no tool input end, only its reported call. */
+    expect(
+      parts.map(part =>
+        `${part.type} ${'toolCallId' in part ? part.toolCallId : 'id' in part ? part.id : ''}`.trim(),
+      ),
+    ).toEqual([
+      'tool-input-start toolu_1',
+      'tool-input-start toolu_2',
+      'tool-call toolu_1',
+    ]);
+  });
+
   test('skips the messages of subagents', () => {
     const translator = createTranslator();
 
