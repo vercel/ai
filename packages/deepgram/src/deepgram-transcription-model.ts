@@ -18,7 +18,10 @@ import type { DeepgramTranscriptionAPITypes } from './deepgram-api-types';
 import type { DeepgramConfig } from './deepgram-config';
 import { deepgramFailedResponseHandler } from './deepgram-error';
 import type { DeepgramTranscriptionModelId } from './deepgram-transcription-options';
-import { extractDeepgramTranscriptionProviderMetadata } from './deepgram-transcription-provider-metadata';
+import {
+  extractDeepgramResponseWarnings,
+  extractDeepgramTranscriptionProviderMetadata,
+} from './deepgram-transcription-provider-metadata';
 
 // https://developers.deepgram.com/docs/pre-recorded-audio#results
 const deepgramTranscriptionModelOptionsSchema = lazySchema(() =>
@@ -202,7 +205,8 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV3 {
       language:
         response.results?.channels.at(0)?.detected_language ?? undefined,
       durationInSeconds: response.metadata?.duration ?? undefined,
-      warnings,
+      // Features Deepgram accepted but did not run come back as warnings.
+      warnings: [...warnings, ...extractDeepgramResponseWarnings(rawResponse)],
       ...(deepgramMetadata != null && {
         providerMetadata: {
           deepgram: deepgramMetadata,
