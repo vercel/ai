@@ -113,12 +113,13 @@ export class PiSandboxPathResolutionError extends Error {
  * Shell helpers (bash 3.2+ and just-bash compatible):
  * - `pi_check_denied_ef` checks existing ancestors of a candidate path against
  *   existing denied roots using `-ef` (kernel dev:ino identity on POSIX bash).
- * - `pi_existing_depth` / `pi_ancestor_match_mask` find a candidate's deepest
+ * - `pi_walk_prefix` / `pi_ancestor_match_mask` find a candidate's deepest
  *   existing prefix and mark denied roots that share it without having a
  *   distinct existing next segment.
  * - `pi_detect_kernel_identity` probes `stat -L` on `/` to check whether the
  *   sandbox exposes real dev:ino identity (failing closed in sandboxes like
- *   just-bash where `-ef` is lexical).
+ *   just-bash where `-ef` is lexical — see
+ *   https://github.com/vercel-labs/just-bash/issues/799).
  */
 const DENIED_CHECK_SHELL_FUNCTIONS = String.raw`
 pi_check_denied_ef() {
@@ -228,6 +229,9 @@ function parseFramedPath(output: string): string | undefined {
   }
 
   try {
+    // Note: just-bash's `base64` encodes non-ASCII strings as Latin-1 rather
+    // than UTF-8 (https://github.com/vercel-labs/just-bash/issues/802), so
+    // non-ASCII paths fail closed here in just-bash until fixed upstream.
     return new TextDecoder('utf-8', { fatal: true }).decode(
       Buffer.from(encodedPath, 'base64'),
     );
@@ -236,6 +240,8 @@ function parseFramedPath(output: string): string | undefined {
   }
 }
 
+// Fallback filter used when the sandbox lacks kernel identity / `find -samefile`
+// (see https://github.com/vercel-labs/just-bash/issues/799 and #800).
 function filterGrepStdoutByDeniedRoots({
   stdout,
   sandboxWorkDir,
@@ -393,6 +399,8 @@ function buildFindPruneSetup({
   return [
     'pi_prune=()',
     // Capture probe output in a variable so just-bash does not leak unknown-predicate diagnostics.
+    // The `-ipath` fallback covers sandboxes without `find -samefile`
+    // (see https://github.com/vercel-labs/just-bash/issues/800).
     `if _pi_samefile=$(find /dev/null -samefile /dev/null 2>&1); then ${exactBranch || ':'}; else ${fallbackBranch}; fi`,
     'if [ "${#pi_prune[@]}" -gt 0 ]; then pi_prune=(\'(\' "${pi_prune[@]}" \')\' -prune -o); fi',
   ];
@@ -906,7 +914,8 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
           ? `./${relativeTarget}`
           : relativeTarget;
     // just-bash's `find` only matches `-path`/`-ipath` patterns when relative
-    // search roots start with `./` (or `.`), not bare subdirectory names.
+    // search roots start with `./` (or `.`), not bare subdirectory names
+    // (see https://github.com/vercel-labs/just-bash/issues/801).
     const findTargetPath =
       targetPath === '.' ||
       targetPath.startsWith('./') ||
