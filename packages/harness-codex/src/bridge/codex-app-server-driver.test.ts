@@ -1205,6 +1205,67 @@ describe('Codex app-server dynamic tools', () => {
     ]);
   });
 
+  it('groups deferred tools into a namespace, as Codex requires', () => {
+    expect(
+      createDynamicTools([
+        { name: 'echo', inputSchema: { type: 'object' } },
+        {
+          name: 'lookup',
+          description: 'Look up a record.',
+          inputSchema: { type: 'object' },
+          deferLoading: true,
+        },
+      ]).specs,
+    ).toEqual([
+      {
+        type: 'function',
+        name: 'echo',
+        description: '',
+        inputSchema: { type: 'object' },
+      },
+      {
+        type: 'namespace',
+        name: 'host_tools',
+        description: 'Host tools, loaded on demand through tool search.',
+        tools: [
+          {
+            type: 'function',
+            name: 'lookup',
+            description: 'Look up a record.',
+            inputSchema: { type: 'object' },
+            deferLoading: true,
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('routes a deferred tool request by name', async () => {
+    const dynamicTools = createDynamicTools([
+      { name: 'lookup', inputSchema: { type: 'object' }, deferLoading: true },
+    ]);
+    const requestToolResult = vi.fn(async () => ({ output: 'found' }));
+
+    await handleAppServerRequest({
+      request: {
+        id: 7,
+        method: 'item/tool/call',
+        params: {
+          callId: 'call-1',
+          namespace: 'host_tools',
+          tool: 'lookup',
+          arguments: {},
+        },
+      },
+      dynamicTools,
+      emit: () => {},
+      stepTracker: createCodexStepTracker({ send: () => {} }),
+      requestToolResult,
+    });
+
+    expect(requestToolResult).toHaveBeenCalledWith('call-1');
+  });
+
   it('routes a tool request by call id and returns text output', async () => {
     const emitted: Array<Record<string, unknown>> = [];
     const dynamicTools = createDynamicTools([
