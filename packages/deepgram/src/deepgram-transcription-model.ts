@@ -1,6 +1,5 @@
 import {
   UnsupportedFunctionalityError,
-  type SharedV4ProviderMetadata,
   type SharedV4Warning,
   type TranscriptionModelV4,
 } from '@ai-sdk/provider';
@@ -205,7 +204,7 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV4 {
       ...(deepgramMetadata != null && {
         providerMetadata: {
           deepgram: deepgramMetadata,
-        } as SharedV4ProviderMetadata,
+        },
       }),
       response: {
         timestamp: currentDate,

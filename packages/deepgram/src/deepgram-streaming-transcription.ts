@@ -1,6 +1,5 @@
 import {
   InvalidArgumentError,
-  type SharedV4ProviderMetadata,
   type SharedV4Warning,
   type TranscriptionModelV4,
   type TranscriptionModelV4StreamPart,
@@ -335,7 +334,7 @@ export async function streamDeepgramTranscription(
                       ...providerMetadata.deepgram,
                       ...resultMetadata,
                     },
-                  } as SharedV4ProviderMetadata,
+                  },
                 });
               } else {
                 controller.enqueue({
