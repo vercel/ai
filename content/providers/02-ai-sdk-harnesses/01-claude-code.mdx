@@ -261,8 +261,13 @@ attach with `createSession({ resumeFrom })`. Prefer the state `detach()` or
 bridge coordinates and the private key. A process that never received it builds
 the adapter's `data.bridge` coordinates from the sandbox itself, and needs to
 speak the bridge's authentication challenge to send `abort` on its own socket.
-The callback runs on every start that spawns a bridge; attaching to a running
-bridge does not call it.
+
+The pair follows the derivation input, so it is per sandbox, not per bridge:
+every bridge started with the same sandbox id and the same secret shares one
+pair. Settings are per `createClaudeCode()` instance, so pass a callback that
+closes over your own per-session value when you need one pair per bridge. The
+callback runs once on every start, before the start touches the sandbox,
+including a start that attaches to a running bridge.
 
 <Note>
   Only `publicKey` goes into the sandbox. Keep the derivation secret, and the
