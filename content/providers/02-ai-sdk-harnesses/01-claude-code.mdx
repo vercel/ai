@@ -256,11 +256,12 @@ const harness = createClaudeCode({
 
 With the setting in place, another invocation of the same application derives
 the same pair for that sandbox. It can open the bridge socket, send `abort`, or
-attach with `createSession({ resumeFrom })`. Prefer the state `detach()` or
-`suspendTurn()` returned when a live handle exists; it already carries the
-bridge coordinates and the private key. A process that never received it builds
-the adapter's `data.bridge` coordinates from the sandbox itself, and needs to
-speak the bridge's authentication challenge to send `abort` on its own socket.
+attach with `createSession({ resumeFrom })`. Attaching authenticates with the
+private key in `resumeFrom`, so the deriving process builds the adapter's
+`data.bridge` coordinates from the sandbox and the derived pair. Prefer the
+state `detach()` or `suspendTurn()` returned when a live handle exists; it
+already carries those coordinates. A process that sends `abort` on its own
+socket also needs to speak the bridge's authentication challenge.
 
 The pair follows the derivation input, so it is per sandbox, not per bridge:
 every bridge started with the same sandbox id and the same secret shares one
@@ -274,10 +275,11 @@ including a start that attaches to a running bridge.
   private key itself, on the host: anything that can read the private key can
   control the bridge. The callback receives only the sandbox id, which is
   `undefined` for a basic sandbox session, so close over another per-boot value
-  when the id cannot separate two bridges or boots. Rotate the secret to revoke
-  every derived pair. The adapter validates the pair and fails the start when
-  `publicKey` does not belong to `privateKey`, instead of starting a bridge that
-  no host can authenticate to.
+  when the id cannot separate two bridges or boots. Rotating the secret changes
+  the pairs derived after it; a bridge that is already running keeps its pair
+  until it is stopped or replaced. The adapter validates the pair and fails the
+  start when `publicKey` does not belong to `privateKey`, instead of starting a
+  bridge that no host can authenticate to.
 </Note>
 
 ## Host Tool Names
