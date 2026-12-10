@@ -657,6 +657,7 @@ async function ensureSession({
     clientApp,
     authentication,
     clientCapabilities: bridgeConfiguration.clientCapabilities,
+    bridgeClientCapabilities: bridgeConfiguration.bridgeClientCapabilities,
     supportsBooleanSessionConfigOptions: Object.values(
       start.permissionModeMapping ?? {},
     ).some(

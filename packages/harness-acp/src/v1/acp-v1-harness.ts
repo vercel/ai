@@ -72,7 +72,10 @@ import {
   type StartMessage,
 } from './acp-v1-bridge-protocol';
 import { createACPBridgeEnvironment } from './bridge/acp-v1-bridge-environment';
-import { resolveACPLaunchEnvironment } from './bridge/protocol-configuration';
+import {
+  mergeRecords,
+  resolveACPLaunchEnvironment,
+} from './bridge/protocol-configuration';
 import {
   createACPColdSessionState,
   createACPTurnStartConfig,
@@ -207,6 +210,22 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
         clientApp,
         providerAuthentication: providerAuthenticationCompatibility,
       });
+      const compatibleAgentIdentities =
+        settings.bridgeClientCapabilities == null
+          ? undefined
+          : [
+              createACPAgentIdentity({
+                settings: {
+                  ...settings,
+                  clientCapabilities: mergeRecords({
+                    left: settings.clientCapabilities ?? {},
+                    right: settings.bridgeClientCapabilities,
+                  }),
+                },
+                clientApp,
+                providerAuthentication: providerAuthenticationCompatibility,
+              }),
+            ];
       const authenticationProfile = createACPAuthenticationProfileIdentity({
         authentication: settings.authentication,
         providerAuthenticationCompatibility,
@@ -244,6 +263,7 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
           harnessId: settings.harnessId,
           lifecycleHarnessId: lifecycleState.harnessId,
           agentIdentity,
+          compatibleAgentIdentities,
           authenticationProfile,
           lifecycleData,
           sandboxId,
@@ -630,6 +650,7 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
               sandboxProviderEnvironment == null ? undefined : {},
             sessionMeta: settings.session?.meta,
             clientCapabilities: settings.clientCapabilities,
+            bridgeClientCapabilities: settings.bridgeClientCapabilities,
             askUserQuestionsRequestMethod:
               settings.askUserQuestions?.requestMethod,
             customExtensionMethods: settings.customExtensionMethods,

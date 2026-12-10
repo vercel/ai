@@ -5328,6 +5328,69 @@ describe('createACP', () => {
     );
   });
 
+  it('resumes sessions saved before and during bridgeClientCapabilities rollout without changing identity', async () => {
+    const preSubagent = createACP({
+      harnessId: 'cursor',
+      ...agentSettings,
+      clientCapabilities: { _meta: { parameterizedModelPicker: true } },
+    });
+    const interimMerged = createACP({
+      harnessId: 'cursor',
+      ...agentSettings,
+      clientCapabilities: {
+        subagents: true,
+        _meta: { parameterizedModelPicker: true, subagents: true },
+      },
+    });
+    const current = createACP({
+      harnessId: 'cursor',
+      ...agentSettings,
+      clientCapabilities: { _meta: { parameterizedModelPicker: true } },
+      bridgeClientCapabilities: {
+        subagents: true,
+        _meta: { subagents: true },
+      },
+    });
+
+    const sandbox = fakeSandbox({
+      runs: [],
+      spawns: [],
+      stop: async () => {},
+    });
+    const preSession = await preSubagent.doStart({
+      sessionId: 'session-pre',
+      sandboxSession: sandbox,
+      sessionWorkDir: '/workspace/user-project',
+    });
+    const preResume = await preSession.doDetach();
+
+    const interimSession = await interimMerged.doStart({
+      sessionId: 'session-interim',
+      sandboxSession: sandbox,
+      sessionWorkDir: '/workspace/user-project',
+    });
+    const interimResume = await interimSession.doDetach();
+
+    const resumedPre = await current.doStart({
+      sessionId: 'session-pre',
+      sandboxSession: sandbox,
+      sessionWorkDir: '/workspace/user-project',
+      resumeFrom: preResume,
+    });
+    const resumedPreState = await resumedPre.doDetach();
+    expect(
+      (resumedPreState.data as { agentIdentity: string }).agentIdentity,
+    ).toBe((preResume.data as { agentIdentity: string }).agentIdentity);
+
+    const resumedInterim = await current.doStart({
+      sessionId: 'session-interim',
+      sandboxSession: sandbox,
+      sessionWorkDir: '/workspace/user-project',
+      resumeFrom: interimResume,
+    });
+    await resumedInterim.doDestroy();
+  });
+
   it('rejects lifecycle state with a legacy bridge token', async () => {
     const harness = createACP({ harnessId: 'codex-acp', ...agentSettings });
 
