@@ -1,4 +1,8 @@
-import type { SharedV3Warning, TranscriptionModelV3 } from '@ai-sdk/provider';
+import type {
+  SharedV3ProviderMetadata,
+  SharedV3Warning,
+  TranscriptionModelV3,
+} from '@ai-sdk/provider';
 import {
   lazySchema,
   zodSchema,
@@ -14,6 +18,10 @@ import type { DeepgramTranscriptionAPITypes } from './deepgram-api-types';
 import type { DeepgramConfig } from './deepgram-config';
 import { deepgramFailedResponseHandler } from './deepgram-error';
 import type { DeepgramTranscriptionModelId } from './deepgram-transcription-options';
+import {
+  extractDeepgramResponseWarnings,
+  extractDeepgramTranscriptionProviderMetadata,
+} from './deepgram-transcription-provider-metadata';
 
 // https://developers.deepgram.com/docs/pre-recorded-audio#results
 const deepgramTranscriptionModelOptionsSchema = lazySchema(() =>
@@ -201,6 +209,10 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV3 {
       abortSignal: options.abortSignal,
       fetch: this.config.fetch,
     });
+    // Audio intelligence, entities and speakers, from the raw body so that the
+    // transcript schema below stays minimal and these never fail the call.
+    const deepgramMetadata =
+      await extractDeepgramTranscriptionProviderMetadata(rawResponse);
 
     return {
       text:
@@ -218,7 +230,13 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV3 {
       language:
         response.results?.channels.at(0)?.detected_language ?? undefined,
       durationInSeconds: response.metadata?.duration ?? undefined,
-      warnings,
+      // Features Deepgram accepted but did not run come back as warnings.
+      warnings: [...warnings, ...extractDeepgramResponseWarnings(rawResponse)],
+      ...(deepgramMetadata != null && {
+        providerMetadata: {
+          deepgram: deepgramMetadata,
+        } as SharedV3ProviderMetadata,
+      }),
       response: {
         timestamp: currentDate,
         modelId: this.modelId,
