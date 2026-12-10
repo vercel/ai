@@ -331,11 +331,10 @@ describe('customProvider with files and skills', () => {
   });
 
   it('exposes required files and skills when fallback provider declares them as required', () => {
-    const fallbackWithFilesAndSkills = {
-      ...new MockProviderV4(),
+    const fallbackWithFilesAndSkills = Object.assign(new MockProviderV4(), {
       files: (): FilesV4 => files,
       skills: (): SkillsV4 => skills,
-    };
+    });
 
     const provider = customProvider({
       fallbackProvider: fallbackWithFilesAndSkills,
@@ -348,10 +347,9 @@ describe('customProvider with files and skills', () => {
   });
 
   it('exposes required files when only fallback declares files', () => {
-    const fallbackWithFiles = {
-      ...new MockProviderV4(),
+    const fallbackWithFiles = Object.assign(new MockProviderV4(), {
       files: (): FilesV4 => files,
-    };
+    });
 
     const provider = customProvider({
       fallbackProvider: fallbackWithFiles,
@@ -362,10 +360,9 @@ describe('customProvider with files and skills', () => {
   });
 
   it('exposes required skills when only fallback declares skills', () => {
-    const fallbackWithSkills = {
-      ...new MockProviderV4(),
+    const fallbackWithSkills = Object.assign(new MockProviderV4(), {
       skills: (): SkillsV4 => skills,
-    };
+    });
 
     const provider = customProvider({
       fallbackProvider: fallbackWithSkills,

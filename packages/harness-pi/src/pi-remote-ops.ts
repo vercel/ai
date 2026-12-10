@@ -69,7 +69,8 @@ interface RunShellResult {
 }
 
 function escapeFindPathPattern(input: string): string {
-  return [...input]
+  return input
+    .split('')
     .map(character => {
       switch (character) {
         case '\\':

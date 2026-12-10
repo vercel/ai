@@ -1,4 +1,5 @@
 import {
+  normalizeHeaders,
   parseJsonEventStream,
   withUserAgentSuffix,
   getRuntimeEnvironmentUserAgent,
@@ -73,7 +74,7 @@ export async function callCompletionApi({
       headers: withUserAgentSuffix(
         {
           'Content-Type': 'application/json',
-          ...headers,
+          ...normalizeHeaders(headers),
         },
         `ai-sdk/${VERSION}`,
         getRuntimeEnvironmentUserAgent(),

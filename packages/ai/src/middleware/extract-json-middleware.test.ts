@@ -763,7 +763,7 @@ describe('extractJsonMiddleware', () => {
     });
 
     it('should handle content arriving character by character', async () => {
-      const chars = [...'```json\n{"value": "test"}\n```'];
+      const chars = '```json\n{"value": "test"}\n```'.split('');
 
       const mockModel = new MockLanguageModelV4({
         async doStream() {
@@ -848,7 +848,7 @@ describe('extractJsonMiddleware', () => {
         const text = fencedJson + trailingWhitespace;
         const chunkLayouts = [
           [text],
-          [...text],
+          text.split(''),
           [`\`\`\`json\n${json}\n`, '```', trailingWhitespace],
         ];
 

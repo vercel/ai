@@ -318,8 +318,9 @@ describe('decision model resolution', () => {
 
   it('validates versions returned by model instances, aliases, registries, and defaults', () => {
     const invalid = {
-      ...model,
       specificationVersion: 'v3',
+      provider: model.provider,
+      modelId: model.modelId,
     } as unknown as DecisionMockModelV4;
     const provider = customProvider({ decisionModels: { invalid } });
     const registry = createProviderRegistry({ provider });

@@ -2,6 +2,7 @@ import {
   fetchWithValidatedEndpoint,
   isBrowserRuntime,
   isSameOrigin,
+  normalizeHeaders,
   resolve,
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
@@ -70,7 +71,7 @@ export function createGoogleVertexMaas(
     const fetchInit = {
       ...init,
       headers: {
-        ...init?.headers,
+        ...normalizeHeaders(init?.headers),
         ...authHeaders,
       },
     };

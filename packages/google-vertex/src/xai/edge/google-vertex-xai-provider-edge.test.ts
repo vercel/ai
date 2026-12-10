@@ -1,3 +1,4 @@
+import type * as ProviderUtilsModule from '@ai-sdk/provider-utils';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   createGoogleVertexXai,
@@ -18,7 +19,9 @@ vi.mock('../google-vertex-xai-provider', () => ({
   }),
 }));
 
-vi.mock('@ai-sdk/provider-utils', () => ({
+vi.mock('@ai-sdk/provider-utils', async importOriginal => ({
+  normalizeHeaders: (await importOriginal<typeof ProviderUtilsModule>())
+    .normalizeHeaders,
   resolve: vi.fn().mockImplementation(async value => {
     if (typeof value === 'function') return value();
     return value;
@@ -81,7 +84,7 @@ describe('google-vertex-xai-provider-edge', () => {
           {
             "headers": {
               "Authorization": "Bearer mock-auth-token",
-              "Content-Type": "application/json",
+              "content-type": "application/json",
             },
             "method": "POST",
           },
@@ -142,8 +145,8 @@ describe('google-vertex-xai-provider-edge', () => {
           {
             "headers": {
               "Authorization": "Bearer mock-auth-token",
-              "Content-Type": "application/json",
               "X-Custom": "header-value",
+              "content-type": "application/json",
             },
           },
         ],

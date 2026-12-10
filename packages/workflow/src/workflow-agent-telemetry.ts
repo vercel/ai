@@ -304,6 +304,7 @@ function withFinalStepFields(event: Record<string, unknown>) {
     allSteps.flatMap(step => step[key] as unknown[]);
 
   return {
+    // oxlint-disable-next-line typescript/no-misused-spread -- copies the step's own fields; its getters are set explicitly below
     ...finalStep,
     ...event,
     usage: event.usage ?? finalStep.usage,

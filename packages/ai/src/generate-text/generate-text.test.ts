@@ -1894,9 +1894,7 @@ describe('generateText', () => {
     });
 
     it('should calculate throughput from response time and track tool execution time', async () => {
-      const originalPerformance = globalThis.performance;
       vi.stubGlobal('performance', {
-        ...originalPerformance,
         now: mockValues(1500, 1800),
       });
 

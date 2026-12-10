@@ -1,4 +1,8 @@
-import { resolve, type FetchFunction } from '@ai-sdk/provider-utils';
+import {
+  normalizeHeaders,
+  resolve,
+  type FetchFunction,
+} from '@ai-sdk/provider-utils';
 import {
   generateAuthToken,
   type GoogleCredentials,
@@ -40,7 +44,7 @@ export function createGoogleVertexXai(
     const fetchInit = {
       ...init,
       headers: {
-        ...init?.headers,
+        ...normalizeHeaders(init?.headers),
         ...authHeaders,
       },
     };

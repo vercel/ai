@@ -146,7 +146,7 @@ it('allows choice and score without distributions, with unknown usage left unkno
 it('rejects unsupported types before deciding any answer', async () => {
   const { model, doDecide } = setup();
   const limitedModel = new DecisionMockModelV4({
-    ...model,
+    doDecide,
     supportedQuestionTypes: ['choice', 'score'],
   });
   await expect(

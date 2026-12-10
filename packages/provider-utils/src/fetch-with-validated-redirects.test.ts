@@ -13,12 +13,16 @@ afterEach(() => {
   delete (globalThis as { window?: unknown }).window;
 });
 
-function redirectResponse(location: string, status = 302): Response {
+function redirectResponse(
+  location: string,
+  status = 302,
+  body: unknown = null,
+): Response {
   return {
     ok: false,
     status,
     headers: new Headers({ location }),
-    body: null,
+    body,
   } as unknown as Response;
 }
 
@@ -246,10 +250,9 @@ describe('fetchWithValidatedRedirects', () => {
       const fetchMock = vi
         .fn()
         .mockResolvedValue(okResponse())
-        .mockResolvedValueOnce({
-          ...redirectResponse('http://example.com/file', status),
-          body: { cancel },
-        });
+        .mockResolvedValueOnce(
+          redirectResponse('http://example.com/file', status, { cancel }),
+        );
 
       await expect(
         fetchWithValidatedRedirects({

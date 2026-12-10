@@ -8,7 +8,7 @@ run(async () => {
   const openai = createOpenAI({
     fetch: (url, init) => {
       headers = {
-        ...init?.headers,
+        ...Object.fromEntries(new Headers(init?.headers)),
         authorization: 'REDACTED',
       };
       return fetch(url, init);

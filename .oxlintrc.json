@@ -217,7 +217,6 @@
     "typescript/no-invalid-void-type": "off",
     "typescript/no-meaningless-void-operator": "off",
     "typescript/no-misused-promises": "off",
-    "typescript/no-misused-spread": "off",
     "typescript/no-mixed-enums": "off",
     "typescript/no-non-null-assertion": "off",
     "typescript/no-redundant-type-constituents": "off",

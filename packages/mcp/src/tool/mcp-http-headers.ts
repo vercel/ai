@@ -16,7 +16,7 @@ const HTTP_TOKEN_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 const BASE64_SENTINEL_PATTERN = /^=\?base64\?.*\?=$/;
 
 export function encodeMCPHeaderValue(value: string): string {
-  const isPlainAscii = [...value].every(character => {
+  const isPlainAscii = value.split('').every(character => {
     const code = character.charCodeAt(0);
     return code === 0x09 || (code >= 0x20 && code <= 0x7e);
   });

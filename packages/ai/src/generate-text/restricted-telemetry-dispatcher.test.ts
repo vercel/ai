@@ -295,7 +295,6 @@ describe('createRestrictedTelemetryDispatcher', () => {
     const step = createStepResult();
 
     await telemetryDispatcher.onEnd?.({
-      ...createStepResult(),
       text: 'Hello',
       runtimeContext,
       steps: [step],
@@ -326,7 +325,6 @@ describe('createRestrictedTelemetryDispatcher', () => {
     const step = createStepResult({ toolContexts: toolsContext });
 
     await telemetryDispatcher.onEnd?.({
-      ...createStepResult({ toolContexts: toolsContext }),
       text: 'Hello',
       runtimeContext,
       toolsContext,

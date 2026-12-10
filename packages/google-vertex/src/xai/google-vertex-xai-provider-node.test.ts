@@ -1,3 +1,4 @@
+import type * as ProviderUtilsModule from '@ai-sdk/provider-utils';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   createGoogleVertexXai,
@@ -22,7 +23,9 @@ vi.mock('./google-vertex-xai-provider', () => ({
   }),
 }));
 
-vi.mock('@ai-sdk/provider-utils', () => ({
+vi.mock('@ai-sdk/provider-utils', async importOriginal => ({
+  normalizeHeaders: (await importOriginal<typeof ProviderUtilsModule>())
+    .normalizeHeaders,
   resolve: vi.fn().mockImplementation(async value => {
     if (typeof value === 'function') return value();
     return value;
@@ -81,7 +84,7 @@ describe('google-vertex-xai-provider-node', () => {
           {
             "headers": {
               "Authorization": "Bearer mock-auth-token",
-              "Content-Type": "application/json",
+              "content-type": "application/json",
             },
             "method": "POST",
           },
@@ -131,13 +134,33 @@ describe('google-vertex-xai-provider-node', () => {
           {
             "headers": {
               "Authorization": "Bearer mock-auth-token",
-              "Content-Type": "application/json",
               "X-Custom": "header-value",
+              "content-type": "application/json",
             },
           },
         ],
       ]
     `);
+  });
+
+  it('should preserve headers from a Headers instance in init', async () => {
+    vi.mocked(generateAuthToken).mockResolvedValue('mock-auth-token');
+    const mockFetch = vi.fn().mockResolvedValue(new Response('{}'));
+    global.fetch = mockFetch;
+
+    const provider = createGoogleVertexXai({
+      project: 'test-project',
+    });
+
+    const customFetch = (provider as any).fetch;
+    await customFetch('https://example.com/test', {
+      headers: new Headers({ 'X-Request-ID': 'test-id' }),
+    });
+
+    expect(mockFetch.mock.calls[0][1].headers).toEqual({
+      'x-request-id': 'test-id',
+      Authorization: 'Bearer mock-auth-token',
+    });
   });
 
   it('should use custom fetch when provided', async () => {

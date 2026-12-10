@@ -33,6 +33,8 @@ vi.mock('@ai-sdk/provider-utils', async importOriginal => ({
     .isBrowserRuntime,
   isSameOrigin: (await importOriginal<typeof ProviderUtilsModule>())
     .isSameOrigin,
+  normalizeHeaders: (await importOriginal<typeof ProviderUtilsModule>())
+    .normalizeHeaders,
   resolve: vi.fn().mockImplementation(async value => {
     if (typeof value === 'function') return value();
     return value;
@@ -86,7 +88,7 @@ describe('google-vertex-maas-provider-node', () => {
     expect(mockFetch).toHaveBeenCalledWith('https://example.com/test', {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
+        'content-type': 'application/json',
         Authorization: 'Bearer mock-auth-token',
       },
     });
@@ -123,12 +125,12 @@ describe('google-vertex-maas-provider-node', () => {
 
     const customFetch = (provider as any).fetch;
     await customFetch('https://example.com/test', {
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'content-type': 'application/json' },
     });
 
     expect(mockFetch).toHaveBeenCalledWith('https://example.com/test', {
       headers: {
-        'Content-Type': 'application/json',
+        'content-type': 'application/json',
         'X-Custom': 'header-value',
         Authorization: 'Bearer mock-auth-token',
       },
@@ -203,12 +205,32 @@ describe('google-vertex-maas-provider-node', () => {
       'https://example.com/test',
       expect.objectContaining({
         headers: {
-          'User-Agent': 'test-agent',
-          'X-Request-ID': 'test-id',
+          'user-agent': 'test-agent',
+          'x-request-id': 'test-id',
           Authorization: 'Bearer mock-auth-token',
         },
       }),
     );
+  });
+
+  it('should preserve headers from a Headers instance in init', async () => {
+    vi.mocked(generateAuthToken).mockResolvedValue('mock-auth-token');
+    const mockFetch = vi.fn().mockResolvedValue(new Response('{}'));
+    global.fetch = mockFetch;
+
+    const provider = createGoogleVertexMaas({
+      project: 'test-project',
+    });
+
+    const customFetch = (provider as any).fetch;
+    await customFetch('https://example.com/test', {
+      headers: new Headers({ 'X-Request-ID': 'test-id' }),
+    });
+
+    expect(mockFetch.mock.calls[0][1].headers).toEqual({
+      'x-request-id': 'test-id',
+      Authorization: 'Bearer mock-auth-token',
+    });
   });
 
   it('should not send credentials or custom headers to other origins', async () => {
