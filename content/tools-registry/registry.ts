@@ -1062,4 +1062,40 @@ console.log(text);`,
     websiteUrl: 'https://github-tools.com',
     npmUrl: 'https://www.npmjs.com/package/@github-tools/sdk',
   },
+  {
+    slug: 'mobilebox',
+    name: 'Mobilebox',
+    description:
+      'Give your agent cloud Android phones and iPhone simulators: create a phone, read the screen as numbered elements, tap, type and swipe, install apps, then park or delete it. Tools come from the hosted Mobilebox MCP server.',
+    packageName: 'mobilebox',
+    tags: ['mobile', 'android', 'ios', 'testing', 'mcp'],
+    apiKeyEnvName: 'MOBILESANDBOX_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add mobilebox @ai-sdk/mcp',
+      npm: 'npm install mobilebox @ai-sdk/mcp',
+      yarn: 'yarn add mobilebox @ai-sdk/mcp',
+      bun: 'bun add mobilebox @ai-sdk/mcp',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { mobileboxTools } from 'mobilebox/ai';
+
+const mobilebox = await mobileboxTools();
+try {
+  const { text } = await generateText({
+    model: 'openai/gpt-5-mini',
+    prompt:
+      'Open Settings > Display on a new phone, tell me the brightness level, then delete the phone.',
+    tools: mobilebox.tools,
+    stopWhen: isStepCount(10),
+  });
+
+  console.log(text);
+} finally {
+  await mobilebox.close();
+}`,
+    docsUrl: 'https://mobilebox.dev/integrations/vercel-ai-sdk',
+    apiKeyUrl: 'https://mobilebox.dev/dashboard',
+    websiteUrl: 'https://mobilebox.dev',
+    npmUrl: 'https://www.npmjs.com/package/mobilebox',
+  },
 ];
