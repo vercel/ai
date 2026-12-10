@@ -208,7 +208,7 @@ describe('parseGoogleInteractionsOutputs', () => {
             is_error: true,
             result: { error: 'not found' },
           },
-        ] as Array<GoogleInteractionsStep>,
+        ],
         generateId,
         interactionId: 'interaction-1',
       });
@@ -286,7 +286,7 @@ describe('parseGoogleInteractionsOutputs', () => {
             signature: '',
             result: [],
           },
-        ] as Array<GoogleInteractionsStep>,
+        ],
         generateId,
       });
 

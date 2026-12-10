@@ -16,19 +16,16 @@ import {
 } from '@ai-sdk/provider-utils';
 import type {
   GoogleInteractionsBuiltinToolCallStep,
-  GoogleInteractionsBuiltinToolResultStep,
+  GoogleInteractionsBuiltinToolResultInputStep,
   GoogleInteractionsContent,
   GoogleInteractionsContentBlock,
   GoogleInteractionsFileProcessing,
   GoogleInteractionsFunctionResultContent,
   GoogleInteractionsFunctionResultPart,
-  GoogleInteractionsGoogleMapsResultEntry,
-  GoogleInteractionsGoogleSearchResultEntry,
   GoogleInteractionsInput,
   GoogleInteractionsStep,
   GoogleInteractionsSystemInputStep,
   GoogleInteractionsTextContent,
-  GoogleInteractionsURLContextResultEntry,
 } from './google-interactions-prompt';
 import { googleInteractionsSystemMessageOptionsSchema } from './google-interactions-system-message-options';
 import {
@@ -303,34 +300,16 @@ export function convertToGoogleInteractionsInput({
             }
           } else if (part.type === 'tool-call') {
             flushModelOutput();
-            const google = part.providerOptions?.google as
-              | {
-                  signature?: unknown;
-                  searchType?: unknown;
-                  serverName?: unknown;
-                }
-              | undefined;
-            const signature =
-              typeof google?.signature === 'string' &&
-              google.signature.length > 0
-                ? google.signature
-                : undefined;
+            const google = part.providerOptions?.google;
+            const signature = getNonEmptyString(google?.signature);
             const args =
               typeof part.input === 'string'
                 ? safeParseToolArgs(part.input)
                 : ((part.input ?? {}) as Record<string, unknown>);
 
             if (part.providerExecuted === true) {
-              const searchType =
-                typeof google?.searchType === 'string' &&
-                google.searchType.length > 0
-                  ? google.searchType
-                  : undefined;
-              const serverName =
-                typeof google?.serverName === 'string' &&
-                google.serverName.length > 0
-                  ? google.serverName
-                  : undefined;
+              const searchType = getNonEmptyString(google?.searchType);
+              const serverName = getNonEmptyString(google?.serverName);
               const builtinStep = convertBuiltinToolCallPart({
                 toolCallId: part.toolCallId,
                 toolName: part.toolName,
@@ -356,22 +335,11 @@ export function convertToGoogleInteractionsInput({
             }
           } else if (part.type === 'tool-result') {
             flushModelOutput();
-            const google = part.providerOptions?.google as
-              | {
-                  signature?: unknown;
-                  serverName?: unknown;
-                }
-              | undefined;
-            const signature =
-              typeof google?.signature === 'string' &&
-              google.signature.length > 0
-                ? google.signature
-                : undefined;
+            const google = part.providerOptions?.google;
+            const signature = getNonEmptyString(google?.signature);
             const serverName =
-              typeof google?.serverName === 'string' &&
-              google.serverName.length > 0
-                ? google.serverName
-                : mcpServerNamesByCallId.get(part.toolCallId);
+              getNonEmptyString(google?.serverName) ??
+              mcpServerNamesByCallId.get(part.toolCallId);
             const builtinResultStep = convertBuiltinToolResultPart({
               toolCallId: part.toolCallId,
               toolName: part.toolName,
@@ -680,6 +648,10 @@ function compactPromptForPreviousInteraction({
   return out;
 }
 
+function getNonEmptyString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
 function convertBuiltinToolCallPart({
   toolCallId,
   toolName,
@@ -724,14 +696,7 @@ function convertBuiltinToolCallPart({
         type: 'google_search_call',
         id: toolCallId,
         arguments: args,
-        ...(searchType != null
-          ? {
-              search_type: searchType as
-                | 'web_search'
-                | 'image_search'
-                | 'enterprise_web_search',
-            }
-          : {}),
+        ...(searchType != null ? { search_type: searchType } : {}),
         ...sigField,
       };
     case 'code_execution':
@@ -809,7 +774,7 @@ function convertBuiltinToolResultPart({
   serverName: string | undefined;
   mcpCallIds: Set<string>;
   warnings: Array<SharedV4Warning>;
-}): GoogleInteractionsBuiltinToolResultStep | undefined {
+}): GoogleInteractionsBuiltinToolResultInputStep | undefined {
   const { value, isError } = unwrapBuiltinToolResultOutput(output);
   const sigField = signature != null ? { signature } : {};
   const errorField = isError ? { is_error: true } : {};
@@ -835,11 +800,7 @@ function convertBuiltinToolResultPart({
       return {
         type: 'google_search_result',
         call_id: toolCallId,
-        ...(value != null
-          ? {
-              result: value as Array<GoogleInteractionsGoogleSearchResultEntry>,
-            }
-          : {}),
+        ...(Array.isArray(value) ? { result: value } : {}),
         ...errorField,
         ...sigField,
       };
@@ -859,11 +820,7 @@ function convertBuiltinToolResultPart({
       return {
         type: 'url_context_result',
         call_id: toolCallId,
-        ...(value != null
-          ? {
-              result: value as Array<GoogleInteractionsURLContextResultEntry>,
-            }
-          : {}),
+        ...(Array.isArray(value) ? { result: value } : {}),
         ...errorField,
         ...sigField,
       };
@@ -871,7 +828,7 @@ function convertBuiltinToolResultPart({
       return {
         type: 'file_search_result',
         call_id: toolCallId,
-        ...(value != null ? { result: value as Array<unknown> } : {}),
+        ...(Array.isArray(value) ? { result: value } : {}),
         ...errorField,
         ...sigField,
       };
@@ -879,11 +836,7 @@ function convertBuiltinToolResultPart({
       return {
         type: 'google_maps_result',
         call_id: toolCallId,
-        ...(value != null
-          ? {
-              result: value as Array<GoogleInteractionsGoogleMapsResultEntry>,
-            }
-          : {}),
+        ...(Array.isArray(value) ? { result: value } : {}),
         ...errorField,
         ...sigField,
       };

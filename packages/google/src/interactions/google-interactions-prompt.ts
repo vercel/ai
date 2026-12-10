@@ -206,7 +206,11 @@ export type GoogleInteractionsURLContextResultStepPayload = {
 export type GoogleInteractionsGoogleSearchCallStepPayload = {
   id: string;
   arguments?: { queries?: Array<string> };
-  search_type?: 'web_search' | 'image_search' | 'enterprise_web_search';
+  search_type?:
+    | 'web_search'
+    | 'image_search'
+    | 'enterprise_web_search'
+    | (string & {});
   signature?: string;
 };
 
@@ -352,6 +356,25 @@ export type GoogleInteractionsBuiltinToolResultStep =
       type: 'mcp_server_tool_result';
     } & GoogleInteractionsMCPServerToolResultStepPayload);
 
+export type GoogleInteractionsBuiltinToolResultInputStep =
+  | {
+      type:
+        | 'google_search_result'
+        | 'url_context_result'
+        | 'file_search_result'
+        | 'google_maps_result';
+      call_id: string;
+      result?: Array<unknown>;
+      is_error?: boolean;
+      signature?: string;
+    }
+  | ({
+      type: 'code_execution_result';
+    } & GoogleInteractionsCodeExecutionResultStepPayload)
+  | ({
+      type: 'mcp_server_tool_result';
+    } & GoogleInteractionsMCPServerToolResultStepPayload);
+
 export type GoogleInteractionsStep =
   | GoogleInteractionsFunctionResultContent
   | GoogleInteractionsSystemInputStep
@@ -363,6 +386,7 @@ export type GoogleInteractionsStep =
   | GoogleInteractionsProcessingResultStep
   | GoogleInteractionsBuiltinToolCallStep
   | GoogleInteractionsBuiltinToolResultStep
+  | GoogleInteractionsBuiltinToolResultInputStep
   | { type: string; [k: string]: unknown };
 
 /*

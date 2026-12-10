@@ -413,7 +413,7 @@ describe('buildGoogleInteractionsStreamTransform — tool call IDs', () => {
         event_type: 'interaction.completed',
         interaction: { id: 'interaction-1', status: 'completed' },
       },
-    ] as Array<GoogleInteractionsEvent>);
+    ]);
 
     expect(parts.filter(part => part.type.startsWith('tool-'))).toEqual([
       {
