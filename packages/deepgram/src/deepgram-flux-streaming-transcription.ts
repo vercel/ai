@@ -102,6 +102,7 @@ export async function streamDeepgramFluxTranscription(
     redact: 'redact',
     keyterm: 'keyterm',
     mipOptOut: 'mip_opt_out',
+    redactUsage: 'redact_usage',
   } as const;
   for (const [key, value] of Object.entries(providerOptions ?? {})) {
     if (value == null || key === 'streaming' || key === 'language') continue;

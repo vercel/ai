@@ -237,6 +237,104 @@ describe('doGenerate', () => {
       expect(url.searchParams.getAll('redact')).toStrictEqual(['pci', 'ssn']);
       expect(url.search).toContain('redact=pci&redact=ssn');
     });
+
+    it.each([true, false])(
+      'should pass redactUsage %s as the redact_usage query parameter',
+      async redactUsage => {
+        const { warnings } = await model.doGenerate({
+          audio: audioData,
+          mediaType: 'audio/wav',
+          providerOptions: { deepgram: { redactUsage } },
+        });
+
+        const url = new URL(server.calls[0].requestUrl);
+        expect(url.searchParams.getAll('redact_usage')).toStrictEqual([
+          String(redactUsage),
+        ]);
+        expect(warnings).toStrictEqual([]);
+      },
+    );
+
+    it.each([
+      ['unset', {}],
+      ['null', { redactUsage: null }],
+    ])(
+      'should not send redact_usage when redactUsage is %s',
+      async (_, deepgram) => {
+        await model.doGenerate({
+          audio: audioData,
+          mediaType: 'audio/wav',
+          providerOptions: { deepgram },
+        });
+
+        const url = new URL(server.calls[0].requestUrl);
+        expect(url.searchParams.has('redact_usage')).toBe(false);
+      },
+    );
+
+    it('should send each keyterm entry as its own query parameter', async () => {
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        providerOptions: {
+          deepgram: { keyterm: ['Acme', 'Jane Doe', 'one, two'] },
+        },
+      });
+
+      const url = new URL(server.calls[0].requestUrl);
+      expect(url.searchParams.getAll('keyterm')).toStrictEqual([
+        'Acme',
+        'Jane Doe',
+        'one, two',
+      ]);
+      expect(url.search).toContain(
+        'keyterm=Acme&keyterm=Jane+Doe&keyterm=one%2C+two',
+      );
+    });
+
+    it('should send a single keyterm string as one query parameter', async () => {
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        providerOptions: { deepgram: { keyterm: 'Jane Doe' } },
+      });
+
+      const url = new URL(server.calls[0].requestUrl);
+      expect(url.searchParams.getAll('keyterm')).toStrictEqual(['Jane Doe']);
+    });
+
+    it.each([
+      ['unset', {}],
+      ['null', { keyterm: null }],
+      ['an empty list', { keyterm: [] }],
+    ])('should not send keyterm when keyterm is %s', async (_, deepgram) => {
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        providerOptions: { deepgram },
+      });
+
+      const url = new URL(server.calls[0].requestUrl);
+      expect(url.searchParams.has('keyterm')).toBe(false);
+    });
+
+    it('should send keyterm, redactUsage and mipOptOut together', async () => {
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        providerOptions: {
+          deepgram: {
+            keyterm: ['Acme', 'Jane Doe'],
+            mipOptOut: true,
+            redactUsage: true,
+          },
+        },
+      });
+
+      expect(new URL(server.calls[0].requestUrl).search).toBe(
+        '?model=nova-3&keyterm=Acme&keyterm=Jane+Doe&mip_opt_out=true&redact_usage=true',
+      );
+    });
   });
 
   describe('audio without samples', () => {

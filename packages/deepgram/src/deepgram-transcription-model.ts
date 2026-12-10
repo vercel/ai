@@ -95,6 +95,7 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV4 {
       body.paragraphs = deepgramOptions.paragraphs ?? undefined;
       body.punctuate = deepgramOptions.punctuate ?? undefined;
       body.redact = deepgramOptions.redact ?? undefined;
+      body.redact_usage = deepgramOptions.redactUsage ?? undefined;
       body.replace = deepgramOptions.replace ?? undefined;
       body.search = deepgramOptions.search ?? undefined;
       body.sentiment = deepgramOptions.sentiment ?? undefined;
@@ -106,7 +107,8 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV4 {
     }
 
     // Convert body to URL query parameters. Deepgram takes several values of
-    // a list option (`redact`) as a repeated parameter, not a comma-joined one.
+    // a list option (`redact`, `keyterm`) as a repeated parameter, not a
+    // comma-joined one.
     const queryParams = new URLSearchParams();
     for (const [key, value] of Object.entries(body)) {
       if (value === undefined) continue;

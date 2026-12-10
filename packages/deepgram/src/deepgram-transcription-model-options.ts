@@ -31,12 +31,15 @@ export const deepgramTranscriptionModelOptionsSchema = lazySchema(() =>
       detectEntities: z.boolean().nullish(),
       /** Specify terms or patterns to redact from the transcript. Can be a string or array of strings. */
       redact: z.union([z.string(), z.array(z.string())]).nullish(),
-      /** String to replace redacted content with. */
+      /** Find and replace terms in the transcript, as `find:replacement`. */
       replace: z.string().nullish(),
       /** Term or phrase to search for in the transcript. */
       search: z.string().nullish(),
-      /** Key term to identify in the transcript. */
-      keyterm: z.string().nullish(),
+      /**
+       * Key terms to boost recognition of. Each list entry is sent as a
+       * separate `keyterm` parameter; a single string is one term.
+       */
+      keyterm: z.union([z.string(), z.array(z.string())]).nullish(),
       /** Whether to identify different speakers in the audio. */
       diarize: z.boolean().nullish(),
       /** Whether to segment the transcript into utterances. */
@@ -47,6 +50,12 @@ export const deepgramTranscriptionModelOptionsSchema = lazySchema(() =>
       fillerWords: z.boolean().nullish(),
       /** Opts out requests from the Deepgram Model Improvement Program. */
       mipOptOut: z.boolean().nullish(),
+      /**
+       * Store `[REDACTED]` in Deepgram's usage records in place of the
+       * user-supplied text parameters (such as `keyterm`, `replace` and
+       * `search`). Does not change the transcription or the response.
+       */
+      redactUsage: z.boolean().nullish(),
       /**
        * Options for live transcription. Nova models use the /v1/listen
        * WebSocket and Flux models the turn-based /v2/listen WebSocket; each

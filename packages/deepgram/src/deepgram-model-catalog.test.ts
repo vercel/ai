@@ -19,4 +19,12 @@ describe('getDeepgramTranscriptionModelEntry', () => {
   it('lists mipOptOut as supported on nova-3', () => {
     expect(transcriptionOptions('nova-3').mipOptOut).toBe(true);
   });
+
+  it.each(['nova-3', 'flux-general-en', 'flux-general-multi'])(
+    'lists redactUsage and keyterm as supported on %s',
+    modelId => {
+      expect(transcriptionOptions(modelId).redactUsage).toBe(true);
+      expect(transcriptionOptions(modelId).keyterm).toBe(true);
+    },
+  );
 });

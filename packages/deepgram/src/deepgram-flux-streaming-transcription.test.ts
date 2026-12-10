@@ -624,6 +624,87 @@ describe('Deepgram Flux streaming transcription', () => {
     await result.stream.cancel();
   });
 
+  // Opens a /v2/listen session with the options and returns its URL and the
+  // warnings on `stream-start`.
+  const connect = async (deepgram: Record<string, unknown>) => {
+    const result = await model().doStream!({
+      audio: audio(),
+      inputAudioFormat,
+      providerOptions: { deepgram: deepgram as never },
+    });
+    const parts = convertReadableStreamToArray(result.stream);
+    const socket = MockWebSocket.instances[0];
+    socket.open();
+    await flush();
+    socket.serverClose();
+    const start = (await parts)[0] as { warnings: unknown[] };
+    return { url: new URL(socket.url), warnings: start.warnings };
+  };
+
+  it.each([true, false])(
+    'sends redactUsage %s as redact_usage on /v2/listen',
+    async redactUsage => {
+      const { url, warnings } = await connect({ redactUsage });
+      expect(url.pathname).toBe('/v2/listen');
+      expect(url.searchParams.getAll('redact_usage')).toEqual([
+        String(redactUsage),
+      ]);
+      expect(warnings).toEqual([]);
+    },
+  );
+
+  it.each([
+    ['unset', {}],
+    ['null', { redactUsage: null }],
+  ])(
+    'omits redact_usage on /v2/listen when redactUsage is %s',
+    async (_, deepgram) => {
+      const { url } = await connect(deepgram);
+      expect(url.searchParams.has('redact_usage')).toBe(false);
+    },
+  );
+
+  it('sends each keyterm entry as its own parameter on /v2/listen', async () => {
+    const { url, warnings } = await connect({
+      keyterm: ['Acme', 'Jane Doe', 'one, two'],
+    });
+    expect(url.searchParams.getAll('keyterm')).toEqual([
+      'Acme',
+      'Jane Doe',
+      'one, two',
+    ]);
+    expect(url.search).toContain(
+      'keyterm=Acme&keyterm=Jane+Doe&keyterm=one%2C+two',
+    );
+    expect(warnings).toEqual([]);
+  });
+
+  it('sends a single keyterm string as one parameter on /v2/listen', async () => {
+    const { url } = await connect({ keyterm: 'Jane Doe' });
+    expect(url.searchParams.getAll('keyterm')).toEqual(['Jane Doe']);
+  });
+
+  it.each([
+    ['unset', {}],
+    ['null', { keyterm: null }],
+    ['an empty list', { keyterm: [] }],
+  ])('omits keyterm on /v2/listen when keyterm is %s', async (_, deepgram) => {
+    const { url, warnings } = await connect(deepgram);
+    expect(url.searchParams.has('keyterm')).toBe(false);
+    expect(warnings).toEqual([]);
+  });
+
+  it('builds the /v2/listen query with keyterm, mipOptOut and redactUsage', async () => {
+    const { url } = await connect({
+      keyterm: ['Acme', 'Jane Doe'],
+      mipOptOut: true,
+      redactUsage: true,
+    });
+    expect(url.search).toBe(
+      '?model=flux-general-en&encoding=linear16&sample_rate=16000&keyterm=Acme&keyterm=Jane+Doe&mip_opt_out=true&redact_usage=true',
+    );
+  });
+
   it('rejects unsupported input formats', async () => {
     await expect(
       model().doStream!({
