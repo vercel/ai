@@ -80,7 +80,7 @@ type HeldBackText = {
 
 /**
  * Maximum number of UTF-8 bytes of structured-output text that the translator
- * holds back at once, across all blocks of all messages of a turn.
+ * holds back at once, across all blocks of a message.
  *
  * A structured output is one JSON document that the model returns, so a
  * realistic answer is far smaller than this: even the longest response a model
@@ -88,8 +88,10 @@ type HeldBackText = {
  * structured output the adapter must keep, while the limit keeps the host from
  * holding the text that a sandboxed process can stream as many small deltas of
  * a block it never ends: the guard on a stdout protocol line bounds a single
- * line, not the text a turn accumulates. It is of the same order as the other
- * bounds this adapter puts on data from the sandbox.
+ * line, not the text a message accumulates. The text of a message is dropped
+ * when the message ends or hands off to a tool, so this is also the most the
+ * host holds for a turn. It is of the same order as the other bounds this
+ * adapter puts on data from the sandbox.
  */
 const MAX_HELD_BACK_TEXT_BYTES = 4 * 1024 * 1024;
 
