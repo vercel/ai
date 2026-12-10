@@ -23,7 +23,10 @@ import {
   isDeepgramFluxTranscriptionModelId,
   streamDeepgramFluxTranscription,
 } from './deepgram-flux-streaming-transcription';
-import { deepgramTranscriptionModelOptionsSchema } from './deepgram-transcription-model-options';
+import {
+  deepgramTranscriptionModelOptionsSchema,
+  getDeepgramKeyterms,
+} from './deepgram-transcription-model-options';
 import { extractDeepgramStreamingResultMetadata } from './deepgram-transcription-provider-metadata';
 import { sanitizeWarningText } from './deepgram-warning-text';
 import { resolveDeepgramWebSocketAuth } from './deepgram-websocket-auth';
@@ -78,11 +81,13 @@ export async function streamDeepgramTranscription(
     punctuate: 'punctuate',
     diarize: 'diarize',
     fillerWords: 'filler_words',
+    detectEntities: 'detect_entities',
     redact: 'redact',
     replace: 'replace',
     search: 'search',
     keyterm: 'keyterm',
     mipOptOut: 'mip_opt_out',
+    redactUsage: 'redact_usage',
   } as const;
   for (const [key, value] of Object.entries(providerOptions ?? {})) {
     if (value == null || key === 'streaming') continue;
@@ -97,7 +102,13 @@ export async function streamDeepgramTranscription(
       });
       continue;
     }
-    for (const entry of Array.isArray(value) ? value : [value]) {
+    const sent =
+      key === 'keyterm' ? getDeepgramKeyterms(providerOptions?.keyterm) : value;
+    for (const entry of Array.isArray(sent)
+      ? sent
+      : sent == null
+        ? []
+        : [sent]) {
       url.searchParams.append(parameter, String(entry));
     }
   }
