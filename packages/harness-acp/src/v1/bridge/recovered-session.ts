@@ -21,7 +21,7 @@ export function assertACPResumeCapability({
   initialization: ACPInitializeResult;
   harnessId: string;
 }): void {
-  if (initialization.agentCapabilities?.sessionCapabilities?.resume == null) {
+  if (!initialization.agentCapabilities?.sessionCapabilities?.resume) {
     throw new HarnessBridgeCapabilityUnsupportedError({
       harnessId,
       message:

@@ -143,6 +143,23 @@ describe('ACP session restoration', () => {
     expect(rawUpdates).toEqual([newUpdate]);
   });
 
+  it('falls back to load when an agent returns non-standard resume: false', () => {
+    expect(
+      resolveACPSessionRestorationMethod({
+        initialization: {
+          protocolVersion: 1,
+          agentCapabilities: {
+            loadSession: true,
+            sessionCapabilities: {
+              resume: false as unknown as Record<string, never>,
+            },
+          },
+        },
+        harnessId: 'portable-acp',
+      }),
+    ).toBe('load');
+  });
+
   it('fails precisely when neither restoration capability is advertised', () => {
     expect(() =>
       resolveACPSessionRestorationMethod({
