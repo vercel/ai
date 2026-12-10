@@ -15,6 +15,8 @@ import {
   type NormalizedBashCommandToken,
 } from './match-bash-command';
 import {
+  MAX_FILE_PATH_RULE_PATTERN_LENGTH,
+  MAX_TOOL_FILE_PATH_LENGTH,
   expandPolicyGlobPattern,
   matchPosixGlob,
   normalizeToolFilePath,
@@ -164,6 +166,11 @@ function validateFilePathPattern(options: {
   const { value, path } = options;
   if (typeof value !== 'string' || value.length === 0) {
     throw new Error(`HarnessAgent: \`${path}\` must be a non-empty string.`);
+  }
+  if (value.length > MAX_FILE_PATH_RULE_PATTERN_LENGTH) {
+    throw new Error(
+      `HarnessAgent: \`${path}\` exceeds the maximum length of ${MAX_FILE_PATH_RULE_PATTERN_LENGTH} characters.`,
+    );
   }
   if (value.includes('\0') || value.includes('\\')) {
     throw new Error(
@@ -436,6 +443,7 @@ function expandUncollapsedToolFilePath(options: {
   const { filePath, workDir, homeDir } = options;
   if (
     filePath.length === 0 ||
+    filePath.length > MAX_TOOL_FILE_PATH_LENGTH ||
     filePath.includes('\0') ||
     filePath.includes('\\')
   ) {

@@ -1,13 +1,20 @@
 import { posix } from 'node:path';
+import { createGlobMatcher } from '../../../utils/v2/glob-matcher';
 import type { AbsoluteFilePathGlobPattern } from '../../harness-agent-settings';
+
+export const MAX_TOOL_FILE_PATH_LENGTH = 8192;
+export const MAX_FILE_PATH_RULE_PATTERN_LENGTH = 4096;
+const MAX_EXPANDED_GLOB_PATTERN_LENGTH = MAX_TOOL_FILE_PATH_LENGTH * 2;
+const MAX_EXPANDED_GLOB_SEGMENTS = 256;
+const MAX_GLOB_MATCH_STEPS = 4_000_000;
 
 /**
  * Normalizes a tool-supplied file path to an absolute POSIX path.
  *
  * Expands a leading `~` or `~/...` against `homeDir`, resolves relative paths
  * against `workDir`, and normalizes `.`, `..`, and repeated slashes. Returns
- * `undefined` when the path is empty, contains NUL or backslashes, or uses `~`
- * while `homeDir` is unavailable.
+ * `undefined` when the path is empty, exceeds `MAX_TOOL_FILE_PATH_LENGTH`,
+ * contains NUL or backslashes, or uses `~` while `homeDir` is unavailable.
  */
 export function normalizeToolFilePath(options: {
   /**
@@ -28,6 +35,7 @@ export function normalizeToolFilePath(options: {
   const { filePath, workDir, homeDir } = options;
   if (
     filePath.length === 0 ||
+    filePath.length > MAX_TOOL_FILE_PATH_LENGTH ||
     filePath.includes('\0') ||
     filePath.includes('\\')
   ) {
@@ -44,9 +52,11 @@ export function normalizeToolFilePath(options: {
   }
 
   const resolved = posix.resolve(workDir, expanded);
-  return resolved.length > 1 && resolved.endsWith('/')
-    ? resolved.slice(0, -1)
-    : resolved;
+  const normalized =
+    resolved.length > 1 && resolved.endsWith('/')
+      ? resolved.slice(0, -1)
+      : resolved;
+  return normalized.length > MAX_TOOL_FILE_PATH_LENGTH ? undefined : normalized;
 }
 
 /**
@@ -102,89 +112,6 @@ function normalizeFoldedText(value: string): string {
 }
 
 /**
- * Escapes a literal string for safe inclusion in a regular expression.
- */
-function escapeRegExpLiteral(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/**
- * Compiles a POSIX glob pattern into an anchored regular expression.
- *
- * Dotfiles are matched by `*` and `**`. Supports `*`, `**`, `?`, and `[...]`
- * character classes.
- */
-function compilePosixGlob(options: {
-  readonly pattern: string;
-  readonly caseInsensitive?: boolean;
-}): RegExp {
-  const { pattern, caseInsensitive = false } = options;
-  let regex = '^';
-  let i = 0;
-
-  while (i < pattern.length) {
-    if (pattern.startsWith('/**/', i)) {
-      regex += '/(?:.+/)?';
-      i += 4;
-      continue;
-    }
-    if (pattern.startsWith('**/', i)) {
-      regex += '(?:.+/)?';
-      i += 3;
-      continue;
-    }
-    if (pattern.startsWith('/**', i) && i + 3 === pattern.length) {
-      regex += '/.*';
-      i += 3;
-      continue;
-    }
-    if (pattern.startsWith('**', i)) {
-      regex += '.*';
-      i += 2;
-      continue;
-    }
-
-    const ch = String.fromCodePoint(pattern.codePointAt(i)!);
-    if (ch === '*') {
-      regex += '[^/]*';
-      i += 1;
-      continue;
-    }
-    if (ch === '?') {
-      regex += '[^/]';
-      i += 1;
-      continue;
-    }
-    if (ch === '[') {
-      const closeIndex = pattern.indexOf(']', i + 1);
-      if (closeIndex !== -1 && closeIndex > i + 1) {
-        const inner = pattern.slice(i + 1, closeIndex);
-        if (!inner.includes('/')) {
-          const negated = inner.startsWith('!') || inner.startsWith('^');
-          const body = (negated ? inner.slice(1) : inner).replace(
-            /[\\[\]]/g,
-            '\\$&',
-          );
-          regex += negated ? `[^/${body}]` : `[${body}]`;
-          i = closeIndex + 1;
-          continue;
-        }
-      }
-      regex += '\\[';
-      i += 1;
-      continue;
-    }
-
-    const literal = caseInsensitive ? normalizeFoldedText(ch) : ch;
-    regex += escapeRegExpLiteral(literal);
-    i += ch.length;
-  }
-
-  regex += '$';
-  return new RegExp(regex, caseInsensitive ? 'i' : undefined);
-}
-
-/**
  * Returns whether an absolute POSIX path matches an expanded POSIX glob
  * pattern (with dotfile matching enabled).
  */
@@ -207,5 +134,19 @@ export function matchPosixGlob(options: {
 }): boolean {
   const { path, pattern, caseInsensitive = false } = options;
   const candidate = caseInsensitive ? normalizeFoldedText(path) : path;
-  return compilePosixGlob({ pattern, caseInsensitive }).test(candidate);
+  const effectivePattern = caseInsensitive
+    ? normalizeFoldedText(pattern)
+    : pattern;
+
+  if (effectivePattern === '/') {
+    return candidate === '/';
+  }
+
+  const matcher = createGlobMatcher({
+    pattern: effectivePattern,
+    maxPatternLength: MAX_EXPANDED_GLOB_PATTERN_LENGTH,
+    maxSegments: MAX_EXPANDED_GLOB_SEGMENTS,
+    maxSteps: MAX_GLOB_MATCH_STEPS,
+  });
+  return matcher.match({ path: candidate });
 }

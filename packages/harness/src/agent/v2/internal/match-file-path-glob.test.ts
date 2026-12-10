@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
+  MAX_TOOL_FILE_PATH_LENGTH,
   expandPolicyGlobPattern,
   matchPosixGlob,
   normalizeToolFilePath,
@@ -42,8 +43,13 @@ describe('normalizeToolFilePath', () => {
     ).toBeUndefined();
   });
 
-  test('rejects empty paths, NUL bytes, and backslashes', () => {
-    for (const filePath of ['', 'a\0b', 'src\\index.ts']) {
+  test('rejects empty paths, NUL bytes, backslashes, and oversized paths', () => {
+    for (const filePath of [
+      '',
+      'a\0b',
+      'src\\index.ts',
+      `/${'a'.repeat(MAX_TOOL_FILE_PATH_LENGTH)}`,
+    ]) {
       expect(
         normalizeToolFilePath({
           filePath,
@@ -183,20 +189,35 @@ describe('expandPolicyGlobPattern & matchPosixGlob', () => {
         caseInsensitive: true,
       }),
     ).toBe(true);
+  });
 
+  test('matches root, wildcards, and newlines without catastrophic backtracking', () => {
+    expect(matchPosixGlob({ path: '/', pattern: '/' })).toBe(true);
+    expect(matchPosixGlob({ path: '/a', pattern: '/' })).toBe(false);
+    expect(matchPosixGlob({ path: '/.env', pattern: '/.env' })).toBe(true);
+    expect(matchPosixGlob({ path: '/workspace/.env', pattern: '/.env' })).toBe(
+      false,
+    );
+    expect(matchPosixGlob({ path: '/work/a', pattern: '/work/?' })).toBe(true);
+    expect(matchPosixGlob({ path: '/work//', pattern: '/work/?' })).toBe(false);
     expect(
-      matchPosixGlob({
-        path: '/workspace/app/a.env',
-        pattern: '/workspace/app/[A-Z].env',
-        caseInsensitive: true,
-      }),
+      matchPosixGlob({ path: '/work/dir\nname/.env', pattern: '/**/.env*' }),
     ).toBe(true);
+
+    const adversarialPath = `${'/a'.repeat(2000)}/c`;
+    const start = performance.now();
     expect(
       matchPosixGlob({
-        path: '/workspace/app/A.env',
-        pattern: '/workspace/app/[^a-z].env',
-        caseInsensitive: true,
+        path: adversarialPath,
+        pattern: '/**/**/**/**/**/a*a*a*a*a*a*a*b',
       }),
     ).toBe(false);
+    expect(
+      matchPosixGlob({
+        path: `${'/a'.repeat(2000)}/x`,
+        pattern: '/**/.agents/**',
+      }),
+    ).toBe(false);
+    expect(performance.now() - start).toBeLessThan(250);
   });
 });

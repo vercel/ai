@@ -4,6 +4,10 @@ import {
   resolveBuiltinToolApprovalPolicy,
   validateBuiltinToolApprovalPolicy,
 } from './builtin-tool-approval-policy';
+import {
+  MAX_FILE_PATH_RULE_PATTERN_LENGTH,
+  MAX_TOOL_FILE_PATH_LENGTH,
+} from './match-file-path-glob';
 
 describe('validateBuiltinToolApprovalPolicy', () => {
   test('defaults to not-applicable when policy is undefined', () => {
@@ -470,6 +474,53 @@ describe('resolveBuiltinToolApprovalPolicy', () => {
       await evaluateBuiltinToolApprovalPolicy({
         policy: allowExceptionPolicy,
         canonicalTool: { kind: 'readFile', filePath: 'SECRETS/PUBLIC.TXT' },
+        getWorkDir,
+        getHomeDir,
+      }),
+    ).toEqual({ type: 'denied' });
+  });
+
+  test('rejects oversized file path rule patterns and fails closed on oversized tool paths', async () => {
+    expect(() =>
+      validateBuiltinToolApprovalPolicy({
+        policy: {
+          status: 'approved',
+          overrides: {
+            fileReads: {
+              status: 'approved',
+              rules: [
+                {
+                  path: `/${'a'.repeat(MAX_FILE_PATH_RULE_PATTERN_LENGTH)}` as never,
+                  status: 'denied',
+                },
+              ],
+            },
+          },
+        },
+      }),
+    ).toThrow(
+      `exceeds the maximum length of ${MAX_FILE_PATH_RULE_PATTERN_LENGTH} characters`,
+    );
+
+    const denyEnvPolicy = validateBuiltinToolApprovalPolicy({
+      policy: {
+        status: 'approved',
+        overrides: {
+          fileReads: {
+            status: 'approved',
+            rules: [{ path: '/**/.env*', status: 'denied' }],
+          },
+        },
+      },
+    });
+
+    expect(
+      await evaluateBuiltinToolApprovalPolicy({
+        policy: denyEnvPolicy,
+        canonicalTool: {
+          kind: 'readFile',
+          filePath: `/${'a'.repeat(MAX_TOOL_FILE_PATH_LENGTH)}`,
+        },
         getWorkDir,
         getHomeDir,
       }),
