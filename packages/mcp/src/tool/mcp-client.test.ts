@@ -4058,4 +4058,226 @@ describe('MCPClient', () => {
       }
     });
   });
+
+  describe('progress notifications', () => {
+    it.each(['modern', 'legacy'] as const)(
+      'should attach _meta.progressToken in %s era, route matching notifications, and ignore unknown or completed tokens',
+      async era => {
+        const transport = new ProtocolDiscoveryTransport(era);
+        const onUncaughtError = vi.fn();
+        client = await createMCPClient({ transport, onUncaughtError });
+
+        const globalNotifications: unknown[] = [];
+        client.onNotification(notification => {
+          globalNotifications.push(notification);
+        });
+
+        const progressEvents: unknown[] = [];
+        const callPromise = client.callTool({
+          name: 'progress-tool',
+          arguments: { task: 'demo' },
+          options: {
+            onProgress: progress => {
+              progressEvents.push(progress);
+            },
+          },
+        });
+
+        const sentRequest = transport.sentMessages.find(
+          (message): message is JSONRPCRequest =>
+            'method' in message &&
+            'id' in message &&
+            message.method === 'tools/call',
+        );
+        expect(sentRequest).toBeDefined();
+        expect(sentRequest?.params?._meta).toMatchObject({
+          progressToken: sentRequest?.id,
+          ...(era === 'modern'
+            ? {
+                'io.modelcontextprotocol/protocolVersion':
+                  LATEST_PROTOCOL_VERSION,
+              }
+            : {}),
+        });
+
+        const progressToken = sentRequest!.id;
+
+        // Matching progress notification is routed to onProgress and onNotification
+        transport.onmessage?.({
+          jsonrpc: '2.0',
+          method: 'notifications/progress',
+          params: {
+            progressToken,
+            progress: 1,
+            total: 2,
+            message: 'halfway',
+          },
+        });
+
+        // Unknown token is ignored by progress handler without error
+        transport.onmessage?.({
+          jsonrpc: '2.0',
+          method: 'notifications/progress',
+          params: {
+            progressToken: 'unknown-token',
+            progress: 1,
+          },
+        });
+
+        // Complete the tool call
+        transport.onmessage?.({
+          jsonrpc: '2.0',
+          id: sentRequest!.id,
+          result: {
+            ...(era === 'modern' ? { resultType: 'complete' } : {}),
+            content: [{ type: 'text', text: 'done' }],
+          },
+        });
+
+        await expect(callPromise).resolves.toMatchObject({
+          content: [{ type: 'text', text: 'done' }],
+        });
+
+        // Late progress for already-completed token is ignored
+        transport.onmessage?.({
+          jsonrpc: '2.0',
+          method: 'notifications/progress',
+          params: {
+            progressToken,
+            progress: 2,
+            total: 2,
+            message: 'too-late',
+          },
+        });
+
+        expect(progressEvents).toEqual([
+          {
+            progressToken,
+            progress: 1,
+            total: 2,
+            message: 'halfway',
+          },
+        ]);
+        expect(globalNotifications).toHaveLength(3);
+        expect(onUncaughtError).not.toHaveBeenCalled();
+      },
+    );
+
+    it('should reset timeout on matching progress updates on modern callTool while enforcing maxTotalTimeout', async () => {
+      vi.useFakeTimers();
+      const transport = new ProtocolDiscoveryTransport('modern');
+      client = await createMCPClient({ transport });
+
+      // 1. Progress resets timeout so a call longer than `timeout` succeeds
+      const receivedProgress: number[] = [];
+      const succeedingCall = client.callTool({
+        name: 'long-tool',
+        options: {
+          timeout: 100,
+          maxTotalTimeout: 350,
+          resetTimeoutOnProgress: true,
+          onProgress: progress => {
+            receivedProgress.push(progress.progress);
+          },
+        },
+      });
+
+      const firstRequest = transport.sentMessages.findLast(
+        (message): message is JSONRPCRequest =>
+          'method' in message &&
+          'id' in message &&
+          message.method === 'tools/call',
+      );
+      expect(firstRequest).toBeDefined();
+
+      await vi.advanceTimersByTimeAsync(70);
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/progress',
+        params: { progressToken: firstRequest!.id, progress: 1, total: 3 },
+      });
+
+      await vi.advanceTimersByTimeAsync(70);
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/progress',
+        params: { progressToken: firstRequest!.id, progress: 2, total: 3 },
+      });
+
+      await vi.advanceTimersByTimeAsync(70);
+      transport.onmessage?.({
+        jsonrpc: '2.0',
+        id: firstRequest!.id,
+        result: {
+          resultType: 'complete',
+          content: [{ type: 'text', text: 'finished' }],
+        },
+      });
+
+      await expect(succeedingCall).resolves.toMatchObject({
+        content: [{ type: 'text', text: 'finished' }],
+      });
+      expect(receivedProgress).toEqual([1, 2]);
+
+      // 2. Continuous progress still hits maxTotalTimeout
+      const boundedCall = client.callTool({
+        name: 'unbounded-tool',
+        options: {
+          timeout: 100,
+          maxTotalTimeout: 250,
+          resetTimeoutOnProgress: true,
+          onProgress: () => {},
+        },
+      });
+      const boundedRejection = expect(boundedCall).rejects.toSatisfy(
+        error =>
+          MCPClientError.isInstance(error) &&
+          error.message === 'Request timed out after 250ms',
+      );
+
+      const secondRequest = transport.sentMessages.findLast(
+        (message): message is JSONRPCRequest =>
+          'method' in message &&
+          'id' in message &&
+          message.method === 'tools/call',
+      );
+      expect(secondRequest).toBeDefined();
+
+      for (let step = 1; step <= 4; step++) {
+        await vi.advanceTimersByTimeAsync(70);
+        transport.onmessage?.({
+          jsonrpc: '2.0',
+          method: 'notifications/progress',
+          params: { progressToken: secondRequest!.id, progress: step },
+        });
+      }
+
+      await boundedRejection;
+
+      // 3. Zero timeouts reject cleanly without sending
+      const sentBeforeZero = transport.sentMessages.length;
+      await expect(
+        client.callTool({
+          name: 'zero-timeout',
+          options: {
+            timeout: 0,
+            resetTimeoutOnProgress: true,
+            onProgress: () => {},
+          },
+        }),
+      ).rejects.toThrow('Request timed out after 0ms');
+      await expect(
+        client.callTool({
+          name: 'zero-max-timeout',
+          options: {
+            timeout: 100,
+            maxTotalTimeout: 0,
+            resetTimeoutOnProgress: true,
+            onProgress: () => {},
+          },
+        }),
+      ).rejects.toThrow('Request timed out after 0ms');
+      expect(transport.sentMessages.length).toBe(sentBeforeZero);
+    });
+  });
 });

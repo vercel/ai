@@ -59,6 +59,7 @@ import {
   ListResourcesResultSchema,
   ListPromptsResultSchema,
   ListToolsResultSchema,
+  ProgressNotificationParamsSchema,
   ReadResourceResultSchema,
   ResultSchema,
   GetPromptResultSchema,
@@ -78,6 +79,8 @@ import {
   type McpToolSet,
   type Notification,
   type PaginatedRequest,
+  type ProgressNotificationParams,
+  type ProgressToken,
   type ReadResourceResult,
   type GetPromptResult,
   type Request,
@@ -475,6 +478,13 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
     number,
     (response: JSONRPCResponse | Error) => void
   > = new Map();
+  private progressHandlers = new Map<
+    ProgressToken,
+    {
+      onProgress: (progress: ProgressNotificationParams) => void;
+      resetTimeout?: () => void;
+    }
+  >();
   private cancelledRequestIds = new Map<number, number>();
   private notificationHandlers = new Set<
     (notification: JSONRPCNotification) => void | Promise<void>
@@ -914,39 +924,52 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
     }
 
     options?.signal?.throwIfAborted();
-    const startedAt = Date.now();
+    const maxTotalTimeout = options?.maxTotalTimeout;
+    const maxTotalTimeoutController =
+      maxTotalTimeout == null ? undefined : new AbortController();
+    const maxTotalTimeoutError =
+      maxTotalTimeout == null
+        ? undefined
+        : new MCPClientError({
+            message: `Request timed out after ${maxTotalTimeout}ms`,
+          });
+
+    if (maxTotalTimeout != null && maxTotalTimeout <= 0) {
+      throw maxTotalTimeoutError;
+    }
+
+    const maxTotalTimeoutId =
+      maxTotalTimeout == null
+        ? undefined
+        : setTimeout(
+            () => maxTotalTimeoutController?.abort(maxTotalTimeoutError),
+            maxTotalTimeout,
+          );
+
+    const requestSignal = AbortSignal.any([
+      this.closeController.signal,
+      ...(maxTotalTimeoutController == null
+        ? []
+        : [maxTotalTimeoutController.signal]),
+      ...(options?.signal == null ? [] : [options.signal]),
+    ]);
+
     let nextRequest = request;
 
-    for (let round = 0; ; round++) {
-      const timeout = getEffectiveTimeout({
-        timeout: options?.timeout,
-        maxTotalTimeout:
-          options?.maxTotalTimeout == null
-            ? undefined
-            : Math.max(0, options.maxTotalTimeout - (Date.now() - startedAt)),
-      });
-      const timeoutController = new AbortController();
-      const signal = AbortSignal.any([
-        this.closeController.signal,
-        timeoutController.signal,
-        ...(options?.signal == null ? [] : [options.signal]),
-      ]);
-      const timeoutError = new MCPClientError({
-        message: `Request timed out after ${timeout}ms`,
-      });
-      const timeoutId =
-        timeout == null
-          ? undefined
-          : setTimeout(() => timeoutController.abort(timeoutError), timeout);
+    try {
+      for (let round = 0; ; round++) {
+        requestSignal.throwIfAborted();
 
-      try {
-        signal.throwIfAborted();
-        if (timeout === 0) throw timeoutError;
-
+        const roundStartedAt = Date.now();
         const result = await this.requestOnce({
           request: nextRequest,
           resultSchema: ResultSchema,
-          options: { signal },
+          options: {
+            signal: requestSignal,
+            timeout: options?.timeout,
+            onProgress: options?.onProgress,
+            resetTimeoutOnProgress: options?.resetTimeoutOnProgress,
+          },
           allowInputRequired: true,
         });
 
@@ -962,67 +985,120 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
           });
         }
 
-        const responses: Record<string, ElicitResult> = Object.create(null);
-        for (const [key, inputRequest] of Object.entries(inputRequests ?? {})) {
-          signal.throwIfAborted();
-          if (
-            inputRequest.method !== 'elicitation/create' ||
-            (inputRequest.params?.mode != null &&
-              inputRequest.params.mode !== 'form')
-          ) {
-            throw new MCPClientError({
-              message: `Unsupported input request: ${inputRequest.method}. Only form elicitation is supported.`,
+        const inputTimeout =
+          options?.timeout == null
+            ? undefined
+            : options.resetTimeoutOnProgress
+              ? options.timeout
+              : Math.max(0, options.timeout - (Date.now() - roundStartedAt));
+        const inputTimeoutController =
+          inputTimeout == null ? undefined : new AbortController();
+        const inputTimeoutError =
+          inputTimeout == null
+            ? undefined
+            : new MCPClientError({
+                message: `Request timed out after ${options?.timeout}ms`,
+              });
+        const roundSignal =
+          inputTimeoutController == null
+            ? requestSignal
+            : AbortSignal.any([requestSignal, inputTimeoutController.signal]);
+        const inputTimeoutId =
+          inputTimeout == null
+            ? undefined
+            : setTimeout(
+                () => inputTimeoutController?.abort(inputTimeoutError),
+                inputTimeout,
+              );
+
+        try {
+          roundSignal.throwIfAborted();
+          if (inputTimeout != null && inputTimeout <= 0) {
+            throw inputTimeoutError;
+          }
+
+          const responses: Record<string, ElicitResult> = Object.create(null);
+          for (const [key, inputRequest] of Object.entries(
+            inputRequests ?? {},
+          )) {
+            roundSignal.throwIfAborted();
+            if (
+              inputRequest.method !== 'elicitation/create' ||
+              (inputRequest.params?.mode != null &&
+                inputRequest.params.mode !== 'form')
+            ) {
+              throw new MCPClientError({
+                message: `Unsupported input request: ${inputRequest.method}. Only form elicitation is supported.`,
+              });
+            }
+            if (!this.elicitationRequestHandler) {
+              throw new MCPClientError({
+                message:
+                  'Server requested input, but no handler is registered. Use onElicitationRequest to handle elicitation.',
+              });
+            }
+
+            const parsedRequest =
+              InputRequiredElicitationSchema.parse(inputRequest);
+            const answer = await waitForAbort(
+              Promise.resolve(this.elicitationRequestHandler(parsedRequest)),
+              roundSignal,
+            );
+            responses[key] = ElicitResultSchema.parse(answer);
+          }
+
+          const hasResponses = Object.keys(responses).length > 0;
+          if (!hasResponses) {
+            await delay(INPUT_REQUIRED_RETRY_DELAY, {
+              abortSignal: roundSignal,
             });
           }
-          if (!this.elicitationRequestHandler) {
-            throw new MCPClientError({
-              message:
-                'Server requested input, but no handler is registered. Use onElicitationRequest to handle elicitation.',
-            });
+          roundSignal.throwIfAborted();
+
+          // Rebuild from the original request so state and answers never leak
+          // from an earlier round into a later one.
+          nextRequest = {
+            ...request,
+            params: {
+              ...request.params,
+              ...(hasResponses ? { inputResponses: responses } : {}),
+              ...(requestState !== undefined ? { requestState } : {}),
+            },
+          };
+        } catch (error) {
+          if (roundSignal.aborted) {
+            throw options?.signal?.aborted
+              ? new MCPClientError({
+                  message: 'Request was aborted',
+                  cause: options.signal.reason,
+                })
+              : roundSignal.reason;
           }
-
-          const parsedRequest =
-            InputRequiredElicitationSchema.parse(inputRequest);
-          const answer = await waitForAbort(
-            Promise.resolve(this.elicitationRequestHandler(parsedRequest)),
-            signal,
-          );
-          responses[key] = ElicitResultSchema.parse(answer);
+          throw error;
+        } finally {
+          if (inputTimeoutId != null) {
+            clearTimeout(inputTimeoutId);
+          }
         }
-
-        const hasResponses = Object.keys(responses).length > 0;
-        if (!hasResponses) {
-          await delay(INPUT_REQUIRED_RETRY_DELAY, { abortSignal: signal });
-        }
-        signal.throwIfAborted();
-
-        // Rebuild from the original request so state and answers never leak
-        // from an earlier round into a later one.
-        nextRequest = {
-          ...request,
-          params: {
-            ...request.params,
-            ...(hasResponses ? { inputResponses: responses } : {}),
-            ...(requestState !== undefined ? { requestState } : {}),
-          },
-        };
-      } catch (error) {
-        if (signal.aborted) {
-          throw options?.signal?.aborted
-            ? new MCPClientError({
-                message: 'Request was aborted',
-                cause: options.signal.reason,
-              })
-            : signal.reason;
-        }
-        throw MCPClientError.isInstance(error)
-          ? error
-          : new MCPClientError({
-              message: 'Failed to process server response',
-              cause: error,
-            });
-      } finally {
-        clearTimeout(timeoutId);
+      }
+    } catch (error) {
+      if (requestSignal.aborted) {
+        throw options?.signal?.aborted
+          ? new MCPClientError({
+              message: 'Request was aborted',
+              cause: options.signal.reason,
+            })
+          : requestSignal.reason;
+      }
+      throw MCPClientError.isInstance(error)
+        ? error
+        : new MCPClientError({
+            message: 'Failed to process server response',
+            cause: error,
+          });
+    } finally {
+      if (maxTotalTimeoutId != null) {
+        clearTimeout(maxTotalTimeoutId);
       }
     }
   }
@@ -1051,10 +1127,52 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
 
       const signal = options?.signal;
       signal?.throwIfAborted();
-      const timeout =
-        options == null ? undefined : getEffectiveTimeout(options);
-      const timeoutController =
-        timeout == null ? undefined : new AbortController();
+      const resetTimeoutOnProgress = Boolean(options?.resetTimeoutOnProgress);
+      const hasResettableTimeout =
+        resetTimeoutOnProgress && options?.timeout != null;
+      const resettableTimeout = hasResettableTimeout
+        ? options.timeout
+        : undefined;
+      const maxTotalTimeout = hasResettableTimeout
+        ? options?.maxTotalTimeout
+        : undefined;
+      const effectiveTimeout = hasResettableTimeout
+        ? undefined
+        : options == null
+          ? undefined
+          : getEffectiveTimeout(options);
+
+      if (maxTotalTimeout != null && maxTotalTimeout <= 0) {
+        return reject(
+          new MCPClientError({
+            message: `Request timed out after ${maxTotalTimeout}ms`,
+          }),
+        );
+      }
+
+      if (resettableTimeout != null && resettableTimeout <= 0) {
+        return reject(
+          new MCPClientError({
+            message: `Request timed out after ${resettableTimeout}ms`,
+          }),
+        );
+      }
+
+      if (effectiveTimeout != null && effectiveTimeout <= 0) {
+        return reject(
+          new MCPClientError({
+            message: `Request timed out after ${effectiveTimeout}ms`,
+          }),
+        );
+      }
+
+      const hasAnyTimeout =
+        effectiveTimeout != null ||
+        resettableTimeout != null ||
+        maxTotalTimeout != null;
+      const timeoutController = hasAnyTimeout
+        ? new AbortController()
+        : undefined;
       const transportSignal =
         signal == null
           ? timeoutController?.signal
@@ -1062,8 +1180,11 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
             ? signal
             : AbortSignal.any([signal, timeoutController.signal]);
       let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      let maxTotalTimeoutId: ReturnType<typeof setTimeout> | undefined;
+      let settled = false;
 
       const messageId = this.requestMessageId++;
+      const progressToken = options?.onProgress != null ? messageId : undefined;
       const preparedRequest =
         this.protocolEra === 'modern'
           ? {
@@ -1072,6 +1193,7 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
                 ...request.params,
                 _meta: {
                   ...request.params?._meta,
+                  ...(progressToken !== undefined ? { progressToken } : {}),
                   'io.modelcontextprotocol/protocolVersion':
                     this.protocolVersion,
                   'io.modelcontextprotocol/clientCapabilities':
@@ -1080,7 +1202,18 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
                 },
               },
             }
-          : request;
+          : progressToken !== undefined
+            ? {
+                ...request,
+                params: {
+                  ...request.params,
+                  _meta: {
+                    ...request.params?._meta,
+                    progressToken,
+                  },
+                },
+              }
+            : request;
       const jsonrpcRequest: JSONRPCRequest = {
         ...preparedRequest,
         jsonrpc: '2.0',
@@ -1098,10 +1231,19 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
       };
 
       const cleanup = () => {
+        settled = true;
         this.responseHandlers.delete(messageId);
+        if (progressToken !== undefined) {
+          this.progressHandlers.delete(progressToken);
+        }
         signal?.removeEventListener('abort', onAbort);
         if (timeoutId != null) {
           clearTimeout(timeoutId);
+          timeoutId = undefined;
+        }
+        if (maxTotalTimeoutId != null) {
+          clearTimeout(maxTotalTimeoutId);
+          maxTotalTimeoutId = undefined;
         }
       };
 
@@ -1111,6 +1253,9 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
       };
 
       const onAbort = () => {
+        if (settled) {
+          return;
+        }
         this.recordCancelledRequestId(messageId);
         cleanup();
         this.sendCancellationNotification(
@@ -1120,15 +1265,31 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
         rejectWithAbortError();
       };
 
-      const onTimeout = () => {
+      const onTimeout = (timedOutAfterMs: number) => {
+        if (settled) {
+          return;
+        }
         const error = new MCPClientError({
-          message: `Request timed out after ${timeout}ms`,
+          message: `Request timed out after ${timedOutAfterMs}ms`,
         });
         this.recordCancelledRequestId(messageId);
         cleanup();
         timeoutController?.abort(error);
         this.sendCancellationNotification(messageId, error.message);
         reject(error);
+      };
+
+      const scheduleResettableTimeout = () => {
+        if (settled || resettableTimeout == null) {
+          return;
+        }
+        if (timeoutId != null) {
+          clearTimeout(timeoutId);
+        }
+        timeoutId = setTimeout(
+          () => onTimeout(resettableTimeout),
+          resettableTimeout,
+        );
       };
 
       this.responseHandlers.set(messageId, response => {
@@ -1173,10 +1334,30 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
         }
       });
 
+      if (progressToken !== undefined && options?.onProgress != null) {
+        this.progressHandlers.set(progressToken, {
+          onProgress: options.onProgress,
+          ...(hasResettableTimeout
+            ? { resetTimeout: scheduleResettableTimeout }
+            : {}),
+        });
+      }
+
       signal?.addEventListener('abort', onAbort, { once: true });
 
-      if (timeout != null) {
-        timeoutId = setTimeout(onTimeout, timeout);
+      if (hasResettableTimeout) {
+        scheduleResettableTimeout();
+        if (maxTotalTimeout != null) {
+          maxTotalTimeoutId = setTimeout(
+            () => onTimeout(maxTotalTimeout),
+            maxTotalTimeout,
+          );
+        }
+      } else if (effectiveTimeout != null) {
+        timeoutId = setTimeout(
+          () => onTimeout(effectiveTimeout),
+          effectiveTimeout,
+        );
       }
 
       const sendOptions: MCPTransportSendOptions = {
@@ -1737,9 +1918,27 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
   }
 
   private onNotificationMessage(notification: JSONRPCNotification): void {
-    // Built-in notification handlers (e.g. notifications/progress,
-    // subscriptions/listen) can hook in here before dispatching to general
-    // listeners.
+    if (notification.method === 'notifications/progress') {
+      const parsed = ProgressNotificationParamsSchema.safeParse(
+        notification.params,
+      );
+      if (parsed.success) {
+        const entry = this.progressHandlers.get(parsed.data.progressToken);
+        if (entry != null) {
+          entry.resetTimeout?.();
+          try {
+            void Promise.resolve(entry.onProgress(parsed.data)).catch(error => {
+              this.onError(error);
+            });
+          } catch (error) {
+            this.onError(error);
+          }
+        }
+      }
+    }
+
+    // Additional built-in notification handlers (e.g. subscriptions/listen)
+    // can hook in here before dispatching to general listeners.
     this.dispatchNotification(notification);
   }
 
@@ -1851,6 +2050,7 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
     }
 
     this.responseHandlers.clear();
+    this.progressHandlers.clear();
     this.cancelledRequestIds.clear();
   }
 
