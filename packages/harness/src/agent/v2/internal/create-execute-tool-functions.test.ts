@@ -231,6 +231,38 @@ async function readEffectEvents(options: {
 }
 
 /**
+ * Records an interrupted attempt that a recovery marks retryable, as a crash
+ * mid-call does, under the given tool call ID and tool name.
+ */
+async function recordInterruptedCall(options: {
+  log: HarnessAgentLog;
+  toolCallId: string;
+  toolName: string;
+  input: JSONValue;
+}) {
+  await options.log.append({
+    type: 'effect-start',
+    id: 'abandoned',
+    data: {
+      key: `tool:${options.toolCallId}`,
+      attempt: 1,
+      name: `tool.${options.toolName}`,
+      replay: 'safe',
+      input: options.input,
+      deliveredSubmissionIds: [],
+    },
+  });
+  await options.log.append({
+    type: 'effect-end',
+    id: 'recovered',
+    data: {
+      startId: 'abandoned',
+      output: { type: 'interrupted', retryable: true },
+    },
+  });
+}
+
+/**
  * Execute callback that runs until its attempt is aborted.
  */
 function executeUntilAborted(options: {
@@ -1154,38 +1186,6 @@ describe('createExecuteToolFunctions', () => {
       expect(log.getEffect({ key: `tool:${call.toolCallId}` })).toBeUndefined();
     });
 
-    /**
-     * Records an interrupted attempt of `severityCall`, as a recovery of a
-     * crash mid-call does, under the given tool call ID.
-     */
-    async function recordInterruptedCall(options: {
-      log: HarnessAgentLog;
-      toolCallId: string;
-      toolName: string;
-      input: JSONValue;
-    }) {
-      await options.log.append({
-        type: 'effect-start',
-        id: 'abandoned',
-        data: {
-          key: `tool:${options.toolCallId}`,
-          attempt: 1,
-          name: `tool.${options.toolName}`,
-          replay: 'safe',
-          input: options.input,
-          deliveredSubmissionIds: [],
-        },
-      });
-      await options.log.append({
-        type: 'effect-end',
-        id: 'recovered',
-        data: {
-          startId: 'abandoned',
-          output: { type: 'interrupted', retryable: true },
-        },
-      });
-    }
-
     test('denies a filtered call whose tool call ID records an interrupted call of another tool', async () => {
       const weather = vi.fn(async () => 'sunny');
       const search = vi.fn(async () => 'found');
@@ -1540,6 +1540,147 @@ describe('createExecuteToolFunctions', () => {
       expect(
         await readLogEvents({ world, types: ['tool-approval-request'] }),
       ).toEqual([]);
+    });
+
+    test('retries an approved call with its recorded approval without asking again', async () => {
+      const execute = vi.fn(async () => 'sunny');
+      const tools = weatherTools(execute);
+      const toolApproval: ToolApprovalPolicy = {
+        weather: { type: 'user-approval' },
+      };
+      const { world, log, executeHostTool } = await setup({
+        tools,
+        toolApproval,
+      });
+      await executeHostTool(call);
+      await respond({ log, approved: true });
+      await recordInterruptedCall({
+        log,
+        toolCallId: call.toolCallId,
+        toolName: 'weather',
+        input: call.input,
+      });
+
+      const next = await createNextDrive({ world, tools, toolApproval });
+      expect(await next.executeHostTool(call)).toEqual({
+        type: 'result',
+        value: { raw: 'sunny' },
+      });
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(
+        await readLogEvents({ world, types: ['tool-approval-request'] }),
+      ).toHaveLength(1);
+    });
+
+    test('replays a finished approved call without asking again', async () => {
+      const execute = vi.fn(async () => 'sunny');
+      const tools = weatherTools(execute);
+      const toolApproval: ToolApprovalPolicy = {
+        weather: { type: 'user-approval' },
+      };
+      const { world, log, executeHostTool } = await setup({
+        tools,
+        toolApproval,
+      });
+      await executeHostTool(call);
+      await respond({ log, approved: true });
+      const output = await (
+        await createNextDrive({ world, tools, toolApproval })
+      ).executeHostTool(call);
+
+      const next = await createNextDrive({ world, tools, toolApproval });
+      expect(await next.executeHostTool(call)).toStrictEqual(output);
+      expect(output).toEqual({ type: 'result', value: { raw: 'sunny' } });
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(
+        await readLogEvents({ world, types: ['tool-approval-request'] }),
+      ).toHaveLength(1);
+    });
+
+    test('retries an interrupted call of a tool without an approval requirement without asking', async () => {
+      const execute = vi.fn(async () => 'sunny');
+      const { world, log, executeHostTool } = await setup({
+        tools: weatherTools(execute),
+      });
+      await recordInterruptedCall({
+        log,
+        toolCallId: call.toolCallId,
+        toolName: 'weather',
+        input: call.input,
+      });
+
+      expect(await executeHostTool(call)).toEqual({
+        type: 'result',
+        value: { raw: 'sunny' },
+      });
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(
+        await readLogEvents({ world, types: ['tool-approval-request'] }),
+      ).toEqual([]);
+    });
+
+    test('suspends for approval when an interrupted record of another tool is reused', async () => {
+      const weather = vi.fn(async () => 'sunny');
+      const time = vi.fn(async () => 'noon');
+      const tools = {
+        weather: tool({
+          inputSchema: z.object({ city: z.string() }),
+          execute: weather,
+        }),
+        time: tool({ inputSchema: z.object({}), execute: time }),
+      };
+      const { log, executeHostTool } = await setup({
+        tools,
+        toolApproval: { time: { type: 'user-approval' } },
+      });
+      await recordInterruptedCall({
+        log,
+        toolCallId: call.toolCallId,
+        toolName: 'weather',
+        input: call.input,
+      });
+
+      expect(
+        await executeHostTool({
+          toolCallId: call.toolCallId,
+          toolName: 'time',
+          input: {},
+        }),
+      ).toEqual({ type: 'suspended', reason: 'approval' });
+      expect(time).not.toHaveBeenCalled();
+      expect(weather).not.toHaveBeenCalled();
+    });
+
+    test('suspends for approval when a finished record of another tool is reused', async () => {
+      const weather = vi.fn(async () => 'sunny');
+      const time = vi.fn(async () => 'noon');
+      const tools = {
+        weather: tool({
+          inputSchema: z.object({ city: z.string() }),
+          execute: weather,
+        }),
+        time: tool({ inputSchema: z.object({}), execute: time }),
+      };
+      const { log, executeHostTool } = await setup({
+        tools,
+        toolApproval: { time: { type: 'user-approval' } },
+      });
+      expect(await executeHostTool(call)).toEqual({
+        type: 'result',
+        value: { raw: 'sunny' },
+      });
+      expect(
+        log.getEffect({ key: `tool:${call.toolCallId}` })?.end,
+      ).toBeDefined();
+
+      expect(
+        await executeHostTool({
+          toolCallId: call.toolCallId,
+          toolName: 'time',
+          input: {},
+        }),
+      ).toEqual({ type: 'suspended', reason: 'approval' });
+      expect(time).not.toHaveBeenCalled();
     });
   });
 

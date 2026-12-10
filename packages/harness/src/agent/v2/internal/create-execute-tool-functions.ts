@@ -1028,9 +1028,16 @@ export function createExecuteToolFunctions(options: {
         policy: toolApproval,
         toolName,
       });
+      /*
+       * Ask for approval unless the call replays a terminal record of the same
+       * tool. Any other record under the tool call ID is not that call's
+       * result: an unfinished record or a retryable interruption would run the
+       * tool again, and a record of another tool comes from a runtime that
+       * reused the ID, so those calls are approved as a first attempt.
+       */
       if (
         status.type !== 'not-applicable' &&
-        log.getEffect({ key })?.end == null &&
+        !replaysRecordedCall &&
         (await isValidHostToolCall({ tool, toolInput }))
       ) {
         const response = await resolveToolCallApproval({
