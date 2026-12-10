@@ -103,6 +103,15 @@ async function startServer(
   return { server, fake, spawn, notifications };
 }
 
+/**
+ * App-server requests that may wait for an answer at once, and bytes of
+ * encoded replies that may queue behind a write that did not settle. The
+ * tests mirror the limits of the transport to assert that it fails the
+ * connection beyond them.
+ */
+const OUTSTANDING_REQUEST_LIMIT = 64;
+const QUEUED_WRITE_BYTE_LIMIT = 32 * 1024 * 1024;
+
 describe('CodexAppServer', () => {
   test('spawns the app-server with stdin and completes the handshake', async () => {
     const { fake, spawn } = await startServer();
@@ -292,5 +301,92 @@ describe('CodexAppServer', () => {
       `[Error: Codex app-server connection closed.]`,
     );
     expect(fake.kill).toHaveBeenCalledTimes(1);
+  });
+
+  test('fails the connection once replies queued behind a stalled stdin exceed their byte limit', async () => {
+    let blocked = false;
+    // The handler mirrors the drive and rejects unknown methods, so the error
+    // reply echoes the method of the request and is about a megabyte long.
+    const method = `flood/${'m'.repeat(1024 * 1024)}`;
+    const answered: string[] = [];
+    const { server, fake } = await startServer({
+      blockWrites: () => blocked,
+      onRequest: async request => {
+        answered.push(request.method);
+        throw new Error(
+          `Unsupported Codex app-server request: ${request.method}`,
+        );
+      },
+    });
+    blocked = true;
+
+    // A process that stops reading its stdin makes every reply wait behind the
+    // first write. Each answered request queues about a megabyte, so the
+    // queued replies reach the byte limit after a few dozen requests.
+    for (let i = 0; i < 60; i++) {
+      // The client stops reading once the connection fails, which rejects the
+      // writes of the flood lines that are still queued.
+      void fake.send({ id: `request-${i}`, method }).catch(() => {});
+    }
+
+    await vi.waitFor(() => expect(fake.kill).toHaveBeenCalledTimes(1));
+    await expect(server.closed).resolves.toMatchInlineSnapshot(
+      `[Error: Codex app-server stopped reading its stdin.]`,
+    );
+    // Later requests of the flood are neither answered nor retained.
+    expect(answered.length).toBeGreaterThan(0);
+    expect(answered.length).toBeLessThanOrEqual(
+      QUEUED_WRITE_BYTE_LIMIT / method.length + 1,
+    );
+    await expect(
+      server.request({ method: 'thread/start' }),
+    ).rejects.toThrowErrorMatchingInlineSnapshot(
+      `[Error: Codex app-server stopped reading its stdin.]`,
+    );
+  });
+
+  test('fails the connection when too many requests wait for their answer at once', async () => {
+    const never = new Promise<unknown>(() => {});
+    const { server, fake } = await startServer({
+      onRequest: async () => never,
+    });
+
+    // No answer settles, so the outstanding requests grow with every request
+    // until the connection fails.
+    for (let i = 0; i < OUTSTANDING_REQUEST_LIMIT + 1; i++) {
+      await fake.send({ id: `request-${i}`, method: 'item/tool/call' });
+    }
+
+    await vi.waitFor(() => expect(fake.kill).toHaveBeenCalledTimes(1));
+    await expect(server.closed).resolves.toMatchInlineSnapshot(
+      `[Error: Codex app-server sent too many requests at once.]`,
+    );
+  });
+
+  test('answers many sequential and concurrent requests below the limits', async () => {
+    const { server, fake } = await startServer({
+      onMessage: (message, fake) => {
+        void fake.send({ id: message.id, result: { echo: message.params } });
+      },
+    });
+
+    for (let i = 0; i < 50; i++) {
+      await expect(
+        server.request({ method: 'thread/start', params: { i } }),
+      ).resolves.toEqual({ echo: { i } });
+    }
+    const burst = await Promise.all(
+      Array.from({ length: OUTSTANDING_REQUEST_LIMIT - 1 }, (_, i) =>
+        server.request({ method: 'thread/start', params: { i } }),
+      ),
+    );
+    expect(burst).toHaveLength(OUTSTANDING_REQUEST_LIMIT - 1);
+    await expect(
+      server.request({
+        method: 'thread/start',
+        params: { text: 'x'.repeat(1024 * 1024) },
+      }),
+    ).resolves.toEqual({ echo: { text: 'x'.repeat(1024 * 1024) } });
+    expect(fake.kill).not.toHaveBeenCalled();
   });
 });

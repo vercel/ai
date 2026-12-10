@@ -17,6 +17,23 @@ const MAX_LINE_LENGTH = 16 * 1024 * 1024;
 const MAX_STDERR_LENGTH = 8192;
 
 /**
+ * Bytes of encoded messages the client may keep queued behind a stalled
+ * stdin. A process that stops reading its stdin makes every later write wait,
+ * so this queue is the memory the host retains for one connection. The limit
+ * leaves room for two maximal messages in flight, far more than a session
+ * whose process reads its stdin needs, and fails the connection beyond it.
+ */
+const MAX_QUEUED_WRITE_BYTES = 32 * 1024 * 1024;
+
+/**
+ * App-server requests that may wait for their answer at once. Handlers run
+ * without being awaited, so this bounds the work and the request parameters
+ * the host retains for one connection. A turn sends a handful of requests,
+ * approvals and tool calls, far fewer than this limit.
+ */
+const MAX_OUTSTANDING_REQUESTS = 64;
+
+/**
  * JSON-RPC error code for a server request that the client failed to handle.
  */
 const INTERNAL_ERROR_CODE = -32603;
@@ -120,6 +137,16 @@ export class CodexAppServer {
   private nextId = 1;
 
   private writes: Promise<void> = Promise.resolve();
+
+  /**
+   * Bytes of the encoded messages queued behind writes that have not settled.
+   */
+  private queuedWriteBytes = 0;
+
+  /**
+   * Requests whose handler has not settled yet.
+   */
+  private outstandingRequests = 0;
 
   private stderr = '';
 
@@ -249,14 +276,29 @@ export class CodexAppServer {
   }
 
   /**
-   * Writes a message as one line, in order. A failed write fails the
+   * Writes a message as one line, in order. A failed write, or a queue that
+   * a process which stopped reading grew beyond its limit, fails the
    * connection.
    */
   private write(message: Record<string, unknown>): void {
     if (this.failure != null) return;
     const chunk = this.encoder.encode(`${JSON.stringify(message)}\n`);
+    if (this.queuedWriteBytes + chunk.byteLength > MAX_QUEUED_WRITE_BYTES) {
+      this.fail(new Error('Codex app-server stopped reading its stdin.'));
+      return;
+    }
+    this.queuedWriteBytes += chunk.byteLength;
     this.writes = this.writes
-      .then(() => this.writer.write(chunk))
+      .then(() => {
+        const written = this.writer.write(chunk);
+        const release = () => {
+          this.queuedWriteBytes -= chunk.byteLength;
+        };
+        // Release the queued bytes once the write settles, without adding a
+        // step to the ordered chain.
+        void written.then(release, release);
+        return written;
+      })
       .catch(error => this.fail(toError(error)));
   }
 
@@ -322,7 +364,16 @@ export class CodexAppServer {
     const { id, method, params } = message;
     if (typeof method === 'string') {
       if (typeof id === 'number' || typeof id === 'string') {
-        void this.answer({ id, method, params });
+        if (this.outstandingRequests >= MAX_OUTSTANDING_REQUESTS) {
+          this.fail(
+            new Error('Codex app-server sent too many requests at once.'),
+          );
+          return;
+        }
+        this.outstandingRequests += 1;
+        void this.answer({ id, method, params }).finally(() => {
+          this.outstandingRequests -= 1;
+        });
       } else {
         this.onNotification({ method, params });
       }
