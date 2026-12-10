@@ -383,6 +383,51 @@ describe('CodexAppServer', () => {
     expect(fake.kill).not.toHaveBeenCalled();
   });
 
+  test('writes a second message larger than the byte limit behind the one in flight', async () => {
+    // The messages of the handshake are written first, so that the large
+    // message below is the one in flight.
+    let writes = 0;
+    const { server, fake } = await startServer({
+      blockWrites: () => {
+        writes++;
+        return writes > 2;
+      },
+    });
+    await vi.waitFor(() => expect(fake.messages).toHaveLength(2));
+    await new Promise(resolve => setTimeout(resolve, 10));
+
+    // The message in flight is exempt from the budget, so a second large
+    // message with nothing queued behind it does not fail the connection.
+    const text = 'x'.repeat(QUEUED_WRITE_BYTE_LIMIT + 1);
+    server.notify({ method: 'initialized', params: { text } });
+    server.notify({ method: 'initialized', params: { text } });
+
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(fake.kill).not.toHaveBeenCalled();
+  });
+
+  test('fails the connection once messages behind a stalled large one exceed the byte limit', async () => {
+    let blocked = false;
+    const { server, fake } = await startServer({ blockWrites: () => blocked });
+    blocked = true;
+
+    // The message in flight is exempt, but the messages behind it still count
+    // against the budget and fail the connection when they exceed it.
+    server.notify({
+      method: 'initialized',
+      params: { text: 'x'.repeat(QUEUED_WRITE_BYTE_LIMIT + 1) },
+    });
+    const text = 'x'.repeat(4 * 1024 * 1024);
+    for (let i = 0; i < 12; i++) {
+      server.notify({ method: 'initialized', params: { text } });
+    }
+
+    await vi.waitFor(() => expect(fake.kill).toHaveBeenCalledTimes(1));
+    await expect(server.closed).resolves.toMatchInlineSnapshot(
+      `[Error: Codex app-server stopped reading its stdin.]`,
+    );
+  });
+
   test('fails the connection on a second message that is larger than the byte limit', async () => {
     let blocked = false;
     const { server, fake } = await startServer({ blockWrites: () => blocked });

@@ -191,15 +191,9 @@ export class CodexAppServer {
   private queuedWriteBytes = 0;
 
   /**
-   * Sizes of the encoded messages whose writes have not settled, in order.
+   * Messages whose writes have not settled, oldest first.
    */
-  private queuedWriteSizes: number[] = [];
-
-  /**
-   * Bytes of the one message that may queue behind the message in flight even
-   * though it exceeds the budget on its own.
-   */
-  private oversizedWriteBytes = 0;
+  private queuedWrites: Array<{ size: number; oversized: boolean }> = [];
 
   /**
    * Requests whose handler has not settled yet.
@@ -366,32 +360,37 @@ export class CodexAppServer {
     if (this.failure != null) return;
     const chunk = this.encoder.encode(`${JSON.stringify(message)}\n`);
     // The message whose write is still running is not part of the queue behind
-    // it, and one message may exceed the budget on its own, as when a prompt or
-    // a tool result carries inline images, so that message passes while the
-    // other messages queued behind the message in flight stay within the
-    // budget. No message is rejected for its own size alone.
-    const queuedBehind =
-      this.queuedWriteBytes -
-      (this.queuedWriteSizes[0] ?? 0) -
-      this.oversizedWriteBytes;
+    // it, and one message behind it may exceed the budget on its own, as when a
+    // prompt or a tool result carries inline images. That message is exempt from
+    // the budget, so the queue behind the message in flight holds at most the
+    // budget plus one such message, and no message is rejected for its own size
+    // alone.
+    const front = this.queuedWrites[0]?.size ?? 0;
+    let exempt = 0;
+    for (let index = 1; index < this.queuedWrites.length; index++) {
+      const queued = this.queuedWrites[index]!;
+      if (queued.oversized) {
+        exempt = queued.size;
+        break;
+      }
+    }
+    const queuedBehind = this.queuedWriteBytes - front - exempt;
     const oversized = chunk.byteLength > MAX_QUEUED_WRITE_BYTES;
     const exceedsQueue = oversized
-      ? this.oversizedWriteBytes > 0 || queuedBehind > MAX_QUEUED_WRITE_BYTES
+      ? exempt > 0 || queuedBehind > MAX_QUEUED_WRITE_BYTES
       : queuedBehind + chunk.byteLength > MAX_QUEUED_WRITE_BYTES;
-    if (this.queuedWriteSizes.length >= MAX_QUEUED_WRITES || exceedsQueue) {
+    if (this.queuedWrites.length >= MAX_QUEUED_WRITES || exceedsQueue) {
       this.fail(new Error('Codex app-server stopped reading its stdin.'));
       return;
     }
-    if (oversized) this.oversizedWriteBytes = chunk.byteLength;
-    this.queuedWriteSizes.push(chunk.byteLength);
+    this.queuedWrites.push({ size: chunk.byteLength, oversized });
     this.queuedWriteBytes += chunk.byteLength;
     this.writes = this.writes
       .then(() => {
         const written = this.writer.write(chunk);
         const release = () => {
-          this.queuedWriteSizes.shift();
+          this.queuedWrites.shift();
           this.queuedWriteBytes -= chunk.byteLength;
-          if (oversized) this.oversizedWriteBytes = 0;
         };
         // Release the queued bytes once the write settles, without adding a
         // step to the ordered chain.
