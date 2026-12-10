@@ -33,6 +33,8 @@ type SampleOptions = {
   reasoningEffort?: 'low' | 'medium' | 'high';
   serviceTier?: 'auto' | 'flex' | 'priority';
   include?: Array<'logprobs' | 'encrypted_reasoning'>;
+  range?: [number, number];
+  taggedRange?: ['min' | 'max', number];
   store?: boolean;
   cache?: {
     mode?: 'explicit' | 'implicit';
@@ -182,6 +184,73 @@ describe('core model-aware providerOptions', () => {
 
     const base: LanguageModelV4 = pro;
     expectTypeOf(base).toEqualTypeOf<LanguageModelV4>();
+  });
+
+  it('preserves tuple arity, element order, and per-slot typing', () => {
+    generateText({
+      model: pro,
+      prompt,
+      providerOptions: {
+        sample: {
+          range: [0, 1],
+          taggedRange: ['min', 5],
+        },
+      },
+    });
+
+    // Widened string in a string-enum tuple slot is accepted when tuple shape matches
+    const widenedTuple: { sample: { taggedRange: [string, number] } } = {
+      sample: { taggedRange: ['min', 5] },
+    };
+    generateText({ model: pro, prompt, providerOptions: widenedTuple });
+
+    // Missing elements are rejected
+    generateText({
+      model: pro,
+      prompt,
+      providerOptions: {
+        sample: {
+          // @ts-expect-error range requires two numbers
+          range: [0],
+        },
+      },
+    });
+
+    // Extra elements are rejected
+    generateText({
+      model: pro,
+      prompt,
+      providerOptions: {
+        sample: {
+          // @ts-expect-error range does not accept a third element
+          range: [0, 1, 2],
+        },
+      },
+    });
+
+    // Incorrectly ordered tuple elements are rejected
+    generateText({
+      model: pro,
+      prompt,
+      providerOptions: {
+        sample: {
+          // @ts-expect-error taggedRange expects ['min' | 'max', number]
+          taggedRange: [5, 'min'],
+        },
+      },
+    });
+
+    // Invalid enum literal in a tuple slot is rejected
+    generateText({
+      model: pro,
+      prompt,
+      providerOptions: {
+        sample: {
+          // @ts-expect-error invalid enum literal in tuple slot 0
+          taggedRange: ['avg', 5],
+        },
+      },
+    });
   });
 
   it('wires ModelProviderOptionsInput across non-language model functions', () => {

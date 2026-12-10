@@ -60,6 +60,16 @@ type ExtractProperty<INPUT, K extends PropertyKey> = INPUT extends {
   ? Exclude<V, undefined>
   : never;
 
+type WidenTupleValue<
+  OPTION extends readonly unknown[],
+  INPUT extends readonly unknown[],
+> = {
+  readonly [K in keyof OPTION]: WidenOptionValue<
+    OPTION[K],
+    K extends keyof INPUT ? INPUT[K] : never
+  >;
+};
+
 type WidenOptionValue<OPTION, INPUT> = 0 extends 1 & OPTION
   ? OPTION
   : [INPUT] extends [never]
@@ -71,7 +81,9 @@ type WidenOptionValue<OPTION, INPUT> = 0 extends 1 & OPTION
           : OPTION | string
         : INPUT extends readonly (infer INPUT_EL)[]
           ? OPTION extends readonly (infer OPTION_EL)[]
-            ? readonly WidenOptionValue<OPTION_EL, INPUT_EL>[]
+            ? readonly OPTION_EL[] extends Readonly<OPTION>
+              ? readonly WidenOptionValue<OPTION_EL, INPUT_EL>[]
+              : WidenTupleValue<OPTION, INPUT>
             : OPTION
           : INPUT extends Record<string, unknown>
             ? OPTION extends Record<string, unknown>
