@@ -145,6 +145,8 @@ const gateway = createGateway({
 });
 ```
 
+You can also create an optional Token Pass-scoped API key to restrict requests to [Vercel Token Pass](#vercel-token-pass) featured models with no fallback to AI Gateway credits.
+
 ### Vercel Access Token Authentication for Model Requests
 
 For dynamic runtime authentication of model requests, pass a Vercel personal
@@ -205,6 +207,44 @@ To set up BYOK, add your provider credentials in your Vercel team's AI Gateway s
 For providers like Azure where you can use custom deployment names, you can configure model mappings to map gateway model slugs to your deployment names. See [model mappings](https://vercel.com/docs/ai-gateway/byok#model-mappings) for details.
 
 Learn more in the [BYOK documentation](https://vercel.com/docs/ai-gateway/byok).
+
+## Vercel Token Pass
+
+[Vercel Token Pass](https://vercel.com/docs/ai-gateway/token-pass) is a monthly subscription for Vercel Pro teams that provides monthly credit for featured open-weight models served through AI Gateway with zero data retention (ZDR) and no prompt training.
+
+Token Pass works automatically with any AI Gateway credential (`AI_GATEWAY_API_KEY`, Vercel OIDC token, or Vercel access token). While your team has Token Pass credit remaining, AI Gateway automatically prioritizes the `token-pass` provider for featured models with no code changes required:
+
+```ts
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: 'zai/glm-5.3',
+  prompt: 'Explain how zero data retention works.',
+});
+```
+
+- **Standard credentials (API key, OIDC, or Vercel access token)**: Featured-model requests draw from your Token Pass balance first and automatically fall back to your AI Gateway credits if Token Pass credit runs out or the Token Pass provider returns an error.
+- **Token Pass-scoped API keys**: Create an optional scoped key with **Restrict to Token Pass only** (or `vercel ai-gateway api-keys create --token-pass`) to cap usage strictly at your Token Pass balance. Requests to non-featured models, requests that exclude `token-pass`, or requests after credit runs out return HTTP `403` with no fallback to AI Gateway credits.
+- **Routing overrides**: With a standard credential, setting `providerOptions.gateway.order` or `providerOptions.gateway.only` without `'token-pass'` routes to the named providers and bills your AI Gateway credits instead:
+
+```ts
+import type { GatewayProviderOptions } from '@ai-sdk/gateway';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: 'zai/glm-5.3',
+  prompt: 'Reply with one short sentence.',
+  providerOptions: {
+    gateway: {
+      only: ['zai'], // Bypasses Token Pass and bills AI Gateway credits
+    } satisfies GatewayProviderOptions,
+  },
+});
+```
+
+- **Data handling**: Token Pass requests include zero data retention and do not train on prompts, so they remain eligible when `zeroDataRetention` or `disallowPromptTraining` is enabled.
+
+See the [Vercel Token Pass documentation](https://vercel.com/docs/ai-gateway/token-pass) and [models and routing guide](https://vercel.com/docs/ai-gateway/token-pass/models-and-routing) for the current featured models, pricing, and billing details.
 
 ## Language Models
 
@@ -528,9 +568,10 @@ console.log(answers.invoiceNumber.value); // 'INV-2041'
 console.log(answers.contacts.value); // ['Ana', 'Bo']
 ```
 
+- **Language models:** `gateway.extractionModel()` also accepts language model IDs with structured-output support (such as `'openai/gpt-6-luna'`), either directly or in `providerOptions.gateway.models`. Language models support all seven field types (plus image and PDF inputs when the model supports vision or file input) and return `value` only, without `pNull`, `confidence`, `guess`, or `source`.
 - **Field types:** which field types are supported depends on the model. A field the model cannot extract throws `Experimental_ExtractionUnsupportedFieldTypeError` with the `fieldId` and `fieldType`, after the request reaches the gateway.
 - **Files:** send file state inline, as bytes or base64. Files given as a URL are downloaded by `experimental_extract` when you pass `experimental_download`. File references are sent to the gateway unchanged, which rejects them for now, so they fail after the request is sent.
-- **Provider options:** [gateway provider options](#gateway-provider-options) such as `user` and `tags` go under `providerOptions.gateway`.
+- **Provider options:** [gateway provider options](#gateway-provider-options) such as `user`, `tags`, and `models` go under `providerOptions.gateway`.
 
 ## Streaming Speech Models
 
@@ -816,6 +857,12 @@ The `getCredits()` method returns your team's credit information based on the au
 
 - **balance** _number_ - Your team's current available credit balance
 - **total_used** _number_ - Total credits consumed by your team
+
+<Note>
+  `getCredits()` reports your standard AI Gateway credit balance. [Vercel Token
+  Pass](#vercel-token-pass) uses a separate monthly balance, which you can track
+  in the Vercel dashboard.
+</Note>
 
 ## Generation Lookup
 
@@ -1952,6 +1999,8 @@ The following gateway provider options are available:
 
   Example: `only: ['anthropic', 'vertex']` will only allow routing to Anthropic or Vertex AI.
 
+  If your team has an active [Vercel Token Pass](#vercel-token-pass) with credit remaining, AI Gateway prioritizes `'token-pass'` automatically for featured models unless `order` or `only` omits `'token-pass'`.
+
 - **sort** _'cost' | 'ttft' | 'tps'_
 
   Sorts available providers by a performance or cost metric before routing. The gateway will try the best-scoring provider first and fall back through the rest in sorted order. If unspecified, providers are ordered using the gateway's default system ranking.
@@ -2310,3 +2359,13 @@ Model capabilities depend on the specific provider and model you're using. For d
 
 - [AI Gateway provider options](https://vercel.com/docs/ai-gateway/provider-options#available-providers) for an overview of available providers
 - Individual [AI SDK provider pages](/providers/ai-sdk-providers) for specific model capabilities and features
+
+## Migrating from Other AI Gateways
+
+If you are already using another AI gateway, you can migrate supported model calls to Vercel AI Gateway by updating your endpoint, credentials, and model IDs to the `creator/model-name` format. Your application can remain on its current host while routing model requests through Vercel AI Gateway.
+
+Follow these guides for step-by-step migration instructions, including how to replace provider-specific features such as caching, rate limits, spend caps, and guardrails:
+
+- [Migrate from Cloudflare AI Gateway to Vercel AI Gateway](https://vercel.com/kb/guide/cloudflare-aig-to-vercel-aig): Replace Cloudflare's base URL and `cf-aig-*` headers, map models to `creator/model-name` slugs, and migrate response caching, rate limits, and Guardrails.
+- [Migrate from Netlify AI Gateway to Vercel AI Gateway](https://vercel.com/kb/guide/netlify-aig-to-vercel-aig): Replace Netlify's runtime-injected provider keys and base URLs, map models to `creator/model-name` slugs, and adapt Google Gen AI calls and credit-based rate limits.
+- [Migrate from Neon AI Gateway to Vercel AI Gateway](https://vercel.com/kb/guide/neon-aig-to-vercel-aig): Swap Neon's branch-scoped base URL and token for Vercel AI Gateway credentials, map short model IDs to `creator/model-name` slugs, and replace native Gemini endpoints, rate limits, and daily spend caps.

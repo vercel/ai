@@ -1,5 +1,28 @@
 # @ai-sdk/klingai
 
+## 4.0.95
+
+### Patch Changes
+
+- e6ef839: feat(provider/klingai): add Kling 4.0 video and Kling Image 4.0 support
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+
+## 4.0.94
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
+## 4.0.93
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 4.0.92
 
 ### Patch Changes

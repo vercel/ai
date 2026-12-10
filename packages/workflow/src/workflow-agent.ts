@@ -121,9 +121,7 @@ export type WorkflowAgentOnStepFinishCallback<
  * Infer the type of the tools of a workflow agent.
  */
 export type InferWorkflowAgentTools<WORKFLOW_AGENT> =
-  WORKFLOW_AGENT extends WorkflowAgent<infer TOOLS, any, any, any>
-    ? TOOLS
-    : never;
+  WORKFLOW_AGENT extends WorkflowAgent<infer TOOLS, any> ? TOOLS : never;
 
 /**
  * Infer the UI message type of a workflow agent.
@@ -1406,7 +1404,7 @@ export type WorkflowAgentStreamOptions<
    * });
    * ```
    */
-  writable?: WritableStream<ModelCallStreamPart<ToolSet>>;
+  writable?: WritableStream<ModelCallStreamPart>;
 
   /**
    * Whether to include raw chunks from the provider in the stream.
@@ -3742,7 +3740,7 @@ function approvalRequestParts(
     signature?: string;
     inputSchemaInput?: unknown;
   }>,
-): Array<ModelCallStreamPart<ToolSet>> {
+): Array<ModelCallStreamPart> {
   return approvalRequests.map(request => ({
     type: 'tool-approval-request',
     approvalId: request.approvalId,
@@ -3875,7 +3873,7 @@ function toolResultParts(
     output: unknown;
     isError: boolean;
   }>,
-): Array<ModelCallStreamPart<ToolSet>> {
+): Array<ModelCallStreamPart> {
   return results.map(
     r =>
       (r.isError
@@ -3892,7 +3890,7 @@ function toolResultParts(
             toolName: r.toolName,
             input: r.input,
             output: r.output,
-          }) as ModelCallStreamPart<ToolSet>,
+          }) as ModelCallStreamPart,
   );
 }
 
@@ -3901,7 +3899,7 @@ function toolResultParts(
  */
 function toolOutputDeniedParts(
   deniedResults: Array<{ toolCallId: string }>,
-): Array<ModelCallStreamPart<ToolSet>> {
+): Array<ModelCallStreamPart> {
   return deniedResults.map(result => ({
     type: 'tool-output-denied',
     toolCallId: result.toolCallId,

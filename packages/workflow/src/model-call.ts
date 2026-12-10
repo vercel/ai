@@ -144,7 +144,7 @@ export interface ModelCallOptions {
    * before its own output, such as the results of the tools that ran after
    * the previous model call.
    */
-  streamPrelude?: Array<ModelCallStreamPart<ToolSet>>;
+  streamPrelude?: Array<ModelCallStreamPart>;
   /**
    * Set when globally registered integrations are not available in the
    * workflow body. The model step then runs the provider call in the

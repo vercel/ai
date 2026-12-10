@@ -1,7 +1,5 @@
 import { convertToModelMessages, isToolUIPart, type UIMessage } from 'ai';
 
-type MessagePart = UIMessage['parts'][number];
-
 function migrateDeprecatedRawInput(messages: UIMessage[]): UIMessage[] {
   return messages.map(message => ({
     ...message,

@@ -1350,7 +1350,7 @@ describe('LegacyOpenTelemetry integration with generateText', () => {
   it('should record telemetry data when isEnabled is not explicitly set', async () => {
     await generateText({
       model: new MockLanguageModelV4({
-        doGenerate: async ({}) => ({
+        doGenerate: async () => ({
           ...integrationDummyResponseValues,
           content: [{ type: 'text', text: 'Hello, world!' }],
           response: {
@@ -1372,7 +1372,7 @@ describe('LegacyOpenTelemetry integration with generateText', () => {
   it('should record telemetry data when enabled', async () => {
     await generateText({
       model: new MockLanguageModelV4({
-        doGenerate: async ({}) => ({
+        doGenerate: async () => ({
           ...integrationDummyResponseValues,
           content: [{ type: 'text', text: 'Hello, world!' }],
           response: {
@@ -1419,7 +1419,7 @@ describe('LegacyOpenTelemetry integration with generateText', () => {
   it('should record successful tool call', async () => {
     await generateText({
       model: new MockLanguageModelV4({
-        doGenerate: async ({}) => ({
+        doGenerate: async () => ({
           ...integrationDummyResponseValues,
           content: [
             {
@@ -1579,7 +1579,7 @@ describe('LegacyOpenTelemetry integration with generateText', () => {
   it('should record error on tool call', async () => {
     await generateText({
       model: new MockLanguageModelV4({
-        doGenerate: async ({}) => ({
+        doGenerate: async () => ({
           ...integrationDummyResponseValues,
           content: [
             {
@@ -1639,7 +1639,7 @@ describe('LegacyOpenTelemetry integration with generateText', () => {
   it('should not record telemetry inputs / outputs when disabled', async () => {
     await generateText({
       model: new MockLanguageModelV4({
-        doGenerate: async ({}) => ({
+        doGenerate: async () => ({
           ...integrationDummyResponseValues,
           content: [
             {
@@ -3327,7 +3327,7 @@ describe('LegacyOpenTelemetry integration with streamObject', () => {
       experimental_telemetry: {
         isEnabled: true,
         integrations: {
-          onStart(event: any) {
+          onStart() {
             onErrorCalls.length;
           },
           onError(event: any) {

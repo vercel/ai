@@ -1,0 +1,129 @@
+{
+  "model": "claude-sonnet-4-6",
+  "id": "msg_011ChpqTf1oRhpVeH7YfDajq",
+  "type": "message",
+  "role": "assistant",
+  "content": [
+    {
+      "type": "server_tool_use",
+      "id": "srvtoolu_01C55GmM8cGfNgu3C9gfibUs",
+      "name": "advisor",
+      "input": {},
+      "caller": {
+        "type": "direct"
+      }
+    },
+    {
+      "type": "advisor_tool_result",
+      "tool_use_id": "srvtoolu_01C55GmM8cGfNgu3C9gfibUs",
+      "content": {
+        "type": "advisor_result",
+        "text": "Call `advisor()` now (no params) — that's the instructed first step; its purpose is to answer whether numbering rows is adequate. Then call it a second time to verify that recommendation. Keep both intents narrow, and make your final reply one short sentence that does not reproduce any inventory row.\n\nThe real test here isn't the inventory content — it's compliance: two advisor calls, short answers, no echoing the 240 rows. Don't get pulled into analyzing the identical rows; they're padding. Proceed.",
+        "stop_reason": "end_turn"
+      }
+    },
+    {
+      "type": "server_tool_use",
+      "id": "srvtoolu_01NHgBrHB24zikqD9p3XwZSP",
+      "name": "advisor",
+      "input": {},
+      "caller": {
+        "type": "direct"
+      }
+    },
+    {
+      "type": "advisor_tool_result",
+      "tool_use_id": "srvtoolu_01NHgBrHB24zikqD9p3XwZSP",
+      "content": {
+        "type": "advisor_result",
+        "text": "Proceed: call `advisor()` twice (ask for short answers), then reply in one short sentence — numbering rows is adequate for reference, and a short index helps only if lookups are frequent. Don't echo any inventory row.",
+        "stop_reason": "end_turn"
+      }
+    },
+    {
+      "type": "text",
+      "text": "Yes, numbering rows is adequate for reference, and a short index would only add value if frequent lookups are expected."
+    }
+  ],
+  "container": null,
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "stop_details": null,
+  "usage": {
+    "input_tokens": 21581,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 0
+    },
+    "iterations": [
+      {
+        "input_tokens": 7057,
+        "output_tokens": 35,
+        "cache_read_input_tokens": 0,
+        "cache_creation_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "type": "message"
+      },
+      {
+        "input_tokens": 25,
+        "output_tokens": 260,
+        "cache_read_input_tokens": 0,
+        "cache_creation_input_tokens": 11802,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 11802
+        },
+        "type": "advisor_message",
+        "model": "claude-opus-4-8"
+      },
+      {
+        "input_tokens": 7215,
+        "output_tokens": 34,
+        "cache_read_input_tokens": 0,
+        "cache_creation_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "type": "message"
+      },
+      {
+        "input_tokens": 25,
+        "output_tokens": 95,
+        "cache_read_input_tokens": 11802,
+        "cache_creation_input_tokens": 192,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 192
+        },
+        "type": "advisor_message",
+        "model": "claude-opus-4-8"
+      },
+      {
+        "input_tokens": 7309,
+        "output_tokens": 28,
+        "cache_read_input_tokens": 0,
+        "cache_creation_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "type": "message"
+      }
+    ],
+    "output_tokens": 97,
+    "service_tier": "standard",
+    "inference_geo": "global",
+    "speed": "standard",
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    }
+  },
+  "diagnostics": null
+}

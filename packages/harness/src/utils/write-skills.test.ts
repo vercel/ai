@@ -1,16 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import type { Experimental_SandboxSession } from '@ai-sdk/provider-utils';
+import {
+  MAX_DIAGNOSTIC_OUTPUT_LENGTH,
+  MAX_EXISTENCE_CHECK_OUTPUT_LENGTH,
+} from './sandbox-output-limits';
 import { writeSkills } from './write-skills';
 
 function makeSandbox() {
   const files = new Map<string, string>();
   const directories = new Set<string>();
   const runs: string[] = [];
+  const runOptions: Array<{ command: string; maxOutputLength?: number }> = [];
   const writes: Array<{ path: string; content: string }> = [];
 
   const sandbox = {
-    async run({ command }: { command: string }) {
+    async run({
+      command,
+      maxOutputLength,
+    }: {
+      command: string;
+      maxOutputLength?: number;
+    }) {
       runs.push(command);
+      runOptions.push({ command, maxOutputLength });
       if (command.startsWith('test ! -e ')) {
         const [target] = quotedValues(command);
         const exists =
@@ -48,7 +60,7 @@ function makeSandbox() {
     },
   } as unknown as Experimental_SandboxSession;
 
-  return { sandbox, files, directories, runs, writes };
+  return { sandbox, files, directories, runs, runOptions, writes };
 }
 
 function quotedValues(command: string): string[] {
@@ -102,6 +114,26 @@ describe('writeSkills', () => {
         "version": 1,
       }
     `);
+  });
+
+  it('bounds the output of its bookkeeping commands', async () => {
+    const state = makeSandbox();
+    await writeSkills({
+      sandbox: state.sandbox,
+      homePath: '/home/user',
+      skillsDir: '.agents/skills',
+      skills: [demoSkill],
+    });
+
+    expect(state.runOptions.length).toBeGreaterThan(0);
+    for (const options of state.runOptions) {
+      if (options.command.startsWith('test ! -e ')) {
+        expect(options.maxOutputLength).toBe(MAX_EXISTENCE_CHECK_OUTPUT_LENGTH);
+      } else {
+        // The output only ever ends up in an error message.
+        expect(options.maxOutputLength).toBe(MAX_DIAGNOSTIC_OUTPUT_LENGTH);
+      }
+    }
   });
 
   it('does not write or delete anything when all skill hashes match', async () => {

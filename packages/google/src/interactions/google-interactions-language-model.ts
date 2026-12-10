@@ -247,6 +247,7 @@ export class GoogleInteractionsLanguageModel implements LanguageModelV4 {
               mime_type: entry.mimeType ?? undefined,
               aspect_ratio: entry.aspectRatio ?? undefined,
               image_size: entry.imageSize ?? undefined,
+              background: entry.background ?? undefined,
             }),
           );
         } else if (entry.type === 'audio') {
@@ -346,6 +347,7 @@ export class GoogleInteractionsLanguageModel implements LanguageModelV4 {
         droppedFields.push('thinkingSummaries');
       }
       if (googleOptions?.imageConfig != null) droppedFields.push('imageConfig');
+      if (googleOptions?.imageTask != null) droppedFields.push('imageTask');
       if (droppedFields.length > 0) {
         warnings.push({
           type: 'other',
@@ -380,6 +382,10 @@ export class GoogleInteractionsLanguageModel implements LanguageModelV4 {
         }),
         thinking_summaries: googleOptions?.thinkingSummaries ?? undefined,
         tool_choice: toolChoiceForBody,
+        image_config:
+          googleOptions?.imageTask != null
+            ? { task: googleOptions.imageTask }
+            : undefined,
       });
 
       /*
