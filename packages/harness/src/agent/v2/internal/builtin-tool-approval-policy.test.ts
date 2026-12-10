@@ -1,3 +1,4 @@
+import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import { describe, expect, test, vi } from 'vitest';
 import {
   evaluateBuiltinToolApprovalPolicy,
@@ -351,6 +352,202 @@ describe('resolveBuiltinToolApprovalPolicy', () => {
       );
     } finally {
       warnSpy.mockRestore();
+    }
+  });
+});
+
+/**
+ * Creates a sandbox session whose canonical-path probe echoes every resolved
+ * path, so canonical evaluation mirrors lexical evaluation.
+ */
+function createCanonicalSandboxSession(): SandboxSession {
+  const encodePath = (value: string): string => {
+    let binary = '';
+    for (const byte of new TextEncoder().encode(value)) {
+      binary += String.fromCharCode(byte);
+    }
+    return btoa(binary);
+  };
+  const decodeShellArg = (value: string): string =>
+    value.slice(1, -1).replaceAll("'\\''", "'");
+
+  const run: SandboxSession['run'] = async ({ command }) => {
+    const records: string[] = [];
+    let rootIndex = 0;
+    for (const match of command.matchAll(
+      /^resolve ('(?:[^']|'\\'')*') \|\| exit 3$/gm,
+    )) {
+      const tag = rootIndex === 0 ? 'W' : 'H';
+      rootIndex += 1;
+      records.push(`${tag} ${encodePath(decodeShellArg(match[1]))}`);
+    }
+    for (const match of command.matchAll(
+      /^if resolve ('(?:[^']|'\\'')*'); then printf "T (\d+) /gm,
+    )) {
+      records.push(`T ${match[2]} ${encodePath(decodeShellArg(match[1]))}`);
+    }
+    records.push('E');
+    return { exitCode: 0, stdout: `${records.join('\n')}\n`, stderr: '' };
+  };
+
+  return {
+    description: 'canonical mock sandbox',
+    readFile: async () => null,
+    readBinaryFile: async () => null,
+    readTextFile: async () => null,
+    writeFile: async () => {},
+    writeBinaryFile: async () => {},
+    writeTextFile: async () => {},
+    stat: async () => null,
+    listDirectory: async () => null,
+    deleteFile: async () => false,
+    spawn: async () => ({
+      stdout: new ReadableStream<Uint8Array>(),
+      stderr: new ReadableStream<Uint8Array>(),
+      stdin: new WritableStream<Uint8Array>(),
+      wait: async () => ({ exitCode: 0 }),
+      kill: async () => {},
+    }),
+    run,
+  };
+}
+
+describe('file path rule matching', () => {
+  const getHomeDir = async () => '/home/user';
+  const getSandboxSession = async () => createCanonicalSandboxSession();
+
+  /**
+   * The canonical-evaluation modes to check each case in: lexical only, and
+   * lexical plus canonical, which must agree.
+   */
+  const evaluationModes: Array<typeof getSandboxSession | undefined> = [
+    undefined,
+    getSandboxSession,
+  ];
+
+  const recursivePolicy = validateBuiltinToolApprovalPolicy({
+    policy: {
+      status: 'approved',
+      overrides: {
+        fileEdits: {
+          status: 'approved',
+          rules: [
+            { path: '$WORKDIR/protected/**', status: 'user-approval' },
+            { path: '$WORKDIR/**/AGENTS.md', status: 'denied' },
+          ],
+        },
+        fileReads: {
+          status: 'approved',
+          rules: [{ path: '$WORKDIR/protected/**', status: 'user-approval' }],
+        },
+      },
+    },
+  });
+
+  test('applies recursive rules to file and directory names with line terminators', async () => {
+    const workDir = '/workspace/project';
+    for (const terminator of ['\n', '\r', '\u2028']) {
+      for (const sandboxMode of evaluationModes) {
+        const evaluate = (canonicalTool: {
+          kind: 'readFile' | 'editFile';
+          filePath: string;
+        }) =>
+          evaluateBuiltinToolApprovalPolicy({
+            policy: recursivePolicy,
+            canonicalTool,
+            getWorkDir: async () => workDir,
+            getHomeDir,
+            getSandboxSession: sandboxMode,
+          });
+
+        for (const filePath of [
+          `${workDir}/protected/a${terminator}b`,
+          `${workDir}/protected/a${terminator}b/c.ts`,
+        ]) {
+          await expect(
+            evaluate({ kind: 'editFile', filePath }),
+          ).resolves.toEqual({ type: 'user-approval' });
+          await expect(
+            evaluate({ kind: 'readFile', filePath }),
+          ).resolves.toEqual({ type: 'user-approval' });
+        }
+
+        await expect(
+          evaluate({
+            kind: 'editFile',
+            filePath: `${workDir}/a${terminator}b/AGENTS.md`,
+          }),
+        ).resolves.toEqual({ type: 'denied' });
+
+        await expect(
+          evaluate({
+            kind: 'editFile',
+            filePath: `${workDir}/src/a${terminator}b.ts`,
+          }),
+        ).resolves.toEqual({ type: 'approved' });
+      }
+    }
+  });
+
+  const workDirPolicy = validateBuiltinToolApprovalPolicy({
+    policy: {
+      status: 'approved',
+      overrides: {
+        fileEdits: {
+          status: 'approved',
+          rules: [{ path: '$WORKDIR/protected/**', status: 'denied' }],
+        },
+      },
+    },
+  });
+
+  const homeDirPolicy = validateBuiltinToolApprovalPolicy({
+    policy: {
+      status: 'approved',
+      overrides: {
+        fileReads: {
+          status: 'approved',
+          rules: [{ path: '$HOME/.ssh/**', status: 'denied' }],
+        },
+      },
+    },
+  });
+
+  test('keeps workDir and homeDir roots with glob syntax literal', async () => {
+    for (const root of ['[app]', '*', '?']) {
+      for (const sandboxMode of evaluationModes) {
+        const workDir = `/workspace/${root}`;
+        const evaluateEdit = (filePath: string) =>
+          evaluateBuiltinToolApprovalPolicy({
+            policy: workDirPolicy,
+            canonicalTool: { kind: 'editFile', filePath },
+            getWorkDir: async () => workDir,
+            getHomeDir,
+            getSandboxSession: sandboxMode,
+          });
+        await expect(
+          evaluateEdit(`${workDir}/protected/x.ts`),
+        ).resolves.toEqual({ type: 'denied' });
+        await expect(
+          evaluateEdit('/workspace/sibling/protected/x.ts'),
+        ).resolves.toEqual({ type: 'approved' });
+
+        const homeDir = `/home/${root}`;
+        const evaluateRead = (filePath: string) =>
+          evaluateBuiltinToolApprovalPolicy({
+            policy: homeDirPolicy,
+            canonicalTool: { kind: 'readFile', filePath },
+            getWorkDir: async () => '/workspace/project',
+            getHomeDir: async () => homeDir,
+            getSandboxSession: sandboxMode,
+          });
+        await expect(evaluateRead(`${homeDir}/.ssh/id_rsa`)).resolves.toEqual({
+          type: 'denied',
+        });
+        await expect(
+          evaluateRead('/home/sibling/.ssh/id_rsa'),
+        ).resolves.toEqual({ type: 'approved' });
+      }
     }
   });
 });
