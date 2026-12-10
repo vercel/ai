@@ -1236,6 +1236,49 @@ describe('convertToModelMessages', () => {
       });
     });
 
+    it('should retain provider step metadata when two tool results arrive in reverse order', async () => {
+      const calls: UIMessageChunk[] = ['a', 'b'].map(
+        (toolCallId, stepIndex) => ({
+          type: 'tool-input-available',
+          toolCallId,
+          toolName: 'search',
+          input: {},
+          providerExecuted: true,
+          providerMetadata: { testProvider: { stepIndex } },
+        }),
+      );
+      const results: UIMessageChunk[] = ['b', 'a'].map((toolCallId, index) => ({
+        type: 'tool-output-available',
+        toolCallId,
+        output: `found-${toolCallId}`,
+        providerExecuted: true,
+        providerMetadata: { testProvider: { stepIndex: index + calls.length } },
+      }));
+      const recorded = await recordAssistantMessageFromChunks([
+        ...calls,
+        ...results,
+      ]);
+      const [message] = await convertToModelMessages([
+        JSON.parse(JSON.stringify(recorded)),
+      ]);
+
+      expect(message.content).toHaveLength(4);
+      for (const [type, toolCallId, stepIndex] of [
+        ['tool-call', 'a', 0],
+        ['tool-call', 'b', 1],
+        ['tool-result', 'b', 2],
+        ['tool-result', 'a', 3],
+      ] as const) {
+        expect(message.content).toContainEqual(
+          expect.objectContaining({
+            type,
+            toolCallId,
+            providerOptions: { testProvider: { stepIndex } },
+          }),
+        );
+      }
+    });
+
     it('should handle assistant message with provider-executed tool output error', async () => {
       const result = await convertToModelMessages([
         {
