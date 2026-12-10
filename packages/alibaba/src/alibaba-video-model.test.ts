@@ -608,6 +608,129 @@ describe('AlibabaVideoModel', () => {
         });
       });
 
+      it('should map inputReferences to typed media, including audio', async () => {
+        const result = await createModel({ modelId: 'happywan' }).doStart({
+          ...defaultOptions,
+          inputReferences: [
+            {
+              type: 'url',
+              url: 'https://example.com/cast',
+              mediaType: 'image/png',
+            },
+            {
+              type: 'url',
+              url: 'https://example.com/scene',
+              mediaType: 'video/mp4',
+            },
+            {
+              type: 'url',
+              url: 'https://example.com/voice',
+              mediaType: 'audio/mpeg',
+            },
+            { type: 'url', url: 'https://example.com/theme.wav?sig=1' },
+            { type: 'file', mediaType: 'audio/wav', data: 'UklGRg==' },
+          ],
+        });
+
+        const body = await server.calls[0].requestBodyJson;
+        expect(body.input.media).toStrictEqual([
+          { type: 'reference_image', url: 'https://example.com/cast' },
+          { type: 'reference_video', url: 'https://example.com/scene' },
+          { type: 'reference_audio', url: 'https://example.com/voice' },
+          {
+            type: 'reference_audio',
+            url: 'https://example.com/theme.wav?sig=1',
+          },
+          { type: 'reference_audio', url: 'data:audio/wav;base64,UklGRg==' },
+        ]);
+        expect(result.warnings).toStrictEqual([]);
+      });
+
+      it('should skip audio references on wan2.7, which does not take them', async () => {
+        const result = await createModel({ modelId: 'wan2.7-r2v' }).doStart({
+          ...defaultOptions,
+          inputReferences: [
+            { type: 'url', url: 'https://example.com/ref.jpg' },
+            { type: 'url', url: 'https://example.com/voice.mp3' },
+          ],
+        });
+
+        const body = await server.calls[0].requestBodyJson;
+        expect(body.input.media).toStrictEqual([
+          { type: 'reference_image', url: 'https://example.com/ref.jpg' },
+        ]);
+        expect(result.warnings).toContainEqual(
+          expect.objectContaining({
+            type: 'unsupported',
+            feature: 'inputReferences',
+          }),
+        );
+      });
+
+      it('should send the task type, last frame, and output format options', async () => {
+        await createModel({ modelId: 'happywan' }).doStart({
+          ...defaultOptions,
+          duration: -1,
+          inputReferences: [
+            { type: 'url', url: 'https://example.com/clip.mp4' },
+          ],
+          providerOptions: {
+            alibaba: {
+              ratio: 'adaptive',
+              referenceTaskType: 'edit',
+              returnLastFrame: true,
+              outputFormat: 'mov',
+            },
+          },
+        });
+
+        const body = await server.calls[0].requestBodyJson;
+        expect(body.parameters).toStrictEqual({
+          duration: -1,
+          ratio: 'adaptive',
+          reference_task_type: 'edit',
+          return_last_frame: true,
+          output_format: 'mov',
+        });
+      });
+
+      it('should accept the 21:9 ratio', async () => {
+        await createModel({ modelId: 'happywan-prime' }).doStart({
+          ...defaultOptions,
+          providerOptions: { alibaba: { ratio: '21:9' } },
+        });
+
+        const body = await server.calls[0].requestBodyJson;
+        expect(body.parameters.ratio).toBe('21:9');
+      });
+
+      it('should warn about wan3-only options on older models', async () => {
+        const result = await createModel({ modelId: 'wan2.7-t2v' }).doStart({
+          ...defaultOptions,
+          providerOptions: {
+            alibaba: {
+              referenceTaskType: 'extend',
+              returnLastFrame: true,
+              outputFormat: 'mov',
+            },
+          },
+        });
+
+        const body = await server.calls[0].requestBodyJson;
+        expect(body.parameters).not.toHaveProperty('reference_task_type');
+        expect(body.parameters).not.toHaveProperty('return_last_frame');
+        expect(body.parameters).not.toHaveProperty('output_format');
+        for (const feature of [
+          'referenceTaskType',
+          'returnLastFrame',
+          'outputFormat',
+        ]) {
+          expect(result.warnings).toContainEqual(
+            expect.objectContaining({ type: 'unsupported', feature }),
+          );
+        }
+      });
+
       it('should warn about shotType, which wan3 dropped', async () => {
         const model = createModel({ modelId: 'wan3.0-video' });
 
@@ -1486,6 +1609,45 @@ describe('AlibabaVideoModel', () => {
       }
 
       // Reset
+      server.urls[TASK_URL].response = {
+        type: 'json-value',
+        body: succeededTaskResponse,
+      };
+    });
+
+    it('should return the last frame URL and the mov media type', async () => {
+      server.urls[TASK_URL].response = {
+        type: 'json-value',
+        body: {
+          ...succeededTaskResponse,
+          output: {
+            ...succeededTaskResponse.output,
+            video_url: 'https://dashscope-result.oss.aliyuncs.com/out.mov',
+            last_frame_url:
+              'https://dashscope-result.oss.aliyuncs.com/last.jpg',
+          },
+          usage: { ...succeededTaskResponse.usage, output_format: 'mov' },
+        },
+      };
+
+      const result = await createModel({ modelId: 'happywan' }).doStatus({
+        operation: { taskId: 'task-abc-123' },
+      });
+
+      expect(result.status).toBe('completed');
+      if (result.status === 'completed') {
+        expect(result.videos).toStrictEqual([
+          {
+            type: 'url',
+            url: 'https://dashscope-result.oss.aliyuncs.com/out.mov',
+            mediaType: 'video/quicktime',
+          },
+        ]);
+        expect(result.providerMetadata?.alibaba.lastFrameUrl).toBe(
+          'https://dashscope-result.oss.aliyuncs.com/last.jpg',
+        );
+      }
+
       server.urls[TASK_URL].response = {
         type: 'json-value',
         body: succeededTaskResponse,
