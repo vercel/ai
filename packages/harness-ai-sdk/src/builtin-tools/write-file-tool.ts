@@ -1,5 +1,6 @@
 import { jsonSchema } from '@ai-sdk/provider-utils';
 import type { AiSdkBuiltinToolDefinition } from '../ai-sdk-harness';
+import { assertSupportedFilePath } from './file-path';
 
 /**
  * Input of a `writeFile` built-in tool call.
@@ -68,7 +69,8 @@ export function createAiSdkWriteFileTool(): AiSdkBuiltinToolDefinition<
     type: 'function',
     description:
       'Create a file, or overwrite an existing one, with the complete content given. ' +
-      'Accepts a path relative to the workspace or an absolute path and creates parent directories as needed.',
+      'Accepts a path relative to the workspace or an absolute path and creates parent directories as needed. ' +
+      'Home-relative paths starting with `~` are not supported.',
     inputSchema: WRITE_FILE_INPUT_SCHEMA,
     outputSchema: WRITE_FILE_OUTPUT_SCHEMA,
     replay: 'never',
@@ -80,6 +82,8 @@ export function createAiSdkWriteFileTool(): AiSdkBuiltinToolDefinition<
       { path, content },
       { abortSignal, experimental_sandbox },
     ) => {
+      assertSupportedFilePath({ toolName: 'writeFile', path });
+
       if (experimental_sandbox == null) {
         throw new Error(
           'Cannot run writeFile tool without an experimental_sandbox session.',
