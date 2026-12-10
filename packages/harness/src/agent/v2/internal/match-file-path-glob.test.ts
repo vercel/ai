@@ -134,4 +134,69 @@ describe('expandPolicyGlobPattern & matchPosixGlob', () => {
       }),
     ).toBeUndefined();
   });
+
+  test('supports conservative case-insensitive and Unicode-folded matching', () => {
+    const agentsGlob = expandPolicyGlobPattern({
+      pattern: '/**/AGENTS.md',
+      workDir: '/workspace/app',
+      homeDir: '/home/u',
+    })!;
+    expect(
+      matchPosixGlob({ path: '/workspace/app/agents.md', pattern: agentsGlob }),
+    ).toBe(false);
+    expect(
+      matchPosixGlob({
+        path: '/workspace/app/agents.md',
+        pattern: agentsGlob,
+        caseInsensitive: true,
+      }),
+    ).toBe(true);
+    expect(
+      matchPosixGlob({
+        path: '/workspace/app/AGENT\u017f.md',
+        pattern: agentsGlob,
+        caseInsensitive: true,
+      }),
+    ).toBe(true);
+    expect(
+      matchPosixGlob({
+        path: '/workspace/app/\u65e5\u672c\u8a9e.md',
+        pattern: agentsGlob,
+        caseInsensitive: true,
+      }),
+    ).toBe(false);
+
+    const nfcPattern = '/workspace/caf\u00e9/**';
+    expect(
+      matchPosixGlob({
+        path: '/workspace/cafe\u0301/secret.txt',
+        pattern: nfcPattern,
+        caseInsensitive: true,
+      }),
+    ).toBe(true);
+
+    const kelvinPattern = '/workspace/key.env';
+    expect(
+      matchPosixGlob({
+        path: '/workspace/\u212aey.ENV',
+        pattern: kelvinPattern,
+        caseInsensitive: true,
+      }),
+    ).toBe(true);
+
+    expect(
+      matchPosixGlob({
+        path: '/workspace/app/a.env',
+        pattern: '/workspace/app/[A-Z].env',
+        caseInsensitive: true,
+      }),
+    ).toBe(true);
+    expect(
+      matchPosixGlob({
+        path: '/workspace/app/A.env',
+        pattern: '/workspace/app/[^a-z].env',
+        caseInsensitive: true,
+      }),
+    ).toBe(false);
+  });
 });

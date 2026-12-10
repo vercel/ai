@@ -467,21 +467,56 @@ function evaluateSingleFilePath(options: {
   readonly homeDir?: string;
 }): ResolvedToolApprovalStatus {
   const { filePath, categoryPolicy, workDir, homeDir } = options;
-  let decision = categoryPolicy.status;
+
+  /*
+   * Evaluate both an exact case-sensitive pass and a conservative folded pass.
+   * In the folded pass, more-restrictive rules match case-insensitively (with
+   * Unicode NFKC + case folding) so case variants cannot bypass deny or
+   * user-approval rules on case-insensitive filesystems, while less-restrictive
+   * rules still require an exact match so permissive rules never over-approve.
+   */
+  let exactDecision = categoryPolicy.status;
+  let foldedDecision = categoryPolicy.status;
+
   for (const rule of categoryPolicy.rules) {
     const expandedPattern = expandPolicyGlobPattern({
       pattern: rule.path,
       workDir,
       homeDir,
     });
-    if (
-      expandedPattern != null &&
-      matchPosixGlob({ path: filePath, pattern: expandedPattern })
-    ) {
-      decision = rule.status;
+    if (expandedPattern == null) continue;
+
+    const exactMatch = matchPosixGlob({
+      path: filePath,
+      pattern: expandedPattern,
+    });
+    if (exactMatch) {
+      exactDecision = rule.status;
+    }
+
+    const ruleIsMoreRestrictive =
+      APPROVAL_STATUS_SEVERITY[rule.status.type] >
+      APPROVAL_STATUS_SEVERITY[foldedDecision.type];
+
+    if (ruleIsMoreRestrictive) {
+      if (
+        exactMatch ||
+        matchPosixGlob({
+          path: filePath,
+          pattern: expandedPattern,
+          caseInsensitive: true,
+        })
+      ) {
+        foldedDecision = rule.status;
+      }
+    } else if (exactMatch) {
+      foldedDecision = rule.status;
     }
   }
-  return decision;
+
+  return mostRestrictiveApprovalStatus({
+    statuses: [exactDecision, foldedDecision],
+  });
 }
 
 /**

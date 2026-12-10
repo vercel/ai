@@ -353,4 +353,126 @@ describe('resolveBuiltinToolApprovalPolicy', () => {
       warnSpy.mockRestore();
     }
   });
+
+  test('enforces restrictive file rules across ASCII case and Unicode-folded variants without over-approving', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const allowEditsPolicy = resolveBuiltinToolApprovalPolicy({
+        permissionMode: 'allow-edits',
+      });
+
+      for (const filePath of [
+        'agents.md',
+        'Agents.MD',
+        'AGENT\u017f.md',
+        '.AGENTS/skills/x/SKILL.md',
+        '.agent\u017f/skills/x/SKILL.md',
+      ]) {
+        expect(
+          await evaluateBuiltinToolApprovalPolicy({
+            policy: allowEditsPolicy,
+            canonicalTool: { kind: 'editFile', filePath },
+            getWorkDir,
+            getHomeDir,
+          }),
+        ).toEqual({ type: 'user-approval' });
+      }
+
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy: allowEditsPolicy,
+          canonicalTool: {
+            kind: 'editFile',
+            filePath: 'docs/\u65e5\u672c\u8a9e.md',
+          },
+          getWorkDir,
+          getHomeDir,
+        }),
+      ).toEqual({ type: 'approved' });
+    } finally {
+      warnSpy.mockRestore();
+    }
+
+    const denyAndAllowPolicy = validateBuiltinToolApprovalPolicy({
+      policy: {
+        status: 'user-approval',
+        overrides: {
+          fileReads: {
+            status: 'user-approval',
+            rules: [
+              { path: '$WORKDIR/**', status: 'approved' },
+              { path: '/**/.env*', status: 'denied' },
+              { path: '$HOME/.credentials/**', status: 'denied' },
+            ],
+          },
+        },
+      },
+    });
+
+    expect(
+      await evaluateBuiltinToolApprovalPolicy({
+        policy: denyAndAllowPolicy,
+        canonicalTool: { kind: 'readFile', filePath: '.ENV.LOCAL' },
+        getWorkDir,
+        getHomeDir,
+      }),
+    ).toEqual({ type: 'denied' });
+
+    expect(
+      await evaluateBuiltinToolApprovalPolicy({
+        policy: denyAndAllowPolicy,
+        canonicalTool: {
+          kind: 'readFile',
+          filePath: '~/.CREDENTIALS/token.json',
+        },
+        getWorkDir,
+        getHomeDir,
+      }),
+    ).toEqual({ type: 'denied' });
+
+    expect(
+      await evaluateBuiltinToolApprovalPolicy({
+        policy: denyAndAllowPolicy,
+        canonicalTool: {
+          kind: 'readFile',
+          filePath: '/WORKSPACE/PROJECT/src/app.ts',
+        },
+        getWorkDir,
+        getHomeDir,
+      }),
+    ).toEqual({ type: 'user-approval' });
+
+    const allowExceptionPolicy = validateBuiltinToolApprovalPolicy({
+      policy: {
+        status: 'approved',
+        overrides: {
+          fileReads: {
+            status: 'approved',
+            rules: [
+              { path: '$WORKDIR/secrets/**', status: 'denied' },
+              { path: '$WORKDIR/secrets/public.txt', status: 'approved' },
+            ],
+          },
+        },
+      },
+    });
+
+    expect(
+      await evaluateBuiltinToolApprovalPolicy({
+        policy: allowExceptionPolicy,
+        canonicalTool: { kind: 'readFile', filePath: 'secrets/public.txt' },
+        getWorkDir,
+        getHomeDir,
+      }),
+    ).toEqual({ type: 'approved' });
+
+    expect(
+      await evaluateBuiltinToolApprovalPolicy({
+        policy: allowExceptionPolicy,
+        canonicalTool: { kind: 'readFile', filePath: 'SECRETS/PUBLIC.TXT' },
+        getWorkDir,
+        getHomeDir,
+      }),
+    ).toEqual({ type: 'denied' });
+  });
 });

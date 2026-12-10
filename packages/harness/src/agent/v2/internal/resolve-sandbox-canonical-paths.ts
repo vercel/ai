@@ -15,6 +15,7 @@ const MAX_CANONICAL_PATHS_OUTPUT_LENGTH = 256 * 1024;
  */
 const CANONICAL_PATH_SHELL_PRELUDE = [
   'frame=__AI_SDK_CANONICAL_PATH_FRAME__',
+  "nl='\n'",
   "b64() { printf '%s' \"$1\" | base64 | tr -d '\\r\\n'; }",
   'canonical() {',
   '  if command -v realpath >/dev/null 2>&1; then',
@@ -25,7 +26,7 @@ const CANONICAL_PATH_SHELL_PRELUDE = [
   '    return 1',
   '  fi',
   '  canonical_path=${canonical_framed%"$frame"}',
-  "  canonical_path=${canonical_path%$'\\n'}",
+  '  canonical_path=${canonical_path%"$nl"}',
   '  case "$canonical_path" in /*) ;; *) return 1 ;; esac',
   '}',
   'resolve() {',

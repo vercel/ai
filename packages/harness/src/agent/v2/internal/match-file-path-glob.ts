@@ -89,11 +89,23 @@ export function expandPolicyGlobPattern(options: {
 }
 
 /**
- * Escapes a single literal character for safe inclusion in a regular
- * expression.
+ * Normalizes a POSIX path or literal glob fragment for case-insensitive
+ * matching across case-insensitive and Unicode-normalizing filesystems.
  */
-function escapeRegExpChar(char: string): string {
-  return char.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function normalizeFoldedText(value: string): string {
+  return value
+    .normalize('NFKC')
+    .toLowerCase()
+    .toUpperCase()
+    .toLowerCase()
+    .normalize('NFKC');
+}
+
+/**
+ * Escapes a literal string for safe inclusion in a regular expression.
+ */
+function escapeRegExpLiteral(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 /**
@@ -102,7 +114,11 @@ function escapeRegExpChar(char: string): string {
  * Dotfiles are matched by `*` and `**`. Supports `*`, `**`, `?`, and `[...]`
  * character classes.
  */
-function compilePosixGlob(pattern: string): RegExp {
+function compilePosixGlob(options: {
+  readonly pattern: string;
+  readonly caseInsensitive?: boolean;
+}): RegExp {
+  const { pattern, caseInsensitive = false } = options;
   let regex = '^';
   let i = 0;
 
@@ -128,7 +144,7 @@ function compilePosixGlob(pattern: string): RegExp {
       continue;
     }
 
-    const ch = pattern[i];
+    const ch = String.fromCodePoint(pattern.codePointAt(i)!);
     if (ch === '*') {
       regex += '[^/]*';
       i += 1;
@@ -159,12 +175,13 @@ function compilePosixGlob(pattern: string): RegExp {
       continue;
     }
 
-    regex += escapeRegExpChar(ch);
-    i += 1;
+    const literal = caseInsensitive ? normalizeFoldedText(ch) : ch;
+    regex += escapeRegExpLiteral(literal);
+    i += ch.length;
   }
 
   regex += '$';
-  return new RegExp(regex);
+  return new RegExp(regex, caseInsensitive ? 'i' : undefined);
 }
 
 /**
@@ -181,6 +198,14 @@ export function matchPosixGlob(options: {
    * Expanded absolute POSIX glob pattern.
    */
   pattern: string;
+
+  /**
+   * When `true`, matches using Unicode NFKC + case folding so case variants
+   * cannot bypass restrictive rules on case-insensitive filesystems.
+   */
+  caseInsensitive?: boolean;
 }): boolean {
-  return compilePosixGlob(options.pattern).test(options.path);
+  const { path, pattern, caseInsensitive = false } = options;
+  const candidate = caseInsensitive ? normalizeFoldedText(path) : path;
+  return compilePosixGlob({ pattern, caseInsensitive }).test(candidate);
 }
