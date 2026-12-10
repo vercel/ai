@@ -136,29 +136,47 @@ describe('AI SDK built-in file tool paths', () => {
   });
 
   it('keeps denying a workspace-relative protected path', async () => {
-    const { content, protectedAfter } = await runToolCall({
+    const write = await runToolCall({
       toolName: 'writeFile',
       input: { path: 'protected.txt', content: PROTECTED_AFTER },
     });
+    expect(write.protectedAfter).toBe(PROTECTED_BEFORE);
+    expect(write.content).toContain('"approved":false');
 
-    expect(protectedAfter).toBe(PROTECTED_BEFORE);
-    expect(content).not.toContain('tool-result');
+    const read = await runToolCall({
+      toolName: 'readFile',
+      input: { path: 'protected.txt' },
+    });
+    expect(read.content).not.toContain('PROTECTED original');
+    expect(read.content).toContain('"approved":false');
   });
 
-  it('writes paths relative to the workspace and absolute paths', async () => {
+  it('reads paths relative to the workspace and absolute paths', async () => {
     const relative = await runToolCall({
+      toolName: 'readFile',
+      input: { path: 'notes.txt' },
+    });
+    expect(relative.content).toContain('1\\tnotes');
+
+    const absolute = await runToolCall({
+      toolName: 'readFile',
+      input: { path: `${relative.workDir}/notes.txt` },
+    });
+    expect(absolute.content).toContain('1\\tnotes');
+
+    const write = await runToolCall({
       toolName: 'writeFile',
       input: { path: 'notes.txt', content: 'notes updated\n' },
     });
-    expect(relative.notesAfter).toBe('notes updated\n');
+    expect(write.notesAfter).toBe('notes updated\n');
 
-    const absolute = await runToolCall({
+    const absoluteWrite = await runToolCall({
       toolName: 'writeFile',
       input: {
         path: `${relative.workDir}/notes.txt`,
         content: 'notes updated\n',
       },
     });
-    expect(absolute.notesAfter).toBe('notes updated\n');
+    expect(absoluteWrite.notesAfter).toBe('notes updated\n');
   });
 });
