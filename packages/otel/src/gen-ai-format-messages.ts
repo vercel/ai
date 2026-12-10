@@ -190,26 +190,41 @@ function isAnthropicCompaction(
  * prompts). Compaction summaries keep the text part shape and gain only the
  * compaction marker; every other provider metadata (signatures, cache control,
  * encrypted content) stays out of the recorded messages.
+ *
+ * Anthropic only sends compaction blocks in assistant messages: a marked user
+ * text part is sent to the model as ordinary text, so marking it in telemetry
+ * would invent a context-window boundary that never happened.
  */
-function formatTextPart(
-  text: string,
-  partMetadata: Record<string, unknown> | undefined,
-): Extract<SemConvPart, { type: 'text' }> {
+function formatTextPart({
+  role,
+  text,
+  partMetadata,
+}: {
+  role: string;
+  text: string;
+  partMetadata: Record<string, unknown> | undefined;
+}): Extract<SemConvPart, { type: 'text' }> {
   return {
     type: 'text',
     content: text,
-    ...(isAnthropicCompaction(partMetadata) && {
-      providerMetadata: { anthropic: { type: 'compaction' as const } },
-    }),
+    ...(role === 'assistant' &&
+      isAnthropicCompaction(partMetadata) && {
+        providerMetadata: { anthropic: { type: 'compaction' as const } },
+      }),
   };
 }
 
 function convertMessagePartToSemConv(
   part: LanguageModelV4ContentPart,
+  role: string,
 ): SemConvPart {
   switch (part.type) {
     case 'text':
-      return formatTextPart(part.text, part.providerOptions);
+      return formatTextPart({
+        role,
+        text: part.text,
+        partMetadata: part.providerOptions,
+      });
 
     case 'reasoning':
       return { type: 'reasoning', content: part.text };
@@ -358,7 +373,9 @@ export function formatInputMessages(
       };
     }
 
-    const parts = message.content.map(convertMessagePartToSemConv);
+    const parts = message.content.map(part =>
+      convertMessagePartToSemConv(part, message.role),
+    );
     return { role: message.role, parts };
   });
 }
@@ -416,7 +433,11 @@ function convertModelMessageToSemConv(msg: ModelMessage): SemConvInputMessage {
     const parts: SemConvPart[] = msg.content.map(part => {
       switch (part.type) {
         case 'text':
-          return formatTextPart(part.text, part.providerOptions);
+          return formatTextPart({
+            role: 'user',
+            text: part.text,
+            partMetadata: part.providerOptions,
+          });
         case 'image': {
           const data = part.image;
           if (data instanceof URL) {
@@ -472,7 +493,11 @@ function convertModelMessageToSemConv(msg: ModelMessage): SemConvInputMessage {
     const parts: SemConvPart[] = msg.content.map(part => {
       switch (part.type) {
         case 'text':
-          return formatTextPart(part.text, part.providerOptions);
+          return formatTextPart({
+            role: 'assistant',
+            text: part.text,
+            partMetadata: part.providerOptions,
+          });
         case 'reasoning':
           return { type: 'reasoning' as const, content: part.text };
         case 'file':
@@ -568,7 +593,13 @@ export function formatOutputContent({
       case 'text':
         // skip empty text without provider metadata (same as response messages):
         if (part.text.length > 0 || part.providerMetadata != null) {
-          parts.push(formatTextPart(part.text, part.providerMetadata));
+          parts.push(
+            formatTextPart({
+              role: 'assistant',
+              text: part.text,
+              partMetadata: part.providerMetadata,
+            }),
+          );
         }
         break;
 

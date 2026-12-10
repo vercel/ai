@@ -398,7 +398,7 @@ describe('formatInputMessages', () => {
     `);
   });
 
-  it('should mark Anthropic compaction text parts', () => {
+  it('should mark Anthropic compaction text parts in assistant messages only', () => {
     const prompt: LanguageModelV4Prompt = [
       {
         role: 'user',
@@ -437,13 +437,7 @@ describe('formatInputMessages', () => {
     expect(formatInputMessages(prompt)).toEqual([
       {
         role: 'user',
-        parts: [
-          {
-            type: 'text',
-            content: 'Context summary',
-            providerMetadata: { anthropic: { type: 'compaction' } },
-          },
-        ],
+        parts: [{ type: 'text', content: 'Context summary' }],
       },
       {
         role: 'assistant',
@@ -987,11 +981,21 @@ describe('formatModelMessages', () => {
     `);
   });
 
-  it('should mark Anthropic compaction text parts', () => {
+  it('should mark Anthropic compaction text parts in assistant messages only', () => {
     expect(
       formatModelMessages({
         prompt: undefined,
         messages: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'text',
+                text: 'Context summary',
+                providerOptions: { anthropic: { type: 'compaction' } },
+              },
+            ],
+          },
           {
             role: 'assistant',
             content: [
@@ -1022,6 +1026,10 @@ describe('formatModelMessages', () => {
         ],
       }),
     ).toEqual([
+      {
+        role: 'user',
+        parts: [{ type: 'text', content: 'Context summary' }],
+      },
       {
         role: 'assistant',
         parts: [
