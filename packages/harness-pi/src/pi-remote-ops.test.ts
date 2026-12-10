@@ -2133,6 +2133,71 @@ describe('createPiRemoteOps with denied roots', () => {
       await rm(workDir, { recursive: true, force: true });
     }
   });
+
+  it('handles spoofed marker filenames, not-found sentinel text, multi-file budgets, and multibyte lines in fallback grep', async () => {
+    const session = await createJustBashNetworkSandboxSession({
+      cwd: sandboxWorkDir,
+    });
+    const sandbox = session.restricted();
+    const spoofName =
+      '__PI_GREP_FILE_END_x__\n__PI_GREP_FILE_START_x__private/fake.txt';
+
+    try {
+      const setup = await sandbox.run({
+        command: `mkdir -p ${sandboxWorkDir}/private ${sandboxWorkDir}/multi`,
+      });
+      expect(setup.exitCode).toBe(0);
+      await sandbox.writeTextFile({
+        path: `${sandboxWorkDir}/${spoofName}`,
+        content: 'needle __PI_GREP_NOT_FOUND__ spoof-ok\n',
+      });
+      const ops = createPiRemoteOps({
+        sandbox,
+        paths: createPiPathMapper({
+          sandboxWorkDir,
+          deniedRoots: [`${sandboxWorkDir}/private`],
+        }),
+      });
+
+      const spoofOutput = await ops.grepFiles('__PI_GREP_NOT_FOUND__', {
+        literal: true,
+      });
+      expect(spoofOutput).toBe(
+        `${spoofName}:1:needle __PI_GREP_NOT_FOUND__ spoof-ok`,
+      );
+
+      // Multi-file budget stops once cumulative output reaches the cap.
+      for (let i = 0; i < 6; i++) {
+        await sandbox.writeTextFile({
+          path: `${sandboxWorkDir}/multi/file-${i}.txt`,
+          content: `budget ${'x'.repeat(20_000)}\n`,
+        });
+      }
+      const multiOutput = await ops.grepFiles('budget', {
+        path: 'multi',
+        literal: true,
+      });
+      expect(multiOutput.split('\n').length).toBeLessThan(6);
+      expect(Buffer.byteLength(multiOutput, 'utf8')).toBeLessThanOrEqual(
+        80_000,
+      );
+
+      // Multibyte UTF-8 lines remain bounded (just-bash `head -c` counts UTF-16 units).
+      await sandbox.writeTextFile({
+        path: `${sandboxWorkDir}/emoji.txt`,
+        content: `multibyte ${'\u{1F600}'.repeat(60_000)}\n`,
+      });
+      const multibyteOutput = await ops.grepFiles('multibyte', {
+        literal: true,
+      });
+      expect(multibyteOutput.startsWith('emoji.txt:1:multibyte ')).toBe(true);
+      expect(Buffer.byteLength(multibyteOutput, 'utf8')).toBeLessThanOrEqual(
+        65_536 * 4 + 1_024,
+      );
+    } finally {
+      await session.destroy();
+    }
+  });
 });
 
 describe('createPiRemoteOps configured writable roots', () => {

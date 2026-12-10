@@ -98,7 +98,9 @@ function escapeFindPathPattern(input: string): string {
 const MAX_GREP_DIAGNOSTIC_BYTES = 8_192;
 // Slightly above pi-coding-agent's DEFAULT_MAX_BYTES (50 KiB) so tool-layer
 // truncation still detects oversized output and attaches its notice while
-// bounding sandbox-to-host memory and CPU.
+// bounding sandbox-to-host memory and CPU. Note: `${#grep_line}` counts
+// characters and just-bash's `head -c` counts UTF-16 units, so multibyte UTF-8
+// lines can reach a small constant multiple (up to ~4x) of this cap.
 const MAX_GREP_OUTPUT_BYTES = 65_536;
 const REALPATH_FRAME = '__PI_REALPATH_FRAME__';
 const DENIED_META_MARKER = '__PI_DENIED_META__';
@@ -244,6 +246,15 @@ function parseFramedPath(output: string): string | undefined {
   }
 }
 
+function grepFrameMarkers(frameToken: string) {
+  return {
+    notFound: `__PI_GREP_NOT_FOUND_${frameToken}__`,
+    singleFile: `__PI_GREP_SINGLE_${frameToken}__`,
+    fileStart: `__PI_GREP_FILE_START_${frameToken}__`,
+    fileEnd: `__PI_GREP_FILE_END_${frameToken}__`,
+  };
+}
+
 // Fallback filter used when the sandbox lacks kernel identity / `find -samefile`
 // (see https://github.com/vercel-labs/just-bash/issues/799 and #800).
 // Filenames are emitted in per-call UUID-framed headers separately from `|`-prefixed
@@ -253,18 +264,19 @@ function parseAndFilterFramedGrepStdout({
   stdout,
   sandboxWorkDir,
   deniedRoots,
-  singleFileMarker,
-  fileStartMarker,
-  fileEndMarker,
+  frameToken,
 }: {
   stdout: string;
   sandboxWorkDir: string;
   deniedRoots: ReadonlyArray<string>;
-  singleFileMarker: string;
-  fileStartMarker: string;
-  fileEndMarker: string;
+  frameToken: string;
 }): string {
   if (!stdout) return '';
+  const {
+    singleFile: singleFileMarker,
+    fileStart: fileStartMarker,
+    fileEnd: fileEndMarker,
+  } = grepFrameMarkers(frameToken);
   if (stdout === singleFileMarker || stdout === `${singleFileMarker}\n`) {
     return '';
   }
@@ -967,7 +979,7 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
       remotePath,
       resolved,
     });
-    const hasDeniedRootsUnderTarget = pruneSetup.length > 0;
+    const hasDeniedRoots = pruneSetup.length > 0;
     const needsHostDeniedFilter =
       !resolved.hasKernelIdentity &&
       resolved.paths.deniedSandboxRoots.length > 0;
@@ -988,9 +1000,7 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
       ...(input.glob ? [`--include=${input.glob}`] : []),
     ];
     const frameToken = randomUUID();
-    const singleFileMarker = `__PI_GREP_SINGLE_${frameToken}__`;
-    const fileStartMarker = `__PI_GREP_FILE_START_${frameToken}__`;
-    const fileEndMarker = `__PI_GREP_FILE_END_${frameToken}__`;
+    const markers = grepFrameMarkers(frameToken);
     const temporaryPathPrefix = `/tmp/.ai-sdk-harness-pi-grep-${frameToken}`;
     const outputPath = `${temporaryPathPrefix}.stdout`;
     const stderrPath = `${temporaryPathPrefix}.stderr`;
@@ -1010,33 +1020,32 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
       `grep_file_stderr=${shellQuote(fileStderrPath)}`,
       ...(needsHostDeniedFilter
         ? [
-            `grep_file_start=${shellQuote(fileStartMarker)}`,
-            `grep_file_end=${shellQuote(fileEndMarker)}`,
+            `grep_file_start=${shellQuote(markers.fileStart)}`,
+            `grep_file_end=${shellQuote(markers.fileEnd)}`,
           ]
         : []),
       'read -r grep_output_lines grep_output_bytes grep_overall_status < "$grep_state"',
       'for grep_file in "$@"; do',
       'grep_remaining=$((grep_limit - grep_output_lines))',
-      'grep_remaining_bytes=$((grep_max_bytes - grep_output_bytes))',
-      'if [ "$grep_remaining" -le 0 ] || [ "$grep_remaining_bytes" -le 0 ]; then break; fi',
+      'if [ "$grep_remaining" -le 0 ] || [ "$grep_output_bytes" -ge "$grep_max_bytes" ]; then break; fi',
       `grep $binary_option ${commonFlags.map(shellQuote).join(' ')} -m "$grep_remaining" -e ${shellQuote(pattern)} "$grep_file" > "$grep_file_output" 2> "$grep_file_stderr"`,
       'grep_file_status=$?',
       'if [ "$grep_file_status" -eq 0 ]; then',
       'grep_display_file=${grep_file#./}',
+      'grep_remaining_bytes=$((grep_max_bytes - grep_output_bytes))',
       'grep_file_lines=0',
       'grep_file_bytes=0',
-      ...(needsHostDeniedFilter ? ['grep_file_header_emitted=0'] : []),
       'head -c "$grep_remaining_bytes" "$grep_file_output" > "$grep_file_bounded"',
+      '{',
+      ...(needsHostDeniedFilter
+        ? [
+            `printf '%s%s%s\\n' "$grep_file_start" "$grep_display_file" "$grep_file_end"`,
+          ]
+        : []),
       'while IFS= read -r grep_line || [ -n "$grep_line" ]; do',
       'if [ "$grep_file_lines" -ge "$grep_remaining" ] || [ "$grep_file_bytes" -ge "$grep_remaining_bytes" ]; then break; fi',
       ...(needsHostDeniedFilter
-        ? [
-            'if [ "$grep_file_header_emitted" -eq 0 ]; then',
-            `printf '%s%s%s\\n' "$grep_file_start" "$grep_display_file" "$grep_file_end"`,
-            'grep_file_header_emitted=1',
-            'fi',
-            `printf '|%s\\n' "$grep_line"`,
-          ]
+        ? [`printf '|%s\\n' "$grep_line"`]
         : [
             'case "$grep_line" in',
             `'--') printf '%s\\n' "$grep_line" ;;`,
@@ -1047,7 +1056,8 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
           ]),
       'grep_file_lines=$((grep_file_lines + 1))',
       'grep_file_bytes=$((grep_file_bytes + ${#grep_line} + ${#grep_display_file} + 2))',
-      'done < "$grep_file_bounded" >> "$grep_output"',
+      'done < "$grep_file_bounded"',
+      '} >> "$grep_output"',
       'grep_output_lines=$((grep_output_lines + grep_file_lines))',
       'grep_output_bytes=$((grep_output_bytes + grep_file_bytes))',
       'grep_overall_status=0',
@@ -1063,21 +1073,22 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
     ].join('\n');
     const findFlags = [
       shellQuote(findTargetPath),
-      ...(hasDeniedRootsUnderTarget ? ['"${pi_prune[@]}"'] : []),
+      ...(hasDeniedRoots ? ['"${pi_prune[@]}"'] : []),
       '-type',
       'f',
       ...(input.glob ? ['-name', shellQuote(input.glob)] : []),
     ].join(' ');
+    const directGrepPipeline = `set -o pipefail; grep $binary_option ${recursiveFlags.map(shellQuote).join(' ')} -e ${shellQuote(pattern)} ${shellQuote(targetPath)} 2>"$grep_stderr" | head -n ${limit} | head -c ${MAX_GREP_OUTPUT_BYTES}; grep_status=$?`;
     const perFileSearchBranch = `: > "$grep_output"; printf '0 0 1\\n' > "$grep_state_file"; find ${findFlags} -exec bash -c ${shellQuote(boundedFileGrepScript)} bash {} + 2>"$grep_find_stderr"; find_status=$?; grep_diagnostic_size=$(wc -c < "$grep_stderr"); grep_diagnostic_remaining=$((${MAX_GREP_DIAGNOSTIC_BYTES} - grep_diagnostic_size)); if [ "$grep_diagnostic_remaining" -gt 0 ]; then head -c "$grep_diagnostic_remaining" "$grep_find_stderr" >> "$grep_stderr"; fi; read -r _grep_lines _grep_bytes grep_status < "$grep_state_file"; if [ "$find_status" -ne 0 ]; then grep_status=2; fi; cat "$grep_output"`;
     const searchBranch = needsHostDeniedFilter
       ? /*
          * When kernel identity is unavailable and denied roots are configured:
          * - Single-file targets were already verified by `resolveSandboxPath`
-         *   and are marked with `singleFileMarker`.
+         *   and are marked with `markers.singleFile`.
          * - Directory searches always emit UUID-framed filename headers via
          *   `boundedFileGrepScript` so host filtering checks each file once.
          */
-        `if [ ! -d ${shellQuote(targetPath)} ]; then printf '%s\\n' ${shellQuote(singleFileMarker)}; set -o pipefail; grep $binary_option ${recursiveFlags.map(shellQuote).join(' ')} -e ${shellQuote(pattern)} ${shellQuote(targetPath)} 2>"$grep_stderr" | head -n ${limit} | head -c ${MAX_GREP_OUTPUT_BYTES}; grep_status=$?; else ${perFileSearchBranch}; fi`
+        `if [ ! -d ${shellQuote(targetPath)} ]; then printf '%s\\n' ${shellQuote(markers.singleFile)}; ${directGrepPipeline}; else ${perFileSearchBranch}; fi`
       : /*
          * - Real grep with no denied roots (or single file): `grep -r ... | head`.
          * - Real grep with denied roots: batch `find ... -exec grep -H ... {} + | sed | head`
@@ -1086,10 +1097,10 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
          *   applies `grep -m` per file, so search files individually with
          *   global remaining-line and byte budgets.
          */
-        `if { [ -n "$binary_option" ] && [ ${hasDeniedRootsUnderTarget ? 1 : 0} -eq 0 ]; } || [ ! -d ${shellQuote(targetPath)} ]; then set -o pipefail; grep $binary_option ${recursiveFlags.map(shellQuote).join(' ')} -e ${shellQuote(pattern)} ${shellQuote(targetPath)} 2>"$grep_stderr" | head -n ${limit} | head -c ${MAX_GREP_OUTPUT_BYTES}; grep_status=$?; elif [ -n "$binary_option" ]; then set -o pipefail; find ${findFlags} -exec grep $binary_option -H ${commonFlags.map(shellQuote).join(' ')} -m ${limit} -e ${shellQuote(pattern)} {} + 2>"$grep_stderr" | sed 's|^\\./||' | head -n ${limit} | head -c ${MAX_GREP_OUTPUT_BYTES}; grep_status=$?; else ${perFileSearchBranch}; fi`;
+        `if { [ -n "$binary_option" ] && [ ${hasDeniedRoots ? 1 : 0} -eq 0 ]; } || [ ! -d ${shellQuote(targetPath)} ]; then ${directGrepPipeline}; elif [ -n "$binary_option" ]; then set -o pipefail; find ${findFlags} -exec grep $binary_option -H ${commonFlags.map(shellQuote).join(' ')} -m ${limit} -e ${shellQuote(pattern)} {} + 2>"$grep_stderr" | sed 's|^\\./||' | head -n ${limit} | head -c ${MAX_GREP_OUTPUT_BYTES}; grep_status=$?; else ${perFileSearchBranch}; fi`;
     const result = await runShell(
       [
-        `if [ ! -e ${shellQuote(resolvedPath)} ]; then echo "__PI_GREP_NOT_FOUND__"; exit 2; fi`,
+        `if [ ! -e ${shellQuote(resolvedPath)} ]; then printf '%s\\n' ${shellQuote(markers.notFound)}; exit 2; fi`,
         `cd ${shellQuote(resolved.paths.sandboxWorkDir)}`,
         // Preserve binary skipping where grep supports it without passing an
         // unsupported option to just-bash.
@@ -1120,7 +1131,7 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
     );
 
     const output = result.output.toString('utf8').trim();
-    if (output.includes('__PI_GREP_NOT_FOUND__')) {
+    if (output.includes(markers.notFound)) {
       throw new Error(`Path not found: ${input.path ?? '.'}`);
     }
     const stdout = needsHostDeniedFilter
@@ -1128,9 +1139,7 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
           stdout: result.stdout,
           sandboxWorkDir: resolved.paths.sandboxWorkDir,
           deniedRoots: resolved.paths.deniedSandboxRoots,
-          singleFileMarker,
-          fileStartMarker,
-          fileEndMarker,
+          frameToken,
         })
       : result.stdout.trim();
     const stderr = result.stderr.trim();
