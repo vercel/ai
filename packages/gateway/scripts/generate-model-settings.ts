@@ -16,6 +16,8 @@ const OUTPUT_PATH = path.join(
 const modelSchema = z4.object({
   id: z4.string(),
   type: z4.string(),
+  model_slug: z4.string().optional(),
+  models: z4.array(z4.string()).optional(),
 });
 
 const modelsResponseSchema = z4.object({
@@ -23,6 +25,7 @@ const modelsResponseSchema = z4.object({
 });
 
 type ModelsResponse = z4.infer<typeof modelsResponseSchema>;
+type Model = z4.infer<typeof modelSchema>;
 
 async function fetchModels(): Promise<ModelsResponse> {
   console.log('Fetching models from', API_URL);
@@ -63,12 +66,17 @@ function generateCatalogFile(
 
 async function main() {
   const response = await fetchModels();
+  const modelsById = new Map(response.data.map(model => [model.id, model]));
   const modelsByType: Record<string, string[]> = {};
 
   for (const model of response.data) {
-    // Gateway's catalog migrates evaluation models to decision one at a time.
-    // so treat evaluation as decision for now.
-    const type = model.type === 'evaluation' ? 'decision' : model.type;
+    const type = servedType(model, modelsById, new Set());
+    if (type === undefined) {
+      console.warn(
+        `Skipping '${model.id}': its ${model.type} targets don't resolve to one model type.`,
+      );
+      continue;
+    }
     if (!Object.hasOwn(gatewayModelIds, type)) {
       throw new Error(`Unsupported model type '${type}'.`);
     }
@@ -89,6 +97,34 @@ async function main() {
   }
 
   console.log('Model settings updated successfully');
+}
+
+function servedType(
+  model: Model,
+  modelsById: ReadonlyMap<string, Model>,
+  seen: ReadonlySet<string>,
+): string | undefined {
+  // Gateway's catalog migrates evaluation models to decision one at a time.
+  // so treat evaluation as decision for now.
+  if (model.type === 'evaluation') return 'decision';
+  if (model.type !== 'router' && model.type !== 'virtual') return model.type;
+  if (seen.has(model.id)) return undefined;
+
+  const targetIds =
+    model.type === 'router'
+      ? (model.models ?? [])
+      : model.model_slug === undefined
+        ? []
+        : [model.model_slug];
+  const nextSeen = new Set(seen).add(model.id);
+  const types = new Set(
+    targetIds.map(id => {
+      const target = modelsById.get(id);
+      return target && servedType(target, modelsById, nextSeen);
+    }),
+  );
+  const [type] = types;
+  return types.size === 1 ? type : undefined;
 }
 
 main();
