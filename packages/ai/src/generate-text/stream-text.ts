@@ -224,32 +224,19 @@ const originalGenerateCallId = createIdGenerator({
   size: 24,
 });
 
-const isPreOutputAttemptContentChunkType = {
-  file: true,
-  custom: true,
-  source: true,
-  'text-start': true,
-  'text-end': true,
-  'text-delta': true,
-  'reasoning-start': true,
-  'reasoning-end': true,
-  'reasoning-delta': true,
-  'reasoning-file': true,
-  'tool-input-start': true,
-  'tool-input-end': true,
-  'tool-input-delta': true,
-  'tool-approval-request': true,
-  'tool-approval-response': true,
-  'tool-call': true,
-  'tool-result': true,
-  'tool-error': true,
-  'model-call-start': false,
-  'model-call-response-metadata': false,
-  'model-call-end': false,
-  error: false,
-  ping: false,
-  raw: false,
-} as const satisfies Record<LanguageModelStreamPart<any>['type'], boolean>;
+/**
+ * Stream parts that may already have reached the consumer without showing any
+ * model output: attempt metadata, keep-alive pings, and raw provider chunks.
+ * Every other part means the attempt produced output, so replacing it with a
+ * new attempt would duplicate or dangle parts in consumer streams, structured
+ * results, and callbacks. New part types are treated as output by default.
+ */
+const nonOutputStreamPartTypes = new Set<LanguageModelStreamPart<any>['type']>([
+  'model-call-start',
+  'model-call-response-metadata',
+  'ping',
+  'raw',
+]);
 
 function isRetryableStreamError(error: unknown): boolean {
   return (
@@ -2834,7 +2821,10 @@ class DefaultStreamTextResult<
 
           const stepStartTimestampMs = now();
 
-          let maxRetryAttemptsUsed = 0;
+          // Retries the step has used, shared by request-level retries and by
+          // retryable stream errors that arrive before the attempt produced
+          // output. Bounds the step to `maxRetries + 1` model call attempts.
+          let retriesUsed = 0;
           const stepStart = redo?.stepStart ?? {
             notified: false,
             enqueued: false,
@@ -2886,23 +2876,23 @@ class DefaultStreamTextResult<
           let attemptInterrupted = false;
 
           const callLanguageModel = () => {
-            const remainingRetries = Math.max(
-              0,
-              maxRetries - maxRetryAttemptsUsed,
-            );
+            // Each model call may use the retries the step has left, and its
+            // backoff continues the step's schedule so a retry of either kind
+            // does not restart it at the initial delay.
             const { retry } = prepareRetries({
-              maxRetries: remainingRetries,
+              maxRetries: Math.max(0, maxRetries - retriesUsed),
               initialDelayInMs:
                 DEFAULT_INITIAL_RETRY_DELAY_IN_MS *
-                DEFAULT_RETRY_BACKOFF_FACTOR ** maxRetryAttemptsUsed,
+                DEFAULT_RETRY_BACKOFF_FACTOR ** retriesUsed,
               abortSignal,
             });
-            let attemptInCall = 0;
+            let attemptsInCall = 0;
 
             return runInStepTracingChannelContext(() =>
               retry(async () => {
-                if (attemptInCall++ > 0) {
-                  maxRetryAttemptsUsed++;
+                // every attempt after the first one is a retry of this call
+                if (attemptsInCall++ > 0) {
+                  retriesUsed++;
                 }
 
                 return streamLanguageModelCall({
@@ -3018,7 +3008,8 @@ class DefaultStreamTextResult<
           let enqueueStreamRetryAttemptBoundary = false;
           const shouldBufferToolParts =
             streamRetries > 0 || canRetryStreamViaOnError;
-          let hasReceivedAttemptContent = false;
+          // whether the current attempt produced output the consumer can see
+          let hasReceivedAttemptOutput = false;
 
           const languageModelStream = new ReadableStream<
             LanguageModelStreamPart<TOOLS> | StreamRetryAttemptBoundaryPart
@@ -3164,8 +3155,14 @@ class DefaultStreamTextResult<
                   resetChunkTimeout();
                 }
 
-                if (isPreOutputAttemptContentChunkType[value.type]) {
-                  hasReceivedAttemptContent = true;
+                // Unlike the parts above, the error itself is handled below: it
+                // only prevents a retry when it is not retryable or the attempt
+                // produced output already.
+                if (
+                  value.type !== 'error' &&
+                  !nonOutputStreamPartTypes.has(value.type)
+                ) {
+                  hasReceivedAttemptOutput = true;
                 }
 
                 if (
@@ -3205,7 +3202,7 @@ class DefaultStreamTextResult<
                     response = retryLanguageModelCall.response;
                     languageModelStreamReader =
                       retryLanguageModelCall.stream.getReader();
-                    hasReceivedAttemptContent = false;
+                    hasReceivedAttemptOutput = false;
                     startFirstChunkTimeout();
                     enqueueStreamRetryAttemptBoundary = true;
                     return true;
@@ -3226,23 +3223,24 @@ class DefaultStreamTextResult<
                   }
                 };
 
-                // Errors that arrive after stream headers but before any model
-                // output (e.g. after an accepted grace window) share maxRetries.
-                const canPreOutputRetry =
-                  !hasReceivedAttemptContent &&
+                // A retryable error that arrives after the response headers but
+                // before the attempt produced output (e.g. an OpenAI
+                // `server_is_overloaded` frame after `response.in_progress`)
+                // replaces the attempt and shares the step's maxRetries budget.
+                const canRetryBeforeOutput =
+                  !hasReceivedAttemptOutput &&
                   !isToolChoiceViolation &&
-                  maxRetryAttemptsUsed < maxRetries &&
+                  retriesUsed < maxRetries &&
                   isRetryableStreamError(error);
 
-                if (canPreOutputRetry) {
-                  maxRetryAttemptsUsed++;
+                if (canRetryBeforeOutput) {
+                  retriesUsed++;
                   const retryDelayInMs = getRetryDelayInMs({
                     error,
                     responseHeaders: response?.headers,
                     exponentialBackoffDelay:
                       DEFAULT_INITIAL_RETRY_DELAY_IN_MS *
-                      DEFAULT_RETRY_BACKOFF_FACTOR **
-                        (maxRetryAttemptsUsed - 1),
+                      DEFAULT_RETRY_BACKOFF_FACTOR ** (retriesUsed - 1),
                   });
 
                   if (!(await switchToRetryAttempt(retryDelayInMs))) {
@@ -3287,8 +3285,10 @@ class DefaultStreamTextResult<
                   callbackStreamRetryCount++;
                 }
 
-                // Explicit stream retries start a fresh attempt with a full maxRetries budget.
-                maxRetryAttemptsUsed = 0;
+                // Explicit stream retries (streamRetries, onError) are a
+                // separate facility: they start a fresh attempt with the full
+                // maxRetries budget, as they always have.
+                retriesUsed = 0;
 
                 const streamRetryDelayInMs = getRetryDelayInMs({
                   error,
