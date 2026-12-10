@@ -73,7 +73,10 @@ export type DeepgramTranscriptionProviderMetadata = {
         intents: Array<{ intent: string; confidenceScore: number }>;
       }>;
     };
-    /** `sentiment: true`. */
+    /**
+     * `sentiment: true`. `segments` is empty both when Deepgram returned none
+     * and when none was readable but the average was.
+     */
     sentiments?: {
       segments: Array<{
         text: string;
@@ -84,9 +87,17 @@ export type DeepgramTranscriptionProviderMetadata = {
       }>;
       average?: { sentiment: string; sentimentScore: number };
     };
-    /** `detectEntities: true`, for every channel. */
+    /**
+     * `detectEntities: true`, for every channel. Empty when a channel returned
+     * an empty list and no channel returned a readable entity, so a channel
+     * whose entities were all unreadable is not told apart from one with none.
+     */
     entities?: DeepgramEntity[];
-    /** `diarize: true`: every word that carries a speaker, for every channel. */
+    /**
+     * `diarize: true`: every word that carries a speaker, for every channel.
+     * Never empty: absent both when no word carries a speaker and when no such
+     * word is readable.
+     */
     speakerLabels?: DeepgramSpeakerLabel[];
     /** `utterances: true`. */
     utterances?: Array<{
@@ -427,6 +438,7 @@ export async function extractDeepgramTranscriptionProviderMetadata(
   if (intentSegments != null) content.intents = { segments: intentSegments };
 
   // A malformed average is left out on its own, and so are malformed segments.
+  // A readable average is kept when no segment is, with an empty segment list.
   const sentimentSegments = await parseSegments(
     results.sentiments,
     sentimentSegmentSchema,
@@ -438,16 +450,16 @@ export async function extractDeepgramTranscriptionProviderMetadata(
       sentimentScore: segment.sentiment_score,
     }),
   );
-  if (sentimentSegments != null) {
-    const average = isRecord(results.sentiments)
-      ? await parseBlock(results.sentiments.average, sentimentAverageSchema)
-      : undefined;
+  const sentimentAverage = isRecord(results.sentiments)
+    ? await parseBlock(results.sentiments.average, sentimentAverageSchema)
+    : undefined;
+  if (sentimentSegments != null || sentimentAverage != null) {
     content.sentiments = {
-      segments: sentimentSegments,
-      ...(average != null && {
+      segments: sentimentSegments ?? [],
+      ...(sentimentAverage != null && {
         average: {
-          sentiment: average.sentiment,
-          sentimentScore: average.sentiment_score,
+          sentiment: sentimentAverage.sentiment,
+          sentimentScore: sentimentAverage.sentiment_score,
         },
       }),
     };
@@ -470,14 +482,15 @@ export async function extractDeepgramTranscriptionProviderMetadata(
     );
     if (channelEntities != null) {
       entitiesReturned = true;
-      entities.push(...channelEntities);
+      // One push per item: spreading a very long list overflows the call stack.
+      for (const entity of channelEntities) entities.push(entity);
     }
     const labels = await parseSpeakerLabels(
       alternative.words,
       channelIndex,
       word => word.word,
     );
-    if (labels != null) speakerLabels.push(...labels);
+    for (const label of labels ?? []) speakerLabels.push(label);
   }
   if (entitiesReturned) content.entities = entities;
   if (speakerLabels.length > 0) content.speakerLabels = speakerLabels;

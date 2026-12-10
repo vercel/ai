@@ -1204,6 +1204,121 @@ describe('doGenerate', () => {
       expect(result.providerMetadata).toBeUndefined();
     });
 
+    it('should keep empty segment lists, and segments whose own list is empty', async () => {
+      const segment = { text: 'hello from acme', start_word: 0, end_word: 2 };
+      respondWith({
+        results: {
+          topics: { segments: [{ ...segment, topics: [] }] },
+          intents: { segments: [] },
+          sentiments: { segments: [] },
+        },
+      });
+
+      const result = await generate();
+
+      expect(result.providerMetadata).toStrictEqual({
+        deepgram: {
+          topics: {
+            segments: [
+              { text: 'hello from acme', startWord: 0, endWord: 2, topics: [] },
+            ],
+          },
+          intents: { segments: [] },
+          sentiments: { segments: [] },
+        },
+      });
+    });
+
+    it('should keep an empty intent list on its segment', async () => {
+      respondWith({
+        results: {
+          intents: {
+            segments: [
+              { text: 'hello', start_word: 0, end_word: 1, intents: [] },
+            ],
+          },
+          topics: { segments: [] },
+        },
+      });
+
+      const result = await generate();
+
+      expect(result.providerMetadata).toStrictEqual({
+        deepgram: {
+          intents: {
+            segments: [
+              { text: 'hello', startWord: 0, endWord: 1, intents: [] },
+            ],
+          },
+          topics: { segments: [] },
+        },
+      });
+    });
+
+    it('should keep a readable sentiment average when no segment is readable', async () => {
+      respondWith({
+        results: {
+          sentiments: {
+            segments: [{ text: 'hello', sentiment: 'positive' }],
+            average: { sentiment: 'positive', sentiment_score: 0.42 },
+          },
+        },
+      });
+
+      const result = await generate();
+
+      expect(result.providerMetadata).toStrictEqual({
+        deepgram: {
+          sentiments: {
+            segments: [],
+            average: { sentiment: 'positive', sentimentScore: 0.42 },
+          },
+        },
+      });
+    });
+
+    // Spreading a list this long into one call overflows the call stack.
+    it('should return every speaker label and entity of a very long transcript', async () => {
+      const count = 250_000;
+      const longWords = Array.from({ length: count }, (_, index) => ({
+        word: 'hi',
+        start: index,
+        end: index + 0.5,
+        speaker: index % 2,
+      }));
+      const longEntities = Array.from({ length: count }, (_, index) => ({
+        label: 'NAME',
+        value: 'hi',
+        start_word: index,
+        end_word: index + 1,
+      }));
+      respondWith({
+        channels: [
+          {
+            alternatives: [
+              { transcript: 'hi', words: longWords, entities: longEntities },
+            ],
+          },
+        ],
+      });
+
+      const result = await generate();
+
+      const deepgram = result.providerMetadata?.deepgram as {
+        entities: unknown[];
+        speakerLabels: unknown[];
+      };
+      expect(deepgram.speakerLabels).toHaveLength(count);
+      expect(deepgram.speakerLabels.at(-1)).toStrictEqual({
+        channelIndex: 0,
+        text: 'hi',
+        startSecond: count - 1,
+        endSecond: count - 0.5,
+        speaker: 1,
+      });
+      expect(deepgram.entities).toHaveLength(count);
+    }, 30_000);
+
     it('should keep a failure-shaped summary without short', async () => {
       respondWith({ results: { summary: { result: 'failure' } } });
 
