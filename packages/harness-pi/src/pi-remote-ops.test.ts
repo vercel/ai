@@ -1987,17 +1987,73 @@ describe('createPiRemoteOps with denied roots', () => {
     }
   });
 
-  it('filters Unicode-folded denied files in fallback grep even when a parent directory contains grep-like delimiters', async () => {
+  it('filters Unicode-folded denied files in fallback grep across colons, hyphens, newlines, and content delimiters', async () => {
+    const session = await createJustBashNetworkSandboxSession({
+      cwd: sandboxWorkDir,
+    });
+    const sandbox = session.restricted();
+    const colonDeniedDir = `${sandboxWorkDir}/public:1:/a-2-b/stra\u00dfe`;
+    const newlineDeniedDir = `${sandboxWorkDir}/sec\nret/stra\u00dfe`;
+    const allowedDir = `${sandboxWorkDir}/public:1:/a-2-b`;
+
+    try {
+      const setup = await sandbox.run({
+        command: `mkdir -p ${[colonDeniedDir, newlineDeniedDir, allowedDir].map(shellQuote).join(' ')}`,
+      });
+      expect(setup.exitCode).toBe(0);
+      await sandbox.writeTextFile({
+        path: `${colonDeniedDir}/secret.txt`,
+        content: 'needle colon secret\ncontext line\n',
+      });
+      await sandbox.writeTextFile({
+        path: `${newlineDeniedDir}/hidden.txt`,
+        content: 'needle newline secret\n',
+      });
+      await sandbox.writeTextFile({
+        path: `${allowedDir}/ok.txt`,
+        content:
+          'needle public ../public:1:/a-2-b/STRASSE/fake.txt:1:not-denied\nafter line\n',
+      });
+
+      const ops = createPiRemoteOps({
+        sandbox,
+        paths: createPiPathMapper({
+          sandboxWorkDir,
+          deniedRoots: [
+            `${sandboxWorkDir}/public:1:/a-2-b/STRASSE`,
+            `${sandboxWorkDir}/SEC\nRET/STRASSE`,
+          ],
+        }),
+      });
+
+      const grepOutput = await ops.grepFiles('needle', {
+        literal: true,
+        context: 1,
+      });
+      expect(grepOutput).toContain(
+        'public:1:/a-2-b/ok.txt:1:needle public ../public:1:/a-2-b/STRASSE/fake.txt:1:not-denied',
+      );
+      expect(grepOutput).toContain('public:1:/a-2-b/ok.txt-2-after line');
+      expect(grepOutput).not.toContain('needle colon secret');
+      expect(grepOutput).not.toContain('needle newline secret');
+
+      // Single-file grep against an allowed file still works in fallback mode.
+      const singleFileOutput = await ops.grepFiles('needle', {
+        path: 'public:1:/a-2-b/ok.txt',
+        literal: true,
+      });
+      expect(singleFileOutput).toContain('1:needle public');
+    } finally {
+      await session.destroy();
+    }
+  });
+
+  it('fails closed when fallback grep returns unframed output', async () => {
     const { sandbox } = makeMockSandbox({
       run: command => {
         if (command.includes('grep')) {
           return {
-            stdout: [
-              'public:1:/stra\u00dfe/secret.txt:1:needle secret',
-              'public:1:/stra\u00dfe/secret.txt-2-context line',
-              '--',
-              'public:1:/ok.txt:1:needle public',
-            ].join('\n'),
+            stdout: 'private/secret.txt:1:needle secret\n',
           };
         }
         return {};
@@ -2007,12 +2063,75 @@ describe('createPiRemoteOps with denied roots', () => {
       sandbox,
       paths: createPiPathMapper({
         sandboxWorkDir,
-        deniedRoots: [`${sandboxWorkDir}/public:1:/STRASSE`],
+        deniedRoots: [`${sandboxWorkDir}/private`],
       }),
     });
 
-    const grepOutput = await ops.grepFiles('needle', { literal: true });
-    expect(grepOutput).toBe('public:1:/ok.txt:1:needle public');
+    await expect(ops.grepFiles('needle', { literal: true })).rejects.toThrow(
+      /Unable to parse filtered grep output/,
+    );
+  });
+
+  it('bounds grep output bytes and avoids quadratic host CPU on delimiter-heavy lines in fallback mode', async () => {
+    const session = await createJustBashNetworkSandboxSession({
+      cwd: sandboxWorkDir,
+    });
+    const sandbox = session.restricted();
+
+    try {
+      const setup = await sandbox.run({
+        command: `mkdir -p ${sandboxWorkDir}/private`,
+      });
+      expect(setup.exitCode).toBe(0);
+      // 150 KB single line packed with 50,000 `:1:` delimiters.
+      await sandbox.writeTextFile({
+        path: `${sandboxWorkDir}/payload.txt`,
+        content: `needle ${':1:'.repeat(50_000)}\n`,
+      });
+
+      const ops = createPiRemoteOps({
+        sandbox,
+        paths: createPiPathMapper({
+          sandboxWorkDir,
+          deniedRoots: [
+            `${sandboxWorkDir}/private-1`,
+            `${sandboxWorkDir}/private-2`,
+            `${sandboxWorkDir}/private-3`,
+          ],
+        }),
+      });
+
+      const start = performance.now();
+      const grepOutput = await ops.grepFiles('needle', { literal: true });
+      const elapsedMs = performance.now() - start;
+
+      expect(grepOutput.startsWith('payload.txt:1:needle :1:')).toBe(true);
+      // Output is capped near MAX_GREP_OUTPUT_BYTES (64 KiB) before host filtering.
+      expect(Buffer.byteLength(grepOutput, 'utf8')).toBeLessThanOrEqual(66_000);
+      expect(Buffer.byteLength(grepOutput, 'utf8')).toBeGreaterThan(51_200);
+      // Linear framed check takes milliseconds; the old quadratic loop took >20s.
+      expect(elapsedMs).toBeLessThan(2_000);
+    } finally {
+      await session.destroy();
+    }
+  });
+
+  it('bounds native grep output bytes on oversized single lines', async () => {
+    const workDir = await mkdtemp(path.join(tmpdir(), 'pi-grep-bytes-'));
+    try {
+      await writeFile(
+        path.join(workDir, 'huge.txt'),
+        `needle ${'a'.repeat(150_000)}\n`,
+      );
+      const output = await makeNativeShellOps(workDir).grepFiles('needle', {
+        literal: true,
+      });
+      expect(output).toContain('huge.txt:1:needle aaaa');
+      expect(Buffer.byteLength(output, 'utf8')).toBeLessThanOrEqual(65_536);
+      expect(Buffer.byteLength(output, 'utf8')).toBeGreaterThan(51_200);
+    } finally {
+      await rm(workDir, { recursive: true, force: true });
+    }
   });
 });
 
