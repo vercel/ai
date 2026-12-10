@@ -1,8 +1,10 @@
 import type { HarnessV2 } from '@ai-sdk/harness';
-import { FX_AUTHENTICATION_CONFIG } from './fx-auth';
+import { FX_AUTHENTICATION } from './fx-auth';
 import { FX_BUILTIN_TOOLS } from './fx-builtin-tools';
 import { FxDrive } from './fx-drive';
 import { createFxModelRuntime } from './fx-model-runtime';
+
+const FX_HARNESS_ID = 'fx' as const;
 
 /**
  * Creates the fx harness adapter, which drives durable `HarnessAgent`
@@ -20,7 +22,7 @@ import { createFxModelRuntime } from './fx-model-runtime';
 export function createFx(): HarnessV2<typeof FX_BUILTIN_TOOLS> {
   return {
     specificationVersion: 'harness-v2',
-    harnessId: 'fx',
+    harnessId: FX_HARNESS_ID,
     builtinTools: FX_BUILTIN_TOOLS,
     capabilities: {
       vision: true,
@@ -30,7 +32,7 @@ export function createFx(): HarnessV2<typeof FX_BUILTIN_TOOLS> {
       browserRuntime: true,
       builtinToolFiltering: true,
     },
-    authentication: FX_AUTHENTICATION_CONFIG,
+    authentication: FX_AUTHENTICATION,
     async drive({ sessionId, context }) {
       const authentication = await context.authentication();
       const runtime = createFxModelRuntime({

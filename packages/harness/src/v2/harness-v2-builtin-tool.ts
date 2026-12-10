@@ -1,4 +1,8 @@
-import type { FunctionTool, ToolSet } from '@ai-sdk/provider-utils';
+import type {
+  FlexibleSchema,
+  FunctionTool,
+  ToolSet,
+} from '@ai-sdk/provider-utils';
 import type { HarnessV2CanonicalTool } from './harness-v2-canonical-tool';
 
 /**
@@ -32,6 +36,25 @@ export type HarnessV2BuiltinTool<INPUT = unknown, OUTPUT = unknown> = Readonly<
     readonly execute?: never;
   }
 >;
+
+/**
+ * Declares a harness built-in tool with `type: 'harness-builtin'`, inferring
+ * its `INPUT` and `OUTPUT` types from `inputSchema` and `outputSchema`.
+ */
+export function harnessV2BuiltinTool<INPUT = unknown, OUTPUT = unknown>(
+  options: Omit<
+    HarnessV2BuiltinTool<INPUT, OUTPUT>,
+    'type' | 'inputSchema' | 'outputSchema'
+  > & {
+    readonly inputSchema: FlexibleSchema<INPUT>;
+    readonly outputSchema?: FlexibleSchema<OUTPUT>;
+  },
+): HarnessV2BuiltinTool<INPUT, OUTPUT> {
+  return {
+    ...options,
+    type: 'harness-builtin',
+  } as HarnessV2BuiltinTool<INPUT, OUTPUT>;
+}
 
 /**
  * Read-only declarations of the tools implemented by a harness adapter.

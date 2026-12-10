@@ -251,7 +251,6 @@
     "typescript/no-redundant-type-constituents": "off",
     "typescript/no-this-alias": "off",
     "typescript/no-unnecessary-boolean-literal-compare": "off",
-    "typescript/no-unnecessary-template-expression": "off",
     "typescript/no-unnecessary-type-assertion": "error",
     "typescript/no-unsafe-argument": "off",
     "typescript/no-unsafe-assignment": "off",
