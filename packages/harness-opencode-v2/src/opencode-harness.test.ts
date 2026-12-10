@@ -2,7 +2,10 @@ import { posix } from 'node:path';
 import { mapReasoningToHarnessEffortV2 } from '@ai-sdk/harness/utils';
 import { describe, expect, test } from 'vitest';
 import { OPENCODE_AUTHENTICATION } from './opencode-auth';
-import { stripOpenCodeWorkspacePrefix } from './opencode-drive';
+import {
+  stripOpenCodeWorkspacePrefix,
+  toOpenCodePatchHeaderPath,
+} from './opencode-drive';
 import {
   mapOpenCodePatchFilePaths,
   OPENCODE_BUILTIN_TOOL_NAMES,
@@ -110,14 +113,14 @@ describe('opencode patch header paths', () => {
 
     expect(mapped.split('\n')).toEqual([
       '*** Begin Patch',
-      '*** Add File: protected/added.txt',
+      '*** Add File: ./protected/added.txt',
       '+created',
-      '*** Update File: protected/updated.txt',
+      '*** Update File: ./protected/updated.txt',
       '@@',
       '-before',
       '+after',
-      '*** Move to: protected/moved.txt',
-      '*** Delete File: protected/deleted.txt',
+      '*** Move to: ./protected/moved.txt',
+      '*** Delete File: ./protected/deleted.txt',
       '*** End Patch',
     ]);
     expect(
@@ -126,10 +129,10 @@ describe('opencode patch header paths', () => {
           patchText: mapped,
         }),
     ).toEqual([
-      'protected/added.txt',
-      'protected/updated.txt',
-      'protected/moved.txt',
-      'protected/deleted.txt',
+      './protected/added.txt',
+      './protected/updated.txt',
+      './protected/moved.txt',
+      './protected/deleted.txt',
     ]);
   });
 
@@ -148,11 +151,11 @@ describe('opencode patch header paths', () => {
 
     expect(mapped.split('\r\n')).toEqual([
       '*** Begin Patch',
-      '*** Update File: protected/windows.txt',
+      '*** Update File: ./protected/windows.txt',
       '@@',
       '-before',
       '+after',
-      '  *** Delete File: protected/indented.txt',
+      '  *** Delete File: ./protected/indented.txt',
       '*** End Patch',
     ]);
     expect(
@@ -160,7 +163,7 @@ describe('opencode patch header paths', () => {
         OPENCODE_BUILTIN_TOOLS.patch.canonicalTool.getFilePaths({
           patchText: mapped,
         }),
-    ).toEqual(['protected/windows.txt', 'protected/indented.txt']);
+    ).toEqual(['./protected/windows.txt', './protected/indented.txt']);
     expect(
       OPENCODE_BUILTIN_TOOLS.patch.canonicalTool?.kind === 'patchFiles' &&
         OPENCODE_BUILTIN_TOOLS.patch.canonicalTool.getFilePaths({ patchText }),
@@ -237,6 +240,80 @@ describe('opencode patch header paths', () => {
         executionPath: '/home/user/project/protected/secret.txt',
       },
     ]);
+  });
+
+  test('round-trips every mapped header path to the file OpenCode addresses', () => {
+    const names: ReadonlyArray<{ name: string; lineEnding?: string }> = [
+      { name: 'settings.json' },
+      { name: ' /settings.json' },
+      { name: '\t/settings.json' },
+      { name: '\u00a0/settings.json' },
+      { name: ' ' },
+      { name: '~/settings.json' },
+      { name: '-/settings.json' },
+      { name: '#/settings.json' },
+      { name: 'dir: /settings.json' },
+      { name: '*** Add File: settings.json' },
+      { name: 'trailing /settings.json ' },
+      { name: 'settings.json\u000b' },
+      { name: '\u2028/settings.json' },
+      { name: 'dir/' },
+      { name: ' /' },
+      { name: ' /.' },
+      { name: 'protected/ /' },
+      { name: 'notes.md /' },
+      { name: 'notes.md\t/.' },
+      { name: '\u00a0/' },
+      { name: '\u2028/' },
+      { name: 'settings.json', lineEnding: '\r\n' },
+    ];
+    const prefix = '*** Update File: ';
+
+    const results = names.map(({ name, lineEnding = '\n' }) => {
+      const header = `${prefix}${workspaceDir}/${name}`;
+      // OpenCode's own parser trims the header line, then the path, and
+      // resolves the result against its virtual workspace directory.
+      const executionPath = resolveSandboxWorkDirPath({
+        targetPath: header.trim().slice(prefix.length).trim(),
+        workDir,
+        workspaceDir,
+      });
+      const mapped = mapOpenCodePatchFilePaths({
+        patchText: `${header}${lineEnding}`,
+        mapPath: value => toOpenCodePatchHeaderPath({ value, workspaceDir }),
+      });
+      const mappedPath = mapped
+        .slice(0, mapped.length - lineEnding.length)
+        .slice(prefix.length);
+      const reread =
+        OPENCODE_BUILTIN_TOOLS.patch.canonicalTool?.kind === 'patchFiles'
+          ? OPENCODE_BUILTIN_TOOLS.patch.canonicalTool.getFilePaths({
+              patchText: mapped,
+            })?.[0]
+          : undefined;
+      return {
+        name,
+        mappedPath,
+        reread,
+        // `normalizeToolFilePath` only expands `~` and `~/`, so an anchored
+        // relative path resolves against the work directory.
+        authorizationPath:
+          reread == null ? undefined : posix.resolve(workDir, reread),
+        executionPath,
+      };
+    });
+
+    for (const result of results) {
+      // `.` is the workspace root itself; everything else stays anchored, so
+      // the reader can never hand the engine an absolute or home-relative path.
+      expect(result.reread === '.' || result.reread?.startsWith('./')).toBe(
+        true,
+      );
+      // The reader must reproduce the mapped path exactly, so no character
+      // class can change meaning on the way back through the patch text.
+      expect(result.reread).toBe(result.mappedPath);
+      expect(result.authorizationPath).toBe(result.executionPath);
+    }
   });
 
   test('anchors a literal tilde directory to the work directory', () => {
@@ -383,13 +460,33 @@ describe('opencode-sandbox helpers', () => {
         value: '//workspace/AGENTS.md',
         workspaceDir: '/workspace',
       }),
-    ).toBe('AGENTS.md');
+    ).toBe('./AGENTS.md');
     expect(
       stripOpenCodeWorkspacePrefix({
         value: '/./workspace/src/../AGENTS.md',
         workspaceDir: '/workspace',
       }),
-    ).toBe('AGENTS.md');
+    ).toBe('./AGENTS.md');
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/workspace/ /settings.json',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('./ /settings.json');
+    // The strip step only anchors; the patch rewrite adds the trailing
+    // separator these whitespace-terminated segments need when read back.
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/workspace/ /',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('./ ');
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/workspace/notes.md /',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('./notes.md ');
     expect(
       stripOpenCodeWorkspacePrefix({
         value: '/workspace/../etc/passwd',
