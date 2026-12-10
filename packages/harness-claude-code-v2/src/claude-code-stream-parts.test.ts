@@ -5,14 +5,20 @@ import type {
 import { describe, expect, test } from 'vitest';
 import { isClaudeCodeBuiltinToolName } from './claude-code-builtin-tools';
 import { fromClaudeCodeHostToolName } from './claude-code-host-tools';
-import { createClaudeCodeStreamPartTranslator } from './claude-code-stream-parts';
+import {
+  ClaudeCodeHeldBackTextExceededError,
+  createClaudeCodeStreamPartTranslator,
+} from './claude-code-stream-parts';
 
-function createTranslator(options: { structuredOutput?: boolean } = {}) {
+function createTranslator(
+  options: { structuredOutput?: boolean; maxHeldBackTextBytes?: number } = {},
+) {
   return createClaudeCodeStreamPartTranslator({
     toToolName: claudeToolName =>
       fromClaudeCodeHostToolName(claudeToolName) ?? claudeToolName,
     isBuiltinTool: isClaudeCodeBuiltinToolName,
     structuredOutput: options.structuredOutput,
+    maxHeldBackTextBytes: options.maxHeldBackTextBytes,
   });
 }
 
@@ -44,6 +50,20 @@ const messageStart = streamEvent({
   type: 'message_start',
   message: { id: 'msg_1', usage: {} },
 });
+
+const textBlockStart = (index: number) =>
+  streamEvent({
+    type: 'content_block_start',
+    index,
+    content_block: { type: 'text', text: '' },
+  });
+
+const textDelta = (options: { index: number; text: string }) =>
+  streamEvent({
+    type: 'content_block_delta',
+    index: options.index,
+    delta: { type: 'text_delta', text: options.text },
+  });
 
 describe('createClaudeCodeStreamPartTranslator', () => {
   test('streams text and reasoning blocks', () => {
@@ -336,6 +356,150 @@ describe('createClaudeCodeStreamPartTranslator', () => {
     ].flatMap(message => translator.translate(message));
 
     expect(parts.map(part => part.type)).toEqual(['tool-call']);
+  });
+
+  test('fails once the text it holds back for a structured output exceeds its budget', () => {
+    const translator = createTranslator({
+      structuredOutput: true,
+      maxHeldBackTextBytes: 64,
+    });
+    translator.translate(messageStart);
+    translator.translate(textBlockStart(0));
+
+    /* Six deltas of ten bytes each fit into the budget. */
+    for (let delta = 0; delta < 6; delta++) {
+      expect(
+        translator.translate(textDelta({ index: 0, text: '0123456789' })),
+      ).toEqual([]);
+    }
+    expect(() =>
+      translator.translate(textDelta({ index: 0, text: '0123456789' })),
+    ).toThrow(ClaudeCodeHeldBackTextExceededError);
+  });
+
+  test('counts the bytes of the held-back text', () => {
+    const translator = createTranslator({
+      structuredOutput: true,
+      maxHeldBackTextBytes: 5,
+    });
+    translator.translate(messageStart);
+    translator.translate(textBlockStart(0));
+
+    /* Each delta is one character but two bytes. */
+    expect(translator.translate(textDelta({ index: 0, text: 'é' }))).toEqual(
+      [],
+    );
+    expect(translator.translate(textDelta({ index: 0, text: 'é' }))).toEqual(
+      [],
+    );
+    expect(() =>
+      translator.translate(textDelta({ index: 0, text: 'é' })),
+    ).toThrow(ClaudeCodeHeldBackTextExceededError);
+  });
+
+  test('applies the held-back text budget across the blocks of a message', () => {
+    const translator = createTranslator({
+      structuredOutput: true,
+      maxHeldBackTextBytes: 64,
+    });
+    translator.translate(messageStart);
+    translator.translate(textBlockStart(0));
+    translator.translate(textBlockStart(1));
+
+    expect(
+      translator.translate(
+        textDelta({ index: 0, text: '0123456789'.repeat(4) }),
+      ),
+    ).toEqual([]);
+    expect(
+      translator.translate(
+        textDelta({ index: 1, text: '0123456789'.repeat(2) }),
+      ),
+    ).toEqual([]);
+    expect(() =>
+      translator.translate(textDelta({ index: 1, text: '0123456789' })),
+    ).toThrow(ClaudeCodeHeldBackTextExceededError);
+  });
+
+  test('releases the held-back text budget when a block drops the text', () => {
+    const translator = createTranslator({
+      structuredOutput: true,
+      maxHeldBackTextBytes: 64,
+    });
+    translator.translate(messageStart);
+    translator.translate(textBlockStart(0));
+    translator.translate(textDelta({ index: 0, text: '0123456789'.repeat(6) }));
+
+    /* A tool call block drops the text held back so far. */
+    translator.translate(
+      streamEvent({
+        type: 'content_block_start',
+        index: 1,
+        content_block: {
+          type: 'tool_use',
+          id: 'toolu_1',
+          name: 'Bash',
+          input: {},
+        },
+      }),
+    );
+    translator.translate(textBlockStart(2));
+
+    expect(
+      translator.translate(
+        textDelta({ index: 2, text: '0123456789'.repeat(6) }),
+      ),
+    ).toEqual([]);
+  });
+
+  test('keeps a structured output far below the budget', () => {
+    const translator = createTranslator({ structuredOutput: true });
+    const parts = [
+      messageStart,
+      textBlockStart(0),
+      /* Half a megabyte of text in total, larger than a realistic answer. */
+      ...Array.from({ length: 8 }, () =>
+        textDelta({ index: 0, text: '0123456789abcdef'.repeat(4096) }),
+      ),
+      streamEvent({ type: 'content_block_stop', index: 0 }),
+      streamEvent({
+        type: 'content_block_start',
+        index: 1,
+        content_block: {
+          type: 'tool_use',
+          id: 'toolu_1',
+          name: 'StructuredOutput',
+          input: {},
+        },
+      }),
+      streamEvent({
+        type: 'content_block_delta',
+        index: 1,
+        delta: { type: 'input_json_delta', partial_json: '{"name":"x"}' },
+      }),
+      streamEvent({ type: 'content_block_stop', index: 1 }),
+      streamEvent({
+        type: 'message_delta',
+        delta: { stop_reason: 'tool_use' },
+      }),
+      streamEvent({ type: 'message_stop' }),
+    ].flatMap(message => translator.translate(message));
+
+    expect(parts).toEqual([
+      { type: 'text-start', id: 'msg_1:1' },
+      { type: 'text-delta', id: 'msg_1:1', delta: '{"name":"x"}' },
+      { type: 'text-end', id: 'msg_1:1' },
+    ]);
+  });
+
+  test('does not hold back or bound text without structured output', () => {
+    const translator = createTranslator({ maxHeldBackTextBytes: 1 });
+    translator.translate(messageStart);
+    translator.translate(textBlockStart(0));
+
+    expect(
+      translator.translate(textDelta({ index: 0, text: 'Hello' })),
+    ).toEqual([{ type: 'text-delta', id: 'msg_1:0', delta: 'Hello' }]);
   });
 
   test('skips the messages of subagents', () => {

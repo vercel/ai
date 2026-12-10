@@ -14,6 +14,7 @@ import {
   type HarnessV2Reasoning,
   type HarnessV2ResponseFormat,
   type HarnessV2Skill,
+  type HarnessV2StreamPart,
   type HarnessV2ToolExecutionOutput,
   type HarnessV2ToolGateOutput,
   type HarnessV2TrustPolicy,
@@ -79,6 +80,7 @@ import { createSandboxSpawn } from './claude-code-process';
 import { hydrateClaudeCodeSandboxSkills } from './claude-code-skills';
 import {
   CLAUDE_CODE_STRUCTURED_OUTPUT_TOOL_NAME,
+  ClaudeCodeHeldBackTextExceededError,
   createClaudeCodeStreamPartTranslator,
   type ClaudeCodeStreamPartTranslator,
 } from './claude-code-stream-parts';
@@ -955,7 +957,21 @@ export class ClaudeCodeDrive {
           }
         }
 
-        for (const part of translator.translate(message)) {
+        let parts: HarnessV2StreamPart[];
+        try {
+          parts = translator.translate(message);
+        } catch (error) {
+          if (!(error instanceof ClaudeCodeHeldBackTextExceededError)) {
+            throw error;
+          }
+          await this.failTurnForExceededHeldBackText({
+            turn,
+            finishOpenStep,
+            message: error.message,
+          });
+          return;
+        }
+        for (const part of parts) {
           context.unsafeEmit(part);
         }
 
@@ -1089,6 +1105,29 @@ export class ClaudeCodeDrive {
       if (this.query === claudeQuery) this.query = undefined;
       claudeQuery.close();
     }
+  }
+
+  /**
+   * Fails a turn whose Claude Code process streamed more structured-output
+   * text than the host holds back, after killing the process so that it adds
+   * none of its text to the turn.
+   */
+  private async failTurnForExceededHeldBackText(options: {
+    turn: HarnessV2LogTurn;
+    finishOpenStep: (finishReason?: HarnessV2FinishReason) => Promise<void>;
+    message: string;
+  }): Promise<void> {
+    this.process?.kill('SIGKILL');
+    const finishReason: HarnessV2FinishReason = {
+      unified: 'error',
+      raw: undefined,
+    };
+    await options.finishOpenStep(finishReason);
+    await this.finishTurn({
+      turn: options.turn,
+      finishReason,
+      error: { message: options.message },
+    });
   }
 
   /**
