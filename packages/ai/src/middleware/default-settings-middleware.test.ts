@@ -212,6 +212,22 @@ describe('defaultSettingsMiddleware', () => {
   });
 
   describe('other settings', () => {
+    it.each([
+      [undefined, 'medium'],
+      ['low', 'low'],
+      ['provider-default', 'provider-default'],
+    ] as const)('resolves reasoning %s to %s', async (reasoning, expected) => {
+      const middleware = defaultSettingsMiddleware({
+        settings: { reasoning: 'medium' },
+      });
+      const result = await middleware.transformParams!({
+        type: 'generate',
+        params: { ...BASE_PARAMS, reasoning },
+        model: MOCK_MODEL,
+      });
+      expect(result.reasoning).toBe(expected);
+    });
+
     it('should apply default maxOutputTokens', async () => {
       const middleware = defaultSettingsMiddleware({
         settings: { maxOutputTokens: 100 },
