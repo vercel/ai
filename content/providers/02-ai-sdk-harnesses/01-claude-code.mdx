@@ -239,29 +239,40 @@ function createKeyPairFromSeed(seed: Buffer) {
 }
 
 const harness = createClaudeCode({
-  mintBridgeAuthKeyPair: sandboxId =>
-    createKeyPairFromSeed(
+  mintBridgeAuthKeyPair: sandboxId => {
+    // Basic sandbox sessions have no id. Derive from your own per-boot value
+    // here; a constant would give every such bridge the same key pair.
+    if (sandboxId == null) {
+      throw new Error('A per-sandbox derivation input is required.');
+    }
+    return createKeyPairFromSeed(
       createHmac('sha256', BRIDGE_AUTH_SECRET)
         .update(`bridge-auth:${sandboxId}`)
         .digest(),
-    ),
+    );
+  },
 });
 ```
 
 With the setting in place, another invocation of the same application derives
-the same pair from the sandbox id and can open the bridge socket, send `abort`,
-or attach with `createSession({ resumeFrom })` built from the sandbox's bridge
-coordinates. The callback runs on every start that spawns a bridge; attaching
-to a running bridge does not call it.
+the same pair for that sandbox. It can open the bridge socket, send `abort`, or
+attach with `createSession({ resumeFrom })`. Prefer the state `detach()` or
+`suspendTurn()` returned when a live handle exists; it already carries the
+bridge coordinates and the private key. A process that never received it builds
+the adapter's `data.bridge` coordinates from the sandbox itself, and needs to
+speak the bridge's authentication challenge to send `abort` on its own socket.
+The callback runs on every start that spawns a bridge; attaching to a running
+bridge does not call it.
 
 <Note>
   Only `publicKey` goes into the sandbox. Keep the derivation secret, and the
   private key itself, on the host: anything that can read the private key can
-  control the bridge. The callback receives only the sandbox id, so close over
-  another per-boot value if one sandbox id can host more than one bridge, and
-  rotate the secret to revoke every derived pair. The adapter validates the pair
-  and fails the start when `publicKey` does not belong to `privateKey`, instead
-  of starting a bridge that no host can authenticate to.
+  control the bridge. The callback receives only the sandbox id, which is
+  `undefined` for a basic sandbox session, so close over another per-boot value
+  when the id cannot separate two bridges or boots. Rotate the secret to revoke
+  every derived pair. The adapter validates the pair and fails the start when
+  `publicKey` does not belong to `privateKey`, instead of starting a bridge that
+  no host can authenticate to.
 </Note>
 
 ## Host Tool Names
