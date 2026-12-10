@@ -28,8 +28,22 @@ type LanguageModelV4ContentPart =
   | LanguageModelV4ToolResultPart
   | LanguageModelV4ToolApprovalResponsePart;
 
+/**
+ * Marker recorded on a text part that holds an Anthropic context-compaction
+ * summary. It carries only the discriminator, in the same shape the provider
+ * uses for its own part metadata, so trace consumers can tell the summary
+ * apart from an ordinary assistant text reply without reading its content.
+ */
+export type SemConvCompactionProviderMetadata = {
+  anthropic: { type: 'compaction' };
+};
+
 export type SemConvPart =
-  | { type: 'text'; content: string }
+  | {
+      type: 'text';
+      content: string;
+      providerMetadata?: SemConvCompactionProviderMetadata;
+    }
   | { type: 'reasoning'; content: string }
   | {
       type: 'tool_call';
@@ -154,12 +168,48 @@ export function formatSystemInstructions(
   return [{ type: 'text', content: system.content }];
 }
 
+/**
+ * Returns true when part provider metadata or provider options carry the
+ * Anthropic context-compaction discriminator. Read structurally so that
+ * `@ai-sdk/otel` does not depend on `@ai-sdk/anthropic`.
+ */
+function isAnthropicCompaction(
+  partMetadata: Record<string, unknown> | undefined,
+): boolean {
+  const anthropic = partMetadata?.anthropic;
+  return (
+    anthropic != null &&
+    typeof anthropic === 'object' &&
+    (anthropic as { type?: unknown }).type === 'compaction'
+  );
+}
+
+/**
+ * Formats a text part. `partMetadata` is the part's provider metadata
+ * (`providerMetadata` in responses) or provider options (`providerOptions` in
+ * prompts). Compaction summaries keep the text part shape and gain only the
+ * compaction marker; every other provider metadata (signatures, cache control,
+ * encrypted content) stays out of the recorded messages.
+ */
+function formatTextPart(
+  text: string,
+  partMetadata: Record<string, unknown> | undefined,
+): Extract<SemConvPart, { type: 'text' }> {
+  return {
+    type: 'text',
+    content: text,
+    ...(isAnthropicCompaction(partMetadata) && {
+      providerMetadata: { anthropic: { type: 'compaction' as const } },
+    }),
+  };
+}
+
 function convertMessagePartToSemConv(
   part: LanguageModelV4ContentPart,
 ): SemConvPart {
   switch (part.type) {
     case 'text':
-      return { type: 'text', content: part.text };
+      return formatTextPart(part.text, part.providerOptions);
 
     case 'reasoning':
       return { type: 'reasoning', content: part.text };
@@ -366,7 +416,7 @@ function convertModelMessageToSemConv(msg: ModelMessage): SemConvInputMessage {
     const parts: SemConvPart[] = msg.content.map(part => {
       switch (part.type) {
         case 'text':
-          return { type: 'text' as const, content: part.text };
+          return formatTextPart(part.text, part.providerOptions);
         case 'image': {
           const data = part.image;
           if (data instanceof URL) {
@@ -422,7 +472,7 @@ function convertModelMessageToSemConv(msg: ModelMessage): SemConvInputMessage {
     const parts: SemConvPart[] = msg.content.map(part => {
       switch (part.type) {
         case 'text':
-          return { type: 'text' as const, content: part.text };
+          return formatTextPart(part.text, part.providerOptions);
         case 'reasoning':
           return { type: 'reasoning' as const, content: part.text };
         case 'file':
@@ -518,7 +568,7 @@ export function formatOutputContent({
       case 'text':
         // skip empty text without provider metadata (same as response messages):
         if (part.text.length > 0 || part.providerMetadata != null) {
-          parts.push({ type: 'text', content: part.text });
+          parts.push(formatTextPart(part.text, part.providerMetadata));
         }
         break;
 
