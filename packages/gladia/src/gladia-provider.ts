@@ -1,8 +1,10 @@
 import {
   InvalidArgumentError,
   NoSuchModelError,
+  type ExtensibleProviderOptions,
   type TranscriptionModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   resolveWith,
@@ -12,13 +14,21 @@ import {
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import { GladiaTranscriptionModel } from './gladia-transcription-model';
-import { gladiaPollingOptionsShape } from './gladia-transcription-model-options';
+import {
+  gladiaPollingOptionsShape,
+  type GladiaTranscriptionModelOptions,
+} from './gladia-transcription-model-options';
 import type { GladiaTranscriptionModelId } from './gladia-transcription-options';
 import { VERSION } from './version';
 
+type GladiaTypedModel<MODEL> = WithProviderOptions<
+  MODEL,
+  { gladia?: ExtensibleProviderOptions<GladiaTranscriptionModelOptions> }
+>;
+
 export interface GladiaProvider extends ProviderV4 {
   (): {
-    transcription: GladiaTranscriptionModel;
+    transcription: GladiaTypedModel<GladiaTranscriptionModel>;
   };
 
   /**
@@ -27,7 +37,9 @@ export interface GladiaProvider extends ProviderV4 {
    * @param modelId - The transcription model to use (e.g. `solaria-1` or
    * `solaria-3`). If omitted, the Gladia API uses its default model.
    */
-  transcription(modelId?: GladiaTranscriptionModelId): TranscriptionModelV4;
+  transcription(
+    modelId?: GladiaTranscriptionModelId,
+  ): GladiaTypedModel<TranscriptionModelV4>;
 
   /**
    * @deprecated Use `embeddingModel` instead.

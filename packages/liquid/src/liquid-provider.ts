@@ -1,7 +1,9 @@
 import {
   NoSuchModelError,
+  type ExtensibleProviderOptions,
   type ProviderV4,
   type Experimental_DecisionModelV4 as DecisionModelV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   loadApiKey,
@@ -12,7 +14,10 @@ import {
   type Resolvable,
 } from '@ai-sdk/provider-utils';
 import { DecisionLiquidModel } from './liquid-decision-model';
-import type { LiquidDecisionModelId } from './liquid-decision-model-options';
+import type {
+  LiquidDecisionModelId,
+  LiquidDecisionModelOptions,
+} from './liquid-decision-model-options';
 import { VERSION } from './version';
 
 export interface LiquidProviderSettings {
@@ -28,7 +33,12 @@ export interface LiquidProviderSettings {
 
 export interface LiquidProvider extends ProviderV4 {
   /** Creates an experimental decision model using the Liquid Decisions API. */
-  decisionModel(modelId: LiquidDecisionModelId): DecisionModelV4;
+  decisionModel(
+    modelId: LiquidDecisionModelId,
+  ): WithProviderOptions<
+    DecisionModelV4,
+    { liquid?: ExtensibleProviderOptions<LiquidDecisionModelOptions> }
+  >;
 }
 
 export function createLiquid(

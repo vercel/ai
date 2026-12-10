@@ -1,7 +1,9 @@
 import {
   NoSuchModelError,
+  type ExtensibleProviderOptions,
   type TranscriptionModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   resolveWith,
@@ -11,22 +13,49 @@ import {
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import { RevaiTranscriptionModel } from './revai-transcription-model';
+import type { RevaiTranscriptionModelOptions } from './revai-transcription-model-options';
 import type { RevaiTranscriptionModelId } from './revai-transcription-options';
 import type { RevaiModelIds } from './revai-model-catalog';
 import { VERSION } from './version';
+
+type RevaiTranscriptionInputOptions = Omit<
+  Partial<RevaiTranscriptionModelOptions>,
+  'summarization_config' | 'translation_config'
+> & {
+  summarization_config?: Partial<
+    NonNullable<RevaiTranscriptionModelOptions['summarization_config']>
+  > | null;
+  translation_config?:
+    | (Omit<
+        NonNullable<RevaiTranscriptionModelOptions['translation_config']>,
+        'model'
+      > & {
+        model?: NonNullable<
+          RevaiTranscriptionModelOptions['translation_config']
+        >['model'];
+      })
+    | null;
+};
+
+type RevaiTypedModel<MODEL> = WithProviderOptions<
+  MODEL,
+  { revai?: ExtensibleProviderOptions<RevaiTranscriptionInputOptions> }
+>;
 
 export interface RevaiProvider extends ProviderV4 {
   (
     modelId: RevaiModelIds['legacyTranscription'],
     settings?: {},
   ): {
-    transcription: RevaiTranscriptionModel;
+    transcription: RevaiTypedModel<RevaiTranscriptionModel>;
   };
 
   /**
    * Creates a model for transcription.
    */
-  transcription(modelId: RevaiTranscriptionModelId): TranscriptionModelV4;
+  transcription(
+    modelId: RevaiTranscriptionModelId,
+  ): RevaiTypedModel<TranscriptionModelV4>;
 
   /**
    * @deprecated Use `embeddingModel` instead.
