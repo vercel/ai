@@ -338,7 +338,9 @@ describe('doGenerate', () => {
         audio: audioData,
         mediaType: 'audio/wav',
         providerOptions: {
-          deepgram: { keyterm: ['Acme', 'Jane Doe', 'one, two'] },
+          deepgram: {
+            keyterm: ['Acme', 'Jane Doe', 'one, two', 'R&D', 'C++', 'Zürich'],
+          },
         },
       });
 
@@ -347,11 +349,59 @@ describe('doGenerate', () => {
         'Acme',
         'Jane Doe',
         'one, two',
+        'R&D',
+        'C++',
+        'Zürich',
       ]);
       expect(url.search).toContain(
-        'keyterm=Acme&keyterm=Jane+Doe&keyterm=one%2C+two',
+        'keyterm=Acme&keyterm=Jane+Doe&keyterm=one%2C+two&keyterm=R%26D&keyterm=C%2B%2B&keyterm=Z%C3%BCrich',
       );
     });
+
+    it.each([
+      [['Acme', ''], ['Acme']],
+      [['  ', 'Acme', '\t'], ['Acme']],
+      [[' Acme '], [' Acme ']],
+      [[''], []],
+      [[' '], []],
+    ])(
+      'should skip empty and whitespace-only keyterm entries in %j',
+      async (keyterm, expected) => {
+        await model.doGenerate({
+          audio: audioData,
+          mediaType: 'audio/wav',
+          providerOptions: { deepgram: { keyterm } },
+        });
+
+        const url = new URL(server.calls[0].requestUrl);
+        expect(url.searchParams.getAll('keyterm')).toStrictEqual(expected);
+      },
+    );
+
+    it('should send a single empty keyterm string as given', async () => {
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        providerOptions: { deepgram: { keyterm: '' } },
+      });
+
+      const url = new URL(server.calls[0].requestUrl);
+      expect(url.searchParams.getAll('keyterm')).toStrictEqual(['']);
+    });
+
+    it.each(['true', 1, 'yes'])(
+      'should reject a non-boolean redactUsage %j',
+      async redactUsage => {
+        await expect(
+          model.doGenerate({
+            audio: audioData,
+            mediaType: 'audio/wav',
+            providerOptions: { deepgram: { redactUsage } as never },
+          }),
+        ).rejects.toThrow();
+        expect(server.calls).toHaveLength(0);
+      },
+    );
 
     it('should send a single keyterm string as one query parameter', async () => {
       await model.doGenerate({

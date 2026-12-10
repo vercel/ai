@@ -74,6 +74,20 @@ export type DeepgramTranscriptionModelOptions = InferSchema<
   typeof deepgramTranscriptionModelOptionsSchema
 >;
 
+/**
+ * The `keyterm` entries to send. Deepgram treats an empty `keyterm` parameter
+ * as a term, so a list skips empty and whitespace-only entries, and a list
+ * with nothing left sends nothing. A single string is sent as given.
+ */
+function getDeepgramKeyterms(
+  keyterm: DeepgramTranscriptionModelOptions['keyterm'],
+): string | string[] | undefined {
+  if (keyterm == null) return undefined;
+  if (!Array.isArray(keyterm)) return keyterm;
+  const entries = keyterm.filter(entry => entry.trim() !== '');
+  return entries.length > 0 ? entries : undefined;
+}
+
 interface DeepgramTranscriptionModelConfig extends DeepgramConfig {
   _internal?: {
     currentDate?: () => Date;
@@ -115,7 +129,7 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV3 {
       body.diarize = deepgramOptions.diarize ?? undefined;
       body.filler_words = deepgramOptions.fillerWords ?? undefined;
       body.intents = deepgramOptions.intents ?? undefined;
-      body.keyterm = deepgramOptions.keyterm ?? undefined;
+      body.keyterm = getDeepgramKeyterms(deepgramOptions.keyterm);
       body.language = deepgramOptions.language ?? undefined;
       body.mip_opt_out = deepgramOptions.mipOptOut ?? undefined;
       body.paragraphs = deepgramOptions.paragraphs ?? undefined;
