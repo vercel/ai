@@ -34,7 +34,7 @@ export type ClaudeCodeSkills = {
  * nothing but the skills may be in it when Claude Code starts. Returns
  * nothing without skills.
  */
-export async function prepareClaudeCodeSkills(options: {
+export async function hydrateClaudeCodeSkills(options: {
   /**
    * Sandbox the skills are written to.
    */

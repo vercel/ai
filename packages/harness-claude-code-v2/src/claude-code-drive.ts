@@ -1,5 +1,8 @@
 import {
+  createEmptyHarnessV2Usage,
   HARNESS_V2_QUESTIONS_TOOL_NAME,
+  HarnessCapabilityUnsupportedError,
+  mergeHarnessV2Usage,
   type HarnessV2AuthenticationMode,
   type HarnessV2CallWarning,
   type HarnessV2DriveContext,
@@ -13,16 +16,20 @@ import {
   type HarnessV2Skill,
   type HarnessV2ToolExecutionOutput,
   type HarnessV2ToolGateOutput,
+  type HarnessV2TrustPolicy,
   type HarnessV2TurnSettings,
   type HarnessV2Usage,
 } from '@ai-sdk/harness';
 import {
   mapReasoningToHarnessEffortV2,
+  readWorkDirInstructionsV2,
+  readWorkDirSkillsV2,
   resolveSandboxHomeDir,
   shellQuote,
   type HarnessReasoningLevelV2,
 } from '@ai-sdk/harness/utils';
 import type { JSONValue } from '@ai-sdk/provider';
+import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import {
   query,
   type EffortLevel,
@@ -69,20 +76,13 @@ import {
   toClaudeCodeUserContent,
 } from './claude-code-messages';
 import { createSandboxSpawn } from './claude-code-process';
-import { prepareClaudeCodeSkills } from './claude-code-skills';
-import {
-  assertSupportedTrustPolicy,
-  loadClaudeCodeWorkDirResources,
-  type ClaudeCodeWorkDirResources,
-} from './claude-code-work-dir';
+import { hydrateClaudeCodeSkills } from './claude-code-skills';
 import {
   CLAUDE_CODE_STRUCTURED_OUTPUT_TOOL_NAME,
   createClaudeCodeStreamPartTranslator,
   type ClaudeCodeStreamPartTranslator,
 } from './claude-code-stream-parts';
 import {
-  addHarnessUsage,
-  emptyHarnessUsage,
   toHarnessFinishReason,
   toHarnessUsage,
   type ClaudeCodeMessageUsage,
@@ -257,6 +257,21 @@ type Step = {
 };
 
 /**
+ * Options for constructing a `ClaudeCodeDrive` instance.
+ */
+export type ClaudeCodeDriveOptions = {
+  /**
+   * Context of the drive.
+   */
+  context: HarnessV2DriveContext;
+
+  /**
+   * ID of the session the drive runs.
+   */
+  sessionId: string;
+};
+
+/**
  * Drives one Claude Code session. Claude Code runs its own agent loop in the
  * sandbox, so its model calls and built-in tools happen inside its process:
  * the drive streams its output through `unsafeEmit()`, gates its built-in
@@ -350,17 +365,7 @@ export class ClaudeCodeDrive {
   /**
    * Creates the drive of one `drive()` call.
    */
-  constructor(options: {
-    /**
-     * Context of the drive.
-     */
-    context: HarnessV2DriveContext;
-
-    /**
-     * ID of the session the drive runs.
-     */
-    sessionId: string;
-  }) {
+  constructor(options: ClaudeCodeDriveOptions) {
     this.context = options.context;
     this.sessionId = options.sessionId;
   }
@@ -728,7 +733,7 @@ export class ClaudeCodeDrive {
       abortSignal: context.stopAbortSignal,
     });
     const workDirResources = await this.getWorkDirResources({ sandboxSession });
-    const skills = await prepareClaudeCodeSkills({
+    const skills = await hydrateClaudeCodeSkills({
       sandboxSession,
       sandboxHomeDir,
       sessionId: this.sessionId,
@@ -1735,7 +1740,7 @@ export class ClaudeCodeDrive {
       await this.finishStep({
         turnKey,
         finishReason: cancelledFinishReason(),
-        usage: emptyHarnessUsage(),
+        usage: createEmptyHarnessV2Usage(),
       });
     }
     await this.finishTurn({
@@ -1752,9 +1757,8 @@ export class ClaudeCodeDrive {
     finishReason: HarnessV2FinishReason;
     error?: HarnessV2EffectError;
   }): Promise<void> {
-    const totalUsage = this.getSteps({ turnKey: getTurnKey(options) }).reduce(
-      (total, step) => addHarnessUsage({ total, usage: step.usage }),
-      emptyHarnessUsage(),
+    const totalUsage = mergeHarnessV2Usage(
+      this.getSteps({ turnKey: getTurnKey(options) }).map(step => step.usage),
     );
     await this.context.finishTurn({
       finishReason: options.finishReason,
@@ -2189,4 +2193,128 @@ function deny(reason: string) {
       permissionDecisionReason: reason,
     },
   };
+}
+
+/**
+ * Instruction files of the work directory, in the order Claude Code reads
+ * them: its own `CLAUDE.md` files, then the cross-harness `AGENTS.md`.
+ */
+const WORK_DIR_INSTRUCTION_FILES = [
+  'CLAUDE.md',
+  '.claude/CLAUDE.md',
+  'AGENTS.md',
+];
+
+/**
+ * Skill directories of the work directory: Claude Code's own, then the
+ * cross-harness one.
+ */
+const WORK_DIR_SKILL_DIRECTORIES = ['.claude/skills', '.agents/skills'];
+
+/**
+ * Files of the work directory that the trust policy lets Claude Code use.
+ */
+type ClaudeCodeWorkDirResources = {
+  /**
+   * Instruction files, by path relative to the work directory, without empty
+   * files and files whose content an earlier file already has.
+   */
+  instructions: Array<{
+    /**
+     * Path of the file, relative to the work directory.
+     */
+    path: string;
+
+    /**
+     * Content of the file.
+     */
+    content: string;
+  }>;
+
+  /**
+   * Skills, without later skills of the same name.
+   */
+  skills: HarnessV2Skill[];
+};
+
+/**
+ * Rejects a trust policy the adapter cannot follow. Claude Code reads its
+ * settings files only through its `project` and `local` settings sources,
+ * which also load `CLAUDE.md`, skills, subagents and commands of the work
+ * directory, so trusting the settings files alone is not possible. The
+ * adapter keeps those sources off.
+ */
+function assertSupportedTrustPolicy(trustPolicy: HarnessV2TrustPolicy): void {
+  if (trustPolicy.workDirHarnessSettings) {
+    throw new HarnessCapabilityUnsupportedError({
+      message:
+        "Harness 'claude-code' does not support `sandboxConfig.trustPolicy.workDirHarnessSettings`: Claude Code loads `.claude/settings.json` only together with the work directory's `CLAUDE.md`, skills, subagents and commands, which the other trust policy flags control.",
+      harnessId: 'claude-code',
+    });
+  }
+}
+
+/**
+ * Reads the instruction files and skills of the work directory that the
+ * trust policy allows. Claude Code itself reads nothing from the work
+ * directory, because the adapter keeps its settings sources off, so these are
+ * the only work directory files it sees. The reads follow symlinks only
+ * within the work directory.
+ */
+async function loadClaudeCodeWorkDirResources(options: {
+  /**
+   * Sandbox session scoped to the work directory.
+   */
+  sandboxSession: SandboxSession;
+
+  /**
+   * Trust policy of the drive.
+   */
+  trustPolicy: HarnessV2TrustPolicy;
+
+  /**
+   * Aborts the reads.
+   */
+  abortSignal: AbortSignal;
+}): Promise<ClaudeCodeWorkDirResources> {
+  const { sandboxSession, trustPolicy, abortSignal } = options;
+  const resources: ClaudeCodeWorkDirResources = {
+    instructions: [],
+    skills: [],
+  };
+
+  if (trustPolicy.workDirAgentInstructions) {
+    const files = await readWorkDirInstructionsV2({
+      sandboxSession,
+      filePaths: WORK_DIR_INSTRUCTION_FILES,
+      abortSignal,
+    });
+    const contents = new Set<string>();
+    for (const path of WORK_DIR_INSTRUCTION_FILES) {
+      const content = files[path];
+      if (content == null || content.trim().length === 0) continue;
+      if (contents.has(content)) continue;
+      contents.add(content);
+      resources.instructions.push({ path, content });
+    }
+  }
+
+  if (trustPolicy.workDirAgentSkills) {
+    const skillsByDirectory = await readWorkDirSkillsV2({
+      sandboxSession,
+      directoryPaths: WORK_DIR_SKILL_DIRECTORIES,
+      includeReferenceFiles: true,
+      abortSignal,
+    });
+    const names = new Set<string>();
+    for (const directory of WORK_DIR_SKILL_DIRECTORIES) {
+      for (const skill of skillsByDirectory[directory] ?? []) {
+        if (names.has(skill.name)) continue;
+        names.add(skill.name);
+        resources.skills.push(skill);
+      }
+    }
+  }
+
+  return resources;
 }

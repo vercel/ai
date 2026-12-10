@@ -239,7 +239,7 @@ function createPiLoginProviderConfig(options: {
 /**
  * Declarative authentication specification for the Pi harness adapter.
  */
-export const PI_AUTHENTICATION_CONFIG: HarnessV2AuthenticationConfig = {
+export const PI_AUTHENTICATION: HarnessV2AuthenticationConfig = {
   direct: {
     defaultProvider: 'anthropic',
     providers: {
@@ -307,7 +307,7 @@ export function resolveDirectProviderBaseUrl(options: {
   readonly env: Readonly<Record<string, string>>;
 }): string | undefined {
   const extraEnvVars =
-    PI_AUTHENTICATION_CONFIG.direct?.providers[options.provider]?.extraEnvVars;
+    PI_AUTHENTICATION.direct?.providers[options.provider]?.extraEnvVars;
   if (extraEnvVars == null) return;
   for (const envVar of extraEnvVars) {
     const value = options.env[envVar];

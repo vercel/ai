@@ -1,7 +1,9 @@
 import {
+  createEmptyHarnessV2Usage,
   HarnessCancellationError,
   HarnessCapabilityUnsupportedError,
   HarnessEffectError,
+  mergeHarnessV2Usage,
   type HarnessV2CallWarning,
   type HarnessV2DriveContext,
   type HarnessV2EffectContext,
@@ -71,13 +73,14 @@ import {
   type FxModelRuntime,
 } from './fx-model-runtime';
 import { createFxSseParser } from './fx-sse';
+import { hydrateFxSkills } from './fx-skills';
 import { translateFxStreamPart } from './fx-stream-parts';
 import { toFxErrorResult, toFxToolResult } from './fx-tool-results';
 import {
-  addHarnessUsage,
   createErrorStepSummary,
-  createUnknownHarnessUsage,
-  toFxTurnFinishReason,
+  toFxStepFinishReason,
+  toHarnessFinishReason,
+  toHarnessUsage,
   type FxStepSummary,
 } from './fx-usage';
 
@@ -481,6 +484,26 @@ type FxTurnRun = {
 };
 
 /**
+ * Options for constructing an `FxDrive` instance.
+ */
+export type FxDriveOptions = {
+  /**
+   * ID of the driven session.
+   */
+  sessionId: string;
+
+  /**
+   * Host capabilities of this drive.
+   */
+  context: HarnessV2DriveContext;
+
+  /**
+   * Network access of this drive.
+   */
+  runtime: FxModelRuntime;
+};
+
+/**
  * One drive of an fx session: finishes or reruns the latest turn if it is
  * unfinished, then runs a turn for every pending prompt.
  *
@@ -585,22 +608,7 @@ export class FxDrive {
   /**
    * Creates the drive of a session.
    */
-  constructor(options: {
-    /**
-     * ID of the driven session.
-     */
-    sessionId: string;
-
-    /**
-     * Host capabilities of this drive.
-     */
-    context: HarnessV2DriveContext;
-
-    /**
-     * Network access of this drive.
-     */
-    runtime: FxModelRuntime;
-  }) {
+  constructor(options: FxDriveOptions) {
     this.sessionId = options.sessionId;
     this.context = options.context;
     this.runtime = options.runtime;
@@ -738,14 +746,11 @@ export class FxDrive {
         await this.finishStep({ run, stepNumber: lastStepNumber });
       }
       if (this.halted) return false;
-      const finishReason = toFxTurnFinishReason({
+      const finishReason = toHarnessFinishReason({
         stopReason,
         lastStep: run.steps.at(-1),
       });
-      const totalUsage = run.steps.reduce(
-        (usage, step) => addHarnessUsage({ left: usage, right: step.usage }),
-        createUnknownHarnessUsage(),
-      );
+      const totalUsage = mergeHarnessV2Usage(run.steps.map(step => step.usage));
       const data = await engine.checkpoint();
       const checkpoint = await this.guard(
         this.context.effect<FxCheckpointValue>({
@@ -804,10 +809,7 @@ export class FxDrive {
     await this.guard(
       this.context.finishTurn({
         finishReason: CANCELLED_FINISH_REASON,
-        totalUsage: run.steps.reduce(
-          (usage, step) => addHarnessUsage({ left: usage, right: step.usage }),
-          createUnknownHarnessUsage(),
-        ),
+        totalUsage: mergeHarnessV2Usage(run.steps.map(step => step.usage)),
       }),
     );
     return true;
@@ -840,7 +842,7 @@ export class FxDrive {
           default:
             return {
               finishReason: CANCELLED_FINISH_REASON,
-              usage: createUnknownHarnessUsage(),
+              usage: createEmptyHarnessV2Usage(),
             };
         }
       });
@@ -856,10 +858,7 @@ export class FxDrive {
     await this.guard(
       this.context.finishTurn({
         finishReason: CANCELLED_FINISH_REASON,
-        totalUsage: steps.reduce(
-          (usage, step) => addHarnessUsage({ left: usage, right: step.usage }),
-          createUnknownHarnessUsage(),
-        ),
+        totalUsage: mergeHarnessV2Usage(steps.map(step => step.usage)),
       }),
     );
   }
@@ -1237,6 +1236,12 @@ export class FxDrive {
               fetch: engineFetch,
             };
     }
+    await hydrateFxSkills({
+      sessionId: this.sessionId,
+      skills: run.settings.skills,
+      context: this.context,
+      abortSignal: this.context.stopAbortSignal,
+    });
     const configuredSkillNames = new Set(
       run.settings.skills.map(skill => skill.name),
     );
@@ -1556,7 +1561,7 @@ export class FxDrive {
               if (run.cancelled) {
                 run.steps.push({
                   finishReason: CANCELLED_FINISH_REASON,
-                  usage: createUnknownHarnessUsage(),
+                  usage: createEmptyHarnessV2Usage(),
                 });
               } else {
                 this.halt();
@@ -1751,8 +1756,14 @@ export class FxDrive {
         isRetryable: true,
       });
     }
-    if (read.summary != null) {
-      return { body: read.body, ...read.summary };
+    if (read.finishPart != null) {
+      return {
+        body: read.body,
+        finishReason: toFxStepFinishReason({
+          finishReason: read.finishPart.finishReason,
+        }),
+        usage: toHarnessUsage({ usage: read.finishPart.usage }),
+      };
     }
     throw new HarnessEffectError({
       message: 'The model response ended before it finished.',

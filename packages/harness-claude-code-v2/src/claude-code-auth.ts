@@ -307,34 +307,33 @@ export function createClaudeCodeHostUserStore(
 /**
  * Declarative authentication specification for the Claude Code harness adapter.
  */
-export const CLAUDE_CODE_AUTHENTICATION_CONFIG: HarnessV2AuthenticationConfig =
-  {
-    direct: {
-      providers: {
-        anthropic: {
-          apiKeyEnvVars: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
-          extraEnvVars: ['ANTHROPIC_BASE_URL'],
-        },
+export const CLAUDE_CODE_AUTHENTICATION: HarnessV2AuthenticationConfig = {
+  direct: {
+    providers: {
+      anthropic: {
+        apiKeyEnvVars: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
+        extraEnvVars: ['ANTHROPIC_BASE_URL'],
       },
-      defaultProvider: 'anthropic',
     },
-    login: {
-      providers: {
-        claude: {
-          envVars: [CLAUDE_OAUTH_ENV_VAR],
-          decodeEnv: decodeClaudeCodeOAuthEnv,
-          encodeEnv: encodeClaudeCodeOAuthEnv,
-          oauth: {
-            tokenUrl: CLAUDE_OAUTH_TOKEN_URL,
-            clientId: CLAUDE_OAUTH_CLIENT_ID,
-            requestFormat: 'json',
-          },
-          hostUserStore: createClaudeCodeHostUserStore(),
+    defaultProvider: 'anthropic',
+  },
+  login: {
+    providers: {
+      claude: {
+        envVars: [CLAUDE_OAUTH_ENV_VAR],
+        decodeEnv: decodeClaudeCodeOAuthEnv,
+        encodeEnv: encodeClaudeCodeOAuthEnv,
+        oauth: {
+          tokenUrl: CLAUDE_OAUTH_TOKEN_URL,
+          clientId: CLAUDE_OAUTH_CLIENT_ID,
+          requestFormat: 'json',
         },
+        hostUserStore: createClaudeCodeHostUserStore(),
       },
-      defaultProvider: 'claude',
     },
-  };
+    defaultProvider: 'claude',
+  },
+};
 
 /**
  * Lets the sandbox's `claude` process authenticate without the real credential

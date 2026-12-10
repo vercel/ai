@@ -357,7 +357,7 @@ function createLoginProviderConfig(options: {
 /**
  * Declarative `HarnessV2` authentication specification for OpenCode.
  */
-export const OPENCODE_AUTHENTICATION_CONFIG: HarnessV2AuthenticationConfig = {
+export const OPENCODE_AUTHENTICATION: HarnessV2AuthenticationConfig = {
   direct: {
     providers: {
       anthropic: {

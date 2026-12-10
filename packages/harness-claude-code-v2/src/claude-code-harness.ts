@@ -1,8 +1,10 @@
 import type { HarnessV2 } from '@ai-sdk/harness';
-import { CLAUDE_CODE_AUTHENTICATION_CONFIG } from './claude-code-auth';
+import { CLAUDE_CODE_AUTHENTICATION } from './claude-code-auth';
 import { getClaudeCodeBootstrap } from './claude-code-binary';
 import { CLAUDE_CODE_BUILTIN_TOOLS } from './claude-code-builtin-tools';
 import { ClaudeCodeDrive } from './claude-code-drive';
+
+const CLAUDE_CODE_HARNESS_ID = 'claude-code' as const;
 
 /**
  * Creates the Claude Code harness adapter, which drives durable `HarnessAgent`
@@ -21,9 +23,9 @@ export function createClaudeCode(): HarnessV2<
 > {
   return {
     specificationVersion: 'harness-v2',
-    harnessId: 'claude-code',
+    harnessId: CLAUDE_CODE_HARNESS_ID,
     builtinTools: CLAUDE_CODE_BUILTIN_TOOLS,
-    authentication: CLAUDE_CODE_AUTHENTICATION_CONFIG,
+    authentication: CLAUDE_CODE_AUTHENTICATION,
     capabilities: {
       vision: true,
       steering: true,

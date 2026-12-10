@@ -8,7 +8,7 @@ import { posix } from 'node:path';
  * that the SDK on the host and the `claude` binary in the sandbox speak the
  * same control protocol.
  */
-export const CLAUDE_CODE_VERSION = '2.1.319';
+export const CLAUDE_CODE_BINARY_VERSION = '2.1.319';
 
 /**
  * Directory of the bootstrap recipe, relative to the sandbox's harness state
@@ -30,7 +30,9 @@ export function getClaudeCodeBootstrap(): HarnessV2Bootstrap {
         path: posix.join(CLAUDE_CODE_BOOTSTRAP_DIR, 'package.json'),
         content: `${JSON.stringify({
           private: true,
-          dependencies: { '@anthropic-ai/claude-code': CLAUDE_CODE_VERSION },
+          dependencies: {
+            '@anthropic-ai/claude-code': CLAUDE_CODE_BINARY_VERSION,
+          },
         })}\n`,
       },
     ],

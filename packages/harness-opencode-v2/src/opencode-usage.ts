@@ -1,4 +1,8 @@
-import type { HarnessV2FinishReason, HarnessV2Usage } from '@ai-sdk/harness';
+import {
+  createEmptyHarnessV2Usage,
+  type HarnessV2FinishReason,
+  type HarnessV2Usage,
+} from '@ai-sdk/harness';
 
 /**
  * OpenCode token usage shape emitted on `session.step.ended` events.
@@ -36,25 +40,6 @@ export type OpenCodeTokenUsage = {
 };
 
 /**
- * Returns a `HarnessV2Usage` with all token counts unset.
- */
-export function createUnknownHarnessUsage(): HarnessV2Usage {
-  return {
-    inputTokens: {
-      total: undefined,
-      noCache: undefined,
-      cacheRead: undefined,
-      cacheWrite: undefined,
-    },
-    outputTokens: {
-      total: undefined,
-      text: undefined,
-      reasoning: undefined,
-    },
-  };
-}
-
-/**
  * Sums two optional token counts, preserving `undefined` when both are unset.
  */
 function sumOptional(options: {
@@ -74,57 +59,6 @@ function sumOptional(options: {
 }
 
 /**
- * Accumulates two `HarnessV2Usage` objects.
- */
-export function addHarnessUsage(options: {
-  /**
-   * Accumulated total so far.
-   */
-  total: HarnessV2Usage;
-
-  /**
-   * Usage from the next step.
-   */
-  step: HarnessV2Usage;
-}): HarnessV2Usage {
-  const { total, step } = options;
-  return {
-    inputTokens: {
-      total: sumOptional({
-        a: total.inputTokens.total,
-        b: step.inputTokens.total,
-      }),
-      noCache: sumOptional({
-        a: total.inputTokens.noCache,
-        b: step.inputTokens.noCache,
-      }),
-      cacheRead: sumOptional({
-        a: total.inputTokens.cacheRead,
-        b: step.inputTokens.cacheRead,
-      }),
-      cacheWrite: sumOptional({
-        a: total.inputTokens.cacheWrite,
-        b: step.inputTokens.cacheWrite,
-      }),
-    },
-    outputTokens: {
-      total: sumOptional({
-        a: total.outputTokens.total,
-        b: step.outputTokens.total,
-      }),
-      text: sumOptional({
-        a: total.outputTokens.text,
-        b: step.outputTokens.text,
-      }),
-      reasoning: sumOptional({
-        a: total.outputTokens.reasoning,
-        b: step.outputTokens.reasoning,
-      }),
-    },
-  };
-}
-
-/**
  * Converts OpenCode `TokenUsage.Info` into `HarnessV2Usage`.
  */
 export function toHarnessUsage(options: {
@@ -135,7 +69,7 @@ export function toHarnessUsage(options: {
 }): HarnessV2Usage {
   const { tokens } = options;
   if (tokens == null) {
-    return createUnknownHarnessUsage();
+    return createEmptyHarnessV2Usage();
   }
   const noCache = typeof tokens.input === 'number' ? tokens.input : undefined;
   const cacheRead =

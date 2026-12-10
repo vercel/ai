@@ -1,9 +1,11 @@
 import {
+  createEmptyHarnessV2Usage,
   HARNESS_V2_QUESTIONS_TOOL_NAME,
   HarnessCancellationError,
   HarnessEffectError,
   harnessV2QuestionsTool,
   harnessV2QuestionsToolInputSchema,
+  mergeHarnessV2Usage,
   type HarnessV2CallWarning,
   type HarnessV2DriveContext,
   type HarnessV2EffectContext,
@@ -17,12 +19,10 @@ import {
 } from '@ai-sdk/harness';
 import {
   extractHarnessPromptContent,
-  harnessSessionDataDirectoryPathV2,
   isCustomReasoningV2,
   mapReasoningToHarnessEffortV2,
   readWorkDirInstructionsV2,
   readWorkDirSkillsV2,
-  writeSkills,
   type HarnessReasoningLevelV2,
 } from '@ai-sdk/harness/utils';
 import type { JSONSchema7 } from '@ai-sdk/provider';
@@ -88,12 +88,8 @@ import {
   toAgentToolResult,
   toBuiltinToolValue,
 } from './pi-tool-results';
-import {
-  addHarnessUsage,
-  createUnknownHarnessUsage,
-  toHarnessFinishReason,
-  toHarnessUsage,
-} from './pi-usage';
+import { hydratePiSkills } from './pi-skills';
+import { toHarnessFinishReason, toHarnessUsage } from './pi-usage';
 import { toJSONValue } from './to-json-value';
 
 /**
@@ -325,6 +321,27 @@ function normalizePiBuiltinInput<INPUT>(input: INPUT): INPUT {
 }
 
 /**
+ * Options for constructing a `PiDrive` instance.
+ */
+export type PiDriveOptions = {
+  /**
+   * ID of the driven session.
+   */
+  sessionId: string;
+
+  /**
+   * Host capabilities of this drive.
+   */
+  context: HarnessV2DriveContext;
+
+  /**
+   * Model access of this drive. When omitted, created from
+   * `context.authentication()` at the start of `run()`.
+   */
+  runtime?: PiModelRuntime;
+};
+
+/**
  * One drive of a Pi session: rebuilds Pi's agent from the log, runs what is
  * left of the current turn, then runs a turn for every pending prompt.
  *
@@ -420,7 +437,7 @@ export class PiDrive {
   /**
    * Usage of the current turn's finished steps.
    */
-  private turnUsage: HarnessV2Usage = createUnknownHarnessUsage();
+  private turnUsage: HarnessV2Usage = createEmptyHarnessV2Usage();
 
   /**
    * Latest model response of the current turn.
@@ -508,23 +525,7 @@ export class PiDrive {
   /**
    * Creates the drive of a session.
    */
-  constructor(options: {
-    /**
-     * ID of the driven session.
-     */
-    sessionId: string;
-
-    /**
-     * Host capabilities of this drive.
-     */
-    context: HarnessV2DriveContext;
-
-    /**
-     * Model access of this drive. When omitted, created from
-     * `context.authentication()` at the start of `run()`.
-     */
-    runtime?: PiModelRuntime;
-  }) {
+  constructor(options: PiDriveOptions) {
     this.sessionId = options.sessionId;
     this.context = options.context;
     this.runtime = options.runtime;
@@ -578,14 +579,14 @@ export class PiDrive {
             .reduce(
               (usage, record) =>
                 record.output?.type === 'result'
-                  ? addHarnessUsage({
-                      left: usage,
-                      right: toHarnessUsage({
+                  ? mergeHarnessV2Usage([
+                      usage,
+                      toHarnessUsage({
                         usage: record.output.value.usage,
                       }),
-                    })
+                    ])
                   : usage,
-              createUnknownHarnessUsage(),
+              createEmptyHarnessV2Usage(),
             );
           if (
             !this.turnCancelled &&
@@ -908,7 +909,7 @@ export class PiDrive {
     firstOrdinal: number;
   }): void {
     this.turnFirstOrdinal = options.firstOrdinal;
-    this.turnUsage = createUnknownHarnessUsage();
+    this.turnUsage = createEmptyHarnessV2Usage();
     this.lastResponse = undefined;
     this.turnCancelled = false;
     this.turnSuspended = false;
@@ -1372,36 +1373,11 @@ export class PiDrive {
      */
     settings?: HarnessV2TurnSettings;
   }): Promise<Skill[]> {
-    const configuredSkills = options.settings?.skills ?? [];
-    if (configuredSkills.length === 0) return [];
-    const { session, home } = await this.getToolSandbox();
-    const skillsRoot = harnessSessionDataDirectoryPathV2({
-      homeDir: home,
+    return hydratePiSkills({
       sessionId: this.sessionId,
-      relativePath: 'skills',
-    });
-    await writeSkills({
-      sandbox: session,
-      homePath: home,
-      skillsDir: posix.relative(home, skillsRoot),
-      skills: configuredSkills,
+      skills: options.settings?.skills ?? [],
+      getToolSandbox: () => this.getToolSandbox(),
       abortSignal: this.context.stopAbortSignal,
-    });
-    return configuredSkills.map(skill => {
-      const baseDir = posix.join(skillsRoot, skill.name);
-      const filePath = posix.join(baseDir, 'SKILL.md');
-      return {
-        name: skill.name,
-        description: skill.description,
-        filePath,
-        baseDir,
-        sourceInfo: createSyntheticSourceInfo(filePath, {
-          source: 'harness',
-          scope: 'user',
-          origin: 'top-level',
-        }),
-        disableModelInvocation: false,
-      };
     });
   }
 
@@ -1490,7 +1466,7 @@ export class PiDrive {
     if (message.role !== 'assistant') return;
     this.lastResponse = message;
     const usage = toHarnessUsage({ usage: message.usage });
-    this.turnUsage = addHarnessUsage({ left: this.turnUsage, right: usage });
+    this.turnUsage = mergeHarnessV2Usage([this.turnUsage, usage]);
     try {
       await this.context.finishStep({
         stepNumber: this.stepOrdinal - this.turnFirstOrdinal,

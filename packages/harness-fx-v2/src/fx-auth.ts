@@ -1110,5 +1110,5 @@ export function createFxAuthenticationConfig(
 /**
  * Declarative authentication specification for `harness-fx-v2`.
  */
-export const FX_AUTHENTICATION_CONFIG: HarnessV2AuthenticationConfig =
+export const FX_AUTHENTICATION: HarnessV2AuthenticationConfig =
   createFxAuthenticationConfig();
