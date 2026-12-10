@@ -64,10 +64,14 @@ export interface MiniMaxProviderSettings {
   fetch?: FetchFunction;
 }
 
+type MiniMaxChatOptions = Omit<AnthropicLanguageModelOptions, 'serviceTier'> & {
+  serviceTier?: MiniMaxLanguageModelOptions['serviceTier'];
+};
+
 type MiniMaxTypedLanguageModel = WithProviderOptions<
   LanguageModelV4,
   {
-    minimax?: ExtensibleProviderOptions<MiniMaxLanguageModelOptions>;
+    minimax?: ExtensibleProviderOptions<MiniMaxChatOptions>;
     anthropic?: ExtensibleProviderOptions<AnthropicLanguageModelOptions>;
   }
 >;
