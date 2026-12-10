@@ -122,94 +122,73 @@ const summarySchema = lazySchema(() =>
   ),
 );
 
-const topicsSchema = lazySchema(() =>
+// Each list item below is validated on its own (`parseItems`); a segment's
+// inner list is checked item by item when the segment is read.
+const topicSegmentSchema = lazySchema(() =>
+  zodSchema(z.object({ ...segmentFields, topics: z.array(z.unknown()) })),
+);
+
+const topicSchema = lazySchema(() =>
+  zodSchema(z.object({ topic: z.string(), confidence_score: z.number() })),
+);
+
+const intentSegmentSchema = lazySchema(() =>
+  zodSchema(z.object({ ...segmentFields, intents: z.array(z.unknown()) })),
+);
+
+const intentSchema = lazySchema(() =>
+  zodSchema(z.object({ intent: z.string(), confidence_score: z.number() })),
+);
+
+const sentimentSegmentSchema = lazySchema(() =>
   zodSchema(
     z.object({
-      segments: z.array(
-        z.object({
-          ...segmentFields,
-          topics: z.array(
-            z.object({ topic: z.string(), confidence_score: z.number() }),
-          ),
-        }),
-      ),
+      ...segmentFields,
+      sentiment: z.string(),
+      sentiment_score: z.number(),
     }),
   ),
 );
 
-const intentsSchema = lazySchema(() =>
+const sentimentAverageSchema = lazySchema(() =>
+  zodSchema(z.object({ sentiment: z.string(), sentiment_score: z.number() })),
+);
+
+const entitySchema = lazySchema(() =>
   zodSchema(
     z.object({
-      segments: z.array(
-        z.object({
-          ...segmentFields,
-          intents: z.array(
-            z.object({ intent: z.string(), confidence_score: z.number() }),
-          ),
-        }),
-      ),
+      label: z.string(),
+      value: z.string(),
+      confidence: z.number().nullish(),
+      start_word: z.number(),
+      end_word: z.number(),
     }),
   ),
 );
 
-const sentimentsSchema = lazySchema(() =>
+const wordSchema = lazySchema(() =>
   zodSchema(
     z.object({
-      segments: z.array(
-        z.object({
-          ...segmentFields,
-          sentiment: z.string(),
-          sentiment_score: z.number(),
-        }),
-      ),
-      average: z
-        .object({ sentiment: z.string(), sentiment_score: z.number() })
-        .nullish(),
+      word: z.string(),
+      punctuated_word: z.string().nullish(),
+      start: z.number(),
+      end: z.number(),
+      speaker: z.number().nullish(),
+      speaker_confidence: z.number().nullish(),
     }),
   ),
 );
 
-const entitiesSchema = lazySchema(() =>
+const utteranceSchema = lazySchema(() =>
   zodSchema(
-    z.array(
-      z.object({
-        label: z.string(),
-        value: z.string(),
-        confidence: z.number().nullish(),
-        start_word: z.number(),
-        end_word: z.number(),
-      }),
-    ),
-  ),
-);
-
-const wordsSchema = lazySchema(() =>
-  zodSchema(
-    z.array(
-      z.object({
-        word: z.string(),
-        punctuated_word: z.string().nullish(),
-        start: z.number(),
-        end: z.number(),
-        speaker: z.number().nullish(),
-        speaker_confidence: z.number().nullish(),
-      }),
-    ),
-  ),
-);
-
-const utterancesSchema = lazySchema(() =>
-  zodSchema(
-    z.array(
-      z.object({
-        transcript: z.string(),
-        start: z.number(),
-        end: z.number(),
-        channel: z.number().nullish(),
-        speaker: z.number().nullish(),
-        confidence: z.number().nullish(),
-      }),
-    ),
+    z.object({
+      transcript: z.string(),
+      start: z.number(),
+      end: z.number(),
+      channel: z.number().nullish(),
+      speaker: z.number().nullish(),
+      confidence: z.number().nullish(),
+    }),
   ),
 );
 
@@ -220,6 +199,44 @@ async function parseBlock<T>(
   if (value == null) return undefined;
   const result = await safeValidateTypes({ value, schema });
   return result.success ? result.value : undefined;
+}
+
+/**
+ * The well-formed items of a list, each validated on its own so that one
+ * malformed item never drops the others. `undefined` when the value is not a
+ * list, or when it has items and none is well formed; an empty list stays empty.
+ */
+async function parseItems<T>(
+  value: unknown,
+  schema: FlexibleSchema<T>,
+): Promise<T[] | undefined> {
+  if (!Array.isArray(value)) return undefined;
+  const items: T[] = [];
+  for (const item of value) {
+    const result = await safeValidateTypes({ value: item, schema });
+    if (result.success) items.push(result.value);
+  }
+  return value.length > 0 && items.length === 0 ? undefined : items;
+}
+
+/**
+ * The segments of a topics, intents or sentiment block. A segment whose inner
+ * list (`read` returns `undefined`) has no well-formed item is dropped with it.
+ */
+async function parseSegments<T, R>(
+  block: unknown,
+  schema: FlexibleSchema<T>,
+  read: (segment: T) => Promise<R | undefined>,
+): Promise<R[] | undefined> {
+  if (!isRecord(block)) return undefined;
+  const segments = await parseItems(block.segments, schema);
+  if (segments == null) return undefined;
+  const kept: R[] = [];
+  for (const segment of segments) {
+    const value = await read(segment);
+    if (value != null) kept.push(value);
+  }
+  return segments.length > 0 && kept.length === 0 ? undefined : kept;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -246,7 +263,7 @@ async function parseSpeakerLabels(
   channelIndex: number,
   text: (word: { word: string; punctuated_word?: string | null }) => string,
 ): Promise<DeepgramSpeakerLabel[] | undefined> {
-  const parsed = await parseBlock(words, wordsSchema);
+  const parsed = await parseItems(words, wordSchema);
   if (parsed == null) return undefined;
   const labels = parsed.flatMap(word =>
     word.speaker == null
@@ -271,7 +288,7 @@ async function parseEntities(
   entities: unknown,
   channelIndex: number,
 ): Promise<DeepgramEntity[] | undefined> {
-  const parsed = await parseBlock(entities, entitiesSchema);
+  const parsed = await parseItems(entities, entitySchema);
   return parsed?.map(entity => ({
     channelIndex,
     label: entity.label,
@@ -346,8 +363,9 @@ export function extractDeepgramResponseWarnings(
 
 /**
  * Builds `providerMetadata.deepgram` from a pre-recorded `/v1/listen`
- * response. Each feature block is validated on its own: a missing, null or
- * differently shaped block is left out and never fails the transcription.
+ * response. Each feature block, and each item of a list, is validated on its
+ * own: a missing, null or differently shaped one is left out and never fails
+ * the transcription.
  * Returns `undefined` when Deepgram returned none of the features.
  */
 export async function extractDeepgramTranscriptionProviderMetadata(
@@ -368,50 +386,68 @@ export async function extractDeepgramTranscriptionProviderMetadata(
     };
   }
 
-  const topics = await parseBlock(results.topics, topicsSchema);
-  if (topics != null) {
-    content.topics = {
-      segments: topics.segments.map(segment => ({
-        text: segment.text,
-        startWord: segment.start_word,
-        endWord: segment.end_word,
-        topics: segment.topics.map(topic => ({
-          topic: topic.topic,
-          confidenceScore: topic.confidence_score,
-        })),
-      })),
-    };
-  }
+  const topicSegments = await parseSegments(
+    results.topics,
+    topicSegmentSchema,
+    async segment => {
+      const topics = await parseItems(segment.topics, topicSchema);
+      return topics == null
+        ? undefined
+        : {
+            text: segment.text,
+            startWord: segment.start_word,
+            endWord: segment.end_word,
+            topics: topics.map(topic => ({
+              topic: topic.topic,
+              confidenceScore: topic.confidence_score,
+            })),
+          };
+    },
+  );
+  if (topicSegments != null) content.topics = { segments: topicSegments };
 
-  const intents = await parseBlock(results.intents, intentsSchema);
-  if (intents != null) {
-    content.intents = {
-      segments: intents.segments.map(segment => ({
-        text: segment.text,
-        startWord: segment.start_word,
-        endWord: segment.end_word,
-        intents: segment.intents.map(intent => ({
-          intent: intent.intent,
-          confidenceScore: intent.confidence_score,
-        })),
-      })),
-    };
-  }
+  const intentSegments = await parseSegments(
+    results.intents,
+    intentSegmentSchema,
+    async segment => {
+      const intents = await parseItems(segment.intents, intentSchema);
+      return intents == null
+        ? undefined
+        : {
+            text: segment.text,
+            startWord: segment.start_word,
+            endWord: segment.end_word,
+            intents: intents.map(intent => ({
+              intent: intent.intent,
+              confidenceScore: intent.confidence_score,
+            })),
+          };
+    },
+  );
+  if (intentSegments != null) content.intents = { segments: intentSegments };
 
-  const sentiments = await parseBlock(results.sentiments, sentimentsSchema);
-  if (sentiments != null) {
+  // A malformed average is left out on its own, and so are malformed segments.
+  const sentimentSegments = await parseSegments(
+    results.sentiments,
+    sentimentSegmentSchema,
+    async segment => ({
+      text: segment.text,
+      startWord: segment.start_word,
+      endWord: segment.end_word,
+      sentiment: segment.sentiment,
+      sentimentScore: segment.sentiment_score,
+    }),
+  );
+  if (sentimentSegments != null) {
+    const average = isRecord(results.sentiments)
+      ? await parseBlock(results.sentiments.average, sentimentAverageSchema)
+      : undefined;
     content.sentiments = {
-      segments: sentiments.segments.map(segment => ({
-        text: segment.text,
-        startWord: segment.start_word,
-        endWord: segment.end_word,
-        sentiment: segment.sentiment,
-        sentimentScore: segment.sentiment_score,
-      })),
-      ...(sentiments.average != null && {
+      segments: sentimentSegments,
+      ...(average != null && {
         average: {
-          sentiment: sentiments.average.sentiment,
-          sentimentScore: sentiments.average.sentiment_score,
+          sentiment: average.sentiment,
+          sentimentScore: average.sentiment_score,
         },
       }),
     };
@@ -446,7 +482,7 @@ export async function extractDeepgramTranscriptionProviderMetadata(
   if (entitiesReturned) content.entities = entities;
   if (speakerLabels.length > 0) content.speakerLabels = speakerLabels;
 
-  const utterances = await parseBlock(results.utterances, utterancesSchema);
+  const utterances = await parseItems(results.utterances, utteranceSchema);
   if (utterances != null) {
     content.utterances = utterances.map(utterance => ({
       channelIndex: utterance.channel ?? 0,

@@ -940,6 +940,186 @@ describe('doGenerate', () => {
       });
     });
 
+    it('should keep the well-formed items of each list and drop only the malformed ones', async () => {
+      const entity = {
+        label: 'ORGANIZATION',
+        value: 'acme',
+        confidence: 0.93,
+        start_word: 2,
+        end_word: 3,
+      };
+      const segment = { text: 'hello from acme', start_word: 0, end_word: 2 };
+      respondWith({
+        results: {
+          topics: {
+            segments: [
+              {
+                ...segment,
+                topics: [
+                  { topic: 'Greeting', confidence_score: 0.81 },
+                  { topic: 'Acme' },
+                ],
+              },
+              { ...segment, topics: [{ topic: 7, confidence_score: 0.5 }] },
+              { text: 'no indexes', topics: [] },
+            ],
+          },
+          intents: {
+            segments: [
+              { ...segment, start_word: '0', intents: [] },
+              ...intents.segments,
+            ],
+          },
+          sentiments: {
+            segments: [
+              { ...segment, sentiment: 'positive' },
+              ...sentiments.segments,
+            ],
+            average: { sentiment: 'positive' },
+          },
+          utterances: [
+            { transcript: 'hello from acme', start: 0.1, end: 1.1, speaker: 0 },
+            { transcript: 'hello', start: '0.1', end: 0.4 },
+            null,
+          ],
+        },
+        channels: [
+          {
+            alternatives: [
+              {
+                transcript: 'hello from acme',
+                words: [
+                  { ...words[0], speaker: 0 },
+                  { ...words[1], speaker: 1, speaker_confidence: 'high' },
+                  { ...words[2], speaker: 1 },
+                ],
+                entities: [
+                  { ...entity, label: 'PERSON', start_word: undefined },
+                  entity,
+                  { ...entity, value: null },
+                  { ...entity, start_word: '2', end_word: '3' },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+
+      const result = await generate();
+
+      expect(result.text).toBe('hello from acme');
+      expect(result.providerMetadata).toStrictEqual({
+        deepgram: {
+          topics: {
+            segments: [
+              {
+                text: 'hello from acme',
+                startWord: 0,
+                endWord: 2,
+                topics: [{ topic: 'Greeting', confidenceScore: 0.81 }],
+              },
+            ],
+          },
+          intents: {
+            segments: [
+              {
+                text: 'hello from acme',
+                startWord: 0,
+                endWord: 2,
+                intents: [
+                  { intent: 'Introduce company', confidenceScore: 0.72 },
+                ],
+              },
+            ],
+          },
+          sentiments: {
+            segments: [
+              {
+                text: 'hello from acme',
+                startWord: 0,
+                endWord: 2,
+                sentiment: 'positive',
+                sentimentScore: 0.42,
+              },
+            ],
+          },
+          entities: [
+            {
+              channelIndex: 0,
+              label: 'ORGANIZATION',
+              value: 'acme',
+              confidence: 0.93,
+              startWord: 2,
+              endWord: 3,
+            },
+          ],
+          speakerLabels: [
+            {
+              channelIndex: 0,
+              text: 'hello',
+              startSecond: 0.1,
+              endSecond: 0.4,
+              speaker: 0,
+            },
+            {
+              channelIndex: 0,
+              text: 'acme',
+              startSecond: 0.8,
+              endSecond: 1.1,
+              speaker: 1,
+            },
+          ],
+          utterances: [
+            {
+              channelIndex: 0,
+              text: 'hello from acme',
+              startSecond: 0.1,
+              endSecond: 1.1,
+              speaker: 0,
+            },
+          ],
+        },
+      });
+    });
+
+    it('should leave out a list whose items are all malformed', async () => {
+      respondWith({
+        results: {
+          topics: {
+            segments: [{ text: 'hello', topics: [{ topic: 'Greeting' }] }],
+          },
+          // Well-formed segments whose own lists hold nothing well formed.
+          intents: {
+            segments: [
+              {
+                text: 'hello',
+                start_word: 0,
+                end_word: 1,
+                intents: [{ intent: 5 }],
+              },
+            ],
+          },
+          utterances: [{ transcript: 'hello' }, 'unexpected'],
+        },
+        channels: [
+          {
+            alternatives: [
+              {
+                transcript: 'hello from acme',
+                words: [{ ...words[0], speaker: 'zero' }],
+                entities: [{ label: 'ORGANIZATION', value: null }, 42],
+              },
+            ],
+          },
+        ],
+      });
+
+      const result = await generate();
+
+      expect(result.text).toBe('hello from acme');
+      expect(result.providerMetadata).toBeUndefined();
+    });
+
     it('should keep a failure-shaped summary without short', async () => {
       respondWith({ results: { summary: { result: 'failure' } } });
 
