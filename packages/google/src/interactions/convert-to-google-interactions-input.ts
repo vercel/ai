@@ -108,6 +108,7 @@ export function convertToGoogleInteractionsInput({
 
   const systemTexts: Array<string> = [];
   const steps: Array<GoogleInteractionsStep> = [];
+  const mcpServerByCallId = new Map<string, string>();
   // Determine the baseline before compaction so dropping a stored assistant
   // message cannot promote a later instruction into the top-level instruction.
   const leadingSystemMessages = new Set<LanguageModelV4Prompt[number]>();
@@ -313,6 +314,13 @@ export function convertToGoogleInteractionsInput({
                 : ((part.input ?? {}) as Record<string, unknown>);
 
             if (part.providerExecuted === true) {
+              const serverName =
+                typeof google?.serverName === 'string'
+                  ? google.serverName
+                  : undefined;
+              if (serverName != null) {
+                mcpServerByCallId.set(part.toolCallId, serverName);
+              }
               const step = convertBuiltinToolCallPart({
                 toolCallId: part.toolCallId,
                 toolName: part.toolName,
@@ -322,10 +330,7 @@ export function convertToGoogleInteractionsInput({
                   typeof google?.searchType === 'string'
                     ? google.searchType
                     : undefined,
-                serverName:
-                  typeof google?.serverName === 'string'
-                    ? google.serverName
-                    : undefined,
+                serverName,
               });
               if (step != null) {
                 steps.push(step);
@@ -364,7 +369,7 @@ export function convertToGoogleInteractionsInput({
               serverName:
                 typeof google?.serverName === 'string'
                   ? google.serverName
-                  : undefined,
+                  : mcpServerByCallId.get(part.toolCallId),
             });
             if (step != null) {
               steps.push(step);

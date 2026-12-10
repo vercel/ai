@@ -174,6 +174,79 @@ describe('parseGoogleInteractionsOutputs', () => {
         providerExecuted: true,
       });
     });
+
+    it('preserves signature, search_type, server_name, and is_error on built-in and MCP tool steps', () => {
+      const { content } = parseGoogleInteractionsOutputs({
+        steps: [
+          {
+            type: 'google_search_call',
+            id: 'gs-1',
+            arguments: { queries: ['ai'] },
+            search_type: 'web_search',
+            signature: 'gs-call-sig',
+          },
+          {
+            type: 'mcp_server_tool_call',
+            id: 'mcp-1',
+            name: 'lookup_ticket',
+            server_name: 'support_mcp',
+            arguments: { id: 'T-1' },
+            signature: 'mcp-call-sig',
+          },
+          {
+            type: 'mcp_server_tool_result',
+            call_id: 'mcp-1',
+            name: 'lookup_ticket',
+            result: { message: 'not found' },
+            is_error: true,
+            signature: 'mcp-res-sig',
+          },
+        ] as Array<GoogleInteractionsStep>,
+        generateId,
+      });
+
+      expect(content).toEqual([
+        {
+          type: 'tool-call',
+          toolCallId: 'gs-1',
+          toolName: 'google_search',
+          input: '{"queries":["ai"]}',
+          providerExecuted: true,
+          providerMetadata: {
+            google: {
+              signature: 'gs-call-sig',
+              searchType: 'web_search',
+            },
+          },
+        },
+        {
+          type: 'tool-call',
+          toolCallId: 'mcp-1',
+          toolName: 'lookup_ticket',
+          input: '{"id":"T-1"}',
+          providerExecuted: true,
+          providerMetadata: {
+            google: {
+              signature: 'mcp-call-sig',
+              serverName: 'support_mcp',
+            },
+          },
+        },
+        {
+          type: 'tool-result',
+          toolCallId: 'mcp-1',
+          toolName: 'lookup_ticket',
+          result: { message: 'not found' },
+          isError: true,
+          providerMetadata: {
+            google: {
+              signature: 'mcp-res-sig',
+              serverName: 'support_mcp',
+            },
+          },
+        },
+      ]);
+    });
   });
 
   describe('agentic video processing steps', () => {

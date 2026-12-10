@@ -315,6 +315,91 @@ describe('buildGoogleInteractionsStreamTransform — tool call IDs', () => {
       },
     ]);
   });
+  it('preserves signature, server_name, and is_error on streamed built-in and MCP tool steps', async () => {
+    const parts = await runTransform([
+      {
+        event_type: 'interaction.created',
+        interaction: { id: 'interaction-2', status: 'in_progress' },
+      },
+      {
+        event_type: 'step.start',
+        index: 0,
+        step: {
+          type: 'mcp_server_tool_call',
+          id: 'mcp-call-1',
+          name: 'lookup_ticket',
+          server_name: 'support_mcp',
+          arguments: {},
+        },
+      },
+      {
+        event_type: 'step.delta',
+        index: 0,
+        delta: {
+          type: 'mcp_server_tool_call',
+          arguments: { id: '42' },
+          signature: 'call-sig',
+        },
+      },
+      { event_type: 'step.stop', index: 0 },
+      {
+        event_type: 'step.start',
+        index: 1,
+        step: {
+          type: 'mcp_server_tool_result',
+          call_id: 'mcp-call-1',
+          name: 'lookup_ticket',
+          result: null,
+        },
+      },
+      {
+        event_type: 'step.delta',
+        index: 1,
+        delta: {
+          type: 'mcp_server_tool_result',
+          result: 'permission denied',
+          is_error: true,
+          signature: 'res-sig',
+        },
+      },
+      { event_type: 'step.stop', index: 1 },
+      {
+        event_type: 'interaction.completed',
+        interaction: { id: 'interaction-2', status: 'completed' },
+      },
+    ] as Array<GoogleInteractionsEvent>);
+
+    expect(parts.filter(part => part.type.startsWith('tool-'))).toEqual([
+      {
+        type: 'tool-call',
+        toolCallId: 'mcp-call-1',
+        toolName: 'lookup_ticket',
+        input: '{"id":"42"}',
+        providerExecuted: true,
+        providerMetadata: {
+          google: {
+            signature: 'call-sig',
+            serverName: 'support_mcp',
+            interactionId: 'interaction-2',
+          },
+        },
+      },
+      {
+        type: 'tool-result',
+        toolCallId: 'mcp-call-1',
+        toolName: 'lookup_ticket',
+        result: 'permission denied',
+        isError: true,
+        providerMetadata: {
+          google: {
+            signature: 'res-sig',
+            serverName: 'support_mcp',
+            interactionId: 'interaction-2',
+          },
+        },
+      },
+    ]);
+  });
 });
 
 describe('buildGoogleInteractionsStreamTransform — errors', () => {
