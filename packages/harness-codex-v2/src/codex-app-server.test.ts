@@ -338,8 +338,12 @@ describe('CodexAppServer', () => {
     // A prompt or a tool result with inline images can be larger than the
     // budget on its own, which must not fail the connection.
     server.notify({ method: 'initialized', params: { text } });
-
     await vi.waitFor(() => expect(fake.messages).toHaveLength(3));
+
+    // The exemption is released with its write, so another large message
+    // passes as well.
+    server.notify({ method: 'initialized', params: { text } });
+    await vi.waitFor(() => expect(fake.messages).toHaveLength(4));
     expect(fake.messages.at(-1)?.params).toEqual({ text });
     expect(fake.kill).not.toHaveBeenCalled();
   });
@@ -359,6 +363,42 @@ describe('CodexAppServer', () => {
 
     await new Promise(resolve => setTimeout(resolve, 50));
     expect(fake.kill).not.toHaveBeenCalled();
+  });
+
+  test('writes a message behind one that is larger than the byte limit', async () => {
+    let blocked = false;
+    const { server, fake } = await startServer({ blockWrites: () => blocked });
+    blocked = true;
+
+    // The large message is exempt from the budget, so the small message behind
+    // it still fits the budget and does not fail the connection.
+    server.notify({ method: 'initialized' });
+    server.notify({
+      method: 'initialized',
+      params: { text: 'x'.repeat(QUEUED_WRITE_BYTE_LIMIT + 1) },
+    });
+    server.notify({ method: 'initialized', params: { small: true } });
+
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(fake.kill).not.toHaveBeenCalled();
+  });
+
+  test('fails the connection on a second message that is larger than the byte limit', async () => {
+    let blocked = false;
+    const { server, fake } = await startServer({ blockWrites: () => blocked });
+    blocked = true;
+
+    // One oversized message may wait behind the message in flight; a second one
+    // fails the connection.
+    const text = 'x'.repeat(QUEUED_WRITE_BYTE_LIMIT + 1);
+    server.notify({ method: 'initialized' });
+    server.notify({ method: 'initialized', params: { text } });
+    server.notify({ method: 'initialized', params: { text } });
+
+    await vi.waitFor(() => expect(fake.kill).toHaveBeenCalledTimes(1));
+    await expect(server.closed).resolves.toMatchInlineSnapshot(
+      `[Error: Codex app-server stopped reading its stdin.]`,
+    );
   });
 
   test('fails the connection once replies queued behind a stalled stdin exceed their byte limit', async () => {
