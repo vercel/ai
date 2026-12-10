@@ -51,6 +51,13 @@ export type HarnessV2ToolSpec = {
    * Optional JSON Schema describing the tool's input.
    */
   readonly inputSchema?: JSONSchema7;
+
+  /**
+   * Whether the harness may defer exposing this tool to the model until it is
+   * discovered via native tool search. Harnesses without native tool search
+   * ignore this flag and expose the tool eagerly.
+   */
+  readonly deferLoading?: boolean;
 };
 
 /**

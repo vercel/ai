@@ -3684,6 +3684,7 @@ async function createTurnSettings(options: {
       name: string;
       description?: string;
       inputSchema?: JSONSchema7;
+      deferLoading?: boolean;
     } = { name };
     if (typeof tool.description === 'string') {
       spec.description = tool.description;
@@ -3694,6 +3695,9 @@ async function createTurnSettings(options: {
           await asSchema(tool.inputSchema).jsonSchema,
         );
       } catch {}
+    }
+    if (tool.deferLoading === true) {
+      spec.deferLoading = true;
     }
     activeTools.push(spec);
   }
