@@ -3757,4 +3757,305 @@ describe('MCPClient', () => {
       );
     });
   });
+
+  describe('incoming notifications', () => {
+    it('should dispatch notifications to registered handlers, support unsubscribe, and ignore notifications without handlers', async () => {
+      const onUncaughtError = vi.fn();
+      client = await createMCPClient({
+        transport: { type: 'sse', url: 'https://example.com/sse' },
+        onUncaughtError,
+      });
+
+      const transportInstance = createMockTransport.mock.results.at(-1)
+        ?.value as MockMCPTransport;
+      const sendSpy = vi.spyOn(transportInstance, 'send');
+
+      // Notification with no registered handlers is safely ignored
+      transportInstance.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/unknown',
+        params: { detail: 'ignored' },
+      });
+      expect(onUncaughtError).not.toHaveBeenCalled();
+      expect(sendSpy).not.toHaveBeenCalled();
+
+      const receivedFirst: unknown[] = [];
+      const receivedSecond: unknown[] = [];
+      const unsubscribeFirst = client.onNotification(notification => {
+        receivedFirst.push(notification);
+      });
+      client.onNotification(notification => {
+        receivedSecond.push(notification);
+      });
+
+      const firstNotification = {
+        jsonrpc: '2.0' as const,
+        method: 'notifications/tools/list_changed',
+      };
+      transportInstance.onmessage?.(firstNotification);
+
+      expect(receivedFirst).toEqual([firstNotification]);
+      expect(receivedSecond).toEqual([firstNotification]);
+
+      unsubscribeFirst();
+
+      const secondNotification = {
+        jsonrpc: '2.0' as const,
+        method: 'notifications/resources/updated',
+        params: { uri: 'file:///demo.txt' },
+      };
+      transportInstance.onmessage?.(secondNotification);
+
+      expect(receivedFirst).toEqual([firstNotification]);
+      expect(receivedSecond).toEqual([firstNotification, secondNotification]);
+      expect(sendSpy).not.toHaveBeenCalled();
+      expect(onUncaughtError).not.toHaveBeenCalled();
+    });
+
+    it('should forward sync and async notification handler errors to onUncaughtError without breaking other handlers', async () => {
+      const onUncaughtError = vi.fn();
+      client = await createMCPClient({
+        transport: { type: 'sse', url: 'https://example.com/sse' },
+        onUncaughtError,
+      });
+
+      const transportInstance = createMockTransport.mock.results.at(-1)
+        ?.value as MockMCPTransport;
+
+      const syncError = new Error('sync notification failure');
+      const asyncError = new Error('async notification failure');
+      const healthyHandler = vi.fn();
+
+      client.onNotification(() => {
+        throw syncError;
+      });
+      client.onNotification(async () => {
+        throw asyncError;
+      });
+      client.onNotification(healthyHandler);
+
+      const notification = {
+        jsonrpc: '2.0' as const,
+        method: 'notifications/message',
+        params: { level: 'info', data: 'hello' },
+      };
+      transportInstance.onmessage?.(notification);
+
+      await vi.waitFor(() => {
+        expect(onUncaughtError).toHaveBeenCalledTimes(2);
+      });
+      expect(onUncaughtError).toHaveBeenCalledWith(syncError);
+      expect(onUncaughtError).toHaveBeenCalledWith(asyncError);
+      expect(healthyHandler).toHaveBeenCalledWith(notification);
+    });
+  });
+
+  describe('request cancellation', () => {
+    it('should send notifications/cancelled on abort and timeout when transport enables sendsCancellationNotification', async () => {
+      const transport = Object.assign(new HangingToolCallTransport(), {
+        sendsCancellationNotification: true as const,
+      });
+      client = await createMCPClient({ transport });
+
+      const abortController = new AbortController();
+      const abortedCall = client.callTool({
+        name: 'hanging-tool',
+        arguments: {},
+        options: { signal: abortController.signal },
+      });
+
+      const abortedRequest = transport.sentMessages.find(
+        (message): message is JSONRPCRequest =>
+          'method' in message &&
+          'id' in message &&
+          message.method === 'tools/call',
+      );
+      expect(abortedRequest).toBeDefined();
+
+      abortController.abort(new Error('user cancelled'));
+      await expect(abortedCall).rejects.toThrow('Request was aborted');
+
+      await vi.waitFor(() => {
+        expect(transport.sentMessages).toContainEqual({
+          jsonrpc: '2.0',
+          method: 'notifications/cancelled',
+          params: {
+            requestId: abortedRequest!.id,
+            reason: 'user cancelled',
+          },
+        });
+      });
+
+      const timedOutCall = client.callTool({
+        name: 'hanging-tool',
+        arguments: {},
+        options: { timeout: 10 },
+      });
+
+      const timedOutRequest = transport.sentMessages.findLast(
+        (message): message is JSONRPCRequest =>
+          'method' in message &&
+          'id' in message &&
+          message.method === 'tools/call',
+      );
+      expect(timedOutRequest).toBeDefined();
+
+      await expect(timedOutCall).rejects.toThrow(
+        'Request timed out after 10ms',
+      );
+
+      await vi.waitFor(() => {
+        expect(transport.sentMessages).toContainEqual({
+          jsonrpc: '2.0',
+          method: 'notifications/cancelled',
+          params: {
+            requestId: timedOutRequest!.id,
+            reason: 'Request timed out after 10ms',
+          },
+        });
+      });
+    });
+
+    it('should not send notifications/cancelled when sendsCancellationNotification is not enabled and should ignore late responses for cancelled requests', async () => {
+      const transport = new HangingToolCallTransport();
+      client = await createMCPClient({ transport });
+
+      const abortController = new AbortController();
+      const callPromise = client.callTool({
+        name: 'hanging-tool',
+        arguments: {},
+        options: { signal: abortController.signal },
+      });
+
+      const sentRequest = transport.sentMessages.find(
+        (message): message is JSONRPCRequest =>
+          'method' in message &&
+          'id' in message &&
+          message.method === 'tools/call',
+      );
+      expect(sentRequest).toBeDefined();
+
+      abortController.abort('stop');
+      await expect(callPromise).rejects.toThrow('Request was aborted');
+
+      expect(
+        transport.sentMessages.some(
+          message =>
+            'method' in message && message.method === 'notifications/cancelled',
+        ),
+      ).toBe(false);
+
+      // Late response for the cancelled request ID is silently ignored
+      expect(() => {
+        transport.onmessage?.({
+          jsonrpc: '2.0',
+          id: sentRequest!.id,
+          result: { content: [{ type: 'text', text: 'late' }] },
+        });
+      }).not.toThrow();
+
+      // Truly unknown message ID still throws a protocol error
+      expect(() => {
+        transport.onmessage?.({
+          jsonrpc: '2.0',
+          id: 999999,
+          result: { content: [{ type: 'text', text: 'unknown' }] },
+        });
+      }).toThrow(
+        'Protocol error: Received a response for an unknown message ID',
+      );
+    });
+
+    it('should not retain cancelled request tombstones when dropsAbortedResponses is true', async () => {
+      const transport = Object.assign(new HangingToolCallTransport(), {
+        dropsAbortedResponses: true as const,
+      });
+      client = await createMCPClient({ transport });
+
+      const abortController = new AbortController();
+      const callPromise = client.callTool({
+        name: 'hanging-tool',
+        arguments: {},
+        options: { signal: abortController.signal },
+      });
+
+      const sentRequest = transport.sentMessages.find(
+        (message): message is JSONRPCRequest =>
+          'method' in message &&
+          'id' in message &&
+          message.method === 'tools/call',
+      );
+      expect(sentRequest).toBeDefined();
+
+      abortController.abort('stop');
+      await expect(callPromise).rejects.toThrow('Request was aborted');
+
+      // Transport guarantees no late response arrives, so no tombstone is kept
+      expect(() => {
+        transport.onmessage?.({
+          jsonrpc: '2.0',
+          id: sentRequest!.id,
+          result: { content: [{ type: 'text', text: 'late' }] },
+        });
+      }).toThrow(
+        'Protocol error: Received a response for an unknown message ID',
+      );
+    });
+
+    it('should bound and expire cancelled request tombstones', async () => {
+      vi.useFakeTimers();
+      try {
+        const transport = new HangingToolCallTransport();
+        client = await createMCPClient({ transport });
+
+        const cancelledIds: Array<string | number> = [];
+        for (let i = 0; i < 1025; i++) {
+          const abortController = new AbortController();
+          const callPromise = client.callTool({
+            name: 'hanging-tool',
+            arguments: {},
+            options: { signal: abortController.signal },
+          });
+          const sentRequest = transport.sentMessages.at(-1) as JSONRPCRequest;
+          cancelledIds.push(sentRequest.id);
+          abortController.abort('stop');
+          await expect(callPromise).rejects.toThrow('Request was aborted');
+        }
+
+        // Oldest tombstone was evicted once the 1024 cap was exceeded
+        expect(() => {
+          transport.onmessage?.({
+            jsonrpc: '2.0',
+            id: cancelledIds[0],
+            result: { content: [{ type: 'text', text: 'evicted' }] },
+          });
+        }).toThrow(
+          'Protocol error: Received a response for an unknown message ID',
+        );
+
+        // Most recent tombstone is still tracked
+        expect(() => {
+          transport.onmessage?.({
+            jsonrpc: '2.0',
+            id: cancelledIds[cancelledIds.length - 1],
+            result: { content: [{ type: 'text', text: 'recent' }] },
+          });
+        }).not.toThrow();
+
+        // Remaining tombstones expire after the 60s TTL
+        vi.advanceTimersByTime(60_001);
+        expect(() => {
+          transport.onmessage?.({
+            jsonrpc: '2.0',
+            id: cancelledIds[cancelledIds.length - 2],
+            result: { content: [{ type: 'text', text: 'expired' }] },
+          });
+        }).toThrow(
+          'Protocol error: Received a response for an unknown message ID',
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
 });

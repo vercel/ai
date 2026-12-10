@@ -115,6 +115,35 @@ export type RequestOptions = {
 
 export type Notification = z.infer<typeof RequestSchema>;
 
+export const NotificationMetaObjectSchema = z.looseObject({
+  'io.modelcontextprotocol/subscriptionId': z.optional(
+    z.union([z.string(), z.number().int()]),
+  ),
+});
+export type NotificationMetaObject = z.infer<
+  typeof NotificationMetaObjectSchema
+>;
+
+export const NotificationParamsSchema = z.looseObject({
+  _meta: z.optional(NotificationMetaObjectSchema),
+});
+export type NotificationParams = z.infer<typeof NotificationParamsSchema>;
+
+export const CancelledNotificationParamsSchema =
+  NotificationParamsSchema.extend({
+    requestId: z.union([z.string(), z.number().int()]),
+    reason: z.optional(z.string()),
+  });
+export type CancelledNotificationParams = z.infer<
+  typeof CancelledNotificationParamsSchema
+>;
+
+export const CancelledNotificationSchema = z.object({
+  method: z.literal('notifications/cancelled'),
+  params: CancelledNotificationParamsSchema,
+});
+export type CancelledNotification = z.infer<typeof CancelledNotificationSchema>;
+
 /** @see https://modelcontextprotocol.io/specification/2025-06-18/client/elicitation */
 const ElicitationCapabilitySchema = z
   .object({

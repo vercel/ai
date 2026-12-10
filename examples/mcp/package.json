@@ -11,6 +11,8 @@
     "client:http": "tsx src/http/client.ts",
     "server:http-2026": "tsx src/http-2026/server.ts",
     "client:http-2026": "tsx src/http-2026/client.ts",
+    "server:notifications-and-cancellation": "tsx src/notifications-and-cancellation/server.ts",
+    "client:notifications-and-cancellation": "tsx src/notifications-and-cancellation/client.ts",
     "server:mcp-with-auth": "tsx src/mcp-with-auth/server.ts",
     "client:mcp-with-auth": "tsx src/mcp-with-auth/client.ts",
     "server:mcp-prompts": "tsx src/mcp-prompts/server.ts",

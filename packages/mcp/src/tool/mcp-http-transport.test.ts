@@ -1656,4 +1656,113 @@ describe('HttpMCPTransport', () => {
       );
     });
   });
+
+  it('should cancel an open SSE response stream reader when options.signal aborts', async () => {
+    vi.useRealTimers();
+    let streamCancelled = false;
+    const onMessage = vi.fn();
+    const onError = vi.fn();
+
+    const customFetch = vi.fn(async () => {
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start() {
+            // Keep the SSE stream open without reacting to fetch signal
+          },
+          cancel() {
+            streamCancelled = true;
+          },
+        }),
+        { headers: { 'content-type': 'text/event-stream' } },
+      );
+    });
+
+    transport = new HttpMCPTransport({
+      url: 'http://localhost:4000/mcp',
+      initialProtocolVersion: LATEST_PROTOCOL_VERSION,
+      fetch: customFetch,
+    });
+    transport.onmessage = onMessage;
+    transport.onerror = onError;
+    await transport.start();
+
+    const abortController = new AbortController();
+    await transport.send(
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'slow-tool', arguments: {} },
+      },
+      { signal: abortController.signal },
+    );
+
+    abortController.abort(new Error('cancel sse'));
+
+    await vi.waitFor(() => {
+      expect(streamCancelled).toBe(true);
+    });
+    expect(onMessage).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it('should drop JSON responses resolved after options.signal aborts and expose dropsAbortedResponses', async () => {
+    vi.useRealTimers();
+    const onMessage = vi.fn();
+    let resolveJson!: (value: unknown) => void;
+
+    const customFetch = vi.fn(async () => {
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: () =>
+          new Promise(resolve => {
+            resolveJson = resolve;
+          }),
+      } as Response;
+    });
+
+    transport = new HttpMCPTransport({
+      url: 'http://localhost:4000/mcp',
+      initialProtocolVersion: LATEST_PROTOCOL_VERSION,
+      fetch: customFetch,
+    });
+    transport.onmessage = onMessage;
+    await transport.start();
+
+    expect(transport.dropsAbortedResponses).toBe(true);
+
+    const abortController = new AbortController();
+    const sendPromise = transport.send(
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'slow-tool', arguments: {} },
+      },
+      { signal: abortController.signal },
+    );
+
+    await vi.waitFor(() => {
+      expect(resolveJson).toBeDefined();
+    });
+
+    abortController.abort(new Error('cancel json'));
+    resolveJson({
+      jsonrpc: '2.0',
+      id: 1,
+      result: { resultType: 'complete', content: [] },
+    });
+
+    await sendPromise;
+    expect(onMessage).not.toHaveBeenCalled();
+
+    const legacyTransport = new HttpMCPTransport({
+      url: 'http://localhost:4000/mcp',
+      initialProtocolVersion: LATEST_LEGACY_PROTOCOL_VERSION,
+      fetch: customFetch,
+    });
+    expect(legacyTransport.dropsAbortedResponses).toBe(false);
+  });
 });
