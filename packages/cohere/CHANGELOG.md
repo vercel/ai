@@ -1,5 +1,12 @@
 # @ai-sdk/cohere
 
+## 2.0.53
+
+### Patch Changes
+
+- 36dc290: feat(cohere): return billed units in provider metadata
+- 36dc290: fix(cohere): report cached input tokens in usage details
+
 ## 2.0.52
 
 ### Patch Changes

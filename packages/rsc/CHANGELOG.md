@@ -1,5 +1,11 @@
 # @ai-sdk/rsc
 
+## 1.0.300
+
+### Patch Changes
+
+- ai@5.0.298
+
 ## 1.0.299
 
 ### Patch Changes
