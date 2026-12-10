@@ -1,6 +1,6 @@
 import type {
-  HarnessV2AuthenticationConfig,
-  HarnessV2LoginProviderAuthenticationConfig,
+  HarnessV2Authentication,
+  HarnessV2LoginProviderAuthentication,
   HarnessV2LoginToken,
 } from '@ai-sdk/harness';
 import {
@@ -170,23 +170,21 @@ async function writePiAuthFileAtomic(options: {
 }
 
 /**
- * Builds a `HarnessV2LoginProviderAuthenticationConfig` backed by `PI_AUTH_JSON` and Pi's
+ * Builds a `HarnessV2LoginProviderAuthentication` backed by `PI_AUTH_JSON` and Pi's
  * `auth.json` host store for one provider.
  */
 function createPiLoginProviderConfig(options: {
   readonly provider: string;
-  readonly oauth?: HarnessV2LoginProviderAuthenticationConfig['oauth'];
-}): HarnessV2LoginProviderAuthenticationConfig {
+  readonly oauth?: HarnessV2LoginProviderAuthentication['oauth'];
+}): HarnessV2LoginProviderAuthentication {
   const { provider, oauth } = options;
   const spec: {
     envVars: ReadonlyArray<string>;
-    decodeEnv: HarnessV2LoginProviderAuthenticationConfig['decodeEnv'];
-    encodeEnv: NonNullable<
-      HarnessV2LoginProviderAuthenticationConfig['encodeEnv']
-    >;
-    oauth?: HarnessV2LoginProviderAuthenticationConfig['oauth'];
+    decodeEnv: HarnessV2LoginProviderAuthentication['decodeEnv'];
+    encodeEnv: NonNullable<HarnessV2LoginProviderAuthentication['encodeEnv']>;
+    oauth?: HarnessV2LoginProviderAuthentication['oauth'];
     hostUserStore: NonNullable<
-      HarnessV2LoginProviderAuthenticationConfig['hostUserStore']
+      HarnessV2LoginProviderAuthentication['hostUserStore']
     >;
   } = {
     envVars: [PI_AUTH_JSON_ENV],
@@ -239,7 +237,7 @@ function createPiLoginProviderConfig(options: {
 /**
  * Declarative authentication specification for the Pi harness adapter.
  */
-export const PI_AUTHENTICATION: HarnessV2AuthenticationConfig = {
+export const PI_AUTHENTICATION: HarnessV2Authentication = {
   direct: {
     defaultProvider: 'anthropic',
     providers: {

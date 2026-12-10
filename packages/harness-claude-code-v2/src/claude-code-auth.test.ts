@@ -14,7 +14,7 @@ import {
   CLAUDE_CODE_AUTHENTICATION,
   CLAUDE_CODE_CREDENTIAL_EVENT_TYPE,
   createClaudeCodeHostUserStore,
-  prepareClaudeCodeAuth,
+  prepareClaudeCodeSandboxAuth,
 } from './claude-code-auth';
 import { createClaudeCode } from './claude-code-harness';
 
@@ -291,13 +291,13 @@ describe('createClaudeCodeHostUserStore', () => {
   });
 });
 
-describe('prepareClaudeCodeAuth', () => {
+describe('prepareClaudeCodeSandboxAuth', () => {
   test('configures x-api-key transform and ANTHROPIC_API_KEY placeholder for ai-gateway', async () => {
     const { log, adapterEvents } = createFakeLog();
     const { sandboxSession, addRequestTransformations } =
       createFakeNetworkSandbox();
 
-    const env = await prepareClaudeCodeAuth({
+    const env = await prepareClaudeCodeSandboxAuth({
       sandboxSession,
       log,
       authentication: {
@@ -329,7 +329,7 @@ describe('prepareClaudeCodeAuth', () => {
       },
     ]);
 
-    const envSecond = await prepareClaudeCodeAuth({
+    const envSecond = await prepareClaudeCodeSandboxAuth({
       sandboxSession,
       log,
       authentication: {
@@ -346,7 +346,7 @@ describe('prepareClaudeCodeAuth', () => {
     const { sandboxSession, addRequestTransformations } =
       createFakeNetworkSandbox();
 
-    const env = await prepareClaudeCodeAuth({
+    const env = await prepareClaudeCodeSandboxAuth({
       sandboxSession,
       log,
       authentication: {
@@ -386,7 +386,7 @@ describe('prepareClaudeCodeAuth', () => {
     const { sandboxSession, addRequestTransformations } =
       createFakeNetworkSandbox();
 
-    const env = await prepareClaudeCodeAuth({
+    const env = await prepareClaudeCodeSandboxAuth({
       sandboxSession,
       log,
       authentication: {
@@ -425,7 +425,7 @@ describe('prepareClaudeCodeAuth', () => {
     const { sandboxSession, addRequestTransformations } =
       createFakeNetworkSandbox();
 
-    const env = await prepareClaudeCodeAuth({
+    const env = await prepareClaudeCodeSandboxAuth({
       sandboxSession,
       log,
       authentication: {
@@ -468,7 +468,7 @@ describe('prepareClaudeCodeAuth', () => {
     const sandboxWithoutNetwork = {} as unknown as SandboxSession;
 
     await expect(
-      prepareClaudeCodeAuth({
+      prepareClaudeCodeSandboxAuth({
         sandboxSession: sandboxWithoutNetwork,
         log,
         authentication: {

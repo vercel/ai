@@ -449,7 +449,7 @@
         },
         {
           "name": "harness-file-harness-must-express-authentication",
-          "description": "Every harness file's harness must express its authentication config.",
+          "description": "Every harness file's harness must express its authentication configuration.",
           "for": { "files": ["${harnessId}-harness.ts"] },
           "excludeFiles": ["ai-sdk-harness.ts"],
           "must": {
@@ -457,6 +457,25 @@
               {
                 "name": "${harnessId.toConstantCase()}_AUTHENTICATION",
                 "from": "./${harnessId}-auth"
+              }
+            ]
+          }
+        },
+        {
+          "name": "harness-auth-file-must-define-authentication",
+          "description": "Every harness auth file must define its authentication configuration.",
+          "for": { "files": ["${harnessId}-auth.ts"] },
+          "must": {
+            "importTypes": [
+              {
+                "name": "HarnessV2Authentication",
+                "from": "@ai-sdk/harness"
+              }
+            ],
+            "exportConstants": [
+              {
+                "name": "${harnessId.toConstantCase()}_AUTHENTICATION",
+                "type": "HarnessV2Authentication"
               }
             ]
           }
@@ -532,7 +551,7 @@
           }
         },
         {
-          "name": "harness-must-forward-skills-into-sandbox",
+          "name": "harness-skills-file-must-forward-skills-into-sandbox",
           "description": "Every harness that uses an in-sandbox runtime must forward given skills into the sandbox.",
           "for": { "files": ["${harnessId}-skills.ts"] },
           "must": {
@@ -627,6 +646,56 @@
             "exportConstants": [
               "${harnessId.toConstantCase()}_BINARY_VERSION",
               "${harnessId.toConstantCase()}_BOOTSTRAP_DIR"
+            ]
+          }
+        },
+        {
+          "name": "harness-with-sandbox-runtime-must-prepare-sandbox-authentication",
+          "description": "Every harness that uses an in-sandbox runtime must use its sandbox authentication preparation function.",
+          "if": { "hasFile": "${harnessId}-binary.ts" },
+          "for": { "files": ["${harnessId}-drive.ts"] },
+          "must": {
+            "importValues": [
+              {
+                "name": "prepare${harnessId.toPascalCase()}SandboxAuth",
+                "from": "./${harnessId}-auth"
+              }
+            ],
+            "callFunction": ["prepare${harnessId.toPascalCase()}SandboxAuth"]
+          }
+        },
+        {
+          "name": "harness-with-sandbox-runtime-must-prepare-sandbox-authentication",
+          "description": "Every harness that uses an in-sandbox runtime must prepare its sandbox for authentication, without injecting real credentials.",
+          "if": { "hasFile": "${harnessId}-binary.ts" },
+          "for": { "files": ["${harnessId}-auth.ts"] },
+          "must": {
+            "importTypes": [
+              {
+                "name": "HarnessV2ResolvedAuthentication",
+                "from": "@ai-sdk/harness"
+              },
+              {
+                "name": "Experimental_SandboxSession",
+                "alias": "SandboxSession",
+                "from": "@ai-sdk/provider-utils"
+              },
+              {
+                "name": "HarnessV2NetworkSandboxSession",
+                "from": "@ai-sdk/harness"
+              }
+            ],
+            "importValues": [
+              {
+                "name": "createCredentialRequestTransformation",
+                "from": "@ai-sdk/harness/utils"
+              }
+            ],
+            "callFunction": ["createCredentialRequestTransformation"],
+            "exportFunctions": [
+              {
+                "name": "prepare${harnessId.toPascalCase()}SandboxAuth"
+              }
             ]
           }
         }

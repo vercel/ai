@@ -45,7 +45,7 @@ import {
   type SpawnedProcess,
 } from '@anthropic-ai/claude-agent-sdk';
 import { randomUUID } from 'node:crypto';
-import { prepareClaudeCodeAuth } from './claude-code-auth';
+import { prepareClaudeCodeSandboxAuth } from './claude-code-auth';
 import { getClaudeCodeExecutablePath } from './claude-code-binary';
 import {
   CLAUDE_CODE_NATIVE_QUESTION_TOOL_NAME,
@@ -722,7 +722,7 @@ export class ClaudeCodeDrive {
     if (this.halted) return;
     const authentication = await context.authentication();
     if (this.halted) return;
-    const environment = await prepareClaudeCodeAuth({
+    const environment = await prepareClaudeCodeSandboxAuth({
       sandboxSession,
       log: context.log,
       authentication,

@@ -2,8 +2,8 @@ import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type {
-  HarnessV2AuthenticationConfig,
-  HarnessV2LoginProviderAuthenticationConfig,
+  HarnessV2Authentication,
+  HarnessV2LoginProviderAuthentication,
   HarnessV2LoginToken,
 } from '@ai-sdk/harness';
 import { isWindows } from '@ai-sdk/harness/utils';
@@ -243,7 +243,7 @@ export function createOpenCodeHostUserStore(options: {
   readonly providerId: OpenCodeLoginProviderId;
   readonly homeDirectory?: string;
   readonly platform?: NodeJS.Platform;
-}): NonNullable<HarnessV2LoginProviderAuthenticationConfig['hostUserStore']> {
+}): NonNullable<HarnessV2LoginProviderAuthentication['hostUserStore']> {
   const { providerId, homeDirectory, platform } = options;
 
   return {
@@ -308,21 +308,21 @@ export function createOpenCodeHostUserStore(options: {
 }
 
 /**
- * Builds a `HarnessV2LoginProviderAuthenticationConfig` for one OpenCode login provider.
+ * Builds a `HarnessV2LoginProviderAuthentication` for one OpenCode login provider.
  */
 function createLoginProviderConfig(options: {
   readonly providerId: OpenCodeLoginProviderId;
-  readonly oauth?: HarnessV2LoginProviderAuthenticationConfig['oauth'];
-}): HarnessV2LoginProviderAuthenticationConfig {
+  readonly oauth?: HarnessV2LoginProviderAuthentication['oauth'];
+}): HarnessV2LoginProviderAuthentication {
   const { providerId, oauth } = options;
 
   const spec: {
     envVars: ReadonlyArray<string>;
-    decodeEnv: HarnessV2LoginProviderAuthenticationConfig['decodeEnv'];
-    encodeEnv: HarnessV2LoginProviderAuthenticationConfig['encodeEnv'];
-    oauth?: HarnessV2LoginProviderAuthenticationConfig['oauth'];
+    decodeEnv: HarnessV2LoginProviderAuthentication['decodeEnv'];
+    encodeEnv: HarnessV2LoginProviderAuthentication['encodeEnv'];
+    oauth?: HarnessV2LoginProviderAuthentication['oauth'];
     hostUserStore: NonNullable<
-      HarnessV2LoginProviderAuthenticationConfig['hostUserStore']
+      HarnessV2LoginProviderAuthentication['hostUserStore']
     >;
   } = {
     envVars: [OPENCODE_AUTH_CONTENT_ENV_VAR],
@@ -357,7 +357,7 @@ function createLoginProviderConfig(options: {
 /**
  * Declarative `HarnessV2` authentication specification for OpenCode.
  */
-export const OPENCODE_AUTHENTICATION: HarnessV2AuthenticationConfig = {
+export const OPENCODE_AUTHENTICATION: HarnessV2Authentication = {
   direct: {
     providers: {
       anthropic: {

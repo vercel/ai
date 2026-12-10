@@ -21,7 +21,7 @@ import {
   GROK_OAUTH_CLIENT_ID,
   VERCEL_KEYCHAIN_SERVICE,
   VERCEL_OAUTH_TOKEN_URL,
-  createFxAuthenticationConfig,
+  createFxHostUserStore,
   type FxKeyring,
 } from './fx-auth';
 
@@ -184,12 +184,12 @@ describe('vercel login provider', () => {
       }),
     );
 
-    const spec = createFxAuthenticationConfig({
+    const store = createFxHostUserStore({
+      provider: 'vercel',
       homeDirectory: home,
       platform: 'darwin',
       keyring,
     });
-    const store = spec.login!.providers.vercel!.hostUserStore!;
 
     const token = await store.read({ env: { USER: 'alice' } });
     expect(token).toEqual({
@@ -226,12 +226,12 @@ describe('vercel login provider', () => {
     const home = await makeTempDir();
     const fxHome = join(home, 'custom-fx');
     const { keyring } = createMemoryKeyring();
-    const spec = createFxAuthenticationConfig({
+    const store = createFxHostUserStore({
+      provider: 'vercel',
       homeDirectory: home,
       platform: 'darwin',
       keyring,
     });
-    const store = spec.login!.providers.vercel!.hostUserStore!;
 
     await store.write!({
       token: {
@@ -322,12 +322,12 @@ describe('codex login provider', () => {
     );
 
     const { keyring, entries } = createMemoryKeyring();
-    const spec = createFxAuthenticationConfig({
+    const store = createFxHostUserStore({
+      provider: 'codex',
       homeDirectory: home,
       platform: 'darwin',
       keyring,
     });
-    const store = spec.login!.providers.codex!.hostUserStore!;
 
     const fromCodexFile = await store.read({ env: { CODEX_HOME: codexHome } });
     expect(fromCodexFile?.accessToken).toBe(jwt);
@@ -494,11 +494,11 @@ describe('grok login provider', () => {
       }),
     );
 
-    const spec = createFxAuthenticationConfig({
+    const store = createFxHostUserStore({
+      provider: 'grok',
       homeDirectory: home,
       platform: 'linux',
     });
-    const store = spec.login!.providers.grok!.hostUserStore!;
 
     const fromGrokFile = await store.read({ env: { GROK_HOME: grokHome } });
     expect(fromGrokFile).toEqual({

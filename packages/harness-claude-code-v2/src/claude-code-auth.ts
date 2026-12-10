@@ -1,8 +1,8 @@
 import {
   HarnessCapabilityUnsupportedError,
-  type HarnessV2AuthenticationConfig,
+  type HarnessV2Authentication,
   type HarnessV2Log,
-  type HarnessV2LoginProviderAuthenticationConfig,
+  type HarnessV2LoginProviderAuthentication,
   type HarnessV2LoginToken,
   type HarnessV2NetworkSandboxSession,
   type HarnessV2ResolvedAuthentication,
@@ -198,7 +198,7 @@ export function createClaudeCodeHostUserStore(
       password: string;
     }) => Promise<void>;
   } = {},
-): NonNullable<HarnessV2LoginProviderAuthenticationConfig['hostUserStore']> {
+): NonNullable<HarnessV2LoginProviderAuthentication['hostUserStore']> {
   const getHomeDirectory = () => options.homeDirectory ?? homedir();
   const getPlatform = () => options.platform ?? process.platform;
   const readKeychain =
@@ -307,7 +307,7 @@ export function createClaudeCodeHostUserStore(
 /**
  * Declarative authentication specification for the Claude Code harness adapter.
  */
-export const CLAUDE_CODE_AUTHENTICATION: HarnessV2AuthenticationConfig = {
+export const CLAUDE_CODE_AUTHENTICATION: HarnessV2Authentication = {
   direct: {
     providers: {
       anthropic: {
@@ -342,7 +342,7 @@ export const CLAUDE_CODE_AUTHENTICATION: HarnessV2AuthenticationConfig = {
  * is stored once per session, so later drives reuse the same proxy rule.
  * Returns the process's environment for the API.
  */
-export async function prepareClaudeCodeAuth(options: {
+export async function prepareClaudeCodeSandboxAuth(options: {
   /**
    * Sandbox the `claude` process runs in.
    */
