@@ -57,10 +57,11 @@ const MAX_PENDING_NOTIFICATIONS = 10_000;
 
 /**
  * Bytes of encoded notifications that may wait behind the notification whose
- * handler is still running. The handler in progress is not counted, so one
- * large notification, such as a completed command with its full output, is
- * still processed. A few thousand streamed deltas of a few hundred bytes stay
- * far below this limit.
+ * handler is still running. The handler in progress is not counted, and a
+ * single notification can be larger than this budget on its own, as when a
+ * completed command reports its full output, so one such notification passes
+ * while the queue behind the front stays within the budget. A few thousand
+ * streamed deltas of a few hundred bytes stay far below this limit.
  */
 const MAX_QUEUED_NOTIFICATION_BYTES = 8 * 1024 * 1024;
 
@@ -473,12 +474,19 @@ export class CodexAppServer {
   }): void {
     const { notification, bytes } = options;
     // The notification whose handler is still running is not part of the queue
-    // behind it, so that one large notification does not fail the connection.
+    // behind it, and a single notification can be larger than the budget on
+    // its own, as when a completed command reports its full output, so one
+    // such notification passes while the queue behind the front stays within
+    // the budget.
     const queuedBehind =
       this.pendingNotificationBytes - (this.pendingNotificationSizes[0] ?? 0);
+    const exceedsQueue =
+      bytes > MAX_QUEUED_NOTIFICATION_BYTES
+        ? queuedBehind > MAX_QUEUED_NOTIFICATION_BYTES
+        : queuedBehind + bytes > MAX_QUEUED_NOTIFICATION_BYTES;
     if (
       this.pendingNotificationSizes.length >= MAX_PENDING_NOTIFICATIONS ||
-      queuedBehind + bytes > MAX_QUEUED_NOTIFICATION_BYTES
+      exceedsQueue
     ) {
       this.fail(
         new Error('Codex app-server sent too many notifications at once.'),

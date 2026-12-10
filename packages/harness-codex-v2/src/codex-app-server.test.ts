@@ -499,6 +499,25 @@ describe('CodexAppServer', () => {
     );
   });
 
+  test('passes one notification that is larger than the queue budget', async () => {
+    const waiting = new Promise<void>(() => {});
+    const { fake, notifications } = await startServer({
+      // The handler of the first notification waits, so the large one queues
+      // behind it.
+      onNotification: notification =>
+        (notification.params as { n: number }).n === 0 ? waiting : undefined,
+    });
+
+    await fake.send({ method: 'turn/started', params: { n: 0 } });
+    await fake.send({
+      method: 'item/completed',
+      params: { n: 1, output: 'x'.repeat(QUEUED_NOTIFICATION_BYTE_LIMIT + 1) },
+    });
+
+    await vi.waitFor(() => expect(notifications).toHaveLength(2));
+    expect(fake.kill).not.toHaveBeenCalled();
+  });
+
   test('passes on more notifications in total than may wait at once in their order', async () => {
     const processed: number[] = [];
     const { fake } = await startServer({

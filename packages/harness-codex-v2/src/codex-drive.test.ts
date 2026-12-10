@@ -215,6 +215,7 @@ function createFakeCodex(options: {
   const spawned: Array<{ command: string; env?: Record<string, string> }> = [];
   const turns = [...options.turns];
   const waiters = new Map<string, (message: Message) => void>();
+  const kills: Array<{ command: string }> = [];
   let processes = 0;
   let skillLists = 0;
   const response = (id: string) =>
@@ -228,13 +229,19 @@ function createFakeCodex(options: {
       const writer = stdout.writable.getWriter();
       let open = true;
       const send = (message: Message) => {
+        // A write that the client no longer reads rejects once the process is
+        // gone, which a test that floods notifications ignores.
         if (open)
-          void writer.write(encoder.encode(`${JSON.stringify(message)}\n`));
+          void writer
+            .write(encoder.encode(`${JSON.stringify(message)}\n`))
+            .catch(() => {});
       };
       const exit = () => {
         if (!open) return;
         open = false;
-        void writer.close();
+        // The client may already have stopped reading the stdout of a process
+        // that it failed, which rejects the close.
+        void writer.close().catch(() => {});
       };
       let buffer = '';
       let turnNumber = 0;
@@ -317,12 +324,15 @@ function createFakeCodex(options: {
         stdout: stdout.readable,
         stderr: new ReadableStream<Uint8Array>({ start: c => c.close() }),
         wait: async () => ({ exitCode: 0 }),
-        kill: vi.fn(async () => exit()),
+        kill: vi.fn(async () => {
+          kills.push({ command: 'codex app-server --stdio' });
+          exit();
+        }),
       };
     },
   );
 
-  return { spawn, received, spawned };
+  return { spawn, received, spawned, kills };
 }
 
 /**
@@ -331,6 +341,12 @@ function createFakeCodex(options: {
  */
 function createContext(options: {
   submissions: HarnessV2LogSubmissionEvent[];
+
+  /**
+   * Awaited before a durable write, so that a test can hold the writes of a
+   * turn, as with a slow log backend.
+   */
+  beforeAppend?: (event: HarnessV2LogAdapterEvent) => Promise<void> | void;
   codex: ReturnType<typeof createFakeCodex>;
   turns?: HarnessV2LogTurn[];
   adapterEvents?: HarnessV2LogAdapterEvent[];
@@ -354,6 +370,7 @@ function createContext(options: {
 
   const log: HarnessV2DriveContext['log'] = {
     append: vi.fn(async (event: HarnessV2LogAdapterEvent) => {
+      await options.beforeAppend?.(event);
       if (adapterEvents.some(existing => existing.id === event.id)) {
         return false;
       }
@@ -651,6 +668,136 @@ async function runCommand(options: {
   });
   return answer;
 }
+
+describe('CodexDrive notifications', () => {
+  test('fails the connection when notifications back up behind a slow log write', async () => {
+    let release!: () => void;
+    const blockedWrites = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    const codex = createFakeCodex({
+      turns: [
+        ({ threadId, turnId, send }) => {
+          // The completed command makes the notification queue wait on its
+          // durable log write.
+          send({
+            method: 'item/completed',
+            params: {
+              threadId,
+              turnId,
+              item: commandItem({
+                id: 'call-1',
+                command: 'ls',
+                status: 'completed',
+                output: 'ok\n',
+                exitCode: 0,
+              }),
+            },
+          });
+          // The deltas behind it exceed the queued notification byte limit.
+          const delta = 'x'.repeat(1024 * 1024);
+          for (let i = 0; i < 20; i++) {
+            send({
+              method: 'item/agentMessage/delta',
+              params: { threadId, turnId, itemId: 'msg-1', delta },
+            });
+          }
+        },
+      ],
+    });
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Say hello' })],
+      codex,
+      beforeAppend: event => {
+        // Only the durable write of the completed tool call waits, so that the
+        // connection is set up and the turn starts.
+        if (event.type === 'harness:codex-tool-done') return blockedWrites;
+      },
+    });
+
+    const run = new CodexDrive({ context, sessionId: 'session-1' }).run();
+    await vi.waitFor(() => expect(codex.kills).toHaveLength(1), {
+      timeout: 2000,
+    });
+    // Once the durable write settles, the queued notifications drain and the
+    // drive ends with the failure of the connection.
+    release();
+
+    await expect(run).rejects.toThrow(
+      'Codex app-server sent too many notifications at once.',
+    );
+  });
+
+  test('passes on notifications that waited for a slow log write in order', async () => {
+    const codex = createFakeCodex({
+      turns: [
+        ({ threadId, turnId, send }) => {
+          send({
+            method: 'item/completed',
+            params: {
+              threadId,
+              turnId,
+              item: commandItem({
+                id: 'call-1',
+                command: 'ls',
+                status: 'completed',
+                output: 'ok\n',
+                exitCode: 0,
+              }),
+            },
+          });
+          send({
+            method: 'item/started',
+            params: {
+              threadId,
+              turnId,
+              item: { type: 'agentMessage', id: 'msg-1', text: '' },
+            },
+          });
+          for (const delta of ['Hello ', 'there ']) {
+            send({
+              method: 'item/agentMessage/delta',
+              params: { threadId, turnId, itemId: 'msg-1', delta },
+            });
+          }
+          send({
+            method: 'item/completed',
+            params: {
+              threadId,
+              turnId,
+              item: { type: 'agentMessage', id: 'msg-1', text: 'Hello there ' },
+            },
+          });
+          send({
+            method: 'turn/completed',
+            params: {
+              threadId,
+              turn: {
+                id: turnId,
+                status: 'completed',
+                error: null,
+                items: [],
+              },
+            },
+          });
+        },
+      ],
+    });
+    const { context, emitted } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Say hello' })],
+      codex,
+    });
+
+    await new CodexDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(
+      emitted
+        .filter(part => part.type === 'text-delta')
+        .map(part => (part as { delta: string }).delta),
+    ).toEqual(['Hello ', 'there ']);
+    expect(context.finishStep.mock.calls.length).toBeGreaterThan(0);
+  });
+});
 
 describe('CodexDrive', () => {
   test('runs a prompt as a Codex turn and streams its answer', async () => {
