@@ -212,10 +212,40 @@ export async function POST(req: Request) {
 ```
 
 ```tsx
-// Client component
-import { useChat } from '@ai-sdk/react';
+'use client';
 
-const { messages, sendMessage, status } = useChat();
+import { useChat } from '@ai-sdk/react';
+import { useState } from 'react';
+
+export function Chat() {
+  const { messages, sendMessage, status } = useChat();
+  const [input, setInput] = useState('');
+
+  return (
+    <div>
+      {messages.map(message => (
+        <div key={message.id}>
+          {message.parts.map((part, i) =>
+            part.type === 'text' ? <p key={i}>{part.text}</p> : null,
+          )}
+        </div>
+      ))}
+      <form
+        onSubmit={e => {
+          e.preventDefault();
+          sendMessage({ text: input });
+          setInput('');
+        }}
+      >
+        <input
+          value={input}
+          onChange={e => setInput(e.target.value)}
+          disabled={status !== 'ready'}
+        />
+      </form>
+    </div>
+  );
+}
 ```
 
 See the [AI SDK UI documentation](https://ai-sdk.dev/docs/ai-sdk-ui/overview) for full framework guides and generative UI examples.
