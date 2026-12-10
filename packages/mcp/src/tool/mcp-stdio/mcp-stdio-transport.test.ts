@@ -175,6 +175,27 @@ describe('StdioMCPTransport', () => {
 
       await expect(transport.send(message)).rejects.toThrow(MCPClientError);
     });
+
+    it('should enable sendsCancellationNotification and reject send when signal is already aborted', async () => {
+      expect(transport.sendsCancellationNotification).toBe(true);
+
+      const message: JSONRPCMessage = {
+        jsonrpc: '2.0',
+        id: '1',
+        method: 'test',
+        params: {},
+      };
+      mockStdin.write = vi.fn().mockReturnValue(true);
+
+      const abortController = new AbortController();
+      const abortReason = new Error('already aborted');
+      abortController.abort(abortReason);
+
+      await expect(
+        transport.send(message, { signal: abortController.signal }),
+      ).rejects.toBe(abortReason);
+      expect(mockStdin.write).not.toHaveBeenCalled();
+    });
   });
 
   describe('message handling', () => {

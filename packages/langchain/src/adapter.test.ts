@@ -2447,6 +2447,477 @@ describe('toUIMessageStream', () => {
       ]
     `);
   });
+
+  it('should not duplicate reasoning on terminal response.completed chunk in direct model stream', async () => {
+    const reasoningChunk1 = new AIMessageChunk({
+      content: [{ type: 'reasoning', reasoning: 'Step 1. ' }],
+      id: 'resp_1',
+    });
+    const reasoningChunk2 = new AIMessageChunk({
+      content: [{ type: 'reasoning', reasoning: 'Step 2.' }],
+      id: 'resp_1',
+    });
+    const textChunk = new AIMessageChunk({
+      content: [{ type: 'text', text: 'Answer' }],
+      id: 'resp_1',
+    });
+    const terminalChunk = new AIMessageChunk({
+      content: [],
+      id: 'resp_1',
+      response_metadata: {
+        model_provider: 'openai',
+        output: [
+          {
+            id: 'rs_1',
+            type: 'reasoning',
+            summary: [{ type: 'summary_text', text: 'Step 1. Step 2.' }],
+          },
+        ],
+      },
+    });
+    Object.defineProperty(terminalChunk, 'contentBlocks', {
+      get: () => [
+        { type: 'reasoning', reasoning: 'Step 1. Step 2.', id: 'rs_1' },
+      ],
+    });
+
+    const inputStream = convertArrayToReadableStream([
+      reasoningChunk1,
+      reasoningChunk2,
+      textChunk,
+      terminalChunk,
+    ]);
+
+    const result = await convertReadableStreamToArray(
+      toUIMessageStream(inputStream),
+    );
+
+    expect(result).toEqual([
+      { type: 'start' },
+      { type: 'reasoning-start', id: 'resp_1' },
+      { type: 'reasoning-delta', delta: 'Step 1. ', id: 'resp_1' },
+      { type: 'reasoning-delta', delta: 'Step 2.', id: 'resp_1' },
+      { type: 'reasoning-end', id: 'resp_1' },
+      { type: 'text-start', id: 'resp_1' },
+      { type: 'text-delta', delta: 'Answer', id: 'resp_1' },
+      { type: 'text-end', id: 'resp_1' },
+      { type: 'finish' },
+    ]);
+  });
+
+  it('should not duplicate reasoning on terminal response.completed chunk in streamEvents', async () => {
+    const terminalChunk = new AIMessageChunk({
+      content: [],
+      id: 'resp_2',
+      response_metadata: {
+        model_provider: 'openai',
+        output: [
+          {
+            id: 'rs_2',
+            type: 'reasoning',
+            summary: [{ type: 'summary_text', text: 'Thinking deeply...' }],
+          },
+        ],
+      },
+    });
+    Object.defineProperty(terminalChunk, 'contentBlocks', {
+      get: () => [
+        { type: 'reasoning', reasoning: 'Thinking deeply...', id: 'rs_2' },
+      ],
+    });
+
+    const inputStream = convertArrayToReadableStream([
+      {
+        event: 'on_chat_model_start',
+        run_id: 'run-1',
+        data: {},
+      },
+      {
+        event: 'on_chat_model_stream',
+        run_id: 'run-1',
+        data: {
+          chunk: {
+            id: 'run-1',
+            content: [],
+            contentBlocks: [
+              { type: 'reasoning', reasoning: 'Thinking deeply...' },
+            ],
+          },
+        },
+      },
+      {
+        event: 'on_chat_model_stream',
+        run_id: 'run-1',
+        data: {
+          chunk: {
+            id: 'run-1',
+            content: '399',
+          },
+        },
+      },
+      {
+        event: 'on_chat_model_stream',
+        run_id: 'run-1',
+        data: {
+          chunk: terminalChunk,
+        },
+      },
+    ]);
+
+    const result = await convertReadableStreamToArray(
+      toUIMessageStream(inputStream),
+    );
+
+    expect(result).toEqual([
+      { type: 'start' },
+      { type: 'reasoning-start', id: 'run-1' },
+      { type: 'reasoning-delta', delta: 'Thinking deeply...', id: 'run-1' },
+      { type: 'reasoning-end', id: 'run-1' },
+      { type: 'text-start', id: 'run-1' },
+      { type: 'text-delta', delta: '399', id: 'run-1' },
+      { type: 'text-end', id: 'run-1' },
+      { type: 'finish' },
+    ]);
+  });
+
+  it('should not duplicate reasoning or leak prior turn reasoning in multi-turn LangGraph streams', async () => {
+    const turn2Delta = new AIMessageChunk({
+      id: 'resp_turn_2',
+      content: [{ type: 'reasoning', reasoning: 'Turn 2 thought' }],
+    });
+    Object.defineProperty(turn2Delta, 'contentBlocks', {
+      get: () => [{ type: 'reasoning', reasoning: 'Turn 2 thought' }],
+    });
+
+    const turn2Text = new AIMessageChunk({
+      id: 'resp_turn_2',
+      content: '400',
+    });
+
+    const turn2Terminal = new AIMessageChunk({
+      id: 'resp_turn_2',
+      content: [],
+      response_metadata: {
+        model_provider: 'openai',
+        output: [
+          {
+            id: 'rs_turn_2',
+            type: 'reasoning',
+            summary: [{ type: 'summary_text', text: 'Turn 2 thought' }],
+          },
+        ],
+      },
+    });
+    Object.defineProperty(turn2Terminal, 'contentBlocks', {
+      get: () => [
+        { type: 'reasoning', reasoning: 'Turn 2 thought', id: 'rs_turn_2' },
+      ],
+    });
+
+    const turn1AiMessage = new AIMessage({
+      id: 'resp_turn_1',
+      content: '391',
+      response_metadata: {
+        model_provider: 'openai',
+        output: [
+          {
+            id: 'rs_turn_1',
+            type: 'reasoning',
+            summary: [{ type: 'summary_text', text: 'Turn 1 thought' }],
+          },
+        ],
+      },
+    });
+
+    const turn2AiMessage = new AIMessage({
+      id: 'resp_turn_2',
+      content: '400',
+      response_metadata: {
+        model_provider: 'openai',
+        output: [
+          {
+            id: 'rs_turn_2',
+            type: 'reasoning',
+            summary: [{ type: 'summary_text', text: 'Turn 2 thought' }],
+          },
+        ],
+      },
+    });
+
+    const inputStream = convertArrayToReadableStream([
+      // Initial checkpoint snapshot for Turn 2
+      [
+        'values',
+        {
+          messages: [
+            new HumanMessage({ id: 'h-1', content: '17 * 23?' }),
+            turn1AiMessage,
+            new HumanMessage({ id: 'h-2', content: 'Add 9' }),
+          ],
+        },
+      ],
+      ['messages', [turn2Delta, { langgraph_step: 4 }]],
+      ['messages', [turn2Text, { langgraph_step: 4 }]],
+      ['messages', [turn2Terminal, { langgraph_step: 4 }]],
+      [
+        'values',
+        {
+          messages: [
+            new HumanMessage({ id: 'h-1', content: '17 * 23?' }),
+            turn1AiMessage,
+            new HumanMessage({ id: 'h-2', content: 'Add 9' }),
+            turn2AiMessage,
+          ],
+        },
+      ],
+    ]);
+
+    const result = await convertReadableStreamToArray(
+      toUIMessageStream(inputStream),
+    );
+
+    const reasoningChunks = result.filter(
+      c =>
+        c.type === 'reasoning-start' ||
+        c.type === 'reasoning-delta' ||
+        c.type === 'reasoning-end',
+    );
+    expect(reasoningChunks).toEqual([
+      { type: 'reasoning-start', id: 'resp_turn_2' },
+      { type: 'reasoning-delta', delta: 'Turn 2 thought', id: 'resp_turn_2' },
+      { type: 'reasoning-end', id: 'resp_turn_2' },
+    ]);
+  });
+
+  it('should not leak prior turn citations in multi-turn LangGraph streams', async () => {
+    const turn1AiMessage = new AIMessage({
+      id: 'resp_turn_1',
+      content: [
+        {
+          type: 'text',
+          text: 'Turn 1 answer',
+          annotations: [
+            {
+              type: 'citation',
+              url: 'https://old-turn.example',
+              title: 'Old Source',
+            },
+          ],
+        },
+      ],
+    });
+
+    const turn2AiMessage = new AIMessage({
+      id: 'resp_turn_2',
+      content: [
+        {
+          type: 'text',
+          text: 'Turn 2 answer',
+          annotations: [
+            {
+              type: 'citation',
+              url: 'https://new-turn.example',
+              title: 'New Source',
+            },
+          ],
+        },
+      ],
+    });
+
+    const inputStream = convertArrayToReadableStream([
+      [
+        'values',
+        {
+          messages: [
+            new HumanMessage({ id: 'h-1', content: 'First question' }),
+            turn1AiMessage,
+            new HumanMessage({ id: 'h-2', content: 'Follow up' }),
+          ],
+        },
+      ],
+      [
+        'values',
+        {
+          messages: [
+            new HumanMessage({ id: 'h-1', content: 'First question' }),
+            turn1AiMessage,
+            new HumanMessage({ id: 'h-2', content: 'Follow up' }),
+            turn2AiMessage,
+          ],
+        },
+      ],
+    ]);
+
+    const result = await convertReadableStreamToArray(
+      toUIMessageStream(inputStream),
+    );
+
+    expect(result.filter(c => c.type === 'source-url')).toEqual([
+      {
+        type: 'source-url',
+        sourceId: 'https://new-turn.example',
+        url: 'https://new-turn.example',
+        title: 'New Source',
+      },
+    ]);
+  });
+
+  it('should emit output-only reasoning once in streamEvents when no deltas were streamed', async () => {
+    const terminalChunk = new AIMessageChunk({
+      content: [],
+      id: 'resp_output_only',
+      response_metadata: {
+        model_provider: 'openai',
+        output: [
+          {
+            id: 'rs_output_only',
+            type: 'reasoning',
+            summary: [
+              { type: 'summary_text', text: 'Only in final output...' },
+            ],
+          },
+        ],
+      },
+    });
+
+    const inputStream = convertArrayToReadableStream([
+      {
+        event: 'on_chat_model_start',
+        run_id: 'run-output-only',
+        data: {},
+      },
+      {
+        event: 'on_chat_model_stream',
+        run_id: 'run-output-only',
+        data: {
+          chunk: {
+            id: 'run-output-only',
+            content: 'Final text',
+          },
+        },
+      },
+      {
+        event: 'on_chat_model_stream',
+        run_id: 'run-output-only',
+        data: {
+          chunk: terminalChunk,
+        },
+      },
+    ]);
+
+    const result = await convertReadableStreamToArray(
+      toUIMessageStream(inputStream),
+    );
+
+    expect(
+      result.filter(
+        c =>
+          c.type === 'reasoning-start' ||
+          c.type === 'reasoning-delta' ||
+          c.type === 'reasoning-end',
+      ),
+    ).toEqual([
+      { type: 'reasoning-start', id: 'resp_output_only' },
+      {
+        type: 'reasoning-delta',
+        delta: 'Only in final output...',
+        id: 'resp_output_only',
+      },
+      { type: 'reasoning-end', id: 'resp_output_only' },
+    ]);
+  });
+
+  it('should reset reasoningEmitted across multiple on_chat_model_start turns in streamEvents', async () => {
+    const turn2TerminalChunk = new AIMessageChunk({
+      content: [],
+      id: 'resp_turn_2',
+      response_metadata: {
+        model_provider: 'openai',
+        output: [
+          {
+            id: 'rs_turn_2',
+            type: 'reasoning',
+            summary: [{ type: 'summary_text', text: 'Turn 2 output-only' }],
+          },
+        ],
+      },
+    });
+
+    const inputStream = convertArrayToReadableStream([
+      {
+        event: 'on_chat_model_start',
+        run_id: 'run-1',
+        data: {},
+      },
+      {
+        event: 'on_chat_model_stream',
+        run_id: 'run-1',
+        data: {
+          chunk: {
+            id: 'run-1',
+            content: [],
+            contentBlocks: [{ type: 'reasoning', reasoning: 'Turn 1 delta' }],
+          },
+        },
+      },
+      {
+        event: 'on_chat_model_stream',
+        run_id: 'run-1',
+        data: {
+          chunk: {
+            id: 'run-1',
+            content: 'Calling tool...',
+          },
+        },
+      },
+      {
+        event: 'on_chat_model_start',
+        run_id: 'run-2',
+        data: {},
+      },
+      {
+        event: 'on_chat_model_stream',
+        run_id: 'run-2',
+        data: {
+          chunk: {
+            id: 'run-2',
+            content: 'Final answer',
+          },
+        },
+      },
+      {
+        event: 'on_chat_model_stream',
+        run_id: 'run-2',
+        data: {
+          chunk: turn2TerminalChunk,
+        },
+      },
+    ]);
+
+    const result = await convertReadableStreamToArray(
+      toUIMessageStream(inputStream),
+    );
+
+    expect(
+      result.filter(
+        c =>
+          c.type === 'reasoning-start' ||
+          c.type === 'reasoning-delta' ||
+          c.type === 'reasoning-end',
+      ),
+    ).toEqual([
+      { type: 'reasoning-start', id: 'run-1' },
+      { type: 'reasoning-delta', delta: 'Turn 1 delta', id: 'run-1' },
+      { type: 'reasoning-end', id: 'run-1' },
+      { type: 'reasoning-start', id: 'resp_turn_2' },
+      {
+        type: 'reasoning-delta',
+        delta: 'Turn 2 output-only',
+        id: 'resp_turn_2',
+      },
+      { type: 'reasoning-end', id: 'resp_turn_2' },
+    ]);
+  });
 });
 
 describe('convertModelMessages', () => {
