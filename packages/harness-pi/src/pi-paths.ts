@@ -104,6 +104,185 @@ export function isInsidePosixPathFolded(
   return true;
 }
 
+/**
+ * Longest possible POSIX file name in bytes (`NAME_MAX`). Every UTF-8 encoded
+ * character takes at least one byte, so a single path segment longer than this
+ * cannot name a file.
+ */
+const MAX_PATH_SEGMENT_LENGTH = 255;
+
+function isAsciiDigit(code: number): boolean {
+  return code >= 48 && code <= 57;
+}
+
+/**
+ * Returns the end index of a `grep` file name separator (`:LINE:` or `-LINE-`)
+ * that starts at `start`, mirroring `/(?::\d+:|-\d+-)/g` so that candidate file
+ * names can be located in a single left-to-right pass.
+ */
+function grepSeparatorEnd(line: string, start: number): number | undefined {
+  const delimiter = line.charCodeAt(start);
+  if (delimiter !== 45 /* - */ && delimiter !== 58 /* : */) {
+    return undefined;
+  }
+  let index = start + 1;
+  while (index < line.length && isAsciiDigit(line.charCodeAt(index))) {
+    index++;
+  }
+  if (index === start + 1 || line.charCodeAt(index) !== delimiter) {
+    return undefined;
+  }
+  return index + 1;
+}
+
+interface DeniedPathMatcherFrame {
+  /** Folded match counts per denied root from before this segment was pushed. */
+  readonly matchedBefore: ReadonlyArray<number>;
+}
+
+/**
+ * Compiles `deniedRoots` into a predicate that reports whether a line of
+ * `grep` output names a file inside one of them. A line can carry the file name
+ * in any prefix that ends in front of a `:LINE:`/`-LINE-` separator, because
+ * the file name itself may contain such a separator (for example `a:12:b.txt`),
+ * and every such prefix is checked with the same Unicode-folded segment
+ * comparison as `isInsidePosixPathFolded`.
+ *
+ * The predicate visits each character once and only folds path segments that
+ * can still match a denied root, so its cost stays linear in the length of the
+ * grep output instead of normalizing one growing prefix per separator.
+ */
+export function createDeniedPathLineMatcher({
+  sandboxWorkDir,
+  deniedRoots,
+}: {
+  sandboxWorkDir: string;
+  deniedRoots: ReadonlyArray<string>;
+}): (line: string) => boolean {
+  const sandboxSegments = posixSegments(sandboxWorkDir).map(
+    normalizeDeniedSegment,
+  );
+  const rootSegments = deniedRoots.map(root =>
+    posixSegments(root).map(normalizeDeniedSegment),
+  );
+  const maxRootDepth = rootSegments.reduce(
+    (max, root) => Math.max(max, root.length),
+    0,
+  );
+
+  // Relative lines start inside `sandboxWorkDir`, so the folded match state of
+  // those leading segments is the same for every line.
+  const initialFrames: DeniedPathMatcherFrame[] = [];
+  const initialMatched = rootSegments.map(() => 0);
+  for (let index = 0; index < sandboxSegments.length; index++) {
+    if (index < maxRootDepth) {
+      initialFrames.push({ matchedBefore: [...initialMatched] });
+    }
+    for (let rootIndex = 0; rootIndex < rootSegments.length; rootIndex++) {
+      const root = rootSegments[rootIndex];
+      if (
+        initialMatched[rootIndex] === index &&
+        root[index] === sandboxSegments[index]
+      ) {
+        initialMatched[rootIndex] = index + 1;
+      }
+    }
+  }
+
+  const hasFullyMatchedRoot = (matched: ReadonlyArray<number>): boolean =>
+    rootSegments.some((root, rootIndex) => matched[rootIndex] >= root.length);
+
+  return (line: string): boolean => {
+    const isAbsolute = line.charCodeAt(0) === 47 /* / */;
+    let depth = isAbsolute ? 0 : sandboxSegments.length;
+    // `frames` holds one frame per segment while `depth < maxRootDepth`; deeper
+    // segments are only counted so that `..` can pop them.
+    const frames: DeniedPathMatcherFrame[] = isAbsolute
+      ? []
+      : [...initialFrames];
+    const matched = isAbsolute
+      ? rootSegments.map(() => 0)
+      : [...initialMatched];
+
+    const pushSegment = (segment: string): void => {
+      if (segment === '' || segment === '.') return;
+      if (segment === '..') {
+        if (depth === 0) return;
+        depth--;
+        if (frames.length > depth) {
+          const frame = frames.pop();
+          if (frame) {
+            for (let rootIndex = 0; rootIndex < matched.length; rootIndex++) {
+              matched[rootIndex] = frame.matchedBefore[rootIndex];
+            }
+          }
+        }
+        return;
+      }
+      const index = depth;
+      if (frames.length < maxRootDepth) {
+        frames.push({ matchedBefore: [...matched] });
+      }
+      depth++;
+      // Folding is only needed for roots that still match up to this segment.
+      let folded: string | undefined;
+      for (let rootIndex = 0; rootIndex < rootSegments.length; rootIndex++) {
+        const root = rootSegments[rootIndex];
+        if (matched[rootIndex] !== index || root.length <= index) continue;
+        folded ??= normalizeDeniedSegment(segment);
+        if (root[index] === folded) {
+          matched[rootIndex] = index + 1;
+        }
+      }
+    };
+
+    const isDeniedAtBoundary = (
+      boundary: number,
+      segmentStart: number,
+    ): boolean => {
+      if (hasFullyMatchedRoot(matched)) return true;
+      // A segment longer than `NAME_MAX` cannot be part of a path that exists,
+      // so it is not compared and stays bounded work.
+      if (boundary - segmentStart > MAX_PATH_SEGMENT_LENGTH) return false;
+      const candidate = line.slice(segmentStart, boundary);
+      if (candidate === '' || candidate === '.') return false;
+      if (candidate === '..') {
+        // The candidate drops the segment that is being built, so the match
+        // state is the one recorded before the previous segment was pushed.
+        if (depth === 0) return false;
+        const frame = depth - 1 < frames.length ? frames[depth - 1] : undefined;
+        return frame ? hasFullyMatchedRoot(frame.matchedBefore) : false;
+      }
+      let folded: string | undefined;
+      for (let rootIndex = 0; rootIndex < rootSegments.length; rootIndex++) {
+        const root = rootSegments[rootIndex];
+        if (matched[rootIndex] !== depth || root.length !== depth + 1) continue;
+        folded ??= normalizeDeniedSegment(candidate);
+        if (root[depth] === folded) return true;
+      }
+      return false;
+    };
+
+    let segmentStart = 0;
+    let index = 0;
+    while (index < line.length) {
+      const separatorEnd = grepSeparatorEnd(line, index);
+      if (separatorEnd !== undefined) {
+        // An empty prefix before the first separator is not a candidate.
+        if (index > 0 && isDeniedAtBoundary(index, segmentStart)) return true;
+        index = separatorEnd;
+        continue;
+      }
+      if (line.charCodeAt(index) === 47 /* / */) {
+        pushSegment(line.slice(segmentStart, index));
+        segmentStart = index + 1;
+      }
+      index++;
+    }
+    return false;
+  };
+}
+
 export function relativePosixPathsUnderFolded(
   parentDir: string,
   candidates: ReadonlyArray<string>,

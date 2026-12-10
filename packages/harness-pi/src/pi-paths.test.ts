@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import path from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  createDeniedPathLineMatcher,
   createPiPathMapper,
   isDeniedMissingPath,
   isInsidePosixPathFolded,
@@ -360,5 +362,164 @@ describe('createPiPathMapper', () => {
         }),
       ).toBe(false);
     });
+  });
+});
+
+describe('createDeniedPathLineMatcher', () => {
+  const deniedRoots = [`${sandboxWorkDir}/private`, `${sandboxWorkDir}/.env`];
+
+  // The per-prefix comparison the matcher replaces: normalize every prefix that
+  // ends in front of a grep separator and compare it to each denied root.
+  const referenceDeniedLine = (line: string): boolean => {
+    for (const match of line.matchAll(/(?::\d+:|-\d+-)/g)) {
+      const displayPath = line.slice(0, match.index);
+      if (!displayPath) continue;
+      const absolutePath = path.posix.isAbsolute(displayPath)
+        ? displayPath
+        : path.posix.join(sandboxWorkDir, displayPath);
+      if (
+        deniedRoots.some(root => isInsidePosixPathFolded(root, absolutePath))
+      ) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  it('matches the per-prefix folded comparison for representative lines', () => {
+    const prefixes = [
+      '',
+      'a',
+      'a/b',
+      '.',
+      './a',
+      'a/./b',
+      'a//b',
+      'a/',
+      'a/..',
+      '..',
+      '../private',
+      '../a',
+      'a/../private',
+      'private',
+      'PRIVATE',
+      'private/',
+      'private/token.txt',
+      'private/token.txt/',
+      '.env',
+      '.ENV',
+      '.env/',
+      'stra\u00dfe/a',
+      'STRASSE/a',
+      'cafe\u0301/a',
+      'caf\u00e9/a',
+      '..notes/a',
+      'x:12:y',
+      'private:12:notes.txt',
+      `${sandboxWorkDir}/private/token.txt`,
+      `${sandboxWorkDir}/public.txt`,
+      '/etc/passwd',
+      '/',
+    ];
+    const bodies = ['', 'text', ':1:match', '-2-context', ':12:a:12:b'];
+    const matcher = createDeniedPathLineMatcher({
+      sandboxWorkDir,
+      deniedRoots,
+    });
+
+    for (const prefix of prefixes) {
+      for (const body of bodies) {
+        const line = `${prefix}${body}`;
+        expect(
+          {
+            line,
+            denied: matcher(line),
+          },
+          `line: ${JSON.stringify(line)}`,
+        ).toEqual({
+          line,
+          denied: referenceDeniedLine(line),
+        });
+      }
+    }
+  });
+
+  it('keeps separator lines and candidates without a real file name', () => {
+    const matcher = createDeniedPathLineMatcher({
+      sandboxWorkDir,
+      deniedRoots,
+    });
+    expect(matcher('--')).toBe(false);
+    expect(matcher(':12:only content')).toBe(false);
+    expect(matcher('public.txt:1:needle public')).toBe(false);
+    expect(matcher('public.txt-1-needle public')).toBe(false);
+  });
+
+  it('hides a file name that itself contains a grep separator inside a denied root', () => {
+    const matcher = createDeniedPathLineMatcher({
+      sandboxWorkDir,
+      deniedRoots: [`${sandboxWorkDir}/private:12:notes.txt`],
+    });
+    expect(matcher('private:12:notes.txt:3:needle secret')).toBe(true);
+    expect(matcher('private:12:notes.txt-3-needle secret')).toBe(true);
+    expect(matcher('public:12:notes.txt:3:needle public')).toBe(false);
+  });
+
+  it('hides a long matching line whose real path is inside a denied root', () => {
+    const matcher = createDeniedPathLineMatcher({
+      sandboxWorkDir,
+      deniedRoots: [`${sandboxWorkDir}/private`],
+    });
+    const separators = 350_000; // roughly 1 MiB of separator-filled content
+    expect(
+      matcher(`private/token.txt:1:needle${':1:'.repeat(separators)}`),
+    ).toBe(true);
+    expect(
+      matcher(`private/token.txt-1-needle${'-1-'.repeat(separators)}`),
+    ).toBe(true);
+  });
+
+  it('hides a denied file whose name uses the full NAME_MAX length', () => {
+    const name = 'a'.repeat(255);
+    const matcher = createDeniedPathLineMatcher({
+      sandboxWorkDir,
+      deniedRoots: [`${sandboxWorkDir}/${name}`],
+    });
+    expect(matcher(`${name}:1:needle secret`)).toBe(true);
+    expect(matcher(`${name}-1-needle secret`)).toBe(true);
+  });
+
+  it('filters large separator-filled lines without folding growing prefixes', () => {
+    const matcher = createDeniedPathLineMatcher({
+      sandboxWorkDir,
+      deniedRoots: [`${sandboxWorkDir}/private`],
+    });
+    const separators = 350_000; // roughly 1 MiB per line
+    const lines = [
+      `x${':1:'.repeat(separators)}`,
+      `x${'-1-'.repeat(separators)}`,
+    ];
+
+    for (const line of lines) {
+      const normalizeSpy = vi.spyOn(String.prototype, 'normalize');
+      let normalizedLengths: number[];
+      try {
+        expect(matcher(line)).toBe(false);
+        normalizedLengths = normalizeSpy.mock.calls.map(
+          (_call, index) => String(normalizeSpy.mock.contexts[index]).length,
+        );
+      } finally {
+        normalizeSpy.mockRestore();
+      }
+      const normalizedCharacters = normalizedLengths.reduce(
+        (total, length) => total + length,
+        0,
+      );
+
+      // Folding only ever sees a single path segment, never a growing prefix.
+      expect(normalizedLengths.length).toBeLessThan(200);
+      expect(Math.max(0, ...normalizedLengths)).toBeLessThanOrEqual(255);
+      expect(normalizedCharacters).toBeLessThan(100_000);
+    }
   });
 });

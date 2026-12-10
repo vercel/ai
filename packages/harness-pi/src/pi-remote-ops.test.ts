@@ -2014,6 +2014,39 @@ describe('createPiRemoteOps with denied roots', () => {
     const grepOutput = await ops.grepFiles('needle', { literal: true });
     expect(grepOutput).toBe('public:1:/ok.txt:1:needle public');
   });
+
+  it('filters long separator-filled grep lines in the per-file fallback', async () => {
+    const separators = 100_000; // roughly 300 KiB per line
+    const colonLine = `needle${':1:'.repeat(separators)}`;
+    const dashLine = `needle${'-1-'.repeat(separators)}`;
+    const { sandbox } = makeMockSandbox({
+      run: command =>
+        command.includes('grep')
+          ? {
+              stdout: [
+                colonLine,
+                dashLine,
+                '--',
+                'private/token.txt:1:needle secret',
+                'public.txt:1:needle public',
+              ].join('\n'),
+            }
+          : {},
+    });
+    const ops = createPiRemoteOps({
+      sandbox,
+      paths: createPiPathMapper({
+        sandboxWorkDir,
+        deniedRoots: [`${sandboxWorkDir}/private`],
+      }),
+    });
+
+    const grepOutput = await ops.grepFiles('needle', { literal: true });
+    expect(grepOutput).toContain(colonLine);
+    expect(grepOutput).toContain(dashLine);
+    expect(grepOutput).toContain('public.txt:1:needle public');
+    expect(grepOutput).not.toContain('needle secret');
+  });
 });
 
 describe('createPiRemoteOps configured writable roots', () => {

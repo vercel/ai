@@ -3,6 +3,7 @@ import path from 'node:path';
 import { shellQuote } from '@ai-sdk/harness/utils';
 import type { Experimental_SandboxSession } from '@ai-sdk/provider-utils';
 import {
+  createDeniedPathLineMatcher,
   createPiPathMapper,
   isDeniedMissingPath,
   isInsidePosixPathFolded,
@@ -244,35 +245,19 @@ function parseFramedPath(output: string): string | undefined {
 // (see https://github.com/vercel-labs/just-bash/issues/799 and #800).
 function filterGrepStdoutByDeniedRoots({
   stdout,
-  sandboxWorkDir,
-  deniedRoots,
+  isDeniedPathLine,
 }: {
   stdout: string;
-  sandboxWorkDir: string;
-  deniedRoots: ReadonlyArray<string>;
+  isDeniedPathLine: (line: string) => boolean;
 }): string {
-  if (!stdout || deniedRoots.length === 0) return stdout;
+  if (!stdout) return stdout;
   const kept: string[] = [];
   for (const line of stdout.split('\n')) {
     if (line === '--') {
       if (kept.length > 0 && kept.at(-1) !== '--') kept.push(line);
       continue;
     }
-    let denied = false;
-    for (const match of line.matchAll(/(?::\d+:|-\d+-)/g)) {
-      const displayPath = line.slice(0, match.index);
-      if (!displayPath) continue;
-      const absolutePath = path.posix.isAbsolute(displayPath)
-        ? displayPath
-        : path.posix.join(sandboxWorkDir, displayPath);
-      if (
-        deniedRoots.some(root => isInsidePosixPathFolded(root, absolutePath))
-      ) {
-        denied = true;
-        break;
-      }
-    }
-    if (!denied) {
+    if (!isDeniedPathLine(line)) {
       kept.push(line);
     }
   }
@@ -1046,8 +1031,10 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
       resolved.paths.deniedSandboxRoots.length > 0
         ? filterGrepStdoutByDeniedRoots({
             stdout: rawStdout,
-            sandboxWorkDir: resolved.paths.sandboxWorkDir,
-            deniedRoots: resolved.paths.deniedSandboxRoots,
+            isDeniedPathLine: createDeniedPathLineMatcher({
+              sandboxWorkDir: resolved.paths.sandboxWorkDir,
+              deniedRoots: resolved.paths.deniedSandboxRoots,
+            }),
           })
         : rawStdout;
     const stderr = result.stderr.trim();
