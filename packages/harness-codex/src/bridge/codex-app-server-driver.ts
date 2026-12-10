@@ -520,12 +520,19 @@ export function createCodexAppServerRuntime(): {
       keepClient = true;
     } catch (error) {
       /*
-       * Wait for the app-server to confirm the abort only when a turn the host
-       * knows about is running. An abort while a `turn/start` is still
-       * unanswered has no turn id to interrupt or wait for; closing the
-       * app-server is what stops that turn.
+       * Keep the app-server only when the abort left nothing running behind it.
+       * A spawned sub-agent turn is stopped by interrupting it, but that is
+       * fire-and-forget, and the parent turn's completion says nothing about
+       * it, so close the app-server instead: closing is what guarantees a
+       * child stops calling the model. The same applies while a follow-up
+       * `turn/start` is unanswered, where there is no turn id to interrupt or
+       * wait for.
        */
-      const canConfirmAbort = !turnInFlight || currentTurn.turnId != null;
+      const abortLeftChildRunning =
+        handler.activeChildTurns().length > 0 ||
+        handler.hasUnsettledSubagents();
+      const canConfirmAbort =
+        !abortLeftChildRunning && (!turnInFlight || currentTurn.turnId != null);
       if (turn.abortSignal.aborted && canConfirmAbort) {
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
@@ -909,11 +916,16 @@ function formatBackgroundCompletionsPrompt({
     if (completion.kind === 'command_execution') {
       const exitLabel =
         completion.exitCode == null ? 'unknown' : String(completion.exitCode);
-      const command = completion.command.trim().replace(/\s+/g, ' ');
-      const commandLabel =
-        command.length === 0
-          ? ''
-          : ` \`${command.slice(0, BACKGROUND_COMMAND_LABEL_MAX_CHARS)}\``;
+      /*
+       * The command is the agent's own tool input, but content it read can
+       * shape it, so keep it to one plain line: no line breaks and no backticks
+       * that would end the quotation and read as prose in the prompt.
+       */
+      const command = completion.command
+        .replace(/[\s`]+/g, ' ')
+        .trim()
+        .slice(0, BACKGROUND_COMMAND_LABEL_MAX_CHARS);
+      const commandLabel = command.length === 0 ? '' : ` \`${command}\``;
       return `- Background terminal ${completion.itemId}${commandLabel} finished (status: ${completion.status}, exitCode: ${exitLabel}).`;
     }
     return `- Sub-agent ${completion.threadId} finished (status: ${completion.status}).`;

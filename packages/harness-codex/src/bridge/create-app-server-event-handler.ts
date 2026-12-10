@@ -182,15 +182,28 @@ export function createAppServerEventHandler({
       typeof item.agentThreadId === 'string' ? item.agentThreadId : undefined;
     const kind = typeof item.kind === 'string' ? item.kind : undefined;
     if (threadId == null || kind == null) return;
+    if (TERMINAL_SUBAGENT_ACTIVITY_KINDS.has(kind)) {
+      settleSubagent({ threadId, status: kind });
+      return;
+    }
     /*
-     * Only terminal activities settle a tracked sub-agent. `started` and
-     * `interacted` describe an agent that may still be running, so they carry
-     * no completion information, and an unrecognized kind must not open a wait
-     * that nothing can end. A newly spawned or re-tasked agent is tracked from
-     * its `collabAgentToolCall` receiver instead.
+     * `started` marks a newly created agent. MultiAgentV2 reports spawns
+     * through it instead of a `collabAgentToolCall` receiver, so an untracked
+     * thread is tracked here. It counts as already active, which lets an idle
+     * thread status settle it if the agent ends without a terminal activity,
+     * and a thread whose turn already completed is not tracked again.
+     * `interacted` and unknown kinds open no wait: they carry no start of a
+     * turn that this handler can follow to the end.
      */
-    if (!TERMINAL_SUBAGENT_ACTIVITY_KINDS.has(kind)) return;
-    settleSubagent({ threadId, status: kind });
+    if (kind !== 'started' || finishedChildThreads.has(threadId)) return;
+    const existing = trackedSubagents.get(threadId);
+    if (existing != null && !existing.settled) return;
+    removeQueuedSubagentCompletion(threadId);
+    trackedSubagents.set(threadId, {
+      settled: false,
+      status: 'running',
+      hasRun: true,
+    });
   };
 
   const handleCollabItem = ({

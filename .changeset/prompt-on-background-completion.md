@@ -20,8 +20,8 @@ together share one follow-up.
 
 The follow-up names only what finished. It does not include the terminal output
 or the sub-agent's result text, because that content does not belong in the user
-input that drives the next model turn; the prompt tells the agent when the output
-is not available. Whether Codex makes a finished background terminal's final
+input that drives the next model turn; the prompt tells the agent that the output
+is not included. Whether Codex makes a finished background terminal's final
 output available to the model afterwards has not been verified, so the follow-up
 makes no promise about it. Token usage reported on sub-agent threads is not added
 to the turn's `totalUsage`.

@@ -996,6 +996,51 @@ describe('createAppServerEventHandler', () => {
     expect(subagentsSettled).toBe(true);
   });
 
+  it('tracks a spawn reported only through its started activity', async () => {
+    const handler = createAppServerEventHandler({
+      stepTracker: createCodexStepTracker({ send: () => {} }),
+      emitStreamEvent: () => {},
+      emitWarning: vi.fn(),
+      emitError: vi.fn(),
+    });
+    handler.announceThread('thread-1');
+    handler.setTurnId('turn-1');
+
+    /*
+     * MultiAgentV2 reports a spawn as a `started` activity instead of a
+     * `collabAgentToolCall` receiver, so the wait has to start there.
+     */
+    handler.handle({
+      method: 'item/completed',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        item: {
+          type: 'subAgentActivity',
+          id: 'subagent-started-1',
+          kind: 'started',
+          agentThreadId: 'child-1',
+          agentPath: '/root/child',
+        },
+      },
+    });
+    let subagentsSettled = false;
+    const waiting = handler.waitForSubagents().then(() => {
+      subagentsSettled = true;
+    });
+    await Promise.resolve();
+    expect(subagentsSettled).toBe(false);
+
+    /* It counts as active, so an idle thread status can end the wait. */
+    handler.handle({
+      method: 'thread/status/changed',
+      params: { threadId: 'child-1', status: { type: 'idle' } },
+    });
+    await waiting;
+    expect(subagentsSettled).toBe(true);
+    expect(handler.consumeIdleCompletions()).toEqual([]);
+  });
+
   it('ignores non-terminal subAgentActivity kinds instead of waiting on them', async () => {
     const handler = createAppServerEventHandler({
       stepTracker: createCodexStepTracker({ send: () => {} }),
@@ -1007,11 +1052,10 @@ describe('createAppServerEventHandler', () => {
     handler.setTurnId('turn-1');
 
     /*
-     * `started`/`interacted` describe an agent that may still be running and an
-     * unknown future kind must not open a wait that nothing can end; only a
-     * collab tool call tracks a sub-agent.
+     * `interacted` and an unknown future kind carry no turn this handler can
+     * follow to its end, so they must not open a wait that nothing can end.
      */
-    for (const kind of ['started', 'interacted', 'futureKind']) {
+    for (const kind of ['interacted', 'futureKind']) {
       handler.handle({
         method: 'item/completed',
         params: {
