@@ -383,6 +383,82 @@ The following provider options are available:
   `mip_opt_out`; omitted when unset.
   Optional.
 
+### Provider Metadata
+
+When you turn on `summarize`, `topics`, `intents`, `sentiment`,
+`detectEntities`, `diarize` or `utterances`, the result's
+`providerMetadata.deepgram` contains what Deepgram returned for each of them.
+A key is present only when Deepgram returned the matching feature, and
+`providerMetadata` is absent when none was returned. The type is exported as
+`DeepgramTranscriptionProviderMetadata`.
+
+```ts
+import { experimental_transcribe as transcribe } from 'ai';
+import {
+  deepgram,
+  type DeepgramTranscriptionModelOptions,
+  type DeepgramTranscriptionProviderMetadata,
+} from '@ai-sdk/deepgram';
+import { readFile } from 'fs/promises';
+
+const result = await transcribe({
+  model: deepgram.transcription('nova-3'),
+  audio: await readFile('audio.mp3'),
+  providerOptions: {
+    deepgram: {
+      summarize: 'v2',
+      topics: true,
+      diarize: true,
+    } satisfies DeepgramTranscriptionModelOptions,
+  },
+});
+
+const metadata = (
+  result.providerMetadata as DeepgramTranscriptionProviderMetadata | undefined
+)?.deepgram;
+console.log(metadata?.summary?.short);
+console.log(metadata?.topics?.segments);
+console.log(metadata?.speakerLabels);
+console.log(metadata?.usage?.summary?.inputTokens);
+```
+
+- **summary** _object_: `short` (the summary text) and `result` (Deepgram's
+  status, `success` or `failure`). Either may be missing.
+- **topics** _object_: `segments`, each with `text`, `startWord`, `endWord` and
+  `topics` (`topic`, `confidenceScore`).
+- **intents** _object_: `segments`, each with `text`, `startWord`, `endWord` and
+  `intents` (`intent`, `confidenceScore`).
+- **sentiments** _object_: `segments`, each with `text`, `startWord`, `endWord`,
+  `sentiment` and `sentimentScore`, and the `average` (`sentiment`,
+  `sentimentScore`).
+- **entities** _array_: each with `channelIndex`, `label`, `value`,
+  `confidence`, `startWord` and `endWord`. `startWord` and `endWord` index the
+  channel's words.
+- **speakerLabels** _array_: one entry per word that Deepgram assigned a
+  speaker to, with `channelIndex`, `text`, `startSecond`, `endSecond`,
+  `speaker` and `speakerConfidence`.
+- **utterances** _array_: each with `channelIndex`, `text`, `startSecond`,
+  `endSecond`, `speaker` and `confidence`.
+- **usage** _object_: the usage Deepgram reports for each audio intelligence
+  feature (`summary`, `topics`, `intents`, `sentiment`), each with
+  `modelUuid`, `inputTokens` and `outputTokens`. Token counts are passed
+  through as Deepgram reports them; a count that Deepgram does not report as a
+  non-negative integer is left out. The summary's key is `summary`, while its
+  option and warning feature name are `summarize`. Each count is reported on
+  its own, so check each count rather than whether the feature's key is
+  present.
+
+Each feature is read on its own: if Deepgram returns a feature in an
+unexpected shape, that key is left out and the transcription is still returned.
+A feature's `usage` entry is kept even when its output is missing.
+
+When Deepgram accepts a feature but does not run it (for example `topics` on
+audio in a language it does not support), it reports that in the response, and
+the result's `warnings` contains an `unsupported` warning whose `feature` is the
+option (for example `providerOptions.deepgram.topics`) and whose `details` is
+Deepgram's message, when it sends one. Other warnings Deepgram reports appear
+as `other` warnings.
+
 ### Model Capabilities
 
 | Model                                                                                              | Transcription       | Duration            | Segments            | Language            |
