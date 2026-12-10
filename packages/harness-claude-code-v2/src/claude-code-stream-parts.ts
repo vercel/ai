@@ -296,14 +296,16 @@ export function createClaudeCodeStreamPartTranslator(options: {
         if (delta.type === 'text_delta' && block.type === 'text') {
           const held = heldBackTextByIndex.get(event.index);
           if (held != null) {
-            const deltaBytes = Buffer.byteLength(delta.text, 'utf8');
-            if (heldBackTextBytes + deltaBytes > maxHeldBackTextBytes) {
+            /* A malformed message can carry a text that is not a string. */
+            const text = String(delta.text);
+            const textBytes = Buffer.byteLength(text, 'utf8');
+            if (heldBackTextBytes + textBytes > maxHeldBackTextBytes) {
               throw new ClaudeCodeStructuredOutputLimitError({
                 message: `Claude Code structured output text exceeded the maximum size of ${maxHeldBackTextBytes} bytes.`,
               });
             }
-            heldBackTextBytes += deltaBytes;
-            held.text += delta.text;
+            heldBackTextBytes += textBytes;
+            held.text += text;
             return [];
           }
           return [{ type: 'text-delta', id: block.id, delta: delta.text }];

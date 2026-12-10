@@ -397,6 +397,29 @@ describe('createClaudeCodeStreamPartTranslator', () => {
     ).toThrow(ClaudeCodeStructuredOutputLimitError);
   });
 
+  test('measures a delta whose text is not a string instead of failing', () => {
+    const translator = createTranslator({
+      structuredOutput: true,
+      maxHeldBackTextBytes: 5,
+    });
+    translator.translate(messageStart);
+    translator.translate(textBlockStart(0));
+
+    /* A malformed message can carry a text of another type. */
+    expect(
+      translator.translate(
+        streamEvent({
+          type: 'content_block_delta',
+          index: 0,
+          delta: { type: 'text_delta', text: 12.5 },
+        }),
+      ),
+    ).toEqual([]);
+    expect(() =>
+      translator.translate(textDelta({ index: 0, text: 'é' })),
+    ).toThrow(ClaudeCodeStructuredOutputLimitError);
+  });
+
   test('applies the held-back text budget across the blocks of a message', () => {
     const translator = createTranslator({
       structuredOutput: true,
