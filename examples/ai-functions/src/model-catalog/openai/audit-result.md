@@ -61,16 +61,16 @@ UNVERIFIED gpt-6.2-astra live/chat/audio-input: catalog=unsupported; AI_APICallE
 MATCH      gpt-6.2-astra live/chat/structured-output: catalog=supported; API=accepted; expected output=observed
 MISMATCH   gpt-6.2-astra live/chat/function-calling: catalog=supported; AI_APICallError: Function tools with reasoning_effort are not supported for gpt-6.2-astra in /v1/chat/completions. To use function tools, use /v1/responses or set reasoning_effort to 'none'.
 APICallError [AI_APICallError]: Function tools with reasoning_effort are not supported for gpt-6.2-astra in /v1/chat/completions. To use function tools, use /v1/responses or set reasoning_effort to 'none'.
-    at <anonymous> (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/response-handler.ts:156:16)
+    at <anonymous> (packages/provider-utils/src/response-handler.ts:156:16)
     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
-    at async postToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:118:28)
-    at async postJsonToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:31:3)
-    at async OpenAIChatLanguageModel.doStream (/Users/aayushkapoor/Desktop/ai/packages/openai/src/chat/openai-chat-language-model.ts:571:50)
-    at async execute (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
-    at async runWithTracingChannelSpan (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
-    at async executeLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
-    at async streamLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
-    at async retryWithExponentialBackoffInternal (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
+    at async postToApi (packages/provider-utils/src/post-to-api.ts:118:28)
+    at async postJsonToApi (packages/provider-utils/src/post-to-api.ts:31:3)
+    at async OpenAIChatLanguageModel.doStream (packages/openai/src/chat/openai-chat-language-model.ts:571:50)
+    at async execute (packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
+    at async runWithTracingChannelSpan (packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
+    at async executeLanguageModelCall (packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
+    at async streamLanguageModelCall (packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
+    at async retryWithExponentialBackoffInternal (packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
   cause: undefined,
   url: 'https://api.openai.com/v1/chat/completions',
   requestBodyValues: {
@@ -110,17 +110,17 @@ APICallError [AI_APICallError]: Function tools with reasoning_effort are not sup
     'access-control-expose-headers': 'X-Request-ID, CF-Ray, CF-Ray',
     'alt-svc': 'h3=":443"; ma=86400',
     'cf-cache-status': 'DYNAMIC',
-    'cf-ray': 'a5fbb283b938d630-IAD',
+    'cf-ray': '<redacted>',
     connection: 'keep-alive',
     'content-length': '299',
     'content-type': 'application/json',
     date: 'Tue, 24 Nov 2026 22:02:20 GMT',
-    'openai-organization': 'vercel-3tybbf',
+    'openai-organization': '<redacted>',
     'openai-processing-ms': '26',
-    'openai-project': 'proj_vtWUd6NJXqtsowifLNSQufMP',
+    'openai-project': '<redacted>',
     'openai-version': '2020-10-01',
     server: 'cloudflare',
-    'set-cookie': '__cf_bm=X_d7GLe4iwiUrVrFJTvi9wPyPAf6Qu9Ovq8aMGnxKBU-1795557740.11559-1.0.1.1-nWgtUe6PizYGLEq174nuRru8U7ai5MRib2CqOnOFwTZH2PDd74P3OeTThX6CCRRsdeEpYTanu8yEYYsziJriEGQCxAxhZeRmSDsSC6.yitdpw6UU2PmOGrgWL_t1hEXZ; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=api.openai.com; Expires=Tue, 24 Nov 2026 22:32:20 GMT',
+    'set-cookie': '<redacted>',
     'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
     vary: 'Origin',
     'x-content-type-options': 'nosniff',
@@ -131,7 +131,7 @@ APICallError [AI_APICallError]: Function tools with reasoning_effort are not sup
     'x-ratelimit-remaining-tokens': '499999991',
     'x-ratelimit-reset-requests': '0s',
     'x-ratelimit-reset-tokens': '0s',
-    'x-request-id': 'req_963bf35e010c41a991e438194154363f'
+    'x-request-id': '<redacted>'
   },
   responseBody: '{\n' +
     '  "error": {\n' +
@@ -239,16 +239,16 @@ UNVERIFIED gpt-6.2-sol live/chat/audio-input: catalog=unsupported; AI_APICallErr
 MATCH      gpt-6.2-sol live/chat/structured-output: catalog=supported; API=accepted; expected output=observed
 MISMATCH   gpt-6.2-sol live/chat/function-calling: catalog=supported; AI_APICallError: Function tools with reasoning_effort are not supported for gpt-6.2-sol in /v1/chat/completions. To use function tools, use /v1/responses or set reasoning_effort to 'none'.
 APICallError [AI_APICallError]: Function tools with reasoning_effort are not supported for gpt-6.2-sol in /v1/chat/completions. To use function tools, use /v1/responses or set reasoning_effort to 'none'.
-    at <anonymous> (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/response-handler.ts:156:16)
+    at <anonymous> (packages/provider-utils/src/response-handler.ts:156:16)
     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
-    at async postToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:118:28)
-    at async postJsonToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:31:3)
-    at async OpenAIChatLanguageModel.doStream (/Users/aayushkapoor/Desktop/ai/packages/openai/src/chat/openai-chat-language-model.ts:571:50)
-    at async execute (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
-    at async runWithTracingChannelSpan (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
-    at async executeLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
-    at async streamLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
-    at async retryWithExponentialBackoffInternal (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
+    at async postToApi (packages/provider-utils/src/post-to-api.ts:118:28)
+    at async postJsonToApi (packages/provider-utils/src/post-to-api.ts:31:3)
+    at async OpenAIChatLanguageModel.doStream (packages/openai/src/chat/openai-chat-language-model.ts:571:50)
+    at async execute (packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
+    at async runWithTracingChannelSpan (packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
+    at async executeLanguageModelCall (packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
+    at async streamLanguageModelCall (packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
+    at async retryWithExponentialBackoffInternal (packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
   cause: undefined,
   url: 'https://api.openai.com/v1/chat/completions',
   requestBodyValues: {
@@ -288,17 +288,17 @@ APICallError [AI_APICallError]: Function tools with reasoning_effort are not sup
     'access-control-expose-headers': 'X-Request-ID, CF-Ray, CF-Ray',
     'alt-svc': 'h3=":443"; ma=86400',
     'cf-cache-status': 'DYNAMIC',
-    'cf-ray': 'a5fbb3834b053450-IAD',
+    'cf-ray': '<redacted>',
     connection: 'keep-alive',
     'content-length': '297',
     'content-type': 'application/json',
     date: 'Tue, 24 Nov 2026 22:03:01 GMT',
-    'openai-organization': 'vercel-3tybbf',
+    'openai-organization': '<redacted>',
     'openai-processing-ms': '33',
-    'openai-project': 'proj_vtWUd6NJXqtsowifLNSQufMP',
+    'openai-project': '<redacted>',
     'openai-version': '2020-10-01',
     server: 'cloudflare',
-    'set-cookie': '__cf_bm=qdCi31Tbyrtwkzp3hFFGuhnYGbvkd_2.01Qp3xGOuGI-1795557781.0034857-1.0.1.1-ljCIT6ma2L4zudYtQg6XRZ1Hc07DZzEgnf4VFrWaiI2G0qYqadOnerfdbVaqVcQAw.ldsBQfZ8qcW_vCabZPoThk_imGUTwHWGi8MbvmIKoHQEzzNrLhcfbh5Bc1EYs0; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=api.openai.com; Expires=Tue, 24 Nov 2026 22:33:01 GMT',
+    'set-cookie': '<redacted>',
     'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
     vary: 'Origin',
     'x-content-type-options': 'nosniff',
@@ -309,7 +309,7 @@ APICallError [AI_APICallError]: Function tools with reasoning_effort are not sup
     'x-ratelimit-remaining-tokens': '499999991',
     'x-ratelimit-reset-requests': '0s',
     'x-ratelimit-reset-tokens': '0s',
-    'x-request-id': 'req_aabe89ab76a94d8eaba9bd133cee577f'
+    'x-request-id': '<redacted>'
   },
   responseBody: '{\n' +
     '  "error": {\n' +
@@ -414,16 +414,16 @@ UNVERIFIED gpt-6-astra live/chat/audio-input: catalog=unsupported; AI_APICallErr
 MATCH      gpt-6-astra live/chat/structured-output: catalog=supported; API=accepted; expected output=observed
 MISMATCH   gpt-6-astra live/chat/function-calling: catalog=supported; AI_APICallError: Function tools with reasoning_effort are not supported for gpt-6-astra in /v1/chat/completions. To use function tools, use /v1/responses or set reasoning_effort to 'none'.
 APICallError [AI_APICallError]: Function tools with reasoning_effort are not supported for gpt-6-astra in /v1/chat/completions. To use function tools, use /v1/responses or set reasoning_effort to 'none'.
-    at <anonymous> (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/response-handler.ts:156:16)
+    at <anonymous> (packages/provider-utils/src/response-handler.ts:156:16)
     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
-    at async postToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:118:28)
-    at async postJsonToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:31:3)
-    at async OpenAIChatLanguageModel.doStream (/Users/aayushkapoor/Desktop/ai/packages/openai/src/chat/openai-chat-language-model.ts:571:50)
-    at async execute (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
-    at async runWithTracingChannelSpan (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
-    at async executeLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
-    at async streamLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
-    at async retryWithExponentialBackoffInternal (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
+    at async postToApi (packages/provider-utils/src/post-to-api.ts:118:28)
+    at async postJsonToApi (packages/provider-utils/src/post-to-api.ts:31:3)
+    at async OpenAIChatLanguageModel.doStream (packages/openai/src/chat/openai-chat-language-model.ts:571:50)
+    at async execute (packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
+    at async runWithTracingChannelSpan (packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
+    at async executeLanguageModelCall (packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
+    at async streamLanguageModelCall (packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
+    at async retryWithExponentialBackoffInternal (packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
   cause: undefined,
   url: 'https://api.openai.com/v1/chat/completions',
   requestBodyValues: {
@@ -463,17 +463,17 @@ APICallError [AI_APICallError]: Function tools with reasoning_effort are not sup
     'access-control-expose-headers': 'X-Request-ID, CF-Ray, CF-Ray',
     'alt-svc': 'h3=":443"; ma=86400',
     'cf-cache-status': 'DYNAMIC',
-    'cf-ray': 'a5fbb4b92c682087-IAD',
+    'cf-ray': '<redacted>',
     connection: 'keep-alive',
     'content-length': '297',
     'content-type': 'application/json',
     date: 'Tue, 24 Nov 2026 22:03:50 GMT',
-    'openai-organization': 'vercel-3tybbf',
+    'openai-organization': '<redacted>',
     'openai-processing-ms': '15',
-    'openai-project': 'proj_vtWUd6NJXqtsowifLNSQufMP',
+    'openai-project': '<redacted>',
     'openai-version': '2020-10-01',
     server: 'cloudflare',
-    'set-cookie': '__cf_bm=aZFp.w6UEo6tZzOxvmqRbo_3qpMZJSWQHa0JisTIINM-1795557830.5851138-1.0.1.1-aj4is2Dat9ZlM8tK9vTRTfmR.51SqJhLE8hj5xzLmKwgpmcBbj5A2z1p_u6mELsOxYIwvnddj0Aapdhz7vcxD01KO21TLf4tFQhA1WIk1ATydujrsR33aYDsRF9Dmz4B; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=api.openai.com; Expires=Tue, 24 Nov 2026 22:33:50 GMT',
+    'set-cookie': '<redacted>',
     'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
     vary: 'Origin',
     'x-content-type-options': 'nosniff',
@@ -484,7 +484,7 @@ APICallError [AI_APICallError]: Function tools with reasoning_effort are not sup
     'x-ratelimit-remaining-tokens': '499999991',
     'x-ratelimit-reset-requests': '0s',
     'x-ratelimit-reset-tokens': '0s',
-    'x-request-id': 'req_f3d228a0e2f24796bcd2b0d245b74d4e'
+    'x-request-id': '<redacted>'
   },
   responseBody: '{\n' +
     '  "error": {\n' +
@@ -591,16 +591,16 @@ UNVERIFIED gpt-6.1-sol live/chat/audio-input: catalog=unsupported; AI_APICallErr
 MATCH      gpt-6.1-sol live/chat/structured-output: catalog=supported; API=accepted; expected output=observed
 MISMATCH   gpt-6.1-sol live/chat/function-calling: catalog=supported; AI_APICallError: Function tools with reasoning_effort are not supported for gpt-6.1-sol in /v1/chat/completions. To use function tools, use /v1/responses or set reasoning_effort to 'none'.
 APICallError [AI_APICallError]: Function tools with reasoning_effort are not supported for gpt-6.1-sol in /v1/chat/completions. To use function tools, use /v1/responses or set reasoning_effort to 'none'.
-    at <anonymous> (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/response-handler.ts:156:16)
+    at <anonymous> (packages/provider-utils/src/response-handler.ts:156:16)
     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
-    at async postToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:118:28)
-    at async postJsonToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:31:3)
-    at async OpenAIChatLanguageModel.doStream (/Users/aayushkapoor/Desktop/ai/packages/openai/src/chat/openai-chat-language-model.ts:571:50)
-    at async execute (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
-    at async runWithTracingChannelSpan (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
-    at async executeLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
-    at async streamLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
-    at async retryWithExponentialBackoffInternal (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
+    at async postToApi (packages/provider-utils/src/post-to-api.ts:118:28)
+    at async postJsonToApi (packages/provider-utils/src/post-to-api.ts:31:3)
+    at async OpenAIChatLanguageModel.doStream (packages/openai/src/chat/openai-chat-language-model.ts:571:50)
+    at async execute (packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
+    at async runWithTracingChannelSpan (packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
+    at async executeLanguageModelCall (packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
+    at async streamLanguageModelCall (packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
+    at async retryWithExponentialBackoffInternal (packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
   cause: undefined,
   url: 'https://api.openai.com/v1/chat/completions',
   requestBodyValues: {
@@ -640,17 +640,17 @@ APICallError [AI_APICallError]: Function tools with reasoning_effort are not sup
     'access-control-expose-headers': 'X-Request-ID, CF-Ray, CF-Ray',
     'alt-svc': 'h3=":443"; ma=86400',
     'cf-cache-status': 'DYNAMIC',
-    'cf-ray': 'a5fbb5cbedca2796-IAD',
+    'cf-ray': '<redacted>',
     connection: 'keep-alive',
     'content-length': '297',
     'content-type': 'application/json',
     date: 'Tue, 24 Nov 2026 22:04:34 GMT',
-    'openai-organization': 'vercel-3tybbf',
+    'openai-organization': '<redacted>',
     'openai-processing-ms': '15',
-    'openai-project': 'proj_vtWUd6NJXqtsowifLNSQufMP',
+    'openai-project': '<redacted>',
     'openai-version': '2020-10-01',
     server: 'cloudflare',
-    'set-cookie': '__cf_bm=f8uHUpqTKTMmif75FHMP67A0mhd4NaTk7I0YuMRBLJU-1795557874.549174-1.0.1.1-S4X0lg2VXz8OsQIhsFwACmo04ctr4_.cxb8Q2FdWgev2ZdpKVw7Oes9ZSCfywAnsKIpcsJJuB1oW_XNacTeOBJ5vH3MiCJ1v35RnAIrGMeqi.fa6cHlm_iOPCVD5gFar; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=api.openai.com; Expires=Tue, 24 Nov 2026 22:34:34 GMT',
+    'set-cookie': '<redacted>',
     'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
     vary: 'Origin',
     'x-content-type-options': 'nosniff',
@@ -661,7 +661,7 @@ APICallError [AI_APICallError]: Function tools with reasoning_effort are not sup
     'x-ratelimit-remaining-tokens': '1000000000',
     'x-ratelimit-reset-requests': '0s',
     'x-ratelimit-reset-tokens': '0s',
-    'x-request-id': 'req_d33993946f28404c87b089c2efdb8063'
+    'x-request-id': '<redacted>'
   },
   responseBody: '{\n' +
     '  "error": {\n' +
@@ -1404,16 +1404,16 @@ UNVERIFIED gpt-5.4-pro live/chat/audio-input: catalog=unsupported; AI_APICallErr
 UNVERIFIED gpt-5.4-pro live/chat/structured-output: catalog=supported; AI_APICallError: This is not a chat model and thus not supported in the v1/chat/completions endpoint. Did you mean to use v1/completions?
 UNVERIFIED gpt-5.4-pro live/chat/function-calling: catalog=supported; AI_APICallError: This is not a chat model and thus not supported in the v1/chat/completions endpoint. Did you mean to use v1/completions?
 APICallError [AI_APICallError]: This is not a chat model and thus not supported in the v1/chat/completions endpoint. Did you mean to use v1/completions?
-    at <anonymous> (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/response-handler.ts:156:16)
+    at <anonymous> (packages/provider-utils/src/response-handler.ts:156:16)
     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
-    at async postToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:118:28)
-    at async postJsonToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:31:3)
-    at async OpenAIChatLanguageModel.doStream (/Users/aayushkapoor/Desktop/ai/packages/openai/src/chat/openai-chat-language-model.ts:571:50)
-    at async execute (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
-    at async runWithTracingChannelSpan (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
-    at async executeLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
-    at async streamLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
-    at async retryWithExponentialBackoffInternal (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
+    at async postToApi (packages/provider-utils/src/post-to-api.ts:118:28)
+    at async postJsonToApi (packages/provider-utils/src/post-to-api.ts:31:3)
+    at async OpenAIChatLanguageModel.doStream (packages/openai/src/chat/openai-chat-language-model.ts:571:50)
+    at async execute (packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
+    at async runWithTracingChannelSpan (packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
+    at async executeLanguageModelCall (packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
+    at async streamLanguageModelCall (packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
+    at async retryWithExponentialBackoffInternal (packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
   cause: undefined,
   url: 'https://api.openai.com/v1/chat/completions',
   requestBodyValues: {
@@ -1453,17 +1453,17 @@ APICallError [AI_APICallError]: This is not a chat model and thus not supported 
     'access-control-expose-headers': 'X-Request-ID, CF-Ray, CF-Ray',
     'alt-svc': 'h3=":443"; ma=86400',
     'cf-cache-status': 'DYNAMIC',
-    'cf-ray': 'a5fbc746bf3c14bc-IAD',
+    'cf-ray': '<redacted>',
     connection: 'keep-alive',
     'content-encoding': 'br',
     'content-type': 'application/json',
     date: 'Tue, 24 Nov 2026 22:16:30 GMT',
-    'openai-organization': 'vercel-3tybbf',
+    'openai-organization': '<redacted>',
     'openai-processing-ms': '7',
-    'openai-project': 'proj_vtWUd6NJXqtsowifLNSQufMP',
+    'openai-project': '<redacted>',
     'openai-version': '2020-10-01',
     server: 'cloudflare',
-    'set-cookie': '__cf_bm=WkU5fLq_nnn9tCRDWfgm8ezE4F5P6b2yhMj5h9v743E-1795558590.519676-1.0.1.1-2LCMTYG2y0x3iVtLrpvKbmpCGyBXTgg8jJ7.JC6z5qcTMNTCv_B5jO8YKgG.x2GbfRucASypObUmxXCNsmM1RXTwfZTrd0fvxE0Di7l2r9EqXldOMexv8nSdhVPMcXoo; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=api.openai.com; Expires=Tue, 24 Nov 2026 22:46:30 GMT',
+    'set-cookie': '<redacted>',
     'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
     'transfer-encoding': 'chunked',
     vary: 'Origin',
@@ -1475,7 +1475,7 @@ APICallError [AI_APICallError]: This is not a chat model and thus not supported 
     'x-ratelimit-remaining-tokens': '3999991',
     'x-ratelimit-reset-requests': '40ms',
     'x-ratelimit-reset-tokens': '0s',
-    'x-request-id': 'req_7fdc2a59c77e4df0baa6ca1429182f5c'
+    'x-request-id': '<redacted>'
   },
   responseBody: '{\n' +
     '  "error": {\n' +
@@ -1792,16 +1792,16 @@ UNVERIFIED gpt-5.3-chat-latest live/responses/audio-input: catalog=unsupported; 
 UNVERIFIED gpt-5.3-chat-latest live/responses/structured-output: catalog=supported; AI_APICallError: The model `gpt-5.3-chat-latest` does not exist or you do not have access to it.
 UNVERIFIED gpt-5.3-chat-latest live/responses/function-calling: catalog=supported; AI_APICallError: The model `gpt-5.3-chat-latest` does not exist or you do not have access to it.
 APICallError [AI_APICallError]: The model `gpt-5.3-chat-latest` does not exist or you do not have access to it.
-    at <anonymous> (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/response-handler.ts:156:16)
+    at <anonymous> (packages/provider-utils/src/response-handler.ts:156:16)
     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
-    at async postToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:118:28)
-    at async postJsonToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:31:3)
-    at async OpenAIResponsesLanguageModel.doStream (/Users/aayushkapoor/Desktop/ai/packages/openai/src/responses/openai-responses-language-model.ts:1656:50)
-    at async execute (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
-    at async runWithTracingChannelSpan (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
-    at async executeLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
-    at async streamLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
-    at async retryWithExponentialBackoffInternal (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
+    at async postToApi (packages/provider-utils/src/post-to-api.ts:118:28)
+    at async postJsonToApi (packages/provider-utils/src/post-to-api.ts:31:3)
+    at async OpenAIResponsesLanguageModel.doStream (packages/openai/src/responses/openai-responses-language-model.ts:1656:50)
+    at async execute (packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
+    at async runWithTracingChannelSpan (packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
+    at async executeLanguageModelCall (packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
+    at async streamLanguageModelCall (packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
+    at async retryWithExponentialBackoffInternal (packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
   cause: undefined,
   url: 'https://api.openai.com/v1/responses',
   requestBodyValues: {
@@ -1835,21 +1835,21 @@ APICallError [AI_APICallError]: The model `gpt-5.3-chat-latest` does not exist o
     'access-control-expose-headers': 'X-Request-ID, Server-Timing-Total, X-OpenAI-Inference-Capacity-Reason, CF-Ray, CF-Ray',
     'alt-svc': 'h3=":443"; ma=86400',
     'cf-cache-status': 'DYNAMIC',
-    'cf-ray': 'a5fbc9ad79c314bc-IAD',
+    'cf-ray': '<redacted>',
     connection: 'keep-alive',
     'content-encoding': 'br',
     'content-type': 'application/json',
     date: 'Tue, 24 Nov 2026 22:18:09 GMT',
-    'openai-organization': 'vercel-3tybbf',
+    'openai-organization': '<redacted>',
     'openai-processing-ms': '111',
-    'openai-project': 'proj_vtWUd6NJXqtsowifLNSQufMP',
+    'openai-project': '<redacted>',
     'openai-version': '2020-10-01',
     server: 'cloudflare',
-    'set-cookie': '__cf_bm=pj_r4poI9W9Ik4nZAHNpkvv4PtLB_bKf_ZkA3GWgoZk-1795558688.8752093-1.0.1.1-rKLIs4OoJs3oVaPqrPl1VnPxABOtF9.KXq8_fC11_M8Dwj8Mc_vH3aaAYh9UuMGa0b4ov7f8gqSWpdoaEMGrSos0Gll5O9ueOBX6JYJ_cwD8TybxPtlNDC0ltWBlC0np; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=api.openai.com; Expires=Tue, 24 Nov 2026 22:48:09 GMT',
+    'set-cookie': '<redacted>',
     'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
     'transfer-encoding': 'chunked',
     'x-content-type-options': 'nosniff',
-    'x-request-id': 'req_bc64caebacd049279911d10d8f2faa0a'
+    'x-request-id': '<redacted>'
   },
   responseBody: '{\n' +
     '  "error": {\n' +
@@ -1903,16 +1903,16 @@ UNVERIFIED gpt-5.3-chat-latest live/chat/audio-input: catalog=unsupported; AI_AP
 UNVERIFIED gpt-5.3-chat-latest live/chat/structured-output: catalog=supported; AI_APICallError: The model `gpt-5.3-chat-latest` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations
 UNVERIFIED gpt-5.3-chat-latest live/chat/function-calling: catalog=supported; AI_APICallError: The model `gpt-5.3-chat-latest` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations
 APICallError [AI_APICallError]: The model `gpt-5.3-chat-latest` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations
-    at <anonymous> (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/response-handler.ts:156:16)
+    at <anonymous> (packages/provider-utils/src/response-handler.ts:156:16)
     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
-    at async postToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:118:28)
-    at async postJsonToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:31:3)
-    at async OpenAIChatLanguageModel.doStream (/Users/aayushkapoor/Desktop/ai/packages/openai/src/chat/openai-chat-language-model.ts:571:50)
-    at async execute (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
-    at async runWithTracingChannelSpan (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
-    at async executeLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
-    at async streamLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
-    at async retryWithExponentialBackoffInternal (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
+    at async postToApi (packages/provider-utils/src/post-to-api.ts:118:28)
+    at async postJsonToApi (packages/provider-utils/src/post-to-api.ts:31:3)
+    at async OpenAIChatLanguageModel.doStream (packages/openai/src/chat/openai-chat-language-model.ts:571:50)
+    at async execute (packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
+    at async runWithTracingChannelSpan (packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
+    at async executeLanguageModelCall (packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
+    at async streamLanguageModelCall (packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
+    at async retryWithExponentialBackoffInternal (packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
   cause: undefined,
   url: 'https://api.openai.com/v1/chat/completions',
   requestBodyValues: {
@@ -1952,19 +1952,19 @@ APICallError [AI_APICallError]: The model `gpt-5.3-chat-latest` has been depreca
     'access-control-expose-headers': 'CF-Ray, CF-Ray',
     'alt-svc': 'h3=":443"; ma=86400',
     'cf-cache-status': 'DYNAMIC',
-    'cf-ray': 'a5fbc9c6ed2614bc-IAD',
+    'cf-ray': '<redacted>',
     connection: 'keep-alive',
     'content-encoding': 'br',
     'content-type': 'application/json; charset=utf-8',
     date: 'Tue, 24 Nov 2026 22:18:12 GMT',
     server: 'cloudflare',
-    'set-cookie': '__cf_bm=IzVIU8JVZltkPX5_vsCTeXri76tKLg.qE.L8TqKaUkk-1795558692.9488862-1.0.1.1-4WBT_VgUvJHSJl7rTNafn5a6rSMj_63L0puvk0uKkJTF1MwJbq6rTS1alncXEURSr9E2n0b..crrw43L6rh4h3l8EIDFaYb6i0cJvjZNg2Z47p9jWIuxeZt5R.Q1i7eF; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=api.openai.com; Expires=Tue, 24 Nov 2026 22:48:12 GMT',
+    'set-cookie': '<redacted>',
     'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
     'transfer-encoding': 'chunked',
     vary: 'Origin',
     'x-content-type-options': 'nosniff',
     'x-openai-proxy-wasm': 'v0.1',
-    'x-request-id': 'req_165ed29a6252478a9e274eebb389b16c'
+    'x-request-id': '<redacted>'
   },
   responseBody: '{\n' +
     '    "error": {\n' +
@@ -2064,16 +2064,16 @@ UNVERIFIED gpt-5.2-pro live/chat/audio-input: catalog=unsupported; AI_APICallErr
 UNVERIFIED gpt-5.2-pro live/chat/structured-output: catalog=supported; AI_APICallError: This is not a chat model and thus not supported in the v1/chat/completions endpoint. Did you mean to use v1/completions?
 UNVERIFIED gpt-5.2-pro live/chat/function-calling: catalog=supported; AI_APICallError: This is not a chat model and thus not supported in the v1/chat/completions endpoint. Did you mean to use v1/completions?
 APICallError [AI_APICallError]: This is not a chat model and thus not supported in the v1/chat/completions endpoint. Did you mean to use v1/completions?
-    at <anonymous> (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/response-handler.ts:156:16)
+    at <anonymous> (packages/provider-utils/src/response-handler.ts:156:16)
     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
-    at async postToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:118:28)
-    at async postJsonToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:31:3)
-    at async OpenAIChatLanguageModel.doStream (/Users/aayushkapoor/Desktop/ai/packages/openai/src/chat/openai-chat-language-model.ts:571:50)
-    at async execute (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
-    at async runWithTracingChannelSpan (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
-    at async executeLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
-    at async streamLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
-    at async retryWithExponentialBackoffInternal (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
+    at async postToApi (packages/provider-utils/src/post-to-api.ts:118:28)
+    at async postJsonToApi (packages/provider-utils/src/post-to-api.ts:31:3)
+    at async OpenAIChatLanguageModel.doStream (packages/openai/src/chat/openai-chat-language-model.ts:571:50)
+    at async execute (packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
+    at async runWithTracingChannelSpan (packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
+    at async executeLanguageModelCall (packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
+    at async streamLanguageModelCall (packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
+    at async retryWithExponentialBackoffInternal (packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
   cause: undefined,
   url: 'https://api.openai.com/v1/chat/completions',
   requestBodyValues: {
@@ -2113,17 +2113,17 @@ APICallError [AI_APICallError]: This is not a chat model and thus not supported 
     'access-control-expose-headers': 'X-Request-ID, CF-Ray, CF-Ray',
     'alt-svc': 'h3=":443"; ma=86400',
     'cf-cache-status': 'DYNAMIC',
-    'cf-ray': 'a5fbcb720ce505ef-IAD',
+    'cf-ray': '<redacted>',
     connection: 'keep-alive',
     'content-encoding': 'br',
     'content-type': 'application/json',
     date: 'Tue, 24 Nov 2026 22:19:21 GMT',
-    'openai-organization': 'vercel-3tybbf',
+    'openai-organization': '<redacted>',
     'openai-processing-ms': '9',
-    'openai-project': 'proj_vtWUd6NJXqtsowifLNSQufMP',
+    'openai-project': '<redacted>',
     'openai-version': '2020-10-01',
     server: 'cloudflare',
-    'set-cookie': '__cf_bm=RIn76txId8YfIJ0T0FFn5lzOplRSYkux1gStXPBEICU-1795558761.2833545-1.0.1.1-iGfD2MTzgDmMpZDUwzkKWCMUVCjcO74Okw7tHZMXbcgqygbP.zR8j1r4o8DpJH8P2H3PPEg8z81dNz3WpAGL6FvlzVR5.XPHsA6tcQZe1PJI_rpmWnfBn7F3kzDluUFw; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=api.openai.com; Expires=Tue, 24 Nov 2026 22:49:21 GMT',
+    'set-cookie': '<redacted>',
     'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
     'transfer-encoding': 'chunked',
     vary: 'Origin',
@@ -2135,7 +2135,7 @@ APICallError [AI_APICallError]: This is not a chat model and thus not supported 
     'x-ratelimit-remaining-tokens': '3999991',
     'x-ratelimit-reset-requests': '40ms',
     'x-ratelimit-reset-tokens': '0s',
-    'x-request-id': 'req_54e556cdae614a1abb04a15d157cf496'
+    'x-request-id': '<redacted>'
   },
   responseBody: '{\n' +
     '  "error": {\n' +
@@ -2202,16 +2202,16 @@ UNVERIFIED gpt-5.2-chat-latest live/responses/audio-input: catalog=unsupported; 
 UNVERIFIED gpt-5.2-chat-latest live/responses/structured-output: catalog=supported; AI_APICallError: The model `gpt-5.2-chat-latest` does not exist or you do not have access to it.
 UNVERIFIED gpt-5.2-chat-latest live/responses/function-calling: catalog=supported; AI_APICallError: The model `gpt-5.2-chat-latest` does not exist or you do not have access to it.
 APICallError [AI_APICallError]: The model `gpt-5.2-chat-latest` does not exist or you do not have access to it.
-    at <anonymous> (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/response-handler.ts:156:16)
+    at <anonymous> (packages/provider-utils/src/response-handler.ts:156:16)
     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
-    at async postToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:118:28)
-    at async postJsonToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:31:3)
-    at async OpenAIResponsesLanguageModel.doStream (/Users/aayushkapoor/Desktop/ai/packages/openai/src/responses/openai-responses-language-model.ts:1656:50)
-    at async execute (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
-    at async runWithTracingChannelSpan (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
-    at async executeLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
-    at async streamLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
-    at async retryWithExponentialBackoffInternal (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
+    at async postToApi (packages/provider-utils/src/post-to-api.ts:118:28)
+    at async postJsonToApi (packages/provider-utils/src/post-to-api.ts:31:3)
+    at async OpenAIResponsesLanguageModel.doStream (packages/openai/src/responses/openai-responses-language-model.ts:1656:50)
+    at async execute (packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
+    at async runWithTracingChannelSpan (packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
+    at async executeLanguageModelCall (packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
+    at async streamLanguageModelCall (packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
+    at async retryWithExponentialBackoffInternal (packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
   cause: undefined,
   url: 'https://api.openai.com/v1/responses',
   requestBodyValues: {
@@ -2245,21 +2245,21 @@ APICallError [AI_APICallError]: The model `gpt-5.2-chat-latest` does not exist o
     'access-control-expose-headers': 'X-Request-ID, Server-Timing-Total, X-OpenAI-Inference-Capacity-Reason, CF-Ray, CF-Ray',
     'alt-svc': 'h3=":443"; ma=86400',
     'cf-cache-status': 'DYNAMIC',
-    'cf-ray': 'a5fbcb86787305ef-IAD',
+    'cf-ray': '<redacted>',
     connection: 'keep-alive',
     'content-encoding': 'br',
     'content-type': 'application/json',
     date: 'Tue, 24 Nov 2026 22:19:24 GMT',
-    'openai-organization': 'vercel-3tybbf',
+    'openai-organization': '<redacted>',
     'openai-processing-ms': '93',
-    'openai-project': 'proj_vtWUd6NJXqtsowifLNSQufMP',
+    'openai-project': '<redacted>',
     'openai-version': '2020-10-01',
     server: 'cloudflare',
-    'set-cookie': '__cf_bm=vkHon1Vi6O9_6GUTyV6WuKxVnB562DNoPuk9zF_1xvM-1795558764.5528848-1.0.1.1-75_uG5Bgf1Mvgo5vY4dx3WtfrhW7c0Ek7CfAeYIZo1Lir5RezzLDEKQ75KQPVh8o7ztxKVSqEaHacMOlK.uwx1qWyOFWsRVQhPfQKVFiutSyLN3w_TetguJ7hC6jbqzD; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=api.openai.com; Expires=Tue, 24 Nov 2026 22:49:24 GMT',
+    'set-cookie': '<redacted>',
     'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
     'transfer-encoding': 'chunked',
     'x-content-type-options': 'nosniff',
-    'x-request-id': 'req_447cdbddfd15406fb2a4aaa944e34e68'
+    'x-request-id': '<redacted>'
   },
   responseBody: '{\n' +
     '  "error": {\n' +
@@ -2313,16 +2313,16 @@ UNVERIFIED gpt-5.2-chat-latest live/chat/audio-input: catalog=unsupported; AI_AP
 UNVERIFIED gpt-5.2-chat-latest live/chat/structured-output: catalog=supported; AI_APICallError: The model `gpt-5.2-chat-latest` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations
 UNVERIFIED gpt-5.2-chat-latest live/chat/function-calling: catalog=supported; AI_APICallError: The model `gpt-5.2-chat-latest` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations
 APICallError [AI_APICallError]: The model `gpt-5.2-chat-latest` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations
-    at <anonymous> (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/response-handler.ts:156:16)
+    at <anonymous> (packages/provider-utils/src/response-handler.ts:156:16)
     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
-    at async postToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:118:28)
-    at async postJsonToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:31:3)
-    at async OpenAIChatLanguageModel.doStream (/Users/aayushkapoor/Desktop/ai/packages/openai/src/chat/openai-chat-language-model.ts:571:50)
-    at async execute (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
-    at async runWithTracingChannelSpan (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
-    at async executeLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
-    at async streamLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
-    at async retryWithExponentialBackoffInternal (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
+    at async postToApi (packages/provider-utils/src/post-to-api.ts:118:28)
+    at async postJsonToApi (packages/provider-utils/src/post-to-api.ts:31:3)
+    at async OpenAIChatLanguageModel.doStream (packages/openai/src/chat/openai-chat-language-model.ts:571:50)
+    at async execute (packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
+    at async runWithTracingChannelSpan (packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
+    at async executeLanguageModelCall (packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
+    at async streamLanguageModelCall (packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
+    at async retryWithExponentialBackoffInternal (packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
   cause: undefined,
   url: 'https://api.openai.com/v1/chat/completions',
   requestBodyValues: {
@@ -2362,19 +2362,19 @@ APICallError [AI_APICallError]: The model `gpt-5.2-chat-latest` has been depreca
     'access-control-expose-headers': 'CF-Ray, CF-Ray',
     'alt-svc': 'h3=":443"; ma=86400',
     'cf-cache-status': 'DYNAMIC',
-    'cf-ray': 'a5fbcb9efb9305ef-IAD',
+    'cf-ray': '<redacted>',
     connection: 'keep-alive',
     'content-encoding': 'br',
     'content-type': 'application/json; charset=utf-8',
     date: 'Tue, 24 Nov 2026 22:19:28 GMT',
     server: 'cloudflare',
-    'set-cookie': '__cf_bm=EHatqwCF5iD07Lx5xmefOWo9kjmGM5mEI8pvgbQZpIU-1795558768.472581-1.0.1.1-D1DnUDW533lP4jO4DNxBJsnA7O7bqHzixA5usbH5hgTYauoqJB92PiJtkMYoOcjSrVlsQtUkS_Z2Km.9cCUkOCppU1FY7QKJ40wzU4eNEFTUTFB.DxxzoaEPJ.dErf.0; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=api.openai.com; Expires=Tue, 24 Nov 2026 22:49:28 GMT',
+    'set-cookie': '<redacted>',
     'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
     'transfer-encoding': 'chunked',
     vary: 'Origin',
     'x-content-type-options': 'nosniff',
     'x-openai-proxy-wasm': 'v0.1',
-    'x-request-id': 'req_58603bcd75594a0fb1fc6178440b0696'
+    'x-request-id': '<redacted>'
   },
   responseBody: '{\n' +
     '    "error": {\n' +
@@ -2522,16 +2522,16 @@ UNVERIFIED gpt-5.1-codex-mini live/responses/audio-input: catalog=unsupported; A
 UNVERIFIED gpt-5.1-codex-mini live/responses/structured-output: catalog=supported; AI_APICallError: The model `gpt-5.1-codex-mini` does not exist or you do not have access to it.
 UNVERIFIED gpt-5.1-codex-mini live/responses/function-calling: catalog=supported; AI_APICallError: The model `gpt-5.1-codex-mini` does not exist or you do not have access to it.
 APICallError [AI_APICallError]: The model `gpt-5.1-codex-mini` does not exist or you do not have access to it.
-    at <anonymous> (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/response-handler.ts:156:16)
+    at <anonymous> (packages/provider-utils/src/response-handler.ts:156:16)
     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
-    at async postToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:118:28)
-    at async postJsonToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:31:3)
-    at async OpenAIResponsesLanguageModel.doStream (/Users/aayushkapoor/Desktop/ai/packages/openai/src/responses/openai-responses-language-model.ts:1656:50)
-    at async execute (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
-    at async runWithTracingChannelSpan (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
-    at async executeLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
-    at async streamLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
-    at async retryWithExponentialBackoffInternal (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
+    at async postToApi (packages/provider-utils/src/post-to-api.ts:118:28)
+    at async postJsonToApi (packages/provider-utils/src/post-to-api.ts:31:3)
+    at async OpenAIResponsesLanguageModel.doStream (packages/openai/src/responses/openai-responses-language-model.ts:1656:50)
+    at async execute (packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
+    at async runWithTracingChannelSpan (packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
+    at async executeLanguageModelCall (packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
+    at async streamLanguageModelCall (packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
+    at async retryWithExponentialBackoffInternal (packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
   cause: undefined,
   url: 'https://api.openai.com/v1/responses',
   requestBodyValues: {
@@ -2566,21 +2566,21 @@ APICallError [AI_APICallError]: The model `gpt-5.1-codex-mini` does not exist or
     'access-control-expose-headers': 'X-Request-ID, Server-Timing-Total, X-OpenAI-Inference-Capacity-Reason, CF-Ray, CF-Ray',
     'alt-svc': 'h3=":443"; ma=86400',
     'cf-cache-status': 'DYNAMIC',
-    'cf-ray': 'a5fbcc896db505ef-IAD',
+    'cf-ray': '<redacted>',
     connection: 'keep-alive',
     'content-encoding': 'br',
     'content-type': 'application/json',
     date: 'Tue, 24 Nov 2026 22:20:06 GMT',
-    'openai-organization': 'vercel-3tybbf',
+    'openai-organization': '<redacted>',
     'openai-processing-ms': '118',
-    'openai-project': 'proj_vtWUd6NJXqtsowifLNSQufMP',
+    'openai-project': '<redacted>',
     'openai-version': '2020-10-01',
     server: 'cloudflare',
-    'set-cookie': '__cf_bm=mnU3dJUFBRgOQw8hUvpek8T5dudBUOmwkoC8MFAaQu8-1795558805.983131-1.0.1.1-JK0NjOGvVynZlOhpa_DE7cVqMEE2bPGHAc7aey47PXphhoPwBT7y.VcfK3Jg11Z7RA7h2wPdMXEdrm7RFSn8SFXD3hYPpLYc84hMZGfqoE9vIGeIPaiMW0Pgtn_04o6H; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=api.openai.com; Expires=Tue, 24 Nov 2026 22:50:06 GMT',
+    'set-cookie': '<redacted>',
     'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
     'transfer-encoding': 'chunked',
     'x-content-type-options': 'nosniff',
-    'x-request-id': 'req_49cab116d0a34207b26db81a816468e4'
+    'x-request-id': '<redacted>'
   },
   responseBody: '{\n' +
     '  "error": {\n' +
@@ -2634,16 +2634,16 @@ UNVERIFIED gpt-5.1-codex-mini live/chat/audio-input: catalog=unsupported; AI_API
 UNVERIFIED gpt-5.1-codex-mini live/chat/structured-output: catalog=supported; AI_APICallError: The model `gpt-5.1-codex-mini` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations
 UNVERIFIED gpt-5.1-codex-mini live/chat/function-calling: catalog=supported; AI_APICallError: The model `gpt-5.1-codex-mini` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations
 APICallError [AI_APICallError]: The model `gpt-5.1-codex-mini` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations
-    at <anonymous> (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/response-handler.ts:156:16)
+    at <anonymous> (packages/provider-utils/src/response-handler.ts:156:16)
     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
-    at async postToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:118:28)
-    at async postJsonToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:31:3)
-    at async OpenAIChatLanguageModel.doStream (/Users/aayushkapoor/Desktop/ai/packages/openai/src/chat/openai-chat-language-model.ts:571:50)
-    at async execute (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
-    at async runWithTracingChannelSpan (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
-    at async executeLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
-    at async streamLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
-    at async retryWithExponentialBackoffInternal (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
+    at async postToApi (packages/provider-utils/src/post-to-api.ts:118:28)
+    at async postJsonToApi (packages/provider-utils/src/post-to-api.ts:31:3)
+    at async OpenAIChatLanguageModel.doStream (packages/openai/src/chat/openai-chat-language-model.ts:571:50)
+    at async execute (packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
+    at async runWithTracingChannelSpan (packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
+    at async executeLanguageModelCall (packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
+    at async streamLanguageModelCall (packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
+    at async retryWithExponentialBackoffInternal (packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
   cause: undefined,
   url: 'https://api.openai.com/v1/chat/completions',
   requestBodyValues: {
@@ -2683,19 +2683,19 @@ APICallError [AI_APICallError]: The model `gpt-5.1-codex-mini` has been deprecat
     'access-control-expose-headers': 'CF-Ray, CF-Ray',
     'alt-svc': 'h3=":443"; ma=86400',
     'cf-cache-status': 'DYNAMIC',
-    'cf-ray': 'a5fbcca34b4505ef-IAD',
+    'cf-ray': '<redacted>',
     connection: 'keep-alive',
     'content-encoding': 'br',
     'content-type': 'application/json; charset=utf-8',
     date: 'Tue, 24 Nov 2026 22:20:10 GMT',
     server: 'cloudflare',
-    'set-cookie': '__cf_bm=5bWy1GhRXnDhFpdD78JyNoaVBoyDLl.eJ8qEFTY.gsw-1795558810.1327229-1.0.1.1-eGrSGh4edUbwWdif3BCep9.sOXUNf6e6VvNYR5trBxD7R3LXH7.apK9J2Oz4x3kBzD1E1XhP.WoCdBU_6B8XDo_rgZlXNEP9Zza8pbhntUMqv.eFtLWtJ4XP7jXzGm4w; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=api.openai.com; Expires=Tue, 24 Nov 2026 22:50:10 GMT',
+    'set-cookie': '<redacted>',
     'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
     'transfer-encoding': 'chunked',
     vary: 'Origin',
     'x-content-type-options': 'nosniff',
     'x-openai-proxy-wasm': 'v0.1',
-    'x-request-id': 'req_63ac3ed1006d4a8ab26e72b5373f2b20'
+    'x-request-id': '<redacted>'
   },
   responseBody: '{\n' +
     '    "error": {\n' +
@@ -2760,16 +2760,16 @@ UNVERIFIED gpt-5.1-codex live/responses/audio-input: catalog=unsupported; AI_Uns
 UNVERIFIED gpt-5.1-codex live/responses/structured-output: catalog=supported; AI_APICallError: The model `gpt-5.1-codex` does not exist or you do not have access to it.
 UNVERIFIED gpt-5.1-codex live/responses/function-calling: catalog=supported; AI_APICallError: The model `gpt-5.1-codex` does not exist or you do not have access to it.
 APICallError [AI_APICallError]: The model `gpt-5.1-codex` does not exist or you do not have access to it.
-    at <anonymous> (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/response-handler.ts:156:16)
+    at <anonymous> (packages/provider-utils/src/response-handler.ts:156:16)
     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
-    at async postToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:118:28)
-    at async postJsonToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:31:3)
-    at async OpenAIResponsesLanguageModel.doStream (/Users/aayushkapoor/Desktop/ai/packages/openai/src/responses/openai-responses-language-model.ts:1656:50)
-    at async execute (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
-    at async runWithTracingChannelSpan (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
-    at async executeLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
-    at async streamLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
-    at async retryWithExponentialBackoffInternal (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
+    at async postToApi (packages/provider-utils/src/post-to-api.ts:118:28)
+    at async postJsonToApi (packages/provider-utils/src/post-to-api.ts:31:3)
+    at async OpenAIResponsesLanguageModel.doStream (packages/openai/src/responses/openai-responses-language-model.ts:1656:50)
+    at async execute (packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
+    at async runWithTracingChannelSpan (packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
+    at async executeLanguageModelCall (packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
+    at async streamLanguageModelCall (packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
+    at async retryWithExponentialBackoffInternal (packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
   cause: undefined,
   url: 'https://api.openai.com/v1/responses',
   requestBodyValues: {
@@ -2804,21 +2804,21 @@ APICallError [AI_APICallError]: The model `gpt-5.1-codex` does not exist or you 
     'access-control-expose-headers': 'X-Request-ID, Server-Timing-Total, X-OpenAI-Inference-Capacity-Reason, CF-Ray, CF-Ray',
     'alt-svc': 'h3=":443"; ma=86400',
     'cf-cache-status': 'DYNAMIC',
-    'cf-ray': 'a5fbccb3ee8f05ef-IAD',
+    'cf-ray': '<redacted>',
     connection: 'keep-alive',
     'content-encoding': 'br',
     'content-type': 'application/json',
     date: 'Tue, 24 Nov 2026 22:20:12 GMT',
-    'openai-organization': 'vercel-3tybbf',
+    'openai-organization': '<redacted>',
     'openai-processing-ms': '98',
-    'openai-project': 'proj_vtWUd6NJXqtsowifLNSQufMP',
+    'openai-project': '<redacted>',
     'openai-version': '2020-10-01',
     server: 'cloudflare',
-    'set-cookie': '__cf_bm=GQnIBMAKqnoSxU6Efs52gwvKGK.SiT2eQhgPEvRK73A-1795558812.7887247-1.0.1.1-_MZfTHgdaH71ymNpMKbbKMqfIn0JQ475NSrdArM0EMbfbfAUUtBezdVNRvTF9LM29vZ8Nq2d7BZo6MtQ8HbulXZIFYOw4r4l4wBf6cmHuZAswvUyuMnh_IIOOxUB3ZY0; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=api.openai.com; Expires=Tue, 24 Nov 2026 22:50:12 GMT',
+    'set-cookie': '<redacted>',
     'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
     'transfer-encoding': 'chunked',
     'x-content-type-options': 'nosniff',
-    'x-request-id': 'req_9d325178c5d94845981ce1eaa633722b'
+    'x-request-id': '<redacted>'
   },
   responseBody: '{\n' +
     '  "error": {\n' +
@@ -2872,16 +2872,16 @@ UNVERIFIED gpt-5.1-codex live/chat/audio-input: catalog=unsupported; AI_APICallE
 UNVERIFIED gpt-5.1-codex live/chat/structured-output: catalog=supported; AI_APICallError: The model `gpt-5.1-codex` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations
 UNVERIFIED gpt-5.1-codex live/chat/function-calling: catalog=supported; AI_APICallError: The model `gpt-5.1-codex` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations
 APICallError [AI_APICallError]: The model `gpt-5.1-codex` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations
-    at <anonymous> (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/response-handler.ts:156:16)
+    at <anonymous> (packages/provider-utils/src/response-handler.ts:156:16)
     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
-    at async postToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:118:28)
-    at async postJsonToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:31:3)
-    at async OpenAIChatLanguageModel.doStream (/Users/aayushkapoor/Desktop/ai/packages/openai/src/chat/openai-chat-language-model.ts:571:50)
-    at async execute (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
-    at async runWithTracingChannelSpan (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
-    at async executeLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
-    at async streamLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
-    at async retryWithExponentialBackoffInternal (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
+    at async postToApi (packages/provider-utils/src/post-to-api.ts:118:28)
+    at async postJsonToApi (packages/provider-utils/src/post-to-api.ts:31:3)
+    at async OpenAIChatLanguageModel.doStream (packages/openai/src/chat/openai-chat-language-model.ts:571:50)
+    at async execute (packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
+    at async runWithTracingChannelSpan (packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
+    at async executeLanguageModelCall (packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
+    at async streamLanguageModelCall (packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
+    at async retryWithExponentialBackoffInternal (packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
   cause: undefined,
   url: 'https://api.openai.com/v1/chat/completions',
   requestBodyValues: {
@@ -2921,19 +2921,19 @@ APICallError [AI_APICallError]: The model `gpt-5.1-codex` has been deprecated, l
     'access-control-expose-headers': 'CF-Ray, CF-Ray',
     'alt-svc': 'h3=":443"; ma=86400',
     'cf-cache-status': 'DYNAMIC',
-    'cf-ray': 'a5fbcccc3f9805ef-IAD',
+    'cf-ray': '<redacted>',
     connection: 'keep-alive',
     'content-encoding': 'br',
     'content-type': 'application/json; charset=utf-8',
     date: 'Tue, 24 Nov 2026 22:20:16 GMT',
     server: 'cloudflare',
-    'set-cookie': '__cf_bm=Li6YymoAF9SNzNQ5hBzVyUfdJr7GnJHAjzxQFaf9AYo-1795558816.6796174-1.0.1.1-v2kNqYgNVyPwGCbsbaQZnJ.UhuoBuf73hEsO3MF_aKY6EyWG49b2tjf5O3lFpeQkVr_wVHNlKyE5agEu5EF6iC77p_ZNAfznDVXwZiswEjcaVukUVWYXDkb1zhdOFbaR; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=api.openai.com; Expires=Tue, 24 Nov 2026 22:50:16 GMT',
+    'set-cookie': '<redacted>',
     'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
     'transfer-encoding': 'chunked',
     vary: 'Origin',
     'x-content-type-options': 'nosniff',
     'x-openai-proxy-wasm': 'v0.1',
-    'x-request-id': 'req_bb4dd075b78747deb0d74c4af7beb511'
+    'x-request-id': '<redacted>'
   },
   responseBody: '{\n' +
     '    "error": {\n' +
@@ -3000,16 +3000,16 @@ UNVERIFIED gpt-5.1-chat-latest live/responses/audio-input: catalog=unsupported; 
 UNVERIFIED gpt-5.1-chat-latest live/responses/structured-output: catalog=supported; AI_APICallError: The model `gpt-5.1-chat-latest` does not exist or you do not have access to it.
 UNVERIFIED gpt-5.1-chat-latest live/responses/function-calling: catalog=supported; AI_APICallError: The model `gpt-5.1-chat-latest` does not exist or you do not have access to it.
 APICallError [AI_APICallError]: The model `gpt-5.1-chat-latest` does not exist or you do not have access to it.
-    at <anonymous> (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/response-handler.ts:156:16)
+    at <anonymous> (packages/provider-utils/src/response-handler.ts:156:16)
     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
-    at async postToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:118:28)
-    at async postJsonToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:31:3)
-    at async OpenAIResponsesLanguageModel.doStream (/Users/aayushkapoor/Desktop/ai/packages/openai/src/responses/openai-responses-language-model.ts:1656:50)
-    at async execute (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
-    at async runWithTracingChannelSpan (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
-    at async executeLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
-    at async streamLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
-    at async retryWithExponentialBackoffInternal (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
+    at async postToApi (packages/provider-utils/src/post-to-api.ts:118:28)
+    at async postJsonToApi (packages/provider-utils/src/post-to-api.ts:31:3)
+    at async OpenAIResponsesLanguageModel.doStream (packages/openai/src/responses/openai-responses-language-model.ts:1656:50)
+    at async execute (packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
+    at async runWithTracingChannelSpan (packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
+    at async executeLanguageModelCall (packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
+    at async streamLanguageModelCall (packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
+    at async retryWithExponentialBackoffInternal (packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
   cause: undefined,
   url: 'https://api.openai.com/v1/responses',
   requestBodyValues: {
@@ -3043,21 +3043,21 @@ APICallError [AI_APICallError]: The model `gpt-5.1-chat-latest` does not exist o
     'access-control-expose-headers': 'X-Request-ID, Server-Timing-Total, X-OpenAI-Inference-Capacity-Reason, CF-Ray, CF-Ray',
     'alt-svc': 'h3=":443"; ma=86400',
     'cf-cache-status': 'DYNAMIC',
-    'cf-ray': 'a5fbccdb8a4805ef-IAD',
+    'cf-ray': '<redacted>',
     connection: 'keep-alive',
     'content-encoding': 'br',
     'content-type': 'application/json',
     date: 'Tue, 24 Nov 2026 22:20:19 GMT',
-    'openai-organization': 'vercel-3tybbf',
+    'openai-organization': '<redacted>',
     'openai-processing-ms': '68',
-    'openai-project': 'proj_vtWUd6NJXqtsowifLNSQufMP',
+    'openai-project': '<redacted>',
     'openai-version': '2020-10-01',
     server: 'cloudflare',
-    'set-cookie': '__cf_bm=fBoUX.8SZIyNAgAr6xnxDEeLCP6qT5OPYLazUYI07X4-1795558819.1221955-1.0.1.1-D3c8QdON1ikx7Hd32NYzDB8xKEf1cwasfweco9dmnrySoi11LiTTZvgzDAOtDZhppIHcPXqfFi3jl7HrJPsmkUn6_Dwozl5gEp_edopbVd2_8czsoC0hFjtKN_ezPp31; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=api.openai.com; Expires=Tue, 24 Nov 2026 22:50:19 GMT',
+    'set-cookie': '<redacted>',
     'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
     'transfer-encoding': 'chunked',
     'x-content-type-options': 'nosniff',
-    'x-request-id': 'req_55b3710402c34fb78ad14cbec88009c2'
+    'x-request-id': '<redacted>'
   },
   responseBody: '{\n' +
     '  "error": {\n' +
@@ -3111,16 +3111,16 @@ UNVERIFIED gpt-5.1-chat-latest live/chat/audio-input: catalog=unsupported; AI_AP
 UNVERIFIED gpt-5.1-chat-latest live/chat/structured-output: catalog=supported; AI_APICallError: The model `gpt-5.1-chat-latest` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations
 UNVERIFIED gpt-5.1-chat-latest live/chat/function-calling: catalog=supported; AI_APICallError: The model `gpt-5.1-chat-latest` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations
 APICallError [AI_APICallError]: The model `gpt-5.1-chat-latest` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations
-    at <anonymous> (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/response-handler.ts:156:16)
+    at <anonymous> (packages/provider-utils/src/response-handler.ts:156:16)
     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
-    at async postToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:118:28)
-    at async postJsonToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:31:3)
-    at async OpenAIChatLanguageModel.doStream (/Users/aayushkapoor/Desktop/ai/packages/openai/src/chat/openai-chat-language-model.ts:571:50)
-    at async execute (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
-    at async runWithTracingChannelSpan (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
-    at async executeLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
-    at async streamLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
-    at async retryWithExponentialBackoffInternal (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
+    at async postToApi (packages/provider-utils/src/post-to-api.ts:118:28)
+    at async postJsonToApi (packages/provider-utils/src/post-to-api.ts:31:3)
+    at async OpenAIChatLanguageModel.doStream (packages/openai/src/chat/openai-chat-language-model.ts:571:50)
+    at async execute (packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
+    at async runWithTracingChannelSpan (packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
+    at async executeLanguageModelCall (packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
+    at async streamLanguageModelCall (packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
+    at async retryWithExponentialBackoffInternal (packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
   cause: undefined,
   url: 'https://api.openai.com/v1/chat/completions',
   requestBodyValues: {
@@ -3160,19 +3160,19 @@ APICallError [AI_APICallError]: The model `gpt-5.1-chat-latest` has been depreca
     'access-control-expose-headers': 'CF-Ray, CF-Ray',
     'alt-svc': 'h3=":443"; ma=86400',
     'cf-cache-status': 'DYNAMIC',
-    'cf-ray': 'a5fbccfc7a4405ef-IAD',
+    'cf-ray': '<redacted>',
     connection: 'keep-alive',
     'content-encoding': 'br',
     'content-type': 'application/json; charset=utf-8',
     date: 'Tue, 24 Nov 2026 22:20:24 GMT',
     server: 'cloudflare',
-    'set-cookie': '__cf_bm=ULEU8WxJSgwpFpZVtYBgFo0vdpSqElNnPHtZHqr2Aqo-1795558824.397056-1.0.1.1-gXmqZU2RDQlxxP6LykM8T5gw1BMwZe4HGVDfgGKQLXZxUCVrofCjqEDQgGAh4auxoPsjnuwT3Ot0Oeur5sFM4FMkZC2qKY08VbrQ8hWw0xMwjdaPpNqtYmop9YTM407u; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=api.openai.com; Expires=Tue, 24 Nov 2026 22:50:24 GMT',
+    'set-cookie': '<redacted>',
     'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
     'transfer-encoding': 'chunked',
     vary: 'Origin',
     'x-content-type-options': 'nosniff',
     'x-openai-proxy-wasm': 'v0.1',
-    'x-request-id': 'req_e3694ba8e8024682b5f0fadce893791a'
+    'x-request-id': '<redacted>'
   },
   responseBody: '{\n' +
     '    "error": {\n' +
@@ -3321,8 +3321,8 @@ UNVERIFIED gpt-5-pro live/responses/audio-input: catalog=unsupported; AI_Unsuppo
 UNVERIFIED gpt-5-pro live/responses/structured-output: catalog=supported; AI_APICallError: Rate limit reached for gpt-5-pro in organization org-H4rXXVPnjiiAOZjYSgMHcsAu on input-tokens per min: Limit 10000, Used 8526, Requested 3559. Please try again in 12.51s. Visit https://platform.openai.com/account/rate-limits to learn more.
 UNVERIFIED gpt-5-pro live/responses/function-calling: catalog=supported; AI_APICallError: Rate limit reached for gpt-5-pro in organization org-H4rXXVPnjiiAOZjYSgMHcsAu on input-tokens per min: Limit 10000, Used 9453, Requested 3023. Please try again in 14.856s. Visit https://platform.openai.com/account/rate-limits to learn more.
 StreamProviderError [AI_StreamProviderError]: Rate limit reached for gpt-5-pro in organization org-H4rXXVPnjiiAOZjYSgMHcsAu on input-tokens per min: Limit 10000, Used 8352, Requested 3110. Please try again in 8.772s. Visit https://platform.openai.com/account/rate-limits to learn more.
-    at normalizeStreamProviderError (/Users/aayushkapoor/Desktop/ai/packages/ai/src/prompt/normalize-stream-provider-error.ts:53:10)
-    at Object.transform (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:527:20)
+    at normalizeStreamProviderError (packages/ai/src/prompt/normalize-stream-provider-error.ts:53:10)
+    at Object.transform (packages/ai/src/generate-text/stream-language-model-call.ts:527:20)
     at invokePromiseCallback (node:internal/webstreams/util:172:10)
     at Object.transformAlgorithm (node:internal/webstreams/util:177:23)
     at transformStreamDefaultControllerPerformTransform (node:internal/webstreams/transformstream:527:37)
@@ -3351,7 +3351,7 @@ StreamProviderError [AI_StreamProviderError]: Rate limit reached for gpt-5-pro i
 }
 UNVERIFIED gpt-5-pro live/responses/tool-streaming: catalog=supported; AI_StreamProviderError: Rate limit reached for gpt-5-pro in organization org-H4rXXVPnjiiAOZjYSgMHcsAu on input-tokens per min: Limit 10000, Used 8352, Requested 3110. Please try again in 8.772s. Visit https://platform.openai.com/account/rate-limits to learn more.
 ToolChoiceViolationError [AI_ToolChoiceViolationError]: Model response did not contain a tool call even though tool choice was required.
-    at Object.transform (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:727:17)
+    at Object.transform (packages/ai/src/generate-text/stream-language-model-call.ts:727:17)
     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
     at async transformStreamDefaultControllerPerformTransform (node:internal/webstreams/transformstream:527:12) {
   cause: undefined,
@@ -3394,16 +3394,16 @@ UNVERIFIED gpt-5-pro live/chat/audio-input: catalog=unsupported; AI_APICallError
 UNVERIFIED gpt-5-pro live/chat/structured-output: catalog=supported; AI_APICallError: This model is only supported in v1/responses and not in v1/chat/completions.
 UNVERIFIED gpt-5-pro live/chat/function-calling: catalog=supported; AI_APICallError: This model is only supported in v1/responses and not in v1/chat/completions.
 APICallError [AI_APICallError]: This model is only supported in v1/responses and not in v1/chat/completions.
-    at <anonymous> (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/response-handler.ts:156:16)
+    at <anonymous> (packages/provider-utils/src/response-handler.ts:156:16)
     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
-    at async postToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:118:28)
-    at async postJsonToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:31:3)
-    at async OpenAIChatLanguageModel.doStream (/Users/aayushkapoor/Desktop/ai/packages/openai/src/chat/openai-chat-language-model.ts:571:50)
-    at async execute (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
-    at async runWithTracingChannelSpan (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
-    at async executeLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
-    at async streamLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
-    at async retryWithExponentialBackoffInternal (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
+    at async postToApi (packages/provider-utils/src/post-to-api.ts:118:28)
+    at async postJsonToApi (packages/provider-utils/src/post-to-api.ts:31:3)
+    at async OpenAIChatLanguageModel.doStream (packages/openai/src/chat/openai-chat-language-model.ts:571:50)
+    at async execute (packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
+    at async runWithTracingChannelSpan (packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
+    at async executeLanguageModelCall (packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
+    at async streamLanguageModelCall (packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
+    at async retryWithExponentialBackoffInternal (packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
   cause: undefined,
   url: 'https://api.openai.com/v1/chat/completions',
   requestBodyValues: {
@@ -3443,17 +3443,17 @@ APICallError [AI_APICallError]: This model is only supported in v1/responses and
     'access-control-expose-headers': 'X-Request-ID, CF-Ray, CF-Ray',
     'alt-svc': 'h3=":443"; ma=86400',
     'cf-cache-status': 'DYNAMIC',
-    'cf-ray': 'a5fbd3f8dd408b95-IAD',
+    'cf-ray': '<redacted>',
     connection: 'keep-alive',
     'content-encoding': 'br',
     'content-type': 'application/json',
     date: 'Tue, 24 Nov 2026 22:25:10 GMT',
-    'openai-organization': 'vercel-3tybbf',
+    'openai-organization': '<redacted>',
     'openai-processing-ms': '12',
-    'openai-project': 'proj_vtWUd6NJXqtsowifLNSQufMP',
+    'openai-project': '<redacted>',
     'openai-version': '2020-10-01',
     server: 'cloudflare',
-    'set-cookie': '__cf_bm=fLzLptcfRCNFJPxBYwJ4GopioLB53xFece08h4R_LDo-1795559110.5368197-1.0.1.1-Rh90YLHAokBvaHLQhCTtWqivlWJIaa1eX5heQAAv5dnUMHvZpGuYLk.DbLbIwbQ9u3IXlj9j3xQ7yqg_EnqRUEOBAjkiPkUrGZzgpAZ58Fhp_Fv80gLWAZ1p9Rsh8pDA; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=api.openai.com; Expires=Tue, 24 Nov 2026 22:55:10 GMT',
+    'set-cookie': '<redacted>',
     'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
     'transfer-encoding': 'chunked',
     vary: 'Origin',
@@ -3468,7 +3468,7 @@ APICallError [AI_APICallError]: This model is only supported in v1/responses and
     'x-ratelimit-reset-input-tokens': '49.387s',
     'x-ratelimit-reset-requests': '3ms',
     'x-ratelimit-reset-tokens': '0s',
-    'x-request-id': 'req_6b2a955b0f54430e8acff502f82f5758'
+    'x-request-id': '<redacted>'
   },
   responseBody: '{\n' +
     '  "error": {\n' +
@@ -3766,16 +3766,16 @@ UNVERIFIED gpt-5-codex live/responses/audio-input: catalog=unsupported; AI_Unsup
 UNVERIFIED gpt-5-codex live/responses/structured-output: catalog=supported; AI_APICallError: The model `gpt-5-codex` does not exist or you do not have access to it.
 UNVERIFIED gpt-5-codex live/responses/function-calling: catalog=supported; AI_APICallError: The model `gpt-5-codex` does not exist or you do not have access to it.
 APICallError [AI_APICallError]: The model `gpt-5-codex` does not exist or you do not have access to it.
-    at <anonymous> (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/response-handler.ts:156:16)
+    at <anonymous> (packages/provider-utils/src/response-handler.ts:156:16)
     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
-    at async postToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:118:28)
-    at async postJsonToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:31:3)
-    at async OpenAIResponsesLanguageModel.doStream (/Users/aayushkapoor/Desktop/ai/packages/openai/src/responses/openai-responses-language-model.ts:1656:50)
-    at async execute (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
-    at async runWithTracingChannelSpan (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
-    at async executeLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
-    at async streamLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
-    at async retryWithExponentialBackoffInternal (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
+    at async postToApi (packages/provider-utils/src/post-to-api.ts:118:28)
+    at async postJsonToApi (packages/provider-utils/src/post-to-api.ts:31:3)
+    at async OpenAIResponsesLanguageModel.doStream (packages/openai/src/responses/openai-responses-language-model.ts:1656:50)
+    at async execute (packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
+    at async runWithTracingChannelSpan (packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
+    at async executeLanguageModelCall (packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
+    at async streamLanguageModelCall (packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
+    at async retryWithExponentialBackoffInternal (packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
   cause: undefined,
   url: 'https://api.openai.com/v1/responses',
   requestBodyValues: {
@@ -3809,21 +3809,21 @@ APICallError [AI_APICallError]: The model `gpt-5-codex` does not exist or you do
     'access-control-expose-headers': 'X-Request-ID, Server-Timing-Total, X-OpenAI-Inference-Capacity-Reason, CF-Ray, CF-Ray',
     'alt-svc': 'h3=":443"; ma=86400',
     'cf-cache-status': 'DYNAMIC',
-    'cf-ray': 'a5fbd803cf77430c-IAD',
+    'cf-ray': '<redacted>',
     connection: 'keep-alive',
     'content-encoding': 'br',
     'content-type': 'application/json',
     date: 'Tue, 24 Nov 2026 22:27:56 GMT',
-    'openai-organization': 'vercel-3tybbf',
+    'openai-organization': '<redacted>',
     'openai-processing-ms': '72',
-    'openai-project': 'proj_vtWUd6NJXqtsowifLNSQufMP',
+    'openai-project': '<redacted>',
     'openai-version': '2020-10-01',
     server: 'cloudflare',
-    'set-cookie': '__cf_bm=goNMlvcVeg6Kcbm8flarwwh98Ru3TAo1mV2pndwkjdE-1795559276.123618-1.0.1.1-GdBRWqXedHIhSk.sr_BDC276OlWYBCla2R0br3Y.ey5EBBmdn6IsuS2TQ9CgwRv5oU98IacDqm1aVocxn6O_PfNZRmTPe5TcTWcPAlyDsPZyBkxWFAmLLodFK3rEJR_u; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=api.openai.com; Expires=Tue, 24 Nov 2026 22:57:56 GMT',
+    'set-cookie': '<redacted>',
     'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
     'transfer-encoding': 'chunked',
     'x-content-type-options': 'nosniff',
-    'x-request-id': 'req_4d8c3503ce684ea3b83a45ea17160adb'
+    'x-request-id': '<redacted>'
   },
   responseBody: '{\n' +
     '  "error": {\n' +
@@ -3877,16 +3877,16 @@ UNVERIFIED gpt-5-codex live/chat/audio-input: catalog=unsupported; AI_APICallErr
 UNVERIFIED gpt-5-codex live/chat/structured-output: catalog=supported; AI_APICallError: The model `gpt-5-codex` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations
 UNVERIFIED gpt-5-codex live/chat/function-calling: catalog=supported; AI_APICallError: The model `gpt-5-codex` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations
 APICallError [AI_APICallError]: The model `gpt-5-codex` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations
-    at <anonymous> (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/response-handler.ts:156:16)
+    at <anonymous> (packages/provider-utils/src/response-handler.ts:156:16)
     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
-    at async postToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:118:28)
-    at async postJsonToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:31:3)
-    at async OpenAIChatLanguageModel.doStream (/Users/aayushkapoor/Desktop/ai/packages/openai/src/chat/openai-chat-language-model.ts:571:50)
-    at async execute (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
-    at async runWithTracingChannelSpan (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
-    at async executeLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
-    at async streamLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
-    at async retryWithExponentialBackoffInternal (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
+    at async postToApi (packages/provider-utils/src/post-to-api.ts:118:28)
+    at async postJsonToApi (packages/provider-utils/src/post-to-api.ts:31:3)
+    at async OpenAIChatLanguageModel.doStream (packages/openai/src/chat/openai-chat-language-model.ts:571:50)
+    at async execute (packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
+    at async runWithTracingChannelSpan (packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
+    at async executeLanguageModelCall (packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
+    at async streamLanguageModelCall (packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
+    at async retryWithExponentialBackoffInternal (packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
   cause: undefined,
   url: 'https://api.openai.com/v1/chat/completions',
   requestBodyValues: {
@@ -3926,19 +3926,19 @@ APICallError [AI_APICallError]: The model `gpt-5-codex` has been deprecated, lea
     'access-control-expose-headers': 'CF-Ray, CF-Ray',
     'alt-svc': 'h3=":443"; ma=86400',
     'cf-cache-status': 'DYNAMIC',
-    'cf-ray': 'a5fbd81cfb13430c-IAD',
+    'cf-ray': '<redacted>',
     connection: 'keep-alive',
     'content-encoding': 'br',
     'content-type': 'application/json; charset=utf-8',
     date: 'Tue, 24 Nov 2026 22:28:00 GMT',
     server: 'cloudflare',
-    'set-cookie': '__cf_bm=KE92paT3NQq9qJxhtx3Uz2QM_ritr1sRbcMlLHsYvi4-1795559280.1542532-1.0.1.1-7ebTL1Cz1YtyQGnF2MEP8GdOBe7LY04HmxvLqZb.646C7yft6tsyND.OUBmyKAi84Ah._Vo87kLkriU4ePV9qJjD7sgcgz1n.vlT_P__tJe2c1bhAFDj6gQ4bSDS0OIl; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=api.openai.com; Expires=Tue, 24 Nov 2026 22:58:00 GMT',
+    'set-cookie': '<redacted>',
     'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
     'transfer-encoding': 'chunked',
     vary: 'Origin',
     'x-content-type-options': 'nosniff',
     'x-openai-proxy-wasm': 'v0.1',
-    'x-request-id': 'req_c2616d5f580d4b25a3c81388b023aea8'
+    'x-request-id': '<redacted>'
   },
   responseBody: '{\n' +
     '    "error": {\n' +
@@ -4005,16 +4005,16 @@ UNVERIFIED gpt-5-chat-latest live/responses/audio-input: catalog=unsupported; AI
 UNVERIFIED gpt-5-chat-latest live/responses/structured-output: catalog=unsupported; AI_APICallError: The model `gpt-5-chat-latest` does not exist or you do not have access to it.
 UNVERIFIED gpt-5-chat-latest live/responses/function-calling: catalog=unsupported; AI_APICallError: The model `gpt-5-chat-latest` does not exist or you do not have access to it.
 APICallError [AI_APICallError]: The model `gpt-5-chat-latest` does not exist or you do not have access to it.
-    at <anonymous> (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/response-handler.ts:156:16)
+    at <anonymous> (packages/provider-utils/src/response-handler.ts:156:16)
     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
-    at async postToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:118:28)
-    at async postJsonToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:31:3)
-    at async OpenAIResponsesLanguageModel.doStream (/Users/aayushkapoor/Desktop/ai/packages/openai/src/responses/openai-responses-language-model.ts:1656:50)
-    at async execute (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
-    at async runWithTracingChannelSpan (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
-    at async executeLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
-    at async streamLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
-    at async retryWithExponentialBackoffInternal (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
+    at async postToApi (packages/provider-utils/src/post-to-api.ts:118:28)
+    at async postJsonToApi (packages/provider-utils/src/post-to-api.ts:31:3)
+    at async OpenAIResponsesLanguageModel.doStream (packages/openai/src/responses/openai-responses-language-model.ts:1656:50)
+    at async execute (packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
+    at async runWithTracingChannelSpan (packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
+    at async executeLanguageModelCall (packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
+    at async streamLanguageModelCall (packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
+    at async retryWithExponentialBackoffInternal (packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
   cause: undefined,
   url: 'https://api.openai.com/v1/responses',
   requestBodyValues: {
@@ -4048,21 +4048,21 @@ APICallError [AI_APICallError]: The model `gpt-5-chat-latest` does not exist or 
     'access-control-expose-headers': 'X-Request-ID, Server-Timing-Total, X-OpenAI-Inference-Capacity-Reason, CF-Ray, CF-Ray',
     'alt-svc': 'h3=":443"; ma=86400',
     'cf-cache-status': 'DYNAMIC',
-    'cf-ray': 'a5fbd82a8968430c-IAD',
+    'cf-ray': '<redacted>',
     connection: 'keep-alive',
     'content-encoding': 'br',
     'content-type': 'application/json',
     date: 'Tue, 24 Nov 2026 22:28:02 GMT',
-    'openai-organization': 'vercel-3tybbf',
+    'openai-organization': '<redacted>',
     'openai-processing-ms': '71',
-    'openai-project': 'proj_vtWUd6NJXqtsowifLNSQufMP',
+    'openai-project': '<redacted>',
     'openai-version': '2020-10-01',
     server: 'cloudflare',
-    'set-cookie': '__cf_bm=jkjwIV1Y9WINcmQJL16SW32vUGEMBvHamLNBbJ8oxrU-1795559282.3278925-1.0.1.1-t1eARqmw7DoX_w8SvITallcIwdugcInK6vLXoC3.nDnv__BWA.RLYMTTyh0KIGcVWA0RIgYSk2qqkKAWAGh9BCz3FurclEVBRkmqjf2K8u4DnWZehU0X_RvK3ndqD.dp; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=api.openai.com; Expires=Tue, 24 Nov 2026 22:58:02 GMT',
+    'set-cookie': '<redacted>',
     'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
     'transfer-encoding': 'chunked',
     'x-content-type-options': 'nosniff',
-    'x-request-id': 'req_acbb00fa9ec84d6390598899cd375d57'
+    'x-request-id': '<redacted>'
   },
   responseBody: '{\n' +
     '  "error": {\n' +
@@ -4116,16 +4116,16 @@ UNVERIFIED gpt-5-chat-latest live/chat/audio-input: catalog=unsupported; AI_APIC
 UNVERIFIED gpt-5-chat-latest live/chat/structured-output: catalog=unsupported; AI_APICallError: The model `gpt-5-chat-latest` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations
 UNVERIFIED gpt-5-chat-latest live/chat/function-calling: catalog=unsupported; AI_APICallError: The model `gpt-5-chat-latest` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations
 APICallError [AI_APICallError]: The model `gpt-5-chat-latest` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations
-    at <anonymous> (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/response-handler.ts:156:16)
+    at <anonymous> (packages/provider-utils/src/response-handler.ts:156:16)
     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
-    at async postToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:118:28)
-    at async postJsonToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:31:3)
-    at async OpenAIChatLanguageModel.doStream (/Users/aayushkapoor/Desktop/ai/packages/openai/src/chat/openai-chat-language-model.ts:571:50)
-    at async execute (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
-    at async runWithTracingChannelSpan (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
-    at async executeLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
-    at async streamLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
-    at async retryWithExponentialBackoffInternal (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
+    at async postToApi (packages/provider-utils/src/post-to-api.ts:118:28)
+    at async postJsonToApi (packages/provider-utils/src/post-to-api.ts:31:3)
+    at async OpenAIChatLanguageModel.doStream (packages/openai/src/chat/openai-chat-language-model.ts:571:50)
+    at async execute (packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
+    at async runWithTracingChannelSpan (packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
+    at async executeLanguageModelCall (packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
+    at async streamLanguageModelCall (packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
+    at async retryWithExponentialBackoffInternal (packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
   cause: undefined,
   url: 'https://api.openai.com/v1/chat/completions',
   requestBodyValues: {
@@ -4165,19 +4165,19 @@ APICallError [AI_APICallError]: The model `gpt-5-chat-latest` has been deprecate
     'access-control-expose-headers': 'CF-Ray, CF-Ray',
     'alt-svc': 'h3=":443"; ma=86400',
     'cf-cache-status': 'DYNAMIC',
-    'cf-ray': 'a5fbd844c913430c-IAD',
+    'cf-ray': '<redacted>',
     connection: 'keep-alive',
     'content-encoding': 'br',
     'content-type': 'application/json; charset=utf-8',
     date: 'Tue, 24 Nov 2026 22:28:06 GMT',
     server: 'cloudflare',
-    'set-cookie': '__cf_bm=PubeFHvTe3eUiY.kF7Rg_j9KtY4tyRvpka47IRnZv2A-1795559286.5312965-1.0.1.1-rCIBoH_.RccdSRS.4Vy8iDnh1Rvk6tWVxDsWfSM2D0GKbviNika5sjcwh8FJp6w_8DaaeffGcIWdRm3GVDHhSegWFpB44RsqUHUz01irQsn2P3T4m2XrJ_w1rCFQ8hlf; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=api.openai.com; Expires=Tue, 24 Nov 2026 22:58:06 GMT',
+    'set-cookie': '<redacted>',
     'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
     'transfer-encoding': 'chunked',
     vary: 'Origin',
     'x-content-type-options': 'nosniff',
     'x-openai-proxy-wasm': 'v0.1',
-    'x-request-id': 'req_e084879b471e44cbb3e2b683558ffa3f'
+    'x-request-id': '<redacted>'
   },
   responseBody: '{\n' +
     '    "error": {\n' +
@@ -4409,16 +4409,16 @@ UNVERIFIED gpt-4.1-nano live/responses/audio-input: catalog=unsupported; AI_Unsu
 UNVERIFIED gpt-4.1-nano live/responses/structured-output: catalog=supported; AI_APICallError: The model `gpt-4.1-nano` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations
 UNVERIFIED gpt-4.1-nano live/responses/function-calling: catalog=supported; AI_APICallError: The model `gpt-4.1-nano` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations
 APICallError [AI_APICallError]: The model `gpt-4.1-nano` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations
-    at <anonymous> (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/response-handler.ts:156:16)
+    at <anonymous> (packages/provider-utils/src/response-handler.ts:156:16)
     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
-    at async postToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:118:28)
-    at async postJsonToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:31:3)
-    at async OpenAIResponsesLanguageModel.doStream (/Users/aayushkapoor/Desktop/ai/packages/openai/src/responses/openai-responses-language-model.ts:1656:50)
-    at async execute (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
-    at async runWithTracingChannelSpan (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
-    at async executeLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
-    at async streamLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
-    at async retryWithExponentialBackoffInternal (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
+    at async postToApi (packages/provider-utils/src/post-to-api.ts:118:28)
+    at async postJsonToApi (packages/provider-utils/src/post-to-api.ts:31:3)
+    at async OpenAIResponsesLanguageModel.doStream (packages/openai/src/responses/openai-responses-language-model.ts:1656:50)
+    at async execute (packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
+    at async runWithTracingChannelSpan (packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
+    at async executeLanguageModelCall (packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
+    at async streamLanguageModelCall (packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
+    at async retryWithExponentialBackoffInternal (packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
   cause: undefined,
   url: 'https://api.openai.com/v1/responses',
   requestBodyValues: {
@@ -4452,21 +4452,21 @@ APICallError [AI_APICallError]: The model `gpt-4.1-nano` has been deprecated, le
     'access-control-expose-headers': 'X-Request-ID, Server-Timing-Total, X-OpenAI-Inference-Capacity-Reason, CF-Ray, CF-Ray',
     'alt-svc': 'h3=":443"; ma=86400',
     'cf-cache-status': 'DYNAMIC',
-    'cf-ray': 'a5fbd957a8b3430c-IAD',
+    'cf-ray': '<redacted>',
     connection: 'keep-alive',
     'content-encoding': 'br',
     'content-type': 'application/json',
     date: 'Tue, 24 Nov 2026 22:28:50 GMT',
-    'openai-organization': 'vercel-3tybbf',
+    'openai-organization': '<redacted>',
     'openai-processing-ms': '315',
-    'openai-project': 'proj_vtWUd6NJXqtsowifLNSQufMP',
+    'openai-project': '<redacted>',
     'openai-version': '2020-10-01',
     server: 'cloudflare',
-    'set-cookie': '__cf_bm=sqrpCTMcw_1cL4oFKCeG3C1jj71y8_NgzBcFng5Yqcg-1795559330.5026345-1.0.1.1-T017iIY7GhZsPdXQp9gP3CpUn59LwTHmpCLGGXz0ZI.Dd5nC7VsSPUxM66CuqMZOJx4Er17hm8bqsNNlyxVeXiEkmH45i7HwHuQyYZmNeaxqiwZzc.c4ppiuj5XIusil; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=api.openai.com; Expires=Tue, 24 Nov 2026 22:58:50 GMT',
+    'set-cookie': '<redacted>',
     'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
     'transfer-encoding': 'chunked',
     'x-content-type-options': 'nosniff',
-    'x-request-id': 'req_0fda24deeced42b7bef06edef1deb6cd'
+    'x-request-id': '<redacted>'
   },
   responseBody: '{\n' +
     '  "error": {\n' +
@@ -4520,16 +4520,16 @@ UNVERIFIED gpt-4.1-nano live/chat/audio-input: catalog=unsupported; AI_APICallEr
 UNVERIFIED gpt-4.1-nano live/chat/structured-output: catalog=supported; AI_APICallError: The model `gpt-4.1-nano` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations
 UNVERIFIED gpt-4.1-nano live/chat/function-calling: catalog=supported; AI_APICallError: The model `gpt-4.1-nano` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations
 APICallError [AI_APICallError]: The model `gpt-4.1-nano` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations
-    at <anonymous> (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/response-handler.ts:156:16)
+    at <anonymous> (packages/provider-utils/src/response-handler.ts:156:16)
     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
-    at async postToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:118:28)
-    at async postJsonToApi (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/post-to-api.ts:31:3)
-    at async OpenAIChatLanguageModel.doStream (/Users/aayushkapoor/Desktop/ai/packages/openai/src/chat/openai-chat-language-model.ts:571:50)
-    at async execute (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
-    at async runWithTracingChannelSpan (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
-    at async executeLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
-    at async streamLanguageModelCall (/Users/aayushkapoor/Desktop/ai/packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
-    at async retryWithExponentialBackoffInternal (/Users/aayushkapoor/Desktop/ai/packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
+    at async postToApi (packages/provider-utils/src/post-to-api.ts:118:28)
+    at async postJsonToApi (packages/provider-utils/src/post-to-api.ts:31:3)
+    at async OpenAIChatLanguageModel.doStream (packages/openai/src/chat/openai-chat-language-model.ts:571:50)
+    at async execute (packages/ai/src/generate-text/stream-language-model-call.ts:370:22)
+    at async runWithTracingChannelSpan (packages/ai/src/telemetry/tracing-channel-publisher.ts:78:12)
+    at async executeLanguageModelCall (packages/ai/src/telemetry/create-telemetry-dispatcher.ts:321:14)
+    at async streamLanguageModelCall (packages/ai/src/generate-text/stream-language-model-call.ts:367:7)
+    at async retryWithExponentialBackoffInternal (packages/provider-utils/src/retry-with-exponential-backoff.ts:87:12) {
   cause: undefined,
   url: 'https://api.openai.com/v1/chat/completions',
   requestBodyValues: {
@@ -4569,19 +4569,19 @@ APICallError [AI_APICallError]: The model `gpt-4.1-nano` has been deprecated, le
     'access-control-expose-headers': 'CF-Ray, CF-Ray',
     'alt-svc': 'h3=":443"; ma=86400',
     'cf-cache-status': 'DYNAMIC',
-    'cf-ray': 'a5fbd97d8b96430c-IAD',
+    'cf-ray': '<redacted>',
     connection: 'keep-alive',
     'content-encoding': 'br',
     'content-type': 'application/json; charset=utf-8',
     date: 'Tue, 24 Nov 2026 22:28:56 GMT',
     server: 'cloudflare',
-    'set-cookie': '__cf_bm=nQr_DofRP4NY7THjM.vBs3Qtf6xic3oAX2iDGufVTDg-1795559336.563541-1.0.1.1-NLHn.ep_bdR2YMB6qwW6k.3dnzoE.MX7MqZ5YRflVcUZ21I_zx3pH_UA06pUo_xLkzeZHb7ltJNcSrbFJCj1IdInXCFQSHw5fT4LoXMT4aHwI04vXB.hsp95A387j_sr; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=api.openai.com; Expires=Tue, 24 Nov 2026 22:58:56 GMT',
+    'set-cookie': '<redacted>',
     'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
     'transfer-encoding': 'chunked',
     vary: 'Origin',
     'x-content-type-options': 'nosniff',
     'x-openai-proxy-wasm': 'v0.1',
-    'x-request-id': 'req_6abc055ad0b9455c8b511ca6eebb0f73'
+    'x-request-id': '<redacted>'
   },
   responseBody: '{\n' +
     '    "error": {\n' +
