@@ -5,16 +5,22 @@ import {
   GoogleSpeechModel,
   type GoogleInteractionsAgentName,
   type GoogleInteractionsModelId,
+  type GoogleLanguageModelInteractionsOptions,
+  type GoogleLanguageModelOptions,
+  type GoogleModelProviderOptions,
 } from '@ai-sdk/google/internal';
 import {
   InvalidArgumentError,
   LoadAPIKeyError,
+  type EmbeddingModelV4,
   type Experimental_VideoModelV4,
+  type ExtensibleProviderOptions,
   type ImageModelV4,
   type LanguageModelV4,
   type ProviderV4,
   type SpeechModelV4,
   type TranscriptionModelV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   generateId,
@@ -32,18 +38,30 @@ import {
 import { VERSION } from './version';
 import type { GoogleVertexConfig } from './google-vertex-config';
 import { GoogleVertexEmbeddingModel } from './google-vertex-embedding-model';
-import type { GoogleVertexEmbeddingModelId } from './google-vertex-embedding-model-options';
+import type {
+  GoogleVertexEmbeddingModelId,
+  GoogleVertexEmbeddingModelOptions,
+} from './google-vertex-embedding-model-options';
 import { GoogleVertexImageModel } from './google-vertex-image-model';
+import type { GoogleVertexImageModelOptions } from './google-vertex-image-model-options';
 import type { GoogleVertexImageModelId } from './google-vertex-image-settings';
 import type { GoogleVertexModelId } from './google-vertex-options';
 import { GoogleVertexCloudTTSSpeechModel } from './google-vertex-cloud-tts-speech-model';
 import { googleVertexTools } from './google-vertex-tools';
 import { GoogleVertexTranscriptionModel } from './google-vertex-transcription-model';
-import type { GoogleVertexTranscriptionModelId } from './google-vertex-transcription-model-options';
+import type {
+  GoogleVertexTranscriptionModelId,
+  GoogleVertexTranscriptionModelOptions,
+} from './google-vertex-transcription-model-options';
 import { GoogleVertexGeminiTranscriptionModel } from './gemini-transcription/google-vertex-gemini-transcription-model';
+import type { GoogleVertexTranscriptionModelGeminiOptions } from './gemini-transcription/google-vertex-gemini-transcription-model-options';
 import { GoogleVertexVideoModel } from './google-vertex-video-model';
+import type { GoogleVertexVideoModelOptions } from './google-vertex-video-model-options';
 import type { GoogleVertexVideoModelId } from './google-vertex-video-settings';
-import type { GoogleVertexSpeechModelId } from './google-vertex-speech-model-options';
+import type {
+  GoogleVertexSpeechModelId,
+  GoogleVertexSpeechModelOptions,
+} from './google-vertex-speech-model-options';
 
 const EXPRESS_MODE_BASE_URL =
   'https://aiplatform.googleapis.com/v1/publishers/google';
@@ -82,13 +100,44 @@ function createExpressModeFetch(
   };
 }
 
+type VertexTypedLanguageModel<
+  OPTIONS,
+  MODEL_ID extends string = string,
+> = WithProviderOptions<
+  LanguageModelV4,
+  {
+    googleVertex?: GoogleModelProviderOptions<OPTIONS, MODEL_ID, 'vertex'>;
+    vertex?: GoogleModelProviderOptions<OPTIONS, MODEL_ID, 'vertex'>;
+    google?: GoogleModelProviderOptions<OPTIONS, MODEL_ID, 'vertex'>;
+  }
+>;
+
+type VertexTypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  {
+    googleVertex?: ExtensibleProviderOptions<OPTIONS>;
+    vertex?: ExtensibleProviderOptions<OPTIONS>;
+    google?: ExtensibleProviderOptions<OPTIONS>;
+  }
+>;
+
 export interface GoogleVertexProvider extends ProviderV4 {
   /**
    * Creates a model for text generation.
    */
-  (modelId: GoogleVertexModelId): LanguageModelV4;
+  <MODEL_ID extends GoogleVertexModelId>(
+    modelId: MODEL_ID,
+  ): VertexTypedLanguageModel<GoogleLanguageModelOptions, MODEL_ID>;
+  (
+    modelId: GoogleVertexModelId,
+  ): VertexTypedLanguageModel<GoogleLanguageModelOptions>;
 
-  languageModel: (modelId: GoogleVertexModelId) => LanguageModelV4;
+  languageModel<MODEL_ID extends GoogleVertexModelId>(
+    modelId: MODEL_ID,
+  ): VertexTypedLanguageModel<GoogleLanguageModelOptions, MODEL_ID>;
+  languageModel(
+    modelId: GoogleVertexModelId,
+  ): VertexTypedLanguageModel<GoogleLanguageModelOptions>;
 
   /**
    * Creates a language model targeting the Gemini Interactions API
@@ -96,65 +145,97 @@ export interface GoogleVertexProvider extends ProviderV4 {
    * OAuth credentials. Pass a model id (e.g. `gemini-omni-flash-preview`) or an
    * `{ agent }` / `{ managedAgent }` reference.
    */
-  interactions(
-    modelIdOrAgent:
+  interactions<
+    MODEL_ID extends
       | GoogleInteractionsModelId
       | { agent: GoogleInteractionsAgentName }
       | { managedAgent: string },
-  ): LanguageModelV4;
+  >(
+    modelIdOrAgent: MODEL_ID,
+  ): VertexTypedLanguageModel<
+    GoogleLanguageModelInteractionsOptions,
+    MODEL_ID extends string ? MODEL_ID : string
+  >;
 
   /**
    * Creates a model for image generation.
    */
-  image(modelId: GoogleVertexImageModelId): ImageModelV4;
+  image(
+    modelId: GoogleVertexImageModelId,
+  ): VertexTypedModel<ImageModelV4, GoogleVertexImageModelOptions>;
 
   /**
    * Creates a model for image generation.
    */
-  imageModel(modelId: GoogleVertexImageModelId): ImageModelV4;
+  imageModel(
+    modelId: GoogleVertexImageModelId,
+  ): VertexTypedModel<ImageModelV4, GoogleVertexImageModelOptions>;
 
   tools: typeof googleVertexTools;
+
+  embeddingModel(
+    modelId: GoogleVertexEmbeddingModelId,
+  ): VertexTypedModel<EmbeddingModelV4, GoogleVertexEmbeddingModelOptions>;
 
   /**
    * @deprecated Use `embeddingModel` instead.
    */
   textEmbeddingModel(
     modelId: GoogleVertexEmbeddingModelId,
-  ): GoogleVertexEmbeddingModel;
+  ): VertexTypedModel<
+    GoogleVertexEmbeddingModel,
+    GoogleVertexEmbeddingModelOptions
+  >;
 
   /**
    * Creates a model for video generation.
    */
-  video(modelId: GoogleVertexVideoModelId): Experimental_VideoModelV4;
+  video(
+    modelId: GoogleVertexVideoModelId,
+  ): VertexTypedModel<Experimental_VideoModelV4, GoogleVertexVideoModelOptions>;
 
   /**
    * Creates a model for video generation.
    */
-  videoModel(modelId: GoogleVertexVideoModelId): Experimental_VideoModelV4;
+  videoModel(
+    modelId: GoogleVertexVideoModelId,
+  ): VertexTypedModel<Experimental_VideoModelV4, GoogleVertexVideoModelOptions>;
 
   /**
    * Creates a model for speech generation (text-to-speech).
    */
-  speech(modelId: GoogleVertexSpeechModelId): SpeechModelV4;
+  speech(
+    modelId: GoogleVertexSpeechModelId,
+  ): VertexTypedModel<SpeechModelV4, GoogleVertexSpeechModelOptions>;
 
   /**
    * Creates a model for speech generation (text-to-speech).
    */
-  speechModel(modelId: GoogleVertexSpeechModelId): SpeechModelV4;
+  speechModel(
+    modelId: GoogleVertexSpeechModelId,
+  ): VertexTypedModel<SpeechModelV4, GoogleVertexSpeechModelOptions>;
 
   /**
    * Creates a model for transcription (speech-to-text).
    */
   transcription(
     modelId: GoogleVertexTranscriptionModelId,
-  ): TranscriptionModelV4;
+  ): VertexTypedModel<
+    TranscriptionModelV4,
+    GoogleVertexTranscriptionModelOptions &
+      GoogleVertexTranscriptionModelGeminiOptions
+  >;
 
   /**
    * Creates a model for transcription (speech-to-text).
    */
   transcriptionModel(
     modelId: GoogleVertexTranscriptionModelId,
-  ): TranscriptionModelV4;
+  ): VertexTypedModel<
+    TranscriptionModelV4,
+    GoogleVertexTranscriptionModelOptions &
+      GoogleVertexTranscriptionModelGeminiOptions
+  >;
 }
 
 export interface GoogleVertexProviderSettings {

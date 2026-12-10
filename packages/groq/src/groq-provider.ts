@@ -1,8 +1,10 @@
 import {
   NoSuchModelError,
+  type ExtensibleProviderOptions,
   type LanguageModelV4,
   type ProviderV4,
   type TranscriptionModelV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   type Resolvable,
@@ -13,27 +15,49 @@ import {
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import { GroqChatLanguageModel } from './groq-chat-language-model';
-import type { GroqChatModelId } from './groq-chat-language-model-options';
-import type { GroqTranscriptionModelId } from './groq-transcription-model-options';
+import type {
+  GroqChatModelId,
+  GroqLanguageModelChatOptions,
+} from './groq-chat-language-model-options';
+import type { GroqModelProviderOptions } from './groq-provider-options';
+import type {
+  GroqTranscriptionModelId,
+  GroqTranscriptionModelOptions,
+} from './groq-transcription-model-options';
 import { GroqTranscriptionModel } from './groq-transcription-model';
 
 import { groqTools } from './groq-tools';
 import { VERSION } from './version';
+type GroqTypedLanguageModel<MODEL_ID extends string = string> =
+  WithProviderOptions<
+    LanguageModelV4,
+    { groq?: GroqModelProviderOptions<GroqLanguageModelChatOptions, MODEL_ID> }
+  >;
+
 export interface GroqProvider extends ProviderV4 {
   /**
    * Creates a model for text generation.
    */
-  (modelId: GroqChatModelId): LanguageModelV4;
+  <MODEL_ID extends GroqChatModelId>(
+    modelId: MODEL_ID,
+  ): GroqTypedLanguageModel<MODEL_ID>;
 
   /**
    * Creates an Groq chat model for text generation.
    */
-  languageModel(modelId: GroqChatModelId): LanguageModelV4;
+  languageModel<MODEL_ID extends GroqChatModelId>(
+    modelId: MODEL_ID,
+  ): GroqTypedLanguageModel<MODEL_ID>;
 
   /**
    * Creates a model for transcription.
    */
-  transcription(modelId: GroqTranscriptionModelId): TranscriptionModelV4;
+  transcription(
+    modelId: GroqTranscriptionModelId,
+  ): WithProviderOptions<
+    TranscriptionModelV4,
+    { groq?: ExtensibleProviderOptions<GroqTranscriptionModelOptions> }
+  >;
 
   /**
    * Tools provided by Groq.

@@ -1385,7 +1385,10 @@ const embeddingModelDefinitions = {
     defaultDimensions: 1536,
     customDimensions: true,
   },
-} satisfies Record<string, AmazonBedrockEmbeddingModelRow>;
+} as const satisfies Record<string, AmazonBedrockEmbeddingModelRow>;
+
+export type AmazonBedrockEmbeddingModelDefinitions =
+  typeof embeddingModelDefinitions;
 
 function createEmbeddingModelEntry(
   row: AmazonBedrockEmbeddingModelRow,

@@ -19,13 +19,13 @@ it('types batch support on the Gateway provider', () => {
   >();
   expectTypeOf(
     gateway('anthropic/claude-sonnet-4.5'),
-  ).toEqualTypeOf<LanguageModelV4>();
+  ).toExtend<LanguageModelV4>();
   expectTypeOf(
     gateway.languageModel('anthropic/claude-sonnet-4.5'),
-  ).toEqualTypeOf<LanguageModelV4>();
+  ).toExtend<LanguageModelV4>();
   expectTypeOf(
     gateway.chat('anthropic/claude-sonnet-4.5'),
-  ).toEqualTypeOf<LanguageModelV4>();
+  ).toExtend<LanguageModelV4>();
 });
 
 const asyncJob = {
