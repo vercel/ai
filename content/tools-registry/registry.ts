@@ -1062,4 +1062,34 @@ console.log(text);`,
     websiteUrl: 'https://github-tools.com',
     npmUrl: 'https://www.npmjs.com/package/@github-tools/sdk',
   },
+  {
+    slug: 'eazyreader',
+    name: 'EazyReader',
+    description:
+      'Show long Markdown in a calm reading view, make Open in EazyReader links, and publish an unlisted, expiring reading link. Uses the hosted EazyReader MCP, so no API key or sign-in is needed. Works with generateText and streamText.',
+    packageName: '@eazyreader/ai-sdk',
+    tags: ['markdown', 'reading', 'mcp', 'documents'],
+    installCommand: {
+      pnpm: 'pnpm add @eazyreader/ai-sdk ai zod',
+      npm: 'npm install @eazyreader/ai-sdk ai zod',
+      yarn: 'yarn add @eazyreader/ai-sdk ai zod',
+      bun: 'bun add @eazyreader/ai-sdk ai zod',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { eazyreadTools } from '@eazyreader/ai-sdk';
+
+const { viewMarkdown, makeOpenLink, getInstallInfo } = eazyreadTools();
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-5.5',
+  prompt: 'Write a short project plan in Markdown, then show it in a readable view.',
+  tools: { viewMarkdown, makeOpenLink, getInstallInfo },
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://eazyreader.ai/agents/ai-sdk',
+    websiteUrl: 'https://eazyreader.ai',
+    npmUrl: 'https://www.npmjs.com/package/@eazyreader/ai-sdk',
+  },
 ];
