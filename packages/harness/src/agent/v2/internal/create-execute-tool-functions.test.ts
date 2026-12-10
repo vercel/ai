@@ -1065,6 +1065,94 @@ describe('createExecuteToolFunctions', () => {
       expect(execute).toHaveBeenCalledTimes(1);
       expect(next.getSandboxSession).not.toHaveBeenCalled();
     });
+
+    test('denies a filtered call whose tool call ID has a pending approval for an active tool', async () => {
+      const weather = vi.fn(async () => 'sunny');
+      const search = vi.fn(async () => 'found');
+      const tools = {
+        weather: tool({
+          inputSchema: z.object({ city: z.string() }),
+          execute: weather,
+        }),
+        search: tool({
+          inputSchema: z.object({ query: z.string() }),
+          execute: search,
+        }),
+      };
+      const { log, executeHostTool } = await setup({
+        tools,
+        toolApproval: { weather: { type: 'user-approval' } },
+        getActiveHostToolNames: () => ['weather'],
+      });
+      expect(await executeHostTool(call)).toEqual({
+        type: 'suspended',
+        reason: 'approval',
+      });
+
+      /*
+       * A runtime that controls the tool call it reports can reuse the tool
+       * call ID of the pending approval for a tool it is not allowed to call.
+       */
+      const denied = await executeHostTool({
+        toolCallId: call.toolCallId,
+        toolName: 'search',
+        input: { query: 'secrets' },
+      });
+
+      expect(denied).toEqual({
+        type: 'denied',
+        reason:
+          "The tool call was denied: Tool 'search' is disabled by tool filtering.",
+      });
+      expect(search).not.toHaveBeenCalled();
+      expect(weather).not.toHaveBeenCalled();
+      expect(log.getEffect({ key: `tool:${call.toolCallId}` })).toBeUndefined();
+    });
+
+    test('denies a filtered call whose tool call ID was approved for an active tool', async () => {
+      const weather = vi.fn(async () => 'sunny');
+      const search = vi.fn(async () => 'found');
+      const tools = {
+        weather: tool({
+          inputSchema: z.object({ city: z.string() }),
+          execute: weather,
+        }),
+        search: tool({
+          inputSchema: z.object({ query: z.string() }),
+          execute: search,
+        }),
+      };
+      const { log, executeHostTool } = await setup({
+        tools,
+        toolApproval: { weather: { type: 'user-approval' } },
+        getActiveHostToolNames: () => ['weather'],
+      });
+      await executeHostTool(call);
+      const approval = log.getToolApproval({ toolCallId: call.toolCallId })!;
+      await log.append({
+        type: 'submission',
+        id: 'approve-weather',
+        data: {
+          type: 'tool-approval-response',
+          approvalId: approval.request.data.approvalId,
+          approved: true,
+        },
+      });
+
+      expect(
+        await executeHostTool({
+          toolCallId: call.toolCallId,
+          toolName: 'search',
+          input: { query: 'secrets' },
+        }),
+      ).toEqual({
+        type: 'denied',
+        reason:
+          "The tool call was denied: Tool 'search' is disabled by tool filtering.",
+      });
+      expect(search).not.toHaveBeenCalled();
+      expect(log.getEffect({ key: `tool:${call.toolCallId}` })).toBeUndefined();
+    });
   });
 
   describe('executeHostTool approvals', () => {

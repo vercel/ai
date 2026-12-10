@@ -956,6 +956,12 @@ export function createExecuteToolFunctions(options: {
         activeHostToolNames != null &&
         !activeHostToolNames.includes(toolName);
       if (isDisabledByFiltering && log.getEffect({ key })?.end == null) {
+        /*
+         * Record and emit the denial like a filtered built-in call, but stay
+         * denied whatever the recording says: a runtime that controls the tool
+         * call ID it reports can reuse the ID of an approval it obtained for
+         * another tool, so an existing approval must not approve this call.
+         */
         const response = await resolveToolCallApproval({
           log,
           writer,
@@ -974,12 +980,12 @@ export function createExecuteToolFunctions(options: {
         if (response === 'stopped') {
           return { type: 'interrupted', retryable: true };
         }
-        if (response !== 'suspended' && !response.approved) {
-          return {
-            type: 'denied',
-            reason: describeToolCallDenial({ reason: response.reason }),
-          };
-        }
+        return {
+          type: 'denied',
+          reason: describeToolCallDenial({
+            reason: `Tool '${toolName}' is disabled by tool filtering.`,
+          }),
+        };
       }
 
       if (
