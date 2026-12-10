@@ -268,6 +268,11 @@ export function getDeepgramTranscriptionModelEntry(modelId: string) {
         ...(modelId.startsWith('base') && {
           detectEntities: { condition: 'Batch transcription only.' },
         }),
+        // Deepgram offers keyterm prompting on Nova-3 models and Flux only.
+        ...(known &&
+          !modelId.startsWith('nova-3') && {
+            keyterm: false,
+          }),
       },
     },
     requestConfig: { transcription: { flux: false } },
