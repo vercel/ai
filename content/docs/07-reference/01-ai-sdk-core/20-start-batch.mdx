@@ -64,6 +64,13 @@ const batch = await startBatch({
       description: 'Additional provider-specific options for the batch.',
     },
     {
+      name: 'telemetry',
+      type: "Pick<TelemetryOptions, 'isEnabled' | 'functionId' | 'recordInputs' | 'recordOutputs'>",
+      isOptional: true,
+      description:
+        'Controls the Node.js tracing-channel span for batch submission. Set isEnabled to false to disable it.',
+    },
+    {
       name: 'webhookUrl',
       type: 'string',
       isOptional: true,

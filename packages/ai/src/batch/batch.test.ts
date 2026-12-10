@@ -1,3 +1,4 @@
+import { tracingChannel } from 'node:diagnostics_channel';
 import {
   UnsupportedFunctionalityError,
   type Experimental_BatchV4 as BatchV4,
@@ -10,10 +11,12 @@ import {
   convertArrayToReadableStream,
   convertReadableStreamToArray,
 } from '@ai-sdk/provider-utils/test';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { z } from 'zod/v4';
 import { InvalidArgumentError } from '../error/invalid-argument-error';
 import { Output } from '../generate-text';
+import { AI_SDK_TELEMETRY_TRACING_CHANNEL } from '../telemetry/tracing-channel';
+import { isNodeRuntime } from '../util/is-node-runtime';
 import { MockProviderV4 } from '../test/mock-provider-v4';
 import {
   cancelBatch,
@@ -179,6 +182,108 @@ describe('listBatches', () => {
 });
 
 describe('startBatch', () => {
+  describe.runIf(isNodeRuntime())('tracing channel', () => {
+    function subscribe() {
+      const channel = tracingChannel(AI_SDK_TELEMETRY_TRACING_CHANNEL);
+      const subscriber = {
+        start: vi.fn(),
+        end() {},
+        asyncStart() {},
+        asyncEnd: vi.fn(),
+        error: vi.fn(),
+      };
+      channel.subscribe(subscriber);
+      onTestFinished(() => channel.unsubscribe(subscriber));
+      return subscriber;
+    }
+
+    const requests = [
+      { type: 'text', id: 'text', model: 'text-model', prompt: 'private text' },
+      {
+        type: 'image',
+        id: 'image',
+        model: 'image-model',
+        prompt: 'private image',
+      },
+    ] as const;
+
+    it('traces one submission and its acknowledgement', async () => {
+      const subscriber = subscribe();
+      const doStartBatch = vi.fn(createMockBatchApi().doStartBatch);
+      const result = await startBatch({
+        provider: createMockBatchApi({ doStartBatch }),
+        requests,
+        headers: { authorization: 'secret' },
+        webhookUrl: 'https://example.com/private-webhook',
+        telemetry: { functionId: 'nightly-batch' },
+      });
+
+      expect(doStartBatch).toHaveBeenCalledTimes(1);
+      expect(subscriber.start).toHaveBeenCalledTimes(1);
+      expect(subscriber.start).toHaveBeenCalledBefore(doStartBatch);
+      expect(doStartBatch).toHaveBeenCalledBefore(subscriber.asyncEnd);
+      const [message] = subscriber.start.mock.calls[0];
+      expect(message.type).toBe('experimental_startBatch');
+      expect(message.event).toEqual({
+        operationId: 'ai.startBatch',
+        callId: expect.any(String),
+        provider: 'mock-provider',
+        requestCount: 2,
+        functionId: 'nightly-batch',
+        aiVersion: '0.0.0-test',
+        recordInputs: undefined,
+        recordOutputs: undefined,
+      });
+      expect(subscriber.asyncEnd).toHaveBeenCalledTimes(1);
+      expect(subscriber.asyncEnd.mock.calls[0][0].result).toEqual(result);
+    });
+
+    it('publishes a provider failure and preserves the caller error', async () => {
+      const error = new Error('submission failed');
+      const subscriber = subscribe();
+      await expect(
+        startBatch({
+          provider: createMockBatchApi({
+            doStartBatch: async () => {
+              throw error;
+            },
+          }),
+          requests,
+        }),
+      ).rejects.toBe(error);
+      expect(subscriber.error).toHaveBeenCalledTimes(1);
+      expect(subscriber.error.mock.calls[0][0]).toMatchObject({
+        type: 'experimental_startBatch',
+        error,
+      });
+    });
+
+    it.each([{ recordInputs: false }, { recordOutputs: false }])(
+      'omits the channel result for %o while returning the batch',
+      async telemetry => {
+        const subscriber = subscribe();
+        await expect(
+          startBatch({ provider: createMockBatchApi(), requests, telemetry }),
+        ).resolves.toMatchObject({ id: 'batch-123' });
+        expect(subscriber.asyncEnd).toHaveBeenCalledTimes(1);
+        expect(subscriber.asyncEnd.mock.calls[0][0].result).toBeUndefined();
+      },
+    );
+
+    it('honors a per-call tracing opt-out', async () => {
+      const subscriber = subscribe();
+      await expect(
+        startBatch({
+          provider: createMockBatchApi(),
+          requests,
+          telemetry: { isEnabled: false },
+        }),
+      ).resolves.toMatchObject({ id: 'batch-123' });
+      expect(subscriber.start).not.toHaveBeenCalled();
+      expect(subscriber.asyncEnd).not.toHaveBeenCalled();
+    });
+  });
+
   it('rejects unsupported request types before starting a batch', async () => {
     const doStartBatch = vi.fn(createMockBatchApi().doStartBatch);
     const batchApi = createMockBatchApi({ doStartBatch });
