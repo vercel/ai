@@ -165,6 +165,54 @@ function isProviderExecuted(tool: Tool): boolean {
 }
 
 /**
+ * Returns whether two JSON values are equal, regardless of the order of object
+ * keys.
+ */
+function isSameJSONValue(options: {
+  /**
+   * First value.
+   */
+  left: JSONValue;
+
+  /**
+   * Second value.
+   */
+  right: JSONValue;
+}): boolean {
+  const { left, right } = options;
+  if (left === right) return true;
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return (
+      Array.isArray(left) &&
+      Array.isArray(right) &&
+      left.length === right.length &&
+      left.every((value, index) =>
+        isSameJSONValue({ left: value, right: right[index] }),
+      )
+    );
+  }
+  if (
+    typeof left !== 'object' ||
+    typeof right !== 'object' ||
+    left == null ||
+    right == null
+  ) {
+    return false;
+  }
+  const leftObject = left as { readonly [key: string]: JSONValue };
+  const rightObject = right as { readonly [key: string]: JSONValue };
+  const leftKeys = Object.keys(leftObject);
+  return (
+    leftKeys.length === Object.keys(rightObject).length &&
+    leftKeys.every(
+      key =>
+        Object.hasOwn(rightObject, key) &&
+        isSameJSONValue({ left: leftObject[key], right: rightObject[key] }),
+    )
+  );
+}
+
+/**
  * Converts an in-process tool output to a plain JSON value, the same way the
  * AI SDK converts tool outputs for the model: applies `toJSON` (e.g. a `Date`
  * becomes an ISO string), drops `undefined` object properties, and turns a
@@ -1040,6 +1088,28 @@ export function createExecuteToolFunctions(options: {
         !replaysRecordedCall &&
         (await isValidHostToolCall({ tool, toolInput }))
       ) {
+        /*
+         * Approval records are keyed by tool call ID alone, so a runtime that
+         * controls the ID it reports can present an approved ID with another
+         * tool name or input. The ID cannot be asked about again, so such a
+         * call is denied instead of reusing an approval for a different call.
+         */
+        const recordedApproval = log.getToolApproval({ toolCallId });
+        if (
+          recordedApproval != null &&
+          (recordedApproval.request.data.toolName !== toolName ||
+            !isSameJSONValue({
+              left: recordedApproval.request.data.input,
+              right: toolInput,
+            }))
+        ) {
+          return {
+            type: 'denied',
+            reason: describeToolCallDenial({
+              reason: 'The recorded approval belongs to a different tool call.',
+            }),
+          };
+        }
         const response = await resolveToolCallApproval({
           log,
           writer,

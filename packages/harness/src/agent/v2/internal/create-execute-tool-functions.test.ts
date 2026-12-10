@@ -1682,6 +1682,87 @@ describe('createExecuteToolFunctions', () => {
       ).toEqual({ type: 'suspended', reason: 'approval' });
       expect(time).not.toHaveBeenCalled();
     });
+
+    test('denies a call that reuses the approval of another tool', async () => {
+      const weather = vi.fn(async () => 'sunny');
+      const time = vi.fn(async () => 'noon');
+      const tools = {
+        weather: tool({
+          inputSchema: z.object({ city: z.string() }),
+          execute: weather,
+        }),
+        time: tool({ inputSchema: z.object({}), execute: time }),
+      };
+      const { log, executeHostTool } = await setup({
+        tools,
+        toolApproval: {
+          weather: { type: 'user-approval' },
+          time: { type: 'user-approval' },
+        },
+      });
+      await executeHostTool(call);
+      await respond({ log, approved: true });
+
+      expect(
+        await executeHostTool({
+          toolCallId: call.toolCallId,
+          toolName: 'time',
+          input: {},
+        }),
+      ).toEqual({
+        type: 'denied',
+        reason:
+          'The tool call was denied: The recorded approval belongs to a different tool call.',
+      });
+      expect(time).not.toHaveBeenCalled();
+      expect(weather).not.toHaveBeenCalled();
+    });
+
+    test('denies a call that reuses the approval of another input', async () => {
+      const execute = vi.fn(async () => 'sunny');
+      const { log, executeHostTool } = await setup({
+        tools: weatherTools(execute),
+        toolApproval: { weather: { type: 'user-approval' } },
+      });
+      await executeHostTool(call);
+      await respond({ log, approved: true });
+
+      expect(
+        await executeHostTool({ ...call, input: { city: 'Berlin' } }),
+      ).toEqual({
+        type: 'denied',
+        reason:
+          'The tool call was denied: The recorded approval belongs to a different tool call.',
+      });
+      expect(execute).not.toHaveBeenCalled();
+    });
+
+    test('reuses the approval of a call whose input has the same keys in another order', async () => {
+      const execute = vi.fn(async () => 'sunny');
+      const tools = {
+        weather: tool({
+          inputSchema: z.object({ city: z.string(), unit: z.string() }),
+          execute,
+        }),
+      };
+      const { log, executeHostTool } = await setup({
+        tools,
+        toolApproval: { weather: { type: 'user-approval' } },
+      });
+      await executeHostTool({
+        ...call,
+        input: { city: 'Paris', unit: 'celsius' },
+      });
+      await respond({ log, approved: true });
+
+      expect(
+        await executeHostTool({
+          ...call,
+          input: { unit: 'celsius', city: 'Paris' },
+        }),
+      ).toEqual({ type: 'result', value: { raw: 'sunny' } });
+      expect(execute).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('executeBuiltinTool', () => {
