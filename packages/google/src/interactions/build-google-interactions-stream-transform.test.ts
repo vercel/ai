@@ -306,12 +306,18 @@ describe('buildGoogleInteractionsStreamTransform — tool call IDs', () => {
         toolName: 'google_search',
         input: '{"queries":["weather"]}',
         providerExecuted: true,
+        providerMetadata: {
+          google: { interactionId: 'interaction-1' },
+        },
       },
       {
         type: 'tool-result',
         toolCallId: 'interaction-1:1',
         toolName: 'google_search',
         result: [],
+        providerMetadata: {
+          google: { interactionId: 'interaction-1' },
+        },
       },
     ]);
   });

@@ -824,7 +824,7 @@ export function buildGoogleInteractionsStreamTransform({
             if (open.signature != null) google.signature = open.signature;
             if (open.serverName != null) google.serverName = open.serverName;
             if (open.searchType != null) google.searchType = open.searchType;
-            if (Object.keys(google).length > 0 && interactionId != null) {
+            if (interactionId != null) {
               google.interactionId = interactionId;
             }
             const providerMetadata =
@@ -855,7 +855,7 @@ export function buildGoogleInteractionsStreamTransform({
             const google: Record<string, string> = {};
             if (open.signature != null) google.signature = open.signature;
             if (serverName != null) google.serverName = serverName;
-            if (Object.keys(google).length > 0 && interactionId != null) {
+            if (interactionId != null) {
               google.interactionId = interactionId;
             }
             const providerMetadata =
