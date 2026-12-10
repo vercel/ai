@@ -33,12 +33,14 @@ export type DeepgramSpeakerLabel = {
 
 /**
  * One entity Deepgram detected (`detect_entities`). `startWord` and `endWord`
- * index the channel's words.
+ * index the channel's words. `rawValue` is the entity as spoken, before
+ * formatting, when Deepgram returns it.
  */
 export type DeepgramEntity = {
   channelIndex: number;
   label: string;
   value: string;
+  rawValue?: string;
   confidence?: number;
   startWord: number;
   endWord: number;
@@ -121,11 +123,24 @@ export type DeepgramTranscriptionProviderMetadata = {
 type DeepgramMetadataContent =
   DeepgramTranscriptionProviderMetadata['deepgram'];
 
-const segmentFields = {
+/**
+ * The `providerMetadata.deepgram` of a live Nova `transcript-partial` or
+ * `transcript-final` part. `speechFinal` is Deepgram's `speech_final` flag (an
+ * utterance boundary). Final parts also carry the `speakerLabels` and
+ * `entities` of their `Results` message, when Deepgram returned them.
+ */
+export type DeepgramStreamingTranscriptionProviderMetadata = {
+  deepgram: Pick<DeepgramMetadataContent, 'entities' | 'speakerLabels'> & {
+    speechFinal: boolean;
+  };
+};
+
+// Built inside each `lazySchema`, like every other schema in this file.
+const segmentFields = () => ({
   text: z.string(),
   start_word: z.number(),
   end_word: z.number(),
-};
+});
 
 const summarySchema = lazySchema(() =>
   zodSchema(
@@ -136,7 +151,7 @@ const summarySchema = lazySchema(() =>
 // Each list item below is validated on its own (`parseItems`); a segment's
 // inner list is checked item by item when the segment is read.
 const topicSegmentSchema = lazySchema(() =>
-  zodSchema(z.object({ ...segmentFields, topics: z.array(z.unknown()) })),
+  zodSchema(z.object({ ...segmentFields(), topics: z.array(z.unknown()) })),
 );
 
 const topicSchema = lazySchema(() =>
@@ -144,7 +159,7 @@ const topicSchema = lazySchema(() =>
 );
 
 const intentSegmentSchema = lazySchema(() =>
-  zodSchema(z.object({ ...segmentFields, intents: z.array(z.unknown()) })),
+  zodSchema(z.object({ ...segmentFields(), intents: z.array(z.unknown()) })),
 );
 
 const intentSchema = lazySchema(() =>
@@ -154,7 +169,7 @@ const intentSchema = lazySchema(() =>
 const sentimentSegmentSchema = lazySchema(() =>
   zodSchema(
     z.object({
-      ...segmentFields,
+      ...segmentFields(),
       sentiment: z.string(),
       sentiment_score: z.number(),
     }),
@@ -165,11 +180,14 @@ const sentimentAverageSchema = lazySchema(() =>
   zodSchema(z.object({ sentiment: z.string(), sentiment_score: z.number() })),
 );
 
+// `raw_value` is read apart from the schema, so a malformed one never drops
+// the entity.
 const entitySchema = lazySchema(() =>
   zodSchema(
     z.object({
       label: z.string(),
       value: z.string(),
+      raw_value: z.unknown().optional(),
       confidence: z.number().nullish(),
       start_word: z.number(),
       end_word: z.number(),
@@ -274,7 +292,13 @@ async function parseSpeakerLabels(
   channelIndex: number,
   text: (word: { word: string; punctuated_word?: string | null }) => string,
 ): Promise<DeepgramSpeakerLabel[] | undefined> {
-  const parsed = await parseItems(words, wordSchema);
+  if (!Array.isArray(words)) return undefined;
+  // Only a word with a speaker becomes a label, so the others (every word of
+  // a response without diarization) are not validated.
+  const parsed = await parseItems(
+    words.filter(word => isRecord(word) && word.speaker != null),
+    wordSchema,
+  );
   if (parsed == null) return undefined;
   const labels = parsed.flatMap(word =>
     word.speaker == null
@@ -304,6 +328,7 @@ async function parseEntities(
     channelIndex,
     label: entity.label,
     value: entity.value,
+    ...(typeof entity.raw_value === 'string' && { rawValue: entity.raw_value }),
     ...(entity.confidence != null && { confidence: entity.confidence }),
     startWord: entity.start_word,
     endWord: entity.end_word,

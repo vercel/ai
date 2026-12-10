@@ -471,12 +471,13 @@ The following provider options are available:
 
 - **keyterm** _string | array of strings_
 
-  Key terms to improve recognition accuracy for. Each entry of an array is
-  sent as its own `keyterm` parameter, and empty or whitespace-only entries
-  are skipped; a single string is one term, sent as given. Do not
-  join several terms into one string: Deepgram treats a comma-separated value
-  as one literal term. Sent on pre-recorded, live (Nova) and Flux
-  transcription.
+  Key terms to improve recognition accuracy for. Deepgram supports them on
+  Nova-3 and Flux only and rejects them on other models. Each entry of an
+  array is sent as its own `keyterm` parameter, and empty or whitespace-only
+  entries are skipped; a single string is one term, sent as given. Do not join
+  several terms into one string: Deepgram treats a comma-separated value as
+  one literal term. Sent on pre-recorded and live Nova-3 transcription and on
+  Flux.
   Optional.
 
 - **replace** _string_
@@ -508,7 +509,8 @@ When you turn on `summarize`, `topics`, `intents`, `sentiment`,
 `detectEntities`, `diarize` or `utterances`, the result's
 `providerMetadata.deepgram` contains what Deepgram returned for each of them.
 A key is present only when Deepgram returned the matching feature, and
-`providerMetadata` is absent when none was returned. The type is exported as
+`providerMetadata.deepgram` is absent when none was returned (the result's
+`providerMetadata` itself is always an object). The type is exported as
 `DeepgramTranscriptionProviderMetadata`.
 
 ```ts
@@ -551,8 +553,9 @@ console.log(metadata?.usage?.summary?.inputTokens);
   `sentiment` and `sentimentScore`, and the `average` (`sentiment`,
   `sentimentScore`).
 - **entities** _array_: each with `channelIndex`, `label`, `value`,
-  `confidence`, `startWord` and `endWord`. `startWord` and `endWord` index the
-  channel's words.
+  `confidence`, `startWord` and `endWord`, and `rawValue` (the entity as
+  spoken, before formatting) when Deepgram returns it. `startWord` and
+  `endWord` index the channel's words.
 - **speakerLabels** _array_: one entry per word that Deepgram assigned a
   speaker to, with `channelIndex`, `text`, `startSecond`, `endSecond`,
   `speaker` and `speakerConfidence`.
@@ -715,7 +718,9 @@ On Nova live transcription, each final transcript part's
 `providerMetadata.deepgram` also carries `speakerLabels` for its words when
 `diarize` is on, and the `entities` Deepgram returns for that segment when
 `detectEntities` is `true`, in the shapes described in
-[Provider Metadata](#provider-metadata).
+[Provider Metadata](#provider-metadata). The type of a Nova part's
+`providerMetadata` is exported as
+`DeepgramStreamingTranscriptionProviderMetadata`.
 Enable `includeRawChunks` for complete provider events, including request IDs
 and utterance-end events.
 

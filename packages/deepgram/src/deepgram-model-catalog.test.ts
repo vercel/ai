@@ -27,6 +27,29 @@ describe('getDeepgramTranscriptionModelEntry', () => {
     expect(transcriptionOptions('nova-3').detectEntities).toBe(true);
   });
 
+  it.each(['nova-2', 'nova-3-medical', 'enhanced', 'enhanced-meeting'])(
+    'lists detectEntities as supported on %s, batch and streaming',
+    modelId => {
+      expect(transcriptionOptions(modelId).detectEntities).toBe(true);
+    },
+  );
+
+  // Deepgram does not run entity detection on streaming Base models.
+  it.each([
+    'base',
+    'base-general',
+    'base-meeting',
+    'base-phonecall',
+    'base-finance',
+    'base-conversationalai',
+    'base-voicemail',
+    'base-video',
+  ])('lists detectEntities as batch only on %s', modelId => {
+    expect(transcriptionOptions(modelId).detectEntities).toEqual({
+      condition: 'Batch transcription only.',
+    });
+  });
+
   it.each(['flux-general-en', 'flux-general-multi'])(
     'lists detectEntities as unsupported on %s',
     modelId => {

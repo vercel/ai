@@ -15,6 +15,7 @@ export type {
   DeepgramEntity,
   DeepgramFeatureUsage,
   DeepgramSpeakerLabel,
+  DeepgramStreamingTranscriptionProviderMetadata,
   DeepgramTranscriptionProviderMetadata,
 } from './deepgram-transcription-provider-metadata';
 export { VERSION } from './version';

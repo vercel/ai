@@ -764,6 +764,7 @@ describe('doGenerate', () => {
               channelIndex: 0,
               label: 'ORGANIZATION',
               value: 'acme',
+              rawValue: 'acme',
               confidence: 0.93,
               startWord: 2,
               endWord: 3,
@@ -772,6 +773,56 @@ describe('doGenerate', () => {
         },
       });
     });
+
+    it.each([
+      ['a string', 'twenty three', { rawValue: 'twenty three' }],
+      ['absent', undefined, {}],
+      ['null', null, {}],
+      ['a number', 23, {}],
+      ['an object', { text: 'twenty three' }, {}],
+    ])(
+      'should keep an entity whose raw_value is %s, with rawValue only for a string',
+      async (_label, rawValue, expected) => {
+        respondWith({
+          channels: [
+            {
+              alternatives: [
+                {
+                  transcript: 'hello from acme',
+                  words,
+                  entities: [
+                    {
+                      label: 'CARDINAL_NUM',
+                      value: '23',
+                      ...(rawValue !== undefined && { raw_value: rawValue }),
+                      start_word: 0,
+                      end_word: 1,
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        });
+
+        const result = await generate();
+
+        expect(result.providerMetadata).toStrictEqual({
+          deepgram: {
+            entities: [
+              {
+                channelIndex: 0,
+                label: 'CARDINAL_NUM',
+                value: '23',
+                ...expected,
+                startWord: 0,
+                endWord: 1,
+              },
+            ],
+          },
+        });
+      },
+    );
 
     it('should return an empty entity list when Deepgram returns one', async () => {
       respondWith({
