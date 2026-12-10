@@ -1205,7 +1205,7 @@ describe('createClaudeCode adapter', () => {
     expect(attachedSession.isResume).toBe(true);
     // Attaching reuses the bridge instead of respawning it.
     expect(spawnEnvs).toHaveLength(1);
-    expect(mintBridgeAuthKeyPair).toHaveBeenCalledTimes(1);
+    expect(mintBridgeAuthKeyPair).toHaveBeenCalledTimes(2);
     await firstSession.doDestroy();
   });
 

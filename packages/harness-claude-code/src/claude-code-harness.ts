@@ -95,7 +95,8 @@ const CLAUDE_CODE_CLIENT_APP = `ai-sdk-harness-claude-code/${VERSION}`;
 /**
  * Returns the Ed25519 key pair the bridge authenticates hosts with.
  *
- * It runs on every start that spawns a bridge. A callback that derives the
+ * It runs once on every start, including a start that attaches to a running
+ * bridge, before the start touches the sandbox. A callback that derives the
  * pair from a server secret and the sandbox id lets any host process of the
  * same application reach that bridge, including one that never received the
  * resume state of the process that started it. Only `publicKey` reaches the
@@ -1019,6 +1020,15 @@ export function createClaudeCode(
         portOverride: settings.port,
         portEndpointOverride: settings.portEndpoint,
       });
+      /*
+       * Resolved before the start touches the sandbox: an unusable key pair
+       * fails it without leaving request transformations behind, and without
+       * stopping a bridge that another host may still use.
+       */
+      const bridgeAuth = await resolveBridgeAuthKeyPair({
+        mintBridgeAuthKeyPair: settings.mintBridgeAuthKeyPair,
+        sandboxId,
+      });
       const lifecycleState = startOpts.continueFrom ?? startOpts.resumeFrom;
       const isResume = lifecycleState != null;
       const isContinue = startOpts.continueFrom != null;
@@ -1030,18 +1040,6 @@ export function createClaudeCode(
           })
         : undefined;
       const coords = resumeData?.bridge;
-      /*
-       * Resolved at most once per start. The fallback below stops the recorded
-       * bridge before it respawns, so a host-supplied pair that cannot be
-       * resolved or validated has to fail the start before that happens,
-       * rather than take down a bridge another host may still use.
-       */
-      let bridgeAuthPromise: Promise<BridgeAuthKeyPair> | undefined;
-      const getBridgeAuth = () =>
-        (bridgeAuthPromise ??= resolveBridgeAuthKeyPair({
-          mintBridgeAuthKeyPair: settings.mintBridgeAuthKeyPair,
-          sandboxId,
-        }));
       const authenticationMode = resolveClaudeCodeAuthenticationMode(
         settings.auth,
       );
@@ -1253,7 +1251,6 @@ export function createClaudeCode(
            * `bridge-meta.json` records, before `markBridgeStarting`
            * overwrites that record.
            */
-          await getBridgeAuth();
           await stopPreviousBridge({
             sandbox: toolSafeSandboxSession,
             bridgeStateDir,
@@ -1291,7 +1288,6 @@ export function createClaudeCode(
         sandboxSession,
         portOverride: settings.port,
       });
-      const bridgeAuth = await getBridgeAuth();
       const env = {
         [BRIDGE_AUTH_PUBLIC_KEY_ENV]: bridgeAuth.publicKey,
         BRIDGE_WS_PORT: String(port),
