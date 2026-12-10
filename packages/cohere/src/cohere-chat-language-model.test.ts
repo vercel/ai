@@ -1055,6 +1055,38 @@ describe('doGenerate', () => {
         totalTokens: undefined,
       });
     });
+
+    it('should return cached input tokens and the billed units', async () => {
+      server.urls['https://api.cohere.com/v2/chat'].response = {
+        type: 'json-value',
+        body: {
+          message: {
+            role: 'assistant',
+            content: [{ type: 'text', text: 'Hello' }],
+          },
+          finish_reason: 'COMPLETE',
+          usage: {
+            billed_units: { input_tokens: 5, output_tokens: 1 },
+            tokens: { input_tokens: 500, output_tokens: 4 },
+            cached_tokens: 464,
+          },
+        },
+      };
+
+      const { usage, providerMetadata } = await model.doGenerate({
+        prompt: TEST_PROMPT,
+      });
+
+      expect(usage).toStrictEqual({
+        inputTokens: 500,
+        outputTokens: 4,
+        cachedInputTokens: 464,
+        totalTokens: 504,
+      });
+      expect(providerMetadata).toStrictEqual({
+        cohere: { billedUnits: { inputTokens: 5, outputTokens: 1 } },
+      });
+    });
   });
 
   it('should extract reasoning from response', async () => {
@@ -1800,7 +1832,66 @@ describe('doStream', () => {
         outputTokens: undefined,
         totalTokens: undefined,
       },
+      providerMetadata: {
+        cohere: { billedUnits: { inputTokens: 88, outputTokens: 13 } },
+      },
     });
+  });
+
+  it('should return cached input tokens and the billed units with the finish part', async () => {
+    prepareChunkLinesResponse([
+      {
+        type: 'message-end',
+        delta: {
+          finish_reason: 'COMPLETE',
+          usage: {
+            billed_units: { input_tokens: 5, output_tokens: 1 },
+            tokens: { input_tokens: 500, output_tokens: 4 },
+            cached_tokens: 464,
+          },
+        },
+      },
+    ]);
+
+    const { stream } = await model.doStream({
+      prompt: TEST_PROMPT,
+      includeRawChunks: false,
+    });
+
+    expect((await convertReadableStreamToArray(stream)).at(-1)).toStrictEqual({
+      type: 'finish',
+      finishReason: 'stop',
+      usage: {
+        inputTokens: 500,
+        outputTokens: 4,
+        cachedInputTokens: 464,
+        totalTokens: 504,
+      },
+      providerMetadata: {
+        cohere: { billedUnits: { inputTokens: 5, outputTokens: 1 } },
+      },
+    });
+  });
+
+  it('should not return provider metadata without billed units', async () => {
+    prepareChunkLinesResponse([
+      {
+        type: 'message-end',
+        delta: {
+          finish_reason: 'COMPLETE',
+          usage: { tokens: { input_tokens: 500, output_tokens: 4 } },
+        },
+      },
+    ]);
+
+    const { stream } = await model.doStream({
+      prompt: TEST_PROMPT,
+      includeRawChunks: false,
+    });
+
+    expect(
+      (await convertReadableStreamToArray(stream)).at(-1),
+    ).not.toHaveProperty('providerMetadata');
   });
 
   describe('citations', () => {
