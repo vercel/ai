@@ -121,6 +121,14 @@ type VertexTypedModel<MODEL, OPTIONS> = WithProviderOptions<
   }
 >;
 
+type VertexOnlyTypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  {
+    googleVertex?: ExtensibleProviderOptions<OPTIONS>;
+    vertex?: ExtensibleProviderOptions<OPTIONS>;
+  }
+>;
+
 export interface GoogleVertexProvider extends ProviderV4 {
   /**
    * Creates a model for text generation.
@@ -162,14 +170,14 @@ export interface GoogleVertexProvider extends ProviderV4 {
    */
   image(
     modelId: GoogleVertexImageModelId,
-  ): VertexTypedModel<ImageModelV4, GoogleVertexImageModelOptions>;
+  ): VertexOnlyTypedModel<ImageModelV4, GoogleVertexImageModelOptions>;
 
   /**
    * Creates a model for image generation.
    */
   imageModel(
     modelId: GoogleVertexImageModelId,
-  ): VertexTypedModel<ImageModelV4, GoogleVertexImageModelOptions>;
+  ): VertexOnlyTypedModel<ImageModelV4, GoogleVertexImageModelOptions>;
 
   tools: typeof googleVertexTools;
 
@@ -192,14 +200,20 @@ export interface GoogleVertexProvider extends ProviderV4 {
    */
   video(
     modelId: GoogleVertexVideoModelId,
-  ): VertexTypedModel<Experimental_VideoModelV4, GoogleVertexVideoModelOptions>;
+  ): VertexOnlyTypedModel<
+    Experimental_VideoModelV4,
+    GoogleVertexVideoModelOptions
+  >;
 
   /**
    * Creates a model for video generation.
    */
   videoModel(
     modelId: GoogleVertexVideoModelId,
-  ): VertexTypedModel<Experimental_VideoModelV4, GoogleVertexVideoModelOptions>;
+  ): VertexOnlyTypedModel<
+    Experimental_VideoModelV4,
+    GoogleVertexVideoModelOptions
+  >;
 
   /**
    * Creates a model for speech generation (text-to-speech).
