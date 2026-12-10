@@ -1,5 +1,6 @@
 import { jsonSchema } from '@ai-sdk/provider-utils';
 import type { AiSdkBuiltinToolDefinition } from '../ai-sdk-harness';
+import { assertSupportedFilePath } from './file-path';
 
 const DEFAULT_LINE_COUNT = 400;
 const MAX_LINE_COUNT = 2000;
@@ -116,6 +117,7 @@ export function createAiSdkReadFileTool(): AiSdkBuiltinToolDefinition<
     description:
       'Read a text file from the sandbox as numbered lines. ' +
       'Accepts a path relative to the workspace or an absolute path. ' +
+      'Home-relative paths starting with `~` are not supported. ' +
       'For part of a large file, pass startLine (1-based) and lineCount.',
     inputSchema: READ_FILE_INPUT_SCHEMA,
     outputSchema: READ_FILE_OUTPUT_SCHEMA,
@@ -128,6 +130,8 @@ export function createAiSdkReadFileTool(): AiSdkBuiltinToolDefinition<
       { path, startLine = 1, lineCount = DEFAULT_LINE_COUNT },
       { abortSignal, experimental_sandbox },
     ) => {
+      assertSupportedFilePath({ toolName: 'readFile', path });
+
       if (experimental_sandbox == null) {
         throw new Error(
           'Cannot run readFile tool without an experimental_sandbox session.',

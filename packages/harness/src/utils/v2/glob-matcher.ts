@@ -19,6 +19,12 @@ export type GlobMatcherOptions = {
   readonly braceExpansion?: boolean;
 
   /**
+   * Whether `\` escapes the following character as a literal (for example
+   * `\*`, `\?`, `\[`, `\\`). Defaults to `false`.
+   */
+  readonly backslashEscapes?: boolean;
+
+  /**
    * Maximum pattern length in UTF-16 code units. Defaults to 4096.
    */
   readonly maxPatternLength?: number;
@@ -78,13 +84,22 @@ type StepBudget = {
 /**
  * Collapses consecutive `*` wildcards within a single path segment.
  */
-function collapseSegmentStars(options: { readonly segment: string }): string {
-  const { segment } = options;
+function collapseSegmentStars(options: {
+  readonly segment: string;
+  readonly backslashEscapes: boolean;
+}): string {
+  const { segment, backslashEscapes } = options;
   if (!segment.includes('**')) return segment;
   let out = '';
   let previousWasStar = false;
   for (let i = 0; i < segment.length; i += 1) {
     const ch = segment[i];
+    if (backslashEscapes && ch === '\\' && i + 1 < segment.length) {
+      out += ch + segment[i + 1];
+      previousWasStar = false;
+      i += 1;
+      continue;
+    }
     if (ch === '*') {
       if (!previousWasStar) {
         out += ch;
@@ -147,12 +162,13 @@ function expandBraces(options: {
 function compileSinglePattern(options: {
   readonly pattern: string;
   readonly maxSegments: number;
+  readonly backslashEscapes: boolean;
 }): CompiledGlobPattern {
-  const { pattern, maxSegments } = options;
+  const { pattern, maxSegments, backslashEscapes } = options;
   if (!pattern.includes('/')) {
     return {
       kind: 'basename',
-      segment: collapseSegmentStars({ segment: pattern }),
+      segment: collapseSegmentStars({ segment: pattern, backslashEscapes }),
     };
   }
 
@@ -166,7 +182,7 @@ function compileSinglePattern(options: {
         segments.push('**');
       }
     } else {
-      segments.push(collapseSegmentStars({ segment: raw }));
+      segments.push(collapseSegmentStars({ segment: raw, backslashEscapes }));
     }
   }
   if (segments.length > maxSegments) {
@@ -190,8 +206,9 @@ function matchesGlobSegmentBounded(options: {
   readonly pattern: string;
   readonly candidate: string;
   readonly budget: StepBudget;
+  readonly backslashEscapes: boolean;
 }): boolean {
-  const { pattern, candidate, budget } = options;
+  const { pattern, candidate, budget, backslashEscapes } = options;
   let p = 0;
   let c = 0;
   let starP = -1;
@@ -204,14 +221,19 @@ function matchesGlobSegmentBounded(options: {
       return false;
     }
     if (p < pattern.length) {
-      if (pattern[p] === '*') {
+      if (backslashEscapes && pattern[p] === '\\' && p + 1 < pattern.length) {
+        if (pattern[p + 1] === candidate[c]) {
+          p += 2;
+          c += 1;
+          continue;
+        }
+      } else if (pattern[p] === '*') {
         while (p < pattern.length && pattern[p] === '*') p += 1;
         if (p === pattern.length) return true;
         starP = p;
         starC = c;
         continue;
-      }
-      if (pattern[p] === '?' || pattern[p] === candidate[c]) {
+      } else if (pattern[p] === '?' || pattern[p] === candidate[c]) {
         p += 1;
         c += 1;
         continue;
@@ -235,8 +257,9 @@ function matchCompiledPattern(options: {
   readonly compiled: CompiledGlobPattern;
   readonly path: string;
   readonly budget: StepBudget;
+  readonly backslashEscapes: boolean;
 }): boolean {
-  const { compiled, path, budget } = options;
+  const { compiled, path, budget, backslashEscapes } = options;
   if (budget.exceeded) return false;
 
   if (compiled.kind === 'basename') {
@@ -245,6 +268,7 @@ function matchCompiledPattern(options: {
       pattern: compiled.segment,
       candidate,
       budget,
+      backslashEscapes,
     });
   }
 
@@ -277,6 +301,7 @@ function matchCompiledPattern(options: {
           pattern: segments[i],
           candidate: part,
           budget,
+          backslashEscapes,
         });
         if (budget.exceeded) return false;
         if (matched) {
@@ -306,6 +331,7 @@ export function createGlobMatcher(options: GlobMatcherOptions): GlobMatcher {
   const {
     pattern,
     braceExpansion = false,
+    backslashEscapes = false,
     maxPatternLength = DEFAULT_MAX_PATTERN_LENGTH,
     maxSegments = DEFAULT_MAX_SEGMENTS,
     maxExpandedPatterns = DEFAULT_MAX_EXPANDED_PATTERNS,
@@ -322,7 +348,7 @@ export function createGlobMatcher(options: GlobMatcherOptions): GlobMatcher {
     ? expandBraces({ pattern, maxExpandedPatterns })
     : [pattern];
   const compiledPatterns = expanded.map(item =>
-    compileSinglePattern({ pattern: item, maxSegments }),
+    compileSinglePattern({ pattern: item, maxSegments, backslashEscapes }),
   );
   const budget: StepBudget = {
     steps: 0,
@@ -334,7 +360,9 @@ export function createGlobMatcher(options: GlobMatcherOptions): GlobMatcher {
     match({ path }) {
       if (budget.exceeded) return false;
       for (const compiled of compiledPatterns) {
-        if (matchCompiledPattern({ compiled, path, budget })) {
+        if (
+          matchCompiledPattern({ compiled, path, budget, backslashEscapes })
+        ) {
           return true;
         }
         if (budget.exceeded) return false;

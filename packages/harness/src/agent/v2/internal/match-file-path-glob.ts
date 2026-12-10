@@ -60,8 +60,24 @@ export function normalizeToolFilePath(options: {
 }
 
 /**
+ * Escapes every glob metacharacter in a literal path so that
+ * `compilePosixGlob()` matches the value verbatim.
+ *
+ * Paths that are inserted into a policy glob pattern (the `$WORKDIR` and
+ * `$HOME` roots) are literal directory names, not glob syntax: a root such as
+ * `/workspace/[app]` must not be parsed as a character class, and a root
+ * containing `*` or `?` must not act as a wildcard.
+ */
+function escapeGlobLiteral(value: string): string {
+  return value.replace(/[\\*?[\]]/g, '\\$&');
+}
+
+/**
  * Expands a policy glob pattern (`/...`, `$WORKDIR/...`, or `$HOME/...`) into
  * an absolute POSIX glob pattern string.
+ *
+ * The `$WORKDIR` and `$HOME` roots are escaped so that glob metacharacters in
+ * a directory name match literally.
  *
  * Returns `undefined` when `$HOME/...` is used and `homeDir` is unavailable.
  */
@@ -86,11 +102,11 @@ export function expandPolicyGlobPattern(options: {
 
   if (pattern.startsWith('$WORKDIR/')) {
     const base = workDir === '/' ? '' : workDir.replace(/\/+$/, '');
-    expanded = `${base}/${pattern.slice('$WORKDIR/'.length)}`;
+    expanded = `${escapeGlobLiteral(base)}/${pattern.slice('$WORKDIR/'.length)}`;
   } else if (pattern.startsWith('$HOME/')) {
     if (homeDir == null) return undefined;
     const base = homeDir === '/' ? '' : homeDir.replace(/\/+$/, '');
-    expanded = `${base}/${pattern.slice('$HOME/'.length)}`;
+    expanded = `${escapeGlobLiteral(base)}/${pattern.slice('$HOME/'.length)}`;
   } else {
     expanded = pattern;
   }
@@ -144,6 +160,7 @@ export function matchPosixGlob(options: {
 
   const matcher = createGlobMatcher({
     pattern: effectivePattern,
+    backslashEscapes: true,
     maxPatternLength: MAX_EXPANDED_GLOB_PATTERN_LENGTH,
     maxSegments: MAX_EXPANDED_GLOB_SEGMENTS,
     maxSteps: MAX_GLOB_MATCH_STEPS,
