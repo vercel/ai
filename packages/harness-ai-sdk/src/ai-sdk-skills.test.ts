@@ -13,11 +13,9 @@ describe('ai-sdk-skills', () => {
     const formatted = formatAiSdkSkillsInstructions({
       skills: [
         {
-          skill: {
-            name: 'stock-price-lookup',
-            description: 'Look up stock prices from local reference files.',
-            content: '# Stock Price Lookup',
-          },
+          name: 'stock-price-lookup',
+          description: 'Look up stock prices from local reference files.',
+          content: '# Stock Price Lookup',
           filePath:
             '/home/user/.ai-sdk-harness/agent-runs/s1/skills/stock-price-lookup/SKILL.md',
         },
@@ -37,11 +35,9 @@ describe('ai-sdk-skills', () => {
   it('formats loaded skill body using the Codex CLI <skill> wrapper', () => {
     const formatted = formatLoadedAiSdkSkill({
       resolved: {
-        skill: {
-          name: 'demo',
-          description: 'Demo skill',
-          content: '# Demo\nFollow these steps.',
-        },
+        name: 'demo',
+        description: 'Demo skill',
+        content: '# Demo\nFollow these steps.',
         filePath: '/skills/demo/SKILL.md',
       },
     });

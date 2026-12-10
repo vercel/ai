@@ -518,6 +518,10 @@
                 "from": "@ai-sdk/harness"
               },
               {
+                "name": "mergeSkillsV2",
+                "from": "@ai-sdk/harness/utils"
+              },
+              {
                 "name": "readWorkDirInstructionsV2",
                 "from": "@ai-sdk/harness/utils"
               },

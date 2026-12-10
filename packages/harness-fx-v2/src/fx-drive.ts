@@ -16,6 +16,7 @@ import {
   extractHarnessPromptContent,
   isCustomReasoningV2,
   mapReasoningToHarnessEffortV2,
+  mergeSkillsV2,
   readWorkDirInstructionsV2,
   readWorkDirSkillsV2,
   type HarnessReasoningLevelV2,
@@ -1242,15 +1243,10 @@ export class FxDrive {
       context: this.context,
       abortSignal: this.context.stopAbortSignal,
     });
-    const configuredSkillNames = new Set(
-      run.settings.skills.map(skill => skill.name),
-    );
-    const mergedSkills = [
-      ...run.settings.skills,
-      ...workDirResources.skills.filter(
-        skill => !configuredSkillNames.has(skill.name),
-      ),
-    ];
+    const mergedSkills = mergeSkillsV2({
+      configured: run.settings.skills,
+      workDir: workDirResources.skills,
+    });
     const skillsInstructions =
       mergedSkills.length > 0
         ? [

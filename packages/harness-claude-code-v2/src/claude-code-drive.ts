@@ -22,6 +22,7 @@ import {
 } from '@ai-sdk/harness';
 import {
   mapReasoningToHarnessEffortV2,
+  mergeSkillsV2,
   readWorkDirInstructionsV2,
   readWorkDirSkillsV2,
   resolveSandboxHomeDir,
@@ -737,7 +738,7 @@ export class ClaudeCodeDrive {
       sandboxSession,
       sandboxHomeDir,
       sessionId: this.sessionId,
-      skills: mergeSkills({
+      skills: mergeSkillsV2({
         configured: settings.skills,
         workDir: workDirResources.skills,
       }),
@@ -2072,21 +2073,6 @@ function getOutputFormat(options: {
 type ClaudeCodeSettings = Exclude<NonNullable<Options['settings']>, string>;
 
 /**
- * Skills of a turn: the agent's own, then the trusted skills of the work
- * directory whose names the agent's skills do not use.
- */
-function mergeSkills(options: {
-  configured: ReadonlyArray<HarnessV2Skill>;
-  workDir: ReadonlyArray<HarnessV2Skill>;
-}): HarnessV2Skill[] {
-  const names = new Set(options.configured.map(skill => skill.name));
-  return [
-    ...options.configured,
-    ...options.workDir.filter(skill => !names.has(skill.name)),
-  ];
-}
-
-/**
  * Merges a usage update of a streamed response into its usage so far.
  * Unknown counts of the update keep the earlier counts.
  */
@@ -2306,11 +2292,8 @@ async function loadClaudeCodeWorkDirResources(options: {
       includeReferenceFiles: true,
       abortSignal,
     });
-    const names = new Set<string>();
     for (const directory of WORK_DIR_SKILL_DIRECTORIES) {
       for (const skill of skillsByDirectory[directory] ?? []) {
-        if (names.has(skill.name)) continue;
-        names.add(skill.name);
         resources.skills.push(skill);
       }
     }
