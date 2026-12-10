@@ -5,6 +5,7 @@ import {
   type FlexibleSchema,
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
+import { sanitizeWarningText } from './deepgram-warning-text';
 
 /**
  * Usage that Deepgram reports for one audio intelligence feature
@@ -49,8 +50,11 @@ export type DeepgramEntity = {
  */
 export type DeepgramTranscriptionProviderMetadata = {
   deepgram: {
-    /** `summarize: 'v2'`. */
-    summary?: { short: string; result?: string };
+    /**
+     * `summarize: 'v2'`. `result` is Deepgram's status (`success` or
+     * `failure`); either field may be missing.
+     */
+    summary?: { short?: string; result?: string };
     /** `topics: true`. */
     topics?: {
       segments: Array<{
@@ -113,7 +117,9 @@ const segmentFields = {
 };
 
 const summarySchema = lazySchema(() =>
-  zodSchema(z.object({ short: z.string(), result: z.string().nullish() })),
+  zodSchema(
+    z.object({ short: z.string().nullish(), result: z.string().nullish() }),
+  ),
 );
 
 const topicsSchema = lazySchema(() =>
@@ -277,6 +283,61 @@ async function parseEntities(
 }
 
 /**
+ * A warning Deepgram reported in `metadata.warnings`, in the shape of the AI
+ * SDK's `unsupported` and `other` warnings.
+ */
+export type DeepgramResponseWarning =
+  | { type: 'unsupported'; feature: string; details: string }
+  | { type: 'other'; message: string };
+
+function toOptionName(parameter: string): string {
+  return parameter.replace(/_([a-z])/g, (_, letter: string) =>
+    letter.toUpperCase(),
+  );
+}
+
+/**
+ * Deepgram reports features it accepted but did not run (for example an
+ * unsupported language) in `metadata.warnings`. Entries that are not objects
+ * with a string `message` are skipped.
+ */
+export function extractDeepgramResponseWarnings(
+  rawResponse: unknown,
+): DeepgramResponseWarning[] {
+  if (!isRecord(rawResponse) || !isRecord(rawResponse.metadata)) return [];
+  const warnings = rawResponse.metadata.warnings;
+  if (!Array.isArray(warnings)) return [];
+  return warnings.flatMap<DeepgramResponseWarning>(warning => {
+    if (!isRecord(warning) || typeof warning.message !== 'string') return [];
+    const message = sanitizeWarningText(warning.message);
+    const parameter =
+      typeof warning.parameter === 'string' ? warning.parameter : undefined;
+    if (
+      parameter != null &&
+      typeof warning.type === 'string' &&
+      warning.type.startsWith('unsupported')
+    ) {
+      return [
+        {
+          type: 'unsupported',
+          feature: `providerOptions.deepgram.${sanitizeWarningText(toOptionName(parameter))}`,
+          details: message,
+        },
+      ];
+    }
+    return [
+      {
+        type: 'other',
+        message:
+          parameter != null
+            ? `Deepgram ${sanitizeWarningText(parameter)}: ${message}`
+            : `Deepgram: ${message}`,
+      },
+    ];
+  });
+}
+
+/**
  * Builds `providerMetadata.deepgram` from a pre-recorded `/v1/listen`
  * response. Each feature block is validated on its own: a missing, null or
  * differently shaped block is left out and never fails the transcription.
@@ -290,10 +351,12 @@ export async function extractDeepgramTranscriptionProviderMetadata(
   const metadata = isRecord(rawResponse.metadata) ? rawResponse.metadata : {};
   const content: DeepgramMetadataContent = {};
 
+  // A failed summary can come back with only `result` (or with an explanation
+  // in `short`); keep whatever is there.
   const summary = await parseBlock(results.summary, summarySchema);
-  if (summary != null) {
+  if (summary != null && (summary.short != null || summary.result != null)) {
     content.summary = {
-      short: summary.short,
+      ...(summary.short != null && { short: summary.short }),
       ...(summary.result != null && { result: summary.result }),
     };
   }

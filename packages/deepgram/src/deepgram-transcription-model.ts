@@ -22,7 +22,10 @@ import type { DeepgramConfig } from './deepgram-config';
 import { deepgramFailedResponseHandler } from './deepgram-error';
 import { isDeepgramFluxTranscriptionModelId } from './deepgram-flux-streaming-transcription';
 import { deepgramTranscriptionModelOptionsSchema } from './deepgram-transcription-model-options';
-import { extractDeepgramTranscriptionProviderMetadata } from './deepgram-transcription-provider-metadata';
+import {
+  extractDeepgramResponseWarnings,
+  extractDeepgramTranscriptionProviderMetadata,
+} from './deepgram-transcription-provider-metadata';
 import type { DeepgramTranscriptionModelId } from './deepgram-transcription-options';
 import { streamDeepgramTranscription } from './deepgram-streaming-transcription';
 
@@ -200,7 +203,8 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV4 {
       ...(durationInSeconds != null
         ? { usage: { seconds: durationInSeconds } }
         : {}),
-      warnings,
+      // Features Deepgram accepted but did not run come back as warnings.
+      warnings: [...warnings, ...extractDeepgramResponseWarnings(rawResponse)],
       ...(deepgramMetadata != null && {
         providerMetadata: {
           deepgram: deepgramMetadata,

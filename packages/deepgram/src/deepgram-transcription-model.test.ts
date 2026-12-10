@@ -831,6 +831,98 @@ describe('doGenerate', () => {
       });
     });
 
+    it('should keep a failure-shaped summary without short', async () => {
+      respondWith({ results: { summary: { result: 'failure' } } });
+
+      const result = await generate();
+
+      expect(result.providerMetadata).toStrictEqual({
+        deepgram: { summary: { result: 'failure' } },
+      });
+    });
+
+    it('should keep the summary usage when the summary itself is absent', async () => {
+      respondWith({ metadata: { summary_info: featureInfo(0, 0) } });
+
+      const result = await generate();
+
+      expect(result.providerMetadata).toStrictEqual({
+        deepgram: {
+          usage: {
+            summary: {
+              modelUuid: '00000000-0000-4000-8000-000000000000',
+              inputTokens: 0,
+              outputTokens: 0,
+            },
+          },
+        },
+      });
+    });
+
+    it('should report features Deepgram did not run as warnings', async () => {
+      respondWith({
+        metadata: {
+          warnings: [
+            {
+              parameter: 'topics',
+              type: 'unsupported_language',
+              message: 'Topics are only supported for English.',
+            },
+            {
+              parameter: 'detect_entities',
+              type: 'unsupported_language',
+              message: 'Entity detection is not supported.\nfor this audio',
+            },
+            { type: 'deprecation', message: 'An option is deprecated.' },
+            { parameter: 'summarize', type: 'other', message: 'Slow.' },
+            { parameter: 'intents', type: 'unsupported_language' },
+            'unexpected',
+            null,
+          ],
+        },
+        results: {
+          summary: {
+            result: 'failure',
+            short: 'Summarization is not available for this language.',
+          },
+        },
+      });
+
+      const result = await generate();
+
+      expect(result.text).toBe('hello from acme');
+      expect(result.warnings).toStrictEqual([
+        {
+          type: 'unsupported',
+          feature: 'providerOptions.deepgram.topics',
+          details: 'Topics are only supported for English.',
+        },
+        {
+          type: 'unsupported',
+          feature: 'providerOptions.deepgram.detectEntities',
+          details: 'Entity detection is not supported.\\nfor this audio',
+        },
+        { type: 'other', message: 'Deepgram: An option is deprecated.' },
+        { type: 'other', message: 'Deepgram summarize: Slow.' },
+      ]);
+      expect(result.providerMetadata).toStrictEqual({
+        deepgram: {
+          summary: {
+            result: 'failure',
+            short: 'Summarization is not available for this language.',
+          },
+        },
+      });
+    });
+
+    it('should not add warnings when Deepgram reports none', async () => {
+      respondWith({ metadata: { warnings: 'unexpected' } });
+
+      const result = await generate();
+
+      expect(result.warnings).toStrictEqual([]);
+    });
+
     it('should keep the channel of entities and speaker labels with multichannel audio', async () => {
       respondWith({
         channels: [0, 1].map(channel => ({

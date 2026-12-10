@@ -523,7 +523,8 @@ console.log(metadata?.speakerLabels);
 console.log(metadata?.usage?.summary?.inputTokens);
 ```
 
-- **summary** _object_: `short` (the summary text) and `result`.
+- **summary** _object_: `short` (the summary text) and `result` (Deepgram's
+  status, `success` or `failure`). Either may be missing.
 - **topics** _object_: `segments`, each with `text`, `startWord`, `endWord` and
   `topics` (`topic`, `confidenceScore`).
 - **intents** _object_: `segments`, each with `text`, `startWord`, `endWord` and
@@ -547,6 +548,14 @@ console.log(metadata?.usage?.summary?.inputTokens);
 
 Each feature is read on its own: if Deepgram returns a feature in an
 unexpected shape, that key is left out and the transcription is still returned.
+A feature's `usage` entry is kept even when its output is missing.
+
+When Deepgram accepts a feature but does not run it (for example `topics` on
+audio in a language it does not support), it reports that in the response, and
+the result's `warnings` contains an `unsupported` warning whose `feature` is the
+option (for example `providerOptions.deepgram.topics`) and whose `details` is
+Deepgram's message. Other warnings Deepgram reports appear as `other`
+warnings.
 
 ### Model Capabilities
 
