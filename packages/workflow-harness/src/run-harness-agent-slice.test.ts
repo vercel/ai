@@ -1191,7 +1191,7 @@ describe('runHarnessAgentSlice', () => {
       async stream(opts) {
         receivedStreamSignals.push(opts.abortSignal);
         return {
-          toUIMessageStream: () => new ReadableStream(),
+          toUIMessageStream: () => new ReadableStream({ start(controller) { controller.close(); } }),
           finishReason: Promise.resolve('stop'),
           totalUsage: Promise.resolve({}),
         };
@@ -1199,7 +1199,7 @@ describe('runHarnessAgentSlice', () => {
       async continueStream(opts) {
         receivedContinueSignals.push(opts.abortSignal);
         return {
-          toUIMessageStream: () => new ReadableStream(),
+          toUIMessageStream: () => new ReadableStream({ start(controller) { controller.close(); } }),
           finishReason: Promise.resolve('stop'),
           totalUsage: Promise.resolve({}),
         };
