@@ -25,4 +25,13 @@ export type MetaLanguageModelResponsesOptions = Pick<
   | 'store'
   | 'strictJsonSchema'
   | 'systemMessageMode'
->;
+> & {
+  /**
+   * Additional output to include in the response.
+   *
+   * `reasoning.encrypted_content` returns the encrypted reasoning of stored
+   * responses (`store: true`). Requests with `store: false` include it
+   * automatically. Meta rejects it together with `previousResponseId`.
+   */
+  include?: Array<'reasoning.encrypted_content'>;
+};

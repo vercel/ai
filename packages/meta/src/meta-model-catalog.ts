@@ -9,6 +9,10 @@ import type { MetaLanguageModelResponsesOptions } from './meta-responses-languag
 /** Options accepted under `providerOptions.meta`. */
 export const metaProviderOptions = {
   language: {
+    include: {
+      description:
+        'Additional output to include, such as encrypted reasoning for stored responses.',
+    },
     instructions: {
       description: 'Developer-level instructions for the request.',
     },

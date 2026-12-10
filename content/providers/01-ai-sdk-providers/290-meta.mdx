@@ -83,7 +83,8 @@ const { text } = await generateText({
 
 Language models use Meta's Responses API, which is the only Meta endpoint that
 keeps reasoning across turns. They accept text, image, and PDF input, and
-support streaming, tool calls, and structured outputs.
+support streaming, tool calls, and structured outputs. Images and PDFs can be
+passed as data or as URLs.
 
 Meta's Responses API follows the OpenAI Responses API. The provider is built on
 the Responses API model of `@ai-sdk/openai` and adapts the requests where Meta
@@ -187,6 +188,14 @@ Requests with `previousResponseId` do not return encrypted reasoning, because
 Meta does not support the two together. This also applies when `store` is set to
 `false`, which continues from a stored response without storing the new one.
 
+<Note type="warning">
+  Do not combine `store: true` with response messages that you send back
+  yourself. The provider then refers to the earlier assistant text and reasoning
+  by their item IDs, and the Meta API does not resolve these references, so the
+  model does not see them. The provider warns in that case. Keep the `store`
+  default, or send only the new messages together with `previousResponseId`.
+</Note>
+
 ### Message Phase
 
 Meta labels assistant text with a `phase`. Text that the model writes before it
@@ -229,6 +238,10 @@ The following options are available under `providerOptions.meta`. Their type is
 - **store** _boolean_: Whether Meta stores the response. Defaults to `false`,
   unless `previousResponseId` is set. See
   [Multi-turn Conversations](#multi-turn-conversations).
+- **include** _Array&lt;'reasoning.encrypted_content'&gt;_: Additional output to
+  include in the response. `reasoning.encrypted_content` returns the encrypted
+  reasoning of stored responses (`store: true`). Requests with `store: false`
+  include it automatically. Meta rejects it together with `previousResponseId`.
 - **previousResponseId** _string_: The ID of a stored response to continue from.
 - **instructions** _string_: Developer-level instructions for the request.
 - **maxToolCalls** _number_: The maximum number of built-in tool calls.
@@ -318,6 +331,11 @@ When you move such an application to `@ai-sdk/meta`:
 - Encrypted reasoning that Meta produced and that earlier responses returned
   under `providerMetadata.openai` is still sent back to Meta. Reasoning from
   other providers is skipped with a warning.
+- The `phase` of assistant text that earlier responses returned under
+  `providerMetadata.openai` is still sent back to Meta.
+- Other options of message parts under `providerOptions.openai`, such as item
+  IDs and the `namespace` of a tool call, are not used. Set them under
+  `providerOptions.meta`.
 
 ### Language Model Capabilities
 
@@ -353,7 +371,9 @@ const { image } = await generateImage({
 
 `size` sets the aspect ratio of the image. Meta produces the image at its own
 resolution, so the dimensions of the image can differ from the requested size.
-`aspectRatio`, `seed`, and masks are not supported.
+The size and file type that Meta generated are returned as `size` and
+`outputFormat` in `providerMetadata.meta.images`. `aspectRatio` and `seed` are
+not supported.
 
 ### Image Editing
 
@@ -373,6 +393,9 @@ const { images } = await generateImage({
   },
 });
 ```
+
+Masks are not supported. A mask is not sent to Meta, and the provider warns that
+the edit applies to the whole image.
 
 ### Image Model Options
 
@@ -429,26 +452,27 @@ The following option definitions are generated from the provider catalog.
 
 {/* model-capabilities:meta-provider-options:start */}
 
-| Operation | Option                 | Description                                                                  |
-| --------- | ---------------------- | ---------------------------------------------------------------------------- |
-| language  | `instructions`         | Developer-level instructions for the request.                                |
-| language  | `maxToolCalls`         | Maximum number of built-in tool calls.                                       |
-| language  | `metadata`             | Metadata to store with the response.                                         |
-| language  | `parallelToolCalls`    | Allow multiple tool calls in a single turn.                                  |
-| language  | `previousResponseId`   | Previous response ID to continue from.                                       |
-| language  | `promptCacheKey`       | Groups similar requests to improve cache hit rates.                          |
-| language  | `promptCacheRetention` | Prompt cache retention policy.                                               |
-| language  | `reasoningEffort`      | Reasoning effort. Reasoning cannot be disabled; `none` is sent as `minimal`. |
-| language  | `reasoningSummary`     | Reasoning summary level. Defaults to `detailed`.                             |
-| language  | `safetyIdentifier`     | Stable end-user identifier for abuse detection.                              |
-| language  | `store`                | Store the response for later retrieval. Defaults to `false`.                 |
-| language  | `strictJsonSchema`     | Use strict JSON schema validation.                                           |
-| language  | `systemMessageMode`    | Role used for system messages.                                               |
-| image     | `outputFormat`         | File type of the generated images.                                           |
-| image     | `reasoningStrength`    | How much the image generator refines its output.                             |
-| image     | `moderation`           | Moderation level.                                                            |
-| image     | `temperature`          | Sampling temperature for the planning step.                                  |
-| image     | `user`                 | End-user identifier for abuse detection.                                     |
-| image     | `toolEnablement`       | Tools the image generator may use before it renders.                         |
+| Operation | Option                 | Description                                                                     |
+| --------- | ---------------------- | ------------------------------------------------------------------------------- |
+| language  | `include`              | Additional output to include, such as encrypted reasoning for stored responses. |
+| language  | `instructions`         | Developer-level instructions for the request.                                   |
+| language  | `maxToolCalls`         | Maximum number of built-in tool calls.                                          |
+| language  | `metadata`             | Metadata to store with the response.                                            |
+| language  | `parallelToolCalls`    | Allow multiple tool calls in a single turn.                                     |
+| language  | `previousResponseId`   | Previous response ID to continue from.                                          |
+| language  | `promptCacheKey`       | Groups similar requests to improve cache hit rates.                             |
+| language  | `promptCacheRetention` | Prompt cache retention policy.                                                  |
+| language  | `reasoningEffort`      | Reasoning effort. Reasoning cannot be disabled; `none` is sent as `minimal`.    |
+| language  | `reasoningSummary`     | Reasoning summary level. Defaults to `detailed`.                                |
+| language  | `safetyIdentifier`     | Stable end-user identifier for abuse detection.                                 |
+| language  | `store`                | Store the response for later retrieval. Defaults to `false`.                    |
+| language  | `strictJsonSchema`     | Use strict JSON schema validation.                                              |
+| language  | `systemMessageMode`    | Role used for system messages.                                                  |
+| image     | `outputFormat`         | File type of the generated images.                                              |
+| image     | `reasoningStrength`    | How much the image generator refines its output.                                |
+| image     | `moderation`           | Moderation level.                                                               |
+| image     | `temperature`          | Sampling temperature for the planning step.                                     |
+| image     | `user`                 | End-user identifier for abuse detection.                                        |
+| image     | `toolEnablement`       | Tools the image generator may use before it renders.                            |
 
 {/* model-capabilities:meta-provider-options:end */}

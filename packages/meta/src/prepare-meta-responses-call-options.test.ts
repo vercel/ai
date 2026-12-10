@@ -134,6 +134,81 @@ describe('prepareMetaResponsesCallOptions', () => {
     });
   });
 
+  describe('stored responses', () => {
+    const storedTurn: LanguageModelV4Prompt = [
+      userMessage,
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'reasoning',
+            text: '',
+            providerOptions: { meta: { itemId: 'rs_1' } },
+          },
+          {
+            type: 'text',
+            text: 'Fixed.',
+            providerOptions: { meta: { itemId: 'msg_1' } },
+          },
+        ],
+      },
+      userMessage,
+    ];
+
+    const storeWarning = {
+      type: 'other',
+      message: expect.stringContaining(
+        'store: true sends earlier assistant text and reasoning as item references',
+      ),
+    };
+
+    it('warns when store is enabled and earlier Meta items are replayed', () => {
+      expect(
+        prepare({
+          prompt: storedTurn,
+          providerOptions: { meta: { store: true } },
+        }).warnings,
+      ).toEqual([storeWarning]);
+    });
+
+    it('warns when store is enabled under providerOptions.openai', () => {
+      expect(
+        prepare({
+          prompt: storedTurn,
+          providerOptions: { openai: { store: true } },
+        }).warnings,
+      ).toEqual([storeWarning]);
+    });
+
+    it('does not warn with the store default', () => {
+      expect(prepare({ prompt: storedTurn }).warnings).toEqual([]);
+    });
+
+    it('does not warn with previousResponseId', () => {
+      expect(
+        prepare({
+          prompt: storedTurn,
+          providerOptions: {
+            meta: { store: true, previousResponseId: 'resp_1' },
+          },
+        }).warnings,
+      ).toEqual([]);
+    });
+
+    it('does not warn when no earlier Meta items are replayed', () => {
+      expect(
+        prepare({
+          prompt: [
+            userMessage,
+            { role: 'assistant', content: [{ type: 'text', text: 'Fixed.' }] },
+            userMessage,
+          ],
+          providerOptions: { meta: { store: true } },
+        }).warnings,
+      ).toEqual([]);
+    });
+  });
+
   describe('reasoning effort', () => {
     it('sends the "none" provider option as "minimal"', () => {
       const { options, warnings } = prepare({
@@ -305,6 +380,87 @@ describe('prepareMetaResponsesCallOptions', () => {
       expect(prompt[1]).toBe(messages[1]);
     });
 
+    it('uses a phase that was recorded under providerOptions.openai', () => {
+      const prompt = preparePrompt([
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'text',
+              text: 'The file is fine.',
+              providerOptions: { openai: { phase: 'final_answer' } },
+            },
+            toolCall,
+            {
+              type: 'text',
+              text: 'Checking one more thing.',
+              providerOptions: {
+                openai: { itemId: 'msg_1', phase: 'commentary' },
+              },
+            },
+          ],
+        },
+      ]);
+
+      expect(prompt[0].content).toEqual([
+        {
+          type: 'text',
+          text: 'The file is fine.',
+          providerOptions: {
+            openai: { phase: 'final_answer' },
+            meta: { phase: 'final_answer' },
+          },
+        },
+        toolCall,
+        {
+          type: 'text',
+          text: 'Checking one more thing.',
+          providerOptions: {
+            openai: { itemId: 'msg_1', phase: 'commentary' },
+            meta: { phase: 'commentary' },
+          },
+        },
+      ]);
+    });
+
+    it('ignores providerOptions.openai for the phase when providerOptions.meta is set', () => {
+      const prompt = preparePrompt([
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'text',
+              text: 'Reading the file.',
+              providerOptions: {
+                meta: { itemId: 'msg_1' },
+                openai: { phase: 'final_answer' },
+              },
+            },
+            toolCall,
+          ],
+        },
+      ]);
+
+      expect(prompt[0].content[0]).toMatchObject({
+        providerOptions: { meta: { itemId: 'msg_1', phase: 'commentary' } },
+      });
+    });
+
+    it('ignores an unknown phase under providerOptions.openai', () => {
+      const message: LanguageModelV4Message = {
+        role: 'assistant',
+        content: [
+          {
+            type: 'text',
+            text: 'Done.',
+            providerOptions: { openai: { phase: 'analysis' } },
+          },
+        ],
+      };
+
+      expect(preparePrompt([message])[0]).toBe(message);
+    });
+
     it('marks every text part before the last tool call', () => {
       const [message] = preparePrompt([
         {
@@ -387,6 +543,81 @@ describe('prepareMetaResponsesCallOptions', () => {
           meta: { reasoningEncryptedContent: 'Q-PaDgabc' },
         },
       });
+    });
+
+    it('adopts every part of a reasoning item that Meta encrypted', () => {
+      // A streamed reasoning item with several summary parts carries the
+      // encrypted content on its last part only.
+      const [message] = prepare({
+        prompt: [
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'reasoning',
+                text: 'First summary.',
+                providerOptions: { openai: { itemId: 'rs_1' } },
+              },
+              {
+                type: 'reasoning',
+                text: 'Second summary.',
+                providerOptions: {
+                  openai: { itemId: 'rs_1', reasoningEncryptedContent: null },
+                },
+              },
+              {
+                type: 'reasoning',
+                text: 'Third summary.',
+                providerOptions: {
+                  openai: {
+                    itemId: 'rs_1',
+                    reasoningEncryptedContent: 'Q-PaDgabc',
+                  },
+                },
+              },
+              {
+                type: 'reasoning',
+                text: 'Summary of another item.',
+                providerOptions: { openai: { itemId: 'rs_2' } },
+              },
+              { type: 'text', text: 'Done.' },
+            ],
+          },
+        ],
+      }).options.prompt;
+
+      expect(message.content).toEqual([
+        {
+          type: 'reasoning',
+          text: 'First summary.',
+          providerOptions: {
+            openai: { itemId: 'rs_1' },
+            meta: { itemId: 'rs_1' },
+          },
+        },
+        {
+          type: 'reasoning',
+          text: 'Second summary.',
+          providerOptions: {
+            openai: { itemId: 'rs_1', reasoningEncryptedContent: null },
+            meta: { itemId: 'rs_1' },
+          },
+        },
+        {
+          type: 'reasoning',
+          text: 'Third summary.',
+          providerOptions: {
+            openai: { itemId: 'rs_1', reasoningEncryptedContent: 'Q-PaDgabc' },
+            meta: { itemId: 'rs_1', reasoningEncryptedContent: 'Q-PaDgabc' },
+          },
+        },
+        {
+          type: 'reasoning',
+          text: 'Summary of another item.',
+          providerOptions: { openai: { itemId: 'rs_2' } },
+        },
+        { type: 'text', text: 'Done.' },
+      ]);
     });
 
     it('leaves reasoning from other providers alone', () => {

@@ -140,7 +140,19 @@ describe('MetaImageModel', () => {
         outputTokens: 638,
         totalTokens: 4650,
       });
-      expect(result.providerMetadata).toEqual({ meta: { images: [{}] } });
+      // the request asks for no size, and Meta reports the one it generated:
+      expect(result.providerMetadata).toEqual({
+        meta: {
+          images: [
+            {
+              created: 1796852784,
+              size: '1920x1280',
+              background: 'opaque',
+              outputFormat: 'webp',
+            },
+          ],
+        },
+      });
       expect(result.response).toMatchObject({
         timestamp: testDate,
         modelId: 'muse-image-1.0',
@@ -160,7 +172,9 @@ describe('MetaImageModel', () => {
       const result = await model.doGenerate(callOptions);
 
       expect(result.providerMetadata).toEqual({
-        meta: { images: [{ revisedPrompt: 'A red fox.' }] },
+        meta: {
+          images: [{ revisedPrompt: 'A red fox.', created: 1714502400 }],
+        },
       });
       expect(result.usage).toBeUndefined();
     });
@@ -256,7 +270,12 @@ describe('MetaImageModel', () => {
       });
 
       expect(result.warnings).toEqual([
-        { type: 'unsupported', feature: 'mask' },
+        {
+          type: 'unsupported',
+          feature: 'mask',
+          details:
+            'Meta image edits do not support masks. The mask is not sent, so the edit applies to the whole image.',
+        },
       ]);
       expect(await server.calls[0].requestBodyJson).not.toHaveProperty('mask');
     });

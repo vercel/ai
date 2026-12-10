@@ -101,7 +101,12 @@ export class MetaImageModel implements ImageModelV4 {
     }
 
     if (mask != null) {
-      warnings.push({ type: 'unsupported', feature: 'mask' });
+      warnings.push({
+        type: 'unsupported',
+        feature: 'mask',
+        details:
+          'Meta image edits do not support masks. The mask is not sent, so the edit applies to the whole image.',
+      });
     }
 
     const metaOptions = await parseProviderOptions({
@@ -172,6 +177,16 @@ export class MetaImageModel implements ImageModelV4 {
             ...(image.revised_prompt != null && {
               revisedPrompt: image.revised_prompt,
             }),
+            // Meta reports the size and format that it generated, which can
+            // differ from the requested ones.
+            ...(response.created != null && { created: response.created }),
+            ...(response.size != null && { size: response.size }),
+            ...(response.background != null && {
+              background: response.background,
+            }),
+            ...(response.output_format != null && {
+              outputFormat: response.output_format,
+            }),
           })),
         },
       },
@@ -182,6 +197,10 @@ export class MetaImageModel implements ImageModelV4 {
 const metaImageResponseSchema = lazySchema(() =>
   zodSchema(
     z.object({
+      created: z.number().nullish(),
+      size: z.string().nullish(),
+      background: z.string().nullish(),
+      output_format: z.string().nullish(),
       data: z.array(
         z.object({
           b64_json: z.string(),

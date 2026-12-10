@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { createMeta } from './meta-provider';
 import { MetaResponsesLanguageModel } from './meta-responses-language-model';
+import type { MetaLanguageModelResponsesOptions } from './meta-responses-language-model-options';
 
 vi.mock('./version', () => ({
   VERSION: '0.0.0-test',
@@ -272,6 +273,204 @@ describe('MetaResponsesLanguageModel', () => {
       ]);
     });
 
+    it('replays web search results on the next turn', async () => {
+      const { body, result } = await generateRequestBody({
+        tools: [
+          {
+            type: 'provider',
+            id: 'openai.web_search',
+            name: 'web_search',
+            args: {},
+          },
+        ],
+        prompt: [
+          ...TEST_PROMPT,
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'reasoning',
+                text: '',
+                providerOptions: {
+                  meta: {
+                    itemId: 'rs_1',
+                    reasoningEncryptedContent: 'Q-PaDgfirst',
+                  },
+                },
+              },
+              {
+                type: 'text',
+                text: 'Checking the latest release.',
+                providerOptions: {
+                  meta: { itemId: 'msg_1', phase: 'commentary' },
+                },
+              },
+              {
+                type: 'tool-call',
+                toolCallId: 'ws_call_1',
+                toolName: 'web_search',
+                input: {},
+                providerExecuted: true,
+              },
+              {
+                type: 'tool-result',
+                toolCallId: 'ws_call_1',
+                toolName: 'web_search',
+                output: {
+                  type: 'json',
+                  value: {
+                    action: { type: 'search', query: 'latest Node.js version' },
+                    sources: [{ type: 'url', url: 'https://nodejs.org/en' }],
+                  },
+                },
+              },
+              {
+                type: 'reasoning',
+                text: '',
+                providerOptions: {
+                  meta: {
+                    itemId: 'rs_2',
+                    reasoningEncryptedContent: 'Q-PaDgsecond',
+                  },
+                },
+              },
+              {
+                type: 'text',
+                text: 'The latest version is 26.',
+                providerOptions: { meta: { itemId: 'msg_2' } },
+              },
+            ],
+          },
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'Which sources did you use?' }],
+          },
+        ],
+      });
+
+      expect(body.input.slice(1)).toEqual([
+        {
+          type: 'reasoning',
+          id: 'rs_1',
+          encrypted_content: 'Q-PaDgfirst',
+          summary: [],
+        },
+        {
+          role: 'assistant',
+          content: 'Checking the latest release.',
+          phase: 'commentary',
+        },
+        {
+          type: 'web_search_call',
+          id: 'ws_call_1',
+          status: 'completed',
+          action: {
+            type: 'search',
+            query: 'latest Node.js version',
+            sources: [{ type: 'url', url: 'https://nodejs.org/en' }],
+          },
+        },
+        {
+          type: 'reasoning',
+          id: 'rs_2',
+          encrypted_content: 'Q-PaDgsecond',
+          summary: [],
+        },
+        { role: 'assistant', content: 'The latest version is 26.' },
+        {
+          role: 'user',
+          content: [{ type: 'input_text', text: 'Which sources did you use?' }],
+        },
+      ]);
+      expect(result.warnings).toEqual([]);
+    });
+
+    it('sends images and PDFs as URLs and as data', async () => {
+      const { body, result } = await generateRequestBody({
+        prompt: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'Describe these files.' },
+              {
+                type: 'file',
+                mediaType: 'application/pdf',
+                data: {
+                  type: 'url',
+                  url: new URL('https://example.com/document.pdf'),
+                },
+              },
+              {
+                type: 'file',
+                mediaType: 'application/pdf',
+                filename: 'document.pdf',
+                data: { type: 'data', data: 'AQIDBAU=' },
+              },
+              {
+                type: 'file',
+                mediaType: 'image/png',
+                data: {
+                  type: 'url',
+                  url: new URL('https://example.com/image.png'),
+                },
+              },
+              {
+                type: 'file',
+                mediaType: 'image/png',
+                data: { type: 'data', data: 'AAECAw==' },
+              },
+            ],
+          },
+        ],
+      });
+
+      expect(body.input).toEqual([
+        {
+          role: 'user',
+          content: [
+            { type: 'input_text', text: 'Describe these files.' },
+            {
+              type: 'input_file',
+              file_url: 'https://example.com/document.pdf',
+            },
+            {
+              type: 'input_file',
+              filename: 'document.pdf',
+              file_data: 'data:application/pdf;base64,AQIDBAU=',
+            },
+            { type: 'input_image', image_url: 'https://example.com/image.png' },
+            {
+              type: 'input_image',
+              image_url: 'data:image/png;base64,AAECAw==',
+            },
+          ],
+        },
+      ]);
+      expect(result.warnings).toEqual([]);
+    });
+
+    it('lets Meta download image and PDF URLs', async () => {
+      expect(await model.supportedUrls).toEqual({
+        'image/*': [/^https?:\/\/.*$/],
+        'application/pdf': [/^https?:\/\/.*$/],
+      });
+    });
+
+    it('sends an explicit include for stored responses', async () => {
+      const { body, result } = await generateRequestBody({
+        providerOptions: {
+          meta: {
+            store: true,
+            include: ['reasoning.encrypted_content'],
+          } satisfies MetaLanguageModelResponsesOptions,
+        },
+      });
+
+      expect(body.store).toBe(true);
+      expect(body.include).toEqual(['reasoning.encrypted_content']);
+      expect(result.warnings).toEqual([]);
+    });
+
     it('returns text and encrypted reasoning with meta provider metadata', async () => {
       const { result } = await generateRequestBody();
 
@@ -478,9 +677,198 @@ describe('MetaResponsesLanguageModel', () => {
         },
       ]);
     });
+
+    it('replays every summary part of streamed reasoning that was recorded under providerOptions.openai', async () => {
+      const { body, result } = await generateRequestBody({
+        prompt: [
+          ...TEST_PROMPT,
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'reasoning',
+                text: 'Applying river-crossing logic.',
+                providerOptions: { openai: { itemId: 'rs_1' } },
+              },
+              {
+                type: 'reasoning',
+                text: 'Multiplying the two numbers.',
+                providerOptions: {
+                  openai: {
+                    itemId: 'rs_1',
+                    reasoningEncryptedContent: 'Q-PaDgstreamed',
+                  },
+                },
+              },
+              { type: 'text', text: '7, 391' },
+            ],
+          },
+          { role: 'user', content: [{ type: 'text', text: 'Thanks.' }] },
+        ],
+      });
+
+      expect(body.input.slice(1, 3)).toEqual([
+        {
+          type: 'reasoning',
+          id: 'rs_1',
+          encrypted_content: 'Q-PaDgstreamed',
+          summary: [
+            { type: 'summary_text', text: 'Applying river-crossing logic.' },
+            { type: 'summary_text', text: 'Multiplying the two numbers.' },
+          ],
+        },
+        { role: 'assistant', content: '7, 391' },
+      ]);
+      expect(result.warnings).toEqual([]);
+    });
+
+    it('sends a phase that was recorded under providerOptions.openai', async () => {
+      const { body } = await generateRequestBody({
+        prompt: [
+          ...TEST_PROMPT,
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'text',
+                text: 'The file is fine.',
+                providerOptions: { openai: { phase: 'final_answer' } },
+              },
+              {
+                type: 'tool-call',
+                toolCallId: 'call_1',
+                toolName: 'readFile',
+                input: { path: 'a.ts' },
+              },
+            ],
+          },
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-result',
+                toolCallId: 'call_1',
+                toolName: 'readFile',
+                output: { type: 'text', value: 'content' },
+              },
+            ],
+          },
+        ],
+      });
+
+      expect(body.input[1]).toEqual({
+        role: 'assistant',
+        content: 'The file is fine.',
+        phase: 'final_answer',
+      });
+    });
   });
 
   describe('doStream', () => {
+    it('streams tool calls with the commentary phase and meta provider metadata', async () => {
+      prepareChunksFixtureResponse('meta-tool-call.1');
+
+      const { stream } = await model.doStream({
+        prompt: TEST_PROMPT,
+        tools: [
+          {
+            type: 'function',
+            name: 'weather',
+            inputSchema: {
+              type: 'object',
+              properties: { location: { type: 'string' } },
+              required: ['location'],
+            },
+          },
+        ],
+      });
+      const parts = await convertReadableStreamToArray(stream);
+
+      expect(parts).toMatchSnapshot();
+      expect(parts).toContainEqual({
+        type: 'text-start',
+        id: 'rs_01a2615600c57168a4de760e5243e68a',
+        providerMetadata: {
+          meta: {
+            itemId: 'rs_01a2615600c57168a4de760e5243e68a',
+            phase: 'commentary',
+          },
+        },
+      });
+      expect(parts.filter(part => part.type === 'tool-call')).toEqual([
+        {
+          type: 'tool-call',
+          toolCallId: expect.any(String),
+          toolName: 'weather',
+          input: '{"location":"San Francisco"}',
+          providerMetadata: {
+            meta: { itemId: 'fc_01a2615600f77544b65872cd84927ddf' },
+          },
+        },
+        {
+          type: 'tool-call',
+          toolCallId: expect.any(String),
+          toolName: 'weather',
+          input: '{"location":"New York"}',
+          providerMetadata: {
+            meta: { itemId: 'fc_01a26156016376a69e07e3fad5674069' },
+          },
+        },
+      ]);
+      expect(parts.at(-1)).toMatchObject({
+        type: 'finish',
+        finishReason: { unified: 'tool-calls' },
+      });
+    });
+
+    it('streams a reasoning item with several summary parts', async () => {
+      prepareChunksFixtureResponse('meta-reasoning-summary-parts.1');
+
+      const { stream } = await model.doStream({ prompt: TEST_PROMPT });
+      const parts = await convertReadableStreamToArray(stream);
+      const itemId =
+        'rs_6b1afc3ee48f2937d17842e2:rs_01a26169556e70038a08aea7ed661174';
+
+      expect(parts).toMatchSnapshot();
+      // the encrypted reasoning is on the last summary part only:
+      expect(
+        parts.filter(
+          part =>
+            part.type === 'reasoning-start' || part.type === 'reasoning-end',
+        ),
+      ).toEqual([
+        {
+          type: 'reasoning-start',
+          id: `${itemId}:0`,
+          providerMetadata: {
+            meta: { itemId, reasoningEncryptedContent: null },
+          },
+        },
+        {
+          type: 'reasoning-end',
+          id: `${itemId}:0`,
+          providerMetadata: { meta: { itemId } },
+        },
+        {
+          type: 'reasoning-start',
+          id: `${itemId}:1`,
+          providerMetadata: {
+            meta: { itemId, reasoningEncryptedContent: null },
+          },
+        },
+        {
+          type: 'reasoning-end',
+          id: `${itemId}:1`,
+          providerMetadata: {
+            meta: {
+              itemId,
+              reasoningEncryptedContent: expect.stringMatching(/^Q-PaDg/),
+            },
+          },
+        },
+      ]);
+    });
+
     it('streams the reasoning summary and text with meta provider metadata', async () => {
       prepareChunksFixtureResponse('meta-text.1');
 
