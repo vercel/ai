@@ -5,6 +5,7 @@ import type {
   LanguageModelV4ToolResult,
   LanguageModelV4ToolResultPart,
 } from '@ai-sdk/provider';
+import type { ParseResult } from '@ai-sdk/provider-utils';
 import {
   convertArrayToReadableStream,
   convertReadableStreamToArray,
@@ -26,12 +27,17 @@ const generateId = () => 'generated-id';
  * here lets the replay tests cover the parse/stream -> converter boundary
  * without depending on `packages/ai`.
  */
+type AssistantContentPart = Extract<
+  LanguageModelV4Prompt[number],
+  { role: 'assistant' }
+>['content'][number];
+
 function assistantMessageFromOutput({
   content,
 }: {
   content: Array<LanguageModelV4Content>;
 }): LanguageModelV4Prompt[number] {
-  const parts: Array<LanguageModelV4Prompt[number]['content'][number]> = [];
+  const parts: Array<AssistantContentPart> = [];
   for (const part of content) {
     switch (part.type) {
       case 'text':
@@ -217,10 +223,11 @@ describe('Interactions built-in tool replay', () => {
       },
     ] as Array<GoogleInteractionsEvent>;
 
+    const input = convertArrayToReadableStream(
+      events.map(value => ({ success: true, value, rawValue: value })),
+    ) as ReadableStream<ParseResult<GoogleInteractionsEvent>>;
     const parts = await convertReadableStreamToArray(
-      convertArrayToReadableStream(
-        events.map(value => ({ success: true, value, rawValue: value })),
-      ).pipeThrough(transform),
+      input.pipeThrough(transform),
     );
 
     const content = parts.filter(
