@@ -50,8 +50,24 @@ export function normalizeToolFilePath(options: {
 }
 
 /**
+ * Escapes every glob metacharacter in a literal path so that
+ * `compilePosixGlob()` matches the value verbatim.
+ *
+ * Paths that are inserted into a policy glob pattern (the `$WORKDIR` and
+ * `$HOME` roots) are literal directory names, not glob syntax: a root such as
+ * `/workspace/[app]` must not be parsed as a character class, and a root
+ * containing `*` or `?` must not act as a wildcard.
+ */
+function escapeGlobLiteral(value: string): string {
+  return value.replace(/[\\*?[\]]/g, '\\$&');
+}
+
+/**
  * Expands a policy glob pattern (`/...`, `$WORKDIR/...`, or `$HOME/...`) into
  * an absolute POSIX glob pattern string.
+ *
+ * The `$WORKDIR` and `$HOME` roots are escaped so that glob metacharacters in
+ * a directory name match literally.
  *
  * Returns `undefined` when `$HOME/...` is used and `homeDir` is unavailable.
  */
@@ -76,11 +92,11 @@ export function expandPolicyGlobPattern(options: {
 
   if (pattern.startsWith('$WORKDIR/')) {
     const base = workDir === '/' ? '' : workDir.replace(/\/+$/, '');
-    expanded = `${base}/${pattern.slice('$WORKDIR/'.length)}`;
+    expanded = `${escapeGlobLiteral(base)}/${pattern.slice('$WORKDIR/'.length)}`;
   } else if (pattern.startsWith('$HOME/')) {
     if (homeDir == null) return undefined;
     const base = homeDir === '/' ? '' : homeDir.replace(/\/+$/, '');
-    expanded = `${base}/${pattern.slice('$HOME/'.length)}`;
+    expanded = `${escapeGlobLiteral(base)}/${pattern.slice('$HOME/'.length)}`;
   } else {
     expanded = pattern;
   }
@@ -99,8 +115,12 @@ function escapeRegExpChar(char: string): string {
 /**
  * Compiles a POSIX glob pattern into an anchored regular expression.
  *
- * Dotfiles are matched by `*` and `**`. Supports `*`, `**`, `?`, and `[...]`
- * character classes.
+ * Dotfiles are matched by `*` and `**`. Supports `*`, `**`, `?`, `[...]`
+ * character classes, and `\` escapes for literal metacharacters.
+ *
+ * Every wildcard matches any character a POSIX file name may contain,
+ * including line terminators: double-star segments use `[\s\S]` rather than
+ * `.`, and `*` and `?` exclude only `/`.
  */
 function compilePosixGlob(pattern: string): RegExp {
   let regex = '^';
@@ -108,27 +128,32 @@ function compilePosixGlob(pattern: string): RegExp {
 
   while (i < pattern.length) {
     if (pattern.startsWith('/**/', i)) {
-      regex += '/(?:.+/)?';
+      regex += '/(?:[\\s\\S]+/)?';
       i += 4;
       continue;
     }
     if (pattern.startsWith('**/', i)) {
-      regex += '(?:.+/)?';
+      regex += '(?:[\\s\\S]+/)?';
       i += 3;
       continue;
     }
     if (pattern.startsWith('/**', i) && i + 3 === pattern.length) {
-      regex += '/.*';
+      regex += '/[\\s\\S]*';
       i += 3;
       continue;
     }
     if (pattern.startsWith('**', i)) {
-      regex += '.*';
+      regex += '[\\s\\S]*';
       i += 2;
       continue;
     }
 
     const ch = pattern[i];
+    if (ch === '\\' && i + 1 < pattern.length) {
+      regex += escapeRegExpChar(pattern[i + 1]);
+      i += 2;
+      continue;
+    }
     if (ch === '*') {
       regex += '[^/]*';
       i += 1;
