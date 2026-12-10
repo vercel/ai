@@ -479,14 +479,25 @@ describe('createDeniedPathLineMatcher', () => {
     ).toBe(true);
   });
 
-  it('hides a denied file whose name uses the full NAME_MAX length', () => {
-    const name = 'a'.repeat(255);
-    const matcher = createDeniedPathLineMatcher({
+  it('hides denied file names longer than NAME_MAX and names that fold to a shorter root segment', () => {
+    // just-bash and some host filesystems do not enforce NAME_MAX, so the
+    // comparison bound follows the configured roots instead of a fixed length.
+    const longName = 'a'.repeat(300);
+    const longMatcher = createDeniedPathLineMatcher({
       sandboxWorkDir,
-      deniedRoots: [`${sandboxWorkDir}/${name}`],
+      deniedRoots: [`${sandboxWorkDir}/${longName}`],
     });
-    expect(matcher(`${name}:1:needle secret`)).toBe(true);
-    expect(matcher(`${name}-1-needle secret`)).toBe(true);
+    expect(longMatcher(`${longName}:1:needle secret`)).toBe(true);
+    expect(longMatcher(`${longName}-1-needle secret`)).toBe(true);
+    expect(longMatcher(`${longName}:1:needle public`)).toBe(true);
+
+    // A decomposed name folds to the composed denied segment.
+    const foldedMatcher = createDeniedPathLineMatcher({
+      sandboxWorkDir,
+      deniedRoots: [`${sandboxWorkDir}/caf\u00e9`],
+    });
+    expect(foldedMatcher('cafe\u0301:1:needle secret')).toBe(true);
+    expect(foldedMatcher('cafe\u0301-1-needle secret')).toBe(true);
   });
 
   it('filters large separator-filled lines without folding growing prefixes', () => {

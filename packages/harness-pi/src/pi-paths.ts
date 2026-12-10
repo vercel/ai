@@ -105,11 +105,14 @@ export function isInsidePosixPathFolded(
 }
 
 /**
- * Longest possible POSIX file name in bytes (`NAME_MAX`). Every UTF-8 encoded
- * character takes at least one byte, so a single path segment longer than this
- * cannot name a file.
+ * A name folds to a denied path segment only if it is at most about four times
+ * as long in UTF-16 code units: NFKC composes at most three characters (a base
+ * letter plus two combining marks, as in Vietnamese `ế`) into one code point,
+ * and case folding does not shrink a name further. Longer segments therefore
+ * cannot match a denied segment and are not compared, which bounds the work per
+ * separator without hiding any real file.
  */
-const MAX_PATH_SEGMENT_LENGTH = 255;
+const MAX_SEGMENT_FOLD_EXPANSION = 4;
 
 function isAsciiDigit(code: number): boolean {
   return code >= 48 && code <= 57;
@@ -169,6 +172,17 @@ export function createDeniedPathLineMatcher({
     (max, root) => Math.max(max, root.length),
     0,
   );
+  const longestRootSegment = rootSegments.reduce(
+    (max, root) =>
+      root.reduce(
+        (segmentMax, segment) => Math.max(segmentMax, segment.length),
+        max,
+      ),
+    0,
+  );
+  // Segments longer than this cannot fold to a denied segment.
+  const maxComparableSegmentLength =
+    MAX_SEGMENT_FOLD_EXPANSION * longestRootSegment;
 
   // Relative lines start inside `sandboxWorkDir`, so the folded match state of
   // those leading segments is the same for every line.
@@ -241,9 +255,9 @@ export function createDeniedPathLineMatcher({
       segmentStart: number,
     ): boolean => {
       if (hasFullyMatchedRoot(matched)) return true;
-      // A segment longer than `NAME_MAX` cannot be part of a path that exists,
-      // so it is not compared and stays bounded work.
-      if (boundary - segmentStart > MAX_PATH_SEGMENT_LENGTH) return false;
+      // A segment that folds to a denied segment is at most four times as long,
+      // so longer candidates cannot be denied and are not compared.
+      if (boundary - segmentStart > maxComparableSegmentLength) return false;
       const candidate = line.slice(segmentStart, boundary);
       if (candidate === '' || candidate === '.') return false;
       if (candidate === '..') {
