@@ -268,13 +268,16 @@ describe('AI State Management', () => {
     }
   });
 
-  it('should preserve Date, RegExp, Infinity, undefined, and shared non-circular references without spurious diffs', async () => {
+  it('should preserve Date, invalid Date, RegExp, Infinity, bigint, undefined, and shared non-circular references', async () => {
     const createdAt = new Date('2026-01-01T00:00:00.000Z');
+    const invalidDate = new Date(Number.NaN);
     const shared = { tag: 'shared' };
     const initialState = {
       createdAt,
+      invalidDate,
       pattern: /hello/gi,
       score: Number.POSITIVE_INFINITY,
+      count: 1n,
       optional: undefined,
       a: shared,
       b: shared,
@@ -290,12 +293,56 @@ describe('AI State Management', () => {
       expect(delta).toBeUndefined();
     });
 
+    await withAIState({ state: { count: 1n }, options: {} }, async () => {
+      const mutableState = getMutableAIState();
+      mutableState.done({ count: 2n });
+
+      const delta = await getAIStateDeltaPromise();
+      expect(delta).toEqual({ count: [1n, 2n] });
+    });
+
+    await withAIState({ state: 1n, options: {} }, async () => {
+      const mutableState = getMutableAIState();
+      mutableState.done(2n);
+
+      const delta = await getAIStateDeltaPromise();
+      expect(delta).toEqual([1n, 2n]);
+    });
+
     await withAIState({ state: undefined, options: {} }, async () => {
       const mutableState = getMutableAIState();
       mutableState.done({ ready: true });
 
       const delta = await getAIStateDeltaPromise();
       expect(delta).toEqual([{ ready: true }]);
+    });
+  });
+
+  it('should ignore __proto__ keys and handle deeply nested state without stack overflow', async () => {
+    const stateWithProto = JSON.parse(
+      '{"safe":"ok","__proto__":{"polluted":true}}',
+    );
+
+    await withAIState({ state: stateWithProto, options: {} }, async () => {
+      const mutableState = getMutableAIState();
+      mutableState.done({ ...mutableState.get(), safe: 'updated' });
+
+      const delta = await getAIStateDeltaPromise();
+      expect(delta).toEqual({ safe: ['ok', 'updated'] });
+      expect(({} as { polluted?: boolean }).polluted).toBeUndefined();
+    });
+
+    let deep: unknown = 'leaf';
+    for (let i = 0; i < 5_000; i++) {
+      deep = [deep];
+    }
+
+    await withAIState({ state: deep, options: {} }, async () => {
+      const mutableState = getMutableAIState();
+      mutableState.done();
+
+      const delta = await getAIStateDeltaPromise();
+      expect(delta).toBeUndefined();
     });
   });
 
@@ -308,9 +355,22 @@ describe('AI State Management', () => {
     ).toThrow('Converting circular structure to AI state');
   });
 
-  it('should reject exponential shared-reference DAGs while allowing normal large arrays', () => {
+  it('should reject exponential shared-reference DAGs while allowing moderate shared references', async () => {
+    let smallDag: unknown = [0];
+    for (let i = 0; i < 8; i++) {
+      smallDag = [smallDag, smallDag];
+    }
+
+    await withAIState({ state: smallDag, options: {} }, async () => {
+      const mutableState = getMutableAIState();
+      mutableState.done();
+
+      const delta = await getAIStateDeltaPromise();
+      expect(delta).toBeUndefined();
+    });
+
     let binaryDag: unknown = [];
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 20; i++) {
       binaryDag = [binaryDag, binaryDag];
     }
 
@@ -319,7 +379,7 @@ describe('AI State Management', () => {
     ).toThrow('AI state shared-reference expansion limit exceeded');
 
     let largeLeafDag: unknown = new Array(10_000).fill(0);
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 5; i++) {
       largeLeafDag = [largeLeafDag, largeLeafDag];
     }
 

@@ -15,19 +15,30 @@ type DiffContextConstructor = new (
   right: unknown,
 ) => jsondiffpatch.DiffContext;
 
-const MAX_SHARED_AI_STATE_NODES = 1_000_000;
+const MAX_SHARED_AI_STATE_NODES = 100_000;
 
 const sameValueDiffFilter: jsondiffpatch.Filter<
   jsondiffpatch.DiffContext
 > = context => {
   if (
     Object.is(context.left, context.right) ||
+    (context.left instanceof Date &&
+      context.right instanceof Date &&
+      Object.is(context.left.getTime(), context.right.getTime())) ||
     (context.left instanceof RegExp &&
       context.right instanceof RegExp &&
       context.left.source === context.right.source &&
       context.left.flags === context.right.flags)
   ) {
     context.setResult(undefined).exit();
+    return;
+  }
+
+  if (
+    (typeof context.left === 'bigint' || typeof context.left === 'symbol') &&
+    typeof context.right === typeof context.left
+  ) {
+    context.setResult([context.left, context.right]).exit();
   }
 };
 sameValueDiffFilter.filterName = 'sameValue';
@@ -120,16 +131,6 @@ type CloneFrame =
     };
 
 function cloneAIState(value: unknown): unknown {
-  if (typeof value !== 'object' || value === null) {
-    return value;
-  }
-  if (value instanceof Date) {
-    return new Date(value);
-  }
-  if (value instanceof RegExp) {
-    return new RegExp(value.source, value.flags);
-  }
-
   const ancestors = new WeakSet<object>();
   const seen = new WeakSet<object>();
   let sharedNodes = 0;
@@ -179,8 +180,16 @@ function cloneAIState(value: unknown): unknown {
     };
   }
 
-  const rootFrame = createFrame(value, false);
-  const stack: CloneFrame[] = [rootFrame];
+  const rootTarget: unknown[] = [undefined];
+  const stack: CloneFrame[] = [
+    {
+      kind: 'array',
+      source: [value],
+      target: rootTarget,
+      index: 0,
+      inSharedSubtree: false,
+    },
+  ];
 
   while (stack.length > 0) {
     const frame = stack[stack.length - 1];
@@ -234,7 +243,7 @@ function cloneAIState(value: unknown): unknown {
     }
   }
 
-  return rootFrame.target;
+  return rootTarget[0];
 }
 
 // It is possible that multiple AI requests get in concurrently, for different
