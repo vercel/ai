@@ -282,4 +282,145 @@ describe('StdioMCPTransport', () => {
       expect(onCloseSpy).toHaveBeenCalled();
     });
   });
+
+  describe('server closes stdout', () => {
+    it('should call onclose once and initiate child cleanup when stdout ends while the process keeps running', async () => {
+      let closeCallback: ((code?: number) => void) | undefined;
+      mockChildProcess.on.mockImplementation(
+        (event: string, callback: (code?: number) => void) => {
+          if (event === 'spawn') {
+            callback();
+          } else if (event === 'close') {
+            closeCallback = callback;
+          }
+        },
+      );
+      const end = vi.fn();
+      (mockStdin as unknown as { end: typeof end }).end = end;
+      const onCloseSpy = vi.fn();
+      transport.onclose = onCloseSpy;
+      await transport.start();
+
+      mockStdout.emit('end');
+
+      expect(onCloseSpy).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => {
+        expect(end).toHaveBeenCalledTimes(1);
+      });
+
+      closeCallback?.(0);
+      expect(onCloseSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('should flush pending buffered messages before calling onclose on stdout end', async () => {
+      mockChildProcess.on.mockImplementation(
+        (event: string, callback: () => void) => {
+          if (event === 'spawn') {
+            callback();
+          }
+        },
+      );
+      const events: string[] = [];
+      transport.onmessage = () => events.push('message');
+      transport.onclose = () => events.push('close');
+      await transport.start();
+
+      const message: JSONRPCMessage = {
+        jsonrpc: '2.0',
+        id: '1',
+        result: {},
+      };
+      mockStdout.emit('data', Buffer.from(JSON.stringify(message) + '\n'));
+      mockStdout.emit('end');
+
+      await vi.waitFor(() => {
+        expect(events).toEqual(['message', 'close']);
+      });
+    });
+  });
+
+  describe('graceful shutdown sequence', () => {
+    it('should close stdin before terminating the server', async () => {
+      mockChildProcess.on.mockImplementation(
+        (event: string, callback: () => void) => {
+          if (event === 'spawn') {
+            callback();
+          }
+        },
+      );
+      await transport.start();
+
+      const end = vi.fn();
+      (mockStdin as unknown as { end: typeof end }).end = end;
+
+      await transport.close();
+
+      expect(end).toHaveBeenCalledTimes(1);
+    });
+
+    it('should not send signals when the process exits after stdin closes', async () => {
+      let exitCallback: (() => void) | undefined;
+      mockChildProcess.on.mockImplementation(
+        (event: string, callback: () => void) => {
+          if (event === 'spawn') {
+            callback();
+          } else if (event === 'exit') {
+            exitCallback = callback;
+          }
+        },
+      );
+      const kill = vi.fn();
+      (mockChildProcess as unknown as { kill: typeof kill }).kill = kill;
+      (mockStdin as unknown as { end: () => void }).end = () => {
+        exitCallback?.();
+      };
+
+      await transport.start();
+      await transport.close();
+
+      expect(kill).not.toHaveBeenCalled();
+    });
+
+    it('should escalate from stdin EOF to SIGTERM and SIGKILL when server does not exit', async () => {
+      vi.useFakeTimers();
+      try {
+        mockChildProcess.on.mockImplementation(
+          (event: string, callback: () => void) => {
+            if (event === 'spawn') {
+              callback();
+            }
+          },
+        );
+        const order: string[] = [];
+        const end = vi.fn(() => {
+          order.push('stdin.end');
+        });
+        const kill = vi.fn((signal?: NodeJS.Signals) => {
+          order.push(`kill:${signal}`);
+        });
+        (mockStdin as unknown as { end: typeof end }).end = end;
+        (mockChildProcess as unknown as { kill: typeof kill }).kill = kill;
+
+        await transport.start();
+
+        const closePromise = transport.close();
+        expect(end).toHaveBeenCalledTimes(1);
+        expect(kill).not.toHaveBeenCalled();
+
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(kill).toHaveBeenCalledWith('SIGTERM');
+        expect(kill).not.toHaveBeenCalledWith('SIGKILL');
+
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(kill).toHaveBeenCalledWith('SIGKILL');
+
+        await vi.advanceTimersByTimeAsync(1000);
+        await closePromise;
+
+        expect(order).toEqual(['stdin.end', 'kill:SIGTERM', 'kill:SIGKILL']);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
 });
