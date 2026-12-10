@@ -30,7 +30,7 @@
         "coding-agents"
       ],
       "category": "development",
-      "skills": ["./use-ai-sdk", "./migrate-ai-sdk-v6-to-v7"]
+      "skills": ["./ai-sdk", "./migrate-ai-sdk-v6-to-v7"]
     }
   ]
 }
