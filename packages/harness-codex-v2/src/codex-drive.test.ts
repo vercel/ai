@@ -3207,7 +3207,7 @@ describe('CodexDrive', () => {
     expect(context.finishTurn).toHaveBeenCalledTimes(1);
   });
 
-  test('answers calls of client tools and unknown tools with errors', async () => {
+  test('answers calls of unknown tools with errors', async () => {
     const answers: Message[] = [];
     const codex = createFakeCodex({
       turns: [
@@ -3218,14 +3218,6 @@ describe('CodexDrive', () => {
               params: { threadId, turn: started(turnId) },
             });
             const tools = { threadId, turnId, send, response };
-            answers.push(
-              await callTool({
-                ...tools,
-                id: 'call-1',
-                tool: 'weather',
-                args: { city: 'Berlin' },
-              }),
-            );
             answers.push(
               await callTool({
                 ...tools,
@@ -3245,27 +3237,11 @@ describe('CodexDrive', () => {
       ],
       codex,
     });
-    context.executeHostTool.mockResolvedValue({
-      type: 'suspended',
-      reason: 'client-tool',
-    });
 
     await new CodexDrive({ context, sessionId: 'session-1' }).run();
 
     expect(answers).toMatchInlineSnapshot(`
       [
-        {
-          "id": "request-call-1",
-          "result": {
-            "contentItems": [
-              {
-                "text": "The weather tool must be executed by the client, which is not supported.",
-                "type": "inputText",
-              },
-            ],
-            "success": false,
-          },
-        },
         {
           "error": {
             "code": -32603,
@@ -3275,16 +3251,103 @@ describe('CodexDrive', () => {
         },
       ]
     `);
-    expect(context.executeHostTool).toHaveBeenCalledTimes(1);
+    expect(context.executeHostTool).not.toHaveBeenCalled();
+    expect(emitted.filter(part => part.type === 'tool-call')).toEqual([]);
+  });
+
+  test('suspends Codex when a client-side host tool waits for a client result and passes the result on in a later drive', async () => {
+    const firstCodex = createFakeCodex({
+      turns: [
+        ({ threadId, turnId, send }) => {
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          send({
+            method: 'item/started',
+            params: {
+              threadId,
+              turnId,
+              item: {
+                type: 'dynamicToolCall',
+                id: 'call-1',
+                tool: 'weather',
+                arguments: { city: 'Berlin' },
+                status: 'inProgress',
+              },
+            },
+          });
+          send({
+            id: 'request-call-1',
+            method: 'item/tool/call',
+            params: {
+              threadId,
+              turnId,
+              callId: 'call-1',
+              tool: 'weather',
+              arguments: { city: 'Berlin' },
+            },
+          });
+        },
+      ],
+    });
+    const first = createContext({
+      submissions: [
+        prompt({ id: 'p1', text: 'Weather?', turnSettings: toolSettings }),
+      ],
+      codex: firstCodex,
+    });
+    first.context.executeHostTool.mockResolvedValueOnce({
+      type: 'suspended',
+      reason: 'client-tool',
+    });
+
+    await new CodexDrive({
+      context: first.context,
+      sessionId: 'session-1',
+    }).run();
+
+    expect(first.context.finishTurn).not.toHaveBeenCalled();
     expect(
-      emitted
+      first.emitted
         .filter(part => part.type === 'tool-call')
         .map(part => part.toolName),
+    ).toEqual(['weather']);
+
+    const secondCodex = createFakeCodex({
+      turns: [textTurn('It is sunny in Berlin.')],
+    });
+    const second = createContext({
+      submissions: first.submissions,
+      turns: [first.context.log.getCurrentTurn()!],
+      adapterEvents: first.adapterEvents,
+      codex: secondCodex,
+    });
+    second.context.executeHostTool.mockResolvedValueOnce({
+      type: 'result',
+      value: { raw: { temp: 22 } },
+    });
+
+    await new CodexDrive({
+      context: second.context,
+      sessionId: 'session-1',
+    }).run();
+
+    expect(
+      requests(secondCodex).find(request => request.method === 'turn/start')
+        ?.params?.input,
     ).toMatchInlineSnapshot(`
       [
-        "weather",
+        {
+          "text": "Your weather call (ID call-1) was paused until the user responded. It then ran. This is its result:
+      {"temp":22}
+      Use this result and continue; do not repeat this exact call.",
+          "text_elements": [],
+          "type": "text",
+        },
       ]
     `);
+    expect(second.context.finishTurn).toHaveBeenCalledTimes(1);
   });
 
   test('rejects tool calls outside of the running turn', async () => {

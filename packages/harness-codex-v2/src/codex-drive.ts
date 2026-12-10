@@ -48,7 +48,6 @@ import {
 } from './codex-command';
 import {
   createCodexDynamicTools,
-  getClientToolResponse,
   toCodexToolResponse,
   toCodexToolText,
   type CodexDynamicTool,
@@ -772,7 +771,7 @@ export class CodexDrive {
         toolName,
         input,
       });
-      if (output.type === 'suspended' && output.reason === 'approval') {
+      if (output.type === 'suspended') {
         this.suspended = true;
         return undefined;
       }
@@ -1458,9 +1457,6 @@ export class CodexDrive {
       toolName,
       input: input as JSONValue,
     });
-    if (output.type === 'suspended' && output.reason === 'client-tool') {
-      return getClientToolResponse({ toolName });
-    }
     if (output.type === 'suspended') {
       return this.waitForApproval({ active, server, toolCallId: callId });
     }
