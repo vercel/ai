@@ -4658,6 +4658,53 @@ describe('OpenTelemetry integration with Anthropic compaction', () => {
     ]);
   });
 
+  it('records the compaction marker for streamed text parts', async () => {
+    const { tracer, exporter } = createSdkTracer();
+
+    const result = streamText({
+      model: new MockLanguageModelV4({
+        doStream: {
+          stream: convertArrayToReadableStream([
+            {
+              type: 'text-start',
+              id: '0',
+              providerMetadata: { anthropic: { type: 'compaction' } },
+            },
+            {
+              type: 'text-delta',
+              id: '0',
+              delta: 'Summary of the earlier conversation.',
+            },
+            { type: 'text-end', id: '0' },
+            {
+              type: 'finish',
+              finishReason: { unified: 'stop', raw: 'end_turn' },
+              usage,
+            },
+          ]),
+        },
+      }),
+      prompt: 'Find 7',
+      telemetry: { integrations: new OpenTelemetry({ tracer }) },
+    });
+
+    await result.text;
+
+    const chatSpan = exporter
+      .getFinishedSpans()
+      .find(span => span.attributes['gen_ai.operation.name'] === 'chat');
+    expect(chatSpan).toBeDefined();
+    expect(
+      JSON.parse(chatSpan!.attributes['gen_ai.output.messages'] as string),
+    ).toEqual([
+      {
+        role: 'assistant',
+        parts: [recordedCompactionPart],
+        finish_reason: 'stop',
+      },
+    ]);
+  });
+
   it('does not record messages when input and output recording are disabled', async () => {
     const { tracer, exporter } = createSdkTracer();
 
