@@ -1178,4 +1178,54 @@ describe('runHarnessAgentSlice', () => {
     expect(next.status).toBe('timed_out');
     expect(next.continueFrom).toEqual(continueState('suspended'));
   });
+
+  test('forwards abortSignal to agent.stream and agent.continueStream', async () => {
+    const controller = new AbortController();
+    const receivedStreamSignals: Array<AbortSignal | undefined> = [];
+    const receivedContinueSignals: Array<AbortSignal | undefined> = [];
+
+    const agent: HarnessWorkflowAgent = {
+      async createSession() {
+        return fakeSession();
+      },
+      async stream(opts) {
+        receivedStreamSignals.push(opts.abortSignal);
+        return {
+          toUIMessageStream: () => new ReadableStream(),
+          finishReason: Promise.resolve('stop'),
+          totalUsage: Promise.resolve({}),
+        };
+      },
+      async continueStream(opts) {
+        receivedContinueSignals.push(opts.abortSignal);
+        return {
+          toUIMessageStream: () => new ReadableStream(),
+          finishReason: Promise.resolve('stop'),
+          totalUsage: Promise.resolve({}),
+        };
+      },
+    };
+
+    const writable = () => new WritableStream<HarnessWorkflowChunk>({});
+    await runHarnessAgentStep({
+      agent,
+      state: createHarnessWorkflowState({ prompt: 'hi' }),
+      sandboxSession,
+      writable: writable(),
+      abortSignal: controller.signal,
+    });
+    await runHarnessAgentTimeSlice({
+      agent,
+      state: {
+        ...createHarnessWorkflowState({ prompt: 'hi' }),
+        continueFrom: continueState('c1'),
+      },
+      sandboxSession,
+      writable: writable(),
+      abortSignal: controller.signal,
+    });
+
+    expect(receivedStreamSignals).toEqual([controller.signal]);
+    expect(receivedContinueSignals).toEqual([controller.signal]);
+  });
 });

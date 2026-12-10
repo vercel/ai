@@ -63,15 +63,18 @@ export interface HarnessWorkflowAgent<OUTPUT = unknown> {
            */
           prompt: string | HarnessV1UserMessage[];
           messages?: undefined;
+          abortSignal?: AbortSignal;
         }
       | {
           session: HarnessAgentSession;
           prompt?: undefined;
           messages: HarnessWorkflowModelMessage[];
+          abortSignal?: AbortSignal;
         },
   ): Promise<HarnessWorkflowStreamResult<OUTPUT>>;
   continueStream(options: {
     session: HarnessAgentSession;
+    abortSignal?: AbortSignal;
   }): Promise<HarnessWorkflowStreamResult<OUTPUT>>;
 }
 
@@ -93,6 +96,10 @@ export interface RunHarnessAgentOptions<OUTPUT = unknown> {
    * to run the engine without a workflow runtime.
    */
   readonly writable?: WritableStream<HarnessWorkflowChunk>;
+  /**
+   * Optional abort signal forwarded to `agent.stream()` / `agent.continueStream()`.
+   */
+  readonly abortSignal?: AbortSignal;
 }
 
 /**
@@ -133,20 +140,26 @@ export async function runHarnessAgent<OUTPUT = unknown>(
 
   let result: HarnessWorkflowStreamResult<OUTPUT>;
   try {
+    const abortSignalOption =
+      options.abortSignal !== undefined
+        ? { abortSignal: options.abortSignal }
+        : {};
     result =
       state.messages != null
         ? await agent.stream({
             session,
             messages: state.messages,
+            ...abortSignalOption,
           })
         : state.continueFrom != null
-          ? await agent.continueStream({ session })
+          ? await agent.continueStream({ session, ...abortSignalOption })
           : await agent.stream({
               session,
               prompt:
                 typeof state.prompt === 'string'
                   ? state.prompt
                   : [state.prompt],
+              ...abortSignalOption,
             });
   } catch (err) {
     const failedSessionState = await endFailedSession({
