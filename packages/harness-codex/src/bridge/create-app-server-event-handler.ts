@@ -39,6 +39,14 @@ const TERMINAL_COLLAB_AGENT_STATUSES = new Set([
   'notFound',
 ]);
 
+/*
+ * `subAgentActivity` kinds (openai/codex `SubAgentActivityKind`). Codex reports
+ * a successful sub-agent only through an activity item on the initiating
+ * thread; a failed one is reported by the sub-agent thread's own failed
+ * `turn/completed`, so both signals feed the same tracking.
+ */
+const TERMINAL_SUBAGENT_ACTIVITY_KINDS = new Set(['completed', 'interrupted']);
+
 const SUBAGENT_SPAWN_TOOLS = new Set([
   'spawnAgent',
   'resumeAgent',
@@ -89,7 +97,7 @@ export function createAppServerEventHandler({
   let pendingTurnCompletedUsage: Record<string, number> | undefined;
   const trackedSubagents = new Map<
     string,
-    { settled: boolean; status: string; message?: string }
+    { settled: boolean; status: string; message?: string; hasRun: boolean }
   >();
   const subagentWaiters = new Set<() => void>();
   const idleCompletions: AppServerBackgroundCompletion[] = [];
@@ -145,6 +153,39 @@ export function createAppServerEventHandler({
     }
   };
 
+  const openSubagent = ({
+    threadId,
+    status,
+  }: {
+    threadId: string;
+    status?: string;
+  }): void => {
+    const existing = trackedSubagents.get(threadId);
+    if (existing != null && !existing.settled) return;
+    trackedSubagents.set(threadId, {
+      settled: false,
+      status: status ?? 'running',
+      hasRun: false,
+    });
+    /*
+     * The agent has work in flight again, so a completion queued for it while
+     * the thread was idle must not trigger a follow-up turn.
+     */
+    removeQueuedSubagentCompletion(threadId);
+  };
+
+  const handleSubAgentActivity = (item: Record<string, unknown>): void => {
+    const threadId =
+      typeof item.agentThreadId === 'string' ? item.agentThreadId : undefined;
+    const kind = typeof item.kind === 'string' ? item.kind : undefined;
+    if (threadId == null || kind == null) return;
+    if (TERMINAL_SUBAGENT_ACTIVITY_KINDS.has(kind)) {
+      settleSubagent({ threadId, status: kind });
+      return;
+    }
+    openSubagent({ threadId, status: 'running' });
+  };
+
   const handleCollabItem = ({
     eventType,
     item,
@@ -193,6 +234,7 @@ export function createAppServerEventHandler({
             settled: false,
             status,
             ...(message != null ? { message } : {}),
+            hasRun: false,
           });
           if (eventType === 'item.started') {
             openedForCall?.add(receiverId);
@@ -254,6 +296,10 @@ export function createAppServerEventHandler({
     if (item == null || typeof item.type !== 'string') return;
     if (item.type === 'collabAgentToolCall') {
       handleCollabItem({ eventType, item });
+      return;
+    }
+    if (item.type === 'subAgentActivity') {
+      handleSubAgentActivity(item);
       return;
     }
     if (eventType === 'item.completed' && typeof item.id === 'string') {
@@ -409,6 +455,7 @@ export function createAppServerEventHandler({
             trackedSubagents.set(thread.id, {
               settled: false,
               status: 'running',
+              hasRun: false,
             });
           } else {
             announceThread(thread.id);
@@ -424,22 +471,22 @@ export function createAppServerEventHandler({
       ) {
         const status = asRecord(params.status);
         const statusType = status?.type;
-        if (statusType === 'active') {
-          const entry = trackedSubagents.get(params.threadId);
-          if (entry != null) {
-            entry.settled = false;
-            entry.status = 'running';
-            entry.message = undefined;
-          }
-        } else if (
-          statusType === 'idle' ||
-          statusType === 'notLoaded' ||
-          statusType === 'systemError'
-        ) {
-          settleSubagent({
-            threadId: params.threadId,
-            status: statusType === 'systemError' ? 'failed' : 'completed',
-          });
+        const entry = trackedSubagents.get(params.threadId);
+        if (statusType === 'active' && entry != null) {
+          const wasSettled = entry.settled;
+          entry.hasRun = true;
+          entry.settled = false;
+          entry.status = 'running';
+          entry.message = undefined;
+          if (wasSettled) removeQueuedSubagentCompletion(params.threadId);
+        } else if (statusType === 'systemError') {
+          settleSubagent({ threadId: params.threadId, status: 'failed' });
+        } else if (statusType === 'idle' && entry?.hasRun === true) {
+          /*
+           * A spawned thread is idle until its first turn starts, so an idle
+           * report only means "finished" once the thread has been active.
+           */
+          settleSubagent({ threadId: params.threadId, status: 'completed' });
         }
         return;
       }

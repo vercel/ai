@@ -1301,6 +1301,121 @@ describe('Codex app-server runtime lifecycle', () => {
       expect(settled).toBe(true);
       await runtime.close();
     });
+    it('holds the turn and prompts the agent when a spawned sub-agent reports a subAgentActivity completion', async () => {
+      /*
+       * Issue #25833 reproduction: rust-v0.165.0 reports a successful sub-agent
+       * only through a `subAgentActivity` item on the initiating thread. Nothing
+       * else arrives for it, so the host turn must stay open until then.
+       */
+      server.autoComplete = false;
+      server.backgroundTerminalResponses = [
+        { data: [], nextCursor: null },
+        { data: [], nextCursor: null },
+      ];
+      const runtime = createCodexAppServerRuntime();
+      let settled = false;
+      const pending = runtime.runTurn(createOptions()).then(() => {
+        settled = true;
+      });
+
+      await vi.waitFor(() =>
+        expect(
+          server.clients[0]?.calls.some(call => call.method === 'turn/start'),
+        ).toBe(true),
+      );
+      const client = server.clients[0];
+
+      client.onNotification({
+        method: 'turn/started',
+        params: { threadId: 'thread-1', turn: { id: 'turn-1' } },
+      });
+      client.onNotification({
+        method: 'item/completed',
+        params: {
+          threadId: 'thread-1',
+          turnId: 'turn-1',
+          item: {
+            type: 'collabAgentToolCall',
+            id: 'collab-1',
+            tool: 'spawnAgent',
+            senderThreadId: 'thread-1',
+            receiverThreadIds: ['child-1'],
+            status: 'completed',
+            agentsStates: { 'child-1': { status: 'running', message: null } },
+          },
+        },
+      });
+      client.onNotification({
+        method: 'turn/completed',
+        params: {
+          threadId: 'thread-1',
+          turnId: 'turn-1',
+          turn: { id: 'turn-1', status: 'completed' },
+        },
+      });
+
+      await vi.waitFor(() =>
+        expect(backgroundTerminalListCalls(client)).toHaveLength(1),
+      );
+      expect(settled).toBe(false);
+
+      const activity = {
+        type: 'subAgentActivity',
+        id: 'subagent-completed-child-turn-1',
+        kind: 'completed',
+        agentThreadId: 'child-1',
+        agentPath: '/root/child',
+        model: null,
+        reasoningEffort: null,
+      };
+      client.onNotification({
+        method: 'item/started',
+        params: { threadId: 'thread-1', turnId: 'turn-1', item: activity },
+      });
+      client.onNotification({
+        method: 'item/completed',
+        params: { threadId: 'thread-1', turnId: 'turn-1', item: activity },
+      });
+
+      const turnStartCalls = () =>
+        client.calls.filter(call => call.method === 'turn/start');
+      await vi.waitFor(() => expect(turnStartCalls()).toHaveLength(2));
+
+      const followUpParams = turnStartCalls()[1]?.params as {
+        threadId: string;
+        input: Array<{ type: string; text: string }>;
+      };
+      expect(followUpParams.threadId).toBe('thread-1');
+      expect(followUpParams.input[0]?.text).toContain('child-1');
+      expect(followUpParams.input[0]?.text).toContain('status: completed');
+
+      client.onNotification({
+        method: 'turn/started',
+        params: { threadId: 'thread-1', turn: { id: 'turn-2' } },
+      });
+      client.onNotification({
+        method: 'item/completed',
+        params: {
+          threadId: 'thread-1',
+          turnId: 'turn-2',
+          item: { type: 'agentMessage', id: 'msg-2', text: 'SUB_DONE' },
+        },
+      });
+      client.onNotification({
+        method: 'turn/completed',
+        params: {
+          threadId: 'thread-1',
+          turnId: 'turn-2',
+          turn: { id: 'turn-2', status: 'completed' },
+        },
+      });
+
+      await pending;
+      expect(settled).toBe(true);
+      /* One follow-up turn for the completion, not one per activity event. */
+      expect(turnStartCalls()).toHaveLength(2);
+      await runtime.close();
+    });
   });
 });
 

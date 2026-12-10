@@ -842,6 +842,222 @@ describe('createAppServerEventHandler', () => {
       },
     ]);
   });
+
+  it('waits for a spawned sub-agent until its subAgentActivity arrives', async () => {
+    const emitted: Array<Record<string, unknown>> = [];
+    const stepTracker = createCodexStepTracker({
+      send: event => emitted.push(event),
+    });
+    const handler = createAppServerEventHandler({
+      stepTracker,
+      emitStreamEvent: createEmitStreamEvent({
+        send: event => emitted.push(event),
+        stepTracker,
+        setTurnUsage: () => {},
+        setThreadId: () => {},
+        emitWarning: vi.fn(),
+        emitError: vi.fn(),
+      }),
+      emitWarning: vi.fn(),
+      emitError: vi.fn(),
+    });
+    handler.announceThread('thread-1');
+    handler.setTurnId('turn-1');
+
+    handler.handle({
+      method: 'item/started',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        item: {
+          type: 'collabAgentToolCall',
+          id: 'collab-1',
+          tool: 'spawnAgent',
+          senderThreadId: 'thread-1',
+          receiverThreadIds: ['child-1'],
+          status: 'inProgress',
+          agentsStates: { 'child-1': { status: 'running', message: null } },
+        },
+      },
+    });
+    handler.handle({
+      method: 'turn/completed',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        turn: { id: 'turn-1', status: 'completed' },
+      },
+    });
+
+    let subagentsSettled = false;
+    const waiting = handler.waitForSubagents().then(() => {
+      subagentsSettled = true;
+    });
+    await Promise.resolve();
+    expect(subagentsSettled).toBe(false);
+
+    const activity = {
+      type: 'subAgentActivity',
+      id: 'subagent-completed-child-turn-1',
+      kind: 'completed',
+      agentThreadId: 'child-1',
+      agentPath: '/root/child',
+    };
+    handler.handle({
+      method: 'item/started',
+      params: { threadId: 'thread-1', turnId: 'turn-1', item: activity },
+    });
+    handler.handle({
+      method: 'item/completed',
+      params: { threadId: 'thread-1', turnId: 'turn-1', item: activity },
+    });
+
+    await waiting;
+    expect(subagentsSettled).toBe(true);
+    expect(handler.consumeIdleCompletions()).toEqual([
+      { kind: 'subagent', threadId: 'child-1', status: 'completed' },
+    ]);
+    /* The activity item is bookkeeping, not a stream part of its own. */
+    expect(
+      emitted.some(
+        event =>
+          event.type === 'item.completed' &&
+          (event.item as { type?: string } | undefined)?.type ===
+            'subAgentActivity',
+      ),
+    ).toBe(false);
+  });
+
+  it('does not count a sub-agent as finished on an idle thread status before it ran', async () => {
+    const handler = createAppServerEventHandler({
+      stepTracker: createCodexStepTracker({ send: () => {} }),
+      emitStreamEvent: () => {},
+      emitWarning: vi.fn(),
+      emitError: vi.fn(),
+    });
+    handler.announceThread('thread-1');
+    handler.setTurnId('turn-1');
+    handler.handle({
+      method: 'item/started',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        item: {
+          type: 'collabAgentToolCall',
+          id: 'collab-1',
+          tool: 'spawnAgent',
+          senderThreadId: 'thread-1',
+          receiverThreadIds: ['child-1'],
+          status: 'inProgress',
+          agentsStates: { 'child-1': { status: 'running', message: null } },
+        },
+      },
+    });
+
+    let subagentsSettled = false;
+    void handler.waitForSubagents().then(() => {
+      subagentsSettled = true;
+    });
+
+    /* A freshly spawned thread is idle until its first turn starts. */
+    handler.handle({
+      method: 'thread/status/changed',
+      params: { threadId: 'child-1', status: { type: 'idle' } },
+    });
+    handler.handle({
+      method: 'turn/completed',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        turn: { id: 'turn-1', status: 'completed' },
+      },
+    });
+    await Promise.resolve();
+    expect(subagentsSettled).toBe(false);
+    expect(handler.consumeIdleCompletions()).toEqual([]);
+
+    /* Once the child ran and went idle, the turn may finish. */
+    handler.handle({
+      method: 'thread/status/changed',
+      params: { threadId: 'child-1', status: { type: 'active' } },
+    });
+    handler.handle({
+      method: 'thread/status/changed',
+      params: { threadId: 'child-1', status: { type: 'idle' } },
+    });
+    await Promise.resolve();
+    expect(subagentsSettled).toBe(true);
+  });
+
+  it('keeps waiting when the agent hands a finished sub-agent another task', async () => {
+    const handler = createAppServerEventHandler({
+      stepTracker: createCodexStepTracker({ send: () => {} }),
+      emitStreamEvent: () => {},
+      emitWarning: vi.fn(),
+      emitError: vi.fn(),
+    });
+    handler.announceThread('thread-1');
+    handler.setTurnId('turn-1');
+    handler.handle({
+      method: 'item/completed',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        item: {
+          type: 'collabAgentToolCall',
+          id: 'collab-1',
+          tool: 'spawnAgent',
+          senderThreadId: 'thread-1',
+          receiverThreadIds: ['child-1'],
+          status: 'completed',
+          agentsStates: { 'child-1': { status: 'running', message: null } },
+        },
+      },
+    });
+    handler.handle({
+      method: 'turn/completed',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        turn: { id: 'turn-1', status: 'completed' },
+      },
+    });
+
+    const completed = {
+      type: 'subAgentActivity',
+      id: 'subagent-completed-1',
+      kind: 'completed',
+      agentThreadId: 'child-1',
+      agentPath: '/root/child',
+    };
+    handler.handle({
+      method: 'item/completed',
+      params: { threadId: 'thread-1', turnId: 'turn-1', item: completed },
+    });
+    expect(handler.consumeIdleCompletions()).toHaveLength(1);
+
+    handler.handle({
+      method: 'item/completed',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        item: {
+          type: 'subAgentActivity',
+          id: 'subagent-interacted-1',
+          kind: 'interacted',
+          agentThreadId: 'child-1',
+          agentPath: '/root/child',
+        },
+      },
+    });
+    let subagentsSettled = false;
+    void handler.waitForSubagents().then(() => {
+      subagentsSettled = true;
+    });
+    await Promise.resolve();
+    expect(subagentsSettled).toBe(false);
+    expect(handler.consumeIdleCompletions()).toEqual([]);
+  });
 });
 
 function createNativeToolHarness() {
