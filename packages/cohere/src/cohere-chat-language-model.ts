@@ -29,6 +29,10 @@ import {
   cohereCitationSchema,
   mapCohereCitationToSource,
 } from './cohere-citations';
+import {
+  getCohereChatProviderMetadata,
+  withProviderMetadata,
+} from './cohere-chat-provider-metadata';
 import { cohereFailedResponseHandler } from './cohere-error';
 import { prepareTools } from './cohere-prepare-tools';
 import { convertCohereUsage, type CohereUsage } from './convert-cohere-usage';
@@ -225,9 +229,12 @@ export class CohereChatLanguageModel implements LanguageModelV3 {
         raw: response.finish_reason ?? undefined,
       },
       usage: convertCohereUsage(response.usage),
-      ...(response.logprobs != null && {
-        providerMetadata: { cohere: { logprobs: response.logprobs } },
-      }),
+      ...withProviderMetadata(
+        getCohereChatProviderMetadata({
+          logprobs: response.logprobs ?? undefined,
+          usage: response.usage,
+        }),
+      ),
       request: { body: args },
       response: {
         // TODO timestamp, model id
@@ -480,9 +487,12 @@ export class CohereChatLanguageModel implements LanguageModelV3 {
               type: 'finish',
               finishReason,
               usage: convertCohereUsage(usage),
-              ...(logprobs.length > 0 && {
-                providerMetadata: { cohere: { logprobs } },
-              }),
+              ...withProviderMetadata(
+                getCohereChatProviderMetadata({
+                  logprobs: logprobs.length > 0 ? logprobs : undefined,
+                  usage,
+                }),
+              ),
             });
           },
         }),
@@ -501,6 +511,8 @@ const cohereUsageSchema = () =>
       .looseObject({
         input_tokens: z.number().nullish(),
         output_tokens: z.number().nullish(),
+        search_units: z.number().nullish(),
+        classifications: z.number().nullish(),
       })
       .nullish(),
     tokens: z
