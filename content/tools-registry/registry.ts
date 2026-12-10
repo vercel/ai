@@ -1060,10 +1060,10 @@ const { text } = await generateText({
 
 console.log(text);`,
     docsUrl:
-      'https://cloro.dev/docs/integrations/vercel-ai-sdk?utm_source=ai-sdk&utm_medium=byok',
+      'https://cloro.com/docs/integrations/vercel-ai-sdk?utm_source=ai-sdk&utm_medium=byok',
     apiKeyUrl:
-      'https://dashboard.cloro.dev/api-keys?utm_source=ai-sdk&utm_medium=byok',
-    websiteUrl: 'https://cloro.dev/?utm_source=ai-sdk&utm_medium=byok',
+      'https://dashboard.cloro.com/api-keys?utm_source=ai-sdk&utm_medium=byok',
+    websiteUrl: 'https://cloro.com/?utm_source=ai-sdk&utm_medium=byok',
     npmUrl: 'https://www.npmjs.com/package/@cloro-dev/ai-sdk',
   },
 ];
