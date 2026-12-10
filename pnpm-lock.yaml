@@ -637,6 +637,9 @@ importers:
       '@ai-sdk/hume':
         specifier: workspace:*
         version: link:../../packages/hume
+      '@ai-sdk/inworld':
+        specifier: workspace:*
+        version: link:../../packages/inworld
       '@ai-sdk/klingai':
         specifier: workspace:*
         version: link:../../packages/klingai
@@ -3894,6 +3897,40 @@ importers:
         version: 4.6.7
 
   packages/hume:
+    dependencies:
+      '@ai-sdk/provider':
+        specifier: workspace:*
+        version: link:../provider
+      '@ai-sdk/provider-utils':
+        specifier: workspace:*
+        version: link:../provider-utils
+    devDependencies:
+      '@ai-sdk/test-server':
+        specifier: workspace:*
+        version: link:../test-server
+      '@types/node':
+        specifier: 22.19.19
+        version: 22.19.19
+      '@typescript/native':
+        specifier: npm:typescript@7.0.2
+        version: typescript@7.0.2
+      '@vercel/ai-tsconfig':
+        specifier: workspace:*
+        version: link:../../tools/tsconfig
+      '@vercel/ai-tsdown-config':
+        specifier: workspace:*
+        version: link:../../tools/tsdown-config
+      tsdown:
+        specifier: ^0.23.0
+        version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
+      typescript:
+        specifier: npm:@typescript/typescript6@6.0.2
+        version: '@typescript/typescript6@6.0.2'
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+
+  packages/inworld:
     dependencies:
       '@ai-sdk/provider':
         specifier: workspace:*
