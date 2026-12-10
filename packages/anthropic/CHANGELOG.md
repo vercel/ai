@@ -1,5 +1,37 @@
 # @ai-sdk/anthropic
 
+## 4.0.119
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+
+## 4.0.118
+
+### Patch Changes
+
+- 8686d07: feat(provider/anthropic): support `allowedCallers` on web search and web fetch tools
+
+  Adds optional `allowedCallers` (`allowed_callers`) support to `webSearch_20250305`, `webSearch_20260209`, `webSearch_20260318`, `webFetch_20250910`, `webFetch_20260209`, and `webFetch_20260318` so callers can configure direct invocation (for example, `allowedCallers: ['direct']` to disable dynamic filtering).
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
+## 4.0.117
+
+### Patch Changes
+
+- 9415f5c: fix(anthropic): preserve per-iteration cache-write usage
+
+## 4.0.116
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 4.0.115
 
 ### Patch Changes

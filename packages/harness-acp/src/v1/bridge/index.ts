@@ -567,9 +567,7 @@ async function ensureSession({
   });
 
   const input = Writable.toWeb(child.stdin);
-  const output = Readable.toWeb(child.stdout) as ReadableStream<
-    Uint8Array<ArrayBufferLike>
-  >;
+  const output = Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>;
   const capturedStream = captureACPStream({
     stream: acp.ndJsonStream(input, output),
   });

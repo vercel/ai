@@ -3258,7 +3258,6 @@ describe('generateText', () => {
       const stepStartEvents: Parameters<
         GenerateTextOnStepStartCallback<any, any>
       >[0][] = [];
-      let responseCount = 0;
 
       const alternateModel = new MockLanguageModelV4({
         provider: 'alternate-provider',
@@ -3272,7 +3271,6 @@ describe('generateText', () => {
       await generateText({
         model: new MockLanguageModelV4({
           doGenerate: async () => {
-            responseCount++;
             return {
               ...dummyResponseValues,
               content: [
@@ -13083,7 +13081,7 @@ describe('generateText', () => {
           input,
         });
 
-        const result = await generateText({
+        await generateText({
           model: new MockLanguageModelV4({
             doGenerate: async () => ({
               ...dummyResponseValues,
@@ -13478,12 +13476,11 @@ describe('generateText', () => {
     });
 
     describe('when a call from a single tool that needs approval is approved and the tool throws', () => {
-      let result: GenerateTextResult<any, any, any>;
       let prompts: LanguageModelV4Prompt[];
 
       beforeEach(async () => {
         prompts = [];
-        result = await generateText({
+        await generateText({
           model: new MockLanguageModelV4({
             doGenerate: async ({ prompt }) => {
               prompts.push(prompt);

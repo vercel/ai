@@ -172,7 +172,7 @@ export function customProvider<
   } = {
     specificationVersion: 'v4',
     languageModel(modelId: ExtractModelId<LANGUAGE_MODELS>): LanguageModelV4 {
-      if (languageModels != null && modelId in languageModels) {
+      if (languageModels != null && Object.hasOwn(languageModels, modelId)) {
         return resolveLanguageModel(languageModels[modelId]);
       }
 
@@ -186,7 +186,7 @@ export function customProvider<
     embeddingModel(
       modelId: ExtractModelId<EMBEDDING_MODELS>,
     ): EmbeddingModelV4 {
-      if (embeddingModels != null && modelId in embeddingModels) {
+      if (embeddingModels != null && Object.hasOwn(embeddingModels, modelId)) {
         return resolveEmbeddingModel(embeddingModels[modelId]);
       }
 
@@ -198,7 +198,7 @@ export function customProvider<
     },
 
     imageModel(modelId: ExtractModelId<IMAGE_MODELS>): ImageModelV4 {
-      if (imageModels != null && modelId in imageModels) {
+      if (imageModels != null && Object.hasOwn(imageModels, modelId)) {
         return resolveImageModel(imageModels[modelId]);
       }
 
@@ -212,7 +212,10 @@ export function customProvider<
     transcriptionModel(
       modelId: ExtractModelId<TRANSCRIPTION_MODELS>,
     ): TranscriptionModelV4 {
-      if (transcriptionModels != null && modelId in transcriptionModels) {
+      if (
+        transcriptionModels != null &&
+        Object.hasOwn(transcriptionModels, modelId)
+      ) {
         const model = resolveTranscriptionModel(transcriptionModels[modelId]);
 
         if (model != null) {
@@ -228,7 +231,7 @@ export function customProvider<
     },
 
     speechModel(modelId: ExtractModelId<SPEECH_MODELS>): SpeechModelV4 {
-      if (speechModels != null && modelId in speechModels) {
+      if (speechModels != null && Object.hasOwn(speechModels, modelId)) {
         const model = resolveSpeechModel(speechModels[modelId]);
 
         if (model != null) {
@@ -245,7 +248,7 @@ export function customProvider<
     rerankingModel(
       modelId: ExtractModelId<RERANKING_MODELS>,
     ): RerankingModelV4 {
-      if (rerankingModels != null && modelId in rerankingModels) {
+      if (rerankingModels != null && Object.hasOwn(rerankingModels, modelId)) {
         return resolveRerankingModel(rerankingModels[modelId]);
       }
 
@@ -299,7 +302,7 @@ export function customProvider<
     videoModel(
       modelId: ExtractModelId<VIDEO_MODELS>,
     ): Experimental_VideoModelV4 {
-      if (videoModels != null && modelId in videoModels) {
+      if (videoModels != null && Object.hasOwn(videoModels, modelId)) {
         return resolveVideoModel(videoModels[modelId]);
       }
 

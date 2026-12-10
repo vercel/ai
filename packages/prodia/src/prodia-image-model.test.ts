@@ -339,7 +339,7 @@ describe('ProdiaImageModel', () => {
       expect(result.images).toHaveLength(1);
       const image = result.images[0];
       expect(image).toBeInstanceOf(Uint8Array);
-      expect(Buffer.from(image as Uint8Array<ArrayBufferLike>).toString()).toBe(
+      expect(Buffer.from(image as Uint8Array).toString()).toBe(
         'test-binary-content',
       );
     });

@@ -445,7 +445,6 @@ describe('GoogleFiles', () => {
       });
 
       it('should poll until file state becomes ACTIVE', async () => {
-        let pollCount = 0;
         const { files, fetchFn } = createMockFiles({
           pollResponses: [
             { state: 'PROCESSING' },
@@ -511,7 +510,7 @@ describe('GoogleFiles', () => {
           state: 'PROCESSING',
         };
 
-        const fetchFn = vi.fn(async (url: string | URL, init?: RequestInit) => {
+        const fetchFn = vi.fn(async (url: string | URL) => {
           const urlString = url.toString();
 
           if (urlString.includes('/upload/v1beta/files')) {
@@ -669,7 +668,7 @@ describe('GoogleFiles', () => {
           state: 'ACTIVE',
         };
 
-        const fetchFn = vi.fn(async (url: string | URL, init?: RequestInit) => {
+        const fetchFn = vi.fn(async (url: string | URL) => {
           const urlString = url.toString();
 
           if (urlString.includes('/upload/v1beta/files')) {

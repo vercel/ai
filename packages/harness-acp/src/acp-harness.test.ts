@@ -670,21 +670,19 @@ describe('createACP', () => {
   );
 
   it('translates ACP question requests and client results', async () => {
-    const fromNativeRequest = vi.fn(
-      ({ nativeRequest }: { nativeRequest: unknown }) => ({
-        type: 'tool-call' as const,
-        toolCallId: 'question-1',
-        toolName: 'askUserQuestions',
-        input: JSON.stringify({
-          allowPartialAnswers: false,
-          questions: [{ id: 'q1', question: 'Framework?' }],
-        }),
-        providerExecuted: false,
-        providerMetadata: {
-          test: { preserved: true },
-        },
+    const fromNativeRequest = vi.fn(() => ({
+      type: 'tool-call' as const,
+      toolCallId: 'question-1',
+      toolName: 'askUserQuestions',
+      input: JSON.stringify({
+        allowPartialAnswers: false,
+        questions: [{ id: 'q1', question: 'Framework?' }],
       }),
-    );
+      providerExecuted: false,
+      providerMetadata: {
+        test: { preserved: true },
+      },
+    }));
     const toNativeResponse = vi.fn(
       ({ toolResult }: { toolResult: unknown }) => ({
         native: toolResult,
@@ -1044,9 +1042,7 @@ describe('createACP', () => {
     }> = [];
     const authenticationFiles = vi.fn(
       ({
-        env,
         sandboxEnv,
-        credentialBrokeringAvailable,
       }: {
         env: Readonly<Record<string, string>>;
         sandboxEnv: Readonly<Record<string, string>>;

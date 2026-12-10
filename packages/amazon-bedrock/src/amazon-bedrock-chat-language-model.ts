@@ -802,7 +802,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
       body: args,
       failedResponseHandler: createJsonErrorResponseHandler({
         errorSchema: AmazonBedrockErrorSchema,
-        errorToMessage: error => `${error.message ?? 'Unknown error'}`,
+        errorToMessage: error => error.message ?? 'Unknown error',
       }),
       successfulResponseHandler: createJsonResponseHandler(
         AmazonBedrockResponseSchema,

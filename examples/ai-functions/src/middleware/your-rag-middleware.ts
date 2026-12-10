@@ -28,7 +28,7 @@ function findSources({ text }: { text: string }): Array<{
   previewText: string | undefined;
   url: string | undefined;
 }> {
-  return [
+  const sources = [
     {
       title: 'New York',
       previewText: 'New York is a city in the United States.',
@@ -40,4 +40,9 @@ function findSources({ text }: { text: string }): Array<{
       url: 'https://en.wikipedia.org/wiki/San_Francisco',
     },
   ];
+
+  // naive keyword match, a real implementation would e.g. query a vector store:
+  return sources.filter(source =>
+    text.toLowerCase().includes(source.title.toLowerCase()),
+  );
 }

@@ -17,7 +17,12 @@ import { join } from 'path';
 // The bundled Gateway Live model and continuous client-secret sessions add ~6 KiB.
 // Per-call warning callbacks and prompt warnings in step warnings add ~1 KiB.
 // The Gateway Tako Contents tool adds ~4 KiB.
-const LIMIT = 678 * 1024;
+// tokenUsage adds ~1 KiB to all exports (0 KiB to generateText/tool).
+// Summary message compaction helpers add ~0.7 KiB to all exports (0 KiB to generateText/tool).
+// Exchange grouping and splitMessages add ~2.3 KiB to all exports (0 KiB to generateText/tool).
+// mapToolResults adds ~0.7 KiB to all exports (0 KiB to generateText/tool).
+// validateModelMessages adds ~8.5 KiB to all exports (0 KiB to generateText/tool).
+const LIMIT = 695 * 1024;
 
 interface BundleResult {
   size: number;
