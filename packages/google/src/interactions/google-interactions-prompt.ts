@@ -231,6 +231,7 @@ export type GoogleInteractionsFileSearchCallStepPayload = {
 export type GoogleInteractionsFileSearchResultStepPayload = {
   call_id: string;
   result?: Array<unknown>;
+  is_error?: boolean;
   signature?: string;
 };
 
@@ -259,13 +260,14 @@ export type GoogleInteractionsGoogleMapsResultEntry = {
 export type GoogleInteractionsGoogleMapsResultStepPayload = {
   call_id: string;
   result?: Array<GoogleInteractionsGoogleMapsResultEntry>;
+  is_error?: boolean;
   signature?: string;
 };
 
 export type GoogleInteractionsMCPServerToolCallStepPayload = {
   id: string;
   name: string;
-  server_name: string;
+  server_name?: string;
   arguments?: Record<string, unknown>;
   signature?: string;
 };
@@ -273,6 +275,7 @@ export type GoogleInteractionsMCPServerToolCallStepPayload = {
 export type GoogleInteractionsMCPServerToolResultStepPayload = {
   call_id: string;
   result?: unknown;
+  is_error?: boolean;
   name?: string;
   server_name?: string;
   signature?: string;
