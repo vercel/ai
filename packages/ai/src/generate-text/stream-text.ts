@@ -2375,6 +2375,12 @@ class DefaultStreamTextResult<
         isStopped = true;
         stopAbortController.abort();
 
+        // The stopped stream is closed by its transforms instead of this
+        // wrapper, so this wrapper never observes `done` and must detach its
+        // abort listener here. Otherwise the listener keeps the completed
+        // result reachable for as long as the abort signal lives:
+        removeAbortListener();
+
         // cancels the step streams and the provider stream. Steps that are
         // added afterwards are cancelled immediately:
         void reader.cancel().catch(() => {});

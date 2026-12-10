@@ -23184,6 +23184,92 @@ describe('streamText', () => {
 
         expect(calls).toEqual(['onStepEnd']);
       });
+
+      it('should remove the abort listener of a shared abort signal when it stops the stream', async () => {
+        const abortController = new AbortController();
+        const abortListeners = new Set<EventListenerOrEventListenerObject>();
+
+        // The listeners are tracked on the signal itself because this test also
+        // runs in the edge runtime, where node:events is unavailable:
+        const addEventListener = abortController.signal.addEventListener.bind(
+          abortController.signal,
+        );
+        const removeEventListener =
+          abortController.signal.removeEventListener.bind(
+            abortController.signal,
+          );
+
+        abortController.signal.addEventListener = (
+          type: string,
+          listener: EventListenerOrEventListenerObject | null,
+          options?: boolean | AddEventListenerOptions,
+        ) => {
+          if (listener == null) {
+            return;
+          }
+          if (type === 'abort') {
+            abortListeners.add(listener);
+          }
+          addEventListener(type, listener, options);
+        };
+        abortController.signal.removeEventListener = (
+          type: string,
+          listener: EventListenerOrEventListenerObject | null,
+          options?: boolean | EventListenerOptions,
+        ) => {
+          if (listener == null) {
+            return;
+          }
+          if (type === 'abort') {
+            abortListeners.delete(listener);
+          }
+          removeEventListener(type, listener, options);
+        };
+
+        const modelWithBufferedChunks = () =>
+          createTestModel({
+            stream: convertArrayToReadableStream([
+              { type: 'text-start', id: '1' },
+              { type: 'text-delta', id: '1', delta: 'Hello ' },
+              { type: 'text-delta', id: '1', delta: 'STOP' },
+              // the source still has buffered chunks when the transform stops:
+              { type: 'text-delta', id: '1', delta: ' buffered' },
+              { type: 'text-end', id: '1' },
+              {
+                type: 'finish',
+                finishReason: { unified: 'stop', raw: 'stop' },
+                usage: testUsage,
+              },
+            ]),
+          });
+
+        for (let i = 0; i < 3; i++) {
+          const result = streamText({
+            model: modelWithBufferedChunks(),
+            prompt: 'test-input',
+            abortSignal: abortController.signal,
+            experimental_transform: ({ stopStream }) =>
+              new TransformStream({
+                async transform(chunk, controller) {
+                  if (
+                    chunk.type === 'text-delta' &&
+                    chunk.text.includes('STOP')
+                  ) {
+                    stopStream();
+                    return;
+                  }
+
+                  await Promise.resolve();
+                  controller.enqueue(chunk);
+                },
+              }),
+          });
+
+          await convertAsyncIterableToArray(result.stream);
+
+          expect(abortListeners.size).toBe(0);
+        }
+      });
     });
   });
 
