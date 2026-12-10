@@ -703,6 +703,21 @@ function convertBuiltinToolCallPart({
 }): GoogleInteractionsBuiltinToolCallStep | undefined {
   const sigField = signature != null ? { signature } : {};
 
+  if (serverName != null || toolName === 'mcp_server_tool') {
+    mcpCallIds.add(toolCallId);
+    if (serverName != null) {
+      mcpServerNamesByCallId.set(toolCallId, serverName);
+    }
+    return {
+      type: 'mcp_server_tool_call',
+      id: toolCallId,
+      name: toolName,
+      ...(serverName != null ? { server_name: serverName } : {}),
+      arguments: args,
+      ...sigField,
+    };
+  }
+
   switch (toolName) {
     case 'google_search':
       return {
@@ -747,20 +762,6 @@ function convertBuiltinToolCallPart({
         ...sigField,
       };
     default: {
-      if (serverName != null || toolName === 'mcp_server_tool') {
-        mcpCallIds.add(toolCallId);
-        if (serverName != null) {
-          mcpServerNamesByCallId.set(toolCallId, serverName);
-        }
-        return {
-          type: 'mcp_server_tool_call',
-          id: toolCallId,
-          name: toolName,
-          ...(serverName != null ? { server_name: serverName } : {}),
-          arguments: args,
-          ...sigField,
-        };
-      }
       warnings.push({
         type: 'other',
         message: `google.interactions: unsupported provider-executed tool call "${toolName}"; part dropped.`,
@@ -812,6 +813,22 @@ function convertBuiltinToolResultPart({
   const { value, isError } = unwrapBuiltinToolResultOutput(output);
   const sigField = signature != null ? { signature } : {};
   const errorField = isError ? { is_error: true } : {};
+
+  if (
+    serverName != null ||
+    mcpCallIds.has(toolCallId) ||
+    toolName === 'mcp_server_tool'
+  ) {
+    return {
+      type: 'mcp_server_tool_result',
+      call_id: toolCallId,
+      name: toolName,
+      ...(serverName != null ? { server_name: serverName } : {}),
+      ...(value !== undefined ? { result: value } : {}),
+      ...errorField,
+      ...sigField,
+    };
+  }
 
   switch (toolName) {
     case 'google_search':
@@ -871,21 +888,6 @@ function convertBuiltinToolResultPart({
         ...sigField,
       };
     default: {
-      if (
-        serverName != null ||
-        mcpCallIds.has(toolCallId) ||
-        toolName === 'mcp_server_tool'
-      ) {
-        return {
-          type: 'mcp_server_tool_result',
-          call_id: toolCallId,
-          name: toolName,
-          ...(serverName != null ? { server_name: serverName } : {}),
-          ...(value !== undefined ? { result: value } : {}),
-          ...errorField,
-          ...sigField,
-        };
-      }
       warnings.push({
         type: 'other',
         message: `google.interactions: unsupported assistant tool-result "${toolName}"; part dropped.`,

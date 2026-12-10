@@ -2512,6 +2512,73 @@ describe('convertToGoogleInteractionsInput', () => {
       ]);
     });
 
+    it('replays MCP tools whose name collides with a built-in Google tool as mcp_server_tool steps', () => {
+      const prompt: LanguageModelV4Prompt = [
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Search docs' }],
+        },
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool-call',
+              toolCallId: 'mcp-collision-1',
+              toolName: 'file_search',
+              input: { query: 'readme' },
+              providerExecuted: true,
+              providerOptions: {
+                google: { serverName: 'docs', signature: 'mcp-call-sig' },
+              },
+            },
+            {
+              type: 'tool-result',
+              toolCallId: 'mcp-collision-1',
+              toolName: 'file_search',
+              output: { type: 'json', value: { matches: ['README.md'] } },
+              providerOptions: {
+                google: { signature: 'mcp-res-sig' },
+              },
+            },
+          ],
+        },
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Continue' }],
+        },
+      ];
+
+      const result = convertToGoogleInteractionsInput({ prompt });
+
+      expect(result.warnings).toEqual([]);
+      expect(result.input).toEqual([
+        {
+          type: 'user_input',
+          content: [{ type: 'text', text: 'Search docs' }],
+        },
+        {
+          type: 'mcp_server_tool_call',
+          id: 'mcp-collision-1',
+          name: 'file_search',
+          server_name: 'docs',
+          arguments: { query: 'readme' },
+          signature: 'mcp-call-sig',
+        },
+        {
+          type: 'mcp_server_tool_result',
+          call_id: 'mcp-collision-1',
+          name: 'file_search',
+          server_name: 'docs',
+          result: { matches: ['README.md'] },
+          signature: 'mcp-res-sig',
+        },
+        {
+          type: 'user_input',
+          content: [{ type: 'text', text: 'Continue' }],
+        },
+      ]);
+    });
+
     it('drops unrecognized provider-executed tool calls and assistant tool results with warnings', () => {
       const prompt: LanguageModelV4Prompt = [
         {
