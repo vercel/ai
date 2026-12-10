@@ -1,0 +1,405 @@
+import {
+  lazySchema,
+  safeValidateTypes,
+  zodSchema,
+  type FlexibleSchema,
+} from '@ai-sdk/provider-utils';
+import { z } from 'zod/v4';
+
+/**
+ * Usage that Deepgram reports for one audio intelligence feature
+ * (`metadata.summary_info`, `topics_info`, `intents_info`, `sentiment_info`).
+ * Counts are copied as Deepgram reports them; a count Deepgram does not report
+ * as a non-negative integer is left out.
+ */
+export type DeepgramFeatureUsage = {
+  modelUuid?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+};
+
+/**
+ * One word with the speaker Deepgram assigned to it (`diarize`).
+ */
+export type DeepgramSpeakerLabel = {
+  channelIndex: number;
+  text: string;
+  startSecond: number;
+  endSecond: number;
+  speaker: number;
+  speakerConfidence?: number;
+};
+
+/**
+ * One entity Deepgram detected (`detect_entities`). `startWord` and `endWord`
+ * index the channel's words.
+ */
+export type DeepgramEntity = {
+  channelIndex: number;
+  label: string;
+  value: string;
+  confidence?: number;
+  startWord: number;
+  endWord: number;
+};
+
+/**
+ * The `providerMetadata.deepgram` of a transcription result. Each key is
+ * present only when Deepgram returned the matching feature.
+ */
+export type DeepgramTranscriptionProviderMetadata = {
+  deepgram: {
+    /** `summarize: 'v2'`. */
+    summary?: { short: string; result?: string };
+    /** `topics: true`. */
+    topics?: {
+      segments: Array<{
+        text: string;
+        startWord: number;
+        endWord: number;
+        topics: Array<{ topic: string; confidenceScore: number }>;
+      }>;
+    };
+    /** `intents: true`. */
+    intents?: {
+      segments: Array<{
+        text: string;
+        startWord: number;
+        endWord: number;
+        intents: Array<{ intent: string; confidenceScore: number }>;
+      }>;
+    };
+    /** `sentiment: true`. */
+    sentiments?: {
+      segments: Array<{
+        text: string;
+        startWord: number;
+        endWord: number;
+        sentiment: string;
+        sentimentScore: number;
+      }>;
+      average?: { sentiment: string; sentimentScore: number };
+    };
+    /** `detectEntities: true`, for every channel. */
+    entities?: DeepgramEntity[];
+    /** `diarize: true`: every word that carries a speaker, for every channel. */
+    speakerLabels?: DeepgramSpeakerLabel[];
+    /** `utterances: true`. */
+    utterances?: Array<{
+      channelIndex: number;
+      text: string;
+      startSecond: number;
+      endSecond: number;
+      speaker?: number;
+      confidence?: number;
+    }>;
+    /** Per-feature usage of the audio intelligence features. */
+    usage?: {
+      summary?: DeepgramFeatureUsage;
+      topics?: DeepgramFeatureUsage;
+      intents?: DeepgramFeatureUsage;
+      sentiment?: DeepgramFeatureUsage;
+    };
+  };
+};
+
+type DeepgramMetadataContent =
+  DeepgramTranscriptionProviderMetadata['deepgram'];
+
+const segmentFields = {
+  text: z.string(),
+  start_word: z.number(),
+  end_word: z.number(),
+};
+
+const summarySchema = lazySchema(() =>
+  zodSchema(z.object({ short: z.string(), result: z.string().nullish() })),
+);
+
+const topicsSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      segments: z.array(
+        z.object({
+          ...segmentFields,
+          topics: z.array(
+            z.object({ topic: z.string(), confidence_score: z.number() }),
+          ),
+        }),
+      ),
+    }),
+  ),
+);
+
+const intentsSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      segments: z.array(
+        z.object({
+          ...segmentFields,
+          intents: z.array(
+            z.object({ intent: z.string(), confidence_score: z.number() }),
+          ),
+        }),
+      ),
+    }),
+  ),
+);
+
+const sentimentsSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      segments: z.array(
+        z.object({
+          ...segmentFields,
+          sentiment: z.string(),
+          sentiment_score: z.number(),
+        }),
+      ),
+      average: z
+        .object({ sentiment: z.string(), sentiment_score: z.number() })
+        .nullish(),
+    }),
+  ),
+);
+
+const entitiesSchema = lazySchema(() =>
+  zodSchema(
+    z.array(
+      z.object({
+        label: z.string(),
+        value: z.string(),
+        confidence: z.number().nullish(),
+        start_word: z.number(),
+        end_word: z.number(),
+      }),
+    ),
+  ),
+);
+
+const wordsSchema = lazySchema(() =>
+  zodSchema(
+    z.array(
+      z.object({
+        word: z.string(),
+        punctuated_word: z.string().nullish(),
+        start: z.number(),
+        end: z.number(),
+        speaker: z.number().nullish(),
+        speaker_confidence: z.number().nullish(),
+      }),
+    ),
+  ),
+);
+
+const utterancesSchema = lazySchema(() =>
+  zodSchema(
+    z.array(
+      z.object({
+        transcript: z.string(),
+        start: z.number(),
+        end: z.number(),
+        channel: z.number().nullish(),
+        speaker: z.number().nullish(),
+        confidence: z.number().nullish(),
+      }),
+    ),
+  ),
+);
+
+async function parseBlock<T>(
+  value: unknown,
+  schema: FlexibleSchema<T>,
+): Promise<T | undefined> {
+  if (value == null) return undefined;
+  const result = await safeValidateTypes({ value, schema });
+  return result.success ? result.value : undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isTokenCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function parseFeatureUsage(value: unknown): DeepgramFeatureUsage | undefined {
+  if (!isRecord(value)) return undefined;
+  const usage: DeepgramFeatureUsage = {};
+  if (typeof value.model_uuid === 'string') usage.modelUuid = value.model_uuid;
+  if (isTokenCount(value.input_tokens)) usage.inputTokens = value.input_tokens;
+  if (isTokenCount(value.output_tokens)) {
+    usage.outputTokens = value.output_tokens;
+  }
+  return Object.keys(usage).length > 0 ? usage : undefined;
+}
+
+async function parseSpeakerLabels(
+  words: unknown,
+  channelIndex: number,
+  text: (word: { word: string; punctuated_word?: string | null }) => string,
+): Promise<DeepgramSpeakerLabel[] | undefined> {
+  const parsed = await parseBlock(words, wordsSchema);
+  if (parsed == null) return undefined;
+  const labels = parsed.flatMap(word =>
+    word.speaker == null
+      ? []
+      : [
+          {
+            channelIndex,
+            text: text(word),
+            startSecond: word.start,
+            endSecond: word.end,
+            speaker: word.speaker,
+            ...(word.speaker_confidence != null && {
+              speakerConfidence: word.speaker_confidence,
+            }),
+          },
+        ],
+  );
+  return labels.length > 0 ? labels : undefined;
+}
+
+async function parseEntities(
+  entities: unknown,
+  channelIndex: number,
+): Promise<DeepgramEntity[] | undefined> {
+  const parsed = await parseBlock(entities, entitiesSchema);
+  return parsed?.map(entity => ({
+    channelIndex,
+    label: entity.label,
+    value: entity.value,
+    ...(entity.confidence != null && { confidence: entity.confidence }),
+    startWord: entity.start_word,
+    endWord: entity.end_word,
+  }));
+}
+
+/**
+ * Builds `providerMetadata.deepgram` from a pre-recorded `/v1/listen`
+ * response. Each feature block is validated on its own: a missing, null or
+ * differently shaped block is left out and never fails the transcription.
+ * Returns `undefined` when Deepgram returned none of the features.
+ */
+export async function extractDeepgramTranscriptionProviderMetadata(
+  rawResponse: unknown,
+): Promise<DeepgramMetadataContent | undefined> {
+  if (!isRecord(rawResponse)) return undefined;
+  const results = isRecord(rawResponse.results) ? rawResponse.results : {};
+  const metadata = isRecord(rawResponse.metadata) ? rawResponse.metadata : {};
+  const content: DeepgramMetadataContent = {};
+
+  const summary = await parseBlock(results.summary, summarySchema);
+  if (summary != null) {
+    content.summary = {
+      short: summary.short,
+      ...(summary.result != null && { result: summary.result }),
+    };
+  }
+
+  const topics = await parseBlock(results.topics, topicsSchema);
+  if (topics != null) {
+    content.topics = {
+      segments: topics.segments.map(segment => ({
+        text: segment.text,
+        startWord: segment.start_word,
+        endWord: segment.end_word,
+        topics: segment.topics.map(topic => ({
+          topic: topic.topic,
+          confidenceScore: topic.confidence_score,
+        })),
+      })),
+    };
+  }
+
+  const intents = await parseBlock(results.intents, intentsSchema);
+  if (intents != null) {
+    content.intents = {
+      segments: intents.segments.map(segment => ({
+        text: segment.text,
+        startWord: segment.start_word,
+        endWord: segment.end_word,
+        intents: segment.intents.map(intent => ({
+          intent: intent.intent,
+          confidenceScore: intent.confidence_score,
+        })),
+      })),
+    };
+  }
+
+  const sentiments = await parseBlock(results.sentiments, sentimentsSchema);
+  if (sentiments != null) {
+    content.sentiments = {
+      segments: sentiments.segments.map(segment => ({
+        text: segment.text,
+        startWord: segment.start_word,
+        endWord: segment.end_word,
+        sentiment: segment.sentiment,
+        sentimentScore: segment.sentiment_score,
+      })),
+      ...(sentiments.average != null && {
+        average: {
+          sentiment: sentiments.average.sentiment,
+          sentimentScore: sentiments.average.sentiment_score,
+        },
+      }),
+    };
+  }
+
+  // Entities and speakers are per channel; the channel is kept on each entry.
+  const channels = Array.isArray(results.channels) ? results.channels : [];
+  const entities: DeepgramEntity[] = [];
+  let entitiesReturned = false;
+  const speakerLabels: DeepgramSpeakerLabel[] = [];
+  for (const [channelIndex, channel] of channels.entries()) {
+    const alternative =
+      isRecord(channel) && Array.isArray(channel.alternatives)
+        ? channel.alternatives[0]
+        : undefined;
+    if (!isRecord(alternative)) continue;
+    const channelEntities = await parseEntities(
+      alternative.entities,
+      channelIndex,
+    );
+    if (channelEntities != null) {
+      entitiesReturned = true;
+      entities.push(...channelEntities);
+    }
+    const labels = await parseSpeakerLabels(
+      alternative.words,
+      channelIndex,
+      word => word.word,
+    );
+    if (labels != null) speakerLabels.push(...labels);
+  }
+  if (entitiesReturned) content.entities = entities;
+  if (speakerLabels.length > 0) content.speakerLabels = speakerLabels;
+
+  const utterances = await parseBlock(results.utterances, utterancesSchema);
+  if (utterances != null) {
+    content.utterances = utterances.map(utterance => ({
+      channelIndex: utterance.channel ?? 0,
+      text: utterance.transcript,
+      startSecond: utterance.start,
+      endSecond: utterance.end,
+      ...(utterance.speaker != null && { speaker: utterance.speaker }),
+      ...(utterance.confidence != null && {
+        confidence: utterance.confidence,
+      }),
+    }));
+  }
+
+  const usage: NonNullable<DeepgramMetadataContent['usage']> = {};
+  const summaryUsage = parseFeatureUsage(metadata.summary_info);
+  if (summaryUsage != null) usage.summary = summaryUsage;
+  const topicsUsage = parseFeatureUsage(metadata.topics_info);
+  if (topicsUsage != null) usage.topics = topicsUsage;
+  const intentsUsage = parseFeatureUsage(metadata.intents_info);
+  if (intentsUsage != null) usage.intents = intentsUsage;
+  const sentimentUsage = parseFeatureUsage(metadata.sentiment_info);
+  if (sentimentUsage != null) usage.sentiment = sentimentUsage;
+  if (Object.keys(usage).length > 0) content.usage = usage;
+
+  return Object.keys(content).length > 0 ? content : undefined;
+}
