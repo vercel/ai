@@ -672,12 +672,12 @@ describe('doGenerate', () => {
       const { usage } = await model.doGenerate({ prompt: TEST_PROMPT });
 
       // billed units measure something else than tokens, so no token counts are
-      // reported. Cached tokens are not reported either on this branch.
+      // reported.
       expect(usage).toStrictEqual({
         inputTokens: {
           total: undefined,
           noCache: undefined,
-          cacheRead: undefined,
+          cacheRead: 448,
           cacheWrite: undefined,
         },
         outputTokens: {
@@ -1148,6 +1148,10 @@ describe('doGenerate', () => {
       expect(result.providerMetadata).toMatchInlineSnapshot(`
         {
           "cohere": {
+            "billedUnits": {
+              "inputTokens": 3,
+              "outputTokens": 8,
+            },
             "logprobs": [
               {
                 "logprobs": [
@@ -1227,12 +1231,21 @@ describe('doGenerate', () => {
       `);
     });
 
-    it('should not return provider metadata without log probabilities', async () => {
+    it('should return only the billed units without log probabilities', async () => {
       prepareJsonFixtureResponse('cohere-text');
 
       const result = await model.doGenerate({ prompt: TEST_PROMPT });
 
-      expect(result.providerMetadata).toBeUndefined();
+      expect(result.providerMetadata).toMatchInlineSnapshot(`
+        {
+          "cohere": {
+            "billedUnits": {
+              "inputTokens": 12,
+              "outputTokens": 7,
+            },
+          },
+        }
+      `);
     });
   });
 });
@@ -1349,6 +1362,11 @@ describe('doStream', () => {
             unified: 'stop',
             raw: 'COMPLETE',
           },
+          providerMetadata: {
+            cohere: {
+              billedUnits: { inputTokens: 12, outputTokens: 7 },
+            },
+          },
           usage: {
             inputTokens: {
               total: 507,
@@ -1441,11 +1459,16 @@ describe('doStream', () => {
             unified: 'stop',
             raw: 'COMPLETE',
           },
+          providerMetadata: {
+            cohere: {
+              billedUnits: { inputTokens: 88, outputTokens: 13 },
+            },
+          },
           usage: {
             inputTokens: {
               total: undefined,
               noCache: undefined,
-              cacheRead: undefined,
+              cacheRead: 128,
               cacheWrite: undefined,
             },
             outputTokens: {
@@ -2178,6 +2201,10 @@ describe('doStream', () => {
           },
           "providerMetadata": {
             "cohere": {
+              "billedUnits": {
+                "inputTokens": 3,
+                "outputTokens": 8,
+              },
               "logprobs": [
                 {
                   "logprobs": [
@@ -2257,9 +2284,9 @@ describe('doStream', () => {
           "type": "finish",
           "usage": {
             "inputTokens": {
-              "cacheRead": undefined,
+              "cacheRead": 192,
               "cacheWrite": undefined,
-              "noCache": 203,
+              "noCache": 11,
               "total": 203,
             },
             "outputTokens": {
@@ -2314,7 +2341,7 @@ describe('doStream', () => {
       );
     });
 
-    it('should not return provider metadata without log probabilities', async () => {
+    it('should return only the billed units without log probabilities', async () => {
       prepareChunksFixtureResponse('cohere-text');
 
       const { stream } = await model.doStream({
@@ -2322,9 +2349,20 @@ describe('doStream', () => {
         includeRawChunks: false,
       });
 
+      const finishPart = (await convertReadableStreamToArray(stream)).at(-1);
+
       expect(
-        (await convertReadableStreamToArray(stream)).at(-1),
-      ).not.toHaveProperty('providerMetadata');
+        finishPart?.type === 'finish' ? finishPart.providerMetadata : undefined,
+      ).toMatchInlineSnapshot(`
+        {
+          "cohere": {
+            "billedUnits": {
+              "inputTokens": 12,
+              "outputTokens": 7,
+            },
+          },
+        }
+      `);
     });
   });
 });
