@@ -1,5 +1,8 @@
 import {
   InvalidArgumentError,
+  type Experimental_SpeechModelV4StreamOptions as SpeechModelV4StreamOptions,
+  type Experimental_SpeechModelV4StreamResult as SpeechModelV4StreamResult,
+  type Experimental_StreamingSpeechModelV4 as StreamingSpeechModelV4,
   type SpeechModelV4,
   type SharedV4Warning,
 } from '@ai-sdk/provider';
@@ -15,8 +18,16 @@ import {
 } from '@ai-sdk/provider-utils';
 import type { DeepgramConfig } from './deepgram-config';
 import { deepgramFailedResponseHandler } from './deepgram-error';
+import {
+  composeDeepgramSpeechModelId,
+  getIgnoredLanguageWarning,
+  getIgnoredVoiceWarning,
+  isDeepgramFluxSpeechModelId,
+} from './deepgram-speech-model-id';
 import { deepgramSpeechModelOptionsSchema } from './deepgram-speech-model-options';
 import type { DeepgramSpeechModelId } from './deepgram-speech-options';
+import { streamDeepgramSpeech } from './deepgram-speech-stream';
+import { sanitizeWarningText } from './deepgram-warning-text';
 
 interface DeepgramSpeechModelConfig extends DeepgramConfig {
   _internal?: {
@@ -24,12 +35,9 @@ interface DeepgramSpeechModelConfig extends DeepgramConfig {
   };
 }
 
-// Deepgram embeds voice and language in the model ID
-// (`<family>-<voice>-<language>`, e.g. `aura-2-thalia-en`). Bare family IDs
-// compose the upstream model ID from the voice and language call options.
-const VOICE_FAMILY_IDS = new Set<string>(['aura', 'aura-2']);
-
-export class DeepgramSpeechModel implements SpeechModelV4 {
+export class DeepgramSpeechModel
+  implements SpeechModelV4, StreamingSpeechModelV4
+{
   readonly specificationVersion = 'v4';
 
   get provider(): string {
@@ -93,25 +101,22 @@ export class DeepgramSpeechModel implements SpeechModelV4 {
       });
     }
 
-    // Compose the upstream model ID from voice/language when a bare voice
-    // family ID is used; full voice IDs (e.g. `aura-2-thalia-en`) pass through.
-    let upstreamModelId: string = this.modelId;
-    if (VOICE_FAMILY_IDS.has(this.modelId)) {
-      const trimmedVoice = voice?.trim();
-      if (!trimmedVoice) {
-        throw new Error(
-          `Deepgram speech model "${this.modelId}" requires a \`voice\` to be set (e.g. voice: 'thalia').`,
-        );
-      }
-      if (language === 'auto') {
-        warnings.push({
-          type: 'compatibility',
-          feature: 'language',
-          details: `Deepgram TTS models do not support automatic language detection. Language "en" was used instead.`,
-        });
-      }
-      upstreamModelId = `${this.modelId}-${trimmedVoice}-${language && language !== 'auto' ? language : 'en'}`;
-    }
+    const upstreamModelId = composeDeepgramSpeechModelId({
+      modelId: this.modelId,
+      voice,
+      language,
+      warnings,
+    });
+
+    // Flux TTS (/v2/speak) accepts more output settings than Aura (/v1/speak).
+    // https://developers.deepgram.com/docs/flux-tts/batch#query-parameters
+    const isFlux = isDeepgramFluxSpeechModelId(this.modelId);
+    const linear16SampleRates = isFlux
+      ? [8000, 16000, 24000, 32000, 44100, 48000]
+      : [8000, 16000, 24000, 32000, 48000];
+    const mp3BitRates = isFlux
+      ? [8000, 16000, 24000, 32000, 40000, 48000]
+      : [32000, 48000];
 
     // Create request body
     const requestBody = {
@@ -119,9 +124,9 @@ export class DeepgramSpeechModel implements SpeechModelV4 {
     };
 
     // Prepare query parameters
-    const queryParams: Record<string, string> = {
+    const queryParams = new URLSearchParams({
       model: upstreamModelId,
-    };
+    });
 
     // Map outputFormat to encoding/container/sample_rate
     // https://developers.deepgram.com/docs/tts-media-output-settings#audio-format-combinations
@@ -161,19 +166,19 @@ export class DeepgramSpeechModel implements SpeechModelV4 {
       const mappedFormat = formatMap[formatLower];
       if (mappedFormat) {
         if (mappedFormat.encoding) {
-          queryParams.encoding = mappedFormat.encoding;
+          queryParams.set('encoding', mappedFormat.encoding);
         }
         // Only set container if specified and valid for the encoding
         if (mappedFormat.container) {
-          queryParams.container = mappedFormat.container;
+          queryParams.set('container', mappedFormat.container);
         }
         // Only set sample_rate if specified and valid for the encoding
         if (mappedFormat.sampleRate) {
-          queryParams.sample_rate = String(mappedFormat.sampleRate);
+          queryParams.set('sample_rate', String(mappedFormat.sampleRate));
         }
         // Set bitrate for formats that support it
         if (mappedFormat.bitRate) {
-          queryParams.bit_rate = String(mappedFormat.bitRate);
+          queryParams.set('bit_rate', String(mappedFormat.bitRate));
         }
       } else {
         // Try to parse format like "wav_44100" or "linear16_24000"
@@ -195,14 +200,14 @@ export class DeepgramSpeechModel implements SpeechModelV4 {
               'aac',
             ].includes(firstPart)
           ) {
-            queryParams.encoding = firstPart;
+            queryParams.set('encoding', firstPart);
 
             // Set container based on encoding
             if (['linear16', 'mulaw', 'alaw'].includes(firstPart)) {
               // These can use wav or none, default to wav
-              queryParams.container = 'wav';
+              queryParams.set('container', 'wav');
             } else if (firstPart === 'opus') {
-              queryParams.container = 'ogg';
+              queryParams.set('container', 'ogg');
             }
             // mp3, flac, aac don't use container
 
@@ -210,38 +215,38 @@ export class DeepgramSpeechModel implements SpeechModelV4 {
             if (!isNaN(sampleRate)) {
               if (
                 firstPart === 'linear16' &&
-                [8000, 16000, 24000, 32000, 48000].includes(sampleRate)
+                linear16SampleRates.includes(sampleRate)
               ) {
-                queryParams.sample_rate = String(sampleRate);
+                queryParams.set('sample_rate', String(sampleRate));
               } else if (
                 firstPart === 'mulaw' &&
                 [8000, 16000].includes(sampleRate)
               ) {
-                queryParams.sample_rate = String(sampleRate);
+                queryParams.set('sample_rate', String(sampleRate));
               } else if (
                 firstPart === 'alaw' &&
                 [8000, 16000].includes(sampleRate)
               ) {
-                queryParams.sample_rate = String(sampleRate);
+                queryParams.set('sample_rate', String(sampleRate));
               } else if (
                 firstPart === 'flac' &&
                 [8000, 16000, 22050, 32000, 48000].includes(sampleRate)
               ) {
-                queryParams.sample_rate = String(sampleRate);
+                queryParams.set('sample_rate', String(sampleRate));
               }
               // mp3, opus, aac have fixed sample rates, don't set
             }
           } else if (['wav', 'ogg'].includes(firstPart)) {
             // First part is container
             if (firstPart === 'wav') {
-              queryParams.container = 'wav';
-              queryParams.encoding = 'linear16'; // Default encoding for wav
+              queryParams.set('container', 'wav');
+              queryParams.set('encoding', 'linear16'); // Default encoding for wav
             } else if (firstPart === 'ogg') {
-              queryParams.container = 'ogg';
-              queryParams.encoding = 'opus'; // Default encoding for ogg
+              queryParams.set('container', 'ogg');
+              queryParams.set('encoding', 'opus'); // Default encoding for ogg
             }
             if (!isNaN(sampleRate)) {
-              queryParams.sample_rate = String(sampleRate);
+              queryParams.set('sample_rate', String(sampleRate));
             }
           }
         }
@@ -255,7 +260,7 @@ export class DeepgramSpeechModel implements SpeechModelV4 {
         const newEncoding = deepgramOptions.encoding.toLowerCase();
 
         // If encoding changes, we may need to clear incompatible parameters
-        queryParams.encoding = newEncoding;
+        queryParams.set('encoding', newEncoding);
 
         // Validate container based on encoding
         if (deepgramOptions.container) {
@@ -267,102 +272,105 @@ export class DeepgramSpeechModel implements SpeechModelV4 {
               warnings.push({
                 type: 'unsupported',
                 feature: 'providerOptions',
-                details: `Encoding "${newEncoding}" only supports containers "wav" or "none". Container "${deepgramOptions.container}" was ignored.`,
+                details: `Encoding "${sanitizeWarningText(newEncoding)}" only supports containers "wav" or "none". Container "${sanitizeWarningText(deepgramOptions.container)}" was ignored.`,
               });
             } else {
-              queryParams.container = deepgramOptions.container.toLowerCase();
+              queryParams.set(
+                'container',
+                deepgramOptions.container.toLowerCase(),
+              );
             }
           } else if (newEncoding === 'opus') {
             // opus requires ogg container, override any previous container setting
-            queryParams.container = 'ogg';
+            queryParams.set('container', 'ogg');
           } else if (['mp3', 'flac', 'aac'].includes(newEncoding)) {
             warnings.push({
               type: 'unsupported',
               feature: 'providerOptions',
-              details: `Encoding "${newEncoding}" does not support container parameter. Container "${deepgramOptions.container}" was ignored.`,
+              details: `Encoding "${sanitizeWarningText(newEncoding)}" does not support container parameter. Container "${sanitizeWarningText(deepgramOptions.container)}" was ignored.`,
             });
             // Remove container if it was set by outputFormat
-            delete queryParams.container;
+            queryParams.delete('container');
           }
         } else {
           // No container specified in providerOptions
           // If encoding changed to one that doesn't support container, remove it
           if (['mp3', 'flac', 'aac'].includes(newEncoding)) {
-            delete queryParams.container;
+            queryParams.delete('container');
           } else if (['linear16', 'mulaw', 'alaw'].includes(newEncoding)) {
             // Set default container if not already set
-            if (!queryParams.container) {
-              queryParams.container = 'wav'; // Default for these encodings
+            if (!queryParams.has('container')) {
+              queryParams.set('container', 'wav'); // Default for these encodings
             }
           } else if (newEncoding === 'opus') {
             // opus requires ogg container, override any previous container setting
-            queryParams.container = 'ogg';
+            queryParams.set('container', 'ogg');
           }
         }
 
         // Clean up sample_rate and bit_rate if they're incompatible with the new encoding
         // Fixed sample rate encodings (mp3, opus, aac) don't support sample_rate parameter
         if (['mp3', 'opus', 'aac'].includes(newEncoding)) {
-          delete queryParams.sample_rate;
+          queryParams.delete('sample_rate');
         }
         // Lossless encodings without bitrate support (linear16, mulaw, alaw, flac) don't support bit_rate
         if (['linear16', 'mulaw', 'alaw', 'flac'].includes(newEncoding)) {
-          delete queryParams.bit_rate;
+          queryParams.delete('bit_rate');
         }
       } else if (deepgramOptions.container) {
         // Container specified without encoding - set default encoding
         const container = deepgramOptions.container.toLowerCase();
-        const oldEncoding = queryParams.encoding?.toLowerCase();
+        const oldEncoding = queryParams.get('encoding')?.toLowerCase();
         let newEncoding: string | undefined;
 
         if (container === 'wav') {
-          queryParams.container = 'wav';
+          queryParams.set('container', 'wav');
           newEncoding = 'linear16'; // Default encoding for wav
         } else if (container === 'ogg') {
-          queryParams.container = 'ogg';
+          queryParams.set('container', 'ogg');
           newEncoding = 'opus'; // Default encoding for ogg
         } else if (container === 'none') {
-          queryParams.container = 'none';
+          queryParams.set('container', 'none');
           newEncoding = 'linear16'; // Default encoding for raw audio
         }
 
         // If encoding changed, clean up incompatible parameters
         if (newEncoding && newEncoding !== oldEncoding) {
-          queryParams.encoding = newEncoding;
+          queryParams.set('encoding', newEncoding);
           // Clean up sample_rate and bit_rate if they're incompatible with the new encoding
           if (['mp3', 'opus', 'aac'].includes(newEncoding)) {
-            delete queryParams.sample_rate;
+            queryParams.delete('sample_rate');
           }
           if (['linear16', 'mulaw', 'alaw', 'flac'].includes(newEncoding)) {
-            delete queryParams.bit_rate;
+            queryParams.delete('bit_rate');
           }
         }
       }
 
       if (deepgramOptions.sampleRate != null) {
-        const encoding = queryParams.encoding?.toLowerCase() || '';
+        const encoding = queryParams.get('encoding')?.toLowerCase() || '';
         const sampleRate = deepgramOptions.sampleRate;
 
         // Validate sample rate based on encoding
         if (encoding === 'linear16') {
-          if (![8000, 16000, 24000, 32000, 48000].includes(sampleRate)) {
+          if (!linear16SampleRates.includes(sampleRate)) {
             warnings.push({
               type: 'unsupported',
               feature: 'providerOptions',
-              details: `Encoding "linear16" only supports sample rates: 8000, 16000, 24000, 32000, 48000. Sample rate ${sampleRate} was ignored.`,
+              details: `Encoding "linear16" only supports sample rates: ${linear16SampleRates.join(', ')}. Sample rate ${sampleRate} was ignored.`,
             });
           } else {
-            queryParams.sample_rate = String(sampleRate);
+            queryParams.set('sample_rate', String(sampleRate));
           }
         } else if (encoding === 'mulaw' || encoding === 'alaw') {
           if (![8000, 16000].includes(sampleRate)) {
             warnings.push({
               type: 'unsupported',
               feature: 'providerOptions',
-              details: `Encoding "${encoding}" only supports sample rates: 8000, 16000. Sample rate ${sampleRate} was ignored.`,
+              details: `Encoding "${sanitizeWarningText(encoding)}" only supports sample rates: 8000, 16000. Sample rate ${sampleRate} was ignored.`,
             });
           } else {
-            queryParams.sample_rate = String(sampleRate);
+            queryParams.set('sample_rate', String(sampleRate));
           }
         } else if (encoding === 'flac') {
           if (![8000, 16000, 22050, 32000, 48000].includes(sampleRate)) {
@@ -372,34 +380,34 @@ export class DeepgramSpeechModel implements SpeechModelV4 {
               details: `Encoding "flac" only supports sample rates: 8000, 16000, 22050, 32000, 48000. Sample rate ${sampleRate} was ignored.`,
             });
           } else {
-            queryParams.sample_rate = String(sampleRate);
+            queryParams.set('sample_rate', String(sampleRate));
           }
         } else if (['mp3', 'opus', 'aac'].includes(encoding)) {
           warnings.push({
             type: 'unsupported',
             feature: 'providerOptions',
-            details: `Encoding "${encoding}" has a fixed sample rate and does not support sample_rate parameter. Sample rate ${sampleRate} was ignored.`,
+            details: `Encoding "${sanitizeWarningText(encoding)}" has a fixed sample rate and does not support sample_rate parameter. Sample rate ${sampleRate} was ignored.`,
           });
         } else {
           // No encoding set yet, allow it (will be validated when encoding is set)
-          queryParams.sample_rate = String(sampleRate);
+          queryParams.set('sample_rate', String(sampleRate));
         }
       }
 
       if (deepgramOptions.bitRate != null) {
-        const encoding = queryParams.encoding?.toLowerCase() || '';
+        const encoding = queryParams.get('encoding')?.toLowerCase() || '';
         const bitRate = deepgramOptions.bitRate;
 
         // Validate bitrate based on encoding
         if (encoding === 'mp3') {
-          if (![32000, 48000].includes(Number(bitRate))) {
+          if (!mp3BitRates.includes(Number(bitRate))) {
             warnings.push({
               type: 'unsupported',
               feature: 'providerOptions',
-              details: `Encoding "mp3" only supports bit rates: 32000, 48000. Bit rate ${bitRate} was ignored.`,
+              details: `Encoding "mp3" only supports bit rates: ${mp3BitRates.join(', ')}. Bit rate ${sanitizeWarningText(String(bitRate))} was ignored.`,
             });
           } else {
-            queryParams.bit_rate = String(bitRate);
+            queryParams.set('bit_rate', String(bitRate));
           }
         } else if (encoding === 'opus') {
           const bitRateNum = Number(bitRate);
@@ -407,10 +415,10 @@ export class DeepgramSpeechModel implements SpeechModelV4 {
             warnings.push({
               type: 'unsupported',
               feature: 'providerOptions',
-              details: `Encoding "opus" supports bit rates between 4000 and 650000. Bit rate ${bitRate} was ignored.`,
+              details: `Encoding "opus" supports bit rates between 4000 and 650000. Bit rate ${sanitizeWarningText(String(bitRate))} was ignored.`,
             });
           } else {
-            queryParams.bit_rate = String(bitRate);
+            queryParams.set('bit_rate', String(bitRate));
           }
         } else if (encoding === 'aac') {
           const bitRateNum = Number(bitRate);
@@ -418,59 +426,70 @@ export class DeepgramSpeechModel implements SpeechModelV4 {
             warnings.push({
               type: 'unsupported',
               feature: 'providerOptions',
-              details: `Encoding "aac" supports bit rates between 4000 and 192000. Bit rate ${bitRate} was ignored.`,
+              details: `Encoding "aac" supports bit rates between 4000 and 192000. Bit rate ${sanitizeWarningText(String(bitRate))} was ignored.`,
             });
           } else {
-            queryParams.bit_rate = String(bitRate);
+            queryParams.set('bit_rate', String(bitRate));
           }
         } else if (['linear16', 'mulaw', 'alaw', 'flac'].includes(encoding)) {
           warnings.push({
             type: 'unsupported',
             feature: 'providerOptions',
-            details: `Encoding "${encoding}" does not support bit_rate parameter. Bit rate ${bitRate} was ignored.`,
+            details: `Encoding "${sanitizeWarningText(encoding)}" does not support bit_rate parameter. Bit rate ${sanitizeWarningText(String(bitRate))} was ignored.`,
           });
         } else {
           // No encoding set yet, allow it
-          queryParams.bit_rate = String(bitRate);
+          queryParams.set('bit_rate', String(bitRate));
         }
       }
 
-      if (deepgramOptions.mipOptOut != null) {
-        queryParams.mip_opt_out = String(deepgramOptions.mipOptOut);
-      }
-      if (deepgramOptions.tag) {
-        if (Array.isArray(deepgramOptions.tag)) {
-          queryParams.tag = deepgramOptions.tag.join(',');
+      if (deepgramOptions.expressivity != null) {
+        if (isFlux) {
+          queryParams.set('expressivity', String(deepgramOptions.expressivity));
         } else {
-          queryParams.tag = deepgramOptions.tag;
+          warnings.push({
+            type: 'unsupported',
+            feature: 'providerOptions.deepgram.expressivity',
+            details: `Expressivity is only supported by Flux TTS models and was ignored for "${sanitizeWarningText(this.modelId)}".`,
+          });
+        }
+      }
+      if (deepgramOptions.mipOptOut != null) {
+        queryParams.set('mip_opt_out', String(deepgramOptions.mipOptOut));
+      }
+      // Deepgram takes multiple `tag` values as repeated query parameters
+      // (`tag=a&tag=b`), not comma-joined.
+      if (deepgramOptions.tag) {
+        for (const tag of [deepgramOptions.tag].flat()) {
+          if (tag) {
+            queryParams.append('tag', tag);
+          }
         }
       }
     }
 
-    // Handle voice parameter - only relevant for full voice model IDs, where
-    // the voice is embedded in the model ID and a voice param cannot compose.
-    if (upstreamModelId === this.modelId && voice && voice !== this.modelId) {
-      warnings.push({
-        type: 'unsupported',
-        feature: 'voice',
-        details: `Deepgram TTS models embed the voice in the model ID. The voice parameter "${voice}" was ignored. Use the model ID to select a voice (e.g., "aura-2-helena-en").`,
-      });
+    const ignoredVoiceWarning = getIgnoredVoiceWarning({
+      modelId: this.modelId,
+      upstreamModelId,
+      voice,
+    });
+    if (ignoredVoiceWarning != null) {
+      warnings.push(ignoredVoiceWarning);
     }
 
     // Map speed to Deepgram's speed query parameter. Deepgram does not
     // support it for all languages and validates the value upstream.
     if (speed != null) {
-      queryParams.speed = String(speed);
+      queryParams.set('speed', String(speed));
     }
 
-    // Handle language - full voice model IDs are already language-specific;
-    // language was already consumed when composing from a voice family ID.
-    if (upstreamModelId === this.modelId && language) {
-      warnings.push({
-        type: 'unsupported',
-        feature: 'language',
-        details: `Deepgram TTS models are language-specific via the model ID. Language parameter "${language}" was ignored. Select a model with the appropriate language suffix (e.g., "-en" for English).`,
-      });
+    const ignoredLanguageWarning = getIgnoredLanguageWarning({
+      modelId: this.modelId,
+      upstreamModelId,
+      language,
+    });
+    if (ignoredLanguageWarning != null) {
+      warnings.push(ignoredLanguageWarning);
     }
 
     // Handle instructions - not supported in Deepgram REST API
@@ -489,6 +508,18 @@ export class DeepgramSpeechModel implements SpeechModelV4 {
     };
   }
 
+  async doStream(
+    options: SpeechModelV4StreamOptions,
+  ): Promise<SpeechModelV4StreamResult> {
+    try {
+      return await streamDeepgramSpeech(this.modelId, this.config, options);
+    } catch (error) {
+      // The provider owns the text stream once doStream is called.
+      await options.text.cancel(error).catch(() => {});
+      throw error;
+    }
+  }
+
   async doGenerate(
     options: Parameters<SpeechModelV4['doGenerate']>[0],
   ): Promise<Awaited<ReturnType<SpeechModelV4['doGenerate']>>> {
@@ -502,10 +533,12 @@ export class DeepgramSpeechModel implements SpeechModelV4 {
     } = await postJsonToApi({
       url: (() => {
         const baseUrl = this.config.url({
-          path: '/v1/speak',
+          path: isDeepgramFluxSpeechModelId(this.modelId)
+            ? '/v2/speak'
+            : '/v1/speak',
           modelId: this.modelId,
         });
-        const queryString = new URLSearchParams(queryParams).toString();
+        const queryString = queryParams.toString();
         return queryString ? `${baseUrl}?${queryString}` : baseUrl;
       })(),
       headers: combineHeaders(

@@ -1,5 +1,123 @@
 # @ai-sdk/openai-compatible
 
+## 3.0.103
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+
+## 3.0.102
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
+## 3.0.101
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
+## 3.0.100
+
+### Patch Changes
+
+- 4296b45: fix(provider/openai-compatible): map `prompt_tokens_details.cache_write_tokens` to `inputTokens.cacheWrite` and subtract cache write tokens from `inputTokens.noCache`
+
+## 3.0.99
+
+### Patch Changes
+
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
+## 3.0.98
+
+### Patch Changes
+
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 3.0.97
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+
+## 3.0.96
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+
+## 3.0.95
+
+### Patch Changes
+
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+
+## 3.0.94
+
+### Patch Changes
+
+- Updated dependencies [1d2c2ff]
+  - @ai-sdk/provider-utils@5.0.83
+
+## 3.0.93
+
+### Patch Changes
+
+- Updated dependencies [10ff0b1]
+- Updated dependencies [e878ab3]
+- Updated dependencies [d99098a]
+  - @ai-sdk/provider@4.0.39
+  - @ai-sdk/provider-utils@5.0.82
+
+## 3.0.92
+
+### Patch Changes
+
+- Updated dependencies [6d50947]
+  - @ai-sdk/provider-utils@5.0.81
+
+## 3.0.91
+
+### Patch Changes
+
+- 2ebc78b: Forward the provider's configured fetch transport when downloading file inputs. Add a `fetch` option to `createDownload` so core downloads can also use `guarded-fetch` for opt-in DNS validation on Node.js. The function returned by `createDownload` can now also be passed as `experimental_download` to `generateText` and `streamText`, and `experimental_download` now also handles generated file URLs returned by the model, so one hook covers all core downloads. Document that the default URL checks do not resolve DNS and recommend the guarded transport or network egress controls for untrusted URLs.
+
+  Keep Azure image and Vertex tool-result downloads separate from provider authentication wrappers so file hosts never receive Azure bearer tokens or Vertex Express Mode API keys.
+
+  Pass the call's abort signal to custom download requests, including prompt assets and generated files, so `experimental_download: createDownload({ fetch })` preserves cancellation and timeouts.
+
+- Updated dependencies [2ebc78b]
+- Updated dependencies [cb4fa52]
+  - @ai-sdk/provider-utils@5.0.80
+  - @ai-sdk/provider@4.0.38
+
+## 3.0.90
+
+### Patch Changes
+
+- Updated dependencies [4311fa1]
+- Updated dependencies [4311fa1]
+  - @ai-sdk/provider-utils@5.0.79
+
+## 3.0.89
+
+### Patch Changes
+
+- Updated dependencies [88b9575]
+  - @ai-sdk/provider-utils@5.0.78
+
 ## 3.0.88
 
 ### Patch Changes

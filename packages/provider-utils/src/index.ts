@@ -12,6 +12,7 @@ export { convertJsonResponseToolStream } from './convert-json-response-tool-stre
 export { convertToFormData } from './convert-to-form-data';
 export { createLanguageModelResponseMetadata } from './create-language-model-response-metadata';
 export { createNullLanguageModelUsage } from './create-null-language-model-usage';
+export { createTextOutputCapture } from './create-text-output-capture';
 export {
   createToolNameMapping,
   type ToolNameMapping,
@@ -49,6 +50,10 @@ export { filterNullable } from './filter-nullable';
 export { createIdGenerator, generateId, type IdGenerator } from './generate-id';
 export * from './get-error-message';
 export * from './get-from-api';
+export {
+  getModelCapabilities,
+  type ModelCapabilitiesResult,
+} from './get-model-capabilities';
 export { getRuntimeEnvironmentUserAgent } from './get-runtime-environment-user-agent';
 export type { HasRequiredKey } from './has-required-key';
 export { injectJsonInstructionIntoMessages } from './inject-json-instruction';

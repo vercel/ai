@@ -47,7 +47,7 @@ const registerSignalHandlers = () => {
             data.request &&
             typeof data.request === 'object' &&
             'body' in data.request
-              ? JSON.stringify((data.request as { body: unknown }).body)
+              ? JSON.stringify(data.request.body)
               : null,
           raw_response: JSON.stringify(data.fullStreamChunks),
           raw_chunks: JSON.stringify(data.rawChunks),

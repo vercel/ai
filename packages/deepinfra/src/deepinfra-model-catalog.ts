@@ -4,71 +4,12 @@ import type {
   OpenAICompatibleEmbeddingModelOptions,
 } from '@ai-sdk/openai-compatible';
 import type {
-  ModelCapabilities,
+  ModelCapability,
   ModelEntry,
   ProviderOptionDefinition,
   ProviderOptionDefinitions,
 } from '@ai-sdk/provider';
 import type { DeepInfraImageModelOptions } from './deepinfra-image-model-options';
-const imageDetails: Partial<
-  Record<string, { dimensionSpecification: string; notes: string }>
-> = {
-  'stabilityai/sd3.5': {
-    dimensionSpecification: 'Aspect Ratio',
-    notes: 'Premium quality base model, 8B parameters',
-  },
-  'black-forest-labs/FLUX-1.1-pro': {
-    dimensionSpecification: 'Size',
-    notes: 'Latest state-of-art model with superior prompt following',
-  },
-  'black-forest-labs/FLUX-1-schnell': {
-    dimensionSpecification: 'Size',
-    notes: 'Fast generation in 1-4 steps',
-  },
-  'black-forest-labs/FLUX-1-dev': {
-    dimensionSpecification: 'Size',
-    notes: 'Optimized for anatomical accuracy',
-  },
-  'black-forest-labs/FLUX-pro': {
-    dimensionSpecification: 'Size',
-    notes: 'Flagship Flux model',
-  },
-  'black-forest-labs/FLUX.1-Kontext-dev': {
-    dimensionSpecification: 'Size',
-    notes: 'Image editing and transformation model',
-  },
-  'black-forest-labs/FLUX.1-Kontext-pro': {
-    dimensionSpecification: 'Size',
-    notes: 'Professional image editing and transformation',
-  },
-  'stabilityai/sd3.5-medium': {
-    dimensionSpecification: 'Aspect Ratio',
-    notes: 'Balanced 2.5B parameter model',
-  },
-  'stabilityai/sdxl-turbo': {
-    dimensionSpecification: 'Aspect Ratio',
-    notes: 'Optimized for fast generation',
-  },
-};
-const embeddingTokenLimits: Partial<Record<string, number>> = {
-  'BAAI/bge-base-en-v1.5': 512,
-  'BAAI/bge-large-en-v1.5': 512,
-  'BAAI/bge-m3': 8192,
-  'intfloat/e5-base-v2': 512,
-  'intfloat/e5-large-v2': 512,
-  'intfloat/multilingual-e5-large': 512,
-  'sentence-transformers/all-MiniLM-L12-v2': 256,
-  'sentence-transformers/all-MiniLM-L6-v2': 256,
-  'sentence-transformers/all-mpnet-base-v2': 384,
-  'sentence-transformers/clip-ViT-B-32': 77,
-  'sentence-transformers/clip-ViT-B-32-multilingual-v1': 77,
-  'sentence-transformers/multi-qa-mpnet-base-dot-v1': 512,
-  'sentence-transformers/paraphrase-MiniLM-L6-v2': 128,
-  'shibing624/text2vec-base-chinese': 512,
-  'thenlper/gte-base': 512,
-  'thenlper/gte-large': 512,
-};
-
 const compatiblelanguageProviderOptions = {
   user: {
     description:
@@ -133,298 +74,406 @@ export const deepInfraProviderOptions = {
   >,
 } as const satisfies ProviderOptionDefinitions;
 
-const languageModelIds = [
-  '01-ai/Yi-34B-Chat',
-  'Austism/chronos-hermes-13b-v2',
-  'bigcode/starcoder2-15b-instruct-v0.1',
-  'bigcode/starcoder2-15b',
-  'codellama/CodeLlama-34b-Instruct-hf',
-  'codellama/CodeLlama-70b-Instruct-hf',
-  'cognitivecomputations/dolphin-2.6-mixtral-8x7b',
-  'cognitivecomputations/dolphin-2.9.1-llama-3-70b',
-  'databricks/dbrx-instruct',
-  'deepinfra/airoboros-70b',
-  'deepseek-ai/DeepSeek-V3',
-  'deepseek-ai/DeepSeek-R1',
-  'deepseek-ai/DeepSeek-R1-Distill-Llama-70B',
-  'deepseek-ai/DeepSeek-R1-Turbo',
-  'google/codegemma-7b-it',
-  'google/gemma-1.1-7b-it',
-  'google/gemma-2-27b-it',
-  'google/gemma-2-9b-it',
-  'Gryphe/MythoMax-L2-13b-turbo',
-  'Gryphe/MythoMax-L2-13b',
-  'HuggingFaceH4/zephyr-orpo-141b-A35b-v0.1',
-  'KoboldAI/LLaMA2-13B-Tiefighter',
-  'lizpreciatior/lzlv_70b_fp16_hf',
-  'mattshumer/Reflection-Llama-3.1-70B',
-  'meta-llama/Llama-2-13b-chat-hf',
-  'meta-llama/Llama-2-70b-chat-hf',
-  'meta-llama/Llama-2-7b-chat-hf',
-  'meta-llama/Llama-3.2-11B-Vision-Instruct',
-  'meta-llama/Llama-3.2-1B-Instruct',
-  'meta-llama/Llama-3.2-3B-Instruct',
-  'meta-llama/Llama-3.2-90B-Vision-Instruct',
-  'meta-llama/Llama-3.3-70B-Instruct-Turbo',
-  'meta-llama/Llama-3.3-70B-Instruct',
-  'meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8',
-  'meta-llama/Llama-4-Scout-17B-16E-Instruct',
-  'meta-llama/Meta-Llama-3-70B-Instruct',
-  'meta-llama/Meta-Llama-3-8B-Instruct',
-  'meta-llama/Meta-Llama-3.1-405B-Instruct',
-  'meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo',
-  'meta-llama/Meta-Llama-3.1-70B-Instruct',
-  'meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo',
-  'meta-llama/Meta-Llama-3.1-8B-Instruct',
-  'microsoft/Phi-3-medium-4k-instruct',
-  'microsoft/WizardLM-2-7B',
-  'microsoft/WizardLM-2-8x22B',
-  'mistralai/Mistral-7B-Instruct-v0.1',
-  'mistralai/Mistral-7B-Instruct-v0.2',
-  'mistralai/Mistral-7B-Instruct-v0.3',
-  'mistralai/Mistral-Nemo-Instruct-2407',
-  'mistralai/Mixtral-8x22B-Instruct-v0.1',
-  'mistralai/Mixtral-8x22B-v0.1',
-  'mistralai/Mixtral-8x7B-Instruct-v0.1',
-  'NousResearch/Hermes-3-Llama-3.1-405B',
-  'nvidia/Llama-3.1-Nemotron-70B-Instruct',
-  'nvidia/Nemotron-4-340B-Instruct',
-  'openbmb/MiniCPM-Llama3-V-2_5',
-  'openchat/openchat_3.5',
-  'openchat/openchat-3.6-8b',
-  'Phind/Phind-CodeLlama-34B-v2',
-  'Qwen/Qwen2-72B-Instruct',
-  'Qwen/Qwen2-7B-Instruct',
-  'Qwen/Qwen2.5-72B-Instruct',
-  'Qwen/Qwen2.5-7B-Instruct',
-  'Qwen/Qwen2.5-Coder-32B-Instruct',
-  'Qwen/Qwen2.5-Coder-7B',
-  'Qwen/QwQ-32B-Preview',
-  'Sao10K/L3-70B-Euryale-v2.1',
-  'Sao10K/L3-8B-Lunaris-v1',
-  'Sao10K/L3.1-70B-Euryale-v2.2',
-] as const;
-const embeddingModelIds = [
-  'BAAI/bge-base-en-v1.5',
-  'BAAI/bge-large-en-v1.5',
-  'BAAI/bge-m3',
-  'intfloat/e5-base-v2',
-  'intfloat/e5-large-v2',
-  'intfloat/multilingual-e5-large',
-  'sentence-transformers/all-MiniLM-L12-v2',
-  'sentence-transformers/all-MiniLM-L6-v2',
-  'sentence-transformers/all-mpnet-base-v2',
-  'sentence-transformers/clip-ViT-B-32',
-  'sentence-transformers/clip-ViT-B-32-multilingual-v1',
-  'sentence-transformers/multi-qa-mpnet-base-dot-v1',
-  'sentence-transformers/paraphrase-MiniLM-L6-v2',
-  'shibing624/text2vec-base-chinese',
-  'thenlper/gte-base',
-  'thenlper/gte-large',
-] as const;
-const imageModelIds = [
-  'stabilityai/sd3.5',
-  'black-forest-labs/FLUX-1.1-pro',
-  'black-forest-labs/FLUX-1-schnell',
-  'black-forest-labs/FLUX-1-dev',
-  'black-forest-labs/FLUX-pro',
-  'black-forest-labs/FLUX.1-Kontext-dev',
-  'black-forest-labs/FLUX.1-Kontext-pro',
-  'stabilityai/sd3.5-medium',
-  'stabilityai/sdxl-turbo',
-] as const;
-const documentedLanguageCapabilities: Record<
-  string,
-  NonNullable<ModelCapabilities['language']>
-> = {
-  'meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8': {
-    inputs: { image: true, audio: 'unknown' },
-    objectGeneration: false,
-    tools: { usage: false, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
+type FunctionTools = 'unknown' | false | readonly 'streaming'[];
+
+function toolCapabilities(functionTools: FunctionTools) {
+  return {
+    usage: functionTools === 'unknown' ? 'unknown' : functionTools !== false,
+    streaming:
+      functionTools === 'unknown'
+        ? 'unknown'
+        : functionTools !== false && functionTools.includes('streaming'),
+  } as const;
+}
+
+// Language models
+
+/**
+ * One row of the language model matrix. Every capability that differs between
+ * models is one flat cell, and every listed model fills in every cell. Nothing
+ * is derived from the model ID.
+ *
+ * Facts that depend on each other share one cell, so a row cannot contradict
+ * itself: a cell is a single value, one of a fixed set of values, or the list
+ * of what the model supports.
+ */
+export type DeepInfraLanguageModelRow = {
+  image: ModelCapability;
+  objectGeneration: ModelCapability;
+  /**
+   * `false`: the model does not call function tools. Otherwise it does, and
+   * the list holds what it supports on top of that: `streaming` means it
+   * also calls tools in a streamed response. `'unknown'`: not documented.
+   */
+  functionTools: FunctionTools;
+};
+
+/**
+ * Language model matrix: model IDs by capability. To add a model, add a row
+ * and fill in every column.
+ */
+const languageModelDefinitions = {
+  '01-ai/Yi-34B-Chat': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
   },
-  'meta-llama/Llama-4-Scout-17B-16E-Instruct': {
-    inputs: { image: true, audio: 'unknown' },
-    objectGeneration: false,
-    tools: { usage: false, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
+  'Austism/chronos-hermes-13b-v2': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
   },
-  'meta-llama/Llama-3.3-70B-Instruct-Turbo': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: true, streaming: true },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
+  'bigcode/starcoder2-15b-instruct-v0.1': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
   },
-  'meta-llama/Llama-3.3-70B-Instruct': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: true, streaming: true },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
+  'bigcode/starcoder2-15b': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
   },
-  'meta-llama/Meta-Llama-3.1-405B-Instruct': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: true, streaming: true },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
+  'codellama/CodeLlama-34b-Instruct-hf': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
   },
-  'meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: true, streaming: true },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
+  'codellama/CodeLlama-70b-Instruct-hf': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
   },
-  'meta-llama/Meta-Llama-3.1-70B-Instruct': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: true, streaming: true },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
+  'cognitivecomputations/dolphin-2.6-mixtral-8x7b': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
   },
-  'meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: true, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
+  'cognitivecomputations/dolphin-2.9.1-llama-3-70b': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
   },
-  'meta-llama/Meta-Llama-3.1-8B-Instruct': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: true, streaming: true },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
+  'databricks/dbrx-instruct': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
   },
-  'meta-llama/Llama-3.2-11B-Vision-Instruct': {
-    inputs: { image: true, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: false, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  },
-  'meta-llama/Llama-3.2-90B-Vision-Instruct': {
-    inputs: { image: true, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: false, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  },
-  'mistralai/Mixtral-8x7B-Instruct-v0.1': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: true, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
+  'deepinfra/airoboros-70b': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
   },
   'deepseek-ai/DeepSeek-V3': {
-    inputs: { image: false, audio: 'unknown' },
+    image: false,
     objectGeneration: true,
-    tools: { usage: true, streaming: true },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
+    functionTools: ['streaming'],
   },
   'deepseek-ai/DeepSeek-R1': {
-    inputs: { image: false, audio: 'unknown' },
+    image: false,
     objectGeneration: false,
-    tools: { usage: false, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
+    functionTools: false,
   },
   'deepseek-ai/DeepSeek-R1-Distill-Llama-70B': {
-    inputs: { image: false, audio: 'unknown' },
+    image: false,
     objectGeneration: false,
-    tools: { usage: false, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
+    functionTools: false,
   },
   'deepseek-ai/DeepSeek-R1-Turbo': {
-    inputs: { image: false, audio: 'unknown' },
+    image: false,
     objectGeneration: false,
-    tools: { usage: false, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  },
-  'nvidia/Llama-3.1-Nemotron-70B-Instruct': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: true, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  },
-  'Qwen/Qwen2-7B-Instruct': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: false, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  },
-  'Qwen/Qwen2.5-72B-Instruct': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: true, streaming: true },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  },
-  'Qwen/Qwen2.5-Coder-32B-Instruct': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: false, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  },
-  'Qwen/QwQ-32B-Preview': {
-    inputs: { image: false, audio: 'unknown' },
-    objectGeneration: true,
-    tools: { usage: false, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
+    functionTools: false,
   },
   'google/codegemma-7b-it': {
-    inputs: { image: false, audio: 'unknown' },
+    image: false,
     objectGeneration: false,
-    tools: { usage: false, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
+    functionTools: false,
+  },
+  'google/gemma-1.1-7b-it': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'google/gemma-2-27b-it': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
   },
   'google/gemma-2-9b-it': {
-    inputs: { image: false, audio: 'unknown' },
+    image: false,
     objectGeneration: false,
-    tools: { usage: false, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
+    functionTools: false,
+  },
+  'Gryphe/MythoMax-L2-13b-turbo': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'Gryphe/MythoMax-L2-13b': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'HuggingFaceH4/zephyr-orpo-141b-A35b-v0.1': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'KoboldAI/LLaMA2-13B-Tiefighter': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'lizpreciatior/lzlv_70b_fp16_hf': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'mattshumer/Reflection-Llama-3.1-70B': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'meta-llama/Llama-2-13b-chat-hf': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'meta-llama/Llama-2-70b-chat-hf': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'meta-llama/Llama-2-7b-chat-hf': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'meta-llama/Llama-3.2-11B-Vision-Instruct': {
+    image: true,
+    objectGeneration: true,
+    functionTools: false,
+  },
+  'meta-llama/Llama-3.2-1B-Instruct': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'meta-llama/Llama-3.2-3B-Instruct': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'meta-llama/Llama-3.2-90B-Vision-Instruct': {
+    image: true,
+    objectGeneration: true,
+    functionTools: false,
+  },
+  'meta-llama/Llama-3.3-70B-Instruct-Turbo': {
+    image: false,
+    objectGeneration: true,
+    functionTools: ['streaming'],
+  },
+  'meta-llama/Llama-3.3-70B-Instruct': {
+    image: false,
+    objectGeneration: true,
+    functionTools: ['streaming'],
+  },
+  'meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8': {
+    image: true,
+    objectGeneration: false,
+    functionTools: false,
+  },
+  'meta-llama/Llama-4-Scout-17B-16E-Instruct': {
+    image: true,
+    objectGeneration: false,
+    functionTools: false,
+  },
+  'meta-llama/Meta-Llama-3-70B-Instruct': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'meta-llama/Meta-Llama-3-8B-Instruct': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'meta-llama/Meta-Llama-3.1-405B-Instruct': {
+    image: false,
+    objectGeneration: true,
+    functionTools: ['streaming'],
+  },
+  'meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo': {
+    image: false,
+    objectGeneration: true,
+    functionTools: ['streaming'],
+  },
+  'meta-llama/Meta-Llama-3.1-70B-Instruct': {
+    image: false,
+    objectGeneration: true,
+    functionTools: ['streaming'],
+  },
+  'meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo': {
+    image: false,
+    objectGeneration: true,
+    functionTools: [],
+  },
+  'meta-llama/Meta-Llama-3.1-8B-Instruct': {
+    image: false,
+    objectGeneration: true,
+    functionTools: ['streaming'],
+  },
+  'microsoft/Phi-3-medium-4k-instruct': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'microsoft/WizardLM-2-7B': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
   },
   'microsoft/WizardLM-2-8x22B': {
-    inputs: { image: false, audio: 'unknown' },
+    image: false,
     objectGeneration: false,
-    tools: { usage: false, streaming: false },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
+    functionTools: false,
   },
-} satisfies Partial<
-  Record<
-    (typeof languageModelIds)[number],
-    NonNullable<ModelCapabilities['language']>
-  >
->;
-const unknownLanguageCapabilities: NonNullable<ModelCapabilities['language']> =
-  {
-    inputs: { image: 'unknown', audio: 'unknown' },
+  'mistralai/Mistral-7B-Instruct-v0.1': {
+    image: 'unknown',
     objectGeneration: 'unknown',
-    tools: { usage: 'unknown', streaming: 'unknown' },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  };
-export function getDeepInfraLanguageModelEntry(modelId: string) {
+    functionTools: 'unknown',
+  },
+  'mistralai/Mistral-7B-Instruct-v0.2': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'mistralai/Mistral-7B-Instruct-v0.3': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'mistralai/Mistral-Nemo-Instruct-2407': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'mistralai/Mixtral-8x22B-Instruct-v0.1': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'mistralai/Mixtral-8x22B-v0.1': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'mistralai/Mixtral-8x7B-Instruct-v0.1': {
+    image: false,
+    objectGeneration: true,
+    functionTools: [],
+  },
+  'NousResearch/Hermes-3-Llama-3.1-405B': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'nvidia/Llama-3.1-Nemotron-70B-Instruct': {
+    image: false,
+    objectGeneration: true,
+    functionTools: [],
+  },
+  'nvidia/Nemotron-4-340B-Instruct': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'openbmb/MiniCPM-Llama3-V-2_5': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'openchat/openchat_3.5': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'openchat/openchat-3.6-8b': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'Phind/Phind-CodeLlama-34B-v2': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'Qwen/Qwen2-72B-Instruct': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'Qwen/Qwen2-7B-Instruct': {
+    image: false,
+    objectGeneration: true,
+    functionTools: false,
+  },
+  'Qwen/Qwen2.5-72B-Instruct': {
+    image: false,
+    objectGeneration: true,
+    functionTools: ['streaming'],
+  },
+  'Qwen/Qwen2.5-7B-Instruct': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'Qwen/Qwen2.5-Coder-32B-Instruct': {
+    image: false,
+    objectGeneration: true,
+    functionTools: false,
+  },
+  'Qwen/Qwen2.5-Coder-7B': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'Qwen/QwQ-32B-Preview': {
+    image: false,
+    objectGeneration: true,
+    functionTools: false,
+  },
+  'Sao10K/L3-70B-Euryale-v2.1': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'Sao10K/L3-8B-Lunaris-v1': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'Sao10K/L3.1-70B-Euryale-v2.2': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+} satisfies Record<string, DeepInfraLanguageModelRow>;
+
+/** Maps a matrix row to its entry. Nothing here inspects the model ID. */
+function createLanguageModelEntry(row: DeepInfraLanguageModelRow) {
   const entry = {
     capabilities: {
       language: {
-        ...(documentedLanguageCapabilities[modelId] ??
-          unknownLanguageCapabilities),
+        inputs: { image: row.image, audio: 'unknown' },
+        objectGeneration: row.objectGeneration,
+        tools: toolCapabilities(row.functionTools),
+        reasoning: { support: 'unknown' },
+        sampling: {
+          temperature: 'unknown',
+          topP: 'unknown',
+          logprobs: 'unknown',
+        },
         structuredOutput: { jsonSchema: true },
       },
     },
@@ -439,20 +488,125 @@ export function getDeepInfraLanguageModelEntry(modelId: string) {
   } as const;
   return entry satisfies ModelEntry;
 }
-const imageFileInputSupport: Partial<Record<string, boolean>> = {
-  'stabilityai/sd3.5': true,
-  'black-forest-labs/FLUX-1.1-pro': true,
-  'black-forest-labs/FLUX-1-schnell': true,
-  'black-forest-labs/FLUX-1-dev': true,
-  'black-forest-labs/FLUX-pro': true,
-  'black-forest-labs/FLUX.1-Kontext-dev': true,
-  'black-forest-labs/FLUX.1-Kontext-pro': true,
-  'Qwen/Qwen-Image-Edit': true,
-  'stabilityai/sd3.5-medium': true,
-  'stabilityai/sdxl-turbo': true,
+
+const listedLanguageModelEntries = Object.fromEntries(
+  Object.entries<DeepInfraLanguageModelRow>(languageModelDefinitions).map(
+    ([modelId, row]) => [modelId, createLanguageModelEntry(row)],
+  ),
+);
+
+/** Row for every language model ID that is not listed in the matrix. */
+const unlistedLanguageModelRow: DeepInfraLanguageModelRow = {
+  image: 'unknown',
+  objectGeneration: 'unknown',
+  functionTools: 'unknown',
 };
-export function getDeepInfraImageModelEntry(modelId: string) {
-  const fileInput = imageFileInputSupport[modelId] ?? 'unknown';
+
+export function getDeepInfraLanguageModelEntry(modelId: string) {
+  return Object.prototype.hasOwnProperty.call(
+    listedLanguageModelEntries,
+    modelId,
+  )
+    ? listedLanguageModelEntries[modelId]
+    : createLanguageModelEntry(unlistedLanguageModelRow);
+}
+
+// Image models
+
+/** One row of the image model matrix. Nothing is derived from the model ID. */
+export type DeepInfraImageModelRow = {
+  /** Listed in the image model ID type. It does not change a request. */
+  inModelIdType: boolean;
+  fileInput: boolean | 'unknown';
+  maskInput: boolean | 'unknown';
+  /**
+   * How the output size is given, for the generated documentation.
+   * `'unknown'`: not documented.
+   */
+  dimensionSpecification: 'Size' | 'Aspect Ratio' | 'unknown';
+  /** Notes for the generated documentation. `false`: none. */
+  notes: string | false;
+};
+
+/**
+ * Image model matrix: model IDs by capability. To add a model, add a row and
+ * fill in every column.
+ */
+const imageModelDefinitions = {
+  'stabilityai/sd3.5': {
+    inModelIdType: true,
+    fileInput: true,
+    maskInput: true,
+    dimensionSpecification: 'Aspect Ratio',
+    notes: 'Premium quality base model, 8B parameters',
+  },
+  'black-forest-labs/FLUX-1.1-pro': {
+    inModelIdType: true,
+    fileInput: true,
+    maskInput: true,
+    dimensionSpecification: 'Size',
+    notes: 'Latest state-of-art model with superior prompt following',
+  },
+  'black-forest-labs/FLUX-1-schnell': {
+    inModelIdType: true,
+    fileInput: true,
+    maskInput: true,
+    dimensionSpecification: 'Size',
+    notes: 'Fast generation in 1-4 steps',
+  },
+  'black-forest-labs/FLUX-1-dev': {
+    inModelIdType: true,
+    fileInput: true,
+    maskInput: true,
+    dimensionSpecification: 'Size',
+    notes: 'Optimized for anatomical accuracy',
+  },
+  'black-forest-labs/FLUX-pro': {
+    inModelIdType: true,
+    fileInput: true,
+    maskInput: true,
+    dimensionSpecification: 'Size',
+    notes: 'Flagship Flux model',
+  },
+  'black-forest-labs/FLUX.1-Kontext-dev': {
+    inModelIdType: true,
+    fileInput: true,
+    maskInput: true,
+    dimensionSpecification: 'Size',
+    notes: 'Image editing and transformation model',
+  },
+  'black-forest-labs/FLUX.1-Kontext-pro': {
+    inModelIdType: true,
+    fileInput: true,
+    maskInput: true,
+    dimensionSpecification: 'Size',
+    notes: 'Professional image editing and transformation',
+  },
+  'stabilityai/sd3.5-medium': {
+    inModelIdType: true,
+    fileInput: true,
+    maskInput: true,
+    dimensionSpecification: 'Aspect Ratio',
+    notes: 'Balanced 2.5B parameter model',
+  },
+  'stabilityai/sdxl-turbo': {
+    inModelIdType: true,
+    fileInput: true,
+    maskInput: true,
+    dimensionSpecification: 'Aspect Ratio',
+    notes: 'Optimized for fast generation',
+  },
+  'Qwen/Qwen-Image-Edit': {
+    inModelIdType: false,
+    fileInput: true,
+    maskInput: true,
+    dimensionSpecification: 'unknown',
+    notes: false,
+  },
+} as const satisfies Record<string, DeepInfraImageModelRow>;
+
+/** Maps a matrix row to its entry. Nothing here inspects the model ID. */
+function createImageModelEntry(row: DeepInfraImageModelRow) {
   return {
     capabilities: {
       image: {
@@ -460,10 +614,13 @@ export function getDeepInfraImageModelEntry(modelId: string) {
           description:
             'Explicit size or aspect ratio; accepted dimensions depend on the model.',
         },
-        fileInput,
-        maskInput: fileInput,
+        fileInput: row.fileInput,
+        maskInput: row.maskInput,
         maxImagesPerCall: 1,
-        ...imageDetails[modelId],
+        ...(row.dimensionSpecification !== 'unknown'
+          ? { dimensionSpecification: row.dimensionSpecification }
+          : {}),
+        ...(row.notes !== false ? { notes: row.notes } : {}),
       },
     },
     providerOptions: {
@@ -476,59 +633,162 @@ export function getDeepInfraImageModelEntry(modelId: string) {
     },
   } satisfies ModelEntry;
 }
-const embeddingDimensions: Partial<Record<string, number>> = {
-  'BAAI/bge-base-en-v1.5': 768,
-  'BAAI/bge-large-en-v1.5': 1024,
-  'BAAI/bge-m3': 1024,
-  'intfloat/e5-base-v2': 768,
-  'intfloat/e5-large-v2': 1024,
-  'intfloat/multilingual-e5-large': 1024,
-  'sentence-transformers/all-MiniLM-L12-v2': 384,
-  'sentence-transformers/all-MiniLM-L6-v2': 384,
-  'sentence-transformers/all-mpnet-base-v2': 768,
-  'sentence-transformers/clip-ViT-B-32': 512,
-  'sentence-transformers/clip-ViT-B-32-multilingual-v1': 512,
-  'sentence-transformers/multi-qa-mpnet-base-dot-v1': 768,
-  'sentence-transformers/paraphrase-MiniLM-L6-v2': 384,
-  'shibing624/text2vec-base-chinese': 768,
-  'thenlper/gte-base': 768,
-  'thenlper/gte-large': 1024,
+
+/** Row for every image model ID that is not listed in the matrix. */
+const unlistedImageModelRow: DeepInfraImageModelRow = {
+  inModelIdType: false,
+  fileInput: 'unknown',
+  maskInput: 'unknown',
+  dimensionSpecification: 'unknown',
+  notes: false,
 };
-export function getDeepInfraEmbeddingModelEntry(modelId: string) {
-  const dimensions = embeddingDimensions[modelId];
+
+export function getDeepInfraImageModelEntry(modelId: string) {
+  return createImageModelEntry(
+    Object.prototype.hasOwnProperty.call(imageModelDefinitions, modelId)
+      ? imageModelDefinitions[modelId as keyof typeof imageModelDefinitions]
+      : unlistedImageModelRow,
+  );
+}
+
+// Embedding models
+
+/**
+ * One row of the embedding model matrix. Nothing is derived from the model
+ * ID.
+ */
+export type DeepInfraEmbeddingModelRow = {
+  defaultDimensions: number;
+  /** Maximum input tokens. */
+  maxTokens: number;
+};
+
+/**
+ * Embedding model matrix: model IDs by capability. To add a model, add a row
+ * and fill in every column.
+ */
+const embeddingModelDefinitions = {
+  'BAAI/bge-base-en-v1.5': {
+    defaultDimensions: 768,
+    maxTokens: 512,
+  },
+  'BAAI/bge-large-en-v1.5': {
+    defaultDimensions: 1024,
+    maxTokens: 512,
+  },
+  'BAAI/bge-m3': {
+    defaultDimensions: 1024,
+    maxTokens: 8192,
+  },
+  'intfloat/e5-base-v2': {
+    defaultDimensions: 768,
+    maxTokens: 512,
+  },
+  'intfloat/e5-large-v2': {
+    defaultDimensions: 1024,
+    maxTokens: 512,
+  },
+  'intfloat/multilingual-e5-large': {
+    defaultDimensions: 1024,
+    maxTokens: 512,
+  },
+  'sentence-transformers/all-MiniLM-L12-v2': {
+    defaultDimensions: 384,
+    maxTokens: 256,
+  },
+  'sentence-transformers/all-MiniLM-L6-v2': {
+    defaultDimensions: 384,
+    maxTokens: 256,
+  },
+  'sentence-transformers/all-mpnet-base-v2': {
+    defaultDimensions: 768,
+    maxTokens: 384,
+  },
+  'sentence-transformers/clip-ViT-B-32': {
+    defaultDimensions: 512,
+    maxTokens: 77,
+  },
+  'sentence-transformers/clip-ViT-B-32-multilingual-v1': {
+    defaultDimensions: 512,
+    maxTokens: 77,
+  },
+  'sentence-transformers/multi-qa-mpnet-base-dot-v1': {
+    defaultDimensions: 768,
+    maxTokens: 512,
+  },
+  'sentence-transformers/paraphrase-MiniLM-L6-v2': {
+    defaultDimensions: 384,
+    maxTokens: 128,
+  },
+  'shibing624/text2vec-base-chinese': {
+    defaultDimensions: 768,
+    maxTokens: 512,
+  },
+  'thenlper/gte-base': {
+    defaultDimensions: 768,
+    maxTokens: 512,
+  },
+  'thenlper/gte-large': {
+    defaultDimensions: 1024,
+    maxTokens: 512,
+  },
+} satisfies Record<string, DeepInfraEmbeddingModelRow>;
+
+const embeddingProviderOptions = Object.fromEntries(
+  Object.keys(deepInfraProviderOptions.embedding).map(key => [
+    key,
+    'unknown' as const,
+  ]),
+);
+
+/** Maps a matrix row to its entry. Nothing here inspects the model ID. */
+function createEmbeddingModelEntry(row: DeepInfraEmbeddingModelRow) {
   return {
     capabilities: {
-      ...(dimensions != null
-        ? {
-            embedding: {
-              defaultDimensions: dimensions,
-              ...{ maxTokens: embeddingTokenLimits[modelId] },
-              customDimensions: 'unknown' as const,
-            },
-          }
-        : {}),
+      embedding: {
+        defaultDimensions: row.defaultDimensions,
+        ...{ maxTokens: row.maxTokens },
+        customDimensions: 'unknown' as const,
+      },
     },
-    providerOptions: {
-      embedding: Object.fromEntries(
-        Object.keys(deepInfraProviderOptions.embedding).map(key => [
-          key,
-          'unknown' as const,
-        ]),
-      ),
-    },
+    providerOptions: { embedding: embeddingProviderOptions },
   } satisfies ModelEntry;
 }
+
+export function getDeepInfraEmbeddingModelEntry(modelId: string): ModelEntry {
+  return Object.prototype.hasOwnProperty.call(
+    embeddingModelDefinitions,
+    modelId,
+  )
+    ? createEmbeddingModelEntry(
+        embeddingModelDefinitions[
+          modelId as keyof typeof embeddingModelDefinitions
+        ],
+      )
+    : // Unlisted model IDs declare no embedding capabilities.
+      {
+        capabilities: {},
+        providerOptions: { embedding: embeddingProviderOptions },
+      };
+}
+
 export const deepInfraModelCatalog = Object.fromEntries([
-  ...languageModelIds.map(
-    id => [id, getDeepInfraLanguageModelEntry(id)] as const,
+  ...Object.entries(listedLanguageModelEntries),
+  ...Object.keys(imageModelDefinitions).map(
+    id => [id, getDeepInfraImageModelEntry(id)] as const,
   ),
-  ...imageModelIds.map(id => [id, getDeepInfraImageModelEntry(id)] as const),
-  ...embeddingModelIds.map(
+  ...Object.keys(embeddingModelDefinitions).map(
     id => [id, getDeepInfraEmbeddingModelEntry(id)] as const,
   ),
 ]);
 
-// This editing model is also recognized by the adapter's file-input policy.
-deepInfraModelCatalog['Qwen/Qwen-Image-Edit'] = getDeepInfraImageModelEntry(
-  'Qwen/Qwen-Image-Edit',
-);
+/** Known model IDs, derived from the declarations used to build the catalog. */
+export type DeepInfraModelIds = {
+  language: keyof typeof languageModelDefinitions;
+  embedding: keyof typeof embeddingModelDefinitions;
+  image: {
+    [ModelId in keyof typeof imageModelDefinitions]: (typeof imageModelDefinitions)[ModelId]['inModelIdType'] extends true
+      ? ModelId
+      : never;
+  }[keyof typeof imageModelDefinitions];
+};

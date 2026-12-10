@@ -1,5 +1,214 @@
 # @ai-sdk/gateway
 
+## 4.0.166
+
+### Patch Changes
+
+- eda9568: chore(provider/gateway): update gateway model settings files
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+
+## 4.0.165
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
+## 4.0.164
+
+### Patch Changes
+
+- d6fd347: chore(provider/gateway): update gateway model settings files
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
+## 4.0.163
+
+### Patch Changes
+
+- 64f28b9: chore(provider/gateway): update gateway model settings files
+- 31eea5b: chore(provider/gateway): update gateway model settings files
+
+## 4.0.162
+
+### Patch Changes
+
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
+## 4.0.161
+
+### Patch Changes
+
+- 8fa7bee: chore(provider/gateway): update gateway model settings files
+- 42a41f2: feat(provider/gateway): add Tako Contents tool
+
+## 4.0.160
+
+### Patch Changes
+
+- 7b2769c: chore(provider/gateway): update gateway model settings files
+- f958ef0: Promote `streamTranscription` (formerly `experimental_streamTranscribe`) and the `TranscriptionModelV4Stream*` provider types to stable, with deprecated experimental aliases for backwards compatibility.
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 4.0.159
+
+### Patch Changes
+
+- a94c76e: chore(provider/gateway): update gateway model settings files
+
+## 4.0.158
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+
+## 4.0.157
+
+### Patch Changes
+
+- 3d45b09: chore(provider/gateway): update gateway model settings files
+- c39dedf: chore(provider/gateway): update gateway model settings files
+
+## 4.0.156
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+
+## 4.0.155
+
+### Patch Changes
+
+- ff3b865: chore(provider/gateway): update gateway model settings files
+- aa7cb79: fix(provider-utils): limit the size of a single server-sent event
+
+  `parseJsonEventStream` and `createEventSourceResponseHandler` buffered an event until it was complete, without a limit. A streaming response that never completed an event could exhaust the memory and crash the process. A single event is now limited to 67,108,864 characters (64 MiB of ASCII text). A stream that exceeds the limit fails with an error and the response body is cancelled.
+
+  The limit also applies to the streams that `useChat` and `useCompletion` read. `parseJsonEventStream` has a new `maxEventSize` option to change it. The gateway video model uses it to accept a result event of up to 536,870,912 characters, because that event contains the generated videos.
+
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+
+## 4.0.154
+
+### Patch Changes
+
+- f2732a6: chore(provider/gateway): update gateway model settings files
+
+## 4.0.153
+
+### Patch Changes
+
+- 83026e8: fix(gateway): redact BYOK credentials in telemetry copies of Gateway request bodies
+
+## 4.0.152
+
+### Patch Changes
+
+- 7e55599: feat(gateway): support Live models over WebSocket
+
+  - `gateway.experimental_realtime()` returns a continuous Live model for `openai/gpt-live-1` and `openai/gpt-live-1.1`. It connects to the Gateway Live route and speaks the normalized Live protocol (`session-start`, PCM16 audio, `context-append`, `session-close` with final usage). Pass `{ api: 'live' }` for other Live model IDs or `{ api: 'realtime' }` to force the realtime route. Before, these model IDs opened the realtime route, which rejected them with `invalid_model`.
+  - `gateway.experimental_realtime.getToken()` mints Live-bound client secrets for Live models.
+  - `experimental_useRealtime` and the realtime session can connect a continuous model straight to the provider with a short-lived token (`api.token`) when the model explicitly declares the `client-secret-websocket` connection. Before, continuous WebSocket sessions required an application relay.
+
+- beccad3: chore(provider/gateway): update gateway model settings files
+
+## 4.0.151
+
+### Patch Changes
+
+- a51981c: Derive model ID types from a single modality-specific catalog and update model generation to maintain the catalog.
+- 875de7b: feat(google): add the `gemini-4-neon` model ID with `xhigh` thinking support
+- Updated dependencies [1d2c2ff]
+  - @ai-sdk/provider-utils@5.0.83
+
+## 4.0.150
+
+### Patch Changes
+
+- 700089c: chore(provider/gateway): update gateway model settings files
+
+## 4.0.149
+
+### Patch Changes
+
+- f886264: feat(gateway): add experimental extraction model support. String model ids passed to `experimental_extract` now resolve through the AI Gateway by default.
+- d03d74a: chore(provider/gateway): update gateway model settings files
+
+## 4.0.148
+
+### Patch Changes
+
+- ed981f8: feat(openai): add GPT-6.2 Astra and GPT-6.2 Sol model support
+
+## 4.0.147
+
+### Patch Changes
+
+- 74042c5: chore(provider/gateway): update gateway model settings files
+- b8c01eb: Map AI Gateway `access_policy_denied` error responses (HTTP 403) to the new `GatewayAccessPolicyDeniedError` instead of `GatewayInternalServerError`. Use `GatewayAccessPolicyDeniedError.isInstance(error)` to tell an access policy denial from other 403 errors. When the response includes them, the error exposes the denying policy IDs (`policyIds`) and the models and providers the policies removed (`removedModels`, `removedProviders`).
+- Updated dependencies [10ff0b1]
+- Updated dependencies [e878ab3]
+- Updated dependencies [d99098a]
+  - @ai-sdk/provider@4.0.39
+  - @ai-sdk/provider-utils@5.0.82
+
+## 4.0.146
+
+### Patch Changes
+
+- 9baa2d0: chore(provider/gateway): update gateway model settings files
+
+## 4.0.145
+
+### Patch Changes
+
+- Updated dependencies [6d50947]
+  - @ai-sdk/provider-utils@5.0.81
+
+## 4.0.144
+
+### Patch Changes
+
+- 640569d: chore(provider/gateway): update gateway model settings files
+- 4e43721: Add the `gemini-4-hydrogen` model ID and support Hydrogen's `xhigh` thinking level in Google Generate Content and Interactions provider options. Map portable `reasoning: 'xhigh'` to `xhigh` only for Hydrogen models.
+- Updated dependencies [2ebc78b]
+- Updated dependencies [cb4fa52]
+  - @ai-sdk/provider-utils@5.0.80
+  - @ai-sdk/provider@4.0.38
+
+## 4.0.143
+
+### Patch Changes
+
+- eaeb37e: chore(provider/gateway): update gateway model settings files
+
+## 4.0.142
+
+### Patch Changes
+
+- c160b74: Add support for the `gemini-4-carbon` model with the same capabilities as `gemini-4-argon`.
+- 4311fa1: Use Zod Mini for internal validation schemas to reduce bundle size while preserving the public message schemas' classic Zod methods, error messages, and compatibility with supported Zod 3 and Zod 4 versions.
+- 838dd53: fix(provider/gateway): restore `export_pricing.free_rows` on `takoSearch` results as a deprecated optional field, so code that reads it compiles again. Tako always sends 0 and will stop sending it.
+- Updated dependencies [4311fa1]
+- Updated dependencies [4311fa1]
+  - @ai-sdk/provider-utils@5.0.79
+
+## 4.0.141
+
+### Patch Changes
+
+- 5497ff7: chore(provider/gateway): update gateway model settings files
+- Updated dependencies [88b9575]
+  - @ai-sdk/provider-utils@5.0.78
+
 ## 4.0.140
 
 ### Patch Changes

@@ -125,6 +125,9 @@ DeepInfra language models can also be used in the `streamText` function (see [AI
 
 ## Model Capabilities
 
+Use `deepInfraModelCapabilities(modelId)` from `@ai-sdk/deepinfra` to look up a model's
+declared capabilities and provider options, grouped by endpoint.
+
 {/* model-capabilities:deepinfra-language:start */}
 
 | Model                                               | Image Input | Object Generation | Tool Usage | Tool Streaming |
@@ -250,6 +253,13 @@ type them with `DeepInfraImageModelOptions`.
 ### Image Editing
 
 DeepInfra supports image editing through models like `Qwen/Qwen-Image-Edit`. Pass input images via `prompt.images` to transform or edit existing images.
+
+<Note type="warning">
+  The provider downloads remote input images and masks before uploading them to
+  DeepInfra, using the `fetch` option of `createDeepInfra`. For untrusted URLs
+  on Node.js, pass a `guarded-fetch` transport there. See [Secure URL
+  Fetching](/docs/advanced/secure-url-fetching#opt-in-dns-protection-on-nodejs).
+</Note>
 
 #### Basic Image Editing
 

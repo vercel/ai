@@ -1,5 +1,280 @@
 # @ai-sdk/google-vertex
 
+## 5.0.159
+
+### Patch Changes
+
+- 93b8ff6: chore: remove unnecessary type arguments
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+  - @ai-sdk/anthropic@4.0.119
+  - @ai-sdk/google@4.0.137
+  - @ai-sdk/openai-compatible@3.0.103
+
+## 5.0.158
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+- Updated dependencies [8686d07]
+  - @ai-sdk/provider-utils@5.0.90
+  - @ai-sdk/anthropic@4.0.118
+  - @ai-sdk/google@4.0.136
+  - @ai-sdk/openai-compatible@3.0.102
+
+## 5.0.157
+
+### Patch Changes
+
+- Updated dependencies [9415f5c]
+- Updated dependencies [a0e23c4]
+  - @ai-sdk/anthropic@4.0.117
+  - @ai-sdk/google@4.0.135
+
+## 5.0.156
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/anthropic@4.0.116
+  - @ai-sdk/google@4.0.134
+  - @ai-sdk/openai-compatible@3.0.101
+  - @ai-sdk/provider-utils@5.0.89
+
+## 5.0.155
+
+### Patch Changes
+
+- Updated dependencies [d48a06c]
+- Updated dependencies [dd11904]
+- Updated dependencies [710c9e5]
+- Updated dependencies [4296b45]
+- Updated dependencies [67f696f]
+  - @ai-sdk/google@4.0.133
+  - @ai-sdk/openai-compatible@3.0.100
+  - @ai-sdk/anthropic@4.0.115
+
+## 5.0.154
+
+### Patch Changes
+
+- Updated dependencies [36df944]
+- Updated dependencies [ad56690]
+  - @ai-sdk/google@4.0.132
+
+## 5.0.153
+
+### Patch Changes
+
+- Updated dependencies [5741663]
+- Updated dependencies [52a423f]
+  - @ai-sdk/google@4.0.131
+  - @ai-sdk/anthropic@4.0.114
+  - @ai-sdk/provider-utils@5.0.88
+  - @ai-sdk/openai-compatible@3.0.99
+
+## 5.0.152
+
+### Patch Changes
+
+- ef46867: feat(google-vertex): support multimodal embedding content
+
+  Embedding models that use the `:embedContent` endpoint, such as `gemini-embedding-2`, now accept a per-value `content` provider option with image, video, PDF and audio parts, merged with the text value like the Google provider. Previously only the text value was sent. The response's `usageMetadata`, including the per-modality `promptTokensDetails`, is returned as provider metadata. Models on the `:predict` endpoint ignore `content` and return an `unsupported` warning.
+
+## 5.0.151
+
+### Patch Changes
+
+- f958ef0: Promote `streamTranscription` (formerly `experimental_streamTranscribe`) and the `TranscriptionModelV4Stream*` provider types to stable, with deprecated experimental aliases for backwards compatibility.
+- Updated dependencies [13b242c]
+- Updated dependencies [07a3cc2]
+- Updated dependencies [8246e9a]
+- Updated dependencies [f958ef0]
+  - @ai-sdk/anthropic@4.0.113
+  - @ai-sdk/google@4.0.130
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+  - @ai-sdk/openai-compatible@3.0.98
+
+## 5.0.150
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - @ai-sdk/anthropic@4.0.112
+  - @ai-sdk/google@4.0.129
+  - @ai-sdk/openai-compatible@3.0.97
+
+## 5.0.149
+
+### Patch Changes
+
+- Updated dependencies [55d9909]
+  - @ai-sdk/anthropic@4.0.111
+
+## 5.0.148
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+  - @ai-sdk/anthropic@4.0.110
+  - @ai-sdk/google@4.0.128
+  - @ai-sdk/openai-compatible@3.0.96
+
+## 5.0.147
+
+### Patch Changes
+
+- b21f9e1: refactor(google-vertex): declare model capabilities per model ID
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+  - @ai-sdk/anthropic@4.0.109
+  - @ai-sdk/google@4.0.127
+  - @ai-sdk/openai-compatible@3.0.95
+
+## 5.0.146
+
+### Patch Changes
+
+- Updated dependencies [ad5f2ad]
+- Updated dependencies [1145cd5]
+- Updated dependencies [6e2e4ff]
+  - @ai-sdk/anthropic@4.0.108
+  - @ai-sdk/google@4.0.126
+
+## 5.0.145
+
+### Patch Changes
+
+- Updated dependencies [afb4e69]
+  - @ai-sdk/google@4.0.125
+
+## 5.0.144
+
+### Patch Changes
+
+- 378af05: fix(google, google-vertex): finish live transcription streams without the 3-second grace period
+
+  `gemini-3.5-transcribe-live` ends each segment with `generationComplete` and never sends `turnComplete`, so live transcription streams always waited out the 3-second finish grace period and merged all segments into one `transcript-final` without separating whitespace. Segments now complete on `generationComplete`, and streams finish as soon as server voice activity detection shows that all sent audio has been transcribed.
+
+  Adds `providerOptions.google.streaming.automaticActivityDetection.disabled` (`googleVertex` on Vertex) for push-to-talk input: the audio stream is transcribed as a single turn without splitting at pauses, and the transcript is finalized as soon as the audio input closes.
+
+- Updated dependencies [378af05]
+  - @ai-sdk/google@4.0.124
+
+## 5.0.143
+
+### Patch Changes
+
+- 875de7b: feat(google): add the `gemini-4-neon` model ID with `xhigh` thinking support
+- Updated dependencies [1d2c2ff]
+- Updated dependencies [875de7b]
+- Updated dependencies [1f53cc2]
+  - @ai-sdk/provider-utils@5.0.83
+  - @ai-sdk/anthropic@4.0.107
+  - @ai-sdk/google@4.0.123
+  - @ai-sdk/openai-compatible@3.0.94
+
+## 5.0.142
+
+### Patch Changes
+
+- b0fccbd: fix(provider/google): redact MCP server credentials in telemetry
+
+  Expose `googleVertex.tools.mcpServer` for Google Vertex Interactions models. Its
+  MCP server header values are redacted from telemetry, matching
+  `@ai-sdk/google`.
+
+- Updated dependencies [3bea041]
+- Updated dependencies [10ff0b1]
+- Updated dependencies [e878ab3]
+- Updated dependencies [d99098a]
+- Updated dependencies [b0fccbd]
+- Updated dependencies [a4de3a2]
+  - @ai-sdk/google@4.0.122
+  - @ai-sdk/provider@4.0.39
+  - @ai-sdk/provider-utils@5.0.82
+  - @ai-sdk/anthropic@4.0.106
+  - @ai-sdk/openai-compatible@3.0.93
+
+## 5.0.141
+
+### Patch Changes
+
+- f5fc6ba: Derive known model ID suggestions from each provider's model catalog declarations so catalog updates automatically update autocomplete, while preserving existing suggestions, endpoint-specific model lists, and support for custom model IDs.
+- c8fb453: Add the missing `gemini-4-hydrogen` model ID to the Vertex catalog so model suggestions and generated capability documentation include it.
+- Updated dependencies [f5fc6ba]
+- Updated dependencies [8e60cb4]
+  - @ai-sdk/anthropic@4.0.105
+  - @ai-sdk/google@4.0.121
+
+## 5.0.140
+
+### Patch Changes
+
+- Updated dependencies [6d50947]
+  - @ai-sdk/provider-utils@5.0.81
+  - @ai-sdk/anthropic@4.0.104
+  - @ai-sdk/google@4.0.120
+  - @ai-sdk/openai-compatible@3.0.92
+
+## 5.0.139
+
+### Patch Changes
+
+- 2ebc78b: Forward the provider's configured fetch transport when downloading file inputs. Add a `fetch` option to `createDownload` so core downloads can also use `guarded-fetch` for opt-in DNS validation on Node.js. The function returned by `createDownload` can now also be passed as `experimental_download` to `generateText` and `streamText`, and `experimental_download` now also handles generated file URLs returned by the model, so one hook covers all core downloads. Document that the default URL checks do not resolve DNS and recommend the guarded transport or network egress controls for untrusted URLs.
+
+  Keep Azure image and Vertex tool-result downloads separate from provider authentication wrappers so file hosts never receive Azure bearer tokens or Vertex Express Mode API keys.
+
+  Pass the call's abort signal to custom download requests, including prompt assets and generated files, so `experimental_download: createDownload({ fetch })` preserves cancellation and timeouts.
+
+- Updated dependencies [2ebc78b]
+- Updated dependencies [4e43721]
+- Updated dependencies [2ebc78b]
+- Updated dependencies [cb4fa52]
+  - @ai-sdk/google@4.0.119
+  - @ai-sdk/openai-compatible@3.0.91
+  - @ai-sdk/provider-utils@5.0.80
+  - @ai-sdk/provider@4.0.38
+  - @ai-sdk/anthropic@4.0.103
+
+## 5.0.138
+
+### Patch Changes
+
+- Updated dependencies [f703361]
+- Updated dependencies [540509c]
+  - @ai-sdk/google@4.0.118
+
+## 5.0.137
+
+### Patch Changes
+
+- c160b74: Add support for the `gemini-4-carbon` model with the same capabilities as `gemini-4-argon`.
+- Updated dependencies [4311fa1]
+- Updated dependencies [c160b74]
+- Updated dependencies [4311fa1]
+  - @ai-sdk/provider-utils@5.0.79
+  - @ai-sdk/google@4.0.117
+  - @ai-sdk/anthropic@4.0.102
+  - @ai-sdk/openai-compatible@3.0.90
+
+## 5.0.136
+
+### Patch Changes
+
+- acdccac: Route off-origin MaaS image downloads through the validated download transport so the built-in authentication wrappers in both entry points preserve Node.js DNS validation and manual redirect handling. Explicit custom fetch implementations and the browser redirect fallback remain supported.
+- Updated dependencies [45337f0]
+- Updated dependencies [304dec5]
+- Updated dependencies [88b9575]
+  - @ai-sdk/google@4.0.116
+  - @ai-sdk/provider-utils@5.0.78
+  - @ai-sdk/anthropic@4.0.101
+  - @ai-sdk/openai-compatible@3.0.89
+
 ## 5.0.135
 
 ### Patch Changes

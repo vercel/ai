@@ -476,7 +476,7 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV4 {
           type: 'tool-call',
           toolCallId: toolCall.id || generateId(),
           toolName: toolCall.function.name,
-          input: toolCall.function.arguments!,
+          input: toolCall.function.arguments,
           ...(thoughtSignature
             ? {
                 providerMetadata: {
@@ -952,6 +952,7 @@ const openaiCompatibleTokenUsageSchema = () =>
       prompt_tokens_details: z
         .looseObject({
           cached_tokens: z.number().nullish(),
+          cache_write_tokens: z.number().nullish(),
         })
         .nullish(),
       completion_tokens_details: z

@@ -74,6 +74,7 @@ import { normalizeHarnessToolModelOutput } from '../../utils/normalize-harness-t
 import { HarnessCapabilityUnsupportedError } from '../../errors/harness-capability-unsupported-error';
 
 const invalidToolInputMessage = 'Tool input validation failed.';
+const invalidToolContextMessage = 'Tool context validation failed.';
 
 function unwrapToolResultOutput(toolResult: ToolResultPart): {
   output: unknown;
@@ -394,6 +395,8 @@ export function runPrompt<
     type ToolExecutionState = {
       toolCall: TypedToolCall<TOOLS>;
       toolOutput?: TypedToolResult<TOOLS> | TypedToolError<TOOLS>;
+      // see HostToolOutcome.streamError
+      streamError?: unknown;
       toolExecutionMs?: number;
       executionStartedAt?: number;
       startNotification?: Promise<void>;
@@ -550,7 +553,11 @@ export function runPrompt<
             toolCall,
             outcome:
               toolOutput.type === 'tool-error'
-                ? { ok: false, error: toolOutput.error }
+                ? {
+                    ok: false,
+                    error: toolOutput.error,
+                    streamError: toolExecutions.get(toolCallId)?.streamError,
+                  }
                 : { ok: true, output: toolOutput.output },
             isContinuation: false,
           });
@@ -673,7 +680,10 @@ export function runPrompt<
         toolCallId: options.toolCall.toolCallId,
         toolName: options.toolCall.toolName,
         input: options.toolCall.input,
-        error: options.outcome.error,
+        // Stream parts can reach the client and the model: UI message streams
+        // send the error text of a failed tool call unchanged by default, and
+        // response messages contain it.
+        error: options.outcome.streamError ?? options.outcome.error,
       } as TextStreamPart<TOOLS>);
     };
     const submitToolResult: HarnessV1PromptControl['submitToolResult'] =
@@ -924,6 +934,7 @@ export function runPrompt<
         toolCall,
         outcome: execution.outcome,
       });
+      toolExecution.streamError = getStreamError(execution.outcome);
       toolExecution.toolExecutionMs = Date.now() - executionStartedAt;
       await publishToolExecutionEnd(toolExecution);
       enqueueHostToolOutcome({
@@ -981,6 +992,12 @@ export function runPrompt<
           result.enqueueRaw(value.rawValue);
           continue;
         }
+        // Whether a host tool failed is what the host submitted for it: the
+        // runtime's echo can also flag a success whose model output is an error.
+        const submittedHostToolResult =
+          value.type === 'tool-result'
+            ? submittedHostToolResults.get(value.toolCallId)
+            : undefined;
         if (value.type === 'tool-result') {
           hostToolCallIdsAwaitingEcho.delete(value.toolCallId);
           submittedHostToolResults.delete(value.toolCallId);
@@ -1195,7 +1212,12 @@ export function runPrompt<
         }
 
         const translatedParts = translateStreamPart<TOOLS>(
-          displayValue,
+          displayValue.type === 'tool-result' && submittedHostToolResult != null
+            ? {
+                ...displayValue,
+                isError: submittedHostToolResult.isError === true,
+              }
+            : displayValue,
           translateOptions,
         );
         if (value.type !== 'tool-result') {
@@ -1301,9 +1323,7 @@ export function runPrompt<
               true &&
             execution?.toolOutput != null
           ) {
-            stepProviderToolResults.push(
-              execution.toolOutput as ContentPart<TOOLS>,
-            );
+            stepProviderToolResults.push(execution.toolOutput);
           }
           if (execution != null) {
             await publishToolExecutionEnd(execution);
@@ -1454,7 +1474,7 @@ export function runPrompt<
                 input: parsedToolCall.input,
                 error: new Error(invalidToolInputMessage),
                 dynamic: true,
-              } as TextStreamPart<TOOLS>);
+              });
             });
             await submitToolResult({
               toolCallId: toolCall.toolCallId,
@@ -1626,6 +1646,7 @@ export function runPrompt<
                 toolCall: parsedToolCall,
                 outcome: execution.outcome,
               });
+              toolExecution.streamError = getStreamError(execution.outcome);
               toolExecution.toolExecutionMs = Date.now() - executionStartedAt;
               await publishToolExecutionEnd(toolExecution);
             })(),
@@ -1694,7 +1715,24 @@ export function runPrompt<
 
 type HostToolOutcome =
   | { ok: true; output: unknown }
-  | { ok: false; error: unknown };
+  | {
+      ok: false;
+
+      /**
+       * Error for host-only consumers such as lifecycle callbacks.
+       */
+      error: unknown;
+
+      /**
+       * Error for stream parts. Set when `error` contains host-only details
+       * that the runtime did not receive.
+       */
+      streamError?: unknown;
+    };
+
+function getStreamError(outcome: HostToolOutcome): unknown {
+  return outcome.ok ? undefined : outcome.streamError;
+}
 
 type HostToolExecution =
   | { executed: false }
@@ -1725,7 +1763,7 @@ function asToolCallTextStreamPart<TOOLS extends ToolSet>(input: {
       `Expected parsed tool-call stream part, got '${input.part.type}'.`,
     );
   }
-  return input.part as ToolCallTextStreamPart;
+  return input.part;
 }
 
 function displayHostToolCall(input: {
@@ -1801,13 +1839,20 @@ async function maybeExecuteHostTool<TOOLS extends ToolSet>(input: {
   } catch (err) {
     // Context is host-only and can contain credentials. Keep the detailed
     // validation error in the host-facing outcome, but never send its value or
-    // schema diagnostics back to the runtime/model.
+    // schema diagnostics back to the runtime/model or into the stream.
     await input.submitToolResult({
       toolCallId: input.event.toolCallId,
-      output: { error: 'Tool context validation failed.' },
+      output: { error: invalidToolContextMessage },
       isError: true,
     });
-    return { executed: true, outcome: { ok: false, error: err } };
+    return {
+      executed: true,
+      outcome: {
+        ok: false,
+        error: err,
+        streamError: new Error(invalidToolContextMessage),
+      },
+    };
   }
 
   try {
@@ -1869,12 +1914,25 @@ async function maybeExecuteHostTool<TOOLS extends ToolSet>(input: {
     });
     return { executed: true, outcome: { ok: true, output } };
   } catch (err) {
+    const errorText = String(err);
     await input.submitToolResult({
       toolCallId: input.event.toolCallId,
-      output: { error: String(err) },
+      output: { error: errorText },
       isError: true,
     });
-    return { executed: true, outcome: { ok: false, error: err } };
+    return {
+      executed: true,
+      outcome: {
+        ok: false,
+        error: err,
+        // The error text of an `Error` or a string in a UI message stream is
+        // the text that the runtime received. Any other thrown value would be
+        // serialized with all its properties.
+        ...(err instanceof Error || typeof err === 'string'
+          ? {}
+          : { streamError: errorText }),
+      },
+    };
   }
 }
 
@@ -1927,7 +1985,7 @@ export async function validateToolCall<TOOLS extends ToolSet>(args: {
     messages: [],
   });
 
-  return parsed as TextStreamPart<TOOLS>;
+  return parsed;
 }
 
 /** Best-effort plain text of the turn's prompt, for telemetry input messages. */

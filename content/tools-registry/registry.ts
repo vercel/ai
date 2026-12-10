@@ -970,4 +970,96 @@ console.log(text);`,
     websiteUrl: 'https://redis.io/agent-memory/',
     npmUrl: 'https://www.npmjs.com/package/@redis/vercel-ai-sdk',
   },
+  {
+    slug: 'keenable',
+    name: 'Keenable',
+    description:
+      'Keenable is a web search API built for AI agents. Search returns ranked pages with their text already extracted, and the fetch tool reads any URL as clean markdown. No API key is required.',
+    packageName: '@keenable/ai-sdk',
+    tags: ['search', 'web', 'extraction'],
+    apiKeyEnvName: 'KEENABLE_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @keenable/ai-sdk',
+      npm: 'npm install @keenable/ai-sdk',
+      yarn: 'yarn add @keenable/ai-sdk',
+      bun: 'bun add @keenable/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { keenableTools } from '@keenable/ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt: 'What changed in the latest Bun release? Cite the pages you used.',
+  tools: keenableTools(),
+  stopWhen: isStepCount(3),
+});
+
+console.log(text);`,
+    docsUrl: 'https://docs.keenable.ai/integrations/vercel',
+    apiKeyUrl: 'https://keenable.ai/console',
+    websiteUrl: 'https://keenable.ai',
+    npmUrl: 'https://www.npmjs.com/package/@keenable/ai-sdk',
+  },
+  {
+    slug: 'upstash-agentkit',
+    name: 'Upstash AgentKit',
+    description:
+      'Give agents long-term memory on Upstash Redis. Tools to save and recall memories scoped to a user, backed by Upstash Redis Search, so no separate vector database is needed. The same package has search tools for RAG, chat history, rate limiting, and tool caching.',
+    packageName: '@upstash/agentkit-ai-sdk',
+    tags: ['memory', 'rag', 'semantic-search', 'redis'],
+    apiKeyEnvName: 'UPSTASH_REDIS_REST_TOKEN',
+    installCommand: {
+      pnpm: 'pnpm add @upstash/agentkit-ai-sdk',
+      npm: 'npm install @upstash/agentkit-ai-sdk',
+      yarn: 'yarn add @upstash/agentkit-ai-sdk',
+      bun: 'bun add @upstash/agentkit-ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { createMemoryTools } from '@upstash/agentkit-ai-sdk';
+
+// reads UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt: 'Remember that my favorite editor is Neovim.',
+  tools: createMemoryTools({ userId: 'user-123' }),
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl:
+      'https://ai-sdk.dev/providers/community-providers/upstash-agentkit',
+    apiKeyUrl: 'https://console.upstash.com',
+    websiteUrl: 'https://upstash.com',
+    npmUrl: 'https://www.npmjs.com/package/@upstash/agentkit-ai-sdk',
+  },
+  {
+    slug: 'github-tools',
+    name: 'GitHub Tools',
+    description:
+      'A typed tool layer for GitHub AI agents with role-based presets, human-in-the-loop write approvals, and durable execution. Pass createGithubTools() as an AI SDK ToolSet to generateText or streamText, or use createGithubAgent() for a reusable ToolLoopAgent with built-in system prompts and approval policies.',
+    packageName: '@github-tools/sdk',
+    tags: ['github', 'code-review', 'approval', 'agents'],
+    apiKeyEnvName: 'GITHUB_TOKEN',
+    installCommand: {
+      pnpm: 'pnpm add @github-tools/sdk ai zod',
+      npm: 'npm install @github-tools/sdk ai zod',
+      yarn: 'yarn add @github-tools/sdk ai zod',
+      bun: 'bun add @github-tools/sdk ai zod',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { createGithubTools } from '@github-tools/sdk';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-opus-5.5',
+  tools: createGithubTools({ preset: 'repo-explorer' }),
+  stopWhen: isStepCount(10),
+  prompt: 'Summarize the last five merged pull requests on vercel/ai.',
+});
+
+console.log(text);`,
+    docsUrl: 'https://github-tools.com/integrations/ai-sdk',
+    apiKeyUrl: 'https://github.com/settings/personal-access-tokens/new',
+    websiteUrl: 'https://github-tools.com',
+    npmUrl: 'https://www.npmjs.com/package/@github-tools/sdk',
+  },
 ];

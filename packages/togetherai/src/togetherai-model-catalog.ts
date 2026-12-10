@@ -4,40 +4,13 @@ import type {
   OpenAICompatibleEmbeddingModelOptions,
 } from '@ai-sdk/openai-compatible';
 import type {
-  ModelCapabilities,
+  ModelCapability,
   ModelEntry,
   ProviderOptionDefinition,
   ProviderOptionDefinitions,
 } from '@ai-sdk/provider';
 import type { TogetherAIImageModelOptions } from './togetherai-image-model-options';
 import type { TogetherAIRerankingModelOptions } from './reranking/togetherai-reranking-model-options';
-const imageEditingDetails: Partial<
-  Record<string, { editingDescription: string }>
-> = {
-  'black-forest-labs/FLUX.1-kontext-pro': {
-    editingDescription: 'Production quality, balanced speed',
-  },
-  'black-forest-labs/FLUX.1-kontext-max': {
-    editingDescription: 'Maximum image fidelity',
-  },
-  'black-forest-labs/FLUX.1-kontext-dev': {
-    editingDescription: 'Development and experimentation',
-  },
-  'black-forest-labs/FLUX.2-pro': {
-    editingDescription: 'High fidelity single-image editing',
-  },
-  'black-forest-labs/FLUX.2-flex': {
-    editingDescription:
-      'Single-image editing with adjustable steps and guidance',
-  },
-};
-const embeddingContextDetails: Partial<Record<string, { maxTokens: number }>> =
-  {
-    'BAAI/bge-large-en-v1.5': { maxTokens: 512 },
-    'Alibaba-NLP/gte-modernbert-base': { maxTokens: 8192 },
-    'intfloat/multilingual-e5-large-instruct': { maxTokens: 514 },
-  };
-
 const compatiblelanguageProviderOptions = {
   user: {
     description:
@@ -113,188 +86,502 @@ export const togetherAIProviderOptions = {
   >,
 } as const satisfies ProviderOptionDefinitions;
 
-const languageModelIds = [
-  'moonshotai/Kimi-K2.5',
-  'Qwen/Qwen3.5-397B-A17B',
-  'MiniMaxAI/MiniMax-M2.5',
-  'zai-org/GLM-5',
-  'deepseek-ai/DeepSeek-V3.1',
-  'openai/gpt-oss-120b',
-  'openai/gpt-oss-20b',
-  'meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8',
-  'meta-llama/Llama-3.3-70B-Instruct-Turbo',
-  'meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo',
-  'meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo',
-  'meta-llama/Meta-Llama-3.1-405B-Instruct-Turbo',
-  'meta-llama/Meta-Llama-3-8B-Instruct-Turbo',
-  'meta-llama/Meta-Llama-3-70B-Instruct-Turbo',
-  'meta-llama/Llama-3.2-3B-Instruct-Turbo',
-  'meta-llama/Meta-Llama-3-8B-Instruct-Lite',
-  'meta-llama/Meta-Llama-3-70B-Instruct-Lite',
-  'meta-llama/Llama-3-8b-chat-hf',
-  'meta-llama/Llama-3-70b-chat-hf',
-  'nvidia/Llama-3.1-Nemotron-70B-Instruct-HF',
-  'Qwen/Qwen2.5-Coder-32B-Instruct',
-  'Qwen/QwQ-32B-Preview',
-  'microsoft/WizardLM-2-8x22B',
-  'google/gemma-2-27b-it',
-  'google/gemma-2-9b-it',
-  'databricks/dbrx-instruct',
-  'deepseek-ai/deepseek-llm-67b-chat',
-  'deepseek-ai/DeepSeek-V3',
-  'deepseek-ai/DeepSeek-V4-Flash-0731',
-  'google/gemma-2b-it',
-  'Gryphe/MythoMax-L2-13b',
-  'meta-llama/Llama-2-13b-chat-hf',
-  'mistralai/Mistral-7B-Instruct-v0.1',
-  'mistralai/Mistral-7B-Instruct-v0.2',
-  'mistralai/Mistral-7B-Instruct-v0.3',
-  'mistralai/Mixtral-8x7B-Instruct-v0.1',
-  'mistralai/Mixtral-8x22B-Instruct-v0.1',
-  'NousResearch/Nous-Hermes-2-Mixtral-8x7B-DPO',
-  'Qwen/Qwen2.5-7B-Instruct-Turbo',
-  'Qwen/Qwen2.5-72B-Instruct-Turbo',
-  'Qwen/Qwen2-72B-Instruct',
-  'upstage/SOLAR-10.7B-Instruct-v1.0',
-  'meta-llama/Llama-2-70b-hf',
-  'mistralai/Mistral-7B-v0.1',
-  'mistralai/Mixtral-8x7B-v0.1',
-  'Meta-Llama/Llama-Guard-7b',
-  'codellama/CodeLlama-34b-Instruct-hf',
-] as const;
-const embeddingModelIds = [
-  'togethercomputer/m2-bert-80M-2k-retrieval',
-  'togethercomputer/m2-bert-80M-32k-retrieval',
-  'togethercomputer/m2-bert-80M-8k-retrieval',
-  'WhereIsAI/UAE-Large-V1',
-  'BAAI/bge-large-en-v1.5',
-  'Alibaba-NLP/gte-modernbert-base',
-  'intfloat/multilingual-e5-large-instruct',
-  'BAAI/bge-base-en-v1.5',
-  'sentence-transformers/msmarco-bert-base-dot-v5',
-  'bert-base-uncased',
-] as const;
-const imageModelIds = [
-  'stabilityai/stable-diffusion-xl-base-1.0',
-  'black-forest-labs/FLUX.1-dev',
-  'black-forest-labs/FLUX.1-dev-lora',
-  'black-forest-labs/FLUX.1-schnell',
-  'black-forest-labs/FLUX.1-canny',
-  'black-forest-labs/FLUX.1-depth',
-  'black-forest-labs/FLUX.1-redux',
-  'black-forest-labs/FLUX.1.1-pro',
-  'black-forest-labs/FLUX.1-pro',
-  'black-forest-labs/FLUX.1-schnell-Free',
-  'black-forest-labs/FLUX.1-kontext-pro',
-  'black-forest-labs/FLUX.1-kontext-max',
-  'black-forest-labs/FLUX.1-kontext-dev',
-] as const;
-const rerankingModelIds = [
-  'Salesforce/Llama-Rank-v1',
-  'mixedbread-ai/Mxbai-Rerank-Large-V2',
-] as const;
-const documentedLanguageCapabilities: Record<
-  string,
-  NonNullable<ModelCapabilities['language']>
-> = {
+type FunctionTools = 'unknown' | false | readonly 'streaming'[];
+
+function toolCapabilities(functionTools: FunctionTools) {
+  return {
+    usage: functionTools === 'unknown' ? 'unknown' : functionTools !== false,
+    streaming:
+      functionTools === 'unknown'
+        ? 'unknown'
+        : functionTools !== false && functionTools.includes('streaming'),
+  } as const;
+}
+
+// Language models
+
+/**
+ * One row of the language model matrix. Every capability that differs between
+ * models is one flat cell, and every listed model fills in every cell. Nothing
+ * is derived from the model ID.
+ *
+ * Facts that depend on each other share one cell, so a row cannot contradict
+ * itself: a cell is a single value, one of a fixed set of values, or the list
+ * of what the model supports.
+ */
+export type TogetherAILanguageModelRow = {
+  /**
+   * The Together AI APIs whose model ID types list this model ID. Empty: the
+   * model ID is not in the model ID types. It does not change a request.
+   */
+  endpoints: readonly ('chat' | 'completion')[];
+  /**
+   * `false`: the model ID is known only for its request behavior and stays
+   * out of the exported catalog and the generated documentation.
+   */
+  inCatalog: boolean;
+  image: ModelCapability;
+  objectGeneration: ModelCapability;
+  /**
+   * `false`: the model does not call function tools. Otherwise it does, and
+   * the list holds what it supports on top of that: `streaming` means it
+   * also calls tools in a streamed response. `'unknown'`: not documented.
+   */
+  functionTools: FunctionTools;
+  /**
+   * Verified to honor `response_format: { type: 'json_schema' }`. `false`:
+   * the request uses `json_object` and the schema is dropped, so probe a
+   * model with a schema-only enum value before setting this to `true`.
+   */
+  jsonSchema: boolean;
+};
+
+/**
+ * Language model matrix: model IDs by capability. To add a model, add a row
+ * and fill in every column.
+ */
+const languageModelDefinitions = {
   'moonshotai/Kimi-K2.5': {
-    inputs: { image: true, audio: 'unknown' },
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: true,
     objectGeneration: true,
-    tools: { usage: true, streaming: true },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
+    functionTools: ['streaming'],
+    jsonSchema: false,
   },
   'Qwen/Qwen3.5-397B-A17B': {
-    inputs: { image: true, audio: 'unknown' },
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: true,
     objectGeneration: true,
-    tools: { usage: true, streaming: true },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
+    functionTools: ['streaming'],
+    jsonSchema: false,
   },
   'MiniMaxAI/MiniMax-M2.5': {
-    inputs: { image: false, audio: 'unknown' },
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: false,
     objectGeneration: true,
-    tools: { usage: true, streaming: true },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
+    functionTools: ['streaming'],
+    jsonSchema: false,
   },
   'zai-org/GLM-5': {
-    inputs: { image: false, audio: 'unknown' },
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: false,
     objectGeneration: true,
-    tools: { usage: true, streaming: true },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
+    functionTools: ['streaming'],
+    jsonSchema: false,
   },
   'deepseek-ai/DeepSeek-V3.1': {
-    inputs: { image: false, audio: 'unknown' },
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: false,
     objectGeneration: true,
-    tools: { usage: true, streaming: true },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
+    functionTools: ['streaming'],
+    jsonSchema: false,
   },
   'openai/gpt-oss-120b': {
-    inputs: { image: false, audio: 'unknown' },
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: false,
     objectGeneration: true,
-    tools: { usage: true, streaming: true },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
+    functionTools: ['streaming'],
+    jsonSchema: true,
   },
   'openai/gpt-oss-20b': {
-    inputs: { image: false, audio: 'unknown' },
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: false,
     objectGeneration: true,
-    tools: { usage: true, streaming: true },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
+    functionTools: ['streaming'],
+    jsonSchema: false,
   },
   'meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8': {
-    inputs: { image: true, audio: 'unknown' },
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: true,
     objectGeneration: true,
-    tools: { usage: true, streaming: true },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
+    functionTools: ['streaming'],
+    jsonSchema: false,
   },
-} satisfies Partial<
-  Record<
-    (typeof languageModelIds)[number],
-    NonNullable<ModelCapabilities['language']>
-  >
->;
-const unknownLanguageCapabilities: NonNullable<ModelCapabilities['language']> =
-  {
-    inputs: { image: 'unknown', audio: 'unknown' },
+  'meta-llama/Llama-3.3-70B-Instruct-Turbo': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
     objectGeneration: 'unknown',
-    tools: { usage: 'unknown', streaming: 'unknown' },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  };
-const imageDefinitions: Partial<Record<string, { fileInput: boolean }>> = {
-  'black-forest-labs/FLUX.1-kontext-pro': { fileInput: true },
-  'black-forest-labs/FLUX.1-kontext-max': { fileInput: true },
-  'black-forest-labs/FLUX.1-kontext-dev': { fileInput: true },
-  'black-forest-labs/FLUX.1-canny': { fileInput: true },
-  'black-forest-labs/FLUX.1-depth': { fileInput: true },
-  'black-forest-labs/FLUX.1-redux': { fileInput: true },
-  'black-forest-labs/FLUX.2-pro': { fileInput: true },
-  'black-forest-labs/FLUX.2-flex': { fileInput: true },
-  'stabilityai/stable-diffusion-xl-base-1.0': { fileInput: false },
-  'black-forest-labs/FLUX.1-dev': { fileInput: false },
-  'black-forest-labs/FLUX.1-dev-lora': { fileInput: false },
-  'black-forest-labs/FLUX.1-schnell': { fileInput: false },
-  'black-forest-labs/FLUX.1.1-pro': { fileInput: false },
-  'black-forest-labs/FLUX.1-pro': { fileInput: false },
-  'black-forest-labs/FLUX.1-schnell-Free': { fileInput: false },
-  'black-forest-labs/FLUX.2-dev': { fileInput: false },
-  'google/gemini-3-pro-image': { fileInput: false },
-};
-export function getTogetherAILanguageModelEntry(modelId: string) {
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'meta-llama/Meta-Llama-3.1-405B-Instruct-Turbo': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'meta-llama/Meta-Llama-3-8B-Instruct-Turbo': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'meta-llama/Meta-Llama-3-70B-Instruct-Turbo': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'meta-llama/Llama-3.2-3B-Instruct-Turbo': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'meta-llama/Meta-Llama-3-8B-Instruct-Lite': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'meta-llama/Meta-Llama-3-70B-Instruct-Lite': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'meta-llama/Llama-3-8b-chat-hf': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'meta-llama/Llama-3-70b-chat-hf': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'nvidia/Llama-3.1-Nemotron-70B-Instruct-HF': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'Qwen/Qwen2.5-Coder-32B-Instruct': {
+    endpoints: ['chat', 'completion'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'Qwen/QwQ-32B-Preview': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'microsoft/WizardLM-2-8x22B': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'google/gemma-2-27b-it': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'google/gemma-2-9b-it': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'databricks/dbrx-instruct': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'deepseek-ai/deepseek-llm-67b-chat': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'deepseek-ai/DeepSeek-V3': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'deepseek-ai/DeepSeek-V4-Flash-0731': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: true,
+  },
+  'google/gemma-2b-it': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'Gryphe/MythoMax-L2-13b': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'meta-llama/Llama-2-13b-chat-hf': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'mistralai/Mistral-7B-Instruct-v0.1': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'mistralai/Mistral-7B-Instruct-v0.2': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'mistralai/Mistral-7B-Instruct-v0.3': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'mistralai/Mixtral-8x7B-Instruct-v0.1': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'mistralai/Mixtral-8x22B-Instruct-v0.1': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'NousResearch/Nous-Hermes-2-Mixtral-8x7B-DPO': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'Qwen/Qwen2.5-7B-Instruct-Turbo': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'Qwen/Qwen2.5-72B-Instruct-Turbo': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'Qwen/Qwen2-72B-Instruct': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'upstage/SOLAR-10.7B-Instruct-v1.0': {
+    endpoints: ['chat'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'meta-llama/Llama-2-70b-hf': {
+    endpoints: ['completion'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'mistralai/Mistral-7B-v0.1': {
+    endpoints: ['completion'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'mistralai/Mixtral-8x7B-v0.1': {
+    endpoints: ['completion'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'Meta-Llama/Llama-Guard-7b': {
+    endpoints: ['completion'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'codellama/CodeLlama-34b-Instruct-hf': {
+    endpoints: ['completion'],
+    inCatalog: true,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: false,
+  },
+  'deepseek-ai/DeepSeek-V4.1-Flash': {
+    endpoints: [],
+    inCatalog: false,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: true,
+  },
+  'deepseek-ai/DeepSeek-V4.1-Flash-1017': {
+    endpoints: [],
+    inCatalog: false,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: true,
+  },
+  'zai-org/GLM-5.2': {
+    endpoints: [],
+    inCatalog: false,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: true,
+  },
+  'zai-org/GLM-5.3-Flash': {
+    endpoints: [],
+    inCatalog: false,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: true,
+  },
+  'moonshotai/Kimi-K3': {
+    endpoints: [],
+    inCatalog: false,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: true,
+  },
+  'MiniMaxAI/MiniMax-M3.1-Flash': {
+    endpoints: [],
+    inCatalog: false,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    jsonSchema: true,
+  },
+} as const satisfies Record<string, TogetherAILanguageModelRow>;
+
+/** Maps a matrix row to its entry. Nothing here inspects the model ID. */
+function createLanguageModelEntry(row: TogetherAILanguageModelRow) {
   const entry = {
     capabilities: {
       language: {
-        ...(documentedLanguageCapabilities[modelId] ??
-          unknownLanguageCapabilities),
-        structuredOutput: {
-          jsonSchema: modelId === 'deepseek-ai/DeepSeek-V4-Flash-0731',
+        inputs: { image: row.image, audio: 'unknown' },
+        objectGeneration: row.objectGeneration,
+        tools: toolCapabilities(row.functionTools),
+        reasoning: { support: 'unknown' },
+        sampling: {
+          temperature: 'unknown',
+          topP: 'unknown',
+          logprobs: 'unknown',
         },
+        structuredOutput: { jsonSchema: row.jsonSchema },
       },
     },
     providerOptions: {
@@ -308,9 +595,185 @@ export function getTogetherAILanguageModelEntry(modelId: string) {
   } as const;
   return entry satisfies ModelEntry;
 }
-export function getTogetherAIImageModelEntry(modelId: string) {
-  const fileInput = imageDefinitions[modelId]?.fileInput ?? 'unknown';
-  const diffusion = modelId !== 'google/gemini-3-pro-image';
+
+const languageModelRows = Object.entries<TogetherAILanguageModelRow>(
+  languageModelDefinitions,
+);
+
+const listedLanguageModelEntries = Object.fromEntries(
+  languageModelRows.map(([modelId, row]) => [
+    modelId,
+    createLanguageModelEntry(row),
+  ]),
+);
+
+/** Row for every language model ID that is not listed in the matrix. */
+const unlistedLanguageModelRow: TogetherAILanguageModelRow = {
+  endpoints: [],
+  inCatalog: false,
+  image: 'unknown',
+  objectGeneration: 'unknown',
+  functionTools: 'unknown',
+  jsonSchema: false,
+};
+
+export function getTogetherAILanguageModelEntry(modelId: string) {
+  return Object.prototype.hasOwnProperty.call(
+    listedLanguageModelEntries,
+    modelId,
+  )
+    ? listedLanguageModelEntries[modelId]
+    : createLanguageModelEntry(unlistedLanguageModelRow);
+}
+
+// Image models
+
+/**
+ * One row of the image model matrix. Nothing is derived from the model ID. A
+ * description of the editing mode only exists on a model that edits images.
+ */
+export type TogetherAIImageModelRow = {
+  /** Listed in the image model ID type. It does not change a request. */
+  inModelIdType: boolean;
+  /**
+   * A diffusion model, which accepts the image provider options. `false`:
+   * the provider options are not sent.
+   */
+  diffusion: boolean;
+  maskInput: ModelCapability;
+} & (
+  | {
+      /** `false`: the model does not take an input image. */
+      fileInput: false | 'unknown';
+    }
+  | {
+      /** The model takes an input image to edit. */
+      fileInput: true;
+      /** Editing mode in the generated documentation. `false`: none. */
+      editingDescription: string | false;
+    }
+);
+
+/**
+ * Image model matrix: model IDs by capability. To add a model, add a row and
+ * fill in every column.
+ */
+const imageModelDefinitions = {
+  'stabilityai/stable-diffusion-xl-base-1.0': {
+    inModelIdType: true,
+    diffusion: true,
+    maskInput: false,
+    fileInput: false,
+  },
+  'black-forest-labs/FLUX.1-dev': {
+    inModelIdType: true,
+    diffusion: true,
+    maskInput: false,
+    fileInput: false,
+  },
+  'black-forest-labs/FLUX.1-dev-lora': {
+    inModelIdType: true,
+    diffusion: true,
+    maskInput: false,
+    fileInput: false,
+  },
+  'black-forest-labs/FLUX.1-schnell': {
+    inModelIdType: true,
+    diffusion: true,
+    maskInput: false,
+    fileInput: false,
+  },
+  'black-forest-labs/FLUX.1-canny': {
+    inModelIdType: true,
+    diffusion: true,
+    maskInput: false,
+    fileInput: true,
+    editingDescription: false,
+  },
+  'black-forest-labs/FLUX.1-depth': {
+    inModelIdType: true,
+    diffusion: true,
+    maskInput: false,
+    fileInput: true,
+    editingDescription: false,
+  },
+  'black-forest-labs/FLUX.1-redux': {
+    inModelIdType: true,
+    diffusion: true,
+    maskInput: false,
+    fileInput: true,
+    editingDescription: false,
+  },
+  'black-forest-labs/FLUX.1.1-pro': {
+    inModelIdType: true,
+    diffusion: true,
+    maskInput: false,
+    fileInput: false,
+  },
+  'black-forest-labs/FLUX.1-pro': {
+    inModelIdType: true,
+    diffusion: true,
+    maskInput: false,
+    fileInput: false,
+  },
+  'black-forest-labs/FLUX.1-schnell-Free': {
+    inModelIdType: true,
+    diffusion: true,
+    maskInput: false,
+    fileInput: false,
+  },
+  'black-forest-labs/FLUX.1-kontext-pro': {
+    inModelIdType: true,
+    diffusion: true,
+    maskInput: false,
+    fileInput: true,
+    editingDescription: 'Production quality, balanced speed',
+  },
+  'black-forest-labs/FLUX.1-kontext-max': {
+    inModelIdType: true,
+    diffusion: true,
+    maskInput: false,
+    fileInput: true,
+    editingDescription: 'Maximum image fidelity',
+  },
+  'black-forest-labs/FLUX.1-kontext-dev': {
+    inModelIdType: true,
+    diffusion: true,
+    maskInput: false,
+    fileInput: true,
+    editingDescription: 'Development and experimentation',
+  },
+  'black-forest-labs/FLUX.2-pro': {
+    inModelIdType: false,
+    diffusion: true,
+    maskInput: false,
+    fileInput: true,
+    editingDescription: 'High fidelity single-image editing',
+  },
+  'black-forest-labs/FLUX.2-flex': {
+    inModelIdType: false,
+    diffusion: true,
+    maskInput: false,
+    fileInput: true,
+    editingDescription:
+      'Single-image editing with adjustable steps and guidance',
+  },
+  'black-forest-labs/FLUX.2-dev': {
+    inModelIdType: false,
+    diffusion: true,
+    maskInput: false,
+    fileInput: false,
+  },
+  'google/gemini-3-pro-image': {
+    inModelIdType: false,
+    diffusion: false,
+    maskInput: false,
+    fileInput: false,
+  },
+} as const satisfies Record<string, TogetherAIImageModelRow>;
+
+/** Maps a matrix row to its entry. Nothing here inspects the model ID. */
+function createImageModelEntry(row: TogetherAIImageModelRow) {
   const entry = {
     capabilities: {
       image: {
@@ -318,39 +781,100 @@ export function getTogetherAIImageModelEntry(modelId: string) {
           description:
             'Explicit width and height; accepted dimensions depend on the model.',
         },
-        fileInput,
-        maskInput: fileInput === 'unknown' ? 'unknown' : false,
+        fileInput: row.fileInput,
+        maskInput: row.maskInput,
         maxImagesPerCall: 1,
-        diffusion,
-        ...imageEditingDetails[modelId],
+        diffusion: row.diffusion,
+        ...(row.fileInput === true && row.editingDescription !== false
+          ? { editingDescription: row.editingDescription }
+          : {}),
       },
     },
     providerOptions: {
       image: Object.fromEntries(
         Object.keys(togetherAIProviderOptions.image).map(key => [
           key,
-          diffusion,
+          row.diffusion,
         ]),
       ),
     },
   } as const;
   return entry satisfies ModelEntry;
 }
-const embeddingDimensions: Partial<Record<string, number>> = {
-  'BAAI/bge-large-en-v1.5': 1024,
-  'Alibaba-NLP/gte-modernbert-base': 768,
-  'intfloat/multilingual-e5-large-instruct': 1024,
-} satisfies Partial<Record<(typeof embeddingModelIds)[number], number>>;
-export function getTogetherAIEmbeddingModelEntry(modelId: string) {
-  const dimensions = embeddingDimensions[modelId];
+
+/** Row for every image model ID that is not listed in the matrix. */
+const unlistedImageModelRow: TogetherAIImageModelRow = {
+  inModelIdType: false,
+  diffusion: true,
+  maskInput: 'unknown',
+  fileInput: 'unknown',
+};
+
+export function getTogetherAIImageModelEntry(modelId: string) {
+  return createImageModelEntry(
+    Object.prototype.hasOwnProperty.call(imageModelDefinitions, modelId)
+      ? imageModelDefinitions[modelId as keyof typeof imageModelDefinitions]
+      : unlistedImageModelRow,
+  );
+}
+
+// Embedding models
+
+/**
+ * One row of the embedding model matrix. Nothing is derived from the model
+ * ID. Only a documented model has dimensions and a token limit.
+ */
+export type TogetherAIEmbeddingModelRow =
+  | {
+      /** `false`: no embedding capabilities are declared for the model. */
+      documented: false;
+    }
+  | {
+      documented: true;
+      defaultDimensions: number;
+      /** Maximum input tokens. */
+      maxTokens: number;
+    };
+
+/**
+ * Embedding model matrix: model IDs by capability. To add a model, add a row
+ * and fill in every column.
+ */
+const embeddingModelDefinitions = {
+  'togethercomputer/m2-bert-80M-2k-retrieval': { documented: false },
+  'togethercomputer/m2-bert-80M-32k-retrieval': { documented: false },
+  'togethercomputer/m2-bert-80M-8k-retrieval': { documented: false },
+  'WhereIsAI/UAE-Large-V1': { documented: false },
+  'BAAI/bge-large-en-v1.5': {
+    documented: true,
+    defaultDimensions: 1024,
+    maxTokens: 512,
+  },
+  'Alibaba-NLP/gte-modernbert-base': {
+    documented: true,
+    defaultDimensions: 768,
+    maxTokens: 8192,
+  },
+  'intfloat/multilingual-e5-large-instruct': {
+    documented: true,
+    defaultDimensions: 1024,
+    maxTokens: 514,
+  },
+  'BAAI/bge-base-en-v1.5': { documented: false },
+  'sentence-transformers/msmarco-bert-base-dot-v5': { documented: false },
+  'bert-base-uncased': { documented: false },
+} as const satisfies Record<string, TogetherAIEmbeddingModelRow>;
+
+/** Maps a matrix row to its entry. Nothing here inspects the model ID. */
+function createEmbeddingModelEntry(row: TogetherAIEmbeddingModelRow) {
   return {
     capabilities: {
-      ...(dimensions != null
+      ...(row.documented
         ? {
             embedding: {
-              defaultDimensions: dimensions,
+              defaultDimensions: row.defaultDimensions,
               customDimensions: 'unknown' as const,
-              ...embeddingContextDetails[modelId],
+              ...{ maxTokens: row.maxTokens },
             },
           }
         : {}),
@@ -365,6 +889,28 @@ export function getTogetherAIEmbeddingModelEntry(modelId: string) {
     },
   } satisfies ModelEntry;
 }
+
+/** Row for every embedding model ID that is not listed in the matrix. */
+const unlistedEmbeddingModelRow: TogetherAIEmbeddingModelRow = {
+  documented: false,
+};
+
+export function getTogetherAIEmbeddingModelEntry(modelId: string) {
+  return createEmbeddingModelEntry(
+    Object.prototype.hasOwnProperty.call(embeddingModelDefinitions, modelId)
+      ? embeddingModelDefinitions[
+          modelId as keyof typeof embeddingModelDefinitions
+        ]
+      : unlistedEmbeddingModelRow,
+  );
+}
+
+// Reranking models
+
+const rerankingModelIds = [
+  'Salesforce/Llama-Rank-v1',
+  'mixedbread-ai/Mxbai-Rerank-Large-V2',
+] as const;
 export function getTogetherAIRerankingModelEntry(_modelId: string) {
   return {
     capabilities: {
@@ -381,11 +927,15 @@ export function getTogetherAIRerankingModelEntry(_modelId: string) {
   } satisfies ModelEntry;
 }
 export const togetheraiModelCatalog = Object.fromEntries([
-  ...languageModelIds.map(
-    id => [id, getTogetherAILanguageModelEntry(id)] as const,
+  ...languageModelRows
+    .filter(([, row]) => row.inCatalog)
+    .map(
+      ([modelId]) => [modelId, listedLanguageModelEntries[modelId]] as const,
+    ),
+  ...Object.keys(imageModelDefinitions).map(
+    id => [id, getTogetherAIImageModelEntry(id)] as const,
   ),
-  ...imageModelIds.map(id => [id, getTogetherAIImageModelEntry(id)] as const),
-  ...embeddingModelIds.map(
+  ...Object.keys(embeddingModelDefinitions).map(
     id => [id, getTogetherAIEmbeddingModelEntry(id)] as const,
   ),
   ...rerankingModelIds.map(
@@ -393,14 +943,23 @@ export const togetheraiModelCatalog = Object.fromEntries([
   ),
 ]);
 
-// Include documented editing IDs in the inventory even when they are accepted
-// through the open string type rather than listed in the model-ID union.
-Object.assign(
-  togetheraiModelCatalog,
-  Object.fromEntries(
-    Object.keys(imageDefinitions).map(id => [
-      id,
-      getTogetherAIImageModelEntry(id),
-    ]),
-  ),
-);
+type TogetherAIEndpointModelId<Endpoint extends 'chat' | 'completion'> = {
+  [ModelId in keyof typeof languageModelDefinitions]: Endpoint extends (typeof languageModelDefinitions)[ModelId]['endpoints'][number]
+    ? ModelId
+    : never;
+}[keyof typeof languageModelDefinitions];
+
+/** Known model IDs, derived from the declarations used to build the catalog. */
+export type TogetherAIModelIds = {
+  chat: TogetherAIEndpointModelId<'chat'>;
+  completion: TogetherAIEndpointModelId<'completion'>;
+  embedding: keyof typeof embeddingModelDefinitions;
+  image: {
+    [ModelId in keyof typeof imageModelDefinitions]: (typeof imageModelDefinitions)[ModelId]['inModelIdType'] extends true
+      ? ModelId
+      : never;
+  }[keyof typeof imageModelDefinitions];
+  reranking: (typeof rerankingModelIds)[number];
+};
+
+export { languageModelDefinitions as togetherAILanguageModelDefinitions };

@@ -469,7 +469,7 @@ function emitLegacyStepFinishPart({
     state.legacyStepFinishPartIds.add(id);
   }
   closeLegacyOpenParts({ state, emit });
-  state.turnUsage = event.usage as Record<string, unknown>;
+  state.turnUsage = event.usage;
   emit(event);
   return true;
 }
@@ -678,6 +678,7 @@ function legacyToolPartFromValue(value: unknown): LegacyToolPart | undefined {
   }
 
   const stateObject = asOpenCodeObject(part.state);
+  if (asOpenCodeObject(stateObject?.time)?.compacted != null) return undefined;
   const provider = asOpenCodeObject(part.provider);
   const state = stateObject
     ? {

@@ -1,5 +1,238 @@
 # @ai-sdk/harness-claude-code
 
+## 1.0.210
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/harness@1.0.206
+  - @ai-sdk/provider-utils@5.0.91
+
+## 1.0.209
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+  - @ai-sdk/harness@1.0.205
+
+## 1.0.208
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [c3bb1e4]
+- Updated dependencies [4c55494]
+  - @ai-sdk/harness@1.0.204
+  - @ai-sdk/provider-utils@5.0.89
+
+## 1.0.207
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.203
+
+## 1.0.206
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.202
+
+## 1.0.205
+
+### Patch Changes
+
+- 5d700b3: chore(harness): update underlying SDKs and CLIs to their latest versions
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+  - @ai-sdk/harness@1.0.201
+
+## 1.0.204
+
+### Patch Changes
+
+- Updated dependencies [d085810]
+- Updated dependencies [6adfd2d]
+  - @ai-sdk/harness@1.0.200
+
+## 1.0.203
+
+### Patch Changes
+
+- 8c87146: chore(harness): move utility functions incorrectly included in `harness/v1` layer into appropriate `harness/utils` layer
+- Updated dependencies [f958ef0]
+- Updated dependencies [8c87146]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+  - @ai-sdk/harness@1.0.199
+
+## 1.0.202
+
+### Patch Changes
+
+- Updated dependencies [0f4f233]
+  - @ai-sdk/harness@1.0.198
+
+## 1.0.201
+
+### Patch Changes
+
+- 3435be9: fix(harness-claude-code): route bare-name host tool calls through built-in tool aliases and classify them as host-executed calls throughout streaming and permission handling
+- 4bd3cb2: fix(harness-claude-code): preserve selected `AskUserQuestion` options when an answer also includes free-form text by sending the text as per-question notes
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - @ai-sdk/harness@1.0.197
+
+## 1.0.200
+
+### Patch Changes
+
+- Updated dependencies [974e80e]
+  - @ai-sdk/harness@1.0.196
+
+## 1.0.199
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+  - @ai-sdk/harness@1.0.195
+
+## 1.0.198
+
+### Patch Changes
+
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+  - @ai-sdk/harness@1.0.194
+
+## 1.0.197
+
+### Patch Changes
+
+- d84bf24: fix(harness-claude-code): stop the recorded bridge before respawning on a failed attach
+- d507814: fix(harness-claude-code): drop a subagent's host tool call record once its result passes
+- Updated dependencies [7fffff9]
+- Updated dependencies [3334b4d]
+- Updated dependencies [d84bf24]
+  - @ai-sdk/harness@1.0.193
+
+## 1.0.196
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.192
+
+## 1.0.195
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.191
+
+## 1.0.194
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.190
+
+## 1.0.193
+
+### Patch Changes
+
+- 31120c5: fix(harness-claude-code): preserve session ID from `init` events
+- 04a8f38: fix(harness): keep silent sandbox bridge connections alive with WebSocket pings and reconnect when a peer stops responding, controllable via `keepAliveMs` option for bridge-backed harness adapters
+- Updated dependencies [1d2c2ff]
+- Updated dependencies [04a8f38]
+  - @ai-sdk/provider-utils@5.0.83
+  - @ai-sdk/harness@1.0.189
+
+## 1.0.192
+
+### Patch Changes
+
+- Updated dependencies [679b5b5]
+  - @ai-sdk/harness@1.0.188
+
+## 1.0.191
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.187
+
+## 1.0.190
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.186
+
+## 1.0.189
+
+### Patch Changes
+
+- f630e0d: fix(harness): update bridge zod dependency to 4.6.7 to address GHSA-mrhx-c7xc-m3w5
+- Updated dependencies [10ff0b1]
+- Updated dependencies [e878ab3]
+- Updated dependencies [d99098a]
+  - @ai-sdk/provider@4.0.39
+  - @ai-sdk/provider-utils@5.0.82
+  - @ai-sdk/harness@1.0.185
+
+## 1.0.188
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.184
+
+## 1.0.187
+
+### Patch Changes
+
+- 71bef69: feat(harness): require approval for sensitive workspace file changes in `allow-edits` permission mode
+- Updated dependencies [6d50947]
+- Updated dependencies [71bef69]
+  - @ai-sdk/provider-utils@5.0.81
+  - @ai-sdk/harness@1.0.183
+
+## 1.0.186
+
+### Patch Changes
+
+- Updated dependencies [2ebc78b]
+- Updated dependencies [1a94af3]
+- Updated dependencies [cb4fa52]
+  - @ai-sdk/provider-utils@5.0.80
+  - @ai-sdk/harness@1.0.182
+  - @ai-sdk/provider@4.0.38
+
+## 1.0.185
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.181
+
+## 1.0.184
+
+### Patch Changes
+
+- 5c3842f: feat(harness-claude-code): add opt-in auto permission mode with host approval for classifier escalations and raw effective permission-mode reporting.
+- Updated dependencies [4311fa1]
+- Updated dependencies [4311fa1]
+  - @ai-sdk/provider-utils@5.0.79
+  - @ai-sdk/harness@1.0.180
+
+## 1.0.183
+
+### Patch Changes
+
+- 0fc1f13: chore(harness): update harness adapter underlying SDKs to their latest releases
+- c849d37: feat(harness): use public-key cryptography instead of token for sandbox bridge communication
+- fcd763a: fix(harness-claude-code): fix incorrect low-level property being passed to Claude Agent SDK
+- Updated dependencies [c849d37]
+- Updated dependencies [7f1c01e]
+- Updated dependencies [88b9575]
+  - @ai-sdk/harness@1.0.179
+  - @ai-sdk/provider-utils@5.0.78
+
 ## 1.0.182
 
 ### Patch Changes

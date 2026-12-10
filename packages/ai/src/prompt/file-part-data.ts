@@ -7,7 +7,6 @@ import {
   isProviderReference,
   type DataContent,
   type FilePart,
-  type ProviderReference,
 } from '@ai-sdk/provider-utils';
 import { InvalidDataContentError } from './invalid-data-content-error';
 import { splitDataUrl } from './split-data-url';
@@ -74,7 +73,7 @@ function convertInlineDataToFilePartData(content: DataContent): ConvertResult {
     };
   }
   return {
-    data: { type: 'data', data: content as string },
+    data: { type: 'data', data: content },
     mediaType: undefined,
   };
 }
@@ -136,10 +135,10 @@ export function convertToLanguageModelV4FilePart(
 
   if (isProviderReference(content)) {
     return {
-      data: { type: 'reference', reference: content as ProviderReference },
+      data: { type: 'reference', reference: content },
       mediaType: undefined,
     };
   }
 
-  return convertInlineDataToFilePartData(content as DataContent);
+  return convertInlineDataToFilePartData(content);
 }

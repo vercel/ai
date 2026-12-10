@@ -129,21 +129,18 @@ Update the following files to accept `V2 | V3 | V4` models at their public bound
 - Update `resolve-model.test.ts` to test both V3→V4 conversion (using V3 mocks) and V4 pass-through (using V4 mocks) as separate test blocks.
 - Update other test files to use V4 mocks where the code now returns V4 models (e.g. `custom-provider.test.ts`, `provider-registry.test.ts`, middleware tests). Use V4 mocks for any test that checks reference equality (`.toBe()`) on returned models.
 
-Run `pnpm test` in `packages/ai` and `pnpm type-check:full` from the workspace root to verify.
+Run `pnpm test` in `packages/ai` and `pnpm type-check` from the workspace root to verify.
 
 ### 8. Set up the documentation site (ai-sdk.dev)
 
-The documentation site lives in the `ai-studio` repository and uses a Git submodule pointing at this repository. During the pre-release cycle the site needs versioned branches and Vercel deployments for both stable and beta docs.
+The documentation site lives in this repository in `apps/docs`. It builds every documented major version from one checkout: `apps/docs/scripts/sync-content.mjs` reads the newest major from the working tree's `content/` directory and each older major from a pinned commit of its maintenance branch (for example `release-v6.0`).
 
-In the `vercel/ai` repository:
+When `main` moves to the next major:
 
-1. Update `.github/workflows/update-sdk-submodule-v6.yml` to track the `release-v6.0` branch instead of `main`.
-2. Create `.github/workflows/update-sdk-submodule-v7.yml` — this workflow fetches `main`, checks out the `sdk/v7` branch in `ai-studio`, and pushes to `origin sdk/v7`.
+1. Add the outgoing stable major to the version definitions in `apps/docs/scripts/sync-content.mjs`, sourced from a reviewed commit of its maintenance branch.
+2. Keep the stable major as the default documentation version until the new major is released.
 
-In the `ai-studio` repository:
-
-3. Create a `sdk/v7` branch (the default branch stays `sdk/v6` for now so the production site continues serving stable docs).
-4. In Vercel, create a v7 preview deployment connected to the `sdk/v7` branch (e.g. `v7.ai-sdk.dev`).
+See `apps/docs/README.md` for how the content sync and versioned search work.
 
 ### 9. Merge to `main`
 
@@ -160,10 +157,6 @@ Open a PR with all the changes from steps 3-7. Once merged, the first beta relea
 ### Adding a new package
 
 When introducing a new package while `main` is in pre-release mode, set its initial `version` in `package.json` to plain `0.0.0` — **never** `0.0.0-canary.0` (or any `-<tag>.N` suffix). A pre-release suffix makes the version a "premajor", and semver treats a `major`/`minor`/`patch` bump on a premajor as merely dropping the suffix, so the package gets stuck at `0.0.0-canary.N` instead of advancing (e.g. a `major` changeset should produce `1.0.0-canary.0`). See [add-new-provider.md → When in pre-release mode](./add-new-provider.md#when-in-pre-release-mode).
-
-### Backporting fixes to stable
-
-To backport a fix from `main` to the maintenance branch, add the `backport` label to the merged PR. This creates a new PR targeting the maintenance branch automatically.
 
 ### Publishing stable patches
 
@@ -188,7 +181,7 @@ Once the exit-PR is merged, the next **Version Packages** PR will produce stable
 
 ### 3. Switch the documentation site
 
-In the `ai-studio` repository, change the default branch from `sdk/v6` to `sdk/v7` so the production site serves the new major version. Update the Vercel production deployment accordingly.
+In `apps/docs`, make the new major the default documentation version so the production site serves it.
 
 ### 4. Archive the maintenance branch
 

@@ -2,6 +2,7 @@ import type {
   EmbeddingModelV4,
   Experimental_BatchV4 as BatchV4,
   Experimental_DecisionModelV4 as DecisionModelV4,
+  Experimental_ExtractionModelV4 as ExtractionModelV4,
   Experimental_VideoModelV4,
   FilesV4,
   ImageModelV4,
@@ -23,12 +24,15 @@ import {
   type FetchFunction,
   type WebSocketConstructor,
 } from '@ai-sdk/provider-utils';
-import { Experimental_DecisionLanguageModel as DecisionLanguageModel } from '@ai-sdk/provider-utils/experimental-decision';
+import { Experimental_ExtractionLanguageModel as ExtractionLanguageModel } from '@ai-sdk/provider-utils/experimental-extraction';
+import { DecisionGoogleModel } from './google-decision-model';
+import type { GoogleDecisionModelId } from './google-decision-model-options';
 import { VERSION } from './version';
 import { GoogleEmbeddingModel } from './google-embedding-model';
 import type { GoogleEmbeddingModelId } from './google-embedding-model-options';
 import { GoogleBatch } from './google-batch';
 import { GoogleLanguageModel } from './google-language-model';
+import { getGoogleLanguageModelEntry } from './google-model-catalog';
 import type { GoogleModelId } from './google-language-model-options';
 import { googleTools } from './google-tools';
 
@@ -38,14 +42,12 @@ import type {
 } from './google-image-settings';
 import { GoogleImageModel } from './google-image-model';
 import { GoogleFiles } from './google-files';
+import { googleFilesUrlPattern } from './google-supported-file-url';
 import { GoogleVideoModel } from './google-video-model';
 import type { GoogleVideoModelId } from './google-video-settings';
 import { GoogleSpeechModel } from './google-speech-model';
 import type { GoogleSpeechModelId } from './google-speech-model-options';
-import {
-  GoogleInteractionsLanguageModel,
-  type GoogleInteractionsModelInput,
-} from './interactions/google-interactions-language-model';
+import { GoogleInteractionsLanguageModel } from './interactions/google-interactions-language-model';
 import type { GoogleInteractionsModelId } from './interactions/google-interactions-language-model-options';
 import type { GoogleInteractionsAgentName } from './interactions/google-interactions-agent';
 import { GoogleRealtimeModel } from './realtime/google-realtime-model';
@@ -55,8 +57,6 @@ import { GoogleSpeechTranslationModel } from './speech-translation/google-speech
 import type { GoogleSpeechTranslationModelId } from './speech-translation/google-speech-translation-model-options';
 
 const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
-const googleFilesUrlPattern =
-  /^https:\/\/generativelanguage\.googleapis\.com\/v1beta\/files\/.*$/;
 
 export interface GoogleProvider extends ProviderV4 {
   (modelId: GoogleModelId): LanguageModelV4;
@@ -65,12 +65,15 @@ export interface GoogleProvider extends ProviderV4 {
 
   chat(modelId: GoogleModelId): LanguageModelV4;
 
-  /** Creates an experimental Choice/Score/Boolean decision model using Gemini. */
-  decisionModel(modelId: GoogleModelId): DecisionModelV4;
+  /** Creates an experimental model using the Gemini Decisions API. */
+  decisionModel(modelId: GoogleDecisionModelId): DecisionModelV4;
   /** @deprecated Use `decisionModel` instead. */
-  evaluationModel(modelId: GoogleModelId): DecisionModelV4 & {
+  evaluationModel(modelId: GoogleDecisionModelId): DecisionModelV4 & {
     doEvaluate: DecisionModelV4['doDecide'];
   };
+
+  /** Creates an experimental typed field extraction model using Gemini. */
+  extractionModel(modelId: GoogleModelId): ExtractionModelV4;
 
   experimental_batch(): BatchV4<{
     text: GoogleModelId;
@@ -121,14 +124,21 @@ export interface GoogleProvider extends ProviderV4 {
   videoModel(modelId: GoogleVideoModelId): Experimental_VideoModelV4;
 
   /**
-   * Creates an experimental model for streaming speech translation.
+   * Creates a model for streaming speech translation.
+   */
+  speechTranslation(
+    modelId: GoogleSpeechTranslationModelId,
+  ): SpeechTranslationModelV4;
+
+  /**
+   * @deprecated Use `speechTranslation` instead.
    */
   translation(
     modelId: GoogleSpeechTranslationModelId,
   ): SpeechTranslationModelV4;
 
   /**
-   * Creates an experimental model for streaming speech translation.
+   * Creates a model for streaming speech translation.
    */
   speechTranslationModel(
     modelId: GoogleSpeechTranslationModelId,
@@ -148,7 +158,7 @@ export interface GoogleProvider extends ProviderV4 {
    * Creates a model for transcription (speech-to-text). Unary models
    * (e.g. `gemini-3.5-transcribe`) transcribe audio files; live models
    * (e.g. `gemini-3.5-transcribe-live`) stream transcription over the
-   * Gemini Live API WebSocket via `experimental_streamTranscribe`.
+   * Gemini Live API WebSocket via `streamTranscription`.
    */
   transcription(modelId: GoogleTranscriptionModelId): TranscriptionModelV4;
 
@@ -254,10 +264,6 @@ const supportedExternalUrlMediaTypes = [
 
 const externalHttpsUrlPattern = /^https:\/\/.*$/;
 
-function supportsExternalFileUrls(modelId: string) {
-  return /(^|\/)gemini-/.test(modelId) && !/(^|\/)gemini-2\.0/.test(modelId);
-}
-
 /**
  * Create a Google provider instance.
  */
@@ -285,7 +291,9 @@ export function createGoogle(
 
   const getSupportedUrls = (
     modelId?: GoogleModelId,
-    includeExternalUrls = modelId == null || supportsExternalFileUrls(modelId),
+    includeExternalUrls = modelId == null ||
+      getGoogleLanguageModelEntry(modelId).capabilities.language.inputs
+        .externalFileUrls,
   ) => ({
     '*': [
       googleFilesUrlPattern,
@@ -425,16 +433,13 @@ export function createGoogle(
       | { agent: GoogleInteractionsAgentName }
       | { managedAgent: string },
   ) =>
-    new GoogleInteractionsLanguageModel(
-      modelIdOrAgent as GoogleInteractionsModelInput,
-      {
-        provider: `${providerName}.interactions`,
-        baseURL,
-        headers: getHeaders,
-        generateId: options.generateId ?? generateId,
-        fetch: options.fetch,
-      },
-    );
+    new GoogleInteractionsLanguageModel(modelIdOrAgent, {
+      provider: `${providerName}.interactions`,
+      baseURL,
+      headers: getHeaders,
+      generateId: options.generateId ?? generateId,
+      fetch: options.fetch,
+    });
 
   const provider = function (modelId: GoogleModelId) {
     if (new.target) {
@@ -450,13 +455,20 @@ export function createGoogle(
   provider.languageModel = createChatModel;
   provider.chat = createChatModel;
   provider.generativeAI = createChatModel;
-  provider.decisionModel = (modelId: GoogleModelId) =>
-    new DecisionLanguageModel({
-      model: createChatModel(modelId),
+  provider.decisionModel = (modelId: GoogleDecisionModelId) =>
+    new DecisionGoogleModel(modelId, {
       provider: `${providerName.replace(/\.generative-ai$/, '')}.decision`,
+      baseURL,
+      headers: getHeaders,
+      fetch: options.fetch,
     });
   provider.evaluationModel =
     provider.decisionModel as GoogleProvider['evaluationModel'];
+  provider.extractionModel = (modelId: GoogleModelId) =>
+    new ExtractionLanguageModel({
+      model: createChatModel(modelId),
+      provider: `${providerName.replace(/\.generative-ai$/, '')}.extraction`,
+    });
   provider.experimental_batch = createBatch;
   provider.embedding = createEmbeddingModel;
   provider.embeddingModel = createEmbeddingModel;
@@ -472,12 +484,13 @@ export function createGoogle(
   provider.speechModel = createSpeechModel;
   provider.transcription = createTranscriptionModel;
   provider.transcriptionModel = createTranscriptionModel;
+  provider.speechTranslation = createSpeechTranslationModel;
   provider.translation = createSpeechTranslationModel;
   provider.speechTranslationModel = createSpeechTranslationModel;
   provider.interactions = createInteractionsModel;
   provider.tools = googleTools;
 
-  return provider as GoogleProvider;
+  return provider;
 }
 
 /**

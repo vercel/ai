@@ -1,8 +1,10 @@
-import type {
-  LanguageModelV4FilePart,
-  LanguageModelV4Prompt,
-  LanguageModelV4ToolResultOutput,
-  SharedV4Warning,
+import {
+  UnsupportedFunctionalityError,
+  type LanguageModelV4CallOptions,
+  type LanguageModelV4FilePart,
+  type LanguageModelV4Prompt,
+  type LanguageModelV4ToolResultOutput,
+  type SharedV4Warning,
 } from '@ai-sdk/provider';
 import {
   convertToBase64,
@@ -16,12 +18,18 @@ import type {
   GoogleInteractionsContent,
   GoogleInteractionsContentBlock,
   GoogleInteractionsFunctionResultContent,
-  GoogleInteractionsImageContent,
+  GoogleInteractionsFunctionResultPart,
   GoogleInteractionsInput,
   GoogleInteractionsStep,
   GoogleInteractionsTextContent,
-  GoogleInteractionsVideoProcessing,
+  GoogleInteractionsFileProcessing,
+  GoogleInteractionsSystemInputStep,
 } from './google-interactions-prompt';
+import { googleInteractionsSystemMessageOptionsSchema } from './google-interactions-system-message-options';
+import {
+  googleInteractionsFileOptionsSchema,
+  type GoogleInteractionsFileOptions,
+} from './google-interactions-file-options';
 
 export type GoogleInteractionsMediaResolution =
   | 'low'
@@ -43,9 +51,12 @@ export type ConvertToGoogleInteractionsInputResult = {
  *   - text / image content → `model_output` step with a single `content` array
  *   - reasoning → `thought` step (`signature` + `summary`)
  *   - tool-call → `function_call` step
- * User turns (and tool-result turns from the previous round) are sent as
- * `user_input` steps whose `content[]` holds the user's parts (text, files,
- * and — for tool-result turns — `function_result` blocks).
+ * User turns are sent as `user_input` steps whose `content[]` holds the
+ * user's text and files. Tool results are top-level `function_result` inputs.
+ * Leading system messages form the baseline `system_instruction`. Later system
+ * messages (or explicit `systemInput` / tool updates) become `system_input`
+ * steps directly before their user turn, with added tools resolved from the
+ * registered SDK function definitions.
  *
  * Handles text parts, file parts (image / audio / document / video, all four
  * `data.type` shapes), tool-call/tool-result round-tripping, per-step
@@ -57,11 +68,13 @@ export function convertToGoogleInteractionsInput({
   previousInteractionId,
   store,
   mediaResolution,
+  tools,
 }: {
   prompt: LanguageModelV4Prompt;
   previousInteractionId?: string;
   store?: boolean;
   mediaResolution?: GoogleInteractionsMediaResolution;
+  tools?: LanguageModelV4CallOptions['tools'];
 }): ConvertToGoogleInteractionsInputResult {
   const warnings: Array<SharedV4Warning> = [];
 
@@ -95,11 +108,75 @@ export function convertToGoogleInteractionsInput({
 
   const systemTexts: Array<string> = [];
   const steps: Array<GoogleInteractionsStep> = [];
+  // Determine the baseline before compaction so dropping a stored assistant
+  // message cannot promote a later instruction into the top-level instruction.
+  const leadingSystemMessages = new Set<LanguageModelV4Prompt[number]>();
+  for (const message of prompt) {
+    if (message.role !== 'system') break;
+    leadingSystemMessages.add(message);
+  }
+  let pendingSystemInput: GoogleInteractionsSystemInputStep | undefined;
+
+  const getFunctionTool = (name: string) => {
+    const tool = tools?.find(tool => tool.name === name);
+    if (tool?.type !== 'function') {
+      throw new UnsupportedFunctionalityError({
+        functionality: `google.interactions system_input tool "${name}": only registered, active function tools can be added or removed`,
+      });
+    }
+    return tool;
+  };
 
   for (const message of compactedPrompt) {
+    if (
+      pendingSystemInput != null &&
+      message.role !== 'system' &&
+      message.role !== 'user'
+    ) {
+      throw new UnsupportedFunctionalityError({
+        functionality:
+          'google.interactions system_input must be followed directly by a user message',
+      });
+    }
     switch (message.role) {
       case 'system': {
-        systemTexts.push(message.content);
+        const options = googleInteractionsSystemMessageOptionsSchema.parse(
+          message.providerOptions?.google ?? {},
+        );
+        if (
+          leadingSystemMessages.has(message) &&
+          pendingSystemInput == null &&
+          options.systemInput !== true &&
+          !options.addedTools?.length &&
+          !options.removedTools?.length
+        ) {
+          systemTexts.push(message.content);
+          break;
+        }
+
+        pendingSystemInput ??= { type: 'system_input', content: [] };
+        if (message.content.length > 0) {
+          pendingSystemInput.content.push({
+            type: 'text',
+            text: message.content,
+          });
+        }
+        for (const name of options.addedTools ?? []) {
+          const tool = getFunctionTool(name);
+          (pendingSystemInput.added_tools ??= []).push({
+            type: 'function',
+            name: tool.name,
+            description: tool.description ?? '',
+            parameters: tool.inputSchema,
+          });
+        }
+        for (const name of options.removedTools ?? []) {
+          getFunctionTool(name);
+          (pendingSystemInput.removed_tools ??= []).push({
+            type: 'function',
+            name,
+          });
+        }
         break;
       }
       case 'user': {
@@ -119,6 +196,21 @@ export function convertToGoogleInteractionsInput({
           }
         }
         const merged = mergeAdjacentTextContent(content);
+        if (pendingSystemInput != null) {
+          if (
+            merged.length === 0 ||
+            (pendingSystemInput.content.length === 0 &&
+              !pendingSystemInput.added_tools?.length &&
+              !pendingSystemInput.removed_tools?.length)
+          ) {
+            throw new UnsupportedFunctionalityError({
+              functionality:
+                'google.interactions system_input requires text or tool updates and a non-empty following user message',
+            });
+          }
+          steps.push(pendingSystemInput);
+          pendingSystemInput = undefined;
+        }
         if (merged.length > 0) {
           steps.push({ type: 'user_input', content: merged });
         }
@@ -229,13 +321,8 @@ export function convertToGoogleInteractionsInput({
         break;
       }
       case 'tool': {
-        /*
-         * Tool-result messages are emitted as a `user_input` step whose
-         * content holds one `function_result` block per tool-result part.
-         * `function_result` remains a content-block type (it sits inside
-         * a step), not a top-level step type.
-         */
-        const content: Array<GoogleInteractionsContentBlock> = [];
+        // The EAP accepts document/audio results in top-level function_result
+        // inputs, but rejects them when nested inside user_input.content.
         for (const part of message.content) {
           if (part.type !== 'tool-result') {
             warnings.push({
@@ -244,23 +331,29 @@ export function convertToGoogleInteractionsInput({
             });
             continue;
           }
-          const block = convertToolResultPart({
-            toolCallId: part.toolCallId,
-            toolName: part.toolName,
-            output: part.output,
-            signature: part.providerOptions?.google?.signature as
-              | string
-              | undefined,
-            warnings,
-          });
-          content.push(block);
-        }
-        if (content.length > 0) {
-          steps.push({ type: 'user_input', content });
+          steps.push(
+            convertToolResultPart({
+              toolCallId: part.toolCallId,
+              toolName: part.toolName,
+              output: part.output,
+              signature: part.providerOptions?.google?.signature as
+                | string
+                | undefined,
+              warnings,
+              mediaResolution,
+            }),
+          );
         }
         break;
       }
     }
+  }
+
+  if (pendingSystemInput != null) {
+    throw new UnsupportedFunctionalityError({
+      functionality:
+        'google.interactions system_input must be followed directly by a user message',
+    });
   }
 
   const systemInstruction =
@@ -317,12 +410,35 @@ function convertFilePartToContent({
     return undefined;
   }
 
+  const fileOptions = googleInteractionsFileOptionsSchema.parse(
+    Object.fromEntries(
+      Object.entries(part.providerOptions?.google ?? {}).filter(
+        ([, value]) => value != null,
+      ),
+    ),
+  );
+  const resolution = fileOptions.resolution ?? mediaResolution;
   const resolutionField =
-    mediaResolution != null && (kind === 'image' || kind === 'video')
-      ? { resolution: mediaResolution }
-      : {};
+    resolution != null && kind !== 'audio' ? { resolution } : {};
   const processingField =
-    kind === 'video' ? getVideoProcessingField({ part, warnings }) : {};
+    kind !== 'image' ? getFileProcessingField(fileOptions.processing) : {};
+  if (fileOptions.referenceType != null && kind !== 'image') {
+    warnings.push({
+      type: 'other',
+      message: `google.interactions: referenceType applies to image parts only; ignored for "${part.mediaType}".`,
+    });
+  }
+  const annotationsField =
+    fileOptions.referenceType != null && kind === 'image'
+      ? {
+          annotations: [
+            {
+              type: 'image_metadata' as const,
+              reference_type: fileOptions.referenceType,
+            },
+          ],
+        }
+      : {};
 
   switch (part.data.type) {
     case 'data': {
@@ -333,6 +449,7 @@ function convertFilePartToContent({
         mime_type: mimeType,
         ...resolutionField,
         ...processingField,
+        ...annotationsField,
       };
     }
     case 'url': {
@@ -344,6 +461,7 @@ function convertFilePartToContent({
           : {}),
         ...resolutionField,
         ...processingField,
+        ...annotationsField,
       };
     }
     case 'reference': {
@@ -359,26 +477,15 @@ function convertFilePartToContent({
           : {}),
         ...resolutionField,
         ...processingField,
+        ...annotationsField,
       };
     }
   }
 }
 
-function getVideoProcessingField({
-  part,
-  warnings,
-}: {
-  part: LanguageModelV4FilePart;
-  warnings: Array<SharedV4Warning>;
-}): { processing?: GoogleInteractionsVideoProcessing } {
-  const processing = (
-    part.providerOptions?.google as
-      | {
-          processing?: unknown;
-        }
-      | undefined
-  )?.processing;
-
+function getFileProcessingField(
+  processing: GoogleInteractionsFileOptions['processing'],
+): { processing?: GoogleInteractionsFileProcessing } {
   if (processing == null) {
     return {};
   }
@@ -387,35 +494,59 @@ function getVideoProcessingField({
     return { processing };
   }
 
-  if (
-    typeof processing === 'object' &&
-    !Array.isArray(processing) &&
-    (processing as { type?: unknown }).type === 'static'
-  ) {
-    const config = processing as {
-      startOffset?: unknown;
-      endOffset?: unknown;
-      fps?: unknown;
-    };
+  if (processing.type === 'static') {
     return {
       processing: {
         type: 'static',
-        ...(typeof config.startOffset === 'number'
-          ? { start_offset: `${config.startOffset}s` }
+        ...(processing.startOffset != null
+          ? { start_offset: `${processing.startOffset}s` }
           : {}),
-        ...(typeof config.endOffset === 'number'
-          ? { end_offset: `${config.endOffset}s` }
+        ...(processing.endOffset != null
+          ? { end_offset: `${processing.endOffset}s` }
           : {}),
-        ...(typeof config.fps === 'number' ? { fps: config.fps } : {}),
+        ...(processing.fps != null ? { fps: processing.fps } : {}),
+        ...(processing.contentLayers != null
+          ? { content_layers: processing.contentLayers }
+          : {}),
+        ...(processing.pageOptions != null
+          ? {
+              page_options: {
+                ...(processing.pageOptions.startPage != null
+                  ? { start_page: processing.pageOptions.startPage }
+                  : {}),
+                ...(processing.pageOptions.endPage != null
+                  ? { end_page: processing.pageOptions.endPage }
+                  : {}),
+                ...(processing.pageOptions.contentLayers != null
+                  ? { content_layers: processing.pageOptions.contentLayers }
+                  : {}),
+              },
+            }
+          : {}),
+        ...(processing.spreadsheetOptions != null
+          ? {
+              spreadsheet_options: {
+                ...(processing.spreadsheetOptions.sheetIndex != null
+                  ? { sheet_index: processing.spreadsheetOptions.sheetIndex }
+                  : {}),
+                ...(processing.spreadsheetOptions.visibleCells != null
+                  ? {
+                      visible_cells: processing.spreadsheetOptions.visibleCells,
+                    }
+                  : {}),
+                ...(processing.spreadsheetOptions.contentLayers != null
+                  ? {
+                      content_layers:
+                        processing.spreadsheetOptions.contentLayers,
+                    }
+                  : {}),
+              },
+            }
+          : {}),
       },
     };
   }
 
-  warnings.push({
-    type: 'other',
-    message:
-      'google.interactions: invalid providerOptions.google.processing on video file part; expected "agentic", "static", or a static processing configuration. Option dropped.',
-  });
   return {};
 }
 
@@ -465,7 +596,7 @@ function compactPromptForPreviousInteraction({
       }
       out.push({
         ...message,
-        content: remaining as typeof message.content,
+        content: remaining,
       });
       continue;
     }
@@ -497,12 +628,14 @@ function convertToolResultPart({
   output,
   signature,
   warnings,
+  mediaResolution,
 }: {
   toolCallId: string;
   toolName: string;
   output: LanguageModelV4ToolResultOutput;
   signature: string | undefined;
   warnings: Array<SharedV4Warning>;
+  mediaResolution?: GoogleInteractionsMediaResolution;
 }): GoogleInteractionsFunctionResultContent {
   const base = {
     type: 'function_result' as const,
@@ -527,24 +660,29 @@ function convertToolResultPart({
         result: output.reason ?? 'Tool execution denied by user.',
       };
     case 'content': {
-      const blocks: Array<
-        GoogleInteractionsTextContent | GoogleInteractionsImageContent
-      > = [];
+      const blocks: Array<GoogleInteractionsFunctionResultPart> = [];
       for (const item of output.value) {
         if (item.type === 'text') {
           blocks.push({ type: 'text', text: item.text });
         } else if (item.type === 'file') {
-          const topLevel = getTopLevelMediaType(item.mediaType);
-          if (topLevel !== 'image') {
+          if (
+            getTopLevelMediaType(item.mediaType) === 'image' &&
+            item.data.type === 'text'
+          ) {
             warnings.push({
               type: 'other',
-              message: `google.interactions: tool-result file with mediaType "${item.mediaType}" is not supported (Interactions \`function_result.result\` accepts only text and image content); part dropped.`,
+              message:
+                'google.interactions: tool-result image part with `data.type === "text"` is not representable as an image; part dropped.',
             });
             continue;
           }
-          const imageBlock = filePartToImageBlock({ part: item, warnings });
-          if (imageBlock != null) {
-            blocks.push(imageBlock);
+          const fileBlock = convertFilePartToContent({
+            part: item,
+            warnings,
+            mediaResolution,
+          });
+          if (fileBlock != null) {
+            blocks.push(fileBlock);
           }
         } else {
           warnings.push({
@@ -554,71 +692,6 @@ function convertToolResultPart({
         }
       }
       return { ...base, result: blocks };
-    }
-  }
-}
-
-function filePartToImageBlock({
-  part,
-  warnings,
-}: {
-  part: {
-    type: 'file';
-    mediaType: string;
-    data:
-      | { type: 'data'; data: Uint8Array | string }
-      | { type: 'url'; url: URL }
-      | { type: 'reference'; reference: Record<string, string> }
-      | { type: 'text'; text: string };
-    filename?: string;
-  };
-  warnings: Array<SharedV4Warning>;
-}): GoogleInteractionsImageContent | undefined {
-  switch (part.data.type) {
-    case 'data': {
-      const mimeType = isFullMediaType(part.mediaType)
-        ? part.mediaType
-        : resolveFullMediaType({
-            part: {
-              type: 'file',
-              mediaType: part.mediaType,
-              data: part.data,
-            } as LanguageModelV4FilePart,
-          });
-      return {
-        type: 'image',
-        data: convertToBase64(part.data.data),
-        mime_type: mimeType,
-      };
-    }
-    case 'url':
-      return {
-        type: 'image',
-        uri: part.data.url.toString(),
-        ...(isFullMediaType(part.mediaType)
-          ? { mime_type: part.mediaType }
-          : {}),
-      };
-    case 'reference': {
-      const uri = resolveProviderReference({
-        reference: part.data.reference,
-        provider: 'google',
-      });
-      return {
-        type: 'image',
-        uri,
-        ...(isFullMediaType(part.mediaType)
-          ? { mime_type: part.mediaType }
-          : {}),
-      };
-    }
-    case 'text': {
-      warnings.push({
-        type: 'other',
-        message:
-          'google.interactions: tool-result image part with `data.type === "text"` is not representable as an image; part dropped.',
-      });
-      return undefined;
     }
   }
 }

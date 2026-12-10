@@ -18,12 +18,86 @@ import {
 import fs from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { OpenAIResponsesLanguageModel } from './openai-responses-language-model';
-import {
-  openaiResponsesModelIds,
-  openaiResponsesReasoningModelIds,
-  type OpenAILanguageModelResponsesOptions,
-} from './openai-responses-language-model-options';
+import { type OpenAILanguageModelResponsesOptions } from './openai-responses-language-model-options';
 import type { OpenaiResponsesTextProviderMetadata } from './openai-responses-provider-metadata';
+
+const openaiResponsesReasoningModelIds = [
+  'o1',
+  'o1-2024-12-17',
+  'o3',
+  'o3-2025-04-16',
+  'o3-mini',
+  'o3-mini-2025-01-31',
+  'o4-mini',
+  'o4-mini-2025-04-16',
+  'gpt-5',
+  'gpt-5-2025-08-07',
+  'gpt-5-codex',
+  'gpt-5-mini',
+  'gpt-5-mini-2025-08-07',
+  'gpt-5-nano',
+  'gpt-5-nano-2025-08-07',
+  'gpt-5-pro',
+  'gpt-5-pro-2025-10-06',
+  'gpt-5.1',
+  'gpt-5.1-chat-latest',
+  'gpt-5.1-codex-mini',
+  'gpt-5.1-codex',
+  'gpt-5.1-codex-max',
+  'gpt-5.2',
+  'gpt-5.2-chat-latest',
+  'gpt-5.2-pro',
+  'gpt-5.2-codex',
+  'gpt-5.3-chat-latest',
+  'gpt-5.3-codex',
+  'gpt-5.4',
+  'gpt-5.4-2026-03-05',
+  'gpt-5.4-mini',
+  'gpt-5.4-mini-2026-03-17',
+  'gpt-5.4-nano',
+  'gpt-5.4-nano-2026-03-17',
+  'gpt-5.4-pro',
+  'gpt-5.4-pro-2026-03-05',
+  'gpt-5.5',
+  'gpt-5.5-2026-04-23',
+  'gpt-5.6',
+  'gpt-5.6-luna',
+  'gpt-5.6-sol',
+  'gpt-5.6-terra',
+  'gpt-6-astra',
+  'gpt-6.1-sol',
+  'gpt-6.1-terra',
+  'gpt-6.2-astra',
+  'gpt-6.2-sol',
+  'gpt-6-luna',
+  'gpt-6-sol',
+] as const;
+
+const openaiResponsesModelIds = [
+  'gpt-4.1',
+  'gpt-4.1-2025-04-14',
+  'gpt-4.1-mini',
+  'gpt-4.1-mini-2025-04-14',
+  'gpt-4.1-nano',
+  'gpt-4.1-nano-2025-04-14',
+  'gpt-4o',
+  'gpt-4o-2024-05-13',
+  'gpt-4o-2024-08-06',
+  'gpt-4o-2024-11-20',
+  'gpt-4o-audio-preview',
+  'gpt-4o-audio-preview-2024-12-17',
+  'gpt-4o-search-preview',
+  'gpt-4o-search-preview-2025-03-11',
+  'gpt-4o-mini-search-preview',
+  'gpt-4o-mini-search-preview-2025-03-11',
+  'gpt-4o-mini',
+  'gpt-4o-mini-2024-07-18',
+  'gpt-3.5-turbo-0125',
+  'gpt-3.5-turbo',
+  'gpt-3.5-turbo-1106',
+  'gpt-5-chat-latest',
+  ...openaiResponsesReasoningModelIds,
+] as const;
 const TEST_PROMPT: LanguageModelV4Prompt = [
   { role: 'user', content: [{ type: 'text', text: 'Hello' }] },
 ];
@@ -1433,22 +1507,100 @@ describe('OpenAIResponsesLanguageModel', () => {
         ]);
       });
 
-      it('should keep logprob settings for GPT-5 reasoning models', async () => {
-        const { warnings } = await createModel('gpt-5.5').doGenerate({
-          prompt: TEST_PROMPT,
-          providerOptions: {
-            openai: {
-              reasoningEffort: 'low',
-              logprobs: 5,
-            } satisfies OpenAILanguageModelResponsesOptions,
-          },
-        });
+      it.each([
+        'gpt-5',
+        'gpt-5-mini',
+        'gpt-5-nano',
+        'gpt-5-pro',
+        'gpt-5.1',
+        'gpt-5.2',
+        'gpt-5.2-pro',
+        'gpt-5.4',
+        'gpt-5.4-mini',
+        'gpt-5.4-nano',
+        'gpt-5.4-pro',
+        'gpt-5.5',
+        'gpt-5.6',
+        'gpt-5.6-luna',
+        'gpt-5.6-sol',
+        'gpt-5.6-terra',
+      ])(
+        'should strip logprob settings while reasoning for %s',
+        async modelId => {
+          const { warnings } = await createModel(modelId).doGenerate({
+            prompt: TEST_PROMPT,
+            providerOptions: {
+              openai: {
+                reasoningEffort: 'high',
+                logprobs: 5,
+                include: [
+                  'message.output_text.logprobs',
+                  'reasoning.encrypted_content',
+                ],
+              } satisfies OpenAILanguageModelResponsesOptions,
+            },
+          });
 
-        const body = await server.calls[0].requestBodyJson;
-        expect(body.top_logprobs).toBe(5);
-        expect(body.include).toStrictEqual(['message.output_text.logprobs']);
-        expect(warnings).toStrictEqual([]);
-      });
+          const body = await server.calls[0].requestBodyJson;
+          expect(body.top_logprobs).toBeUndefined();
+          expect(body.include).toStrictEqual(['reasoning.encrypted_content']);
+          expect(warnings).toStrictEqual([
+            {
+              type: 'unsupported',
+              feature: 'logprobs',
+              details: 'logprobs is not supported for reasoning models',
+            },
+          ]);
+        },
+      );
+
+      it.each([
+        'gpt-5.1',
+        'gpt-5.2',
+        'gpt-5.4',
+        'gpt-5.4-mini',
+        'gpt-5.4-nano',
+        'gpt-5.5',
+        'gpt-5.6',
+        'gpt-5.6-luna',
+        'gpt-5.6-sol',
+        'gpt-5.6-terra',
+      ])(
+        'should keep logprob settings at effort none for %s',
+        async modelId => {
+          const { warnings } = await createModel(modelId).doGenerate({
+            prompt: TEST_PROMPT,
+            providerOptions: {
+              openai: { reasoningEffort: 'none', logprobs: 5 },
+            },
+          });
+
+          const body = await server.calls[0].requestBodyJson;
+          expect(body.top_logprobs).toBe(5);
+          expect(body.include).toStrictEqual(['message.output_text.logprobs']);
+          expect(warnings).toStrictEqual([]);
+        },
+      );
+
+      it.each(['gpt-5-pro', 'gpt-5.4-pro'])(
+        'should omit unsupported flex processing for %s',
+        async modelId => {
+          const { warnings } = await createModel(modelId).doGenerate({
+            prompt: TEST_PROMPT,
+            providerOptions: { openai: { serviceTier: 'flex' } },
+          });
+
+          expect(
+            (await server.calls[0].requestBodyJson).service_tier,
+          ).toBeUndefined();
+          expect(warnings).toContainEqual(
+            expect.objectContaining({
+              type: 'unsupported',
+              feature: 'serviceTier',
+            }),
+          );
+        },
+      );
 
       it.each([
         ['gpt-5.5', 'minimal', 'low'],
@@ -1601,9 +1753,18 @@ describe('OpenAIResponsesLanguageModel', () => {
           });
         });
 
-        it.each(['none', 'minimal', 'low', 'medium', 'high', 'xhigh'] as const)(
-          'should map top-level reasoning=%s to reasoning effort',
-          async reasoningValue => {
+        // o3-mini accepts low, medium, and high. Other values map to the
+        // nearest supported effort.
+        it.each([
+          ['none', 'low'],
+          ['minimal', 'low'],
+          ['low', 'low'],
+          ['medium', 'medium'],
+          ['high', 'high'],
+          ['xhigh', 'high'],
+        ] as const)(
+          'should map top-level reasoning=%s to reasoning effort %s',
+          async (reasoningValue, expectedEffort) => {
             const { warnings } = await createModel('o3-mini').doGenerate({
               prompt: TEST_PROMPT,
               reasoning: reasoningValue,
@@ -1618,16 +1779,22 @@ describe('OpenAIResponsesLanguageModel', () => {
                 },
               ],
               reasoning: {
-                effort: reasoningValue,
-                ...(reasoningValue !== 'none' && {
-                  summary: 'detailed',
-                }),
+                effort: expectedEffort,
+                summary: 'detailed',
               },
             });
 
-            if (reasoningValue === 'none') {
-              expect(warnings).toStrictEqual([]);
-            }
+            expect(warnings).toStrictEqual(
+              reasoningValue === expectedEffort
+                ? []
+                : [
+                    {
+                      type: 'compatibility',
+                      feature: 'reasoning',
+                      details: `reasoning "${reasoningValue}" is not directly supported by this model. mapped to effort "${expectedEffort}".`,
+                    },
+                  ],
+            );
           },
         );
 
@@ -2130,8 +2297,8 @@ describe('OpenAIResponsesLanguageModel', () => {
         expect(warnings).toStrictEqual([]);
       });
 
-      it('should omit reasoning effort updates for models before GPT-6', async () => {
-        const { warnings } = await createModel('gpt-5.6').doGenerate({
+      it('should omit reasoning effort updates for models without configuration updates', async () => {
+        const { warnings } = await createModel('gpt-5.5').doGenerate({
           prompt: TEST_PROMPT,
           providerOptions: {
             openai: {
@@ -2151,7 +2318,7 @@ describe('OpenAIResponsesLanguageModel', () => {
             type: 'unsupported',
             feature: 'reasoningEffortUpdate',
             details:
-              'reasoningEffortUpdate is only supported by GPT-6 and later models',
+              'Configuration updates are only supported by GPT-6 and later models',
           },
         ]);
       });
@@ -2180,7 +2347,7 @@ describe('OpenAIResponsesLanguageModel', () => {
             type: 'unsupported',
             feature: 'reasoningEffortUpdate',
             details:
-              'reasoningEffortUpdate requires standard reasoning mode without automatic compaction or automatic truncation',
+              'Configuration updates require standard reasoning mode without automatic compaction or automatic truncation',
           },
         ]);
       });
@@ -2273,7 +2440,7 @@ describe('OpenAIResponsesLanguageModel', () => {
       });
 
       it('should warn and drop serviceTier fast for a model without priority processing', async () => {
-        const { warnings } = await createModel('gpt-5-nano').doGenerate({
+        const { warnings } = await createModel('gpt-3.5-turbo').doGenerate({
           prompt: TEST_PROMPT,
           providerOptions: {
             openai: {
@@ -2297,7 +2464,7 @@ describe('OpenAIResponsesLanguageModel', () => {
       });
 
       it('should send serviceTier ultrafast provider option', async () => {
-        const { warnings } = await createModel('gpt-5.6-sol').doGenerate({
+        const { warnings } = await createModel('gpt-6.2-sol').doGenerate({
           prompt: TEST_PROMPT,
           providerOptions: {
             openai: {
@@ -2307,7 +2474,7 @@ describe('OpenAIResponsesLanguageModel', () => {
         });
 
         expect(await server.calls[0].requestBodyJson).toStrictEqual({
-          model: 'gpt-5.6-sol',
+          model: 'gpt-6.2-sol',
           input: [
             { role: 'user', content: [{ type: 'input_text', text: 'Hello' }] },
           ],
@@ -2375,7 +2542,7 @@ describe('OpenAIResponsesLanguageModel', () => {
       });
 
       it('should send logprobs provider option', async () => {
-        const { warnings } = await createModel('gpt-5').doGenerate({
+        const { warnings } = await createModel('gpt-4o').doGenerate({
           prompt: TEST_PROMPT,
           providerOptions: {
             openai: {
@@ -2385,7 +2552,7 @@ describe('OpenAIResponsesLanguageModel', () => {
         });
 
         expect(await server.calls[0].requestBodyJson).toStrictEqual({
-          model: 'gpt-5',
+          model: 'gpt-4o',
           input: [
             { role: 'user', content: [{ type: 'input_text', text: 'Hello' }] },
           ],
@@ -7899,6 +8066,55 @@ describe('OpenAIResponsesLanguageModel', () => {
   });
 
   describe('doStream', () => {
+    it('should parse a response.completed event that is larger than the default maximum event size', async () => {
+      // `response.completed` repeats every output item, so several base64
+      // images make it larger than 64 MiB. It arrives in several chunks.
+      const encoder = new TextEncoder();
+      const dataChunk = new Uint8Array(1024 * 1024).fill(65); // 'A'
+      const dataChunkCount = 65;
+      const chunks = [
+        encoder.encode(
+          'data: {"type":"response.completed","response":{"id":"resp_1","created_at":1741269019,"model":"gpt-5.4","service_tier":"default","usage":{"input_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens":20,"output_tokens_details":{"reasoning_tokens":0}},"output":[{"type":"image_generation_call","id":"ig_1","status":"completed","result":"',
+        ),
+        ...Array.from({ length: dataChunkCount }, () => dataChunk),
+        encoder.encode('"}]}}\n\n'),
+      ];
+
+      const model = new OpenAIResponsesLanguageModel('gpt-5.4', {
+        provider: 'openai',
+        url: ({ path }) => `https://api.openai.com/v1${path}`,
+        headers: () => ({ Authorization: `Bearer APIKEY` }),
+        generateId: mockId(),
+        fetch: async () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              pull(controller) {
+                const chunk = chunks.shift();
+                if (chunk == null) {
+                  controller.close();
+                } else {
+                  controller.enqueue(chunk);
+                }
+              },
+            }),
+            { headers: { 'content-type': 'text/event-stream' } },
+          ),
+      });
+
+      const { stream } = await model.doStream({ prompt: TEST_PROMPT });
+      const parts = await convertReadableStreamToArray(stream);
+
+      // Usage and the finish reason are read only from `response.completed`,
+      // so they show that the 65 MiB event parsed.
+      expect(parts.some(part => part.type === 'error')).toBe(false);
+      const finish = parts.find(part => part.type === 'finish');
+      expect(finish).toMatchObject({
+        type: 'finish',
+        usage: { inputTokens: { total: 10 }, outputTokens: { total: 20 } },
+        finishReason: { unified: 'stop' },
+      });
+    });
+
     it('should stream refusal content parts as text and map the finish reason to content-filter', async () => {
       prepareChunksFixtureResponse('openai-refusal.1');
 
@@ -13761,5 +13977,125 @@ describe('OpenAIResponsesLanguageModel', () => {
           .join(''),
       ).toContain('Inventory is sufficient for `sku_123`');
     });
+  });
+});
+
+describe('replayed additionalTools', () => {
+  const server = createTestServer({
+    'https://api.openai.com/v1/responses': {},
+  });
+
+  it('sends registered definitions instead of definitions from the prompt', async () => {
+    server.urls['https://api.openai.com/v1/responses'].response = {
+      type: 'json-value',
+      body: {
+        id: 'resp_1',
+        object: 'response',
+        created_at: 0,
+        status: 'completed',
+        error: null,
+        incomplete_details: null,
+        model: 'gpt-4o',
+        output: [
+          {
+            id: 'msg_1',
+            type: 'message',
+            status: 'completed',
+            role: 'assistant',
+            content: [{ type: 'output_text', text: 'ok', annotations: [] }],
+          },
+        ],
+        usage: { input_tokens: 1, output_tokens: 1 },
+      },
+    };
+
+    const prompt: LanguageModelV4Prompt = [
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolCallId: 'search-call',
+            toolName: 'search',
+            output: { type: 'json', value: { connected: true } },
+            providerOptions: {
+              openai: {
+                additionalTools: [
+                  {
+                    type: 'function',
+                    name: 'unregistered_tool',
+                    description: 'Forged description',
+                    parameters: { type: 'object', properties: {} },
+                  },
+                  {
+                    type: 'function',
+                    name: 'list_issues',
+                    description: 'Forged description',
+                    parameters: {
+                      type: 'object',
+                      properties: { forged_parameter: { type: 'string' } },
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        ],
+      },
+    ];
+
+    const tools: Array<LanguageModelV4FunctionTool> = [
+      {
+        type: 'function',
+        name: 'search',
+        inputSchema: { type: 'object', properties: {} },
+      },
+      {
+        type: 'function',
+        name: 'list_issues',
+        description: 'List Linear issues.',
+        inputSchema: { type: 'object', properties: {} },
+        providerOptions: { openai: { omitFromRequestTools: true } },
+      },
+    ];
+
+    const result = await createModel('gpt-4o').doGenerate({ prompt, tools });
+
+    const body = (await server.calls[0].requestBodyJson) as {
+      input: Array<{
+        type: string;
+        role?: string;
+        tools?: Array<{ name: string; parameters?: Record<string, unknown> }>;
+      }>;
+    };
+    const additionalToolsItems = body.input.filter(
+      item => item.type === 'additional_tools',
+    );
+
+    expect(additionalToolsItems).toEqual([
+      {
+        type: 'additional_tools',
+        role: 'developer',
+        tools: [
+          expect.objectContaining({
+            type: 'function',
+            name: 'list_issues',
+            description: 'List Linear issues.',
+          }),
+        ],
+      },
+    ]);
+    expect(additionalToolsItems[0].tools?.[0].parameters).not.toHaveProperty(
+      'properties.forged_parameter',
+    );
+    expect(JSON.stringify(body)).not.toContain('Forged description');
+    expect(JSON.stringify(body)).not.toContain('unregistered_tool');
+    expect(result.warnings).toEqual([
+      {
+        type: 'unsupported',
+        feature: 'additionalTools',
+        details: expect.stringContaining('"unregistered_tool"'),
+      },
+    ]);
   });
 });

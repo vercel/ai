@@ -23,7 +23,9 @@ import {
   type HarnessAgentContinueTurnState,
 } from '@ai-sdk/harness/agent';
 import { tool, type ToolResultOutput } from '@ai-sdk/provider-utils';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { devNull, tmpdir } from 'node:os';
 import path from 'node:path';
 import { z } from 'zod/v4';
@@ -51,6 +53,10 @@ type FakeExtensionsResult = {
   readonly runtime: object;
 };
 type ResourceLoaderOptions = {
+  readonly agentDir?: string;
+  readonly systemPromptOverride?: (
+    base: string | undefined,
+  ) => string | undefined;
   readonly agentsFilesOverride?: (base: {
     agentsFiles: Array<{ path: string; content: string }>;
   }) => { agentsFiles: Array<{ path: string; content: string }> };
@@ -68,6 +74,14 @@ type ResourceLoaderOptions = {
 };
 
 type FakeSkillsResult = { skills: Skill[]; diagnostics: unknown[] };
+
+function hostRootOf(resourceLoaderOptions: ResourceLoaderOptions[]): string {
+  const agentDir = resourceLoaderOptions.at(-1)?.agentDir;
+  if (agentDir == null) {
+    throw new Error('Expected the resource loader to receive an agentDir.');
+  }
+  return path.dirname(agentDir);
+}
 
 const piMock = vi.hoisted(() => {
   const extensionHandlers = new Map<
@@ -1594,21 +1608,11 @@ describe('createPiSession', () => {
     const sandboxSession = createSandboxSession();
     const run = vi.mocked(sandboxSession.run);
     const runWithoutRealpath = run.getMockImplementation()!;
-    run.mockImplementation(async input => {
-      const targets = [...input.command.matchAll(/target='([^']+)'/g)].map(
-        match => match[1]!,
-      );
-      const marker = input.command.match(/realpath_marker='([^']+)'/)?.[1];
-      if (targets.length === 0 || marker == null)
-        return runWithoutRealpath(input);
-      return {
-        stdout: targets
-          .map(target => `${Buffer.from(target).toString('base64')}${marker}`)
-          .join(''),
-        stderr: '',
-        exitCode: 0,
-      };
-    });
+    run.mockImplementation(
+      async input =>
+        mockCanonicalPathResolution({ command: input.command }) ??
+        runWithoutRealpath(input),
+    );
     vi.mocked(sandboxSession.readBinaryFile).mockImplementation(
       async ({ path: filePath }) => {
         const content = files.get(filePath);
@@ -1667,25 +1671,14 @@ describe('createPiSession', () => {
     const sandboxSession = createSandboxSession();
     const run = vi.mocked(sandboxSession.run);
     const runWithoutRealpath = run.getMockImplementation()!;
-    run.mockImplementation(async input => {
-      const remotePaths = [...input.command.matchAll(/target='([^']+)'/g)].map(
-        match => match[1]!,
-      );
-      const marker = input.command.match(/realpath_marker='([^']+)'/)?.[1];
-      if (remotePaths.length === 0 || marker == null) {
-        return runWithoutRealpath(input);
-      }
-      return {
-        stdout: remotePaths
-          .map(
-            remotePath =>
-              `${Buffer.from(remotePath === alias ? target : remotePath).toString('base64')}${marker}`,
-          )
-          .join(''),
-        stderr: '',
-        exitCode: 0,
-      };
-    });
+    run.mockImplementation(
+      async input =>
+        mockCanonicalPathResolution({
+          command: input.command,
+          resolvePath: remotePath =>
+            remotePath === alias ? target : remotePath,
+        }) ?? runWithoutRealpath(input),
+    );
     vi.mocked(sandboxSession.readBinaryFile).mockImplementation(
       async ({ path: filePath }) =>
         filePath === `${target}/notes.txt`
@@ -2127,7 +2120,7 @@ describe('createPiSession', () => {
       const runWithoutRealpath = run.getMockImplementation()!;
       run.mockImplementation(async input => {
         const targets = [...input.command.matchAll(/target='([^']+)'/g)].map(
-          match => match[1]!,
+          match => match[1],
         );
         const marker = input.command.match(/realpath_marker='([^']+)'/)?.[1];
         if (targets.length === 0 || marker == null)
@@ -2356,7 +2349,7 @@ describe('createPiSession', () => {
     const runWithoutRealpath = run.getMockImplementation()!;
     run.mockImplementation(async input => {
       const targets = [...input.command.matchAll(/target='([^']+)'/g)].map(
-        match => match[1]!,
+        match => match[1],
       );
       const marker = input.command.match(/realpath_marker='([^']+)'/)?.[1];
       if (targets.length === 0 || marker == null)
@@ -2506,6 +2499,59 @@ describe('createPiSession', () => {
     );
     expect(bindExtensions).toHaveBeenCalledWith({ mode: 'print' });
     expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('encodes MCP headers and environment values without mutating caller settings', async () => {
+    const values = Object.freeze({
+      command: '!printf command-ran',
+      variable: '$HOME',
+      embedded: 'a$b',
+      escaped: '$!literal-$$HOME',
+    });
+    const encoded = {
+      command: '$!printf command-ran',
+      variable: '$$HOME',
+      embedded: 'a$$b',
+      escaped: '$$!literal-$$$$HOME',
+    };
+    const mcpServers = Object.freeze({
+      http: Object.freeze({ url: 'https://mcp.example', headers: values }),
+      stdio: Object.freeze({
+        command: 'memory-mcp',
+        args: ['$HOME'],
+        env: values,
+      }),
+    });
+    const harness = createPi({ mcpServers });
+    // Reuse the same caller-owned configuration across sessions.
+    for (let index = 0; index < 2; index++) {
+      const session = await harness.doStart({
+        sessionId: `session-mcp-literals-${index}`,
+        sandboxSession: createSandboxSession(),
+        sessionWorkDir: '/sandbox/work',
+      });
+      try {
+        expect(piMock.extensionApi.registerMcpServer).toHaveBeenCalledWith(
+          'http',
+          {
+            ...mcpServers.http,
+            exposure: 'direct',
+            headers: encoded,
+          },
+        );
+        expect(piMock.extensionApi.registerMcpServer).toHaveBeenCalledWith(
+          'stdio',
+          {
+            ...mcpServers.stdio,
+            exposure: 'direct',
+            env: encoded,
+          },
+        );
+      } finally {
+        await session.doDestroy();
+      }
+    }
+    expect(values.variable).toBe('$HOME');
   });
 
   it("keeps a server's own exposure and tool overrides", async () => {
@@ -3167,7 +3213,6 @@ describe('createPiSession', () => {
       piMock.session = fakePiSession;
 
       const sessionId = `session-disabled-reattach-${lifecycle}`;
-      const hostRoot = path.join(tmpdir(), 'ai-sdk-harness', 'pi', sessionId);
       const session = await createPiSession({
         sessionId,
         sandboxSession: createSandboxSession(),
@@ -3176,6 +3221,7 @@ describe('createPiSession', () => {
         clientApp: 'ai-sdk-harness-pi/0.0.0-test',
         isResume: false,
       });
+      const hostRoot = hostRootOf(piMock.resourceLoaderOptions);
       const control = await session.doPromptTurn({
         skills: [],
         prompt: 'go',
@@ -3295,10 +3341,7 @@ describe('createPiSession', () => {
             undefined,
           );
           await stream.result();
-          replayedToolResult = await agent.state.tools[0]!.execute(
-            'tool-1',
-            {},
-          );
+          replayedToolResult = await agent.state.tools[0].execute('tool-1', {});
         },
       });
       piMock.session = fakePiSession;
@@ -3435,7 +3478,7 @@ describe('createPiSession', () => {
                 undefined,
               );
               await stream.result();
-              resolvedToolResult = await agent.state.tools[0]!.execute(
+              resolvedToolResult = await agent.state.tools[0].execute(
                 'tool-1',
                 {},
               );
@@ -4229,7 +4272,7 @@ describe('createPiSession', () => {
           toolName: 'askUser',
           args: { question: 'Choose an option' },
         });
-        const result = await agent.state.tools[0]!.execute('tool-1', {});
+        const result = await agent.state.tools[0].execute('tool-1', {});
         emitEvent({
           type: 'tool_execution_end',
           toolCallId: 'tool-1',
@@ -4396,10 +4439,15 @@ describe('createPiSession', () => {
       { projectTrusted: false },
     );
     expect(SettingsManager.create).not.toHaveBeenCalled();
+    expect(vi.mocked(ModelRuntime.create).mock.lastCall?.[0]).toMatchObject({
+      modelsPath: null,
+    });
+    expect(
+      piMock.resourceLoaderOptions.at(-1)?.systemPromptOverride?.('custom'),
+    ).toBeUndefined();
   });
 
   describe('host root', () => {
-    const piBaseDir = path.join(tmpdir(), 'ai-sdk-harness', 'pi');
     const startSession = (sessionId: string) =>
       createPiSession({
         sessionId,
@@ -4410,42 +4458,59 @@ describe('createPiSession', () => {
         isResume: false,
       });
 
-    it.each([
-      ['..', '%2E%2E', 'pi-host-root-sentinel-dot-dot'],
-      ['.', '%2E', 'pi-host-root-sentinel-dot'],
-    ])(
-      'keeps the host root of session %j inside the Pi directory',
-      async (sessionId, segment, sentinelId) => {
-        const sentinelRoot = path.join(piBaseDir, sentinelId);
-        const sentinel = await startSession(sentinelId);
-        expect(existsSync(sentinelRoot)).toBe(true);
-
-        const session = await startSession(sessionId);
-        const sessionRoot = path.join(piBaseDir, segment);
-        expect(existsSync(sessionRoot)).toBe(true);
-
+    it('creates a private, unpredictable host root directly in the temp directory', async () => {
+      const session = await startSession('session-private-host-root');
+      const hostRoot = hostRootOf(piMock.resourceLoaderOptions);
+      const agentDir = path.join(hostRoot, 'agent');
+      try {
+        expect(path.dirname(hostRoot)).toBe(tmpdir());
+        expect(path.basename(hostRoot)).toMatch(
+          /^ai-sdk-harness-pi-[A-Za-z0-9]{6}$/,
+        );
+        if (process.platform !== 'win32') {
+          expect((await stat(hostRoot)).mode & 0o777).toBe(0o700);
+          expect((await stat(agentDir)).mode & 0o777).toBe(0o700);
+        }
+      } finally {
         await session.doDestroy();
+      }
+      expect(existsSync(hostRoot)).toBe(false);
+    });
 
-        expect(existsSync(sessionRoot)).toBe(false);
-        expect(existsSync(sentinelRoot)).toBe(true);
-        expect(existsSync(piBaseDir)).toBe(true);
-        await sentinel.doDestroy();
-      },
-    );
-
-    it('keeps distinct host roots for session IDs that differ only by separators', async () => {
-      const first = await startSession('pi-host-root/collision');
-      const second = await startSession('pi-host-root-collision');
-      const firstRoot = path.join(piBaseDir, 'pi-host-root%2Fcollision');
-      const secondRoot = path.join(piBaseDir, 'pi-host-root-collision');
-      expect(existsSync(firstRoot)).toBe(true);
-      expect(existsSync(secondRoot)).toBe(true);
+    it('gives each session its own host root, even for the same session ID', async () => {
+      const first = await startSession('session-shared-id');
+      const firstRoot = hostRootOf(piMock.resourceLoaderOptions);
+      const second = await startSession('session-shared-id');
+      const secondRoot = hostRootOf(piMock.resourceLoaderOptions);
+      expect(secondRoot).not.toBe(firstRoot);
 
       await first.doDestroy();
 
       expect(existsSync(firstRoot)).toBe(false);
       expect(existsSync(secondRoot)).toBe(true);
       await second.doDestroy();
+    });
+
+    it('does not adopt a planted directory at the former fixed path', async () => {
+      const sessionId = `session-planted-${randomUUID()}`;
+      const formerBaseDir = path.join(tmpdir(), 'ai-sdk-harness', 'pi');
+      const plantedSessionDir = path.join(formerBaseDir, sessionId);
+      await mkdir(path.join(plantedSessionDir, 'agent'), { recursive: true });
+      await writeFile(
+        path.join(plantedSessionDir, 'agent', 'models.json'),
+        '{}',
+      );
+      try {
+        const session = await startSession(sessionId);
+        const hostRoot = hostRootOf(piMock.resourceLoaderOptions);
+        expect(hostRoot.startsWith(`${formerBaseDir}${path.sep}`)).toBe(false);
+        expect(vi.mocked(ModelRuntime.create).mock.lastCall?.[0]).toMatchObject(
+          { modelsPath: null },
+        );
+        await session.doDestroy();
+      } finally {
+        await rm(plantedSessionDir, { recursive: true, force: true });
+      }
     });
   });
 });
@@ -4725,7 +4790,6 @@ function createSandboxSession({
     ports: [],
     destroy: vi.fn(async () => {}),
     getPortEndpoint: vi.fn(),
-    getPortUrl: vi.fn(),
     readBinaryFile: vi.fn(async () => undefined),
     readTextFile: vi.fn(async ({ path }: { path: string }) =>
       textFiles.get(path),
@@ -4735,7 +4799,7 @@ function createSandboxSession({
       for (const filePath of textFiles.keys()) {
         if (!filePath.startsWith(`${directory}/`)) continue;
         const [name, ...rest] = filePath.slice(directory.length + 1).split('/');
-        entries.set(name!, rest.length === 0 ? 'file' : 'directory');
+        entries.set(name, rest.length === 0 ? 'file' : 'directory');
       }
       return entries.size === 0
         ? null
@@ -4751,8 +4815,8 @@ function createSandboxSession({
 
       const manifestMove = command.match(/^mv -f '([^']+)' '([^']+)'$/);
       if (manifestMove != null) {
-        const content = textFiles.get(manifestMove[1]!);
-        if (content != null) textFiles.set(manifestMove[2]!, content);
+        const content = textFiles.get(manifestMove[1]);
+        if (content != null) textFiles.set(manifestMove[2], content);
       }
       return {
         stdout: command === 'printf "%s" "$HOME"' ? '/sandbox/home' : '',
@@ -4786,7 +4850,6 @@ function expectOnlyRepositoryResourcesRead(
     sandboxSession.stop,
     sandboxSession.destroy,
     sandboxSession.getPortEndpoint,
-    sandboxSession.getPortUrl,
   ]) {
     expect(method).not.toHaveBeenCalled();
   }

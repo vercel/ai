@@ -37,6 +37,10 @@ import type {
   Experimental_DecideStartEvent as DecideStartEvent,
   Experimental_DecisionModelCallEndEvent as DecisionModelCallEndEvent,
   Experimental_DecisionModelCallStartEvent as DecisionModelCallStartEvent,
+  Experimental_ExtractEndEvent as ExtractEndEvent,
+  Experimental_ExtractStartEvent as ExtractStartEvent,
+  Experimental_ExtractionModelCallEndEvent as ExtractionModelCallEndEvent,
+  Experimental_ExtractionModelCallStartEvent as ExtractionModelCallStartEvent,
   RerankingModelCallEndEvent,
   RerankEndEvent,
   RerankStartEvent,
@@ -48,13 +52,12 @@ import type {
   InferTelemetryEvent,
   Telemetry,
   TelemetryOptions,
-  ToolSet,
 } from 'ai';
 import {
   formatInputMessages,
   formatModelMessages,
   formatObjectOutputMessages,
-  formatOutputMessages,
+  formatOutputContent,
   formatSystemInstructions,
   mapOperationName,
   mapProviderName,
@@ -87,7 +90,7 @@ export type {
   OpenTelemetrySpanType,
 } from './supplemental-attributes';
 
-interface OtelStepStartEvent extends GenerateTextStepStartEvent<ToolSet> {
+interface OtelStepStartEvent extends GenerateTextStepStartEvent {
   readonly stepToolChoice?: unknown;
 }
 
@@ -111,6 +114,7 @@ interface CallState {
   embedSpans: Map<string, { span: Span; context: OpenTelemetryContext }>;
   rerankSpan: { span: Span; context: OpenTelemetryContext } | undefined;
   decisionSpan: { span: Span; context: OpenTelemetryContext } | undefined;
+  extractionSpan: { span: Span; context: OpenTelemetryContext } | undefined;
   toolSpans: Map<string, { span: Span; context: OpenTelemetryContext }>;
   settings: Record<string, unknown>;
   provider: string;
@@ -150,7 +154,7 @@ function msToSeconds(durationMs: number | undefined): number | undefined {
 }
 
 function getGenAIClientPerformanceAttributes(
-  performance: LanguageModelCallEndEvent<ToolSet>['performance'],
+  performance: LanguageModelCallEndEvent['performance'],
 ): Attributes {
   return {
     'gen_ai.client.operation.duration': msToSeconds(performance.responseTimeMs),
@@ -184,7 +188,7 @@ export class OpenTelemetry implements Telemetry {
     Telemetry['experimental_durable']
   > = {
     captureContext: event => {
-      if (this.durable == null) return undefined;
+      if (this.durable == null) return;
       const { spanName, rootSpanOptions } = this.prepareGenerateStart(event);
       return {
         ...this.durable.captureContext(
@@ -514,6 +518,7 @@ export class OpenTelemetry implements Telemetry {
       embedSpans: new Map(),
       rerankSpan: undefined,
       decisionSpan: undefined,
+      extractionSpan: undefined,
       toolSpans: new Map(),
       settings: {},
       provider: event.provider,
@@ -566,9 +571,7 @@ export class OpenTelemetry implements Telemetry {
       'gen_ai.request.frequency_penalty': event.frequencyPenalty,
       'gen_ai.request.max_tokens': event.maxOutputTokens,
       'gen_ai.request.presence_penalty': event.presencePenalty,
-      'gen_ai.request.temperature': (event.temperature ?? undefined) as
-        | number
-        | undefined,
+      'gen_ai.request.temperature': event.temperature ?? undefined,
       'gen_ai.request.top_k': event.topK,
       'gen_ai.request.top_p': event.topP,
       'gen_ai.request.stop_sequences': event.stopSequences,
@@ -682,6 +685,7 @@ export class OpenTelemetry implements Telemetry {
       embedSpans: new Map(),
       rerankSpan: undefined,
       decisionSpan: undefined,
+      extractionSpan: undefined,
       toolSpans: new Map(),
       settings,
       provider: event.provider,
@@ -731,9 +735,7 @@ export class OpenTelemetry implements Telemetry {
       'gen_ai.request.frequency_penalty': event.frequencyPenalty,
       'gen_ai.request.max_tokens': event.maxOutputTokens,
       'gen_ai.request.presence_penalty': event.presencePenalty,
-      'gen_ai.request.temperature': (event.temperature ?? undefined) as
-        | number
-        | undefined,
+      'gen_ai.request.temperature': event.temperature ?? undefined,
       'gen_ai.request.top_k': event.topK,
       'gen_ai.request.top_p': event.topP,
       'gen_ai.request.seed': event.seed,
@@ -794,6 +796,7 @@ export class OpenTelemetry implements Telemetry {
       embedSpans: new Map(),
       rerankSpan: undefined,
       decisionSpan: undefined,
+      extractionSpan: undefined,
       toolSpans: new Map(),
       settings,
       provider: event.provider,
@@ -998,6 +1001,7 @@ export class OpenTelemetry implements Telemetry {
       embedSpans: new Map(),
       rerankSpan: undefined,
       decisionSpan: undefined,
+      extractionSpan: undefined,
       toolSpans: new Map(),
       settings: { maxRetries: event.maxRetries },
       provider: event.provider,
@@ -1072,8 +1076,9 @@ export class OpenTelemetry implements Telemetry {
     const state = existingState ?? this.startDurableModelCall(event);
     if (!state?.stepContext) return;
 
-    // A retried stream may start a new attempt without ending the failed one.
-    if (state.liveDurableContext && state.inferenceSpan != null) {
+    // A stream retry or a steering interrupt starts a new model call without
+    // ending the previous one.
+    if (state.inferenceSpan != null) {
       state.inferenceSpan.setStatus({ code: SpanStatusCode.ERROR });
       state.inferenceSpan.end(getEventTime(event));
       state.inferenceSpan = undefined;
@@ -1166,7 +1171,7 @@ export class OpenTelemetry implements Telemetry {
     );
   }
 
-  onLanguageModelCallEnd(event: LanguageModelCallEndEvent<ToolSet>): void {
+  onLanguageModelCallEnd(event: LanguageModelCallEndEvent): void {
     const state = this.getCallState(event.callId);
     if (state?.durableContext || !state?.inferenceSpan) return;
 
@@ -1226,20 +1231,8 @@ export class OpenTelemetry implements Telemetry {
         'gen_ai.output.messages': {
           output: () =>
             JSON.stringify(
-              formatOutputMessages({
-                text:
-                  event.content
-                    .filter(p => p.type === 'text')
-                    .map(p => p.text)
-                    .join('') || undefined,
-                reasoning: event.content.filter(p => p.type === 'reasoning'),
-                toolCalls: event.content.filter(p => p.type === 'tool-call'),
-                toolResults: event.content.filter(
-                  p => p.type === 'tool-result',
-                ),
-                files: event.content
-                  .filter(p => p.type === 'file')
-                  .map(p => p.file),
+              formatOutputContent({
+                content: event.content,
                 finishReason: event.finishReason,
               }),
             ),
@@ -1373,8 +1366,7 @@ export class OpenTelemetry implements Telemetry {
         run.traceState == null ? undefined : createTraceState(run.traceState),
       isRemote: true,
     });
-    const telemetryEvent =
-      event as InferTelemetryEvent<LanguageModelCallStartEvent>;
+    const telemetryEvent = event;
     const state: CallState = {
       operationId: 'ai.workflowAgent.stream',
       telemetry: {
@@ -1391,6 +1383,7 @@ export class OpenTelemetry implements Telemetry {
       embedSpans: new Map(),
       rerankSpan: undefined,
       decisionSpan: undefined,
+      extractionSpan: undefined,
       toolSpans: new Map(),
       settings: {
         maxOutputTokens: event.maxOutputTokens,
@@ -1453,7 +1446,7 @@ export class OpenTelemetry implements Telemetry {
     this.cleanupCallState(callId);
   }
 
-  onToolExecutionStart(event: ToolExecutionStartEvent<ToolSet>): void {
+  onToolExecutionStart(event: ToolExecutionStartEvent): void {
     const state = this.getCallState(event.callId);
     const parentContext = state?.stepContext ?? state?.rootContext;
     if (!state || !parentContext) return;
@@ -1494,7 +1487,7 @@ export class OpenTelemetry implements Telemetry {
     });
   }
 
-  onToolExecutionEnd(event: ToolExecutionEndEvent<ToolSet>): void {
+  onToolExecutionEnd(event: ToolExecutionEndEvent): void {
     const state = this.getCallState(event.callId);
     if (!state) return;
 
@@ -1531,7 +1524,7 @@ export class OpenTelemetry implements Telemetry {
     state.toolSpans.delete(event.toolCall.toolCallId);
   }
 
-  onStepEnd(event: GenerateTextStepEndEvent<ToolSet>): void {
+  onStepEnd(event: GenerateTextStepEndEvent): void {
     const state = this.getCallState(event.callId);
     if (!state?.stepSpan) return;
 
@@ -1564,11 +1557,11 @@ export class OpenTelemetry implements Telemetry {
   }
 
   /** @deprecated Use `onStepEnd` instead. */
-  onStepFinish(event: GenerateTextStepEndEvent<ToolSet>): void {
+  onStepFinish(event: GenerateTextStepEndEvent): void {
     this.onStepEnd(event);
   }
 
-  onStepError(event: GenerateTextStepErrorEvent<ToolSet>): void {
+  onStepError(event: GenerateTextStepErrorEvent): void {
     const state = this.getCallState(event.callId);
     if (!state?.stepSpan) return;
 
@@ -1592,7 +1585,7 @@ export class OpenTelemetry implements Telemetry {
 
   onEnd(
     event:
-      | GenerateTextEndEvent<ToolSet>
+      | GenerateTextEndEvent
       | GenerateObjectEndEvent<unknown>
       | EmbedEndEvent
       | RerankEndEvent
@@ -1633,7 +1626,7 @@ export class OpenTelemetry implements Telemetry {
       return;
     }
 
-    this.onGenerateEnd(event as GenerateTextEndEvent<ToolSet>);
+    this.onGenerateEnd(event as GenerateTextEndEvent);
   }
 
   experimental_onStreamTranscriptionEnd(
@@ -1720,7 +1713,7 @@ export class OpenTelemetry implements Telemetry {
     this.cleanupCallState(event.callId);
   }
 
-  private onGenerateEnd(event: GenerateTextEndEvent<ToolSet>): void {
+  private onGenerateEnd(event: GenerateTextEndEvent): void {
     const state = this.getCallState(event.callId);
     if (!state?.rootSpan) return;
 
@@ -1742,14 +1735,8 @@ export class OpenTelemetry implements Telemetry {
         'gen_ai.output.messages': {
           output: () =>
             JSON.stringify(
-              formatOutputMessages({
-                text: event.text ?? undefined,
-                reasoning: event.finalStep.reasoning as ReadonlyArray<{
-                  text?: string;
-                }>,
-                toolCalls: event.toolCalls,
-                toolResults: event.toolResults,
-                files: event.files,
+              formatOutputContent({
+                content: event.content,
                 finishReason: event.finishReason,
               }),
             ),
@@ -1991,6 +1978,7 @@ export class OpenTelemetry implements Telemetry {
       embedSpans: new Map(),
       rerankSpan: undefined,
       decisionSpan: undefined,
+      extractionSpan: undefined,
       toolSpans: new Map(),
       settings: { maxRetries: event.maxRetries },
       provider: event.provider,
@@ -2128,6 +2116,7 @@ export class OpenTelemetry implements Telemetry {
       embedSpans: new Map(),
       rerankSpan: undefined,
       decisionSpan: undefined,
+      extractionSpan: undefined,
       toolSpans: new Map(),
       settings: { maxRetries: event.maxRetries },
       provider: event.provider,
@@ -2274,7 +2263,177 @@ export class OpenTelemetry implements Telemetry {
     state.decisionSpan = undefined;
   }
 
-  onAbort(event: GenerateTextAbortEvent<ToolSet>): void {
+  experimental_onExtractStart(
+    event: InferTelemetryEvent<ExtractStartEvent>,
+  ): void {
+    const telemetry: TelemetryOptions = {
+      recordInputs: event.recordInputs,
+      recordOutputs: event.recordOutputs,
+      functionId: event.functionId,
+    };
+    const runtimeContext = event.runtimeContext;
+    const baseSupplementalAttributes = selectSupplementalAttributes(
+      telemetry,
+      this.supplementalAttributes,
+      {
+        runtimeContext: getRuntimeContextAttributes(runtimeContext),
+        headers: getHeaderAttributes(event.headers),
+      },
+    );
+    const attributes = selectAttributes(telemetry, {
+      'gen_ai.operation.name': 'extract',
+      'gen_ai.provider.name': mapProviderName(event.provider),
+      'gen_ai.request.model': event.modelId,
+      ...baseSupplementalAttributes,
+      ...selectSupplementalAttributes(telemetry, this.supplementalAttributes, {
+        experimental_extraction: {
+          'ai.extraction.state': {
+            input: () => stringifyDecisionStateForTelemetry(event.state),
+          },
+          'ai.extraction.fields': {
+            input: () => JSON.stringify(event.fields),
+          },
+          'ai.extraction.referenceDate': {
+            input: () => event.referenceDate,
+          },
+        },
+      }),
+    });
+    const rootSpan = this.tracer.startSpan(`extract ${event.modelId}`, {
+      attributes: this.getSpanAttributes({
+        attributes,
+        spanType: 'operation',
+        operationId: event.operationId,
+        callId: event.callId,
+        runtimeContext,
+      }),
+      kind: SpanKind.CLIENT,
+    });
+    const rootContext = trace.setSpan(context.active(), rootSpan);
+
+    this.callStates.set(event.callId, {
+      operationId: event.operationId,
+      telemetry,
+      rootSpan,
+      rootContext,
+      stepSpan: undefined,
+      stepContext: undefined,
+      inferenceSpan: undefined,
+      inferenceContext: undefined,
+      embedSpans: new Map(),
+      rerankSpan: undefined,
+      decisionSpan: undefined,
+      extractionSpan: undefined,
+      toolSpans: new Map(),
+      settings: { maxRetries: event.maxRetries },
+      provider: event.provider,
+      modelId: event.modelId,
+      runtimeContext,
+      baseSupplementalAttributes,
+    });
+  }
+
+  experimental_onExtractEnd(event: InferTelemetryEvent<ExtractEndEvent>): void {
+    const state = this.getCallState(event.callId);
+    if (!state?.rootSpan) return;
+
+    state.rootSpan.setAttributes(
+      selectSupplementalAttributes(
+        state.telemetry,
+        this.supplementalAttributes,
+        {
+          experimental_extraction: {
+            'ai.extraction.answers': {
+              output: () => JSON.stringify(event.answers),
+            },
+          },
+        },
+      ),
+    );
+    state.rootSpan.end();
+    this.cleanupCallState(event.callId);
+  }
+
+  experimental_onExtractionModelCallStart(
+    event: InferTelemetryEvent<ExtractionModelCallStartEvent>,
+  ): void {
+    const state = this.getCallState(event.callId);
+    if (!state?.rootSpan || !state.rootContext) return;
+
+    const attributes = selectAttributes(state.telemetry, {
+      'gen_ai.operation.name': 'extract',
+      'gen_ai.provider.name': mapProviderName(state.provider),
+      'gen_ai.request.model': state.modelId,
+      ...state.baseSupplementalAttributes,
+      ...selectSupplementalAttributes(
+        state.telemetry,
+        this.supplementalAttributes,
+        {
+          experimental_extraction: {
+            'ai.extraction.state': {
+              input: () => stringifyDecisionStateForTelemetry(event.state),
+            },
+            'ai.extraction.fields': {
+              input: () => JSON.stringify(event.fields),
+            },
+            'ai.extraction.referenceDate': {
+              input: () => event.referenceDate,
+            },
+          },
+        },
+      ),
+    });
+    const span = this.tracer.startSpan(
+      `extract ${state.modelId}`,
+      {
+        attributes: this.getSpanAttributes({
+          attributes,
+          spanType: 'experimental_extraction',
+          operationId: event.operationId,
+          callId: event.callId,
+          runtimeContext: state.runtimeContext,
+        }),
+        kind: SpanKind.CLIENT,
+      },
+      state.rootContext,
+    );
+
+    state.extractionSpan = {
+      span,
+      context: trace.setSpan(state.rootContext, span),
+    };
+  }
+
+  experimental_onExtractionModelCallEnd(
+    event: InferTelemetryEvent<ExtractionModelCallEndEvent>,
+  ): void {
+    const state = this.getCallState(event.callId);
+    if (!state?.extractionSpan) return;
+
+    state.extractionSpan.span.setAttributes(
+      selectAttributes(state.telemetry, {
+        'gen_ai.response.id': event.response?.id,
+        'gen_ai.response.model': event.response?.modelId,
+        'gen_ai.usage.input_tokens': event.usage?.inputTokens,
+        'gen_ai.usage.output_tokens': event.usage?.outputTokens,
+        ...selectSupplementalAttributes(
+          state.telemetry,
+          this.supplementalAttributes,
+          {
+            experimental_extraction: {
+              'ai.extraction.answers': {
+                output: () => JSON.stringify(event.answers),
+              },
+            },
+          },
+        ),
+      }),
+    );
+    state.extractionSpan.span.end();
+    state.extractionSpan = undefined;
+  }
+
+  onAbort(event: GenerateTextAbortEvent): void {
     const state = this.getCallState(event.callId);
     if (state?.liveDurableContext) {
       this.endDurableModelCall(event.callId, {
@@ -2322,6 +2481,11 @@ export class OpenTelemetry implements Telemetry {
     if (state.decisionSpan) {
       state.decisionSpan.span.end(endTime);
       state.decisionSpan = undefined;
+    }
+
+    if (state.extractionSpan) {
+      state.extractionSpan.span.end(endTime);
+      state.extractionSpan = undefined;
     }
 
     state.rootSpan.end(endTime);
@@ -2387,6 +2551,12 @@ export class OpenTelemetry implements Telemetry {
       recordErrorOnSpan(state.decisionSpan.span, actualError);
       state.decisionSpan.span.end(endTime);
       state.decisionSpan = undefined;
+    }
+
+    if (state.extractionSpan) {
+      recordErrorOnSpan(state.extractionSpan.span, actualError);
+      state.extractionSpan.span.end(endTime);
+      state.extractionSpan = undefined;
     }
 
     recordErrorOnSpan(state.rootSpan, actualError);

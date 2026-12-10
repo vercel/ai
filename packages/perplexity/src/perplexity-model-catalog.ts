@@ -5,9 +5,9 @@ import type {
   ProviderOptionDefinition,
   ProviderOptionDefinitions,
 } from '@ai-sdk/provider';
+import type { PerplexityDecisionModelOptions } from './perplexity-decision-model-options';
 import type { PerplexityEmbeddingModelOptions } from './perplexity-embedding-model-options';
 import type { PerplexityLanguageModelOptions } from './perplexity-language-model-options';
-import type { PerplexityAgentPreset } from './perplexity-options';
 
 // The Agent API schema deliberately accepts additional passthrough options.
 // Check every named option without requiring definitions for arbitrary keys.
@@ -45,8 +45,13 @@ export const perplexityProviderOptions = {
     keyof PerplexityEmbeddingModelOptions,
     ProviderOptionDefinition
   >,
-  // Decisions has no provider-specific options; the adapter warns and omits them.
-  decision: {},
+  decision: {
+    mode: { description: 'Ground decisions in web search results.' },
+    maxStaleness: { description: 'Maximum fetched-page age in seconds.' },
+  } satisfies Record<
+    keyof PerplexityDecisionModelOptions,
+    ProviderOptionDefinition
+  >,
 } as const satisfies ProviderOptionDefinitions;
 
 type LanguageCapabilities = NonNullable<ModelCapabilities['language']> & {
@@ -60,7 +65,7 @@ type LanguageCapabilities = NonNullable<ModelCapabilities['language']> & {
 };
 
 type LanguageRequestConfig = {
-  selection: { model: string } | { preset: PerplexityAgentPreset };
+  selection: { model: string } | { preset: AgentPreset };
   strictJsonSchema: boolean;
 };
 
@@ -112,7 +117,9 @@ type PerplexityEmbeddingModelEntry = {
 
 type PerplexityDecisionModelEntry = {
   capabilities: { decision: DecisionCapabilities };
-  providerOptions: { decision: Record<string, never> };
+  providerOptions: {
+    decision: Record<keyof PerplexityDecisionModelOptions, ModelCapability>;
+  };
 };
 
 type PerplexityModelEntry = ModelEntry<{
@@ -127,22 +134,59 @@ type PerplexityModelEntry = ModelEntry<{
   providerOptions?: {
     language?: Record<keyof LanguageOptions, ModelCapability>;
     embedding?: Record<keyof PerplexityEmbeddingModelOptions, ModelCapability>;
-    decision?: Record<string, never>;
+    decision?: Record<keyof PerplexityDecisionModelOptions, ModelCapability>;
   };
 };
 
+/** An Agent API preset. */
+type AgentPreset = 'fast' | 'low' | 'medium' | 'high' | 'xhigh';
+
+/**
+ * One row of the language model matrix. Every capability that differs between
+ * models is one flat cell, and every listed model fills in every cell. Nothing
+ * is derived from the model ID.
+ */
+export type PerplexityLanguageModelRow = {
+  /**
+   * `false`: nothing is documented for the model ID. It stays out of the
+   * exported catalog, and its capabilities and provider options are reported
+   * as `'unknown'`.
+   */
+  documented: boolean;
+  /**
+   * The Agent API preset the model ID selects, sent as `preset`. `false`: the
+   * model ID is sent as a direct model selection (`model`).
+   */
+  preset: AgentPreset | false;
+};
+
+/**
+ * Language model matrix: model IDs by capability. To add a model, add a row
+ * and fill in every column.
+ */
+const languageModelDefinitions = {
+  fast: { documented: true, preset: 'fast' },
+  low: { documented: true, preset: 'low' },
+  medium: { documented: true, preset: 'medium' },
+  high: { documented: true, preset: 'high' },
+  xhigh: { documented: true, preset: 'xhigh' },
+  'perplexity/sonar': { documented: false, preset: false },
+} as const satisfies Record<string, PerplexityLanguageModelRow>;
+
+/**
+ * Maps a matrix row to its entry. The model ID is only forwarded as the
+ * `model` of a direct model selection; nothing here inspects it.
+ */
 function createLanguageModelEntry(
   modelId: string,
-  preset?: PerplexityAgentPreset,
+  row: PerplexityLanguageModelRow,
 ): PerplexityLanguageModelEntry {
-  const support = preset != null ? true : 'unknown';
-  const reasoning: ModelCapability =
-    preset != null
-      ? {
-          condition:
-            'Availability and effort levels depend on the routed model.',
-        }
-      : 'unknown';
+  const support = row.documented ? true : 'unknown';
+  const reasoning: ModelCapability = row.documented
+    ? {
+        condition: 'Availability and effort levels depend on the routed model.',
+      }
+    : 'unknown';
   return {
     capabilities: {
       language: {
@@ -171,12 +215,37 @@ function createLanguageModelEntry(
     },
     requestConfig: {
       language: {
-        selection: preset != null ? { preset } : { model: modelId },
+        selection:
+          row.preset !== false ? { preset: row.preset } : { model: modelId },
         strictJsonSchema: true,
       },
     },
   };
 }
+
+const languageModelRows = Object.entries<PerplexityLanguageModelRow>(
+  languageModelDefinitions,
+);
+
+/** Entries for every listed model ID, documented or not. */
+const listedLanguageModelEntries = Object.fromEntries(
+  languageModelRows.map(([modelId, row]) => [
+    modelId,
+    createLanguageModelEntry(modelId, row),
+  ]),
+);
+
+/** Row for every model ID that is not listed in the matrix. */
+const unlistedLanguageModelRow: PerplexityLanguageModelRow = {
+  documented: false,
+  preset: false,
+};
+
+const perplexityLanguageModelEntries = Object.fromEntries(
+  languageModelRows
+    .filter(([, row]) => row.documented)
+    .map(([modelId]) => [modelId, listedLanguageModelEntries[modelId]]),
+);
 
 const embeddingRequestConfig: EmbeddingRequestConfig = {
   encodingFormat: 'base64_int8',
@@ -225,21 +294,23 @@ function createDecisionModelEntry(
         ...perplexityDecisionModelLimits,
       },
     },
-    providerOptions: { decision: {} },
+    providerOptions: {
+      decision: declareProviderOptions(
+        perplexityProviderOptions.decision,
+        support,
+        {},
+      ),
+    },
   };
 }
 
 // Preserve the documented preset and embedding sets and all existing decision IDs.
-export const perplexityModelCatalog: Readonly<
-  Record<string, PerplexityModelEntry>
-> = {
-  fast: createLanguageModelEntry('fast', 'fast'),
-  low: createLanguageModelEntry('low', 'low'),
-  medium: createLanguageModelEntry('medium', 'medium'),
-  high: createLanguageModelEntry('high', 'high'),
-  xhigh: createLanguageModelEntry('xhigh', 'xhigh'),
+const perplexityEmbeddingModelEntries = {
   'pplx-embed-v1-0.6b': createEmbeddingModelEntry(1024),
   'pplx-embed-v1-4b': createEmbeddingModelEntry(2560),
+};
+
+const perplexityDecisionModelEntries = {
   'pplx-decider-v1.2': createDecisionModelEntry(true),
   'pplx-decider-flash-v1.2': createDecisionModelEntry(true),
   'pplx-decider-latest': createDecisionModelEntry(true),
@@ -250,25 +321,34 @@ export const perplexityModelCatalog: Readonly<
   'pplx-decider-v1-27b': createDecisionModelEntry(true),
 };
 
+export const perplexityModelCatalog: Readonly<
+  Record<string, PerplexityModelEntry>
+> = {
+  ...perplexityLanguageModelEntries,
+  ...perplexityEmbeddingModelEntries,
+
+  ...perplexityDecisionModelEntries,
+};
+
 function findModelEntry(modelId: string) {
   return Object.prototype.hasOwnProperty.call(perplexityModelCatalog, modelId)
     ? perplexityModelCatalog[modelId]
     : undefined;
 }
 
+/**
+ * Returns the entry of a listed language model ID from its row. Every other
+ * model ID uses the row for unlisted IDs.
+ */
 export function getPerplexityLanguageModelEntry(
   modelId: string,
 ): PerplexityLanguageModelEntry {
-  const entry = findModelEntry(modelId);
-  return entry?.capabilities.language != null &&
-    entry.providerOptions?.language != null &&
-    entry.requestConfig?.language != null
-    ? {
-        capabilities: { language: entry.capabilities.language },
-        providerOptions: { language: entry.providerOptions.language },
-        requestConfig: { language: entry.requestConfig.language },
-      }
-    : createLanguageModelEntry(modelId);
+  return Object.prototype.hasOwnProperty.call(
+    listedLanguageModelEntries,
+    modelId,
+  )
+    ? listedLanguageModelEntries[modelId]
+    : createLanguageModelEntry(modelId, unlistedLanguageModelRow);
 }
 
 export function getPerplexityEmbeddingModelEntry(
@@ -304,7 +384,15 @@ export function getPerplexityDecisionModelEntry(
   return entry?.capabilities.decision != null
     ? {
         capabilities: { decision: entry.capabilities.decision },
-        providerOptions: { decision: {} },
+        providerOptions: {
+          decision:
+            entry.providerOptions?.decision ??
+            declareProviderOptions(
+              perplexityProviderOptions.decision,
+              'unknown',
+              {},
+            ),
+        },
       }
     : createDecisionModelEntry(false);
 }
@@ -321,3 +409,14 @@ function declareProviderOptions<Option extends string>(
     ]),
   ) as Record<Option, ModelCapability>;
 }
+
+/** Known model IDs, derived from the declarations used to build the catalog. */
+export type PerplexityModelIds = {
+  embedding: keyof typeof perplexityEmbeddingModelEntries;
+  decision: keyof typeof perplexityDecisionModelEntries;
+  language: keyof typeof languageModelDefinitions;
+  preset: Exclude<
+    (typeof languageModelDefinitions)[keyof typeof languageModelDefinitions]['preset'],
+    false
+  >;
+};

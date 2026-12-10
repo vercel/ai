@@ -300,7 +300,7 @@ export class SseMCPTransport implements MCPTransport {
       });
     }
 
-    const endpoint = this.endpoint as URL;
+    const endpoint = this.endpoint;
     const transportSignal = this.abortController?.signal;
     const requestSignal =
       options?.signal == null

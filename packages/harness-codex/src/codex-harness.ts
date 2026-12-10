@@ -18,8 +18,6 @@ import {
   type HarnessV1Session,
   type HarnessV1Skill,
   type HarnessV1StreamPart,
-  harnessStateDirectoryPath,
-  harnessSessionDataDirectoryPath,
 } from '@ai-sdk/harness';
 import {
   applyCredentialForwarding,
@@ -35,6 +33,8 @@ import {
   extractHarnessPromptContent,
   forwardBridgeProcessStream,
   getRestrictedSandboxSession,
+  harnessSessionDataDirectoryPath,
+  harnessStateDirectoryPath,
   markBridgeStarting,
   resolveBridgeEndpoint,
   resolveBridgePort,
@@ -152,6 +152,11 @@ export type CodexHarnessSettings = {
    * milliseconds up to 2 seconds.
    */
   readonly reconnect?: SandboxChannelReconnectOptions;
+  /**
+   * WebSocket ping interval in milliseconds. Defaults to 20_000. Set to 0 to
+   * disable. Two unanswered pings terminate the socket and trigger reconnect.
+   */
+  readonly keepAliveMs?: number;
   // TODO: Remove in the next major version.
   /**
    * @deprecated Sandbox bridge authentication now uses adapter-generated
@@ -405,6 +410,7 @@ export function createCodex(
             onDiagnostic,
             onBridgeError,
             reconnect: settings.reconnect,
+            keepAliveMs: settings.keepAliveMs,
           });
           await attachChannel.open(isContinue ? { resume: true } : undefined);
           return createSession({
@@ -563,6 +569,7 @@ export function createCodex(
         onDiagnostic,
         onBridgeError,
         reconnect: settings.reconnect,
+        keepAliveMs: settings.keepAliveMs,
         // In replay mode the respawned bridge reloaded the finished turn from
         // disk; seed the cursor and resume so it streams the tail (incl.
         // `finish`).
@@ -1187,7 +1194,7 @@ function createSession({
           ...(sandboxCredentialEnvironment == null
             ? {}
             : { sandboxCredentialEnvironment }),
-        } as HarnessV1ResumeSessionState['data'],
+        },
       };
       return payload;
     },

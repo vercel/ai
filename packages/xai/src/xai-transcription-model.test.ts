@@ -263,7 +263,7 @@ describe('doGenerate', () => {
       provider: 'xai.transcription',
       baseURL: 'https://api.x.ai/v1',
       headers: () => ({ Authorization: 'Bearer test-api-key' }),
-      fetch: fetchMock as unknown as typeof fetch,
+      fetch: fetchMock,
     });
 
     await customModel.doGenerate({
@@ -312,7 +312,7 @@ describe('doGenerate', () => {
       provider: 'xai.transcription',
       baseURL: 'https://api.x.ai/v1',
       headers: () => ({ Authorization: 'Bearer test-api-key' }),
-      fetch: fetchMock as unknown as typeof fetch,
+      fetch: fetchMock,
     });
 
     const result = await customModel.doGenerate({
@@ -373,8 +373,8 @@ describe('doGenerate', () => {
     expect(serialized.modelId).toBe('grok-voice-transcribe-2.0');
 
     const restored = XaiTranscriptionModel[WORKFLOW_DESERIALIZE]({
-      modelId: serialized.modelId as string,
-      config: { ...config, fetch: fetchMock as unknown as typeof fetch },
+      modelId: serialized.modelId,
+      config: { ...config, fetch: fetchMock },
     });
     await restored.doGenerate({ audio: audioData, mediaType: 'audio/wav' });
 

@@ -59,9 +59,23 @@ type LanguageCapabilities = NonNullable<ModelCapabilities['language']> & {
   };
 };
 
+/**
+ * How a model's reasoning is controlled. Each value is one request behavior
+ * for the portable `reasoning` setting:
+ *
+ * - `unknown`: it is not documented whether the model reasons. Reasoning
+ *   `none` is rejected with a warning; other levels are sent as an effort.
+ * - `optional`: the model reasons, and reasoning `none` turns it off. It is
+ *   sent as the effort `none`.
+ * - `always`: the model always reasons. Reasoning `none` is sent as the
+ *   lowest effort.
+ */
+export type GroqReasoningControl = 'unknown' | 'optional' | 'always';
+
 type LanguageRequestConfig = {
   structuredOutputs: boolean;
   strictJsonSchema: boolean;
+  reasoning: GroqReasoningControl;
 };
 
 export type GroqLanguageModelEntry = {
@@ -91,71 +105,237 @@ type GroqModelEntry = ModelEntry<{
   };
 };
 
-type LanguageDefinition = {
-  image: boolean;
-  tools: boolean;
-  jsonSchema?: boolean;
+/**
+ * One row of the language model matrix. Every capability that differs between
+ * models is one flat cell, and every listed model fills in every cell. Nothing
+ * is derived from the model ID.
+ *
+ * Facts that depend on each other share one cell, so a row cannot contradict
+ * itself: a cell is a single value, one of a fixed set of values, or the list
+ * of what the model supports.
+ */
+export type GroqLanguageModelRow = {
+  /**
+   * `false`: nothing is documented for the model ID. Object generation and
+   * the provider options are then reported as `'unknown'`.
+   */
+  documented: boolean;
+  image: ModelCapability;
+  /**
+   * `false`: the model does not call function tools. Otherwise it does, and
+   * the list holds what it supports on top of that: `streaming` means it
+   * also calls tools in a streamed response. `'unknown'`: not documented.
+   */
+  functionTools: 'unknown' | false | readonly 'streaming'[];
+  /**
+   * Accepts the provider-executed browser search tool. `false`: the tool is
+   * removed from the request with a warning.
+   */
+  browserSearch: ModelCapability;
+  /** Accepts JSON schema response formatting (`structuredOutputs`). */
+  jsonSchema: ModelCapability;
+  reasoning: GroqReasoningControl;
 };
 
-const text = { image: false, tools: true };
-const vision = { image: true, tools: true };
+/**
+ * Language model matrix: model IDs by capability. To add a model, add a row
+ * and fill in every column.
+ */
+const languageModelDefinitions = {
+  'gemma2-9b-it': {
+    documented: true,
+    image: false,
+    functionTools: ['streaming'],
+    browserSearch: false,
+    jsonSchema: 'unknown',
+    reasoning: 'unknown',
+  },
+  'llama-3.1-8b-instant': {
+    documented: true,
+    image: false,
+    functionTools: ['streaming'],
+    browserSearch: false,
+    jsonSchema: false,
+    reasoning: 'unknown',
+  },
+  'llama-3.3-70b-versatile': {
+    documented: true,
+    image: false,
+    functionTools: ['streaming'],
+    browserSearch: false,
+    jsonSchema: 'unknown',
+    reasoning: 'unknown',
+  },
+  'meta-llama/llama-guard-4-12b': {
+    documented: true,
+    image: true,
+    functionTools: false,
+    browserSearch: false,
+    jsonSchema: 'unknown',
+    reasoning: 'unknown',
+  },
+  'deepseek-r1-distill-llama-70b': {
+    documented: true,
+    image: false,
+    functionTools: ['streaming'],
+    browserSearch: false,
+    jsonSchema: 'unknown',
+    reasoning: 'unknown',
+  },
+  'meta-llama/llama-4-maverick-17b-128e-instruct': {
+    documented: true,
+    image: true,
+    functionTools: ['streaming'],
+    browserSearch: false,
+    jsonSchema: 'unknown',
+    reasoning: 'unknown',
+  },
+  'meta-llama/llama-4-scout-17b-16e-instruct': {
+    documented: true,
+    image: true,
+    functionTools: ['streaming'],
+    browserSearch: false,
+    jsonSchema: 'unknown',
+    reasoning: 'unknown',
+  },
+  'meta-llama/llama-prompt-guard-2-22m': {
+    documented: true,
+    image: false,
+    functionTools: false,
+    browserSearch: false,
+    jsonSchema: 'unknown',
+    reasoning: 'unknown',
+  },
+  'meta-llama/llama-prompt-guard-2-86m': {
+    documented: true,
+    image: false,
+    functionTools: false,
+    browserSearch: false,
+    jsonSchema: 'unknown',
+    reasoning: 'unknown',
+  },
+  'moonshotai/kimi-k2-instruct-0905': {
+    documented: true,
+    image: false,
+    functionTools: ['streaming'],
+    browserSearch: false,
+    jsonSchema: true,
+    reasoning: 'unknown',
+  },
+  'qwen/qwen3.6-27b': {
+    documented: true,
+    image: false,
+    functionTools: ['streaming'],
+    browserSearch: false,
+    jsonSchema: 'unknown',
+    reasoning: 'optional',
+  },
+  'llama-guard-3-8b': {
+    documented: true,
+    image: false,
+    functionTools: ['streaming'],
+    browserSearch: false,
+    jsonSchema: 'unknown',
+    reasoning: 'unknown',
+  },
+  'llama3-70b-8192': {
+    documented: true,
+    image: false,
+    functionTools: ['streaming'],
+    browserSearch: false,
+    jsonSchema: 'unknown',
+    reasoning: 'unknown',
+  },
+  'llama3-8b-8192': {
+    documented: true,
+    image: false,
+    functionTools: ['streaming'],
+    browserSearch: false,
+    jsonSchema: 'unknown',
+    reasoning: 'unknown',
+  },
+  'mixtral-8x7b-32768': {
+    documented: true,
+    image: false,
+    functionTools: ['streaming'],
+    browserSearch: false,
+    jsonSchema: 'unknown',
+    reasoning: 'unknown',
+  },
+  'qwen-qwq-32b': {
+    documented: true,
+    image: false,
+    functionTools: ['streaming'],
+    browserSearch: false,
+    jsonSchema: 'unknown',
+    reasoning: 'unknown',
+  },
+  'qwen-2.5-32b': {
+    documented: true,
+    image: false,
+    functionTools: ['streaming'],
+    browserSearch: false,
+    jsonSchema: 'unknown',
+    reasoning: 'unknown',
+  },
+  'deepseek-r1-distill-qwen-32b': {
+    documented: true,
+    image: false,
+    functionTools: ['streaming'],
+    browserSearch: false,
+    jsonSchema: 'unknown',
+    reasoning: 'unknown',
+  },
+  'openai/gpt-oss-20b': {
+    documented: true,
+    image: false,
+    functionTools: ['streaming'],
+    browserSearch: true,
+    jsonSchema: 'unknown',
+    reasoning: 'always',
+  },
+  'openai/gpt-oss-120b': {
+    documented: true,
+    image: false,
+    functionTools: ['streaming'],
+    browserSearch: true,
+    jsonSchema: 'unknown',
+    reasoning: 'always',
+  },
+} satisfies Record<string, GroqLanguageModelRow>;
 
-// Preserve the provider page's model set and per-model support declarations.
-const documentedLanguageModels: Record<string, LanguageDefinition> = {
-  'gemma2-9b-it': text,
-  'llama-3.1-8b-instant': { ...text, jsonSchema: false },
-  'llama-3.3-70b-versatile': text,
-  'meta-llama/llama-guard-4-12b': { image: true, tools: false },
-  'deepseek-r1-distill-llama-70b': text,
-  'meta-llama/llama-4-maverick-17b-128e-instruct': vision,
-  'meta-llama/llama-4-scout-17b-16e-instruct': vision,
-  'meta-llama/llama-prompt-guard-2-22m': { image: false, tools: false },
-  'meta-llama/llama-prompt-guard-2-86m': { image: false, tools: false },
-  'moonshotai/kimi-k2-instruct-0905': { ...text, jsonSchema: true },
-  'qwen/qwen3.6-27b': text,
-  'llama-guard-3-8b': text,
-  'llama3-70b-8192': text,
-  'llama3-8b-8192': text,
-  'mixtral-8x7b-32768': text,
-  'qwen-qwq-32b': text,
-  'qwen-2.5-32b': text,
-  'deepseek-r1-distill-qwen-32b': text,
-  'openai/gpt-oss-20b': text,
-  'openai/gpt-oss-120b': text,
-};
-
+/** Maps a matrix row to its entry. Nothing here inspects the model ID. */
 function createLanguageModelEntry(
-  modelId: string,
-  definition?: LanguageDefinition,
+  row: GroqLanguageModelRow,
 ): GroqLanguageModelEntry {
-  const support = definition != null ? true : 'unknown';
-  const disable = modelId === 'qwen/qwen3.6-27b';
-  // Preserve prefix matching for future/custom GPT-OSS model IDs.
-  const always = modelId.startsWith('openai/gpt-oss');
-  const reasoningSupport = disable || always ? true : 'unknown';
-  const jsonSchema = definition?.jsonSchema ?? 'unknown';
+  const support = row.documented ? true : 'unknown';
+  const reasoningSupport = row.reasoning === 'unknown' ? 'unknown' : true;
+  const tools: ModelCapability =
+    row.functionTools === 'unknown' ? 'unknown' : row.functionTools !== false;
 
   return {
     capabilities: {
       language: {
-        inputs: { image: definition?.image ?? 'unknown', audio: false },
+        inputs: { image: row.image, audio: false },
         objectGeneration: support,
         tools: {
-          usage: definition?.tools ?? 'unknown',
-          streaming: definition?.tools ?? 'unknown',
-          // Only the two documented GPT-OSS IDs are known to support this.
-          // Unknown IDs remain undeclared and continue to forward the tool.
-          browserSearch: definition != null ? always : 'unknown',
+          usage: tools,
+          streaming:
+            row.functionTools === 'unknown'
+              ? 'unknown'
+              : row.functionTools !== false &&
+                row.functionTools.includes('streaming'),
+          browserSearch: row.browserSearch,
         },
         reasoning: {
           support: reasoningSupport,
-          ...(disable
+          ...(row.reasoning === 'optional'
             ? { efforts: ['none', 'default'] }
-            : always
+            : row.reasoning === 'always'
               ? { efforts: ['low', 'medium', 'high'] }
               : {}),
-          disable,
-          always,
+          disable: row.reasoning === 'optional',
+          always: row.reasoning === 'always',
         },
         sampling: {
           temperature: 'unknown',
@@ -163,23 +343,26 @@ function createLanguageModelEntry(
           logprobs: false,
           topK: false,
         },
-        structuredOutput: { jsonSchema, withFunctionTools: false },
+        structuredOutput: {
+          jsonSchema: row.jsonSchema,
+          withFunctionTools: false,
+        },
       },
     },
     providerOptions: {
       language: declareProviderOptions(groqProviderOptions.language, support, {
         reasoningFormat: reasoningSupport,
         reasoningEffort: reasoningSupport,
-        structuredOutputs: jsonSchema,
+        structuredOutputs: row.jsonSchema,
         strictJsonSchema:
-          jsonSchema === false
+          row.jsonSchema === false
             ? false
             : {
                 condition:
                   'Requires a JSON schema response with structuredOutputs enabled.',
               },
         parallelToolCalls:
-          definition?.tools === false
+          tools === false
             ? false
             : {
                 condition:
@@ -188,8 +371,34 @@ function createLanguageModelEntry(
       }),
     },
     requestConfig: {
-      language: { structuredOutputs: true, strictJsonSchema: true },
+      language: {
+        structuredOutputs: true,
+        strictJsonSchema: true,
+        reasoning: row.reasoning,
+      },
     },
+  };
+}
+
+const listedLanguageModelEntries = Object.fromEntries(
+  Object.entries<GroqLanguageModelRow>(languageModelDefinitions).map(
+    ([modelId, row]) => [modelId, createLanguageModelEntry(row)],
+  ),
+);
+
+/**
+ * Resolves a model ID that is not listed in the matrix to a row. This is the
+ * only place that looks at the model ID.
+ */
+function getUnlistedLanguageModelRow(modelId: string): GroqLanguageModelRow {
+  return {
+    documented: false,
+    image: 'unknown',
+    functionTools: 'unknown',
+    browserSearch: 'unknown',
+    jsonSchema: 'unknown',
+    // Prefix matching keeps future and custom GPT-OSS model IDs reasoning.
+    reasoning: modelId.startsWith('openai/gpt-oss') ? 'always' : 'unknown',
   };
 }
 
@@ -224,15 +433,14 @@ function createTranscriptionModelEntry(
   };
 }
 
-export const groqModelCatalog: Readonly<Record<string, GroqModelEntry>> = {
-  ...Object.fromEntries(
-    Object.entries(documentedLanguageModels).map(([modelId, definition]) => [
-      modelId,
-      createLanguageModelEntry(modelId, definition),
-    ]),
-  ),
+const groqTranscriptionModelEntries = {
   'whisper-large-v3': createTranscriptionModelEntry(true),
   'whisper-large-v3-turbo': createTranscriptionModelEntry(true),
+};
+
+export const groqModelCatalog: Readonly<Record<string, GroqModelEntry>> = {
+  ...listedLanguageModelEntries,
+  ...groqTranscriptionModelEntries,
 };
 
 function findModelEntry(modelId: string) {
@@ -241,19 +449,19 @@ function findModelEntry(modelId: string) {
     : undefined;
 }
 
+/**
+ * Returns the entry of a listed language model ID from its row. Every other
+ * model ID uses the fallback for unlisted IDs.
+ */
 export function getGroqLanguageModelEntry(
   modelId: string,
 ): GroqLanguageModelEntry {
-  const entry = findModelEntry(modelId);
-  return entry?.capabilities.language != null &&
-    entry.providerOptions?.language != null &&
-    entry.requestConfig?.language != null
-    ? {
-        capabilities: { language: entry.capabilities.language },
-        providerOptions: { language: entry.providerOptions.language },
-        requestConfig: { language: entry.requestConfig.language },
-      }
-    : createLanguageModelEntry(modelId);
+  return Object.prototype.hasOwnProperty.call(
+    listedLanguageModelEntries,
+    modelId,
+  )
+    ? listedLanguageModelEntries[modelId]
+    : createLanguageModelEntry(getUnlistedLanguageModelRow(modelId));
 }
 
 export function getGroqTranscriptionModelEntry(
@@ -281,3 +489,9 @@ function declareProviderOptions<Option extends string>(
     ]),
   ) as Record<Option, ModelCapability>;
 }
+
+/** Known model IDs, derived from the declarations used to build the catalog. */
+export type GroqModelIds = {
+  language: keyof typeof languageModelDefinitions;
+  transcription: keyof typeof groqTranscriptionModelEntries;
+};

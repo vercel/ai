@@ -42,20 +42,85 @@ type CerebrasLanguageModelEntry = ModelEntry & {
   };
 };
 
-// Preserve the provider page's model set and image-input exception.
-const languageDefinitions: Record<string, boolean> = {
-  'gpt-oss-120b': false,
-  'gemma-4-31b': true,
+/**
+ * One row of the language model matrix. Every capability that differs between
+ * models is one flat cell, and every listed model fills in every cell. Nothing
+ * is derived from the model ID.
+ *
+ * Facts that depend on each other share one cell, so a row cannot contradict
+ * itself: a cell is a single value, one of a fixed set of values, or the list
+ * of what the model supports.
+ */
+export type CerebrasLanguageModelRow = {
+  /**
+   * `false`: nothing is documented for the model ID. Its provider options
+   * without their own cell are then reported as `'unknown'`.
+   */
+  documented: boolean;
+  image: ModelCapability;
+  objectGeneration: ModelCapability;
+  /**
+   * `false`: the model does not call function tools. Otherwise it does, and
+   * the list holds what it supports on top of that: `streaming` means it
+   * also calls tools in a streamed response. `'unknown'`: not documented.
+   */
+  functionTools: 'unknown' | false | readonly 'streaming'[];
+  /**
+   * Reasons. `true`: the `reasoningEffort` and `reasoningFormat` options are
+   * accepted, with values that depend on the model.
+   */
+  reasoning: ModelCapability;
+  /** Returns token log probabilities (`logprobs`, `topLogprobs`). */
+  logprobs: ModelCapability;
 };
 
-function createLanguageModelEntry(image?: boolean): CerebrasLanguageModelEntry {
-  const support = image != null ? true : 'unknown';
+/**
+ * Language model matrix: model IDs by capability. To add a model, add a row
+ * and fill in every column.
+ */
+const languageModelDefinitions = {
+  'gpt-oss-120b': {
+    documented: true,
+    image: false,
+    objectGeneration: true,
+    functionTools: ['streaming'],
+    reasoning: true,
+    logprobs: true,
+  },
+  'gemma-4-31b': {
+    documented: true,
+    image: true,
+    objectGeneration: true,
+    functionTools: ['streaming'],
+    reasoning: true,
+    logprobs: true,
+  },
+} satisfies Record<string, CerebrasLanguageModelRow>;
+
+/** Maps a matrix row to its entry. Nothing here inspects the model ID. */
+function createLanguageModelEntry(
+  row: CerebrasLanguageModelRow,
+): CerebrasLanguageModelEntry {
   const language: LanguageCapabilities = {
-    inputs: { image: image ?? 'unknown', audio: false },
-    objectGeneration: support,
-    tools: { usage: support, streaming: support },
-    reasoning: { support },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: support },
+    inputs: { image: row.image, audio: false },
+    objectGeneration: row.objectGeneration,
+    tools: {
+      usage:
+        row.functionTools === 'unknown'
+          ? 'unknown'
+          : row.functionTools !== false,
+      streaming:
+        row.functionTools === 'unknown'
+          ? 'unknown'
+          : row.functionTools !== false &&
+            row.functionTools.includes('streaming'),
+    },
+    reasoning: { support: row.reasoning },
+    sampling: {
+      temperature: 'unknown',
+      topP: 'unknown',
+      logprobs: row.logprobs,
+    },
     // Keep forwarding JSON schemas for custom IDs as the existing provider does.
     structuredOutput: { jsonSchema: true },
   };
@@ -64,11 +129,13 @@ function createLanguageModelEntry(image?: boolean): CerebrasLanguageModelEntry {
     providerOptions: {
       language: declareProviderOptions(
         cerebrasProviderOptions.language,
-        support,
+        row.documented ? true : 'unknown',
         {
           strictJsonSchema: {
             condition: 'Requires a JSON schema response format.',
           },
+          logprobs: row.logprobs,
+          topLogprobs: row.logprobs,
           serviceTier: {
             condition: 'Requires a preview-enabled dedicated endpoint.',
           },
@@ -77,15 +144,15 @@ function createLanguageModelEntry(image?: boolean): CerebrasLanguageModelEntry {
               'Requires flex/auto on a preview-enabled dedicated endpoint.',
           },
           reasoningEffort:
-            image != null
+            row.reasoning === true
               ? { condition: 'Supported values depend on the reasoning model.' }
-              : 'unknown',
+              : row.reasoning,
           reasoningFormat:
-            image != null
+            row.reasoning === true
               ? {
                   condition: 'Available formats depend on the reasoning model.',
                 }
-              : 'unknown',
+              : row.reasoning,
         },
       ),
     },
@@ -95,18 +162,31 @@ function createLanguageModelEntry(image?: boolean): CerebrasLanguageModelEntry {
 export const cerebrasModelCatalog: Readonly<
   Record<string, CerebrasLanguageModelEntry>
 > = Object.fromEntries(
-  Object.entries(languageDefinitions).map(([modelId, image]) => [
-    modelId,
-    createLanguageModelEntry(image),
-  ]),
+  Object.entries<CerebrasLanguageModelRow>(languageModelDefinitions).map(
+    ([modelId, row]) => [modelId, createLanguageModelEntry(row)],
+  ),
 );
 
+/** Row for every model ID that is not listed in the matrix. */
+const unlistedLanguageModelRow: CerebrasLanguageModelRow = {
+  documented: false,
+  image: 'unknown',
+  objectGeneration: 'unknown',
+  functionTools: 'unknown',
+  reasoning: 'unknown',
+  logprobs: 'unknown',
+};
+
+/**
+ * Returns the entry of a listed language model ID from its row. Every other
+ * model ID uses the row for unlisted IDs.
+ */
 export function getCerebrasLanguageModelEntry(
   modelId: string,
 ): CerebrasLanguageModelEntry {
   return Object.prototype.hasOwnProperty.call(cerebrasModelCatalog, modelId)
     ? cerebrasModelCatalog[modelId]
-    : createLanguageModelEntry();
+    : createLanguageModelEntry(unlistedLanguageModelRow);
 }
 
 function declareProviderOptions<Option extends string>(
@@ -121,3 +201,8 @@ function declareProviderOptions<Option extends string>(
     ]),
   ) as Record<Option, ModelCapability>;
 }
+
+/** Known model IDs, derived from the declarations used to build the catalog. */
+export type CerebrasModelIds = {
+  language: keyof typeof languageModelDefinitions;
+};

@@ -8,9 +8,7 @@ run(async () => {
     prompt: 'Invent a new holiday and describe its traditions.',
   });
 
-  // consume stream
-  for await (const textPart of result.textStream) {
-  }
+  await result.consumeStream();
 
   console.log('REQUEST BODY');
   console.log((await result.request).body);

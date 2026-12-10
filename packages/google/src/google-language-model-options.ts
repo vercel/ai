@@ -4,59 +4,9 @@ import {
   type InferSchema,
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
+import type { GoogleModelIds } from './google-model-catalog';
 
-export type GoogleModelId =
-  // Stable models
-  // https://ai.google.dev/gemini-api/docs/models/gemini
-  | 'gemini-2.0-flash'
-  | 'gemini-2.0-flash-001'
-  | 'gemini-2.0-flash-lite'
-  | 'gemini-2.0-flash-lite-001'
-  | 'gemini-2.5-pro'
-  | 'gemini-2.5-flash'
-  | 'gemini-2.5-flash-image'
-  | 'gemini-2.5-flash-lite'
-  | 'gemini-2.5-flash-preview-tts'
-  | 'gemini-2.5-pro-preview-tts'
-  | 'gemini-2.5-flash-native-audio-latest'
-  | 'gemini-2.5-flash-native-audio-preview-09-2025'
-  | 'gemini-2.5-flash-native-audio-preview-12-2025'
-  | 'gemini-2.5-computer-use-preview-10-2025'
-  | 'gemini-3-pro-preview'
-  | 'gemini-3-pro-image-preview'
-  | 'gemini-3-flash-preview'
-  | 'gemini-3.1-pro-preview'
-  | 'gemini-3.1-pro-preview-customtools'
-  | 'gemini-3.1-flash-image-preview'
-  | 'gemini-3.1-flash-lite-preview'
-  | 'gemini-3.1-flash-tts-preview'
-  | 'gemini-3.5-flash'
-  | 'gemini-3.5-flash-lite'
-  | 'gemini-3.6-flash'
-  | 'gemini-3.7-flash'
-  | 'gemini-3.8-flash'
-  | 'gemini-4-argon'
-  | 'gemini-nano-banana-2.1'
-  // latest version
-  // https://ai.google.dev/gemini-api/docs/models#latest
-  | 'gemini-pro-latest'
-  | 'gemini-flash-latest'
-  | 'gemini-flash-lite-latest'
-  | 'deep-research-pro-preview-12-2025'
-  | 'deep-research-max-preview-04-2026'
-  | 'deep-research-preview-04-2026'
-  | 'nano-banana-pro-preview'
-  | 'aqa'
-  // Experimental models
-  // https://ai.google.dev/gemini-api/docs/models/experimental-models
-  | 'gemini-robotics-er-1.5-preview'
-  | 'gemma-3-1b-it'
-  | 'gemma-3-4b-it'
-  | 'gemma-3n-e4b-it'
-  | 'gemma-3n-e2b-it'
-  | 'gemma-3-12b-it'
-  | 'gemma-3-27b-it'
-  | (string & {});
+export type GoogleModelId = GoogleModelIds['language'] | (string & {});
 
 export const googleLanguageModelOptions = lazySchema(() =>
   zodSchema(
@@ -71,7 +21,7 @@ export const googleLanguageModelOptions = lazySchema(() =>
           includeThoughts: z.boolean().optional(),
           // https://ai.google.dev/gemini-api/docs/gemini-3?thinking=high#thinking_level
           thinkingLevel: z
-            .enum(['minimal', 'low', 'medium', 'high'])
+            .enum(['minimal', 'low', 'medium', 'high', 'xhigh'])
             .optional(),
         })
         .optional(),
@@ -106,6 +56,11 @@ export const googleLanguageModelOptions = lazySchema(() =>
               'HARM_CATEGORY_HARASSMENT',
               'HARM_CATEGORY_SEXUALLY_EXPLICIT',
               'HARM_CATEGORY_CIVIC_INTEGRITY',
+              'HARM_CATEGORY_IMAGE_HATE',
+              'HARM_CATEGORY_IMAGE_DANGEROUS_CONTENT',
+              'HARM_CATEGORY_IMAGE_HARASSMENT',
+              'HARM_CATEGORY_IMAGE_SEXUALLY_EXPLICIT',
+              'HARM_CATEGORY_JAILBREAK',
             ]),
             threshold: z.enum([
               'HARM_BLOCK_THRESHOLD_UNSPECIFIED',
@@ -183,7 +138,21 @@ export const googleLanguageModelOptions = lazySchema(() =>
               '4:1',
             ])
             .optional(),
-          imageSize: z.enum(['1K', '2K', '4K', '512']).optional(),
+          imageSize: z.enum(['1K', '2K', '4K', '8K', '512']).optional(),
+
+          /**
+           * Optional. Alpha handling for generated images. `TRANSPARENT`
+           * forces an RGBA PNG, `OPAQUE` forces an opaque background, and
+           * `AUTO` lets the model decide from the prompt and input images.
+           */
+          background: z.enum(['AUTO', 'TRANSPARENT', 'OPAQUE']).optional(),
+
+          /**
+           * Optional. Image task. `UPSCALE` enlarges the input images to
+           * `imageSize` without changing their content; `SVG_LAYERING`
+           * returns a layered SVG plus a flattened preview.
+           */
+          task: z.enum(['UPSCALE', 'SVG_LAYERING']).optional(),
 
           /**
            * Optional. Controls the generation of people in images.

@@ -3,6 +3,68 @@ import { describe, expect, it } from 'vitest';
 import { convertToGoogleInteractionsInput } from './convert-to-google-interactions-input';
 
 describe('convertToGoogleInteractionsInput', () => {
+  describe('image reference types', () => {
+    it('annotates base and mask images and warns on non-image parts', () => {
+      const prompt: LanguageModelV4Prompt = [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'file',
+              mediaType: 'image/png',
+              data: { type: 'data', data: 'AQID' },
+              providerOptions: { google: { referenceType: 'base_image' } },
+            },
+            {
+              type: 'file',
+              mediaType: 'image/png',
+              data: { type: 'data', data: 'BAUG' },
+              providerOptions: { google: { referenceType: 'mask' } },
+            },
+            {
+              type: 'file',
+              mediaType: 'application/pdf',
+              data: { type: 'data', data: 'BwgJ' },
+              providerOptions: { google: { referenceType: 'mask' } },
+            },
+          ],
+        },
+      ];
+
+      const result = convertToGoogleInteractionsInput({ prompt });
+
+      expect(result.input).toEqual([
+        {
+          type: 'user_input',
+          content: [
+            {
+              type: 'image',
+              data: 'AQID',
+              mime_type: 'image/png',
+              annotations: [
+                { type: 'image_metadata', reference_type: 'base_image' },
+              ],
+            },
+            {
+              type: 'image',
+              data: 'BAUG',
+              mime_type: 'image/png',
+              annotations: [{ type: 'image_metadata', reference_type: 'mask' }],
+            },
+            { type: 'document', data: 'BwgJ', mime_type: 'application/pdf' },
+          ],
+        },
+      ]);
+      expect(result.warnings).toEqual([
+        {
+          type: 'other',
+          message:
+            'google.interactions: referenceType applies to image parts only; ignored for "application/pdf".',
+        },
+      ]);
+    });
+  });
+
   describe('text-only prompts', () => {
     it('emits a single-turn array of text content blocks', () => {
       const prompt: LanguageModelV4Prompt = [
@@ -45,6 +107,210 @@ describe('convertToGoogleInteractionsInput', () => {
       const result = convertToGoogleInteractionsInput({ prompt });
 
       expect(result.systemInstruction).toBe('You are a helpful assistant.');
+    });
+  });
+
+  describe('mid-conversation system instructions', () => {
+    const user: LanguageModelV4Prompt[number] = {
+      role: 'user',
+      content: [{ type: 'text', text: 'Hello' }],
+    };
+    const assistant: LanguageModelV4Prompt[number] = {
+      role: 'assistant',
+      content: [{ type: 'text', text: 'Hi' }],
+    };
+
+    it('keeps leading instructions separate and merges consecutive updates into one system_input', () => {
+      const result = convertToGoogleInteractionsInput({
+        prompt: [
+          { role: 'system', content: 'Baseline one' },
+          { role: 'system', content: 'Baseline two' },
+          user,
+          assistant,
+          { role: 'system', content: 'Use Spanish' },
+          { role: 'system', content: 'Be brief' },
+          user,
+        ],
+      });
+
+      expect(result.systemInstruction).toBe('Baseline one\n\nBaseline two');
+      expect(result.input).toEqual([
+        { type: 'user_input', content: [{ type: 'text', text: 'Hello' }] },
+        { type: 'model_output', content: [{ type: 'text', text: 'Hi' }] },
+        {
+          type: 'system_input',
+          content: [
+            { type: 'text', text: 'Use Spanish' },
+            { type: 'text', text: 'Be brief' },
+          ],
+        },
+        { type: 'user_input', content: [{ type: 'text', text: 'Hello' }] },
+      ]);
+      expect(result.warnings).toEqual([]);
+    });
+
+    it('supports an explicit update before the first local user message in a stateful request', () => {
+      const result = convertToGoogleInteractionsInput({
+        previousInteractionId: 'prior',
+        prompt: [
+          { role: 'system', content: 'Baseline' },
+          {
+            role: 'system',
+            content: 'Use Spanish',
+            providerOptions: { google: { systemInput: true } },
+          },
+          user,
+        ],
+      });
+
+      expect(result.systemInstruction).toBe('Baseline');
+      expect(result.input[0]).toEqual({
+        type: 'system_input',
+        content: [{ type: 'text', text: 'Use Spanish' }],
+      });
+    });
+
+    it('does not promote an update to the baseline after compaction', () => {
+      const result = convertToGoogleInteractionsInput({
+        previousInteractionId: 'prior',
+        prompt: [
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'text',
+                text: 'Hi',
+                providerOptions: { google: { interactionId: 'prior' } },
+              },
+            ],
+          },
+          { role: 'system', content: 'Use Spanish' },
+          user,
+        ],
+      });
+
+      expect(result.systemInstruction).toBeUndefined();
+      expect(result.input.map(step => step.type)).toEqual([
+        'system_input',
+        'user_input',
+      ]);
+    });
+
+    it('adds registered function definitions and removes tools by descriptor without requiring text', () => {
+      const result = convertToGoogleInteractionsInput({
+        prompt: [
+          {
+            role: 'system',
+            content: '',
+            providerOptions: {
+              google: { addedTools: ['escalate'], removedTools: ['refund'] },
+            },
+          },
+          user,
+        ],
+        tools: [
+          {
+            type: 'function',
+            name: 'escalate',
+            description: 'Escalate an issue',
+            inputSchema: { type: 'object', properties: {} },
+            providerOptions: { google: { omitFromRequestTools: true } },
+          },
+          {
+            type: 'function',
+            name: 'refund',
+            inputSchema: { type: 'object', properties: {} },
+          },
+        ],
+      });
+
+      expect(result.systemInstruction).toBeUndefined();
+      expect(result.input[0]).toEqual({
+        type: 'system_input',
+        content: [],
+        added_tools: [
+          {
+            type: 'function',
+            name: 'escalate',
+            description: 'Escalate an issue',
+            parameters: { type: 'object', properties: {} },
+          },
+        ],
+        removed_tools: [{ type: 'function', name: 'refund' }],
+      });
+    });
+
+    it.each(['addedTools', 'removedTools'])(
+      'rejects missing and provider-defined tools in %s',
+      option => {
+        for (const tools of [
+          undefined,
+          [
+            {
+              type: 'provider' as const,
+              id: 'google.google_search' as const,
+              name: 'search',
+              args: {},
+            },
+          ],
+        ]) {
+          expect(() =>
+            convertToGoogleInteractionsInput({
+              prompt: [
+                {
+                  role: 'system',
+                  content: '',
+                  providerOptions: { google: { [option]: ['search'] } },
+                },
+                user,
+              ],
+              tools,
+            }),
+          ).toThrow('only registered, active function tools');
+        }
+      },
+    );
+
+    it.each<LanguageModelV4Prompt>([
+      [user, { role: 'system', content: 'Use Spanish' }],
+      [user, { role: 'system', content: 'Use Spanish' }, assistant],
+      [
+        user,
+        { role: 'system', content: 'Use Spanish' },
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: 'call',
+              toolName: 'test',
+              output: { type: 'text', value: 'result' },
+            },
+          ],
+        },
+      ],
+    ])(
+      'rejects an update without an immediately following user message: %j',
+      (...prompt) => {
+        expect(() => convertToGoogleInteractionsInput({ prompt })).toThrow(
+          'must be followed directly by a user message',
+        );
+      },
+    );
+
+    it('rejects empty updates and empty following user messages', () => {
+      for (const prompt of [
+        [user, { role: 'system' as const, content: '' }, user],
+        [
+          user,
+          { role: 'system' as const, content: 'Use Spanish' },
+          { role: 'user' as const, content: [] },
+        ],
+      ]) {
+        expect(() => convertToGoogleInteractionsInput({ prompt })).toThrow(
+          'requires text or tool updates',
+        );
+      }
     });
   });
 
@@ -1136,7 +1402,7 @@ describe('convertToGoogleInteractionsInput', () => {
   });
 
   describe('tool-result messages', () => {
-    it('maps a text tool result to a function_result block on a user turn', () => {
+    it('maps a text tool result to a top-level function_result input', () => {
       const prompt: LanguageModelV4Prompt = [
         {
           role: 'user',
@@ -1188,15 +1454,10 @@ describe('convertToGoogleInteractionsInput', () => {
             "type": "function_call",
           },
           {
-            "content": [
-              {
-                "call_id": "call_abc",
-                "name": "getWeather",
-                "result": "It is sunny.",
-                "type": "function_result",
-              },
-            ],
-            "type": "user_input",
+            "call_id": "call_abc",
+            "name": "getWeather",
+            "result": "It is sunny.",
+            "type": "function_result",
           },
         ]
       `);
@@ -1232,8 +1493,8 @@ describe('convertToGoogleInteractionsInput', () => {
         },
       ];
       const result = convertToGoogleInteractionsInput({ prompt });
-      const turns = result.input as Array<{ content: Array<unknown> }>;
-      const fr = turns[2].content[0] as { result: unknown };
+      const turns = result.input;
+      const fr = turns[2] as { result: unknown };
       expect(fr.result).toBe('{"temperature":72,"condition":"sunny"}');
     });
 
@@ -1264,8 +1525,8 @@ describe('convertToGoogleInteractionsInput', () => {
         },
       ];
       const result = convertToGoogleInteractionsInput({ prompt });
-      const turns = result.input as Array<{ content: Array<unknown> }>;
-      expect(turns[2].content[0]).toEqual({
+      const turns = result.input;
+      expect(turns[2]).toEqual({
         type: 'function_result',
         call_id: 'call_x',
         name: 'getWeather',
@@ -1311,8 +1572,8 @@ describe('convertToGoogleInteractionsInput', () => {
         },
       ];
       const result = convertToGoogleInteractionsInput({ prompt });
-      const turns = result.input as Array<{ content: Array<unknown> }>;
-      expect(turns[2].content[0]).toMatchInlineSnapshot(`
+      const turns = result.input;
+      expect(turns[2]).toMatchInlineSnapshot(`
         {
           "call_id": "call_x",
           "name": "lookup",
@@ -1332,7 +1593,7 @@ describe('convertToGoogleInteractionsInput', () => {
       `);
     });
 
-    it('emits a warning when a content tool-result contains a non-image file part', () => {
+    it('nests a document inside its top-level function result', () => {
       const prompt: LanguageModelV4Prompt = [
         { role: 'user', content: [{ type: 'text', text: 'q' }] },
         {
@@ -1368,16 +1629,195 @@ describe('convertToGoogleInteractionsInput', () => {
         },
       ];
       const result = convertToGoogleInteractionsInput({ prompt });
-      expect(result.warnings).toMatchInlineSnapshot(`
-        [
-          {
-            "message": "google.interactions: tool-result file with mediaType "application/pdf" is not supported (Interactions \`function_result.result\` accepts only text and image content); part dropped.",
-            "type": "other",
-          },
-        ]
-      `);
+      expect(result.warnings).toEqual([]);
+      expect(result.input[2]).toEqual({
+        type: 'function_result',
+        call_id: 'call_x',
+        name: 'lookup',
+        result: [
+          { type: 'document', data: 'AQID', mime_type: 'application/pdf' },
+        ],
+      });
     });
   });
+
+  it.each([false, true])(
+    'keeps mixed file content inside its tool result (compact: %s)',
+    compact => {
+      const fileUri =
+        'https://generativelanguage.googleapis.com/v1beta/files/report';
+      const result = convertToGoogleInteractionsInput({
+        previousInteractionId: compact ? 'stored-interaction' : undefined,
+        prompt: [
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-call',
+                toolCallId: 'first-call',
+                toolName: 'viewFile',
+                input: {},
+                providerOptions: {
+                  google: { interactionId: 'stored-interaction' },
+                },
+              },
+            ],
+          },
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-call',
+                toolCallId: 'second-call',
+                toolName: 'viewFile',
+                input: {},
+              },
+            ],
+          },
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-result',
+                toolCallId: 'first-call',
+                toolName: 'viewFile',
+                providerOptions: { google: { signature: 'first-signature' } },
+                output: {
+                  type: 'content',
+                  value: [
+                    { type: 'text', text: 'First selection' },
+                    {
+                      type: 'file',
+                      mediaType: 'application/pdf',
+                      data: { type: 'data', data: 'AQID' },
+                      providerOptions: {
+                        google: {
+                          resolution: 'high',
+                          processing: {
+                            type: 'static',
+                            pageOptions: { startPage: 1, endPage: 1 },
+                          },
+                        },
+                      },
+                    },
+                    {
+                      type: 'file',
+                      mediaType: 'image/png',
+                      data: { type: 'data', data: 'BAUG' },
+                    },
+                    {
+                      type: 'file',
+                      mediaType: 'audio/mpeg',
+                      data: {
+                        type: 'reference',
+                        reference: { google: fileUri },
+                      },
+                      providerOptions: {
+                        google: {
+                          processing: {
+                            type: 'static',
+                            startOffset: 0,
+                            endOffset: 10,
+                          },
+                        },
+                      },
+                    },
+                    {
+                      type: 'file',
+                      mediaType: 'video/mp4',
+                      data: { type: 'url', url: new URL(fileUri) },
+                    },
+                  ],
+                },
+              },
+              {
+                type: 'tool-result',
+                toolCallId: 'second-call',
+                toolName: 'viewFile',
+                providerOptions: { google: { signature: 'second-signature' } },
+                output: {
+                  type: 'content',
+                  value: [
+                    {
+                      type: 'file',
+                      mediaType: 'application/pdf',
+                      data: {
+                        type: 'reference',
+                        reference: { google: fileUri },
+                      },
+                      providerOptions: {
+                        google: {
+                          processing: {
+                            type: 'static',
+                            pageOptions: { startPage: 2, endPage: 2 },
+                          },
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      });
+
+      const firstResult = {
+        type: 'function_result',
+        call_id: 'first-call',
+        name: 'viewFile',
+        signature: 'first-signature',
+        result: [
+          { type: 'text', text: 'First selection' },
+          {
+            type: 'document',
+            data: 'AQID',
+            mime_type: 'application/pdf',
+            resolution: 'high',
+            processing: {
+              type: 'static',
+              page_options: { start_page: 1, end_page: 1 },
+            },
+          },
+          { type: 'image', data: 'BAUG', mime_type: 'image/png' },
+          {
+            type: 'audio',
+            uri: fileUri,
+            mime_type: 'audio/mpeg',
+            processing: {
+              type: 'static',
+              start_offset: '0s',
+              end_offset: '10s',
+            },
+          },
+          { type: 'video', uri: fileUri, mime_type: 'video/mp4' },
+        ],
+      };
+      expect(
+        result.input.filter(step => step.type === 'function_result'),
+      ).toEqual([
+        ...(compact ? [] : [firstResult]),
+        {
+          type: 'function_result',
+          call_id: 'second-call',
+          name: 'viewFile',
+          signature: 'second-signature',
+          result: [
+            {
+              type: 'document',
+              uri: fileUri,
+              mime_type: 'application/pdf',
+              processing: {
+                type: 'static',
+                page_options: { start_page: 2, end_page: 2 },
+              },
+            },
+          ],
+        },
+      ]);
+      expect(result.warnings).toEqual([]);
+    },
+  );
 
   describe('compaction (previousInteractionId)', () => {
     const PREV_ID = 'v1_prev-interaction-abc';

@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { HOST_TOOL_PREFIX, resolveHostToolName } from './host-tool-names';
 
 type Emit = (message: Record<string, unknown>) => void;
 
 export type ClaudeMessage = {
   type?: string;
   subtype?: string;
+  session_id?: string;
+  permissionMode?: string;
   parent_tool_use_id?: string | null;
   model?: string;
   error?: string;
@@ -158,7 +161,6 @@ export function createClaudeStreamEventState(): ClaudeStreamEventState {
 }
 
 const UNRECOVERABLE_API_RETRY_STATUSES = new Set([401, 403, 404]);
-const HOST_TOOL_PREFIX = 'mcp__harness-tools__';
 const RAW_TASK_MESSAGE_SUBTYPES = new Set([
   'background_tasks_changed',
   'task_started',
@@ -180,6 +182,7 @@ export function createEmitStreamEvent({
   emitTerminalError,
   onCompactionBoundary,
   toCommonName,
+  toHostToolName = resolveHostToolName,
 }: {
   state: ClaudeStreamEventState;
   emit: Emit;
@@ -191,6 +194,7 @@ export function createEmitStreamEvent({
     tokensAfter?: number;
   }) => void;
   toCommonName: (nativeName: string) => string;
+  toHostToolName?: (nativeName: string) => string | undefined;
 }): (event: ClaudeMessage) => void {
   let streamStarted = false;
 
@@ -219,6 +223,30 @@ export function createEmitStreamEvent({
         ...(initModel ? { modelId: initModel } : {}),
       });
       streamStarted = true;
+    }
+
+    if (
+      type === 'system' &&
+      (msg.subtype === 'init' || msg.subtype === 'status')
+    ) {
+      // Expose resume metadata without forwarding the large init payload
+      // (tools, MCP servers, skills, plugins, and other session metadata).
+      emit({
+        type: 'raw',
+        rawValue: {
+          type,
+          subtype: msg.subtype,
+          ...(msg.subtype === 'init' &&
+          typeof msg.session_id === 'string' &&
+          msg.session_id.length > 0
+            ? { sessionId: msg.session_id }
+            : {}),
+          ...(msg.permissionMode != null
+            ? { permissionMode: msg.permissionMode }
+            : {}),
+        },
+      });
+      return;
     }
 
     if (type === 'system' && msg.subtype === 'api_retry') {
@@ -291,6 +319,21 @@ export function createEmitStreamEvent({
     // into regular stream parts or let them affect the parent step.
     if (msg.parent_tool_use_id != null) {
       emit({ type: 'raw', rawValue: msg });
+      // A subagent's host tool call is answered here, outside the parent's
+      // steps, so its handler record goes with its result. Left behind, it
+      // matched a later identical call of the parent by name and input, and
+      // that call never reached the host.
+      const content = msg.message?.content;
+      if (type === 'user' && Array.isArray(content)) {
+        for (const block of content) {
+          if (
+            block.type === 'tool_result' &&
+            typeof block.tool_use_id === 'string'
+          ) {
+            state.mcpHandlerCalls.delete(block.tool_use_id);
+          }
+        }
+      }
       return;
     }
 
@@ -301,6 +344,7 @@ export function createEmitStreamEvent({
         state,
         send: emit,
         toCommonName,
+        toHostToolName,
       });
       return;
     }
@@ -321,8 +365,8 @@ export function createEmitStreamEvent({
             state.structuredOutputToolUseIds.add(block.id);
             continue;
           }
-          if (block.name.startsWith(HOST_TOOL_PREFIX)) {
-            const hostToolName = block.name.slice(HOST_TOOL_PREFIX.length);
+          const hostToolName = toHostToolName(block.name);
+          if (hostToolName !== undefined) {
             state.pendingStepToolUseIds.add(block.id);
             state.mcpToolCalls.set(block.id, {
               toolName: hostToolName,
@@ -690,12 +734,14 @@ function handleStreamEvent({
   state,
   send,
   toCommonName,
+  toHostToolName,
 }: {
   event: ClaudeMessage['event'] | undefined;
   message: ClaudeMessage;
   state: ClaudeStreamEventState;
   send: Emit;
   toCommonName: (nativeName: string) => string;
+  toHostToolName: (nativeName: string) => string | undefined;
 }): void {
   if (!event) return;
 
@@ -764,9 +810,7 @@ function handleStreamEvent({
       if (nativeName === 'AskUserQuestion') {
         return;
       }
-      const hostToolName = nativeName.startsWith(HOST_TOOL_PREFIX)
-        ? nativeName.slice(HOST_TOOL_PREFIX.length)
-        : undefined;
+      const hostToolName = toHostToolName(nativeName);
       const dynamic = isExternalMcpTool(nativeName);
       partialBlocks.set(index, { id, kind: 'tool-input' });
       send({

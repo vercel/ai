@@ -23,6 +23,7 @@ const codexConfigSchema = z.object({
   model_provider: z.string().optional(),
   model_providers: z
     .record(
+      z.string(),
       z.object({
         base_url: z.string().optional(),
       }),
@@ -47,7 +48,7 @@ const resolveCodexACPHostToolCall: ACPResolveHostToolCall = ({
     !toolNames.includes(rawInput.tool) ||
     !isRecord(rawInput.arguments)
   ) {
-    return undefined;
+    return;
   }
   return { toolName: rawInput.tool, input: rawInput.arguments };
 };
