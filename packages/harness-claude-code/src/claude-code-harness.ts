@@ -1030,6 +1030,18 @@ export function createClaudeCode(
           })
         : undefined;
       const coords = resumeData?.bridge;
+      /*
+       * Resolved at most once per start. The fallback below stops the recorded
+       * bridge before it respawns, so a host-supplied pair that cannot be
+       * resolved or validated has to fail the start before that happens,
+       * rather than take down a bridge another host may still use.
+       */
+      let bridgeAuthPromise: Promise<BridgeAuthKeyPair> | undefined;
+      const getBridgeAuth = () =>
+        (bridgeAuthPromise ??= resolveBridgeAuthKeyPair({
+          mintBridgeAuthKeyPair: settings.mintBridgeAuthKeyPair,
+          sandboxId,
+        }));
       const authenticationMode = resolveClaudeCodeAuthenticationMode(
         settings.auth,
       );
@@ -1241,6 +1253,7 @@ export function createClaudeCode(
            * `bridge-meta.json` records, before `markBridgeStarting`
            * overwrites that record.
            */
+          await getBridgeAuth();
           await stopPreviousBridge({
             sandbox: toolSafeSandboxSession,
             bridgeStateDir,
@@ -1278,10 +1291,7 @@ export function createClaudeCode(
         sandboxSession,
         portOverride: settings.port,
       });
-      const bridgeAuth = await resolveBridgeAuthKeyPair({
-        mintBridgeAuthKeyPair: settings.mintBridgeAuthKeyPair,
-        sandboxId,
-      });
+      const bridgeAuth = await getBridgeAuth();
       const env = {
         [BRIDGE_AUTH_PUBLIC_KEY_ENV]: bridgeAuth.publicKey,
         BRIDGE_WS_PORT: String(port),

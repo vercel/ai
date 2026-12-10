@@ -1283,6 +1283,54 @@ describe('createClaudeCode adapter', () => {
     );
   });
 
+  it('fails before stopping the recorded bridge when the minted key pair is unusable', async () => {
+    connectOnOpen = true;
+    const openWithHello = (socket: {
+      emit: (event: string, ...args: unknown[]) => void;
+    }) => {
+      queueMicrotask(() => {
+        socket.emit('open');
+        socket.emit('message', JSON.stringify({ type: 'bridge-hello' }));
+      });
+    };
+    wsMock.scripts.push(openWithHello, socket => {
+      queueMicrotask(() => {
+        socket.emit('error', new Error('mock attach timeout'));
+      });
+    });
+    const { sandboxSession, runs, spawns, recordBridge } =
+      fakeNetworkSandboxSessionWithRecordedBridge();
+    const mintBridgeAuthKeyPair = vi
+      .fn()
+      .mockReturnValueOnce(createBridgeAuthKeyPair())
+      .mockReturnValueOnce({
+        privateKey: 'not-a-key',
+        publicKey: createBridgeAuthKeyPair().publicKey,
+      });
+    const harness = createClaudeCode({ mintBridgeAuthKeyPair });
+    const session = await harness.doStart({
+      sessionId: 's1',
+      sandboxSession,
+      sessionWorkDir: '/vercel/sandbox/claude-code-s1',
+    });
+    recordBridge();
+
+    await expect(
+      harness.doStart({
+        sessionId: 's1',
+        sandboxSession,
+        sessionWorkDir: '/vercel/sandbox/claude-code-s1',
+        resumeFrom: await session.doDetach(),
+      }),
+    ).rejects.toThrow(
+      'The `mintBridgeAuthKeyPair` callback returned an invalid bridge authentication key pair',
+    );
+
+    // The running bridge another host may still use was left alone.
+    expect(runs).not.toContain('kill -TERM 4242');
+    expect(spawns).toHaveLength(1);
+  });
+
   it('ignores a mintBridgeToken callback and warns once at creation', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const mintBridgeToken = vi.fn((sandboxId: string) => sandboxId);
