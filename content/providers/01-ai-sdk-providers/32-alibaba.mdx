@@ -656,6 +656,67 @@ const { video } = await generateVideo({
 });
 ```
 
+### HappyWan
+
+`happywan` and `happywan-prime` (the same capabilities with faster generation;
+`happywan-prime-us` in the US region) are all-in-one models: one model ID covers
+text-to-video, image-to-video from a first and/or last frame, reference-to-video,
+video editing, and video extension. Clips run from 2 to 45 seconds at 480P, 720P,
+or 1080P.
+
+Pass images, videos, and audio as `inputReferences` and refer to them in the
+prompt as `Image 1`, `Video 1`, `Audio 1`, and so on (each type is counted
+separately, in reference order). A reference is typed by its `mediaType`, or by
+its file extension for a URL without one. Video references must be public URLs;
+images and audio can also be inline data. References cannot be combined with
+`frameImages`.
+
+```ts
+import { alibaba } from '@ai-sdk/alibaba';
+import { experimental_generateVideo as generateVideo } from 'ai';
+
+const { video } = await generateVideo({
+  model: alibaba.video('happywan'),
+  prompt: 'The cat from Image 1 sings along to Audio 1.',
+  resolution: '1280x720',
+  duration: 5,
+  inputReferences: [
+    { data: 'https://example.com/cat.png', mediaType: 'image/png' },
+    { data: 'https://example.com/song.mp3', mediaType: 'audio/mpeg' },
+  ],
+});
+```
+
+To edit or extend a video, pass it as a video reference and set
+`referenceTaskType`. Editing requires `ratio: 'adaptive'` and `duration: -1`;
+extension requires `ratio: 'adaptive'`, and `duration` sets the length of the
+added segment:
+
+```ts
+import { alibaba, type AlibabaVideoModelOptions } from '@ai-sdk/alibaba';
+import { experimental_generateVideo as generateVideo } from 'ai';
+
+const { video } = await generateVideo({
+  model: alibaba.video('happywan'),
+  prompt: 'Turn the whole scene into a watercolor painting.',
+  resolution: '1280x720',
+  duration: -1,
+  inputReferences: [
+    { data: 'https://example.com/clip.mp4', mediaType: 'video/mp4' },
+  ],
+  providerOptions: {
+    alibaba: {
+      referenceTaskType: 'edit',
+      ratio: 'adaptive',
+    } satisfies AlibabaVideoModelOptions,
+  },
+});
+```
+
+Set `returnLastFrame: true` to receive the last frame of the generated video as a
+JPEG URL in `providerMetadata.alibaba.lastFrameUrl`, and `outputFormat: 'mov'` for
+a QuickTime file (returned with the `video/quicktime` media type).
+
 ### Video Provider Options
 
 The following provider options are available via `providerOptions.alibaba`:
@@ -696,10 +757,26 @@ The following provider options are available via `providerOptions.alibaba`:
   `data:{mime};base64,{data}` URI for images), and an optional `referenceVoice` audio URL.
   Overrides the automatic mapping from `inputReferences` and `frameImages`.
 
-- **ratio** `'16:9'` | `'9:16'` | `'1:1'` | `'4:3'` | `'3:4'`
+- **ratio** `'adaptive'` | `'21:9'` | `'16:9'` | `'9:16'` | `'1:1'` | `'4:3'` | `'3:4'`
 
-  Aspect ratio (`wan2.7` text-to-video and reference-to-video models).
+  Aspect ratio (`wan2.7` text-to-video and reference-to-video models, and every `wan3`
+  generation, including HappyWan). `'adaptive'` and `'21:9'` are `wan3`-only.
   The top-level `aspectRatio` option is mapped to this parameter automatically.
+
+- **referenceTaskType** `'auto'` | `'reference'` | `'edit'` | `'extend'`
+
+  Task type for `wan3` models such as HappyWan. `'auto'` (the default) infers the task
+  from the media. `'edit'` changes an input video and requires `ratio: 'adaptive'` and
+  `duration: -1`; `'extend'` continues an input video and requires `ratio: 'adaptive'`.
+
+- **returnLastFrame** _boolean_
+
+  Return the last frame of the generated video as a JPEG (`wan3` models such as
+  HappyWan). Its URL is returned as `providerMetadata.alibaba.lastFrameUrl`. Defaults to `false`.
+
+- **outputFormat** `'mp4'` | `'mov'`
+
+  Output container for `wan3` models such as HappyWan. Defaults to `'mp4'`.
 
 - **pollIntervalMs** _number_
 
@@ -719,12 +796,15 @@ The following provider options are available via `providerOptions.alibaba`:
 
 #### Text-to-Video
 
-| Model                   | Audio | Resolution        | Duration |
-| ----------------------- | ----- | ----------------- | -------- |
-| `wan2.6-t2v`            | Yes   | 720P, 1080P       | 2-15s    |
-| `wan2.5-t2v-preview`    | Yes   | 480P, 720P, 1080P | 5s, 10s  |
-| `wan2.7-t2v`            | Yes   | 720P, 1080P       | 2-15s    |
-| `wan2.7-t2v-2026-06-12` | Yes   | 720P, 1080P       | 2-15s    |
+| Model                   | Audio    | Resolution        | Duration |
+| ----------------------- | -------- | ----------------- | -------- |
+| `wan2.6-t2v`            | Yes      | 720P, 1080P       | 2-15s    |
+| `wan2.5-t2v-preview`    | Yes      | 480P, 720P, 1080P | 5s, 10s  |
+| `wan2.7-t2v`            | Yes      | 720P, 1080P       | 2-15s    |
+| `wan2.7-t2v-2026-06-12` | Yes      | 720P, 1080P       | 2-15s    |
+| `happywan`              | Optional | 480P, 720P, 1080P | 2-45s    |
+| `happywan-prime`        | Optional | 480P, 720P, 1080P | 2-45s    |
+| `happywan-prime-us`     | Optional | 480P, 720P, 1080P | 2-45s    |
 
 #### Image-to-Video (First Frame)
 
