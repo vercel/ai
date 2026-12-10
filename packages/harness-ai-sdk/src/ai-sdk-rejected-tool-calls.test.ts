@@ -53,6 +53,18 @@ function toolResultsForCall(options: {
 }
 
 /**
+ * Returns the `type` discriminator of a tool result output, or `'unknown'`
+ * when the result carries no object output.
+ */
+function toolResultOutputType(result: { readonly output: unknown }): string {
+  const { output } = result;
+  if (output == null || typeof output !== 'object' || !('type' in output)) {
+    return 'unknown';
+  }
+  return String(output.type);
+}
+
+/**
  * Creates a tool-call step whose calls carry raw, unparsable input, which the
  * AI SDK rejects before any tool executes.
  */
@@ -462,6 +474,67 @@ describe('rejected tool calls', () => {
       });
       expect(results).toHaveLength(1);
       expect(results[0]?.output?.type).toBe('error-text');
+    } finally {
+      restore();
+      await sandboxSession.destroy();
+    }
+  });
+
+  it('reports a rejected call to stop conditions without a model result', async () => {
+    const executed: unknown[] = [];
+    const observed: Array<{ toolCallIds: string[]; outputTypes: string[] }> =
+      [];
+    const { calls, restore } = installTestDefaultProvider({
+      steps: [
+        toolCallStreamParts({
+          calls: [
+            {
+              toolCallId: 'call-bad-stop',
+              toolName: 'deletePath',
+              input: { path: '../secrets.txt' },
+            },
+          ],
+        }),
+        textStreamParts({ text: 'This step must not run.' }),
+      ],
+    });
+
+    const sandboxSession = await createJustBashNetworkSandboxSession();
+    try {
+      const agent = new HarnessAgent({
+        harness: createAiSdk({
+          tools: {
+            deletePath: createRestrictedBuiltinTool({ executed }),
+          },
+          stopWhen: ({ steps }) => {
+            const results = steps.flatMap(step => step.toolResults ?? []);
+            observed.push({
+              toolCallIds: results.map(result => result.toolCallId),
+              outputTypes: results.map(result => toolResultOutputType(result)),
+            });
+            return results.some(
+              result =>
+                result.toolCallId === 'call-bad-stop' &&
+                toolResultOutputType(result) === 'error-text',
+            );
+          },
+        }),
+        getSandboxSession: async () => sandboxSession,
+      });
+
+      const session = await agent.createSession({ sandboxSession });
+      await agent.generate({
+        session,
+        prompt: 'Delete ../secrets.txt',
+      });
+
+      expect(executed).toEqual([]);
+      expect(observed.at(-1)).toEqual({
+        toolCallIds: ['call-bad-stop'],
+        outputTypes: ['error-text'],
+      });
+      /* The stop condition ended the turn before another model request. */
+      expect(calls).toHaveLength(1);
     } finally {
       restore();
       await sandboxSession.destroy();

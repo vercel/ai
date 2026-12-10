@@ -1172,6 +1172,12 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           return true;
         }
 
+        /*
+         * Tool results appended to the next model request, and the results the
+         * step reports to stop conditions (which include rejected calls the AI
+         * SDK already answered itself).
+         */
+        const modelToolResults: ToolResultPart[] = [];
         const toolResults: ToolResultPart[] = [];
         let turnSuspended = false;
         let toolInterrupted = false;
@@ -1194,9 +1200,23 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
            * client-side) and holds when replaying a recorded step.
            */
           if (toolCall.invalid === true) {
+            const rejectedResult: ToolResultPart = {
+              type: 'tool-result',
+              toolCallId: toolCall.toolCallId,
+              toolName: toolCall.toolName,
+              output: {
+                type: 'error-text',
+                value:
+                  toolCall.errorMessage ??
+                  'Tool call input was rejected before execution.',
+              },
+            };
+            toolResults.push(rejectedResult);
+
             /*
-             * Keep exactly one result per call: only fall back to the recorded
-             * error when the step carries no AI SDK result for this call.
+             * Keep exactly one result per call in the model input: only fall
+             * back to the recorded error when the step carries no AI SDK result
+             * for this call.
              */
             if (
               !hasToolResultForCall({
@@ -1204,17 +1224,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
                 toolCallId: toolCall.toolCallId,
               })
             ) {
-              toolResults.push({
-                type: 'tool-result',
-                toolCallId: toolCall.toolCallId,
-                toolName: toolCall.toolName,
-                output: {
-                  type: 'error-text',
-                  value:
-                    toolCall.errorMessage ??
-                    'Tool call input was rejected before execution.',
-                },
-              });
+              modelToolResults.push(rejectedResult);
             }
             continue;
           }
@@ -1247,7 +1257,9 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
             }
           }
 
-          toolResults.push(toToolResultPart({ toolCall, outcome }));
+          const result = toToolResultPart({ toolCall, outcome });
+          modelToolResults.push(result);
+          toolResults.push(result);
         }
 
         if (this.turnCancelled && toolInterrupted) {
@@ -1297,8 +1309,8 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
          * tool message is not a valid model input.
          */
         const nextAppended: ModelMessage[] =
-          toolResults.length > 0
-            ? [{ role: 'tool', content: toolResults }]
+          modelToolResults.length > 0
+            ? [{ role: 'tool', content: modelToolResults }]
             : [];
 
         const nextSteers = this.context.log
