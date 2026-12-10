@@ -84,11 +84,8 @@ describe('WorkflowAgent run telemetry', () => {
     const first = createStep(0, [{ type: 'file', file }]);
     const final = createStep(1, [{ type: 'text', text: 'done' }]);
     record.onStart({ messages: [], timestamp: 1_000 });
-    // WorkflowAgent spreads step instances before dispatching telemetry.
-    // oxlint-disable-next-line typescript/no-misused-spread -- mirrors WorkflowAgent's step event shape
-    record.onStepEnd({ ...first, model: first.model, timestamp: 1_200 });
-    // oxlint-disable-next-line typescript/no-misused-spread -- mirrors WorkflowAgent's step event shape
-    record.onStepEnd({ ...final, model: final.model, timestamp: 1_100 });
+    record.onStepEnd(Object.assign(first, { timestamp: 1_200 }));
+    record.onStepEnd(Object.assign(final, { timestamp: 1_100 }));
     record.onEnd({
       steps: [first, final],
       totalUsage: usage,
