@@ -2,6 +2,7 @@ import {
   UnsupportedFunctionalityError,
   type TranscriptionModelV4StreamPart,
   type JSONObject,
+  type ModelProviderOptionsInput,
   type SharedV4AudioFormat,
 } from '@ai-sdk/provider';
 import {
@@ -55,11 +56,15 @@ const originalGenerateCallId = createIdGenerator({
  *
  * @returns A result object that contains the streaming transcript and final transcript metadata.
  */
-export function streamTranscription({
+export function streamTranscription<
+  MODEL extends TranscriptionModel = TranscriptionModel,
+  const OPTIONS extends ModelProviderOptionsInput<MODEL, OPTIONS> =
+    ModelProviderOptionsInput<MODEL, never>,
+>({
   model,
   audio,
   inputAudioFormat,
-  providerOptions = {},
+  providerOptions: providerOptionsInput,
   abortSignal,
   headers,
   includeRawChunks,
@@ -72,7 +77,7 @@ export function streamTranscription({
   /**
    * The transcription model to use.
    */
-  model: TranscriptionModel;
+  model: MODEL;
 
   /**
    * Raw audio chunks to transcribe.
@@ -87,7 +92,7 @@ export function streamTranscription({
   /**
    * Additional provider-specific options.
    */
-  providerOptions?: ProviderOptions;
+  providerOptions?: OPTIONS;
 
   /**
    * Abort signal.
@@ -117,6 +122,7 @@ export function streamTranscription({
     generateCallId?: () => string;
   };
 }): StreamTranscriptionResult {
+  const providerOptions = (providerOptionsInput ?? {}) as ProviderOptions;
   const resolvedModel = resolveTranscriptionModel(model);
   if (!resolvedModel) {
     throw new Error('Model could not be resolved');
