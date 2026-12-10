@@ -25,11 +25,15 @@ function googleProviderMetadata({
   interactionId,
   processingId,
   processingCallId,
+  serverName,
+  searchType,
 }: {
   signature?: string | null;
   interactionId?: string;
   processingId?: string;
   processingCallId?: string;
+  serverName?: string | null;
+  searchType?: string | null;
 }): { providerMetadata: { google: Record<string, string> } } | object {
   const google: Record<string, string> = {};
   if (signature != null) {
@@ -43,6 +47,12 @@ function googleProviderMetadata({
   }
   if (processingCallId != null) {
     google.processingCallId = processingCallId;
+  }
+  if (serverName != null) {
+    google.serverName = serverName;
+  }
+  if (searchType != null) {
+    google.searchType = searchType;
   }
   return Object.keys(google).length > 0 ? { providerMetadata: { google } } : {};
 }
@@ -103,6 +113,7 @@ export function parseGoogleInteractionsOutputs({
 }): ParseGoogleInteractionsOutputsResult {
   const content: Array<LanguageModelV4Content> = [];
   let hasFunctionCall = false;
+  const mcpServerByCallId = new Map<string, string>();
 
   if (steps == null) {
     return { content, hasFunctionCall };
@@ -268,36 +279,62 @@ export function parseGoogleInteractionsOutputs({
             id?: string;
             arguments?: Record<string, unknown>;
             name?: string;
-            server_name?: string;
+            server_name?: string | null;
+            search_type?: string | null;
+            signature?: string | null;
           };
+          const toolCallId = call.id || generateId();
           const toolName =
             type === 'mcp_server_tool_call'
               ? (call.name ?? 'mcp_server_tool')
               : builtinToolNameFromCallType(type);
+          if (type === 'mcp_server_tool_call' && call.server_name != null) {
+            mcpServerByCallId.set(toolCallId, call.server_name);
+          }
           const input = JSON.stringify(call.arguments ?? {});
           content.push({
             type: 'tool-call',
-            toolCallId: call.id || generateId(),
+            toolCallId,
             toolName,
             input,
             providerExecuted: true,
+            ...googleProviderMetadata({
+              signature: call.signature,
+              interactionId,
+              serverName: call.server_name,
+              searchType: call.search_type,
+            }),
           });
         } else if (BUILTIN_TOOL_RESULT_TYPES.has(type)) {
           const result = step as {
             call_id?: string;
             result?: unknown;
-            is_error?: boolean;
+            is_error?: boolean | null;
             name?: string;
+            server_name?: string | null;
+            signature?: string | null;
           };
+          const callId = result.call_id || generateId();
           const toolName =
             type === 'mcp_server_tool_result'
               ? (result.name ?? 'mcp_server_tool')
               : builtinToolNameFromResultType(type);
+          const serverName =
+            result.server_name ??
+            (type === 'mcp_server_tool_result'
+              ? mcpServerByCallId.get(callId)
+              : undefined);
           content.push({
             type: 'tool-result',
-            toolCallId: result.call_id || generateId(),
+            toolCallId: callId,
             toolName,
             result: (result.result ?? null) as NonNullable<JSONValue>,
+            ...(result.is_error === true ? { isError: true } : {}),
+            ...googleProviderMetadata({
+              signature: result.signature,
+              interactionId,
+              serverName,
+            }),
           });
           const sources = builtinToolResultToSources({
             block:
