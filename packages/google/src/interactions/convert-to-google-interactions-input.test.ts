@@ -2253,4 +2253,303 @@ describe('convertToGoogleInteractionsInput', () => {
       `);
     });
   });
+
+  describe('provider-executed built-in tools', () => {
+    it('replays provider-executed google_search call and assistant tool-result alongside client function calls without warnings', () => {
+      const prompt: LanguageModelV4Prompt = [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'text',
+              text: 'Find the latest zod version and fetch its npm metadata.',
+            },
+          ],
+        },
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool-call',
+              toolCallId: 'search-1',
+              toolName: 'google_search',
+              input: JSON.stringify({ queries: ['latest zod npm version'] }),
+              providerExecuted: true,
+              providerOptions: {
+                google: {
+                  searchType: 'web_search',
+                  signature: 'sig-search-call',
+                },
+              },
+            },
+            {
+              type: 'tool-result',
+              toolCallId: 'search-1',
+              toolName: 'google_search',
+              output: {
+                type: 'json',
+                value: [
+                  {
+                    url: 'https://www.npmjs.com/package/zod',
+                    title: 'zod - npm',
+                  },
+                ],
+              },
+              providerOptions: {
+                google: { signature: 'sig-search-result' },
+              },
+            },
+            {
+              type: 'tool-call',
+              toolCallId: 'fn-1',
+              toolName: 'fetch_url',
+              input: { url: 'https://registry.npmjs.org/zod/latest' },
+              providerOptions: {
+                google: { signature: 'sig-fn-1' },
+              },
+            },
+          ],
+        },
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: 'fn-1',
+              toolName: 'fetch_url',
+              output: { type: 'text', value: '{"version":"3.24.0"}' },
+            },
+          ],
+        },
+      ];
+
+      const result = convertToGoogleInteractionsInput({ prompt });
+
+      expect(result.warnings).toEqual([]);
+      expect(result.input).toEqual([
+        {
+          type: 'user_input',
+          content: [
+            {
+              type: 'text',
+              text: 'Find the latest zod version and fetch its npm metadata.',
+            },
+          ],
+        },
+        {
+          type: 'google_search_call',
+          id: 'search-1',
+          arguments: { queries: ['latest zod npm version'] },
+          search_type: 'web_search',
+          signature: 'sig-search-call',
+        },
+        {
+          type: 'google_search_result',
+          call_id: 'search-1',
+          result: [
+            {
+              url: 'https://www.npmjs.com/package/zod',
+              title: 'zod - npm',
+            },
+          ],
+          signature: 'sig-search-result',
+        },
+        {
+          type: 'function_call',
+          id: 'fn-1',
+          name: 'fetch_url',
+          arguments: { url: 'https://registry.npmjs.org/zod/latest' },
+          signature: 'sig-fn-1',
+        },
+        {
+          type: 'function_result',
+          call_id: 'fn-1',
+          name: 'fetch_url',
+          result: '{"version":"3.24.0"}',
+        },
+      ]);
+    });
+
+    it('maps code_execution, url_context, file_search, google_maps, and mcp_server_tool steps', () => {
+      const prompt: LanguageModelV4Prompt = [
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool-call',
+              toolCallId: 'ce-1',
+              toolName: 'code_execution',
+              input: { language: 'PYTHON', code: 'print(2 + 2)' },
+              providerExecuted: true,
+            },
+            {
+              type: 'tool-result',
+              toolCallId: 'ce-1',
+              toolName: 'code_execution',
+              output: { type: 'text', value: '4\n' },
+            },
+            {
+              type: 'tool-call',
+              toolCallId: 'uc-1',
+              toolName: 'url_context',
+              input: { urls: ['https://example.com'] },
+              providerExecuted: true,
+            },
+            {
+              type: 'tool-result',
+              toolCallId: 'uc-1',
+              toolName: 'url_context',
+              output: {
+                type: 'json',
+                value: [{ url: 'https://example.com', status: 'success' }],
+              },
+            },
+            {
+              type: 'tool-call',
+              toolCallId: 'fs-1',
+              toolName: 'file_search',
+              input: {},
+              providerExecuted: true,
+            },
+            {
+              type: 'tool-result',
+              toolCallId: 'fs-1',
+              toolName: 'file_search',
+              output: { type: 'json', value: [{ file_name: 'doc.pdf' }] },
+            },
+            {
+              type: 'tool-call',
+              toolCallId: 'gm-1',
+              toolName: 'google_maps',
+              input: { queries: ['coffee near me'] },
+              providerExecuted: true,
+            },
+            {
+              type: 'tool-result',
+              toolCallId: 'gm-1',
+              toolName: 'google_maps',
+              output: {
+                type: 'json',
+                value: [{ places: [{ name: 'Cafe' }] }],
+              },
+            },
+            {
+              type: 'tool-call',
+              toolCallId: 'mcp-1',
+              toolName: 'lookup_ticket',
+              input: { id: 'T-1' },
+              providerExecuted: true,
+              providerOptions: { google: { serverName: 'tracker' } },
+            },
+            {
+              type: 'tool-result',
+              toolCallId: 'mcp-1',
+              toolName: 'lookup_ticket',
+              output: { type: 'error-text', value: 'timeout' },
+              providerOptions: { google: { serverName: 'tracker' } },
+            },
+          ],
+        },
+      ];
+
+      const result = convertToGoogleInteractionsInput({ prompt });
+
+      expect(result.warnings).toEqual([]);
+      expect(result.input).toEqual([
+        {
+          type: 'code_execution_call',
+          id: 'ce-1',
+          arguments: { language: 'PYTHON', code: 'print(2 + 2)' },
+        },
+        {
+          type: 'code_execution_result',
+          call_id: 'ce-1',
+          result: '4\n',
+        },
+        {
+          type: 'url_context_call',
+          id: 'uc-1',
+          arguments: { urls: ['https://example.com'] },
+        },
+        {
+          type: 'url_context_result',
+          call_id: 'uc-1',
+          result: [{ url: 'https://example.com', status: 'success' }],
+        },
+        {
+          type: 'file_search_call',
+          id: 'fs-1',
+        },
+        {
+          type: 'file_search_result',
+          call_id: 'fs-1',
+          result: [{ file_name: 'doc.pdf' }],
+        },
+        {
+          type: 'google_maps_call',
+          id: 'gm-1',
+          arguments: { queries: ['coffee near me'] },
+        },
+        {
+          type: 'google_maps_result',
+          call_id: 'gm-1',
+          result: [{ places: [{ name: 'Cafe' }] }],
+        },
+        {
+          type: 'mcp_server_tool_call',
+          id: 'mcp-1',
+          name: 'lookup_ticket',
+          server_name: 'tracker',
+          arguments: { id: 'T-1' },
+        },
+        {
+          type: 'mcp_server_tool_result',
+          call_id: 'mcp-1',
+          name: 'lookup_ticket',
+          server_name: 'tracker',
+          result: 'timeout',
+          is_error: true,
+        },
+      ]);
+    });
+
+    it('drops unsupported provider-executed tool calls and assistant tool-results with warnings instead of emitting function_call', () => {
+      const prompt: LanguageModelV4Prompt = [
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool-call',
+              toolCallId: 'unknown-1',
+              toolName: 'foreign_provider_tool',
+              input: { q: 'test' },
+              providerExecuted: true,
+            },
+            {
+              type: 'tool-result',
+              toolCallId: 'unknown-1',
+              toolName: 'foreign_provider_tool',
+              output: { type: 'text', value: 'ok' },
+            },
+          ],
+        },
+      ];
+
+      const result = convertToGoogleInteractionsInput({ prompt });
+
+      expect(result.input).toEqual([]);
+      expect(result.warnings).toEqual([
+        {
+          type: 'other',
+          message:
+            'google.interactions: unsupported provider-executed tool call "foreign_provider_tool"; part dropped.',
+        },
+        {
+          type: 'other',
+          message:
+            'google.interactions: unsupported assistant tool result for "foreign_provider_tool"; part dropped.',
+        },
+      ]);
+    });
+  });
 });
