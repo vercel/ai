@@ -699,4 +699,51 @@ describe('resolveToolApproval', () => {
       }
     }
   });
+
+  it('passes approval context when revalidating a user-approved tool call', async () => {
+    const genericApproval = vi.fn().mockReturnValue({ type: 'approved' });
+    const perToolApproval = vi.fn().mockReturnValue({ type: 'approved' });
+    const approval = {
+      approvalId: 'approval-1',
+      approved: true as const,
+      reason: 'verified',
+    };
+
+    await resolveToolApproval({
+      tools: undefined,
+      toolCall: {
+        type: 'tool-call',
+        toolCallId: 'call-1',
+        toolName: 'myTool',
+        input: { value: 1 },
+      },
+      toolApproval: genericApproval,
+      messages: [],
+      toolsContext: {},
+      runtimeContext: {},
+      approval,
+    });
+    expect(genericApproval).toHaveBeenCalledWith(
+      expect.objectContaining({ approval }),
+    );
+
+    await resolveToolApproval({
+      tools: undefined,
+      toolCall: {
+        type: 'tool-call',
+        toolCallId: 'call-1',
+        toolName: 'myTool',
+        input: { value: 1 },
+      },
+      toolApproval: { myTool: perToolApproval },
+      messages: [],
+      toolsContext: {},
+      runtimeContext: {},
+      approval,
+    });
+    expect(perToolApproval).toHaveBeenCalledWith(
+      { value: 1 },
+      expect.objectContaining({ approval }),
+    );
+  });
 });

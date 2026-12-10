@@ -175,6 +175,13 @@ export async function validateApprovedToolApprovals<
       messages,
       toolsContext,
       runtimeContext,
+      approval: {
+        approvalId: approval.approvalResponse.approvalId,
+        approved: true,
+        ...(approval.approvalResponse.reason !== undefined
+          ? { reason: approval.approvalResponse.reason }
+          : {}),
+      },
     });
 
     if (approvalStatus.type === 'denied') {

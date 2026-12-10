@@ -29,6 +29,7 @@ export async function resolveToolApproval<
   messages,
   toolsContext,
   runtimeContext,
+  approval,
 }: {
   /**
    * Tools that are available for the model to call.
@@ -61,6 +62,15 @@ export async function resolveToolApproval<
    * User-defined runtime context (same as `runtimeContext` on `generateText` / `streamText`).
    */
   runtimeContext: RUNTIME_CONTEXT;
+
+  /**
+   * Present when revalidating a user-approved tool call; `undefined` on initial evaluation.
+   */
+  approval?: {
+    approvalId: string;
+    approved: true;
+    reason?: string;
+  };
 }): Promise<Exclude<ToolApprovalStatus, string | undefined>> {
   // user-defined generic tool approval
   if (toolApproval != null && typeof toolApproval === 'function') {
@@ -71,6 +81,7 @@ export async function resolveToolApproval<
         toolsContext,
         messages,
         runtimeContext,
+        ...(approval !== undefined ? { approval } : {}),
       }),
     );
   }
@@ -99,6 +110,7 @@ export async function resolveToolApproval<
               contextSchema: tool?.contextSchema,
             }),
             runtimeContext,
+            ...(approval !== undefined ? { approval } : {}),
           })
         : userDefinedToolApprovalStatus;
 

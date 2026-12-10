@@ -53,6 +53,14 @@ export type SingleToolApprovalFunction<
   > & {
     toolContext: TOOL_CONTEXT;
     runtimeContext: RUNTIME_CONTEXT;
+    /**
+     * Present when revalidating a user-approved tool call; `undefined` on initial evaluation.
+     */
+    approval?: {
+      approvalId: string;
+      approved: true;
+      reason?: string;
+    };
   },
 ) => MaybePromiseLike<ToolApprovalStatus>;
 
@@ -91,6 +99,15 @@ export type GenericToolApprovalFunction<
    * The messages **do not** include the system prompt nor the assistant response that contained the tool call.
    */
   messages: ModelMessage[];
+
+  /**
+   * Present when revalidating a user-approved tool call; `undefined` on initial evaluation.
+   */
+  approval?: {
+    approvalId: string;
+    approved: true;
+    reason?: string;
+  };
 }) => MaybePromiseLike<ToolApprovalStatus>;
 
 /**
