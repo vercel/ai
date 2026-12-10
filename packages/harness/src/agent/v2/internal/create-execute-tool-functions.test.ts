@@ -1153,6 +1153,107 @@ describe('createExecuteToolFunctions', () => {
       expect(search).not.toHaveBeenCalled();
       expect(log.getEffect({ key: `tool:${call.toolCallId}` })).toBeUndefined();
     });
+
+    /**
+     * Records an interrupted attempt of `severityCall`, as a recovery of a
+     * crash mid-call does, under the given tool call ID.
+     */
+    async function recordInterruptedCall(options: {
+      log: HarnessAgentLog;
+      toolCallId: string;
+      toolName: string;
+      input: JSONValue;
+    }) {
+      await options.log.append({
+        type: 'effect-start',
+        id: 'abandoned',
+        data: {
+          key: `tool:${options.toolCallId}`,
+          attempt: 1,
+          name: `tool.${options.toolName}`,
+          replay: 'safe',
+          input: options.input,
+          deliveredSubmissionIds: [],
+        },
+      });
+      await options.log.append({
+        type: 'effect-end',
+        id: 'recovered',
+        data: {
+          startId: 'abandoned',
+          output: { type: 'interrupted', retryable: true },
+        },
+      });
+    }
+
+    test('denies a filtered call whose tool call ID records an interrupted call of another tool', async () => {
+      const weather = vi.fn(async () => 'sunny');
+      const search = vi.fn(async () => 'found');
+      const tools = {
+        weather: tool({
+          inputSchema: z.object({ city: z.string() }),
+          execute: weather,
+        }),
+        search: tool({
+          inputSchema: z.object({ query: z.string() }),
+          execute: search,
+        }),
+      };
+      const { log, executeHostTool } = await setup({
+        tools,
+        getActiveHostToolNames: () => ['weather'],
+      });
+      await recordInterruptedCall({
+        log,
+        toolCallId: call.toolCallId,
+        toolName: 'weather',
+        input: call.input,
+      });
+
+      expect(
+        await executeHostTool({
+          toolCallId: call.toolCallId,
+          toolName: 'search',
+          input: { query: 'secrets' },
+        }),
+      ).toEqual({
+        type: 'denied',
+        reason:
+          "The tool call was denied: Tool 'search' is disabled by tool filtering.",
+      });
+      expect(search).not.toHaveBeenCalled();
+      expect(weather).not.toHaveBeenCalled();
+    });
+
+    test('retries an interrupted call of an active tool under its recorded tool call ID', async () => {
+      const weather = vi.fn(async () => 'sunny');
+      const tools = {
+        weather: tool({
+          inputSchema: z.object({ city: z.string() }),
+          execute: weather,
+        }),
+      };
+      const { world, log, executeHostTool } = await setup({
+        tools,
+        getActiveHostToolNames: () => ['weather'],
+      });
+      await recordInterruptedCall({
+        log,
+        toolCallId: call.toolCallId,
+        toolName: 'weather',
+        input: call.input,
+      });
+
+      expect(await executeHostTool(call)).toEqual({
+        type: 'result',
+        value: { raw: 'sunny' },
+      });
+      expect(weather).toHaveBeenCalledTimes(1);
+      expect(await readEffectEvents({ world, type: 'effect-start' })).toEqual([
+        expect.objectContaining({ attempt: 1 }),
+        expect.objectContaining({ attempt: 2 }),
+      ]);
+    });
   });
 
   describe('executeHostTool approvals', () => {

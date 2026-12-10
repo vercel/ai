@@ -941,21 +941,32 @@ export function createExecuteToolFunctions(options: {
       assertJSONInput({ input: toolInput, functionName: 'executeHostTool' });
 
       const key = `${TOOL_EFFECT_KEY_PREFIX}${toolCallId}`;
+      const recordedEffect = log.getEffect({ key });
+      const recordedCall =
+        recordedEffect == null
+          ? undefined
+          : parseToolEffect({
+              key: recordedEffect.start.data.key,
+              name: recordedEffect.start.data.name,
+            });
       /*
        * The turn's settings decide which host tools are active. An adapter may
        * still forward a call for a tool that `activeTools`, `inactiveTools` or
        * `prepareCall` filtered out, for example when the sandboxed runtime
        * controls the tool call it reports. Deny such a call before asking for
-       * approval and before running the tool, like a filtered built-in tool. A
-       * call whose effect already finished keeps its recorded result, so
-       * durable replay is unaffected.
+       * approval and before running the tool, like a filtered built-in tool.
+       * Only a finished record of the same tool is left to replay; a record of
+       * another tool comes from a runtime that reused the tool call ID and must
+       * not let this call run the tool.
        */
       const activeHostToolNames = getActiveHostToolNames?.();
       const isDisabledByFiltering =
         tool != null &&
         activeHostToolNames != null &&
         !activeHostToolNames.includes(toolName);
-      if (isDisabledByFiltering && log.getEffect({ key })?.end == null) {
+      const replaysRecordedCall =
+        recordedEffect?.end != null && recordedCall?.toolName === toolName;
+      if (isDisabledByFiltering && !replaysRecordedCall) {
         /*
          * Record and emit the denial like a filtered built-in call, but stay
          * denied whatever the recording says: a runtime that controls the tool
