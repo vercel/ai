@@ -1,7 +1,7 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import { describe, expect, test, vi } from 'vitest';
-import { FX_AUTHENTICATION_CONFIG } from './fx-auth';
+import { FX_AUTHENTICATION } from './fx-auth';
 import { FX_BUILTIN_TOOLS } from './fx-builtin-tools';
 import { createFx, fx } from './fx-harness';
 import type * as FxModelRuntimeModule from './fx-model-runtime';
@@ -27,7 +27,7 @@ describe('createFx', () => {
     expect(harness.specificationVersion).toBe('harness-v2');
     expect(harness.harnessId).toBe('fx');
     expect(harness.builtinTools).toBe(FX_BUILTIN_TOOLS);
-    expect(harness.authentication).toBe(FX_AUTHENTICATION_CONFIG);
+    expect(harness.authentication).toBe(FX_AUTHENTICATION);
     expect(harness.capabilities).toEqual({
       vision: true,
       steering: true,

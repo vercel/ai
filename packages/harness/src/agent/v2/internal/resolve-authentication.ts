@@ -1,8 +1,8 @@
 import { getVercelOidcToken } from '@vercel/oidc';
 import type {
-  HarnessV2AuthenticationConfig,
-  HarnessV2DirectProviderAuthenticationConfig,
-  HarnessV2LoginProviderAuthenticationConfig,
+  HarnessV2Authentication,
+  HarnessV2DirectProviderAuthentication,
+  HarnessV2LoginProviderAuthentication,
   HarnessV2LoginToken,
   HarnessV2ResolvedAuthentication,
 } from '../../../v2/harness-v2-authentication';
@@ -116,7 +116,7 @@ async function resolveAiGateway(options: {
  */
 async function resolveDirectProvider(options: {
   readonly provider: string;
-  readonly providerConfig: HarnessV2DirectProviderAuthenticationConfig;
+  readonly providerConfig: HarnessV2DirectProviderAuthentication;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly isExplicitEnv: boolean;
 }): Promise<ResolvedDirectAuthentication | undefined> {
@@ -211,7 +211,7 @@ function getOrderedProviderNames(options: {
  * Resolves direct API-key authentication across declared providers.
  */
 async function resolveDirect(options: {
-  readonly directConfig: NonNullable<HarnessV2AuthenticationConfig['direct']>;
+  readonly directConfig: NonNullable<HarnessV2Authentication['direct']>;
   readonly explicitProvider?: string;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly isExplicitEnv: boolean;
@@ -248,7 +248,7 @@ async function resolveDirect(options: {
  */
 async function resolveLoginProvider(options: {
   readonly provider: string;
-  readonly providerConfig: HarnessV2LoginProviderAuthenticationConfig;
+  readonly providerConfig: HarnessV2LoginProviderAuthentication;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly readHostUserCredentials: boolean;
   readonly sessionId: string;
@@ -390,7 +390,7 @@ async function resolveLoginProvider(options: {
  * Resolves login authentication across declared providers.
  */
 async function resolveLogin(options: {
-  readonly loginConfig: NonNullable<HarnessV2AuthenticationConfig['login']>;
+  readonly loginConfig: NonNullable<HarnessV2Authentication['login']>;
   readonly explicitProvider?: string;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly readHostUserCredentials: boolean;
@@ -440,7 +440,7 @@ async function resolveLogin(options: {
  */
 export async function resolveAuthentication(options: {
   readonly auth?: HarnessAgentAuthentication;
-  readonly spec?: HarnessV2AuthenticationConfig;
+  readonly spec?: HarnessV2Authentication;
   readonly harnessId: string;
   readonly sessionId: string;
   readonly store: HarnessAgentStore;
