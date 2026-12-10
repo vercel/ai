@@ -1157,7 +1157,7 @@ describe('createClaudeCode adapter', () => {
     });
   });
 
-  it('starts a second adapter instance with the same minted bridge credential', async () => {
+  it('attaches from a second adapter instance with the minted bridge credential', async () => {
     // Stands in for deriving the pair from a server secret, so both instances
     // hold the same credential without sharing resume state.
     const keyPair = createBridgeAuthKeyPair();
@@ -1281,6 +1281,61 @@ describe('createClaudeCode adapter', () => {
     ).rejects.toThrow(
       'The `mintBridgeAuthKeyPair` callback returned an invalid bridge authentication key pair: Invalid bridge authentication private key.',
     );
+  });
+
+  it('respawns with the minted key pair when attaching fails', async () => {
+    connectOnOpen = true;
+    const openWithHello = (socket: {
+      emit: (event: string, ...args: unknown[]) => void;
+    }) => {
+      queueMicrotask(() => {
+        socket.emit('open');
+        socket.emit('message', JSON.stringify({ type: 'bridge-hello' }));
+      });
+    };
+    wsMock.scripts.push(
+      openWithHello,
+      socket => {
+        queueMicrotask(() => {
+          socket.emit('error', new Error('mock attach timeout'));
+        });
+      },
+      openWithHello,
+    );
+    const keyPair = createBridgeAuthKeyPair();
+    const mintBridgeAuthKeyPair = vi.fn(
+      (_sandboxId: string | undefined) => keyPair,
+    );
+    const spawnEnvs: Array<Record<string, string | undefined>> = [];
+    const harness = createClaudeCode({ mintBridgeAuthKeyPair });
+    const sandboxSession = fakeNetworkSandboxSessionForStartupSuccess({
+      id: 'sbx-1',
+      bridgePortUrl: 'ws://127.0.0.1:1',
+      spawnEnvs,
+      writes: [],
+      runs: [],
+    });
+    const session = await harness.doStart({
+      sessionId: 's1',
+      sandboxSession,
+      sessionWorkDir: '/vercel/sandbox/claude-code-s1',
+    });
+
+    const resumedSession = await harness.doStart({
+      sessionId: 's1',
+      sandboxSession,
+      sessionWorkDir: '/vercel/sandbox/claude-code-s1',
+      resumeFrom: await session.doDetach(),
+    });
+
+    // The replacement bridge verifies the same minted public key, so a host
+    // that reconnects with the derived private key still authenticates.
+    expect(spawnEnvs).toHaveLength(2);
+    expect(spawnEnvs[1]?.[BRIDGE_AUTH_PUBLIC_KEY_ENV]).toBe(keyPair.publicKey);
+    const resumedResumeFrom = await resumedSession.doDetach();
+    expect(resumedResumeFrom.data).toMatchObject({
+      bridge: { privateKey: keyPair.privateKey },
+    });
   });
 
   it('fails before stopping the recorded bridge when the minted key pair is unusable', async () => {
