@@ -2300,6 +2300,47 @@ describe('doGenerate', () => {
     });
   });
 
+  it('should keep constraints in tool parameters but not in response schemas', async () => {
+    prepareJsonFixtureResponse('google-text');
+
+    const schema: JSONSchema7 = {
+      type: 'object',
+      properties: {
+        pages: {
+          type: 'array',
+          maxItems: 16,
+          items: { type: 'integer', minimum: 1 },
+        },
+      },
+      required: ['pages'],
+    };
+
+    await model.doGenerate({
+      tools: [{ type: 'function', name: 'read_pages', inputSchema: schema }],
+      responseFormat: { type: 'json', schema },
+      prompt: TEST_PROMPT,
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+
+    expect(requestBody.tools[0].functionDeclarations[0].parameters).toEqual({
+      type: 'object',
+      properties: {
+        pages: {
+          type: 'array',
+          maxItems: 16,
+          items: { type: 'integer', minimum: 1 },
+        },
+      },
+      required: ['pages'],
+    });
+    expect(requestBody.generationConfig.responseSchema).toEqual({
+      type: 'object',
+      properties: { pages: { type: 'array', items: { type: 'integer' } } },
+      required: ['pages'],
+    });
+  });
+
   it('should pass specification with responseFormat and structuredOutputs = true (default)', async () => {
     prepareJsonFixtureResponse('google-text');
 
