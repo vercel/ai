@@ -1225,6 +1225,37 @@ describe('createExecuteToolFunctions', () => {
       expect(weather).not.toHaveBeenCalled();
     });
 
+    test('denies an interrupted call of a tool that the turn no longer filters in', async () => {
+      const weather = vi.fn(async () => 'sunny');
+      const tools = {
+        weather: tool({
+          inputSchema: z.object({ city: z.string() }),
+          execute: weather,
+        }),
+      };
+      const { log, executeHostTool } = await setup({
+        tools,
+        getActiveHostToolNames: () => [],
+      });
+      /*
+       * The call was interrupted while the tool was active. Its retry would run
+       * the tool, so a turn that excludes the tool denies it instead.
+       */
+      await recordInterruptedCall({
+        log,
+        toolCallId: call.toolCallId,
+        toolName: 'weather',
+        input: call.input,
+      });
+
+      expect(await executeHostTool(call)).toEqual({
+        type: 'denied',
+        reason:
+          "The tool call was denied: Tool 'weather' is disabled by tool filtering.",
+      });
+      expect(weather).not.toHaveBeenCalled();
+    });
+
     test('retries an interrupted call of an active tool under its recorded tool call ID', async () => {
       const weather = vi.fn(async () => 'sunny');
       const tools = {

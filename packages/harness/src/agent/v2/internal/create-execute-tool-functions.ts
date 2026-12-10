@@ -42,9 +42,10 @@ import {
   resolveToolCallApproval,
   type ToolApprovalPolicy,
 } from './tool-approval';
-import type {
-  HarnessAgentEffectContext,
-  HarnessAgentEffectFunction,
+import {
+  canRetry,
+  type HarnessAgentEffectContext,
+  type HarnessAgentEffectFunction,
 } from './create-effect-function';
 import type { HarnessAgentLog } from './create-log';
 import type { HarnessAgentStreamWriter } from './create-stream-writer';
@@ -955,9 +956,10 @@ export function createExecuteToolFunctions(options: {
        * `prepareCall` filtered out, for example when the sandboxed runtime
        * controls the tool call it reports. Deny such a call before asking for
        * approval and before running the tool, like a filtered built-in tool.
-       * Only a finished record of the same tool is left to replay; a record of
-       * another tool comes from a runtime that reused the tool call ID and must
-       * not let this call run the tool.
+       * Only a finished record of the same tool is left to replay its result. A
+       * recorded interruption would retry and run the tool, and a record of
+       * another tool comes from a runtime that reused the tool call ID, so both
+       * are denied.
        */
       const activeHostToolNames = getActiveHostToolNames?.();
       const isDisabledByFiltering =
@@ -965,7 +967,9 @@ export function createExecuteToolFunctions(options: {
         activeHostToolNames != null &&
         !activeHostToolNames.includes(toolName);
       const replaysRecordedCall =
-        recordedEffect?.end != null && recordedCall?.toolName === toolName;
+        recordedEffect?.end != null &&
+        !canRetry(recordedEffect) &&
+        recordedCall?.toolName === toolName;
       if (isDisabledByFiltering && !replaysRecordedCall) {
         /*
          * Record and emit the denial like a filtered built-in call, but stay
