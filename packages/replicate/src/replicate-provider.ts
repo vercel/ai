@@ -1,7 +1,9 @@
 import {
   NoSuchModelError,
   type Experimental_VideoModelV4,
+  type ExtensibleProviderOptions,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   resolveWith,
@@ -13,8 +15,10 @@ import {
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import { ReplicateImageModel } from './replicate-image-model';
+import type { ReplicateImageModelOptions } from './replicate-image-model-options';
 import type { ReplicateImageModelId } from './replicate-image-settings';
 import { ReplicateVideoModel } from './replicate-video-model';
+import type { ReplicateVideoModelOptions } from './replicate-video-model-options';
 import type { ReplicateVideoModelId } from './replicate-video-settings';
 import { VERSION } from './version';
 
@@ -43,16 +47,25 @@ export interface ReplicateProviderSettings {
   fetch?: FetchFunction;
 }
 
+type ReplicateTypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  { replicate?: ExtensibleProviderOptions<OPTIONS> }
+>;
+
 export interface ReplicateProvider extends ProviderV4 {
   /**
    * Creates a Replicate image generation model.
    */
-  image(modelId: ReplicateImageModelId): ReplicateImageModel;
+  image(
+    modelId: ReplicateImageModelId,
+  ): ReplicateTypedModel<ReplicateImageModel, ReplicateImageModelOptions>;
 
   /**
    * Creates a Replicate image generation model.
    */
-  imageModel(modelId: ReplicateImageModelId): ReplicateImageModel;
+  imageModel(
+    modelId: ReplicateImageModelId,
+  ): ReplicateTypedModel<ReplicateImageModel, ReplicateImageModelOptions>;
 
   /**
    * @deprecated Use `embeddingModel` instead.
@@ -62,12 +75,16 @@ export interface ReplicateProvider extends ProviderV4 {
   /**
    * Creates a Replicate video generation model.
    */
-  video(modelId: ReplicateVideoModelId): Experimental_VideoModelV4;
+  video(
+    modelId: ReplicateVideoModelId,
+  ): ReplicateTypedModel<Experimental_VideoModelV4, ReplicateVideoModelOptions>;
 
   /**
    * Creates a Replicate video generation model.
    */
-  videoModel(modelId: ReplicateVideoModelId): Experimental_VideoModelV4;
+  videoModel(
+    modelId: ReplicateVideoModelId,
+  ): ReplicateTypedModel<Experimental_VideoModelV4, ReplicateVideoModelOptions>;
 }
 
 /**

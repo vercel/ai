@@ -232,7 +232,10 @@ const languageModelDefinitions = {
     reasoning: 'effort',
     dynamicTools: true,
   },
-} satisfies Record<string, MoonshotAILanguageModelRow>;
+} as const satisfies Record<string, MoonshotAILanguageModelRow>;
+
+export type MoonshotAILanguageModelDefinitions =
+  typeof languageModelDefinitions;
 
 /** Maps a matrix row to its entry. Nothing here inspects the model ID. */
 function createLanguageModelEntry(row: MoonshotAILanguageModelRow) {

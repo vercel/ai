@@ -3,6 +3,7 @@ import {
   NoSuchModelError,
   type LanguageModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   type Resolvable,
@@ -13,7 +14,11 @@ import {
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import { MoonshotAIChatLanguageModel } from './moonshotai-chat-language-model';
-import type { MoonshotAIChatModelId } from './moonshotai-chat-options';
+import type {
+  MoonshotAIChatModelId,
+  MoonshotAILanguageModelOptions,
+} from './moonshotai-chat-options';
+import type { MoonshotAIModelProviderOptions } from './moonshotai-provider-options';
 import { VERSION } from './version';
 
 export type { MoonshotAIErrorData } from './moonshotai-chat-api-types';
@@ -40,21 +45,38 @@ export interface MoonshotAIProviderSettings {
   fetch?: FetchFunction;
 }
 
+type MoonshotAITypedLanguageModel<MODEL_ID extends string = string> =
+  WithProviderOptions<
+    LanguageModelV4,
+    {
+      moonshotai?: MoonshotAIModelProviderOptions<
+        MoonshotAILanguageModelOptions,
+        MODEL_ID
+      >;
+    }
+  >;
+
 export interface MoonshotAIProvider extends ProviderV4 {
   /**
    * Creates a model for text generation.
    */
-  (modelId: MoonshotAIChatModelId): LanguageModelV4;
+  <MODEL_ID extends MoonshotAIChatModelId>(
+    modelId: MODEL_ID,
+  ): MoonshotAITypedLanguageModel<MODEL_ID>;
 
   /**
    * Creates a chat model for text generation.
    */
-  chatModel(modelId: MoonshotAIChatModelId): LanguageModelV4;
+  chatModel<MODEL_ID extends MoonshotAIChatModelId>(
+    modelId: MODEL_ID,
+  ): MoonshotAITypedLanguageModel<MODEL_ID>;
 
   /**
    * Creates a language model for text generation.
    */
-  languageModel(modelId: MoonshotAIChatModelId): LanguageModelV4;
+  languageModel<MODEL_ID extends MoonshotAIChatModelId>(
+    modelId: MODEL_ID,
+  ): MoonshotAITypedLanguageModel<MODEL_ID>;
 }
 
 const defaultBaseURL = 'https://api.moonshot.ai/v1';

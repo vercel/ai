@@ -1,9 +1,12 @@
+import type { AnthropicLanguageModelOptions } from '@ai-sdk/anthropic/internal';
 import {
   NoSuchModelError,
   type Experimental_VideoModelV4,
+  type ExtensibleProviderOptions,
   type ImageModelV4,
   type LanguageModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   type Resolvable,
@@ -15,11 +18,18 @@ import {
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import { MiniMaxChatLanguageModel } from './minimax-chat-language-model';
-import type { MiniMaxChatModelId } from './minimax-chat-language-model-options';
+import type {
+  MiniMaxChatModelId,
+  MiniMaxLanguageModelOptions,
+} from './minimax-chat-language-model-options';
 import { MiniMaxVideoModel } from './minimax-video-model';
+import type { MiniMaxVideoModelOptions } from './minimax-video-model-options';
 import type { MiniMaxVideoModelId } from './minimax-video-settings';
 import { MiniMaxImageModel } from './minimax-image-model';
-import type { MiniMaxImageModelId } from './minimax-image-model-options';
+import type {
+  MiniMaxImageModelId,
+  MiniMaxImageModelOptions,
+} from './minimax-image-model-options';
 import { VERSION } from './version';
 
 export interface MiniMaxProviderSettings {
@@ -54,35 +64,60 @@ export interface MiniMaxProviderSettings {
   fetch?: FetchFunction;
 }
 
+type MiniMaxChatOptions = Omit<AnthropicLanguageModelOptions, 'serviceTier'> & {
+  serviceTier?: MiniMaxLanguageModelOptions['serviceTier'];
+};
+
+type MiniMaxTypedLanguageModel = WithProviderOptions<
+  LanguageModelV4,
+  {
+    minimax?: ExtensibleProviderOptions<MiniMaxChatOptions>;
+    anthropic?: ExtensibleProviderOptions<AnthropicLanguageModelOptions>;
+  }
+>;
+
+type MiniMaxTypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  { minimax?: ExtensibleProviderOptions<OPTIONS> }
+>;
+
 export interface MiniMaxProvider extends ProviderV4 {
   /** Creates a MiniMax image generation or editing model. */
-  image(modelId: MiniMaxImageModelId): ImageModelV4;
+  image(
+    modelId: MiniMaxImageModelId,
+  ): MiniMaxTypedModel<ImageModelV4, MiniMaxImageModelOptions>;
   /** Creates a MiniMax image generation or editing model. */
-  imageModel(modelId: MiniMaxImageModelId): ImageModelV4;
+  imageModel(
+    modelId: MiniMaxImageModelId,
+  ): MiniMaxTypedModel<ImageModelV4, MiniMaxImageModelOptions>;
   /**
    * Creates a MiniMax model for text generation.
    */
-  (modelId: MiniMaxChatModelId): LanguageModelV4;
+  (modelId: MiniMaxChatModelId): MiniMaxTypedLanguageModel;
 
   /**
    * Creates a MiniMax language model for text generation.
    */
-  languageModel(modelId: MiniMaxChatModelId): LanguageModelV4;
+  languageModel(modelId: MiniMaxChatModelId): MiniMaxTypedLanguageModel;
 
   /**
    * Creates a MiniMax chat model for text generation.
    */
-  chat(modelId: MiniMaxChatModelId): LanguageModelV4;
+  chat(modelId: MiniMaxChatModelId): MiniMaxTypedLanguageModel;
 
   /**
    * Creates a MiniMax video model for video generation.
    */
-  video(modelId: MiniMaxVideoModelId): Experimental_VideoModelV4;
+  video(
+    modelId: MiniMaxVideoModelId,
+  ): MiniMaxTypedModel<Experimental_VideoModelV4, MiniMaxVideoModelOptions>;
 
   /**
    * Creates a MiniMax video model for video generation.
    */
-  videoModel(modelId: MiniMaxVideoModelId): Experimental_VideoModelV4;
+  videoModel(
+    modelId: MiniMaxVideoModelId,
+  ): MiniMaxTypedModel<Experimental_VideoModelV4, MiniMaxVideoModelOptions>;
 
   /**
    * @deprecated Use `embeddingModel` instead.

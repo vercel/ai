@@ -1,8 +1,10 @@
 import {
   NoSuchModelError,
+  type ExtensibleProviderOptions,
   type TranscriptionModelV4,
   type SpeechModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   resolveWith,
@@ -13,28 +15,45 @@ import {
   type WebSocketConstructor,
 } from '@ai-sdk/provider-utils';
 import { AssemblyAISpeechModel } from './assemblyai-speech-model';
+import type { AssemblyAISpeechModelOptions } from './assemblyai-speech-model-options';
 import type { AssemblyAISpeechModelId } from './assemblyai-speech-settings';
 import { AssemblyAITranscriptionModel } from './assemblyai-transcription-model';
+import type { AssemblyAITranscriptionModelOptions } from './assemblyai-transcription-model-options';
 import type { AssemblyAITranscriptionModelId } from './assemblyai-transcription-settings';
 import { VERSION } from './version';
+
+type AssemblyAITypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  { assemblyai?: ExtensibleProviderOptions<OPTIONS> }
+>;
 
 export interface AssemblyAIProvider extends ProviderV4 {
   (
     modelId: AssemblyAITranscriptionModelId,
     settings?: {},
   ): {
-    transcription: AssemblyAITranscriptionModel;
+    transcription: AssemblyAITypedModel<
+      AssemblyAITranscriptionModel,
+      AssemblyAITranscriptionModelOptions
+    >;
   };
 
   /**
    * Creates a model for transcription.
    */
-  transcription(modelId: AssemblyAITranscriptionModelId): TranscriptionModelV4;
+  transcription(
+    modelId: AssemblyAITranscriptionModelId,
+  ): AssemblyAITypedModel<
+    TranscriptionModelV4,
+    AssemblyAITranscriptionModelOptions
+  >;
 
   /**
    * Creates a model for speech generation.
    */
-  speech(modelId: AssemblyAISpeechModelId): SpeechModelV4;
+  speech(
+    modelId: AssemblyAISpeechModelId,
+  ): AssemblyAITypedModel<SpeechModelV4, AssemblyAISpeechModelOptions>;
 
   /**
    * @deprecated Use `embeddingModel` instead.
