@@ -91,6 +91,9 @@ type OpenBlockState =
       toolCallId: string;
       toolName: string;
       arguments: Record<string, unknown>;
+      signature?: string;
+      serverName?: string;
+      searchType?: string;
       callEmitted: boolean;
     }
   | {
@@ -101,6 +104,8 @@ type OpenBlockState =
       toolName: string;
       result: unknown;
       isError?: boolean;
+      signature?: string;
+      serverName?: string;
       resultEmitted: boolean;
     }
   | {
@@ -168,6 +173,7 @@ export function buildGoogleInteractionsStreamTransform({
    * surface each unique URL once.
    */
   const emittedSourceKeys = new Set<string>();
+  const mcpServerByCallId = new Map<string, string>();
 
   function sourceKey(source: LanguageModelV4Source): string {
     return source.sourceType === 'url'
@@ -245,6 +251,8 @@ export function buildGoogleInteractionsStreamTransform({
                 id?: string;
                 call_id?: string;
                 name?: string;
+                server_name?: string;
+                search_type?: string;
                 arguments?: Record<string, unknown>;
                 signature?: string;
                 summary?: Array<{ type?: string; text?: string }>;
@@ -390,8 +398,21 @@ export function buildGoogleInteractionsStreamTransform({
               toolCallId,
               toolName,
               arguments: step?.arguments ?? {},
+              ...(step?.signature != null ? { signature: step.signature } : {}),
+              ...(step?.server_name != null
+                ? { serverName: step.server_name }
+                : {}),
+              ...(step?.search_type != null
+                ? { searchType: step.search_type }
+                : {}),
               callEmitted: false,
             };
+            if (
+              stepType === 'mcp_server_tool_call' &&
+              step?.server_name != null
+            ) {
+              mcpServerByCallId.set(toolCallId, step.server_name);
+            }
             openBlocks.set(index, state);
           } else if (
             stepType != null &&
@@ -413,6 +434,10 @@ export function buildGoogleInteractionsStreamTransform({
               toolName,
               result: step?.result ?? null,
               ...(step?.is_error != null ? { isError: step.is_error } : {}),
+              ...(step?.signature != null ? { signature: step.signature } : {}),
+              ...(step?.server_name != null
+                ? { serverName: step.server_name }
+                : {}),
               resultEmitted: false,
             };
             openBlocks.set(index, state);
@@ -557,6 +582,8 @@ export function buildGoogleInteractionsStreamTransform({
                 mime_type?: string;
                 uri?: string;
                 name?: string;
+                server_name?: string;
+                search_type?: string;
               }
             | undefined;
 
@@ -674,6 +701,19 @@ export function buildGoogleInteractionsStreamTransform({
             ) {
               open.toolName = delta.name;
             }
+            if (delta.signature != null) open.signature = delta.signature;
+            if (delta.server_name != null) {
+              open.serverName = delta.server_name;
+            }
+            if (
+              open.blockType === 'mcp_server_tool_call' &&
+              open.serverName != null
+            ) {
+              mcpServerByCallId.set(open.toolCallId, open.serverName);
+            }
+            if (delta.search_type != null) {
+              open.searchType = delta.search_type;
+            }
           } else if (
             open.kind === 'builtin_tool_result' &&
             delta?.type === open.blockType
@@ -683,6 +723,10 @@ export function buildGoogleInteractionsStreamTransform({
             }
             if (delta.result !== undefined) open.result = delta.result;
             if (delta.is_error != null) open.isError = delta.is_error;
+            if (delta.signature != null) open.signature = delta.signature;
+            if (delta.server_name != null) {
+              open.serverName = delta.server_name;
+            }
             if (
               delta.name != null &&
               open.blockType === 'mcp_server_tool_result'
@@ -768,23 +812,48 @@ export function buildGoogleInteractionsStreamTransform({
               providerMetadata: { google: open.google },
             });
           } else if (open.kind === 'builtin_tool_call' && !open.callEmitted) {
+            const google: Record<string, string> = {};
+            if (open.signature != null) google.signature = open.signature;
+            if (open.serverName != null) google.serverName = open.serverName;
+            if (open.searchType != null) google.searchType = open.searchType;
+            if (Object.keys(google).length > 0 && interactionId != null) {
+              google.interactionId = interactionId;
+            }
+            const providerMetadata =
+              Object.keys(google).length > 0 ? { google } : undefined;
             controller.enqueue({
               type: 'tool-call',
               toolCallId: open.toolCallId,
               toolName: open.toolName,
               input: JSON.stringify(open.arguments ?? {}),
               providerExecuted: true,
+              ...(providerMetadata ? { providerMetadata } : {}),
             });
             open.callEmitted = true;
           } else if (
             open.kind === 'builtin_tool_result' &&
             !open.resultEmitted
           ) {
+            const serverName =
+              open.serverName ??
+              (open.blockType === 'mcp_server_tool_result'
+                ? mcpServerByCallId.get(open.callId)
+                : undefined);
+            const google: Record<string, string> = {};
+            if (open.signature != null) google.signature = open.signature;
+            if (serverName != null) google.serverName = serverName;
+            if (Object.keys(google).length > 0 && interactionId != null) {
+              google.interactionId = interactionId;
+            }
+            const providerMetadata =
+              Object.keys(google).length > 0 ? { google } : undefined;
             controller.enqueue({
               type: 'tool-result',
               toolCallId: open.callId,
               toolName: open.toolName,
               result: (open.result ?? null) as NonNullable<JSONValue>,
+              ...(open.isError === true ? { isError: true } : {}),
+              ...(providerMetadata ? { providerMetadata } : {}),
             });
             open.resultEmitted = true;
 
