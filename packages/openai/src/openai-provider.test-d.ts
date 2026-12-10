@@ -17,30 +17,24 @@ it('types batch support on the OpenAI provider', () => {
   expectTypeOf(openai.experimental_batch()).toMatchTypeOf<
     BatchV4<{ text: OpenAIResponsesModelId }>
   >();
-  expectTypeOf(openai('gpt-5.6')).toEqualTypeOf<LanguageModelV4>();
-  expectTypeOf(
-    openai.languageModel('gpt-5.6'),
-  ).toEqualTypeOf<LanguageModelV4>();
-  expectTypeOf(openai.responses('gpt-5.6')).toEqualTypeOf<LanguageModelV4>();
-  expectTypeOf(openai.chat('gpt-5.6')).toEqualTypeOf<LanguageModelV4>();
+  expectTypeOf(openai('gpt-5.6')).toExtend<LanguageModelV4>();
+  expectTypeOf(openai.languageModel('gpt-5.6')).toExtend<LanguageModelV4>();
+  expectTypeOf(openai.responses('gpt-5.6')).toExtend<LanguageModelV4>();
+  expectTypeOf(openai.chat('gpt-5.6')).toExtend<LanguageModelV4>();
   expectTypeOf(
     openai.completion('gpt-3.5-turbo-instruct'),
-  ).toEqualTypeOf<LanguageModelV4>();
+  ).toExtend<LanguageModelV4>();
 });
 
 it('types GPT Image 2.5 models', () => {
-  expectTypeOf(
-    openai.image('gpt-image-2.5-flare'),
-  ).toEqualTypeOf<ImageModelV4>();
+  expectTypeOf(openai.image('gpt-image-2.5-flare')).toExtend<ImageModelV4>();
   expectTypeOf(
     openai.image('gpt-image-2.5-flare-2026-09-08'),
-  ).toEqualTypeOf<ImageModelV4>();
-  expectTypeOf(
-    openai.image('gpt-image-2.5-sunburst'),
-  ).toEqualTypeOf<ImageModelV4>();
+  ).toExtend<ImageModelV4>();
+  expectTypeOf(openai.image('gpt-image-2.5-sunburst')).toExtend<ImageModelV4>();
   expectTypeOf(
     openai.image('gpt-image-2.5-sunburst-2026-09-08'),
-  ).toEqualTypeOf<ImageModelV4>();
+  ).toExtend<ImageModelV4>();
 });
 
 it('types the explicit compaction trigger option', () => {

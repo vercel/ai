@@ -8,6 +8,7 @@ import {
   type LanguageModelV4,
   type ProviderV4,
   type SkillsV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   generateId,
@@ -25,7 +26,11 @@ import { Experimental_ExtractionLanguageModel as ExtractionLanguageModel } from 
 import { AnthropicFiles } from './files/anthropic-files';
 import { AnthropicLanguageModel } from './anthropic-language-model';
 import { AnthropicBatch } from './anthropic-batch';
-import type { AnthropicModelId } from './anthropic-language-model-options';
+import type {
+  AnthropicLanguageModelOptions,
+  AnthropicModelId,
+} from './anthropic-language-model-options';
+import type { AnthropicModelProviderOptions } from './anthropic-provider-options';
 import { anthropicTools } from './anthropic-tools';
 import { AnthropicSkills } from './skills/anthropic-skills';
 import { VERSION } from './version';
@@ -43,30 +48,77 @@ function normalizeBaseURL(baseURL: string | undefined): string | undefined {
     : baseURLWithoutTrailingSlash;
 }
 
+type AnthropicTypedLanguageModel<MODEL_ID extends string = string> =
+  WithProviderOptions<
+    LanguageModelV4,
+    {
+      anthropic?: AnthropicModelProviderOptions<
+        AnthropicLanguageModelOptions,
+        MODEL_ID
+      >;
+    }
+  >;
+
 export interface AnthropicProvider extends ProviderV4 {
   /**
    * Creates a model for text generation.
    */
-  (modelId: AnthropicModelId): LanguageModelV4;
+  <MODEL_ID extends AnthropicModelId>(
+    modelId: MODEL_ID,
+  ): AnthropicTypedLanguageModel<MODEL_ID>;
 
   /**
    * Creates a model for text generation.
    */
-  languageModel(modelId: AnthropicModelId): LanguageModelV4;
+  languageModel<MODEL_ID extends AnthropicModelId>(
+    modelId: MODEL_ID,
+  ): AnthropicTypedLanguageModel<MODEL_ID>;
 
-  chat(modelId: AnthropicModelId): LanguageModelV4;
+  chat<MODEL_ID extends AnthropicModelId>(
+    modelId: MODEL_ID,
+  ): AnthropicTypedLanguageModel<MODEL_ID>;
 
-  messages(modelId: AnthropicModelId): LanguageModelV4;
+  messages<MODEL_ID extends AnthropicModelId>(
+    modelId: MODEL_ID,
+  ): AnthropicTypedLanguageModel<MODEL_ID>;
 
   /** Creates an experimental Choice/Score/Boolean decision model using Messages. */
-  decisionModel(modelId: AnthropicModelId): DecisionModelV4;
+  decisionModel<MODEL_ID extends AnthropicModelId>(
+    modelId: MODEL_ID,
+  ): WithProviderOptions<
+    DecisionModelV4,
+    {
+      anthropic?: AnthropicModelProviderOptions<
+        AnthropicLanguageModelOptions,
+        MODEL_ID
+      >;
+    }
+  >;
   /** @deprecated Use `decisionModel` instead. */
-  evaluationModel(modelId: AnthropicModelId): DecisionModelV4 & {
-    doEvaluate: DecisionModelV4['doDecide'];
-  };
+  evaluationModel<MODEL_ID extends AnthropicModelId>(
+    modelId: MODEL_ID,
+  ): WithProviderOptions<
+    DecisionModelV4 & { doEvaluate: DecisionModelV4['doDecide'] },
+    {
+      anthropic?: AnthropicModelProviderOptions<
+        AnthropicLanguageModelOptions,
+        MODEL_ID
+      >;
+    }
+  >;
 
   /** Creates an experimental typed field extraction model using Messages. */
-  extractionModel(modelId: AnthropicModelId): ExtractionModelV4;
+  extractionModel<MODEL_ID extends AnthropicModelId>(
+    modelId: MODEL_ID,
+  ): WithProviderOptions<
+    ExtractionModelV4,
+    {
+      anthropic?: AnthropicModelProviderOptions<
+        AnthropicLanguageModelOptions,
+        MODEL_ID
+      >;
+    }
+  >;
 
   experimental_batch(): BatchV4<{ text: AnthropicModelId }>;
 

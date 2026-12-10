@@ -665,7 +665,9 @@ const languageModelDefinitions = {
     speed: 'unknown',
     taskBudget: 'unknown',
   },
-} satisfies Readonly<Record<string, AnthropicLanguageModelRow>>;
+} as const satisfies Readonly<Record<string, AnthropicLanguageModelRow>>;
+
+export type AnthropicLanguageModelDefinitions = typeof languageModelDefinitions;
 
 const languageModelRows = Object.entries<AnthropicLanguageModelRow>(
   languageModelDefinitions,
