@@ -37,6 +37,7 @@ import {
   harnessSessionDataDirectoryPath,
   harnessStateDirectoryPath,
   markBridgeStarting,
+  parseBridgeAuthKeyPair,
   resolveBridgeEndpoint,
   resolveBridgePort,
   resolveSandboxHomeDir,
@@ -91,9 +92,18 @@ type ClaudeCodeRespawnStrategy = 'replay' | 'rerun';
  */
 const CLAUDE_CODE_CLIENT_APP = `ai-sdk-harness-claude-code/${VERSION}`;
 
+/**
+ * Returns the Ed25519 key pair the bridge authenticates hosts with.
+ *
+ * It runs on every start that spawns a bridge. A callback that derives the
+ * pair from a server secret and the sandbox id lets any host process of the
+ * same application reach that bridge, including one that never received the
+ * resume state of the process that started it. Only `publicKey` reaches the
+ * sandbox.
+ */
 export type ClaudeCodeMintBridgeAuthKeyPairCallback = (
   sandboxId: string | undefined,
-) => BridgeAuthKeyPair;
+) => BridgeAuthKeyPair | PromiseLike<BridgeAuthKeyPair>;
 
 export type ClaudeCodeHarnessSettings = {
   readonly auth?: ClaudeCodeAuthenticationMode;
@@ -238,14 +248,22 @@ export type ClaudeCodeHarnessSettings = {
    */
   readonly onDebug?: (event: SandboxChannelDebugEvent) => void;
   /**
-   * Derives or supplies the Ed25519 bridge authentication key pair.
+   * Returns the bridge authentication key pair in place of a fresh random one.
    *
-   * By default, the adapter generates a fresh key pair per start using
-   * `createBridgeAuthKeyPair()`. Hosts running in serverless environments
-   * or across multiple processes can pass this callback to deterministically
-   * derive the key pair (e.g. from a server secret and sandbox ID), allowing
-   * subsequent invocations or separate processes to attach, stop, or resume
-   * the bridge without relying on in-memory resume state from the starting process.
+   * By default the adapter creates a new Ed25519 key pair per bridge and keeps
+   * the private key in host-side resume state, so only the process that
+   * started the bridge can authenticate to it. A host that derives the pair
+   * itself, for example from a server secret and the sandbox id, can start the
+   * bridge in one process and attach, stop, or send `abort` from another one
+   * without receiving that resume state.
+   *
+   * The pair must be deterministic for the sandbox boot it is used for: the
+   * same private key has to be derivable by every host process that talks to
+   * the bridge, and a pair reused across sandboxes would let one sandbox's
+   * hosts control another sandbox's bridge. Only `publicKey` reaches the
+   * sandbox; the private key stays on the host, in this callback's caller and
+   * in resume state. The adapter validates the pair and fails the start if the
+   * public key does not belong to the private key.
    */
   readonly mintBridgeAuthKeyPair?: ClaudeCodeMintBridgeAuthKeyPairCallback;
   // TODO: Remove in the next major version.
@@ -935,6 +953,34 @@ const claudeCodeResumeStateSchema = z.looseObject({
 
 type ClaudeCodeBridgeCoords = z.infer<typeof claudeCodeBridgeCoordsSchema>;
 
+/**
+ * Returns the bridge authentication key pair to start a bridge with.
+ *
+ * A host-supplied pair is validated before it is used: a malformed private key
+ * or a public key that does not belong to it would start a bridge that rejects
+ * every proof the host can make, so it fails the start instead.
+ */
+async function resolveBridgeAuthKeyPair({
+  mintBridgeAuthKeyPair,
+  sandboxId,
+}: {
+  mintBridgeAuthKeyPair: ClaudeCodeMintBridgeAuthKeyPairCallback | undefined;
+  sandboxId: string | undefined;
+}): Promise<BridgeAuthKeyPair> {
+  if (mintBridgeAuthKeyPair == null) {
+    return createBridgeAuthKeyPair();
+  }
+  const keyPair = await mintBridgeAuthKeyPair(sandboxId);
+  try {
+    return parseBridgeAuthKeyPair(keyPair);
+  } catch (error) {
+    throw new Error(
+      `The \`mintBridgeAuthKeyPair\` callback returned an invalid bridge authentication key pair: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
+}
+
 export function createClaudeCode(
   settings: ClaudeCodeHarnessSettings = {},
 ): HarnessV1<typeof CLAUDE_CODE_BUILTIN_TOOLS> {
@@ -1232,9 +1278,10 @@ export function createClaudeCode(
         sandboxSession,
         portOverride: settings.port,
       });
-      const bridgeAuth =
-        settings.mintBridgeAuthKeyPair?.(sandboxId) ??
-        createBridgeAuthKeyPair();
+      const bridgeAuth = await resolveBridgeAuthKeyPair({
+        mintBridgeAuthKeyPair: settings.mintBridgeAuthKeyPair,
+        sandboxId,
+      });
       const env = {
         [BRIDGE_AUTH_PUBLIC_KEY_ENV]: bridgeAuth.publicKey,
         BRIDGE_WS_PORT: String(port),

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createBridgeAuthKeyPair,
   createBridgeAuthProof,
+  parseBridgeAuthKeyPair,
   parseBridgeAuthPrivateKey,
 } from './bridge-auth';
 import {
@@ -23,6 +24,34 @@ describe('createBridgeAuthKeyPair', () => {
     expect(first.privateKey).toMatch(/^[A-Za-z0-9_-]+$/);
     expect(first.privateKey).not.toBe(second.privateKey);
     expect(first.publicKey).not.toBe(second.publicKey);
+  });
+});
+
+describe('parseBridgeAuthKeyPair', () => {
+  it('accepts a key pair that matches', () => {
+    const keyPair = createBridgeAuthKeyPair();
+    expect(parseBridgeAuthKeyPair(keyPair)).toEqual(keyPair);
+  });
+
+  it('rejects a public key that does not belong to the private key', () => {
+    const keyPair = createBridgeAuthKeyPair();
+    expect(() =>
+      parseBridgeAuthKeyPair({
+        privateKey: keyPair.privateKey,
+        publicKey: createBridgeAuthKeyPair().publicKey,
+      }),
+    ).toThrow(
+      'The bridge authentication public key does not match the private key.',
+    );
+  });
+
+  it('rejects a malformed private key', () => {
+    expect(() =>
+      parseBridgeAuthKeyPair({
+        privateKey: 'nope',
+        publicKey: createBridgeAuthKeyPair().publicKey,
+      }),
+    ).toThrow('Invalid bridge authentication private key.');
   });
 });
 
