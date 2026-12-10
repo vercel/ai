@@ -21,14 +21,12 @@ export type AppServerBackgroundCompletion =
       itemId: string;
       command: string;
       exitCode: number | undefined;
-      output: string;
       status: 'in_progress' | 'completed' | 'failed';
     }
   | {
       kind: 'subagent';
       threadId: string;
       status: string;
-      message: string | undefined;
     };
 
 const TERMINAL_COLLAB_AGENT_STATUSES = new Set([
@@ -46,7 +44,6 @@ const TERMINAL_COLLAB_AGENT_STATUSES = new Set([
  * `turn/completed`, so both signals feed the same tracking.
  */
 const TERMINAL_SUBAGENT_ACTIVITY_KINDS = new Set(['completed', 'interrupted']);
-
 const SUBAGENT_SPAWN_TOOLS = new Set([
   'spawnAgent',
   'resumeAgent',
@@ -97,7 +94,7 @@ export function createAppServerEventHandler({
   let pendingTurnCompletedUsage: Record<string, number> | undefined;
   const trackedSubagents = new Map<
     string,
-    { settled: boolean; status: string; message?: string; hasRun: boolean }
+    { settled: boolean; status: string; hasRun: boolean }
   >();
   const subagentWaiters = new Set<() => void>();
   const idleCompletions: AppServerBackgroundCompletion[] = [];
@@ -122,23 +119,19 @@ export function createAppServerEventHandler({
   const settleSubagent = ({
     threadId,
     status,
-    message,
   }: {
     threadId: string;
     status: string;
-    message?: string;
   }): void => {
     const entry = trackedSubagents.get(threadId);
     if (entry == null || entry.settled) return;
     entry.settled = true;
     entry.status = status;
-    if (message != null) entry.message = message;
     if (turnIdle) {
       idleCompletions.push({
         kind: 'subagent',
         threadId,
         status: entry.status,
-        message: entry.message,
       });
     }
     notifySubagentWaitersIfDone();
@@ -218,14 +211,11 @@ export function createAppServerEventHandler({
             : itemFailed
               ? 'errored'
               : 'running';
-        const message =
-          typeof state?.message === 'string' ? state.message : undefined;
         if (itemFailed || TERMINAL_COLLAB_AGENT_STATUSES.has(status)) {
           const existing = trackedSubagents.get(receiverId);
           if (existing != null && !existing.settled) {
             existing.settled = true;
             existing.status = status;
-            if (message != null) existing.message = message;
           }
           continue;
         }
@@ -233,7 +223,6 @@ export function createAppServerEventHandler({
           trackedSubagents.set(receiverId, {
             settled: false,
             status,
-            ...(message != null ? { message } : {}),
             hasRun: false,
           });
           if (eventType === 'item.started') {
@@ -275,23 +264,7 @@ export function createAppServerEventHandler({
     eventType: 'item.started' | 'item.completed';
     params: Record<string, unknown>;
   }): void => {
-    if (!matchesActiveTurn({ params, activeThreadId, activeTurnId })) {
-      if (
-        eventType === 'item.completed' &&
-        typeof params.threadId === 'string' &&
-        trackedSubagents.has(params.threadId)
-      ) {
-        const subagentItem = asRecord(params.item);
-        if (
-          subagentItem?.type === 'agentMessage' &&
-          typeof subagentItem.text === 'string'
-        ) {
-          const entry = trackedSubagents.get(params.threadId);
-          if (entry != null) entry.message = subagentItem.text;
-        }
-      }
-      return;
-    }
+    if (!matchesActiveTurn({ params, activeThreadId, activeTurnId })) return;
     const item = asRecord(params.item);
     if (item == null || typeof item.type !== 'string') return;
     if (item.type === 'collabAgentToolCall') {
@@ -339,7 +312,6 @@ export function createAppServerEventHandler({
           itemId: normalized.id,
           command: normalized.command ?? '',
           exitCode: normalized.exit_code,
-          output: normalized.aggregated_output ?? '',
           status: normalized.status ?? 'completed',
         });
       }
@@ -477,7 +449,6 @@ export function createAppServerEventHandler({
           entry.hasRun = true;
           entry.settled = false;
           entry.status = 'running';
-          entry.message = undefined;
           if (wasSettled) removeQueuedSubagentCompletion(params.threadId);
         } else if (statusType === 'systemError') {
           settleSubagent({ threadId: params.threadId, status: 'failed' });
@@ -596,15 +567,10 @@ export function createAppServerEventHandler({
             trackedSubagents.has(params.threadId)
           ) {
             const turn = asRecord(params.turn);
-            const turnError = asRecord(turn?.error);
             settleSubagent({
               threadId: params.threadId,
               status:
                 typeof turn?.status === 'string' ? turn.status : 'completed',
-              message:
-                typeof turnError?.message === 'string'
-                  ? turnError.message
-                  : undefined,
             });
           }
           return;

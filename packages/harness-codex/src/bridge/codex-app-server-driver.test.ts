@@ -1158,10 +1158,14 @@ describe('Codex app-server runtime lifecycle', () => {
       expect(followUpParams.threadId).toBe('thread-1');
       expect(followUpParams.input[0]?.text).toContain('cmd-1');
       expect(followUpParams.input[0]?.text).toContain('exitCode: 0');
-      expect(followUpParams.input[0]?.text).toContain('first done');
       expect(followUpParams.input[0]?.text).toContain('cmd-2');
       expect(followUpParams.input[0]?.text).toContain('exitCode: 1');
-      expect(followUpParams.input[0]?.text).toContain('second failed');
+      /*
+       * Output is third-party content and reaches the thread as the command's
+       * tool result; the follow-up prompt must not repeat it as user input.
+       */
+      expect(followUpParams.input[0]?.text).not.toContain('first done');
+      expect(followUpParams.input[0]?.text).not.toContain('second failed');
 
       client.onNotification({
         method: 'turn/started',
@@ -1282,7 +1286,8 @@ describe('Codex app-server runtime lifecycle', () => {
         input: Array<{ type: string; text: string }>;
       };
       expect(followUpParams.input[0]?.text).toContain('child-1');
-      expect(followUpParams.input[0]?.text).toContain('sub-agent answer');
+      /* Sub-agent output reaches the thread as its own messages, not as user input. */
+      expect(followUpParams.input[0]?.text).not.toContain('sub-agent answer');
 
       client.onNotification({
         method: 'turn/started',

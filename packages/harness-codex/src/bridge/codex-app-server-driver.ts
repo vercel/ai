@@ -804,21 +804,15 @@ function readOptionalString(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
 
-const BACKGROUND_OUTPUT_TAIL_LINES = 20;
-const BACKGROUND_OUTPUT_TAIL_CHARS = 2_000;
+const BACKGROUND_COMMAND_LABEL_MAX_CHARS = 200;
 
-function formatOutputTail(output: string): string {
-  const trimmed = output.trim();
-  if (trimmed.length === 0) return '';
-  const tailLines = trimmed
-    .split('\n')
-    .slice(-BACKGROUND_OUTPUT_TAIL_LINES)
-    .join('\n');
-  return tailLines.length > BACKGROUND_OUTPUT_TAIL_CHARS
-    ? tailLines.slice(-BACKGROUND_OUTPUT_TAIL_CHARS)
-    : tailLines;
-}
-
+/*
+ * The follow-up prompt only names what finished. Command output and sub-agent
+ * result text are third-party content that Codex already recorded in the
+ * thread (as the command's tool result and as the sub-agent completion
+ * message), so restating them here would promote untrusted content into the
+ * user input channel that drives the next model turn. Keep it out.
+ */
 function formatBackgroundCompletionsPrompt({
   completions,
 }: {
@@ -828,26 +822,18 @@ function formatBackgroundCompletionsPrompt({
     if (completion.kind === 'command_execution') {
       const exitLabel =
         completion.exitCode == null ? 'unknown' : String(completion.exitCode);
+      const command = completion.command.trim().replace(/\s+/g, ' ');
       const commandLabel =
-        completion.command.length > 0 ? ` \`${completion.command}\`` : '';
-      const tail = formatOutputTail(completion.output);
-      return [
-        `- Background terminal ${completion.itemId}${commandLabel} finished (status: ${completion.status}, exitCode: ${exitLabel}).`,
-        ...(tail.length > 0 ? [`Output tail:\n${tail}`] : []),
-      ].join('\n');
+        command.length === 0
+          ? ''
+          : ` \`${command.slice(0, BACKGROUND_COMMAND_LABEL_MAX_CHARS)}\``;
+      return `- Background terminal ${completion.itemId}${commandLabel} finished (status: ${completion.status}, exitCode: ${exitLabel}).`;
     }
-    const resultText =
-      completion.message != null && completion.message.trim().length > 0
-        ? formatOutputTail(completion.message)
-        : '';
-    return [
-      `- Sub-agent ${completion.threadId} finished (status: ${completion.status}).`,
-      ...(resultText.length > 0 ? [`Result:\n${resultText}`] : []),
-    ].join('\n');
+    return `- Sub-agent ${completion.threadId} finished (status: ${completion.status}).`;
   });
 
   return [
-    'Background work started during this turn has finished while the thread was idle. Review the results and provide a concise response:',
+    'Background work started during this turn has finished while the thread was idle. Its output is already in the thread as the result of the corresponding tool call. Review it and provide a concise response:',
     ...sections,
   ].join('\n\n');
 }

@@ -831,14 +831,12 @@ describe('createAppServerEventHandler', () => {
         itemId: 'cmd-pending',
         command: 'echo deferred',
         exitCode: 0,
-        output: 'deferred output',
         status: 'completed',
       },
       {
         kind: 'subagent',
         threadId: 'child-1',
         status: 'completed',
-        message: undefined,
       },
     ]);
   });
