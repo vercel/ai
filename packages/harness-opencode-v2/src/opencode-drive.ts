@@ -167,6 +167,11 @@ function mergeSkills(options: {
 /**
  * Strips OpenCode's virtual `workspaceDir` prefix from a path field so the
  * engine evaluates `$WORKDIR` rules against the session's real work directory.
+ *
+ * The result is relative to the session work directory, never to the sandbox
+ * home directory: a relative result of `~` or starting with `~/` is anchored
+ * with `./` so a workspace directory literally named `~` cannot be read back as
+ * `$HOME` when the engine expands the path.
  */
 export function stripOpenCodeWorkspacePrefix(options: {
   value: string;
@@ -181,7 +186,11 @@ export function stripOpenCodeWorkspacePrefix(options: {
     normalizedWorkspace === '/' ? '/' : `${normalizedWorkspace}/`;
   if (normalizedValue === normalizedWorkspace) return '.';
   if (normalizedValue.startsWith(virtualPrefix)) {
-    return posix.relative(normalizedWorkspace, normalizedValue) || '.';
+    const relative = posix.relative(normalizedWorkspace, normalizedValue);
+    if (relative.length === 0) return '.';
+    return relative === '~' || relative.startsWith('~/')
+      ? `./${relative}`
+      : relative;
   }
   return options.value;
 }

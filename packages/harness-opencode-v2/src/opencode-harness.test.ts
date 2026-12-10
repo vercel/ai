@@ -182,6 +182,8 @@ describe('opencode patch header paths', () => {
       '//workspace/protected/secret.txt',
       '/workspace/protected/../protected/secret.txt',
       '/workspace',
+      '/workspace/~/secret.txt',
+      '/workspace/~',
       '/home/user/project/protected/secret.txt',
     ];
 
@@ -225,11 +227,46 @@ describe('opencode patch header paths', () => {
         executionPath: '/home/user/project',
       },
       {
+        headerPath: '/workspace/~/secret.txt',
+        authorizationPath: '/home/user/project/~/secret.txt',
+        executionPath: '/home/user/project/~/secret.txt',
+      },
+      {
+        headerPath: '/workspace/~',
+        authorizationPath: '/home/user/project/~',
+        executionPath: '/home/user/project/~',
+      },
+      {
         headerPath: '/home/user/project/protected/secret.txt',
         authorizationPath: '/home/user/project/protected/secret.txt',
         executionPath: '/home/user/project/protected/secret.txt',
       },
     ]);
+  });
+
+  test('anchors a literal tilde directory to the work directory', () => {
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/workspace/~',
+        workspaceDir,
+      }),
+    ).toBe('./~');
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/workspace/~/secret.txt',
+        workspaceDir,
+      }),
+    ).toBe('./~/secret.txt');
+
+    // A path the model wrote as relative keeps today's behavior: the approval
+    // engine expands it against the sandbox home directory while the sandbox
+    // resolves it against the work directory, and this fix does not change it.
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '~/secret.txt',
+        workspaceDir,
+      }),
+    ).toBe('~/secret.txt');
   });
 
   test('keeps header paths the sandbox rejects outside the work directory', () => {
@@ -275,6 +312,8 @@ describe('opencode patch header paths', () => {
   test('keeps mapped header paths on the same file when workDir is the virtual directory', () => {
     const headerPaths = [
       '/home/user/project/protected/secret.txt',
+      '/home/user/project/~/secret.txt',
+      '/home/user/project/~',
       'protected/secret.txt',
     ];
 
@@ -296,6 +335,16 @@ describe('opencode patch header paths', () => {
         headerPath: '/home/user/project/protected/secret.txt',
         authorizationPath: '/home/user/project/protected/secret.txt',
         executionPath: '/home/user/project/protected/secret.txt',
+      },
+      {
+        headerPath: '/home/user/project/~/secret.txt',
+        authorizationPath: '/home/user/project/~/secret.txt',
+        executionPath: '/home/user/project/~/secret.txt',
+      },
+      {
+        headerPath: '/home/user/project/~',
+        authorizationPath: '/home/user/project/~',
+        executionPath: '/home/user/project/~',
       },
       {
         headerPath: 'protected/secret.txt',
