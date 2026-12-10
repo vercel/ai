@@ -1,0 +1,51 @@
+---
+title: AINS Brain
+description: Long-term memory per end user, with each fact's history and recall as of a past date.
+---
+
+# AINS Brain
+
+[AINS Brain](https://brain.ai-no-te.io/?ref=vercel-ai-sdk) is a hosted memory API for your app's end users.
+It keeps facts with their history: a newer fact replaces an older one, the older one stays on record, and
+you can ask what was true on a date. Export and delete of one end user are free.
+
+Status: public beta; storing, recall, `as_of`, corrections and history are in preview.
+
+## Setup
+
+```bash
+npm install ains-brain ains-brain-ai-sdk ai zod
+```
+
+Start free in the [developer console](https://dev-brain.ai-no-te.io/?ref=vercel-ai-sdk): US$10 of live credit and a
+live key, no card. Test keys (`ainsb_test_…`, always free) reach a sandbox with a demo person.
+
+## Tools
+
+```ts
+import { AinsBrain } from 'ains-brain';
+import { createAinsBrainTools } from 'ains-brain-ai-sdk';
+import { generateText, isStepCount } from 'ai';
+
+const brain = new AinsBrain({ apiKey: process.env.AINS_BRAIN_API_KEY! });
+
+const { text } = await generateText({
+  model: yourModel,
+  tools: createAinsBrainTools(brain, 'user-123'),
+  stopWhen: isStepCount(4),
+  prompt: 'I moved to Tokyo. Where do I live?',
+});
+```
+
+| Tool            | Does                                                                                                            |
+| --------------- | --------------------------------------------------------------------------------------------------------------- |
+| `remember_fact` | Stores what the end user said, with when it was said.                                                           |
+| `recall_facts`  | Returns facts that answer a question, each with its source sentence; `as_of` answers as things stood on a date. |
+| `correct_fact`  | `update`: it was true and no longer is. `never_true`: it was never right.                                       |
+| `fact_history`  | Lists every change to one fact, oldest first.                                                                   |
+
+## References
+
+- [Docs](https://dev-brain.ai-no-te.io/docs/integrations?ref=vercel-ai-sdk)
+- [Fact sheet: limits, prices, what it does not do](https://brain.ai-no-te.io/facts.md?ref=vercel-ai-sdk)
+- [Source](https://github.com/union-mate/ains-brain-sdk/tree/main/integrations/vercel-ai)
