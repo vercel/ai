@@ -6,7 +6,7 @@ import { describe, expect, test } from 'vitest';
 import { isClaudeCodeBuiltinToolName } from './claude-code-builtin-tools';
 import { fromClaudeCodeHostToolName } from './claude-code-host-tools';
 import {
-  ClaudeCodeHeldBackTextExceededError,
+  ClaudeCodeStructuredOutputLimitError,
   createClaudeCodeStreamPartTranslator,
 } from './claude-code-stream-parts';
 
@@ -374,7 +374,7 @@ describe('createClaudeCodeStreamPartTranslator', () => {
     }
     expect(() =>
       translator.translate(textDelta({ index: 0, text: '0123456789' })),
-    ).toThrow(ClaudeCodeHeldBackTextExceededError);
+    ).toThrow(ClaudeCodeStructuredOutputLimitError);
   });
 
   test('counts the bytes of the held-back text', () => {
@@ -394,7 +394,7 @@ describe('createClaudeCodeStreamPartTranslator', () => {
     );
     expect(() =>
       translator.translate(textDelta({ index: 0, text: 'é' })),
-    ).toThrow(ClaudeCodeHeldBackTextExceededError);
+    ).toThrow(ClaudeCodeStructuredOutputLimitError);
   });
 
   test('applies the held-back text budget across the blocks of a message', () => {
@@ -418,7 +418,7 @@ describe('createClaudeCodeStreamPartTranslator', () => {
     ).toEqual([]);
     expect(() =>
       translator.translate(textDelta({ index: 1, text: '0123456789' })),
-    ).toThrow(ClaudeCodeHeldBackTextExceededError);
+    ).toThrow(ClaudeCodeStructuredOutputLimitError);
   });
 
   test('releases the held-back text budget when a block drops the text', () => {
@@ -450,6 +450,25 @@ describe('createClaudeCodeStreamPartTranslator', () => {
         textDelta({ index: 2, text: '0123456789'.repeat(6) }),
       ),
     ).toEqual([]);
+  });
+
+  test('fails once a message holds back more text blocks than it may have open', () => {
+    const translator = createTranslator({ structuredOutput: true });
+    translator.translate(messageStart);
+    /* A block that starts again at its index keeps its held-back entry. */
+    translator.translate(textBlockStart(0));
+    translator.translate(streamEvent({ type: 'content_block_stop', index: 0 }));
+    translator.translate(textBlockStart(0));
+    translator.translate(streamEvent({ type: 'content_block_stop', index: 0 }));
+
+    /* Empty blocks add no text, but each one is a held-back entry. */
+    for (let index = 1; index < 1024; index++) {
+      translator.translate(textBlockStart(index));
+      translator.translate(streamEvent({ type: 'content_block_stop', index }));
+    }
+    expect(() => translator.translate(textBlockStart(1024))).toThrow(
+      ClaudeCodeStructuredOutputLimitError,
+    );
   });
 
   test('keeps a structured output far below the budget', () => {

@@ -95,19 +95,17 @@ const MAX_HELD_BACK_TEXT_BYTES = 4 * 1024 * 1024;
 
 /**
  * Error thrown when the structured-output text that the translator holds back
- * exceeds `MAX_HELD_BACK_TEXT_BYTES`, e.g. when the Claude Code process in the
- * sandbox streams text without ending its block. The drive fails the turn when
- * it catches it.
+ * exceeds what the host keeps for it, e.g. when the Claude Code process in the
+ * sandbox streams more text or more text blocks than a message may have. The
+ * drive fails the turn when it catches it.
  */
-export class ClaudeCodeHeldBackTextExceededError extends Error {
+export class ClaudeCodeStructuredOutputLimitError extends Error {
   /**
-   * Creates the error for text that exceeds the budget of `maxBytes`.
+   * Creates the error with the message that names the exceeded limit.
    */
-  constructor(options: { maxBytes: number }) {
-    super(
-      `Claude Code structured output text exceeded the maximum size of ${options.maxBytes} bytes.`,
-    );
-    this.name = 'ClaudeCodeHeldBackTextExceededError';
+  constructor(options: { message: string }) {
+    super(options.message);
+    this.name = 'ClaudeCodeStructuredOutputLimitError';
   }
 }
 
@@ -223,6 +221,19 @@ export function createClaudeCodeStreamPartTranslator(options: {
         if (block.type === 'text') {
           openBlocks.set(event.index, { type: 'text', id });
           if (structuredOutput) {
+            if (heldBackTextByIndex.has(event.index)) return [];
+            /*
+             * Each held-back block takes memory besides its text, so a message
+             * holds back as many blocks as it may have open at once: a process
+             * that streams empty blocks of one message without end would
+             * otherwise grow the host without adding any text to the budget
+             * below.
+             */
+            if (heldBackText.length >= MAX_OPEN_BLOCKS) {
+              throw new ClaudeCodeStructuredOutputLimitError({
+                message: `Claude Code structured output held back more than the maximum of ${MAX_OPEN_BLOCKS} text blocks.`,
+              });
+            }
             const held = { id, text: '' };
             heldBackText.push(held);
             heldBackTextByIndex.set(event.index, held);
@@ -269,8 +280,8 @@ export function createClaudeCodeStreamPartTranslator(options: {
           if (held != null) {
             const deltaBytes = Buffer.byteLength(delta.text, 'utf8');
             if (heldBackTextBytes + deltaBytes > maxHeldBackTextBytes) {
-              throw new ClaudeCodeHeldBackTextExceededError({
-                maxBytes: maxHeldBackTextBytes,
+              throw new ClaudeCodeStructuredOutputLimitError({
+                message: `Claude Code structured output text exceeded the maximum size of ${maxHeldBackTextBytes} bytes.`,
               });
             }
             heldBackTextBytes += deltaBytes;
