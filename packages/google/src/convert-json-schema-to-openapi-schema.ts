@@ -14,6 +14,7 @@ type ReferenceContext = {
   resolvingReferences: ReadonlySet<string>;
   budget: { nodes: number; size: number };
   depth: number;
+  preserveConstraints: boolean;
 };
 
 const maxSchemaDepth = 100;
@@ -34,10 +35,16 @@ export function isRecursiveJSONSchemaReferenceError(
 
 /**
  * Converts JSON Schema 7 to OpenAPI Schema 3.0
+ *
+ * @param options.preserveConstraints - Also keep `minItems`, `maxItems`,
+ * `minimum`, `maximum`, `maxLength` and `pattern`. Tool parameters set it, so
+ * the model sees the limits of a tool's input. Response schemas do not: Gemini
+ * can reject a response schema with many such constraints as too complex.
  */
 export function convertJSONSchemaToOpenAPISchema(
   jsonSchema: JSONSchema7Definition | undefined,
   isRoot = true,
+  { preserveConstraints = false }: { preserveConstraints?: boolean } = {},
 ): unknown {
   // Bound the input too, including metadata copied while resolving references.
   consumeSchemaBudget(jsonSchema, {
@@ -56,6 +63,7 @@ export function convertJSONSchemaToOpenAPISchema(
     resolvingReferences: new Set(),
     budget: { nodes: maxSchemaNodes, size: maxSchemaSize },
     depth: 0,
+    preserveConstraints,
   });
 }
 
@@ -92,6 +100,16 @@ function convertJSONSchemaDefinition(
       jsonSchema.const,
       jsonSchema.enum,
       jsonSchema.minLength,
+      ...(referenceContext.preserveConstraints
+        ? [
+            jsonSchema.minItems,
+            jsonSchema.maxItems,
+            jsonSchema.minimum,
+            jsonSchema.maximum,
+            jsonSchema.maxLength,
+            jsonSchema.pattern,
+          ]
+        : []),
     ],
     referenceContext.budget,
   );
@@ -245,7 +263,77 @@ function convertJSONSchemaDefinition(
     result.minLength = minLength;
   }
 
+  if (referenceContext.preserveConstraints) {
+    addConstraintsToSchema({ jsonSchema, result });
+  }
+
   return result;
+}
+
+/**
+ * Copies the constraints that Google's schema format supports besides
+ * `minLength`. A constraint is only copied to a node of its own type: Vertex AI
+ * rejects other fields beside `anyOf`, which is what a node with several types
+ * converts to. Counts must be integers, because Gemini rejects other numbers.
+ *
+ * The node can already have a constraint from a nullable `anyOf` branch that
+ * was merged into it. Both apply, so the stricter one is kept.
+ */
+function addConstraintsToSchema({
+  jsonSchema,
+  result,
+}: {
+  jsonSchema: JSONSchema7;
+  result: Record<string, unknown>;
+}): void {
+  const { minItems, maxItems, minimum, maximum, maxLength, pattern } =
+    jsonSchema;
+
+  const setLowerLimit = (key: string, value: number) => {
+    const current = result[key];
+    result[key] =
+      typeof current === 'number' ? Math.max(current, value) : value;
+  };
+  const setUpperLimit = (key: string, value: number) => {
+    const current = result[key];
+    result[key] =
+      typeof current === 'number' ? Math.min(current, value) : value;
+  };
+
+  switch (result.type) {
+    case 'array': {
+      if (isCount(minItems)) setLowerLimit('minItems', minItems);
+      if (isCount(maxItems)) setUpperLimit('maxItems', maxItems);
+      break;
+    }
+    case 'number':
+    case 'integer': {
+      if (isBound(minimum)) setLowerLimit('minimum', minimum);
+      if (isBound(maximum)) setUpperLimit('maximum', maximum);
+      break;
+    }
+    case 'string': {
+      if (isCount(maxLength)) setUpperLimit('maxLength', maxLength);
+      if (typeof pattern === 'string') result.pattern ??= pattern;
+      break;
+    }
+  }
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+/**
+ * Zod 4 gives every integer the range of safe integers. Such a bound limits
+ * nothing that a model would write, so it is left out.
+ */
+function isBound(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isFinite(value) &&
+    Math.abs(value) < Number.MAX_SAFE_INTEGER
+  );
 }
 
 function checkSchemaBudget(

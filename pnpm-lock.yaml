@@ -78,7 +78,7 @@ importers:
         specifier: 3.0.159
         version: link:../../packages/azure
       '@ai-sdk/cohere':
-        specifier: 3.0.82
+        specifier: 3.0.83
         version: link:../../packages/cohere
       '@ai-sdk/deepseek':
         specifier: 2.0.84
@@ -87,10 +87,10 @@ importers:
         specifier: 2.0.106
         version: link:../../packages/fireworks
       '@ai-sdk/google':
-        specifier: 3.0.153
+        specifier: 3.0.154
         version: link:../../packages/google
       '@ai-sdk/google-vertex':
-        specifier: 4.0.244
+        specifier: 4.0.245
         version: link:../../packages/google-vertex
       '@ai-sdk/groq':
         specifier: 3.0.86
@@ -294,6 +294,9 @@ importers:
       '@ai-sdk/hume':
         specifier: workspace:*
         version: link:../../packages/hume
+      '@ai-sdk/inworld':
+        specifier: workspace:*
+        version: link:../../packages/inworld
       '@ai-sdk/klingai':
         specifier: workspace:*
         version: link:../../packages/klingai
@@ -857,7 +860,7 @@ importers:
   examples/next-google-vertex:
     dependencies:
       '@ai-sdk/google-vertex':
-        specifier: 4.0.244
+        specifier: 4.0.245
         version: link:../../packages/google-vertex
       ai:
         specifier: 6.0.345
@@ -2403,6 +2406,34 @@ importers:
         version: 3.25.76
 
   packages/hume:
+    dependencies:
+      '@ai-sdk/provider':
+        specifier: workspace:*
+        version: link:../provider
+      '@ai-sdk/provider-utils':
+        specifier: workspace:*
+        version: link:../provider-utils
+    devDependencies:
+      '@ai-sdk/test-server':
+        specifier: workspace:*
+        version: link:../test-server
+      '@types/node':
+        specifier: 20.17.24
+        version: 20.17.24
+      '@vercel/ai-tsconfig':
+        specifier: workspace:*
+        version: link:../../tools/tsconfig
+      tsup:
+        specifier: ^8
+        version: 8.5.1(jiti@2.6.1)(postcss@8.5.6)(tsx@4.21.0)(typescript@5.6.3)(yaml@2.7.0)
+      typescript:
+        specifier: 5.6.3
+        version: 5.6.3
+      zod:
+        specifier: 3.25.76
+        version: 3.25.76
+
+  packages/inworld:
     dependencies:
       '@ai-sdk/provider':
         specifier: workspace:*

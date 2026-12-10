@@ -53,8 +53,11 @@ const deepgramTranscriptionModelOptionsSchema = lazySchema(() =>
       replace: z.string().nullish(),
       /** Term or phrase to search for in the transcript. */
       search: z.string().nullish(),
-      /** Key term to identify in the transcript. */
-      keyterm: z.string().nullish(),
+      /**
+       * Key terms to boost recognition of. Each list entry is sent as a
+       * separate `keyterm` parameter; a single string is one term.
+       */
+      keyterm: z.union([z.string(), z.array(z.string())]).nullish(),
       /** Whether to identify different speakers in the audio. */
       diarize: z.boolean().nullish(),
       /** Whether to segment the transcript into utterances. */
@@ -65,6 +68,12 @@ const deepgramTranscriptionModelOptionsSchema = lazySchema(() =>
       fillerWords: z.boolean().nullish(),
       /** Opts out requests from the Deepgram Model Improvement Program. */
       mipOptOut: z.boolean().nullish(),
+      /**
+       * Store `[REDACTED]` in Deepgram's usage records in place of the
+       * user-supplied text parameters (such as `keyterm`, `replace` and
+       * `search`). Does not change the transcription or the response.
+       */
+      redactUsage: z.boolean().nullish(),
     }),
   ),
 );
@@ -72,6 +81,20 @@ const deepgramTranscriptionModelOptionsSchema = lazySchema(() =>
 export type DeepgramTranscriptionModelOptions = InferSchema<
   typeof deepgramTranscriptionModelOptionsSchema
 >;
+
+/**
+ * The `keyterm` entries to send. Deepgram treats an empty `keyterm` parameter
+ * as a term, so a list skips empty and whitespace-only entries, and a list
+ * with nothing left sends nothing. A single string is sent as given.
+ */
+function getDeepgramKeyterms(
+  keyterm: DeepgramTranscriptionModelOptions['keyterm'],
+): string | string[] | undefined {
+  if (keyterm == null) return undefined;
+  if (!Array.isArray(keyterm)) return keyterm;
+  const entries = keyterm.filter(entry => entry.trim() !== '');
+  return entries.length > 0 ? entries : undefined;
+}
 
 interface DeepgramTranscriptionModelConfig extends DeepgramConfig {
   _internal?: {
@@ -114,12 +137,13 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV3 {
       body.diarize = deepgramOptions.diarize ?? undefined;
       body.filler_words = deepgramOptions.fillerWords ?? undefined;
       body.intents = deepgramOptions.intents ?? undefined;
-      body.keyterm = deepgramOptions.keyterm ?? undefined;
+      body.keyterm = getDeepgramKeyterms(deepgramOptions.keyterm);
       body.language = deepgramOptions.language ?? undefined;
       body.mip_opt_out = deepgramOptions.mipOptOut ?? undefined;
       body.paragraphs = deepgramOptions.paragraphs ?? undefined;
       body.punctuate = deepgramOptions.punctuate ?? undefined;
       body.redact = deepgramOptions.redact ?? undefined;
+      body.redact_usage = deepgramOptions.redactUsage ?? undefined;
       body.replace = deepgramOptions.replace ?? undefined;
       body.search = deepgramOptions.search ?? undefined;
       body.sentiment = deepgramOptions.sentiment ?? undefined;
@@ -131,7 +155,8 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV3 {
     }
 
     // Convert body to URL query parameters. Deepgram takes several values of
-    // a list option (`redact`) as a repeated parameter, not a comma-joined one.
+    // a list option (`redact`, `keyterm`) as a repeated parameter, not a
+    // comma-joined one.
     const queryParams = new URLSearchParams();
     for (const [key, value] of Object.entries(body)) {
       if (value === undefined) continue;
