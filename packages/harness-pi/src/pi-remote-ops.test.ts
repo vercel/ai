@@ -23,6 +23,7 @@ import {
   createPiRemoteOps,
   resolvePiSandboxPathOrParent,
 } from './pi-remote-ops';
+import { formatMockDeniedMetaLine } from './test-helpers';
 
 type RunCalls = Array<{
   command: string;
@@ -125,14 +126,11 @@ function mockRealpathCommand(
       : new TextDecoder().decode(resolvedBytes);
     stdout += frame == null ? resolvedPath + '\n' : outputPath + frame;
   }
-  if (command.includes('__PI_DENIED_META__')) {
-    const rawDepth = targets[0].split('/').filter(Boolean).length;
-    const resolvedDepth = resolvedTargets[0].split('/').filter(Boolean).length;
-    const deniedRootCount =
-      (command.match(/pi_denied_roots\+=/g)?.length ?? 0) * 2;
-    const mask = '1'.repeat(deniedRootCount);
-    stdout += `__PI_DENIED_META__ 0 1 0 ${rawDepth} ${resolvedDepth} ${mask} ${mask} __PI_DENIED_META_END__\n`;
-  }
+  stdout += formatMockDeniedMetaLine({
+    command,
+    rawTarget: targets[0],
+    resolvedTarget: resolvedTargets[0],
+  });
   return { stdout };
 }
 
@@ -1987,6 +1985,34 @@ describe('createPiRemoteOps with denied roots', () => {
     } finally {
       await session.destroy();
     }
+  });
+
+  it('filters Unicode-folded denied files in fallback grep even when a parent directory contains grep-like delimiters', async () => {
+    const { sandbox } = makeMockSandbox({
+      run: command => {
+        if (command.includes('grep')) {
+          return {
+            stdout: [
+              'public:1:/stra\u00dfe/secret.txt:1:needle secret',
+              'public:1:/stra\u00dfe/secret.txt-2-context line',
+              '--',
+              'public:1:/ok.txt:1:needle public',
+            ].join('\n'),
+          };
+        }
+        return {};
+      },
+    });
+    const ops = createPiRemoteOps({
+      sandbox,
+      paths: createPiPathMapper({
+        sandboxWorkDir,
+        deniedRoots: [`${sandboxWorkDir}/public:1:/STRASSE`],
+      }),
+    });
+
+    const grepOutput = await ops.grepFiles('needle', { literal: true });
+    expect(grepOutput).toBe('public:1:/ok.txt:1:needle public');
   });
 });
 

@@ -152,6 +152,24 @@ const untouchable = () =>
     throw new Error('sandbox must not be touched');
   });
 
+export function formatMockDeniedMetaLine({
+  command,
+  rawTarget,
+  resolvedTarget,
+}: {
+  command: string;
+  rawTarget: string;
+  resolvedTarget: string;
+}): string {
+  if (!command.includes('__PI_DENIED_META__')) return '';
+  const rawDepth = rawTarget.split('/').filter(Boolean).length;
+  const resolvedDepth = resolvedTarget.split('/').filter(Boolean).length;
+  const deniedRootCount =
+    (command.match(/pi_denied_roots\+=/g)?.length ?? 0) * 2;
+  const mask = '1'.repeat(deniedRootCount);
+  return `__PI_DENIED_META__ 0 1 0 ${rawDepth} ${resolvedDepth} ${mask} ${mask} __PI_DENIED_META_END__\n`;
+}
+
 export function mockCanonicalPathResolution({
   command,
   resolvePath,
@@ -168,18 +186,15 @@ export function mockCanonicalPathResolution({
   const resolvedTargets = targets.map(target =>
     resolvePath ? resolvePath(target) : target,
   );
-  let stdout = resolvedTargets
-    .map(target => `${Buffer.from(target).toString('base64')}${frame}`)
-    .join('');
-
-  if (command.includes('__PI_DENIED_META__')) {
-    const rawDepth = targets[0].split('/').filter(Boolean).length;
-    const resolvedDepth = resolvedTargets[0].split('/').filter(Boolean).length;
-    const deniedRootCount =
-      (command.match(/pi_denied_roots\+=/g)?.length ?? 0) * 2;
-    const mask = '1'.repeat(deniedRootCount);
-    stdout += `__PI_DENIED_META__ 0 1 0 ${rawDepth} ${resolvedDepth} ${mask} ${mask} __PI_DENIED_META_END__\n`;
-  }
+  const stdout =
+    resolvedTargets
+      .map(target => `${Buffer.from(target).toString('base64')}${frame}`)
+      .join('') +
+    formatMockDeniedMetaLine({
+      command,
+      rawTarget: targets[0],
+      resolvedTarget: resolvedTargets[0],
+    });
 
   return {
     exitCode: 0,

@@ -111,17 +111,14 @@ export class PiSandboxPathResolutionError extends Error {
 
 /*
  * Shell helpers (bash 3.2+ and just-bash compatible):
- * - `pi_check_denied_ef` walks every existing ancestor of a candidate path and
- *   compares it against every existing denied root using `-ef` (kernel dev:ino
- *   identity on POSIX bash), catching case-insensitive, Unicode-normalized or
- *   folded, symlinked, and hard-linked denied files without false positives on
- *   case-sensitive disks.
- * - `pi_existing_depth` / `pi_ancestor_match_mask` find the deepest existing
- *   prefix of a candidate path and check whether each denied root shares that
- *   existing ancestor without already having a distinct existing next segment.
- * - `pi_detect_kernel_identity` runs a single `stat -L` probe on `/` to check
- *   whether the sandbox exposes real dev:ino identity (failing closed in
- *   sandboxes like just-bash where `-ef` is lexical).
+ * - `pi_check_denied_ef` checks existing ancestors of a candidate path against
+ *   existing denied roots using `-ef` (kernel dev:ino identity on POSIX bash).
+ * - `pi_existing_depth` / `pi_ancestor_match_mask` find a candidate's deepest
+ *   existing prefix and mark denied roots that share it without having a
+ *   distinct existing next segment.
+ * - `pi_detect_kernel_identity` probes `stat -L` on `/` to check whether the
+ *   sandbox exposes real dev:ino identity (failing closed in sandboxes like
+ *   just-bash where `-ef` is lexical).
  */
 const DENIED_CHECK_SHELL_FUNCTIONS = String.raw`
 pi_check_denied_ef() {
@@ -141,43 +138,25 @@ pi_check_denied_ef() {
   done
   return 1
 }
-pi_existing_depth() {
+pi_walk_prefix() {
   local rest=${'$'}{1#/}
-  local prefix=
+  local max_depth=$2
+  local stop_missing=$3
   local seg
   pi_depth=0
-  pi_existing_prefix=/
-  while [ -n "$rest" ]; do
+  pi_prefix=/
+  local acc=
+  while [ -n "$rest" ] && { [ "$max_depth" -lt 0 ] || [ "$pi_depth" -lt "$max_depth" ]; }; do
     case "$rest" in
       */*) seg=${'$'}{rest%%/*}; rest=${'$'}{rest#*/} ;;
       *) seg=$rest; rest= ;;
     esac
-    prefix="$prefix/$seg"
-    if [ -e "$prefix" ]; then
-      pi_depth=$((pi_depth + 1))
-      pi_existing_prefix=$prefix
-    else
-      break
-    fi
+    acc="$acc/$seg"
+    if [ "$stop_missing" -eq 1 ] && [ ! -e "$acc" ]; then break; fi
+    pi_depth=$((pi_depth + 1))
+    pi_prefix=$acc
   done
-}
-pi_prefix_at_depth() {
-  local rest=${'$'}{1#/}
-  local target_depth=$2
-  local d=0
-  local seg
-  pi_prefix=
-  while [ "$d" -lt "$target_depth" ] && [ -n "$rest" ]; do
-    case "$rest" in
-      */*) seg=${'$'}{rest%%/*}; rest=${'$'}{rest#*/} ;;
-      *) seg=$rest; rest= ;;
-    esac
-    pi_prefix="$pi_prefix/$seg"
-    d=$((d + 1))
-  done
-  if [ "$d" -lt "$target_depth" ]; then pi_prefix=; return 1; fi
-  [ -n "$pi_prefix" ] || pi_prefix=/
-  return 0
+  [ "$max_depth" -lt 0 ] || [ "$pi_depth" -eq "$max_depth" ]
 }
 pi_ancestor_match_mask() {
   local cand_prefix=$1
@@ -185,8 +164,8 @@ pi_ancestor_match_mask() {
   shift 2
   pi_mask=
   for pi_denied in "$@"; do
-    if pi_prefix_at_depth "$pi_denied" "$cand_depth" && [ -e "$pi_prefix" ] && [ "$cand_prefix" -ef "$pi_prefix" ]; then
-      if pi_prefix_at_depth "$pi_denied" $((cand_depth + 1)) && [ -e "$pi_prefix" ]; then
+    if pi_walk_prefix "$pi_denied" "$cand_depth" 0 && [ -e "$pi_prefix" ] && [ "$cand_prefix" -ef "$pi_prefix" ]; then
+      if pi_walk_prefix "$pi_denied" $((cand_depth + 1)) 0 && [ -e "$pi_prefix" ]; then
         pi_mask="${'$'}{pi_mask}0"
       else
         pi_mask="${'$'}{pi_mask}1"
@@ -257,49 +236,6 @@ function parseFramedPath(output: string): string | undefined {
   }
 }
 
-interface PiDeniedCheckResult {
-  readonly efDenied: boolean;
-  readonly targetExists: boolean;
-  readonly hasKernelIdentity: boolean;
-  readonly rawExistingDepth: number;
-  readonly resolvedExistingDepth: number;
-  readonly rawMatchingDeniedRoots: ReadonlyArray<string>;
-  readonly resolvedMatchingDeniedRoots: ReadonlyArray<string>;
-}
-
-function isDeniedBySandboxCheck({
-  deniedCheck,
-  allDeniedRoots,
-  rawCandidate,
-  resolvedCandidate,
-}: {
-  deniedCheck: PiDeniedCheckResult;
-  allDeniedRoots: ReadonlyArray<string>;
-  rawCandidate: string;
-  resolvedCandidate: string;
-}): boolean {
-  if (deniedCheck.efDenied) return true;
-  if (!deniedCheck.hasKernelIdentity) {
-    return allDeniedRoots.some(
-      root =>
-        isInsidePosixPathFolded(root, rawCandidate) ||
-        isInsidePosixPathFolded(root, resolvedCandidate),
-    );
-  }
-  return (
-    isDeniedMissingPath({
-      deniedRoots: deniedCheck.rawMatchingDeniedRoots,
-      candidate: rawCandidate,
-      existingDepth: deniedCheck.rawExistingDepth,
-    }) ||
-    isDeniedMissingPath({
-      deniedRoots: deniedCheck.resolvedMatchingDeniedRoots,
-      candidate: resolvedCandidate,
-      existingDepth: deniedCheck.resolvedExistingDepth,
-    })
-  );
-}
-
 function filterGrepStdoutByDeniedRoots({
   stdout,
   sandboxWorkDir,
@@ -316,73 +252,95 @@ function filterGrepStdoutByDeniedRoots({
       if (kept.length > 0 && kept.at(-1) !== '--') kept.push(line);
       continue;
     }
-    const match = /^(.*?)[:-]\d+[:-]/.exec(line);
-    if (match != null) {
-      const displayPath = match[1];
+    let denied = false;
+    for (const match of line.matchAll(/(?::\d+:|-\d+-)/g)) {
+      const displayPath = line.slice(0, match.index);
+      if (!displayPath) continue;
       const absolutePath = path.posix.isAbsolute(displayPath)
         ? displayPath
         : path.posix.join(sandboxWorkDir, displayPath);
       if (
         deniedRoots.some(root => isInsidePosixPathFolded(root, absolutePath))
       ) {
-        continue;
+        denied = true;
+        break;
       }
     }
-    kept.push(line);
+    if (!denied) {
+      kept.push(line);
+    }
   }
   while (kept.at(-1) === '--') kept.pop();
   return kept.join('\n');
 }
 
-function parseDeniedMetaLine(
-  section: string,
-  checkedDeniedRoots: ReadonlyArray<string>,
-): PiDeniedCheckResult | undefined {
+function evaluateDeniedMetaLine({
+  section,
+  checkedDeniedRoots,
+  rawCandidate,
+  resolvedCandidate,
+}: {
+  section: string;
+  checkedDeniedRoots: ReadonlyArray<string>;
+  rawCandidate: string;
+  resolvedCandidate: string;
+}):
+  | {
+      readonly isDenied: boolean;
+      readonly targetExists: boolean;
+      readonly hasKernelIdentity: boolean;
+    }
+  | undefined {
   const trimmed = section.endsWith('\n') ? section.slice(0, -1) : section;
   const parts = trimmed.split(' ');
+  const isBit = (value: string): boolean => value === '0' || value === '1';
+  const isMask = (value: string): boolean =>
+    value.length === checkedDeniedRoots.length && /^[01]+$/.test(value);
   if (
     parts.length !== 9 ||
     parts[0] !== DENIED_META_MARKER ||
     parts[8] !== DENIED_META_END ||
-    (parts[1] !== '0' && parts[1] !== '1') ||
-    (parts[2] !== '0' && parts[2] !== '1') ||
-    (parts[3] !== '0' && parts[3] !== '1') ||
+    !isBit(parts[1]) ||
+    !isBit(parts[2]) ||
+    !isBit(parts[3]) ||
     !/^\d+$/.test(parts[4]) ||
     !/^\d+$/.test(parts[5]) ||
-    parts[6].length !== checkedDeniedRoots.length ||
-    parts[7].length !== checkedDeniedRoots.length ||
-    !/^[01]+$/.test(parts[6]) ||
-    !/^[01]+$/.test(parts[7])
+    !isMask(parts[6]) ||
+    !isMask(parts[7])
   ) {
     return undefined;
   }
-  return {
-    efDenied: parts[1] === '1',
-    targetExists: parts[2] === '1',
-    hasKernelIdentity: parts[3] === '1',
-    rawExistingDepth: Number(parts[4]),
-    resolvedExistingDepth: Number(parts[5]),
-    rawMatchingDeniedRoots: checkedDeniedRoots.filter(
-      (_, index) => parts[6][index] === '1',
-    ),
-    resolvedMatchingDeniedRoots: checkedDeniedRoots.filter(
-      (_, index) => parts[7][index] === '1',
-    ),
-  };
-}
 
-function expandUnicodeNormalizationVariants(
-  patterns: ReadonlyArray<string>,
-): string[] {
-  return [
-    ...new Set(
-      patterns.flatMap(pattern => [
-        pattern,
-        pattern.normalize('NFC'),
-        pattern.normalize('NFD'),
-      ]),
-    ),
-  ];
+  const efDenied = parts[1] === '1';
+  const targetExists = parts[2] === '1';
+  const hasKernelIdentity = parts[3] === '1';
+  const rawExistingDepth = Number(parts[4]);
+  const resolvedExistingDepth = Number(parts[5]);
+  const allDeniedRoots = [...new Set(checkedDeniedRoots)];
+  const isDenied =
+    efDenied ||
+    (!hasKernelIdentity
+      ? allDeniedRoots.some(
+          root =>
+            isInsidePosixPathFolded(root, rawCandidate) ||
+            isInsidePosixPathFolded(root, resolvedCandidate),
+        )
+      : isDeniedMissingPath({
+          deniedRoots: checkedDeniedRoots.filter(
+            (_, index) => parts[6][index] === '1',
+          ),
+          candidate: rawCandidate,
+          existingDepth: rawExistingDepth,
+        }) ||
+        isDeniedMissingPath({
+          deniedRoots: checkedDeniedRoots.filter(
+            (_, index) => parts[7][index] === '1',
+          ),
+          candidate: resolvedCandidate,
+          existingDepth: resolvedExistingDepth,
+        }));
+
+  return { isDenied, targetExists, hasKernelIdentity };
 }
 
 function buildFindPruneSetup({
@@ -407,10 +365,15 @@ function buildFindPruneSetup({
   const exactPatterns = relativeDeniedRoots.map(root =>
     escapeFindPathPattern(`${prefix}${root}`),
   );
-  const fallbackPatterns = expandUnicodeNormalizationVariants([
-    ...relativeDeniedRoots,
-    ...foldedRelativeDeniedRoots,
-  ]).map(root => escapeFindPathPattern(`${prefix}${root}`));
+  const fallbackPatterns = [
+    ...new Set(
+      [...relativeDeniedRoots, ...foldedRelativeDeniedRoots].flatMap(root => [
+        root,
+        root.normalize('NFC'),
+        root.normalize('NFD'),
+      ]),
+    ),
+  ].map(root => escapeFindPathPattern(`${prefix}${root}`));
   const exactBranch = [
     ...(samefileDeniedRoots.length > 0
       ? [
@@ -486,8 +449,8 @@ export async function resolvePiSandboxPaths(input: {
           'pi_ef_denied=0',
           'if pi_check_denied_ef "$pi_raw_target" "${pi_denied_roots[@]}" || pi_check_denied_ef "$pi_resolved_target" "${pi_denied_roots[@]}"; then pi_ef_denied=1; fi',
           'pi_detect_kernel_identity',
-          'pi_existing_depth "$pi_raw_target"; pi_raw_depth=$pi_depth; pi_raw_prefix=$pi_existing_prefix',
-          'pi_existing_depth "$pi_resolved_target"; pi_resolved_depth=$pi_depth; pi_resolved_prefix=$pi_existing_prefix',
+          'pi_walk_prefix "$pi_raw_target" -1 1; pi_raw_depth=$pi_depth; pi_raw_prefix=$pi_prefix',
+          'pi_walk_prefix "$pi_resolved_target" -1 1; pi_resolved_depth=$pi_depth; pi_resolved_prefix=$pi_prefix',
           'pi_ancestor_match_mask "$pi_raw_prefix" "$pi_raw_depth" "${pi_denied_roots[@]}"; pi_raw_mask=$pi_mask',
           'pi_ancestor_match_mask "$pi_resolved_prefix" "$pi_resolved_depth" "${pi_denied_roots[@]}"; pi_resolved_mask=$pi_mask',
           `printf '%s %s %s %s %s %s %s %s %s\\n' ${shellQuote(DENIED_META_MARKER)} "$pi_ef_denied" "$pi_target_exists" "$pi_has_kernel_identity" "$pi_raw_depth" "$pi_resolved_depth" "$pi_raw_mask" "$pi_resolved_mask" ${shellQuote(DENIED_META_END)}`,
@@ -548,27 +511,18 @@ export async function resolvePiSandboxPaths(input: {
   const checkedDeniedRoots = input.targets.flatMap((target, index) =>
     deniedIndices.has(index) ? [target.remotePath, resolvedPaths[index]] : [],
   );
-  const deniedCheck = parseDeniedMetaLine(
-    result.stdout.slice(metaIndex),
+  const deniedCheck = evaluateDeniedMetaLine({
+    section: result.stdout.slice(metaIndex),
     checkedDeniedRoots,
-  );
+    rawCandidate: input.targets[0].remotePath,
+    resolvedCandidate: resolvedPaths[0],
+  });
   if (deniedCheck == null) {
     throw new PiSandboxPathResolutionError({
       message: `Unable to resolve path: ${input.targets[0].inputPath}`,
     });
   }
-  const allDeniedRoots = [...new Set(checkedDeniedRoots)];
-  return {
-    resolvedPaths,
-    isDenied: isDeniedBySandboxCheck({
-      deniedCheck,
-      allDeniedRoots,
-      rawCandidate: input.targets[0].remotePath,
-      resolvedCandidate: resolvedPaths[0],
-    }),
-    targetExists: deniedCheck.targetExists,
-    hasKernelIdentity: deniedCheck.hasKernelIdentity,
-  };
+  return { resolvedPaths, ...deniedCheck };
 }
 
 export async function resolvePiSandboxPathOrParent(input: {
@@ -714,21 +668,28 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
     ]),
   ];
 
-  const getFoldedRelativeDeniedRoots = (input: {
+  const getFindPruneSetup = (input: {
+    searchRoot: string;
     remotePath: string;
     resolved: ResolvedSandboxPath;
-  }): string[] => [
-    ...new Set([
-      ...relativePosixPathsUnderFolded(
-        input.remotePath,
-        input.resolved.paths.deniedSandboxRoots,
-      ),
-      ...relativePosixPathsUnderFolded(
-        input.resolved.path,
-        input.resolved.paths.deniedSandboxRoots,
-      ),
-    ]),
-  ];
+  }): string[] =>
+    buildFindPruneSetup({
+      searchRoot: input.searchRoot,
+      relativeDeniedRoots: getRelativeDeniedRoots(input),
+      foldedRelativeDeniedRoots: [
+        ...new Set([
+          ...relativePosixPathsUnderFolded(
+            input.remotePath,
+            input.resolved.paths.deniedSandboxRoots,
+          ),
+          ...relativePosixPathsUnderFolded(
+            input.resolved.path,
+            input.resolved.paths.deniedSandboxRoots,
+          ),
+        ]),
+      ],
+      samefileDeniedRoots: input.resolved.paths.deniedSandboxRoots,
+    });
 
   const readBuffer = async (inputPath: string): Promise<Buffer> => {
     const remotePath = options.paths.toReadableSandboxPath(inputPath);
@@ -869,20 +830,10 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
       mustExist: true,
     });
     const resolvedPath = resolved.path;
-    const relativeDeniedRoots = getRelativeDeniedRoots({
-      remotePath,
-      resolved,
-    });
-    const foldedRelativeDeniedRoots = getFoldedRelativeDeniedRoots({
-      remotePath,
-      resolved,
-    });
-    const samefileDeniedRoots = resolved.paths.deniedSandboxRoots;
-    const pruneSetup = buildFindPruneSetup({
+    const pruneSetup = getFindPruneSetup({
       searchRoot: resolvedPath,
-      relativeDeniedRoots,
-      foldedRelativeDeniedRoots,
-      samefileDeniedRoots,
+      remotePath,
+      resolved,
     });
     const findCommand = `find ${shellQuote(resolvedPath)} ${pruneSetup.length > 0 ? '"${pi_prune[@]}" ' : ''}-type f -print`;
     const result = await runShell(
@@ -962,20 +913,10 @@ export function createPiRemoteOps(options: PiRemoteOpsOptions): PiRemoteOps {
       path.posix.isAbsolute(targetPath)
         ? targetPath
         : `./${targetPath}`;
-    const relativeDeniedRoots = getRelativeDeniedRoots({
-      remotePath,
-      resolved,
-    });
-    const foldedRelativeDeniedRoots = getFoldedRelativeDeniedRoots({
-      remotePath,
-      resolved,
-    });
-    const samefileDeniedRoots = resolved.paths.deniedSandboxRoots;
-    const pruneSetup = buildFindPruneSetup({
+    const pruneSetup = getFindPruneSetup({
       searchRoot: findTargetPath,
-      relativeDeniedRoots,
-      foldedRelativeDeniedRoots,
-      samefileDeniedRoots,
+      remotePath,
+      resolved,
     });
     const hasDeniedRootsUnderTarget = pruneSetup.length > 0;
     const limit = Math.max(1, input.limit ?? 100);
