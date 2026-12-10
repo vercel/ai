@@ -4,26 +4,54 @@ const AI_GATEWAY_ORIGIN = 'https://ai-gateway.vercel.sh';
 const AI_GATEWAY_URL = new URL(AI_GATEWAY_ORIGIN);
 
 /*
- * Builds the upstream URL from the decoded catch-all segments. Segments are
- * re-encoded, so a decoded segment can never introduce a path separator, dot
- * segment, or authority into the upstream URL, and the result is rejected
- * unless it still points at AI Gateway. The server credential is only ever
- * sent to the configured AI Gateway origin.
+ * The only AI Gateway endpoints the in-browser harnesses of this example call:
+ *
+ * - `POST /v4/ai/language-model`: the model turns of the `ai-sdk` harness
+ *   (`createGateway` with the `/v4/ai` base URL) and of the `fx` harness
+ *   (libfx posts its chat turns there).
+ * - `GET /coding-agent/v1/models`: the model catalog libfx requests for the
+ *   metadata of the turn's model.
+ * - `POST /v1/messages`: the Anthropic Messages turns of the `pi` harness.
+ *
+ * Everything else, AI Gateway's account APIs such as `/v1/report` and
+ * `/v1/credits` included, is answered here and never reaches AI Gateway with
+ * the server credential.
  */
-function buildAiGatewayUrl(path: string[], search: string): URL | undefined {
-  if (path.length === 0) {
-    return undefined;
-  }
-  if (
-    path.some(segment => segment === '' || segment === '.' || segment === '..')
-  ) {
+const AI_GATEWAY_ENDPOINTS = [
+  { method: 'POST', path: ['v4', 'ai', 'language-model'] },
+  { method: 'GET', path: ['coding-agent', 'v1', 'models'] },
+  { method: 'POST', path: ['v1', 'messages'] },
+] as const;
+
+/*
+ * Builds the upstream URL for one request, or `undefined` when the proxy does
+ * not serve it.
+ *
+ * The allowlist match compares the request method and the decoded catch-all
+ * segments exactly, so encoded slashes, `.` and `..` segments, empty segments
+ * from double slashes, extra trailing segments, and any case difference do not
+ * match. The upstream path is then rebuilt from the allowlist entry rather
+ * than from the request, so the server credential is only ever sent to one of
+ * those exact paths on the configured AI Gateway origin. Query strings pass
+ * through unchanged because the `pi` harness's Messages API requests carry
+ * their own.
+ */
+function buildAiGatewayUrl(
+  method: string,
+  path: readonly string[],
+  search: string,
+): URL | undefined {
+  const endpoint = AI_GATEWAY_ENDPOINTS.find(
+    candidate =>
+      candidate.method === method &&
+      candidate.path.length === path.length &&
+      candidate.path.every((segment, index) => segment === path[index]),
+  );
+  if (endpoint == null) {
     return undefined;
   }
 
-  const encodedPath = path
-    .map(segment => encodeURIComponent(segment))
-    .join('/');
-  const targetUrl = new URL(`/${encodedPath}`, AI_GATEWAY_URL);
+  const targetUrl = new URL(`/${endpoint.path.join('/')}`, AI_GATEWAY_URL);
   targetUrl.search = search;
 
   return targetUrl.origin === AI_GATEWAY_URL.origin ? targetUrl : undefined;
@@ -52,25 +80,31 @@ async function resolveServerCredential(): Promise<
  * Same-origin AI Gateway proxy that injects the real server-side credential
  * (`AI_GATEWAY_API_KEY` or Vercel OIDC token) before forwarding to AI Gateway,
  * so real credentials never leave the server and non-CORS-safelisted SDK
- * headers do not fail browser preflights.
+ * headers do not fail browser preflights. Only the endpoints listed in
+ * `AI_GATEWAY_ENDPOINTS` are forwarded.
  */
 async function proxyToAiGateway(
   request: Request,
   context: { params: Promise<{ path: string[] }> },
 ): Promise<Response> {
+  const { path } = await context.params;
+  const incomingUrl = new URL(request.url);
+  const targetUrl = buildAiGatewayUrl(request.method, path, incomingUrl.search);
+  if (targetUrl == null) {
+    /*
+     * Answer everything else here, before a credential is resolved or
+     * attached. A generic 404 keeps the proxy from disclosing which Gateway
+     * endpoints exist.
+     */
+    return new Response('Not found.', { status: 404 });
+  }
+
   const credential = await resolveServerCredential();
   if (credential == null) {
     return new Response(
       'Missing AI_GATEWAY_API_KEY or Vercel OIDC token on server.',
       { status: 500 },
     );
-  }
-
-  const { path } = await context.params;
-  const incomingUrl = new URL(request.url);
-  const targetUrl = buildAiGatewayUrl(path, incomingUrl.search);
-  if (targetUrl == null) {
-    return new Response('Invalid AI Gateway path.', { status: 400 });
   }
 
   const headers = new Headers(request.headers);
@@ -114,6 +148,3 @@ async function proxyToAiGateway(
 
 export const GET = proxyToAiGateway;
 export const POST = proxyToAiGateway;
-export const PUT = proxyToAiGateway;
-export const PATCH = proxyToAiGateway;
-export const DELETE = proxyToAiGateway;
