@@ -317,6 +317,20 @@ describe('doGenerate', () => {
       },
     );
 
+    it('should reject a keyterm list with a non-string entry', async () => {
+      await expect(
+        model.doGenerate({
+          audio: audioData,
+          mediaType: 'audio/wav',
+          providerOptions: { deepgram: { keyterm: ['Acme', 42] } },
+        }),
+      ).rejects.toMatchObject({
+        name: 'AI_InvalidArgumentError',
+        argument: 'providerOptions',
+      });
+      expect(server.calls).toHaveLength(0);
+    });
+
     it('should send a single empty keyterm string as given', async () => {
       await model.doGenerate({
         audio: audioData,
@@ -335,9 +349,12 @@ describe('doGenerate', () => {
           model.doGenerate({
             audio: audioData,
             mediaType: 'audio/wav',
-            providerOptions: { deepgram: { redactUsage } as never },
+            providerOptions: { deepgram: { redactUsage } },
           }),
-        ).rejects.toThrow();
+        ).rejects.toMatchObject({
+          name: 'AI_InvalidArgumentError',
+          argument: 'providerOptions',
+        });
         expect(server.calls).toHaveLength(0);
       },
     );

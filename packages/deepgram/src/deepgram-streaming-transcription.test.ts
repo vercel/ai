@@ -607,6 +607,20 @@ describe('Deepgram streaming transcription', () => {
     },
   );
 
+  it('rejects a keyterm list with a non-string entry on /v1/listen', async () => {
+    await expect(
+      model().doStream!({
+        audio: audio(),
+        inputAudioFormat,
+        providerOptions: { deepgram: { keyterm: ['Acme', 42] } },
+      }),
+    ).rejects.toMatchObject({
+      name: 'AI_InvalidArgumentError',
+      argument: 'providerOptions',
+    });
+    expect(MockWebSocket.instances).toHaveLength(0);
+  });
+
   it('sends a single empty keyterm string as given on /v1/listen', async () => {
     const { url } = await connect({ keyterm: '' });
     expect(url.searchParams.getAll('keyterm')).toEqual(['']);
@@ -619,9 +633,12 @@ describe('Deepgram streaming transcription', () => {
         model().doStream!({
           audio: audio(),
           inputAudioFormat,
-          providerOptions: { deepgram: { redactUsage } as never },
+          providerOptions: { deepgram: { redactUsage } },
         }),
-      ).rejects.toThrow();
+      ).rejects.toMatchObject({
+        name: 'AI_InvalidArgumentError',
+        argument: 'providerOptions',
+      });
       expect(MockWebSocket.instances).toHaveLength(0);
     },
   );
