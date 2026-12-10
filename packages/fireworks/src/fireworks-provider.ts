@@ -3,13 +3,16 @@ import {
   OpenAICompatibleChatLanguageModel,
   OpenAICompatibleCompletionLanguageModel,
   OpenAICompatibleEmbeddingModel,
+  type OpenAICompatibleLanguageModelCompletionOptions,
   type ProviderErrorStructure,
 } from '@ai-sdk/openai-compatible';
 import type {
   EmbeddingModelV4,
+  ExtensibleProviderOptions,
   ImageModelV4,
   LanguageModelV4,
   ProviderV4,
+  WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   type Resolvable,
@@ -21,10 +24,17 @@ import {
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
-import type { FireworksChatModelId } from './fireworks-chat-options';
+import type {
+  FireworksChatModelId,
+  FireworksLanguageModelOptions,
+} from './fireworks-chat-options';
 import type { FireworksCompletionModelId } from './fireworks-completion-options';
-import type { FireworksEmbeddingModelId } from './fireworks-embedding-options';
+import type {
+  FireworksEmbeddingModelId,
+  FireworksEmbeddingModelOptions,
+} from './fireworks-embedding-options';
 import { FireworksImageModel } from './fireworks-image-model';
+import type { FireworksImageModelOptions } from './fireworks-image-model-options';
 import type { FireworksImageModelId } from './fireworks-image-options';
 import { VERSION } from './version';
 
@@ -71,46 +81,70 @@ export interface FireworksProviderSettings {
   fetch?: FetchFunction;
 }
 
+type FireworksTypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  { fireworks?: ExtensibleProviderOptions<OPTIONS> }
+>;
+
 export interface FireworksProvider extends ProviderV4 {
   /**
    * Creates a model for text generation.
    */
-  (modelId: FireworksChatModelId): LanguageModelV4;
+  (
+    modelId: FireworksChatModelId,
+  ): FireworksTypedModel<LanguageModelV4, FireworksLanguageModelOptions>;
 
   /**
    * Creates a chat model for text generation.
    */
-  chatModel(modelId: FireworksChatModelId): LanguageModelV4;
+  chatModel(
+    modelId: FireworksChatModelId,
+  ): FireworksTypedModel<LanguageModelV4, FireworksLanguageModelOptions>;
 
   /**
    * Creates a completion model for text generation.
    */
-  completionModel(modelId: FireworksCompletionModelId): LanguageModelV4;
+  completionModel(
+    modelId: FireworksCompletionModelId,
+  ): FireworksTypedModel<
+    LanguageModelV4,
+    OpenAICompatibleLanguageModelCompletionOptions
+  >;
 
   /**
    * Creates a chat model for text generation.
    */
-  languageModel(modelId: FireworksChatModelId): LanguageModelV4;
+  languageModel(
+    modelId: FireworksChatModelId,
+  ): FireworksTypedModel<LanguageModelV4, FireworksLanguageModelOptions>;
 
   /**
    * Creates a text embedding model for text generation.
    */
-  embeddingModel(modelId: FireworksEmbeddingModelId): EmbeddingModelV4;
+  embeddingModel(
+    modelId: FireworksEmbeddingModelId,
+  ): FireworksTypedModel<EmbeddingModelV4, FireworksEmbeddingModelOptions>;
 
   /**
    * @deprecated Use `embeddingModel` instead.
    */
-  textEmbeddingModel(modelId: FireworksEmbeddingModelId): EmbeddingModelV4;
+  textEmbeddingModel(
+    modelId: FireworksEmbeddingModelId,
+  ): FireworksTypedModel<EmbeddingModelV4, FireworksEmbeddingModelOptions>;
 
   /**
    * Creates a model for image generation.
    */
-  image(modelId: FireworksImageModelId): ImageModelV4;
+  image(
+    modelId: FireworksImageModelId,
+  ): FireworksTypedModel<ImageModelV4, FireworksImageModelOptions>;
 
   /**
    * Creates a model for image generation.
    */
-  imageModel(modelId: FireworksImageModelId): ImageModelV4;
+  imageModel(
+    modelId: FireworksImageModelId,
+  ): FireworksTypedModel<ImageModelV4, FireworksImageModelOptions>;
 }
 
 const defaultBaseURL = 'https://api.fireworks.ai/inference/v1';

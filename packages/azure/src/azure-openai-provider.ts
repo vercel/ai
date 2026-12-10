@@ -1,3 +1,4 @@
+import type { OpenAILanguageModelResponsesOptions } from '@ai-sdk/openai';
 import {
   OpenAIChatLanguageModel,
   OpenAICompletionLanguageModel,
@@ -10,12 +11,25 @@ import {
   openaiImageModelGenerationOptionsShape,
   openaiSpeechModelOptionsShape,
   openAITranscriptionModelOptionsShape,
+  type OpenAIEmbeddingModelOptions,
+  type OpenAIEmbeddingModelProviderOptions,
+  type OpenAIImageModelProviderOptions,
+  type OpenAILanguageModelChatOptions,
+  type OpenAILanguageModelCompletionOptions,
+  type OpenAIModelProviderOptions,
+  type OpenAISpeechModelOptions,
+  type OpenAITranscriptionModelOptions,
 } from '@ai-sdk/openai/internal';
-import { DeepSeekChatLanguageModel } from '@ai-sdk/deepseek/internal';
+import {
+  DeepSeekChatLanguageModel,
+  type DeepSeekLanguageModelChatOptions,
+  type DeepSeekModelProviderOptions,
+} from '@ai-sdk/deepseek/internal';
 import {
   InvalidArgumentError,
   UnsupportedFunctionalityError,
   type EmbeddingModelV4,
+  type ExtensibleProviderOptions,
   type LanguageModelV4,
   type ProviderV4,
   type ImageModelV4,
@@ -23,6 +37,7 @@ import {
   type SharedV4Warning,
   type SpeechModelV4,
   type TranscriptionModelV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   isValidHostnamePart,
@@ -43,6 +58,7 @@ import {
 import {
   azureImageModelOptions,
   isMAIImageModel,
+  type AzureImageModelOptions,
 } from './azure-image-model-options';
 import { AzureMaiImageModel } from './azure-mai-image-model';
 import { AzureMaiTranscriptionModel } from './azure-mai-transcription-model';
@@ -50,6 +66,7 @@ import { azureOpenaiTools } from './azure-openai-tools';
 import {
   azureSpeechModelOptions,
   getMAIVoiceModel,
+  type AzureSpeechModelOptions,
 } from './azure-speech-model-options';
 import { azureSpeechSpeechModelOptionsShape } from './azure-speech-speech-model-options';
 import { AzureSpeechSpeechModel } from './azure-speech-speech-model';
@@ -59,58 +76,126 @@ import {
   azureTranscriptionModelOptions,
   getMAITranscribeModel,
   isMAITranscribeStreaming,
+  type AzureTranscriptionModelOptions,
 } from './azure-transcription-model-options';
 import { VERSION } from './version';
 
-export interface AzureOpenAILanguageModelSettings {
+export interface AzureOpenAILanguageModelSettings<
+  MODEL_ID extends string = string,
+> {
   /**
    * Underlying model ID used for reported identity and capability detection.
    * Defaults to the deployment ID. Requests always use the deployment ID.
    */
-  modelId?: string;
+  modelId?: MODEL_ID;
 }
+
+type AzureOpenAITypedLanguageModel<
+  OPTIONS,
+  MODEL_ID extends string = string,
+> = WithProviderOptions<
+  LanguageModelV4,
+  { openai?: OpenAIModelProviderOptions<OPTIONS, MODEL_ID> }
+>;
+
+type AzureDeepSeekTypedLanguageModel<MODEL_ID extends string = string> =
+  WithProviderOptions<
+    LanguageModelV4,
+    {
+      azure?: DeepSeekModelProviderOptions<
+        DeepSeekLanguageModelChatOptions,
+        MODEL_ID
+      >;
+      deepseek?: DeepSeekModelProviderOptions<
+        DeepSeekLanguageModelChatOptions,
+        MODEL_ID
+      >;
+    }
+  >;
+
+type AzureEmbeddingTypedModel<MODEL_ID extends string = string> =
+  WithProviderOptions<
+    EmbeddingModelV4,
+    {
+      openai?: OpenAIEmbeddingModelProviderOptions<
+        OpenAIEmbeddingModelOptions,
+        MODEL_ID
+      >;
+    }
+  >;
+
+type AzureDualModel<MODEL, AZURE_OPTIONS, OPENAI_OPTIONS> = WithProviderOptions<
+  MODEL,
+  {
+    azure?: ExtensibleProviderOptions<AZURE_OPTIONS>;
+    openai?: ExtensibleProviderOptions<OPENAI_OPTIONS>;
+  }
+>;
 
 export interface AzureOpenAIProvider extends ProviderV4 {
   /**
    * Creates a Responses API model. The optional model ID is used for reported
    * identity and capability detection; requests always use the deployment ID.
    */
-  (
-    deploymentId: string,
-    settings?: AzureOpenAILanguageModelSettings,
-  ): LanguageModelV4;
+  <
+    DEPLOYMENT_ID extends string = string,
+    MODEL_ID extends string = DEPLOYMENT_ID,
+  >(
+    deploymentId: DEPLOYMENT_ID,
+    settings?: AzureOpenAILanguageModelSettings<MODEL_ID>,
+  ): AzureOpenAITypedLanguageModel<
+    OpenAILanguageModelResponsesOptions,
+    MODEL_ID
+  >;
 
   /**
    * Creates an Azure OpenAI responses API model for text generation.
    * The optional model ID is used for reported identity and capability detection.
    */
-  languageModel(
-    deploymentId: string,
-    settings?: AzureOpenAILanguageModelSettings,
-  ): LanguageModelV4;
+  languageModel<
+    DEPLOYMENT_ID extends string = string,
+    MODEL_ID extends string = DEPLOYMENT_ID,
+  >(
+    deploymentId: DEPLOYMENT_ID,
+    settings?: AzureOpenAILanguageModelSettings<MODEL_ID>,
+  ): AzureOpenAITypedLanguageModel<
+    OpenAILanguageModelResponsesOptions,
+    MODEL_ID
+  >;
 
   /**
    * Creates an Azure OpenAI chat model for text generation.
    * The optional model ID is used for reported identity and capability detection.
    */
-  chat(
-    deploymentId: string,
-    settings?: AzureOpenAILanguageModelSettings,
-  ): LanguageModelV4;
+  chat<
+    DEPLOYMENT_ID extends string = string,
+    MODEL_ID extends string = DEPLOYMENT_ID,
+  >(
+    deploymentId: DEPLOYMENT_ID,
+    settings?: AzureOpenAILanguageModelSettings<MODEL_ID>,
+  ): AzureOpenAITypedLanguageModel<OpenAILanguageModelChatOptions, MODEL_ID>;
 
   /**
    * Creates an Azure-hosted DeepSeek chat model for text generation.
    */
-  deepseek(deploymentId: string): LanguageModelV4;
+  deepseek<DEPLOYMENT_ID extends string = string>(
+    deploymentId: DEPLOYMENT_ID,
+  ): AzureDeepSeekTypedLanguageModel<DEPLOYMENT_ID>;
 
   /**
    * Creates an Azure OpenAI responses API model for text generation.
    * The optional model ID is used for reported identity and capability detection.
    */
-  responses(
-    deploymentId: string,
-    settings?: AzureOpenAILanguageModelSettings,
-  ): LanguageModelV4;
+  responses<
+    DEPLOYMENT_ID extends string = string,
+    MODEL_ID extends string = DEPLOYMENT_ID,
+  >(
+    deploymentId: DEPLOYMENT_ID,
+    settings?: AzureOpenAILanguageModelSettings<MODEL_ID>,
+  ): AzureOpenAITypedLanguageModel<
+    OpenAILanguageModelResponsesOptions,
+    MODEL_ID
+  >;
 
   /**
    * Creates an Azure OpenAI completion model for text generation.
@@ -119,61 +204,109 @@ export interface AzureOpenAIProvider extends ProviderV4 {
   completion(
     deploymentId: string,
     settings?: AzureOpenAILanguageModelSettings,
-  ): LanguageModelV4;
+  ): AzureOpenAITypedLanguageModel<OpenAILanguageModelCompletionOptions>;
 
   /**
    * Creates an Azure OpenAI model for text embeddings.
    */
-  embedding(deploymentId: string): EmbeddingModelV4;
+  embedding<DEPLOYMENT_ID extends string = string>(
+    deploymentId: DEPLOYMENT_ID,
+  ): AzureEmbeddingTypedModel<DEPLOYMENT_ID>;
 
   /**
    * Creates an Azure OpenAI model for text embeddings.
    */
-  embeddingModel(deploymentId: string): EmbeddingModelV4;
+  embeddingModel<DEPLOYMENT_ID extends string = string>(
+    deploymentId: DEPLOYMENT_ID,
+  ): AzureEmbeddingTypedModel<DEPLOYMENT_ID>;
 
   /**
    * @deprecated Use `embedding` instead.
    */
-  textEmbedding(deploymentId: string): EmbeddingModelV4;
+  textEmbedding<DEPLOYMENT_ID extends string = string>(
+    deploymentId: DEPLOYMENT_ID,
+  ): AzureEmbeddingTypedModel<DEPLOYMENT_ID>;
 
   /**
    * @deprecated Use `embeddingModel` instead.
    */
-  textEmbeddingModel(deploymentId: string): EmbeddingModelV4;
+  textEmbeddingModel<DEPLOYMENT_ID extends string = string>(
+    deploymentId: DEPLOYMENT_ID,
+  ): AzureEmbeddingTypedModel<DEPLOYMENT_ID>;
 
   /**
    * Creates an Azure image model. MAI-Image models use the MAI image API by
    * default; other IDs use OpenAI. Override with providerOptions.azure.api.
    */
-  image(deploymentId: string): ImageModelV4;
+  image<DEPLOYMENT_ID extends string = string>(
+    deploymentId: DEPLOYMENT_ID,
+  ): WithProviderOptions<
+    ImageModelV4,
+    {
+      azure?: ExtensibleProviderOptions<AzureImageModelOptions>;
+      openai?: OpenAIImageModelProviderOptions<DEPLOYMENT_ID>;
+    }
+  >;
 
   /**
    * Creates an Azure image model. Alias of `image`.
    */
-  imageModel(deploymentId: string): ImageModelV4;
+  imageModel<DEPLOYMENT_ID extends string = string>(
+    deploymentId: DEPLOYMENT_ID,
+  ): WithProviderOptions<
+    ImageModelV4,
+    {
+      azure?: ExtensibleProviderOptions<AzureImageModelOptions>;
+      openai?: OpenAIImageModelProviderOptions<DEPLOYMENT_ID>;
+    }
+  >;
 
   /**
    * Creates an Azure transcription model. MAI-Transcribe models use the Speech
    * API and MAI-Transcribe-2-Streaming the MAI realtime API by default; other
    * IDs use OpenAI. Override with providerOptions.azure.api.
    */
-  transcription(deploymentId: string): TranscriptionModelV4;
+  transcription(
+    deploymentId: string,
+  ): AzureDualModel<
+    TranscriptionModelV4,
+    AzureTranscriptionModelOptions,
+    OpenAITranscriptionModelOptions
+  >;
 
   /**
    * Creates an Azure transcription model. Alias of `transcription`.
    */
-  transcriptionModel(deploymentId: string): TranscriptionModelV4;
+  transcriptionModel(
+    deploymentId: string,
+  ): AzureDualModel<
+    TranscriptionModelV4,
+    AzureTranscriptionModelOptions,
+    OpenAITranscriptionModelOptions
+  >;
 
   /**
    * Creates an Azure speech generation model. MAI-Voice models use the Speech
    * API by default; other IDs use OpenAI. Override with providerOptions.azure.api.
    */
-  speech(deploymentId: string): SpeechModelV4;
+  speech(
+    deploymentId: string,
+  ): AzureDualModel<
+    SpeechModelV4,
+    AzureSpeechModelOptions,
+    OpenAISpeechModelOptions
+  >;
 
   /**
    * Creates an Azure speech generation model. Alias of `speech`.
    */
-  speechModel(deploymentId: string): SpeechModelV4;
+  speechModel(
+    deploymentId: string,
+  ): AzureDualModel<
+    SpeechModelV4,
+    AzureSpeechModelOptions,
+    OpenAISpeechModelOptions
+  >;
 
   /**
    * AzureOpenAI-specific tools.

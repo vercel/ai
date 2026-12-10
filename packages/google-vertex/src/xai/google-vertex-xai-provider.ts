@@ -1,11 +1,14 @@
 import {
   NoSuchModelError,
+  type ExtensibleProviderOptions,
   type LanguageModelV4,
   type LanguageModelV4Usage,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   createOpenAICompatible,
+  type OpenAICompatibleLanguageModelChatOptions,
   type OpenAICompatibleProvider,
 } from '@ai-sdk/openai-compatible';
 import {
@@ -17,21 +20,30 @@ import {
 } from '@ai-sdk/provider-utils';
 import type { GoogleVertexXaiModelId } from './google-vertex-xai-options';
 
+type GoogleVertexXaiTypedLanguageModel = WithProviderOptions<
+  LanguageModelV4,
+  {
+    openaiCompatible?: ExtensibleProviderOptions<OpenAICompatibleLanguageModelChatOptions>;
+  }
+>;
+
 export interface GoogleVertexXaiProvider extends ProviderV4 {
   /**
    * Creates a model for text generation.
    */
-  (modelId: GoogleVertexXaiModelId): LanguageModelV4;
+  (modelId: GoogleVertexXaiModelId): GoogleVertexXaiTypedLanguageModel;
 
   /**
    * Creates a model for text generation.
    */
-  languageModel(modelId: GoogleVertexXaiModelId): LanguageModelV4;
+  languageModel(
+    modelId: GoogleVertexXaiModelId,
+  ): GoogleVertexXaiTypedLanguageModel;
 
   /**
    * Creates a chat model for text generation.
    */
-  chatModel(modelId: GoogleVertexXaiModelId): LanguageModelV4;
+  chatModel(modelId: GoogleVertexXaiModelId): GoogleVertexXaiTypedLanguageModel;
 
   /**
    * @deprecated Use `embeddingModel` instead.

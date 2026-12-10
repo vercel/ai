@@ -2,6 +2,7 @@ import {
   NoSuchModelError,
   type LanguageModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   loadOptionalSetting,
@@ -14,6 +15,8 @@ import {
 import {
   anthropicTools,
   AnthropicLanguageModel,
+  type AnthropicLanguageModelOptions,
+  type AnthropicModelProviderOptions,
 } from '@ai-sdk/anthropic/internal';
 import {
   createApiKeyFetchFunction,
@@ -57,16 +60,35 @@ const BEDROCK_TOOL_BETA_MAP: Record<string, string> = {
   tool_search_tool_bm25_20251119: 'tool-search-tool-2025-10-19',
 };
 
+type BedrockAnthropicTypedLanguageModel<MODEL_ID extends string = string> =
+  WithProviderOptions<
+    LanguageModelV4,
+    {
+      anthropic?: AnthropicModelProviderOptions<
+        AnthropicLanguageModelOptions,
+        MODEL_ID
+      >;
+    }
+  >;
+
 export interface AmazonBedrockAnthropicProvider extends ProviderV4 {
   /**
    * Creates a model for text generation.
    */
-  (modelId: AmazonBedrockAnthropicModelId): LanguageModelV4;
+  <MODEL_ID extends AmazonBedrockAnthropicModelId>(
+    modelId: MODEL_ID,
+  ): BedrockAnthropicTypedLanguageModel<MODEL_ID>;
+  (modelId: AmazonBedrockAnthropicModelId): BedrockAnthropicTypedLanguageModel;
 
   /**
    * Creates a model for text generation.
    */
-  languageModel(modelId: AmazonBedrockAnthropicModelId): LanguageModelV4;
+  languageModel<MODEL_ID extends AmazonBedrockAnthropicModelId>(
+    modelId: MODEL_ID,
+  ): BedrockAnthropicTypedLanguageModel<MODEL_ID>;
+  languageModel(
+    modelId: AmazonBedrockAnthropicModelId,
+  ): BedrockAnthropicTypedLanguageModel;
 
   /**
    * Anthropic-specific computer use tool.

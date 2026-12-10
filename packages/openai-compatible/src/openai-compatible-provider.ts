@@ -1,8 +1,10 @@
 import type {
   EmbeddingModelV4,
+  ExtensibleProviderOptions,
   ImageModelV4,
   LanguageModelV4,
   ProviderV4,
+  WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   resolveWith,
@@ -15,40 +17,127 @@ import {
   OpenAICompatibleChatLanguageModel,
   type OpenAICompatibleChatConfig,
 } from './chat/openai-compatible-chat-language-model';
+import type { OpenAICompatibleLanguageModelChatOptions } from './chat/openai-compatible-chat-language-model-options';
 import type { MetadataExtractor } from './chat/openai-compatible-metadata-extractor';
 import { OpenAICompatibleCompletionLanguageModel } from './completion/openai-compatible-completion-language-model';
+import type { OpenAICompatibleLanguageModelCompletionOptions } from './completion/openai-compatible-completion-language-model-options';
 import { OpenAICompatibleEmbeddingModel } from './embedding/openai-compatible-embedding-model';
+import type { OpenAICompatibleEmbeddingModelOptions } from './embedding/openai-compatible-embedding-model-options';
 import { OpenAICompatibleImageModel } from './image/openai-compatible-image-model';
+import type { OpenAICompatibleImageModelOptions } from './image/openai-compatible-image-model-options';
 import { VERSION } from './version';
+
+type CamelCaseSegment<S extends string> =
+  S extends `${infer HEAD}_${infer TAIL}`
+    ? `${HEAD}${Capitalize<CamelCaseSegment<TAIL>>}`
+    : S extends `${infer HEAD}-${infer TAIL}`
+      ? `${HEAD}${Capitalize<CamelCaseSegment<TAIL>>}`
+      : S;
+
+type ProviderOptionsKey<PROVIDER_NAME extends string> =
+  PROVIDER_NAME extends `${infer PREFIX}.${string}`
+    ? CamelCaseSegment<PREFIX>
+    : CamelCaseSegment<PROVIDER_NAME>;
+
+type OpenAICompatibleSharedModel<
+  MODEL,
+  OPTIONS,
+  PROVIDER_NAME extends string = string,
+> = WithProviderOptions<
+  MODEL,
+  string extends PROVIDER_NAME
+    ? { openaiCompatible?: ExtensibleProviderOptions<OPTIONS> }
+    : {
+        openaiCompatible?: ExtensibleProviderOptions<OPTIONS>;
+      } & {
+        [K in ProviderOptionsKey<PROVIDER_NAME>]?: ExtensibleProviderOptions<OPTIONS>;
+      }
+>;
+
+type OpenAICompatibleNamedModel<
+  MODEL,
+  OPTIONS,
+  PROVIDER_NAME extends string = string,
+> = string extends PROVIDER_NAME
+  ? MODEL
+  : WithProviderOptions<
+      MODEL,
+      {
+        [K in ProviderOptionsKey<PROVIDER_NAME>]?: ExtensibleProviderOptions<OPTIONS>;
+      }
+    >;
 
 export interface OpenAICompatibleProvider<
   CHAT_MODEL_IDS extends string = string,
   COMPLETION_MODEL_IDS extends string = string,
   EMBEDDING_MODEL_IDS extends string = string,
   IMAGE_MODEL_IDS extends string = string,
+  PROVIDER_NAME extends string = string,
 > extends ProviderV4 {
-  (modelId: CHAT_MODEL_IDS): LanguageModelV4;
+  (
+    modelId: CHAT_MODEL_IDS,
+  ): OpenAICompatibleSharedModel<
+    LanguageModelV4,
+    OpenAICompatibleLanguageModelChatOptions,
+    PROVIDER_NAME
+  >;
 
   languageModel(
     modelId: CHAT_MODEL_IDS,
     config?: Partial<OpenAICompatibleChatConfig>,
-  ): LanguageModelV4;
+  ): OpenAICompatibleSharedModel<
+    LanguageModelV4,
+    OpenAICompatibleLanguageModelChatOptions,
+    PROVIDER_NAME
+  >;
 
-  chatModel(modelId: CHAT_MODEL_IDS): LanguageModelV4;
+  chatModel(
+    modelId: CHAT_MODEL_IDS,
+  ): OpenAICompatibleSharedModel<
+    LanguageModelV4,
+    OpenAICompatibleLanguageModelChatOptions,
+    PROVIDER_NAME
+  >;
 
-  completionModel(modelId: COMPLETION_MODEL_IDS): LanguageModelV4;
+  completionModel(
+    modelId: COMPLETION_MODEL_IDS,
+  ): OpenAICompatibleNamedModel<
+    LanguageModelV4,
+    OpenAICompatibleLanguageModelCompletionOptions,
+    PROVIDER_NAME
+  >;
 
-  embeddingModel(modelId: EMBEDDING_MODEL_IDS): EmbeddingModelV4;
+  embeddingModel(
+    modelId: EMBEDDING_MODEL_IDS,
+  ): OpenAICompatibleSharedModel<
+    EmbeddingModelV4,
+    OpenAICompatibleEmbeddingModelOptions,
+    PROVIDER_NAME
+  >;
 
   /**
    * @deprecated Use `embeddingModel` instead.
    */
-  textEmbeddingModel(modelId: EMBEDDING_MODEL_IDS): EmbeddingModelV4;
+  textEmbeddingModel(
+    modelId: EMBEDDING_MODEL_IDS,
+  ): OpenAICompatibleSharedModel<
+    EmbeddingModelV4,
+    OpenAICompatibleEmbeddingModelOptions,
+    PROVIDER_NAME
+  >;
 
-  imageModel(modelId: IMAGE_MODEL_IDS): ImageModelV4;
+  imageModel(
+    modelId: IMAGE_MODEL_IDS,
+  ): OpenAICompatibleNamedModel<
+    ImageModelV4,
+    OpenAICompatibleImageModelOptions,
+    PROVIDER_NAME
+  >;
 }
 
-export interface OpenAICompatibleProviderSettings {
+export interface OpenAICompatibleProviderSettings<
+  PROVIDER_NAME extends string = string,
+> {
   /**
    * Base URL for the API calls.
    */
@@ -57,7 +146,7 @@ export interface OpenAICompatibleProviderSettings {
   /**
    * Provider name.
    */
-  name: string;
+  name: PROVIDER_NAME;
 
   /**
    * API key for authenticating requests. If specified, adds an `Authorization`
@@ -137,13 +226,15 @@ export function createOpenAICompatible<
   COMPLETION_MODEL_IDS extends string,
   EMBEDDING_MODEL_IDS extends string,
   IMAGE_MODEL_IDS extends string,
+  PROVIDER_NAME extends string = string,
 >(
-  options: OpenAICompatibleProviderSettings,
+  options: OpenAICompatibleProviderSettings<PROVIDER_NAME>,
 ): OpenAICompatibleProvider<
   CHAT_MODEL_IDS,
   COMPLETION_MODEL_IDS,
   EMBEDDING_MODEL_IDS,
-  IMAGE_MODEL_IDS
+  IMAGE_MODEL_IDS,
+  PROVIDER_NAME
 > {
   const baseURL = withoutTrailingSlash(options.baseURL);
   const providerName = options.name;
