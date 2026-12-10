@@ -330,7 +330,7 @@ function getMinimumThinkingLevelForGemini3Model(
     return 'low';
   }
 
-  if (/^gemini-4-(?:argon|carbon)(?:$|-)/.test(modelName ?? '')) {
+  if (/^gemini-4-/.test(modelName ?? '')) {
     return 'low';
   }
 
