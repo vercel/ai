@@ -30,6 +30,7 @@ import {
   cohereCitationSchema,
   mapCohereCitationToSource,
 } from './cohere-citations';
+import { getCohereChatProviderMetadata } from './cohere-chat-provider-metadata';
 import { cohereFailedResponseHandler } from './cohere-error';
 import { convertToCohereChatPrompt } from './convert-to-cohere-chat-prompt';
 import { mapCohereFinishReason } from './map-cohere-finish-reason';
@@ -205,6 +206,7 @@ export class CohereChatLanguageModel implements LanguageModelV2 {
       content,
       finishReason: mapCohereFinishReason(response.finish_reason),
       usage: convertCohereUsage(response.usage),
+      ...getCohereChatProviderMetadata(response.usage),
       request: { body: args },
       response: {
         // TODO timestamp, model id
@@ -443,6 +445,7 @@ export class CohereChatLanguageModel implements LanguageModelV2 {
               type: 'finish',
               finishReason,
               usage: convertCohereUsage(rawUsage),
+              ...getCohereChatProviderMetadata(rawUsage),
             });
           },
         }),
@@ -461,6 +464,8 @@ const cohereUsageSchema = () =>
       .looseObject({
         input_tokens: z.number().nullish(),
         output_tokens: z.number().nullish(),
+        search_units: z.number().nullish(),
+        classifications: z.number().nullish(),
       })
       .nullish(),
     tokens: z
@@ -478,7 +483,8 @@ function convertCohereUsage(
 ): LanguageModelV2Usage {
   // `tokens` is the only measure that matches the unified token counts.
   // `billed_units` count billed units rather than tokens, so they are never
-  // used as token counts.
+  // used as token counts. They are returned in
+  // `providerMetadata.cohere.billedUnits` instead.
   const inputTokens = usage?.tokens?.input_tokens ?? undefined;
   const outputTokens = usage?.tokens?.output_tokens ?? undefined;
 
