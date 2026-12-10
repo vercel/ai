@@ -5090,6 +5090,68 @@ describe('streamText', () => {
         ).toHaveLength(1);
       });
 
+      it('should retry a pre-output stream error by default when maxRetries is not set', async () => {
+        let callCount = 0;
+
+        const result = streamText({
+          model: new MockLanguageModelV4({
+            doStream: async () => {
+              if (callCount++ === 0) {
+                return {
+                  response: { headers: { 'retry-after-ms': '0' } },
+                  stream:
+                    convertArrayToReadableStream<LanguageModelV4StreamPart>([
+                      { type: 'stream-start', warnings: [] },
+                      { type: 'error', error: retryableStreamError() },
+                    ]),
+                };
+              }
+
+              return { stream: healthyStream() };
+            },
+          }),
+          prompt: 'test-input',
+        });
+
+        expect(await result.text).toBe('recovered');
+        expect(callCount).toBe(2);
+      });
+
+      it('should use the retry-after-ms header of the failing attempt for the retry delay', async () => {
+        vi.useFakeTimers();
+        let callCount = 0;
+
+        const result = streamText({
+          model: new MockLanguageModelV4({
+            doStream: async () => {
+              if (callCount++ === 0) {
+                return {
+                  response: { headers: { 'retry-after-ms': '1500' } },
+                  stream:
+                    convertArrayToReadableStream<LanguageModelV4StreamPart>([
+                      { type: 'stream-start', warnings: [] },
+                      { type: 'error', error: retryableStreamError() },
+                    ]),
+                };
+              }
+
+              return { stream: healthyStream() };
+            },
+          }),
+          prompt: 'test-input',
+          maxRetries: 2,
+        });
+
+        const textPromise = result.text;
+
+        await vi.advanceTimersByTimeAsync(1499);
+        expect(callCount).toBe(1);
+
+        await vi.advanceTimersByTimeAsync(1);
+        expect(callCount).toBe(2);
+        expect(await textPromise).toBe('recovered');
+      });
+
       it('should bound request-level and pre-output stream retries to maxRetries together', async () => {
         let callCount = 0;
 
