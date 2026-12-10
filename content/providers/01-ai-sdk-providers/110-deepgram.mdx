@@ -569,6 +569,10 @@ console.log(metadata?.usage?.summary?.inputTokens);
 
 Each feature is read on its own: if Deepgram returns a feature in an
 unexpected shape, that key is left out and the transcription is still returned.
+In a list (entities, speaker labels, utterances, and the segments of topics,
+intents and sentiments) each item is read on its own: a malformed item is left
+out and the others are kept, and the key is left out only when no item is well
+formed.
 A feature's `usage` entry is kept even when its output is missing.
 
 When Deepgram accepts a feature but does not run it (for example `topics` on

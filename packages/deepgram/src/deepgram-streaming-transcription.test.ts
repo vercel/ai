@@ -443,6 +443,81 @@ describe('Deepgram streaming transcription', () => {
     expect(values.at(-1)).toMatchObject({ type: 'finish', text: 'Hello!' });
   });
 
+  it.each([
+    [
+      'keeps the well-formed entities and speaker labels among malformed ones',
+      [
+        { label: 'NAME', value: 'Hello', end_word: 1 },
+        { label: 'NAME', value: 'Hello', start_word: 0, end_word: 1 },
+        { label: 'NAME', value: null, start_word: 0, end_word: 1 },
+        { label: 'NAME', value: 'Hello', start_word: '0', end_word: '1' },
+      ],
+      [
+        {
+          word: 'hello',
+          punctuated_word: 'Hello',
+          start: 0.2,
+          end: 0.5,
+          speaker: 0,
+        },
+        { word: 'there', start: 0.5, end: 0.8, speaker: 'one' },
+      ],
+      {
+        entities: [
+          {
+            channelIndex: 0,
+            label: 'NAME',
+            value: 'Hello',
+            startWord: 0,
+            endWord: 1,
+          },
+        ],
+        speakerLabels: [
+          {
+            channelIndex: 0,
+            text: 'Hello',
+            startSecond: 0.2,
+            endSecond: 0.5,
+            speaker: 0,
+          },
+        ],
+      },
+    ],
+    [
+      'leaves out entities and speaker labels whose items are all malformed',
+      [{ label: 'NAME', value: null, start_word: 0, end_word: 1 }, 42],
+      [{ word: 'hello', start: 0.2, end: 0.8, speaker: 'zero' }],
+      {},
+    ],
+  ])('%s', async (_name, entities, words, expected) => {
+    const result = await model().doStream!({
+      audio: audio(),
+      inputAudioFormat,
+    });
+    const parts = convertReadableStreamToArray(result.stream);
+    const socket = MockWebSocket.instances[0];
+    socket.open();
+    await flush();
+    const event = results('Hello!', true);
+    socket.message({
+      ...event,
+      entities,
+      channel: {
+        alternatives: [{ ...event.channel.alternatives[0], words }],
+      },
+    });
+    socket.message({ type: 'Metadata', duration: 1.5 });
+    const values = await parts;
+
+    expect(values).toContainEqual(
+      expect.objectContaining({
+        type: 'transcript-final',
+        providerMetadata: { deepgram: { speechFinal: true, ...expected } },
+      }),
+    );
+    expect(values.at(-1)).toMatchObject({ type: 'finish', text: 'Hello!' });
+  });
+
   it('keeps only finalized text and joins separate finalized segments', async () => {
     const result = await model().doStream!({
       audio: audio(),
