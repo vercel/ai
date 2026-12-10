@@ -105,14 +105,14 @@ export function isInsidePosixPathFolded(
 }
 
 /**
- * A name folds to a denied path segment only if it is at most about four times
- * as long in UTF-16 code units: NFKC composes at most three characters (a base
- * letter plus two combining marks, as in Vietnamese `ế`) into one code point,
- * and case folding does not shrink a name further. Longer segments therefore
- * cannot match a denied segment and are not compared, which bounds the work per
- * separator without hiding any real file.
+ * A name that folds to a denied path segment is at most about four times as long
+ * in UTF-16 code units: NFKC composes a base code point plus combining marks
+ * into a single code point (four units when the base is outside the BMP), and
+ * case folding does not make a name shorter. The comparison bound applies
+ * `MAX_SEGMENT_FOLD_EXPANSION` (twice that expansion) for margin, so a segment
+ * that is skipped can never fold to a denied segment.
  */
-const MAX_SEGMENT_FOLD_EXPANSION = 4;
+const MAX_SEGMENT_FOLD_EXPANSION = 8;
 
 function isAsciiDigit(code: number): boolean {
   return code >= 48 && code <= 57;
@@ -254,19 +254,29 @@ export function createDeniedPathLineMatcher({
       boundary: number,
       segmentStart: number,
     ): boolean => {
+      // A `..` candidate drops the segment that is being built, so it is
+      // compared against the match state from before that segment was pushed
+      // instead of against the finished segments.
+      if (
+        boundary - segmentStart === 2 &&
+        line.charCodeAt(segmentStart) === 46 /* . */ &&
+        line.charCodeAt(segmentStart + 1) === 46 /* . */
+      ) {
+        // Segments deeper than `maxRootDepth` are not framed, but they cannot
+        // have changed `matched`, so the current state applies to them.
+        const frame =
+          depth > 0 && depth - 1 < frames.length
+            ? frames[depth - 1]
+            : undefined;
+        return hasFullyMatchedRoot(frame ? frame.matchedBefore : matched);
+      }
       if (hasFullyMatchedRoot(matched)) return true;
-      // A segment that folds to a denied segment is at most four times as long,
-      // so longer candidates cannot be denied and are not compared.
+      // A segment that folds to a denied segment is at most
+      // `MAX_SEGMENT_FOLD_EXPANSION` times as long, so longer candidates cannot
+      // be denied and are not compared.
       if (boundary - segmentStart > maxComparableSegmentLength) return false;
       const candidate = line.slice(segmentStart, boundary);
       if (candidate === '' || candidate === '.') return false;
-      if (candidate === '..') {
-        // The candidate drops the segment that is being built, so the match
-        // state is the one recorded before the previous segment was pushed.
-        if (depth === 0) return false;
-        const frame = depth - 1 < frames.length ? frames[depth - 1] : undefined;
-        return frame ? hasFullyMatchedRoot(frame.matchedBefore) : false;
-      }
       let folded: string | undefined;
       for (let rootIndex = 0; rootIndex < rootSegments.length; rootIndex++) {
         const root = rootSegments[rootIndex];
