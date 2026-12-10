@@ -417,11 +417,19 @@ export function createCodexAppServerRuntime(): {
       /*
        * Codex reports turn completion while background terminals started by
        * the turn may still be running. They belong to this app-server process,
-       * so the turn stays open until they exit. The client is kept only after
-       * this wait; an app-server failure or invalid response while waiting
-       * closes it, while an abort keeps it through the abort handling below.
+       * so the turn stays open until both `thread/backgroundTerminals/list`
+       * clears AND every started `commandExecution` item reports
+       * `item/completed` (Codex drops exited processes from the list before
+       * delivering the item completion). The client is kept only after this
+       * wait; an app-server failure or invalid response while waiting closes
+       * it, while an abort keeps it through the abort handling below.
        */
-      await waitForBackgroundTerminals();
+      await Promise.all([
+        waitForBackgroundTerminals(),
+        raceWithProcess({
+          operation: handler.waitForCommandExecutions(),
+        }),
+      ]);
       keepClient = true;
     } catch (error) {
       if (turn.abortSignal.aborted && currentTurn.turnId != null) {

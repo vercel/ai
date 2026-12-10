@@ -12,6 +12,7 @@ import type { StartMessage } from '../codex-bridge-protocol';
 import type { BridgeTurn } from '@ai-sdk/harness/bridge';
 import { createCodexStepTracker, defaultUsage } from './codex-step-tracker';
 import { createTrustedApplyPatchHook } from './codex-tool-filtering-hook';
+import { createEmitStreamEvent } from './create-emit-stream-event';
 
 const server = vi.hoisted(() => ({
   clients: [] as Array<{
@@ -1030,6 +1031,153 @@ describe('Codex app-server runtime lifecycle', () => {
         'Codex app-server thread/backgroundTerminals/list returned an invalid response.',
       );
       expect(server.clients[0].closed).toBe(1);
+    });
+
+    it('waits for pending commandExecution item/completed even when backgroundTerminals/list is empty', async () => {
+      server.autoComplete = false;
+      server.backgroundTerminalResponses = [{ data: [], nextCursor: null }];
+      const emitted: Array<Record<string, unknown>> = [];
+      const baseOptions = createOptions();
+      const emitStreamEvent = createEmitStreamEvent({
+        send: event => emitted.push(event),
+        stepTracker: baseOptions.stepTracker,
+        setTurnUsage: () => {},
+        setThreadId: () => {},
+        emitWarning: vi.fn(),
+        emitError: vi.fn(),
+      });
+      const runtime = createCodexAppServerRuntime();
+      let settled = false;
+      const pending = runtime
+        .runTurn({ ...baseOptions, emitStreamEvent })
+        .then(() => {
+          settled = true;
+        });
+
+      await vi.waitFor(() =>
+        expect(
+          server.clients[0]?.calls.some(call => call.method === 'turn/start'),
+        ).toBe(true),
+      );
+      const client = server.clients[0];
+
+      client.onNotification({
+        method: 'turn/started',
+        params: { threadId: 'thread-1', turn: { id: 'turn-1' } },
+      });
+      client.onNotification({
+        method: 'item/started',
+        params: {
+          threadId: 'thread-1',
+          turnId: 'turn-1',
+          item: {
+            type: 'commandExecution',
+            id: 'cmd-1',
+            command: 'sleep 1 && echo ok',
+            status: 'inProgress',
+          },
+        },
+      });
+      client.onNotification({
+        method: 'turn/completed',
+        params: {
+          threadId: 'thread-1',
+          turnId: 'turn-1',
+          turn: { id: 'turn-1', status: 'completed' },
+        },
+      });
+
+      await vi.waitFor(() =>
+        expect(backgroundTerminalListCalls(client)).toHaveLength(1),
+      );
+      expect(settled).toBe(false);
+      expect(emitted.filter(event => event.type === 'tool-result')).toEqual([]);
+
+      client.onNotification({
+        method: 'item/completed',
+        params: {
+          threadId: 'thread-1',
+          turnId: 'turn-1',
+          item: {
+            type: 'commandExecution',
+            id: 'cmd-1',
+            command: 'sleep 1 && echo ok',
+            exitCode: 0,
+            aggregatedOutput: 'ok\n',
+            status: 'completed',
+          },
+        },
+      });
+
+      await pending;
+      expect(settled).toBe(true);
+      expect(emitted).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ type: 'tool-call', toolCallId: 'cmd-1' }),
+          expect.objectContaining({
+            type: 'tool-result',
+            toolCallId: 'cmd-1',
+            result: {
+              exitCode: 0,
+              output: 'ok\n',
+              status: 'completed',
+            },
+          }),
+        ]),
+      );
+      await runtime.close();
+    });
+
+    it('stops waiting for pending commandExecution items when aborted', async () => {
+      server.autoComplete = false;
+      server.backgroundTerminalResponses = [{ data: [], nextCursor: null }];
+      const runtime = createCodexAppServerRuntime();
+      const controller = new AbortController();
+      const pending = runtime.runTurn(
+        createOptions({ abortSignal: controller.signal }),
+      );
+
+      await vi.waitFor(() =>
+        expect(
+          server.clients[0]?.calls.some(call => call.method === 'turn/start'),
+        ).toBe(true),
+      );
+      const client = server.clients[0];
+
+      client.onNotification({
+        method: 'turn/started',
+        params: { threadId: 'thread-1', turn: { id: 'turn-1' } },
+      });
+      client.onNotification({
+        method: 'item/started',
+        params: {
+          threadId: 'thread-1',
+          turnId: 'turn-1',
+          item: {
+            type: 'commandExecution',
+            id: 'cmd-1',
+            command: 'sleep 30',
+            status: 'inProgress',
+          },
+        },
+      });
+      client.onNotification({
+        method: 'turn/completed',
+        params: {
+          threadId: 'thread-1',
+          turnId: 'turn-1',
+          turn: { id: 'turn-1', status: 'completed' },
+        },
+      });
+
+      await vi.waitFor(() =>
+        expect(backgroundTerminalListCalls(client)).toHaveLength(1),
+      );
+
+      controller.abort();
+      await expect(pending).rejects.toThrow();
+      expect(client.closed).toBe(0);
+      await runtime.close();
     });
   });
 });

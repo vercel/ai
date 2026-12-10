@@ -554,6 +554,71 @@ describe('createAppServerEventHandler', () => {
       },
     ]);
   });
+
+  it('tracks started commandExecution items until item/completed arrives', async () => {
+    const emittedEvents: string[] = [];
+    const stepTracker = createCodexStepTracker({
+      send: event => emittedEvents.push(event.type),
+    });
+    const handler = createAppServerEventHandler({
+      stepTracker,
+      emitStreamEvent: event => {
+        emittedEvents.push(
+          event.item?.type != null
+            ? `${event.type}:${event.item.type}`
+            : event.type,
+        );
+      },
+      emitWarning: vi.fn(),
+      emitError: vi.fn(),
+    });
+    handler.announceThread('thread-1');
+    handler.setTurnId('turn-1');
+
+    handler.handle({
+      method: 'item/started',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        item: {
+          type: 'commandExecution',
+          id: 'cmd-1',
+          command: 'sleep 1',
+          status: 'inProgress',
+        },
+      },
+    });
+    let resolved = false;
+    const waiting = handler.waitForCommandExecutions().then(() => {
+      resolved = true;
+    });
+    await Promise.resolve();
+    expect(resolved).toBe(false);
+
+    handler.handle({
+      method: 'item/completed',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        item: {
+          type: 'commandExecution',
+          id: 'cmd-1',
+          command: 'sleep 1',
+          exitCode: 0,
+          aggregatedOutput: 'done',
+          status: 'completed',
+        },
+      },
+    });
+
+    await waiting;
+    expect(resolved).toBe(true);
+    expect(emittedEvents).toEqual([
+      'thread.started',
+      'item.started:command_execution',
+      'item.completed:command_execution',
+    ]);
+  });
 });
 
 function createNativeToolHarness() {

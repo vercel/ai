@@ -38,6 +38,7 @@ export function createAppServerEventHandler({
   handle(notification: CodexAppServerNotification): void;
   setTurnId(turnId: string): void;
   waitForCompletion(): Promise<AppServerTurnResult>;
+  waitForCommandExecutions(): Promise<void>;
 } {
   let activeThreadId: string | undefined;
   let activeTurnId: string | undefined;
@@ -47,6 +48,8 @@ export function createAppServerEventHandler({
   const textByItem = new Map<string, string>();
   const reasoningByItem = new Map<string, string>();
   const nativeToolCalls = new Map<string, NativeToolCall>();
+  const pendingCommandExecutionIds = new Set<string>();
+  const commandExecutionWaiters = new Set<() => void>();
   let resolveCompletion: (result: AppServerTurnResult) => void = () => {};
   const completion = new Promise<AppServerTurnResult>(resolve => {
     resolveCompletion = resolve;
@@ -84,7 +87,23 @@ export function createAppServerEventHandler({
       });
       return;
     }
+    if (normalized.type === 'command_execution' && normalized.id != null) {
+      if (eventType === 'item.started') {
+        pendingCommandExecutionIds.add(normalized.id);
+      }
+    }
     emitStreamEvent({ type: eventType, item: normalized });
+    if (
+      eventType === 'item.completed' &&
+      normalized.type === 'command_execution' &&
+      normalized.id != null
+    ) {
+      pendingCommandExecutionIds.delete(normalized.id);
+      if (pendingCommandExecutionIds.size === 0) {
+        for (const resolve of commandExecutionWaiters) resolve();
+        commandExecutionWaiters.clear();
+      }
+    }
   };
 
   const emitNativeToolResult = ({
@@ -303,6 +322,12 @@ export function createAppServerEventHandler({
       }
     },
     waitForCompletion: () => completion,
+    waitForCommandExecutions: () =>
+      pendingCommandExecutionIds.size === 0
+        ? Promise.resolve()
+        : new Promise<void>(resolve => {
+            commandExecutionWaiters.add(resolve);
+          }),
   };
 }
 
