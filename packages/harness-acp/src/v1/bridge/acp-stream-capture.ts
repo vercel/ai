@@ -3,6 +3,7 @@ import type {
   SessionUpdate,
   Stream as ACPStream,
 } from '@agentclientprotocol/sdk';
+import { z } from 'zod/v4';
 
 const KNOWN_SESSION_UPDATES = new Set([
   'user_message_chunk',
@@ -19,6 +20,20 @@ const KNOWN_SESSION_UPDATES = new Set([
   'session_info_update',
   'usage_update',
 ]);
+
+const sessionUpdateNotificationSchema = z.object({
+  method: z.literal('session/update'),
+  params: z.object({
+    sessionId: z.unknown(),
+    update: z.unknown(),
+  }),
+});
+
+const rawSessionUpdateSchema = z.object({
+  sessionUpdate: z.string(),
+  toolCallId: z.unknown().optional(),
+  messageId: z.unknown().optional(),
+});
 
 type CapturedSessionUpdate = {
   readonly rawUpdate: unknown;
@@ -47,14 +62,11 @@ export function captureACPStream({ stream }: { stream: ACPStream }): {
           return;
         }
 
-        const sessionUpdate = getStringProperty({
-          value: rawUpdate.value,
-          property: 'sessionUpdate',
-        });
+        const parsedUpdate = rawSessionUpdateSchema.safeParse(rawUpdate.value);
         const forwarded =
           !rawUpdate.canFilterUnknown ||
-          sessionUpdate == null ||
-          KNOWN_SESSION_UPDATES.has(sessionUpdate);
+          !parsedUpdate.success ||
+          KNOWN_SESSION_UPDATES.has(parsedUpdate.data.sessionUpdate);
         updates.push({ rawUpdate: rawUpdate.value, forwarded });
         if (forwarded) controller.enqueue(message);
       },
@@ -97,16 +109,15 @@ function getRawSessionUpdate({ message }: { message: AnyMessage }):
       readonly value: unknown;
       readonly canFilterUnknown: boolean;
     } {
-  const record = message as unknown as Record<string, unknown>;
-  if (record.method !== 'session/update' || !isRecord(record.params)) {
+  const parsed = sessionUpdateNotificationSchema.safeParse(message);
+  if (!parsed.success) {
     return { isSessionUpdate: false };
   }
-  const params = record.params;
+  const { params } = parsed.data;
   return {
     isSessionUpdate: true,
     value: params.update,
-    canFilterUnknown:
-      typeof params.sessionId === 'string' && isRecord(params.update),
+    canFilterUnknown: typeof params.sessionId === 'string',
   };
 }
 
@@ -117,36 +128,21 @@ function sessionUpdatesMatch({
   rawUpdate: unknown;
   update: SessionUpdate;
 }): boolean {
-  if (!isRecord(rawUpdate)) return false;
-  if (rawUpdate.sessionUpdate !== update.sessionUpdate) return false;
+  const parsed = rawSessionUpdateSchema.safeParse(rawUpdate);
+  if (!parsed.success) return false;
+  if (parsed.data.sessionUpdate !== update.sessionUpdate) return false;
   if (
     update.sessionUpdate === 'tool_call' ||
     update.sessionUpdate === 'tool_call_update'
   ) {
-    return rawUpdate.toolCallId === update.toolCallId;
+    return parsed.data.toolCallId === update.toolCallId;
   }
   if (
     update.sessionUpdate === 'user_message_chunk' ||
     update.sessionUpdate === 'agent_message_chunk' ||
     update.sessionUpdate === 'agent_thought_chunk'
   ) {
-    return rawUpdate.messageId === update.messageId;
+    return parsed.data.messageId === update.messageId;
   }
   return true;
-}
-
-function getStringProperty({
-  value,
-  property,
-}: {
-  value: unknown;
-  property: string;
-}): string | undefined {
-  if (!isRecord(value)) return undefined;
-  const propertyValue = value[property];
-  return typeof propertyValue === 'string' ? propertyValue : undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }

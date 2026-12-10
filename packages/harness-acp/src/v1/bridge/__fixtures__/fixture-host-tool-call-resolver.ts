@@ -1,4 +1,5 @@
 import type { ToolCallUpdate } from '@agentclientprotocol/sdk';
+import { isRecord } from '@ai-sdk/provider-utils';
 import type { ACPToolCall } from '../../../acp-tool-call';
 import type {
   HostToolCall,
@@ -90,8 +91,4 @@ export function createFixtureHostToolCallResolver({
       resolutions.clear();
     },
   };
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }

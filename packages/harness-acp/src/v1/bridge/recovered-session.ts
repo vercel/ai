@@ -21,12 +21,7 @@ export function assertACPResumeCapability({
   initialization: ACPInitializeResult;
   harnessId: string;
 }): void {
-  const sessionCapabilities = initialization.agentCapabilities
-    ?.sessionCapabilities as Readonly<Record<string, unknown>> | undefined;
-  if (
-    sessionCapabilities?.resume == null ||
-    sessionCapabilities.resume === false
-  ) {
+  if (initialization.agentCapabilities?.sessionCapabilities?.resume == null) {
     throw new HarnessBridgeCapabilityUnsupportedError({
       harnessId,
       message:

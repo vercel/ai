@@ -1,3 +1,5 @@
+import type { AgentCapabilities } from '@agentclientprotocol/sdk';
+import { isRecord } from '@ai-sdk/provider-utils';
 import type { ACPResolvedProviderAuthentication } from './acp-v1-bridge-environment';
 import type { ACPClientApp } from '../../acp-auth';
 import type { ACPAuthentication } from '../acp-v1-settings';
@@ -9,7 +11,7 @@ import {
 export type ACPInitializeResult = {
   readonly protocolVersion: number;
   readonly authMethods?: ReadonlyArray<{ readonly id: string }> | null;
-  readonly agentCapabilities?: Readonly<Record<string, unknown>> | null;
+  readonly agentCapabilities?: AgentCapabilities | null;
 };
 
 export function isACPImagePromptSupported({
@@ -19,10 +21,8 @@ export function isACPImagePromptSupported({
   initialization: ACPInitializeResult;
   nonTextContentTypes?: ReadonlyArray<'image'>;
 }): boolean {
-  const promptCapabilities =
-    initialization.agentCapabilities?.promptCapabilities;
   return (
-    (isRecord(promptCapabilities) && promptCapabilities.image === true) ||
+    initialization.agentCapabilities?.promptCapabilities?.image === true ||
     nonTextContentTypes?.includes('image') === true
   );
 }
@@ -158,8 +158,4 @@ function asRecord(value: unknown): Readonly<Record<string, unknown>> {
     throw new Error('ACP profile data must resolve to an object.');
   }
   return value;
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }
