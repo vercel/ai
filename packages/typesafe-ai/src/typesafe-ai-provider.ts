@@ -1,7 +1,9 @@
 import {
   NoSuchModelError,
   type Experimental_DecisionModelV4 as DecisionModelV4,
+  type ExtensibleProviderOptions,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   resolveWith,
@@ -16,15 +18,26 @@ import {
   DecisionTypeSafeAiModel,
   type TypeSafeAiDecisionModelId,
 } from './typesafe-ai-decision-model';
+import type { TypeSafeAiDecisionModelOptions } from './typesafe-ai-decision-model-options';
 import { VERSION } from './version';
+
+type TypeSafeAiTypedDecisionModel<MODEL = DecisionModelV4> =
+  WithProviderOptions<
+    MODEL,
+    { typesafe?: ExtensibleProviderOptions<TypeSafeAiDecisionModelOptions> }
+  >;
 
 /** TypeSafe's experimental decision capability, isolated from ProviderV4. */
 export interface TypeSafeAiProvider extends ProviderV4 {
-  decisionModel(modelId: TypeSafeAiDecisionModelId): DecisionModelV4;
+  decisionModel(
+    modelId: TypeSafeAiDecisionModelId,
+  ): TypeSafeAiTypedDecisionModel;
   /** @deprecated Use `decisionModel` instead. */
-  evaluationModel(modelId: TypeSafeAiDecisionModelId): DecisionModelV4 & {
-    doEvaluate: DecisionModelV4['doDecide'];
-  };
+  evaluationModel(
+    modelId: TypeSafeAiDecisionModelId,
+  ): TypeSafeAiTypedDecisionModel<
+    DecisionModelV4 & { doEvaluate: DecisionModelV4['doDecide'] }
+  >;
 }
 
 export interface TypeSafeAiProviderSettings {

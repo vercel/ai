@@ -1,7 +1,9 @@
 import {
   NoSuchModelError,
   type Experimental_DecisionModelV4 as DecisionModelV4,
+  type ExtensibleProviderOptions,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   loadApiKey,
@@ -10,12 +12,20 @@ import {
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import { DecisionParallelModel } from './parallel-decision-model';
-import type { ParallelDecisionModelId } from './parallel-decision-model-options';
+import type {
+  ParallelDecisionModelId,
+  ParallelDecisionModelOptions,
+} from './parallel-decision-model-options';
 import { VERSION } from './version';
 
 export interface ParallelProvider extends ProviderV4 {
   /** Creates a web-grounded decision model. */
-  decisionModel(modelId: ParallelDecisionModelId): DecisionModelV4;
+  decisionModel(
+    modelId: ParallelDecisionModelId,
+  ): WithProviderOptions<
+    DecisionModelV4,
+    { parallel?: ExtensibleProviderOptions<ParallelDecisionModelOptions> }
+  >;
 }
 
 export interface ParallelProviderSettings {
