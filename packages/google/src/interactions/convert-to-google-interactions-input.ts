@@ -296,20 +296,84 @@ export function convertToGoogleInteractionsInput({
             }
           } else if (part.type === 'tool-call') {
             flushModelOutput();
-            const signature = part.providerOptions?.google?.signature as
-              | string
+            const google = part.providerOptions?.google as
+              | {
+                  signature?: unknown;
+                  searchType?: unknown;
+                  serverName?: unknown;
+                }
               | undefined;
+            const signature =
+              typeof google?.signature === 'string'
+                ? google.signature
+                : undefined;
             const args =
               typeof part.input === 'string'
                 ? safeParseToolArgs(part.input)
                 : ((part.input ?? {}) as Record<string, unknown>);
-            steps.push({
-              type: 'function_call',
-              id: part.toolCallId,
-              name: part.toolName,
-              arguments: args,
-              ...(signature != null ? { signature } : {}),
+
+            if (part.providerExecuted === true) {
+              const step = convertBuiltinToolCallPart({
+                toolCallId: part.toolCallId,
+                toolName: part.toolName,
+                args,
+                signature,
+                searchType:
+                  typeof google?.searchType === 'string'
+                    ? google.searchType
+                    : undefined,
+                serverName:
+                  typeof google?.serverName === 'string'
+                    ? google.serverName
+                    : undefined,
+              });
+              if (step != null) {
+                steps.push(step);
+              } else {
+                warnings.push({
+                  type: 'other',
+                  message: `google.interactions: unsupported provider-executed tool call "${part.toolName}"; part dropped.`,
+                });
+              }
+            } else {
+              steps.push({
+                type: 'function_call',
+                id: part.toolCallId,
+                name: part.toolName,
+                arguments: args,
+                ...(signature != null ? { signature } : {}),
+              });
+            }
+          } else if (part.type === 'tool-result') {
+            flushModelOutput();
+            const google = part.providerOptions?.google as
+              | {
+                  signature?: unknown;
+                  serverName?: unknown;
+                }
+              | undefined;
+            const signature =
+              typeof google?.signature === 'string'
+                ? google.signature
+                : undefined;
+            const step = convertBuiltinToolResultPart({
+              toolCallId: part.toolCallId,
+              toolName: part.toolName,
+              output: part.output,
+              signature,
+              serverName:
+                typeof google?.serverName === 'string'
+                  ? google.serverName
+                  : undefined,
             });
+            if (step != null) {
+              steps.push(step);
+            } else {
+              warnings.push({
+                type: 'other',
+                message: `google.interactions: unsupported assistant tool result for "${part.toolName}"; part dropped.`,
+              });
+            }
           } else {
             warnings.push({
               type: 'other',
@@ -604,6 +668,135 @@ function compactPromptForPreviousInteraction({
   }
 
   return out;
+}
+
+const BUILTIN_TOOL_NAMES = new Set([
+  'google_search',
+  'code_execution',
+  'url_context',
+  'file_search',
+  'google_maps',
+]);
+
+function convertBuiltinToolCallPart({
+  toolCallId,
+  toolName,
+  args,
+  signature,
+  searchType,
+  serverName,
+}: {
+  toolCallId: string;
+  toolName: string;
+  args: Record<string, unknown>;
+  signature: string | undefined;
+  searchType: string | undefined;
+  serverName: string | undefined;
+}): GoogleInteractionsStep | undefined {
+  if (toolName === 'file_search') {
+    return {
+      type: 'file_search_call',
+      id: toolCallId,
+      ...(signature != null ? { signature } : {}),
+    };
+  }
+
+  if (toolName === 'google_search') {
+    return {
+      type: 'google_search_call',
+      id: toolCallId,
+      arguments: args,
+      ...(searchType != null ? { search_type: searchType } : {}),
+      ...(signature != null ? { signature } : {}),
+    };
+  }
+
+  if (BUILTIN_TOOL_NAMES.has(toolName)) {
+    return {
+      type: `${toolName}_call`,
+      id: toolCallId,
+      arguments: args,
+      ...(signature != null ? { signature } : {}),
+    };
+  }
+
+  if (serverName != null || toolName === 'mcp_server_tool') {
+    return {
+      type: 'mcp_server_tool_call',
+      id: toolCallId,
+      name: toolName,
+      ...(serverName != null ? { server_name: serverName } : {}),
+      arguments: args,
+      ...(signature != null ? { signature } : {}),
+    };
+  }
+
+  return undefined;
+}
+
+function extractBuiltinToolResultOutput(
+  output: LanguageModelV4ToolResultOutput,
+): { result: unknown; isError: boolean } {
+  switch (output.type) {
+    case 'text':
+    case 'json':
+    case 'content':
+      return { result: output.value, isError: false };
+    case 'error-text':
+    case 'error-json':
+      return { result: output.value, isError: true };
+    case 'execution-denied':
+      return {
+        result: output.reason ?? 'Tool execution denied by user.',
+        isError: true,
+      };
+  }
+}
+
+function convertBuiltinToolResultPart({
+  toolCallId,
+  toolName,
+  output,
+  signature,
+  serverName,
+}: {
+  toolCallId: string;
+  toolName: string;
+  output: LanguageModelV4ToolResultOutput;
+  signature: string | undefined;
+  serverName: string | undefined;
+}): GoogleInteractionsStep | undefined {
+  const { result: rawResult, isError } = extractBuiltinToolResultOutput(output);
+  const result =
+    toolName === 'code_execution' &&
+    rawResult != null &&
+    typeof rawResult !== 'string'
+      ? JSON.stringify(rawResult)
+      : rawResult;
+
+  if (BUILTIN_TOOL_NAMES.has(toolName)) {
+    return {
+      type: `${toolName}_result`,
+      call_id: toolCallId,
+      ...(result != null ? { result } : {}),
+      ...(isError ? { is_error: true } : {}),
+      ...(signature != null ? { signature } : {}),
+    };
+  }
+
+  if (serverName != null || toolName === 'mcp_server_tool') {
+    return {
+      type: 'mcp_server_tool_result',
+      call_id: toolCallId,
+      name: toolName,
+      ...(serverName != null ? { server_name: serverName } : {}),
+      ...(result != null ? { result } : {}),
+      ...(isError ? { is_error: true } : {}),
+      ...(signature != null ? { signature } : {}),
+    };
+  }
+
+  return undefined;
 }
 
 function safeParseToolArgs(input: string): Record<string, unknown> {
