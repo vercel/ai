@@ -1,5 +1,11 @@
 # @ai-sdk/openai
 
+## 3.0.148
+
+### Patch Changes
+
+- d97e656: Omit the submitted request body from errors raised by OpenAI streams before output begins.
+
 ## 3.0.147
 
 ### Patch Changes

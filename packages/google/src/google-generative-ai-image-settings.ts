@@ -8,6 +8,7 @@ export type GoogleGenerativeAIImageModelId =
   | 'gemini-3-pro-image-preview'
   | 'gemini-3.1-flash-image-preview'
   | 'gemini-nano-banana-2.1'
+  | 'gemini-nano-banana-3'
   | (string & {});
 
 export interface GoogleGenerativeAIImageSettings {

@@ -1,5 +1,19 @@
 # @ai-sdk/mcp
 
+## 1.0.110
+
+### Patch Changes
+
+- 3813d43: fix(mcp): include the canonical MCP resource in OAuth authorization, code exchange, and refresh requests when protected resource metadata is unavailable or custom resource validation returns undefined, preventing unbound authorization grants.
+
+## 1.0.109
+
+### Patch Changes
+
+- 5bac13b: fix(mcp): bound automatic tool pagination
+
+  `mcpClient.tools()` now rejects a repeated pagination cursor and stops after fetching 100 pages automatically, so a server that never terminates tool pagination can no longer keep the client requesting pages and retaining tool definitions indefinitely. Clients of such servers can paginate manually with `listTools({ params: { cursor } })` and `toolsFromDefinitions()`.
+
 ## 1.0.108
 
 ### Patch Changes

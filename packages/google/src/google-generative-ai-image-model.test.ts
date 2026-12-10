@@ -483,6 +483,8 @@ describe('GoogleGenerativeAIImageModel (Gemini)', () => {
   const geminiServer = createTestServer({
     'https://api.example.com/v1beta/models/gemini-nano-banana-2.1:generateContent':
       {},
+    'https://api.example.com/v1beta/models/gemini-nano-banana-3:generateContent':
+      {},
     [TEST_URL_GEMINI_IMAGE]: {
       response: {
         type: 'json-value',
@@ -961,6 +963,44 @@ describe('GoogleGenerativeAIImageModel (Gemini)', () => {
     ]);
     expect(requestBody.generationConfig.imageConfig).toStrictEqual({
       aspectRatio: '4:1',
+    });
+  });
+
+  it('should generate and edit images with gemini-nano-banana-3', async () => {
+    prepareGeminiJsonResponse({
+      url: 'https://api.example.com/v1beta/models/gemini-nano-banana-3:generateContent',
+    });
+    const nanoBananaModel = new GoogleGenerativeAIImageModel(
+      'gemini-nano-banana-3',
+      {},
+      {
+        provider: 'google.generative-ai',
+        baseURL: 'https://api.example.com/v1beta',
+        headers: { 'api-key': 'test-key' },
+      },
+    );
+
+    const result = await nanoBananaModel.doGenerate({
+      prompt: 'Add a hat to this cat',
+      files: [
+        { type: 'file', data: 'base64-source-image', mediaType: 'image/png' },
+      ],
+      mask: undefined,
+      n: 1,
+      size: undefined,
+      aspectRatio: '16:9',
+      seed: undefined,
+      providerOptions: {},
+    });
+
+    expect(result.images).toStrictEqual(['base64-generated-image']);
+    const requestBody = await geminiServer.calls[0].requestBodyJson;
+    expect(requestBody.contents[0].parts).toStrictEqual([
+      { text: 'Add a hat to this cat' },
+      { inlineData: { mimeType: 'image/png', data: 'base64-source-image' } },
+    ]);
+    expect(requestBody.generationConfig.imageConfig).toStrictEqual({
+      aspectRatio: '16:9',
     });
   });
 

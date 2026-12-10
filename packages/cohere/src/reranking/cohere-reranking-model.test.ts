@@ -239,4 +239,145 @@ describe('doRerank', () => {
       `);
     });
   });
+
+  describe('relevant spans', () => {
+    const documents = {
+      type: 'text' as const,
+      values: [
+        'Carson City is the capital city of the American state of Nevada.',
+        'The Commonwealth of the Northern Mariana Islands is a group of islands in the Pacific Ocean. Its capital is Saipan.',
+        'Capitalization or capitalisation in English grammar is the use of a capital letter at the start of a word. English usage varies from capitalization in other languages.',
+        'Washington, D.C. (also known as simply Washington or D.C., and officially as the District of Columbia) is the capital of the United States. It is a federal district.',
+        'Capital gains are profits from the sale of an asset such as stocks or real estate. In the United States, long-term capital gains are taxed at lower rates than ordinary income.',
+      ],
+    };
+    const spansModel = provider.rerankingModel('rerank-v5.0-pro');
+
+    it('should send the relevant spans settings', async () => {
+      prepareJsonFixtureResponse('cohere-reranking-relevant-spans.1');
+
+      await spansModel.doRerank({
+        documents,
+        query: 'What is the capital of the United States?',
+        topN: 3,
+        providerOptions: {
+          cohere: {
+            relevantSpans: { threshold: 0.1, maxSpans: 3 },
+          } satisfies CohereRerankingModelOptions,
+        },
+      });
+
+      expect((await server.calls[0].requestBodyJson).relevant_spans)
+        .toMatchInlineSnapshot(`
+          {
+            "max_spans": 3,
+            "mode": "enabled",
+            "threshold": 0.1,
+          }
+        `);
+    });
+
+    it('should enable relevant spans with the default settings for an empty object', async () => {
+      prepareJsonFixtureResponse('cohere-reranking-relevant-spans.1');
+
+      await spansModel.doRerank({
+        documents,
+        query: 'What is the capital of the United States?',
+        topN: 3,
+        providerOptions: {
+          cohere: {
+            relevantSpans: {},
+          } satisfies CohereRerankingModelOptions,
+        },
+      });
+
+      expect(
+        (await server.calls[0].requestBodyJson).relevant_spans,
+      ).toStrictEqual({ mode: 'enabled' });
+    });
+
+    it('should not send relevant spans settings by default', async () => {
+      prepareJsonFixtureResponse('cohere-reranking.1');
+
+      const result = await spansModel.doRerank({
+        documents,
+        query: 'What is the capital of the United States?',
+        topN: 3,
+      });
+
+      expect(await server.calls[0].requestBodyJson).not.toHaveProperty(
+        'relevant_spans',
+      );
+      expect(result.providerMetadata).toBeUndefined();
+    });
+
+    it('should return the relevant spans in the order of the ranking', async () => {
+      prepareJsonFixtureResponse('cohere-reranking-relevant-spans.1');
+
+      const result = await spansModel.doRerank({
+        documents,
+        query: 'What is the capital of the United States?',
+        topN: 3,
+        providerOptions: {
+          cohere: {
+            relevantSpans: { threshold: 0.1, maxSpans: 3 },
+          } satisfies CohereRerankingModelOptions,
+        },
+      });
+
+      expect(result.ranking).toMatchInlineSnapshot(`
+        [
+          {
+            "index": 3,
+            "relevanceScore": 0.85431355,
+          },
+          {
+            "index": 0,
+            "relevanceScore": 0.08602107,
+          },
+          {
+            "index": 4,
+            "relevanceScore": 0.04298833,
+          },
+        ]
+      `);
+      expect(result.providerMetadata).toMatchInlineSnapshot(`
+        {
+          "cohere": {
+            "relevantSpans": [
+              {
+                "index": 3,
+                "spans": [
+                  {
+                    "end": 139,
+                    "score": 0.9983893,
+                    "start": 0,
+                  },
+                  {
+                    "end": 165,
+                    "score": 0.35565758,
+                    "start": 139,
+                  },
+                ],
+              },
+              {
+                "index": 0,
+                "spans": [
+                  {
+                    "end": 64,
+                    "score": 0.29988983,
+                    "start": 0,
+                  },
+                ],
+              },
+              {
+                "index": 4,
+                "spans": [],
+              },
+            ],
+          },
+        }
+      `);
+    });
+  });
 });

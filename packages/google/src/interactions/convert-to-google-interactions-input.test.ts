@@ -3,6 +3,68 @@ import { describe, expect, it } from 'vitest';
 import { convertToGoogleInteractionsInput } from './convert-to-google-interactions-input';
 
 describe('convertToGoogleInteractionsInput', () => {
+  describe('image reference types', () => {
+    it('annotates base and mask images and warns on non-image parts', () => {
+      const prompt: LanguageModelV3Prompt = [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'file',
+              mediaType: 'image/png',
+              data: 'AQID',
+              providerOptions: { google: { referenceType: 'base_image' } },
+            },
+            {
+              type: 'file',
+              mediaType: 'image/png',
+              data: 'BAUG',
+              providerOptions: { google: { referenceType: 'mask' } },
+            },
+            {
+              type: 'file',
+              mediaType: 'application/pdf',
+              data: 'BwgJ',
+              providerOptions: { google: { referenceType: 'mask' } },
+            },
+          ],
+        },
+      ];
+
+      const result = convertToGoogleInteractionsInput({ prompt });
+
+      expect(result.input).toEqual([
+        {
+          type: 'user_input',
+          content: [
+            {
+              type: 'image',
+              data: 'AQID',
+              mime_type: 'image/png',
+              annotations: [
+                { type: 'image_metadata', reference_type: 'base_image' },
+              ],
+            },
+            {
+              type: 'image',
+              data: 'BAUG',
+              mime_type: 'image/png',
+              annotations: [{ type: 'image_metadata', reference_type: 'mask' }],
+            },
+            { type: 'document', data: 'BwgJ', mime_type: 'application/pdf' },
+          ],
+        },
+      ]);
+      expect(result.warnings).toEqual([
+        {
+          type: 'other',
+          message:
+            'google.interactions: referenceType applies to image parts only; ignored for "application/pdf".',
+        },
+      ]);
+    });
+  });
+
   describe('text-only prompts', () => {
     it('emits a single-turn array of text content blocks', () => {
       const prompt: LanguageModelV3Prompt = [
