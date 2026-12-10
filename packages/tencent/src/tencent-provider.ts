@@ -1,3 +1,4 @@
+import type { OpenAICompatibleLanguageModelChatOptions } from '@ai-sdk/openai-compatible';
 import {
   LoadSettingError,
   NoSuchModelError,
@@ -18,7 +19,6 @@ import {
   withUserAgentSuffix,
 } from '@ai-sdk/provider-utils';
 import { TencentChatLanguageModel } from './tencent-chat-language-model';
-import type { TencentLanguageModelChatOptions } from './tencent-chat-language-model-options';
 import type { TencentChatModelId } from './tencent-chat-options';
 import {
   TencentVideoModel,
@@ -99,21 +99,30 @@ export interface TencentProvider extends ProviderV4 {
    */
   (
     modelId: TencentChatModelId,
-  ): TencentTypedModel<LanguageModelV4, TencentLanguageModelChatOptions>;
+  ): TencentTypedModel<
+    LanguageModelV4,
+    OpenAICompatibleLanguageModelChatOptions
+  >;
 
   /**
    * Creates a TokenHub model for text generation.
    */
   languageModel(
     modelId: TencentChatModelId,
-  ): TencentTypedModel<LanguageModelV4, TencentLanguageModelChatOptions>;
+  ): TencentTypedModel<
+    LanguageModelV4,
+    OpenAICompatibleLanguageModelChatOptions
+  >;
 
   /**
    * Creates a TokenHub chat model for text generation.
    */
   chat(
     modelId: TencentChatModelId,
-  ): TencentTypedModel<LanguageModelV4, TencentLanguageModelChatOptions>;
+  ): TencentTypedModel<
+    LanguageModelV4,
+    OpenAICompatibleLanguageModelChatOptions
+  >;
 
   /**
    * Creates a model for video generation. TokenHub Kling models use their

@@ -1,3 +1,4 @@
+import type { OpenAICompatibleLanguageModelChatOptions } from '@ai-sdk/openai-compatible';
 import {
   NoSuchModelError,
   type ExtensibleProviderOptions,
@@ -14,7 +15,6 @@ import {
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import { GmicloudChatLanguageModel } from './gmicloud-chat-language-model';
-import type { GmicloudLanguageModelChatOptions } from './gmicloud-chat-language-model-options';
 import type { GmicloudChatModelId } from './gmicloud-chat-options';
 import { gmicloudErrorStructure } from './gmicloud-error';
 import { VERSION } from './version';
@@ -43,7 +43,9 @@ export interface GmicloudProviderSettings {
 
 type GmicloudTypedLanguageModel = WithProviderOptions<
   LanguageModelV4,
-  { gmicloud?: ExtensibleProviderOptions<GmicloudLanguageModelChatOptions> }
+  {
+    gmicloud?: ExtensibleProviderOptions<OpenAICompatibleLanguageModelChatOptions>;
+  }
 >;
 
 export interface GmicloudProvider extends ProviderV4 {
