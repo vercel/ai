@@ -448,6 +448,29 @@
           }
         },
         {
+          "name": "harness-file-harness-must-define-builtin-tools",
+          "description": "Every harness file's harness must define its built-in tools.",
+          "for": { "files": ["${harnessId}-builtin-tools.ts"] },
+          "must": {
+            "importValues": [
+              {
+                "name": "harnessV2BuiltinTool",
+                "from": "@ai-sdk/harness"
+              },
+              {
+                "name": "HARNESS_V2_QUESTIONS_TOOL",
+                "from": "@ai-sdk/harness"
+              }
+            ],
+            "exportConstants": [
+              {
+                "name": "${harnessId.toConstantCase()}_BUILTIN_TOOLS"
+              }
+            ],
+            "callFunction": ["harnessV2BuiltinTool"]
+          }
+        },
+        {
           "name": "harness-file-harness-must-express-authentication",
           "description": "Every harness file's harness must express its authentication configuration.",
           "for": { "files": ["${harnessId}-harness.ts"] },

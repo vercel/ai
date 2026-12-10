@@ -3,7 +3,7 @@ import {
   HARNESS_V2_QUESTIONS_TOOL_NAME,
   HarnessCancellationError,
   HarnessEffectError,
-  harnessV2QuestionsTool,
+  HARNESS_V2_QUESTIONS_TOOL,
   harnessV2QuestionsToolInputSchema,
   mergeHarnessV2Usage,
   type HarnessV2CallWarning,
@@ -1074,8 +1074,8 @@ export class PiDrive {
               spec: {
                 name: HARNESS_V2_QUESTIONS_TOOL_NAME,
                 description:
-                  typeof harnessV2QuestionsTool.description === 'string'
-                    ? harnessV2QuestionsTool.description
+                  typeof HARNESS_V2_QUESTIONS_TOOL.description === 'string'
+                    ? HARNESS_V2_QUESTIONS_TOOL.description
                     : '',
                 inputSchema: z.toJSONSchema(
                   harnessV2QuestionsToolInputSchema,

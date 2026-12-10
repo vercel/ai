@@ -18,7 +18,7 @@ import type { HarnessV2Capabilities } from '../../v2/harness-v2-capabilities';
 import type { HarnessV2DriveContext } from '../../v2/harness-v2-drive-context';
 import type { HarnessV2NetworkSandboxSession } from '../../v2/harness-v2-network-sandbox-session';
 import {
-  harnessV2QuestionsTool,
+  HARNESS_V2_QUESTIONS_TOOL,
   type HarnessV2QuestionsToolInput,
   type HarnessV2QuestionsToolOutput,
 } from '../../v2/harness-v2-questions-tool';
@@ -7333,13 +7333,13 @@ describe('HarnessAgent v2 pause() and continue()', () => {
     };
 
     const harness: HarnessV2<{
-      readonly askUserQuestions: typeof harnessV2QuestionsTool;
+      readonly askUserQuestions: typeof HARNESS_V2_QUESTIONS_TOOL;
     }> = {
       specificationVersion: 'harness-v2',
       harnessId: 'mock',
       capabilities: defaultCapabilities,
       builtinTools: {
-        askUserQuestions: harnessV2QuestionsTool,
+        askUserQuestions: HARNESS_V2_QUESTIONS_TOOL,
       },
       async drive({ context }) {
         const currentTurn = context.log.getCurrentTurn();
