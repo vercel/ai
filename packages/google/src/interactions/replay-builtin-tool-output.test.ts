@@ -1,5 +1,4 @@
 import type {
-  JSONValue,
   LanguageModelV4Content,
   LanguageModelV4Prompt,
   LanguageModelV4ToolResult,
@@ -77,12 +76,12 @@ function toolResultOutput(
   if (part.isError === true) {
     return {
       type: 'error-json',
-      value: part.result as NonNullable<JSONValue>,
+      value: part.result,
     };
   }
   return typeof part.result === 'string'
     ? { type: 'text', value: part.result }
-    : { type: 'json', value: part.result as NonNullable<JSONValue> };
+    : { type: 'json', value: part.result };
 }
 
 const CLIENT_TOOL_RESULT: LanguageModelV4ToolResultPart = {
