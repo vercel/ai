@@ -350,10 +350,14 @@ The following provider options are available:
   Search term to find in the transcription.
   Optional.
 
-- **keyterm** _string_
+- **keyterm** _string | array of strings_
 
-  Key term to improve recognition accuracy for. Deepgram supports it on Nova-3
-  and Flux only and rejects it on other models.
+  Key terms to improve recognition accuracy for. Deepgram supports them on
+  Nova-3 and Flux only and rejects them on other models. Each entry of an
+  array is sent as its own `keyterm` parameter, and empty or whitespace-only
+  entries are skipped; a single string is one term, sent as given. Do not join
+  several terms into one string: Deepgram treats a comma-separated value as
+  one literal term.
   Optional.
 
 - **diarize** _boolean_
@@ -381,6 +385,15 @@ The following provider options are available:
 
   Opts out requests from the Deepgram Model Improvement Program. Sent as
   `mip_opt_out`; omitted when unset.
+  Optional.
+
+- **redactUsage** _boolean_
+
+  Stores `[REDACTED]` in Deepgram's usage records in place of the
+  user-supplied text parameters, such as `keyterm`, `replace` and `search`.
+  It does not change the transcription or the response. Sent as
+  `redact_usage`; omitted when unset. See
+  [Redact usage](https://developers.deepgram.com/docs/redact-usage).
   Optional.
 
 ### Provider Metadata

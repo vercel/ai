@@ -1294,6 +1294,15 @@ The errors that you get in this case look like this:
 
 `GenerateContentRequest.generation_config.response_schema.properties[occupation].type: must be specified`
 
+The provider removes JSON Schema keywords that this schema format does not have.
+In tool input schemas it keeps the `minItems`, `maxItems`, `minimum`, `maximum`,
+`minLength`, `maxLength` and `pattern` constraints, so the model sees them.
+Other constraints, such as `exclusiveMinimum`, `exclusiveMaximum` and
+`additionalProperties`, are removed. A tool input schema with recursive
+references is the exception: it is sent unchanged as JSON Schema. In structured
+output schemas only `minLength` is kept, because Gemini can reject a response
+schema with many constraints as too complex.
+
 By default, structured outputs are enabled (and for tool calling they are required).
 
 The Google provider bounds schema conversion to prevent excessive resource use
