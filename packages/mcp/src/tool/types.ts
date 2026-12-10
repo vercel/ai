@@ -167,6 +167,96 @@ export const ProgressNotificationSchema = z.object({
 });
 export type ProgressNotification = z.infer<typeof ProgressNotificationSchema>;
 
+export const SubscriptionFilterSchema = z.looseObject({
+  toolsListChanged: z.optional(z.boolean()),
+  promptsListChanged: z.optional(z.boolean()),
+  resourcesListChanged: z.optional(z.boolean()),
+  resourceSubscriptions: z.optional(z.array(z.string())),
+});
+export type SubscriptionFilter = z.infer<typeof SubscriptionFilterSchema>;
+
+export const SubscriptionsListenResultSchema = ResultSchema.extend({
+  _meta: z.optional(NotificationMetaObjectSchema),
+});
+export type SubscriptionsListenResult = z.infer<
+  typeof SubscriptionsListenResultSchema
+>;
+
+export const SubscriptionsAcknowledgedNotificationParamsSchema =
+  NotificationParamsSchema.extend({
+    notifications: SubscriptionFilterSchema,
+  });
+export type SubscriptionsAcknowledgedNotificationParams = z.infer<
+  typeof SubscriptionsAcknowledgedNotificationParamsSchema
+>;
+
+export const SubscriptionsAcknowledgedNotificationSchema = z.object({
+  method: z.literal('notifications/subscriptions/acknowledged'),
+  params: SubscriptionsAcknowledgedNotificationParamsSchema,
+});
+export type SubscriptionsAcknowledgedNotification = z.infer<
+  typeof SubscriptionsAcknowledgedNotificationSchema
+>;
+
+export const ToolListChangedNotificationSchema = z.object({
+  method: z.literal('notifications/tools/list_changed'),
+  params: z.optional(NotificationParamsSchema),
+});
+export type ToolListChangedNotification = z.infer<
+  typeof ToolListChangedNotificationSchema
+>;
+
+export const PromptListChangedNotificationSchema = z.object({
+  method: z.literal('notifications/prompts/list_changed'),
+  params: z.optional(NotificationParamsSchema),
+});
+export type PromptListChangedNotification = z.infer<
+  typeof PromptListChangedNotificationSchema
+>;
+
+export const ResourceListChangedNotificationSchema = z.object({
+  method: z.literal('notifications/resources/list_changed'),
+  params: z.optional(NotificationParamsSchema),
+});
+export type ResourceListChangedNotification = z.infer<
+  typeof ResourceListChangedNotificationSchema
+>;
+
+export const ResourceUpdatedNotificationParamsSchema =
+  NotificationParamsSchema.extend({
+    uri: z.string(),
+  });
+export type ResourceUpdatedNotificationParams = z.infer<
+  typeof ResourceUpdatedNotificationParamsSchema
+>;
+
+export const ResourceUpdatedNotificationSchema = z.object({
+  method: z.literal('notifications/resources/updated'),
+  params: ResourceUpdatedNotificationParamsSchema,
+});
+export type ResourceUpdatedNotification = z.infer<
+  typeof ResourceUpdatedNotificationSchema
+>;
+
+export type MCPSubscriptionNotification =
+  | ToolListChangedNotification
+  | PromptListChangedNotification
+  | ResourceListChangedNotification
+  | ResourceUpdatedNotification;
+
+export type MCPSubscriptionCloseResult = {
+  graceful: boolean;
+  reason?: string;
+  error?: unknown;
+};
+
+export interface MCPSubscription {
+  readonly id: number;
+  readonly notifications: SubscriptionFilter;
+  readonly closed: Promise<MCPSubscriptionCloseResult>;
+  close(): Promise<void>;
+}
+
 /** @see https://modelcontextprotocol.io/specification/2025-06-18/client/elicitation */
 const ElicitationCapabilitySchema = z
   .object({

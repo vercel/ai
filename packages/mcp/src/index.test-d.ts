@@ -4,6 +4,15 @@ import {
   MCPClientError,
   ProgressNotificationParamsSchema,
   ProgressNotificationSchema,
+  PromptListChangedNotificationSchema,
+  ResourceListChangedNotificationSchema,
+  ResourceUpdatedNotificationParamsSchema,
+  ResourceUpdatedNotificationSchema,
+  SubscriptionFilterSchema,
+  SubscriptionsAcknowledgedNotificationParamsSchema,
+  SubscriptionsAcknowledgedNotificationSchema,
+  SubscriptionsListenResultSchema,
+  ToolListChangedNotificationSchema,
   createMCPClient,
   experimental_createMCPEventWebhook,
   type Experimental_MCPEvent,
@@ -20,9 +29,21 @@ import {
   type Experimental_ManagedSubscription,
   type MCPClient,
   type MCPClientConfig,
+  type MCPSubscription,
+  type MCPSubscriptionCloseResult,
+  type MCPSubscriptionNotification,
   type ProgressNotification,
   type ProgressNotificationParams,
   type ProgressToken,
+  type PromptListChangedNotification,
+  type ResourceListChangedNotification,
+  type ResourceUpdatedNotification,
+  type ResourceUpdatedNotificationParams,
+  type SubscriptionFilter,
+  type SubscriptionsAcknowledgedNotification,
+  type SubscriptionsAcknowledgedNotificationParams,
+  type SubscriptionsListenResult,
+  type ToolListChangedNotification,
 } from './index';
 
 it('exposes events on the existing client and types webhook callbacks', async () => {
@@ -353,4 +374,68 @@ it('exports progress notification schemas, types, and request options', async ()
       },
     },
   });
+});
+
+it('exports subscription schemas, types, and client.subscribe()', async () => {
+  const client = {} as MCPClient;
+  const filter = SubscriptionFilterSchema.parse({
+    toolsListChanged: true,
+    promptsListChanged: true,
+    resourcesListChanged: true,
+    resourceSubscriptions: ['file:///example.txt'],
+  });
+  expectTypeOf(filter).toEqualTypeOf<SubscriptionFilter>();
+
+  const ack = SubscriptionsAcknowledgedNotificationSchema.parse({
+    method: 'notifications/subscriptions/acknowledged',
+    params: { notifications: filter },
+  });
+  expectTypeOf(ack).toEqualTypeOf<SubscriptionsAcknowledgedNotification>();
+  expectTypeOf(
+    SubscriptionsAcknowledgedNotificationParamsSchema.parse(ack.params),
+  ).toEqualTypeOf<SubscriptionsAcknowledgedNotificationParams>();
+
+  expectTypeOf(
+    SubscriptionsListenResultSchema.parse({ resultType: 'complete' }),
+  ).toEqualTypeOf<SubscriptionsListenResult>();
+  expectTypeOf(
+    ToolListChangedNotificationSchema.parse({
+      method: 'notifications/tools/list_changed',
+    }),
+  ).toEqualTypeOf<ToolListChangedNotification>();
+  expectTypeOf(
+    PromptListChangedNotificationSchema.parse({
+      method: 'notifications/prompts/list_changed',
+    }),
+  ).toEqualTypeOf<PromptListChangedNotification>();
+  expectTypeOf(
+    ResourceListChangedNotificationSchema.parse({
+      method: 'notifications/resources/list_changed',
+    }),
+  ).toEqualTypeOf<ResourceListChangedNotification>();
+  const resourceUpdated = ResourceUpdatedNotificationSchema.parse({
+    method: 'notifications/resources/updated',
+    params: { uri: 'file:///example.txt' },
+  });
+  expectTypeOf(resourceUpdated).toEqualTypeOf<ResourceUpdatedNotification>();
+  expectTypeOf(
+    ResourceUpdatedNotificationParamsSchema.parse(resourceUpdated.params),
+  ).toEqualTypeOf<ResourceUpdatedNotificationParams>();
+
+  const subscription = await client.subscribe({
+    notifications: filter,
+    onNotification: notification => {
+      expectTypeOf(notification).toEqualTypeOf<MCPSubscriptionNotification>();
+      if (notification.method === 'notifications/resources/updated') {
+        expectTypeOf(notification.params.uri).toEqualTypeOf<string>();
+      }
+    },
+  });
+  expectTypeOf(subscription).toEqualTypeOf<MCPSubscription>();
+  expectTypeOf(subscription.id).toEqualTypeOf<number>();
+  expectTypeOf(subscription.notifications).toEqualTypeOf<SubscriptionFilter>();
+  expectTypeOf(subscription.closed).toEqualTypeOf<
+    Promise<MCPSubscriptionCloseResult>
+  >();
+  expectTypeOf(subscription.close).toEqualTypeOf<() => Promise<void>>();
 });
