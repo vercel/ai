@@ -72,6 +72,14 @@ function createFakeProcess(options: {
 async function startServer(
   options: {
     onRequest?: (request: CodexAppServerRequest) => Promise<unknown>;
+
+    /**
+     * Handles a notification, and settles once it was processed, as the drive
+     * does with its notification queue.
+     */
+    onNotification?: (
+      notification: CodexAppServerNotification,
+    ) => void | Promise<void>;
     onMessage?: (
       message: Record<string, unknown>,
       fake: ReturnType<typeof createFakeProcess>,
@@ -97,19 +105,25 @@ async function startServer(
     workingDirectory: '/work',
     env: { CODEX_HOME: '/home/user/.codex' },
     clientInfo: { name: 'test', version: '1.0.0' },
-    onNotification: notification => notifications.push(notification),
+    onNotification: notification => {
+      notifications.push(notification);
+      return options.onNotification?.(notification);
+    },
     onRequest: options.onRequest ?? (async () => ({})),
   });
   return { server, fake, spawn, notifications };
 }
 
 /**
- * App-server requests that may wait for an answer at once, messages that may
- * queue behind a write that did not settle, and bytes of those queued
- * messages. The tests mirror the limits of the transport to assert that it
- * fails the connection beyond them.
+ * App-server requests that may wait for an answer at once, notifications that
+ * may wait for their handler at once, messages that may queue behind a write
+ * that did not settle, and bytes of those queued messages. The tests mirror
+ * the limits of the transport to assert that it fails the connection beyond
+ * them.
  */
 const OUTSTANDING_REQUEST_LIMIT = 64;
+const PENDING_NOTIFICATION_LIMIT = 10_000;
+const QUEUED_NOTIFICATION_BYTE_LIMIT = 8 * 1024 * 1024;
 const QUEUED_WRITE_LIMIT = 256;
 const QUEUED_WRITE_BYTE_LIMIT = 32 * 1024 * 1024;
 
@@ -433,6 +447,83 @@ describe('CodexAppServer', () => {
     }
 
     expect(answers.size).toBe(OUTSTANDING_REQUEST_LIMIT * 3);
+    expect(fake.kill).not.toHaveBeenCalled();
+  });
+
+  test('fails the connection when too many notifications wait for their handler at once', async () => {
+    const waiting = new Promise<void>(() => {});
+    const { server, fake, notifications } = await startServer({
+      onNotification: () => waiting,
+    });
+
+    // No handler settles, so the waiting notifications grow with every
+    // notification until the connection fails.
+    for (let i = 0; i < PENDING_NOTIFICATION_LIMIT + 1; i++) {
+      await fake.send({ method: 'turn/started', params: { n: i } });
+    }
+
+    await vi.waitFor(() => expect(fake.kill).toHaveBeenCalledTimes(1));
+    await expect(server.closed).resolves.toMatchInlineSnapshot(
+      `[Error: Codex app-server sent too many notifications at once.]`,
+    );
+    expect(notifications).toHaveLength(PENDING_NOTIFICATION_LIMIT);
+  });
+
+  test('fails the connection once notifications queued behind a slow handler exceed their byte limit', async () => {
+    const waiting = new Promise<void>(() => {});
+    const { server, fake, notifications } = await startServer({
+      onNotification: () => waiting,
+    });
+
+    // Each notification is about a megabyte, and the handler of the first one
+    // never settles, so the notifications behind it reach the byte limit after
+    // a few notifications.
+    const text = 'x'.repeat(1024 * 1024);
+    for (let i = 0; i < 20; i++) {
+      void fake
+        .send({
+          method: 'item/agentMessage/delta',
+          params: { itemId: 'msg-1', delta: text },
+        })
+        .catch(() => {});
+    }
+
+    await vi.waitFor(() => expect(fake.kill).toHaveBeenCalledTimes(1));
+    await expect(server.closed).resolves.toMatchInlineSnapshot(
+      `[Error: Codex app-server sent too many notifications at once.]`,
+    );
+    // The notifications behind the one whose handler waits stay within the
+    // byte limit; later ones of the flood are not retained.
+    expect(notifications.length).toBeLessThanOrEqual(
+      QUEUED_NOTIFICATION_BYTE_LIMIT / text.length + 2,
+    );
+  });
+
+  test('passes on more notifications in total than may wait at once in their order', async () => {
+    const processed: number[] = [];
+    const { fake } = await startServer({
+      onNotification: async notification => {
+        processed.push((notification.params as { n: number }).n);
+      },
+    });
+
+    // A handler that settles releases its slot, so one connection passes on
+    // far more notifications and notification bytes than may wait at once.
+    const text = 'x'.repeat(1024 * 1024);
+    for (let i = 0; i < 12; i++) {
+      await fake.send({
+        method: 'item/agentMessage/delta',
+        params: { n: i, delta: text },
+      });
+    }
+    for (let i = 0; i < PENDING_NOTIFICATION_LIMIT / 2; i++) {
+      await fake.send({ method: 'turn/started', params: { n: 12 + i } });
+    }
+
+    await vi.waitFor(() =>
+      expect(processed).toHaveLength(12 + PENDING_NOTIFICATION_LIMIT / 2),
+    );
+    expect(processed).toEqual(processed.map((_, index) => index));
     expect(fake.kill).not.toHaveBeenCalled();
   });
 

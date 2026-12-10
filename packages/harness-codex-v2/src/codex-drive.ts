@@ -1463,20 +1463,24 @@ export class CodexDrive {
   }
 
   /**
-   * Queues a notification of the app-server for processing in order.
+   * Queues a notification of the app-server for processing in order. The
+   * connection counts the notification as waiting until the returned promise
+   * settles.
    */
-  private onNotification(notification: CodexAppServerNotification): void {
-    this.enqueue(() => this.handleNotification(notification));
+  private onNotification(
+    notification: CodexAppServerNotification,
+  ): Promise<void> {
+    return this.enqueue(() => this.handleNotification(notification));
   }
 
   /**
    * Runs a task after the queued notifications, so that the parts and steps
-   * of the turn stay in order.
+   * of the turn stay in order. Resolves once the task ran.
    */
-  private enqueue(task: () => Promise<void>): void {
-    this.notifications = this.notifications
+  private enqueue(task: () => Promise<void>): Promise<void> {
+    return (this.notifications = this.notifications
       .then(task)
-      .catch(error => this.active?.settle({ type: 'error', error }));
+      .catch(error => this.active?.settle({ type: 'error', error })));
   }
 
   /**

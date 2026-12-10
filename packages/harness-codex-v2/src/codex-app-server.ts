@@ -44,6 +44,27 @@ const MAX_QUEUED_WRITES = 256;
 const MAX_OUTSTANDING_REQUESTS = 64;
 
 /**
+ * Notifications that may wait for their handler at once. The drive hands each
+ * notification to a queue that processes it in order and waits on durable log
+ * writes at item and step boundaries, so a process that writes notifications
+ * faster than those writes settle retains each payload in the host. A long
+ * streamed answer sends one delta per model chunk, a few thousand at most,
+ * while a stalled write lasts; the drive only waits on storage at boundaries,
+ * so a healthy session keeps a handful queued. This limit leaves more than
+ * enough room for a slow write and fails the connection beyond it.
+ */
+const MAX_PENDING_NOTIFICATIONS = 10_000;
+
+/**
+ * Bytes of encoded notifications that may wait behind the notification whose
+ * handler is still running. The handler in progress is not counted, so one
+ * large notification, such as a completed command with its full output, is
+ * still processed. A few thousand streamed deltas of a few hundred bytes stay
+ * far below this limit.
+ */
+const MAX_QUEUED_NOTIFICATION_BYTES = 8 * 1024 * 1024;
+
+/**
  * JSON-RPC error code for a server request that the client failed to handle.
  */
 const INTERNAL_ERROR_CODE = -32603;
@@ -138,7 +159,7 @@ export class CodexAppServer {
 
   private readonly onNotification: (
     notification: CodexAppServerNotification,
-  ) => void;
+  ) => void | Promise<void>;
 
   private readonly onRequest: (
     request: CodexAppServerRequest,
@@ -163,6 +184,17 @@ export class CodexAppServer {
    */
   private outstandingRequests = 0;
 
+  /**
+   * Encoded sizes of the notifications that were passed on and whose handler
+   * has not settled yet, in order.
+   */
+  private pendingNotificationSizes: number[] = [];
+
+  /**
+   * Encoded bytes of the notifications whose handler has not settled yet.
+   */
+  private pendingNotificationBytes = 0;
+
   private stderr = '';
 
   private failure: Error | undefined;
@@ -180,7 +212,9 @@ export class CodexAppServer {
    */
   private constructor(options: {
     process: WritableSandboxProcess;
-    onNotification: (notification: CodexAppServerNotification) => void;
+    onNotification: (
+      notification: CodexAppServerNotification,
+    ) => void | Promise<void>;
     onRequest: (request: CodexAppServerRequest) => Promise<unknown>;
   }) {
     this.process = options.process;
@@ -225,9 +259,13 @@ export class CodexAppServer {
     clientInfo: { name: string; version: string };
 
     /**
-     * Receives the app-server's notifications in order.
+     * Receives the app-server's notifications in order. The connection counts
+     * a notification as waiting until the returned promise settles, and fails
+     * when too many of them wait at once.
      */
-    onNotification: (notification: CodexAppServerNotification) => void;
+    onNotification: (
+      notification: CodexAppServerNotification,
+    ) => void | Promise<void>;
 
     /**
      * Answers the app-server's requests. A rejection becomes a JSON-RPC
@@ -399,7 +437,10 @@ export class CodexAppServer {
           this.outstandingRequests -= 1;
         });
       } else {
-        this.onNotification({ method, params });
+        this.dispatchNotification({
+          notification: { method, params },
+          bytes: this.encoder.encode(line).byteLength,
+        });
       }
       return;
     }
@@ -419,6 +460,42 @@ export class CodexAppServer {
       return;
     }
     pending.resolve(message.result);
+  }
+
+  /**
+   * Passes a notification on and counts it until its handler settles. Too many
+   * waiting notifications fail the connection, so that a process which writes
+   * them faster than their handlers settle retains a bounded queue.
+   */
+  private dispatchNotification(options: {
+    notification: CodexAppServerNotification;
+    bytes: number;
+  }): void {
+    const { notification, bytes } = options;
+    // The notification whose handler is still running is not part of the queue
+    // behind it, so that one large notification does not fail the connection.
+    const queuedBehind =
+      this.pendingNotificationBytes - (this.pendingNotificationSizes[0] ?? 0);
+    if (
+      this.pendingNotificationSizes.length >= MAX_PENDING_NOTIFICATIONS ||
+      queuedBehind + bytes > MAX_QUEUED_NOTIFICATION_BYTES
+    ) {
+      this.fail(
+        new Error('Codex app-server sent too many notifications at once.'),
+      );
+      return;
+    }
+    this.pendingNotificationSizes.push(bytes);
+    this.pendingNotificationBytes += bytes;
+    const settle = () => {
+      this.pendingNotificationSizes.shift();
+      this.pendingNotificationBytes -= bytes;
+    };
+    // A handler that rejects ends the connection, as its settlement releases
+    // the slot either way.
+    void Promise.resolve(this.onNotification(notification))
+      .catch(error => this.fail(toError(error)))
+      .then(settle);
   }
 
   /**
