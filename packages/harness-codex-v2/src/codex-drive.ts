@@ -27,6 +27,7 @@ import {
   harnessSessionDataDirectoryPathV2,
   isCustomReasoningV2,
   mapReasoningToHarnessEffortV2,
+  mergeSkillsV2,
   readWorkDirInstructionsV2,
   readWorkDirSkillsV2,
   resolveSandboxHomeDir,
@@ -1096,7 +1097,7 @@ export class CodexDrive {
         sandboxSession,
         codexHome,
         workDir,
-        skills: mergeSkills({
+        skills: mergeSkillsV2({
           configured: settings.skills,
           workDir: workDirResources.skills,
         }),
@@ -2602,21 +2603,6 @@ async function getEffort(options: {
  */
 function getTurnKey(options: { turn: HarnessV2LogTurn }): string {
   return options.turn.submissions[0]?.id ?? 'turn';
-}
-
-/**
- * Skills of a turn: the agent's own, then the trusted skills of the work
- * directory whose names the agent's skills do not use.
- */
-function mergeSkills(options: {
-  configured: ReadonlyArray<HarnessV2Skill>;
-  workDir: ReadonlyArray<HarnessV2Skill>;
-}): HarnessV2Skill[] {
-  const names = new Set(options.configured.map(skill => skill.name));
-  return [
-    ...options.configured,
-    ...options.workDir.filter(skill => !names.has(skill.name)),
-  ];
 }
 
 /**
