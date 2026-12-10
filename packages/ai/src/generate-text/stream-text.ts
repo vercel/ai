@@ -2878,7 +2878,9 @@ class DefaultStreamTextResult<
           const callLanguageModel = () => {
             // Each model call may use the retries the step has left, and its
             // backoff continues the step's schedule so a retry of either kind
-            // does not restart it at the initial delay.
+            // does not restart it at the initial delay. A call made after the
+            // step spent its budget behaves like `maxRetries: 0`: it makes one
+            // attempt and reports that attempt's own error.
             const { retry } = prepareRetries({
               maxRetries: Math.max(0, maxRetries - retriesUsed),
               initialDelayInMs:

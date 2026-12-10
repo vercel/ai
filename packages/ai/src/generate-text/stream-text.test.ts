@@ -57,6 +57,7 @@ import {
   ToolChoiceViolationError,
 } from '../error';
 import * as logWarningsModule from '../logger/log-warnings';
+import { RetryError } from '../util/retry-error';
 import type { Instructions, LanguageModelCallOptions } from '../prompt';
 import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
 import { createMockServerResponse } from '../test/mock-server-response';
@@ -5150,6 +5151,92 @@ describe('streamText', () => {
         await vi.advanceTimersByTimeAsync(1);
         expect(callCount).toBe(2);
         expect(await textPromise).toBe('recovered');
+      });
+
+      it('should keep wrapping exhausted request retries in a RetryError', async () => {
+        let callCount = 0;
+        const onError = vi.fn();
+
+        const result = streamText({
+          model: new MockLanguageModelV4({
+            doStream: async () => {
+              callCount++;
+              throw new APICallError({
+                message: 'transient request error',
+                url: 'https://api.test.com',
+                requestBodyValues: {},
+                statusCode: 503,
+                responseHeaders: { 'retry-after-ms': '0' },
+                isRetryable: true,
+              });
+            },
+          }),
+          prompt: 'test-input',
+          maxRetries: 2,
+          onError,
+        });
+
+        const parts = await convertAsyncIterableToArray(result.fullStream);
+        const errorPart = parts.find(part => part.type === 'error');
+
+        expect(callCount).toBe(3);
+        expect(errorPart?.type).toBe('error');
+        if (errorPart?.type !== 'error') {
+          expect.fail('Expected an error part');
+        }
+        expect(RetryError.isInstance(errorPart.error)).toBe(true);
+        expect(errorPart.error).toMatchObject({
+          reason: 'maxRetriesExceeded',
+          errors: expect.any(Array),
+        });
+        expect(onError).toHaveBeenCalledTimes(1);
+      });
+
+      it('should surface the last request failure unwrapped when pre-output retries used the whole budget', async () => {
+        let callCount = 0;
+        const requestError = new APICallError({
+          message: 'transient request error',
+          url: 'https://api.test.com',
+          requestBodyValues: {},
+          statusCode: 503,
+          isRetryable: true,
+        });
+        const onError = vi.fn();
+
+        const result = streamText({
+          model: new MockLanguageModelV4({
+            doStream: async () => {
+              if (callCount++ < 2) {
+                return {
+                  response: { headers: { 'retry-after-ms': '0' } },
+                  stream:
+                    convertArrayToReadableStream<LanguageModelV4StreamPart>([
+                      { type: 'stream-start', warnings: [] },
+                      { type: 'error', error: retryableStreamError() },
+                    ]),
+                };
+              }
+
+              throw requestError;
+            },
+          }),
+          prompt: 'test-input',
+          maxRetries: 2,
+          onError,
+        });
+
+        const parts = await convertAsyncIterableToArray(result.fullStream);
+        const errorPart = parts.find(part => part.type === 'error');
+
+        // the step has no retries left, so the failing call reports its own
+        // error, like a call made with `maxRetries: 0`:
+        expect(callCount).toBe(3);
+        expect(errorPart?.type).toBe('error');
+        if (errorPart?.type !== 'error') {
+          expect.fail('Expected an error part');
+        }
+        expect(errorPart.error).toBe(requestError);
+        expect(onError).toHaveBeenCalledTimes(1);
       });
 
       it('should bound request-level and pre-output stream retries to maxRetries together', async () => {
