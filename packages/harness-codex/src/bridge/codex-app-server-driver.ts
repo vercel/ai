@@ -12,6 +12,7 @@ import {
 } from './codex-app-server-client';
 import {
   createAppServerEventHandler,
+  type AppServerBackgroundCompletion,
   type AppServerTurnResult,
 } from './create-app-server-event-handler';
 import type { CodexStepTracker } from './codex-step-tracker';
@@ -389,39 +390,54 @@ export function createCodexAppServerRuntime(): {
         type: 'stream-start',
         ...(streamStartModelId ? { modelId: streamStartModelId } : {}),
       });
-      const turnResponse = await raceWithProcess({
-        operation: runningClient.request({
-          method: 'turn/start',
-          params: createTurnParams({
-            threadId: currentTurn.threadId!,
-            start,
-            codexModel,
-            disableEnvironments: toolPolicy.disableEnvironments,
-          }),
-        }),
-      });
-      currentTurn.turnId = readNestedString({
-        value: turnResponse,
-        path: ['turn', 'id'],
-        method: 'turn/start',
-      });
-      handler.setTurnId(currentTurn.turnId);
       void userMessageLoop();
-      const result = await raceWithProcess({
-        operation: handler.waitForCompletion(),
-      });
-      if (result.status !== 'completed') {
-        keepClient = true;
-        assertSuccessfulTurn(result);
+      let nextPrompt: string | undefined;
+      while (true) {
+        if (nextPrompt != null) {
+          handler.beginTurn();
+        }
+        currentTurn.turnId = undefined;
+        const turnResponse = await raceWithProcess({
+          operation: runningClient.request({
+            method: 'turn/start',
+            params: createTurnParams({
+              threadId: currentTurn.threadId!,
+              start,
+              codexModel,
+              disableEnvironments: toolPolicy.disableEnvironments,
+              ...(nextPrompt == null ? {} : { promptOverride: nextPrompt }),
+            }),
+          }),
+        });
+        currentTurn.turnId = readNestedString({
+          value: turnResponse,
+          path: ['turn', 'id'],
+          method: 'turn/start',
+        });
+        handler.setTurnId(currentTurn.turnId);
+        const result = await raceWithProcess({
+          operation: handler.waitForCompletion(),
+        });
+        if (result.status !== 'completed') {
+          keepClient = true;
+          assertSuccessfulTurn(result);
+        }
+        /*
+         * Codex reports turn completion while background terminals or spawned
+         * sub-agents started by the turn may still be running. Keep the host
+         * turn open until running work completes; if any completions landed
+         * while Codex was idle, send one follow-up `turn/start` on the same
+         * thread so the agent can report the final outcome.
+         */
+        await Promise.all([
+          waitForBackgroundTerminals(),
+          raceWithProcess({ operation: handler.waitForCommandExecutions() }),
+          raceWithProcess({ operation: handler.waitForSubagents() }),
+        ]);
+        const completions = handler.consumeIdleCompletions();
+        if (completions.length === 0) break;
+        nextPrompt = formatBackgroundCompletionsPrompt({ completions });
       }
-      /*
-       * Codex reports turn completion while background terminals started by
-       * the turn may still be running. They belong to this app-server process,
-       * so the turn stays open until they exit. The client is kept only after
-       * this wait; an app-server failure or invalid response while waiting
-       * closes it, while an abort keeps it through the abort handling below.
-       */
-      await waitForBackgroundTerminals();
       keepClient = true;
     } catch (error) {
       if (turn.abortSignal.aborted && currentTurn.turnId != null) {
@@ -537,26 +553,30 @@ export function createTurnParams({
   start,
   codexModel,
   disableEnvironments = false,
+  promptOverride,
 }: {
   threadId: string;
   start: StartMessage;
   codexModel: string | undefined;
   disableEnvironments?: boolean;
+  promptOverride?: string;
 }): Record<string, unknown> {
   return {
     threadId,
     ...(disableEnvironments ? { environments: [] } : {}),
     input:
-      typeof start.prompt === 'string'
-        ? [{ type: 'text', text: start.prompt, text_elements: [] }]
-        : start.prompt.map(part =>
-            part.type === 'text'
-              ? { type: 'text', text: part.text, text_elements: [] }
-              : {
-                  type: 'image',
-                  url: `data:${part.mediaType};base64,${part.data}`,
-                },
-          ),
+      promptOverride != null
+        ? [{ type: 'text', text: promptOverride, text_elements: [] }]
+        : typeof start.prompt === 'string'
+          ? [{ type: 'text', text: start.prompt, text_elements: [] }]
+          : start.prompt.map(part =>
+              part.type === 'text'
+                ? { type: 'text', text: part.text, text_elements: [] }
+                : {
+                    type: 'image',
+                    url: `data:${part.mediaType};base64,${part.data}`,
+                  },
+            ),
     approvalPolicy: 'never',
     sandboxPolicy: {
       type: 'externalSandbox',
@@ -782,4 +802,52 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 
 function readOptionalString(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
+const BACKGROUND_OUTPUT_TAIL_LINES = 20;
+const BACKGROUND_OUTPUT_TAIL_CHARS = 2_000;
+
+function formatOutputTail(output: string): string {
+  const trimmed = output.trim();
+  if (trimmed.length === 0) return '';
+  const tailLines = trimmed
+    .split('\n')
+    .slice(-BACKGROUND_OUTPUT_TAIL_LINES)
+    .join('\n');
+  return tailLines.length > BACKGROUND_OUTPUT_TAIL_CHARS
+    ? tailLines.slice(-BACKGROUND_OUTPUT_TAIL_CHARS)
+    : tailLines;
+}
+
+function formatBackgroundCompletionsPrompt({
+  completions,
+}: {
+  completions: ReadonlyArray<AppServerBackgroundCompletion>;
+}): string {
+  const sections = completions.map(completion => {
+    if (completion.kind === 'command_execution') {
+      const exitLabel =
+        completion.exitCode == null ? 'unknown' : String(completion.exitCode);
+      const commandLabel =
+        completion.command.length > 0 ? ` \`${completion.command}\`` : '';
+      const tail = formatOutputTail(completion.output);
+      return [
+        `- Background terminal ${completion.itemId}${commandLabel} finished (status: ${completion.status}, exitCode: ${exitLabel}).`,
+        ...(tail.length > 0 ? [`Output tail:\n${tail}`] : []),
+      ].join('\n');
+    }
+    const resultText =
+      completion.message != null && completion.message.trim().length > 0
+        ? formatOutputTail(completion.message)
+        : '';
+    return [
+      `- Sub-agent ${completion.threadId} finished (status: ${completion.status}).`,
+      ...(resultText.length > 0 ? [`Result:\n${resultText}`] : []),
+    ].join('\n');
+  });
+
+  return [
+    'Background work started during this turn has finished while the thread was idle. Review the results and provide a concise response:',
+    ...sections,
+  ].join('\n\n');
 }

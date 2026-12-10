@@ -554,6 +554,96 @@ describe('createAppServerEventHandler', () => {
       },
     ]);
   });
+
+  it('does not queue idle completions for commands or awaited sub-agents finished before turn/completed', async () => {
+    const emitted: string[] = [];
+    const stepTracker = createCodexStepTracker({
+      send: event => emitted.push(event.type),
+    });
+    const handler = createAppServerEventHandler({
+      stepTracker,
+      emitStreamEvent: event => emitted.push(event.type),
+      emitWarning: vi.fn(),
+      emitError: vi.fn(),
+    });
+    handler.announceThread('thread-1');
+    handler.setTurnId('turn-1');
+
+    handler.handle({
+      method: 'item/started',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        item: {
+          type: 'commandExecution',
+          id: 'cmd-1',
+          command: 'echo hi',
+          status: 'inProgress',
+        },
+      },
+    });
+    handler.handle({
+      method: 'item/completed',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        item: {
+          type: 'commandExecution',
+          id: 'cmd-1',
+          command: 'echo hi',
+          exitCode: 0,
+          aggregatedOutput: 'hi',
+          status: 'completed',
+        },
+      },
+    });
+    handler.handle({
+      method: 'item/completed',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        item: {
+          type: 'collabAgentToolCall',
+          id: 'collab-1',
+          tool: 'spawnAgent',
+          senderThreadId: 'thread-1',
+          receiverThreadIds: ['child-1'],
+          status: 'completed',
+          agentsStates: { 'child-1': { status: 'running', message: null } },
+        },
+      },
+    });
+    handler.handle({
+      method: 'item/completed',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        item: {
+          type: 'collabAgentToolCall',
+          id: 'collab-2',
+          tool: 'wait',
+          senderThreadId: 'thread-1',
+          receiverThreadIds: ['child-1'],
+          status: 'completed',
+          agentsStates: {
+            'child-1': { status: 'completed', message: 'done' },
+          },
+        },
+      },
+    });
+    handler.handle({
+      method: 'turn/completed',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        turn: { id: 'turn-1', status: 'completed' },
+      },
+    });
+
+    await handler.waitForCommandExecutions();
+    await handler.waitForSubagents();
+    expect(handler.consumeIdleCompletions()).toEqual([]);
+  });
 });
 
 function createNativeToolHarness() {
