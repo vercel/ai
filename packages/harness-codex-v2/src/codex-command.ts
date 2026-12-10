@@ -97,7 +97,7 @@ export function getCodexCommand(options: {
       `features.${feature}`,
       false,
     ]),
-    ['tools.experimental_request_user_input.enabled', false],
+    ['features.default_mode_request_user_input', true],
     ['project_doc_max_bytes', 0],
     ['log_dir', `${codexHome}/log`],
   ];

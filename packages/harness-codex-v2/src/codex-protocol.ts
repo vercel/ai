@@ -120,6 +120,47 @@ export const codexApprovalRequestSchema = turnScopeSchema.extend({
 });
 
 /**
+ * One question sent by Codex in `item/tool/requestUserInput`.
+ */
+export const codexRequestUserInputQuestionSchema = z.object({
+  id: z.string(),
+  header: z.string(),
+  question: z.string(),
+  isOther: z.boolean(),
+  isSecret: z.boolean(),
+  options: z
+    .array(
+      z.object({
+        label: z.string(),
+        description: z.string(),
+      }),
+    )
+    .nullish(),
+});
+
+/**
+ * One question sent by Codex in `item/tool/requestUserInput`.
+ */
+export type CodexRequestUserInputQuestion = z.infer<
+  typeof codexRequestUserInputQuestionSchema
+>;
+
+/**
+ * Parameters of `item/tool/requestUserInput`.
+ */
+export const codexRequestUserInputSchema = turnScopeSchema.extend({
+  itemId: z.string(),
+  questions: z.array(codexRequestUserInputQuestionSchema),
+});
+
+/**
+ * Parameters of `item/tool/requestUserInput`.
+ */
+export type CodexRequestUserInputParams = z.infer<
+  typeof codexRequestUserInputSchema
+>;
+
+/**
  * Turn of a Codex thread, with the fields the adapter reads.
  */
 const codexTurnSchema = z.object({

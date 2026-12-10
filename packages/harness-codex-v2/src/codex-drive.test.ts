@@ -873,7 +873,7 @@ describe('CodexDrive', () => {
     expect(JSON.parse(spawned)).toMatchInlineSnapshot(`
       [
         {
-          "command": "printf '{"type":"codex-app-server","pid":%d}' "$$" > '/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home/bridge-meta.json' && exec '/home/user/.ai-sdk-harness/.harness-bootstrap/codex-v2/node_modules/.bin/codex' '-c' 'model_provider="aisdk"' '-c' 'model_providers.aisdk={name="AI SDK",base_url="https://api.openai.com/v1",env_key="CODEX_API_KEY",wire_api="responses",supports_websockets=false,http_headers={User-Agent="ai-sdk-harness-codex-v2/0.0.0-test",x-client-app="ai-sdk-harness-codex-v2/0.0.0-test"}}' '-c' 'features.apps=false' '-c' 'features.browser_use=false' '-c' 'features.computer_use=false' '-c' 'features.goals=false' '-c' 'features.hooks=false' '-c' 'features.image_generation=false' '-c' 'features.in_app_browser=false' '-c' 'features.multi_agent=false' '-c' 'features.plugins=false' '-c' 'features.remote_plugin=false' '-c' 'features.skill_search=false' '-c' 'features.sleep_tool=false' '-c' 'features.tool_suggest=false' '-c' 'features.unified_exec_tty=false' '-c' 'features.view_image=false' '-c' 'tools.experimental_request_user_input.enabled=false' '-c' 'project_doc_max_bytes=0' '-c' 'log_dir="/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home/log"' 'app-server' '--stdio'",
+          "command": "printf '{"type":"codex-app-server","pid":%d}' "$$" > '/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home/bridge-meta.json' && exec '/home/user/.ai-sdk-harness/.harness-bootstrap/codex-v2/node_modules/.bin/codex' '-c' 'model_provider="aisdk"' '-c' 'model_providers.aisdk={name="AI SDK",base_url="https://api.openai.com/v1",env_key="CODEX_API_KEY",wire_api="responses",supports_websockets=false,http_headers={User-Agent="ai-sdk-harness-codex-v2/0.0.0-test",x-client-app="ai-sdk-harness-codex-v2/0.0.0-test"}}' '-c' 'features.apps=false' '-c' 'features.browser_use=false' '-c' 'features.computer_use=false' '-c' 'features.goals=false' '-c' 'features.hooks=false' '-c' 'features.image_generation=false' '-c' 'features.in_app_browser=false' '-c' 'features.multi_agent=false' '-c' 'features.plugins=false' '-c' 'features.remote_plugin=false' '-c' 'features.skill_search=false' '-c' 'features.sleep_tool=false' '-c' 'features.tool_suggest=false' '-c' 'features.unified_exec_tty=false' '-c' 'features.view_image=false' '-c' 'features.default_mode_request_user_input=true' '-c' 'project_doc_max_bytes=0' '-c' 'log_dir="/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home/log"' 'app-server' '--stdio'",
           "env": {
             "CODEX_API_KEY": "<placeholder>",
             "CODEX_HOME": "/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home",
@@ -4694,5 +4694,376 @@ describe('CodexDrive', () => {
       new CodexDrive({ context, sessionId: 'session-1' }).run(),
     ).rejects.toThrow(HarnessCapabilityUnsupportedError);
     expect(codex.spawn).not.toHaveBeenCalled();
+  });
+
+  test('answers item/tool/requestUserInput calls via askUserQuestions when resolved immediately', async () => {
+    const userInputResponses: unknown[] = [];
+    const codex = createFakeCodex({
+      turns: [
+        ({ threadId, turnId, send, response }) => {
+          void (async () => {
+            send({
+              method: 'turn/started',
+              params: { threadId, turn: started(turnId) },
+            });
+            send({
+              id: 'req-q1',
+              method: 'item/tool/requestUserInput',
+              params: {
+                threadId,
+                turnId,
+                itemId: 'q-call-1',
+                questions: [
+                  {
+                    id: 'color',
+                    header: 'Color',
+                    question: 'Pick a color.',
+                    isOther: true,
+                    isSecret: false,
+                    options: [
+                      { label: 'Blue', description: 'Cool tone' },
+                      { label: 'Red', description: 'Warm tone' },
+                    ],
+                  },
+                ],
+              },
+            });
+            userInputResponses.push(await response('req-q1'));
+            send({
+              method: 'thread/tokenUsage/updated',
+              params: {
+                threadId,
+                turnId,
+                tokenUsage: { last: usage, total: usage },
+              },
+            });
+            send({
+              method: 'item/completed',
+              params: {
+                threadId,
+                turnId,
+                item: { type: 'agentMessage', id: 'msg-1', text: 'Chose Blue' },
+              },
+            });
+            send({
+              method: 'turn/completed',
+              params: {
+                threadId,
+                turn: { ...started(turnId), status: 'completed' },
+              },
+            });
+          })();
+        },
+      ],
+    });
+    const { context, emitted } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Ask me' })],
+      codex,
+    });
+    context.executeBuiltinTool.mockResolvedValueOnce({
+      type: 'result',
+      value: {
+        raw: {
+          action: 'answered',
+          answers: { color: { optionIds: ['option-1'] } },
+        },
+      },
+    });
+
+    await new CodexDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(userInputResponses).toMatchInlineSnapshot(`
+      [
+        {
+          "id": "req-q1",
+          "result": {
+            "answers": {
+              "color": {
+                "answers": [
+                  "Blue",
+                ],
+              },
+            },
+          },
+        },
+      ]
+    `);
+    const questionToolCall = emitted.find(
+      part => part.type === 'tool-call' && part.toolName === 'askUserQuestions',
+    );
+    expect(questionToolCall).toMatchInlineSnapshot(`
+      {
+        "input": "{"allowPartialAnswers":true,"questions":[{"id":"color","question":"Pick a color.","header":"Color","options":[{"id":"option-1","label":"Blue","description":"Cool tone"},{"id":"option-2","label":"Red","description":"Warm tone"}],"allowMultiple":false,"allowFreeForm":true}]}",
+        "toolCallId": "q-call-1",
+        "toolName": "askUserQuestions",
+        "type": "tool-call",
+      }
+    `);
+    expect(context.finishTurn).toHaveBeenCalledTimes(1);
+  });
+
+  test('suspends Codex when askUserQuestions waits for client input and passes the answers on in a later drive', async () => {
+    const firstCodex = createFakeCodex({
+      turns: [
+        ({ threadId, turnId, send }) => {
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          send({
+            id: 'req-q1',
+            method: 'item/tool/requestUserInput',
+            params: {
+              threadId,
+              turnId,
+              itemId: 'q-call-1',
+              questions: [
+                {
+                  id: 'env',
+                  header: 'Env',
+                  question: 'Which environment?',
+                  isOther: true,
+                  isSecret: false,
+                  options: [
+                    { label: 'Production', description: 'Live traffic' },
+                    { label: 'Staging', description: 'Pre-release' },
+                  ],
+                },
+              ],
+            },
+          });
+        },
+      ],
+    });
+    const first = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Deploy' })],
+      codex: firstCodex,
+    });
+    first.context.executeBuiltinTool.mockResolvedValueOnce({
+      type: 'suspended',
+      reason: 'client-tool',
+    });
+
+    await new CodexDrive({
+      context: first.context,
+      sessionId: 'session-1',
+    }).run();
+
+    expect(first.context.finishTurn).not.toHaveBeenCalled();
+    expect(
+      first.context.finishStep.mock.calls.map(([step]) => step.finishReason),
+    ).toMatchInlineSnapshot(`
+      [
+        {
+          "raw": "approval",
+          "unified": "tool-calls",
+        },
+      ]
+    `);
+
+    const secondCodex = createFakeCodex({
+      turns: [textTurn('Deploying to Staging.')],
+    });
+    const second = createContext({
+      submissions: first.submissions,
+      turns: [first.context.log.getCurrentTurn()!],
+      adapterEvents: first.adapterEvents,
+      codex: secondCodex,
+    });
+    second.context.executeBuiltinTool.mockResolvedValueOnce({
+      type: 'result',
+      value: {
+        raw: {
+          action: 'answered',
+          answers: { env: { optionIds: ['option-2'] } },
+        },
+      },
+    });
+
+    await new CodexDrive({
+      context: second.context,
+      sessionId: 'session-1',
+    }).run();
+
+    expect(
+      requests(secondCodex).find(request => request.method === 'turn/start')
+        ?.params?.input,
+    ).toMatchInlineSnapshot(`
+      [
+        {
+          "text": "Your request_user_input call (ID q-call-1) was paused until the user responded. The user responded. This is its result:
+      {"answers":{"env":{"answers":["Staging"]}}}
+      Use this result and continue; do not repeat this exact call.",
+          "text_elements": [],
+          "type": "text",
+        },
+      ]
+    `);
+    expect(second.context.finishTurn).toHaveBeenCalledTimes(1);
+  });
+
+  test('describes declined askUserQuestions in the continuation message on resume', async () => {
+    const firstCodex = createFakeCodex({
+      turns: [
+        ({ threadId, turnId, send }) => {
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          send({
+            id: 'req-q1',
+            method: 'item/tool/requestUserInput',
+            params: {
+              threadId,
+              turnId,
+              itemId: 'q-call-1',
+              questions: [
+                {
+                  id: 'env',
+                  header: 'Env',
+                  question: 'Which environment?',
+                  isOther: true,
+                  isSecret: false,
+                  options: [{ label: 'Staging', description: 'Pre-release' }],
+                },
+              ],
+            },
+          });
+        },
+      ],
+    });
+    const first = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Deploy' })],
+      codex: firstCodex,
+    });
+    first.context.executeBuiltinTool.mockResolvedValueOnce({
+      type: 'suspended',
+      reason: 'client-tool',
+    });
+
+    await new CodexDrive({
+      context: first.context,
+      sessionId: 'session-1',
+    }).run();
+
+    const secondCodex = createFakeCodex({
+      turns: [textTurn('Okay, skipping deployment.')],
+    });
+    const second = createContext({
+      submissions: first.submissions,
+      turns: [first.context.log.getCurrentTurn()!],
+      adapterEvents: first.adapterEvents,
+      codex: secondCodex,
+    });
+    second.context.executeBuiltinTool.mockResolvedValueOnce({
+      type: 'result',
+      value: { raw: { action: 'declined' } },
+    });
+
+    await new CodexDrive({
+      context: second.context,
+      sessionId: 'session-1',
+    }).run();
+
+    expect(
+      requests(secondCodex).find(request => request.method === 'turn/start')
+        ?.params?.input,
+    ).toMatchInlineSnapshot(`
+      [
+        {
+          "text": "Your request_user_input call (ID q-call-1) was paused until the user responded. The user declined the questions.
+      Do not call it again; continue without it.",
+          "text_elements": [],
+          "type": "text",
+        },
+      ]
+    `);
+  });
+
+  test('steers the denial reason when askUserQuestions is denied', async () => {
+    const userInputResponses: unknown[] = [];
+    const codex = createFakeCodex({
+      turns: [
+        ({ threadId, turnId, send, response }) => {
+          void (async () => {
+            send({
+              method: 'turn/started',
+              params: { threadId, turn: started(turnId) },
+            });
+            send({
+              id: 'req-q1',
+              method: 'item/tool/requestUserInput',
+              params: {
+                threadId,
+                turnId,
+                itemId: 'q-call-1',
+                questions: [
+                  {
+                    id: 'env',
+                    header: 'Env',
+                    question: 'Which environment?',
+                    isOther: true,
+                    isSecret: false,
+                    options: [{ label: 'Staging', description: 'Pre-release' }],
+                  },
+                ],
+              },
+            });
+            userInputResponses.push(await response('req-q1'));
+            send({
+              method: 'item/completed',
+              params: {
+                threadId,
+                turnId,
+                item: { type: 'agentMessage', id: 'msg-1', text: 'Done' },
+              },
+            });
+            send({
+              method: 'turn/completed',
+              params: {
+                threadId,
+                turn: { ...started(turnId), status: 'completed' },
+              },
+            });
+          })();
+        },
+      ],
+    });
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Ask me' })],
+      codex,
+    });
+    context.executeBuiltinTool.mockResolvedValueOnce({
+      type: 'denied',
+      reason: "Tool 'askUserQuestions' is disabled by tool filtering.",
+    });
+
+    await new CodexDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(userInputResponses).toMatchInlineSnapshot(`
+      [
+        {
+          "id": "req-q1",
+          "result": {
+            "answers": {},
+          },
+        },
+      ]
+    `);
+    expect(
+      requests(codex)
+        .filter(request => request.method === 'turn/steer')
+        .map(request => request.params?.input),
+    ).toMatchInlineSnapshot(`
+      [
+        [
+          {
+            "text": "Your request_user_input call (ID q-call-1) was not run. Tool 'askUserQuestions' is disabled by tool filtering.",
+            "text_elements": [],
+            "type": "text",
+          },
+        ],
+      ]
+    `);
   });
 });

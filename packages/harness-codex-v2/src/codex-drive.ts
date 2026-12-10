@@ -1,5 +1,6 @@
 import {
   createEmptyHarnessV2Usage,
+  HARNESS_V2_QUESTIONS_TOOL_NAME,
   HarnessCapabilityUnsupportedError,
   mergeHarnessV2Usage,
   type HarnessV2CallWarning,
@@ -8,6 +9,8 @@ import {
   type HarnessV2FinishReason,
   type HarnessV2LogSubmissionEvent,
   type HarnessV2LogTurn,
+  type HarnessV2QuestionsToolInput,
+  type HarnessV2QuestionsToolOutput,
   type HarnessV2Reasoning,
   type HarnessV2ResponseFormat,
   type HarnessV2Skill,
@@ -56,6 +59,7 @@ import {
   codexItemNotificationSchema,
   codexModelListResponseSchema,
   codexReasoningDeltaSchema,
+  codexRequestUserInputSchema,
   codexTextDeltaSchema,
   codexThreadResponseSchema,
   codexTokenUsageNotificationSchema,
@@ -64,6 +68,12 @@ import {
   codexTurnResponseSchema,
   type CodexItem,
 } from './codex-protocol';
+import {
+  CODEX_NATIVE_QUESTION_TOOL_NAME,
+  toCodexUserInputResponse,
+  toHarnessQuestionsInput,
+  type CodexUserInputResponse,
+} from './codex-question-tool';
 import {
   hydrateCodexSandboxSkills,
   resetCodexHome,
@@ -659,10 +669,14 @@ export class CodexDrive {
     });
     if (this.halted) return;
     const pendingTools = this.getPendingTools({ turnKey });
+    const isWaitedGatedBuiltin = (tool: PendingTool) =>
+      tool.builtin &&
+      tool.toolName !== HARNESS_V2_QUESTIONS_TOOL_NAME &&
+      tool.waited;
     const outcomes = new Map<string, string>();
     for (const pendingTool of [
-      ...pendingTools.filter(tool => !(tool.builtin && tool.waited)),
-      ...pendingTools.filter(tool => tool.builtin && tool.waited),
+      ...pendingTools.filter(tool => !isWaitedGatedBuiltin(tool)),
+      ...pendingTools.filter(tool => isWaitedGatedBuiltin(tool)),
     ]) {
       if (this.cancelled) {
         await this.finishCancelledTurn({ turn });
@@ -732,6 +746,18 @@ export class CodexDrive {
         return undefined;
       }
       return describePendingToolOutcome({ pendingTool, output });
+    }
+    if (pendingTool.toolName === HARNESS_V2_QUESTIONS_TOOL_NAME) {
+      const output = await this.context.executeBuiltinTool({
+        toolCallId,
+        toolName: HARNESS_V2_QUESTIONS_TOOL_NAME,
+        input,
+      });
+      if (output.type === 'suspended') {
+        this.suspended = true;
+        return undefined;
+      }
+      return describePendingQuestionOutcome({ pendingTool, output });
     }
     const gate = await this.context.gateBuiltinTool({
       toolCallId,
@@ -1235,7 +1261,107 @@ export class CodexDrive {
     if (request.method === 'item/tool/call') {
       return this.callHostTool({ params: request.params });
     }
+    if (request.method === 'item/tool/requestUserInput') {
+      return this.handleUserInputRequest({ params: request.params });
+    }
     throw new Error(`Unsupported Codex app-server request: ${request.method}`);
+  }
+
+  /**
+   * Handles a `request_user_input` call from Codex by translating it to the
+   * shared `askUserQuestions` built-in tool. When the client supplies answers
+   * in a later drive, the drive suspends and feeds the answers back on resume.
+   */
+  private async handleUserInputRequest(options: {
+    params: unknown;
+  }): Promise<CodexUserInputResponse> {
+    const active = this.active;
+    const server = this.server;
+    const parsed = codexRequestUserInputSchema.safeParse(options.params);
+    if (
+      !parsed.success ||
+      active == null ||
+      server == null ||
+      !isActiveTurn({ active, scope: parsed.data }) ||
+      this.cancelled
+    ) {
+      return { answers: {} };
+    }
+    await this.notifications;
+    if (this.cancelled) return { answers: {} };
+
+    const { itemId, questions } = parsed.data;
+    const translatedInput = toHarnessQuestionsInput({ questions });
+    const step = await this.getItemStep({ active, itemId });
+    step.toolItemIds.add(itemId);
+    step.runningToolItemIds.add(itemId);
+
+    this.emit(active.parts.close());
+    this.emit([
+      {
+        type: 'tool-call',
+        toolCallId: itemId,
+        toolName: HARNESS_V2_QUESTIONS_TOOL_NAME,
+        input: JSON.stringify(translatedInput),
+      },
+    ]);
+    await this.recordToolCall({
+      turnKey: active.turnKey,
+      toolCallId: itemId,
+      toolName: HARNESS_V2_QUESTIONS_TOOL_NAME,
+      input: translatedInput as JSONValue,
+      builtin: true,
+    });
+    const output = await this.context.executeBuiltinTool({
+      toolCallId: itemId,
+      toolName: HARNESS_V2_QUESTIONS_TOOL_NAME,
+      input: translatedInput as JSONValue,
+    });
+    if (this.cancelled) return { answers: {} };
+    if (output.type === 'suspended') {
+      return await this.waitForApproval({ active, server, toolCallId: itemId });
+    }
+
+    await this.recordToolDone({ toolCallId: itemId });
+    step.runningToolItemIds.delete(itemId);
+    await this.finishStepIfDone({ active });
+    await this.suspendIfWaiting({ active });
+
+    if (output.type === 'result') {
+      const raw = output.value.raw as HarnessV2QuestionsToolOutput;
+      if (raw.action === 'declined' || raw.action === 'cancelled') {
+        await this.steerDenial({
+          active,
+          server,
+          toolCallId: itemId,
+          toolName: CODEX_NATIVE_QUESTION_TOOL_NAME,
+          reason: `The user ${raw.action} the questions.`,
+        });
+        return { answers: {} };
+      }
+      return toCodexUserInputResponse({ input: translatedInput, output: raw });
+    }
+    if (output.type === 'denied') {
+      await this.steerDenial({
+        active,
+        server,
+        toolCallId: itemId,
+        toolName: CODEX_NATIVE_QUESTION_TOOL_NAME,
+        reason: output.reason,
+      });
+      return { answers: {} };
+    }
+    if (output.type === 'error') {
+      await this.steerDenial({
+        active,
+        server,
+        toolCallId: itemId,
+        toolName: CODEX_NATIVE_QUESTION_TOOL_NAME,
+        reason: output.error.message,
+      });
+      return { answers: {} };
+    }
+    return { answers: {} };
   }
 
   /**
@@ -2250,6 +2376,39 @@ function describePendingToolOutcome(options: {
   return output.type === 'error' || !toCodexToolResponse(output).success
     ? `${call} ${ran} and failed:\n${text}\nThis is the outcome of that call, so do not call it again just to retry it.`
     : `${call} ${ran}. This is its result:\n${text}\nUse this result and continue; do not repeat this exact call.`;
+}
+
+/**
+ * Describes the outcome of a `request_user_input` (`askUserQuestions`) call
+ * whose response did not reach Codex before the drive stopped, for the message
+ * that continues the Codex turn.
+ */
+function describePendingQuestionOutcome(options: {
+  pendingTool: PendingTool;
+  output: Exclude<HarnessV2ToolExecutionOutput, { type: 'suspended' }>;
+}): string {
+  const { pendingTool, output } = options;
+  const call = pendingTool.waited
+    ? `Your ${CODEX_NATIVE_QUESTION_TOOL_NAME} call (ID ${pendingTool.toolCallId}) was paused until the user responded.`
+    : `Your ${CODEX_NATIVE_QUESTION_TOOL_NAME} call (ID ${pendingTool.toolCallId}) was interrupted before its result reached you.`;
+  if (output.type === 'denied') {
+    return `${call} It was not run. ${output.reason}\nDo not call it again; continue without it.`;
+  }
+  if (output.type === 'error') {
+    return `${call} It failed:\n${output.error.message}\nThis is the outcome of that call, so do not call it again just to retry it.`;
+  }
+  if (output.type === 'interrupted') {
+    return `${call} It was interrupted before the user responded. Ask the user again if you still need their input.`;
+  }
+  const raw = output.value.raw as HarnessV2QuestionsToolOutput;
+  if (raw.action === 'declined' || raw.action === 'cancelled') {
+    return `${call} The user ${raw.action} the questions.\nDo not call it again; continue without it.`;
+  }
+  const response = toCodexUserInputResponse({
+    input: pendingTool.input as HarnessV2QuestionsToolInput,
+    output: raw,
+  });
+  return `${call} The user responded. This is its result:\n${JSON.stringify(response)}\nUse this result and continue; do not repeat this exact call.`;
 }
 
 /**

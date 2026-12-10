@@ -1,4 +1,7 @@
-import { harnessV2BuiltinTool } from '@ai-sdk/harness';
+import {
+  HARNESS_V2_QUESTIONS_TOOL,
+  harnessV2BuiltinTool,
+} from '@ai-sdk/harness';
 import { jsonSchema } from '@ai-sdk/provider-utils';
 
 /**
@@ -102,6 +105,7 @@ export const CODEX_BUILTIN_TOOLS = {
         }),
     },
   }),
+  askUserQuestions: HARNESS_V2_QUESTIONS_TOOL,
 };
 
 /**
