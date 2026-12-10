@@ -169,6 +169,13 @@ Settings:
   means the connection is closed for good, so a host that caches idle sessions
   can detach and reattach before sending the next prompt. The `cause` of a
   failed reconnect can contain connection details, so avoid logging it as is.
+- `mintBridgeAuthKeyPair`: callback that returns the Ed25519 key pair the
+  bridge authenticates hosts with, in place of a fresh random pair per bridge.
+  Use it when another host process has to reach a bridge that a different
+  process started, such as a takeover after a crash or a stop request that
+  lands on another invocation. The adapter generates the pair by default and
+  keeps the private key in host-side resume state. See
+  [Bridge Credentials Across Processes](#bridge-credentials-across-processes).
 - `mintBridgeToken`: deprecated and ignored. Passing it logs a warning. The
   adapter generates a key pair for each bridge, passes only the public key into
   the sandbox, and keeps the private key in host-side resume state.
@@ -193,6 +200,69 @@ const harness = createClaudeCode({
 Skills without an override keep their Claude Code defaults, so other bundled
 skills such as `code-review`, `simplify`, and `claude-api` remain available
 when provided by the installed Claude Code runtime.
+
+## Bridge Credentials Across Processes
+
+Each bridge authenticates its hosts with an Ed25519 key pair. The adapter
+creates a fresh pair per bridge, passes only `publicKey` into the sandbox, and
+keeps `privateKey` on the host in the resume state returned by `detach()`,
+`stop()`, or `suspendTurn()`. A process that never received that resume state
+therefore cannot authenticate to the bridge, which happens when a turn outlives
+its invocation and a later invocation takes over, or when a stop request lands
+on a different invocation than the one streaming the turn.
+
+`mintBridgeAuthKeyPair` returns the pair instead, so every process that can
+derive it can reach the same bridge:
+
+```ts
+import { createHmac, createPrivateKey, createPublicKey } from 'node:crypto';
+import { createClaudeCode } from '@ai-sdk/harness-claude-code';
+
+const BRIDGE_AUTH_SECRET = process.env.BRIDGE_AUTH_SECRET!;
+
+function createKeyPairFromSeed(seed: Buffer) {
+  // PKCS#8 DER prefix for an Ed25519 private key (RFC 8410).
+  const pkcs8 = Buffer.concat([
+    Buffer.from('302e020100300506032b657004220420', 'hex'),
+    seed,
+  ]);
+  const privateKey = createPrivateKey({
+    key: pkcs8,
+    format: 'der',
+    type: 'pkcs8',
+  });
+  const publicJwk = createPublicKey(privateKey).export({ format: 'jwk' });
+  return {
+    privateKey: pkcs8.toString('base64url'),
+    publicKey: publicJwk.x as string,
+  };
+}
+
+const harness = createClaudeCode({
+  mintBridgeAuthKeyPair: sandboxId =>
+    createKeyPairFromSeed(
+      createHmac('sha256', BRIDGE_AUTH_SECRET)
+        .update(`bridge-auth:${sandboxId}`)
+        .digest(),
+    ),
+});
+```
+
+With the setting in place, another invocation of the same application derives
+the same pair from the sandbox id and can open the bridge socket, send `abort`,
+or attach with `createSession({ resumeFrom })` built from the sandbox's bridge
+coordinates. The callback runs on every start that spawns a bridge; attaching
+to a running bridge does not call it.
+
+<Note>
+  Only `publicKey` goes into the sandbox. Keep the derivation secret, and the
+  private key itself, on the host: anything that can read the private key can
+  control the bridge. The callback receives only the sandbox id, so close over
+  another per-boot value if one sandbox id can host more than one bridge, and
+  rotate the secret to revoke every derived pair. The adapter validates the pair
+  and fails the start when `publicKey` does not belong to `privateKey`, instead
+  of starting a bridge that no host can authenticate to.
+</Note>
 
 ## Host Tool Names
 
