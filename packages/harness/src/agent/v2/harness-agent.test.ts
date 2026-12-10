@@ -19,7 +19,7 @@ import type { HarnessV2Capabilities } from '../../v2/harness-v2-capabilities';
 import type { HarnessV2DriveContext } from '../../v2/harness-v2-drive-context';
 import type { HarnessV2NetworkSandboxSession } from '../../v2/harness-v2-network-sandbox-session';
 import {
-  harnessV2QuestionsTool,
+  HARNESS_V2_QUESTIONS_TOOL,
   type HarnessV2QuestionsToolInput,
   type HarnessV2QuestionsToolOutput,
 } from '../../v2/harness-v2-questions-tool';
@@ -5825,6 +5825,114 @@ describe('HarnessAgent v2 activeTools and inactiveTools', () => {
     ]);
   });
 
+  test('forwards deferLoading: true onto HarnessV2ToolSpec and omits it when false or undefined', async () => {
+    const observedTools: Array<
+      ReadonlyArray<{
+        name: string;
+        description?: string;
+        deferLoading?: boolean;
+      }>
+    > = [];
+
+    const deferHarness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'defer-harness',
+      capabilities: {
+        vision: false,
+        steering: false,
+        structuredOutput: false,
+        manualCompaction: false,
+        browserRuntime: false,
+        builtinToolFiltering: false,
+      },
+      builtinTools: {},
+      async drive({ context }) {
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt == null || prompt.data.type !== 'prompt') return;
+        observedTools.push(
+          prompt.data.settings.activeTools.map(spec => ({
+            name: spec.name,
+            ...(spec.description !== undefined && {
+              description: spec.description,
+            }),
+            ...(Object.hasOwn(spec, 'deferLoading') && {
+              deferLoading: spec.deferLoading,
+            }),
+          })),
+        );
+        await context.effect({
+          key: `model:${prompt.id}`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async () => 'ok',
+        });
+        await context.finishStep({ stepNumber: 0, finishReason, usage });
+        await context.finishTurn({ finishReason, totalUsage: usage });
+      },
+    };
+
+    const agent = new HarnessAgent({
+      harness: deferHarness,
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      tools: {
+        deferredStatic: tool({
+          deferLoading: true,
+          description: 'Static deferred tool.',
+          inputSchema: z.object({ query: z.string() }),
+          execute: async () => 'ok',
+        }),
+        deferredDynamic: tool({
+          deferLoading: true,
+          description: () => 'Dynamic deferred tool.',
+          inputSchema: z.object({ query: z.string() }),
+          execute: async () => 'ok',
+        }),
+        eagerExplicit: tool({
+          deferLoading: false,
+          description: 'Explicitly eager tool.',
+          inputSchema: z.object({}),
+          execute: async () => 'ok',
+        }),
+        eagerDefault: tool({
+          description: 'Default eager tool.',
+          inputSchema: z.object({}),
+          execute: async () => 'ok',
+        }),
+      },
+    });
+
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+    await agent.generate({ session, prompt: 'test deferLoading' });
+
+    expect(observedTools).toEqual([
+      [
+        {
+          name: 'deferredStatic',
+          description: 'Static deferred tool.',
+          deferLoading: true,
+        },
+        {
+          name: 'deferredDynamic',
+          description: 'Dynamic deferred tool.',
+          deferLoading: true,
+        },
+        {
+          name: 'eagerExplicit',
+          description: 'Explicitly eager tool.',
+        },
+        {
+          name: 'eagerDefault',
+          description: 'Default eager tool.',
+        },
+      ],
+    ]);
+  });
+
   test('supports per-turn activeTools and inactiveTools overrides in prepareCall', async () => {
     const observed: Array<{
       activeTools: ReadonlyArray<string>;
@@ -7451,13 +7559,13 @@ describe('HarnessAgent v2 pause() and continue()', () => {
     };
 
     const harness: HarnessV2<{
-      readonly askUserQuestions: typeof harnessV2QuestionsTool;
+      readonly askUserQuestions: typeof HARNESS_V2_QUESTIONS_TOOL;
     }> = {
       specificationVersion: 'harness-v2',
       harnessId: 'mock',
       capabilities: defaultCapabilities,
       builtinTools: {
-        askUserQuestions: harnessV2QuestionsTool,
+        askUserQuestions: HARNESS_V2_QUESTIONS_TOOL,
       },
       async drive({ context }) {
         const currentTurn = context.log.getCurrentTurn();

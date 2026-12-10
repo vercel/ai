@@ -23,6 +23,8 @@ import {
   LOAD_SKILL_TOOL_NAME,
 } from './ai-sdk-load-skill-tool';
 
+const AI_SDK_HARNESS_ID = 'ai-sdk' as const;
+
 /**
  * AI Gateway model slug formatted as `<provider>/<model>`.
  */
@@ -435,7 +437,8 @@ function extractOptionsFromAgent<TOOLS extends ToolSet>(
 ): CreateAiSdkSettingsOptions<AiSdkBuiltinToolDefinitions> {
   const { agent, defaultModel, defaultReasoning, compaction } = options;
   const harnessId =
-    options.harnessId ?? (agent.id ? `ai-sdk-${agent.id}` : 'ai-sdk');
+    options.harnessId ??
+    (agent.id ? `${AI_SDK_HARNESS_ID}-${agent.id}` : AI_SDK_HARNESS_ID);
 
   for (const key of UNSUPPORTED_AGENT_SETTINGS) {
     if (agent.settings[key] !== undefined) {
@@ -525,7 +528,7 @@ export function createAiSdk<TOOLS extends ToolSet = {}>(
       : ((options ??
           {}) as CreateAiSdkSettingsOptions<AiSdkBuiltinToolDefinitions>);
   validateCompactionOptions({ compaction: baseOptions.compaction });
-  const harnessId = baseOptions.harnessId ?? 'ai-sdk';
+  const harnessId = baseOptions.harnessId ?? AI_SDK_HARNESS_ID;
   const builtinTools = buildBuiltinTools<TOOLS>({
     harnessId,
     tools: baseOptions.tools as TOOLS | undefined,

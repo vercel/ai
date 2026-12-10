@@ -24,7 +24,7 @@ import {
   type FetchFunction,
   type Resolvable,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z } from './zod';
 import type { BasetenDecisionModelId } from './baseten-decision-model-options';
 import { basetenFailedResponseHandler } from './baseten-error';
 import { basetenDecisionModelLimits as limits } from './baseten-model-catalog';

@@ -1,5 +1,11 @@
 # @ai-sdk/google
 
+## 4.0.138
+
+### Patch Changes
+
+- c04b754: fix(google): replay provider-executed built-in tool calls and results with signatures in Interactions API
+
 ## 4.0.137
 
 ### Patch Changes

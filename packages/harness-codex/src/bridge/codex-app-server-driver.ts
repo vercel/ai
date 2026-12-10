@@ -590,11 +590,18 @@ export function assertCodexThreadPermissions({
   }
 }
 
+/**
+ * Codex only accepts deferred dynamic tools inside a namespace, so deferred
+ * tools are grouped under this one.
+ */
+const DEFERRED_TOOLS_NAMESPACE = 'host_tools';
+
 export function createDynamicTools(
   tools: ReadonlyArray<{
     name: string;
     description?: string;
     inputSchema?: unknown;
+    deferLoading?: boolean;
   }>,
 ): {
   specs: Array<Record<string, unknown>>;
@@ -605,7 +612,9 @@ export function createDynamicTools(
   );
   const usedAliases = new Set<string>();
   const originalNameByAlias = new Map<string, string>();
-  const specs = tools.map((tool, index) => {
+  const specs: Array<Record<string, unknown>> = [];
+  const deferredSpecs: Array<Record<string, unknown>> = [];
+  tools.forEach((tool, index) => {
     let alias = tool.name;
     if (!isValidDynamicToolName(alias) || usedAliases.has(alias)) {
       const digest = createHash('sha256')
@@ -621,13 +630,26 @@ export function createDynamicTools(
     }
     usedAliases.add(alias);
     originalNameByAlias.set(alias, tool.name);
-    return {
+    const spec = {
       type: 'function',
       name: alias,
       description: tool.description ?? '',
       inputSchema: tool.inputSchema ?? {},
     };
+    if (tool.deferLoading === true) {
+      deferredSpecs.push({ ...spec, deferLoading: true });
+    } else {
+      specs.push(spec);
+    }
   });
+  if (deferredSpecs.length > 0) {
+    specs.push({
+      type: 'namespace',
+      name: DEFERRED_TOOLS_NAMESPACE,
+      description: 'Host tools, loaded on demand through tool search.',
+      tools: deferredSpecs,
+    });
+  }
   return { specs, originalNameByAlias };
 }
 

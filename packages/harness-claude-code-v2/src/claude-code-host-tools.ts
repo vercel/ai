@@ -88,8 +88,9 @@ export class HostToolResults {
 /**
  * Creates an in-process MCP server that exposes tools to Claude Code with
  * their JSON Schemas as they are, and returns the results the drive recorded
- * when it ran the calls. Its tools are always loaded, never deferred behind
- * Claude Code's tool search.
+ * when it ran the calls. Tools are always loaded unless `deferLoading` is
+ * `true`, in which case Claude Code defers them behind its native `ToolSearch`
+ * tool.
  */
 export function createToolServer(options: {
   /**
@@ -114,14 +115,24 @@ export function createToolServer(options: {
   );
 
   server.server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: tools.map(tool => ({
-      name: tool.name,
-      description: tool.description,
-      inputSchema: (tool.inputSchema ?? {
-        type: 'object',
-      }) as { type: 'object' },
-      _meta: { 'anthropic/alwaysLoad': true },
-    })),
+    tools: tools.map(tool => {
+      const declaration: {
+        name: string;
+        description?: string;
+        inputSchema: { type: 'object' };
+        _meta?: { 'anthropic/alwaysLoad': boolean };
+      } = {
+        name: tool.name,
+        description: tool.description,
+        inputSchema: (tool.inputSchema ?? {
+          type: 'object',
+        }) as { type: 'object' },
+      };
+      if (tool.deferLoading !== true) {
+        declaration._meta = { 'anthropic/alwaysLoad': true };
+      }
+      return declaration;
+    }),
   }));
 
   server.server.setRequestHandler(CallToolRequestSchema, async request => {

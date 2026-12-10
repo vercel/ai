@@ -3181,7 +3181,7 @@ async function runDrivePass(options: {
           const sandboxSession = await session.getSandboxSession();
           await bootstrapSandbox({
             sandboxSession,
-            getBootstrap: options => harness.getBootstrap?.(options),
+            bootstrap: harness.bootstrap,
             abortSignal: stopAbortSignal,
           });
           if (options.onBootstrap != null && options.bootstrapHash != null) {
@@ -3696,6 +3696,7 @@ async function createTurnSettings(options: {
       name: string;
       description?: string;
       inputSchema?: JSONSchema7;
+      deferLoading?: boolean;
     } = { name };
     if (typeof tool.description === 'string') {
       spec.description = tool.description;
@@ -3706,6 +3707,9 @@ async function createTurnSettings(options: {
           await asSchema(tool.inputSchema).jsonSchema,
         );
       } catch {}
+    }
+    if (tool.deferLoading === true) {
+      spec.deferLoading = true;
     }
     activeTools.push(spec);
   }

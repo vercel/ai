@@ -1,5 +1,5 @@
 import {
-  harnessV2QuestionsTool,
+  HARNESS_V2_QUESTIONS_TOOL,
   harnessV2QuestionsToolInputSchema,
   harnessV2QuestionsToolOutputSchema,
   type HarnessV2QuestionsToolInput,
@@ -87,10 +87,10 @@ export function createAiSdkBuiltinTools(): AiSdkDefaultBuiltinTools {
     writeFile: createAiSdkWriteFileTool(),
     askUserQuestions: {
       type: 'function',
-      description: harnessV2QuestionsTool.description,
+      description: HARNESS_V2_QUESTIONS_TOOL.description,
       inputSchema: harnessV2QuestionsToolInputSchema,
       outputSchema: harnessV2QuestionsToolOutputSchema,
-      replay: harnessV2QuestionsTool.replay,
+      replay: HARNESS_V2_QUESTIONS_TOOL.replay,
     },
   };
 }

@@ -34,7 +34,7 @@ export type HarnessV2LoginToken = {
  * Declarative configuration for one direct API-key provider supported by a
  * `HarnessV2` adapter.
  */
-export type HarnessV2DirectProviderAuthenticationConfig = {
+export type HarnessV2DirectProviderAuthentication = {
   /**
    * Ordered list of environment variable names that can supply the API key.
    * The first non-empty entry wins.
@@ -52,7 +52,7 @@ export type HarnessV2DirectProviderAuthenticationConfig = {
  * Declarative configuration for one login provider (OAuth or CLI session token)
  * supported by a `HarnessV2` adapter.
  */
-export type HarnessV2LoginProviderAuthenticationConfig = {
+export type HarnessV2LoginProviderAuthentication = {
   /**
    * Environment variable names (typically a single JSON blob env var) that can
    * supply this login credential.
@@ -136,7 +136,7 @@ export type HarnessV2LoginProviderAuthenticationConfig = {
  * resolution, env isolation, AI Gateway resolution, OAuth2 refresh, and
  * durable session persistence.
  */
-export type HarnessV2AuthenticationConfig = {
+export type HarnessV2Authentication = {
   /**
    * Direct API-key providers supported by this harness. Omit if the harness
    * only supports AI Gateway.
@@ -146,7 +146,7 @@ export type HarnessV2AuthenticationConfig = {
      * Map of provider ID to direct API-key configuration.
      */
     readonly providers: Readonly<
-      Record<string, HarnessV2DirectProviderAuthenticationConfig>
+      Record<string, HarnessV2DirectProviderAuthentication>
     >;
 
     /**
@@ -164,7 +164,7 @@ export type HarnessV2AuthenticationConfig = {
      * Map of provider ID to login configuration.
      */
     readonly providers: Readonly<
-      Record<string, HarnessV2LoginProviderAuthenticationConfig>
+      Record<string, HarnessV2LoginProviderAuthentication>
     >;
 
     /**

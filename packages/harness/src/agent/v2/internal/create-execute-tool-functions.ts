@@ -1198,7 +1198,7 @@ export function createExecuteToolFunctions(options: {
               throw error;
             },
           });
-          return output as HarnessV2ToolExecutionOutput<T>;
+          return output;
         }
 
         const activeBuiltinToolNames = getActiveBuiltinToolNames?.();
@@ -1271,7 +1271,7 @@ export function createExecuteToolFunctions(options: {
             throw error;
           },
         });
-        return output as HarnessV2ToolExecutionOutput<T>;
+        return output;
       }
 
       if (tool != null && log.getEffect({ key })?.end == null) {

@@ -14,6 +14,7 @@ import { createPiPathMapper } from './pi-paths';
 import {
   PiSandboxPathResolutionError,
   resolvePiSandboxPathOrParent,
+  resolvePiSandboxPaths,
 } from './pi-remote-ops';
 
 export async function loadPiRepositoryResources({
@@ -57,10 +58,16 @@ export async function loadPiRepositoryResources({
     }
     throw error;
   }
+  const normalizedDeniedRoots = [
+    ...new Set([
+      ...deniedRoots.map(deniedRoot => path.posix.normalize(deniedRoot)),
+      ...canonicalDeniedRoots,
+    ]),
+  ];
   const paths = createPiPathMapper({
     sandboxWorkDir: workDir,
     readableRoots: [{ sandboxDir: canonicalWorkDir }],
-    deniedRoots: [...deniedRoots, ...canonicalDeniedRoots],
+    deniedRoots: normalizedDeniedRoots,
   });
 
   async function resolveAllowedResourcePath(
@@ -73,12 +80,25 @@ export async function loadPiRepositoryResources({
       return null;
     }
 
-    let canonicalPath: string;
+    let resolved: Awaited<ReturnType<typeof resolvePiSandboxPaths>>;
     try {
-      canonicalPath = await resolvePiSandboxPathOrParent({
+      resolved = await resolvePiSandboxPaths({
         sandbox,
-        remotePath,
-        inputPath,
+        targets: [
+          { remotePath, inputPath, mustExist: false },
+          ...normalizedDeniedRoots.map(deniedRoot => ({
+            remotePath: deniedRoot,
+            inputPath: deniedRoot,
+            mustExist: false,
+          })),
+        ],
+        ...(normalizedDeniedRoots.length > 0
+          ? {
+              deniedTargetIndices: normalizedDeniedRoots.map(
+                (_, index) => index + 1,
+              ),
+            }
+          : {}),
         abortSignal,
       });
     } catch (error) {
@@ -86,8 +106,21 @@ export async function loadPiRepositoryResources({
       throw error;
     }
 
+    const [canonicalPath, ...resolvedDeniedRoots] = resolved.resolvedPaths;
+    const allDeniedRoots = [
+      ...new Set([...normalizedDeniedRoots, ...resolvedDeniedRoots]),
+    ];
+    if (resolved.isDenied) {
+      return null;
+    }
+    const checkedPaths = createPiPathMapper({
+      sandboxWorkDir: workDir,
+      readableRoots: [{ sandboxDir: canonicalWorkDir }],
+      deniedRoots: allDeniedRoots,
+    });
+
     try {
-      return paths.assertReadableSandboxPath(canonicalPath);
+      return checkedPaths.assertReadableSandboxPath(canonicalPath);
     } catch {
       return null;
     }
