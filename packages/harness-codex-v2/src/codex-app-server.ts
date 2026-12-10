@@ -19,13 +19,16 @@ const MAX_STDERR_LENGTH = 8192;
 /**
  * Bytes of encoded messages that may queue behind the message whose write is
  * still running. A process that stops reading its stdin makes every later
- * write wait, so this queue is the memory the host retains for one connection.
- * A message that is larger than this budget on its own, such as a prompt with
- * inline images or a tool result with an image, passes while the bytes queued
- * behind the message in flight stay within the budget, so the queue holds at
- * most this budget plus one such message. A session whose process reads its
- * stdin queues a couple of messages, and the connection fails beyond this
- * limit.
+ * write wait, so this queue is what the host retains for a connection beyond
+ * the message in flight. A message that is larger than this budget on its own,
+ * such as a prompt with inline images or a tool result with an image, passes
+ * while the bytes queued behind the message in flight stay within the budget,
+ * so the queue holds at most this budget plus one such message. A reply can
+ * exceed this budget even though the line limit that bounds its request counts
+ * characters and not bytes: an echoed multibyte method of 16M characters
+ * encodes to about 48M bytes, and one such reply passes. A session whose
+ * process reads its stdin queues a couple of messages, and the connection
+ * fails beyond this limit.
  */
 const MAX_QUEUED_WRITE_BYTES = 32 * 1024 * 1024;
 
