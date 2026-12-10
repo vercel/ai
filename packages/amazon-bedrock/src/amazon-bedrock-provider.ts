@@ -339,6 +339,7 @@ export function createAmazonBedrock(
       fetch: fetchFunction,
       generateId,
       modelFamily: settings.modelFamily,
+      modelId: settings.modelId,
     });
 
   const provider = function (
