@@ -391,7 +391,7 @@ type StreamTextOptions<
  * If set and supported by the model, calls will generate deterministic results.
  *
  * @param maxRetries - Maximum number of retries. Set to 0 to disable retries. It also retries a retryable provider error that the response stream reports before the attempt produced any output. Default: 2.
- * @param streamRetries - Maximum number of retries for provider errors received after streaming starts. Set to 0 to disable automatic stream retries while allowing `onError` to request retries. Omit to disable all stream retry behavior. Default: 0.
+ * @param streamRetries - Maximum number of retries for provider errors received after streaming starts and the attempt produced output. Errors before any output are retried through `maxRetries` instead. Set to 0 to disable automatic stream retries while allowing `onError` to request retries. Omit to disable explicit stream retry behavior. Default: 0.
  * @param abortSignal - An optional abort signal that can be used to cancel the call.
  * @param timeout - An optional timeout in milliseconds. The call will be aborted if it takes longer than the specified timeout.
  * @param headers - Additional HTTP headers to be sent with the request. Only applicable for HTTP-based providers.

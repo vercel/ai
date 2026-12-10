@@ -171,8 +171,11 @@ automatic retries are configured, `onError` can request one additional retry
 after the automatic retry budget is exhausted. This bounds the total number of
 recovery calls for a step to `streamRetries + 1`.
 
-When `streamRetries` is omitted, all stream retry behavior is disabled and an
-existing logging-only `onError` callback retains incremental tool streaming.
+When `streamRetries` is omitted, explicit stream retry behavior is disabled and
+an existing logging-only `onError` callback retains incremental tool streaming.
+`maxRetries` keeps retrying provider errors that arrive before any output, and
+those retries run first: `onError` only sees such an error after up to
+`maxRetries` backoff waits, unless `maxRetries` is `0`.
 An `onError` return value other than `{ retry: true }` keeps its previous
 behavior and does not request recovery. Provider error events that are
 recovered are not emitted as final `error` parts.
