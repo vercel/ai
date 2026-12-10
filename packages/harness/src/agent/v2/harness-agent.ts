@@ -696,6 +696,8 @@ export class HarnessAgent<
     this.builtinToolApprovalPolicy = resolveBuiltinToolApprovalPolicy({
       builtinToolApprovalPolicy: settings.builtinToolApprovalPolicy,
       permissionMode: settings.permissionMode,
+      harnessId: this.harnessId,
+      builtinTools: this.harness.builtinTools,
     });
     this.model = validateModel({ model: settings.model });
     this.reasoning = validateReasoning({ reasoning: settings.reasoning });

@@ -21,6 +21,7 @@ import {
   extractHarnessPromptContent,
   isCustomReasoningV2,
   mapReasoningToHarnessEffortV2,
+  mergeSkillsV2,
   readWorkDirInstructionsV2,
   readWorkDirSkillsV2,
   type HarnessReasoningLevelV2,
@@ -650,9 +651,9 @@ export class PiDrive {
       this.hydrateSkills({ settings: initialSettings }),
       this.loadWorkDirTrustResources(),
     ]);
-    const mergedInitialSkills = mergePiSkills({
-      configuredSkills: initialSkills,
-      workDirSkills: workDirResources.skills,
+    const mergedInitialSkills = mergeSkillsV2({
+      configured: initialSkills,
+      workDir: workDirResources.skills,
     });
     this.unsubscribeAgent?.();
     const initialModel = this.resolveModel({ settings: initialSettings });
@@ -717,9 +718,9 @@ export class PiDrive {
       this.hydrateSkills({ settings }),
       this.loadWorkDirTrustResources(),
     ]);
-    const mergedSkills = mergePiSkills({
-      configuredSkills: hydratedSkills,
-      workDirSkills: workDirResources.skills,
+    const mergedSkills = mergeSkillsV2({
+      configured: hydratedSkills,
+      workDir: workDirResources.skills,
     });
     this.setSystemPrompt({
       systemPrompt: buildPiSystemPrompt({
@@ -1780,28 +1781,4 @@ export class PiDrive {
       isRetryable: true,
     });
   }
-}
-
-/**
- * Merges configured `HarnessAgent` skills with work-directory skills, letting
- * explicit configured skills take precedence on name collisions.
- */
-function mergePiSkills(options: {
-  /**
-   * Skills explicitly configured on `HarnessAgent`.
-   */
-  configuredSkills: readonly Skill[];
-
-  /**
-   * Skills discovered in `workDir/.agents/skills/`.
-   */
-  workDirSkills: readonly Skill[];
-}): Skill[] {
-  const configuredNames = new Set(
-    options.configuredSkills.map(skill => skill.name),
-  );
-  return [
-    ...options.configuredSkills,
-    ...options.workDirSkills.filter(skill => !configuredNames.has(skill.name)),
-  ];
 }

@@ -264,6 +264,9 @@ export type BuiltinToolApprovalPolicy = {
 
     /**
      * Approval policy for built-in file read tools.
+     *
+     * Throws `HarnessCapabilityUnsupportedError` at construction time if the
+     * configured harness declares no built-in file-read tool.
      */
     readonly fileReads?: BuiltinToolCategoryPolicy<FilePathRule>;
   };

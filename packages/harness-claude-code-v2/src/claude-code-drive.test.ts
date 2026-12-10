@@ -813,6 +813,63 @@ describe('ClaudeCodeDrive', () => {
     });
   });
 
+  test('fails the turn when Claude Code floods the text of a structured output', async () => {
+    const { context, emitted } = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Give me JSON.',
+          turnSettings: { ...settings, responseFormat: { type: 'json' } },
+        }),
+      ],
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield streamEvent({
+        type: 'message_start',
+        message: { id: 'msg_1', usage: { input_tokens: 3, output_tokens: 0 } },
+      });
+      yield streamEvent({
+        type: 'content_block_start',
+        index: 0,
+        content_block: { type: 'text', text: '' },
+      });
+      /* More small deltas than the 4 MiB the host holds back for a turn. */
+      for (let delta = 0; delta < 17; delta++) {
+        yield streamEvent({
+          type: 'content_block_delta',
+          index: 0,
+          delta: { type: 'text_delta', text: 'x'.repeat(256 * 1024) },
+        });
+      }
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    /* None of the flooded text reaches the turn's stream. */
+    expect(emitted).toEqual([]);
+    expect(context.finishStep).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'error', raw: undefined },
+      }),
+    );
+    expect(context.finishTurn).toHaveBeenCalledWith({
+      finishReason: { unified: 'error', raw: undefined },
+      totalUsage: expect.anything(),
+      error: {
+        message:
+          'Claude Code structured output text exceeded the maximum size of 4194304 bytes.',
+      },
+    });
+    /*
+     * The drive closes the query, which stops the Claude Code process in the
+     * sandbox, so that it adds no more text to the turn.
+     */
+    const query = queryMock.mock.results[0].value as { close: () => void };
+    expect(query.close).toHaveBeenCalled();
+  });
+
   test('passes summarized adaptive thinking by default and maps reasoning levels', async () => {
     const { context: defaultContext } = createContext({
       submissions: [prompt({ id: 'p1', text: 'Hi.' })],

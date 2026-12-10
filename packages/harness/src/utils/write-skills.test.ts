@@ -380,4 +380,51 @@ describe('writeSkills', () => {
       ).rejects.toThrow('expected a relative POSIX path without traversal');
     },
   );
+
+  it('rejects case-variant duplicate skill names and colliding skill files', async () => {
+    const state = makeSandbox();
+    await expect(
+      writeSkills({
+        sandbox: state.sandbox,
+        homePath: '/home/user',
+        skillsDir: '.agents/skills',
+        skills: [
+          demoSkill,
+          { name: 'middle', description: 'Middle', content: 'Middle' },
+          { name: 'DEMO', description: 'Duplicate', content: 'Duplicate' },
+        ],
+      }),
+    ).rejects.toThrow('Duplicate skill name');
+
+    await expect(
+      writeSkills({
+        sandbox: state.sandbox,
+        homePath: '/home/user',
+        skillsDir: '.agents/skills',
+        skills: [
+          {
+            ...demoSkill,
+            files: [{ path: 'skill.md', content: 'overwrite' }],
+          },
+        ],
+      }),
+    ).rejects.toThrow('Invalid skill file path');
+
+    await expect(
+      writeSkills({
+        sandbox: state.sandbox,
+        homePath: '/home/user',
+        skillsDir: '.agents/skills',
+        skills: [
+          {
+            ...demoSkill,
+            files: [
+              { path: 'refs/a.md', content: 'one' },
+              { path: 'refs/A.md', content: 'two' },
+            ],
+          },
+        ],
+      }),
+    ).rejects.toThrow('Invalid skill file path');
+  });
 });

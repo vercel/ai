@@ -105,12 +105,12 @@ export function executeLoadSkillTool(options: {
   skills: ReadonlyArray<ResolvedAiSdkSkill>;
 }): HarnessV2ToolExecutionValue<LoadSkillToolOutput> {
   const { input, skills } = options;
-  const resolved = skills.find(entry => entry.skill.name === input.name);
+  const resolved = skills.find(entry => entry.name === input.name);
 
   if (resolved == null) {
     const available =
       skills.length > 0
-        ? `Available skills: ${skills.map(entry => entry.skill.name).join(', ')}.`
+        ? `Available skills: ${skills.map(entry => entry.name).join(', ')}.`
         : 'No skills are available in this session.';
     const message = `Skill "${input.name}" was not found. ${available}`;
     return {
@@ -129,9 +129,9 @@ export function executeLoadSkillTool(options: {
 
   return {
     raw: {
-      name: resolved.skill.name,
+      name: resolved.name,
       path: resolved.filePath,
-      content: resolved.skill.content,
+      content: resolved.content,
     },
     modelOutput: {
       type: 'text',

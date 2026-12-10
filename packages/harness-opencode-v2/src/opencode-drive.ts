@@ -18,6 +18,7 @@ import {
 } from '@ai-sdk/harness';
 import {
   extractHarnessPromptContent,
+  mergeSkillsV2,
   readWorkDirInstructionsV2,
   readWorkDirSkillsV2,
 } from '@ai-sdk/harness/utils';
@@ -135,33 +136,6 @@ function formatOpenCodePrompt(options: {
     text: textParts.join('\n'),
     files,
   };
-}
-
-/**
- * Merges configured `settings.skills` with trusted workDir skills so
- * configured skills take precedence on name collision.
- */
-function mergeSkills(options: {
-  /**
-   * Skills configured on `HarnessV2TurnSettings.skills`.
-   */
-  configuredSkills: readonly HarnessV2Skill[];
-
-  /**
-   * Skills discovered from the sandbox work directory.
-   */
-  workDirSkills: readonly HarnessV2Skill[];
-}): HarnessV2Skill[] {
-  const byName = new Map<string, HarnessV2Skill>();
-  for (const skill of options.configuredSkills) {
-    byName.set(skill.name, skill);
-  }
-  for (const skill of options.workDirSkills) {
-    if (!byName.has(skill.name)) {
-      byName.set(skill.name, skill);
-    }
-  }
-  return [...byName.values()];
 }
 
 /**
@@ -738,9 +712,9 @@ export class OpenCodeDrive {
       const hydratedSkillPaths = new Map(
         hydratedSkills.map(entry => [entry.skill.name, entry.filePath]),
       );
-      const allSkills = mergeSkills({
-        configuredSkills: settings.skills,
-        workDirSkills: workDirResources.skills,
+      const allSkills = mergeSkillsV2({
+        configured: settings.skills,
+        workDir: workDirResources.skills,
       });
 
       const resolvedModelId = toOpenCodeModelId({
