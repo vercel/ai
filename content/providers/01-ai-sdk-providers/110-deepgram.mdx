@@ -698,9 +698,10 @@ you need each segment's channel index. Word timings appear in `result.segments`,
 `result.durationInSeconds`. Native usage (`{ seconds: duration }`) is forwarded
 to the `experimental_onStreamTranscriptionEnd` telemetry callback. The
 `providerMetadata.deepgram.speechFinal` flag indicates an utterance boundary.
-With `diarize`, each final transcript part's `providerMetadata.deepgram`
-also carries `speakerLabels` for its words, and an `entities` list when
-Deepgram returns entities for it, in the shapes described in
+On Nova live transcription, each final transcript part's
+`providerMetadata.deepgram` also carries `speakerLabels` for its words when
+`diarize` is on, and the `entities` Deepgram returns for that segment when
+`detectEntities` is `true`, in the shapes described in
 [Provider Metadata](#provider-metadata).
 Enable `includeRawChunks` for complete provider events, including request IDs
 and utterance-end events.

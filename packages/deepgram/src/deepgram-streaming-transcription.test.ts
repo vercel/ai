@@ -862,6 +862,119 @@ describe('Deepgram streaming transcription', () => {
     },
   );
 
+  // Opens a Nova session with `detectEntities`, sends one final `Results`
+  // message and returns the session's URL, warnings and parts.
+  const streamWithEntities = async (detectEntities: boolean) => {
+    const result = await model().doStream!({
+      audio: audio(),
+      inputAudioFormat,
+      providerOptions: { deepgram: { detectEntities } },
+    });
+    const parts = convertReadableStreamToArray(result.stream);
+    const socket = MockWebSocket.instances[0];
+    socket.open();
+    await flush();
+    // The shape a live Nova-3 session sends with detect_entities=true: the
+    // list sits at the top level of the final `Results` message.
+    socket.message({
+      ...results('Call Jane at Acme.'),
+      ...(detectEntities && {
+        entities: [
+          {
+            label: 'NAME',
+            value: 'Jane',
+            raw_value: 'jane',
+            confidence: 0.98,
+            start_word: 1,
+            end_word: 2,
+          },
+          {
+            label: 'ORGANIZATION',
+            value: 'Acme',
+            raw_value: 'acme',
+            confidence: 0.95,
+            start_word: 3,
+            end_word: 4,
+          },
+        ],
+      }),
+    });
+    socket.message({ type: 'Metadata', duration: 1.5 });
+    const values = await parts;
+    return {
+      final: values.find(part => part.type === 'transcript-final'),
+      url: new URL(socket.url),
+      warnings: (values[0] as { warnings: unknown[] }).warnings,
+    };
+  };
+
+  it('returns the entities of a final Results message when detectEntities is true', async () => {
+    const { final, url, warnings } = await streamWithEntities(true);
+
+    expect(url.searchParams.getAll('detect_entities')).toEqual(['true']);
+    expect(warnings).toEqual([]);
+    expect(final).toMatchObject({
+      type: 'transcript-final',
+      providerMetadata: {
+        deepgram: {
+          speechFinal: true,
+          entities: [
+            {
+              channelIndex: 0,
+              label: 'NAME',
+              value: 'Jane',
+              confidence: 0.98,
+              startWord: 1,
+              endWord: 2,
+            },
+            {
+              channelIndex: 0,
+              label: 'ORGANIZATION',
+              value: 'Acme',
+              confidence: 0.95,
+              startWord: 3,
+              endWord: 4,
+            },
+          ],
+        },
+      },
+    });
+  });
+
+  it('sends detect_entities=false and returns no entities when detectEntities is false', async () => {
+    const { final, url, warnings } = await streamWithEntities(false);
+
+    expect(url.searchParams.getAll('detect_entities')).toEqual(['false']);
+    expect(warnings).toEqual([]);
+    expect(final?.providerMetadata?.deepgram).not.toHaveProperty('entities');
+  });
+
+  it('warns about detectEntities on Flux and does not send it', async () => {
+    const result = await createDeepgram({
+      apiKey: 'test-key',
+      webSocket: MockWebSocket,
+    }).transcription('flux-general-en').doStream!({
+      audio: audio(),
+      inputAudioFormat,
+      providerOptions: { deepgram: { detectEntities: true } },
+    });
+    const parts = convertReadableStreamToArray(result.stream);
+    const socket = MockWebSocket.instances[0];
+    expect(new URL(socket.url).searchParams.has('detect_entities')).toBe(false);
+    socket.open();
+    await flush();
+    socket.serverClose();
+    expect((await parts)[0]).toEqual({
+      type: 'stream-start',
+      warnings: [
+        expect.objectContaining({
+          type: 'unsupported',
+          feature: 'providerOptions.deepgram.detectEntities',
+        }),
+      ],
+    });
+  });
+
   it('builds the /v1/listen query with keyterm, mipOptOut and redactUsage', async () => {
     const { url } = await connect({
       keyterm: ['Acme', 'Jane Doe'],
