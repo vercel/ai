@@ -370,16 +370,17 @@ describe('createDeniedPathLineMatcher', () => {
 
   // The per-prefix comparison the matcher replaces: normalize every prefix that
   // ends in front of a grep separator and compare it to each denied root.
-  const referenceDeniedLine = (line: string): boolean => {
+  const referenceDeniedLine = (
+    line: string,
+    roots: ReadonlyArray<string>,
+  ): boolean => {
     for (const match of line.matchAll(/(?::\d+:|-\d+-)/g)) {
       const displayPath = line.slice(0, match.index);
       if (!displayPath) continue;
       const absolutePath = path.posix.isAbsolute(displayPath)
         ? displayPath
         : path.posix.join(sandboxWorkDir, displayPath);
-      if (
-        deniedRoots.some(root => isInsidePosixPathFolded(root, absolutePath))
-      ) {
+      if (roots.some(root => isInsidePosixPathFolded(root, absolutePath))) {
         return true;
       }
     }
@@ -422,6 +423,8 @@ describe('createDeniedPathLineMatcher', () => {
       'cafe\u0301/a',
       'caf\u00e9/a',
       '..notes/a',
+      '../other/x',
+      '../../other/x',
       'x:12:y',
       'private:12:notes.txt',
       `${sandboxWorkDir}/private/token.txt`,
@@ -430,24 +433,34 @@ describe('createDeniedPathLineMatcher', () => {
       '/',
     ];
     const bodies = ['', 'text', ':1:match', '-2-context', ':12:a:12:b'];
-    const matcher = createDeniedPathLineMatcher({
-      sandboxWorkDir,
+    // Denied roots inside the sandbox, next to it, equal to it, and at the
+    // filesystem root.
+    const rootSets = [
       deniedRoots,
-    });
+      [`${sandboxWorkDir}/private`, '/sandbox/work/other'],
+      [sandboxWorkDir],
+      ['/'],
+    ];
 
-    for (const prefix of prefixes) {
-      for (const body of bodies) {
-        const line = `${prefix}${body}`;
-        expect(
-          {
+    for (const roots of rootSets) {
+      const matcher = createDeniedPathLineMatcher({
+        sandboxWorkDir,
+        deniedRoots: roots,
+      });
+      for (const prefix of prefixes) {
+        for (const body of bodies) {
+          const line = `${prefix}${body}`;
+          expect(
+            {
+              line,
+              denied: matcher(line),
+            },
+            `line: ${JSON.stringify(line)} roots: ${JSON.stringify(roots)}`,
+          ).toEqual({
             line,
-            denied: matcher(line),
-          },
-          `line: ${JSON.stringify(line)}`,
-        ).toEqual({
-          line,
-          denied: referenceDeniedLine(line),
-        });
+            denied: referenceDeniedLine(line, roots),
+          });
+        }
       }
     }
   });
