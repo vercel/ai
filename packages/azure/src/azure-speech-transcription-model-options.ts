@@ -35,6 +35,13 @@ export const azureSpeechTranscriptionModelOptionsShape = () => ({
    * Keyword biasing for names and domain terminology.
    */
   phraseList: z.strictObject({ phrases: z.array(z.string()) }).optional(),
+
+  /**
+   * Profanity filtering mode. Azure defaults to `Masked`.
+   */
+  profanityFilterMode: z
+    .enum(['None', 'Masked', 'Removed', 'Tags'])
+    .optional(),
 });
 
 export const azureSpeechTranscriptionModelOptions = lazySchema(() =>

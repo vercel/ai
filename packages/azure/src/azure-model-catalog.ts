@@ -126,6 +126,7 @@ function transcriptionEntry(
         locales: true,
         diarization: supportsTimestamps,
         phraseList: true,
+        profanityFilterMode: true,
       },
     },
     requestConfig: {

@@ -96,6 +96,7 @@ export class AzureSpeechTranscriptionModel implements TranscriptionModelV4 {
         locales: azureOptions.locales,
         diarization: azureOptions.diarization,
         phraseList: azureOptions.phraseList,
+        profanityFilterMode: azureOptions.profanityFilterMode,
       }),
     );
 

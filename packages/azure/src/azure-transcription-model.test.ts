@@ -795,4 +795,22 @@ describe('provider', () => {
     await provider.transcriptionModel('mai-transcribe-2').doGenerate(input);
     expect(request().url).toContain('/speechtotext/');
   });
+
+  it('forwards profanityFilterMode in the Speech API definition', async () => {
+    prepareSpeechResponse();
+
+    await provider.transcription('mai-transcribe-2').doGenerate({
+      ...input,
+      providerOptions: {
+        azure: {
+          profanityFilterMode: 'None',
+        },
+      },
+    });
+
+    const definition = JSON.parse(
+      (await server.calls[0].requestBodyMultipart).definition as string,
+    );
+    expect(definition.profanityFilterMode).toBe('None');
+  });
 });
