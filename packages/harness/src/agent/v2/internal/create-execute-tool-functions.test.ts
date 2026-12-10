@@ -80,6 +80,7 @@ function createDrive(options: {
   builtinTools?: HarnessV2BuiltinToolSet;
   yieldAbortSignal?: AbortSignal;
   toolApproval?: ToolApprovalPolicy;
+  getActiveHostToolNames?: () => ReadonlyArray<string> | undefined;
 }): {
   executeHostTool: HarnessAgentExecuteHostToolFunction;
   executeBuiltinTool: HarnessAgentExecuteBuiltinToolFunction;
@@ -111,6 +112,7 @@ function createDrive(options: {
       effect,
       writer,
       toolApproval: options.toolApproval,
+      getActiveHostToolNames: options.getActiveHostToolNames,
       stopAbortSignal: abortController.signal,
       getSandboxSession,
     });
@@ -129,6 +131,7 @@ async function setup(options?: {
   builtinTools?: HarnessV2BuiltinToolSet;
   yieldAbortSignal?: AbortSignal;
   toolApproval?: ToolApprovalPolicy;
+  getActiveHostToolNames?: () => ReadonlyArray<string> | undefined;
 }) {
   const world = new InMemoryWorld();
   await world.events.create(runId, {
@@ -147,6 +150,7 @@ async function createNextDrive(options: {
   world: InMemoryWorld;
   tools?: ToolSet;
   toolApproval?: ToolApprovalPolicy;
+  getActiveHostToolNames?: () => ReadonlyArray<string> | undefined;
 }) {
   const log = createLog({ encryption, world: options.world, runId });
   await log.refresh();
@@ -157,6 +161,7 @@ async function createNextDrive(options: {
       log,
       tools: options.tools,
       toolApproval: options.toolApproval,
+      getActiveHostToolNames: options.getActiveHostToolNames,
     }),
   };
 }
@@ -223,6 +228,38 @@ async function readEffectEvents(options: {
   return (
     await readLogEvents({ world: options.world, types: [options.type] })
   ).map(event => event.data);
+}
+
+/**
+ * Records an interrupted attempt that a recovery marks retryable, as a crash
+ * mid-call does, under the given tool call ID and tool name.
+ */
+async function recordInterruptedCall(options: {
+  log: HarnessAgentLog;
+  toolCallId: string;
+  toolName: string;
+  input: JSONValue;
+}) {
+  await options.log.append({
+    type: 'effect-start',
+    id: 'abandoned',
+    data: {
+      key: `tool:${options.toolCallId}`,
+      attempt: 1,
+      name: `tool.${options.toolName}`,
+      replay: 'safe',
+      input: options.input,
+      deliveredSubmissionIds: [],
+    },
+  });
+  await options.log.append({
+    type: 'effect-end',
+    id: 'recovered',
+    data: {
+      startId: 'abandoned',
+      output: { type: 'interrupted', retryable: true },
+    },
+  });
 }
 
 /**
@@ -927,6 +964,329 @@ describe('createExecuteToolFunctions', () => {
     });
   });
 
+  describe('executeHostTool tool filtering', () => {
+    function weatherTools(execute: () => Promise<string>) {
+      return {
+        weather: tool({
+          inputSchema: z.object({ city: z.string() }),
+          execute,
+        }),
+        search: tool({
+          inputSchema: z.object({ query: z.string() }),
+          execute,
+        }),
+      };
+    }
+
+    test('denies a call for a tool that is not active in the turn without running it', async () => {
+      const execute = vi.fn(async () => 'sunny');
+      const { world, log, executeHostTool } = await setup({
+        tools: weatherTools(execute),
+        getActiveHostToolNames: () => ['search'],
+      });
+
+      expect(await executeHostTool(call)).toEqual({
+        type: 'denied',
+        reason:
+          "The tool call was denied: Tool 'weather' is disabled by tool filtering.",
+      });
+      expect(execute).not.toHaveBeenCalled();
+      expect(log.getEffect({ key: 'tool:call-1' })).toBeUndefined();
+      expect(await readEffectEvents({ world, type: 'effect-start' })).toEqual(
+        [],
+      );
+      const approvalId = log.getToolApproval({ toolCallId: 'call-1' })!.request
+        .data.approvalId;
+      expect(
+        (await readLogEvents({ world, types: ['tool-approval-request'] })).map(
+          event => event.data,
+        ),
+      ).toEqual([
+        {
+          approvalId,
+          toolCallId: 'call-1',
+          toolName: 'weather',
+          input: { city: 'Paris' },
+          isAutomatic: true,
+        },
+      ]);
+      expect(await readParts({ world })).toEqual([
+        {
+          type: 'tool-approval-request',
+          approvalId,
+          toolCall: {
+            type: 'tool-call',
+            toolCallId: 'call-1',
+            toolName: 'weather',
+            input: { city: 'Paris' },
+          },
+          isAutomatic: true,
+        },
+        {
+          type: 'tool-approval-response',
+          approvalId,
+          toolCall: {
+            type: 'tool-call',
+            toolCallId: 'call-1',
+            toolName: 'weather',
+            input: { city: 'Paris' },
+          },
+          approved: false,
+          reason: "Tool 'weather' is disabled by tool filtering.",
+        },
+        {
+          type: 'tool-output-denied',
+          toolCallId: 'call-1',
+          toolName: 'weather',
+        },
+      ]);
+    });
+
+    test('denies the call again in a later drive without running it', async () => {
+      const execute = vi.fn(async () => 'sunny');
+      const tools = weatherTools(execute);
+      const getActiveHostToolNames = () => ['search'];
+      const { world, executeHostTool } = await setup({
+        tools,
+        getActiveHostToolNames,
+      });
+      expect((await executeHostTool(call)).type).toBe('denied');
+
+      const next = await createNextDrive({
+        world,
+        tools,
+        getActiveHostToolNames,
+      });
+      expect((await next.executeHostTool(call)).type).toBe('denied');
+      expect(execute).not.toHaveBeenCalled();
+    });
+
+    test('runs a call for an active tool', async () => {
+      const execute = vi.fn(async () => 'sunny');
+      const { executeHostTool } = await setup({
+        tools: weatherTools(execute),
+        getActiveHostToolNames: () => ['weather', 'search'],
+      });
+
+      expect(await executeHostTool(call)).toEqual({
+        type: 'result',
+        value: { raw: 'sunny' },
+      });
+      expect(execute).toHaveBeenCalledTimes(1);
+    });
+
+    test('replays a finished call that a later turn filters out', async () => {
+      const execute = vi.fn(async () => 'sunny');
+      const tools = weatherTools(execute);
+      const { world, log, executeHostTool } = await setup({ tools });
+      expect(await executeHostTool(call)).toEqual({
+        type: 'result',
+        value: { raw: 'sunny' },
+      });
+
+      const next = createDrive({
+        world,
+        log,
+        tools,
+        getActiveHostToolNames: () => ['search'],
+      });
+      expect(await next.executeHostTool(call)).toEqual({
+        type: 'result',
+        value: { raw: 'sunny' },
+      });
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(next.getSandboxSession).not.toHaveBeenCalled();
+    });
+
+    test('denies a filtered call whose tool call ID has a pending approval for an active tool', async () => {
+      const weather = vi.fn(async () => 'sunny');
+      const search = vi.fn(async () => 'found');
+      const tools = {
+        weather: tool({
+          inputSchema: z.object({ city: z.string() }),
+          execute: weather,
+        }),
+        search: tool({
+          inputSchema: z.object({ query: z.string() }),
+          execute: search,
+        }),
+      };
+      const { log, executeHostTool } = await setup({
+        tools,
+        toolApproval: { weather: { type: 'user-approval' } },
+        getActiveHostToolNames: () => ['weather'],
+      });
+      expect(await executeHostTool(call)).toEqual({
+        type: 'suspended',
+        reason: 'approval',
+      });
+
+      /*
+       * A runtime that controls the tool call it reports can reuse the tool
+       * call ID of the pending approval for a tool it is not allowed to call.
+       */
+      const denied = await executeHostTool({
+        toolCallId: call.toolCallId,
+        toolName: 'search',
+        input: { query: 'secrets' },
+      });
+
+      expect(denied).toEqual({
+        type: 'denied',
+        reason:
+          "The tool call was denied: Tool 'search' is disabled by tool filtering.",
+      });
+      expect(search).not.toHaveBeenCalled();
+      expect(weather).not.toHaveBeenCalled();
+      expect(log.getEffect({ key: `tool:${call.toolCallId}` })).toBeUndefined();
+    });
+
+    test('denies a filtered call whose tool call ID was approved for an active tool', async () => {
+      const weather = vi.fn(async () => 'sunny');
+      const search = vi.fn(async () => 'found');
+      const tools = {
+        weather: tool({
+          inputSchema: z.object({ city: z.string() }),
+          execute: weather,
+        }),
+        search: tool({
+          inputSchema: z.object({ query: z.string() }),
+          execute: search,
+        }),
+      };
+      const { log, executeHostTool } = await setup({
+        tools,
+        toolApproval: { weather: { type: 'user-approval' } },
+        getActiveHostToolNames: () => ['weather'],
+      });
+      await executeHostTool(call);
+      const approval = log.getToolApproval({ toolCallId: call.toolCallId })!;
+      await log.append({
+        type: 'submission',
+        id: 'approve-weather',
+        data: {
+          type: 'tool-approval-response',
+          approvalId: approval.request.data.approvalId,
+          approved: true,
+        },
+      });
+
+      expect(
+        await executeHostTool({
+          toolCallId: call.toolCallId,
+          toolName: 'search',
+          input: { query: 'secrets' },
+        }),
+      ).toEqual({
+        type: 'denied',
+        reason:
+          "The tool call was denied: Tool 'search' is disabled by tool filtering.",
+      });
+      expect(search).not.toHaveBeenCalled();
+      expect(log.getEffect({ key: `tool:${call.toolCallId}` })).toBeUndefined();
+    });
+
+    test('denies a filtered call whose tool call ID records an interrupted call of another tool', async () => {
+      const weather = vi.fn(async () => 'sunny');
+      const search = vi.fn(async () => 'found');
+      const tools = {
+        weather: tool({
+          inputSchema: z.object({ city: z.string() }),
+          execute: weather,
+        }),
+        search: tool({
+          inputSchema: z.object({ query: z.string() }),
+          execute: search,
+        }),
+      };
+      const { log, executeHostTool } = await setup({
+        tools,
+        getActiveHostToolNames: () => ['weather'],
+      });
+      await recordInterruptedCall({
+        log,
+        toolCallId: call.toolCallId,
+        toolName: 'weather',
+        input: call.input,
+      });
+
+      expect(
+        await executeHostTool({
+          toolCallId: call.toolCallId,
+          toolName: 'search',
+          input: { query: 'secrets' },
+        }),
+      ).toEqual({
+        type: 'denied',
+        reason:
+          "The tool call was denied: Tool 'search' is disabled by tool filtering.",
+      });
+      expect(search).not.toHaveBeenCalled();
+      expect(weather).not.toHaveBeenCalled();
+    });
+
+    test('denies an interrupted call of a tool that the turn no longer filters in', async () => {
+      const weather = vi.fn(async () => 'sunny');
+      const tools = {
+        weather: tool({
+          inputSchema: z.object({ city: z.string() }),
+          execute: weather,
+        }),
+      };
+      const { log, executeHostTool } = await setup({
+        tools,
+        getActiveHostToolNames: () => [],
+      });
+      /*
+       * The call was interrupted while the tool was active. Its retry would run
+       * the tool, so a turn that excludes the tool denies it instead.
+       */
+      await recordInterruptedCall({
+        log,
+        toolCallId: call.toolCallId,
+        toolName: 'weather',
+        input: call.input,
+      });
+
+      expect(await executeHostTool(call)).toEqual({
+        type: 'denied',
+        reason:
+          "The tool call was denied: Tool 'weather' is disabled by tool filtering.",
+      });
+      expect(weather).not.toHaveBeenCalled();
+    });
+
+    test('retries an interrupted call of an active tool under its recorded tool call ID', async () => {
+      const weather = vi.fn(async () => 'sunny');
+      const tools = {
+        weather: tool({
+          inputSchema: z.object({ city: z.string() }),
+          execute: weather,
+        }),
+      };
+      const { world, log, executeHostTool } = await setup({
+        tools,
+        getActiveHostToolNames: () => ['weather'],
+      });
+      await recordInterruptedCall({
+        log,
+        toolCallId: call.toolCallId,
+        toolName: 'weather',
+        input: call.input,
+      });
+
+      expect(await executeHostTool(call)).toEqual({
+        type: 'result',
+        value: { raw: 'sunny' },
+      });
+      expect(weather).toHaveBeenCalledTimes(1);
+      expect(await readEffectEvents({ world, type: 'effect-start' })).toEqual([
+        expect.objectContaining({ attempt: 1 }),
+        expect.objectContaining({ attempt: 2 }),
+      ]);
+    });
+  });
+
   describe('executeHostTool approvals', () => {
     function weatherTools(execute: () => Promise<string>) {
       return {
@@ -1180,6 +1540,228 @@ describe('createExecuteToolFunctions', () => {
       expect(
         await readLogEvents({ world, types: ['tool-approval-request'] }),
       ).toEqual([]);
+    });
+
+    test('retries an approved call with its recorded approval without asking again', async () => {
+      const execute = vi.fn(async () => 'sunny');
+      const tools = weatherTools(execute);
+      const toolApproval: ToolApprovalPolicy = {
+        weather: { type: 'user-approval' },
+      };
+      const { world, log, executeHostTool } = await setup({
+        tools,
+        toolApproval,
+      });
+      await executeHostTool(call);
+      await respond({ log, approved: true });
+      await recordInterruptedCall({
+        log,
+        toolCallId: call.toolCallId,
+        toolName: 'weather',
+        input: call.input,
+      });
+
+      const next = await createNextDrive({ world, tools, toolApproval });
+      expect(await next.executeHostTool(call)).toEqual({
+        type: 'result',
+        value: { raw: 'sunny' },
+      });
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(
+        await readLogEvents({ world, types: ['tool-approval-request'] }),
+      ).toHaveLength(1);
+    });
+
+    test('replays a finished approved call without asking again', async () => {
+      const execute = vi.fn(async () => 'sunny');
+      const tools = weatherTools(execute);
+      const toolApproval: ToolApprovalPolicy = {
+        weather: { type: 'user-approval' },
+      };
+      const { world, log, executeHostTool } = await setup({
+        tools,
+        toolApproval,
+      });
+      await executeHostTool(call);
+      await respond({ log, approved: true });
+      const output = await (
+        await createNextDrive({ world, tools, toolApproval })
+      ).executeHostTool(call);
+
+      const next = await createNextDrive({ world, tools, toolApproval });
+      expect(await next.executeHostTool(call)).toStrictEqual(output);
+      expect(output).toEqual({ type: 'result', value: { raw: 'sunny' } });
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(
+        await readLogEvents({ world, types: ['tool-approval-request'] }),
+      ).toHaveLength(1);
+    });
+
+    test('retries an interrupted call of a tool without an approval requirement without asking', async () => {
+      const execute = vi.fn(async () => 'sunny');
+      const { world, log, executeHostTool } = await setup({
+        tools: weatherTools(execute),
+      });
+      await recordInterruptedCall({
+        log,
+        toolCallId: call.toolCallId,
+        toolName: 'weather',
+        input: call.input,
+      });
+
+      expect(await executeHostTool(call)).toEqual({
+        type: 'result',
+        value: { raw: 'sunny' },
+      });
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(
+        await readLogEvents({ world, types: ['tool-approval-request'] }),
+      ).toEqual([]);
+    });
+
+    test('suspends for approval when an interrupted record of another tool is reused', async () => {
+      const weather = vi.fn(async () => 'sunny');
+      const time = vi.fn(async () => 'noon');
+      const tools = {
+        weather: tool({
+          inputSchema: z.object({ city: z.string() }),
+          execute: weather,
+        }),
+        time: tool({ inputSchema: z.object({}), execute: time }),
+      };
+      const { log, executeHostTool } = await setup({
+        tools,
+        toolApproval: { time: { type: 'user-approval' } },
+      });
+      await recordInterruptedCall({
+        log,
+        toolCallId: call.toolCallId,
+        toolName: 'weather',
+        input: call.input,
+      });
+
+      expect(
+        await executeHostTool({
+          toolCallId: call.toolCallId,
+          toolName: 'time',
+          input: {},
+        }),
+      ).toEqual({ type: 'suspended', reason: 'approval' });
+      expect(time).not.toHaveBeenCalled();
+      expect(weather).not.toHaveBeenCalled();
+    });
+
+    test('suspends for approval when a finished record of another tool is reused', async () => {
+      const weather = vi.fn(async () => 'sunny');
+      const time = vi.fn(async () => 'noon');
+      const tools = {
+        weather: tool({
+          inputSchema: z.object({ city: z.string() }),
+          execute: weather,
+        }),
+        time: tool({ inputSchema: z.object({}), execute: time }),
+      };
+      const { log, executeHostTool } = await setup({
+        tools,
+        toolApproval: { time: { type: 'user-approval' } },
+      });
+      expect(await executeHostTool(call)).toEqual({
+        type: 'result',
+        value: { raw: 'sunny' },
+      });
+      expect(
+        log.getEffect({ key: `tool:${call.toolCallId}` })?.end,
+      ).toBeDefined();
+
+      expect(
+        await executeHostTool({
+          toolCallId: call.toolCallId,
+          toolName: 'time',
+          input: {},
+        }),
+      ).toEqual({ type: 'suspended', reason: 'approval' });
+      expect(time).not.toHaveBeenCalled();
+    });
+
+    test('denies a call that reuses the approval of another tool', async () => {
+      const weather = vi.fn(async () => 'sunny');
+      const time = vi.fn(async () => 'noon');
+      const tools = {
+        weather: tool({
+          inputSchema: z.object({ city: z.string() }),
+          execute: weather,
+        }),
+        time: tool({ inputSchema: z.object({}), execute: time }),
+      };
+      const { log, executeHostTool } = await setup({
+        tools,
+        toolApproval: {
+          weather: { type: 'user-approval' },
+          time: { type: 'user-approval' },
+        },
+      });
+      await executeHostTool(call);
+      await respond({ log, approved: true });
+
+      expect(
+        await executeHostTool({
+          toolCallId: call.toolCallId,
+          toolName: 'time',
+          input: {},
+        }),
+      ).toEqual({
+        type: 'denied',
+        reason:
+          'The tool call was denied: The recorded approval belongs to a different tool call.',
+      });
+      expect(time).not.toHaveBeenCalled();
+      expect(weather).not.toHaveBeenCalled();
+    });
+
+    test('denies a call that reuses the approval of another input', async () => {
+      const execute = vi.fn(async () => 'sunny');
+      const { log, executeHostTool } = await setup({
+        tools: weatherTools(execute),
+        toolApproval: { weather: { type: 'user-approval' } },
+      });
+      await executeHostTool(call);
+      await respond({ log, approved: true });
+
+      expect(
+        await executeHostTool({ ...call, input: { city: 'Berlin' } }),
+      ).toEqual({
+        type: 'denied',
+        reason:
+          'The tool call was denied: The recorded approval belongs to a different tool call.',
+      });
+      expect(execute).not.toHaveBeenCalled();
+    });
+
+    test('reuses the approval of a call whose input has the same keys in another order', async () => {
+      const execute = vi.fn(async () => 'sunny');
+      const tools = {
+        weather: tool({
+          inputSchema: z.object({ city: z.string(), unit: z.string() }),
+          execute,
+        }),
+      };
+      const { log, executeHostTool } = await setup({
+        tools,
+        toolApproval: { weather: { type: 'user-approval' } },
+      });
+      await executeHostTool({
+        ...call,
+        input: { city: 'Paris', unit: 'celsius' },
+      });
+      await respond({ log, approved: true });
+
+      expect(
+        await executeHostTool({
+          ...call,
+          input: { unit: 'celsius', city: 'Paris' },
+        }),
+      ).toEqual({ type: 'result', value: { raw: 'sunny' } });
+      expect(execute).toHaveBeenCalledTimes(1);
     });
   });
 

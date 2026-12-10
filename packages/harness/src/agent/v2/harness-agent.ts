@@ -3264,6 +3264,17 @@ async function runDrivePass(options: {
     const getActiveBuiltinToolNames = (): ReadonlyArray<string> | undefined =>
       findLatestPromptSubmission({ log: driveLog })?.data.settings
         .activeBuiltinToolNames;
+    /*
+     * The host tools of the turn, as recorded in its `activeTools` settings.
+     * They are the only host tools that may run, so the executor can deny a
+     * call an adapter forwards for a tool that `activeTools`, `inactiveTools`
+     * or `prepareCall` filtered out. The settings cover both the static and
+     * the per-turn filtering path.
+     */
+    const getActiveHostToolNames = (): ReadonlyArray<string> | undefined =>
+      findLatestPromptSubmission({
+        log: driveLog,
+      })?.data.settings.activeTools.map(spec => spec.name);
     const { executeHostTool, executeBuiltinTool, executeMcpTool } =
       createExecuteToolFunctions({
         log,
@@ -3276,6 +3287,7 @@ async function runDrivePass(options: {
         toolApproval,
         builtinToolApprovalPolicy,
         getActiveBuiltinToolNames,
+        getActiveHostToolNames,
         getWorkDir,
         getHomeDir,
         stopAbortSignal,
