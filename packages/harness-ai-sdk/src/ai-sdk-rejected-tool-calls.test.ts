@@ -5,6 +5,10 @@ import { tool } from 'ai';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod/v4';
 import { createAiSdk, type AiSdkBuiltinToolDefinition } from './ai-sdk-harness';
+import {
+  isRejectedRecordedToolCall,
+  type RecordedAiSdkToolCall,
+} from './ai-sdk-log-state';
 import { createAiSdkBuiltinTools } from './builtin-tools';
 import {
   createTestMcpServer,
@@ -144,6 +148,30 @@ function createRestrictedBuiltinTool(options: {
 }
 
 describe('rejected tool calls', () => {
+  it('keeps recorded calls that carry no validation failure dispatchable', () => {
+    /*
+     * Steps recorded before the `invalid` field existed must keep replaying as
+     * they did: only an explicit rejection marker suppresses dispatch.
+     */
+    const legacyCall: RecordedAiSdkToolCall = {
+      toolCallId: 'call-legacy',
+      toolName: 'readFile',
+      input: { path: 'notes.txt' },
+    };
+
+    expect(isRejectedRecordedToolCall(legacyCall)).toBe(false);
+    expect(isRejectedRecordedToolCall({ ...legacyCall, invalid: false })).toBe(
+      false,
+    );
+    expect(
+      isRejectedRecordedToolCall({
+        ...legacyCall,
+        invalid: true,
+        errorMessage: 'Invalid input for tool readFile',
+      }),
+    ).toBe(true);
+  });
+
   it('does not execute a built-in tool call whose input fails its input schema', async () => {
     const executed: unknown[] = [];
     const { calls, restore } = installTestDefaultProvider({

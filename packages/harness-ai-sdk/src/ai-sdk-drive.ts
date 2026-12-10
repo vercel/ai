@@ -67,6 +67,7 @@ import {
 import {
   formatCompactEffectKey,
   formatModelEffectKey,
+  isRejectedRecordedToolCall,
   mergeUserMessages,
   readAiSdkLogState,
   type RecordedAiSdkCompactEffectInput,
@@ -1199,7 +1200,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
            * every tool kind this drive dispatches (built-in, host, MCP, and
            * client-side) and holds when replaying a recorded step.
            */
-          if (toolCall.invalid === true) {
+          if (isRejectedRecordedToolCall(toolCall)) {
             const rejectedResult: ToolResultPart = {
               type: 'tool-result',
               toolCallId: toolCall.toolCallId,
