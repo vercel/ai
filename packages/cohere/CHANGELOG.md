@@ -1,5 +1,11 @@
 # @ai-sdk/cohere
 
+## 4.0.96
+
+### Patch Changes
+
+- 05b402f: feat(cohere): return billed units in provider metadata
+
 ## 4.0.95
 
 ### Patch Changes
