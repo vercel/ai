@@ -9,6 +9,7 @@ import {
 } from '@ai-sdk/provider';
 import { gateway } from '@ai-sdk/gateway';
 import {
+  createIdGenerator,
   detectMediaType,
   type ToolSet,
   withUserAgentSuffix,
@@ -31,6 +32,7 @@ import { prepareLanguageModelCallOptions } from '../prompt/prepare-language-mode
 import { getTotalTimeoutMs } from '../prompt/request-options';
 import { standardizePrompt } from '../prompt/standardize-prompt';
 import { wrapGatewayError } from '../prompt/wrap-gateway-error';
+import { createTelemetryDispatcher } from '../telemetry/create-telemetry-dispatcher';
 import { asLanguageModelUsage } from '../types/usage';
 import { asAsyncIterableStream } from '../util/async-iterable-stream';
 import { mergeAbortSignals } from '../util/merge-abort-signals';
@@ -151,6 +153,8 @@ export async function listBatches({
   }
 }
 
+const generateCallId = createIdGenerator({ prefix: 'call', size: 24 });
+
 /**
  * Starts a batch.
  */
@@ -159,17 +163,43 @@ export async function startBatch<
   PROVIDER extends BatchProvider,
 >({
   provider,
-  requests,
-  providerOptions,
-  output,
-  webhookUrl,
-  abortSignal,
-  headers,
-  timeout,
+  telemetry,
+  ...options
 }: StartBatchOptions<TOOLS, PROVIDER>): Promise<StartBatchResult> {
-  validateRequests(requests);
-
+  validateRequests(options.requests);
   const batchApi = resolveBatchApi(provider);
+  const { runInTracingChannelSpan } = createTelemetryDispatcher({ telemetry });
+  const execute = () => submitBatch(batchApi, options);
+
+  return (
+    runInTracingChannelSpan?.({
+      type: 'experimental_startBatch',
+      event: {
+        callId: generateCallId(),
+        operationId: 'ai.startBatch',
+        provider: batchApi.provider,
+        requestCount: options.requests.length,
+      },
+      execute,
+    }) ?? execute()
+  );
+}
+
+async function submitBatch<
+  TOOLS extends ToolSet,
+  PROVIDER extends BatchProvider,
+>(
+  batchApi: BatchV4,
+  {
+    requests,
+    providerOptions,
+    output,
+    webhookUrl,
+    abortSignal,
+    headers,
+    timeout,
+  }: StartBatchOptions<TOOLS, PROVIDER>,
+): Promise<StartBatchResult> {
   const operationAbortSignal = mergeAbortSignals(
     abortSignal,
     getTotalTimeoutMs(timeout),

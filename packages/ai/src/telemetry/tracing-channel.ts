@@ -13,7 +13,8 @@ export type TelemetryTracingEventType =
   | 'transcribe'
   | 'streamTranscribe'
   | 'experimental_decide'
-  | 'experimental_extract';
+  | 'experimental_extract'
+  | 'experimental_startBatch';
 
 export type TelemetryTracingChannelMessage<EVENT = unknown> = {
   readonly type: TelemetryTracingEventType;
