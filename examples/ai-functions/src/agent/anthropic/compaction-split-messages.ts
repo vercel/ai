@@ -59,7 +59,7 @@ const agent = new ToolLoopAgent({
 });
 
 run(async () => {
-  let history: ModelMessage[] = [];
+  const history: ModelMessage[] = [];
 
   for (const prompt of [
     'What is the weather in Tokyo?',
@@ -67,13 +67,13 @@ run(async () => {
     'What is the weather in NYC?',
   ]) {
     print(`\n--- Turn: ${prompt} ---`, '');
-    history = [...history, { role: 'user', content: prompt }];
+    history.push({ role: 'user', content: prompt });
 
     const result = await agent.generate({ messages: history });
     print('Answer:', result.text);
 
     // Keep full history across turns so `prepareStep` demonstrates dropping
     // earlier completed turns (with their tool exchanges) on the next turn.
-    history = [...history, ...result.responseMessages];
+    history.push(...result.responseMessages);
   }
 });
