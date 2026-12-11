@@ -19,20 +19,35 @@ export const APP_SERVER_TYPE = 'codex-app-server';
  * which writes to a running terminal without an approval request.
  */
 const UNGATED_FEATURES = [
+  // ChatGPT apps integration; inactive under API-key auth and not host-gated.
   'apps',
+  // Desktop/browser integration; `capabilities.browserRuntime` is false.
   'browser_use',
+  // Desktop integration; runs without approval request.
   'computer_use',
+  // Goal tools (`get_goal`, `create_goal`, `update_goal`); run without approval request.
   'goals',
+  // Lifecycle hooks (`hooks.json`); execute commands outside host gating.
   'hooks',
+  // Hosted image generation tool; runs without approval request.
   'image_generation',
+  // Desktop/browser integration; `capabilities.browserRuntime` is false.
   'in_app_browser',
+  // Subagent tools (`spawn_agent`, `send_input`, etc.); run without approval request.
   'multi_agent',
+  // Plugin catalog/loading; not controlled by the host.
   'plugins',
+  // Remote plugin loading; not controlled by the host.
   'remote_plugin',
+  // Skill search tool; runs without approval request.
   'skill_search',
+  // Sleep tool; runs without approval request.
   'sleep_tool',
+  // Plugin suggestion/install tools; run without approval request.
   'tool_suggest',
+  // Switches to `shell_command` so ungated `write_stdin` is not exposed.
   'unified_exec',
+  // Local image read tool (`view_image`); runs without approval request.
   'view_image',
 ] as const;
 

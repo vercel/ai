@@ -1219,7 +1219,11 @@ export class CodexDrive {
       cwd: workDir,
       approvalPolicy: 'untrusted',
       sandbox: 'danger-full-access',
-      config: { model_reasoning_summary: 'detailed', web_search: 'disabled' },
+      config: {
+        model_reasoning_summary: 'detailed',
+        // Hosted web search runs on the model provider without an approval request.
+        web_search: 'disabled',
+      },
       developerInstructions: instructions,
     };
     if (recorded != null) {
