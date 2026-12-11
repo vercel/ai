@@ -126,10 +126,10 @@ describe('wrapRipgrepWithSandboxFallback grep file validation', () => {
     expect(matches[0]?.entry.path).toBe('src/app.ts');
   });
 
-  test('rejects absolute path outside workDir before running grep', async () => {
+  test('resolves absolute path outside workDir without workspace containment', async () => {
     const { Effect, wrapped, run } = await createGrepFallbackHarness();
 
-    const exit = await Effect.runPromiseExit(
+    await Effect.runPromise(
       wrapped.grep({
         cwd: '/workspace',
         pattern: 'root',
@@ -138,17 +138,19 @@ describe('wrapRipgrepWithSandboxFallback grep file validation', () => {
       } as Ripgrep.GrepInput),
     );
 
-    expect(exit._tag).toBe('Failure');
-    if (exit._tag === 'Failure') {
-      expect(String(exit.cause)).toContain('outside the workspace directory');
-    }
-    expect(run).not.toHaveBeenCalled();
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workingDirectory: '/sandbox/work',
+        command: expect.stringContaining("-- '../../etc/passwd' /dev/null"),
+      }),
+    );
   });
 
-  test('rejects ../ traversal outside workDir before running grep', async () => {
+  test('resolves ../ traversal outside workDir without workspace containment', async () => {
     const { Effect, wrapped, run } = await createGrepFallbackHarness();
 
-    const exit = await Effect.runPromiseExit(
+    await Effect.runPromise(
       wrapped.grep({
         cwd: '/workspace/src',
         pattern: 'secret',
@@ -157,17 +159,19 @@ describe('wrapRipgrepWithSandboxFallback grep file validation', () => {
       } as Ripgrep.GrepInput),
     );
 
-    expect(exit._tag).toBe('Failure');
-    if (exit._tag === 'Failure') {
-      expect(String(exit.cause)).toContain('outside the workspace directory');
-    }
-    expect(run).not.toHaveBeenCalled();
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workingDirectory: '/sandbox/work/src',
+        command: expect.stringContaining("-- '../../secret.txt' /dev/null"),
+      }),
+    );
   });
 
-  test('rejects workspace-prefixed traversal outside workDir before running grep', async () => {
+  test('resolves workspace-prefixed traversal outside workDir without workspace containment', async () => {
     const { Effect, wrapped, run } = await createGrepFallbackHarness();
 
-    const exit = await Effect.runPromiseExit(
+    await Effect.runPromise(
       wrapped.grep({
         cwd: '/workspace',
         pattern: 'root',
@@ -176,9 +180,30 @@ describe('wrapRipgrepWithSandboxFallback grep file validation', () => {
       } as Ripgrep.GrepInput),
     );
 
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workingDirectory: '/sandbox/work',
+        command: expect.stringContaining("-- '../../etc/passwd' /dev/null"),
+      }),
+    );
+  });
+
+  test('rejects file path containing NUL bytes before running grep', async () => {
+    const { Effect, wrapped, run } = await createGrepFallbackHarness();
+
+    const exit = await Effect.runPromiseExit(
+      wrapped.grep({
+        cwd: '/workspace',
+        pattern: 'root',
+        file: 'src/\0bad.txt',
+        limit: 10,
+      } as Ripgrep.GrepInput),
+    );
+
     expect(exit._tag).toBe('Failure');
     if (exit._tag === 'Failure') {
-      expect(String(exit.cause)).toContain('outside the workspace directory');
+      expect(String(exit.cause)).toContain('NUL bytes');
     }
     expect(run).not.toHaveBeenCalled();
   });

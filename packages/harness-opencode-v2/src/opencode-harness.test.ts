@@ -3,6 +3,7 @@ import { mapReasoningToHarnessEffortV2 } from '@ai-sdk/harness/utils';
 import { describe, expect, test } from 'vitest';
 import { OPENCODE_AUTHENTICATION } from './opencode-auth';
 import {
+  normalizeOpenCodeBuiltinInput,
   stripOpenCodeWorkspacePrefix,
   toOpenCodePatchHeaderPath,
 } from './opencode-drive';
@@ -341,7 +342,7 @@ describe('opencode patch header paths', () => {
     ).toBe('~/secret.txt');
   });
 
-  test('keeps header paths the sandbox rejects outside the work directory', () => {
+  test('keeps header paths outside the work directory aligned between authorization and execution', () => {
     const headerPaths = [
       '/workspace2/protected/secret.txt',
       '/workspace/../etc/passwd',
@@ -355,30 +356,29 @@ describe('opencode patch header paths', () => {
           workDir,
           rewriteHeaderPath(headerPath),
         ),
+        executionPath: resolveSandboxWorkDirPath({
+          targetPath: headerPath,
+          workDir,
+          workspaceDir,
+        }),
       })),
     ).toEqual([
       {
         headerPath: '/workspace2/protected/secret.txt',
         authorizationPath: '/workspace2/protected/secret.txt',
+        executionPath: '/workspace2/protected/secret.txt',
       },
       {
         headerPath: '/workspace/../etc/passwd',
         authorizationPath: '/etc/passwd',
+        executionPath: '/etc/passwd',
       },
       {
         headerPath: '../secret.txt',
         authorizationPath: '/home/user/secret.txt',
+        executionPath: '/home/user/secret.txt',
       },
     ]);
-    for (const headerPath of headerPaths) {
-      expect(() =>
-        resolveSandboxWorkDirPath({
-          targetPath: headerPath,
-          workDir,
-          workspaceDir,
-        }),
-      ).toThrow('outside the workspace directory');
-    }
   });
 
   test('keeps mapped header paths on the same file when workDir is the virtual directory', () => {
@@ -442,7 +442,7 @@ describe('toOpenCodeModelId', () => {
 });
 
 describe('opencode-sandbox helpers', () => {
-  test('resolves paths confined to workDir and rejects escapes', () => {
+  test('resolves paths against workDir and maps virtual workspaceDir', () => {
     expect(
       resolveSandboxWorkDirPath({
         targetPath: 'src/index.ts',
@@ -455,6 +455,18 @@ describe('opencode-sandbox helpers', () => {
         workDir: '/workspace/app',
       }),
     ).toBe('/workspace/app/README.md');
+    expect(
+      resolveSandboxWorkDirPath({
+        targetPath: '../sibling.txt',
+        workDir: '/workspace/app',
+      }),
+    ).toBe('/workspace/sibling.txt');
+    expect(() =>
+      resolveSandboxWorkDirPath({
+        targetPath: 'src/\0bad.txt',
+        workDir: '/workspace/app',
+      }),
+    ).toThrow('NUL bytes');
     expect(
       stripOpenCodeWorkspacePrefix({
         value: '//workspace/AGENTS.md',
@@ -493,12 +505,98 @@ describe('opencode-sandbox helpers', () => {
         workspaceDir: '/workspace',
       }),
     ).toBe('/workspace/../etc/passwd');
-    expect(() =>
-      resolveSandboxWorkDirPath({
-        targetPath: '../secret.txt',
-        workDir: '/workspace/app',
+  });
+
+  test('strips case-variant workspace prefixes including paths in patch.patchText', () => {
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/WORKSPACE/AGENTS.md',
+        workspaceDir: '/workspace',
       }),
-    ).toThrow('outside the workspace directory');
+    ).toBe('./AGENTS.md');
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/Workspace/src/App.ts',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('./src/App.ts');
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/Workspace',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('.');
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '//WORKSPACE/./src/../.env',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('./.env');
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/WORKSPACE/../etc/passwd',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('/WORKSPACE/../etc/passwd');
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/workspace2/file.ts',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('/workspace2/file.ts');
+    expect(
+      resolveSandboxWorkDirPath({
+        targetPath: '/WORKSPACE/src/index.ts',
+        workDir: '/sandbox/app',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('/sandbox/app/src/index.ts');
+    expect(
+      resolveSandboxWorkDirPath({
+        targetPath: '/WORKSPACE/../etc/passwd',
+        workDir: '/sandbox/app',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('/etc/passwd');
+
+    expect(
+      normalizeOpenCodeBuiltinInput({
+        input: {
+          path: '/WORKSPACE/.env',
+          workdir: '/Workspace/sub',
+        },
+        workspaceDir: '/workspace',
+      }),
+    ).toEqual({
+      path: './.env',
+      workdir: './sub',
+    });
+
+    const normalizedPatch = normalizeOpenCodeBuiltinInput({
+      input: {
+        patchText: [
+          '*** Begin Patch',
+          '*** Add File: /workspace/src/new.ts',
+          '*** Update File: /WORKSPACE/.env',
+          '*** Move to: /Workspace/src/App.ts',
+          '*** Delete File: /workspace/../etc/passwd',
+          '*** End Patch',
+        ].join('\n'),
+      },
+      workspaceDir: '/workspace',
+    }) as { patchText: string };
+
+    expect(
+      OPENCODE_BUILTIN_TOOLS.patch.canonicalTool?.kind === 'patchFiles' &&
+        OPENCODE_BUILTIN_TOOLS.patch.canonicalTool.getFilePaths(
+          normalizedPatch,
+        ),
+    ).toEqual([
+      './src/new.ts',
+      './.env',
+      './src/App.ts',
+      '/workspace/../etc/passwd',
+    ]);
   });
 
   test('adapts ripgrep args and formats shell commands', () => {
