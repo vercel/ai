@@ -12,8 +12,7 @@
         "packages/provider-utils/src/to-json-schema/zod3-to-json-schema/**"
       ],
       "rules": {
-        "import/no-cycle": "off",
-        "oxc/no-accumulating-spread": "off"
+        "import/no-cycle": "off"
       }
     },
     {
