@@ -288,7 +288,30 @@ describe('GatewayRealtimeModelLive', () => {
       ['input', [message('assistant', 'input_text')]],
       ['input', [message('system', 'input_text')]],
       ['input', [{ ...message('user', 'input_text'), extra: true }]],
+      [
+        'input',
+        [
+          {
+            type: 'message',
+            role: 'user',
+            content: [{ type: 'input_text', text: 'Hi', extra: true }],
+          },
+        ],
+      ],
       ['input', [{ type: 'message', role: 'user', content: [] }]],
+      [
+        'input',
+        [
+          {
+            type: 'message',
+            role: 'user',
+            content: [
+              { type: 'input_text', text: 'Hi' },
+              { type: 'input_text', text: 'Again' },
+            ],
+          },
+        ],
+      ],
       [
         'input',
         Array.from({ length: 129 }, () => message('user', 'input_text')),
