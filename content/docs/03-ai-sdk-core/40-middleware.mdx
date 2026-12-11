@@ -294,6 +294,21 @@ const model = wrapLanguageModel({
 
 Find more examples at this [link](https://github.com/minpeter/ai-sdk-tool-call-middleware/tree/main/examples/core/src).
 
+### GrindFree Guard (security)
+
+[`@grindfree/ai-sdk-guard`](https://github.com/ronin93/grindfree-agent-security/tree/main/integrations/ai-sdk) is a fail-closed guardrail middleware. Before the model call, it screens the newest user message and tool results for prompt injection. Before generated or streamed text reaches the user, it scans that text for leaked secrets, zero-click exfiltration links and system-prompt leaks. A `guardTools` helper checks shell, SQL and other tool calls before they run. The checks are a hosted pay-per-call service (x402, USDC on Base): there's no model to host and no API key.
+
+```ts
+import { wrapLanguageModel } from 'ai';
+import { grindfreeMiddleware } from '@grindfree/ai-sdk-guard';
+
+// X402_PRIVATE_KEY: a dedicated Base wallet with a little USDC
+const model = wrapLanguageModel({
+  model: yourModel,
+  middleware: grindfreeMiddleware(),
+});
+```
+
 ## Implementing Language Model Middleware
 
 <Note>
