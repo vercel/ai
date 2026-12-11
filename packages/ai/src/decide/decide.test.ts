@@ -117,6 +117,51 @@ it('decides answers to mixed questions in one call and preserves distributions a
   });
 });
 
+it('reports usage, response, and providerMetadata when a decision model refuses', async () => {
+  const usage = { inputTokens: 42, outputTokens: 7 };
+  const response = { id: 'resp-refusal', modelId: 'actual-model' };
+  const providerMetadata = { test: { refused: true } };
+  let callEndEvent: unknown;
+
+  const { model } = setup({
+    answers: { ...answers, topic: { type: 'refusal' } },
+    usage,
+    response,
+    providerMetadata,
+    warnings: [],
+  });
+
+  let caughtError: unknown;
+  try {
+    await decide({
+      model,
+      state: 'state',
+      questions,
+      telemetry: {
+        integrations: {
+          experimental_onDecisionModelCallEnd: event => {
+            callEndEvent = event;
+          },
+        },
+      },
+    });
+  } catch (error) {
+    caughtError = error;
+  }
+
+  expect(DecisionRefusalError.isInstance(caughtError)).toBe(true);
+  if (DecisionRefusalError.isInstance(caughtError)) {
+    expect(caughtError.usage).toEqual(usage);
+    expect(caughtError.response).toEqual(response);
+    expect(caughtError.providerMetadata).toEqual(providerMetadata);
+  }
+  expect(callEndEvent).toMatchObject({
+    usage,
+    response,
+    providerMetadata,
+  });
+});
+
 it('allows choice and score without distributions, with unknown usage left unknown', async () => {
   const result = await decide({
     ...setup({
