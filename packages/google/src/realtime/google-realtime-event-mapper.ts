@@ -7,10 +7,9 @@ import type {
   Experimental_RealtimeModelV4Usage as RealtimeModelV4Usage,
 } from '@ai-sdk/provider';
 import { safeParseJSON } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
 import { getModelPath } from '../get-model-path';
 import {
-  parseGoogleRealtimeModelOptions,
+  parseGoogleRealtimeProviderOptions,
   type GoogleRealtimeModelOptions,
 } from './google-realtime-model-options';
 
@@ -657,26 +656,6 @@ type GoogleRealtimeSessionSetup = {
   [key: string]: unknown;
 };
 
-type RawGenerationConfigSchemas = ReturnType<
-  typeof createRawGenerationConfigSchemas
->;
-let cachedRawGenerationConfigSchemas: RawGenerationConfigSchemas | undefined;
-
-function getRawGenerationConfigSchemas(): RawGenerationConfigSchemas {
-  return (cachedRawGenerationConfigSchemas ??=
-    createRawGenerationConfigSchemas());
-}
-
-function createRawGenerationConfigSchemas() {
-  return {
-    generationConfig: z.looseObject({}),
-    thinkingConfig: z.looseObject({
-      thinkingLevel: z.unknown().optional(),
-      thinkingBudget: z.unknown().optional(),
-    }),
-  };
-}
-
 /**
  * Builds a Google-specific session configuration from a normalized config.
  * Used to construct the `bidiGenerateContentSetup` payload for auth token creation.
@@ -686,22 +665,14 @@ export function buildGoogleSessionConfig(
   modelId: string,
 ): GoogleRealtimeSessionSetup {
   const {
-    google,
+    google: googleOptions,
     generationConfig: rawGenerationConfig,
     ...restProviderOptions
-  } = config?.providerOptions ?? {};
-  const googleOptions = parseGoogleRealtimeModelOptions(google);
-
-  const parsedRawGenerationConfig =
-    rawGenerationConfig != null
-      ? getRawGenerationConfigSchemas().generationConfig.safeParse(
-          rawGenerationConfig,
-        )
-      : undefined;
+  } = parseGoogleRealtimeProviderOptions(config?.providerOptions);
 
   const generationConfig: GoogleRealtimeGenerationConfig =
-    parsedRawGenerationConfig?.success
-      ? { ...parsedRawGenerationConfig.data }
+    rawGenerationConfig != null
+      ? { ...rawGenerationConfig }
       : {
           responseModalities:
             config?.outputModalities != null
@@ -728,19 +699,8 @@ export function buildGoogleSessionConfig(
   // Default to the lowest-latency level when the effective thinking config (the
   // typed option, else a raw `providerOptions.generationConfig.thinkingConfig`)
   // sets neither.
-  const parsedRawThinkingConfig =
-    parsedRawGenerationConfig?.success &&
-    parsedRawGenerationConfig.data.thinkingConfig != null
-      ? getRawGenerationConfigSchemas().thinkingConfig.safeParse(
-          parsedRawGenerationConfig.data.thinkingConfig,
-        )
-      : undefined;
-
   const explicitThinkingConfig =
-    googleOptions?.thinkingConfig ??
-    (parsedRawThinkingConfig?.success
-      ? parsedRawThinkingConfig.data
-      : undefined);
+    googleOptions?.thinkingConfig ?? rawGenerationConfig?.thinkingConfig;
 
   const thinkingConfig =
     isThinkingLiveModel(modelId) &&

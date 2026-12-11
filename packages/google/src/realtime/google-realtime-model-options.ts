@@ -64,10 +64,12 @@ export type GoogleRealtimeModelOptions = {
   defaultToolBehavior?: 'BLOCKING' | 'NON_BLOCKING';
 };
 
-let cachedOptionsSchema: z.ZodType<GoogleRealtimeModelOptions> | undefined;
+let cachedProviderOptionsSchema:
+  | ReturnType<typeof createGoogleRealtimeProviderOptionsSchema>
+  | undefined;
 
-function getGoogleRealtimeModelOptionsSchema(): z.ZodType<GoogleRealtimeModelOptions> {
-  return (cachedOptionsSchema ??= z.object({
+function createGoogleRealtimeProviderOptionsSchema() {
+  const googleOptionsSchema: z.ZodType<GoogleRealtimeModelOptions> = z.object({
     translationConfig: z
       .object({
         targetLanguageCode: z.string().optional(),
@@ -82,20 +84,43 @@ function getGoogleRealtimeModelOptionsSchema(): z.ZodType<GoogleRealtimeModelOpt
       })
       .optional(),
     defaultToolBehavior: z.enum(['BLOCKING', 'NON_BLOCKING']).optional(),
-  }));
+  });
+
+  return z.looseObject({
+    google: googleOptionsSchema.optional(),
+    generationConfig: z
+      .looseObject({
+        thinkingConfig: z
+          .looseObject({
+            thinkingLevel: z.unknown().optional(),
+            thinkingBudget: z.unknown().optional(),
+          })
+          .optional(),
+      })
+      .optional(),
+  });
 }
 
-export function parseGoogleRealtimeModelOptions(
+function getGoogleRealtimeProviderOptionsSchema() {
+  return (cachedProviderOptionsSchema ??=
+    createGoogleRealtimeProviderOptionsSchema());
+}
+
+export type ParsedGoogleRealtimeProviderOptions = z.infer<
+  ReturnType<typeof createGoogleRealtimeProviderOptionsSchema>
+>;
+
+export function parseGoogleRealtimeProviderOptions(
   value: unknown,
-): GoogleRealtimeModelOptions | undefined {
+): ParsedGoogleRealtimeProviderOptions {
   if (value == null) {
-    return undefined;
+    return {};
   }
 
-  const parsed = getGoogleRealtimeModelOptionsSchema().safeParse(value);
+  const parsed = getGoogleRealtimeProviderOptionsSchema().safeParse(value);
   if (!parsed.success) {
     throw new InvalidArgumentError({
-      argument: 'providerOptions.google',
+      argument: 'providerOptions',
       message: `Invalid Google realtime provider options: ${parsed.error.message}`,
       cause: parsed.error,
     });
