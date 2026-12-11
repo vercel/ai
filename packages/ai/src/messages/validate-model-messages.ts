@@ -1,4 +1,4 @@
-import type { ModelMessage } from '@ai-sdk/provider-utils';
+import { isRecord, type ModelMessage } from '@ai-sdk/provider-utils';
 
 /**
  * Machine-readable codes for issues returned by `validateModelMessages`.
@@ -80,10 +80,6 @@ export type ValidateModelMessagesResult<M extends ModelMessage = ModelMessage> =
       valid: false;
       issues: [MessageValidationIssue, ...MessageValidationIssue[]];
     };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
-}
 
 function areValuesEqual(
   a: unknown,

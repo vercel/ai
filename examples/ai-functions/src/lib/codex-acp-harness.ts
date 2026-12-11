@@ -8,7 +8,7 @@ import {
 } from '@ai-sdk/harness-acp';
 import { commonTool, type HarnessV1PortEndpoint } from '@ai-sdk/harness';
 import { createCredentialRequestTransformation } from '@ai-sdk/harness/utils';
-import { secureJsonParse } from '@ai-sdk/provider-utils';
+import { isRecord, secureJsonParse } from '@ai-sdk/provider-utils';
 import { z } from 'zod';
 import { codexACPAskUserQuestions } from './codex-acp-question-tool';
 
@@ -275,8 +275,4 @@ function resolveCodexACPBaseUrl({
     } catch {}
   }
   return 'https://api.openai.com/v1';
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }

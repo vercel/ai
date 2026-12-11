@@ -46,6 +46,7 @@
   },
   "dependencies": {
     "@ai-sdk/provider": "workspace:*",
+    "@ai-sdk/provider-utils": "workspace:*",
     "@hono/node-server": "^2.1.6",
     "ai": "workspace:*",
     "hono": "^4.13.16"
