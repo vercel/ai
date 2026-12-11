@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer';
 import {
   createPrivateKey,
+  createPublicKey,
   generateKeyPairSync,
   sign,
   type KeyObject,
@@ -35,6 +36,29 @@ export function createBridgeAuthKeyPair(): BridgeAuthKeyPair {
       .toString('base64url'),
     publicKey: publicJwk.x,
   };
+}
+
+/**
+ * Validates a host-supplied bridge authentication key pair.
+ *
+ * Returns the pair unchanged when `privateKey` is a PKCS#8 Ed25519 key and
+ * `publicKey` is the matching raw public key, and throws otherwise. A bridge
+ * started with a mismatched pair accepts the public key but rejects every proof
+ * made with the private key, so a host that derives the pair must find out
+ * before the bridge starts instead of being locked out of it.
+ */
+export function parseBridgeAuthKeyPair({
+  privateKey,
+  publicKey,
+}: BridgeAuthKeyPair): BridgeAuthKeyPair {
+  const key = parseBridgeAuthPrivateKey({ privateKey });
+  const derivedPublicKey = createPublicKey(key).export({ format: 'jwk' });
+  if (derivedPublicKey.x !== publicKey) {
+    throw new Error(
+      'The bridge authentication public key does not match the private key.',
+    );
+  }
+  return { privateKey, publicKey };
 }
 
 export function parseBridgeAuthPrivateKey({

@@ -60,7 +60,11 @@ export {
 } from './bridge-ready';
 export { stopPreviousBridge } from './stop-previous-bridge';
 export { BRIDGE_AUTH_PUBLIC_KEY_ENV } from './bridge-auth-protocol';
-export { createBridgeAuthKeyPair, type BridgeAuthKeyPair } from './bridge-auth';
+export {
+  createBridgeAuthKeyPair,
+  parseBridgeAuthKeyPair,
+  type BridgeAuthKeyPair,
+} from './bridge-auth';
 export {
   resolveBridgeEndpoint,
   resolveBridgePort,

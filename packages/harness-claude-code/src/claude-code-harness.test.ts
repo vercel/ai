@@ -4,6 +4,10 @@ import {
   type HarnessV1Prompt,
 } from '@ai-sdk/harness';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
+import {
+  BRIDGE_AUTH_PUBLIC_KEY_ENV,
+  createBridgeAuthKeyPair,
+} from '@ai-sdk/harness/utils';
 import { convertBase64ToUint8Array } from '@ai-sdk/provider-utils';
 import type * as HarnessUtils from '@ai-sdk/harness/utils';
 import type * as NodeFsPromises from 'node:fs/promises';
@@ -261,6 +265,7 @@ function fakeNetworkSandboxSessionForStartupFailure({
 }
 
 function fakeNetworkSandboxSessionForStartupSuccess({
+  id = 'test-sandbox',
   bridgePortUrl,
   bridgePortHeaders,
   spawns,
@@ -270,6 +275,7 @@ function fakeNetworkSandboxSessionForStartupSuccess({
   files,
   runStdout,
 }: {
+  id?: string;
   bridgePortUrl: string;
   bridgePortHeaders?: Readonly<Record<string, string>>;
   spawns?: string[];
@@ -317,7 +323,7 @@ function fakeNetworkSandboxSessionForStartupSuccess({
     },
   };
   return {
-    id: 'test-sandbox',
+    id,
     defaultWorkingDirectory: '/vercel/sandbox',
     restricted: () => session,
     ports: [4319],
@@ -1105,6 +1111,279 @@ describe('createClaudeCode adapter', () => {
     expect(keepalives).toEqual([100, 100]);
     const attachedResumeFrom = await attachedSession.doDetach();
     expect(attachedResumeFrom.data).toMatchObject({ bridge: { privateKey } });
+  });
+
+  it('starts the bridge with a caller-minted key pair and keeps it for attach', async () => {
+    const customKeyPair = createBridgeAuthKeyPair();
+    const mintBridgeAuthKeyPair = vi.fn(
+      (_sandboxId: string | undefined) => customKeyPair,
+    );
+    const harness = createClaudeCode({ mintBridgeAuthKeyPair });
+    const spawnEnvs: Array<Record<string, string | undefined>> = [];
+    const sandboxSession = fakeNetworkSandboxSessionForStartupSuccess({
+      id: 'sbx-1',
+      bridgePortUrl: 'ws://127.0.0.1:1',
+      spawnEnvs,
+      writes: [],
+      runs: [],
+    });
+
+    const session = await harness.doStart({
+      sessionId: 's1',
+      sandboxSession,
+      sessionWorkDir: '/vercel/sandbox/claude-code-s1',
+    });
+
+    expect(mintBridgeAuthKeyPair).toHaveBeenCalledWith('sbx-1');
+    const spawnEnv = spawnEnvs[0];
+    expect(spawnEnv?.[BRIDGE_AUTH_PUBLIC_KEY_ENV]).toBe(
+      customKeyPair.publicKey,
+    );
+
+    const resumeFrom = await session.doDetach();
+    expect(resumeFrom.data).toMatchObject({
+      bridge: { privateKey: customKeyPair.privateKey },
+    });
+
+    const attachedSession = await harness.doStart({
+      sessionId: 's1',
+      sandboxSession,
+      sessionWorkDir: '/vercel/sandbox/claude-code-s1',
+      resumeFrom,
+    });
+    const attachedResumeFrom = await attachedSession.doDetach();
+    expect(attachedResumeFrom.data).toMatchObject({
+      bridge: { privateKey: customKeyPair.privateKey },
+    });
+  });
+
+  it('attaches from a second adapter instance with the minted bridge credential', async () => {
+    // Stands in for deriving the pair from a server secret, so both instances
+    // hold the same credential without sharing resume state.
+    const keyPair = createBridgeAuthKeyPair();
+    const mintBridgeAuthKeyPair = vi.fn(
+      (_sandboxId: string | undefined) => keyPair,
+    );
+    const firstHarness = createClaudeCode({ mintBridgeAuthKeyPair });
+    const spawnEnvs: Array<Record<string, string | undefined>> = [];
+    const sandboxSession = fakeNetworkSandboxSessionForStartupSuccess({
+      id: 'sbx-1',
+      bridgePortUrl: 'ws://127.0.0.1:1',
+      spawnEnvs,
+      writes: [],
+      runs: [],
+    });
+    const firstSession = await firstHarness.doStart({
+      sessionId: 's1',
+      sandboxSession,
+      sessionWorkDir: '/vercel/sandbox/claude-code-s1',
+    });
+    expect(spawnEnvs[0]?.[BRIDGE_AUTH_PUBLIC_KEY_ENV]).toBe(keyPair.publicKey);
+
+    // The process that started the bridge is gone and left no resume state.
+    // A second instance with the same settings rebuilds the coordinates from
+    // the sandbox and derives the credential instead of receiving it.
+    const secondHarness = createClaudeCode({ mintBridgeAuthKeyPair });
+    const attachedSession = await secondHarness.doStart({
+      sessionId: 's1',
+      sandboxSession,
+      sessionWorkDir: '/vercel/sandbox/claude-code-s1',
+      resumeFrom: {
+        harnessId: 'claude-code',
+        specificationVersion: 'harness-v1',
+        type: 'resume-session',
+        data: {
+          bridge: {
+            port: 4319,
+            privateKey: keyPair.privateKey,
+            lastSeenEventId: 0,
+          },
+        },
+      },
+    });
+
+    expect(attachedSession.isResume).toBe(true);
+    // Attaching reuses the bridge instead of respawning it.
+    expect(spawnEnvs).toHaveLength(1);
+    expect(mintBridgeAuthKeyPair).toHaveBeenCalledTimes(2);
+    await firstSession.doDestroy();
+  });
+
+  it('awaits an asynchronous minted key pair', async () => {
+    const keyPair = createBridgeAuthKeyPair();
+    const spawnEnvs: Array<Record<string, string | undefined>> = [];
+    const harness = createClaudeCode({
+      mintBridgeAuthKeyPair: async (_sandboxId: string | undefined) => keyPair,
+    });
+
+    const session = await harness.doStart({
+      sessionId: 's1',
+      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+        id: 'sbx-1',
+        bridgePortUrl: 'ws://127.0.0.1:1',
+        spawnEnvs,
+        writes: [],
+        runs: [],
+      }),
+      sessionWorkDir: '/vercel/sandbox/claude-code-s1',
+    });
+
+    expect(spawnEnvs[0]?.[BRIDGE_AUTH_PUBLIC_KEY_ENV]).toBe(keyPair.publicKey);
+    await session.doDestroy();
+  });
+
+  it('fails the start when the minted public key does not belong to the private key', async () => {
+    const otherKeyPair = createBridgeAuthKeyPair();
+    const harness = createClaudeCode({
+      mintBridgeAuthKeyPair: async () => ({
+        privateKey: createBridgeAuthKeyPair().privateKey,
+        publicKey: otherKeyPair.publicKey,
+      }),
+    });
+    const sandboxSession = fakeNetworkSandboxSessionForStartupSuccess({
+      bridgePortUrl: 'ws://127.0.0.1:1',
+      spawnEnvs: [],
+      writes: [],
+      runs: [],
+    });
+
+    await expect(
+      harness.doStart({
+        sessionId: 's1',
+        sandboxSession,
+        sessionWorkDir: '/vercel/sandbox/claude-code-s1',
+      }),
+    ).rejects.toThrow(
+      'The `mintBridgeAuthKeyPair` callback returned an invalid bridge authentication key pair: The bridge authentication public key does not match the private key.',
+    );
+  });
+
+  it('fails the start when the minted private key is malformed', async () => {
+    const harness = createClaudeCode({
+      mintBridgeAuthKeyPair: async () => ({
+        privateKey: 'not-a-key',
+        publicKey: createBridgeAuthKeyPair().publicKey,
+      }),
+    });
+    const sandboxSession = fakeNetworkSandboxSessionForStartupSuccess({
+      bridgePortUrl: 'ws://127.0.0.1:1',
+      spawnEnvs: [],
+      writes: [],
+      runs: [],
+    });
+
+    await expect(
+      harness.doStart({
+        sessionId: 's1',
+        sandboxSession,
+        sessionWorkDir: '/vercel/sandbox/claude-code-s1',
+      }),
+    ).rejects.toThrow(
+      'The `mintBridgeAuthKeyPair` callback returned an invalid bridge authentication key pair: Invalid bridge authentication private key.',
+    );
+  });
+
+  it('respawns with the minted key pair when attaching fails', async () => {
+    connectOnOpen = true;
+    const openWithHello = (socket: {
+      emit: (event: string, ...args: unknown[]) => void;
+    }) => {
+      queueMicrotask(() => {
+        socket.emit('open');
+        socket.emit('message', JSON.stringify({ type: 'bridge-hello' }));
+      });
+    };
+    wsMock.scripts.push(
+      openWithHello,
+      socket => {
+        queueMicrotask(() => {
+          socket.emit('error', new Error('mock attach timeout'));
+        });
+      },
+      openWithHello,
+    );
+    const keyPair = createBridgeAuthKeyPair();
+    const mintBridgeAuthKeyPair = vi.fn(
+      (_sandboxId: string | undefined) => keyPair,
+    );
+    const spawnEnvs: Array<Record<string, string | undefined>> = [];
+    const harness = createClaudeCode({ mintBridgeAuthKeyPair });
+    const sandboxSession = fakeNetworkSandboxSessionForStartupSuccess({
+      id: 'sbx-1',
+      bridgePortUrl: 'ws://127.0.0.1:1',
+      spawnEnvs,
+      writes: [],
+      runs: [],
+    });
+    const session = await harness.doStart({
+      sessionId: 's1',
+      sandboxSession,
+      sessionWorkDir: '/vercel/sandbox/claude-code-s1',
+    });
+
+    const resumedSession = await harness.doStart({
+      sessionId: 's1',
+      sandboxSession,
+      sessionWorkDir: '/vercel/sandbox/claude-code-s1',
+      resumeFrom: await session.doDetach(),
+    });
+
+    // The replacement bridge verifies the same minted public key, so a host
+    // that reconnects with the derived private key still authenticates.
+    expect(spawnEnvs).toHaveLength(2);
+    expect(spawnEnvs[1]?.[BRIDGE_AUTH_PUBLIC_KEY_ENV]).toBe(keyPair.publicKey);
+    const resumedResumeFrom = await resumedSession.doDetach();
+    expect(resumedResumeFrom.data).toMatchObject({
+      bridge: { privateKey: keyPair.privateKey },
+    });
+  });
+
+  it('fails before stopping the recorded bridge when the minted key pair is unusable', async () => {
+    connectOnOpen = true;
+    const openWithHello = (socket: {
+      emit: (event: string, ...args: unknown[]) => void;
+    }) => {
+      queueMicrotask(() => {
+        socket.emit('open');
+        socket.emit('message', JSON.stringify({ type: 'bridge-hello' }));
+      });
+    };
+    wsMock.scripts.push(openWithHello, socket => {
+      queueMicrotask(() => {
+        socket.emit('error', new Error('mock attach timeout'));
+      });
+    });
+    const { sandboxSession, runs, spawns, recordBridge } =
+      fakeNetworkSandboxSessionWithRecordedBridge();
+    const mintBridgeAuthKeyPair = vi
+      .fn()
+      .mockReturnValueOnce(createBridgeAuthKeyPair())
+      .mockReturnValueOnce({
+        privateKey: 'not-a-key',
+        publicKey: createBridgeAuthKeyPair().publicKey,
+      });
+    const harness = createClaudeCode({ mintBridgeAuthKeyPair });
+    const session = await harness.doStart({
+      sessionId: 's1',
+      sandboxSession,
+      sessionWorkDir: '/vercel/sandbox/claude-code-s1',
+    });
+    recordBridge();
+
+    await expect(
+      harness.doStart({
+        sessionId: 's1',
+        sandboxSession,
+        sessionWorkDir: '/vercel/sandbox/claude-code-s1',
+        resumeFrom: await session.doDetach(),
+      }),
+    ).rejects.toThrow(
+      'The `mintBridgeAuthKeyPair` callback returned an invalid bridge authentication key pair',
+    );
+
+    // The running bridge another host may still use was left alone.
+    expect(runs).not.toContain('kill -TERM 4242');
+    expect(spawns).toHaveLength(1);
   });
 
   it('ignores a mintBridgeToken callback and warns once at creation', async () => {
