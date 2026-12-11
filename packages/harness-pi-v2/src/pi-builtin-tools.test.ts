@@ -1,4 +1,5 @@
 import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
+import { homedir } from 'node:os';
 import { describe, expect, test } from 'vitest';
 import {
   PI_BUILTIN_TOOLS,
@@ -131,5 +132,71 @@ describe('createPiBuiltinToolExecutors', () => {
     expect(
       text(await run({ toolName: 'bash', input: { command: 'pwd' } })),
     ).toContain('/project');
+  });
+
+  test('does not perform secondary @/file:// stripping or host homedir expansion in Pi tools', async () => {
+    const { session, workDir, run } = await setup();
+    const hostHome = homedir();
+    await session.writeTextFile({
+      path: '/etc/passwd',
+      content: 'root:x:0:0',
+    });
+    await session.writeTextFile({
+      path: `${session.defaultWorkingDirectory}/secret`,
+      content: 'sandbox-home-secret',
+    });
+    if (hostHome !== session.defaultWorkingDirectory) {
+      await session.writeTextFile({
+        path: `${hostHome}/secret`,
+        content: 'host-home-secret',
+      });
+    }
+
+    for (const bypassPath of [
+      '@/etc/passwd',
+      '@@/etc/passwd',
+      '@file:///etc/passwd',
+      '@@file:///etc/passwd',
+      'file:///etc/passwd',
+      '@~/secret',
+      '@@~/secret',
+    ]) {
+      await expect(
+        run({ toolName: 'read', input: { path: bypassPath } }),
+      ).rejects.toThrow();
+    }
+
+    await run({
+      toolName: 'write',
+      input: { path: '@/etc/outside-write', content: 'written' },
+    });
+    expect(await session.stat({ path: '/etc/outside-write' })).toBeNull();
+    expect(
+      await session.readTextFile({ path: `${workDir}/@/etc/outside-write` }),
+    ).toBe('written');
+
+    await run({
+      toolName: 'edit',
+      input: {
+        path: '@/etc/outside-write',
+        edits: [{ oldText: 'written', newText: 'edited' }],
+      },
+    });
+    expect(await session.stat({ path: '/etc/outside-write' })).toBeNull();
+    expect(
+      await session.readTextFile({ path: `${workDir}/@/etc/outside-write` }),
+    ).toBe('edited');
+
+    expect(text(await run({ toolName: 'ls', input: { path: '@/etc' } }))).toBe(
+      'outside-write',
+    );
+    expect(
+      text(
+        await run({
+          toolName: 'find',
+          input: { pattern: '*', path: '@/etc' },
+        }),
+      ),
+    ).toBe('outside-write');
   });
 });

@@ -34,6 +34,7 @@ import {
   type Skill,
 } from '@earendil-works/pi-coding-agent';
 import { posix } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   Agent,
   type AgentEvent,
@@ -281,17 +282,20 @@ function getErrorMessage(error: unknown): string {
 
 /**
  * Normalizes a Pi built-in tool path string before policy evaluation.
+ *
+ * Strips all leading `@` mention prefixes and converts `file://` URLs with
+ * POSIX `fileURLToPath`, so the path evaluated by policy matches the path
+ * executed by Pi built-in tools without allowing repeated `@` prefixes to
+ * bypass policy.
  */
-function normalizePiToolPath(path: string): string {
+export function normalizePiToolPath(path: string): string {
   let normalized = path
+    .replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ')
     .trim()
-    .replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ');
-  if (normalized.startsWith('@')) {
-    normalized = normalized.slice(1);
-  }
+    .replace(/^@+/, '');
   if (normalized.startsWith('file://')) {
     try {
-      normalized = decodeURIComponent(new URL(normalized).pathname);
+      normalized = fileURLToPath(normalized, { windows: false });
     } catch {
       /*
        * Keep the raw string when `file://` is malformed so the underlying tool
