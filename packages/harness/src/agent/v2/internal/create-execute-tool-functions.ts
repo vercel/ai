@@ -1024,6 +1024,10 @@ export function createExecuteToolFunctions(options: {
          * denied whatever the recording says: a runtime that controls the tool
          * call ID it reports can reuse the ID of an approval it obtained for
          * another tool, so an existing approval must not approve this call.
+         *
+         * It is technically already impossible for an agent to call such a tool
+         * because it won't even see host tools that aren't active. However,
+         * gating against it here ensures correct behavior at the root.
          */
         const response = await resolveToolCallApproval({
           log,
