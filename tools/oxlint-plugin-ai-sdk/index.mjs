@@ -1,6 +1,8 @@
 /**
  * Repo-local oxlint plugin for AI SDK conventions.
- *
+ */
+
+/**
  * `ai-sdk/require-validate-url`: every `getFromApi` call must pass an inline
  * options object with an explicit `validateUrl` property. The option is
  * optional in the public type (a required property would break external
@@ -8,14 +10,7 @@
  * function for in-repo code: omitting the flag skips URL validation, and that
  * decision must be visible at the call site.
  * See contributing/secure-url-handling.md.
- *
- * `ai-sdk/no-duplicate-is-record`: disallow defining local `isRecord` helpers
- * or equivalent single-parameter object-record guards (`typeof x === 'object'`
- * with nullish/array checks). Only the canonical definitions in
- * `packages/provider-utils/src/is-record.ts` and
- * `packages/harness/src/bridge/is-record.ts` are allowlisted in `.oxlintrc.json`.
  */
-
 const requireValidateUrl = {
   meta: {
     type: 'problem',
@@ -403,6 +398,13 @@ function isHarnessBridgeFile(filename) {
   );
 }
 
+/**
+ * `ai-sdk/no-duplicate-is-record`: disallow defining local `isRecord` helpers
+ * or equivalent single-parameter object-record guards (`typeof x === 'object'`
+ * with nullish/array checks). Only the canonical definitions in
+ * `packages/provider-utils/src/is-record.ts` and
+ * `packages/harness/src/bridge/is-record.ts` are allowlisted in `.oxlintrc.json`.
+ */
 const noDuplicateIsRecord = {
   meta: {
     type: 'problem',
