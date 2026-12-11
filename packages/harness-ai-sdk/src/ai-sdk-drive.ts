@@ -1436,7 +1436,12 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
     if (this.context.headers != null) {
       gatewayOptions.headers = this.context.headers;
     }
+    const hasAmbientGatewayApiKey =
+      typeof process !== 'undefined' &&
+      typeof process.env.AI_GATEWAY_API_KEY === 'string' &&
+      process.env.AI_GATEWAY_API_KEY.length > 0;
     const useProcessEnvOidc =
+      !hasAmbientGatewayApiKey &&
       authentication.oidcToken != null &&
       typeof process !== 'undefined' &&
       process.env.VERCEL_OIDC_TOKEN === authentication.oidcToken;
