@@ -2,20 +2,22 @@ import { describe, expect, it } from 'vitest';
 import {
   gatewayModelCatalog,
   gatewayModelDefinitions,
-  gatewayModelIds,
   gatewayProviderOptions,
   getGatewayModelEntry,
   type GatewayCatalogModelId,
+  type GatewayModelRowSpec,
   type GatewayModelType,
 } from './gateway-model-catalog';
 
 describe('gatewayModelCatalog', () => {
-  it('covers every model ID in gatewayModelIds with a 1:1 bijection', () => {
+  it('covers every model ID declared in gatewayModelDefinitions with a 1:1 bijection', () => {
     const allIds = new Set<string>();
-    for (const [type, ids] of Object.entries(gatewayModelIds) as Array<
-      [GatewayModelType, readonly string[]]
+    for (const [type, models] of Object.entries(
+      gatewayModelDefinitions,
+    ) as Array<
+      [GatewayModelType, Readonly<Record<string, GatewayModelRowSpec>>]
     >) {
-      for (const id of ids) {
+      for (const id of Object.keys(models)) {
         allIds.add(id);
         const entry = getGatewayModelEntry(id);
         expect(entry, `missing catalog entry for ${id}`).toBeDefined();
@@ -26,7 +28,7 @@ describe('gatewayModelCatalog', () => {
     }
 
     expect(Object.keys(gatewayModelCatalog).length).toBe(allIds.size);
-    expect(Object.keys(gatewayModelDefinitions).length).toBe(allIds.size);
+    expect(allIds.size).toBe(532);
     for (const id of Object.keys(gatewayModelCatalog)) {
       expect(allIds.has(id), `extra catalog entry ${id}`).toBe(true);
     }
@@ -55,7 +57,9 @@ describe('gatewayModelCatalog', () => {
   });
 
   it('declares gatewayProviderOptions for every modality', () => {
-    for (const type of Object.keys(gatewayModelIds) as GatewayModelType[]) {
+    for (const type of Object.keys(
+      gatewayModelDefinitions,
+    ) as GatewayModelType[]) {
       expect(gatewayProviderOptions[type]).toBeDefined();
       expect(Object.keys(gatewayProviderOptions[type]).length).toBeGreaterThan(
         0,

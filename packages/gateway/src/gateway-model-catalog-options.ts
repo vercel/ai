@@ -498,6 +498,8 @@ export type GatewayModelVariant = 'batch' | 'fast' | 'free';
 
 export type AutoCacheKind = 'anthropic' | 'alibaba' | 'openai';
 
+export type GatewayModelRowSpec = Omit<GatewayModelSpec, 'type'>;
+
 export type GatewayModelSpec = {
   readonly type: GatewayModelType;
   /** Public upstream provider slugs serving this model in AI Gateway. */
@@ -2154,8 +2156,10 @@ function buildTranscriptionOptionsForProvider(
  */
 export function buildGatewayModelEntry(
   modelId: string,
-  spec: GatewayModelSpec,
+  type: GatewayModelType,
+  rowSpec: GatewayModelRowSpec,
 ): GatewayModelCatalogEntry {
+  const spec: GatewayModelSpec = { type, ...rowSpec };
   const namespaces: Record<string, GatewayNamespaceProviderOptions> = {
     gateway: buildGatewayNamespaceOptions(spec),
   };
