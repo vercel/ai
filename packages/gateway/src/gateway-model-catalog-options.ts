@@ -253,11 +253,19 @@ export const GATEWAY_CONDITIONS = {
   },
   anthropicFastDirectOnly: {
     condition:
-      'Only applies when routed to Anthropic; stripped when routed to Bedrock, Vertex, or Claude on AWS.',
+      'First-party Anthropic only; stripped when routed to Bedrock, Vertex, or Claude on AWS.',
   },
   anthropicInferenceGeo: {
     condition:
-      'Non-global values require a configured regional inference endpoint; otherwise stripped by Gateway.',
+      'First-party Anthropic only (unsupported on Bedrock, Vertex, and Claude on AWS). Non-global values require a configured regional inference endpoint; otherwise stripped by Gateway.',
+  },
+  anthropicServiceTierDirectOnly: {
+    condition:
+      'First-party Anthropic and Claude on AWS only (`auto`, `standard_only`; unsupported on Bedrock and Vertex).',
+  },
+  anthropicFallbacksDirectOnly: {
+    condition:
+      'First-party Anthropic only (unsupported on Bedrock, Vertex, and Claude on AWS).',
   },
   anthropicCacheControlRelocated: {
     condition:
@@ -270,24 +278,17 @@ export const GATEWAY_CONDITIONS = {
   anthropicSafeguardsBeta: {
     condition: 'Requires a paired safeguards beta header.',
   },
-  anthropicZdrToolStripped: {
+  anthropicMcpServersGateway: {
     condition:
-      'Stripped on Gateway system credentials when zeroDataRetention is enabled.',
+      'First-party Anthropic and Claude on AWS only (unsupported on Bedrock and Vertex). Stripped on Gateway system credentials when zeroDataRetention is enabled.',
   },
   anthropicContainerGateway: {
     condition:
-      'Container IDs and custom skills require BYOK; stripped on system credentials when zeroDataRetention is enabled.',
+      'First-party Anthropic and Claude on AWS only (unsupported on Bedrock and Vertex). Container IDs and custom skills require BYOK; stripped on system credentials when zeroDataRetention is enabled.',
   },
   anthropicUserIdOverridden: {
     condition:
       'metadata.userId is overwritten with an opaque Gateway safety identifier on system credentials.',
-  },
-  anthropicFallbacksStripped: {
-    condition:
-      'Stripped by Gateway on Claude 5, Claude 5.5, and Claude Fable 5 models; use providerOptions.gateway.models for fallbacks.',
-  },
-  anthropicThreadRejected: {
-    condition: 'Rejected by Gateway across Anthropic-family providers.',
   },
   bedrockAnthropicMerged: {
     condition:
@@ -300,10 +301,6 @@ export const GATEWAY_CONDITIONS = {
   vertexAnthropicMerged: {
     condition:
       'Merged into anthropic options when routed to Vertex (googleVertex/vertex takes precedence on v3/v4).',
-  },
-  vertexAnthropicServiceTier: {
-    condition:
-      'Non-Anthropic serviceTier values (such as flex) are dropped when routed to Vertex for Claude models.',
   },
   claudeAwsMerged: {
     condition:
@@ -699,13 +696,31 @@ function buildGatewayNamespaceOptions(
 // Upstream provider option profiles (per adapter & modality, with Gateway rules)
 // ---------------------------------------------------------------------------
 
+// Anthropic options that only work on first-party Anthropic (never Bedrock, Vertex, or Claude on AWS).
+const ANTHROPIC_FIRST_PARTY_ONLY_KEYS = new Set([
+  'speed',
+  'inferenceGeo',
+  'fallbacks',
+]);
+
+// Anthropic options that work on Anthropic-operated surfaces (Anthropic & Claude on AWS)
+// but are NOT supported on third-party clouds (Bedrock and Vertex).
+const ANTHROPIC_UNSUPPORTED_ON_THIRD_PARTY_CLOUDS = new Set([
+  ...ANTHROPIC_FIRST_PARTY_ONLY_KEYS,
+  'container',
+  'mcpServers',
+  'serviceTier',
+]);
+
 function buildAnthropicLanguageOptions(
   spec: GatewayModelSpec,
   multiProvider: boolean,
   isClaude5Or55: boolean,
 ): GatewayNamespaceProviderOptions {
+  const isBatch = spec.variant === 'batch';
   return {
-    thread: GATEWAY_CONDITIONS.anthropicThreadRejected,
+    // Rejected by Gateway across all Anthropic-family providers.
+    thread: false,
     sendReasoning: true,
     includePings: true,
     midConversationSystemMessages: true,
@@ -716,24 +731,29 @@ function buildAnthropicLanguageOptions(
       ? GATEWAY_CONDITIONS.anthropicCacheControlRelocated
       : true,
     metadata: GATEWAY_CONDITIONS.anthropicUserIdOverridden,
-    mcpServers: GATEWAY_CONDITIONS.anthropicZdrToolStripped,
+    // Batch jobs reject provider-executed tools including mcpServers.
+    mcpServers: isBatch ? false : GATEWAY_CONDITIONS.anthropicMcpServersGateway,
     container: GATEWAY_CONDITIONS.anthropicContainerGateway,
     toolStreaming: true,
     effort: true,
     taskBudget: true,
-    speed:
-      spec.variant === 'batch'
-        ? false
-        : spec.fast
-          ? multiProvider
-            ? GATEWAY_CONDITIONS.anthropicFastDirectOnly
-            : true
-          : false,
-    serviceTier: true,
-    inferenceGeo: GATEWAY_CONDITIONS.anthropicInferenceGeo,
-    fallbacks: isClaude5Or55
-      ? GATEWAY_CONDITIONS.anthropicFallbacksStripped
+    speed: isBatch
+      ? false
+      : spec.fast
+        ? multiProvider
+          ? GATEWAY_CONDITIONS.anthropicFastDirectOnly
+          : true
+        : false,
+    serviceTier: multiProvider
+      ? GATEWAY_CONDITIONS.anthropicServiceTierDirectOnly
       : true,
+    inferenceGeo: GATEWAY_CONDITIONS.anthropicInferenceGeo,
+    // Always stripped by Gateway on Claude 5 / 5.5 / Fable 5 models.
+    fallbacks: isClaude5Or55
+      ? false
+      : multiProvider
+        ? GATEWAY_CONDITIONS.anthropicFallbacksDirectOnly
+        : true,
     anthropicBeta: multiProvider
       ? GATEWAY_CONDITIONS.anthropicBetaSanitized
       : true,
@@ -748,7 +768,10 @@ function buildBedrockAnthropicNamespaceOptions(
 ): GatewayNamespaceProviderOptions {
   const merged: Record<string, ModelCapability> = {};
   for (const [key, value] of Object.entries(anthropicOpts)) {
-    if (key === 'speed' || key === 'fallbacks' || key === 'thread') {
+    if (
+      key === 'thread' ||
+      ANTHROPIC_UNSUPPORTED_ON_THIRD_PARTY_CLOUDS.has(key)
+    ) {
       merged[key] = false;
     } else if (value === true) {
       merged[key] = GATEWAY_CONDITIONS.bedrockAnthropicMerged;
@@ -765,10 +788,11 @@ function buildVertexAnthropicNamespaceOptions(
 ): GatewayNamespaceProviderOptions {
   const merged: Record<string, ModelCapability> = {};
   for (const [key, value] of Object.entries(anthropicOpts)) {
-    if (key === 'speed' || key === 'fallbacks' || key === 'thread') {
+    if (
+      key === 'thread' ||
+      ANTHROPIC_UNSUPPORTED_ON_THIRD_PARTY_CLOUDS.has(key)
+    ) {
       merged[key] = false;
-    } else if (key === 'serviceTier') {
-      merged[key] = GATEWAY_CONDITIONS.vertexAnthropicServiceTier;
     } else if (value === true) {
       merged[key] = GATEWAY_CONDITIONS.vertexAnthropicMerged;
     } else {
@@ -784,7 +808,7 @@ function buildClaudeAwsNamespaceOptions(
 ): GatewayNamespaceProviderOptions {
   const merged: Record<string, ModelCapability> = {};
   for (const [key, value] of Object.entries(anthropicOpts)) {
-    if (key === 'speed' || key === 'fallbacks' || key === 'thread') {
+    if (key === 'thread' || ANTHROPIC_FIRST_PARTY_ONLY_KEYS.has(key)) {
       merged[key] = false;
     } else if (value === true) {
       merged[key] = GATEWAY_CONDITIONS.claudeAwsMerged;
@@ -868,10 +892,7 @@ function buildGoogleGenerateContentOptions(
   namespace: 'google' | 'vertex',
 ): GatewayNamespaceProviderOptions {
   const isBatch = spec.variant === 'batch';
-  const hasVertex = spec.providers.includes('vertex');
-  const hasGoogle = spec.providers.includes('google');
-  const reconciled = hasGoogle && hasVertex;
-
+  const isVertex = namespace === 'vertex';
   const googleTier = isBatch ? false : tierCapability(spec.tiers?.google);
   const vertexTier = isBatch ? false : tierCapability(spec.tiers?.vertex);
 
@@ -882,26 +903,19 @@ function buildGoogleGenerateContentOptions(
     structuredOutputs: true,
     safetySettings: true,
     threshold: true,
-    audioTimestamp: hasVertex ? GATEWAY_CONDITIONS.googleVertexOnly : false,
-    labels: hasVertex ? GATEWAY_CONDITIONS.googleVertexLabels : false,
+    // Vertex-only options are false under `google` and supported under `vertex`/`googleVertex`.
+    audioTimestamp: isVertex ? true : false,
+    labels: isVertex ? GATEWAY_CONDITIONS.googleVertexLabels : false,
     mediaResolution: true,
     imageConfig: GATEWAY_CONDITIONS.googleImageConfigGateway,
     retrievalConfig: true,
-    streamFunctionCallArguments: hasVertex
-      ? GATEWAY_CONDITIONS.googleVertexOnly
-      : false,
-    serviceTier:
-      namespace === 'google'
-        ? googleTier
-        : reconciled
-          ? {
-              condition:
-                'Translated from google.serviceTier to vertex.sharedRequestType on Vertex; vertex.serviceTier itself is ignored.',
-            }
-          : false,
+    streamFunctionCallArguments: isVertex ? true : false,
+    // First-party Google uses `serviceTier` (Gateway translates it to `vertex.sharedRequestType`
+    // when routing to Vertex); Vertex itself drops `vertex.serviceTier`.
+    serviceTier: isVertex ? false : googleTier,
     continuationToken: true,
-    sharedRequestType: hasVertex ? vertexTier : false,
-    requestType: hasVertex ? GATEWAY_CONDITIONS.vertexFlexRequestType : false,
+    sharedRequestType: isVertex ? vertexTier : false,
+    requestType: isVertex ? GATEWAY_CONDITIONS.vertexFlexRequestType : false,
   };
 }
 
@@ -1061,7 +1075,8 @@ function buildPerplexityLanguageOptions(
     store: GATEWAY_CONDITIONS.storeForcedFalse,
     tools: true,
     background: false,
-    preset: GATEWAY_CONDITIONS.perplexityPresetManaged,
+    // Rejected by Gateway; Gateway sets the preset automatically unless search is disabled.
+    preset: false,
     profile: false,
   };
 }

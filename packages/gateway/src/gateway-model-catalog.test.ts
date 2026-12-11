@@ -84,14 +84,31 @@ describe('gatewayModelCatalog', () => {
           'vertex',
         ]),
       );
-      expect(entry.providerOptions.anthropic.thread).toMatchObject({
-        condition: expect.stringContaining('Rejected'),
-      });
+      expect(entry.providerOptions.anthropic.thread).toBe(false);
       expect(entry.providerOptions.anthropic.speed).toMatchObject({
-        condition: expect.stringContaining('stripped'),
+        condition: expect.stringContaining('First-party Anthropic only'),
       });
-      expect(entry.providerOptions.bedrock.speed).toBe(false);
-      expect(entry.providerOptions.vertex.speed).toBe(false);
+      expect(entry.providerOptions.anthropic.inferenceGeo).toMatchObject({
+        condition: expect.stringContaining('First-party Anthropic only'),
+      });
+      expect(entry.providerOptions.anthropic.container).toMatchObject({
+        condition: expect.stringContaining('unsupported on Bedrock and Vertex'),
+      });
+      expect(entry.providerOptions.anthropic.mcpServers).toMatchObject({
+        condition: expect.stringContaining('unsupported on Bedrock and Vertex'),
+      });
+
+      // First-party / Anthropic-only options must NOT be enabled on Bedrock or Vertex.
+      for (const ns of ['bedrock', 'vertex', 'googleVertex'] as const) {
+        expect(entry.providerOptions[ns].speed).toBe(false);
+        expect(entry.providerOptions[ns].inferenceGeo).toBe(false);
+        expect(entry.providerOptions[ns].fallbacks).toBe(false);
+        expect(entry.providerOptions[ns].serviceTier).toBe(false);
+        expect(entry.providerOptions[ns].container).toBe(false);
+        expect(entry.providerOptions[ns].mcpServers).toBe(false);
+        expect(entry.providerOptions[ns].thread).toBe(false);
+      }
+
       expect(entry.providerOptions.bedrock.reasoningConfig).toMatchObject({
         condition: expect.stringContaining('Translated'),
       });
@@ -103,6 +120,16 @@ describe('gatewayModelCatalog', () => {
       expect(opus48.providers).toContain('claudeaws');
       expect(opus48.providerOptions.claudeaws).toBeDefined();
       expect(opus48.providerOptions['anthropic-aws']).toBeDefined();
+      // First-party-only options stay false on claudeaws, while Anthropic-operated options remain available.
+      expect(opus48.providerOptions.claudeaws.speed).toBe(false);
+      expect(opus48.providerOptions.claudeaws.inferenceGeo).toBe(false);
+      expect(opus48.providerOptions.claudeaws.fallbacks).toBe(false);
+      expect(opus48.providerOptions.claudeaws.container).toMatchObject({
+        condition: expect.stringContaining('Claude on AWS'),
+      });
+      expect(opus48.providerOptions.claudeaws.mcpServers).toMatchObject({
+        condition: expect.stringContaining('Claude on AWS'),
+      });
     });
 
     it('strips server-side fallbacks on Claude 5 / 5.5 / Fable 5 models', () => {
@@ -114,9 +141,7 @@ describe('gatewayModelCatalog', () => {
       ] satisfies GatewayCatalogModelId[]) {
         expect(
           gatewayModelCatalog[id].providerOptions.anthropic.fallbacks,
-        ).toMatchObject({
-          condition: expect.stringContaining('Stripped'),
-        });
+        ).toBe(false);
       }
     });
 
@@ -129,11 +154,12 @@ describe('gatewayModelCatalog', () => {
       expect(entry.providerOptions.anthropic.compaction).toBe(false);
     });
 
-    it('scopes -batch variants to batch-capable providers and disables ZDR and sync tiers', () => {
+    it('scopes -batch variants to batch-capable providers and disables ZDR, mcpServers, and sync tiers', () => {
       const entry = gatewayModelCatalog['anthropic/claude-opus-4.6-batch'];
       expect(entry.providers).toEqual(['anthropic']);
       expect(entry.providerOptions.bedrock).toBeUndefined();
       expect(entry.providerOptions.vertex).toBeUndefined();
+      expect(entry.providerOptions.anthropic.mcpServers).toBe(false);
       expect(entry.providerOptions.gateway.zeroDataRetention).toBe(false);
       expect(entry.providerOptions.gateway.speed).toBe(false);
       expect(entry.providerOptions.gateway.serviceTier).toBe(false);
@@ -189,12 +215,28 @@ describe('gatewayModelCatalog', () => {
   });
 
   describe('Google & Vertex Gateway rules', () => {
-    it('reconciles google/vertex namespaces and marks cachedContent as BYOK-only', () => {
+    it('reconciles google/vertex namespaces, keeps Vertex-only keys out of google, and marks cachedContent as BYOK-only', () => {
       const pro = gatewayModelCatalog['google/gemini-2.5-pro'];
       expect(pro.providerOptions.google.cachedContent).toMatchObject({
         condition: expect.stringContaining('BYOK'),
       });
-      expect(pro.providerOptions.vertex).toBeDefined();
+      // Vertex-only options are false under `google` and enabled under `vertex`/`googleVertex`.
+      expect(pro.providerOptions.google.audioTimestamp).toBe(false);
+      expect(pro.providerOptions.google.labels).toBe(false);
+      expect(pro.providerOptions.google.streamFunctionCallArguments).toBe(
+        false,
+      );
+      expect(pro.providerOptions.google.sharedRequestType).toBe(false);
+      expect(pro.providerOptions.google.requestType).toBe(false);
+
+      expect(pro.providerOptions.vertex.audioTimestamp).toBe(true);
+      expect(pro.providerOptions.vertex.labels).toMatchObject({
+        condition: expect.stringContaining('Vertex'),
+      });
+      expect(pro.providerOptions.vertex.serviceTier).toBe(false);
+      expect(pro.providerOptions.vertex.sharedRequestType).toMatchObject({
+        condition: expect.stringContaining('flex and priority'),
+      });
       expect(pro.providerOptions.googleVertex).toBeDefined();
     });
 
