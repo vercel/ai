@@ -65,6 +65,9 @@ export type HarnessV2CanonicalToolCall =
   | {
       /**
        * Lists entries in a directory.
+       *
+       * Evaluated against the top-level `builtinToolApprovalPolicy.status`
+       * rather than `overrides.fileReads` path rules.
        */
       readonly kind: 'listDirectory';
 
@@ -77,6 +80,9 @@ export type HarnessV2CanonicalToolCall =
   | {
       /**
        * Finds files matching a glob or filename pattern.
+       *
+       * Evaluated against the top-level `builtinToolApprovalPolicy.status`
+       * rather than `overrides.fileReads` path rules.
        */
       readonly kind: 'glob';
 
@@ -88,6 +94,11 @@ export type HarnessV2CanonicalToolCall =
   | {
       /**
        * Searches file contents for a text or regex pattern.
+       *
+       * Evaluated against the top-level `builtinToolApprovalPolicy.status`
+       * rather than `overrides.fileReads` path rules; when the top-level
+       * status is `'approved'`, grep tools may return matching lines from
+       * files restricted by `fileReads`.
        */
       readonly kind: 'grep';
 
