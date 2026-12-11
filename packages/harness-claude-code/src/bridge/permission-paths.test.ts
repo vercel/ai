@@ -2,7 +2,10 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { areFileToolPathsTrusted } from './permission-paths';
+import {
+  areFileToolPathsTrusted,
+  isUntrustedGlobPattern,
+} from './permission-paths';
 
 let directory: string;
 let workDir: string;
@@ -240,6 +243,102 @@ describe('file permission paths', () => {
           path.join(directory, 'other', 'file.txt'),
         ]),
       ).resolves.toBe(false);
+    });
+  });
+
+  describe('windows paths', () => {
+    const winCanonicalRoots: Record<string, string> = {
+      'd:\\work': 'D:\\Work',
+      'd:\\work\\notes.md': 'D:\\Work\\notes.md',
+      'd:\\work\\nested': 'D:\\Work\\nested',
+      'd:\\work\\external': 'D:\\Other',
+      'd:\\work\\external\\..\\notes.md': 'D:\\Other\\notes.md',
+      'd:\\other': 'D:\\Other',
+      'd:\\other\\notes.md': 'D:\\Other\\notes.md',
+      'd:\\work-evil': 'D:\\work-evil',
+      'd:\\work-evil\\notes.md': 'D:\\work-evil\\notes.md',
+      'c:\\work': 'C:\\Work',
+      'c:\\work\\notes.md': 'C:\\Work\\notes.md',
+      'e:\\shared': 'E:\\Shared',
+      'e:\\shared\\file.txt': 'E:\\Shared\\file.txt',
+      'c:\\skills\\my-skill': 'C:\\Skills\\my-skill',
+      'c:\\skills\\my-skill\\skill.md': 'C:\\Skills\\my-skill\\SKILL.md',
+    };
+
+    const winKey = (targetPath: string) =>
+      targetPath.replaceAll('/', '\\').replace(/\\+$/, '').toLowerCase();
+
+    const winFs = {
+      lstat: async (targetPath: string) => {
+        const key = winKey(targetPath);
+        if (winCanonicalRoots[key] != null) return {};
+        const error = new Error(`ENOENT: ${targetPath}`) as Error & {
+          code: string;
+        };
+        error.code = 'ENOENT';
+        throw error;
+      },
+      realpath: async (targetPath: string) => {
+        const key = winKey(targetPath);
+        const resolved = winCanonicalRoots[key];
+        if (resolved != null) return resolved;
+        const error = new Error(`ENOENT: ${targetPath}`) as Error & {
+          code: string;
+        };
+        error.code = 'ENOENT';
+        throw error;
+      },
+    };
+
+    it.each([
+      { target: 'D:\\Work\\notes.md', trusted: true },
+      { target: 'd:\\work\\notes.md', trusted: true },
+      { target: 'd:/work/notes.md', trusted: true },
+      { target: 'D:\\Work', trusted: true },
+      { target: 'notes.md', trusted: true },
+      { target: 'nested\\new.txt', trusted: true },
+      { target: 'E:\\shared\\file.txt', trusted: true },
+      { target: 'C:\\Skills\\my-skill\\SKILL.md', trusted: true },
+      { target: 'D:\\Other\\notes.md', trusted: false },
+      { target: 'D:\\work-evil\\notes.md', trusted: false },
+      { target: 'D:\\Work\\external\\..\\notes.md', trusted: false },
+      { target: 'C:\\Work\\notes.md', trusted: false },
+      { target: 'D:notes.md', trusted: false },
+      { target: '\\Work\\notes.md', trusted: false },
+      { target: '/Work/notes.md', trusted: false },
+      { target: '~\\notes.md', trusted: false },
+      { target: '~/notes.md', trusted: false },
+    ])(
+      'evaluates Windows path $target as trusted=$trusted',
+      async ({ target, trusted }) => {
+        await expect(
+          areFileToolPathsTrusted({
+            workDir: 'D:\\Work',
+            cwd: 'D:\\Work',
+            paths: [target],
+            access: 'read',
+            readableSkillRoots: ['C:\\Skills\\my-skill'],
+            additionalDirectories: ['e:\\shared'],
+            platform: 'win32',
+            fs: winFs,
+          }),
+        ).resolves.toBe(trusted);
+      },
+    );
+
+    it('distinguishes Glob patterns across posix and win32', () => {
+      expect(isUntrustedGlobPattern('**/*.ts', 'linux')).toBe(false);
+      expect(isUntrustedGlobPattern('src\\**\\*.ts', 'linux')).toBe(true);
+      expect(isUntrustedGlobPattern('\\.\\./*.ts', 'linux')).toBe(true);
+      expect(isUntrustedGlobPattern('/etc/*', 'linux')).toBe(true);
+
+      expect(isUntrustedGlobPattern('**/*.ts', 'win32')).toBe(false);
+      expect(isUntrustedGlobPattern('src\\**\\*.ts', 'win32')).toBe(false);
+      expect(isUntrustedGlobPattern('..\\*.ts', 'win32')).toBe(true);
+      expect(isUntrustedGlobPattern('\\*.ts', 'win32')).toBe(true);
+      expect(isUntrustedGlobPattern('/*.ts', 'win32')).toBe(true);
+      expect(isUntrustedGlobPattern('D:\\Work\\*.ts', 'win32')).toBe(true);
+      expect(isUntrustedGlobPattern('d:*.ts', 'win32')).toBe(true);
     });
   });
 });

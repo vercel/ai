@@ -56,7 +56,10 @@ import {
   type ClaudeMessage,
 } from './create-emit-stream-event';
 import { jsonSchemaToZodObject } from './json-schema-to-zod';
-import { areFileToolPathsTrusted } from './permission-paths';
+import {
+  areFileToolPathsTrusted,
+  isUntrustedGlobPattern,
+} from './permission-paths';
 import { HOST_TOOL_PREFIX, resolveHostToolName } from './host-tool-names';
 import {
   PUBLIC_TO_NATIVE,
@@ -512,13 +515,7 @@ async function needsHostApproval(input: {
       : {};
   let paths: unknown[];
   let access: 'read' | 'write';
-  if (
-    input.toolName === 'Glob' &&
-    (typeof args.pattern !== 'string' ||
-      /\.\.|[{}()[\]]/.test(args.pattern) ||
-      args.pattern.includes('\\') ||
-      args.pattern.startsWith('/'))
-  )
+  if (input.toolName === 'Glob' && isUntrustedGlobPattern(args.pattern))
     return true;
   switch (input.toolName) {
     case 'Read':
