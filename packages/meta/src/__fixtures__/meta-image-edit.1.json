@@ -1,0 +1,16 @@
+{
+  "created": 1796852793,
+  "data": [
+    {
+      "b64_json": "UklGRrpvCQBXRUJQVlA4WAoAAAAEAAAAPwYAPwYAVlA4ILgiCQBQXg+dASpABkAG"
+    }
+  ],
+  "output_format": "webp",
+  "background": "opaque",
+  "usage": {
+    "input_tokens": 4416,
+    "output_tokens": 581,
+    "total_tokens": 4997
+  },
+  "size": "1600x1600"
+}

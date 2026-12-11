@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { isRecord } from '@ai-sdk/harness/bridge';
+import { HOST_TOOL_PREFIX, resolveHostToolName } from './host-tool-names';
 
 type Emit = (message: Record<string, unknown>) => void;
 
@@ -160,7 +162,6 @@ export function createClaudeStreamEventState(): ClaudeStreamEventState {
 }
 
 const UNRECOVERABLE_API_RETRY_STATUSES = new Set([401, 403, 404]);
-const HOST_TOOL_PREFIX = 'mcp__harness-tools__';
 const RAW_TASK_MESSAGE_SUBTYPES = new Set([
   'background_tasks_changed',
   'task_started',
@@ -182,6 +183,7 @@ export function createEmitStreamEvent({
   emitTerminalError,
   onCompactionBoundary,
   toCommonName,
+  toHostToolName = resolveHostToolName,
 }: {
   state: ClaudeStreamEventState;
   emit: Emit;
@@ -193,6 +195,7 @@ export function createEmitStreamEvent({
     tokensAfter?: number;
   }) => void;
   toCommonName: (nativeName: string) => string;
+  toHostToolName?: (nativeName: string) => string | undefined;
 }): (event: ClaudeMessage) => void {
   let streamStarted = false;
 
@@ -317,6 +320,21 @@ export function createEmitStreamEvent({
     // into regular stream parts or let them affect the parent step.
     if (msg.parent_tool_use_id != null) {
       emit({ type: 'raw', rawValue: msg });
+      // A subagent's host tool call is answered here, outside the parent's
+      // steps, so its handler record goes with its result. Left behind, it
+      // matched a later identical call of the parent by name and input, and
+      // that call never reached the host.
+      const content = msg.message?.content;
+      if (type === 'user' && Array.isArray(content)) {
+        for (const block of content) {
+          if (
+            block.type === 'tool_result' &&
+            typeof block.tool_use_id === 'string'
+          ) {
+            state.mcpHandlerCalls.delete(block.tool_use_id);
+          }
+        }
+      }
       return;
     }
 
@@ -327,13 +345,16 @@ export function createEmitStreamEvent({
         state,
         send: emit,
         toCommonName,
+        toHostToolName,
       });
       return;
     }
 
     const messageContent = msg.message?.content;
     if (type === 'assistant' && Array.isArray(messageContent)) {
-      const usage = toUsageRecord(msg.message?.usage);
+      const usage = isRecord(msg.message?.usage)
+        ? msg.message.usage
+        : undefined;
       const toolUseIds: string[] = [];
       let opensStep = false;
       for (const block of messageContent) {
@@ -347,8 +368,8 @@ export function createEmitStreamEvent({
             state.structuredOutputToolUseIds.add(block.id);
             continue;
           }
-          if (block.name.startsWith(HOST_TOOL_PREFIX)) {
-            const hostToolName = block.name.slice(HOST_TOOL_PREFIX.length);
+          const hostToolName = toHostToolName(block.name);
+          if (hostToolName !== undefined) {
             state.pendingStepToolUseIds.add(block.id);
             state.mcpToolCalls.set(block.id, {
               toolName: hostToolName,
@@ -716,24 +737,28 @@ function handleStreamEvent({
   state,
   send,
   toCommonName,
+  toHostToolName,
 }: {
   event: ClaudeMessage['event'] | undefined;
   message: ClaudeMessage;
   state: ClaudeStreamEventState;
   send: Emit;
   toCommonName: (nativeName: string) => string;
+  toHostToolName: (nativeName: string) => string | undefined;
 }): void {
   if (!event) return;
 
   if (event.type === 'message_start') {
     state.modelResponseStreaming = true;
-    state.pendingResponseUsage = toUsageRecord(event.message?.usage);
+    state.pendingResponseUsage = isRecord(event.message?.usage)
+      ? event.message.usage
+      : undefined;
     state.responseOpen = true;
     return;
   }
 
   if (event.type === 'message_delta') {
-    const usage = toUsageRecord(event.usage);
+    const usage = isRecord(event.usage) ? event.usage : undefined;
     if (usage) {
       state.pendingResponseUsage = mergeNonNullUsage(
         state.pendingResponseUsage,
@@ -790,9 +815,7 @@ function handleStreamEvent({
       if (nativeName === 'AskUserQuestion') {
         return;
       }
-      const hostToolName = nativeName.startsWith(HOST_TOOL_PREFIX)
-        ? nativeName.slice(HOST_TOOL_PREFIX.length)
-        : undefined;
+      const hostToolName = toHostToolName(nativeName);
       const dynamic = isExternalMcpTool(nativeName);
       partialBlocks.set(index, { id, kind: 'tool-input' });
       send({
@@ -851,12 +874,6 @@ function handleStreamEvent({
       send({ type: 'tool-input-end', id: block.id });
     }
   }
-}
-
-function toUsageRecord(usage: unknown): Record<string, unknown> | undefined {
-  return usage != null && typeof usage === 'object'
-    ? (usage as Record<string, unknown>)
-    : undefined;
 }
 
 function mergeNonNullUsage(

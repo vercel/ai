@@ -49,7 +49,7 @@ function* repairPart(
   // Synthesize the missing start for an orphaned delta/end.
   if (!state.open.has(id)) {
     state.open.add(id);
-    yield { type: startType, id } as UIMessageChunk;
+    yield { type: startType, id };
   }
   if (kind === 'end') {
     state.open.delete(id);

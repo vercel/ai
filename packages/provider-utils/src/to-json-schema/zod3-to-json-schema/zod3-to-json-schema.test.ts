@@ -38,7 +38,7 @@ describe('zod3-to-json-schema', () => {
               }
 
               if (path === '#/properties/removeThis') {
-                return undefined;
+                return;
               }
 
               // Important! Do not return `undefined` or void unless you want to remove the property from the resulting schema completely.

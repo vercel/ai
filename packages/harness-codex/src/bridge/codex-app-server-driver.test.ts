@@ -277,7 +277,7 @@ describe('Codex app-server runtime lifecycle', () => {
     await runtime.runTurn(second);
 
     expect(server.clients).toHaveLength(1);
-    expect(methods(server.clients[0]!)).toEqual([
+    expect(methods(server.clients[0])).toEqual([
       'initialize',
       'thread/start',
       'turn/start',
@@ -286,7 +286,7 @@ describe('Codex app-server runtime lifecycle', () => {
       'thread/backgroundTerminals/list',
     ]);
     expect(
-      server.clients[0]!.calls.find(call => call.method === 'thread/start')
+      server.clients[0].calls.find(call => call.method === 'thread/start')
         ?.params,
     ).toHaveProperty('experimentalRawEvents', true);
     expect(second.emitStreamEvent).toHaveBeenCalledWith({
@@ -324,7 +324,7 @@ describe('Codex app-server runtime lifecycle', () => {
       const emit = vi.fn();
       await runtime.runTurn(createOptions({ threadId: 'thread-1', emit }));
 
-      expect(methods(server.clients[0]!)).toEqual([
+      expect(methods(server.clients[0])).toEqual([
         'initialize',
         'thread/start',
         'turn/start',
@@ -395,7 +395,7 @@ describe('Codex app-server runtime lifecycle', () => {
     );
 
     expect(server.clients).toHaveLength(1);
-    expect(methods(server.clients[0]!)).toEqual([
+    expect(methods(server.clients[0])).toEqual([
       'initialize',
       'thread/start',
       'turn/start',
@@ -425,7 +425,7 @@ describe('Codex app-server runtime lifecycle', () => {
       }),
     );
 
-    const client = server.clients[0]!;
+    const client = server.clients[0];
     expect(client.args).toContain('model_provider="agent_bridge_openai"');
     expect(client.args).toContain(
       'model_providers={"agent_bridge_openai"={"base_url"="https://api.openai.com/v1","env_key"="CODEX_API_KEY"}}',
@@ -464,21 +464,21 @@ describe('Codex app-server runtime lifecycle', () => {
     expect(server.clients.slice(0, 2).map(client => client.closed)).toEqual([
       1, 1,
     ]);
-    expect(methods(server.clients[1]!)).toEqual([
+    expect(methods(server.clients[1])).toEqual([
       'initialize',
       'thread/resume',
       'turn/start',
       'thread/backgroundTerminals/list',
     ]);
     expect(
-      server.clients[1]!.calls.find(call => call.method === 'thread/resume')
+      server.clients[1].calls.find(call => call.method === 'thread/resume')
         ?.params,
     ).not.toHaveProperty('experimentalRawEvents');
     expect(
-      server.clients[1]!.calls.find(call => call.method === 'turn/start')
+      server.clients[1].calls.find(call => call.method === 'turn/start')
         ?.params,
     ).not.toHaveProperty('environments');
-    expect(methods(server.clients[2]!)).toEqual([
+    expect(methods(server.clients[2])).toEqual([
       'initialize',
       'thread/resume',
       'turn/start',
@@ -500,7 +500,7 @@ describe('Codex app-server runtime lifecycle', () => {
         },
       }),
     );
-    const client = server.clients[0]!;
+    const client = server.clients[0];
     expect(methods(client)).not.toContain('hooks/list');
     const threadParams = client.calls.find(
       call => call.method === 'thread/start',
@@ -531,7 +531,7 @@ describe('Codex app-server runtime lifecycle', () => {
     );
 
     expect(server.clients).toHaveLength(2);
-    const resumed = server.clients[1]!;
+    const resumed = server.clients[1];
     expect(methods(resumed)).toEqual([
       'initialize',
       'thread/resume',
@@ -571,7 +571,7 @@ describe('Codex app-server runtime lifecycle', () => {
     );
 
     expect(server.clients).toHaveLength(1);
-    const client = server.clients[0]!;
+    const client = server.clients[0];
     expect(methods(client)).toEqual([
       'initialize',
       'thread/start',
@@ -602,7 +602,7 @@ describe('Codex app-server runtime lifecycle', () => {
     );
     expect(
       (
-        server.clients[0]!.calls.find(call => call.method === 'thread/start')
+        server.clients[0].calls.find(call => call.method === 'thread/start')
           ?.params as { config: unknown } | undefined
       )?.config,
     ).toEqual({
@@ -610,7 +610,7 @@ describe('Codex app-server runtime lifecycle', () => {
       web_search: 'disabled',
     });
     expect(
-      server.clients[0]!.calls.find(call => call.method === 'turn/start')
+      server.clients[0].calls.find(call => call.method === 'turn/start')
         ?.params,
     ).not.toHaveProperty('environments');
     await runtime.close();
@@ -646,9 +646,9 @@ describe('Codex app-server runtime lifecycle', () => {
     };
     await runtime.runTurn(createOptions({ start }));
     await runtime.runTurn(createOptions({ threadId: 'thread-1', start }));
-    const client = server.clients[0]!;
+    const client = server.clients[0];
     expect(server.clients).toHaveLength(1);
-    expect(client.args).toContain(`hooks=${hook.cliOverrides[0]!.slice(6)}`);
+    expect(client.args).toContain(`hooks=${hook.cliOverrides[0].slice(6)}`);
     expect(methods(client)).toEqual([
       'initialize',
       'hooks/list',
@@ -676,7 +676,7 @@ describe('Codex app-server runtime lifecycle', () => {
         }),
       ),
     ).rejects.toThrow('did not load the trusted apply_patch filtering hook');
-    expect(methods(server.clients[0]!)).toEqual(['initialize', 'hooks/list']);
+    expect(methods(server.clients[0])).toEqual(['initialize', 'hooks/list']);
     expect(server.clients[0]?.closed).toBe(1);
   });
 
@@ -690,7 +690,7 @@ describe('Codex app-server runtime lifecycle', () => {
         server.clients[0]?.calls.some(call => call.method === 'turn/start'),
       ).toBe(true),
     );
-    const client = server.clients[0]!;
+    const client = server.clients[0];
     client.onNotification({
       method: 'turn/completed',
       params: {
@@ -762,7 +762,7 @@ describe('Codex app-server runtime lifecycle', () => {
         server.clients[0]?.calls.some(call => call.method === 'turn/start'),
       ).toBe(true),
     );
-    const client = server.clients[0]!;
+    const client = server.clients[0];
     const toolRequest = client.onRequest({
       id: 1,
       method: 'item/tool/call',
@@ -846,7 +846,7 @@ describe('Codex app-server runtime lifecycle', () => {
     expect(mismatched.reject).toHaveBeenCalledWith(
       new Error('Codex app-server turn/steer returned an unexpected turn ID.'),
     );
-    server.clients[0]!.onNotification({
+    server.clients[0].onNotification({
       method: 'turn/completed',
       params: {
         threadId: 'thread-1',
@@ -874,7 +874,7 @@ describe('Codex app-server runtime lifecycle', () => {
         server.clients[0]?.calls.some(call => call.method === 'turn/steer'),
       ).toBe(true),
     );
-    server.clients[0]!.onNotification({
+    server.clients[0].onNotification({
       method: 'turn/completed',
       params: {
         threadId: 'thread-1',
@@ -896,13 +896,13 @@ describe('Codex app-server runtime lifecycle', () => {
         server.clients[0]?.calls.some(call => call.method === 'turn/start'),
       ).toBe(true),
     );
-    server.clients[0]!.fail(new Error('app-server crashed'));
+    server.clients[0].fail(new Error('app-server crashed'));
     await expect(pending).rejects.toThrow('app-server crashed');
     expect(server.clients[0]?.closed).toBe(1);
 
     server.autoComplete = true;
     await runtime.runTurn(createOptions({ threadId: 'thread-1' }));
-    expect(methods(server.clients[1]!)).toEqual([
+    expect(methods(server.clients[1])).toEqual([
       'initialize',
       'thread/resume',
       'turn/start',
@@ -925,7 +925,7 @@ describe('Codex app-server runtime lifecycle', () => {
     );
 
     controller.abort();
-    const client = server.clients[0]!;
+    const client = server.clients[0];
     client.onNotification({
       method: 'turn/completed',
       params: {
@@ -980,9 +980,9 @@ describe('Codex app-server runtime lifecycle', () => {
         settled = true;
       });
       await vi.waitFor(() =>
-        expect(backgroundTerminalListCalls(server.clients[0]!)).toHaveLength(1),
+        expect(backgroundTerminalListCalls(server.clients[0])).toHaveLength(1),
       );
-      const client = server.clients[0]!;
+      const client = server.clients[0];
       expect(backgroundTerminalListCalls(client)).toEqual([
         {
           method: 'thread/backgroundTerminals/list',
@@ -1009,9 +1009,9 @@ describe('Codex app-server runtime lifecycle', () => {
         createOptions({ abortSignal: controller.signal }),
       );
       await vi.waitFor(() =>
-        expect(backgroundTerminalListCalls(server.clients[0]!)).toHaveLength(1),
+        expect(backgroundTerminalListCalls(server.clients[0])).toHaveLength(1),
       );
-      const client = server.clients[0]!;
+      const client = server.clients[0];
 
       controller.abort();
 
@@ -1029,7 +1029,7 @@ describe('Codex app-server runtime lifecycle', () => {
       await expect(runtime.runTurn(createOptions())).rejects.toThrow(
         'Codex app-server thread/backgroundTerminals/list returned an invalid response.',
       );
-      expect(server.clients[0]!.closed).toBe(1);
+      expect(server.clients[0].closed).toBe(1);
     });
   });
 });
@@ -1203,6 +1203,67 @@ describe('Codex app-server dynamic tools', () => {
         inputSchema: {},
       },
     ]);
+  });
+
+  it('groups deferred tools into a namespace, as Codex requires', () => {
+    expect(
+      createDynamicTools([
+        { name: 'echo', inputSchema: { type: 'object' } },
+        {
+          name: 'lookup',
+          description: 'Look up a record.',
+          inputSchema: { type: 'object' },
+          deferLoading: true,
+        },
+      ]).specs,
+    ).toEqual([
+      {
+        type: 'function',
+        name: 'echo',
+        description: '',
+        inputSchema: { type: 'object' },
+      },
+      {
+        type: 'namespace',
+        name: 'host_tools',
+        description: 'Host tools, loaded on demand through tool search.',
+        tools: [
+          {
+            type: 'function',
+            name: 'lookup',
+            description: 'Look up a record.',
+            inputSchema: { type: 'object' },
+            deferLoading: true,
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('routes a deferred tool request by name', async () => {
+    const dynamicTools = createDynamicTools([
+      { name: 'lookup', inputSchema: { type: 'object' }, deferLoading: true },
+    ]);
+    const requestToolResult = vi.fn(async () => ({ output: 'found' }));
+
+    await handleAppServerRequest({
+      request: {
+        id: 7,
+        method: 'item/tool/call',
+        params: {
+          callId: 'call-1',
+          namespace: 'host_tools',
+          tool: 'lookup',
+          arguments: {},
+        },
+      },
+      dynamicTools,
+      emit: () => {},
+      stepTracker: createCodexStepTracker({ send: () => {} }),
+      requestToolResult,
+    });
+
+    expect(requestToolResult).toHaveBeenCalledWith('call-1');
   });
 
   it('routes a tool request by call id and returns text output', async () => {

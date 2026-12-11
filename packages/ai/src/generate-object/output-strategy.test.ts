@@ -21,7 +21,7 @@ describe('array output strategy', () => {
           [keyword]: {
             Shared: { type: 'string' },
           },
-        } as JSONSchema7),
+        }),
       });
 
       const result = await strategy.jsonSchema();

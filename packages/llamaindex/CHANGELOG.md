@@ -1,5 +1,111 @@
 # @ai-sdk/llamaindex
 
+## 3.0.194
+
+### Patch Changes
+
+- Updated dependencies [c1966ec]
+- Updated dependencies [93b8ff6]
+  - ai@7.1.4
+
+## 3.0.193
+
+### Patch Changes
+
+- Updated dependencies [8706855]
+- Updated dependencies [f4b9fb9]
+- Updated dependencies [654dd0d]
+- Updated dependencies [bbcb309]
+- Updated dependencies [c7e6ee8]
+  - ai@7.1.3
+
+## 3.0.192
+
+### Patch Changes
+
+- Updated dependencies [f6c4ee4]
+- Updated dependencies [4c55494]
+  - ai@7.1.2
+
+## 3.0.191
+
+### Patch Changes
+
+- Updated dependencies [b039b9a]
+  - ai@7.1.1
+
+## 3.0.190
+
+### Patch Changes
+
+- Updated dependencies [0a479ef]
+- Updated dependencies [38fc845]
+  - ai@7.1.0
+
+## 3.0.189
+
+### Patch Changes
+
+- ai@7.0.189
+
+## 3.0.188
+
+### Patch Changes
+
+- ai@7.0.188
+
+## 3.0.187
+
+### Patch Changes
+
+- Updated dependencies [db4d3bd]
+- Updated dependencies [8246e9a]
+- Updated dependencies [f958ef0]
+- Updated dependencies [317a048]
+- Updated dependencies [a13a1da]
+  - ai@7.0.187
+
+## 3.0.186
+
+### Patch Changes
+
+- ai@7.0.186
+
+## 3.0.185
+
+### Patch Changes
+
+- ai@7.0.185
+
+## 3.0.184
+
+### Patch Changes
+
+- ai@7.0.184
+
+## 3.0.183
+
+### Patch Changes
+
+- ai@7.0.183
+
+## 3.0.182
+
+### Patch Changes
+
+- Updated dependencies [ac22e59]
+  - ai@7.0.182
+
+## 3.0.181
+
+### Patch Changes
+
+- Updated dependencies [d834c5b]
+- Updated dependencies [7760e33]
+- Updated dependencies [28d17e6]
+- Updated dependencies [797dc02]
+  - ai@7.0.181
+
 ## 3.0.180
 
 ### Patch Changes

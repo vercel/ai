@@ -23,6 +23,7 @@ import {
   createJsonResponseHandler,
   createToolNameMapping,
   generateId,
+  isRecord,
   postJsonToApi,
   resolveProviderOptions,
   serializeModelOptions,
@@ -109,6 +110,13 @@ import type {
   ResponsesTextProviderMetadata,
   ResponsesToolCallProviderMetadata,
 } from './openai-responses-provider-metadata';
+
+/**
+ * `response.completed` repeats every output item, including base64 image
+ * generation results, so it can be much larger than the default maximum event
+ * size. The limit is about the maximum length of a string in V8.
+ */
+const MAX_RESPONSES_EVENT_SIZE = 512 * 1024 * 1024;
 
 /**
  * Extracts a mapping from MCP approval request IDs to their corresponding tool call IDs
@@ -268,7 +276,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
     config: Parameters<typeof prepareOpenAIConfigForWorkflowDeserialize>[0];
   }) {
     return new OpenAIResponsesLanguageModel(
-      options.modelId as OpenAIResponsesModelId,
+      options.modelId,
       prepareOpenAIConfigForWorkflowDeserialize(options.config),
     );
   }
@@ -334,10 +342,10 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
       warnings.push({ type: 'unsupported', feature: 'stopSequences' });
     }
 
-    const providerOptionsName = config.provider.includes('azure')
-      ? 'azure'
-      : 'openai';
-    // The provider key (`azure`) and `openai` are alternatives: the first
+    const providerOptionsName =
+      config.providerOptionsName ??
+      (config.provider.includes('azure') ? 'azure' : 'openai');
+    // The provider key (e.g. `azure`) and `openai` are alternatives: the first
     // present one is used as a whole.
     const { options: openaiOptions } = await resolveProviderOptions({
       providerOptions,
@@ -634,7 +642,12 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
     const store = openaiOptions?.store;
 
     // store defaults to true in the OpenAI responses API, so check for false exactly:
-    if (store === false && isReasoningModel) {
+    if (
+      store === false &&
+      isReasoningModel &&
+      (config.supportsEncryptedReasoningWithPreviousResponseId !== false ||
+        openaiOptions?.previousResponseId == null)
+    ) {
       addInclude('reasoning.encrypted_content');
     }
 
@@ -1666,6 +1679,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
       failedResponseHandler: openaiFailedResponseHandler,
       successfulResponseHandler: createEventSourceResponseHandler(
         openaiResponsesChunkSchema,
+        { maxEventSize: MAX_RESPONSES_EVENT_SIZE },
       ),
       abortSignal: options.abortSignal,
       fetch: this.config.fetch,
@@ -3150,12 +3164,10 @@ function isRefusalDoneChunk(
 }
 
 function isOpenAIChatCompletionChunk(value: unknown): boolean {
-  const chunk = asRecord(value);
-
   return (
-    chunk != null &&
-    Array.isArray(chunk.choices) &&
-    typeof chunk.type !== 'string'
+    isRecord(value) &&
+    Array.isArray(value.choices) &&
+    typeof value.type !== 'string'
   );
 }
 
@@ -3185,12 +3197,6 @@ function createOpenAIResponsesChatCompletionsMismatchError({
     data: value,
     isRetryable: false,
   });
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value != null
-    ? (value as Record<string, unknown>)
-    : undefined;
 }
 
 function isResponseOutputItemDoneChunk(

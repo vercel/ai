@@ -5,6 +5,7 @@ import { quiveraiDocs } from './providers/quiverai.mjs';
 import { tencentDocs } from './providers/tencent.mjs';
 import { revaiDocs } from './providers/revai.mjs';
 import { humeDocs } from './providers/hume.mjs';
+import { inworldDocs } from './providers/inworld.mjs';
 import { gladiaDocs } from './providers/gladia.mjs';
 import { fishAudioDocs } from './providers/fish-audio.mjs';
 import { elevenLabsDocs } from './providers/elevenlabs.mjs';
@@ -14,6 +15,8 @@ import { assemblyaiDocs } from './providers/assemblyai.mjs';
 import { prodiaDocs } from './providers/prodia.mjs';
 import { heygenDocs } from './providers/heygen.mjs';
 import { liquidDocs } from './providers/liquid.mjs';
+import { subquadraticDocs } from './providers/subquadratic.mjs';
+import { metaDocs } from './providers/meta.mjs';
 import { gmicloudDocs } from './providers/gmicloud.mjs';
 import { bytedanceDocs } from './providers/bytedance.mjs';
 import { klingaiDocs } from './providers/klingai.mjs';
@@ -50,6 +53,7 @@ export const providers = [
   tencentDocs,
   revaiDocs,
   humeDocs,
+  inworldDocs,
   gladiaDocs,
   fishAudioDocs,
   elevenLabsDocs,
@@ -59,6 +63,8 @@ export const providers = [
   prodiaDocs,
   heygenDocs,
   liquidDocs,
+  subquadraticDocs,
+  metaDocs,
   gmicloudDocs,
   bytedanceDocs,
   klingaiDocs,
@@ -178,6 +184,7 @@ export const providers = [
           ['Default Dimensions', 'defaultDimensions', String],
           ['Supported Dimensions', 'dimensions', values => values.join(', ')],
           ['Custom Dimensions', 'customDimensions'],
+          ['Image Input', 'imageInput'],
         ],
       },
       {
@@ -187,6 +194,17 @@ export const providers = [
           ['Text Documents', 'documents.text'],
           ['Object Documents', 'documents.object'],
           ['Top N', 'topN'],
+          ['Relevant Spans', 'relevantSpans'],
+        ],
+      },
+      {
+        id: 'cohere-transcription',
+        capability: 'transcription',
+        columns: [
+          ['Duration', 'duration'],
+          ['Word Timestamps', 'wordTimestamps'],
+          ['Language Detection', 'languageDetection'],
+          ['Clean Transcripts', 'cleanTranscripts'],
         ],
       },
     ],

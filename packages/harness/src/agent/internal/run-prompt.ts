@@ -992,6 +992,12 @@ export function runPrompt<
           result.enqueueRaw(value.rawValue);
           continue;
         }
+        // Whether a host tool failed is what the host submitted for it: the
+        // runtime's echo can also flag a success whose model output is an error.
+        const submittedHostToolResult =
+          value.type === 'tool-result'
+            ? submittedHostToolResults.get(value.toolCallId)
+            : undefined;
         if (value.type === 'tool-result') {
           hostToolCallIdsAwaitingEcho.delete(value.toolCallId);
           submittedHostToolResults.delete(value.toolCallId);
@@ -1206,7 +1212,12 @@ export function runPrompt<
         }
 
         const translatedParts = translateStreamPart<TOOLS>(
-          displayValue,
+          displayValue.type === 'tool-result' && submittedHostToolResult != null
+            ? {
+                ...displayValue,
+                isError: submittedHostToolResult.isError === true,
+              }
+            : displayValue,
           translateOptions,
         );
         if (value.type !== 'tool-result') {
@@ -1312,9 +1323,7 @@ export function runPrompt<
               true &&
             execution?.toolOutput != null
           ) {
-            stepProviderToolResults.push(
-              execution.toolOutput as ContentPart<TOOLS>,
-            );
+            stepProviderToolResults.push(execution.toolOutput);
           }
           if (execution != null) {
             await publishToolExecutionEnd(execution);
@@ -1465,7 +1474,7 @@ export function runPrompt<
                 input: parsedToolCall.input,
                 error: new Error(invalidToolInputMessage),
                 dynamic: true,
-              } as TextStreamPart<TOOLS>);
+              });
             });
             await submitToolResult({
               toolCallId: toolCall.toolCallId,
@@ -1754,7 +1763,7 @@ function asToolCallTextStreamPart<TOOLS extends ToolSet>(input: {
       `Expected parsed tool-call stream part, got '${input.part.type}'.`,
     );
   }
-  return input.part as ToolCallTextStreamPart;
+  return input.part;
 }
 
 function displayHostToolCall(input: {
@@ -1976,7 +1985,7 @@ export async function validateToolCall<TOOLS extends ToolSet>(args: {
     messages: [],
   });
 
-  return parsed as TextStreamPart<TOOLS>;
+  return parsed;
 }
 
 /** Best-effort plain text of the turn's prompt, for telemetry input messages. */

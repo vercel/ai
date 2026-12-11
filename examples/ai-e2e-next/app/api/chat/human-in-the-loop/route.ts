@@ -59,7 +59,7 @@ export async function POST(req: Request) {
       console.log('Parts count:', responseMessage.parts.length);
       console.log('Messages:', JSON.stringify(messages, null, 2));
     },
-    onFinish: ({}) => {
+    onFinish: () => {
       // save messages here
       console.log('Finished!');
     },

@@ -3,7 +3,7 @@ import {
   zodSchema,
   type FlexibleSchema,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z } from '../zod';
 import type { TogetherAIModelIds } from '../togetherai-model-catalog';
 
 // see https://docs.together.ai/docs/serverless-models#rerank-models

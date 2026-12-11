@@ -1,4 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import {
+  BUILTIN_TOOL_NAMES,
+  LEGACY_TOOL_NAME_ALIASES,
+} from '@anthropic-ai/claude-agent-sdk';
 import type { z } from 'zod/v4';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -63,73 +67,81 @@ const state = vi.hoisted(() => ({
     | undefined,
 }));
 
-vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
-  query: (args: QueryArgs) => {
-    state.queryArgs.push(args);
-    if (state.createQuery) return state.createQuery(args);
-    return (async function* () {
-      if (state.steering) {
-        const input = args.prompt[Symbol.asyncIterator]();
-        const initial = await input.next();
-        const steering = await input.next();
-        state.queryInputs.push(initial.value, steering.value);
-        const steeringUuid = Reflect.get(steering.value as object, 'uuid');
-        yield {
-          type: 'result',
-          subtype: 'success',
-          result: 'initial result',
-        };
-        yield {
-          type: 'command_lifecycle',
-          command_uuid: steeringUuid,
-          state: 'queued',
-        };
-        yield {
-          type: 'result',
-          subtype: 'success',
-          result: 'steered result',
-        };
-        yield {
-          type: 'command_lifecycle',
-          command_uuid: steeringUuid,
-          state: 'completed',
-        };
-        return;
-      }
-      for (const message of state.messages) {
-        if (message.type === 'invoke-host-tools') {
-          const calls = message.calls as Array<{
-            toolName: string;
-            toolCallId: string;
-            input: Record<string, unknown>;
-          }>;
-          await Promise.all(
-            calls.map(call => {
-              const handler = state.toolHandlers.get(call.toolName);
-              if (handler == null) {
-                throw new Error(
-                  `Missing host tool handler for '${call.toolName}'.`,
-                );
-              }
-              const handlerArgs: Parameters<ToolHandler> = [
-                call.input,
-                {
-                  requestId: call.toolCallId,
-                  _meta: {
-                    'claudecode/toolUseId': call.toolCallId,
-                  },
-                },
-              ];
-              return handler(...handlerArgs);
-            }),
-          );
-          continue;
+vi.mock('@anthropic-ai/claude-agent-sdk', async importOriginal => {
+  const actual = await importOriginal<{
+    BUILTIN_TOOL_NAMES: readonly string[];
+    LEGACY_TOOL_NAME_ALIASES: Readonly<Record<string, string>>;
+  }>();
+  return {
+    BUILTIN_TOOL_NAMES: actual.BUILTIN_TOOL_NAMES,
+    LEGACY_TOOL_NAME_ALIASES: actual.LEGACY_TOOL_NAME_ALIASES,
+    query: (args: QueryArgs) => {
+      state.queryArgs.push(args);
+      if (state.createQuery) return state.createQuery(args);
+      return (async function* () {
+        if (state.steering) {
+          const input = args.prompt[Symbol.asyncIterator]();
+          const initial = await input.next();
+          const steering = await input.next();
+          state.queryInputs.push(initial.value, steering.value);
+          const steeringUuid = Reflect.get(steering.value as object, 'uuid');
+          yield {
+            type: 'result',
+            subtype: 'success',
+            result: 'initial result',
+          };
+          yield {
+            type: 'command_lifecycle',
+            command_uuid: steeringUuid,
+            state: 'queued',
+          };
+          yield {
+            type: 'result',
+            subtype: 'success',
+            result: 'steered result',
+          };
+          yield {
+            type: 'command_lifecycle',
+            command_uuid: steeringUuid,
+            state: 'completed',
+          };
+          return;
         }
-        yield message;
-      }
-    })();
-  },
-}));
+        for (const message of state.messages) {
+          if (message.type === 'invoke-host-tools') {
+            const calls = message.calls as Array<{
+              toolName: string;
+              toolCallId: string;
+              input: Record<string, unknown>;
+            }>;
+            await Promise.all(
+              calls.map(call => {
+                const handler = state.toolHandlers.get(call.toolName);
+                if (handler == null) {
+                  throw new Error(
+                    `Missing host tool handler for '${call.toolName}'.`,
+                  );
+                }
+                const handlerArgs: Parameters<ToolHandler> = [
+                  call.input,
+                  {
+                    requestId: call.toolCallId,
+                    _meta: {
+                      'claudecode/toolUseId': call.toolCallId,
+                    },
+                  },
+                ];
+                return handler(...handlerArgs);
+              }),
+            );
+            continue;
+          }
+          yield message;
+        }
+      })();
+    },
+  };
+});
 
 vi.mock('@modelcontextprotocol/sdk/server/mcp.js', () => ({
   McpServer: class {
@@ -258,6 +270,316 @@ describe('Claude Code bridge configuration', () => {
     vi.resetModules();
   });
 
+  test.each([
+    { nativeName: 'weather', handlerFirst: false },
+    { nativeName: 'weather', handlerFirst: true },
+    { nativeName: 'mcp__harness-tools__weather', handlerFirst: false },
+    { nativeName: 'mcp__harness-tools__weather', handlerFirst: true },
+  ])(
+    'deduplicates $nativeName calls and results with handlerFirst=$handlerFirst',
+    async ({ nativeName, handlerFirst }) => {
+      state.start.tools = [
+        { name: 'weather', inputSchema: { type: 'object' } },
+      ];
+      const input = { city: 'Paris' };
+      const output = { celsius: 20 };
+      state.requestToolResult = vi.fn(async () => {
+        expect(state.emitted).toContainEqual({
+          type: 'tool-call',
+          toolCallId: 'weather-call',
+          toolName: 'weather',
+          input: JSON.stringify(input),
+          providerExecuted: false,
+        });
+        return { output };
+      });
+      const streamStartMessage = {
+        type: 'stream_event',
+        event: {
+          type: 'content_block_start',
+          index: 0,
+          content_block: {
+            type: 'tool_use',
+            id: 'weather-call',
+            name: nativeName,
+          },
+        },
+      };
+      const assistantMessage = {
+        type: 'assistant',
+        message: {
+          content: [
+            { type: 'tool_use', id: 'weather-call', name: nativeName, input },
+          ],
+        },
+      };
+      state.createQuery = () =>
+        (async function* () {
+          if (!handlerFirst) {
+            yield streamStartMessage;
+            yield assistantMessage;
+          }
+          await state.toolHandlers.get('weather')!(input, {
+            requestId: 'weather-call',
+            _meta: { 'claudecode/toolUseId': 'weather-call' },
+          });
+          if (handlerFirst) {
+            yield streamStartMessage;
+            yield assistantMessage;
+          }
+          yield {
+            type: 'user',
+            message: {
+              content: [
+                {
+                  type: 'tool_result',
+                  tool_use_id: 'weather-call',
+                  content: JSON.stringify(output),
+                },
+              ],
+            },
+          };
+          yield { type: 'result', subtype: 'success', result: '20°C' };
+        })();
+
+      await import('./index');
+
+      expect(state.requestToolResult).toHaveBeenCalledExactlyOnceWith(
+        'weather-call',
+      );
+      expect(state.emitted).toContainEqual({
+        type: 'tool-input-start',
+        id: 'weather-call',
+        toolName: 'weather',
+        providerExecuted: false,
+      });
+      expect(
+        state.emitted.filter(event => event.type === 'tool-call'),
+      ).toHaveLength(1);
+      expect(
+        state.emitted.filter(event => event.type === 'tool-result'),
+      ).toEqual([
+        {
+          type: 'tool-result',
+          toolCallId: 'weather-call',
+          toolName: 'weather',
+          result: output,
+          isError: false,
+        },
+      ]);
+    },
+  );
+
+  const reservedToolNames = [
+    ...BUILTIN_TOOL_NAMES,
+    ...Object.keys(LEGACY_TOOL_NAME_ALIASES),
+    'TaskOutput',
+    'ListMcpResources',
+    'ReadMcpResource',
+    'StructuredOutput',
+    'mcp__external__weather',
+    'mcp__harness-tools__nested',
+  ];
+
+  test.each([false, true])(
+    'excludes conflicting aliases with safe tools=%s',
+    async includeSafeTool => {
+      state.start.tools = [
+        ...reservedToolNames,
+        ...(includeSafeTool ? ['weather'] : []),
+      ].map(name => ({
+        name,
+        inputSchema: { type: 'object' },
+      }));
+
+      await import('./index');
+
+      if (includeSafeTool) {
+        expect(state.queryArgs[0]?.options.toolAliases).toEqual({
+          weather: 'mcp__harness-tools__weather',
+        });
+      } else {
+        expect(state.queryArgs[0]?.options).not.toHaveProperty('toolAliases');
+      }
+    },
+  );
+
+  test('omits aliases when there are no host tools', async () => {
+    await import('./index');
+
+    expect(state.queryArgs[0]?.options).not.toHaveProperty('toolAliases');
+  });
+
+  test.each([
+    'EnterPlanMode',
+    'LSP',
+    'CronCreate',
+    'ReadMcpResourceTool',
+    'Task',
+    'KillShell',
+  ])(
+    'preserves native %s calls alongside a same-named host tool',
+    async toolName => {
+      state.start.tools = [{ name: toolName, inputSchema: { type: 'object' } }];
+      state.requestToolResult = vi.fn(async () => ({ output: 'host result' }));
+      state.messages = [
+        {
+          type: 'stream_event',
+          event: {
+            type: 'content_block_start',
+            index: 0,
+            content_block: {
+              type: 'tool_use',
+              id: 'native-call',
+              name: toolName,
+            },
+          },
+        },
+        {
+          type: 'assistant',
+          message: {
+            content: [
+              {
+                type: 'tool_use',
+                id: 'native-call',
+                name: toolName,
+                input: {},
+              },
+            ],
+          },
+        },
+        {
+          type: 'assistant',
+          message: {
+            content: [
+              {
+                type: 'tool_use',
+                id: 'host-call',
+                name: `mcp__harness-tools__${toolName}`,
+                input: {},
+              },
+            ],
+          },
+        },
+        {
+          type: 'invoke-host-tools',
+          calls: [{ toolName, toolCallId: 'host-call', input: {} }],
+        },
+      ];
+
+      await import('./index');
+
+      expect(state.queryArgs[0]?.options).not.toHaveProperty('toolAliases');
+      expect(state.emitted).toContainEqual({
+        type: 'tool-input-start',
+        id: 'native-call',
+        toolName,
+        providerExecuted: true,
+      });
+      expect(state.emitted).toContainEqual({
+        type: 'tool-call',
+        toolCallId: 'native-call',
+        toolName,
+        nativeName: toolName,
+        input: '{}',
+        providerExecuted: true,
+      });
+      expect(state.emitted).toContainEqual({
+        type: 'tool-call',
+        toolCallId: 'host-call',
+        toolName,
+        input: '{}',
+        providerExecuted: false,
+      });
+      expect(state.requestToolResult).toHaveBeenCalledExactlyOnceWith(
+        'host-call',
+      );
+      expect(state.emitted).toContainEqual({
+        type: 'tool-result',
+        toolCallId: 'host-call',
+        toolName,
+        result: 'host result',
+        isError: false,
+      });
+    },
+  );
+
+  test.each([
+    { permissionMode: 'allow-reads', autoMode: false },
+    { permissionMode: 'allow-edits', autoMode: false },
+    { permissionMode: 'allow-reads', autoMode: true },
+    { permissionMode: 'allow-edits', autoMode: true },
+  ])(
+    'keeps host permissions separate with $permissionMode and autoMode=$autoMode',
+    async ({ permissionMode, autoMode }) => {
+      state.start = {
+        ...state.start,
+        permissionMode,
+        autoMode,
+        tools: [{ name: 'weather', inputSchema: { type: 'object' } }],
+      };
+      state.requestToolApproval = vi.fn(async () => ({ approved: false }));
+
+      await import('./index');
+
+      const options = state.queryArgs[0].options;
+      const canUseTool = options.canUseTool as (
+        toolName: string,
+        input: Record<string, unknown>,
+        options: { toolUseID: string },
+      ) => Promise<unknown>;
+      const hooks = options.hooks as {
+        PreToolUse: Array<{
+          matcher?: string;
+          hooks: Array<
+            (
+              input: Record<string, unknown>,
+              toolUseID: string,
+            ) => Promise<unknown>
+          >;
+        }>;
+      };
+      const approvalHook = hooks.PreToolUse.find(
+        entry => entry.matcher == null,
+      )!.hooks[0];
+      for (const toolName of ['weather', 'mcp__harness-tools__weather']) {
+        expect(
+          await approvalHook(
+            {
+              hook_event_name: 'PreToolUse',
+              cwd: '/workspace',
+              tool_name: toolName,
+              tool_input: { city: 'Paris' },
+            },
+            toolName,
+          ),
+        ).toEqual({});
+        expect(
+          await canUseTool(
+            toolName,
+            { city: 'Paris' },
+            { toolUseID: toolName },
+          ),
+        ).toEqual({
+          behavior: 'allow',
+          updatedInput: { city: 'Paris' },
+        });
+      }
+      expect(state.requestToolApproval).not.toHaveBeenCalled();
+      expect(state.emitted.filter(event => event.type === 'tool-call')).toEqual(
+        [],
+      );
+      for (const toolName of ['unregistered', 'mcp__external__weather']) {
+        expect(
+          await canUseTool(toolName, {}, { toolUseID: toolName }),
+        ).toMatchObject({
+          behavior: 'deny',
+        });
+      }
+      expect(state.requestToolApproval).toHaveBeenCalledTimes(2);
+    },
+  );
+
   test.each(['hook-first', 'boundary-first'] as const)(
     'closes a compaction-only turn when the %s event arrives first',
     async order => {
@@ -271,7 +593,7 @@ describe('Claude Code bridge configuration', () => {
             }[];
           };
           const postCompact = () =>
-            hooks.PostCompact[0]!.hooks[0]!({
+            hooks.PostCompact[0].hooks[0]({
               compact_summary: 'Compacted context',
             });
           if (order === 'hook-first') await postCompact();
@@ -352,7 +674,7 @@ describe('Claude Code bridge configuration', () => {
             usage: { input_tokens: 10, output_tokens: 2 },
           },
         };
-        await hooks.PostCompact[0]!.hooks[0]!({
+        await hooks.PostCompact[0].hooks[0]({
           compact_summary: 'Compacted context',
         });
         yield {
@@ -430,7 +752,7 @@ describe('Claude Code bridge configuration', () => {
           subtype: 'compact_boundary',
           compact_metadata: { trigger: 'auto', pre_tokens: 1234 },
         };
-        await hooks.PostCompact[0]!.hooks[0]!({
+        await hooks.PostCompact[0].hooks[0]({
           compact_summary: 'Compacted context',
         });
         yield {
@@ -1052,7 +1374,7 @@ describe('Claude Code bridge configuration', () => {
         };
         state.requestToolApproval = vi.fn(async () => ({ approved: false }));
         await import('./index');
-        const options = state.queryArgs[0]!.options;
+        const options = state.queryArgs[0].options;
         expect(options.additionalDirectories).toEqual([shared]);
         const toolInput = { file_path: path.join(directory, target) };
         const hooks = options.hooks as {
@@ -1171,7 +1493,7 @@ describe('Claude Code bridge configuration', () => {
         };
         state.requestToolApproval = vi.fn(async () => ({ approved: false }));
         await import('./index');
-        const options = state.queryArgs[0]!.options;
+        const options = state.queryArgs[0].options;
         const hooks = options.hooks as {
           PreToolUse: Array<{
             matcher?: string;
@@ -1278,7 +1600,7 @@ describe('Claude Code bridge configuration', () => {
         state.start = { ...state.start, permissionMode: 'allow-edits' };
         state.requestToolApproval = vi.fn(async () => ({ approved: false }));
         await import('./index');
-        const options = state.queryArgs[0]!.options;
+        const options = state.queryArgs[0].options;
         const hook = (
           options.hooks as {
             PreToolUse: Array<{
@@ -2010,7 +2332,7 @@ describe('Claude Code bridge configuration', () => {
         state.start = { ...state.start, permissionMode, autoMode: true };
         await import('./index');
 
-        const options = state.queryArgs[0]!.options;
+        const options = state.queryArgs[0].options;
         expect(options).toMatchObject({
           permissionMode: 'auto',
           allowDangerouslySkipPermissions: false,
@@ -2048,7 +2370,7 @@ describe('Claude Code bridge configuration', () => {
           };
           await import('./index');
           const hook = (
-            state.queryArgs[0]!.options.hooks as {
+            state.queryArgs[0].options.hooks as {
               PreToolUse: Array<{
                 matcher?: string;
                 hooks: Array<
@@ -2100,7 +2422,7 @@ describe('Claude Code bridge configuration', () => {
         state.start = { ...state.start, permissionMode, autoMode };
         await import('./index');
 
-        const options = state.queryArgs[0]!.options;
+        const options = state.queryArgs[0].options;
         expect(options.permissionMode).toBe(expected);
         expect(options).not.toHaveProperty('allowedTools');
         if (expected === 'bypassPermissions') {
@@ -2110,7 +2432,7 @@ describe('Claude Code bridge configuration', () => {
             permissions: { ask: expect.arrayContaining(['Bash(*)']) },
           });
           expect(
-            (options.hooks as Hooks).PreToolUse[0]!.matcher,
+            (options.hooks as Hooks).PreToolUse[0].matcher,
           ).toBeUndefined();
         }
       },
@@ -2125,7 +2447,7 @@ describe('Claude Code bridge configuration', () => {
       };
       await import('./index');
 
-      expect(state.queryArgs[0]!.options).toMatchObject({
+      expect(state.queryArgs[0].options).toMatchObject({
         disallowedTools: ['Write'],
         settings: { permissions: { ask: ['Write(*)'] } },
       });
@@ -2146,7 +2468,7 @@ describe('Claude Code bridge configuration', () => {
         state.requestToolApproval = approvals;
         await import('./index');
 
-        const canUseTool = state.queryArgs[0]!.options.canUseTool as CanUseTool;
+        const canUseTool = state.queryArgs[0].options.canUseTool as CanUseTool;
         for (const [name, input, id] of [
           ['WebFetch', { url: 'https://example.com' }, 'fetch-1'],
           [
@@ -2588,6 +2910,142 @@ describe('Claude Code bridge configuration', () => {
     ]);
   });
 
+  test('sends a host tool call the main agent repeats after a subagent made the same call', async () => {
+    state.start.tools = [
+      { name: 'list_people', inputSchema: { type: 'object', properties: {} } },
+    ];
+    // The host answers only the calls it was sent.
+    const sentToHost = (toolCallId: unknown) =>
+      state.emitted.some(
+        event =>
+          event.type === 'tool-call' &&
+          event.providerExecuted === false &&
+          event.toolCallId === toolCallId,
+      );
+    state.requestToolResult = toolCallId =>
+      sentToHost(toolCallId)
+        ? Promise.resolve({ output: [] })
+        : new Promise(() => {});
+    const callListPeople = (toolUseId: string) =>
+      Promise.race([
+        state.toolHandlers.get('list_people')!(
+          {},
+          {
+            requestId: toolUseId,
+            _meta: { 'claudecode/toolUseId': toolUseId },
+          },
+        ),
+        new Promise(resolve => setTimeout(() => resolve('unanswered'), 200)),
+      ]);
+    const toolUse = (id: string, name: string, parent: string | null) => ({
+      type: 'assistant',
+      parent_tool_use_id: parent,
+      message: {
+        role: 'assistant',
+        content: [{ type: 'tool_use', id, name, input: {} }],
+      },
+    });
+    const toolResult = (id: string, parent: string | null) => ({
+      type: 'user',
+      parent_tool_use_id: parent,
+      message: {
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: id, content: '[]' }],
+      },
+    });
+    const results: Record<string, unknown> = {};
+    state.createQuery = () =>
+      (async function* () {
+        yield toolUse('agent-1', 'Agent', null);
+        // A subagent's messages carry its parent tool use and are forwarded raw.
+        yield toolUse(
+          'subagent-call',
+          'mcp__harness-tools__list_people',
+          'agent-1',
+        );
+        results.subagent = await callListPeople('subagent-call');
+        yield toolResult('subagent-call', 'agent-1');
+        yield toolResult('agent-1', null);
+        // The main agent then makes the same call with the same input.
+        yield toolUse('agent-call', 'mcp__harness-tools__list_people', null);
+        results.agent = await callListPeople('agent-call');
+        yield toolResult('agent-call', null);
+        yield { type: 'result', subtype: 'success', result: 'done' };
+      })();
+
+    await import('./index');
+
+    expect(
+      state.emitted
+        .filter(
+          event =>
+            event.type === 'tool-call' && event.toolName === 'list_people',
+        )
+        .map(event => event.toolCallId),
+    ).toEqual(['subagent-call', 'agent-call']);
+    expect(results.agent).not.toBe('unanswered');
+    expect(results.agent).toEqual(results.subagent);
+  });
+
+  test('runs a host tool call once when its handler runs first under another id', async () => {
+    state.start.tools = [
+      { name: 'list_people', inputSchema: { type: 'object', properties: {} } },
+    ];
+    let handlerResult: unknown;
+    state.createQuery = () =>
+      (async function* () {
+        handlerResult = await state.toolHandlers.get('list_people')!(
+          {},
+          {
+            requestId: 'request-1',
+            _meta: { 'claudecode/toolUseId': 'handler-id' },
+          },
+        );
+        yield {
+          type: 'assistant',
+          parent_tool_use_id: null,
+          message: {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool_use',
+                id: 'reported-id',
+                name: 'mcp__harness-tools__list_people',
+                input: {},
+              },
+            ],
+          },
+        };
+        yield {
+          type: 'user',
+          parent_tool_use_id: null,
+          message: {
+            role: 'user',
+            content: [
+              {
+                type: 'tool_result',
+                tool_use_id: 'reported-id',
+                content: '{}',
+              },
+            ],
+          },
+        };
+        yield { type: 'result', subtype: 'success', result: 'done' };
+      })();
+
+    await import('./index');
+
+    expect(
+      state.emitted
+        .filter(event => event.type === 'tool-call')
+        .map(event => event.toolCallId),
+    ).toEqual(['handler-id']);
+    expect(handlerResult).toEqual({
+      content: [{ type: 'text', text: '{}' }],
+      isError: undefined,
+    });
+  });
+
   test.each([
     {
       label: 'rejected before handler',
@@ -2944,10 +3402,10 @@ describe('Claude Code bridge configuration', () => {
       })();
       const disposed = vi.fn();
       const originalReturn = generator.return.bind(generator);
-      generator.return = ((value?: unknown) => {
+      generator.return = (value?: unknown) => {
         disposed();
         return originalReturn(value as never);
-      }) as typeof generator.return;
+      };
       state.createQuery = args => {
         queryAbortSignal = (args.options.abortController as AbortController)
           .signal;
@@ -3048,10 +3506,10 @@ describe('Claude Code bridge configuration', () => {
     const interrupt = vi.fn(async () => releaseInterrupt());
     const disposed = vi.fn();
     const originalReturn = generator.return.bind(generator);
-    generator.return = ((value?: unknown) => {
+    generator.return = (value?: unknown) => {
       disposed();
       return originalReturn(value as never);
-    }) as typeof generator.return;
+    };
 
     state.createQuery = () => {
       // Abort only once the turn holds the query, so the graceful
@@ -3099,10 +3557,10 @@ describe('Claude Code bridge configuration', () => {
         yield undefined as never;
       })();
       const originalReturn = generator.return.bind(generator);
-      generator.return = ((value?: unknown) => {
+      generator.return = (value?: unknown) => {
         disposed();
         return originalReturn(value as never);
-      }) as typeof generator.return;
+      };
       queueMicrotask(() => turnAbort.abort());
       return Object.assign(generator, { interrupt });
     };

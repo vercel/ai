@@ -1,5 +1,135 @@
 # @ai-sdk/workflow
 
+## 2.0.126
+
+### Patch Changes
+
+- 93b8ff6: chore: remove unnecessary type arguments
+- Updated dependencies [c1966ec]
+- Updated dependencies [93b8ff6]
+  - ai@7.1.4
+  - @ai-sdk/provider-utils@5.0.91
+
+## 2.0.125
+
+### Patch Changes
+
+- Updated dependencies [8706855]
+- Updated dependencies [f4b9fb9]
+- Updated dependencies [654dd0d]
+- Updated dependencies [bbcb309]
+- Updated dependencies [c7e6ee8]
+  - ai@7.1.3
+  - @ai-sdk/provider-utils@5.0.90
+
+## 2.0.124
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [f6c4ee4]
+- Updated dependencies [4c55494]
+  - ai@7.1.2
+  - @ai-sdk/provider-utils@5.0.89
+
+## 2.0.123
+
+### Patch Changes
+
+- aa4ab3b: fix(workflow): delegate `toUIMessageChunk` to AI SDK Core so `custom` parts and metadata are preserved
+
+  `toUIMessageChunk` in `@ai-sdk/workflow` now delegates standard stream parts to `ai`'s `toUIMessageChunk` instead of maintaining a separate switch statement. This preserves provider `custom` parts (such as `openai.compaction`), tool result/error metadata (`preliminary`, `providerExecuted`, `providerMetadata`, `toolMetadata`, `dynamic`), `reasoning-file`, `tool-approval-response`, and citations, and aligns error redaction and `sendSources` defaults (`false`) with AI SDK Core. Both `toUIMessageChunk` and `createModelCallToUIChunkTransform` now accept and forward `sendReasoning`, `sendSources`, `onError`, and `redactToolErrors`.
+
+- Updated dependencies [b039b9a]
+  - ai@7.1.1
+
+## 2.0.122
+
+### Patch Changes
+
+- Updated dependencies [0a479ef]
+- Updated dependencies [38fc845]
+  - ai@7.1.0
+
+## 2.0.121
+
+### Patch Changes
+
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+  - ai@7.0.189
+
+## 2.0.120
+
+### Patch Changes
+
+- ai@7.0.188
+
+## 2.0.119
+
+### Patch Changes
+
+- 271ccef: perf(workflow): reuse the JSON Schema of tool input schemas across model calls, and add `includeMessagesInToolExecution` to keep the conversation out of tool step inputs
+- 939f286: perf(workflow): write WorkflowAgent tool results, step boundaries and the finish chunk from steps that run anyway instead of separate steps
+- 15c6735: perf(workflow): let the workflow runtime start WorkflowAgent model steps early and run them again after a lost execution, and keep one execution's output in the UI stream
+- 1079e75: perf(workflow): capture durable telemetry contexts in the first model step instead of a separate step
+- Updated dependencies [db4d3bd]
+- Updated dependencies [8246e9a]
+- Updated dependencies [f958ef0]
+- Updated dependencies [317a048]
+- Updated dependencies [a13a1da]
+  - ai@7.0.187
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 2.0.118
+
+### Patch Changes
+
+- ai@7.0.186
+
+## 2.0.117
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - ai@7.0.185
+
+## 2.0.116
+
+### Patch Changes
+
+- ai@7.0.184
+
+## 2.0.115
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+  - ai@7.0.183
+
+## 2.0.114
+
+### Patch Changes
+
+- 8a75476: fix(workflow): keep empty assistant text that carries provider metadata in `WorkflowAgent` response messages
+- Updated dependencies [aa7cb79]
+- Updated dependencies [ac22e59]
+  - @ai-sdk/provider-utils@5.0.84
+  - ai@7.0.182
+
+## 2.0.113
+
+### Patch Changes
+
+- Updated dependencies [d834c5b]
+- Updated dependencies [7760e33]
+- Updated dependencies [28d17e6]
+- Updated dependencies [797dc02]
+  - ai@7.0.181
+
 ## 2.0.112
 
 ### Patch Changes

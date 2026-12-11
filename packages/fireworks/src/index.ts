@@ -19,3 +19,5 @@ export type {
   FireworksErrorData,
 } from './fireworks-provider';
 export { VERSION } from './version';
+
+export { fireworksModelCapabilities } from './fireworks-model-capabilities';

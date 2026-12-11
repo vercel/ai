@@ -2727,7 +2727,7 @@ describe('generateText', () => {
     it('should exclude request body and request messages by default', async () => {
       const result = await generateText({
         model: new MockLanguageModelV4({
-          doGenerate: async ({}) => ({
+          doGenerate: async () => ({
             ...dummyResponseValues,
             content: [{ type: 'text', text: 'Hello, world!' }],
             request: {
@@ -2747,7 +2747,7 @@ describe('generateText', () => {
     it('should include request body when retention.requestBody is true', async () => {
       const result = await generateText({
         model: new MockLanguageModelV4({
-          doGenerate: async ({}) => ({
+          doGenerate: async () => ({
             ...dummyResponseValues,
             content: [{ type: 'text', text: 'Hello, world!' }],
             request: {
@@ -2768,7 +2768,7 @@ describe('generateText', () => {
     it('should accept deprecated experimental_include as an alias for include', async () => {
       const result = await generateText({
         model: new MockLanguageModelV4({
-          doGenerate: async ({}) => ({
+          doGenerate: async () => ({
             ...dummyResponseValues,
             content: [{ type: 'text', text: 'Hello, world!' }],
             request: {
@@ -2789,7 +2789,7 @@ describe('generateText', () => {
     it('should prefer include over deprecated experimental_include', async () => {
       const result = await generateText({
         model: new MockLanguageModelV4({
-          doGenerate: async ({}) => ({
+          doGenerate: async () => ({
             ...dummyResponseValues,
             content: [{ type: 'text', text: 'Hello, world!' }],
             request: {
@@ -2811,7 +2811,7 @@ describe('generateText', () => {
     it('should include request messages when retention.requestMessages is true', async () => {
       const result = await generateText({
         model: new MockLanguageModelV4({
-          doGenerate: async ({}) => ({
+          doGenerate: async () => ({
             ...dummyResponseValues,
             content: [{ type: 'text', text: 'Hello, world!' }],
             request: {
@@ -2839,7 +2839,7 @@ describe('generateText', () => {
 
       const result = await generateText({
         model: new MockLanguageModelV4({
-          doGenerate: async ({}) => ({
+          doGenerate: async () => ({
             ...dummyResponseValues,
             content: [{ type: 'text', text: 'Hello, world!' }],
           }),
@@ -2922,7 +2922,7 @@ describe('generateText', () => {
     it('should contain response body and headers', async () => {
       const result = await generateText({
         model: new MockLanguageModelV4({
-          doGenerate: async ({}) => ({
+          doGenerate: async () => ({
             ...dummyResponseValues,
             content: [{ type: 'text', text: 'Hello, world!' }],
             response: {
@@ -3258,7 +3258,6 @@ describe('generateText', () => {
       const stepStartEvents: Parameters<
         GenerateTextOnStepStartCallback<any, any>
       >[0][] = [];
-      let responseCount = 0;
 
       const alternateModel = new MockLanguageModelV4({
         provider: 'alternate-provider',
@@ -3272,7 +3271,6 @@ describe('generateText', () => {
       await generateText({
         model: new MockLanguageModelV4({
           doGenerate: async () => {
-            responseCount++;
             return {
               ...dummyResponseValues,
               content: [
@@ -5702,7 +5700,7 @@ describe('generateText', () => {
           generateCallId: () => 'test-telemetry-call-id',
         },
         onEnd: async event => {
-          result = event as unknown as typeof result;
+          result = event;
         },
         prompt: 'irrelevant',
       });
@@ -6098,6 +6096,7 @@ describe('generateText', () => {
               "warnings": [],
             },
           ],
+          "stoppedBy": "stop-condition",
           "text": "Hello, World!",
           "toolCalls": [
             {
@@ -6317,7 +6316,7 @@ describe('generateText', () => {
             generateCallId: () => 'test-telemetry-call-id',
           },
           onFinish: async event => {
-            onFinishResult = event as unknown as typeof onFinishResult;
+            onFinishResult = event;
           },
           onStepFinish: async event => {
             onStepFinishResults.push(event);
@@ -8843,14 +8842,11 @@ describe('generateText', () => {
       class MockLanguageModelWithImageSupport extends MockLanguageModelV4 {
         constructor() {
           super({
-            supportedUrls() {
+            supportedUrls(): Record<string, RegExp[]> {
               supportedUrlsCalled = true;
               // Reference 'this' to verify context
               return this.modelId === 'mock-model-id'
-                ? ({ 'image/*': [/^https:\/\/.*$/] } as Record<
-                    string,
-                    RegExp[]
-                  >)
+                ? { 'image/*': [/^https:\/\/.*$/] }
                 : {};
             },
             doGenerate: async () => ({
@@ -10168,7 +10164,7 @@ describe('generateText', () => {
           prompt: 'Play a dice game between two players.',
           stopWhen: isStepCount(10),
           onFinish: async event => {
-            onFinishResult = event as unknown as typeof onFinishResult;
+            onFinishResult = event;
           },
           onStepFinish: async event => {
             onStepFinishResults.push(event);
@@ -11242,7 +11238,6 @@ describe('generateText', () => {
         runtimeContext: { myData: 'test-value' },
         prepareStep: async ({ runtimeContext }) => {
           capturedContext = runtimeContext;
-          return undefined;
         },
         prompt: 'test',
       });
@@ -11272,7 +11267,6 @@ describe('generateText', () => {
         experimental_sandbox: sandbox,
         prepareStep: async ({ experimental_sandbox: sandbox }) => {
           capturedSandbox = sandbox;
-          return undefined;
         },
         prompt: 'test',
       });
@@ -12902,7 +12896,6 @@ describe('generateText', () => {
           ],
           prepareStep: ({ responseMessages }) => {
             prepareStepResponseMessages.push([...responseMessages]);
-            return undefined;
           },
         });
 
@@ -13088,7 +13081,7 @@ describe('generateText', () => {
           input,
         });
 
-        const result = await generateText({
+        await generateText({
           model: new MockLanguageModelV4({
             doGenerate: async () => ({
               ...dummyResponseValues,
@@ -13483,12 +13476,11 @@ describe('generateText', () => {
     });
 
     describe('when a call from a single tool that needs approval is approved and the tool throws', () => {
-      let result: GenerateTextResult<any, any, any>;
       let prompts: LanguageModelV4Prompt[];
 
       beforeEach(async () => {
         prompts = [];
-        result = await generateText({
+        await generateText({
           model: new MockLanguageModelV4({
             doGenerate: async ({ prompt }) => {
               prompts.push(prompt);

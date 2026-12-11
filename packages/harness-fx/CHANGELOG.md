@@ -1,5 +1,154 @@
 # @ai-sdk/harness-fx
 
+## 1.0.125
+
+### Patch Changes
+
+- Updated dependencies [35d69c3]
+  - @ai-sdk/harness@1.0.208
+
+## 1.0.124
+
+### Patch Changes
+
+- Updated dependencies [8bb09aa]
+- Updated dependencies [92d5878]
+- Updated dependencies [92d16a9]
+- Updated dependencies [5a21b58]
+  - @ai-sdk/harness@1.0.207
+  - @ai-sdk/mcp@2.0.114
+
+## 1.0.123
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/harness@1.0.206
+  - @ai-sdk/mcp@2.0.113
+  - @ai-sdk/provider-utils@5.0.91
+
+## 1.0.122
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+  - @ai-sdk/harness@1.0.205
+  - @ai-sdk/mcp@2.0.112
+
+## 1.0.121
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [c3bb1e4]
+- Updated dependencies [8f38181]
+- Updated dependencies [4c55494]
+  - @ai-sdk/harness@1.0.204
+  - @ai-sdk/mcp@2.0.111
+  - @ai-sdk/provider-utils@5.0.89
+
+## 1.0.120
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.203
+
+## 1.0.119
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.202
+
+## 1.0.118
+
+### Patch Changes
+
+- 5d700b3: chore(harness): update underlying SDKs and CLIs to their latest versions
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+  - @ai-sdk/harness@1.0.201
+  - @ai-sdk/mcp@2.0.110
+
+## 1.0.117
+
+### Patch Changes
+
+- Updated dependencies [e63004b]
+- Updated dependencies [d085810]
+- Updated dependencies [6adfd2d]
+  - @ai-sdk/mcp@2.0.109
+  - @ai-sdk/harness@1.0.200
+
+## 1.0.116
+
+### Patch Changes
+
+- Updated dependencies [f958ef0]
+- Updated dependencies [8c87146]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+  - @ai-sdk/harness@1.0.199
+  - @ai-sdk/mcp@2.0.108
+
+## 1.0.115
+
+### Patch Changes
+
+- Updated dependencies [0f4f233]
+  - @ai-sdk/harness@1.0.198
+
+## 1.0.114
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - @ai-sdk/harness@1.0.197
+  - @ai-sdk/mcp@2.0.107
+
+## 1.0.113
+
+### Patch Changes
+
+- Updated dependencies [974e80e]
+  - @ai-sdk/harness@1.0.196
+
+## 1.0.112
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+  - @ai-sdk/harness@1.0.195
+  - @ai-sdk/mcp@2.0.106
+
+## 1.0.111
+
+### Patch Changes
+
+- Updated dependencies [aa7cb79]
+- Updated dependencies [cab8529]
+- Updated dependencies [62bcb3e]
+  - @ai-sdk/provider-utils@5.0.84
+  - @ai-sdk/mcp@2.0.105
+  - @ai-sdk/harness@1.0.194
+
+## 1.0.110
+
+### Patch Changes
+
+- Updated dependencies [7fffff9]
+- Updated dependencies [3334b4d]
+- Updated dependencies [d84bf24]
+  - @ai-sdk/harness@1.0.193
+
+## 1.0.109
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.192
+
 ## 1.0.108
 
 ### Patch Changes

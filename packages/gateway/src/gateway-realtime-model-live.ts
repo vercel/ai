@@ -10,7 +10,7 @@ import {
   type Experimental_RealtimeModelV4SessionConfig as RealtimeModelV4SessionConfig,
   type Experimental_RealtimeModelV4SessionIntent as RealtimeModelV4SessionIntent,
 } from '@ai-sdk/provider';
-import { removeUndefinedEntries } from '@ai-sdk/provider-utils';
+import { isRecord, removeUndefinedEntries } from '@ai-sdk/provider-utils';
 import { getGatewayRealtimeProtocols } from './gateway-realtime-auth';
 
 export type GatewayRealtimeModelLiveConfig = {
@@ -132,7 +132,7 @@ export class GatewayRealtimeModelLive implements RealtimeModelV4 {
     }
     // Gateway-originated errors carry no provider payload; keep the frame as `raw`.
     if ((raw as { type: string }).type === 'error' && !('raw' in raw)) {
-      return { ...(raw as object), raw } as RealtimeModelV4ServerEvent;
+      return { ...raw, raw } as RealtimeModelV4ServerEvent;
     }
     return raw as RealtimeModelV4ServerEvent;
   }
@@ -218,9 +218,7 @@ export class GatewayRealtimeModelLive implements RealtimeModelV4 {
       });
     }
 
-    return removeUndefinedEntries(
-      config as Record<string, unknown>,
-    ) as RealtimeModelV4SessionConfig;
+    return removeUndefinedEntries(config) as RealtimeModelV4SessionConfig;
   }
 
   private assertConversationIntent(options?: {
@@ -232,10 +230,6 @@ export class GatewayRealtimeModelLive implements RealtimeModelV4 {
       );
     }
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }
 
 /** Gateway options stay service-owned; OpenAI Live options are WebSocket-only. */

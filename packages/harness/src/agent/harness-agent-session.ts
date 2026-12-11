@@ -95,7 +95,6 @@ export class HarnessAgentSession {
 
   private readonly harness: HarnessAgentAdapter;
   private readonly sessionWorkDir: string;
-  private readonly ownsSandboxLifecycle: boolean;
   private underlyingSession: HarnessAgentAdapterSession | undefined;
   private sandboxSession:
     | HarnessV1NetworkSandboxSession
@@ -139,7 +138,6 @@ export class HarnessAgentSession {
     harness: HarnessAgentAdapter;
     underlyingSession: HarnessAgentAdapterSession;
     sandboxSession: HarnessV1NetworkSandboxSession | SandboxSession;
-    ownsSandboxLifecycle?: boolean;
     sessionWorkDir: string;
     toolApproval: HarnessAgentToolApprovalConfiguration | undefined;
     pendingToolApprovals?: readonly HarnessAgentPendingToolApproval[];
@@ -153,7 +151,6 @@ export class HarnessAgentSession {
     this.harness = options.harness;
     this.underlyingSession = options.underlyingSession;
     this.sandboxSession = options.sandboxSession;
-    this.ownsSandboxLifecycle = options.ownsSandboxLifecycle ?? true;
     this.sessionWorkDir = options.sessionWorkDir;
     this.toolApproval = options.toolApproval;
     for (const approval of options.pendingToolApprovals ?? []) {
@@ -227,13 +224,31 @@ export class HarnessAgentSession {
   }): HarnessAgentTurnResult<TOOLS, RUNTIME_CONTEXT, OUTPUT> {
     const session = this.requireReusableSession();
     this.requirePromptableTurn();
+    const sandboxSession = this.getSandboxSession();
+    const restrictedSandboxSession =
+      getRestrictedSandboxSession(sandboxSession);
+    const toolSpecs = options.toolSpecs.map(spec => {
+      const description = options.activeTools[spec.name]?.description;
+      return typeof description === 'function'
+        ? {
+            ...spec,
+            description: description({
+              context:
+                options.toolsContext[
+                  spec.name as keyof typeof options.toolsContext
+                ],
+              experimental_sandbox: restrictedSandboxSession,
+            }),
+          }
+        : spec;
+    });
     this.persistedTurnSettings = {
       ...(options.model == null ? {} : { model: options.model }),
       skills: options.skills,
       ...(options.instructions == null
         ? {}
         : { instructions: options.instructions }),
-      tools: options.toolSpecs,
+      tools: toolSpecs,
     };
     this.activeTurnSettings = {
       persisted: this.persistedTurnSettings,
@@ -243,7 +258,6 @@ export class HarnessAgentSession {
       activeTools: options.activeTools,
       builtinToolFiltering: options.builtinToolFiltering,
     };
-    const sandboxSession = this.getSandboxSession();
     const turnId = this.startTrackedTurn();
     try {
       const turn = runPrompt<TOOLS, RUNTIME_CONTEXT, OUTPUT>({
@@ -256,9 +270,9 @@ export class HarnessAgentSession {
         tools: options.tools,
         toolsContext: options.toolsContext,
         activeTools: options.activeTools,
-        toolSpecs: options.toolSpecs,
+        toolSpecs,
         builtinToolFiltering: options.builtinToolFiltering,
-        sandboxSession: getRestrictedSandboxSession(sandboxSession),
+        sandboxSession: restrictedSandboxSession,
         sessionWorkDir: this.sessionWorkDir,
         runtimeContext: options.runtimeContext,
         abortSignal: options.abortSignal,
@@ -533,10 +547,9 @@ export class HarnessAgentSession {
   }
 
   /**
-   * Persist enough state to resume later, then stop the runtime and any
-   * harness-owned sandbox.
+   * Persist enough state to resume later, then stop the runtime.
    * Returns the resume state for a future
-   * `agent.createSession({ sessionId, resumeFrom })` call.
+   * `agent.createSession({ sessionId, resumeFrom, sandboxSession })` call.
    */
   async stop(): Promise<HarnessAgentResumeSessionState> {
     if (this.sessionState !== 'active' || this.underlyingSession == null) {
@@ -545,7 +558,6 @@ export class HarnessAgentSession {
       );
     }
     const session = this.underlyingSession;
-    const sandboxSession = this.getSandboxSession();
     try {
       if (this.turnState !== 'idle') {
         return this.toResumeStateWithContinuation({
@@ -561,27 +573,19 @@ export class HarnessAgentSession {
       return validated;
     } finally {
       this.endLocalHandle({ sessionState: 'stopped' });
-      if (this.ownsSandboxLifecycle && 'stop' in sandboxSession) {
-        await Promise.resolve(sandboxSession.stop()).catch(() => {});
-      }
     }
   }
 
   /**
-   * Stop the runtime and discard resumability. A harness-owned network
-   * sandbox is stopped and destroyed through its `destroy()` method.
+   * Stop the runtime and discard resumability. Caller-provided sandboxes
+   * remain owned by the caller and are not stopped or destroyed here.
    */
   async destroy(): Promise<void> {
     if (this.sessionState !== 'active') return;
     const session = this.underlyingSession;
-    const sandboxSession = this.getSandboxSession();
     this.endLocalHandle({ sessionState: 'destroyed' });
     if (session != null) {
       await Promise.resolve(session.doDestroy()).catch(() => {});
-    }
-    if (!this.ownsSandboxLifecycle) return;
-    if ('destroy' in sandboxSession) {
-      await Promise.resolve(sandboxSession.destroy()).catch(() => {});
     }
   }
 

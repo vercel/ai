@@ -223,10 +223,7 @@ const finishEvents: HarnessV1StreamPart[] = [
 ];
 
 const resumableFinishStep: HarnessV1StreamPart = {
-  ...(finishEvents[0]! as Extract<
-    HarnessV1StreamPart,
-    { type: 'finish-step' }
-  >),
+  ...(finishEvents[0] as Extract<HarnessV1StreamPart, { type: 'finish-step' }>),
   finishReason: { unified: 'tool-calls', raw: 'tool_use' },
 };
 
@@ -514,7 +511,7 @@ describe('runPrompt workDir stripping', () => {
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: { readFile } as ToolSet,
+      tools: { readFile },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -818,12 +815,12 @@ describe('runPrompt telemetry lifecycle', () => {
       session: fakeSession([
         { type: 'stream-start' },
         { type: 'text-delta', id: 'text-1', delta: 'done' },
-        finishEvents[0]!,
+        finishEvents[0],
         { type: 'text-delta', id: 'text-2', delta: 'ignored' },
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: {} as ToolSet,
+      tools: {},
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -922,7 +919,7 @@ describe('runPrompt stop-condition telemetry', () => {
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: {} as ToolSet,
+      tools: {},
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -937,7 +934,7 @@ describe('runPrompt stop-condition telemetry', () => {
     await done;
 
     expect(endEvents).toHaveLength(1);
-    expect(endEvents[0]!.totalUsage.inputTokens).toBe(35);
+    expect(endEvents[0].totalUsage.inputTokens).toBe(35);
   });
 });
 
@@ -950,18 +947,18 @@ describe('runPrompt raw parts', () => {
         { type: 'text-start', id: 't1' },
         { type: 'text-delta', id: 't1', delta: 'one' },
         { type: 'text-end', id: 't1' },
-        finishEvents[0]!,
+        finishEvents[0],
         // Arrives between two steps; must not open a phantom step.
         { type: 'raw', rawValue: { marker: 'between-steps' } },
         { type: 'text-start', id: 't2' },
         { type: 'text-delta', id: 't2', delta: 'two' },
         { type: 'text-end', id: 't2' },
-        finishEvents[0]!,
-        finishEvents[1]!,
+        finishEvents[0],
+        finishEvents[1],
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: {} as ToolSet,
+      tools: {},
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -988,7 +985,7 @@ describe('runPrompt raw parts at a stop boundary', () => {
       harness,
       session: fakeSession([
         { type: 'stream-start' },
-        finishEvents[0]!,
+        finishEvents[0],
         // The next part is evaluated against the stop condition; sideband data
         // must neither trigger that check nor be swallowed by it.
         { type: 'raw', rawValue: { marker: 'usage-after-step' } },
@@ -996,7 +993,7 @@ describe('runPrompt raw parts at a stop boundary', () => {
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: {} as ToolSet,
+      tools: {},
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -1118,7 +1115,7 @@ describe('runPrompt step accounting', () => {
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: { weather } as ToolSet,
+      tools: { weather },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -1131,12 +1128,12 @@ describe('runPrompt step accounting', () => {
 
     const steps = await result.steps;
     expect(steps).toHaveLength(1);
-    expect(steps[0]!.content.map(part => part.type)).toEqual([
+    expect(steps[0].content.map(part => part.type)).toEqual([
       'tool-call',
       'tool-result',
     ]);
-    expect(steps[0]!.toolCalls).toHaveLength(1);
-    expect(steps[0]!.toolResults).toHaveLength(1);
+    expect(steps[0].toolCalls).toHaveLength(1);
+    expect(steps[0].toolResults).toHaveLength(1);
     expect(await hasToolCall('weather')({ steps })).toBe(true);
   });
 
@@ -1310,7 +1307,7 @@ describe('runPrompt step accounting', () => {
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: { weather } as ToolSet,
+      tools: { weather },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -1336,7 +1333,7 @@ describe('runPrompt step accounting', () => {
     );
 
     const steps = await result.steps;
-    expect(steps[0]!.content.map(part => part.type)).toEqual([
+    expect(steps[0].content.map(part => part.type)).toEqual([
       'tool-call',
       'tool-error',
     ]);
@@ -1377,7 +1374,7 @@ describe('runPrompt step accounting', () => {
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: { weather } as ToolSet,
+      tools: { weather },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -1391,18 +1388,26 @@ describe('runPrompt step accounting', () => {
     return parts;
   };
 
+  const toolOutcomes = (
+    parts: TextStreamPart<ToolSet>[],
+  ): TextStreamPart<ToolSet>[] =>
+    parts.filter(
+      part =>
+        (part.type === 'tool-result' || part.type === 'tool-error') &&
+        part.toolCallId === 'c1',
+    );
+
   const expectHostToolFailure = (parts: TextStreamPart<ToolSet>[]): void => {
-    // Marking this provider-executed would bypass the consumer's `onError`.
-    expect(parts).not.toContainEqual(
-      expect.objectContaining({ type: 'tool-error', toolCallId: 'c1' }),
-    );
-    expect(parts).toContainEqual(
+    const outcomes = toolOutcomes(parts);
+    expect(outcomes).toEqual([
       expect.objectContaining({
-        type: 'tool-result',
+        type: 'tool-error',
         toolCallId: 'c1',
-        output: { error: 'Error: weather unavailable' },
+        error: { error: 'Error: weather unavailable' },
       }),
-    );
+    ]);
+    // Marking this provider-executed would bypass the consumer's `onError`.
+    expect(outcomes[0]).not.toHaveProperty('providerExecuted', true);
   };
 
   test('does not mark a failed host tool result as provider-executed', async () => {
@@ -1413,6 +1418,293 @@ describe('runPrompt step accounting', () => {
 
   test('treats a failed host tool result as host-executed when providerExecuted is omitted', async () => {
     expectHostToolFailure(await streamFailedHostTool({}));
+  });
+
+  /*
+   * Like a runtime bridge, the session echoes a host result back onto the
+   * stream once it has been submitted, or inside `submitToolResult` with
+   * `echoInsideSubmit`. `echoIsError` sets the echo's error flag; it defaults
+   * to the submission's own.
+   */
+  const streamEchoedHostToolResult = async (options: {
+    toolName: string;
+    tools: ToolSet;
+    toolsContext?: Record<string, unknown>;
+    toolApproval?: HarnessAgentToolApprovalConfiguration;
+    echoIsError?: (submission: SubmittedResult) => boolean;
+    echoInsideSubmit?: boolean;
+    onError?: (error: unknown) => string;
+  }) => {
+    let finishTurn!: () => void;
+    const turnDone = new Promise<void>(resolve => {
+      finishTurn = resolve;
+    });
+    const session = fakeSession([]);
+    session.doPromptTurn = async ({ emit }) => {
+      queueMicrotask(() =>
+        emit({
+          type: 'tool-call',
+          toolCallId: 'c1',
+          toolName: options.toolName,
+          input: '{}',
+          providerExecuted: false,
+        }),
+      );
+      return {
+        submitToolResult: async submission => {
+          const echo = () => {
+            emit({
+              type: 'tool-result',
+              toolCallId: submission.toolCallId,
+              toolName: options.toolName,
+              result: submission.output as Extract<
+                HarnessV1StreamPart,
+                { type: 'tool-result' }
+              >['result'],
+              isError: options.echoIsError?.(submission) ?? submission.isError,
+            });
+            for (const event of finishEvents) emit(event);
+            finishTurn();
+          };
+          if (options.echoInsideSubmit) {
+            echo();
+          } else {
+            setTimeout(echo);
+          }
+        },
+        done: turnDone,
+      };
+    };
+    const endErrors: unknown[] = [];
+    const { result, done } = runPrompt({
+      harness,
+      session,
+      prompt: 'go',
+      instructions: undefined,
+      tools: options.tools,
+      toolsContext: options.toolsContext,
+      toolApproval: options.toolApproval,
+      toolSpecs: [],
+      sandboxSession,
+      sessionWorkDir: WORK_DIR,
+      runtimeContext: {} as never,
+      abortSignal: undefined,
+      callbacks: {
+        onToolExecutionEnd: event => {
+          if (event.toolOutput.type === 'tool-error') {
+            endErrors.push(event.toolOutput.error);
+          }
+        },
+      },
+    });
+    const uiChunksPromise = (async () => {
+      const chunks: Array<{ type: string }> = [];
+      for await (const chunk of result.toUIMessageStream({
+        onError: options.onError,
+      })) {
+        chunks.push(chunk);
+      }
+      return chunks;
+    })();
+    const parts: TextStreamPart<ToolSet>[] = [];
+    for await (const part of result.fullStream) parts.push(part);
+    const uiChunks = await uiChunksPromise;
+    await done;
+    return { result, parts, uiChunks, endErrors };
+  };
+
+  test('streams a failed host tool result as the runtime received it', async () => {
+    const weather = tool({
+      inputSchema: z.object({}),
+      execute: async (): Promise<{ temperature: number }> => {
+        throw Object.assign(
+          new Error(`no forecast in ${WORK_DIR}/forecast.json`),
+          { apiKey: 'host-secret' },
+        );
+      },
+    });
+    const { result, parts, uiChunks, endErrors } =
+      await streamEchoedHostToolResult({
+        toolName: 'weather',
+        tools: { weather },
+      });
+
+    // Host callbacks keep the thrown error.
+    expect(endErrors).toEqual([
+      expect.objectContaining({ apiKey: 'host-secret' }),
+    ]);
+    // The stream carries what the runtime received, with the working
+    // directory stripped like in every other part.
+    const outcomes = toolOutcomes(parts);
+    expect(outcomes).toEqual([
+      expect.objectContaining({
+        type: 'tool-error',
+        toolCallId: 'c1',
+        error: { error: 'Error: no forecast in forecast.json' },
+      }),
+    ]);
+    expect(outcomes[0]).not.toHaveProperty('providerExecuted', true);
+    expect(JSON.stringify(parts)).not.toContain('host-secret');
+    expect(await result.toolResults).toEqual([]);
+    expect(
+      uiChunks.filter(chunk => chunk.type.startsWith('tool-output-')),
+    ).toEqual([
+      expect.objectContaining({
+        type: 'tool-output-error',
+        toolCallId: 'c1',
+        errorText: '{"error":"Error: no forecast in forecast.json"}',
+      }),
+    ]);
+    expect(JSON.stringify(uiChunks)).not.toContain('host-secret');
+  });
+
+  test('keeps host tool context out of an echoed context validation failure', async () => {
+    const execute = vi.fn(async () => 'not reached');
+    const lookupAccount = tool({
+      inputSchema: z.object({}),
+      contextSchema: z.object({ userId: z.string() }),
+      execute,
+    });
+    const { parts, uiChunks, endErrors } = await streamEchoedHostToolResult({
+      toolName: 'lookupAccount',
+      tools: { lookupAccount },
+      toolsContext: { lookupAccount: { userId: 123, apiKey: 'host-secret' } },
+    });
+
+    expect(execute).not.toHaveBeenCalled();
+    // The callback is host-only and keeps the detailed validation error.
+    expect(String(endErrors[0])).toContain('host-secret');
+    expect(toolOutcomes(parts)).toEqual([
+      expect.objectContaining({
+        type: 'tool-error',
+        toolCallId: 'c1',
+        error: { error: 'Tool context validation failed.' },
+      }),
+    ]);
+    expect(JSON.stringify(parts)).not.toContain('host-secret');
+    expect(JSON.stringify(uiChunks)).not.toContain('host-secret');
+  });
+
+  const lookupWithErrorOutput = tool({
+    inputSchema: z.object({}),
+    execute: async () => ({ found: false }),
+    toModelOutput: () => ({ type: 'error-text', value: 'Not found.' }),
+  });
+
+  test.each<{
+    reason: string;
+    tools: ToolSet;
+    toolApproval?: HarnessAgentToolApprovalConfiguration;
+    echoIsError: boolean;
+    echoInsideSubmit?: boolean;
+    outcome: Record<string, unknown>;
+  }>([
+    {
+      reason: 'flags a result whose model output is an error',
+      tools: { lookup: lookupWithErrorOutput },
+      echoIsError: true,
+      outcome: { type: 'tool-result', output: { found: false } },
+    },
+    {
+      reason: 'flags that result inside submitToolResult',
+      tools: { lookup: lookupWithErrorOutput },
+      echoIsError: true,
+      echoInsideSubmit: true,
+      outcome: { type: 'tool-result', output: { found: false } },
+    },
+    {
+      reason: 'flags a denied call',
+      tools: {
+        lookup: tool({
+          inputSchema: z.object({}),
+          execute: async () => ({ found: true }),
+        }),
+      },
+      toolApproval: { lookup: { type: 'denied', reason: 'lookups disabled' } },
+      echoIsError: true,
+      outcome: {
+        type: 'tool-result',
+        output: { type: 'execution-denied', reason: 'lookups disabled' },
+      },
+    },
+    {
+      reason: 'drops the flag of a failed call',
+      tools: {
+        lookup: tool({
+          inputSchema: z.object({}),
+          execute: async (): Promise<string> => {
+            throw new Error('lookup failed');
+          },
+        }),
+      },
+      echoIsError: false,
+      outcome: { type: 'tool-error', error: { error: 'Error: lookup failed' } },
+    },
+  ])(
+    'follows the result the host submitted when the runtime $reason',
+    async ({ tools, toolApproval, echoIsError, echoInsideSubmit, outcome }) => {
+      const { parts } = await streamEchoedHostToolResult({
+        toolName: 'lookup',
+        tools,
+        toolApproval,
+        echoIsError: () => echoIsError,
+        echoInsideSubmit,
+      });
+
+      expect(toolOutcomes(parts)).toEqual([
+        expect.objectContaining({ toolCallId: 'c1', ...outcome }),
+      ]);
+    },
+  );
+
+  test('streams one tool-error and closes the stream when a host tool toModelOutput fails', async () => {
+    const toModelOutput = vi.fn((): ToolResultOutput => {
+      throw new Error('conversion failed');
+    });
+    const { parts } = await streamEchoedHostToolResult({
+      toolName: 'visualize',
+      tools: {
+        visualize: tool({
+          inputSchema: z.object({}),
+          execute: async () => ({ ok: true }),
+          toModelOutput,
+        }),
+      },
+    });
+
+    expect(toModelOutput).toHaveBeenCalledTimes(1);
+    expect(toolOutcomes(parts)).toEqual([
+      expect.objectContaining({
+        type: 'tool-error',
+        toolCallId: 'c1',
+        error: { error: 'Error: conversion failed' },
+      }),
+    ]);
+  });
+
+  test('formats a failed host tool result with onError when tool errors are redacted', async () => {
+    const { uiChunks } = await streamEchoedHostToolResult({
+      toolName: 'weather',
+      tools: {
+        weather: tool({
+          inputSchema: z.object({}),
+          execute: async (): Promise<string> => {
+            throw new Error('weather unavailable');
+          },
+        }),
+      },
+      onError: () => 'Tool failed',
+    });
+
+    expect(
+      uiChunks.filter(chunk => chunk.type.startsWith('tool-output-')),
+    ).toEqual([
+      expect.objectContaining({
+        type: 'tool-output-error',
+        toolCallId: 'c1',
+        errorText: 'Tool failed',
+      }),
+    ]);
   });
 
   test('falls back to provider-executed when the originating tool call is not in this slice', async () => {
@@ -1430,7 +1722,7 @@ describe('runPrompt step accounting', () => {
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: {} as ToolSet,
+      tools: {},
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -1472,7 +1764,7 @@ describe('runPrompt step accounting', () => {
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: { weather } as ToolSet,
+      tools: { weather },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -1558,7 +1850,7 @@ describe('runPrompt step accounting', () => {
       harness,
       session: fakeSession([
         { type: 'text-delta', id: 't1', delta: 'unclosed' },
-        finishEvents[1]!,
+        finishEvents[1],
       ]),
       prompt: 'go',
       instructions: undefined,
@@ -1586,7 +1878,7 @@ describe('runPrompt step accounting', () => {
   test('allows an empty terminal turn without recording a step', async () => {
     const { result, done } = runPrompt({
       harness,
-      session: fakeSession([finishEvents[1]!]),
+      session: fakeSession([finishEvents[1]]),
       prompt: 'go',
       instructions: undefined,
       tools: {},
@@ -1696,7 +1988,7 @@ describe('runPrompt step accounting', () => {
       harness,
       session: fakeSession([
         { type: 'text-delta', id: 't1', delta: 'first' },
-        finishEvents[0]!,
+        finishEvents[0],
         {
           type: 'tool-call',
           toolCallId: 'c1',
@@ -1734,7 +2026,7 @@ describe('runPrompt step accounting', () => {
       harness,
       session: fakeSession([
         { type: 'text-delta', id: 't1', delta: 'first' },
-        finishEvents[0]!,
+        finishEvents[0],
         { type: 'text-start', id: 't2' },
         { type: 'text-delta', id: 't2', delta: 'second' },
         { type: 'text-end', id: 't2' },
@@ -1880,7 +2172,7 @@ describe('runPrompt tool model output', () => {
 
   test.each([
     {
-      output: { type: 'content', value: [unsupportedParts[0]!] },
+      output: { type: 'content', value: [unsupportedParts[0]] },
       normalized: undefined,
     },
     {
@@ -1960,7 +2252,7 @@ describe('runPrompt tool model output', () => {
   test('does not swallow fallback serialization errors', async () => {
     const output: ToolResultOutput = {
       type: 'content',
-      value: [unsupportedParts[0]!],
+      value: [unsupportedParts[0]],
     };
     output.value.push({
       type: 'custom',
@@ -2016,7 +2308,7 @@ describe('runPrompt tool model output', () => {
           execute: async () => ({ ok: true }),
           toModelOutput: () => ({
             type: 'content',
-            value: [unsupportedParts[0]!],
+            value: [unsupportedParts[0]],
           }),
         }),
       },
@@ -2094,7 +2386,7 @@ describe('runPrompt tool model output', () => {
         ),
         prompt: 'go',
         instructions: undefined,
-        tools: { visualize } as ToolSet,
+        tools: { visualize },
         toolSpecs: [],
         sandboxSession,
         sessionWorkDir: WORK_DIR,
@@ -2377,7 +2669,7 @@ describe('runPrompt host tool input validation', () => {
       }),
     ]);
     expect(JSON.stringify(uiChunks)).not.toContain('host-secret');
-    expect(JSON.stringify((await result.steps)[0]!.content)).not.toContain(
+    expect(JSON.stringify((await result.steps)[0].content)).not.toContain(
       'host-secret',
     );
   });
@@ -2630,7 +2922,7 @@ describe('runPrompt host tool input validation', () => {
       }),
     ]);
     expect(parts.some(part => part.type === 'tool-result')).toBe(false);
-    expect((await result.steps)[0]!.content).toContainEqual(
+    expect((await result.steps)[0].content).toContainEqual(
       expect.objectContaining({ type: 'tool-error', toolCallId: 'c1' }),
     );
     expect(await result.toolResults).toEqual([]);
@@ -2746,7 +3038,7 @@ describe('runPrompt host tool input validation', () => {
         }),
       ]);
       expect(
-        (await result.steps)[0]!.content.filter(
+        (await result.steps)[0].content.filter(
           part => part.type === 'tool-error',
         ),
       ).toHaveLength(1);
@@ -2815,7 +3107,7 @@ describe('runPrompt host tool input validation', () => {
     expect(parts.filter(part => part.type === 'tool-error')).toEqual([
       expect.objectContaining({ toolCallId: 'c1' }),
     ]);
-    expect((await result.steps)[0]!.content).toContainEqual(
+    expect((await result.steps)[0].content).toContainEqual(
       expect.objectContaining({ type: 'tool-error', toolCallId: 'c1' }),
     );
   });
@@ -2848,7 +3140,7 @@ describe('runPrompt host tool input validation', () => {
     });
 
     expect(execute).toHaveBeenCalledOnce();
-    expect(execute.mock.calls[0]![0]).toEqual({
+    expect(execute.mock.calls[0][0]).toEqual({
       city: 'PARIS',
       unit: 'metric',
     });
@@ -2875,7 +3167,7 @@ describe('runPrompt host tool input validation', () => {
       tools: { empty },
     });
 
-    expect(execute.mock.calls[0]![0]).toEqual({});
+    expect(execute.mock.calls[0][0]).toEqual({});
     expect(submitted).toEqual([{ toolCallId: 'c1', output: {} }]);
   });
 
@@ -2910,7 +3202,7 @@ describe('runPrompt host tool input validation', () => {
     });
 
     expect(execute).toHaveBeenCalledOnce();
-    expect(execute.mock.calls[0]![0]).toEqual({ city: 'accepted' });
+    expect(execute.mock.calls[0][0]).toEqual({ city: 'accepted' });
     expect(submitted).toEqual([
       {
         toolCallId: 'c1',
@@ -2940,7 +3232,7 @@ describe('runPrompt host tool input validation', () => {
       tools: { readFile },
     });
 
-    expect(execute.mock.calls[0]![0]).toEqual({
+    expect(execute.mock.calls[0][0]).toEqual({
       path: `${WORK_DIR}/src/foo.ts`,
     });
     expect(parts).toContainEqual(
@@ -2974,7 +3266,7 @@ describe('runPrompt host tool input validation', () => {
     expect(execute).toHaveBeenCalledOnce();
     const call = parts.find(part => part.type === 'tool-call');
     expect(call?.type).toBe('tool-call');
-    let original = execute.mock.calls[0]![0] as unknown;
+    let original = execute.mock.calls[0][0];
     let displayed = call?.type === 'tool-call' ? call.input : undefined;
     for (let index = 0; index < depth; index++) {
       original = (original as { next: unknown }).next;
@@ -3010,7 +3302,7 @@ describe('runPrompt host tool input validation', () => {
     });
 
     expect(execute).toHaveBeenCalledOnce();
-    const executed = execute.mock.calls[0]![0] as {
+    const executed = execute.mock.calls[0][0] as {
       path: string;
       self: unknown;
     };
@@ -3114,8 +3406,8 @@ describe('runPrompt host tool input validation', () => {
       tools: { upper, lower, invalid },
     });
 
-    expect(upperExecute.mock.calls[0]![0]).toEqual({ city: 'PARIS' });
-    expect(lowerExecute.mock.calls[0]![0]).toEqual({ city: 'paris' });
+    expect(upperExecute.mock.calls[0][0]).toEqual({ city: 'PARIS' });
+    expect(lowerExecute.mock.calls[0][0]).toEqual({ city: 'paris' });
     expect(invalidExecute).not.toHaveBeenCalled();
     expect(submitted).toContainEqual({
       toolCallId: 'c3',
@@ -3363,7 +3655,7 @@ describe('runPrompt host tool generator results', () => {
       ),
       prompt: 'go',
       instructions: undefined,
-      tools: { first, second } as ToolSet,
+      tools: { first, second },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -3442,7 +3734,7 @@ describe('runPrompt host tool generator results', () => {
       ),
       prompt: 'go',
       instructions: undefined,
-      tools: { fast, slow } as ToolSet,
+      tools: { fast, slow },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -3505,7 +3797,7 @@ describe('runPrompt host tool generator results', () => {
       ),
       prompt: 'go',
       instructions: undefined,
-      tools: { weather } as ToolSet,
+      tools: { weather },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -3548,8 +3840,8 @@ describe('runPrompt host tool generator results', () => {
     expect(approvalRequest.toolCall.input).toEqual({ city: 'SF' });
     const steps = await result.steps;
     expect(steps).toHaveLength(1);
-    expect(steps[0]!.finishReason).toBe('tool-calls');
-    expect(steps[0]!.content.map(part => part.type)).toEqual([
+    expect(steps[0].finishReason).toBe('tool-calls');
+    expect(steps[0].content.map(part => part.type)).toEqual([
       'tool-call',
       'tool-approval-request',
     ]);
@@ -3583,7 +3875,7 @@ describe('runPrompt host tool generator results', () => {
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: { weather } as ToolSet,
+      tools: { weather },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -3606,7 +3898,7 @@ describe('runPrompt host tool generator results', () => {
         .filter(part => part.type === 'tool-approval-request')
         .map(part => part.toolCall.toolCallId),
     ).toEqual(['c1', 'c2']);
-    expect((await result.steps)[0]!.content.map(part => part.type)).toEqual([
+    expect((await result.steps)[0].content.map(part => part.type)).toEqual([
       'tool-call',
       'tool-approval-request',
       'tool-call',
@@ -3638,7 +3930,7 @@ describe('runPrompt host tool generator results', () => {
       ),
       prompt: 'go',
       instructions: undefined,
-      tools: { weather } as ToolSet,
+      tools: { weather },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -3687,7 +3979,7 @@ describe('runPrompt host tool generator results', () => {
     );
     const steps = await result.steps;
     expect(steps).toHaveLength(1);
-    expect(steps[0]!.content.map(part => part.type)).toEqual([
+    expect(steps[0].content.map(part => part.type)).toEqual([
       'tool-call',
       'tool-approval-request',
       'tool-approval-response',
@@ -3759,7 +4051,7 @@ describe('runPrompt host tool generator results', () => {
       ),
       mode: 'continue',
       instructions: undefined,
-      tools: { weather } as ToolSet,
+      tools: { weather },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -3949,7 +4241,7 @@ describe('runPrompt host tool generator results', () => {
       session: fakeSession([], input => submitted.push(input)),
       mode: 'continue',
       instructions: undefined,
-      tools: { weather } as ToolSet,
+      tools: { weather },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -3995,6 +4287,87 @@ describe('runPrompt host tool generator results', () => {
     );
   });
 
+  test('emits one error when the runtime echoes a failed approved custom tool result', async () => {
+    const weather = tool({
+      description: 'Get weather',
+      inputSchema: z.object({ city: z.string() }),
+      execute: async (): Promise<{ temperature: number }> => {
+        throw new Error('weather unavailable');
+      },
+    });
+    let finishTurn!: () => void;
+    const turnDone = new Promise<void>(resolve => {
+      finishTurn = resolve;
+    });
+    const session = fakeSession([]);
+    // Like a runtime bridge, the session echoes the submitted result back.
+    session.doContinueTurn = async ({ emit }) => ({
+      submitToolResult: async submission => {
+        setTimeout(() => {
+          emit({
+            type: 'tool-result',
+            toolCallId: submission.toolCallId,
+            toolName: 'weather',
+            result: submission.output as Extract<
+              HarnessV1StreamPart,
+              { type: 'tool-result' }
+            >['result'],
+            isError: submission.isError,
+          });
+          for (const event of finishEvents) emit(event);
+          finishTurn();
+        });
+      },
+      done: turnDone,
+    });
+
+    const { result, done } = runPrompt({
+      harness,
+      session,
+      mode: 'continue',
+      instructions: undefined,
+      tools: { weather },
+      toolSpecs: [],
+      sandboxSession,
+      sessionWorkDir: WORK_DIR,
+      runtimeContext: {} as never,
+      abortSignal: undefined,
+      pendingToolApprovals: [
+        {
+          approvalId: 'approval-1',
+          toolCallId: 'c1',
+          toolName: 'weather',
+          input: JSON.stringify({ city: 'SF' }),
+          kind: 'custom',
+          providerExecuted: false,
+        },
+      ],
+      toolApprovalContinuations: [
+        {
+          type: 'tool-approval-response',
+          approvalId: 'approval-1',
+          approved: true,
+        },
+      ],
+    });
+
+    const parts: TextStreamPart<ToolSet>[] = [];
+    for await (const part of result.fullStream) parts.push(part);
+    await done;
+
+    expect(
+      parts.filter(
+        part => part.type === 'tool-result' || part.type === 'tool-error',
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        type: 'tool-error',
+        toolCallId: 'c1',
+        error: expect.objectContaining({ message: 'weather unavailable' }),
+      }),
+    ]);
+  });
+
   test('does not reuse a consumed approval for replayed custom tool calls', async () => {
     const submitted: SubmittedResult[] = [];
     const pending: unknown[] = [];
@@ -4029,7 +4402,7 @@ describe('runPrompt host tool generator results', () => {
       ),
       mode: 'continue',
       instructions: undefined,
-      tools: { weather } as ToolSet,
+      tools: { weather },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -4112,7 +4485,7 @@ describe('runPrompt host tool generator results', () => {
       ),
       prompt: 'go',
       instructions: undefined,
-      tools: { weather } as ToolSet,
+      tools: { weather },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -4164,7 +4537,7 @@ describe('runPrompt host tool generator results', () => {
       ),
       prompt: 'go',
       instructions: undefined,
-      tools: { echo } as ToolSet,
+      tools: { echo },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -4220,7 +4593,7 @@ describe('runPrompt host tool generator results', () => {
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: { echo } as ToolSet,
+      tools: { echo },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -4273,7 +4646,7 @@ describe('runPrompt host tool generator results', () => {
       ),
       prompt: 'go',
       instructions: undefined,
-      tools: { echo } as ToolSet,
+      tools: { echo },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -4319,7 +4692,7 @@ describe('runPrompt host tool generator results', () => {
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: { find } as ToolSet,
+      tools: { find },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -4351,7 +4724,7 @@ describe('runPrompt suspension lifecycle', () => {
         session: fakeSession(options.script),
         prompt: 'go',
         instructions: undefined,
-        tools: {} as ToolSet,
+        tools: {},
         toolSpecs: [],
         sandboxSession,
         sessionWorkDir: WORK_DIR,
@@ -4419,7 +4792,7 @@ describe('runPrompt suspension lifecycle', () => {
     await done;
 
     expect(parts.filter(part => part.type === 'error')).toHaveLength(0);
-    expect(parts[parts.length - 1]!.type).toBe('abort');
+    expect(parts[parts.length - 1].type).toBe('abort');
     await expect(result.finishReason).rejects.toBeDefined();
     expect(onTurnFinished).not.toHaveBeenCalled();
     expect(onTurnFailed).not.toHaveBeenCalled();
@@ -4441,7 +4814,7 @@ describe('runPrompt abort semantics', () => {
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: {} as ToolSet,
+      tools: {},
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -4489,7 +4862,7 @@ describe('runPrompt abort semantics', () => {
       session: fakeSession(script),
       prompt: 'go',
       instructions: undefined,
-      tools: {} as ToolSet,
+      tools: {},
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -4512,7 +4885,7 @@ describe('runPrompt abort semantics', () => {
     await done;
 
     expect(parts.filter(p => p.type === 'error')).toHaveLength(0);
-    const last = parts[parts.length - 1]!;
+    const last = parts[parts.length - 1];
     expect(last.type).toBe('abort');
     expect((last as { reason?: string }).reason).toContain('aborted');
     // Awaiting consumers still settle (rejected with the underlying error).
@@ -4525,7 +4898,7 @@ describe('runPrompt abort semantics', () => {
       session: fakeSession([{ type: 'error', error: 'boom' }]),
       prompt: 'go',
       instructions: undefined,
-      tools: {} as ToolSet,
+      tools: {},
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -4538,7 +4911,7 @@ describe('runPrompt abort semantics', () => {
     await done;
 
     expect(parts.filter(p => p.type === 'abort')).toHaveLength(0);
-    expect(parts[parts.length - 1]!.type).toBe('error');
+    expect(parts[parts.length - 1].type).toBe('error');
     await expect(result.finishReason).rejects.toBeDefined();
   });
 
@@ -4698,7 +5071,7 @@ describe('runPrompt host input pauses', () => {
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: { weather } as ToolSet,
+      tools: { weather },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -4716,9 +5089,9 @@ describe('runPrompt host input pauses', () => {
     expect(parts.some(part => part.type === 'text-delta')).toBe(false);
     const steps = await result.steps;
     expect(steps).toHaveLength(1);
-    expect(steps[0]!.finishReason).toBe('tool-calls');
-    expect(steps[0]!.usage.inputTokens).toBe(7);
-    expect(steps[0]!.content.map(part => part.type)).toEqual([
+    expect(steps[0].finishReason).toBe('tool-calls');
+    expect(steps[0].usage.inputTokens).toBe(7);
+    expect(steps[0].content.map(part => part.type)).toEqual([
       'tool-call',
       'tool-approval-request',
       'tool-call',
@@ -4750,12 +5123,12 @@ describe('runPrompt host input pauses', () => {
             result: submission.output as { city: string },
           });
           emit(boundary(5));
-          emit(finishEvents[1]!);
+          emit(finishEvents[1]);
         },
       }),
       prompt: 'go',
       instructions: undefined,
-      tools: { weather } as ToolSet,
+      tools: { weather },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -4768,8 +5141,8 @@ describe('runPrompt host input pauses', () => {
 
     const steps = await result.steps;
     expect(steps).toHaveLength(1);
-    expect(steps[0]!.usage.inputTokens).toBe(5);
-    expect(steps[0]!.content.map(part => part.type)).toEqual([
+    expect(steps[0].usage.inputTokens).toBe(5);
+    expect(steps[0].content.map(part => part.type)).toEqual([
       'tool-call',
       'tool-result',
     ]);
@@ -4815,7 +5188,7 @@ describe('runPrompt host input pauses', () => {
       }),
       prompt: 'go',
       instructions: undefined,
-      tools: { weather, local } as ToolSet,
+      tools: { weather, local },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -4835,8 +5208,8 @@ describe('runPrompt host input pauses', () => {
     ).toEqual(['local-1']);
     const steps = await result.steps;
     expect(steps).toHaveLength(1);
-    expect(steps[0]!.usage.inputTokens).toBe(2);
-    expect(steps[0]!.content.map(part => part.type)).toEqual([
+    expect(steps[0].usage.inputTokens).toBe(2);
+    expect(steps[0].content.map(part => part.type)).toEqual([
       'tool-call',
       'tool-call',
       'tool-approval-request',
@@ -5068,7 +5441,7 @@ describe('runPrompt host input pauses', () => {
           toolCallId: 'host-1',
           providerOptions: { test: { source: 'original-call' } },
           completedResult: expect.objectContaining({
-            output: submitted[0]!.output,
+            output: submitted[0].output,
           }),
         }),
       ]);
@@ -5082,9 +5455,9 @@ describe('runPrompt host input pauses', () => {
       ).toEqual([expect.objectContaining({ toolCallId: 'host-1' })]);
       const steps = await paused.result.steps;
       expect(steps).toHaveLength(1);
-      expect(steps[0]!.usage.inputTokens).toBe(7);
-      expect(steps[0]!.finishReason).toBe('tool-calls');
-      expect(steps[0]!.content.map(part => part.type)).toEqual([
+      expect(steps[0].usage.inputTokens).toBe(7);
+      expect(steps[0].finishReason).toBe('tool-calls');
+      expect(steps[0].content.map(part => part.type)).toEqual([
         'tool-call',
         'tool-call',
         'tool-approval-request',
@@ -5152,14 +5525,14 @@ describe('runPrompt host input pauses', () => {
               type: 'tool-result',
               toolCallId: 'host-1',
               toolName: 'listProjectTickets',
-              result: submitted[0]!.output as string,
+              result: submitted[0].output as string,
               ...(fails ? { isError: true } : {}),
             },
             {
               type: 'tool-result',
               toolCallId: 'host-1',
               toolName: 'listProjectTickets',
-              result: submitted[0]!.output as string,
+              result: submitted[0].output as string,
               ...(fails ? { isError: true } : {}),
             },
             hostCall,
@@ -5205,7 +5578,7 @@ describe('runPrompt host input pauses', () => {
       expect(settledResults).toEqual(['host-1', 'host-1']);
       expect(submitted).toEqual([submitted[0], submitted[0], submitted[0]]);
       if (!fails) {
-        expect(pendingResults[0]!.completedResult!.toolResult!.output).toEqual({
+        expect(pendingResults[0].completedResult!.toolResult!.output).toEqual({
           type: 'json',
           value: { tickets: [{ id: 'AI-23503' }] },
         });
@@ -5242,7 +5615,7 @@ describe('runPrompt host input pauses', () => {
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: { weather } as ToolSet,
+      tools: { weather },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -5255,7 +5628,7 @@ describe('runPrompt host input pauses', () => {
 
     const steps = await result.steps;
     expect(steps).toHaveLength(1);
-    expect(steps[0]!.content.map(part => part.type)).toEqual(['tool-call']);
+    expect(steps[0].content.map(part => part.type)).toEqual(['tool-call']);
     expect(await result.finishReason).toBe('stop');
   });
 });

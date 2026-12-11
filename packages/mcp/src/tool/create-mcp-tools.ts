@@ -1,4 +1,4 @@
-import type { JSONObject, JSONSchema7, JSONValue } from '@ai-sdk/provider';
+import type { JSONSchema7, JSONValue } from '@ai-sdk/provider';
 import {
   dynamicTool,
   jsonSchema,
@@ -87,7 +87,7 @@ export function createMCPToolDefinition(
           app: {
             ...appMeta,
             mimeType: MCP_APP_MIME_TYPE,
-          } as JSONObject,
+          },
         }
       : {}),
   } satisfies McpProviderMetadata;
@@ -117,13 +117,19 @@ function mcpToModelOutput({
     return { type: 'text', value: output };
   }
 
-  if (
-    output == null ||
-    typeof output !== 'object' ||
-    !('content' in output) ||
-    !Array.isArray(output.content)
-  ) {
+  if (output == null || typeof output !== 'object') {
     return { type: 'json', value: (output ?? null) as JSONValue };
+  }
+
+  if ('isError' in output && output.isError === true) {
+    const errorOutput = mcpErrorToModelOutput(output);
+    if (errorOutput != null) {
+      return errorOutput;
+    }
+  }
+
+  if (!('content' in output) || !Array.isArray(output.content)) {
+    return { type: 'json', value: output as JSONValue };
   }
 
   const convertedContent = output.content.map(
@@ -143,4 +149,55 @@ function mcpToModelOutput({
   );
 
   return { type: 'content', value: convertedContent };
+}
+
+/**
+ * Converts an MCP `CallToolResult` envelope with `isError: true` into an error
+ * `ToolResultOutput` so providers mark the tool result as failed.
+ *
+ * Returns `undefined` when `output` is not an MCP result envelope (for example,
+ * a domain object extracted via `outputSchema` that happens to have `isError: true`).
+ */
+function mcpErrorToModelOutput(output: object): ToolResultOutput | undefined {
+  if ('content' in output && Array.isArray(output.content)) {
+    const parts = output.content;
+
+    if (
+      parts.length > 0 &&
+      parts.every(
+        part => part?.type === 'text' && typeof part.text === 'string',
+      )
+    ) {
+      return {
+        type: 'error-text',
+        value: parts.map(part => part.text as string).join('\n'),
+      };
+    }
+
+    const structuredContent =
+      'structuredContent' in output ? output.structuredContent : undefined;
+
+    return {
+      type: 'error-json',
+      value: (parts.length > 0
+        ? parts
+        : (structuredContent ?? null)) as JSONValue,
+    };
+  }
+
+  if ('structuredContent' in output && output.structuredContent !== undefined) {
+    return {
+      type: 'error-json',
+      value: output.structuredContent as JSONValue,
+    };
+  }
+
+  if ('toolResult' in output && output.toolResult !== undefined) {
+    return {
+      type: 'error-json',
+      value: output.toolResult as JSONValue,
+    };
+  }
+
+  return undefined;
 }

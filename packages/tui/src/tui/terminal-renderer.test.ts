@@ -115,7 +115,7 @@ describe('TerminalRenderer', () => {
       createStream(['# Hello', '\n- there'], {
         outputTokens: 12,
         outputTokensPerSecond: 12.25,
-      }) as never,
+      }),
       {
         title: 'Test',
         waitForExit: false,
@@ -138,7 +138,7 @@ describe('TerminalRenderer', () => {
       createStream(['hello'], {
         inputTokens: 3,
         outputTokens: 12,
-      }) as never,
+      }),
       {
         title: 'Test',
         waitForExit: false,
@@ -159,7 +159,7 @@ describe('TerminalRenderer', () => {
       createStream(['hello'], {
         inputTokens: 3,
         outputTokens: 12,
-      }) as never,
+      }),
       {
         title: 'Test',
         waitForExit: false,
@@ -184,7 +184,7 @@ describe('TerminalRenderer', () => {
       createStream(['hello'], {
         outputTokens: 12,
         outputTokensPerSecond: 12.25,
-      }) as never,
+      }),
       {
         title: 'Test',
         waitForExit: false,
@@ -202,7 +202,7 @@ describe('TerminalRenderer', () => {
     const output = createOutput();
     const renderer = new TerminalRenderer({ input, output });
 
-    await renderer.renderStream(createStream(['hello']) as never, {
+    await renderer.renderStream(createStream(['hello']), {
       title: 'Test',
       submittedPrompt: 'what now?',
       waitForExit: false,
@@ -236,7 +236,7 @@ describe('TerminalRenderer', () => {
     const nextChunk = createDeferred<void>();
     const renderer = new TerminalRenderer({ input, output });
     const renderPromise = renderer.renderStream(
-      createDelayedTextStream(nextChunk.promise) as never,
+      createDelayedTextStream(nextChunk.promise),
       {
         title: 'Test',
         submittedPrompt: 'what now?',
@@ -271,7 +271,7 @@ describe('TerminalRenderer', () => {
         secondChunk: secondChunk.promise,
         onSecondChunkConsumed: secondChunkConsumed.resolve,
         thirdChunk: thirdChunk.promise,
-      }) as never,
+      }),
       {
         title: 'Test',
         waitForExit: false,
@@ -315,7 +315,7 @@ describe('TerminalRenderer', () => {
         toolFinished: toolFinished.promise,
         onNextStepStarted: nextStepRendered.resolve,
         nextTextStarted: nextTextStarted.promise,
-      }) as never,
+      }),
       {
         title: 'Test',
         waitForExit: false,
@@ -362,7 +362,7 @@ describe('TerminalRenderer', () => {
       output,
     });
 
-    await renderer.renderStream(createMixedStream() as never, {
+    await renderer.renderStream(createMixedStream(), {
       title: 'Test',
       waitForExit: false,
     });
@@ -382,7 +382,7 @@ describe('TerminalRenderer', () => {
     const output = createOutput();
     const renderer = new TerminalRenderer({ input, output });
 
-    await renderer.renderStream(createEmptyReasoningStream() as never, {
+    await renderer.renderStream(createEmptyReasoningStream(), {
       title: 'Test',
       waitForExit: false,
     });
@@ -400,7 +400,7 @@ describe('TerminalRenderer', () => {
     output.rows = 20;
     const renderer = new TerminalRenderer({ input, output });
 
-    await renderer.renderStream(createToolApprovalStream() as never, {
+    await renderer.renderStream(createToolApprovalStream(), {
       title: 'Test',
       waitForExit: false,
     });
@@ -421,7 +421,7 @@ describe('TerminalRenderer', () => {
       output,
     });
 
-    await renderer.renderStream(createMixedStream() as never, {
+    await renderer.renderStream(createMixedStream(), {
       title: 'Test',
       waitForExit: false,
     });
@@ -450,7 +450,7 @@ describe('TerminalRenderer', () => {
     const renderPromise = renderer.renderStream(
       createToolThenTextStream({
         nextTextStarted: nextTextStarted.promise,
-      }) as never,
+      }),
       {
         title: 'Test',
         waitForExit: false,
@@ -482,7 +482,7 @@ describe('TerminalRenderer', () => {
       output,
     });
 
-    await renderer.renderStream(createToolThenReasoningStream() as never, {
+    await renderer.renderStream(createToolThenReasoningStream(), {
       title: 'Test',
       waitForExit: false,
     });
@@ -500,7 +500,7 @@ describe('TerminalRenderer', () => {
     const output = createOutput();
     const renderer = new TerminalRenderer({ tools: 'hidden', input, output });
 
-    await renderer.renderStream(createMixedStream() as never, {
+    await renderer.renderStream(createMixedStream(), {
       title: 'Test',
       waitForExit: false,
     });
@@ -524,7 +524,7 @@ describe('TerminalRenderer', () => {
       output,
     });
 
-    await renderer.renderStream(createMixedStream() as never, {
+    await renderer.renderStream(createMixedStream(), {
       title: 'Test',
       waitForExit: false,
     });
@@ -551,7 +551,7 @@ describe('TerminalRenderer', () => {
     const renderPromise = renderer.renderStream(
       createReasoningThenToolStream({
         nextToolStarted: nextToolStarted.promise,
-      }) as never,
+      }),
       {
         title: 'Test',
         waitForExit: false,
@@ -580,7 +580,7 @@ describe('TerminalRenderer', () => {
       output,
     });
 
-    await renderer.renderStream(createMixedStream() as never, {
+    await renderer.renderStream(createMixedStream(), {
       title: 'Test',
       waitForExit: false,
     });
@@ -597,13 +597,10 @@ describe('TerminalRenderer', () => {
     const output = createOutput();
     const renderer = new TerminalRenderer({ input, output });
 
-    await renderer.renderStream(
-      createErrorStream(new Error('Bad API key')) as never,
-      {
-        title: 'Test',
-        waitForExit: false,
-      },
-    );
+    await renderer.renderStream(createErrorStream(new Error('Bad API key')), {
+      title: 'Test',
+      waitForExit: false,
+    });
 
     expect(output.text()).toContain('\x1b[91m╭ Error ');
     expect(output.text()).toContain('Bad API key');
@@ -616,7 +613,7 @@ describe('TerminalRenderer', () => {
     const started = createDeferred<void>();
     const renderer = new TerminalRenderer({ input, output });
     const renderPromise = renderer.renderStream(
-      createWaitingStream(started.resolve, abort.resolve) as never,
+      createWaitingStream(started.resolve, abort.resolve),
       {
         title: 'Test',
         waitForExit: false,
@@ -1020,7 +1017,7 @@ describe('TerminalRenderer', () => {
     const output = createOutput();
     const renderer = new TerminalRenderer({ input, output });
 
-    await renderer.renderStream(createStream(['hello']) as never, {
+    await renderer.renderStream(createStream(['hello']), {
       title: 'Test',
       continueSession: true,
       waitForExit: false,

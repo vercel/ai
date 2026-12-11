@@ -1,3 +1,5 @@
+import { isRecord } from '@ai-sdk/provider-utils';
+
 /**
  * Preserve exporter protection for older providers and plain tool definitions
  * whose arguments do not carry a provider-owned telemetry redaction annotation.
@@ -76,8 +78,4 @@ export function redactToolDefinition(
       },
     },
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }

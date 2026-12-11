@@ -1,5 +1,61 @@
 # @ai-sdk/provider-utils
 
+## 5.0.91
+
+### Patch Changes
+
+- 93b8ff6: chore: remove unnecessary type arguments
+
+## 5.0.90
+
+### Patch Changes
+
+- 654dd0d: feat(ai): add `summary` field to `ModelMessage` and add summary message helpers (`markSummaryMessage`, `createSummaryMessage`, `isSummaryMessage`, `extractSummary`)
+
+## 5.0.89
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+
+## 5.0.88
+
+### Patch Changes
+
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+
+## 5.0.87
+
+### Patch Changes
+
+- f958ef0: Promote `streamTranscription` (formerly `experimental_streamTranscribe`) and the `TranscriptionModelV4Stream*` provider types to stable, with deprecated experimental aliases for backwards compatibility.
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+
+## 5.0.86
+
+### Patch Changes
+
+- 743e15b: Add an optional `onMessageBinary` callback to `connectToWebSocket` so providers can receive binary frames (e.g. raw audio) as bytes, in order with text frames.
+
+## 5.0.85
+
+### Patch Changes
+
+- 80d778a: fix(openai, xai): accept Responses stream events larger than 64 MiB
+
+  `createEventSourceResponseHandler` has a new `maxEventSize` option. The OpenAI and xAI Responses language models use it to accept events of up to 512 MiB, because `response.completed` repeats every output item, including base64 image generation results. Streams with several large generated images exceeded the default limit and failed after all images were delivered.
+
+## 5.0.84
+
+### Patch Changes
+
+- aa7cb79: fix(provider-utils): limit the size of a single server-sent event
+
+  `parseJsonEventStream` and `createEventSourceResponseHandler` buffered an event until it was complete, without a limit. A streaming response that never completed an event could exhaust the memory and crash the process. A single event is now limited to 67,108,864 characters (64 MiB of ASCII text). A stream that exceeds the limit fails with an error and the response body is cancelled.
+
+  The limit also applies to the streams that `useChat` and `useCompletion` read. `parseJsonEventStream` has a new `maxEventSize` option to change it. The gateway video model uses it to accept a result event of up to 536,870,912 characters, because that event contains the generated videos.
+
 ## 5.0.83
 
 ### Patch Changes

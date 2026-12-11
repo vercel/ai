@@ -257,7 +257,7 @@ const { embeddings } = await embedMany({
 });
 
 const { ranking } = await rerank({
-  model: cohere.reranking('rerank-v4.0-pro'),
+  model: cohere.reranking('rerank-v5.0-pro'),
   documents: values,
   query: 'talk about rain',
 
@@ -960,6 +960,12 @@ Called once when the full generation completes.
       name: 'finishReason',
       type: 'FinishReason',
       description: 'Unified reason why the final step finished.',
+    },
+    {
+      name: 'stoppedBy',
+      type: "'model' | 'stop-condition' | 'tool-without-execute' | 'approval' | undefined",
+      description:
+        'Why the loop stopped. Unlike `finishReason`, it describes the whole loop, not the last model call. See [Loop Control](/docs/agents/loop-control#why-the-loop-stopped).',
     },
     {
       name: 'usage',
