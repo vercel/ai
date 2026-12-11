@@ -16,6 +16,10 @@ import type {
 } from '../../../v2/harness-v2-drive-context';
 import { DefaultHarnessAgentSession } from '../harness-agent-session';
 import { InMemoryWorld } from '../in-memory-world';
+import {
+  validateBuiltinToolApprovalPolicy,
+  type NormalizedBuiltinToolApprovalPolicy,
+} from './builtin-tool-approval-policy';
 import { createEffectFunction } from './create-effect-function';
 import {
   createExecuteToolFunctions,
@@ -80,7 +84,9 @@ function createDrive(options: {
   builtinTools?: HarnessV2BuiltinToolSet;
   yieldAbortSignal?: AbortSignal;
   toolApproval?: ToolApprovalPolicy;
+  builtinToolApprovalPolicy?: NormalizedBuiltinToolApprovalPolicy;
   getActiveHostToolNames?: () => ReadonlyArray<string> | undefined;
+  getActiveBuiltinToolNames?: () => ReadonlyArray<string> | undefined;
 }): {
   executeHostTool: HarnessAgentExecuteHostToolFunction;
   executeBuiltinTool: HarnessAgentExecuteBuiltinToolFunction;
@@ -112,7 +118,9 @@ function createDrive(options: {
       effect,
       writer,
       toolApproval: options.toolApproval,
+      builtinToolApprovalPolicy: options.builtinToolApprovalPolicy,
       getActiveHostToolNames: options.getActiveHostToolNames,
+      getActiveBuiltinToolNames: options.getActiveBuiltinToolNames,
       stopAbortSignal: abortController.signal,
       getSandboxSession,
     });
@@ -131,7 +139,9 @@ async function setup(options?: {
   builtinTools?: HarnessV2BuiltinToolSet;
   yieldAbortSignal?: AbortSignal;
   toolApproval?: ToolApprovalPolicy;
+  builtinToolApprovalPolicy?: NormalizedBuiltinToolApprovalPolicy;
   getActiveHostToolNames?: () => ReadonlyArray<string> | undefined;
+  getActiveBuiltinToolNames?: () => ReadonlyArray<string> | undefined;
 }) {
   const world = new InMemoryWorld();
   await world.events.create(runId, {
@@ -2188,6 +2198,111 @@ describe('createExecuteToolFunctions', () => {
       expect(await readEffectEvents({ world, type: 'effect-start' })).toEqual(
         [],
       );
+    });
+
+    test('validates adapter-managed built-in tool input against inputSchema before policy evaluation and execution', async () => {
+      const execute = vi.fn(async () => ({ raw: 'should-not-run' }));
+      const { executeBuiltinTool } = await setup({
+        builtinTools: {
+          readFile: {
+            type: 'harness-builtin',
+            description: 'Read a file.',
+            inputSchema: z.object({ path: z.string() }),
+            canonicalTool: {
+              kind: 'readFile',
+              getFilePath: input =>
+                typeof (input as { path?: unknown }).path === 'string'
+                  ? (input as { path: string }).path
+                  : undefined,
+            },
+          },
+        },
+        builtinToolApprovalPolicy: validateBuiltinToolApprovalPolicy({
+          policy: {
+            status: 'approved',
+            overrides: {
+              fileReads: {
+                status: 'denied',
+              },
+            },
+          },
+        }),
+      });
+
+      const outcome = await executeBuiltinTool({
+        toolCallId: 'call-invalid-builtin',
+        toolName: 'readFile',
+        input: { path: 123 },
+        execute,
+      });
+
+      expect(outcome.type).toBe('error');
+      expect(execute).not.toHaveBeenCalled();
+    });
+
+    test('re-evaluates active-tool filtering and approval policy on retryable interrupted replays', async () => {
+      let activeTools: string[] | undefined = ['readFile'];
+      const execute = vi.fn(async () => ({ raw: 'ok' }));
+      const readBuiltin: HarnessV2BuiltinToolSet = {
+        readFile: {
+          type: 'harness-builtin',
+          description: 'Read a file.',
+          inputSchema: z.object({ path: z.string() }),
+          replay: 'safe',
+        },
+      };
+      const firstDrive = await setup({
+        builtinTools: readBuiltin,
+        getActiveBuiltinToolNames: () => activeTools,
+      });
+
+      const firstRun = firstDrive.executeBuiltinTool({
+        toolCallId: 'call-retry-builtin',
+        toolName: 'readFile',
+        input: { path: 'a.txt' },
+        execute: async ({
+          abortSignal,
+        }): Promise<HarnessV2ToolExecutionValue> => {
+          firstDrive.abortController.abort();
+          return new Promise<HarnessV2ToolExecutionValue>((_, reject) => {
+            if (abortSignal.aborted) {
+              reject(new HarnessCancellationError());
+            }
+          });
+        },
+      });
+      expect(await firstRun).toEqual({
+        type: 'interrupted',
+        retryable: true,
+      });
+
+      activeTools = [];
+      const secondLog = createLog({
+        encryption,
+        world: firstDrive.world,
+        runId,
+      });
+      await secondLog.refresh();
+      const secondDrive = createDrive({
+        world: firstDrive.world,
+        log: secondLog,
+        builtinTools: readBuiltin,
+        getActiveBuiltinToolNames: () => activeTools,
+      });
+
+      expect(
+        await secondDrive.executeBuiltinTool({
+          toolCallId: 'call-retry-builtin',
+          toolName: 'readFile',
+          input: { path: 'a.txt' },
+          execute,
+        }),
+      ).toEqual({
+        type: 'denied',
+        reason:
+          "The tool call was denied: Tool 'readFile' is disabled by tool filtering.",
+      });
+      expect(execute).not.toHaveBeenCalled();
     });
   });
 });

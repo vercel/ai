@@ -1209,7 +1209,10 @@ export function createExecuteToolFunctions(options: {
         const isDisabledByFiltering =
           activeBuiltinToolNames != null &&
           !activeBuiltinToolNames.includes(toolName);
-        if (isDisabledByFiltering && log.getEffect({ key })?.end == null) {
+        const existingEffect = log.getEffect({ key });
+        const needsPolicyCheck =
+          existingEffect?.end == null || canRetry(existingEffect);
+        if (isDisabledByFiltering && needsPolicyCheck) {
           const response = await resolveToolCallApproval({
             log,
             writer,
@@ -1278,16 +1281,54 @@ export function createExecuteToolFunctions(options: {
         return output;
       }
 
-      if (tool != null && log.getEffect({ key })?.end == null) {
+      const existingEffect = log.getEffect({ key });
+      const needsPolicyCheck =
+        existingEffect?.end == null || canRetry(existingEffect);
+      if (tool != null && needsPolicyCheck) {
         const activeBuiltinToolNames = getActiveBuiltinToolNames?.();
         const isDisabledByFiltering =
           activeBuiltinToolNames != null &&
           !activeBuiltinToolNames.includes(toolName);
+        let validatedInput: unknown = input;
+        if (!isDisabledByFiltering) {
+          const parsed = await safeValidateTypes({
+            value: input,
+            schema: tool.inputSchema,
+          });
+          if (!parsed.success) {
+            const output = await effect({
+              key,
+              name: `${TOOL_EFFECT_NAME_PREFIX}${toolName}`,
+              replay: tool.replay ?? 'never',
+              input,
+              fn: async context => {
+                const error = new InvalidToolInputError({
+                  toolName,
+                  toolInput: JSON.stringify(input),
+                  cause: parsed.error,
+                });
+                const message = getToolErrorMessage({ context, error });
+                if (message != null) {
+                  context.emit({
+                    type: 'tool-error',
+                    toolCallId,
+                    toolName,
+                    input,
+                    error: message,
+                  });
+                }
+                throw error;
+              },
+            });
+            return output;
+          }
+          validatedInput = parsed.value;
+        }
         const canonicalTool =
           !isDisabledByFiltering && tool.canonicalTool != null
             ? resolveCanonicalToolCall({
                 canonicalTool: tool.canonicalTool,
-                input,
+                input: validatedInput,
               })
             : undefined;
         const status = isDisabledByFiltering

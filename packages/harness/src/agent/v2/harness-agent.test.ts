@@ -6470,6 +6470,37 @@ describe('HarnessAgent v2 headers', () => {
       ).toThrow(
         `HarnessAgent: \`headers\` must not include the managed header \`${headerName.toLowerCase()}\`.`,
       );
+
+      expect(
+        () =>
+          new HarnessAgent({
+            harness,
+            world: new InMemoryWorld(),
+            getSandboxSession,
+            // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- runtime non-plain Headers input check.
+            headers: new Headers({
+              [headerName]: 'value',
+            }) as unknown as Record<string, string>,
+          }),
+      ).toThrow(
+        `HarnessAgent: \`headers\` must not include the managed header \`${headerName.toLowerCase()}\`.`,
+      );
+
+      expect(
+        () =>
+          new HarnessAgent({
+            harness,
+            world: new InMemoryWorld(),
+            getSandboxSession,
+            // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- runtime tuple-array header input check.
+            headers: [[headerName, 'value']] as unknown as Record<
+              string,
+              string
+            >,
+          }),
+      ).toThrow(
+        `HarnessAgent: \`headers\` must not include the managed header \`${headerName.toLowerCase()}\`.`,
+      );
     },
   );
 });

@@ -617,4 +617,49 @@ describe('createGateBuiltinToolFunction', () => {
       'HarnessAgent.effect: the effect is already running.',
     );
   });
+
+  test('re-evaluates active-tool filtering on retryable interrupted replays', async () => {
+    const { world, gateBuiltinTool, abortController } = await setup();
+    const readCall = {
+      toolCallId: 'call-retry-gate',
+      toolName: 'Read',
+      input: { path: 'a.txt' },
+    };
+
+    getApproved(await gateBuiltinTool(readCall));
+    abortController.abort();
+    await expect
+      .poll(() => readEffectEvents({ world, type: 'effect-end' }))
+      .toHaveLength(1);
+
+    const nextLog = createLog({ encryption, world, runId });
+    await nextLog.refresh();
+    const nextAbort = new AbortController();
+    abortControllers.add(nextAbort);
+    const nextEffect = createEffectFunction({
+      log: nextLog,
+      stopAbortSignal: nextAbort.signal,
+      yieldAbortSignal: new AbortController().signal,
+      writer: createStreamWriter({
+        encryption,
+        world,
+        session,
+        abortSignal: nextAbort.signal,
+      }),
+    });
+    const nextGate = createGateBuiltinToolFunction({
+      log: nextLog,
+      tools: {},
+      builtinTools,
+      effect: nextEffect,
+      abortSignal: nextAbort.signal,
+      getActiveBuiltinToolNames: () => [],
+    });
+
+    expect(await nextGate(readCall)).toEqual({
+      type: 'denied',
+      reason:
+        "The tool call was denied: Tool 'Read' is disabled by tool filtering.",
+    });
+  });
 });
