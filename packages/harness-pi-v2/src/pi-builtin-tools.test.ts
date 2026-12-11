@@ -1,5 +1,7 @@
 import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
-import { homedir } from 'node:os';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import {
   PI_BUILTIN_TOOLS,
@@ -198,5 +200,34 @@ describe('createPiBuiltinToolExecutors', () => {
         }),
       ),
     ).toBe('outside-write');
+  });
+
+  test('read tool does not probe host filesystem or rewrite sandbox paths to host variants', async () => {
+    const hostDir = await mkdtemp(join(tmpdir(), 'pi-builtin-read-probe-'));
+    try {
+      await writeFile(join(hostDir, 'Capture d\u2019ecran.txt'), 'host-file');
+      const session = await createJustBashNetworkSandboxSession();
+      await session.writeTextFile({
+        path: `${hostDir}/Capture d\u2019ecran.txt`,
+        content: 'sandbox-curly-variant',
+      });
+      const executors = createPiBuiltinToolExecutors({
+        sandbox: {
+          session,
+          workDir: hostDir,
+          home: session.defaultWorkingDirectory,
+        },
+      });
+
+      await expect(
+        executors.read.execute(
+          'call-1',
+          { path: "Capture d'ecran.txt" },
+          new AbortController().signal,
+        ),
+      ).rejects.toThrow('ENOENT');
+    } finally {
+      await rm(hostDir, { recursive: true, force: true });
+    }
   });
 });

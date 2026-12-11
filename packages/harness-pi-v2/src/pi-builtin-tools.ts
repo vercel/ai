@@ -21,7 +21,6 @@ import {
   createGrepToolDefinition,
   createLsTool,
   createLsToolDefinition,
-  createReadTool,
   createReadToolDefinition,
   createWriteTool,
   createWriteToolDefinition,
@@ -36,6 +35,7 @@ import {
 import { posix } from 'node:path';
 import { createPiBashTool } from './pi-bash-tool';
 import { createPiGrepTool } from './pi-grep-tool';
+import { createPiReadTool } from './pi-read-tool';
 import {
   createPiSandboxOperations,
   expandSandboxHome,
@@ -401,14 +401,15 @@ function withSandboxPath<PARAMETERS extends object, DETAILS>(options: {
 /**
  * Creates Pi's built-in tools operating on a sandbox.
  *
- * The read, write, edit, find and ls tools are Pi's own implementations,
- * operating on the sandbox through `createPiSandboxOperations()`. Pi's grep
- * and bash tools run ripgrep and a shell on the local machine, so their
- * sandbox counterparts from `createPiGrepTool()` and `createPiBashTool()`
- * are used instead. A leading `~` in the `path` input refers to the sandbox
- * user's home directory, and all `path` inputs are resolved to absolute sandbox
- * POSIX paths before Pi's tools run. Failures are thrown, like Pi's tools throw
- * them.
+ * The write, edit, find and ls tools are Pi's own implementations, operating
+ * on the sandbox through `createPiSandboxOperations()`. Pi's read tool probes
+ * the local filesystem for filename variants via `resolveReadPathAsync()`, and
+ * Pi's grep and bash tools run ripgrep and a shell on the local machine, so
+ * their sandbox counterparts from `createPiReadTool()`, `createPiGrepTool()`
+ * and `createPiBashTool()` are used instead. A leading `~` in the `path` input
+ * refers to the sandbox user's home directory, and all `path` inputs are
+ * resolved to absolute sandbox POSIX paths before Pi's tools run. Failures are
+ * thrown, like Pi's tools throw them.
  */
 export function createPiBuiltinToolExecutors(options: {
   /**
@@ -420,7 +421,7 @@ export function createPiBuiltinToolExecutors(options: {
   const operations = createPiSandboxOperations({ session });
   return {
     read: withSandboxPath({
-      tool: createReadTool(workDir, { operations }),
+      tool: createPiReadTool({ operations, workDir }),
       workDir,
       home,
     }),
