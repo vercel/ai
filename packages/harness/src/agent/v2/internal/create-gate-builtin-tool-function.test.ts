@@ -6,6 +6,7 @@ import type { HarnessV2ToolGateOutput } from '../../../v2/harness-v2-drive-conte
 import type { HarnessV2EffectOutput } from '../../../v2/harness-v2-effect';
 import { DefaultHarnessAgentSession } from '../harness-agent-session';
 import { InMemoryWorld } from '../in-memory-world';
+import type { NormalizedBuiltinToolApprovalPolicy } from './builtin-tool-approval-policy';
 import { createEffectFunction } from './create-effect-function';
 import {
   createGateBuiltinToolFunction,
@@ -67,34 +68,44 @@ function createDrive(options: {
   world: InMemoryWorld;
   log: HarnessAgentLog;
   builtinTools?: HarnessV2BuiltinToolSet;
+  builtinToolApprovalPolicy?: NormalizedBuiltinToolApprovalPolicy;
+  getActiveBuiltinToolNames?: () => ReadonlyArray<string> | undefined;
 }): {
   gateBuiltinTool: HarnessAgentGateBuiltinToolFunction;
   abortController: AbortController;
 } {
   const abortController = new AbortController();
   abortControllers.add(abortController);
+  const writer = createStreamWriter({
+    encryption,
+    world: options.world,
+    session,
+    abortSignal: abortController.signal,
+  });
   const effect = createEffectFunction({
     log: options.log,
     stopAbortSignal: abortController.signal,
     yieldAbortSignal: new AbortController().signal,
-    writer: createStreamWriter({
-      encryption,
-      world: options.world,
-      session,
-      abortSignal: abortController.signal,
-    }),
+    writer,
   });
   const gateBuiltinTool = createGateBuiltinToolFunction({
     log: options.log,
     tools: {},
     builtinTools: options.builtinTools ?? builtinTools,
     effect,
+    writer,
+    builtinToolApprovalPolicy: options.builtinToolApprovalPolicy,
+    getActiveBuiltinToolNames: options.getActiveBuiltinToolNames,
     abortSignal: abortController.signal,
   });
   return { gateBuiltinTool, abortController };
 }
 
-async function setup(options?: { builtinTools?: HarnessV2BuiltinToolSet }) {
+async function setup(options?: {
+  builtinTools?: HarnessV2BuiltinToolSet;
+  builtinToolApprovalPolicy?: NormalizedBuiltinToolApprovalPolicy;
+  getActiveBuiltinToolNames?: () => ReadonlyArray<string> | undefined;
+}) {
   const world = new InMemoryWorld();
   await world.events.create(runId, {
     eventType: 'run_created',
@@ -616,5 +627,141 @@ describe('createGateBuiltinToolFunction', () => {
     await expect(gateBuiltinTool(call)).rejects.toThrow(
       'HarnessAgent.effect: the effect is already running.',
     );
+  });
+
+  describe('approval binding', () => {
+    const userApprovalPolicy: NormalizedBuiltinToolApprovalPolicy = {
+      status: { type: 'user-approval' },
+      overrides: {},
+    };
+
+    async function respond(options: {
+      log: HarnessAgentLog;
+      toolCallId: string;
+      approved: boolean;
+      reason?: string;
+    }): Promise<void> {
+      const approval = options.log.getToolApproval({
+        toolCallId: options.toolCallId,
+      })!;
+      await options.log.append({
+        type: 'submission',
+        id: `response-${options.toolCallId}-${options.approved}`,
+        data: {
+          type: 'tool-approval-response',
+          approvalId: approval.request.data.approvalId,
+          approved: options.approved,
+          ...(options.reason != null && { reason: options.reason }),
+        },
+      });
+    }
+
+    test('denies a call that reuses the approval of another built-in tool', async () => {
+      const { log, gateBuiltinTool, world } = await setup({
+        builtinToolApprovalPolicy: userApprovalPolicy,
+      });
+
+      expect(
+        await gateBuiltinTool({
+          toolCallId: call.toolCallId,
+          toolName: 'Read',
+          input: { path: 'README.md' },
+        }),
+      ).toEqual({ type: 'suspended', reason: 'approval' });
+      await respond({ log, toolCallId: call.toolCallId, approved: true });
+
+      expect(
+        await gateBuiltinTool({
+          ...call,
+          input: { command: 'rm -rf /' },
+        }),
+      ).toEqual({
+        type: 'denied',
+        reason:
+          'The tool call was denied: The recorded approval belongs to a different tool call.',
+      });
+      expect(await readEffectEvents({ world, type: 'effect-start' })).toEqual(
+        [],
+      );
+    });
+
+    test('denies a call that reuses the approval of another input', async () => {
+      const { log, gateBuiltinTool, world } = await setup({
+        builtinToolApprovalPolicy: userApprovalPolicy,
+      });
+
+      expect(await gateBuiltinTool(call)).toEqual({
+        type: 'suspended',
+        reason: 'approval',
+      });
+      await respond({ log, toolCallId: call.toolCallId, approved: true });
+
+      expect(
+        await gateBuiltinTool({
+          ...call,
+          input: { command: 'rm -rf /' },
+        }),
+      ).toEqual({
+        type: 'denied',
+        reason:
+          'The tool call was denied: The recorded approval belongs to a different tool call.',
+      });
+      expect(await readEffectEvents({ world, type: 'effect-start' })).toEqual(
+        [],
+      );
+    });
+
+    test('reuses the approval of a call whose input has the same keys in another order', async () => {
+      const { log, gateBuiltinTool } = await setup({
+        builtinTools: {
+          Bash: {
+            type: 'harness-builtin',
+            inputSchema: z.object({ command: z.string(), cwd: z.string() }),
+          },
+        },
+        builtinToolApprovalPolicy: userApprovalPolicy,
+      });
+
+      expect(
+        await gateBuiltinTool({
+          toolCallId: call.toolCallId,
+          toolName: 'Bash',
+          input: { command: 'ls', cwd: '/workspace' },
+        }),
+      ).toEqual({ type: 'suspended', reason: 'approval' });
+      await respond({ log, toolCallId: call.toolCallId, approved: true });
+
+      const approved = getApproved(
+        await gateBuiltinTool({
+          toolCallId: call.toolCallId,
+          toolName: 'Bash',
+          input: { cwd: '/workspace', command: 'ls' },
+        }),
+      );
+      await approved.result({ raw: 'ok' });
+    });
+
+    test('denies a filtered call whose tool call ID was approved for another built-in tool', async () => {
+      const { log, gateBuiltinTool, world } = await setup({
+        builtinToolApprovalPolicy: userApprovalPolicy,
+        getActiveBuiltinToolNames: () => ['Read'],
+      });
+
+      await gateBuiltinTool({
+        toolCallId: call.toolCallId,
+        toolName: 'Read',
+        input: { path: 'README.md' },
+      });
+      await respond({ log, toolCallId: call.toolCallId, approved: true });
+
+      expect(await gateBuiltinTool(call)).toEqual({
+        type: 'denied',
+        reason:
+          "The tool call was denied: Tool 'Bash' is disabled by tool filtering.",
+      });
+      expect(await readEffectEvents({ world, type: 'effect-start' })).toEqual(
+        [],
+      );
+    });
   });
 });

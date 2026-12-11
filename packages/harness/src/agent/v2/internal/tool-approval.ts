@@ -22,6 +22,7 @@ import type {
   HarnessAgentLogToolApprovalResponseEvent,
 } from './create-log';
 import type { HarnessAgentStreamWriter } from './create-stream-writer';
+import { isSameJSONValue } from './utils';
 
 /**
  * What an approval requirement is attached to: one of the app's own tools, or
@@ -390,6 +391,10 @@ type Mutable<T> = {
  * appended). Automatic statuses (`approved`, `denied`) are answered
  * immediately; `user-approval` returns `'suspended'` until a user response
  * submission arrives. Denied responses also emit `tool-output-denied`.
+ *
+ * A recorded approval is bound to its recorded `toolName` and `input`; a call
+ * that reuses the `toolCallId` with a different tool name or input is denied
+ * without reusing or mutating the recorded approval.
  */
 export async function resolveToolCallApproval(options: {
   /**
@@ -494,6 +499,23 @@ export async function resolveToolCallApproval(options: {
   }
 
   const { request } = approval;
+  /*
+   * Approval records are keyed by tool call ID alone, so a runtime that
+   * controls the ID it reports can present an existing ID with another tool
+   * name or input. The ID cannot be asked about again, so a mismatched call is
+   * denied without reusing or mutating the recorded approval.
+   */
+  if (
+    request.data.toolName !== toolName ||
+    !isSameJSONValue({ left: request.data.input, right: toolInput })
+  ) {
+    return {
+      approvalId: request.data.approvalId,
+      toolCallId,
+      approved: false,
+      reason: 'The recorded approval belongs to a different tool call.',
+    };
+  }
   if (approval.response == null) {
     /*
      * An automatic request is answered from the current setting. If the
