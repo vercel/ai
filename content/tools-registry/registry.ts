@@ -1062,4 +1062,35 @@ console.log(text);`,
     websiteUrl: 'https://github-tools.com',
     npmUrl: 'https://www.npmjs.com/package/@github-tools/sdk',
   },
+  {
+    slug: 'postwharf',
+    name: 'PostWharf',
+    description:
+      'Publish, schedule or draft one post to Instagram, TikTok, X, LinkedIn, YouTube, Facebook, Threads, Pinterest, Bluesky and Telegram. Checks the post per network before it is queued, and reads back a delivery receipt from each network.',
+    packageName: 'postwharf-ai-sdk',
+    tags: ['social-media', 'publishing', 'scheduling', 'marketing'],
+    apiKeyEnvName: 'POSTWHARF_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add postwharf-ai-sdk ai zod',
+      npm: 'npm install postwharf-ai-sdk ai zod',
+      yarn: 'yarn add postwharf-ai-sdk ai zod',
+      bun: 'bun add postwharf-ai-sdk ai zod',
+    },
+    codeExample: `import { generateText, gateway, isStepCount } from 'ai';
+import { postwharfTools } from 'postwharf-ai-sdk';
+
+const { text } = await generateText({
+  model: gateway('openai/gpt-5-mini'),
+  prompt:
+    'Write a post announcing our spring sale for every connected channel and save it as a draft. Do not publish it.',
+  tools: postwharfTools(),
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://github.com/rarora2026-gif/postwharf-ai-sdk#readme',
+    apiKeyUrl: 'https://postwharf.com/app',
+    websiteUrl: 'https://postwharf.com',
+    npmUrl: 'https://www.npmjs.com/package/postwharf-ai-sdk',
+  },
 ];
