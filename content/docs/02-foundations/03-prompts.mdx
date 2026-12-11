@@ -5,13 +5,7 @@ description: Learn about the Prompt structure used in the AI SDK.
 
 # Prompts
 
-Prompts are instructions that you give a [large language model (LLM)](/docs/foundations/overview#large-language-models) to tell it what to do.
-It's like when you ask someone for directions; the clearer your question, the better the directions you'll get.
-
-Many LLM providers offer complex interfaces for specifying prompts. They involve different roles and message types.
-While these interfaces are powerful, they can be hard to use and understand.
-
-In order to simplify prompting, the AI SDK supports text, message, and system prompts.
+The AI SDK provides a typed, consistent prompt API across providers, supporting plain text prompts (`prompt`), trusted system instructions (`instructions`), and multimodal conversation histories (`messages` using `ModelMessage[]`).
 
 ## Text Prompts
 

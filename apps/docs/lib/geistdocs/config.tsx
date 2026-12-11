@@ -26,13 +26,18 @@ export const config = defineConfig({
     product: {
       name: 'AI SDK',
       description:
-        'The TypeScript toolkit for building AI applications and agents.',
+        'The TypeScript AI library for text generation, streaming, schema-validated structured outputs, typed tool loops, agents, embeddings, and media in any JS runtime, with optional UI hooks.',
       category: 'Developer tools',
-      audience: ['JavaScript and TypeScript developers'],
+      audience: [
+        'TypeScript and JavaScript developers',
+        'Backend and full-stack engineers',
+      ],
       useCases: [
-        'Generate text and structured data',
-        'Build agents and chat interfaces',
-        'Integrate language model providers',
+        'Generate and stream text from any LLM in Node.js, backend APIs, CLIs, and web apps',
+        'Extract type-safe structured data validated with Zod, Valibot, or JSON Schema',
+        'Build multi-step tool-calling agents with ToolLoopAgent and MCP',
+        'Work with embeddings, reranking, images, speech, transcription, video, and realtime audio',
+        'Add optional streaming UI hooks for React, Next.js, Vue, Svelte, and Angular',
       ],
     },
   },
@@ -40,9 +45,9 @@ export const config = defineConfig({
     enabled: true,
     suggestions: [
       'How do I stream text with streamText?',
-      'How do I define tools and handle tool calls?',
-      'How do I generate structured output with generateObject?',
-      'How do I build a chatbot with useChat?',
+      'How do I define tools and build an agent with ToolLoopAgent?',
+      'How do I generate structured output with Output.object?',
+      'How do I test AI calls without network requests using ai/test?',
     ],
   },
   // No edit-source action yet. Upstream content still uses `NN-` filename
