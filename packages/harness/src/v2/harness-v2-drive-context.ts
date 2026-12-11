@@ -478,10 +478,14 @@ export interface HarnessV2DriveContext {
    * for this drive. The returned `session` always uses `workDir` as its
    * default working directory: relative paths in file methods resolve against
    * it, and `run` / `spawn` default `workingDirectory` to it, so adapters do
-   * not need to pass `workDir` to sandbox calls. Resolution happens lazily on
-   * the first call and once per drive: every call returns the same session and
-   * working directory, and the directory exists once this resolves. A
-   * network sandbox session stays one, with `workDir` as its
+   * not need to pass `workDir` to sandbox calls. The returned `session` also
+   * enforces host-side resource safeguards on every call: bounded `run()`
+   * output (8 MiB per stream by default), bounded `readFile()` /
+   * `readBinaryFile()` / `readTextFile()` reads (10 MiB by default), and
+   * bounded `listDirectory()` results (10,000 entries by default). Resolution
+   * happens lazily on the first call and once per drive: every call returns
+   * the same session and working directory, and the directory exists once this
+   * resolves. A network sandbox session stays one, with `workDir` as its
    * `defaultWorkingDirectory`. Adapters must not stop or destroy the sandbox
    * themselves.
    */
