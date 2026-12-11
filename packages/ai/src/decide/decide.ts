@@ -209,6 +209,7 @@ export async function decide<
                 : undefined,
           },
           warnings: result.warnings,
+          sources: result.sources ?? [],
           rounding: result.rounding,
           providerMetadata: result.providerMetadata,
           response: {

@@ -1,3 +1,4 @@
+import type { LanguageModelV4Source } from '../../language-model/v4';
 import type {
   SharedV4Headers,
   SharedV4ProviderMetadata,
@@ -54,6 +55,8 @@ export type DecisionModelV4Result = {
     outputTokens?: number;
   };
   warnings: SharedV4Warning[];
+  /** Optional sources returned by web-grounded decision models. */
+  sources?: LanguageModelV4Source[];
   providerMetadata?: SharedV4ProviderMetadata;
   response?: {
     id?: string;
