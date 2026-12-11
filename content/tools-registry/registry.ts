@@ -1062,4 +1062,35 @@ console.log(text);`,
     websiteUrl: 'https://github-tools.com',
     npmUrl: 'https://www.npmjs.com/package/@github-tools/sdk',
   },
+  {
+    slug: 'agora402',
+    name: 'Agora402',
+    description:
+      'Check an x402 payment before your agent makes it. check_x402_payment compares the price and payTo of a 402 response with what an independent unpaid probe measured for that endpoint (history timestamped in Bitcoin) and answers no, review or yes. find_x402_service searches measured x402 services. Read-only: it never pays, signs or touches a wallet.',
+    packageName: '@agora402/ai-sdk',
+    tags: ['x402', 'payments', 'security'],
+    installCommand: {
+      pnpm: 'pnpm add @agora402/ai-sdk',
+      npm: 'npm install @agora402/ai-sdk',
+      yarn: 'yarn add @agora402/ai-sdk',
+      bun: 'bun add @agora402/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { agora402Tools } from '@agora402/ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  system:
+    'Before paying any x402 402, call check_x402_payment with the URL and the 402 exactly as received. Do not pay on "no" or "review".',
+  prompt:
+    'Find an x402 weather API on Base under $0.01 per call and tell me what Agora402 measured about it.',
+  tools: agora402Tools(),
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://agora402.com/integrations/ai-sdk',
+    websiteUrl: 'https://agora402.com',
+    npmUrl: 'https://www.npmjs.com/package/@agora402/ai-sdk',
+  },
 ];
