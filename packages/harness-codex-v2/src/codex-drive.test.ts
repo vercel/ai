@@ -5246,4 +5246,94 @@ describe('CodexDrive', () => {
       ]
     `);
   });
+
+  test('includes partial output of an interrupted host tool call in the continuation message', async () => {
+    const firstCodex = createFakeCodex({
+      turns: [
+        ({ threadId, turnId, send }) => {
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          send({
+            method: 'item/started',
+            params: {
+              threadId,
+              turnId,
+              item: {
+                type: 'dynamicToolCall',
+                id: 'call-1',
+                tool: 'weather',
+                arguments: { city: 'Berlin' },
+                status: 'inProgress',
+              },
+            },
+          });
+          send({
+            id: 'request-call-1',
+            method: 'item/tool/call',
+            params: {
+              threadId,
+              turnId,
+              callId: 'call-1',
+              tool: 'weather',
+              arguments: { city: 'Berlin' },
+            },
+          });
+        },
+      ],
+    });
+    const first = createContext({
+      submissions: [
+        prompt({ id: 'p1', text: 'Weather?', turnSettings: toolSettings }),
+      ],
+      codex: firstCodex,
+    });
+    first.context.executeHostTool.mockImplementationOnce(async () => {
+      first.stop();
+      return { type: 'interrupted', retryable: false };
+    });
+
+    await new CodexDrive({
+      context: first.context,
+      sessionId: 'session-1',
+    }).run();
+
+    const secondCodex = createFakeCodex({
+      turns: [textTurn('Noted the partial output.')],
+    });
+    const second = createContext({
+      submissions: first.submissions,
+      turns: [first.context.log.getCurrentTurn()!],
+      adapterEvents: first.adapterEvents,
+      codex: secondCodex,
+    });
+    second.context.executeHostTool.mockResolvedValueOnce({
+      type: 'interrupted',
+      retryable: false,
+      partial: {
+        raw: { status: 'in-progress', message: 'Do not call it again.' },
+      },
+    });
+
+    await new CodexDrive({
+      context: second.context,
+      sessionId: 'session-1',
+    }).run();
+
+    expect(
+      requests(secondCodex).find(request => request.method === 'turn/start')
+        ?.params?.input,
+    ).toMatchInlineSnapshot(`
+      [
+        {
+          "text": "Your weather call (ID call-1) was interrupted before its result reached you. It was not run again, so it may or may not have taken effect. Its last partial output before interruption was:
+      {"status":"in-progress","message":"Do not call it again."}
+      Check whether it took effect before you call the tool again.",
+          "text_elements": [],
+          "type": "text",
+        },
+      ]
+    `);
+  });
 });

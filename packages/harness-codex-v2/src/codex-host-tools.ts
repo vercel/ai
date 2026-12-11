@@ -152,13 +152,24 @@ export function toCodexToolResponse(
         contentItems: [{ type: 'inputText', text: output.error.message }],
         success: false,
       };
-    case 'interrupted':
+    case 'interrupted': {
+      const partialText =
+        output.partial == null
+          ? undefined
+          : toCodexToolText({ type: 'result', value: output.partial });
       return {
         contentItems: [
-          { type: 'inputText', text: 'The tool call was interrupted.' },
+          {
+            type: 'inputText',
+            text:
+              partialText == null
+                ? 'The tool call was interrupted.'
+                : `The tool call was interrupted.\nPartial output before the interruption:\n${partialText}`,
+          },
         ],
         success: false,
       };
+    }
   }
 }
 

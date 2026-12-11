@@ -2406,7 +2406,14 @@ function describePendingToolOutcome(options: {
     return `${call} The user denied it: ${output.reason}\nDo not call it again; continue without it.`;
   }
   if (output.type === 'interrupted') {
-    return `${call} It was not run again, so it may or may not have taken effect. Check whether it did before you call the tool again.`;
+    if (output.partial == null) {
+      return `${call} It was not run again, so it may or may not have taken effect. Check whether it did before you call the tool again.`;
+    }
+    const partialText = toCodexToolText({
+      type: 'result',
+      value: output.partial,
+    });
+    return `${call} It was not run again, so it may or may not have taken effect. Its last partial output before interruption was:\n${partialText}\nCheck whether it took effect before you call the tool again.`;
   }
   const ran = pendingTool.waited ? 'It then ran' : 'It then ran again';
   const text = toCodexToolText(output);
