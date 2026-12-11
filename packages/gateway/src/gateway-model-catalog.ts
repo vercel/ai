@@ -3350,3 +3350,29 @@ export function getGatewayModelEntry(
     ? gatewayModelCatalog[modelId as GatewayCatalogModelId]
     : undefined;
 }
+
+/** Returns the declared capabilities and resolved options for a Gateway model. */
+export function gatewayModelCapabilities(
+  modelId: GatewayCatalogModelId | (string & {}),
+) {
+  const entry = getGatewayModelEntry(modelId);
+  if (entry == null) return;
+
+  const { type: operation, providerOptions } = entry;
+  const models: Readonly<Record<string, GatewayModelRowSpec>> =
+    gatewayModelDefinitions[operation];
+  const { overrides: _overrides, ...capabilities } = models[modelId];
+
+  const endpoints: Partial<
+    Record<
+      GatewayModelType,
+      {
+        operation: GatewayModelType;
+        capabilities: Omit<GatewayModelRowSpec, 'overrides'>;
+        providerOptions: GatewayModelCatalogEntry['providerOptions'];
+      }
+    >
+  > = { [operation]: { operation, capabilities, providerOptions } };
+
+  return { provider: 'gateway' as const, modelId, endpoints };
+}

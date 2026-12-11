@@ -8,6 +8,34 @@ import {
   type GatewayModelRowSpec,
   type GatewayModelType,
 } from './gateway-model-catalog';
+import { gatewayModelCapabilities } from './index';
+
+describe('gatewayModelCapabilities', () => {
+  it('exposes each model through its operation with resolved options', () => {
+    for (const [modelId, entry] of Object.entries(gatewayModelCatalog)) {
+      const models: Readonly<Record<string, GatewayModelRowSpec>> =
+        gatewayModelDefinitions[entry.type];
+      const { overrides: _overrides, ...capabilities } = models[modelId];
+
+      expect(gatewayModelCapabilities(modelId)).toEqual({
+        provider: 'gateway',
+        modelId,
+        endpoints: {
+          [entry.type]: {
+            operation: entry.type,
+            capabilities,
+            providerOptions: entry.providerOptions,
+          },
+        },
+      });
+    }
+  });
+
+  it('returns undefined for unlisted IDs', () => {
+    expect(gatewayModelCapabilities('unknown/model')).toBeUndefined();
+    expect(gatewayModelCapabilities('constructor')).toBeUndefined();
+  });
+});
 
 describe('gatewayModelCatalog', () => {
   it('covers every model ID declared in gatewayModelDefinitions with a 1:1 bijection', () => {
