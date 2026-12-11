@@ -72,7 +72,6 @@ const baseArgs = {
   getError,
   isOutputChunk,
   url: 'https://api.test.com/v1/responses',
-  requestBodyValues: {},
 };
 
 describe('throwIfOpenAIStreamErrorBeforeOutput', () => {

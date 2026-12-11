@@ -598,7 +598,6 @@ export class OpenAIChatLanguageModel implements LanguageModelV4 {
       getError: chunk => ('error' in chunk ? chunk.error : undefined),
       isOutputChunk: isOpenAIChatOutputChunk,
       url,
-      requestBodyValues: body,
       responseHeaders,
     });
 
