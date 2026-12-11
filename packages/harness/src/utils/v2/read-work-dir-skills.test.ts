@@ -500,4 +500,43 @@ describe('readWorkDirSkills', () => {
     expect(call.command).toContain('MAX_DEPTH=3');
     expect(call.command).toContain('encode_b64_file_bounded');
   });
+
+  test('deduplicates case-variant skill names across directories with earlier directory winning', async () => {
+    const { sandboxSession } = createVirtualSandbox({
+      workDir: '/workspace/project',
+      files: {
+        '/workspace/project/.agents/skills/deploy/SKILL.md': [
+          '---',
+          'name: deploy',
+          'description: From .agents/skills.',
+          '---',
+          '',
+          'Agents deploy.',
+        ].join('\n'),
+        '/workspace/project/.claude/skills/DEPLOY/SKILL.md': [
+          '---',
+          'name: DEPLOY',
+          'description: From .claude/skills.',
+          '---',
+          '',
+          'Claude deploy.',
+        ].join('\n'),
+      },
+    });
+
+    const skills = await readWorkDirSkills({
+      sandboxSession,
+      directoryPaths: ['.agents/skills', '.claude/skills'],
+    });
+
+    expect(skills).toEqual({
+      '.agents/skills': [
+        {
+          name: 'deploy',
+          description: 'From .agents/skills.',
+          content: 'Agents deploy.',
+        },
+      ],
+    });
+  });
 });

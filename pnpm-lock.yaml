@@ -613,6 +613,9 @@ importers:
       '@ai-sdk/harness-codex':
         specifier: workspace:*
         version: link:../../packages/harness-codex
+      '@ai-sdk/harness-codex-v2':
+        specifier: workspace:*
+        version: link:../../packages/harness-codex-v2
       '@ai-sdk/harness-cursor':
         specifier: workspace:*
         version: link:../../packages/harness-cursor
@@ -963,6 +966,9 @@ importers:
       '@ai-sdk/harness-claude-code-v2':
         specifier: workspace:*
         version: link:../../packages/harness-claude-code-v2
+      '@ai-sdk/harness-codex-v2':
+        specifier: workspace:*
+        version: link:../../packages/harness-codex-v2
       '@ai-sdk/harness-fx-v2':
         specifier: workspace:*
         version: link:../../packages/harness-fx-v2
@@ -2716,6 +2722,9 @@ importers:
 
   packages/code-mode:
     dependencies:
+      '@ai-sdk/provider-utils':
+        specifier: workspace:*
+        version: link:../provider-utils
       run:
         specifier: ^2.1.8
         version: 2.1.8(@typescript/typescript6@6.0.2)
@@ -2947,6 +2956,9 @@ importers:
       '@ai-sdk/provider':
         specifier: workspace:*
         version: link:../provider
+      '@ai-sdk/provider-utils':
+        specifier: workspace:*
+        version: link:../provider-utils
       '@hono/node-server':
         specifier: ^2.1.6
         version: 2.1.6(hono@4.13.16)
@@ -3421,10 +3433,13 @@ importers:
         specifier: 3.2.0
         version: 3.2.0
       '@workflow/core':
-        specifier: 5.1.0
+        specifier: ^5.1.0
         version: 5.1.0(@opentelemetry/api@1.9.1)(supports-color@10.2.2)(ws@8.21.3)
+      '@workflow/utils':
+        specifier: ^5.1.0
+        version: 5.1.0
       '@workflow/world':
-        specifier: ^5.0.4
+        specifier: ^5.1.0
         version: 5.2.0
       ai:
         specifier: workspace:*
@@ -3724,6 +3739,40 @@ importers:
       zod:
         specifier: 4.6.7
         version: 4.6.7
+
+  packages/harness-codex-v2:
+    dependencies:
+      '@ai-sdk/harness':
+        specifier: workspace:*
+        version: link:../harness
+      '@ai-sdk/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@ai-sdk/provider':
+        specifier: workspace:*
+        version: link:../provider
+      '@ai-sdk/provider-utils':
+        specifier: workspace:*
+        version: link:../provider-utils
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: 22.19.19
+        version: 22.19.19
+      '@vercel/ai-tsconfig':
+        specifier: workspace:*
+        version: link:../../tools/tsconfig
+      '@vercel/ai-tsdown-config':
+        specifier: workspace:*
+        version: link:../../tools/tsdown-config
+      tsdown:
+        specifier: ^0.23.0
+        version: 0.23.0(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)(typescript@6.0.3)
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
 
   packages/harness-cursor:
     dependencies:

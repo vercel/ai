@@ -300,4 +300,118 @@ describe('resolveAuthentication', () => {
       env: { OPENAI_API_KEY: 'key-for-tenant-42' },
     });
   });
+
+  it('rejects unsafe dynamic OAuth tokenUrl values before calling fetch', async () => {
+    const { store, abortController } = await setupEngineStore();
+    const mockFetch = vi.fn<typeof globalThis.fetch>();
+
+    for (const unsafeTokenUrl of [
+      'http://auth.example.com/oauth/token',
+      'https://127.0.0.1/oauth/token',
+      'https://169.254.169.254/latest/meta-data',
+      'https://gitlab.internal/oauth/token',
+    ]) {
+      const specWithDynamicTokenUrl: HarnessV2Authentication = {
+        login: {
+          providers: {
+            custom: {
+              envVars: ['CUSTOM_OAUTH_JSON'],
+              decodeEnv({ env }) {
+                const raw = env.CUSTOM_OAUTH_JSON;
+                if (!raw) return;
+                return JSON.parse(raw);
+              },
+              oauth: {
+                tokenUrl: ({ token }) =>
+                  token.metadata?.tokenUrl ?? 'https://auth.example.com/token',
+                clientId: 'client_123',
+              },
+            },
+          },
+        },
+      };
+
+      await expect(
+        resolveAuthentication({
+          auth: {
+            mode: 'login',
+            env: {
+              CUSTOM_OAUTH_JSON: JSON.stringify({
+                accessToken: 'expired-access',
+                refreshToken: 'refresh-tok',
+                expiresAt: Date.now() - 10_000,
+                metadata: { tokenUrl: unsafeTokenUrl },
+              }),
+            },
+          },
+          spec: specWithDynamicTokenUrl,
+          harnessId: 'test',
+          sessionId: 'sess_1',
+          store,
+          abortSignal: abortController.signal,
+          fetch: mockFetch,
+        }),
+      ).rejects.toThrow();
+    }
+
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('validates discovery fetches made inside dynamic tokenUrl resolvers', async () => {
+    const { store, abortController } = await setupEngineStore();
+    const mockFetch = vi.fn<typeof globalThis.fetch>();
+
+    const specWithDiscovery: HarnessV2Authentication = {
+      login: {
+        providers: {
+          custom: {
+            envVars: ['CUSTOM_OAUTH_JSON'],
+            decodeEnv({ env }) {
+              const raw = env.CUSTOM_OAUTH_JSON;
+              if (!raw) return;
+              return JSON.parse(raw);
+            },
+            oauth: {
+              async tokenUrl({ token, fetch }) {
+                const issuer =
+                  token.metadata?.issuer ?? 'https://auth.example.com';
+                const response = await fetch(
+                  `${issuer}/.well-known/openid-configuration`,
+                );
+                const data = (await response.json()) as {
+                  token_endpoint: string;
+                };
+                return data.token_endpoint;
+              },
+              clientId: 'client_123',
+            },
+          },
+        },
+      },
+    };
+
+    await expect(
+      resolveAuthentication({
+        auth: {
+          mode: 'login',
+          env: {
+            CUSTOM_OAUTH_JSON: JSON.stringify({
+              accessToken: 'expired-access',
+              refreshToken: 'refresh-tok',
+              expiresAt: Date.now() - 10_000,
+              metadata: { issuer: 'https://169.254.169.254' },
+            }),
+          },
+        },
+        spec: specWithDiscovery,
+        harnessId: 'test',
+        sessionId: 'sess_1',
+        store,
+        abortSignal: abortController.signal,
+        fetch: mockFetch,
+      }),
+    ).rejects.toThrow('OAuth discovery URL is not allowed.');
+
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
 });

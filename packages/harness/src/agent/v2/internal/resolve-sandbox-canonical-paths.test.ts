@@ -291,4 +291,84 @@ describe('resolveSandboxCanonicalPaths', () => {
       }),
     ).toEqual({ type: 'denied' });
   });
+
+  it('resolves canonical paths under POSIX /bin/sh and blocks case-variant symlink targets', async () => {
+    const root = await createTempDir();
+    const canonicalRoot = await realpath(root);
+    const workDir = join(root, 'work');
+    const privateDir = join(workDir, 'PRIVATE');
+    await mkdir(privateDir, { recursive: true });
+    await writeFile(join(privateDir, 'SECRET.TXT'), 'TOP_SECRET\n');
+    await symlink(
+      join(privateDir, 'SECRET.TXT'),
+      join(workDir, 'innocent.txt'),
+    );
+
+    const posixShSandbox = createStubSandbox({
+      run: async ({ command, maxOutputLength }) => {
+        try {
+          const { stdout, stderr } = await execFileAsync(
+            '/bin/sh',
+            ['-c', command],
+            {
+              encoding: 'utf8',
+              maxBuffer: 1024 * 1024,
+            },
+          );
+          const truncated =
+            maxOutputLength != null && stdout.length > maxOutputLength;
+          return {
+            exitCode: 0,
+            stdout: truncated ? stdout.slice(0, maxOutputLength) : stdout,
+            stderr,
+            stdoutTruncated: truncated,
+          };
+        } catch (error) {
+          const err = error as {
+            code?: number;
+            stdout?: string;
+            stderr?: string;
+          };
+          return {
+            exitCode: typeof err.code === 'number' ? err.code : 1,
+            stdout: err.stdout ?? '',
+            stderr: err.stderr ?? '',
+          };
+        }
+      },
+    });
+
+    const innocentPath = join(workDir, 'innocent.txt');
+    const resolved = await resolveSandboxCanonicalPaths({
+      sandbox: posixShSandbox,
+      workDir,
+      targetPaths: [innocentPath],
+    });
+    expect(resolved?.workDir).toBe(join(canonicalRoot, 'work'));
+    expect(resolved?.targets[innocentPath]).toBe(
+      join(canonicalRoot, 'work', 'PRIVATE', 'SECRET.TXT'),
+    );
+
+    const policy = validateBuiltinToolApprovalPolicy({
+      policy: {
+        status: 'approved',
+        overrides: {
+          fileReads: {
+            status: 'approved',
+            rules: [{ path: '$WORKDIR/private/**', status: 'denied' }],
+          },
+        },
+      },
+    });
+
+    expect(
+      await evaluateBuiltinToolApprovalPolicy({
+        policy,
+        canonicalTool: { kind: 'readFile', filePath: 'innocent.txt' },
+        getWorkDir: async () => workDir,
+        getHomeDir: async () => undefined,
+        getSandboxSession: async () => posixShSandbox,
+      }),
+    ).toEqual({ type: 'denied' });
+  });
 });

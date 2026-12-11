@@ -38,8 +38,53 @@ describe('parseSimpleBashCommands', () => {
     "git commit -m 'unterminated",
     'git status &&',
     '',
+    'if rm -rf target; then true; fi',
+    'true && ! rm -rf target',
+    '! rm -rf target',
+    'time rm -rf target',
+    'while rm -rf target; do break; done',
+    'until rm -rf target; do break; done',
+    'for x in a; do rm -rf target; done',
+    'select x in a; do rm -rf target; done',
+    'case x in x) rm -rf target ;; esac',
+    'coproc rm -rf target',
+    '[[ -f target ]]',
+    'command rm -rf target',
+    'command -p rm -rf target',
+    "'command' rm -rf target",
+    '\\command rm -rf target',
+    'builtin eval "rm -rf target"',
+    'eval "rm -rf target"',
+    'exec rm -rf target',
+    'source ./script.sh',
+    '. ./script.sh',
+    'trap "rm -rf target" EXIT',
   ])('fails closed on unanalyzable shell construct: %s', command => {
     expect(parseSimpleBashCommands({ command }).ok).toBe(false);
+  });
+
+  test('allows shell reserved words and command-dispatch builtins in argument positions', () => {
+    expect(
+      parseSimpleBashCommands({
+        command: 'git diff . && echo if then fi time command eval exec source',
+      }),
+    ).toEqual({
+      ok: true,
+      commands: [
+        ['git', 'diff', '.'],
+        [
+          'echo',
+          'if',
+          'then',
+          'fi',
+          'time',
+          'command',
+          'eval',
+          'exec',
+          'source',
+        ],
+      ],
+    });
   });
 });
 
@@ -91,11 +136,106 @@ describe('evaluateBashCommandPolicy', () => {
     });
   });
 
-  test('fails closed to category default on redirections and substitutions', () => {
-    expect(evaluate('git diff > .env')).toEqual({ type: 'user-approval' });
+  test('fails closed to most restrictive category status on redirections and substitutions', () => {
+    expect(evaluate('git diff > .env')).toEqual({ type: 'denied' });
     expect(evaluate('pnpm check $(cat .env)')).toEqual({
-      type: 'user-approval',
+      type: 'denied',
     });
+
+    const userApprovalOnlyPolicy: NormalizedBashCommandCategoryPolicy = {
+      status: { type: 'user-approval' },
+      rules: [
+        {
+          matchType: 'prefix',
+          tokens: [['git'], ['diff', 'status']],
+          status: { type: 'approved' },
+        },
+      ],
+    };
+    expect(
+      evaluateBashCommandPolicy({
+        command: 'git diff > .env',
+        categoryPolicy: userApprovalOnlyPolicy,
+        combineStatuses: mostRestrictiveApprovalStatus,
+      }),
+    ).toEqual({ type: 'user-approval' });
+  });
+
+  test('prevents bypassing deny or user-approval rules when category default is approved', () => {
+    const approvedWithDenyPolicy: NormalizedBashCommandCategoryPolicy = {
+      status: { type: 'approved' },
+      rules: [
+        {
+          matchType: 'prefix',
+          tokens: [['rm']],
+          status: { type: 'denied' },
+        },
+      ],
+    };
+
+    const evaluateApprovedWithDeny = (command: string) =>
+      evaluateBashCommandPolicy({
+        command,
+        categoryPolicy: approvedWithDenyPolicy,
+        combineStatuses: mostRestrictiveApprovalStatus,
+      });
+
+    expect(evaluateApprovedWithDeny('ls -la')).toEqual({ type: 'approved' });
+    expect(evaluateApprovedWithDeny('rm -rf target')).toEqual({
+      type: 'denied',
+    });
+    for (const bypass of [
+      'rm -rf target > /dev/null',
+      'rm -rf target $(true)',
+      'if rm -rf target; then true; fi',
+      'command rm -rf target',
+      'eval "rm -rf target"',
+      'exec rm -rf target',
+      'time rm -rf target',
+      '! rm -rf target',
+      'source ./script.sh',
+      '. ./script.sh',
+    ]) {
+      expect(evaluateApprovedWithDeny(bypass)).toEqual({ type: 'denied' });
+    }
+
+    const approvedWithUserApprovalPolicy: NormalizedBashCommandCategoryPolicy =
+      {
+        status: { type: 'approved' },
+        rules: [
+          {
+            matchType: 'prefix',
+            tokens: [['git'], ['push']],
+            status: { type: 'user-approval' },
+          },
+        ],
+      };
+    expect(
+      evaluateBashCommandPolicy({
+        command: 'git push > /dev/null',
+        categoryPolicy: approvedWithUserApprovalPolicy,
+        combineStatuses: mostRestrictiveApprovalStatus,
+      }),
+    ).toEqual({ type: 'user-approval' });
+    expect(
+      evaluateBashCommandPolicy({
+        command: 'command git push',
+        categoryPolicy: approvedWithUserApprovalPolicy,
+        combineStatuses: mostRestrictiveApprovalStatus,
+      }),
+    ).toEqual({ type: 'user-approval' });
+
+    const approvedWithoutRulesPolicy: NormalizedBashCommandCategoryPolicy = {
+      status: { type: 'approved' },
+      rules: [],
+    };
+    expect(
+      evaluateBashCommandPolicy({
+        command: 'echo hi > /tmp/out',
+        categoryPolicy: approvedWithoutRulesPolicy,
+        combineStatuses: mostRestrictiveApprovalStatus,
+      }),
+    ).toEqual({ type: 'approved' });
   });
 
   test('matches absolute binary paths on deny rules but not relative paths on allow rules', () => {

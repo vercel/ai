@@ -1,13 +1,20 @@
 import { posix } from 'node:path';
+import { createGlobMatcher } from '../../../utils/v2/glob-matcher';
 import type { AbsoluteFilePathGlobPattern } from '../../harness-agent-settings';
+
+export const MAX_TOOL_FILE_PATH_LENGTH = 8192;
+export const MAX_FILE_PATH_RULE_PATTERN_LENGTH = 4096;
+const MAX_EXPANDED_GLOB_PATTERN_LENGTH = MAX_TOOL_FILE_PATH_LENGTH * 2;
+const MAX_EXPANDED_GLOB_SEGMENTS = 256;
+const MAX_GLOB_MATCH_STEPS = 4_000_000;
 
 /**
  * Normalizes a tool-supplied file path to an absolute POSIX path.
  *
  * Expands a leading `~` or `~/...` against `homeDir`, resolves relative paths
  * against `workDir`, and normalizes `.`, `..`, and repeated slashes. Returns
- * `undefined` when the path is empty, contains NUL or backslashes, or uses `~`
- * while `homeDir` is unavailable.
+ * `undefined` when the path is empty, exceeds `MAX_TOOL_FILE_PATH_LENGTH`,
+ * contains NUL or backslashes, or uses `~` while `homeDir` is unavailable.
  */
 export function normalizeToolFilePath(options: {
   /**
@@ -28,6 +35,7 @@ export function normalizeToolFilePath(options: {
   const { filePath, workDir, homeDir } = options;
   if (
     filePath.length === 0 ||
+    filePath.length > MAX_TOOL_FILE_PATH_LENGTH ||
     filePath.includes('\0') ||
     filePath.includes('\\')
   ) {
@@ -44,14 +52,32 @@ export function normalizeToolFilePath(options: {
   }
 
   const resolved = posix.resolve(workDir, expanded);
-  return resolved.length > 1 && resolved.endsWith('/')
-    ? resolved.slice(0, -1)
-    : resolved;
+  const normalized =
+    resolved.length > 1 && resolved.endsWith('/')
+      ? resolved.slice(0, -1)
+      : resolved;
+  return normalized.length > MAX_TOOL_FILE_PATH_LENGTH ? undefined : normalized;
+}
+
+/**
+ * Escapes every glob metacharacter in a literal path so that
+ * `compilePosixGlob()` matches the value verbatim.
+ *
+ * Paths that are inserted into a policy glob pattern (the `$WORKDIR` and
+ * `$HOME` roots) are literal directory names, not glob syntax: a root such as
+ * `/workspace/[app]` must not be parsed as a character class, and a root
+ * containing `*` or `?` must not act as a wildcard.
+ */
+function escapeGlobLiteral(value: string): string {
+  return value.replace(/[\\*?[\]]/g, '\\$&');
 }
 
 /**
  * Expands a policy glob pattern (`/...`, `$WORKDIR/...`, or `$HOME/...`) into
  * an absolute POSIX glob pattern string.
+ *
+ * The `$WORKDIR` and `$HOME` roots are escaped so that glob metacharacters in
+ * a directory name match literally.
  *
  * Returns `undefined` when `$HOME/...` is used and `homeDir` is unavailable.
  */
@@ -76,11 +102,11 @@ export function expandPolicyGlobPattern(options: {
 
   if (pattern.startsWith('$WORKDIR/')) {
     const base = workDir === '/' ? '' : workDir.replace(/\/+$/, '');
-    expanded = `${base}/${pattern.slice('$WORKDIR/'.length)}`;
+    expanded = `${escapeGlobLiteral(base)}/${pattern.slice('$WORKDIR/'.length)}`;
   } else if (pattern.startsWith('$HOME/')) {
     if (homeDir == null) return undefined;
     const base = homeDir === '/' ? '' : homeDir.replace(/\/+$/, '');
-    expanded = `${base}/${pattern.slice('$HOME/'.length)}`;
+    expanded = `${escapeGlobLiteral(base)}/${pattern.slice('$HOME/'.length)}`;
   } else {
     expanded = pattern;
   }
@@ -89,82 +115,16 @@ export function expandPolicyGlobPattern(options: {
 }
 
 /**
- * Escapes a single literal character for safe inclusion in a regular
- * expression.
+ * Normalizes a POSIX path or literal glob fragment for case-insensitive
+ * matching across case-insensitive and Unicode-normalizing filesystems.
  */
-function escapeRegExpChar(char: string): string {
-  return char.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/**
- * Compiles a POSIX glob pattern into an anchored regular expression.
- *
- * Dotfiles are matched by `*` and `**`. Supports `*`, `**`, `?`, and `[...]`
- * character classes.
- */
-function compilePosixGlob(pattern: string): RegExp {
-  let regex = '^';
-  let i = 0;
-
-  while (i < pattern.length) {
-    if (pattern.startsWith('/**/', i)) {
-      regex += '/(?:.+/)?';
-      i += 4;
-      continue;
-    }
-    if (pattern.startsWith('**/', i)) {
-      regex += '(?:.+/)?';
-      i += 3;
-      continue;
-    }
-    if (pattern.startsWith('/**', i) && i + 3 === pattern.length) {
-      regex += '/.*';
-      i += 3;
-      continue;
-    }
-    if (pattern.startsWith('**', i)) {
-      regex += '.*';
-      i += 2;
-      continue;
-    }
-
-    const ch = pattern[i];
-    if (ch === '*') {
-      regex += '[^/]*';
-      i += 1;
-      continue;
-    }
-    if (ch === '?') {
-      regex += '[^/]';
-      i += 1;
-      continue;
-    }
-    if (ch === '[') {
-      const closeIndex = pattern.indexOf(']', i + 1);
-      if (closeIndex !== -1 && closeIndex > i + 1) {
-        const inner = pattern.slice(i + 1, closeIndex);
-        if (!inner.includes('/')) {
-          const negated = inner.startsWith('!') || inner.startsWith('^');
-          const body = (negated ? inner.slice(1) : inner).replace(
-            /[\\[\]]/g,
-            '\\$&',
-          );
-          regex += negated ? `[^/${body}]` : `[${body}]`;
-          i = closeIndex + 1;
-          continue;
-        }
-      }
-      regex += '\\[';
-      i += 1;
-      continue;
-    }
-
-    regex += escapeRegExpChar(ch);
-    i += 1;
-  }
-
-  regex += '$';
-  return new RegExp(regex);
+function normalizeFoldedText(value: string): string {
+  return value
+    .normalize('NFKC')
+    .toLowerCase()
+    .toUpperCase()
+    .toLowerCase()
+    .normalize('NFKC');
 }
 
 /**
@@ -181,6 +141,29 @@ export function matchPosixGlob(options: {
    * Expanded absolute POSIX glob pattern.
    */
   pattern: string;
+
+  /**
+   * When `true`, matches using Unicode NFKC + case folding so case variants
+   * cannot bypass restrictive rules on case-insensitive filesystems.
+   */
+  caseInsensitive?: boolean;
 }): boolean {
-  return compilePosixGlob(options.pattern).test(options.path);
+  const { path, pattern, caseInsensitive = false } = options;
+  const candidate = caseInsensitive ? normalizeFoldedText(path) : path;
+  const effectivePattern = caseInsensitive
+    ? normalizeFoldedText(pattern)
+    : pattern;
+
+  if (effectivePattern === '/') {
+    return candidate === '/';
+  }
+
+  const matcher = createGlobMatcher({
+    pattern: effectivePattern,
+    backslashEscapes: true,
+    maxPatternLength: MAX_EXPANDED_GLOB_PATTERN_LENGTH,
+    maxSegments: MAX_EXPANDED_GLOB_SEGMENTS,
+    maxSteps: MAX_GLOB_MATCH_STEPS,
+  });
+  return matcher.match({ path: candidate });
 }

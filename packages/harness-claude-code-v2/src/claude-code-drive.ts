@@ -14,6 +14,7 @@ import {
   type HarnessV2Reasoning,
   type HarnessV2ResponseFormat,
   type HarnessV2Skill,
+  type HarnessV2StreamPart,
   type HarnessV2ToolExecutionOutput,
   type HarnessV2ToolGateOutput,
   type HarnessV2TrustPolicy,
@@ -22,6 +23,7 @@ import {
 } from '@ai-sdk/harness';
 import {
   mapReasoningToHarnessEffortV2,
+  mergeSkillsV2,
   readWorkDirInstructionsV2,
   readWorkDirSkillsV2,
   resolveSandboxHomeDir,
@@ -79,6 +81,7 @@ import { createSandboxSpawn } from './claude-code-process';
 import { hydrateClaudeCodeSandboxSkills } from './claude-code-skills';
 import {
   CLAUDE_CODE_STRUCTURED_OUTPUT_TOOL_NAME,
+  ClaudeCodeStructuredOutputLimitError,
   createClaudeCodeStreamPartTranslator,
   type ClaudeCodeStreamPartTranslator,
 } from './claude-code-stream-parts';
@@ -737,7 +740,7 @@ export class ClaudeCodeDrive {
       sandboxSession,
       sandboxHomeDir,
       sessionId: this.sessionId,
-      skills: mergeSkills({
+      skills: mergeSkillsV2({
         configured: settings.skills,
         workDir: workDirResources.skills,
       }),
@@ -955,7 +958,21 @@ export class ClaudeCodeDrive {
           }
         }
 
-        for (const part of translator.translate(message)) {
+        let parts: HarnessV2StreamPart[];
+        try {
+          parts = translator.translate(message);
+        } catch (error) {
+          if (!(error instanceof ClaudeCodeStructuredOutputLimitError)) {
+            throw error;
+          }
+          await this.failTurnForExceededHeldBackText({
+            turn,
+            finishOpenStep,
+            message: error.message,
+          });
+          return;
+        }
+        for (const part of parts) {
           context.unsafeEmit(part);
         }
 
@@ -1089,6 +1106,29 @@ export class ClaudeCodeDrive {
       if (this.query === claudeQuery) this.query = undefined;
       claudeQuery.close();
     }
+  }
+
+  /**
+   * Fails a turn whose Claude Code process streamed more structured-output
+   * text than the host holds back, after killing the process so that it adds
+   * none of its text to the turn.
+   */
+  private async failTurnForExceededHeldBackText(options: {
+    turn: HarnessV2LogTurn;
+    finishOpenStep: (finishReason?: HarnessV2FinishReason) => Promise<void>;
+    message: string;
+  }): Promise<void> {
+    this.process?.kill('SIGKILL');
+    const finishReason: HarnessV2FinishReason = {
+      unified: 'error',
+      raw: undefined,
+    };
+    await options.finishOpenStep(finishReason);
+    await this.finishTurn({
+      turn: options.turn,
+      finishReason,
+      error: { message: options.message },
+    });
   }
 
   /**
@@ -1898,16 +1938,31 @@ function describePendingToolOutcome(options: {
     return `${call} The user denied it: ${output.reason}\nDo not call it again; continue without it.`;
   }
   if (output.type === 'interrupted') {
-    return `${call} It was not run again, so it may or may not have taken effect. Check whether it did before you call the tool again.`;
+    if (output.partial == null) {
+      return `${call} It was not run again, so it may or may not have taken effect. Check whether it did before you call the tool again.`;
+    }
+    const partialText = formatCallToolContent(
+      toCallToolResult({ type: 'result', value: output.partial }).content,
+    );
+    return `${call} It was not run again, so it may or may not have taken effect. Its last partial output before interruption was:\n${partialText}\nCheck whether it took effect before you call the tool again.`;
   }
   const ran = pendingTool.waited ? 'It then ran' : 'It then ran again';
   const result = toCallToolResult(output);
-  const text = result.content
-    .map(part => (part.type === 'text' ? part.text : JSON.stringify(part)))
-    .join('\n');
+  const text = formatCallToolContent(result.content);
   return result.isError === true
     ? `${call} ${ran} and failed:\n${text}\nThis is the outcome of that call, so do not call it again just to retry it.`
     : `${call} ${ran}. This is its result:\n${text}\nUse this result and continue; do not call the tool again for it.`;
+}
+
+/**
+ * Renders MCP tool result content as plain text for a resume message.
+ */
+function formatCallToolContent(
+  content: ReturnType<typeof toCallToolResult>['content'],
+): string {
+  return content
+    .map(part => (part.type === 'text' ? part.text : JSON.stringify(part)))
+    .join('\n');
 }
 
 /**
@@ -2070,21 +2125,6 @@ function getOutputFormat(options: {
  * that uses the same work directory in the sandbox.
  */
 type ClaudeCodeSettings = Exclude<NonNullable<Options['settings']>, string>;
-
-/**
- * Skills of a turn: the agent's own, then the trusted skills of the work
- * directory whose names the agent's skills do not use.
- */
-function mergeSkills(options: {
-  configured: ReadonlyArray<HarnessV2Skill>;
-  workDir: ReadonlyArray<HarnessV2Skill>;
-}): HarnessV2Skill[] {
-  const names = new Set(options.configured.map(skill => skill.name));
-  return [
-    ...options.configured,
-    ...options.workDir.filter(skill => !names.has(skill.name)),
-  ];
-}
 
 /**
  * Merges a usage update of a streamed response into its usage so far.
@@ -2306,11 +2346,8 @@ async function loadClaudeCodeWorkDirResources(options: {
       includeReferenceFiles: true,
       abortSignal,
     });
-    const names = new Set<string>();
     for (const directory of WORK_DIR_SKILL_DIRECTORIES) {
       for (const skill of skillsByDirectory[directory] ?? []) {
-        if (names.has(skill.name)) continue;
-        names.add(skill.name);
         resources.skills.push(skill);
       }
     }

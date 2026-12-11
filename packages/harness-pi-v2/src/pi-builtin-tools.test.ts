@@ -1,4 +1,7 @@
 import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import {
   PI_BUILTIN_TOOLS,
@@ -131,5 +134,100 @@ describe('createPiBuiltinToolExecutors', () => {
     expect(
       text(await run({ toolName: 'bash', input: { command: 'pwd' } })),
     ).toContain('/project');
+  });
+
+  test('does not perform secondary @/file:// stripping or host homedir expansion in Pi tools', async () => {
+    const { session, workDir, run } = await setup();
+    const hostHome = homedir();
+    await session.writeTextFile({
+      path: '/etc/passwd',
+      content: 'root:x:0:0',
+    });
+    await session.writeTextFile({
+      path: `${session.defaultWorkingDirectory}/secret`,
+      content: 'sandbox-home-secret',
+    });
+    if (hostHome !== session.defaultWorkingDirectory) {
+      await session.writeTextFile({
+        path: `${hostHome}/secret`,
+        content: 'host-home-secret',
+      });
+    }
+
+    for (const bypassPath of [
+      '@/etc/passwd',
+      '@@/etc/passwd',
+      '@file:///etc/passwd',
+      '@@file:///etc/passwd',
+      'file:///etc/passwd',
+      '@~/secret',
+      '@@~/secret',
+    ]) {
+      await expect(
+        run({ toolName: 'read', input: { path: bypassPath } }),
+      ).rejects.toThrow();
+    }
+
+    await run({
+      toolName: 'write',
+      input: { path: '@/etc/outside-write', content: 'written' },
+    });
+    expect(await session.stat({ path: '/etc/outside-write' })).toBeNull();
+    expect(
+      await session.readTextFile({ path: `${workDir}/@/etc/outside-write` }),
+    ).toBe('written');
+
+    await run({
+      toolName: 'edit',
+      input: {
+        path: '@/etc/outside-write',
+        edits: [{ oldText: 'written', newText: 'edited' }],
+      },
+    });
+    expect(await session.stat({ path: '/etc/outside-write' })).toBeNull();
+    expect(
+      await session.readTextFile({ path: `${workDir}/@/etc/outside-write` }),
+    ).toBe('edited');
+
+    expect(text(await run({ toolName: 'ls', input: { path: '@/etc' } }))).toBe(
+      'outside-write',
+    );
+    expect(
+      text(
+        await run({
+          toolName: 'find',
+          input: { pattern: '*', path: '@/etc' },
+        }),
+      ),
+    ).toBe('outside-write');
+  });
+
+  test('read tool does not probe host filesystem or rewrite sandbox paths to host variants', async () => {
+    const hostDir = await mkdtemp(join(tmpdir(), 'pi-builtin-read-probe-'));
+    try {
+      await writeFile(join(hostDir, 'Capture d\u2019ecran.txt'), 'host-file');
+      const session = await createJustBashNetworkSandboxSession();
+      await session.writeTextFile({
+        path: `${hostDir}/Capture d\u2019ecran.txt`,
+        content: 'sandbox-curly-variant',
+      });
+      const executors = createPiBuiltinToolExecutors({
+        sandbox: {
+          session,
+          workDir: hostDir,
+          home: session.defaultWorkingDirectory,
+        },
+      });
+
+      await expect(
+        executors.read.execute(
+          'call-1',
+          { path: "Capture d'ecran.txt" },
+          new AbortController().signal,
+        ),
+      ).rejects.toThrow('ENOENT');
+    } finally {
+      await rm(hostDir, { recursive: true, force: true });
+    }
   });
 });

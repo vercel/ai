@@ -21,6 +21,7 @@ import {
   extractHarnessPromptContent,
   isCustomReasoningV2,
   mapReasoningToHarnessEffortV2,
+  mergeSkillsV2,
   readWorkDirInstructionsV2,
   readWorkDirSkillsV2,
   type HarnessReasoningLevelV2,
@@ -33,6 +34,7 @@ import {
   type Skill,
 } from '@earendil-works/pi-coding-agent';
 import { posix } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   Agent,
   type AgentEvent,
@@ -280,17 +282,20 @@ function getErrorMessage(error: unknown): string {
 
 /**
  * Normalizes a Pi built-in tool path string before policy evaluation.
+ *
+ * Strips all leading `@` mention prefixes and converts `file://` URLs with
+ * POSIX `fileURLToPath`, so the path evaluated by policy matches the path
+ * executed by Pi built-in tools without allowing repeated `@` prefixes to
+ * bypass policy.
  */
-function normalizePiToolPath(path: string): string {
+export function normalizePiToolPath(path: string): string {
   let normalized = path
+    .replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ')
     .trim()
-    .replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ');
-  if (normalized.startsWith('@')) {
-    normalized = normalized.slice(1);
-  }
+    .replace(/^@+/, '');
   if (normalized.startsWith('file://')) {
     try {
-      normalized = decodeURIComponent(new URL(normalized).pathname);
+      normalized = fileURLToPath(normalized, { windows: false });
     } catch {
       /*
        * Keep the raw string when `file://` is malformed so the underlying tool
@@ -650,9 +655,9 @@ export class PiDrive {
       this.hydrateSkills({ settings: initialSettings }),
       this.loadWorkDirTrustResources(),
     ]);
-    const mergedInitialSkills = mergePiSkills({
-      configuredSkills: initialSkills,
-      workDirSkills: workDirResources.skills,
+    const mergedInitialSkills = mergeSkillsV2({
+      configured: initialSkills,
+      workDir: workDirResources.skills,
     });
     this.unsubscribeAgent?.();
     const initialModel = this.resolveModel({ settings: initialSettings });
@@ -717,9 +722,9 @@ export class PiDrive {
       this.hydrateSkills({ settings }),
       this.loadWorkDirTrustResources(),
     ]);
-    const mergedSkills = mergePiSkills({
-      configuredSkills: hydratedSkills,
-      workDirSkills: workDirResources.skills,
+    const mergedSkills = mergeSkillsV2({
+      configured: hydratedSkills,
+      workDir: workDirResources.skills,
     });
     this.setSystemPrompt({
       systemPrompt: buildPiSystemPrompt({
@@ -1780,28 +1785,4 @@ export class PiDrive {
       isRetryable: true,
     });
   }
-}
-
-/**
- * Merges configured `HarnessAgent` skills with work-directory skills, letting
- * explicit configured skills take precedence on name collisions.
- */
-function mergePiSkills(options: {
-  /**
-   * Skills explicitly configured on `HarnessAgent`.
-   */
-  configuredSkills: readonly Skill[];
-
-  /**
-   * Skills discovered in `workDir/.agents/skills/`.
-   */
-  workDirSkills: readonly Skill[];
-}): Skill[] {
-  const configuredNames = new Set(
-    options.configuredSkills.map(skill => skill.name),
-  );
-  return [
-    ...options.configuredSkills,
-    ...options.workDirSkills.filter(skill => !configuredNames.has(skill.name)),
-  ];
 }

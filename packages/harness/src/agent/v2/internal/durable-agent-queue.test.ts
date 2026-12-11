@@ -1,3 +1,12 @@
+import {
+  clearQueueAuthKeySources,
+  generateQueueAuthKey,
+  getQueueAuthKey,
+  QUEUE_AUTH_HEADER,
+  QUEUE_AUTH_REFUSED_CODE,
+  QUEUE_AUTH_REFUSED_HEADER,
+  setQueueAuthKeySource,
+} from '@workflow/utils';
 import { MessageId, type World } from '@workflow/world';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { registerDurableHarnessAgent } from '../durable-agent-registry';
@@ -267,5 +276,125 @@ describe('sendDurableHarnessAgentDriveRetry', () => {
       { runId: 'wrun_1' },
       { delaySeconds: 5 },
     );
+  });
+});
+
+describe('durable queue authentication', () => {
+  const originalQueueAuth = process.env.WORKFLOW_QUEUE_AUTH;
+
+  afterEach(() => {
+    clearQueueAuthKeySources();
+    if (originalQueueAuth === undefined) {
+      delete process.env.WORKFLOW_QUEUE_AUTH;
+    } else {
+      process.env.WORKFLOW_QUEUE_AUTH = originalQueueAuth;
+    }
+  });
+
+  function createAuthWorld(queueAuthMode?: unknown) {
+    const innerHandler = vi.fn(async () => new Response('ok', { status: 200 }));
+    const world = {
+      queueAuthMode,
+      createQueueHandler: vi.fn(() => innerHandler),
+      registerHandler: vi.fn(),
+      registerRoute: vi.fn(),
+      start: vi.fn(async () => {}),
+    } as never as World;
+    registerDurableHarnessAgent({
+      id: 'queue-job-agent',
+      world,
+      createSession: vi.fn(async () => ({}) as never),
+      drive: vi.fn(async () => 'ran' as const),
+    });
+    return { world, innerHandler };
+  }
+
+  test('refuses loopback deliveries with missing or invalid queue auth header', async () => {
+    const { innerHandler } = createAuthWorld('loopback');
+    const handler = createDurableHarnessAgentQueueHandler();
+    const missingRes = await handler(
+      new Request('http://localhost/.well-known/harness-agent/v1/flow', {
+        method: 'POST',
+      }),
+    );
+    expect(missingRes.status).toBe(401);
+    expect(missingRes.headers.get(QUEUE_AUTH_REFUSED_HEADER)).toBe('1');
+    expect(await missingRes.json()).toEqual({
+      code: QUEUE_AUTH_REFUSED_CODE,
+      error: 'Unauthorized queue delivery.',
+    });
+
+    const wrongRes = await handler(
+      new Request('http://localhost/.well-known/harness-agent/v1/flow', {
+        method: 'POST',
+        headers: { [QUEUE_AUTH_HEADER]: generateQueueAuthKey() },
+      }),
+    );
+    expect(wrongRes.status).toBe(401);
+    expect(wrongRes.headers.get(QUEUE_AUTH_REFUSED_HEADER)).toBe('1');
+    expect(innerHandler).not.toHaveBeenCalled();
+  });
+
+  test('accepts loopback deliveries carrying the in-memory key or a registered key source', async () => {
+    const { innerHandler } = createAuthWorld('loopback');
+    const handler = createDurableHarnessAgentQueueHandler();
+    const inMemoryRes = await handler(
+      new Request('http://localhost/.well-known/harness-agent/v1/flow', {
+        method: 'POST',
+        headers: { [QUEUE_AUTH_HEADER]: getQueueAuthKey() },
+      }),
+    );
+    expect(inMemoryRes.status).toBe(200);
+    expect(innerHandler).toHaveBeenCalledTimes(1);
+
+    const sourceKey = generateQueueAuthKey();
+    setQueueAuthKeySource('test-data-dir', {
+      current: () => sourceKey,
+      reload: async () => sourceKey,
+    });
+    const sourceRes = await handler(
+      new Request('http://localhost/.well-known/harness-agent/v1/flow', {
+        method: 'POST',
+        headers: { [QUEUE_AUTH_HEADER]: sourceKey },
+      }),
+    );
+    expect(sourceRes.status).toBe(200);
+    expect(innerHandler).toHaveBeenCalledTimes(2);
+  });
+
+  test('allows loopback deliveries when WORKFLOW_QUEUE_AUTH=off', async () => {
+    process.env.WORKFLOW_QUEUE_AUTH = 'off';
+    const { innerHandler } = createAuthWorld('loopback');
+    const handler = createDurableHarnessAgentQueueHandler();
+    const res = await handler(
+      new Request('http://localhost/.well-known/harness-agent/v1/flow', {
+        method: 'POST',
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(innerHandler).toHaveBeenCalledTimes(1);
+  });
+
+  test('skips auth for skip/undefined modes and fails closed on unknown queueAuthMode', async () => {
+    for (const mode of ['skip', undefined] as const) {
+      const { innerHandler } = createAuthWorld(mode);
+      const res = await createDurableHarnessAgentQueueHandler()(
+        new Request('http://localhost/.well-known/harness-agent/v1/flow', {
+          method: 'POST',
+        }),
+      );
+      expect(res.status).toBe(200);
+      expect(innerHandler).toHaveBeenCalledTimes(1);
+    }
+
+    const { innerHandler } = createAuthWorld('unknown-mode');
+    const res = await createDurableHarnessAgentQueueHandler()(
+      new Request('http://localhost/.well-known/harness-agent/v1/flow', {
+        method: 'POST',
+      }),
+    );
+    expect(res.status).toBe(401);
+    expect(res.headers.get(QUEUE_AUTH_REFUSED_HEADER)).toBe('1');
+    expect(innerHandler).not.toHaveBeenCalled();
   });
 });

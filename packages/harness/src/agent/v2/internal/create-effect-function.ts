@@ -131,8 +131,11 @@ type CallbackOutput = {
  * recorded `retryable` flag decides: interruptions this function records are
  * retryable only for `replay: 'safe'`, while recovery also records an
  * abandoned tool attempt that provably never ran its tool as retryable.
+ *
+ * Also used by the tool executors to tell a retry of an interrupted attempt
+ * apart from a replay of a finished one.
  */
-function canRetry(attempt: HarnessAgentLogEffectAttempt): boolean {
+export function canRetry(attempt: HarnessAgentLogEffectAttempt): boolean {
   const output = attempt.end?.data.output;
   return output?.type === 'interrupted' && output.retryable;
 }

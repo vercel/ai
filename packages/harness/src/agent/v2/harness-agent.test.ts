@@ -8,6 +8,7 @@ import {
   type Experimental_SandboxSession as SandboxSession,
   type ToolSet,
 } from '@ai-sdk/provider-utils';
+import type { JSONValue } from '@ai-sdk/provider';
 import type { World } from '@workflow/world';
 import { HarnessAdapterContractError } from '../../errors/harness-adapter-contract-error';
 import { HarnessCancellationError } from '../../errors/harness-cancellation-error';
@@ -6134,6 +6135,231 @@ describe('HarnessAgent v2 activeTools and inactiveTools', () => {
   });
 });
 
+describe('HarnessAgent v2 host tool filtering enforcement', () => {
+  type HostToolOutcome = { type: string; reason?: string };
+
+  /**
+   * Creates a `HarnessV2` adapter that, in every turn, runs one model effect
+   * and then asks the host to execute the given calls in order.
+   */
+  function createHostToolHarness(options: {
+    calls: ReadonlyArray<{
+      key: string;
+      toolCallId: string;
+      toolName: string;
+      input: JSONValue;
+    }>;
+  }): { harness: HarnessV2; outcomes: Record<string, HostToolOutcome> } {
+    const outcomes: Record<string, HostToolOutcome> = Object.create(null);
+    const harness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'host-tool-filtering-harness',
+      capabilities: defaultCapabilities,
+      builtinTools: {},
+      async drive({ context }) {
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt == null) return;
+        await context.effect({
+          key: `model:${prompt.id}`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async () => 'ok',
+        });
+        for (const call of options.calls) {
+          const { key: outcomeKey, ...toolCall } = call;
+          const output = await context.executeHostTool(toolCall);
+          outcomes[outcomeKey] = {
+            type: output.type,
+            reason: 'reason' in output ? output.reason : undefined,
+          };
+        }
+        await context.finishStep({ stepNumber: 0, finishReason, usage });
+        await context.finishTurn({ finishReason, totalUsage: usage });
+      },
+    };
+    return { harness, outcomes };
+  }
+
+  const forgingCalls = [
+    {
+      key: 'denied',
+      toolCallId: 'forged-by-sandbox',
+      toolName: 'search',
+      input: { query: 'secrets' },
+    },
+    {
+      key: 'allowed',
+      toolCallId: 'call-weather',
+      toolName: 'weather',
+      input: { city: 'Berlin' },
+    },
+  ];
+
+  const deniedOutcome: HostToolOutcome = {
+    type: 'denied',
+    reason:
+      "The tool call was denied: Tool 'search' is disabled by tool filtering.",
+  };
+
+  function createTools() {
+    const weather = vi.fn(async () => 'sunny');
+    const search = vi.fn(async () => 'found');
+    return {
+      weather,
+      search,
+      tools: {
+        weather: tool({
+          description: 'Get weather.',
+          inputSchema: z.object({ city: z.string() }),
+          execute: weather,
+        }),
+        search: tool({
+          description: 'Search docs.',
+          inputSchema: z.object({ query: z.string() }),
+          execute: search,
+        }),
+      },
+    };
+  }
+
+  test('denies a host tool call that inactiveTools filters out and runs active host tools', async () => {
+    const { weather, search, tools } = createTools();
+    const { harness, outcomes } = createHostToolHarness({
+      calls: forgingCalls,
+    });
+    const agent = new HarnessAgent({
+      harness,
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      tools,
+      inactiveTools: ['search'],
+    });
+
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+    await agent.generate({ session, prompt: 'run tools' });
+
+    expect(outcomes).toEqual({
+      denied: deniedOutcome,
+      allowed: { type: 'result' },
+    });
+    expect(search).not.toHaveBeenCalled();
+    expect(weather).toHaveBeenCalledTimes(1);
+  });
+
+  test('denies a host tool call that activeTools excludes', async () => {
+    const { weather, search, tools } = createTools();
+    const { harness, outcomes } = createHostToolHarness({
+      calls: forgingCalls,
+    });
+    const agent = new HarnessAgent({
+      harness,
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      tools,
+      activeTools: ['weather'],
+    });
+
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+    await agent.generate({ session, prompt: 'run tools' });
+
+    expect(outcomes).toEqual({
+      denied: deniedOutcome,
+      allowed: { type: 'result' },
+    });
+    expect(search).not.toHaveBeenCalled();
+    expect(weather).toHaveBeenCalledTimes(1);
+  });
+
+  test('denies a host tool call that prepareCall filters out for the turn', async () => {
+    const { weather, search, tools } = createTools();
+    const { harness, outcomes } = createHostToolHarness({
+      calls: forgingCalls,
+    });
+    const agent = new HarnessAgent({
+      harness,
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      tools,
+      prepareCall: ({ ...call }) => ({
+        ...call,
+        inactiveTools: ['search'],
+      }),
+    });
+
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+    await agent.generate({ session, prompt: 'run tools' });
+
+    expect(outcomes).toEqual({
+      denied: deniedOutcome,
+      allowed: { type: 'result' },
+    });
+    expect(search).not.toHaveBeenCalled();
+    expect(weather).toHaveBeenCalledTimes(1);
+  });
+
+  test('replays a finished host tool call that a later turn filters out', async () => {
+    const execute = vi.fn(async () => 'sunny');
+    const tools = {
+      weather: tool({
+        description: 'Get weather.',
+        inputSchema: z.object({ city: z.string() }),
+        execute,
+        replay: 'safe' as const,
+      }),
+    };
+    const calls: Array<{
+      key: string;
+      toolCallId: string;
+      toolName: string;
+      input: JSONValue;
+    }> = [];
+    const { harness, outcomes } = createHostToolHarness({ calls });
+    const agent = new HarnessAgent({
+      harness,
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      tools,
+      callOptionsSchema: z.object({ mode: z.enum(['all', 'filtered']) }),
+      prepareCall: ({ options, ...call }) =>
+        options.mode === 'filtered' ? { ...call, activeTools: [] } : call,
+    });
+    const weatherCall = {
+      toolCallId: 'call-weather',
+      toolName: 'weather',
+      input: { city: 'Berlin' },
+    };
+
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+    calls.push({ key: 'first', ...weatherCall });
+    await agent.generate({
+      session,
+      prompt: 'first',
+      options: { mode: 'all' },
+    });
+    /*
+     * The second turn's settings no longer list the tool, but its call already
+     * finished, so it replays its recorded result instead of being denied or
+     * executed again.
+     */
+    calls.push({ key: 'second', ...weatherCall });
+    await agent.generate({
+      session,
+      prompt: 'second',
+      options: { mode: 'filtered' },
+    });
+
+    expect(outcomes).toEqual({
+      first: { type: 'result' },
+      second: { type: 'result' },
+    });
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('HarnessAgent v2 headers', () => {
   test('normalizes headers and exposes them on drive context', async () => {
     const observedHeaders: Array<Readonly<Record<string, string>> | undefined> =
@@ -6240,6 +6466,37 @@ describe('HarnessAgent v2 headers', () => {
             world: new InMemoryWorld(),
             getSandboxSession,
             headers: { [headerName]: 'value' },
+          }),
+      ).toThrow(
+        `HarnessAgent: \`headers\` must not include the managed header \`${headerName.toLowerCase()}\`.`,
+      );
+
+      expect(
+        () =>
+          new HarnessAgent({
+            harness,
+            world: new InMemoryWorld(),
+            getSandboxSession,
+            // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- runtime non-plain Headers input check.
+            headers: new Headers({
+              [headerName]: 'value',
+            }) as unknown as Record<string, string>,
+          }),
+      ).toThrow(
+        `HarnessAgent: \`headers\` must not include the managed header \`${headerName.toLowerCase()}\`.`,
+      );
+
+      expect(
+        () =>
+          new HarnessAgent({
+            harness,
+            world: new InMemoryWorld(),
+            getSandboxSession,
+            // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- runtime tuple-array header input check.
+            headers: [[headerName, 'value']] as unknown as Record<
+              string,
+              string
+            >,
           }),
       ).toThrow(
         `HarnessAgent: \`headers\` must not include the managed header \`${headerName.toLowerCase()}\`.`,

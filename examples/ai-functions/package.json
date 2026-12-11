@@ -38,6 +38,7 @@
     "@ai-sdk/harness-claude-code-v2": "workspace:*",
     "@ai-sdk/harness-cline": "workspace:*",
     "@ai-sdk/harness-codex": "workspace:*",
+    "@ai-sdk/harness-codex-v2": "workspace:*",
     "@ai-sdk/harness-cursor": "workspace:*",
     "@ai-sdk/harness-deepagents": "workspace:*",
     "@ai-sdk/harness-fx": "workspace:*",

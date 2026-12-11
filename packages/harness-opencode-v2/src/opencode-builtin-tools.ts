@@ -315,6 +315,48 @@ export const OPENCODE_PERMISSION_OF: Record<OpenCodeBuiltinToolName, string> = {
 const JSON_VALUE_OUTPUT_SCHEMA = jsonSchema<JSONValue>({});
 
 /**
+ * OpenCode `patch` header kinds that name a target file path.
+ */
+const OPENCODE_PATCH_HEADER_KINDS = [
+  'Add File',
+  'Update File',
+  'Delete File',
+  'Move to',
+] as const;
+
+/**
+ * Header kind of an OpenCode `patch` line that names a target file path.
+ */
+type OpenCodePatchHeaderKind = (typeof OPENCODE_PATCH_HEADER_KINDS)[number];
+
+/**
+ * Reads the target file path of one OpenCode `patch` line, if it is a file
+ * header.
+ *
+ * Mirrors OpenCode's patch parser (`Patch.parse` in `@opencode/util`): lines are
+ * split on `\n` with one trailing `\r` removed, and the header is matched on the
+ * trimmed line. A CRLF patch, or a header indented by the model, must name the
+ * same file for authorization as it does for execution.
+ */
+function readOpenCodePatchHeader(
+  line: string,
+):
+  | { readonly kind: OpenCodePatchHeaderKind; readonly filePath: string }
+  | undefined {
+  const header = (line.endsWith('\r') ? line.slice(0, -1) : line).trim();
+  for (const kind of OPENCODE_PATCH_HEADER_KINDS) {
+    const prefix = `*** ${kind}: `;
+    if (header.startsWith(prefix)) {
+      const filePath = header.slice(prefix.length).trim();
+      if (filePath.length > 0) {
+        return { kind, filePath };
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
  * Extracts every target file path referenced in an OpenCode `patch` header.
  */
 function extractOpenCodePatchFilePaths(
@@ -324,15 +366,59 @@ function extractOpenCodePatchFilePaths(
     return undefined;
   }
   const paths: string[] = [];
-  const headerPattern =
-    /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm;
-  for (const match of patchText.matchAll(headerPattern)) {
-    const filePath = match[1].trim();
-    if (filePath.length > 0) {
-      paths.push(filePath);
+  for (const line of patchText.split('\n')) {
+    const header = readOpenCodePatchHeader(line);
+    if (header != null) {
+      paths.push(header.filePath);
     }
   }
   return paths.length > 0 ? paths : undefined;
+}
+
+/**
+ * Rewrites the target file paths of an OpenCode `patch` with `mapPath`, leaving
+ * every other line untouched.
+ *
+ * The engine evaluates `fileEdits` rules against the paths that
+ * `extractOpenCodePatchFilePaths()` reads back from the patch, while the sandbox
+ * maps OpenCode's virtual workspace directory onto the session work directory
+ * when the patch runs. Rewriting the headers with the same translation keeps
+ * authorization and execution on one file.
+ */
+export function mapOpenCodePatchFilePaths(options: {
+  /**
+   * Patch text in OpenCode's patch format.
+   */
+  patchText: string;
+
+  /**
+   * Maps one header file path to the path used for policy evaluation.
+   */
+  mapPath: (filePath: string) => string;
+}): string {
+  const { patchText, mapPath } = options;
+  if (typeof patchText !== 'string' || patchText.length === 0) {
+    return patchText;
+  }
+  let changed = false;
+  const mapped = patchText
+    .split('\n')
+    .map(line => {
+      const header = readOpenCodePatchHeader(line);
+      if (header == null) {
+        return line;
+      }
+      const mappedPath = mapPath(header.filePath);
+      if (mappedPath === header.filePath) {
+        return line;
+      }
+      changed = true;
+      const indentation = line.slice(0, line.length - line.trimStart().length);
+      const carriageReturn = line.endsWith('\r') ? '\r' : '';
+      return `${indentation}*** ${header.kind}: ${mappedPath}${carriageReturn}`;
+    })
+    .join('\n');
+  return changed ? mapped : patchText;
 }
 
 /**

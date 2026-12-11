@@ -1,5 +1,6 @@
 import type {
   HarnessV2ToolExecutionOutput,
+  HarnessV2ToolExecutionValue,
   HarnessV2ToolResultOutput,
   HarnessV2ToolSpec,
 } from '@ai-sdk/harness';
@@ -173,19 +174,41 @@ export function toCallToolResult(
     case 'result': {
       const value = output.value;
       return {
-        content:
-          value.modelOutput == null
-            ? [{ type: 'text', text: toText(value.raw) }]
-            : toMcpContent(value.modelOutput),
+        content: toValueContent(value),
         isError: value.isError === true,
       };
     }
-    default:
+    case 'error':
       return {
-        content: [{ type: 'text', text: describeFailure(output) }],
+        content: [{ type: 'text', text: output.error.message }],
+        isError: true,
+      };
+    case 'interrupted':
+      return {
+        content:
+          output.partial == null
+            ? [{ type: 'text', text: 'The tool call was interrupted.' }]
+            : [
+                {
+                  type: 'text',
+                  text: 'The tool call was interrupted. Last partial output:',
+                },
+                ...toValueContent(output.partial),
+              ],
         isError: true,
       };
   }
+}
+
+/**
+ * Converts a host tool execution value into MCP content.
+ */
+function toValueContent(
+  value: HarnessV2ToolExecutionValue,
+): CallToolResult['content'] {
+  return value.modelOutput == null
+    ? [{ type: 'text', text: toText(value.raw) }]
+    : toMcpContent(value.modelOutput);
 }
 
 /**
@@ -233,19 +256,4 @@ function toMcpContent(
  */
 function toText(value: unknown): string {
   return typeof value === 'string' ? value : JSON.stringify(value);
-}
-
-/**
- * Describes a failed or interrupted call for the model.
- */
-function describeFailure(
-  output: Exclude<
-    HarnessV2ToolExecutionOutput,
-    { type: 'suspended' | 'denied' | 'result' }
-  >,
-): string {
-  if (output.type === 'error') {
-    return output.error.message;
-  }
-  return 'The tool call was interrupted.';
 }

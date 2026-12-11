@@ -696,6 +696,8 @@ export class HarnessAgent<
     this.builtinToolApprovalPolicy = resolveBuiltinToolApprovalPolicy({
       builtinToolApprovalPolicy: settings.builtinToolApprovalPolicy,
       permissionMode: settings.permissionMode,
+      harnessId: this.harnessId,
+      builtinTools: this.harness.builtinTools,
     });
     this.model = validateModel({ model: settings.model });
     this.reasoning = validateReasoning({ reasoning: settings.reasoning });
@@ -706,21 +708,21 @@ export class HarnessAgent<
     this.mcpServers = validateAndCloneMcpServers({
       mcpServers: settings.mcpServers,
     });
+    const normalizedHeaders = normalizeHeaders(settings.headers);
     const forbiddenHeaders = new Set([
       'authorization',
       'x-api-key',
       'user-agent',
       'x-client-app',
     ]);
-    const forbiddenHeader = Object.keys(settings.headers ?? {})
-      .map(name => name.toLowerCase())
-      .find(name => forbiddenHeaders.has(name));
+    const forbiddenHeader = Object.keys(normalizedHeaders).find(name =>
+      forbiddenHeaders.has(name),
+    );
     if (forbiddenHeader != null) {
       throw new Error(
         `HarnessAgent: \`headers\` must not include the managed header \`${forbiddenHeader}\`.`,
       );
     }
-    const normalizedHeaders = normalizeHeaders(settings.headers);
     this.headers =
       Object.keys(normalizedHeaders).length === 0
         ? undefined
@@ -3225,14 +3227,18 @@ async function runDrivePass(options: {
     let resolvedHomeDir: Promise<string | undefined> | undefined;
     const getHomeDir = (): Promise<string | undefined> => {
       if (resolvedHomeDir == null) {
-        resolvedHomeDir = getSandboxSession()
-          .then(session =>
-            resolveSandboxHomeDir({
-              session,
-              abortSignal: stopAbortSignal,
-            }),
-          )
-          .catch(() => undefined);
+        const resolution = getSandboxSession().then(session =>
+          resolveSandboxHomeDir({
+            session,
+            abortSignal: stopAbortSignal,
+          }),
+        );
+        resolvedHomeDir = resolution;
+        resolution.catch(() => {
+          if (resolvedHomeDir === resolution) {
+            resolvedHomeDir = undefined;
+          }
+        });
       }
       return resolvedHomeDir;
     };
@@ -3262,6 +3268,17 @@ async function runDrivePass(options: {
     const getActiveBuiltinToolNames = (): ReadonlyArray<string> | undefined =>
       findLatestPromptSubmission({ log: driveLog })?.data.settings
         .activeBuiltinToolNames;
+    /*
+     * The host tools of the turn, as recorded in its `activeTools` settings.
+     * They are the only host tools that may run, so the executor can deny a
+     * call an adapter forwards for a tool that `activeTools`, `inactiveTools`
+     * or `prepareCall` filtered out. The settings cover both the static and
+     * the per-turn filtering path.
+     */
+    const getActiveHostToolNames = (): ReadonlyArray<string> | undefined =>
+      findLatestPromptSubmission({
+        log: driveLog,
+      })?.data.settings.activeTools.map(spec => spec.name);
     const { executeHostTool, executeBuiltinTool, executeMcpTool } =
       createExecuteToolFunctions({
         log,
@@ -3274,6 +3291,7 @@ async function runDrivePass(options: {
         toolApproval,
         builtinToolApprovalPolicy,
         getActiveBuiltinToolNames,
+        getActiveHostToolNames,
         getWorkDir,
         getHomeDir,
         stopAbortSignal,

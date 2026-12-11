@@ -17,6 +17,7 @@ import {
 } from '@ai-sdk/harness';
 import {
   isCustomReasoningV2,
+  mergeSkillsV2,
   readWorkDirInstructionsV2,
   readWorkDirSkillsV2,
 } from '@ai-sdk/harness/utils';
@@ -90,7 +91,6 @@ import {
   formatAiSdkSkillsInstructions,
   formatWorkDirInstructions,
   hydrateAiSdkSandboxSkills,
-  mergeResolvedAiSdkSkills,
   type ResolvedAiSdkSkill,
 } from './ai-sdk-skills';
 import { translateAiSdkStreamPart } from './ai-sdk-stream-parts';
@@ -703,7 +703,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       for (const [directoryPath, entries] of Object.entries(skillGroups)) {
         for (const skill of entries) {
           skills.push({
-            skill,
+            ...skill,
             filePath: path.posix
               .join(workDir, directoryPath, skill.name, 'SKILL.md')
               .replace(/\\/g, '/'),
@@ -861,7 +861,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
         this.loadWorkDirTrustResources(),
       ]);
 
-      const resolvedSkills = mergeResolvedAiSdkSkills({
+      const resolvedSkills = mergeSkillsV2({
         configured: configuredSkills,
         workDir: workDirResources.skills,
       });

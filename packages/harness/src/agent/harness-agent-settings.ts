@@ -166,9 +166,11 @@ export type BashCommandToken = string | readonly [string, ...string[]];
  * `approved` / `not-applicable`).
  *
  * Unanalyzable or side-effect-hiding shell constructs (such as redirections,
- * command substitution `$(...)` or backticks, process substitution, dynamic
- * command names, or parse errors) fail closed as unmatched, falling back to
- * the category's `status` so they are never auto-approved by a rule.
+ * command substitution `$(...)` or backticks, process substitution, shell
+ * reserved words or command-dispatch builtins in command position, dynamic
+ * command names, or parse errors) fail closed to the most restrictive status
+ * declared in the category (across `status` and `rules`), so they can neither
+ * be auto-approved by a rule nor bypass restrictive rules.
  */
 export type BashCommandRule = (
   | {
@@ -264,6 +266,9 @@ export type BuiltinToolApprovalPolicy = {
 
     /**
      * Approval policy for built-in file read tools.
+     *
+     * Throws `HarnessCapabilityUnsupportedError` at construction time if the
+     * configured harness declares no built-in file-read tool.
      */
     readonly fileReads?: BuiltinToolCategoryPolicy<FilePathRule>;
   };

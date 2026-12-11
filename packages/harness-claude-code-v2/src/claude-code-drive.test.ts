@@ -11,6 +11,9 @@ import {
 } from '@ai-sdk/harness';
 import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 const queryMock = vi.hoisted(() => vi.fn());
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({ query: queryMock }));
@@ -813,6 +816,63 @@ describe('ClaudeCodeDrive', () => {
     });
   });
 
+  test('fails the turn when Claude Code floods the text of a structured output', async () => {
+    const { context, emitted } = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Give me JSON.',
+          turnSettings: { ...settings, responseFormat: { type: 'json' } },
+        }),
+      ],
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield streamEvent({
+        type: 'message_start',
+        message: { id: 'msg_1', usage: { input_tokens: 3, output_tokens: 0 } },
+      });
+      yield streamEvent({
+        type: 'content_block_start',
+        index: 0,
+        content_block: { type: 'text', text: '' },
+      });
+      /* More small deltas than the 4 MiB the host holds back for a turn. */
+      for (let delta = 0; delta < 17; delta++) {
+        yield streamEvent({
+          type: 'content_block_delta',
+          index: 0,
+          delta: { type: 'text_delta', text: 'x'.repeat(256 * 1024) },
+        });
+      }
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    /* None of the flooded text reaches the turn's stream. */
+    expect(emitted).toEqual([]);
+    expect(context.finishStep).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'error', raw: undefined },
+      }),
+    );
+    expect(context.finishTurn).toHaveBeenCalledWith({
+      finishReason: { unified: 'error', raw: undefined },
+      totalUsage: expect.anything(),
+      error: {
+        message:
+          'Claude Code structured output text exceeded the maximum size of 4194304 bytes.',
+      },
+    });
+    /*
+     * The drive closes the query, which stops the Claude Code process in the
+     * sandbox, so that it adds no more text to the turn.
+     */
+    const query = queryMock.mock.results[0].value as { close: () => void };
+    expect(query.close).toHaveBeenCalled();
+  });
+
   test('passes summarized adaptive thinking by default and maps reasoning levels', async () => {
     const { context: defaultContext } = createContext({
       submissions: [prompt({ id: 'p1', text: 'Hi.' })],
@@ -1041,6 +1101,71 @@ describe('ClaudeCodeDrive', () => {
         hookEventName: 'PreToolUse',
         permissionDecision: 'allow',
       },
+    });
+  });
+
+  test('continues with an error tool result when the host denies an app tool call', async () => {
+    /*
+     * The host can deny a call for a tool that the turn's settings exclude,
+     * for example through `inactiveTools`. The denial reaches Claude Code as
+     * an error tool result, so the turn continues instead of stopping.
+     */
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Weather?' })],
+    });
+    const reason =
+      "The tool call was denied: Tool 'weather' is disabled by tool filtering.";
+    vi.mocked(context.executeHostTool).mockResolvedValue({
+      type: 'denied',
+      reason,
+    } as never);
+    let decision: unknown;
+    let toolResult: unknown;
+    scriptQuery(async function* (options) {
+      yield sessionMessage('session-1');
+      decision = await callHook({
+        options,
+        name: 'PreToolUse',
+        input: {
+          tool_name: 'mcp__harness__weather',
+          tool_use_id: 'toolu_1',
+          tool_input: { city: 'Oslo' },
+        },
+      });
+      /*
+       * Ask the turn's MCP server for the call's result, which is what Claude
+       * Code receives for the tool call it made.
+       */
+      const servers = options.mcpServers as Record<
+        string,
+        { instance: McpServer }
+      >;
+      const server = servers.harness.instance;
+      const [clientTransport, serverTransport] =
+        InMemoryTransport.createLinkedPair();
+      await server.connect(serverTransport);
+      const client = new Client({ name: 'test', version: '1.0.0' });
+      await client.connect(clientTransport);
+      toolResult = await client.callTool({
+        name: 'weather',
+        arguments: { city: 'Oslo' },
+        _meta: { 'claudecode/toolUseId': 'toolu_1' },
+      });
+      await client.close();
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(decision).toEqual({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'allow',
+      },
+    });
+    expect(toolResult).toEqual({
+      content: [{ type: 'text', text: reason }],
+      isError: true,
     });
   });
 
@@ -1912,6 +2037,115 @@ describe('ClaudeCodeDrive', () => {
         .map(event => event.id),
     ).toEqual(['pending-tool-done:toolu_1']);
     expect(context.finishTurn).toHaveBeenCalledOnce();
+  });
+
+  test('includes partial output when resuming a turn after an interrupted app tool call', async () => {
+    const { context, adapterEvents } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Deploy the app.' })],
+      turns: [
+        {
+          submissions: [prompt({ id: 'p1', text: 'Deploy the app.' })],
+        } as never,
+      ],
+      adapterEvents: [
+        {
+          type: 'harness:claude-code-session',
+          id: 'session:p1:session-1',
+          data: { turnKey: 'p1', sessionId: 'session-1' },
+        },
+        {
+          type: 'harness:claude-code-host-tool',
+          id: 'host-tool:toolu_1',
+          data: {
+            turnKey: 'p1',
+            toolUseId: 'toolu_1',
+            toolName: 'deploy',
+            input: { env: 'prod' },
+          },
+        },
+      ],
+    });
+    vi.mocked(context.executeHostTool).mockResolvedValueOnce({
+      type: 'interrupted',
+      retryable: false,
+      partial: { raw: { stage: 'uploaded', releaseId: 'rel_42' } },
+    } as never);
+    let firstMessage: unknown;
+    scriptQuery(async function* (_options, prompt) {
+      firstMessage = await firstContent(prompt);
+      yield* textResponse('Checking release rel_42.');
+      yield {
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: {
+          content: [{ type: 'text', text: 'Checking release rel_42.' }],
+        },
+      } as SDKMessage;
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(firstMessage).toMatchInlineSnapshot(`
+      "Your deploy call (ID toolu_1) was interrupted before its result reached you. It was not run again, so it may or may not have taken effect. Its last partial output before interruption was:
+      {"stage":"uploaded","releaseId":"rel_42"}
+      Check whether it took effect before you call the tool again."
+    `);
+    expect(
+      adapterEvents
+        .filter(event => event.type === 'harness:claude-code-pending-tool-done')
+        .map(event => event.id),
+    ).toEqual(['pending-tool-done:toolu_1']);
+    expect(context.finishTurn).toHaveBeenCalledOnce();
+  });
+
+  test('describes an interrupted app tool call without partial output when resuming a turn', async () => {
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Deploy the app.' })],
+      turns: [
+        {
+          submissions: [prompt({ id: 'p1', text: 'Deploy the app.' })],
+        } as never,
+      ],
+      adapterEvents: [
+        {
+          type: 'harness:claude-code-session',
+          id: 'session:p1:session-1',
+          data: { turnKey: 'p1', sessionId: 'session-1' },
+        },
+        {
+          type: 'harness:claude-code-host-tool',
+          id: 'host-tool:toolu_1',
+          data: {
+            turnKey: 'p1',
+            toolUseId: 'toolu_1',
+            toolName: 'deploy',
+            input: { env: 'prod' },
+          },
+        },
+      ],
+    });
+    vi.mocked(context.executeHostTool).mockResolvedValueOnce({
+      type: 'interrupted',
+      retryable: false,
+    } as never);
+    let firstMessage: unknown;
+    scriptQuery(async function* (_options, prompt) {
+      firstMessage = await firstContent(prompt);
+      yield* textResponse('Checking status.');
+      yield {
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: { content: [{ type: 'text', text: 'Checking status.' }] },
+      } as SDKMessage;
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(firstMessage).toMatchInlineSnapshot(`
+      "Your deploy call (ID toolu_1) was interrupted before its result reached you. It was not run again, so it may or may not have taken effect. Check whether it did before you call the tool again."
+    `);
   });
 
   test('answers a client-side app tool call that a crash interrupted with an error when the turn continues', async () => {

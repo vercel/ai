@@ -13,6 +13,7 @@ import type {
 import {
   isAccessTokenExpiringSoon,
   refreshOAuthAccessToken,
+  validateOAuthUrl,
 } from '../../../utils/oauth-access-token';
 import { parseLoginToken } from '../../../utils/v2/login-token';
 import type { HarnessAgentStore } from './create-store';
@@ -42,6 +43,32 @@ type ResolvedLoginAuthentication = Extract<
   HarnessV2ResolvedAuthentication,
   Record<'mode', 'login'>
 >;
+
+/**
+ * Wraps a fetch implementation so OAuth discovery requests made inside a
+ * dynamic `tokenUrl` resolver are validated against SSRF and never follow
+ * redirects.
+ */
+function createValidatedOAuthFetch(options: {
+  readonly fetch: typeof globalThis.fetch;
+}): typeof globalThis.fetch {
+  return async (input, init) => {
+    const url =
+      typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.href
+          : input.url;
+    const validated = validateOAuthUrl({
+      url,
+      label: 'OAuth discovery URL',
+    });
+    return options.fetch(input instanceof Request ? input : validated.href, {
+      ...init,
+      redirect: 'error',
+    });
+  };
+}
 
 /**
  * Checks whether a value is a non-empty string.
@@ -312,16 +339,20 @@ async function resolveLoginProvider(options: {
       typeof oauthConfig.tokenUrl === 'function'
         ? await oauthConfig.tokenUrl({
             token: currentToken,
-            fetch: fetchImplementation,
+            fetch: createValidatedOAuthFetch({ fetch: fetchImplementation }),
           })
         : oauthConfig.tokenUrl;
+    const validatedTokenUrl = validateOAuthUrl({
+      url: tokenUrl,
+      label: 'OAuth token URL',
+    }).href;
     const clientId =
       typeof oauthConfig.clientId === 'function'
         ? oauthConfig.clientId({ token: currentToken, env })
         : oauthConfig.clientId;
 
     const refreshed = await refreshOAuthAccessToken({
-      tokenUrl,
+      tokenUrl: validatedTokenUrl,
       clientId,
       refreshToken: currentToken.refreshToken,
       requestFormat: oauthConfig.requestFormat ?? 'form',

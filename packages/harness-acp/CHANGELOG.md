@@ -1,5 +1,13 @@
 # @ai-sdk/harness-acp
 
+## 1.0.148
+
+### Patch Changes
+
+- 35d69c3: refactor(harness): centralize `isRecord` type guard across harness packages
+- Updated dependencies [35d69c3]
+  - @ai-sdk/harness@1.0.208
+
 ## 1.0.147
 
 ### Patch Changes
