@@ -1,3 +1,6 @@
+import { InvalidArgumentError } from '@ai-sdk/provider';
+import { z } from 'zod/v4';
+
 export type GoogleRealtimeModelId = string;
 
 export type GoogleRealtimeModelOptions = {
@@ -60,3 +63,43 @@ export type GoogleRealtimeModelOptions = {
    */
   defaultToolBehavior?: 'BLOCKING' | 'NON_BLOCKING';
 };
+
+let cachedOptionsSchema: z.ZodType<GoogleRealtimeModelOptions> | undefined;
+
+function getGoogleRealtimeModelOptionsSchema(): z.ZodType<GoogleRealtimeModelOptions> {
+  return (cachedOptionsSchema ??= z.object({
+    translationConfig: z
+      .object({
+        targetLanguageCode: z.string().optional(),
+        echoTargetLanguage: z.boolean().optional(),
+      })
+      .optional(),
+    thinkingConfig: z
+      .object({
+        thinkingLevel: z.enum(['low', 'medium', 'high']).optional(),
+        thinkingBudget: z.number().optional(),
+        includeThoughts: z.boolean().optional(),
+      })
+      .optional(),
+    defaultToolBehavior: z.enum(['BLOCKING', 'NON_BLOCKING']).optional(),
+  }));
+}
+
+export function parseGoogleRealtimeModelOptions(
+  value: unknown,
+): GoogleRealtimeModelOptions | undefined {
+  if (value == null) {
+    return undefined;
+  }
+
+  const parsed = getGoogleRealtimeModelOptionsSchema().safeParse(value);
+  if (!parsed.success) {
+    throw new InvalidArgumentError({
+      argument: 'providerOptions.google',
+      message: `Invalid Google realtime provider options: ${parsed.error.message}`,
+      cause: parsed.error,
+    });
+  }
+
+  return parsed.data;
+}

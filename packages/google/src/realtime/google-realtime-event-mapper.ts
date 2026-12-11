@@ -6,9 +6,13 @@ import type {
   Experimental_RealtimeModelV4SessionConfig as RealtimeModelV4SessionConfig,
   Experimental_RealtimeModelV4Usage as RealtimeModelV4Usage,
 } from '@ai-sdk/provider';
-import { isRecord, safeParseJSON } from '@ai-sdk/provider-utils';
+import { safeParseJSON } from '@ai-sdk/provider-utils';
+import { z } from 'zod/v4';
 import { getModelPath } from '../get-model-path';
-import type { GoogleRealtimeModelOptions } from './google-realtime-model-options';
+import {
+  parseGoogleRealtimeModelOptions,
+  type GoogleRealtimeModelOptions,
+} from './google-realtime-model-options';
 
 type GoogleRealtimeFunctionCall = {
   id: string;
@@ -622,6 +626,57 @@ function isThinkingLiveModel(modelId: string): boolean {
   return /^gemini-\d+\.\d+-live\b.*thinking/.test(modelName);
 }
 
+type GoogleRealtimeGenerationConfig = {
+  responseModalities?: string[];
+  speechConfig?: {
+    voiceConfig: {
+      prebuiltVoiceConfig: {
+        voiceName: string;
+      };
+    };
+  };
+  translationConfig?: GoogleRealtimeModelOptions['translationConfig'];
+  thinkingConfig?: Record<string, unknown>;
+  [key: string]: unknown;
+};
+
+type GoogleRealtimeSessionSetup = {
+  model: string;
+  generationConfig: GoogleRealtimeGenerationConfig;
+  systemInstruction?: { parts: Array<{ text: string }> };
+  tools?: Array<{
+    functionDeclarations: Array<{
+      name: string;
+      description?: string;
+      parametersJsonSchema: unknown;
+      behavior?: GoogleRealtimeModelOptions['defaultToolBehavior'];
+    }>;
+  }>;
+  inputAudioTranscription?: Record<string, never>;
+  outputAudioTranscription?: Record<string, never>;
+  [key: string]: unknown;
+};
+
+type RawGenerationConfigSchemas = ReturnType<
+  typeof createRawGenerationConfigSchemas
+>;
+let cachedRawGenerationConfigSchemas: RawGenerationConfigSchemas | undefined;
+
+function getRawGenerationConfigSchemas(): RawGenerationConfigSchemas {
+  return (cachedRawGenerationConfigSchemas ??=
+    createRawGenerationConfigSchemas());
+}
+
+function createRawGenerationConfigSchemas() {
+  return {
+    generationConfig: z.looseObject({}),
+    thinkingConfig: z.looseObject({
+      thinkingLevel: z.unknown().optional(),
+      thinkingBudget: z.unknown().optional(),
+    }),
+  };
+}
+
 /**
  * Builds a Google-specific session configuration from a normalized config.
  * Used to construct the `bidiGenerateContentSetup` payload for auth token creation.
@@ -629,110 +684,107 @@ function isThinkingLiveModel(modelId: string): boolean {
 export function buildGoogleSessionConfig(
   config: RealtimeModelV4SessionConfig | undefined,
   modelId: string,
-): Record<string, unknown> {
-  const setup: Record<string, unknown> = {
-    model: getModelPath(modelId),
-  };
+): GoogleRealtimeSessionSetup {
+  const {
+    google,
+    generationConfig: rawGenerationConfig,
+    ...restProviderOptions
+  } = config?.providerOptions ?? {};
+  const googleOptions = parseGoogleRealtimeModelOptions(google);
 
-  const { google, ...restProviderOptions } = config?.providerOptions ?? {};
-  const googleOptions = isRecord(google)
-    ? (google as GoogleRealtimeModelOptions)
-    : undefined;
+  const parsedRawGenerationConfig =
+    rawGenerationConfig != null
+      ? getRawGenerationConfigSchemas().generationConfig.safeParse(
+          rawGenerationConfig,
+        )
+      : undefined;
 
-  const generationConfig: Record<string, unknown> = {};
-
-  if (config?.outputModalities != null) {
-    generationConfig.responseModalities = config.outputModalities.map(m =>
-      m.toUpperCase(),
-    );
-  } else {
-    generationConfig.responseModalities = ['AUDIO'];
-  }
-
-  if (config?.voice != null) {
-    generationConfig.speechConfig = {
-      voiceConfig: {
-        prebuiltVoiceConfig: {
-          voiceName: config.voice,
-        },
-      },
-    };
-  }
-
-  setup.generationConfig = generationConfig;
-
-  if (config?.instructions != null) {
-    setup.systemInstruction = {
-      parts: [{ text: config.instructions }],
-    };
-  }
-
-  if (config?.tools != null && config.tools.length > 0) {
-    setup.tools = [
-      {
-        functionDeclarations: config.tools.map(tool => ({
-          name: tool.name,
-          description: tool.description,
-          parametersJsonSchema: tool.parameters,
-          ...(googleOptions?.defaultToolBehavior != null
-            ? { behavior: googleOptions.defaultToolBehavior }
+  const generationConfig: GoogleRealtimeGenerationConfig =
+    parsedRawGenerationConfig?.success
+      ? { ...parsedRawGenerationConfig.data }
+      : {
+          responseModalities:
+            config?.outputModalities != null
+              ? config.outputModalities.map(m => m.toUpperCase())
+              : ['AUDIO'],
+          ...(config?.voice != null
+            ? {
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: {
+                      voiceName: config.voice,
+                    },
+                  },
+                },
+              }
             : {}),
-        })),
-      },
-    ];
-  }
+        };
 
-  if (config?.inputAudioTranscription != null) {
-    setup.inputAudioTranscription = {};
-  }
-
-  if (config?.outputAudioTranscription != null) {
-    setup.outputAudioTranscription = {};
+  if (googleOptions?.translationConfig != null) {
+    generationConfig.translationConfig = googleOptions.translationConfig;
   }
 
   // Background-reasoning models require a `thinkingLevel` or `thinkingBudget`.
   // Default to the lowest-latency level when the effective thinking config (the
   // typed option, else a raw `providerOptions.generationConfig.thinkingConfig`)
-  // sets neither. Merged last so it survives a raw
-  // `providerOptions.generationConfig`.
-  const rawGenerationConfig = restProviderOptions.generationConfig;
+  // sets neither.
+  const parsedRawThinkingConfig =
+    parsedRawGenerationConfig?.success &&
+    parsedRawGenerationConfig.data.thinkingConfig != null
+      ? getRawGenerationConfigSchemas().thinkingConfig.safeParse(
+          parsedRawGenerationConfig.data.thinkingConfig,
+        )
+      : undefined;
+
   const explicitThinkingConfig =
     googleOptions?.thinkingConfig ??
-    (isRecord(rawGenerationConfig) &&
-    isRecord(rawGenerationConfig.thinkingConfig)
-      ? rawGenerationConfig.thinkingConfig
+    (parsedRawThinkingConfig?.success
+      ? parsedRawThinkingConfig.data
       : undefined);
+
   const thinkingConfig =
     isThinkingLiveModel(modelId) &&
     explicitThinkingConfig?.thinkingLevel == null &&
     explicitThinkingConfig?.thinkingBudget == null
       ? { ...explicitThinkingConfig, thinkingLevel: 'low' as const }
       : googleOptions?.thinkingConfig;
-  const applyThinkingConfig = () => {
-    if (thinkingConfig == null) return;
-    const target = isRecord(setup.generationConfig)
-      ? setup.generationConfig
-      : generationConfig;
-    setup.generationConfig = { ...target, thinkingConfig };
+
+  if (thinkingConfig != null) {
+    generationConfig.thinkingConfig = thinkingConfig;
+  }
+
+  return {
+    model: getModelPath(modelId),
+    generationConfig,
+    ...(config?.instructions != null
+      ? {
+          systemInstruction: {
+            parts: [{ text: config.instructions }],
+          },
+        }
+      : {}),
+    ...(config?.tools != null && config.tools.length > 0
+      ? {
+          tools: [
+            {
+              functionDeclarations: config.tools.map(tool => ({
+                name: tool.name,
+                description: tool.description,
+                parametersJsonSchema: tool.parameters,
+                ...(googleOptions?.defaultToolBehavior != null
+                  ? { behavior: googleOptions.defaultToolBehavior }
+                  : {}),
+              })),
+            },
+          ],
+        }
+      : {}),
+    ...(config?.inputAudioTranscription != null
+      ? { inputAudioTranscription: {} }
+      : {}),
+    ...(config?.outputAudioTranscription != null
+      ? { outputAudioTranscription: {} }
+      : {}),
+    ...restProviderOptions,
   };
-
-  if (config?.providerOptions == null) {
-    applyThinkingConfig();
-    return setup;
-  }
-
-  Object.assign(setup, restProviderOptions);
-
-  if (googleOptions?.translationConfig != null) {
-    const target = isRecord(setup.generationConfig)
-      ? setup.generationConfig
-      : generationConfig;
-    setup.generationConfig = {
-      ...target,
-      translationConfig: googleOptions.translationConfig,
-    };
-  }
-
-  applyThinkingConfig();
-  return setup;
 }

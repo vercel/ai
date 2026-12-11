@@ -1786,6 +1786,34 @@ describe('buildGoogleSessionConfig', () => {
     );
     expect(result.model).toBe('models/gemini-2.0-flash');
   });
+
+  it('rejects malformed providerOptions.google with InvalidArgumentError', () => {
+    expect(() =>
+      buildGoogleSessionConfig(
+        {
+          providerOptions: {
+            google: {
+              defaultToolBehavior: 'INVALID',
+            },
+          },
+        },
+        'gemini-3.8-live',
+      ),
+    ).toThrow(/Invalid Google realtime provider options/);
+
+    expect(() =>
+      buildGoogleSessionConfig(
+        {
+          providerOptions: {
+            google: {
+              thinkingConfig: { thinkingLevel: 'extreme' },
+            },
+          },
+        },
+        'gemini-3.8-live-extended-thinking',
+      ),
+    ).toThrow(/Invalid Google realtime provider options/);
+  });
 });
 
 describe('GoogleRealtimeEventMapper usage', () => {
