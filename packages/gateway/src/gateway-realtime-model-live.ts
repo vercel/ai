@@ -232,6 +232,10 @@ function getLiveSchemas(): LiveSchemas {
   return (cachedLiveSchemas ??= createLiveSchemas());
 }
 
+// Ideally `@ai-sdk/gateway` would not duplicate provider-specific option
+// validation for OpenAI Live here; this lives client-side as a fail-fast guard
+// for Gateway's WebSocket-only Live subset until centralized providerOptions /
+// model capabilities handling replaces it.
 function createLiveSchemas() {
   const closedObject = <T extends Parameters<typeof z.object>[0]>(shape: T) =>
     // Reject any defined unknown keys while still ignoring keys set to undefined.
