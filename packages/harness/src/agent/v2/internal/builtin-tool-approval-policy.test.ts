@@ -930,4 +930,46 @@ describe('file path rule matching', () => {
     ).resolves.toEqual({ type: 'approved' });
     expect(unusedHomeDir).not.toHaveBeenCalled();
   });
+
+  test('fails closed for bashCommands with approved default when restrictive rules exist', async () => {
+    const bashPolicy = validateBuiltinToolApprovalPolicy({
+      policy: {
+        status: 'approved',
+        overrides: {
+          bashCommands: {
+            status: 'approved',
+            rules: [{ prefix: ['rm'], status: 'denied' }],
+          },
+        },
+      },
+    });
+
+    const evaluateShell = (command: string) =>
+      evaluateBuiltinToolApprovalPolicy({
+        policy: bashPolicy,
+        canonicalTool: { kind: 'shell', command },
+        getWorkDir: async () => '/workspace/project',
+        getHomeDir,
+      });
+
+    await expect(evaluateShell('ls -la')).resolves.toEqual({
+      type: 'approved',
+    });
+    for (const command of [
+      'rm -rf target',
+      'rm -rf target > /dev/null',
+      'if rm -rf target; then true; fi',
+      'command rm -rf target',
+      'eval "rm -rf target"',
+      'exec rm -rf target',
+      'time rm -rf target',
+      '! rm -rf target',
+      'source ./script.sh',
+      '. ./script.sh',
+    ]) {
+      await expect(evaluateShell(command)).resolves.toEqual({
+        type: 'denied',
+      });
+    }
+  });
 });
