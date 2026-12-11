@@ -1,6 +1,7 @@
 {
   "name": "@ai-sdk/mistral",
-  "version": "4.0.95",
+  "version": "4.0.98",
+  "description": "Mistral provider for the AI SDK — use Mistral models in TypeScript with typed structured outputs, streaming, tool loops, and agents.",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -86,6 +87,14 @@
     "url": "https://github.com/vercel/ai/issues"
   },
   "keywords": [
-    "ai"
+    "ai",
+    "ai-sdk",
+    "mistral",
+    "typescript",
+    "llm",
+    "agents",
+    "tool-calling",
+    "structured-output",
+    "streaming"
   ]
 }

@@ -1,5 +1,37 @@
 # @ai-sdk/baseten
 
+## 2.1.85
+
+### Patch Changes
+
+- 738d87e: Reduce bundle size by making internal Zod v4 imports tree-shakeable.
+- Updated dependencies [738d87e]
+  - @ai-sdk/openai-compatible@3.0.104
+
+## 2.1.84
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+  - @ai-sdk/openai-compatible@3.0.103
+
+## 2.1.83
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+  - @ai-sdk/openai-compatible@3.0.102
+
+## 2.1.82
+
+### Patch Changes
+
+- Updated dependencies [4c55494]
+  - @ai-sdk/openai-compatible@3.0.101
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 2.1.81
 
 ### Patch Changes

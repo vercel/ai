@@ -1,6 +1,7 @@
 {
   "name": "@ai-sdk/provider",
   "version": "4.0.40",
+  "description": "Provider specification and TypeScript interfaces for the AI SDK.",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,

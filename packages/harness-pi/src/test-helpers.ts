@@ -152,18 +152,53 @@ const untouchable = () =>
     throw new Error('sandbox must not be touched');
   });
 
-export function mockCanonicalPathResolution({ command }: { command: string }) {
+export function formatMockDeniedMetaLine({
+  command,
+  rawTarget,
+  resolvedTarget,
+}: {
+  command: string;
+  rawTarget: string;
+  resolvedTarget: string;
+}): string {
+  if (!command.includes('__PI_DENIED_META__')) return '';
+  const rawDepth = rawTarget.split('/').filter(Boolean).length;
+  const resolvedDepth = resolvedTarget.split('/').filter(Boolean).length;
+  const deniedRootCount =
+    (command.match(/pi_denied_roots\+=/g)?.length ?? 0) * 2;
+  const mask = '1'.repeat(deniedRootCount);
+  return `__PI_DENIED_META__ 0 1 0 ${rawDepth} ${resolvedDepth} ${mask} ${mask} __PI_DENIED_META_END__\n`;
+}
+
+export function mockCanonicalPathResolution({
+  command,
+  resolvePath,
+}: {
+  command: string;
+  resolvePath?: (remotePath: string) => string;
+}) {
   const frame = command.match(/realpath_marker='([^']+)'/)?.[1];
   const targets = [...command.matchAll(/target='([^']+)'/g)].map(
     match => match[1],
   );
   if (frame == null || targets.length === 0) return;
 
+  const resolvedTargets = targets.map(target =>
+    resolvePath ? resolvePath(target) : target,
+  );
+  const stdout =
+    resolvedTargets
+      .map(target => `${Buffer.from(target).toString('base64')}${frame}`)
+      .join('') +
+    formatMockDeniedMetaLine({
+      command,
+      rawTarget: targets[0],
+      resolvedTarget: resolvedTargets[0],
+    });
+
   return {
     exitCode: 0,
-    stdout: targets
-      .map(target => `${Buffer.from(target).toString('base64')}${frame}`)
-      .join(''),
+    stdout,
     stderr: '',
   };
 }

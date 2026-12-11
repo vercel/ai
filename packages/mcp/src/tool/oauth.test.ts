@@ -13,7 +13,6 @@ import {
   selectResourceURL,
   type OAuthClientProvider,
   type OAuthAuthorizationServerInformation,
-  type AuthResult,
 } from './oauth';
 import type { AuthorizationServerMetadata, OAuthTokens } from './oauth-types';
 import {

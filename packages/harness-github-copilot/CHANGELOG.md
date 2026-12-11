@@ -1,5 +1,51 @@
 # @ai-sdk/harness-github-copilot
 
+## 1.0.105
+
+### Patch Changes
+
+- 35d69c3: refactor(harness): centralize `isRecord` type guard across harness packages
+- Updated dependencies [35d69c3]
+  - @ai-sdk/harness@1.0.208
+  - @ai-sdk/harness-acp@1.0.148
+
+## 1.0.104
+
+### Patch Changes
+
+- Updated dependencies [458ada9]
+- Updated dependencies [8bb09aa]
+  - @ai-sdk/harness-acp@1.0.147
+  - @ai-sdk/harness@1.0.207
+
+## 1.0.103
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/harness@1.0.206
+  - @ai-sdk/harness-acp@1.0.146
+  - @ai-sdk/provider-utils@5.0.91
+
+## 1.0.102
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+  - @ai-sdk/harness@1.0.205
+  - @ai-sdk/harness-acp@1.0.145
+
+## 1.0.101
+
+### Patch Changes
+
+- Updated dependencies [c3bb1e4]
+- Updated dependencies [4c55494]
+  - @ai-sdk/harness@1.0.204
+  - @ai-sdk/harness-acp@1.0.144
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 1.0.100
 
 ### Patch Changes

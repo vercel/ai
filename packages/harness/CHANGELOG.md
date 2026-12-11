@@ -1,5 +1,54 @@
 # @ai-sdk/harness
 
+## 1.0.208
+
+### Patch Changes
+
+- 35d69c3: refactor(harness): centralize `isRecord` type guard across harness packages
+
+## 1.0.207
+
+### Patch Changes
+
+- 8bb09aa: fix(harness-codex): forward `deferLoading` on host tools so Codex can load them through tool search
+  - ai@7.1.4
+
+## 1.0.206
+
+### Patch Changes
+
+- 93b8ff6: chore: remove unnecessary type arguments
+- Updated dependencies [c1966ec]
+- Updated dependencies [93b8ff6]
+  - ai@7.1.4
+  - @ai-sdk/provider-utils@5.0.91
+
+## 1.0.205
+
+### Patch Changes
+
+- Updated dependencies [8706855]
+- Updated dependencies [f4b9fb9]
+- Updated dependencies [654dd0d]
+- Updated dependencies [bbcb309]
+- Updated dependencies [c7e6ee8]
+  - ai@7.1.3
+  - @ai-sdk/provider-utils@5.0.90
+
+## 1.0.204
+
+### Patch Changes
+
+- c3bb1e4: Bound sandbox output that the harness reads during automatic setup
+
+  `@ai-sdk/harness` setup now passes `maxOutputLength` to every sandbox command it runs on its own behalf and rejects truncated path output. Bootstrap marker checks probe for a marker's existence instead of reading its contents, so a reused or resumed sandbox cannot make the host buffer arbitrary shell output or file sizes.
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [f6c4ee4]
+- Updated dependencies [4c55494]
+  - ai@7.1.2
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 1.0.203
 
 ### Patch Changes

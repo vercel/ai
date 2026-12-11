@@ -3,7 +3,6 @@ import type {
   GenerateTextStepStartEvent,
   GenerateObjectStartEvent,
   Telemetry,
-  ToolSet,
 } from 'ai';
 import {
   createRun,
@@ -223,7 +222,7 @@ export function DevToolsTelemetry(
       }
 
       const startEvent = event as (
-        | GenerateTextStartEvent<ToolSet>
+        | GenerateTextStartEvent
         | GenerateObjectStartEvent
       ) & {
         functionId?: string | undefined;
@@ -246,7 +245,7 @@ export function DevToolsTelemetry(
     },
 
     onStepStart: async event => {
-      const stepStartEvent = event as GenerateTextStepStartEvent<ToolSet> & {
+      const stepStartEvent = event as GenerateTextStepStartEvent & {
         promptMessages?: unknown[];
       };
 

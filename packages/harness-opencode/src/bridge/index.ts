@@ -196,6 +196,7 @@ configureOpenCodePath({ bootstrapDir, env: procEnv });
  * project configuration keeps the bridge-provided configuration authoritative.
  */
 procEnv.OPENCODE_DISABLE_PROJECT_CONFIG = '1';
+const inheritedDisableExternalSkills = procEnv.OPENCODE_DISABLE_EXTERNAL_SKILLS;
 
 await runBridge<StartMessage>({
   bridgeType: 'opencode',
@@ -327,6 +328,15 @@ async function ensureRuntime({
         : undefined;
 
     const serverAuthHeaders = configureOpenCodeServerAuth({ env: procEnv });
+    // Skill discovery reads frontmatter before tool approval and follows
+    // symlinks under .agents and .claude. Explicit skill paths still load.
+    if (isRestrictivePermissionMode(start.permissionMode)) {
+      procEnv.OPENCODE_DISABLE_EXTERNAL_SKILLS = '1';
+    } else if (inheritedDisableExternalSkills === undefined) {
+      delete procEnv.OPENCODE_DISABLE_EXTERNAL_SKILLS;
+    } else {
+      procEnv.OPENCODE_DISABLE_EXTERNAL_SKILLS = inheritedDisableExternalSkills;
+    }
     const server = await createOpencodeServer({
       hostname: '127.0.0.1',
       port: 0,
@@ -422,6 +432,12 @@ function buildOpenCodeConfig({
       webfetch: 'ask',
       doom_loop: 'ask',
       task: 'ask',
+      skill: isRestrictivePermissionMode(start.permissionMode)
+        ? 'ask'
+        : 'allow',
+      todowrite: isRestrictivePermissionMode(start.permissionMode)
+        ? 'ask'
+        : 'allow',
       question: 'allow',
     },
   };
@@ -1798,9 +1814,10 @@ async function selectPermissionReply({
         : (TOOL_KIND[toWireToolName(nativeName)] ?? 'bash')
       : (TOOL_KIND[toolName] ?? 'bash');
   const allowed =
-    permissionMode === 'allow-edits'
-      ? kind === 'readonly' || kind === 'edit'
-      : kind === 'readonly';
+    // The skill permission pattern is a name and carries no resolved path.
+    toolName !== 'skill' &&
+    (kind === 'readonly' ||
+      (permissionMode === 'allow-edits' && kind === 'edit'));
   const permissionPathOptions = {
     action,
     resources,
@@ -1833,6 +1850,7 @@ function toPermissionToolName(action: string): string {
   if (normalized.includes('bash') || normalized.includes('shell'))
     return 'bash';
   if (normalized.includes('edit')) return 'edit';
+  if (normalized === 'todowrite') return 'todowrite';
   if (normalized.includes('write')) return 'write';
   if (normalized.includes('webfetch')) return 'webfetch';
   if (normalized.includes('task') || normalized.includes('agent'))

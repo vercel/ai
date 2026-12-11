@@ -1,5 +1,47 @@
 # @ai-sdk/langchain
 
+## 3.0.195
+
+### Patch Changes
+
+- 6864f54: Fix duplicate and historical reasoning blocks (and historical citations) emitted by `toUIMessageStream` with `@langchain/openai` >=1.8.0 and `@langchain/core` >=1.3.x.
+
+  - Distinguish incremental reasoning deltas from complete response snapshots on streaming chunks so terminal `response.completed` chunks only fill in reasoning when none was streamed.
+  - Record each LangGraph namespace's initial `values` snapshot as input state so prior turns' reasoning and citations are not re-emitted on follow-up turns or interrupt resumes.
+  - ai@7.1.4
+
+## 3.0.194
+
+### Patch Changes
+
+- 93b8ff6: chore: remove unnecessary type arguments
+- Updated dependencies [c1966ec]
+- Updated dependencies [93b8ff6]
+  - ai@7.1.4
+  - @ai-sdk/provider-utils@5.0.91
+
+## 3.0.193
+
+### Patch Changes
+
+- Updated dependencies [8706855]
+- Updated dependencies [f4b9fb9]
+- Updated dependencies [654dd0d]
+- Updated dependencies [bbcb309]
+- Updated dependencies [c7e6ee8]
+  - ai@7.1.3
+  - @ai-sdk/provider-utils@5.0.90
+
+## 3.0.192
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [f6c4ee4]
+- Updated dependencies [4c55494]
+  - ai@7.1.2
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 3.0.191
 
 ### Patch Changes

@@ -5,6 +5,7 @@ import { quiveraiDocs } from './providers/quiverai.mjs';
 import { tencentDocs } from './providers/tencent.mjs';
 import { revaiDocs } from './providers/revai.mjs';
 import { humeDocs } from './providers/hume.mjs';
+import { inworldDocs } from './providers/inworld.mjs';
 import { gladiaDocs } from './providers/gladia.mjs';
 import { fishAudioDocs } from './providers/fish-audio.mjs';
 import { elevenLabsDocs } from './providers/elevenlabs.mjs';
@@ -51,6 +52,7 @@ export const providers = [
   tencentDocs,
   revaiDocs,
   humeDocs,
+  inworldDocs,
   gladiaDocs,
   fishAudioDocs,
   elevenLabsDocs,
@@ -180,6 +182,7 @@ export const providers = [
           ['Default Dimensions', 'defaultDimensions', String],
           ['Supported Dimensions', 'dimensions', values => values.join(', ')],
           ['Custom Dimensions', 'customDimensions'],
+          ['Image Input', 'imageInput'],
         ],
       },
       {
@@ -189,6 +192,17 @@ export const providers = [
           ['Text Documents', 'documents.text'],
           ['Object Documents', 'documents.object'],
           ['Top N', 'topN'],
+          ['Relevant Spans', 'relevantSpans'],
+        ],
+      },
+      {
+        id: 'cohere-transcription',
+        capability: 'transcription',
+        columns: [
+          ['Duration', 'duration'],
+          ['Word Timestamps', 'wordTimestamps'],
+          ['Language Detection', 'languageDetection'],
+          ['Clean Transcripts', 'cleanTranscripts'],
         ],
       },
     ],

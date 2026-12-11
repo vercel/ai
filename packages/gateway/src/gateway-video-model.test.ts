@@ -1,4 +1,3 @@
-import type { Experimental_VideoModelV4 } from '@ai-sdk/provider';
 import { describe, it, expect, vi } from 'vitest';
 import { GatewayVideoModel } from './gateway-video-model';
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';

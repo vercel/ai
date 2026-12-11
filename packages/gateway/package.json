@@ -1,7 +1,8 @@
 {
   "name": "@ai-sdk/gateway",
   "private": false,
-  "version": "4.0.163",
+  "version": "4.0.166",
+  "description": "Vercel AI Gateway provider for the AI SDK — call 100+ models from OpenAI, Anthropic, Google, and more with one API key, fallbacks, and observability.",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -83,6 +84,15 @@
     "url": "https://github.com/vercel/ai/issues"
   },
   "keywords": [
-    "ai"
+    "ai",
+    "ai-sdk",
+    "gateway",
+    "ai-gateway",
+    "vercel",
+    "typescript",
+    "llm",
+    "openai",
+    "anthropic",
+    "google"
   ]
 }

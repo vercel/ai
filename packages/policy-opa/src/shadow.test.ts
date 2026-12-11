@@ -1,4 +1,3 @@
-import type { ToolApprovalConfiguration } from 'ai';
 import { describe, expect, it } from 'vitest';
 import { type PolicyDecisionEvent, shadow } from './shadow';
 

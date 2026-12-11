@@ -64,11 +64,11 @@ run(async () => {
     include: {
       rawChunks: true,
     },
-    onStepFinish: async ({ request, response }) => {
+    onStepFinish: async () => {
       stepIndex++;
       console.log(`\n${'='.repeat(60)}`);
       console.log(`STEP ${stepIndex}`);
-      console.log(`${'='.repeat(60)}`);
+      console.log('='.repeat(60));
     },
   });
 
@@ -81,7 +81,7 @@ run(async () => {
 
   console.log(`\n\n${'='.repeat(60)}`);
   console.log('FINAL RESULT');
-  console.log(`${'='.repeat(60)}`);
+  console.log('='.repeat(60));
   console.log('Text:', text);
   console.log('Steps:', steps.length);
 

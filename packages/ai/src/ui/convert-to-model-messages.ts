@@ -5,6 +5,7 @@ import {
   type CustomPart,
   type FilePart,
   type ModelMessage,
+  type ProviderOptions,
   type TextPart,
   type ToolApprovalResponse,
   type ToolResultPart,
@@ -126,12 +127,12 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
           (part): part is TextUIPart => part.type === 'text',
         );
 
-        const providerMetadata = textParts.reduce((acc, part) => {
+        const providerMetadata: ProviderOptions = {};
+        for (const part of textParts) {
           if (part.providerMetadata != null) {
-            return { ...acc, ...part.providerMetadata };
+            Object.assign(providerMetadata, part.providerMetadata);
           }
-          return acc;
-        }, {});
+        }
 
         modelMessages.push({
           role: 'system',

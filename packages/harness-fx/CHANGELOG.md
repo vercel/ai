@@ -1,5 +1,53 @@
 # @ai-sdk/harness-fx
 
+## 1.0.125
+
+### Patch Changes
+
+- Updated dependencies [35d69c3]
+  - @ai-sdk/harness@1.0.208
+
+## 1.0.124
+
+### Patch Changes
+
+- Updated dependencies [8bb09aa]
+- Updated dependencies [92d5878]
+- Updated dependencies [92d16a9]
+- Updated dependencies [5a21b58]
+  - @ai-sdk/harness@1.0.207
+  - @ai-sdk/mcp@2.0.114
+
+## 1.0.123
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/harness@1.0.206
+  - @ai-sdk/mcp@2.0.113
+  - @ai-sdk/provider-utils@5.0.91
+
+## 1.0.122
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+  - @ai-sdk/harness@1.0.205
+  - @ai-sdk/mcp@2.0.112
+
+## 1.0.121
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [c3bb1e4]
+- Updated dependencies [8f38181]
+- Updated dependencies [4c55494]
+  - @ai-sdk/harness@1.0.204
+  - @ai-sdk/mcp@2.0.111
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 1.0.120
 
 ### Patch Changes
