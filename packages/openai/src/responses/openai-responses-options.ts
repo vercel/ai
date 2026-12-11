@@ -492,6 +492,18 @@ export const openaiResponsesFilePartOptionsSchema = lazySchema(() =>
           }),
         ])
         .optional(),
+
+      /**
+       * Marks the exact end of a reusable prompt prefix on supported file parts.
+       * When `ttl` is omitted, the breakpoint inherits the request's
+       * `promptCacheOptions.ttl`.
+       */
+      promptCacheBreakpoint: z
+        .object({
+          mode: z.literal('explicit'),
+          ttl: z.enum(['30m', '12h']).optional(),
+        })
+        .optional(),
     }),
   ),
 );

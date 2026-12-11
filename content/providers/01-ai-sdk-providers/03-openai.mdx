@@ -1998,7 +1998,7 @@ and the `mediaType` should be set to `'application/pdf'`.
 
 `gpt-6.3-astra` supports direct audio understanding in the OpenAI Responses API through `audio/*` file parts in user messages. Supported formats are `.wav` (`audio/wav`), `.mp3` (`audio/mpeg`), `.m4a` (`audio/mp4`), `.webm` (`audio/webm`), `.ogg` (`audio/ogg`), and raw mono signed 16-bit little-endian `.pcm` (`audio/pcm`).
 
-Audio understanding in the Responses API is gated to `gpt-6.3-astra`. Remote audio URLs are not supported; supply either inline audio bytes/base64 or an uploaded OpenAI Files API file ID (`purpose: 'user_data'`).
+Audio understanding in the Responses API is gated to `gpt-6.3-astra`. OpenAI does not accept remote audio URLs directly; supply either inline audio bytes/base64 or an uploaded OpenAI Files API file ID (`purpose: 'user_data'`). When you pass a remote audio URL to `generateText` or `streamText`, the AI SDK downloads it and sends the bytes inline.
 
 ##### Inline and Uploaded Audio
 

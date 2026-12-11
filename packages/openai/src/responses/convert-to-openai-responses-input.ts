@@ -852,7 +852,10 @@ export async function convertToOpenAIResponsesInput({
                   );
                   const topLevel = getTopLevelMediaType(part.mediaType);
 
-                  if (topLevel === 'audio') {
+                  if (
+                    topLevel === 'audio' &&
+                    (supportsAudioUnderstanding || !passThroughUnsupportedFiles)
+                  ) {
                     if (!supportsAudioUnderstanding) {
                       throw new UnsupportedFunctionalityError({
                         functionality: 'audio understanding',
