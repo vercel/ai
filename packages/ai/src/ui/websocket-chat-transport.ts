@@ -1,7 +1,6 @@
 import {
   generateId,
   getWebSocketConstructor,
-  isRecord,
   normalizeHeaders,
   readWebSocketMessageText,
   resolve,
@@ -17,6 +16,7 @@ import {
   uiMessageChunkSchema,
   type UIMessageChunk,
 } from '../ui-message-stream/ui-message-chunks';
+import { z } from '../util/zod';
 import type { ChatTransport } from './chat-transport';
 import { safeValidateUIMessages } from './validate-ui-messages';
 import type { UIMessage } from './ui-messages';
@@ -212,16 +212,60 @@ function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
-function isStringRecord(value: unknown): value is Record<string, string> {
-  return (
-    isRecord(value) &&
-    Object.values(value).every(item => typeof item === 'string')
-  );
-}
+const sequenceSchema = z.number().check(z.int()).check(z.nonnegative());
+const stringRecordSchema = z.record(z.string(), z.string());
+const bodyRecordSchema = z.record(z.string(), z.unknown());
 
-function isSequence(value: unknown): value is number {
-  return Number.isSafeInteger(value) && (value as number) >= 0;
-}
+const abortRequestSchema = z.object({
+  type: z.literal('abort'),
+  requestId: z.string(),
+});
+
+const resumeRequestSchema = z.object({
+  type: z.literal('resume'),
+  requestId: z.string(),
+  id: z.string(),
+  lastSequence: z.optional(sequenceSchema),
+  headers: stringRecordSchema,
+  body: bodyRecordSchema,
+  metadata: z.optional(z.unknown()),
+});
+
+const sendRequestEnvelopeSchema = z.object({
+  type: z.literal('send'),
+  requestId: z.string(),
+  id: z.string(),
+  trigger: z.enum(['submit-message', 'regenerate-message']),
+  messageId: z.optional(z.string()),
+  messages: z.unknown(),
+  headers: stringRecordSchema,
+  body: bodyRecordSchema,
+  metadata: z.optional(z.unknown()),
+});
+
+const requestFrameSchema = z.discriminatedUnion('type', [
+  abortRequestSchema,
+  resumeRequestSchema,
+  sendRequestEnvelopeSchema,
+]);
+
+const responseEnvelopeSchema = z.looseObject({
+  type: z.string(),
+  requestId: z.string(),
+});
+
+const chunkResponseSchema = z.object({
+  type: z.literal('chunk'),
+  requestId: z.string(),
+  sequence: sequenceSchema,
+  chunk: z.unknown(),
+});
+
+const errorResponseSchema = z.object({
+  type: z.literal('error'),
+  requestId: z.string(),
+  errorText: z.optional(z.string()),
+});
 
 /**
  * Validates an untrusted client-to-server WebSocket chat frame.
@@ -234,53 +278,34 @@ export async function safeValidateWebSocketChatTransportRequest<
   value: unknown;
 }): Promise<SafeValidateWebSocketChatTransportRequestResult<UI_MESSAGE>> {
   try {
-    if (!isRecord(value) || typeof value.type !== 'string') {
-      throw new Error('Invalid WebSocket chat request frame.');
+    const parsed = z.safeParse(requestFrameSchema, value);
+    if (!parsed.success) {
+      throw new Error('Invalid WebSocket chat request frame.', {
+        cause: parsed.error,
+      });
     }
 
-    if (value.type === 'abort') {
-      if (typeof value.requestId !== 'string') {
-        throw new Error('Invalid WebSocket chat abort request.');
-      }
-
+    const frame = parsed.data;
+    if (frame.type === 'abort') {
       return {
         success: true,
-        data: value as WebSocketChatTransportAbortRequest,
+        data: frame,
       };
     }
 
-    if (
-      typeof value.requestId !== 'string' ||
-      typeof value.id !== 'string' ||
-      !isStringRecord(value.headers) ||
-      !isRecord(value.body)
-    ) {
-      throw new Error('Invalid WebSocket chat request frame.');
-    }
-
-    if (value.type === 'resume') {
-      if (value.lastSequence !== undefined && !isSequence(value.lastSequence)) {
-        throw new Error('Invalid WebSocket chat resume sequence.');
-      }
-
+    if (frame.type === 'resume') {
       return {
         success: true,
-        data: value as WebSocketChatTransportResumeRequest,
+        data: {
+          ...frame,
+          lastSequence: frame.lastSequence,
+          metadata: frame.metadata,
+        },
       };
-    }
-
-    if (
-      value.type !== 'send' ||
-      !['submit-message', 'regenerate-message'].includes(
-        value.trigger as string,
-      ) ||
-      (value.messageId !== undefined && typeof value.messageId !== 'string')
-    ) {
-      throw new Error('Invalid WebSocket chat send request.');
     }
 
     const messages = await safeValidateUIMessages<UI_MESSAGE>({
-      messages: value.messages,
+      messages: frame.messages,
     });
     if (!messages.success) {
       throw new Error('Invalid UI messages in WebSocket chat request.', {
@@ -291,10 +316,9 @@ export async function safeValidateWebSocketChatTransportRequest<
     return {
       success: true,
       data: {
-        ...(value as Omit<
-          WebSocketChatTransportSendRequest<UI_MESSAGE>,
-          'messages'
-        >),
+        ...frame,
+        messageId: frame.messageId,
+        metadata: frame.metadata,
         messages: messages.data,
       },
     };
@@ -869,16 +893,16 @@ export class WebSocketChatTransport<
     }
 
     const parsed = await safeParseJSON({ text });
-    if (!parsed.success || !isRecord(parsed.value)) {
+    if (!parsed.success) {
       throw new Error('Invalid WebSocket chat response frame.');
     }
 
-    const type = parsed.value.type;
-    const requestId = parsed.value.requestId;
-    if (typeof type !== 'string' || typeof requestId !== 'string') {
+    const envelope = z.safeParse(responseEnvelopeSchema, parsed.value);
+    if (!envelope.success) {
       throw new Error('Invalid WebSocket chat response frame.');
     }
 
+    const { type, requestId } = envelope.data;
     const request = this.activeRequests.get(requestId);
     if (request == null) {
       return;
@@ -891,17 +915,18 @@ export class WebSocketChatTransport<
       }
 
       case 'chunk': {
-        if (!isSequence(parsed.value.sequence)) {
+        const chunkFrame = z.safeParse(chunkResponseSchema, envelope.data);
+        if (!chunkFrame.success) {
           throw new Error('Invalid WebSocket chat chunk sequence.');
         }
-        if (parsed.value.sequence <= request.lastSequence) {
+        if (chunkFrame.data.sequence <= request.lastSequence) {
           return;
         }
-        if (parsed.value.sequence !== request.lastSequence + 1) {
+        if (chunkFrame.data.sequence !== request.lastSequence + 1) {
           throw new Error('Out-of-order WebSocket chat chunk sequence.');
         }
 
-        const chunk = await this.validateResponseChunk(parsed.value.chunk);
+        const chunk = await this.validateResponseChunk(chunkFrame.data.chunk);
 
         // Validation is asynchronous, so the request may have been aborted or
         // canceled while it was in progress. Ignore the stale frame instead of
@@ -917,7 +942,7 @@ export class WebSocketChatTransport<
           // The stream may already be closed or canceled.
           return;
         }
-        request.lastSequence = parsed.value.sequence;
+        request.lastSequence = chunkFrame.data.sequence;
         return;
       }
 
@@ -939,16 +964,14 @@ export class WebSocketChatTransport<
       }
 
       case 'error': {
-        if (
-          parsed.value.errorText !== undefined &&
-          typeof parsed.value.errorText !== 'string'
-        ) {
+        const errorFrame = z.safeParse(errorResponseSchema, envelope.data);
+        if (!errorFrame.success) {
           throw new Error('Invalid WebSocket chat error response.');
         }
         this.failRequest(
           request,
           new Error(
-            parsed.value.errorText ??
+            errorFrame.data.errorText ??
               'WebSocket chat server returned an error.',
           ),
         );
