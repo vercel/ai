@@ -27,7 +27,10 @@ import {
   deepgramTranscriptionModelOptionsSchema,
   getDeepgramKeyterms,
 } from './deepgram-transcription-model-options';
-import { extractDeepgramStreamingResultMetadata } from './deepgram-transcription-provider-metadata';
+import {
+  type DeepgramStreamingTranscriptionProviderMetadata,
+  extractDeepgramStreamingResultMetadata,
+} from './deepgram-transcription-provider-metadata';
 import { sanitizeWarningText } from './deepgram-warning-text';
 import { resolveDeepgramWebSocketAuth } from './deepgram-websocket-auth';
 
@@ -312,7 +315,7 @@ export async function streamDeepgramTranscription(
               duration = Math.max(duration ?? 0, end);
               const providerMetadata = {
                 deepgram: { speechFinal: event.speech_final ?? false },
-              };
+              } satisfies DeepgramStreamingTranscriptionProviderMetadata;
               if (event.is_final === true) {
                 // Speaker labels and entities, parsed apart so that they never
                 // fail the stream.
@@ -345,7 +348,7 @@ export async function streamDeepgramTranscription(
                       ...providerMetadata.deepgram,
                       ...resultMetadata,
                     },
-                  },
+                  } satisfies DeepgramStreamingTranscriptionProviderMetadata,
                 });
               } else {
                 controller.enqueue({

@@ -263,6 +263,16 @@ export function getDeepgramTranscriptionModelEntry(modelId: string) {
         sentiment: { condition: 'Batch transcription only.' },
         utterances: { condition: 'Batch transcription only.' },
         uttSplit: { condition: 'Batch transcription only.' },
+        // Deepgram supports entity detection on streaming for Nova, Nova-2,
+        // Nova-3 and Enhanced, not for Base models.
+        ...(modelId.startsWith('base') && {
+          detectEntities: { condition: 'Batch transcription only.' },
+        }),
+        // Deepgram offers keyterm prompting on Nova-3 models and Flux only.
+        ...(known &&
+          !modelId.startsWith('nova-3') && {
+            keyterm: false,
+          }),
       },
     },
     requestConfig: { transcription: { flux: false } },

@@ -4,6 +4,7 @@ import {
 } from '@ai-sdk/provider-utils/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDeepgram } from './deepgram-provider';
+import type { DeepgramStreamingTranscriptionProviderMetadata } from './deepgram-transcription-provider-metadata';
 
 class MockWebSocket {
   static instances: MockWebSocket[] = [];
@@ -988,30 +989,34 @@ describe('Deepgram streaming transcription', () => {
 
     expect(url.searchParams.getAll('detect_entities')).toEqual(['true']);
     expect(warnings).toEqual([]);
-    expect(final).toMatchObject({
-      type: 'transcript-final',
-      providerMetadata: {
-        deepgram: {
-          speechFinal: true,
-          entities: [
-            {
-              channelIndex: 0,
-              label: 'NAME',
-              value: 'Jane',
-              confidence: 0.98,
-              startWord: 1,
-              endWord: 2,
-            },
-            {
-              channelIndex: 0,
-              label: 'ORGANIZATION',
-              value: 'Acme',
-              confidence: 0.95,
-              startWord: 3,
-              endWord: 4,
-            },
-          ],
-        },
+    expect(final).toMatchObject({ type: 'transcript-final' });
+    // Exact: the streaming metadata type is everything the part carries.
+    const metadata = final?.providerMetadata as unknown as
+      | DeepgramStreamingTranscriptionProviderMetadata
+      | undefined;
+    expect(metadata).toStrictEqual({
+      deepgram: {
+        speechFinal: true,
+        entities: [
+          {
+            channelIndex: 0,
+            label: 'NAME',
+            value: 'Jane',
+            rawValue: 'jane',
+            confidence: 0.98,
+            startWord: 1,
+            endWord: 2,
+          },
+          {
+            channelIndex: 0,
+            label: 'ORGANIZATION',
+            value: 'Acme',
+            rawValue: 'acme',
+            confidence: 0.95,
+            startWord: 3,
+            endWord: 4,
+          },
+        ],
       },
     });
   });
