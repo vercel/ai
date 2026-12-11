@@ -5451,4 +5451,90 @@ describe('CodexDrive', () => {
       ),
     ).toBe(true);
   });
+
+  test('closes an approved gate if a cancel arrives while gateBuiltinTool is in flight', async () => {
+    const answers: Message[] = [];
+    const codex = createFakeCodex({
+      turns: [
+        ({ threadId, turnId, send, response }) => {
+          void (async () => {
+            send({
+              method: 'turn/started',
+              params: { threadId, turn: started(turnId) },
+            });
+            send({
+              method: 'item/started',
+              params: {
+                threadId,
+                turnId,
+                item: {
+                  type: 'commandExecution',
+                  id: 'cmd-1',
+                  command: '/bin/bash -lc "ls"',
+                  cwd: '/work',
+                  status: 'inProgress',
+                },
+              },
+            });
+            send({
+              id: 'req-1',
+              method: 'item/commandExecution/requestApproval',
+              params: {
+                threadId,
+                turnId,
+                itemId: 'cmd-1',
+                command: '/bin/bash -lc "ls"',
+                cwd: '/work',
+              },
+            });
+            answers.push(await response('req-1'));
+            send({
+              method: 'turn/completed',
+              params: {
+                threadId,
+                turn: { ...started(turnId), status: 'interrupted' },
+              },
+            });
+          })();
+        },
+      ],
+    });
+    const harness = createContext({
+      submissions: [prompt({ id: 'p1', text: 'List files' })],
+      codex,
+    });
+    const gate = {
+      type: 'approved' as const,
+      partial: vi.fn(async () => {}),
+      result: vi.fn(async () => {}),
+      error: vi.fn(async () => {}),
+    };
+    harness.context.gateBuiltinTool.mockImplementationOnce(async () => {
+      harness.submissions.push({
+        type: 'submission',
+        id: 'c1',
+        data: { type: 'cancel' },
+      });
+      harness.notify();
+      return gate;
+    });
+
+    await new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+    }).run();
+
+    expect(answers.map(answer => answer.result)).toEqual([
+      { decision: 'decline' },
+    ]);
+    expect(gate.error.mock.calls).toMatchInlineSnapshot(`
+      [
+        [
+          {
+            "message": "The user cancelled the turn.",
+          },
+        ],
+      ]
+    `);
+  });
 });

@@ -1651,7 +1651,13 @@ export class CodexDrive {
       input: call.input,
       canSuspend: !active.builtinSuspended,
     });
-    if (this.cancelled) return { decision: 'decline' };
+    if (this.cancelled) {
+      if (gate.type === 'approved') {
+        await gate.error({ message: CANCELLED_REASON });
+        await this.recordToolDone({ toolCallId: itemId });
+      }
+      return { decision: 'decline' };
+    }
     if (gate.type === 'approved') {
       active.gates.set(itemId, { toolCallId: itemId, gate });
       if (!active.builtinSuspended) return { decision: 'accept' };
