@@ -793,6 +793,9 @@ importers:
       '@valibot/to-json-schema':
         specifier: ^1.7.0
         version: 1.7.0(valibot@1.1.0(@typescript/typescript6@6.0.2))
+      '@vercel/board':
+        specifier: ^0.71.2
+        version: 0.71.2(@vercel/queue@0.8.0(@opentelemetry/api@1.9.1))
       '@vercel/sandbox':
         specifier: ^3.9.0
         version: 3.9.0
@@ -15093,6 +15096,37 @@ packages:
     resolution: {integrity: sha512-5aF+bDYGFx5WgxGE+CeOWWI8GYD1I/JxAWl+R//+MgNjkTPpCKkUVjdchFOr622rEu2wuHAOtpLr5HYg7/uRAA==}
     engines: {node: '>=16.14'}
 
+  '@vercel/board@0.71.2':
+    resolution: {integrity: sha512-/GnIbBfJqbUTarEfukbkawVeHiKdRcFNVMeFDp88F+v3uGADJYS6h4wdVHSxRHNdg9MTfNkX4WstlAaushS0CQ==}
+    engines: {node: '>=22.18'}
+    hasBin: true
+    peerDependencies:
+      '@chat-adapter/github': ^4.41.1
+      '@chat-adapter/linear': ^4.41.1
+      '@chat-adapter/slack': ^4.41.1
+      '@vercel/blob': ^2.8.0
+      '@vercel/connect': ^2.3.4
+      '@vercel/queue': '*'
+      chat: ^4.41.1
+      pg: ^8.11.0
+    peerDependenciesMeta:
+      '@chat-adapter/github':
+        optional: true
+      '@chat-adapter/linear':
+        optional: true
+      '@chat-adapter/slack':
+        optional: true
+      '@vercel/blob':
+        optional: true
+      '@vercel/connect':
+        optional: true
+      '@vercel/queue':
+        optional: true
+      chat:
+        optional: true
+      pg:
+        optional: true
+
   '@vercel/cli-auth@0.0.1':
     resolution: {integrity: sha512-CnqiuMlZ4pjs2LCPYiR6aLKPPd3Xb8SBI1Y7eotXKgpx6qgrGNY+E7EIyUt5ErGHJGIrCZyGG5WEo4bHtVmz2Q==}
 
@@ -15164,6 +15198,10 @@ packages:
 
   '@vercel/oidc@3.4.1':
     resolution: {integrity: sha512-H6B+/ig/GoahccL3WZjiHayHw1H5KhvTJNceqYulwfK9kkz5iul2hTmYzcJ7tTCQzyd0dutuL9xYFZCyLUqsog==}
+    engines: {node: '>= 20'}
+
+  '@vercel/oidc@3.8.10':
+    resolution: {integrity: sha512-sPw1kIfQEA6/2dB+zlAJHnhhNBRJ8t/t4HfFvKO+g0EPBA7NbCKyGovuhgAV6Mnl865ka7HqCEguIy596czdAw==}
     engines: {node: '>= 20'}
 
   '@vercel/oidc@3.8.4':
@@ -38594,6 +38632,14 @@ snapshots:
       throttleit: 2.1.0
       undici: 5.29.0
 
+  '@vercel/board@0.71.2(@vercel/queue@0.8.0(@opentelemetry/api@1.9.1))':
+    dependencies:
+      '@vercel/oidc': 3.8.10
+      jose: 6.2.12
+      zod: 4.6.7
+    optionalDependencies:
+      '@vercel/queue': 0.8.0(@opentelemetry/api@1.9.1)
+
   '@vercel/cli-auth@0.0.1':
     dependencies:
       async-listen: 3.0.0
@@ -38759,6 +38805,12 @@ snapshots:
   '@vercel/oidc@3.2.0': {}
 
   '@vercel/oidc@3.4.1': {}
+
+  '@vercel/oidc@3.8.10':
+    dependencies:
+      '@vercel/cli-config': 0.3.1
+      '@vercel/cli-exec': 1.0.1
+      jose: 5.10.0
 
   '@vercel/oidc@3.8.4':
     dependencies:
