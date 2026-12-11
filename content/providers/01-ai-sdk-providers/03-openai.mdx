@@ -304,6 +304,7 @@ The following provider options are available:
   gpt-5.6 and earlier report `serviceTier: 'priority'` for either.
   Set to 'ultrafast' for access-controlled Ultrafast processing on `gpt-6-astra`,
   `gpt-6.1-sol`, `gpt-6.2-astra`, and `gpt-6.2-sol`. `gpt-5.6-sol` does not accept this tier.
+  GPT-6.3 Astra supports `fast` and does not support `ultrafast`.
 
   Defaults to 'auto'.
 
@@ -2832,6 +2833,7 @@ The following optional provider options are available for OpenAI chat models:
   gpt-5.6 and earlier report `serviceTier: 'priority'` for either.
   Set to 'ultrafast' for access-controlled Ultrafast processing on `gpt-6-astra`,
   `gpt-6.1-sol`, `gpt-6.2-astra`, and `gpt-6.2-sol`. `gpt-5.6-sol` does not accept this tier.
+  GPT-6.3 Astra supports `fast` and does not support `ultrafast`.
 
   Defaults to 'auto'.
 
@@ -3523,6 +3525,7 @@ console.log(model?.endpoints.responses);
 
 | Model                 | Image Input | Audio Input | Object Generation | Tool Usage |
 | --------------------- | ----------- | ----------- | ----------------- | ---------- |
+| `gpt-6.3-astra`       | <Check />   | <Cross />   | <Check />         | <Check />  |
 | `gpt-6.2-astra`       | <Check />   | <Cross />   | <Check />         | <Check />  |
 | `gpt-6.2-sol`         | <Check />   | <Cross />   | <Check />         | <Check />  |
 | `gpt-6-astra`         | <Check />   | <Cross />   | <Check />         | <Check />  |
@@ -3579,6 +3582,7 @@ reason.
 
 | Model                 | Reasoning | Reasoning Efforts                               | Temperature                                      | Top P                                            |
 | --------------------- | --------- | ----------------------------------------------- | ------------------------------------------------ | ------------------------------------------------ |
+| `gpt-6.3-astra`       | <Check /> | `low`, `medium`, `high`, `xhigh`, `max`         | <Cross />                                        | <Cross />                                        |
 | `gpt-6.2-astra`       | <Check /> | `low`, `medium`, `high`, `xhigh`, `max`         | <Cross />                                        | <Cross />                                        |
 | `gpt-6.2-sol`         | <Check /> | `low`, `medium`, `high`, `xhigh`, `max`         | <Cross />                                        | <Cross />                                        |
 | `gpt-6-astra`         | <Check /> | `low`, `medium`, `high`, `xhigh`, `max`         | <Cross />                                        | <Cross />                                        |

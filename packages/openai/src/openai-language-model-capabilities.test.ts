@@ -99,6 +99,7 @@ describe('getOpenAILanguageModelCapabilities', () => {
       ['gpt-6.1-terra', true],
       ['gpt-6-astra', false],
       ['gpt-6.1-sol', false],
+      ['gpt-6.3-astra', false],
       ['gpt-6.2-astra', false],
       ['gpt-6.2-sol', false],
       // Unlisted reasoning models use the generic reasoning row.
@@ -145,7 +146,7 @@ describe('getOpenAILanguageModelCapabilities', () => {
       });
     });
 
-    it.each(['gpt-6.2-astra', 'gpt-6.2-sol'])(
+    it.each(['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.3-astra'])(
       'supports the documented %s capabilities',
       modelId => {
         expect(getOpenAILanguageModelCapabilities(modelId)).toEqual({
@@ -272,6 +273,7 @@ describe('getOpenAILanguageModelCapabilities', () => {
       ['gpt-6-astra', false],
       ['gpt-6.1-sol', false],
       ['gpt-6.1-terra', false],
+      ['gpt-6.3-astra', false],
       ['gpt-6.2-astra', false],
       ['gpt-6.2-sol', false],
     ])('%s: %s', (modelId, expected) => {
@@ -293,6 +295,7 @@ describe('getOpenAILanguageModelCapabilities', () => {
       ['gpt-5.99', true],
       ['gpt-6-astra', true],
       ['gpt-6.1-sol', true],
+      ['gpt-6.3-astra', false],
       ['gpt-6.2-astra', false],
       ['gpt-6.2-sol', false],
       ['gpt-99', true],
