@@ -1,5 +1,11 @@
 # @ai-sdk/harness
 
+## 1.0.208
+
+### Patch Changes
+
+- 35d69c3: refactor(harness): centralize `isRecord` type guard across harness packages
+
 ## 1.0.207
 
 ### Patch Changes
