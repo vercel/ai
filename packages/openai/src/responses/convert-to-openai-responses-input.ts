@@ -1008,7 +1008,10 @@ export async function convertToOpenAIResponsesInput({
                     }
                   }
 
-                  if (topLevel === 'audio') {
+                  if (
+                    topLevel === 'audio' &&
+                    (supportsAudioUnderstanding || !passThroughUnsupportedFiles)
+                  ) {
                     if (!supportsAudioUnderstanding) {
                       throw new UnsupportedFunctionalityError({
                         functionality: 'audio understanding',

@@ -789,5 +789,51 @@ describe('OpenAI Responses audio understanding', () => {
         ).rejects.toThrow(UnsupportedFunctionalityError);
       },
     );
+
+    it('preserves opt-in passThroughUnsupportedFiles for audio inputs on non-gpt-6.3-astra models', async () => {
+      server.urls['https://api.openai.com/v1/responses'].response = {
+        type: 'json-value',
+        body: createResponsesPayload('Received file.'),
+      };
+
+      await provider('gpt-4o').doGenerate({
+        providerOptions: {
+          openai: {
+            passThroughUnsupportedFiles: true,
+          },
+        },
+        prompt: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'file',
+                mediaType: 'audio/wav',
+                filename: 'clip.wav',
+                data: { type: 'data', data: new Uint8Array([1, 2, 3]) },
+              },
+              { type: 'text', text: 'Inspect this file.' },
+            ],
+          },
+        ],
+      });
+
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        model: 'gpt-4o',
+        input: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'input_file',
+                filename: 'clip.wav',
+                file_data: 'data:audio/wav;base64,AQID',
+              },
+              { type: 'input_text', text: 'Inspect this file.' },
+            ],
+          },
+        ],
+      });
+    });
   });
 });
