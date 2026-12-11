@@ -1167,36 +1167,6 @@ export class ClaudeCodeDrive {
         );
       }
 
-      const mcpTool =
-        options.mcp == null
-          ? undefined
-          : parseClaudeCodeMcpToolName({
-              claudeToolName,
-              catalog: options.mcp.catalog,
-            });
-      if (mcpTool != null && options.mcp != null) {
-        const { runtime, results } = options.mcp;
-        const output = await this.context.executeMcpTool({
-          toolCallId: toolUseId,
-          toolName: claudeToolName,
-          input: toolInput,
-          execute: ({ abortSignal }) =>
-            runtime.callTool({ ...mcpTool, input: toolInput, abortSignal }),
-        });
-        if (output.type === 'suspended') {
-          return deny('The MCP tool call cannot run now.');
-        }
-        results.set({
-          toolUseId,
-          toolName: mcpTool.tool,
-          result:
-            output.type === 'result'
-              ? toMcpCallToolResult(output.value)
-              : toCallToolResult(output),
-        });
-        return allow();
-      }
-
       const hostToolName = fromClaudeCodeHostToolName(claudeToolName);
       if (hostToolName != null) {
         await this.context.log.append({
@@ -1228,6 +1198,36 @@ export class ClaudeCodeDrive {
           toolUseId,
           toolName: hostToolName,
           result: toCallToolResult(output),
+        });
+        return allow();
+      }
+
+      const mcpTool =
+        options.mcp == null
+          ? undefined
+          : parseClaudeCodeMcpToolName({
+              claudeToolName,
+              catalog: options.mcp.catalog,
+            });
+      if (mcpTool != null && options.mcp != null) {
+        const { runtime, results } = options.mcp;
+        const output = await this.context.executeMcpTool({
+          toolCallId: toolUseId,
+          toolName: claudeToolName,
+          input: toolInput,
+          execute: ({ abortSignal }) =>
+            runtime.callTool({ ...mcpTool, input: toolInput, abortSignal }),
+        });
+        if (output.type === 'suspended') {
+          return deny('The MCP tool call cannot run now.');
+        }
+        results.set({
+          toolUseId,
+          toolName: mcpTool.tool,
+          result:
+            output.type === 'result'
+              ? toMcpCallToolResult(output.value)
+              : toCallToolResult(output),
         });
         return allow();
       }

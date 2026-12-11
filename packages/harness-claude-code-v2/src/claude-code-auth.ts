@@ -20,13 +20,10 @@ import {
   secureJsonParse,
   type Experimental_SandboxSession as SandboxSession,
 } from '@ai-sdk/provider-utils';
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { promisify } from 'node:util';
-
-const execFileAsync = promisify(execFile);
 
 /**
  * Type of the adapter event that stores a session's credential placeholder.
@@ -160,23 +157,55 @@ async function writeClaudeCredentialFile(options: {
 }
 
 /**
- * Writes a password entry into the macOS Keychain via `/usr/bin/security`.
+ * Quotes one argument for `/usr/bin/security -i` stdin mode, rejecting control
+ * characters that could split or terminate the command line.
+ */
+function quoteSecurityInteractiveArg(value: string): string {
+  if (value.includes('\r') || value.includes('\n') || value.includes('\0')) {
+    throw new Error(
+      'macOS Keychain service and account must not contain newlines or NUL.',
+    );
+  }
+  return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
+
+/**
+ * Writes a password entry into the macOS Keychain via `/usr/bin/security -i`,
+ * passing the hex-encoded secret over stdin rather than process arguments.
  */
 async function writeMacOSKeychainPassword(options: {
   service: string;
   account: string;
   password: string;
 }): Promise<void> {
-  await execFileAsync('/usr/bin/security', [
-    'add-generic-password',
-    '-U',
-    '-s',
-    options.service,
-    '-a',
-    options.account,
-    '-w',
-    options.password,
-  ]);
+  const hexPassword = Buffer.from(options.password, 'utf8').toString('hex');
+  const command = `add-generic-password -U -s ${quoteSecurityInteractiveArg(options.service)} -a ${quoteSecurityInteractiveArg(options.account)} -X ${hexPassword}\n`;
+
+  await new Promise<void>((resolveWrite, rejectWrite) => {
+    const child = spawn('/usr/bin/security', ['-i'], {
+      stdio: ['pipe', 'ignore', 'pipe'],
+    });
+    const stderrChunks: Buffer[] = [];
+    child.stderr.on('data', chunk => {
+      stderrChunks.push(Buffer.from(chunk));
+    });
+    child.on('error', rejectWrite);
+    child.on('close', code => {
+      if (code === 0) {
+        resolveWrite();
+        return;
+      }
+      const stderr = Buffer.concat(stderrChunks).toString('utf8').trim();
+      rejectWrite(
+        new Error(
+          stderr.length > 0
+            ? `/usr/bin/security exited with code ${code}: ${stderr}`
+            : `/usr/bin/security exited with code ${code}.`,
+        ),
+      );
+    });
+    child.stdin.end(command, 'utf8');
+  });
 }
 
 /**
