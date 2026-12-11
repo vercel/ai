@@ -248,6 +248,13 @@ For experimental webhook delivery, see the [MCP Events guide](/docs/ai-sdk-core/
                 'Maximum number of retries for transient MCP tool call failures. Set to 0 to disable retries. Defaults to 0. Retries are opt-in and apply to tools/call requests.',
             },
             {
+              name: 'toolCallOptions',
+              type: '{ timeout?: number; maxTotalTimeout?: number }',
+              isOptional: true,
+              description:
+                'Default timeout options in milliseconds for tools/call requests, used by the tools from tools() and by callTool when the call does not set them. Without it, a tool call waits until the server answers or its abortSignal aborts.',
+            },
+            {
               name: 'initialInitializeResult',
               type: 'InitializeResult',
               isOptional: true,

@@ -469,6 +469,26 @@ as pre-registered and is preserved after `invalid_client` and
 as `redirect_uris`, because pre-registered clients can contain the same
 metadata as dynamically registered clients.
 
+### Tool Call Timeouts
+
+By default, a tool call waits until the MCP server answers or the call's
+`abortSignal` aborts. Pass `toolCallOptions` when creating the client to bound
+every tool call, including the tools returned by `tools()`:
+
+```typescript
+const mcpClient = await createMCPClient({
+  transport: {
+    type: 'http',
+    url: 'https://your-server.com/mcp',
+  },
+  toolCallOptions: { timeout: 60_000 },
+});
+```
+
+A call that times out rejects with `MCPClientError`. `callTool` options override
+these defaults for a single call. With `maxRetries`, each retry attempt gets its
+own timeout, but a call that timed out is not retried.
+
 ### Retrying Transient Tool Failures
 
 MCP tool calls can fail for transient transport reasons, such as rate limits,
