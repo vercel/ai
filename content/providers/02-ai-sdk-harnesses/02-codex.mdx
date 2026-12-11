@@ -226,6 +226,15 @@ const sandboxSession = await createVercelNetworkSandboxSession({
 });
 ```
 
+With `@ai-sdk/sandbox-modal`, expose the port with `encryptedPorts`:
+
+```ts
+const sandboxSession = await createModalNetworkSandboxSession({
+  encryptedPorts: [4000],
+  template: await agent.getSandboxTemplate(),
+});
+```
+
 ## Built-in Tools
 
 The adapter exposes these Codex built-ins through `agent.tools`:
