@@ -458,6 +458,61 @@ describe('formatInputMessages', () => {
       ]
     `);
   });
+
+  it('should mark Anthropic compaction text parts in assistant messages only', () => {
+    const prompt: LanguageModelV4Prompt = [
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'text',
+            text: 'Context summary',
+            providerOptions: { anthropic: { type: 'compaction' } },
+          },
+        ],
+      },
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'text',
+            text: 'Summary of the earlier conversation.',
+            providerOptions: {
+              anthropic: {
+                type: 'compaction',
+                signature: 'compaction-signature',
+              },
+            },
+          },
+          {
+            type: 'text',
+            text: 'Ordinary reply',
+            providerOptions: {
+              anthropic: { cacheControl: { type: 'ephemeral' } },
+            },
+          },
+        ],
+      },
+    ];
+
+    expect(formatInputMessages(prompt)).toEqual([
+      {
+        role: 'user',
+        parts: [{ type: 'text', content: 'Context summary' }],
+      },
+      {
+        role: 'assistant',
+        parts: [
+          {
+            type: 'text',
+            content: 'Summary of the earlier conversation.',
+            providerMetadata: { anthropic: { type: 'compaction' } },
+          },
+          { type: 'text', content: 'Ordinary reply' },
+        ],
+      },
+    ]);
+  });
 });
 
 describe('formatOutputMessages', () => {
@@ -1140,6 +1195,70 @@ describe('formatModelMessages', () => {
       ]
     `);
   });
+
+  it('should mark Anthropic compaction text parts in assistant messages only', () => {
+    expect(
+      formatModelMessages({
+        prompt: undefined,
+        messages: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'text',
+                text: 'Context summary',
+                providerOptions: { anthropic: { type: 'compaction' } },
+              },
+            ],
+          },
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'text',
+                text: 'Summary of the earlier conversation.',
+                providerOptions: {
+                  anthropic: {
+                    type: 'compaction',
+                    signature: 'compaction-signature',
+                  },
+                },
+              },
+              {
+                type: 'text',
+                text: 'Ordinary reply',
+                providerOptions: {
+                  anthropic: { cacheControl: { type: 'ephemeral' } },
+                },
+              },
+              {
+                type: 'custom',
+                kind: 'openai.compaction',
+                providerOptions: { openai: { itemId: 'cmp_1' } },
+              },
+            ],
+          },
+        ],
+      }),
+    ).toEqual([
+      {
+        role: 'user',
+        parts: [{ type: 'text', content: 'Context summary' }],
+      },
+      {
+        role: 'assistant',
+        parts: [
+          {
+            type: 'text',
+            content: 'Summary of the earlier conversation.',
+            providerMetadata: { anthropic: { type: 'compaction' } },
+          },
+          { type: 'text', content: 'Ordinary reply' },
+          { type: 'custom', kind: 'openai.compaction' },
+        ],
+      },
+    ]);
+  });
 });
 
 describe('formatOutputContent', () => {
@@ -1320,5 +1439,45 @@ describe('formatOutputContent', () => {
         },
       ]
     `);
+  });
+
+  it('should mark Anthropic compaction text parts', () => {
+    expect(
+      formatOutputContent({
+        content: [
+          {
+            type: 'text',
+            text: 'Summary of the earlier conversation.',
+            providerMetadata: {
+              anthropic: {
+                type: 'compaction',
+                signature: 'compaction-signature',
+              },
+            },
+          },
+          {
+            type: 'text',
+            text: 'Ordinary reply',
+            providerMetadata: {
+              anthropic: { cacheControl: { type: 'ephemeral' } },
+            },
+          },
+          {
+            type: 'custom',
+            kind: 'openai.compaction',
+            providerMetadata: { openai: { itemId: 'cmp_1' } },
+          },
+        ],
+        finishReason: 'tool-calls',
+      })[0].parts,
+    ).toEqual([
+      {
+        type: 'text',
+        content: 'Summary of the earlier conversation.',
+        providerMetadata: { anthropic: { type: 'compaction' } },
+      },
+      { type: 'text', content: 'Ordinary reply' },
+      { type: 'custom', kind: 'openai.compaction' },
+    ]);
   });
 });
