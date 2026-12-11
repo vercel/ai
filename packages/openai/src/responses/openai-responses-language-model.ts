@@ -1,5 +1,6 @@
 import { normalizeOpenAIResponsesTextFormat } from './openai-responses-text-format';
 import {
+  InvalidResponseDataError,
   UnsupportedFunctionalityError,
   APICallError,
   type JSONValue,
@@ -181,9 +182,9 @@ function mapVideoMetadataCallOutput(part: {
         source_fps?: number | null;
       }
     | null;
-}): OpenAIVideoReadOutput {
+}) {
   return {
-    type: 'metadata',
+    type: 'metadata' as const,
     execution: part.execution,
     output:
       part.output == null
@@ -217,15 +218,27 @@ function mapVideoReadCallInput(part: {
   } | null;
   compression?: number | null;
 }): OpenAIVideoReadInput {
+  if (
+    part.status !== 'completed' ||
+    part.start_seconds == null ||
+    part.end_seconds == null ||
+    part.modalities == null
+  ) {
+    throw new InvalidResponseDataError({
+      data: part,
+      message: 'OpenAI returned an incomplete video read call.',
+    });
+  }
+
   return {
     type: 'read',
     execution: part.execution ?? (part.video_id != null ? 'client' : 'server'),
     status: part.status,
     ...(part.file_id != null && { fileId: part.file_id }),
     ...(part.video_id != null && { videoId: part.video_id }),
-    ...(part.start_seconds != null && { startSeconds: part.start_seconds }),
-    ...(part.end_seconds != null && { endSeconds: part.end_seconds }),
-    ...(part.modalities != null && { modalities: part.modalities }),
+    startSeconds: part.start_seconds,
+    endSeconds: part.end_seconds,
+    modalities: part.modalities,
     ...(part.frames != null && {
       frames: {
         fps: part.frames.fps,
@@ -254,6 +267,13 @@ function mapVideoReadCallOutput(part: {
       }
     | null;
 }): OpenAIVideoReadOutput {
+  if (part.status !== 'completed') {
+    throw new InvalidResponseDataError({
+      data: part,
+      message: 'OpenAI returned an incomplete video read output.',
+    });
+  }
+
   return {
     type: 'read',
     execution: part.execution,
@@ -429,13 +449,20 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
         tool.type === 'video_read',
     )?.execution;
 
-    // Client video tool loops replay calls and results when no server-side
-    // conversation or response chain is configured.
+    if (
+      videoReadExecution === 'client' &&
+      openaiOptions?.previousResponseId != null
+    ) {
+      throw new UnsupportedFunctionalityError({
+        functionality: 'client video reads with previousResponseId',
+        message:
+          'Omit previousResponseId to use the default stateless client video loop.',
+      });
+    }
+
     const store =
       openaiOptions?.store ??
-      (videoReadExecution === 'client' &&
-      openaiOptions?.conversation == null &&
-      openaiOptions?.previousResponseId == null
+      (videoReadExecution === 'client' && openaiOptions?.conversation == null
         ? false
         : undefined);
 

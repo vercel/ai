@@ -2048,9 +2048,9 @@ console.log(followUp.text);
 
 ##### Client-Side Video Reads (`execution: 'client'`)
 
-Client video reads default to `store: false` when neither `conversation` nor
-`previousResponseId` is set. This lets SDK tool loops send the video calls and
-results with each continuation request.
+Client video reads default to `store: false` when `conversation` is omitted.
+Omit `previousResponseId` when using client video reads so the SDK can replay calls and results in its stateless tool loop.
+Return the duration, frame dimensions, source frame rate, and audio flag for metadata calls. For an unavailable segment, a read result can contain a short, user-safe explanation.
 
 To keep video files in your own storage, set `execution: 'client'` on `openai.tools.videoRead`, pass a client `video_id` string as `data`, and handle both `metadata` and `read` requests in `execute`:
 
