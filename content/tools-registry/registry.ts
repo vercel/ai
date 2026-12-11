@@ -1062,4 +1062,39 @@ console.log(text);`,
     websiteUrl: 'https://github-tools.com',
     npmUrl: 'https://www.npmjs.com/package/@github-tools/sdk',
   },
+  {
+    slug: 'gainflow',
+    name: 'Gainflow',
+    description:
+      'Brand and KYB data for agents: logos, colors, fonts and a ready-to-paste DESIGN.md for any domain, merchant KYB checks with MCC codes and a risk tier, plus pages scraped to Markdown (SPAs and PDFs included), web search, site crawls and change monitors.',
+    packageName: 'gainflow-ai-sdk',
+    tags: ['scraping', 'search', 'design', 'kyb', 'monitoring'],
+    apiKeyEnvName: 'GAINFLOW_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add gainflow-ai-sdk',
+      npm: 'npm install gainflow-ai-sdk',
+      yarn: 'yarn add gainflow-ai-sdk',
+      bun: 'bun add gainflow-ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { extractDesignMdTool, lookupBrandTool } from 'gainflow-ai-sdk';
+
+// reads GAINFLOW_API_KEY
+const { text } = await generateText({
+  model: 'google/gemini-3.5-flash-lite',
+  prompt:
+    'Get the DESIGN.md for linear.app and list its primary colors and fonts.',
+  tools: {
+    extractDesignMd: extractDesignMdTool,
+    lookupBrand: lookupBrandTool,
+  },
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://docs.gainflow.ai/sdks/vercel-ai',
+    apiKeyUrl: 'https://app.gainflow.ai/api-keys',
+    websiteUrl: 'https://gainflow.ai',
+    npmUrl: 'https://www.npmjs.com/package/gainflow-ai-sdk',
+  },
 ];
