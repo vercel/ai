@@ -1,6 +1,7 @@
 {
   "name": "@ai-sdk/deepseek",
-  "version": "3.0.96",
+  "version": "3.0.97",
+  "description": "DeepSeek provider for the AI SDK — use DeepSeek models in TypeScript with typed structured outputs, streaming, tool loops, and agents.",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -85,6 +86,14 @@
     "url": "https://github.com/vercel/ai/issues"
   },
   "keywords": [
-    "ai"
+    "ai",
+    "ai-sdk",
+    "deepseek",
+    "typescript",
+    "llm",
+    "agents",
+    "tool-calling",
+    "structured-output",
+    "streaming"
   ]
 }

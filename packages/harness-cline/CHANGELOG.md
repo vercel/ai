@@ -1,5 +1,28 @@
 # @ai-sdk/harness-cline
 
+## 1.0.136
+
+### Patch Changes
+
+- 35d69c3: refactor(harness): centralize `isRecord` type guard across harness packages
+- Updated dependencies [35d69c3]
+  - @ai-sdk/harness@1.0.208
+
+## 1.0.135
+
+### Patch Changes
+
+- Updated dependencies [8bb09aa]
+  - @ai-sdk/harness@1.0.207
+
+## 1.0.134
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/harness@1.0.206
+  - @ai-sdk/provider-utils@5.0.91
+
 ## 1.0.133
 
 ### Patch Changes

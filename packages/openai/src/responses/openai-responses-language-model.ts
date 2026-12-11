@@ -23,6 +23,7 @@ import {
   createJsonResponseHandler,
   createToolNameMapping,
   generateId,
+  isRecord,
   postJsonToApi,
   resolveProviderOptions,
   serializeModelOptions,
@@ -341,10 +342,10 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
       warnings.push({ type: 'unsupported', feature: 'stopSequences' });
     }
 
-    const providerOptionsName = config.provider.includes('azure')
-      ? 'azure'
-      : 'openai';
-    // The provider key (`azure`) and `openai` are alternatives: the first
+    const providerOptionsName =
+      config.providerOptionsName ??
+      (config.provider.includes('azure') ? 'azure' : 'openai');
+    // The provider key (e.g. `azure`) and `openai` are alternatives: the first
     // present one is used as a whole.
     const { options: openaiOptions } = await resolveProviderOptions({
       providerOptions,
@@ -641,7 +642,12 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
     const store = openaiOptions?.store;
 
     // store defaults to true in the OpenAI responses API, so check for false exactly:
-    if (store === false && isReasoningModel) {
+    if (
+      store === false &&
+      isReasoningModel &&
+      (config.supportsEncryptedReasoningWithPreviousResponseId !== false ||
+        openaiOptions?.previousResponseId == null)
+    ) {
       addInclude('reasoning.encrypted_content');
     }
 
@@ -3158,12 +3164,10 @@ function isRefusalDoneChunk(
 }
 
 function isOpenAIChatCompletionChunk(value: unknown): boolean {
-  const chunk = asRecord(value);
-
   return (
-    chunk != null &&
-    Array.isArray(chunk.choices) &&
-    typeof chunk.type !== 'string'
+    isRecord(value) &&
+    Array.isArray(value.choices) &&
+    typeof value.type !== 'string'
   );
 }
 
@@ -3193,12 +3197,6 @@ function createOpenAIResponsesChatCompletionsMismatchError({
     data: value,
     isRetryable: false,
   });
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value != null
-    ? (value as Record<string, unknown>)
-    : undefined;
 }
 
 function isResponseOutputItemDoneChunk(

@@ -1,5 +1,33 @@
 # @ai-sdk/harness-pi
 
+## 1.0.211
+
+### Patch Changes
+
+- Updated dependencies [35d69c3]
+  - @ai-sdk/harness@1.0.208
+
+## 1.0.210
+
+### Patch Changes
+
+- b38389c: fix(harness-pi): deliver host tool results submitted before Pi executes the tool call
+
+  Pi announces every tool call of a parallel batch before it executes the first one. A host tool that answered at once delivered its result before Pi was waiting for it, so the result was dropped and the step never finished. The result is now kept until Pi executes the call.
+
+- c1656f8: fix(harness-pi): match `fileToolPathPolicy.deniedRoots` using filesystem identity (`-ef` / `find -samefile`) and folded missing-path checks on case-insensitive and Unicode-normalizing filesystems
+- ab967c7: fix(harness-pi): frame fallback grep filenames and bound output bytes to prevent quadratic host CPU work when filtering deniedRoots
+- Updated dependencies [8bb09aa]
+  - @ai-sdk/harness@1.0.207
+
+## 1.0.209
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/harness@1.0.206
+  - @ai-sdk/provider-utils@5.0.91
+
 ## 1.0.208
 
 ### Patch Changes

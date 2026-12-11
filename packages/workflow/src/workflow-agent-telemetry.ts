@@ -1,4 +1,4 @@
-import { createIdGenerator } from '@ai-sdk/provider-utils';
+import { createIdGenerator, isRecord } from '@ai-sdk/provider-utils';
 import {
   DefaultGeneratedFile,
   type DurableTelemetryContext,
@@ -351,7 +351,7 @@ function withToolOutput(event: Record<string, unknown>) {
 }
 
 function getTimestamp(event: unknown): number | undefined {
-  return isObject(event) && typeof event.timestamp === 'number'
+  return isRecord(event) && typeof event.timestamp === 'number'
     ? event.timestamp
     : undefined;
 }
@@ -364,11 +364,11 @@ function serializeEvent(
   if (type === 'onError')
     return {
       error:
-        isObject(value) && 'callId' in value && 'error' in value
+        isRecord(value) && 'callId' in value && 'error' in value
           ? value.error
           : value,
     };
-  if (!isObject(value)) return {};
+  if (!isRecord(value)) return {};
   if (type === 'onStepEnd') return serializeStep(value);
   const event = value as Record<string, any>;
   const { callId: _callId, timestamp: _timestamp, ...data } = event;
@@ -513,8 +513,4 @@ function deserializeStep(
     providerMetadata: data.providerMetadata,
     steeringMessages: data.experimental_steeringMessages,
   });
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object';
 }

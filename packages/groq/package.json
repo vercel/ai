@@ -1,6 +1,7 @@
 {
   "name": "@ai-sdk/groq",
-  "version": "4.0.93",
+  "version": "4.0.94",
+  "description": "Groq provider for the AI SDK — use Groq models in TypeScript with typed structured outputs, streaming, tool loops, and agents.",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -79,6 +80,14 @@
     "url": "https://github.com/vercel/ai/issues"
   },
   "keywords": [
-    "ai"
+    "ai",
+    "ai-sdk",
+    "groq",
+    "typescript",
+    "llm",
+    "agents",
+    "tool-calling",
+    "structured-output",
+    "streaming"
   ]
 }

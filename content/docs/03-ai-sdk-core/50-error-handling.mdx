@@ -103,9 +103,14 @@ try {
 
 ## Retrying provider errors after streaming starts
 
-`maxRetries` retries failures that happen while starting a model call. To retry
-well-formed provider error events received after response streaming has begun,
-set `streamRetries`:
+`maxRetries` retries failures that happen while starting a model call. It also
+retries a retryable provider error that the response stream reports before the
+attempt produced any output, such as an OpenAI `server_is_overloaded` event that
+arrives after `response.in_progress`. Both kinds share one budget and the same
+backoff schedule, so one model call makes at most `maxRetries + 1` attempts. An
+explicit `streamRetries` or `onError` retry starts a new budget. To retry well-formed
+provider error events received after a response stream has begun to produce
+output, set `streamRetries`:
 
 ```ts highlight="7"
 import { streamText } from 'ai';
@@ -167,8 +172,11 @@ automatic retries are configured, `onError` can request one additional retry
 after the automatic retry budget is exhausted. This bounds the total number of
 recovery calls for a step to `streamRetries + 1`.
 
-When `streamRetries` is omitted, all stream retry behavior is disabled and an
-existing logging-only `onError` callback retains incremental tool streaming.
+When `streamRetries` is omitted, explicit stream retry behavior is disabled and
+an existing logging-only `onError` callback retains incremental tool streaming.
+`maxRetries` keeps retrying provider errors that arrive before any output, and
+those retries run first: `onError` only sees such an error after up to
+`maxRetries` backoff waits, unless `maxRetries` is `0`.
 An `onError` return value other than `{ retry: true }` keeps its previous
 behavior and does not request recovery. Provider error events that are
 recovered are not emitted as final `error` parts.

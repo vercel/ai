@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/harness-pi",
-  "version": "1.0.208",
+  "version": "1.0.211",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -53,6 +53,7 @@
     "@typescript/native": "npm:typescript@7.0.2",
     "@vercel/ai-tsconfig": "workspace:*",
     "@vercel/ai-tsdown-config": "workspace:*",
+    "just-bash": "^2.14.5",
     "tsdown": "^0.23.0",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "zod": "4.6.7"

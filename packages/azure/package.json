@@ -1,6 +1,7 @@
 {
   "name": "@ai-sdk/azure",
-  "version": "4.0.140",
+  "version": "4.0.141",
+  "description": "Azure OpenAI provider for the AI SDK — use Azure OpenAI models in TypeScript with typed structured outputs, streaming, tool loops, and agents.",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -82,6 +83,15 @@
     "url": "https://github.com/vercel/ai/issues"
   },
   "keywords": [
-    "ai"
+    "ai",
+    "ai-sdk",
+    "azure",
+    "azure-openai",
+    "openai",
+    "typescript",
+    "llm",
+    "agents",
+    "tool-calling",
+    "structured-output"
   ]
 }

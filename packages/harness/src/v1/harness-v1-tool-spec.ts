@@ -28,4 +28,10 @@ export type HarnessV1ToolSpec = {
    * some runtimes accept tools without schemas (free-form arguments).
    */
   readonly inputSchema?: JSONSchema7;
+
+  /**
+   * Whether the runtime should load the tool on demand through its tool
+   * search instead of up front. Runtimes without tool search load it up front.
+   */
+  readonly deferLoading?: boolean;
 };
