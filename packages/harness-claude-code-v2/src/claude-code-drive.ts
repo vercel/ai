@@ -1938,16 +1938,31 @@ function describePendingToolOutcome(options: {
     return `${call} The user denied it: ${output.reason}\nDo not call it again; continue without it.`;
   }
   if (output.type === 'interrupted') {
-    return `${call} It was not run again, so it may or may not have taken effect. Check whether it did before you call the tool again.`;
+    if (output.partial == null) {
+      return `${call} It was not run again, so it may or may not have taken effect. Check whether it did before you call the tool again.`;
+    }
+    const partialText = formatCallToolContent(
+      toCallToolResult({ type: 'result', value: output.partial }).content,
+    );
+    return `${call} It was not run again, so it may or may not have taken effect. Its last partial output before interruption was:\n${partialText}\nCheck whether it took effect before you call the tool again.`;
   }
   const ran = pendingTool.waited ? 'It then ran' : 'It then ran again';
   const result = toCallToolResult(output);
-  const text = result.content
-    .map(part => (part.type === 'text' ? part.text : JSON.stringify(part)))
-    .join('\n');
+  const text = formatCallToolContent(result.content);
   return result.isError === true
     ? `${call} ${ran} and failed:\n${text}\nThis is the outcome of that call, so do not call it again just to retry it.`
     : `${call} ${ran}. This is its result:\n${text}\nUse this result and continue; do not call the tool again for it.`;
+}
+
+/**
+ * Renders MCP tool result content as plain text for a resume message.
+ */
+function formatCallToolContent(
+  content: ReturnType<typeof toCallToolResult>['content'],
+): string {
+  return content
+    .map(part => (part.type === 'text' ? part.text : JSON.stringify(part)))
+    .join('\n');
 }
 
 /**

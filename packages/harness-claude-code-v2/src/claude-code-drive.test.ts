@@ -2039,6 +2039,115 @@ describe('ClaudeCodeDrive', () => {
     expect(context.finishTurn).toHaveBeenCalledOnce();
   });
 
+  test('includes partial output when resuming a turn after an interrupted app tool call', async () => {
+    const { context, adapterEvents } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Deploy the app.' })],
+      turns: [
+        {
+          submissions: [prompt({ id: 'p1', text: 'Deploy the app.' })],
+        } as never,
+      ],
+      adapterEvents: [
+        {
+          type: 'harness:claude-code-session',
+          id: 'session:p1:session-1',
+          data: { turnKey: 'p1', sessionId: 'session-1' },
+        },
+        {
+          type: 'harness:claude-code-host-tool',
+          id: 'host-tool:toolu_1',
+          data: {
+            turnKey: 'p1',
+            toolUseId: 'toolu_1',
+            toolName: 'deploy',
+            input: { env: 'prod' },
+          },
+        },
+      ],
+    });
+    vi.mocked(context.executeHostTool).mockResolvedValueOnce({
+      type: 'interrupted',
+      retryable: false,
+      partial: { raw: { stage: 'uploaded', releaseId: 'rel_42' } },
+    } as never);
+    let firstMessage: unknown;
+    scriptQuery(async function* (_options, prompt) {
+      firstMessage = await firstContent(prompt);
+      yield* textResponse('Checking release rel_42.');
+      yield {
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: {
+          content: [{ type: 'text', text: 'Checking release rel_42.' }],
+        },
+      } as SDKMessage;
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(firstMessage).toMatchInlineSnapshot(`
+      "Your deploy call (ID toolu_1) was interrupted before its result reached you. It was not run again, so it may or may not have taken effect. Its last partial output before interruption was:
+      {"stage":"uploaded","releaseId":"rel_42"}
+      Check whether it took effect before you call the tool again."
+    `);
+    expect(
+      adapterEvents
+        .filter(event => event.type === 'harness:claude-code-pending-tool-done')
+        .map(event => event.id),
+    ).toEqual(['pending-tool-done:toolu_1']);
+    expect(context.finishTurn).toHaveBeenCalledOnce();
+  });
+
+  test('describes an interrupted app tool call without partial output when resuming a turn', async () => {
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Deploy the app.' })],
+      turns: [
+        {
+          submissions: [prompt({ id: 'p1', text: 'Deploy the app.' })],
+        } as never,
+      ],
+      adapterEvents: [
+        {
+          type: 'harness:claude-code-session',
+          id: 'session:p1:session-1',
+          data: { turnKey: 'p1', sessionId: 'session-1' },
+        },
+        {
+          type: 'harness:claude-code-host-tool',
+          id: 'host-tool:toolu_1',
+          data: {
+            turnKey: 'p1',
+            toolUseId: 'toolu_1',
+            toolName: 'deploy',
+            input: { env: 'prod' },
+          },
+        },
+      ],
+    });
+    vi.mocked(context.executeHostTool).mockResolvedValueOnce({
+      type: 'interrupted',
+      retryable: false,
+    } as never);
+    let firstMessage: unknown;
+    scriptQuery(async function* (_options, prompt) {
+      firstMessage = await firstContent(prompt);
+      yield* textResponse('Checking status.');
+      yield {
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: { content: [{ type: 'text', text: 'Checking status.' }] },
+      } as SDKMessage;
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(firstMessage).toMatchInlineSnapshot(`
+      "Your deploy call (ID toolu_1) was interrupted before its result reached you. It was not run again, so it may or may not have taken effect. Check whether it did before you call the tool again."
+    `);
+  });
+
   test('answers a client-side app tool call that a crash interrupted with an error when the turn continues', async () => {
     const { context, adapterEvents } = createContext({
       submissions: [prompt({ id: 'p1', text: 'Pick a color.' })],

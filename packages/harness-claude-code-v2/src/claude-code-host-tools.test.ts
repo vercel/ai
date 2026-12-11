@@ -5,6 +5,7 @@ import {
   createToolServer,
   HOST_TOOL_SERVER_NAME,
   HostToolResults,
+  toCallToolResult,
 } from './claude-code-host-tools';
 
 async function listServerTools(
@@ -83,5 +84,68 @@ describe('createToolServer', () => {
         },
       },
     ]);
+  });
+});
+
+describe('toCallToolResult', () => {
+  test('describes an interrupted call without partial output', () => {
+    expect(toCallToolResult({ type: 'interrupted', retryable: false })).toEqual(
+      {
+        content: [{ type: 'text', text: 'The tool call was interrupted.' }],
+        isError: true,
+      },
+    );
+  });
+
+  test('includes raw partial output on an interrupted call', () => {
+    expect(
+      toCallToolResult({
+        type: 'interrupted',
+        retryable: false,
+        partial: { raw: { step: 2, status: 'uploading' } },
+      }),
+    ).toEqual({
+      content: [
+        {
+          type: 'text',
+          text: 'The tool call was interrupted. Last partial output:',
+        },
+        { type: 'text', text: '{"step":2,"status":"uploading"}' },
+      ],
+      isError: true,
+    });
+  });
+
+  test('includes modelOutput from partial output on an interrupted call', () => {
+    expect(
+      toCallToolResult({
+        type: 'interrupted',
+        retryable: false,
+        partial: {
+          raw: { ignored: true },
+          modelOutput: {
+            type: 'content',
+            value: [
+              { type: 'text', text: 'Partial preview' },
+              {
+                type: 'file',
+                mediaType: 'image/png',
+                data: { type: 'data', data: 'base64data' },
+              },
+            ],
+          },
+        },
+      }),
+    ).toEqual({
+      content: [
+        {
+          type: 'text',
+          text: 'The tool call was interrupted. Last partial output:',
+        },
+        { type: 'text', text: 'Partial preview' },
+        { type: 'image', data: 'base64data', mimeType: 'image/png' },
+      ],
+      isError: true,
+    });
   });
 });
