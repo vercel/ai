@@ -1,6 +1,14 @@
 import { MCP_APP_MIME_TYPE, type MCPAppResource } from '@ai-sdk/mcp';
 import { cleanup, render } from '@testing-library/react';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import { MCPAppFrame } from './app-frame';
 import type { MCPAppPermission } from './sandbox';
 
@@ -87,5 +95,102 @@ describe('MCPAppFrame permission delegation', () => {
     });
 
     expect(iframe.hasAttribute('allow')).toBe(false);
+  });
+});
+
+describe('MCPAppFrame sandbox proxy handshake', () => {
+  it('attaches the message listener before setting iframe.src and reloads when resource.html changes', () => {
+    const postMessage = vi.fn();
+    const targetWindow = { postMessage } as unknown as Window;
+    const originalSrcDesc = Object.getOwnPropertyDescriptor(
+      HTMLIFrameElement.prototype,
+      'src',
+    )!;
+    const srcAssignments: string[] = [];
+
+    Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', {
+      configurable: true,
+      get: () => targetWindow,
+    });
+    Object.defineProperty(HTMLIFrameElement.prototype, 'src', {
+      configurable: true,
+      get() {
+        return originalSrcDesc.get!.call(this);
+      },
+      set(value: string) {
+        srcAssignments.push(value);
+        originalSrcDesc.set!.call(this, value);
+        // Simulate a proxy that posts sandbox-proxy-ready immediately upon navigation.
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            source: targetWindow,
+            origin: 'https://proxy.example',
+            data: {
+              jsonrpc: '2.0',
+              method: 'ui/notifications/sandbox-proxy-ready',
+            },
+          }),
+        );
+      },
+    });
+
+    try {
+      const makeResource = (html: string): MCPAppResource => ({
+        uri: app.resourceUri,
+        mimeType: MCP_APP_MIME_TYPE,
+        html,
+      });
+
+      const { rerender } = render(
+        <MCPAppFrame
+          app={app}
+          resource={makeResource('<html>v1</html>')}
+          sandbox={{ url: 'https://proxy.example/sandbox' }}
+        />,
+      );
+
+      expect(srcAssignments).toEqual(['https://proxy.example/sandbox']);
+      expect(postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          jsonrpc: '2.0',
+          method: 'ui/notifications/sandbox-resource-ready',
+          params: expect.objectContaining({ html: '<html>v1</html>' }),
+        }),
+        'https://proxy.example',
+      );
+
+      postMessage.mockClear();
+
+      rerender(
+        <MCPAppFrame
+          app={app}
+          resource={makeResource('<html>v2</html>')}
+          sandbox={{ url: 'https://proxy.example/sandbox' }}
+        />,
+      );
+
+      expect(srcAssignments).toEqual([
+        'https://proxy.example/sandbox',
+        'https://proxy.example/sandbox',
+      ]);
+      expect(postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          jsonrpc: '2.0',
+          method: 'ui/notifications/sandbox-resource-ready',
+          params: expect.objectContaining({ html: '<html>v2</html>' }),
+        }),
+        'https://proxy.example',
+      );
+    } finally {
+      Object.defineProperty(
+        HTMLIFrameElement.prototype,
+        'src',
+        originalSrcDesc,
+      );
+      Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', {
+        configurable: true,
+        get: () => null,
+      });
+    }
   });
 });
