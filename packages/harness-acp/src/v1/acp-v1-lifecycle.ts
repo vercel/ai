@@ -95,6 +95,7 @@ export function validateACPLifecycleCompatibility({
   harnessId,
   lifecycleHarnessId,
   agentIdentity,
+  compatibleAgentIdentities = [],
   authenticationProfile,
   lifecycleData,
   sandboxId,
@@ -102,6 +103,7 @@ export function validateACPLifecycleCompatibility({
   harnessId: string;
   lifecycleHarnessId: string;
   agentIdentity: string;
+  compatibleAgentIdentities?: ReadonlyArray<string>;
   authenticationProfile: ACPAuthenticationProfileIdentity;
   lifecycleData: ACPLifecycleData;
   sandboxId: string | undefined;
@@ -113,7 +115,10 @@ export function validateACPLifecycleCompatibility({
       )}, but this harness is ${JSON.stringify(harnessId)}.`,
     );
   }
-  if (lifecycleData.agentIdentity !== agentIdentity) {
+  if (
+    lifecycleData.agentIdentity !== agentIdentity &&
+    !compatibleAgentIdentities.includes(lifecycleData.agentIdentity)
+  ) {
     throw new Error(
       'ACP lifecycle state is incompatible with the configured agent.',
     );

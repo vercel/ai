@@ -94,6 +94,7 @@ export type ACPHarnessSettings<
   readonly env?: ACPV1Settings['env'];
   readonly authentication?: ACPV1Settings['authentication'];
   readonly clientCapabilities?: ACPV1Settings['clientCapabilities'];
+  readonly bridgeClientCapabilities?: ACPV1Settings['bridgeClientCapabilities'];
   readonly providerAuthentication?: ACPV1Settings['providerAuthentication'];
   /**
    * Maps the HarnessAgent model identifier to an ACP session operation.
