@@ -1038,7 +1038,18 @@ export function wrapRipgrepWithSandboxFallback(options: {
     ].join(' ');
     let command: string;
     if (params.file != null && params.file.length > 0) {
-      command = `${grepCmd} -- ${shellQuote(params.file)} /dev/null`;
+      const resolvedFile = posix.isAbsolute(params.file)
+        ? resolveSandboxWorkDirPath({
+            targetPath: params.file,
+            workDir,
+            workspaceDir,
+          })
+        : resolveSandboxWorkDirPath({
+            targetPath: posix.resolve(resolvedCwd, params.file),
+            workDir,
+          });
+      const relativeFile = posix.relative(resolvedCwd, resolvedFile) || '.';
+      command = `${grepCmd} -- ${shellQuote(relativeFile)} /dev/null`;
     } else {
       const includeClause =
         params.include != null && params.include.length > 0
