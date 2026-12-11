@@ -42,9 +42,10 @@ import {
   resolveToolCallApproval,
   type ToolApprovalPolicy,
 } from './tool-approval';
-import type {
-  HarnessAgentEffectContext,
-  HarnessAgentEffectFunction,
+import {
+  canRetry,
+  type HarnessAgentEffectContext,
+  type HarnessAgentEffectFunction,
 } from './create-effect-function';
 import type { HarnessAgentLog } from './create-log';
 import type { HarnessAgentStreamWriter } from './create-stream-writer';
@@ -161,6 +162,54 @@ function getTool(options: {
  */
 function isProviderExecuted(tool: Tool): boolean {
   return tool.type === 'provider' && tool.isProviderExecuted;
+}
+
+/**
+ * Returns whether two JSON values are equal, regardless of the order of object
+ * keys.
+ */
+function isSameJSONValue(options: {
+  /**
+   * First value.
+   */
+  left: JSONValue;
+
+  /**
+   * Second value.
+   */
+  right: JSONValue;
+}): boolean {
+  const { left, right } = options;
+  if (left === right) return true;
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return (
+      Array.isArray(left) &&
+      Array.isArray(right) &&
+      left.length === right.length &&
+      left.every((value, index) =>
+        isSameJSONValue({ left: value, right: right[index] }),
+      )
+    );
+  }
+  if (
+    typeof left !== 'object' ||
+    typeof right !== 'object' ||
+    left == null ||
+    right == null
+  ) {
+    return false;
+  }
+  const leftObject = left as { readonly [key: string]: JSONValue };
+  const rightObject = right as { readonly [key: string]: JSONValue };
+  const leftKeys = Object.keys(leftObject);
+  return (
+    leftKeys.length === Object.keys(rightObject).length &&
+    leftKeys.every(
+      key =>
+        Object.hasOwn(rightObject, key) &&
+        isSameJSONValue({ left: leftObject[key], right: rightObject[key] }),
+    )
+  );
 }
 
 /**
@@ -439,6 +488,15 @@ export function createExecuteToolFunctions(options: {
   getActiveBuiltinToolNames?: () => ReadonlyArray<string> | undefined;
 
   /**
+   * Returns the names of the host tools that are active in the current turn.
+   * A call for a configured host tool that is missing from this list was
+   * filtered out by `activeTools`, `inactiveTools` or `prepareCall`, so it is
+   * denied instead of running the tool. Returns `undefined` when the active
+   * host tools are unknown, which keeps the call allowed.
+   */
+  getActiveHostToolNames?: () => ReadonlyArray<string> | undefined;
+
+  /**
    * Resolves the session's absolute POSIX work directory when needed for file
    * path policy rules.
    */
@@ -482,6 +540,7 @@ export function createExecuteToolFunctions(options: {
       overrides: {},
     },
     getActiveBuiltinToolNames,
+    getActiveHostToolNames,
     getWorkDir = async () => '/',
     getHomeDir = async () => undefined,
     stopAbortSignal,
@@ -930,6 +989,72 @@ export function createExecuteToolFunctions(options: {
 
       assertJSONInput({ input: toolInput, functionName: 'executeHostTool' });
 
+      const key = `${TOOL_EFFECT_KEY_PREFIX}${toolCallId}`;
+      const recordedEffect = log.getEffect({ key });
+      const recordedCall =
+        recordedEffect == null
+          ? undefined
+          : parseToolEffect({
+              key: recordedEffect.start.data.key,
+              name: recordedEffect.start.data.name,
+            });
+      /*
+       * The turn's settings decide which host tools are active. An adapter may
+       * still forward a call for a tool that `activeTools`, `inactiveTools` or
+       * `prepareCall` filtered out, for example when the sandboxed runtime
+       * controls the tool call it reports. Deny such a call before asking for
+       * approval and before running the tool, like a filtered built-in tool.
+       * Only a finished record of the same tool is left to replay its result. A
+       * recorded interruption would retry and run the tool, and a record of
+       * another tool comes from a runtime that reused the tool call ID, so both
+       * are denied.
+       */
+      const activeHostToolNames = getActiveHostToolNames?.();
+      const isDisabledByFiltering =
+        tool != null &&
+        activeHostToolNames != null &&
+        !activeHostToolNames.includes(toolName);
+      const replaysRecordedCall =
+        recordedEffect?.end != null &&
+        !canRetry(recordedEffect) &&
+        recordedCall?.toolName === toolName;
+      if (isDisabledByFiltering && !replaysRecordedCall) {
+        /*
+         * Record and emit the denial like a filtered built-in call, but stay
+         * denied whatever the recording says: a runtime that controls the tool
+         * call ID it reports can reuse the ID of an approval it obtained for
+         * another tool, so an existing approval must not approve this call.
+         *
+         * It is technically already impossible for an agent to call such a tool
+         * because it won't even see host tools that aren't active. However,
+         * gating against it here ensures correct behavior at the root.
+         */
+        const response = await resolveToolCallApproval({
+          log,
+          writer,
+          tools,
+          builtinTools,
+          stopAbortSignal,
+          functionName: 'executeHostTool',
+          toolCallId,
+          toolName,
+          toolInput,
+          status: {
+            type: 'denied',
+            reason: `Tool '${toolName}' is disabled by tool filtering.`,
+          },
+        });
+        if (response === 'stopped') {
+          return { type: 'interrupted', retryable: true };
+        }
+        return {
+          type: 'denied',
+          reason: describeToolCallDenial({
+            reason: `Tool '${toolName}' is disabled by tool filtering.`,
+          }),
+        };
+      }
+
       if (
         tool != null &&
         !isProviderExecuted(tool) &&
@@ -951,16 +1076,44 @@ export function createExecuteToolFunctions(options: {
         }
       }
 
-      const key = `${TOOL_EFFECT_KEY_PREFIX}${toolCallId}`;
       const status = resolveToolApprovalStatus({
         policy: toolApproval,
         toolName,
       });
+      /*
+       * Ask for approval unless the call replays a terminal record of the same
+       * tool. Any other record under the tool call ID is not that call's
+       * result: an unfinished record or a retryable interruption would run the
+       * tool again, and a record of another tool comes from a runtime that
+       * reused the ID, so those calls are approved as a first attempt.
+       */
       if (
         status.type !== 'not-applicable' &&
-        log.getEffect({ key })?.end == null &&
+        !replaysRecordedCall &&
         (await isValidHostToolCall({ tool, toolInput }))
       ) {
+        /*
+         * Approval records are keyed by tool call ID alone, so a runtime that
+         * controls the ID it reports can present an approved ID with another
+         * tool name or input. The ID cannot be asked about again, so such a
+         * call is denied instead of reusing an approval for a different call.
+         */
+        const recordedApproval = log.getToolApproval({ toolCallId });
+        if (
+          recordedApproval != null &&
+          (recordedApproval.request.data.toolName !== toolName ||
+            !isSameJSONValue({
+              left: recordedApproval.request.data.input,
+              right: toolInput,
+            }))
+        ) {
+          return {
+            type: 'denied',
+            reason: describeToolCallDenial({
+              reason: 'The recorded approval belongs to a different tool call.',
+            }),
+          };
+        }
         const response = await resolveToolCallApproval({
           log,
           writer,

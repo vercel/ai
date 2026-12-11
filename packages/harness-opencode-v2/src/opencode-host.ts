@@ -1,6 +1,3 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
 import type {
   HarnessV2CallWarning,
   HarnessV2Reasoning,
@@ -15,11 +12,6 @@ import {
 import type { JSONValue } from '@ai-sdk/provider';
 import type { OpenCode } from '@opencode/client';
 import type { Plugin } from '@opencode/plugin/effect/plugin';
-import type {
-  Effect,
-  FileSystem as PlatformFileSystem,
-  PlatformError,
-} from 'effect';
 import {
   OPENCODE_BUILTIN_TOOL_NAMES,
   OPENCODE_PERMISSION_OF,
@@ -177,23 +169,10 @@ export type OpenCodeHostInstance = {
   }>;
 
   /**
-   * Disposes the Effect runtime and removes the ephemeral host temp directory.
+   * Disposes the Effect runtime.
    */
   dispose(): Promise<void>;
 };
-
-/**
- * Returns both the resolved and symlink-resolved forms of a host directory so
- * macOS `/var` vs `/private/var` paths match confinement checks.
- */
-function bothPathForms(options: { dir: string }): string[] {
-  const abs = resolve(options.dir);
-  try {
-    return [...new Set([abs, realpathSync(abs)])];
-  } catch {
-    return [abs];
-  }
-}
 
 /**
  * Sanitizes host-saved truncation paths from a text string.
@@ -389,185 +368,23 @@ export async function createOpenCodeHost(options: {
     Layer,
     Logger,
     ManagedRuntime,
-    PlatformError,
     References,
-    Sink,
     Stream,
     HttpEffect,
     HttpRouter,
     HttpServer,
   } = modules;
 
-  const tempRoot = mkdtempSync(join(tmpdir(), 'ai-sdk-opencode-v2-'));
-  const configDir = join(tempRoot, 'config');
   const globalDirs = {
-    home: join(tempRoot, 'home'),
-    data: join(tempRoot, 'data'),
-    cache: join(tempRoot, 'cache'),
-    config: configDir,
-    state: join(tempRoot, 'state'),
-    tmp: join(tempRoot, 'tmp'),
-    bin: join(tempRoot, 'cache', 'bin'),
-    log: join(tempRoot, 'data', 'log'),
-    repos: join(tempRoot, 'data', 'repos'),
-  };
-  for (const dir of Object.values(globalDirs)) {
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-  }
-
-  const allowedRoots = bothPathForms({ dir: tempRoot });
-  const isInsideTemp = (target: unknown): boolean => {
-    if (typeof target !== 'string') return true;
-    const abs = resolve(target);
-    return allowedRoots.some(
-      root => abs === root || abs.startsWith(root + sep),
-    );
-  };
-  const notFound = (params: { method: string; pathOrDescriptor: unknown }) =>
-    PlatformError.systemError({
-      _tag: 'NotFound',
-      module: 'FileSystem',
-      method: params.method,
-      pathOrDescriptor: String(params.pathOrDescriptor),
-      description: 'Path is outside the ephemeral OpenCode drive directory.',
-    });
-
-  const confineFs = (
-    fs: PlatformFileSystem.FileSystem,
-  ): PlatformFileSystem.FileSystem => {
-    const guardOne = <TArgs extends unknown[], TRet, TReq = never>(params: {
-      method: string;
-      fn: (
-        path: string,
-        ...rest: TArgs
-      ) => Effect.Effect<TRet, PlatformError.PlatformError, TReq>;
-      fallbackFalse?: boolean;
-    }) => {
-      return (
-        path: string,
-        ...rest: TArgs
-      ): Effect.Effect<TRet, PlatformError.PlatformError, TReq> => {
-        if (isInsideTemp(path)) {
-          return params.fn(path, ...rest);
-        }
-        if (params.fallbackFalse) {
-          return Effect.succeed(false as TRet);
-        }
-        return Effect.fail(
-          notFound({ method: params.method, pathOrDescriptor: path }),
-        );
-      };
-    };
-    const guardTwo = <TArgs extends unknown[], TRet>(params: {
-      method: string;
-      fn: (
-        a: string,
-        b: string,
-        ...rest: TArgs
-      ) => Effect.Effect<TRet, PlatformError.PlatformError>;
-    }) => {
-      return (
-        a: string,
-        b: string,
-        ...rest: TArgs
-      ): Effect.Effect<TRet, PlatformError.PlatformError> => {
-        if (isInsideTemp(a) && isInsideTemp(b)) {
-          return params.fn(a, b, ...rest);
-        }
-        return Effect.fail(
-          notFound({
-            method: params.method,
-            pathOrDescriptor: isInsideTemp(a) ? b : a,
-          }),
-        );
-      };
-    };
-
-    return PlatformFileSystem.FileSystem.of({
-      ...fs,
-      access: guardOne({ method: 'access', fn: fs.access.bind(fs) }),
-      chmod: guardOne({ method: 'chmod', fn: fs.chmod.bind(fs) }),
-      chown: guardOne({ method: 'chown', fn: fs.chown.bind(fs) }),
-      exists: guardOne({
-        method: 'exists',
-        fn: fs.exists.bind(fs),
-        fallbackFalse: true,
-      }),
-      makeDirectory: guardOne({
-        method: 'makeDirectory',
-        fn: fs.makeDirectory.bind(fs),
-      }),
-      open: guardOne({ method: 'open', fn: fs.open.bind(fs) }),
-      readDirectory: guardOne({
-        method: 'readDirectory',
-        fn: fs.readDirectory.bind(fs),
-      }),
-      readFile: guardOne({ method: 'readFile', fn: fs.readFile.bind(fs) }),
-      readFileString: guardOne({
-        method: 'readFileString',
-        fn: fs.readFileString.bind(fs),
-      }),
-      readLink: guardOne({ method: 'readLink', fn: fs.readLink.bind(fs) }),
-      realPath: guardOne({ method: 'realPath', fn: fs.realPath.bind(fs) }),
-      remove: guardOne({ method: 'remove', fn: fs.remove.bind(fs) }),
-      stat: guardOne({ method: 'stat', fn: fs.stat.bind(fs) }),
-      truncate: guardOne({ method: 'truncate', fn: fs.truncate.bind(fs) }),
-      utimes: guardOne({ method: 'utimes', fn: fs.utimes.bind(fs) }),
-      writeFile: guardOne({ method: 'writeFile', fn: fs.writeFile.bind(fs) }),
-      writeFileString: guardOne({
-        method: 'writeFileString',
-        fn: fs.writeFileString.bind(fs),
-      }),
-      copy: guardTwo({ method: 'copy', fn: fs.copy.bind(fs) }),
-      copyFile: guardTwo({ method: 'copyFile', fn: fs.copyFile.bind(fs) }),
-      link: guardTwo({ method: 'link', fn: fs.link.bind(fs) }),
-      rename: guardTwo({ method: 'rename', fn: fs.rename.bind(fs) }),
-      symlink: guardTwo({ method: 'symlink', fn: fs.symlink.bind(fs) }),
-      makeTempDirectory: opts =>
-        fs.makeTempDirectory({
-          ...opts,
-          directory:
-            opts?.directory && isInsideTemp(opts.directory)
-              ? opts.directory
-              : globalDirs.tmp,
-        }),
-      makeTempDirectoryScoped: opts =>
-        fs.makeTempDirectoryScoped({
-          ...opts,
-          directory:
-            opts?.directory && isInsideTemp(opts.directory)
-              ? opts.directory
-              : globalDirs.tmp,
-        }),
-      makeTempFile: opts =>
-        fs.makeTempFile({
-          ...opts,
-          directory:
-            opts?.directory && isInsideTemp(opts.directory)
-              ? opts.directory
-              : globalDirs.tmp,
-        }),
-      makeTempFileScoped: opts =>
-        fs.makeTempFileScoped({
-          ...opts,
-          directory:
-            opts?.directory && isInsideTemp(opts.directory)
-              ? opts.directory
-              : globalDirs.tmp,
-        }),
-      stream: (filePath, opts) =>
-        isInsideTemp(filePath)
-          ? fs.stream(filePath, opts)
-          : Stream.fail(
-              notFound({ method: 'stream', pathOrDescriptor: filePath }),
-            ),
-      sink: (filePath, opts) =>
-        isInsideTemp(filePath)
-          ? fs.sink(filePath, opts)
-          : Sink.fail(notFound({ method: 'sink', pathOrDescriptor: filePath })),
-      watch: (filePath, opts) =>
-        isInsideTemp(filePath) ? fs.watch(filePath, opts) : Stream.empty,
-    });
+    home: '/opencode/home',
+    data: '/opencode/data',
+    cache: '/opencode/cache',
+    config: '/opencode/config',
+    state: '/opencode/state',
+    tmp: '/opencode/tmp',
+    bin: '/opencode/cache/bin',
+    log: '/opencode/data/log',
+    repos: '/opencode/data/repos',
   };
 
   const sandboxEnv = createOpenCodeSandboxEnvironment({
@@ -596,14 +413,14 @@ export async function createOpenCodeHost(options: {
   const overrides = [
     CrossSpawnSpawner.node.replace(EnvironmentUnavailable.layer),
     Environment.node.replace(Layer.succeed(Environment.Service, sandboxEnv)),
-    Global.node.replace(Global.layerWith(globalDirs)),
+    Global.node.replace(
+      Layer.succeed(Global.Service, Global.Service.of(globalDirs)),
+    ),
     LayerNodePlatform.filesystem.replace(
-      LayerNodePlatform.filesystem.mapLayer(layer =>
-        Layer.effect(
-          PlatformFileSystem.FileSystem,
-          Effect.map(PlatformFileSystem.FileSystem, confineFs),
-        ).pipe(Layer.provide(layer)),
-      ),
+      PlatformFileSystem.layerNoop({
+        exists: () => Effect.succeed(false),
+        watch: () => Stream.empty,
+      }),
     ),
     Ripgrep.node.replace(
       Ripgrep.node.mapLayer(layer =>
@@ -788,7 +605,6 @@ export async function createOpenCodeHost(options: {
       fetch: options.callbacks.fetch,
       config: {
         content: JSON.stringify(configObject),
-        directory: configDir,
         project: false,
         claude: false,
       },
@@ -808,7 +624,6 @@ export async function createOpenCodeHost(options: {
     if (disposed) return;
     disposed = true;
     await runtime.dispose().catch(() => {});
-    rmSync(tempRoot, { recursive: true, force: true });
   };
 
   try {

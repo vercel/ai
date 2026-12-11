@@ -143,4 +143,25 @@ describe('createFxOutputCapture', () => {
       new TextDecoder('utf-8', { fatal: true }).decode(capture.toBytes()),
     ).toBe('ad');
   });
+
+  test('stays linear when many tiny chunks overflow the tail', () => {
+    const capture = createFxOutputCapture({
+      headBytes: 16,
+      tailBytes: 64 * 1024,
+    });
+    const totalChunks = 200_000;
+    const start = performance.now();
+    for (let i = 0; i < totalChunks; i++) {
+      capture.add(Uint8Array.from([i & 0xff]));
+    }
+    const elapsedMs = performance.now() - start;
+
+    expect(elapsedMs).toBeLessThan(500);
+    expect(capture.complete).toBe(false);
+    expect(capture.totalBytes).toBe(totalChunks);
+    const bytes = capture.toBytes();
+    expect(bytes.length).toBe(16 + 64 * 1024);
+    expect(bytes[0]).toBe(0);
+    expect(bytes.at(-1)).toBe((totalChunks - 1) & 0xff);
+  });
 });

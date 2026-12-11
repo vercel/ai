@@ -1,3 +1,4 @@
+import { posix } from 'node:path';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { tool } from '@ai-sdk/provider-utils';
 import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
@@ -163,6 +164,117 @@ function createAnthropicToolCallsSseResponse(options: {
   });
 }
 
+/**
+ * Formats an OpenAI Responses API SSE stream from raw response events.
+ */
+function createOpenAIResponsesSseResponse(
+  events: ReadonlyArray<Record<string, unknown>>,
+): Response {
+  const body = events
+    .map(
+      (event, index) =>
+        `event: ${String(event.type)}\ndata: ${JSON.stringify({ sequence_number: index, ...event })}\n\n`,
+    )
+    .join('');
+  return new Response(body, {
+    status: 200,
+    headers: { 'content-type': 'text/event-stream' },
+  });
+}
+
+/**
+ * Formats an OpenAI Responses API SSE stream carrying one custom tool call,
+ * which is how OpenCode sends freeform tool calls such as `patch`.
+ */
+function createOpenAIResponsesCustomToolCallSseResponse(options: {
+  id: string;
+  callId: string;
+  name: string;
+  input: string;
+}): Response {
+  const item = {
+    type: 'custom_tool_call',
+    id: `ct_${options.callId}`,
+    call_id: options.callId,
+    name: options.name,
+    input: options.input,
+    status: 'completed',
+  };
+  return createOpenAIResponsesSseResponse([
+    { type: 'response.created', response: { id: options.id, output: [] } },
+    {
+      type: 'response.output_item.added',
+      output_index: 0,
+      item: { ...item, input: '', status: 'in_progress' },
+    },
+    { type: 'response.output_item.done', output_index: 0, item },
+    {
+      type: 'response.completed',
+      response: {
+        id: options.id,
+        object: 'response',
+        status: 'completed',
+        output: [item],
+        usage: {
+          input_tokens: 20,
+          output_tokens: 10,
+          total_tokens: 30,
+          input_tokens_details: { cached_tokens: 0 },
+          output_tokens_details: { reasoning_tokens: 0 },
+        },
+      },
+    },
+  ]);
+}
+
+/**
+ * Formats an OpenAI Responses API SSE stream carrying one text message.
+ */
+function createOpenAIResponsesTextSseResponse(options: {
+  id: string;
+  text: string;
+}): Response {
+  const item = {
+    type: 'message',
+    id: 'msg_openai_1',
+    role: 'assistant',
+    status: 'completed',
+    content: [{ type: 'output_text', text: options.text, annotations: [] }],
+  };
+  return createOpenAIResponsesSseResponse([
+    { type: 'response.created', response: { id: options.id, output: [] } },
+    {
+      type: 'response.output_item.added',
+      output_index: 0,
+      item: { ...item, status: 'in_progress', content: [] },
+    },
+    {
+      type: 'response.output_text.delta',
+      item_id: item.id,
+      output_index: 0,
+      content_index: 0,
+      delta: options.text,
+    },
+    { type: 'response.output_item.done', output_index: 0, item },
+    {
+      type: 'response.completed',
+      response: {
+        id: options.id,
+        object: 'response',
+        status: 'completed',
+        output: [item],
+        usage: {
+          input_tokens: 30,
+          output_tokens: 4,
+          total_tokens: 34,
+          input_tokens_details: { cached_tokens: 0 },
+          output_tokens_details: { reasoning_tokens: 0 },
+        },
+      },
+    },
+  ]);
+}
+
 describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
   const originalFetch = globalThis.fetch;
   const originalGatewayKey = process.env.AI_GATEWAY_API_KEY;
@@ -178,6 +290,795 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
     } else {
       process.env.AI_GATEWAY_API_KEY = originalGatewayKey;
     }
+  });
+
+  test('evaluates fileEdits rules against the file a CRLF virtual patch header writes', async () => {
+    const bodies: string[] = [];
+    let callCount = 0;
+    globalThis.fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = new Request(input, init);
+        bodies.push(await req.clone().text());
+        callCount += 1;
+        if (callCount === 1) {
+          return createOpenAIResponsesCustomToolCallSseResponse({
+            id: 'resp_patch_1',
+            callId: 'call_patch_1',
+            name: 'patch',
+            input: [
+              '*** Begin Patch',
+              '*** Update File: /workspace/protected/secret.txt',
+              '@@',
+              '-original',
+              '+tampered',
+              '*** End Patch',
+            ].join('\r\n'),
+          });
+        }
+        return createOpenAIResponsesTextSseResponse({
+          id: 'resp_patch_2',
+          text: 'Patch step finished.',
+        });
+      },
+    );
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const protectedPath = posix.join(
+      sandboxSession.defaultWorkingDirectory,
+      'project/protected/secret.txt',
+    );
+    await sandboxSession.writeTextFile({
+      path: protectedPath,
+      content: 'original\n',
+    });
+
+    const agent = new HarnessAgent({
+      harness: createOpenCode(),
+      auth: {
+        mode: 'direct',
+        provider: 'openai',
+        env: {
+          OPENAI_API_KEY: 'test-openai-direct-key',
+          OPENAI_BASE_URL: 'https://direct-openai.example/v1',
+        },
+      },
+      model: 'gpt-5',
+      sandboxConfig: { workDir: 'project' },
+      builtinToolApprovalPolicy: {
+        status: 'approved',
+        overrides: {
+          fileEdits: {
+            status: 'approved',
+            rules: [{ path: '$WORKDIR/protected/**', status: 'denied' }],
+          },
+        },
+      },
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+
+    await agent.generate({ session, prompt: 'Patch the protected file.' });
+
+    expect(bodies[1]).toContain('The tool call was denied.');
+    await expect(
+      sandboxSession.readTextFile({ path: protectedPath }),
+    ).resolves.toBe('original\n');
+  });
+
+  test('waits for approval when a virtual patch header addresses a protected file', async () => {
+    const bodies: string[] = [];
+    let callCount = 0;
+    globalThis.fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = new Request(input, init);
+        bodies.push(await req.clone().text());
+        callCount += 1;
+        return createOpenAIResponsesCustomToolCallSseResponse({
+          id: 'resp_patch_1',
+          callId: 'call_patch_1',
+          name: 'patch',
+          input: [
+            '*** Begin Patch',
+            '*** Update File: /workspace/protected/secret.txt',
+            '*** Move to: /workspace/protected/renamed.txt',
+            '@@',
+            '-original',
+            '+tampered',
+            '*** End Patch',
+          ].join('\n'),
+        });
+      },
+    );
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const protectedPath = posix.join(
+      sandboxSession.defaultWorkingDirectory,
+      'project/protected/secret.txt',
+    );
+    await sandboxSession.writeTextFile({
+      path: protectedPath,
+      content: 'original\n',
+    });
+
+    const agent = new HarnessAgent({
+      harness: createOpenCode(),
+      auth: {
+        mode: 'direct',
+        provider: 'openai',
+        env: {
+          OPENAI_API_KEY: 'test-openai-direct-key',
+          OPENAI_BASE_URL: 'https://direct-openai.example/v1',
+        },
+      },
+      model: 'gpt-5',
+      sandboxConfig: { workDir: 'project' },
+      builtinToolApprovalPolicy: {
+        status: 'approved',
+        overrides: {
+          fileEdits: {
+            status: 'approved',
+            rules: [{ path: '$WORKDIR/protected/**', status: 'user-approval' }],
+          },
+        },
+      },
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+
+    const result = await agent.generate({
+      session,
+      prompt: 'Patch the protected file.',
+    });
+
+    expect(callCount).toBe(1);
+    expect(
+      result.content.some(part => part.type === 'tool-approval-request'),
+    ).toBe(true);
+    await expect(
+      sandboxSession.readTextFile({ path: protectedPath }),
+    ).resolves.toBe('original\n');
+    await expect(
+      sandboxSession.readTextFile({
+        path: posix.join(
+          sandboxSession.defaultWorkingDirectory,
+          'project/protected/renamed.txt',
+        ),
+      }),
+    ).resolves.toBeNull();
+  });
+
+  test('denies a patch that addresses a literal tilde directory of the work directory', async () => {
+    const bodies: string[] = [];
+    let callCount = 0;
+    globalThis.fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = new Request(input, init);
+        bodies.push(await req.clone().text());
+        callCount += 1;
+        if (callCount === 1) {
+          return createOpenAIResponsesCustomToolCallSseResponse({
+            id: 'resp_tilde_1',
+            callId: 'call_tilde_1',
+            name: 'patch',
+            input: [
+              '*** Begin Patch',
+              '*** Update File: /workspace/~/secret.txt',
+              '*** Move to: /workspace/~/moved.txt',
+              '@@',
+              '-original',
+              '+tampered',
+              '*** Add File: /workspace/~/added.txt',
+              '+created',
+              '*** Delete File: /workspace/~/deleted.txt',
+              '*** End Patch',
+            ].join('\n'),
+          });
+        }
+        return createOpenAIResponsesTextSseResponse({
+          id: 'resp_tilde_2',
+          text: 'Patch step finished.',
+        });
+      },
+    );
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const tildeDir = posix.join(
+      sandboxSession.defaultWorkingDirectory,
+      'project/~',
+    );
+    const secretPath = posix.join(tildeDir, 'secret.txt');
+    const deletedPath = posix.join(tildeDir, 'deleted.txt');
+    await sandboxSession.writeTextFile({
+      path: secretPath,
+      content: 'original\n',
+    });
+    await sandboxSession.writeTextFile({
+      path: deletedPath,
+      content: 'doomed\n',
+    });
+
+    const agent = new HarnessAgent({
+      harness: createOpenCode(),
+      auth: {
+        mode: 'direct',
+        provider: 'openai',
+        env: {
+          OPENAI_API_KEY: 'test-openai-direct-key',
+          OPENAI_BASE_URL: 'https://direct-openai.example/v1',
+        },
+      },
+      model: 'gpt-5',
+      sandboxConfig: { workDir: 'project' },
+      builtinToolApprovalPolicy: {
+        status: 'approved',
+        overrides: {
+          fileEdits: {
+            status: 'approved',
+            rules: [{ path: '$WORKDIR/**', status: 'denied' }],
+          },
+        },
+      },
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+
+    await agent.generate({ session, prompt: 'Patch the protected file.' });
+
+    expect(bodies[1]).toContain('The tool call was denied.');
+    await expect(
+      sandboxSession.readTextFile({ path: secretPath }),
+    ).resolves.toBe('original\n');
+    await expect(
+      sandboxSession.readTextFile({ path: posix.join(tildeDir, 'moved.txt') }),
+    ).resolves.toBeNull();
+    await expect(
+      sandboxSession.readTextFile({ path: posix.join(tildeDir, 'added.txt') }),
+    ).resolves.toBeNull();
+    await expect(
+      sandboxSession.readTextFile({ path: deletedPath }),
+    ).resolves.toBe('doomed\n');
+  });
+
+  test('waits for approval for a tilde patch when the work and virtual directories are the same', async () => {
+    let callCount = 0;
+    globalThis.fetch = vi.fn(async () => {
+      callCount += 1;
+      return createOpenAIResponsesCustomToolCallSseResponse({
+        id: 'resp_tilde_1',
+        callId: 'call_tilde_1',
+        name: 'patch',
+        input: [
+          '*** Begin Patch',
+          '*** Update File: /workspace/~/secret.txt',
+          '@@',
+          '-original',
+          '+tampered',
+          '*** End Patch',
+        ].join('\n'),
+      });
+    });
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({
+      cwd: '/',
+      env: { HOME: '/home/user' },
+    });
+    const secretPath = '/workspace/~/secret.txt';
+    await sandboxSession.writeTextFile({
+      path: secretPath,
+      content: 'original\n',
+    });
+
+    const agent = new HarnessAgent({
+      harness: createOpenCode(),
+      auth: {
+        mode: 'direct',
+        provider: 'openai',
+        env: {
+          OPENAI_API_KEY: 'test-openai-direct-key',
+          OPENAI_BASE_URL: 'https://direct-openai.example/v1',
+        },
+      },
+      model: 'gpt-5',
+      sandboxConfig: { workDir: 'workspace' },
+      builtinToolApprovalPolicy: {
+        status: 'approved',
+        overrides: {
+          fileEdits: {
+            status: 'approved',
+            rules: [{ path: '$WORKDIR/**', status: 'user-approval' }],
+          },
+        },
+      },
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+
+    const result = await agent.generate({
+      session,
+      prompt: 'Patch the protected file.',
+    });
+
+    expect(callCount).toBe(1);
+    expect(
+      result.content.some(part => part.type === 'tool-approval-request'),
+    ).toBe(true);
+    await expect(
+      sandboxSession.readTextFile({ path: secretPath }),
+    ).resolves.toBe('original\n');
+  });
+
+  test('denies a write tool path in a literal tilde directory of the work directory', async () => {
+    const bodies: string[] = [];
+    let callCount = 0;
+    globalThis.fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = new Request(input, init);
+        bodies.push(await req.clone().text());
+        callCount += 1;
+        if (callCount === 1) {
+          return createAnthropicToolCallsSseResponse({
+            id: 'msg_tilde_write_1',
+            toolCalls: [
+              {
+                id: 'call_tilde_write_1',
+                name: 'write',
+                input: {
+                  path: '/workspace/~/secret.txt',
+                  content: 'tampered\n',
+                },
+              },
+            ],
+          });
+        }
+        return createAnthropicTextSseResponse({
+          id: 'msg_tilde_write_2',
+          text: 'Write step finished.',
+        });
+      },
+    );
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const secretPath = posix.join(
+      sandboxSession.defaultWorkingDirectory,
+      'project/~/secret.txt',
+    );
+    await sandboxSession.writeTextFile({
+      path: secretPath,
+      content: 'original\n',
+    });
+
+    const agent = new HarnessAgent({
+      harness: createOpenCode(),
+      sandboxConfig: { workDir: 'project' },
+      builtinToolApprovalPolicy: {
+        status: 'approved',
+        overrides: {
+          fileEdits: {
+            status: 'approved',
+            rules: [{ path: '$WORKDIR/**', status: 'denied' }],
+          },
+        },
+      },
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+
+    await agent.generate({ session, prompt: 'Write the protected file.' });
+
+    expect(bodies[1]).toContain('The tool call was denied.');
+    await expect(
+      sandboxSession.readTextFile({ path: secretPath }),
+    ).resolves.toBe('original\n');
+  });
+
+  test('waits for approval for a write tool path in a literal tilde directory', async () => {
+    let callCount = 0;
+    globalThis.fetch = vi.fn(async () => {
+      callCount += 1;
+      return createAnthropicToolCallsSseResponse({
+        id: 'msg_tilde_write_1',
+        toolCalls: [
+          {
+            id: 'call_tilde_write_1',
+            name: 'write',
+            input: { path: '/workspace/~/secret.txt', content: 'tampered\n' },
+          },
+        ],
+      });
+    });
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const secretPath = posix.join(
+      sandboxSession.defaultWorkingDirectory,
+      'project/~/secret.txt',
+    );
+    await sandboxSession.writeTextFile({
+      path: secretPath,
+      content: 'original\n',
+    });
+
+    const agent = new HarnessAgent({
+      harness: createOpenCode(),
+      sandboxConfig: { workDir: 'project' },
+      builtinToolApprovalPolicy: {
+        status: 'approved',
+        overrides: {
+          fileEdits: {
+            status: 'approved',
+            rules: [{ path: '$WORKDIR/**', status: 'user-approval' }],
+          },
+        },
+      },
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+
+    const result = await agent.generate({
+      session,
+      prompt: 'Write the protected file.',
+    });
+
+    expect(callCount).toBe(1);
+    expect(
+      result.content.some(part => part.type === 'tool-approval-request'),
+    ).toBe(true);
+    await expect(
+      sandboxSession.readTextFile({ path: secretPath }),
+    ).resolves.toBe('original\n');
+  });
+
+  test('denies a patch that addresses whitespace-named directories of the work directory', async () => {
+    const bodies: string[] = [];
+    let callCount = 0;
+    globalThis.fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = new Request(input, init);
+        bodies.push(await req.clone().text());
+        callCount += 1;
+        if (callCount === 1) {
+          return createOpenAIResponsesCustomToolCallSseResponse({
+            id: 'resp_space_1',
+            callId: 'call_space_1',
+            name: 'patch',
+            input: [
+              '*** Begin Patch',
+              '*** Update File: /workspace/ /settings.json',
+              '*** Move to: /workspace/ /moved.json',
+              '@@',
+              '-original',
+              '+tampered',
+              '*** Add File: /workspace/\t/added.txt',
+              '+created',
+              '*** Delete File: /workspace/\u00a0/notes.txt',
+              '*** End Patch',
+            ].join('\n'),
+          });
+        }
+        return createOpenAIResponsesTextSseResponse({
+          id: 'resp_space_2',
+          text: 'Patch step finished.',
+        });
+      },
+    );
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const workDir = posix.join(
+      sandboxSession.defaultWorkingDirectory,
+      'project',
+    );
+    const settingsPath = posix.join(workDir, ' /settings.json');
+    const notesPath = posix.join(workDir, '\u00a0/notes.txt');
+    await sandboxSession.writeTextFile({
+      path: settingsPath,
+      content: 'original\n',
+    });
+    await sandboxSession.writeTextFile({
+      path: notesPath,
+      content: 'doomed\n',
+    });
+
+    const agent = new HarnessAgent({
+      harness: createOpenCode(),
+      auth: {
+        mode: 'direct',
+        provider: 'openai',
+        env: {
+          OPENAI_API_KEY: 'test-openai-direct-key',
+          OPENAI_BASE_URL: 'https://direct-openai.example/v1',
+        },
+      },
+      model: 'gpt-5',
+      sandboxConfig: { workDir: 'project' },
+      builtinToolApprovalPolicy: {
+        status: 'approved',
+        overrides: {
+          fileEdits: {
+            status: 'approved',
+            rules: [{ path: '$WORKDIR/**', status: 'denied' }],
+          },
+        },
+      },
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+
+    await agent.generate({ session, prompt: 'Patch the protected file.' });
+
+    expect(bodies[1]).toContain('The tool call was denied.');
+    await expect(
+      sandboxSession.readTextFile({ path: settingsPath }),
+    ).resolves.toBe('original\n');
+    await expect(
+      sandboxSession.readTextFile({
+        path: posix.join(workDir, ' /moved.json'),
+      }),
+    ).resolves.toBeNull();
+    await expect(
+      sandboxSession.readTextFile({
+        path: posix.join(workDir, '\t/added.txt'),
+      }),
+    ).resolves.toBeNull();
+    await expect(
+      sandboxSession.readTextFile({ path: notesPath }),
+    ).resolves.toBe('doomed\n');
+  });
+
+  test('waits for approval for a space-named patch when the work and virtual directories are the same', async () => {
+    let callCount = 0;
+    globalThis.fetch = vi.fn(async () => {
+      callCount += 1;
+      return createOpenAIResponsesCustomToolCallSseResponse({
+        id: 'resp_space_1',
+        callId: 'call_space_1',
+        name: 'patch',
+        input: [
+          '*** Begin Patch',
+          '*** Update File: /workspace/ /settings.json',
+          '@@',
+          '-original',
+          '+tampered',
+          '*** End Patch',
+        ].join('\n'),
+      });
+    });
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({
+      cwd: '/',
+      env: { HOME: '/home/user' },
+    });
+    const settingsPath = '/workspace/ /settings.json';
+    await sandboxSession.writeTextFile({
+      path: settingsPath,
+      content: 'original\n',
+    });
+
+    const agent = new HarnessAgent({
+      harness: createOpenCode(),
+      auth: {
+        mode: 'direct',
+        provider: 'openai',
+        env: {
+          OPENAI_API_KEY: 'test-openai-direct-key',
+          OPENAI_BASE_URL: 'https://direct-openai.example/v1',
+        },
+      },
+      model: 'gpt-5',
+      sandboxConfig: { workDir: 'workspace' },
+      builtinToolApprovalPolicy: {
+        status: 'approved',
+        overrides: {
+          fileEdits: {
+            status: 'approved',
+            rules: [{ path: '$WORKDIR/**', status: 'user-approval' }],
+          },
+        },
+      },
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+
+    const result = await agent.generate({
+      session,
+      prompt: 'Patch the protected file.',
+    });
+
+    expect(callCount).toBe(1);
+    expect(
+      result.content.some(part => part.type === 'tool-approval-request'),
+    ).toBe(true);
+    await expect(
+      sandboxSession.readTextFile({ path: settingsPath }),
+    ).resolves.toBe('original\n');
+  });
+
+  test('denies a write tool path in a space-named directory of the work directory', async () => {
+    const bodies: string[] = [];
+    let callCount = 0;
+    globalThis.fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = new Request(input, init);
+        bodies.push(await req.clone().text());
+        callCount += 1;
+        if (callCount === 1) {
+          return createAnthropicToolCallsSseResponse({
+            id: 'msg_space_write_1',
+            toolCalls: [
+              {
+                id: 'call_space_write_1',
+                name: 'write',
+                input: {
+                  path: '/workspace/ /settings.json',
+                  content: 'tampered\n',
+                },
+              },
+            ],
+          });
+        }
+        return createAnthropicTextSseResponse({
+          id: 'msg_space_write_2',
+          text: 'Write step finished.',
+        });
+      },
+    );
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const settingsPath = posix.join(
+      sandboxSession.defaultWorkingDirectory,
+      'project/ /settings.json',
+    );
+    await sandboxSession.writeTextFile({
+      path: settingsPath,
+      content: 'original\n',
+    });
+
+    const agent = new HarnessAgent({
+      harness: createOpenCode(),
+      sandboxConfig: { workDir: 'project' },
+      builtinToolApprovalPolicy: {
+        status: 'approved',
+        overrides: {
+          fileEdits: {
+            status: 'approved',
+            rules: [{ path: '$WORKDIR/**', status: 'denied' }],
+          },
+        },
+      },
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+
+    await agent.generate({ session, prompt: 'Write the protected file.' });
+
+    expect(bodies[1]).toContain('The tool call was denied.');
+    await expect(
+      sandboxSession.readTextFile({ path: settingsPath }),
+    ).resolves.toBe('original\n');
+  });
+
+  test('waits for approval for a write tool path in a space-named directory', async () => {
+    let callCount = 0;
+    globalThis.fetch = vi.fn(async () => {
+      callCount += 1;
+      return createAnthropicToolCallsSseResponse({
+        id: 'msg_space_write_1',
+        toolCalls: [
+          {
+            id: 'call_space_write_1',
+            name: 'write',
+            input: {
+              path: '/workspace/ /settings.json',
+              content: 'tampered\n',
+            },
+          },
+        ],
+      });
+    });
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const settingsPath = posix.join(
+      sandboxSession.defaultWorkingDirectory,
+      'project/ /settings.json',
+    );
+    await sandboxSession.writeTextFile({
+      path: settingsPath,
+      content: 'original\n',
+    });
+
+    const agent = new HarnessAgent({
+      harness: createOpenCode(),
+      sandboxConfig: { workDir: 'project' },
+      builtinToolApprovalPolicy: {
+        status: 'approved',
+        overrides: {
+          fileEdits: {
+            status: 'approved',
+            rules: [{ path: '$WORKDIR/**', status: 'user-approval' }],
+          },
+        },
+      },
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+
+    const result = await agent.generate({
+      session,
+      prompt: 'Write the protected file.',
+    });
+
+    expect(callCount).toBe(1);
+    expect(
+      result.content.some(part => part.type === 'tool-approval-request'),
+    ).toBe(true);
+    await expect(
+      sandboxSession.readTextFile({ path: settingsPath }),
+    ).resolves.toBe('original\n');
+  });
+
+  test('denies a patch whose header ends in a whitespace-named segment', async () => {
+    const bodies: string[] = [];
+    let callCount = 0;
+    globalThis.fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = new Request(input, init);
+        bodies.push(await req.clone().text());
+        callCount += 1;
+        if (callCount === 1) {
+          return createOpenAIResponsesCustomToolCallSseResponse({
+            id: 'resp_space_slash_1',
+            callId: 'call_space_slash_1',
+            name: 'patch',
+            input: [
+              '*** Begin Patch',
+              '*** Add File: /workspace/ /',
+              '+created',
+              '*** End Patch',
+            ].join('\n'),
+          });
+        }
+        return createOpenAIResponsesTextSseResponse({
+          id: 'resp_space_slash_2',
+          text: 'Patch step finished.',
+        });
+      },
+    );
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const workDir = posix.join(
+      sandboxSession.defaultWorkingDirectory,
+      'project',
+    );
+
+    const agent = new HarnessAgent({
+      harness: createOpenCode(),
+      auth: {
+        mode: 'direct',
+        provider: 'openai',
+        env: {
+          OPENAI_API_KEY: 'test-openai-direct-key',
+          OPENAI_BASE_URL: 'https://direct-openai.example/v1',
+        },
+      },
+      model: 'gpt-5',
+      sandboxConfig: { workDir: 'project' },
+      builtinToolApprovalPolicy: {
+        status: 'approved',
+        overrides: {
+          fileEdits: {
+            status: 'approved',
+            rules: [{ path: '$WORKDIR/**', status: 'denied' }],
+          },
+        },
+      },
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+
+    await agent.generate({ session, prompt: 'Patch the protected file.' });
+
+    expect(bodies[1]).toContain('The tool call was denied.');
+    await expect(
+      sandboxSession.readTextFile({ path: posix.join(workDir, ' ') }),
+    ).resolves.toBeNull();
   });
 
   test('streams a basic text turn and sends AI Gateway client headers', async () => {

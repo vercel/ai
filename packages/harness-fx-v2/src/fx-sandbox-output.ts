@@ -100,7 +100,8 @@ export function createFxOutputCapture(options: {
 }): FxOutputCapture {
   const { headBytes, tailBytes } = options;
   const head: Uint8Array[] = [];
-  const tail: Uint8Array[] = [];
+  let tail: Uint8Array[] = [];
+  let tailHead = 0;
   let headLength = 0;
   let tailLength = 0;
   let totalBytes = 0;
@@ -134,20 +135,20 @@ export function createFxOutputCapture(options: {
          * kept, as a copy.
          */
         droppedBytes += tailLength + (rest.length - tailBytes);
-        tail.length = 0;
-        tail.push(
+        tail = [
           new Uint8Array(rest.subarray(rest.length - tailBytes, rest.length)),
-        );
+        ];
+        tailHead = 0;
         tailLength = tailBytes;
         return;
       }
       tail.push(isOwnAllocation(rest) ? rest : new Uint8Array(rest));
       tailLength += rest.length;
       while (tailLength > tailBytes) {
-        const first = tail[0];
+        const first = tail[tailHead];
         const excess = tailLength - tailBytes;
         if (first.length <= excess) {
-          tail.shift();
+          tailHead += 1;
           tailLength -= first.length;
           droppedBytes += first.length;
           continue;
@@ -158,9 +159,13 @@ export function createFxOutputCapture(options: {
          * beyond what is counted, and copying it again for every small chunk
          * would cost time rather than memory.
          */
-        tail[0] = first.subarray(excess);
+        tail[tailHead] = first.subarray(excess);
         tailLength -= excess;
         droppedBytes += excess;
+      }
+      if (tailHead >= 1024 && tailHead * 2 >= tail.length) {
+        tail = tail.slice(tailHead);
+        tailHead = 0;
       }
     },
     get totalBytes() {
@@ -170,7 +175,10 @@ export function createFxOutputCapture(options: {
       return droppedBytes === 0;
     },
     toBytes() {
-      const kept = Buffer.concat([...head, ...tail]);
+      const kept = Buffer.concat([
+        ...head,
+        ...(tailHead === 0 ? tail : tail.slice(tailHead)),
+      ]);
       if (droppedBytes === 0) return kept;
       const headEnd = toUtf8BoundaryEnd({ bytes: kept, end: headLength });
       let tailStart = headLength;
