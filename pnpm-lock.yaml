@@ -2722,6 +2722,9 @@ importers:
 
   packages/code-mode:
     dependencies:
+      '@ai-sdk/provider-utils':
+        specifier: workspace:*
+        version: link:../provider-utils
       run:
         specifier: ^2.1.8
         version: 2.1.8(@typescript/typescript6@6.0.2)
@@ -2953,6 +2956,9 @@ importers:
       '@ai-sdk/provider':
         specifier: workspace:*
         version: link:../provider
+      '@ai-sdk/provider-utils':
+        specifier: workspace:*
+        version: link:../provider-utils
       '@hono/node-server':
         specifier: ^2.1.6
         version: 2.1.6(hono@4.13.16)
