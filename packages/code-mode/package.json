@@ -79,6 +79,7 @@
     "url": "https://github.com/vercel/ai/issues"
   },
   "dependencies": {
+    "@ai-sdk/provider-utils": "workspace:*",
     "run": "^2.1.8"
   }
 }

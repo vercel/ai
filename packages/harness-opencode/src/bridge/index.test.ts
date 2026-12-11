@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import type * as HarnessBridge from '@ai-sdk/harness/bridge';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const bridgeMock = vi.hoisted(() => ({
@@ -53,7 +54,8 @@ const allBuiltinToolNames = [
   'agent',
 ];
 
-vi.mock('@ai-sdk/harness/bridge', () => ({
+vi.mock('@ai-sdk/harness/bridge', async importOriginal => ({
+  ...(await importOriginal<typeof HarnessBridge>()),
   runBridge: vi.fn(async (options: unknown) => {
     const bridge = options as {
       onStart(start: unknown, turn: unknown): Promise<void>;

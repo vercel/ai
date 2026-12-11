@@ -1,4 +1,4 @@
-import { withTelemetryRedaction } from '@ai-sdk/provider-utils';
+import { isRecord, withTelemetryRedaction } from '@ai-sdk/provider-utils';
 
 const REDACTED = '[redacted]';
 
@@ -81,8 +81,4 @@ function hasRequestByok(requests: unknown): boolean {
       return hasByok(request.options.providerOptions);
     })
   );
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }
