@@ -110,6 +110,9 @@ export class GatewayRealtimeModelLive implements RealtimeModelV4 {
   }
 
   parseServerEvent(frame: unknown): RealtimeModelV4ServerEvent {
+    // AI Gateway already normalizes upstream events server-side, so we trust
+    // its payloads instead of running full Zod validation on every audio/event
+    // frame (which also keeps forward compatibility with new Gateway events).
     if (!isRecord(frame) || typeof frame.type !== 'string') {
       return {
         type: 'error',
@@ -118,7 +121,9 @@ export class GatewayRealtimeModelLive implements RealtimeModelV4 {
         raw: frame,
       };
     }
-    // Gateway-originated errors carry no provider payload; keep the frame as `raw`.
+    // RealtimeModelV4ServerEvent requires a `raw` field, but Gateway-originated
+    // errors have no upstream provider payload so Gateway omits it; backfill it
+    // with the error frame itself.
     if (frame.type === 'error' && !('raw' in frame)) {
       return { ...frame, raw: frame } as RealtimeModelV4ServerEvent;
     }
