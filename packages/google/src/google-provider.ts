@@ -4,6 +4,7 @@ import type {
   Experimental_DecisionModelV4 as DecisionModelV4,
   Experimental_ExtractionModelV4 as ExtractionModelV4,
   Experimental_VideoModelV4,
+  ExtensibleProviderOptions,
   FilesV4,
   ImageModelV4,
   LanguageModelV4,
@@ -13,6 +14,7 @@ import type {
   SpeechModelV4,
   Experimental_SpeechTranslationModelV4 as SpeechTranslationModelV4,
   TranscriptionModelV4,
+  WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   resolveWith,
@@ -26,14 +28,24 @@ import {
 } from '@ai-sdk/provider-utils';
 import { Experimental_ExtractionLanguageModel as ExtractionLanguageModel } from '@ai-sdk/provider-utils/experimental-extraction';
 import { DecisionGoogleModel } from './google-decision-model';
-import type { GoogleDecisionModelId } from './google-decision-model-options';
+import type {
+  GoogleDecisionModelId,
+  GoogleDecisionModelOptions,
+} from './google-decision-model-options';
 import { VERSION } from './version';
 import { GoogleEmbeddingModel } from './google-embedding-model';
-import type { GoogleEmbeddingModelId } from './google-embedding-model-options';
+import type {
+  GoogleEmbeddingModelId,
+  GoogleEmbeddingModelOptions,
+} from './google-embedding-model-options';
 import { GoogleBatch } from './google-batch';
 import { GoogleLanguageModel } from './google-language-model';
 import { getGoogleLanguageModelEntry } from './google-model-catalog';
-import type { GoogleModelId } from './google-language-model-options';
+import type {
+  GoogleLanguageModelOptions,
+  GoogleModelId,
+} from './google-language-model-options';
+import type { GoogleModelProviderOptions } from './google-provider-options';
 import { googleTools } from './google-tools';
 
 import type {
@@ -41,39 +53,84 @@ import type {
   GoogleImageModelId,
 } from './google-image-settings';
 import { GoogleImageModel } from './google-image-model';
+import type { GoogleImageModelOptions } from './google-image-model-options';
 import { GoogleFiles } from './google-files';
 import { googleFilesUrlPattern } from './google-supported-file-url';
 import { GoogleVideoModel } from './google-video-model';
 import type { GoogleVideoModelId } from './google-video-settings';
+import type { GoogleVideoModelOptions } from './google-video-model-options';
 import { GoogleSpeechModel } from './google-speech-model';
-import type { GoogleSpeechModelId } from './google-speech-model-options';
+import type {
+  GoogleSpeechModelId,
+  GoogleSpeechModelOptions,
+} from './google-speech-model-options';
 import { GoogleInteractionsLanguageModel } from './interactions/google-interactions-language-model';
-import type { GoogleInteractionsModelId } from './interactions/google-interactions-language-model-options';
+import type {
+  GoogleInteractionsModelId,
+  GoogleLanguageModelInteractionsOptions,
+} from './interactions/google-interactions-language-model-options';
 import type { GoogleInteractionsAgentName } from './interactions/google-interactions-agent';
 import { GoogleRealtimeModel } from './realtime/google-realtime-model';
 import { GoogleTranscriptionModel } from './transcription/google-transcription-model';
-import type { GoogleTranscriptionModelId } from './transcription/google-transcription-model-options';
+import type {
+  GoogleTranscriptionModelId,
+  GoogleTranscriptionModelOptions,
+} from './transcription/google-transcription-model-options';
 import { GoogleSpeechTranslationModel } from './speech-translation/google-speech-translation-model';
-import type { GoogleSpeechTranslationModelId } from './speech-translation/google-speech-translation-model-options';
+import type {
+  GoogleSpeechTranslationModelId,
+  GoogleSpeechTranslationModelOptions,
+} from './speech-translation/google-speech-translation-model-options';
 
 const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
 
+type GoogleTypedLanguageModel<
+  OPTIONS,
+  MODEL_ID extends string = string,
+> = WithProviderOptions<
+  LanguageModelV4,
+  { google?: GoogleModelProviderOptions<OPTIONS, MODEL_ID> }
+>;
+
+type GoogleTypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  { google?: ExtensibleProviderOptions<OPTIONS> }
+>;
+
 export interface GoogleProvider extends ProviderV4 {
-  (modelId: GoogleModelId): LanguageModelV4;
+  <MODEL_ID extends GoogleModelId>(
+    modelId: MODEL_ID,
+  ): GoogleTypedLanguageModel<GoogleLanguageModelOptions, MODEL_ID>;
 
-  languageModel(modelId: GoogleModelId): LanguageModelV4;
+  languageModel<MODEL_ID extends GoogleModelId>(
+    modelId: MODEL_ID,
+  ): GoogleTypedLanguageModel<GoogleLanguageModelOptions, MODEL_ID>;
 
-  chat(modelId: GoogleModelId): LanguageModelV4;
+  chat<MODEL_ID extends GoogleModelId>(
+    modelId: MODEL_ID,
+  ): GoogleTypedLanguageModel<GoogleLanguageModelOptions, MODEL_ID>;
 
   /** Creates an experimental model using the Gemini Decisions API. */
-  decisionModel(modelId: GoogleDecisionModelId): DecisionModelV4;
+  decisionModel(
+    modelId: GoogleDecisionModelId,
+  ): GoogleTypedModel<DecisionModelV4, GoogleDecisionModelOptions>;
   /** @deprecated Use `decisionModel` instead. */
-  evaluationModel(modelId: GoogleDecisionModelId): DecisionModelV4 & {
-    doEvaluate: DecisionModelV4['doDecide'];
-  };
+  evaluationModel(
+    modelId: GoogleDecisionModelId,
+  ): GoogleTypedModel<
+    DecisionModelV4 & { doEvaluate: DecisionModelV4['doDecide'] },
+    GoogleDecisionModelOptions
+  >;
 
   /** Creates an experimental typed field extraction model using Gemini. */
-  extractionModel(modelId: GoogleModelId): ExtractionModelV4;
+  extractionModel<MODEL_ID extends GoogleModelId>(
+    modelId: MODEL_ID,
+  ): WithProviderOptions<
+    ExtractionModelV4,
+    {
+      google?: GoogleModelProviderOptions<GoogleLanguageModelOptions, MODEL_ID>;
+    }
+  >;
 
   experimental_batch(): BatchV4<{
     text: GoogleModelId;
@@ -86,73 +143,100 @@ export interface GoogleProvider extends ProviderV4 {
   image(
     modelId: GoogleImageModelId,
     settings?: GoogleImageSettings,
-  ): ImageModelV4;
+  ): GoogleTypedModel<ImageModelV4, GoogleImageModelOptions>;
 
   /**
    * @deprecated Use `chat()` instead.
    */
-  generativeAI(modelId: GoogleModelId): LanguageModelV4;
+  generativeAI<MODEL_ID extends GoogleModelId>(
+    modelId: MODEL_ID,
+  ): GoogleTypedLanguageModel<GoogleLanguageModelOptions, MODEL_ID>;
 
   /**
    * Creates a model for text embeddings.
    */
-  embedding(modelId: GoogleEmbeddingModelId): EmbeddingModelV4;
+  embedding(
+    modelId: GoogleEmbeddingModelId,
+  ): GoogleTypedModel<EmbeddingModelV4, GoogleEmbeddingModelOptions>;
 
   /**
    * Creates a model for text embeddings.
    */
-  embeddingModel(modelId: GoogleEmbeddingModelId): EmbeddingModelV4;
+  embeddingModel(
+    modelId: GoogleEmbeddingModelId,
+  ): GoogleTypedModel<EmbeddingModelV4, GoogleEmbeddingModelOptions>;
 
   /**
    * @deprecated Use `embedding` instead.
    */
-  textEmbedding(modelId: GoogleEmbeddingModelId): EmbeddingModelV4;
+  textEmbedding(
+    modelId: GoogleEmbeddingModelId,
+  ): GoogleTypedModel<EmbeddingModelV4, GoogleEmbeddingModelOptions>;
 
   /**
    * @deprecated Use `embeddingModel` instead.
    */
-  textEmbeddingModel(modelId: GoogleEmbeddingModelId): EmbeddingModelV4;
+  textEmbeddingModel(
+    modelId: GoogleEmbeddingModelId,
+  ): GoogleTypedModel<EmbeddingModelV4, GoogleEmbeddingModelOptions>;
 
   /**
    * Creates a model for video generation.
    */
-  video(modelId: GoogleVideoModelId): Experimental_VideoModelV4;
+  video(
+    modelId: GoogleVideoModelId,
+  ): GoogleTypedModel<Experimental_VideoModelV4, GoogleVideoModelOptions>;
 
   /**
    * Creates a model for video generation.
    */
-  videoModel(modelId: GoogleVideoModelId): Experimental_VideoModelV4;
+  videoModel(
+    modelId: GoogleVideoModelId,
+  ): GoogleTypedModel<Experimental_VideoModelV4, GoogleVideoModelOptions>;
 
   /**
    * Creates a model for streaming speech translation.
    */
   speechTranslation(
     modelId: GoogleSpeechTranslationModelId,
-  ): SpeechTranslationModelV4;
+  ): GoogleTypedModel<
+    SpeechTranslationModelV4,
+    GoogleSpeechTranslationModelOptions
+  >;
 
   /**
    * @deprecated Use `speechTranslation` instead.
    */
   translation(
     modelId: GoogleSpeechTranslationModelId,
-  ): SpeechTranslationModelV4;
+  ): GoogleTypedModel<
+    SpeechTranslationModelV4,
+    GoogleSpeechTranslationModelOptions
+  >;
 
   /**
    * Creates a model for streaming speech translation.
    */
   speechTranslationModel(
     modelId: GoogleSpeechTranslationModelId,
-  ): SpeechTranslationModelV4;
+  ): GoogleTypedModel<
+    SpeechTranslationModelV4,
+    GoogleSpeechTranslationModelOptions
+  >;
 
   /**
    * Creates a model for speech generation (text-to-speech).
    */
-  speech(modelId: GoogleSpeechModelId): SpeechModelV4;
+  speech(
+    modelId: GoogleSpeechModelId,
+  ): GoogleTypedModel<SpeechModelV4, GoogleSpeechModelOptions>;
 
   /**
    * Creates a model for speech generation (text-to-speech).
    */
-  speechModel(modelId: GoogleSpeechModelId): SpeechModelV4;
+  speechModel(
+    modelId: GoogleSpeechModelId,
+  ): GoogleTypedModel<SpeechModelV4, GoogleSpeechModelOptions>;
 
   /**
    * Creates a model for transcription (speech-to-text). Unary models
@@ -160,12 +244,16 @@ export interface GoogleProvider extends ProviderV4 {
    * (e.g. `gemini-3.5-transcribe-live`) stream transcription over the
    * Gemini Live API WebSocket via `streamTranscription`.
    */
-  transcription(modelId: GoogleTranscriptionModelId): TranscriptionModelV4;
+  transcription(
+    modelId: GoogleTranscriptionModelId,
+  ): GoogleTypedModel<TranscriptionModelV4, GoogleTranscriptionModelOptions>;
 
   /**
    * Creates a model for transcription (speech-to-text).
    */
-  transcriptionModel(modelId: GoogleTranscriptionModelId): TranscriptionModelV4;
+  transcriptionModel(
+    modelId: GoogleTranscriptionModelId,
+  ): GoogleTypedModel<TranscriptionModelV4, GoogleTranscriptionModelOptions>;
 
   files(): FilesV4;
 
@@ -177,12 +265,17 @@ export interface GoogleProvider extends ProviderV4 {
    *   - `{ managedAgent: <name> }` to use a user-defined agent created via
    *     the `/v1beta/agents` endpoint.
    */
-  interactions(
-    modelIdOrAgent:
+  interactions<
+    MODEL_ID extends
       | GoogleInteractionsModelId
       | { agent: GoogleInteractionsAgentName }
       | { managedAgent: string },
-  ): LanguageModelV4;
+  >(
+    modelIdOrAgent: MODEL_ID,
+  ): GoogleTypedLanguageModel<
+    GoogleLanguageModelInteractionsOptions,
+    MODEL_ID extends string ? MODEL_ID : string
+  >;
 
   experimental_realtime: RealtimeFactoryV4;
 

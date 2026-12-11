@@ -271,7 +271,9 @@ const languageModelDefinitions = {
     reasoningSupport: 'unknown',
     reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'],
   },
-} satisfies Record<string, XaiLanguageModelRow>;
+} as const satisfies Record<string, XaiLanguageModelRow>;
+
+export type XaiLanguageModelDefinitions = typeof languageModelDefinitions;
 
 function createLanguageModelEntry(row: XaiLanguageModelRow) {
   const documentedSupport: ModelCapability = row.documented ? true : 'unknown';
@@ -473,31 +475,45 @@ function createTranscriptionModelEntry(modelId: string, declared: boolean) {
 
 const defaultTranscriptionModelEntry = createTranscriptionModelEntry('', true);
 
-const xaiImageModelEntries = {
-  'grok-imagine-image-2.0': createImageModelEntry({
+const imageModelDefinitions = {
+  'grok-imagine-image-2.0': {
     resolutions: ['1k', '1.5k', '2k'],
     aspectRatios: commonAspectRatios,
     quality: {
       condition:
         'Accepts low, medium, and auto; high is rejected. Quality differences were not verified.',
     },
-  }),
-  'grok-imagine-image-pro': createImageModelEntry({
+  },
+  'grok-imagine-image-pro': {
     resolutions: ['1k', '1.5k', '2k'],
     aspectRatios: commonAspectRatios,
     quality: {
       condition:
         'Accepts low, medium, and high; auto is rejected. Quality differences were not verified.',
     },
-  }),
-  'grok-imagine-image': createImageModelEntry({
+  },
+  'grok-imagine-image': {
     resolutions: ['1k', '2k'],
     aspectRatios: commonAspectRatios,
     quality: {
       condition:
         'Accepts low, medium, and high; auto is rejected. Quality differences were not verified.',
     },
-  }),
+  },
+} as const;
+
+export type XaiImageModelDefinitions = typeof imageModelDefinitions;
+
+const xaiImageModelEntries = {
+  'grok-imagine-image-2.0': createImageModelEntry(
+    imageModelDefinitions['grok-imagine-image-2.0'],
+  ),
+  'grok-imagine-image-pro': createImageModelEntry(
+    imageModelDefinitions['grok-imagine-image-pro'],
+  ),
+  'grok-imagine-image': createImageModelEntry(
+    imageModelDefinitions['grok-imagine-image'],
+  ),
 };
 
 const xaiTranscriptionModelEntries = {
