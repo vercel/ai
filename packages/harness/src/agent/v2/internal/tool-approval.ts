@@ -346,7 +346,7 @@ export async function resolveToolApprovalStatus(options: {
         input,
       },
       tools,
-      toolsContext: toolsContext as InferToolSetContext<ToolSet>,
+      toolsContext,
       runtimeContext,
       messages: [],
     });

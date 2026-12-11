@@ -5760,6 +5760,88 @@ describe('HarnessAgent v2 prepareCall, callOptionsSchema, and runtimeContext', (
     expect(execute).toHaveBeenCalledTimes(1);
   });
 
+  test('passes a toolApproval function the contexts its tool runs with', async () => {
+    let invocations = 0;
+    const approvalInvocations: unknown[][] = [];
+    const toolInvocations: unknown[] = [];
+
+    const harness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'tool-approval-context-harness',
+      capabilities: {
+        vision: false,
+        structuredOutput: false,
+        steering: false,
+        manualCompaction: false,
+        browserRuntime: false,
+        builtinToolFiltering: false,
+      },
+      builtinTools: {},
+      async drive({ context }) {
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt == null) return;
+
+        await context.effect({
+          key: `model:${prompt.id}`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async () => 'ok',
+        });
+        await context.executeHostTool({
+          toolCallId: `call:${prompt.id}`,
+          toolName: 'weather',
+          input: { city: 'Paris' },
+        });
+        await context.finishStep({ stepNumber: 0, finishReason, usage });
+        await context.finishTurn({ finishReason, totalUsage: usage });
+      },
+    };
+
+    const agent = new HarnessAgent({
+      harness,
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      tools: {
+        weather: tool({
+          inputSchema: z.object({ city: z.string() }),
+          contextSchema: z.object({ invocation: z.number() }),
+          execute: async (_input, { context }) => {
+            toolInvocations.push(context.invocation);
+            return 'sunny';
+          },
+        }),
+      },
+      toolsContext: { weather: { invocation: 0 } },
+      prepareCall: call => {
+        invocations++;
+        return {
+          ...call,
+          toolsContext: { weather: { invocation: invocations } },
+          runtimeContext: { invocation: invocations },
+        };
+      },
+      toolApproval: ({ runtimeContext, toolsContext }) => {
+        approvalInvocations.push([
+          runtimeContext.invocation,
+          toolsContext.weather.invocation,
+        ]);
+        return 'approved';
+      },
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    await agent.generate({ session, prompt: 'hello' });
+
+    expect(approvalInvocations).toHaveLength(1);
+    const [[runtimeInvocation, toolsInvocation]] = approvalInvocations;
+    expect(toolsInvocation).toBe(runtimeInvocation);
+    expect(toolInvocations).toEqual([runtimeInvocation]);
+  });
+
   test('clears runtimeContext to empty object when prepareCall returns undefined', async () => {
     const agent = new HarnessAgent({
       harness: createFakeHarness(),

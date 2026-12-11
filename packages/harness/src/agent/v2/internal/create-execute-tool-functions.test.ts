@@ -82,7 +82,10 @@ function createDrive(options: {
   yieldAbortSignal?: AbortSignal;
   toolApproval?: ToolApprovalPolicy;
   toolsContext?: Readonly<Record<string, unknown>>;
-  getRuntimeContext?: () => Promise<Context>;
+  getTurnContext?: () => Promise<{
+    runtimeContext: Context;
+    toolsContext: Readonly<Record<string, unknown>>;
+  }>;
   getActiveHostToolNames?: () => ReadonlyArray<string> | undefined;
 }): {
   executeHostTool: HarnessAgentExecuteHostToolFunction;
@@ -116,7 +119,7 @@ function createDrive(options: {
       writer,
       toolApproval: options.toolApproval,
       toolsContext: options.toolsContext,
-      getRuntimeContext: options.getRuntimeContext,
+      getTurnContext: options.getTurnContext,
       getActiveHostToolNames: options.getActiveHostToolNames,
       stopAbortSignal: abortController.signal,
       getSandboxSession,
@@ -137,7 +140,10 @@ async function setup(options?: {
   yieldAbortSignal?: AbortSignal;
   toolApproval?: ToolApprovalPolicy;
   toolsContext?: Readonly<Record<string, unknown>>;
-  getRuntimeContext?: () => Promise<Context>;
+  getTurnContext?: () => Promise<{
+    runtimeContext: Context;
+    toolsContext: Readonly<Record<string, unknown>>;
+  }>;
   getActiveHostToolNames?: () => ReadonlyArray<string> | undefined;
 }) {
   const world = new InMemoryWorld();
@@ -1787,8 +1793,10 @@ describe('createExecuteToolFunctions', () => {
       const { executeHostTool } = await setup({
         tools,
         toolApproval,
-        toolsContext: { weather: { token: 'secret' } },
-        getRuntimeContext: async () => ({ tenantId: 'acme' }),
+        getTurnContext: async () => ({
+          runtimeContext: { tenantId: 'acme' },
+          toolsContext: { weather: { token: 'secret' } },
+        }),
       });
 
       expect(await executeHostTool(call)).toEqual({
@@ -1824,8 +1832,10 @@ describe('createExecuteToolFunctions', () => {
       const { executeHostTool } = await setup({
         tools,
         toolApproval: { weather },
-        toolsContext: { weather: { token: 'secret' } },
-        getRuntimeContext: async () => ({ tenantId: 'acme' }),
+        getTurnContext: async () => ({
+          runtimeContext: { tenantId: 'acme' },
+          toolsContext: { weather: { token: 'secret' } },
+        }),
       });
 
       expect(await executeHostTool(call)).toEqual({
@@ -1841,6 +1851,39 @@ describe('createExecuteToolFunctions', () => {
           runtimeContext: { tenantId: 'acme' },
         },
       );
+    });
+
+    test('runs an approved call with the input its toolApproval function decided on', async () => {
+      let generated = 0;
+      const decided: unknown[] = [];
+      const executed: unknown[] = [];
+      const { executeHostTool } = await setup({
+        tools: {
+          weather: tool({
+            inputSchema: z.object({
+              city: z.string(),
+              requestId: z.string().default(() => `request-${++generated}`),
+            }),
+            execute: async input => {
+              executed.push(input);
+              return 'sunny';
+            },
+          }),
+        },
+        toolApproval: {
+          weather: input => {
+            decided.push(input);
+            return 'approved';
+          },
+        },
+      });
+
+      expect(await executeHostTool(call)).toEqual({
+        type: 'result',
+        value: { raw: 'sunny' },
+      });
+      expect(decided).toEqual([{ city: 'Paris', requestId: 'request-1' }]);
+      expect(executed).toEqual(decided);
     });
 
     test('runs a call without asking when a toolApproval function returns undefined', async () => {

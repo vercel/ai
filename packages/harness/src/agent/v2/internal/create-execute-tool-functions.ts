@@ -452,16 +452,15 @@ export function createExecuteToolFunctions(options: {
   toolsContext?: Readonly<Record<string, unknown>>;
 
   /**
-   * Resolves host-only context for the active turn's host tools. Takes
-   * precedence over static `toolsContext` when provided.
+   * Resolves the active turn's host-only `runtimeContext` and `toolsContext`,
+   * from one resolution, so that `toolApproval` functions decide on the same
+   * context the host tools run with. Takes precedence over static
+   * `toolsContext` when provided; defaults to an empty `runtimeContext`.
    */
-  getToolsContext?: () => Promise<Readonly<Record<string, unknown>>>;
-
-  /**
-   * Resolves host-only runtime context for the active turn, passed to
-   * `toolApproval` functions. Defaults to an empty context.
-   */
-  getRuntimeContext?: () => Promise<Context>;
+  getTurnContext?: () => Promise<{
+    runtimeContext: Context;
+    toolsContext: Readonly<Record<string, unknown>>;
+  }>;
 
   /**
    * The harness's built-in tools.
@@ -540,8 +539,7 @@ export function createExecuteToolFunctions(options: {
     log,
     tools,
     toolsContext = {},
-    getToolsContext,
-    getRuntimeContext = async () => ({}),
+    getTurnContext = async () => ({ runtimeContext: {}, toolsContext }),
     builtinTools,
     effect,
     writer,
@@ -636,11 +634,20 @@ export function createExecuteToolFunctions(options: {
     tool?: Tool;
 
     /**
+     * Tool input as validated before the call's approval, if it was. The tool
+     * runs with it instead of validating again, so that a schema with dynamic
+     * defaults or transforms cannot run the tool with input other than the
+     * one its `toolApproval` function decided on.
+     */
+    validatedInput?: { value: unknown };
+
+    /**
      * Context of the current effect attempt.
      */
     context: HarnessAgentEffectContext;
   }): AsyncGenerator<SerializableValue> {
-    const { toolCallId, toolName, toolInput, tool, context } = options;
+    const { toolCallId, toolName, toolInput, tool, validatedInput, context } =
+      options;
     const toolMetadata = resolveToolMetadata({
       toolName,
       tools,
@@ -690,10 +697,13 @@ export function createExecuteToolFunctions(options: {
         });
       }
 
-      const parsedInput = await safeValidateTypes({
-        value: toolInput,
-        schema: tool.inputSchema,
-      });
+      const parsedInput =
+        validatedInput != null
+          ? { success: true as const, value: validatedInput.value }
+          : await safeValidateTypes({
+              value: toolInput,
+              schema: tool.inputSchema,
+            });
       if (!parsedInput.success) {
         throw new InvalidToolInputError({
           toolName,
@@ -704,8 +714,7 @@ export function createExecuteToolFunctions(options: {
 
       let toolContext: unknown;
       try {
-        const resolvedToolsContext =
-          getToolsContext != null ? await getToolsContext() : toolsContext;
+        const resolvedToolsContext = (await getTurnContext()).toolsContext;
         toolContext = await validateToolContext({
           toolName,
           context: Object.hasOwn(resolvedToolsContext, toolName)
@@ -1142,13 +1151,7 @@ export function createExecuteToolFunctions(options: {
               toolName,
               toolInput,
               input: parsedInput.value,
-              getContext: async () => ({
-                runtimeContext: await getRuntimeContext(),
-                toolsContext:
-                  getToolsContext != null
-                    ? await getToolsContext()
-                    : toolsContext,
-              }),
+              getContext: getTurnContext,
             })));
       if (
         status != null &&
@@ -1187,7 +1190,14 @@ export function createExecuteToolFunctions(options: {
         replay: tool?.replay ?? 'never',
         input: toolInput,
         fn: context =>
-          runHostTool({ toolCallId, toolName, toolInput, tool, context }),
+          runHostTool({
+            toolCallId,
+            toolName,
+            toolInput,
+            tool,
+            validatedInput: parsedInput,
+            context,
+          }),
       });
 
       /*
