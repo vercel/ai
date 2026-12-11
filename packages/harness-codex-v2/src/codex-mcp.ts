@@ -175,32 +175,48 @@ export function createCodexMcpRuntime(options: {
 export function getMcpToolSpecs(
   catalog: CodexMcpCatalog | undefined,
 ): HarnessV2ToolSpec[] {
-  return (catalog?.servers ?? []).flatMap(server =>
-    server.tools.map(tool => ({
-      name: `mcp__${server.name}__${tool.name}`,
-      description: tool.description,
-      inputSchema: tool.inputSchema,
-    })),
-  );
+  const seen = new Set<string>();
+  const specs: HarnessV2ToolSpec[] = [];
+  for (const server of catalog?.servers ?? []) {
+    for (const tool of server.tools) {
+      const name = `mcp__${server.name}__${tool.name}`;
+      if (seen.has(name)) {
+        throw new Error(
+          `Codex MCP tool name collision: '${name}' is declared by multiple MCP servers or tools.`,
+        );
+      }
+      seen.add(name);
+      specs.push({
+        name,
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+      });
+    }
+  }
+  return specs;
 }
 
 /**
- * Returns the server and tool of a tool name if it refers to a tool of the
- * catalog.
+ * Returns the server and tool of a tool name if it refers unambiguously to a
+ * tool of the catalog.
  */
 export function parseMcpToolName(options: {
   toolName: string;
   catalog?: CodexMcpCatalog;
 }): { server: string; tool: string } | undefined {
+  let matched: { server: string; tool: string } | undefined;
   for (const server of options.catalog?.servers ?? []) {
     const prefix = `mcp__${server.name}__`;
     if (!options.toolName.startsWith(prefix)) continue;
     const tool = options.toolName.slice(prefix.length);
     if (server.tools.some(candidate => candidate.name === tool)) {
-      return { server: server.name, tool };
+      if (matched != null) {
+        return undefined;
+      }
+      matched = { server: server.name, tool };
     }
   }
-  return undefined;
+  return matched;
 }
 
 /**
