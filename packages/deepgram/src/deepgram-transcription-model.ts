@@ -25,6 +25,10 @@ import {
   deepgramTranscriptionModelOptionsSchema,
   getDeepgramKeyterms,
 } from './deepgram-transcription-model-options';
+import {
+  extractDeepgramResponseWarnings,
+  extractDeepgramTranscriptionProviderMetadata,
+} from './deepgram-transcription-provider-metadata';
 import type { DeepgramTranscriptionModelId } from './deepgram-transcription-options';
 import { streamDeepgramTranscription } from './deepgram-streaming-transcription';
 
@@ -180,6 +184,10 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV4 {
       fetch: this.config.fetch,
     });
     const durationInSeconds = response.metadata?.duration ?? undefined;
+    // Audio intelligence, entities and speakers, from the raw body so that the
+    // transcript schema above stays minimal and these never fail the call.
+    const deepgramMetadata =
+      await extractDeepgramTranscriptionProviderMetadata(rawResponse);
 
     return {
       text:
@@ -200,7 +208,13 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV4 {
       ...(durationInSeconds != null
         ? { usage: { seconds: durationInSeconds } }
         : {}),
-      warnings,
+      // Features Deepgram accepted but did not run come back as warnings.
+      warnings: [...warnings, ...extractDeepgramResponseWarnings(rawResponse)],
+      ...(deepgramMetadata != null && {
+        providerMetadata: {
+          deepgram: deepgramMetadata,
+        },
+      }),
       response: {
         timestamp: currentDate,
         modelId: this.modelId,
