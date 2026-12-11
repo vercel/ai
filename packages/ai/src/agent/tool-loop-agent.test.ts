@@ -2,14 +2,15 @@ import type { LanguageModelV4CallOptions } from '@ai-sdk/provider';
 import {
   experimental_toolCaller,
   tool,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_Sandbox as Sandbox,
+  type Experimental_SandboxWorkspace as SandboxWorkspace,
 } from '@ai-sdk/provider-utils';
 import {
   convertArrayToReadableStream,
   mockId,
 } from '@ai-sdk/provider-utils/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mockSandboxSessionFileStubs } from '../test/mock-sandbox';
+import { createMockSandbox } from '../test/mock-sandbox';
 import { z } from 'zod/v4';
 import type {
   GenerateTextOnEndCallback,
@@ -226,16 +227,8 @@ describe('ToolLoopAgent', () => {
     });
 
     it('should pass sandbox to prepareCall', async () => {
-      const sandbox = {
-        description: 'test sandbox',
-        run: vi.fn(async () => ({
-          exitCode: 0,
-          stdout: 'ok',
-          stderr: '',
-        })),
-        ...mockSandboxSessionFileStubs,
-      } satisfies SandboxSession;
-      let recordedSandbox: SandboxSession | undefined;
+      const sandbox = createMockSandbox();
+      let recordedSandbox: Sandbox | undefined;
 
       const agent = new ToolLoopAgent({
         model: mockModel,
@@ -336,17 +329,9 @@ describe('ToolLoopAgent', () => {
       expect(doGenerateOptions?.abortSignal).toBeDefined();
     });
 
-    it('should pass sandbox to tool execution', async () => {
-      const sandbox = {
-        description: 'test sandbox',
-        run: vi.fn(async () => ({
-          exitCode: 0,
-          stdout: 'ok',
-          stderr: '',
-        })),
-        ...mockSandboxSessionFileStubs,
-      } satisfies SandboxSession;
-      let recordedSandbox: SandboxSession | undefined;
+    it('should pass sandbox workspace to tool execution', async () => {
+      const sandbox = createMockSandbox();
+      let recordedWorkspace: SandboxWorkspace | undefined;
       let modelCallCount = 0;
 
       const agent = new ToolLoopAgent({
@@ -411,8 +396,11 @@ describe('ToolLoopAgent', () => {
         tools: {
           testTool: tool({
             inputSchema: z.object({ value: z.string() }),
-            execute: async ({ value }, { experimental_sandbox: sandbox }) => {
-              recordedSandbox = sandbox;
+            execute: async (
+              { value },
+              { experimental_sandboxWorkspace: workspace },
+            ) => {
+              recordedWorkspace = workspace;
               return value;
             },
           }),
@@ -424,7 +412,7 @@ describe('ToolLoopAgent', () => {
         experimental_sandbox: sandbox,
       });
 
-      expect(recordedSandbox).toBe(sandbox);
+      expect(recordedWorkspace).toBe(sandbox.workspace);
     });
 
     it('should pass experimental_download to generateText', async () => {
@@ -934,16 +922,8 @@ describe('ToolLoopAgent', () => {
     });
 
     it('should pass sandbox to prepareCall', async () => {
-      const sandbox = {
-        description: 'test sandbox',
-        run: vi.fn(async () => ({
-          exitCode: 0,
-          stdout: 'ok',
-          stderr: '',
-        })),
-        ...mockSandboxSessionFileStubs,
-      } satisfies SandboxSession;
-      let recordedSandbox: SandboxSession | undefined;
+      const sandbox = createMockSandbox();
+      let recordedSandbox: Sandbox | undefined;
 
       const agent = new ToolLoopAgent({
         model: mockModel,
@@ -1049,17 +1029,9 @@ describe('ToolLoopAgent', () => {
       ]);
     });
 
-    it('should pass sandbox to tool execution', async () => {
-      const sandbox = {
-        description: 'test sandbox',
-        run: vi.fn(async () => ({
-          exitCode: 0,
-          stdout: 'ok',
-          stderr: '',
-        })),
-        ...mockSandboxSessionFileStubs,
-      } satisfies SandboxSession;
-      let recordedSandbox: SandboxSession | undefined;
+    it('should pass sandbox workspace to tool execution', async () => {
+      const sandbox = createMockSandbox();
+      let recordedWorkspace: SandboxWorkspace | undefined;
       let modelCallCount = 0;
 
       const agent = new ToolLoopAgent({
@@ -1145,8 +1117,11 @@ describe('ToolLoopAgent', () => {
         tools: {
           testTool: tool({
             inputSchema: z.object({ value: z.string() }),
-            execute: async ({ value }, { experimental_sandbox: sandbox }) => {
-              recordedSandbox = sandbox;
+            execute: async (
+              { value },
+              { experimental_sandboxWorkspace: workspace },
+            ) => {
+              recordedWorkspace = workspace;
               return value;
             },
           }),
@@ -1159,7 +1134,7 @@ describe('ToolLoopAgent', () => {
       });
       await result.consumeStream();
 
-      expect(recordedSandbox).toBe(sandbox);
+      expect(recordedWorkspace).toBe(sandbox.workspace);
     });
 
     it('should forward include to streamText', async () => {

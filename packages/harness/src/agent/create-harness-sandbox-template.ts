@@ -56,11 +56,11 @@ export async function createHarnessSandboxTemplate(options: {
   if (identity == null) return undefined;
   return {
     identity,
-    prepare: async ({ session, abortSignal }) => {
+    prepare: async ({ sandbox, abortSignal }) => {
       for (const entry of recipes) {
         if (entry != null) {
           await runSandboxBootstrap({
-            session,
+            workspace: sandbox.workspace,
             recipe: entry.recipe,
             recipeIdentity: entry.identity,
             abortSignal,
@@ -68,7 +68,7 @@ export async function createHarnessSandboxTemplate(options: {
         }
       }
       await runSandboxBootstrap({
-        session,
+        workspace: sandbox.workspace,
         workDir,
         onBootstrap: settings.onBootstrap,
         bootstrapHash: settings.bootstrapHash,

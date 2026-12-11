@@ -26,17 +26,17 @@ export async function runFxSlice(
   const { fxHarnessAgent } = await import('@/agent/harness/fx/basic-agent');
   const { acquireHarnessSandboxSession } =
     await import('@/util/harness-sandbox-session');
-  const sandboxSession = await acquireHarnessSandboxSession({
+  const sandbox = await acquireHarnessSandboxSession({
     agent: fxHarnessAgent,
     sessionId: state.sessionId,
-    ports: [4000],
+    ports: [4319],
     resumeFrom: state.resumeFrom,
     continueFrom: state.continueFrom,
   });
   return runHarnessAgentTimeSlice({
     agent: fxHarnessAgent,
     state,
-    sandboxSession,
+    sandbox,
     timeSliceSeconds: DEMO_TIME_SLICE_SECONDS,
   });
 }

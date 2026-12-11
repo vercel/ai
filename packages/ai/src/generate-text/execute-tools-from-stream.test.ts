@@ -2,7 +2,7 @@ import {
   DelayedPromise,
   delay,
   tool,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_SandboxWorkspace as SandboxWorkspace,
 } from '@ai-sdk/provider-utils';
 import {
   convertArrayToReadableStream,
@@ -10,7 +10,7 @@ import {
   mockId,
 } from '@ai-sdk/provider-utils/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mockSandboxSessionFileStubs } from '../test/mock-sandbox';
+import { createMockSandbox } from '../test/mock-sandbox';
 import { z } from 'zod/v4';
 import { TypeValidationError } from '../error';
 import { asLanguageModelUsage } from '../types/usage';
@@ -367,22 +367,17 @@ describe('executeToolsFromStream', () => {
   );
 
   it('should pass sandbox to tool execution', async () => {
-    const sandbox = {
-      description: 'test sandbox',
-      run: vi.fn(async () => ({
-        exitCode: 0,
-        stdout: 'ok',
-        stderr: '',
-      })),
-      ...mockSandboxSessionFileStubs,
-    } satisfies SandboxSession;
-    let receivedSandbox: SandboxSession | undefined;
+    const sandbox = createMockSandbox();
+    let receivedWorkspace: SandboxWorkspace | undefined;
 
     const tools = {
       sandboxTool: tool({
         inputSchema: z.object({ value: z.string() }),
-        execute: async ({ value }, { experimental_sandbox: sandbox }) => {
-          receivedSandbox = sandbox;
+        execute: async (
+          { value },
+          { experimental_sandboxWorkspace: workspace },
+        ) => {
+          receivedWorkspace = workspace;
           return `${value}-sandbox-result`;
         },
       }),
@@ -414,7 +409,7 @@ describe('executeToolsFromStream', () => {
       }),
     );
 
-    expect(receivedSandbox).toBe(sandbox);
+    expect(receivedWorkspace).toBe(sandbox.workspace);
   });
 
   it('should not call execute for provider-executed tool calls', async () => {

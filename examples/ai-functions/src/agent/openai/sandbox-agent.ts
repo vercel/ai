@@ -8,17 +8,11 @@ import { sandboxShellTool } from '../../tools/sandbox-shell-tool';
 
 export const sandboxAgent = new ToolLoopAgent({
   model: openai('gpt-6-astra'),
-
+  instructions:
+    'You are a helpful assistant that can run shell commands and read/write text files.',
   tools: {
     shell: sandboxShellTool(),
     readTextFile: sandboxReadTextFileTool(),
     writeTextFile: sandboxWriteTextFileTool(),
   },
-
-  prepareCall: ({ experimental_sandbox: sandbox, ...rest }) => ({
-    ...rest,
-    instructions:
-      `You are a helpful assistant that can run shell commands and read/write text files.\n` +
-      `You are operating in the following sandbox: ${sandbox?.description}`,
-  }),
 });

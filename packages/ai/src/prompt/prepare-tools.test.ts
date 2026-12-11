@@ -1,11 +1,6 @@
 import { z } from 'zod/v4';
-import {
-  tool,
-  type Experimental_SandboxSession as SandboxSession,
-  type Tool,
-} from '@ai-sdk/provider-utils';
+import { tool, type Tool } from '@ai-sdk/provider-utils';
 import { describe, expect, it } from 'vitest';
-import { mockSandboxSessionFileStubs } from '../test/mock-sandbox';
 import { prepareTools } from './prepare-tools';
 
 const mockTools = {
@@ -296,17 +291,7 @@ describe('prepareTools', () => {
     `);
   });
 
-  it('resolves function descriptions from toolsContext and sandbox', async () => {
-    const sandbox: SandboxSession = {
-      description: 'test-sandbox',
-      run: async () => ({
-        exitCode: 0,
-        stdout: '',
-        stderr: '',
-      }),
-      ...mockSandboxSessionFileStubs,
-    };
-
+  it('resolves function descriptions from toolsContext', async () => {
     const result = await prepareTools({
       tools: {
         contextual: {
@@ -316,29 +301,14 @@ describe('prepareTools', () => {
           inputSchema: z.object({}),
           execute: async () => {},
         },
-        withSandbox: {
-          type: 'dynamic' as const,
-          description: ({
-            experimental_sandbox: sandbox,
-          }: {
-            experimental_sandbox?: SandboxSession;
-          }) => `Env: ${sandbox?.description ?? 'none'}`,
-          inputSchema: z.object({}),
-          execute: async () => {},
-        },
       },
       toolsContext: { contextual: { userName: 'Ada' } },
-      experimental_sandbox: sandbox,
     });
 
     expect(result).toEqual([
       expect.objectContaining({
         name: 'contextual',
         description: 'User is Ada',
-      }),
-      expect.objectContaining({
-        name: 'withSandbox',
-        description: 'Env: test-sandbox',
       }),
     ]);
   });

@@ -1,4 +1,9 @@
-import { HarnessSandboxAuthenticationError } from '@ai-sdk/harness';
+import {
+  APICallError,
+  Experimental_SandboxNotFoundError,
+  Experimental_SandboxNotRunningError,
+  LoadAPIKeyError,
+} from '@ai-sdk/provider';
 import { Sandbox, Snapshot } from '@vercel/sandbox';
 
 /**
@@ -42,7 +47,7 @@ export type BaseCreateSandboxParams = Exclude<
   { source: { type: 'snapshot'; snapshotId: string } }
 >;
 
-export const VERCEL_PROVIDER_ID = 'vercel-sandbox';
+export const VERCEL_PROVIDER_ID = 'vercel.sandbox';
 
 /**
  * 30 minutes. The `@vercel/sandbox` SDK defaults to 5 minutes which is
@@ -75,32 +80,155 @@ export function getSandboxLookupParams(
 }
 
 const VERCEL_SANDBOX_AUTHENTICATION_MESSAGE =
-  'Vercel Sandbox authentication failed. Set VERCEL_OIDC_TOKEN, or pass token, teamId, and projectId to createVercelNetworkSandboxSession(), then verify that they can access Vercel Sandbox.';
+  'Vercel Sandbox authentication failed. Set VERCEL_OIDC_TOKEN, or pass token, teamId, and projectId to createVercelSandbox(), then verify that they can access Vercel Sandbox.';
 
 export async function withVercelSandboxAuthenticationError<T>({
   settings,
   operation,
+  sandboxId,
 }: {
   settings: SandboxLookupParams;
   operation: () => Promise<T>;
+  sandboxId?: string;
 }): Promise<T> {
   try {
     return await operation();
   } catch (error) {
+    const authStatus = getVercelSandboxAuthStatusCode(error);
+    if (authStatus != null) {
+      throw new APICallError({
+        message: VERCEL_SANDBOX_AUTHENTICATION_MESSAGE,
+        url: 'https://api.vercel.com/v1/sandboxes',
+        requestBodyValues: {},
+        statusCode: authStatus,
+        isRetryable: false,
+        cause: error,
+      });
+    }
+
     if (
-      !isVercelSandboxAuthenticationFailure({
+      isVercelSandboxMissingCredentialsFailure({
         error,
         hasConfiguredCredentials: hasConfiguredCredentials(settings),
       })
     ) {
-      throw error;
+      throw new LoadAPIKeyError({
+        message: VERCEL_SANDBOX_AUTHENTICATION_MESSAGE,
+      });
     }
-    throw new HarnessSandboxAuthenticationError({
-      message: VERCEL_SANDBOX_AUTHENTICATION_MESSAGE,
-      sandboxProviderId: VERCEL_PROVIDER_ID,
-      cause: error,
-    });
+
+    if (sandboxId != null && isVercelSandboxNotFoundError(error)) {
+      throw new Experimental_SandboxNotFoundError({
+        sandboxId,
+        cause: error,
+      });
+    }
+
+    throw error;
   }
+}
+
+export function isVercelSandboxNotFoundError(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  let current = error;
+  while (current != null && !seen.has(current)) {
+    seen.add(current);
+    if (typeof current === 'object') {
+      const candidate = current as {
+        status?: unknown;
+        statusCode?: unknown;
+        message?: unknown;
+        cause?: unknown;
+        response?: { status?: unknown; statusCode?: unknown };
+      };
+      if (
+        candidate.status === 404 ||
+        candidate.statusCode === 404 ||
+        candidate.response?.status === 404 ||
+        candidate.response?.statusCode === 404
+      ) {
+        return true;
+      }
+      if (
+        typeof candidate.message === 'string' &&
+        /sandbox.*not found|not_found/i.test(candidate.message)
+      ) {
+        return true;
+      }
+      current = candidate.cause;
+      continue;
+    }
+    break;
+  }
+  return false;
+}
+
+export function isVercelSandboxNotRunningError(error: unknown): boolean {
+  if (Experimental_SandboxNotRunningError.isInstance(error)) {
+    return true;
+  }
+  const seen = new Set<unknown>();
+  let current = error;
+  while (current != null && !seen.has(current)) {
+    seen.add(current);
+    if (typeof current === 'object') {
+      const candidate = current as {
+        status?: unknown;
+        statusCode?: unknown;
+        message?: unknown;
+        cause?: unknown;
+        response?: { status?: unknown; statusCode?: unknown };
+      };
+      if (
+        candidate.status === 410 ||
+        candidate.statusCode === 410 ||
+        candidate.response?.status === 410 ||
+        candidate.response?.statusCode === 410
+      ) {
+        return true;
+      }
+      if (
+        typeof candidate.message === 'string' &&
+        /sandbox.*(?:not running|stopped|stopping|aborted|failed)|session.*(?:stopped|ended|not running|no active session)/i.test(
+          candidate.message,
+        )
+      ) {
+        return true;
+      }
+      current = candidate.cause;
+      continue;
+    }
+    break;
+  }
+  return false;
+}
+
+function getVercelSandboxAuthStatusCode(error: unknown): 401 | 403 | undefined {
+  const seen = new Set<unknown>();
+  let current = error;
+  while (current != null && !seen.has(current)) {
+    seen.add(current);
+    if (typeof current === 'object') {
+      const candidate = current as {
+        status?: unknown;
+        statusCode?: unknown;
+        cause?: unknown;
+        response?: { status?: unknown; statusCode?: unknown };
+      };
+      const status =
+        candidate.response?.status ??
+        candidate.response?.statusCode ??
+        candidate.status ??
+        candidate.statusCode;
+      if (status === 401 || status === 403) {
+        return status;
+      }
+      current = candidate.cause;
+      continue;
+    }
+    break;
+  }
+  return undefined;
 }
 
 function hasConfiguredCredentials(settings: SandboxLookupParams): boolean {
@@ -109,7 +237,7 @@ function hasConfiguredCredentials(settings: SandboxLookupParams): boolean {
   return Boolean(token && teamId && projectId);
 }
 
-function isVercelSandboxAuthenticationFailure({
+function isVercelSandboxMissingCredentialsFailure({
   error,
   hasConfiguredCredentials,
 }: {
@@ -126,16 +254,7 @@ function isVercelSandboxAuthenticationFailure({
         message?: unknown;
         code?: unknown;
         cause?: unknown;
-        response?: { status?: unknown; statusCode?: unknown };
       };
-      if (
-        candidate.response?.status === 401 ||
-        candidate.response?.status === 403 ||
-        candidate.response?.statusCode === 401 ||
-        candidate.response?.statusCode === 403
-      ) {
-        return true;
-      }
       if (
         typeof candidate.name === 'string' &&
         VERCEL_AUTHENTICATION_ERROR_NAMES.has(candidate.name)
@@ -226,12 +345,18 @@ export async function ensureTemplateSnapshot({
       snapshotExpiration,
       onCreate: async sandbox => {
         onCreateStarted = true;
-        await onCreate(sandbox);
-        const snapshot = await sandbox.snapshot({
-          expiration: snapshotExpiration,
-          ...(abortSignal ? { signal: abortSignal } : {}),
-        });
-        createdSnapshotId = snapshot.snapshotId;
+        try {
+          await onCreate(sandbox);
+          abortSignal?.throwIfAborted();
+          const snapshot = await sandbox.snapshot({
+            expiration: snapshotExpiration,
+            ...(abortSignal ? { signal: abortSignal } : {}),
+          });
+          createdSnapshotId = snapshot.snapshotId;
+        } catch (error) {
+          await sandbox.delete().catch(() => {});
+          throw error;
+        }
       },
       ...(abortSignal ? { signal: abortSignal } : {}),
     });

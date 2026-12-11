@@ -1,6 +1,6 @@
 import type { Context } from './context';
 import type { ModelMessage } from './model-message';
-import type { SandboxSession } from './sandbox';
+import type { SandboxWorkspace } from './sandbox';
 
 /**
  * Additional options that are sent into each tool execution.
@@ -38,9 +38,9 @@ export interface ToolExecutionOptions<
   context: CONTEXT;
 
   /**
-   * The sandbox environment that the tool is operating in.
+   * The sandbox workspace that the tool is operating in.
    */
-  experimental_sandbox?: SandboxSession;
+  experimental_sandboxWorkspace?: SandboxWorkspace;
 }
 
 /**

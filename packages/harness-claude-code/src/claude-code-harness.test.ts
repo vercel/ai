@@ -1,10 +1,13 @@
 import {
   HarnessCapabilityUnsupportedError,
-  type HarnessV1NetworkSandboxSession,
   type HarnessV1Prompt,
 } from '@ai-sdk/harness';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { convertBase64ToUint8Array } from '@ai-sdk/provider-utils';
+import { UnsupportedFunctionalityError } from '@ai-sdk/provider';
+import {
+  convertBase64ToUint8Array,
+  type Experimental_Sandbox as Sandbox,
+} from '@ai-sdk/provider-utils';
 import type * as HarnessUtils from '@ai-sdk/harness/utils';
 import type * as NodeFsPromises from 'node:fs/promises';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -230,34 +233,55 @@ function fakeNetworkSandboxSessionForStartupFailure({
   stdout: string;
   stderr: string;
   exitCode?: number;
-}): HarnessV1NetworkSandboxSession {
+}): Sandbox {
   const port = 4319;
-  const session = {
-    run: async ({ command }: { command: string }) => ({
-      exitCode: 0,
-      stdout: command === 'printf "%s" "$HOME"' ? '/home/vercel-sandbox' : '',
-      stderr: '',
-    }),
-    readTextFile: async () => null,
-    writeTextFile: async () => {},
-    spawn: async () => ({
-      stdout: textStream(stdout),
-      stderr: textStream(stderr),
-      kill: async () => {},
-      wait: async () => ({ exitCode }),
-    }),
-  };
+  const run = async ({ command }: { command: string }) => ({
+    exitCode: 0,
+    stdout: command === 'printf "%s" "$HOME"' ? '/home/vercel-sandbox' : '',
+    stderr: '',
+  });
   return {
     id: 'test-sandbox',
-    defaultWorkingDirectory: '/vercel/sandbox',
-    restricted: () => session,
-    ports: [port],
-    async getPortEndpoint() {
-      return { url: `ws://127.0.0.1:${port}` };
+    workspace: {
+      run,
+      readFiles: async ({ paths }) =>
+        paths.map(path => ({ path, content: null })),
+      readFile: async () => null,
+      readBinaryFile: async () => null,
+      readTextFile: async () => null,
+      writeFiles: async () => {},
+      spawn: async ({ command }) => {
+        if (command.includes('bridge.mjs')) {
+          return {
+            stdout: textStream(stdout),
+            stderr: textStream(stderr),
+            stdin: new WritableStream<Uint8Array>(),
+            kill: async () => {},
+            exited: Promise.resolve({ exitCode }),
+          };
+        }
+        const result = await run({ command });
+        return {
+          stdout: textStream(result.stdout),
+          stderr: textStream(result.stderr),
+          stdin: new WritableStream<Uint8Array>(),
+          kill: async () => {},
+          exited: Promise.resolve({ exitCode: result.exitCode }),
+        };
+      },
     },
-    async stop() {},
-    ...session,
-  } as unknown as HarnessV1NetworkSandboxSession;
+    getStatus: async () => 'running',
+    stop: async () => {},
+    resume: async () => {},
+    delete: async () => {},
+    getPortEndpoint: async () => ({ url: `http://127.0.0.1:${port}` }),
+    setNetworkPolicy: async () => {},
+    addRequestTransformations: async () => {
+      throw new UnsupportedFunctionalityError({
+        functionality: 'sandbox request transformations',
+      });
+    },
+  };
 }
 
 function fakeNetworkSandboxSessionForStartupSuccess({
@@ -278,55 +302,71 @@ function fakeNetworkSandboxSessionForStartupSuccess({
   runs: string[];
   files?: Map<string, string>;
   runStdout?: (command: string) => string | undefined;
-}): HarnessV1NetworkSandboxSession {
-  const session = {
-    run: async ({ command }: { command: string }) => {
-      runs.push(command);
-      if (command === 'printf "%s" "$HOME"') {
-        return { exitCode: 0, stdout: '/home/vercel-sandbox', stderr: '' };
-      }
-      return { exitCode: 0, stdout: runStdout?.(command) ?? '', stderr: '' };
-    },
-    readTextFile: async ({ path }: { path: string }) =>
-      files?.get(path) ?? null,
-    writeTextFile: async ({
-      path,
-      content,
-    }: {
-      path: string;
-      content: string;
-    }) => {
-      writes.push({ path, content });
-      files?.set(path, content);
-    },
-    spawn: async ({
-      command,
-      env,
-    }: {
-      command: string;
-      env?: Record<string, string | undefined>;
-    }) => {
-      spawns?.push(command);
-      if (env) spawnEnvs?.push(env);
-      return {
-        stdout: textStream('{"type":"bridge-ready","port":4319}\n'),
-        stderr: textStream(''),
-        kill: async () => {},
-        wait: async () => ({ exitCode: 0 }),
-      };
-    },
+}): Sandbox {
+  const run = async ({ command }: { command: string }) => {
+    runs.push(command);
+    if (command === 'printf "%s" "$HOME"') {
+      return { exitCode: 0, stdout: '/home/vercel-sandbox', stderr: '' };
+    }
+    return { exitCode: 0, stdout: runStdout?.(command) ?? '', stderr: '' };
   };
   return {
     id: 'test-sandbox',
-    defaultWorkingDirectory: '/vercel/sandbox',
-    restricted: () => session,
-    ports: [4319],
+    workspace: {
+      run,
+      readFiles: async ({ paths }) =>
+        paths.map(path => ({ path, content: null })),
+      readFile: async () => null,
+      readBinaryFile: async () => null,
+      readTextFile: async ({ path }) => files?.get(path) ?? null,
+      writeFiles: async ({ files: filesToWrite }) => {
+        for (const file of filesToWrite) {
+          const content =
+            typeof file.content === 'string'
+              ? file.content
+              : file.content instanceof Uint8Array
+                ? new TextDecoder().decode(file.content)
+                : await new Response(file.content).text();
+          writes.push({ path: file.path, content });
+          files?.set(file.path, content);
+        }
+      },
+      spawn: async ({ command, env }) => {
+        if (command.includes('bridge.mjs')) {
+          spawns?.push(command);
+          if (env) spawnEnvs?.push(env);
+          return {
+            stdout: textStream('{"type":"bridge-ready","port":4319}\n'),
+            stderr: textStream(''),
+            stdin: new WritableStream<Uint8Array>(),
+            kill: async () => {},
+            exited: Promise.resolve({ exitCode: 0 }),
+          };
+        }
+        const result = await run({ command });
+        return {
+          stdout: textStream(result.stdout),
+          stderr: textStream(result.stderr),
+          stdin: new WritableStream<Uint8Array>(),
+          kill: async () => {},
+          exited: Promise.resolve({ exitCode: result.exitCode }),
+        };
+      },
+    },
+    getStatus: async () => 'running',
+    stop: async () => {},
+    resume: async () => {},
+    delete: async () => {},
     async getPortEndpoint() {
       return { url: bridgePortUrl, headers: bridgePortHeaders };
     },
-    async stop() {},
-    ...session,
-  } as unknown as HarnessV1NetworkSandboxSession;
+    setNetworkPolicy: async () => {},
+    addRequestTransformations: async () => {
+      throw new UnsupportedFunctionalityError({
+        functionality: 'sandbox request transformations',
+      });
+    },
+  };
 }
 
 /**
@@ -395,7 +435,7 @@ async function startWithFakeBridgeSocket(
   const harness = createClaudeCode(settings);
   return harness.doStart({
     sessionId: 's1',
-    sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+    sandbox: fakeNetworkSandboxSessionForStartupSuccess({
       bridgePortUrl: 'ws://127.0.0.1:1',
       writes: [],
       runs: [],
@@ -544,33 +584,26 @@ describe('createClaudeCode adapter', () => {
     ).not.toThrow();
   });
 
-  it('throws HarnessCapabilityUnsupportedError when the network sandbox session exposes no ports', async () => {
+  it('throws HarnessCapabilityUnsupportedError when the sandbox does not support exposing ports', async () => {
     const harness = createClaudeCode({
       auth: { ANTHROPIC_API_KEY: 'test-api-key' },
     });
-    const sandboxSession = {
-      id: 'test-sandbox',
-      defaultWorkingDirectory: '/vercel/sandbox',
-      restricted: () =>
-        ({
-          run: async () => ({
-            exitCode: 0,
-            stdout: '/home/vercel-sandbox',
-            stderr: '',
-          }),
-          readTextFile: async () => null,
-          writeTextFile: async () => {},
-        }) as never,
-      ports: [] as ReadonlyArray<number>,
+    const sandbox: Sandbox = {
+      ...fakeNetworkSandboxSessionForStartupSuccess({
+        bridgePortUrl: 'ws://127.0.0.1:1',
+        writes: [],
+        runs: [],
+      }),
       async getPortEndpoint() {
-        return { url: '' };
+        throw new UnsupportedFunctionalityError({
+          functionality: 'sandbox port endpoints',
+        });
       },
-      async stop() {},
-    } as unknown as HarnessV1NetworkSandboxSession;
+    };
     await expect(
       harness.doStart({
         sessionId: 's1',
-        sandboxSession,
+        sandbox,
         sessionWorkDir: '/vercel/sandbox/claude-code-s1',
       }),
     ).rejects.toSatisfy(HarnessCapabilityUnsupportedError.isInstance);
@@ -584,7 +617,7 @@ describe('createClaudeCode adapter', () => {
     const harness = createClaudeCode();
     const session = await harness.doStart({
       sessionId: 's1; env > /tmp/leak #',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         runs,
         spawns,
@@ -610,7 +643,7 @@ describe('createClaudeCode adapter', () => {
     const harness = createClaudeCode();
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         writes: [],
         runs: [],
@@ -637,7 +670,7 @@ describe('createClaudeCode adapter', () => {
     });
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         writes: [],
         runs: [],
@@ -666,7 +699,7 @@ describe('createClaudeCode adapter', () => {
     });
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         spawnEnvs,
         writes: [],
@@ -702,7 +735,7 @@ describe('createClaudeCode adapter', () => {
     const gatewaySession = await gateway.doStart({
       sessionId: 'gateway',
       headers: { 'x-tenant': 'acme' },
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         writes: [],
         runs: [],
@@ -726,7 +759,7 @@ describe('createClaudeCode adapter', () => {
     const directSession = await direct.doStart({
       sessionId: 'direct',
       headers: { 'x-tenant': 'acme' },
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         writes: [],
         runs: [],
@@ -772,7 +805,7 @@ describe('createClaudeCode adapter', () => {
 
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/claude-code-s1',
     });
 
@@ -783,21 +816,24 @@ describe('createClaudeCode adapter', () => {
       emit: () => {},
     });
 
-    expect(addRequestTransformations).toHaveBeenCalledWith([
-      {
-        match: {
-          host: 'anthropic.example',
-          path: { startsWith: '/v1' },
-          headers: [
-            {
-              key: { exact: 'x-api-key' },
-              value: { exact: 'ephemeral-ANTHROPIC_API_KEY' },
-            },
-          ],
+    expect(addRequestTransformations).toHaveBeenCalledWith({
+      transformations: [
+        {
+          match: {
+            host: 'anthropic.example',
+            path: { startsWith: '/v1' },
+            headers: [
+              {
+                key: { exact: 'x-api-key' },
+                value: { exact: 'ephemeral-ANTHROPIC_API_KEY' },
+              },
+            ],
+          },
+          transform: { headers: { 'x-api-key': 'anthropic-secret' } },
         },
-        transform: { headers: { 'x-api-key': 'anthropic-secret' } },
-      },
-    ]);
+      ],
+      abortSignal: undefined,
+    });
     expect(forwardedCredentials).toEqual([
       {
         credential: expect.stringMatching(/^aisdkhc_[A-Za-z0-9_-]{43}$/),
@@ -817,11 +853,7 @@ describe('createClaudeCode adapter', () => {
     const spawnEnvs: Array<Record<string, string | undefined>> = [];
     const addRequestTransformations = vi.fn(
       async (
-        _transformations: Parameters<
-          NonNullable<
-            HarnessV1NetworkSandboxSession['addRequestTransformations']
-          >
-        >[0],
+        _options: Parameters<Sandbox['addRequestTransformations']>[0],
       ) => {},
     );
     const sandboxSession = fakeNetworkSandboxSessionForStartupSuccess({
@@ -835,7 +867,7 @@ describe('createClaudeCode adapter', () => {
       auth: { AI_GATEWAY_API_KEY: 'current-gateway-secret' },
     }).doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/claude-code-s1',
       resumeFrom: {
         type: 'resume-session',
@@ -864,7 +896,9 @@ describe('createClaudeCode adapter', () => {
     expect(JSON.stringify(spawnEnvs[0])).not.toContain(
       'current-gateway-secret',
     );
-    expect(addRequestTransformations.mock.calls[0]?.[0]).toContainEqual({
+    expect(
+      addRequestTransformations.mock.calls[0]?.[0]?.transformations,
+    ).toContainEqual({
       match: {
         host: 'ai-gateway.vercel.sh',
         headers: [
@@ -897,7 +931,7 @@ describe('createClaudeCode adapter', () => {
 
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/claude-code-s1',
     });
 
@@ -908,24 +942,27 @@ describe('createClaudeCode adapter', () => {
       emit: () => {},
     });
 
-    expect(addRequestTransformations).toHaveBeenCalledWith([
-      {
-        match: {
-          host: 'api.anthropic.com',
-          headers: [
-            {
-              key: { exact: 'Authorization' },
-              value: {
-                exact: 'Bearer ephemeral-CLAUDE_CODE_OAUTH_TOKEN',
+    expect(addRequestTransformations).toHaveBeenCalledWith({
+      transformations: [
+        {
+          match: {
+            host: 'api.anthropic.com',
+            headers: [
+              {
+                key: { exact: 'Authorization' },
+                value: {
+                  exact: 'Bearer ephemeral-CLAUDE_CODE_OAUTH_TOKEN',
+                },
               },
-            },
-          ],
+            ],
+          },
+          transform: {
+            headers: { Authorization: 'Bearer host-oauth-token' },
+          },
         },
-        transform: {
-          headers: { Authorization: 'Bearer host-oauth-token' },
-        },
-      },
-    ]);
+      ],
+      abortSignal: undefined,
+    });
     expect(sentMessages.at(-1)).toMatchObject({
       type: 'start',
       env: {
@@ -954,7 +991,7 @@ describe('createClaudeCode adapter', () => {
 
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         spawnEnvs,
         writes: [],
@@ -971,6 +1008,10 @@ describe('createClaudeCode adapter', () => {
     });
 
     expect(forwardedCredentials).toEqual([
+      {
+        credential: expect.stringMatching(/^aisdkhc_[A-Za-z0-9_-]{43}$/),
+        environmentVariableName: 'ANTHROPIC_API_KEY',
+      },
       {
         credential: 'anthropic-secret',
         environmentVariableName: 'ANTHROPIC_API_KEY',
@@ -991,7 +1032,7 @@ describe('createClaudeCode adapter', () => {
     });
     const identitySession = await identityHarness.doStart({
       sessionId: 's2',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         spawnEnvs: [],
         writes: [],
@@ -1026,7 +1067,7 @@ describe('createClaudeCode adapter', () => {
     });
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         writes: [],
         runs: [],
@@ -1042,6 +1083,14 @@ describe('createClaudeCode adapter', () => {
     });
 
     expect(forwardedCredentials).toEqual([
+      {
+        credential: expect.stringMatching(/^aisdkhc_[A-Za-z0-9_-]{43}$/),
+        environmentVariableName: 'ANTHROPIC_API_KEY',
+      },
+      {
+        credential: expect.stringMatching(/^aisdkhc_[A-Za-z0-9_-]{43}$/),
+        environmentVariableName: 'ANTHROPIC_AUTH_TOKEN',
+      },
       {
         credential: 'turn-api-key',
         environmentVariableName: 'ANTHROPIC_API_KEY',
@@ -1081,7 +1130,7 @@ describe('createClaudeCode adapter', () => {
     });
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/claude-code-s1',
     });
 
@@ -1097,7 +1146,7 @@ describe('createClaudeCode adapter', () => {
 
     const attachedSession = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/claude-code-s1',
       resumeFrom,
     });
@@ -1114,7 +1163,7 @@ describe('createClaudeCode adapter', () => {
       const harness = createClaudeCode({ mintBridgeToken });
       const session = await harness.doStart({
         sessionId: 's1',
-        sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+        sandbox: fakeNetworkSandboxSessionForStartupSuccess({
           bridgePortUrl: 'ws://127.0.0.1:1',
           writes: [],
           runs: [],
@@ -1148,14 +1197,14 @@ describe('createClaudeCode adapter', () => {
     });
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/claude-code-s1',
     });
 
     const resumeFrom = await session.doDetach();
     const attachedSession = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/claude-code-s1',
       resumeFrom,
     });
@@ -1173,7 +1222,7 @@ describe('createClaudeCode adapter', () => {
     });
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/claude-code-s1',
       resumeFrom: {
         type: 'resume-session',
@@ -1186,7 +1235,7 @@ describe('createClaudeCode adapter', () => {
 
     const attachedSession = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/claude-code-s1',
       resumeFrom,
     });
@@ -1216,7 +1265,7 @@ describe('createClaudeCode adapter', () => {
     });
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/claude-code-s1',
     });
     const control = await session.doPromptTurn({
@@ -1247,7 +1296,7 @@ describe('createClaudeCode adapter', () => {
 
     const resumedSession = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/claude-code-s1',
       resumeFrom,
     });
@@ -1271,7 +1320,7 @@ describe('createClaudeCode adapter', () => {
   it('persists the init session id when suspending an unfinished turn', async () => {
     const session = await createClaudeCode().doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         writes: [],
         runs: [],
@@ -1339,14 +1388,14 @@ describe('createClaudeCode adapter', () => {
     });
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/claude-code-s1',
     });
 
     const resumeFrom = await session.doDetach();
     const attachedSession = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/claude-code-s1',
       resumeFrom,
     });
@@ -1393,14 +1442,14 @@ describe('createClaudeCode adapter', () => {
     });
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/claude-code-s1',
     });
 
     const resumeFrom = await session.doDetach();
     const resumedSession = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/claude-code-s1',
       resumeFrom,
     });
@@ -1437,7 +1486,7 @@ describe('createClaudeCode adapter', () => {
       const harness = createClaudeCode();
       const session = await harness.doStart({
         sessionId: 's1',
-        sandboxSession,
+        sandbox: sandboxSession,
         sessionWorkDir: '/vercel/sandbox/claude-code-s1',
       });
       recordBridge();
@@ -1448,7 +1497,7 @@ describe('createClaudeCode adapter', () => {
           : { resumeFrom: await session.doDetach() };
       const resumedSession = await harness.doStart({
         sessionId: 's1',
-        sandboxSession,
+        sandbox: sandboxSession,
         sessionWorkDir: '/vercel/sandbox/claude-code-s1',
         ...lifecycleState,
       });
@@ -1477,14 +1526,14 @@ describe('createClaudeCode adapter', () => {
     const harness = createClaudeCode();
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/claude-code-s1',
     });
     recordBridge();
 
     const continuedSession = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/claude-code-s1',
       continueFrom: await session.doSuspendTurn(),
     });
@@ -1501,7 +1550,7 @@ describe('createClaudeCode adapter', () => {
     });
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         spawnEnvs,
         writes: [],
@@ -1519,7 +1568,7 @@ describe('createClaudeCode adapter', () => {
     const harness = createClaudeCode({ thinking, effort: 'max' });
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         writes: [],
         runs: [],
@@ -1545,7 +1594,7 @@ describe('createClaudeCode adapter', () => {
       const harness = createClaudeCode({ autoMode });
       const session = await harness.doStart({
         sessionId: 's1',
-        sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+        sandbox: fakeNetworkSandboxSessionForStartupSuccess({
           bridgePortUrl: 'ws://127.0.0.1:1',
           writes: [],
           runs: [],
@@ -1578,7 +1627,7 @@ describe('createClaudeCode adapter', () => {
     });
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         writes: [],
         runs: [],
@@ -1609,7 +1658,7 @@ describe('createClaudeCode adapter', () => {
     const harness = createClaudeCode({ mcpServers });
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         writes: [],
         runs: [],
@@ -1639,7 +1688,7 @@ describe('createClaudeCode adapter', () => {
     const harness = createClaudeCode({ skillOverrides, toolHints });
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         writes: [],
         runs: [],
@@ -1663,7 +1712,7 @@ describe('createClaudeCode adapter', () => {
     const harness = createClaudeCode();
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         writes: [],
         runs: [],
@@ -1687,7 +1736,7 @@ describe('createClaudeCode adapter', () => {
     const harness = createClaudeCode();
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         writes: [],
         runs: [],
@@ -1714,7 +1763,7 @@ describe('createClaudeCode adapter', () => {
     const harness = createClaudeCode({ env });
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         writes: [],
         runs: [],
@@ -1738,7 +1787,7 @@ describe('createClaudeCode adapter', () => {
     const harness = createClaudeCode({ auth: { ANTHROPIC_API_KEY: 'test' } });
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         writes: [],
         runs: [],
@@ -1855,7 +1904,7 @@ describe('createClaudeCode adapter', () => {
     const session = await harness.doStart({
       sessionId: 's1',
       sessionWorkDir: '/w',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         writes: [],
         runs: [],
@@ -1884,7 +1933,7 @@ describe('createClaudeCode adapter', () => {
     const harness = createClaudeCode();
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         writes: [],
         runs: [],
@@ -1926,7 +1975,7 @@ describe('createClaudeCode adapter', () => {
       const harness = createClaudeCode(settings);
       const session = await harness.doStart({
         sessionId: 's1',
-        sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+        sandbox: fakeNetworkSandboxSessionForStartupSuccess({
           bridgePortUrl: 'ws://127.0.0.1:1',
           spawns,
           spawnEnvs,
@@ -1953,7 +2002,7 @@ describe('createClaudeCode adapter', () => {
     const harness = createClaudeCode({ env, toolHints });
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         writes: [],
         runs: [],
@@ -1983,7 +2032,7 @@ describe('createClaudeCode adapter', () => {
     const harness = createClaudeCode({ skillOverrides, autoMode: true });
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         writes: [],
         runs: [],
@@ -2020,7 +2069,7 @@ describe('createClaudeCode adapter', () => {
     });
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         writes: [],
         runs: [],
@@ -2063,13 +2112,13 @@ describe('createClaudeCode adapter', () => {
     });
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/claude-code-s1',
     });
     const resumeFrom = await session.doDetach();
     const attachedSession = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/claude-code-s1',
       resumeFrom,
     });
@@ -2097,7 +2146,7 @@ describe('createClaudeCode adapter', () => {
     });
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         writes: [],
         runs: [],
@@ -2127,7 +2176,7 @@ describe('createClaudeCode adapter', () => {
     });
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         writes: [],
         runs: [],
@@ -2179,7 +2228,7 @@ describe('createClaudeCode adapter', () => {
       const harness = createClaudeCode();
       const session = await harness.doStart({
         sessionId: 's1',
-        sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+        sandbox: fakeNetworkSandboxSessionForStartupSuccess({
           bridgePortUrl: 'ws://127.0.0.1:1',
           writes: [],
           runs: [],
@@ -2223,13 +2272,13 @@ describe('createClaudeCode adapter', () => {
     });
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/claude-code-s1',
     });
     const resumeFrom = await session.doDetach();
     const attachedSession = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/claude-code-s1',
       resumeFrom,
     });
@@ -2255,7 +2304,7 @@ describe('createClaudeCode adapter', () => {
     const harness = createClaudeCode();
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         writes,
         runs,
@@ -2329,7 +2378,7 @@ describe('createClaudeCode adapter', () => {
 
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         writes,
         runs: [],
@@ -2361,7 +2410,7 @@ describe('createClaudeCode adapter', () => {
 
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+      sandbox: fakeNetworkSandboxSessionForStartupSuccess({
         bridgePortUrl: 'ws://127.0.0.1:1',
         writes,
         runs,
@@ -2410,7 +2459,7 @@ describe('createClaudeCode adapter', () => {
     try {
       await harness.doStart({
         sessionId: 's1',
-        sandboxSession,
+        sandbox: sandboxSession,
         sessionWorkDir: '/vercel/sandbox/claude-code-s1',
       });
     } catch (err) {
@@ -2437,7 +2486,7 @@ describe('createClaudeCode adapter', () => {
     async function promptTurn(prompt: HarnessV1Prompt) {
       const session = await createClaudeCode().doStart({
         sessionId: 's1',
-        sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+        sandbox: fakeNetworkSandboxSessionForStartupSuccess({
           bridgePortUrl: 'ws://127.0.0.1:1',
           writes: [],
           runs: [],

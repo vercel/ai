@@ -1,6 +1,13 @@
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import type {
+  Experimental_SandboxSpawnOptions as SandboxSpawnOptions,
+  Experimental_SandboxWorkspace as SandboxWorkspace,
+} from '@ai-sdk/provider-utils';
 import { describe, expect, it, vi } from 'vitest';
 import type { HarnessV1Bootstrap } from '../../v1';
+import {
+  createMockProcess,
+  createMockWorkspace,
+} from '../../test/mock-sandbox';
 import { hashHarnessBootstrap } from './bootstrap-recipe';
 import {
   normalizeSandboxWorkDir,
@@ -16,42 +23,41 @@ const recipe: HarnessV1Bootstrap = {
   commands: [{ command: 'echo ok' }],
 };
 
-function makeSession(): {
-  session: SandboxSession;
-  run: ReturnType<typeof vi.fn>;
+function makeWorkspace(): {
+  workspace: SandboxWorkspace;
+  spawn: ReturnType<typeof vi.fn>;
   readTextFile: ReturnType<typeof vi.fn>;
-  writeTextFile: ReturnType<typeof vi.fn>;
+  writeFiles: ReturnType<typeof vi.fn>;
 } {
-  const run = vi.fn(
-    async (args: {
-      command: string;
-      workingDirectory?: string;
-      env?: Record<string, string>;
-    }) => {
-      if (args.command === 'test -e "$SANDBOX_PATH"') {
-        return { exitCode: 1, stdout: '', stderr: '' };
-      }
-      if (args.command === 'pwd') {
-        return { exitCode: 0, stdout: '/work\n', stderr: '' };
-      }
-      if (args.command === 'printf "%s" "$HOME"') {
-        return { exitCode: 0, stdout: '/home/agent', stderr: '' };
-      }
-      return { exitCode: 0, stdout: '', stderr: '' };
-    },
-  );
+  const spawn = vi.fn(async (args: SandboxSpawnOptions) => {
+    if (args.command === 'test -e "$SANDBOX_PATH"') {
+      return createMockProcess({ exitCode: 1, stdout: '', stderr: '' });
+    }
+    if (args.command === 'pwd') {
+      return createMockProcess({ exitCode: 0, stdout: '/work\n', stderr: '' });
+    }
+    if (args.command === 'printf "%s" "$HOME"') {
+      return createMockProcess({
+        exitCode: 0,
+        stdout: '/home/agent',
+        stderr: '',
+      });
+    }
+    return createMockProcess({ exitCode: 0, stdout: '', stderr: '' });
+  });
   const readTextFile = vi.fn(async () => null);
-  const writeTextFile = vi.fn(async () => {});
+  const writeFiles = vi.fn(async () => {});
   return {
-    session: {
-      description: 'mock',
-      run,
-      readTextFile,
-      writeTextFile,
-    } as unknown as SandboxSession,
-    run,
+    workspace: createMockWorkspace({
+      overrides: {
+        spawn: spawn as never,
+        readTextFile,
+        writeFiles,
+      },
+    }),
+    spawn,
     readTextFile,
-    writeTextFile,
+    writeFiles,
   };
 }
 
@@ -148,12 +154,12 @@ describe('resolveSessionWorkDir', () => {
 
 describe('runSandboxBootstrap', () => {
   it('runs built-in bootstrap before caller bootstrap', async () => {
-    const { session, run, readTextFile, writeTextFile } = makeSession();
+    const { workspace, spawn, readTextFile, writeFiles } = makeWorkspace();
     const onSandboxBootstrap = vi.fn(async () => {});
     const recipeIdentity = await hashHarnessBootstrap(recipe);
 
     await runSandboxBootstrap({
-      session,
+      workspace,
       recipe,
       recipeIdentity,
       workDir: 'ai-sdk',
@@ -161,11 +167,11 @@ describe('runSandboxBootstrap', () => {
     });
 
     expect(onSandboxBootstrap).toHaveBeenCalledWith({
-      session,
+      workspace,
       workDir: '/work/ai-sdk',
       abortSignal: undefined,
     });
-    expect(run.mock.calls.map(([args]) => args.command)).toEqual([
+    expect(spawn.mock.calls.map(([args]) => args.command)).toEqual([
       'printf "%s" "$HOME"',
       'test -e "$SANDBOX_PATH"',
       'mkdir -p "$BOOTSTRAP_DIR"',
@@ -173,59 +179,63 @@ describe('runSandboxBootstrap', () => {
       'pwd',
       'mkdir -p "$WORK_DIR"',
     ]);
-    expect(run.mock.calls[1]?.[0]).toMatchObject({
+    expect(spawn.mock.calls[1]?.[0]).toMatchObject({
       env: {
         SANDBOX_PATH: expect.stringMatching(
           /^\/home\/agent\/\.ai-sdk-harness\/\.harness-bootstrap\/demo\/\.bootstrap-[0-9a-f]{16}\.ok$/,
         ),
       },
-      maxOutputLength: expect.any(Number),
+      stdin: 'ignore',
     });
     expect(readTextFile).not.toHaveBeenCalled();
-    expect(writeTextFile).toHaveBeenCalledWith({
-      path: '/home/agent/.ai-sdk-harness/.harness-bootstrap/demo/a.txt',
-      content: 'one',
+    expect(writeFiles).toHaveBeenCalledWith({
+      files: [
+        {
+          path: '/home/agent/.ai-sdk-harness/.harness-bootstrap/demo/a.txt',
+          content: 'one',
+        },
+      ],
       abortSignal: undefined,
     });
-    expect(run.mock.invocationCallOrder[3]).toBeLessThan(
+    expect(spawn.mock.invocationCallOrder[3]).toBeLessThan(
       onSandboxBootstrap.mock.invocationCallOrder[0],
     );
   });
 
   it('uses the default cwd for caller bootstrap when workDir is absent', async () => {
-    const { session } = makeSession();
+    const { workspace } = makeWorkspace();
     const onSandboxBootstrap = vi.fn(async () => {});
 
     await runSandboxBootstrap({
-      session,
+      workspace,
       onBootstrap: onSandboxBootstrap,
     });
 
     expect(onSandboxBootstrap).toHaveBeenCalledWith({
-      session,
+      workspace,
       workDir: '/work',
       abortSignal: undefined,
     });
   });
 
   it('uses the sandbox default working directory for caller bootstrap when workDir is dot', async () => {
-    const { session, run } = makeSession();
+    const { workspace, spawn } = makeWorkspace();
     const onSandboxBootstrap = vi.fn(async () => {});
 
     await runSandboxBootstrap({
-      session,
+      workspace,
       workDir: '.',
       onBootstrap: onSandboxBootstrap,
     });
 
-    expect(run).toHaveBeenCalledWith({
+    expect(spawn).toHaveBeenCalledWith({
       command: 'mkdir -p "$WORK_DIR"',
       env: { WORK_DIR: '/work' },
-      maxOutputLength: expect.any(Number),
       abortSignal: undefined,
+      stdin: 'ignore',
     });
     expect(onSandboxBootstrap).toHaveBeenCalledWith({
-      session,
+      workspace,
       workDir: '/work',
       abortSignal: undefined,
     });

@@ -120,7 +120,7 @@ When recreating a session for an unfinished turn, rebind it explicitly:
 const session = await agent.createSession({
   sessionId,
   continueFrom,
-  sandboxSession,
+  sandbox,
   toolsContext: {
     lookupAccount: { userId: 'user-123' },
   },
@@ -217,11 +217,11 @@ support neither mechanism throw when you filter built-in tools.
 
 ## Sandbox in Tool Execution
 
-Host-executed tools receive the session sandbox through the same
-`experimental_sandbox` execution option used by AI SDK tools elsewhere. The
-value is a restricted sandbox session, so tools can read, write, and run
-commands without being able to stop the network sandbox or change its network
-policy.
+Host-executed tools receive the session sandbox's workspace through the same
+`experimental_sandboxWorkspace` execution option used by AI SDK tools elsewhere.
+This narrowed `Experimental_SandboxWorkspace` surface lets tools read, write,
+and run commands without exposing sandbox ID, lifecycle methods, or network
+configuration.
 
 ```ts
 const inspectFile = tool({
@@ -229,9 +229,9 @@ const inspectFile = tool({
   inputSchema: z.object({
     path: z.string(),
   }),
-  execute: async ({ path }, { experimental_sandbox }) => {
+  execute: async ({ path }, { experimental_sandboxWorkspace }) => {
     return {
-      content: await experimental_sandbox?.readTextFile({ path }),
+      content: await experimental_sandboxWorkspace?.readTextFile({ path }),
     };
   },
 });

@@ -1,25 +1,30 @@
 import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
 import {
-  createVercelNetworkSandboxSessionFromNativeSandbox,
-  createVercelSandboxSessionFromNativeSandbox,
-} from '@ai-sdk/sandbox-vercel';
-import { Sandbox } from '@vercel/sandbox';
+  experimental_createSandbox,
+  UnsupportedFunctionalityError,
+  type Experimental_Sandbox as Sandbox,
+} from 'ai';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
 import { createDeepAgents } from './_create';
 
 run(async () => {
-  const sandbox = await Sandbox.create({
-    runtime: 'node24',
+  const sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
     ports: [4000],
     timeout: 10 * 60 * 1000,
+    providerOptions: {
+      vercel: {
+        runtime: 'node24',
+      },
+    },
   });
-  const sandboxSession =
-    createVercelNetworkSandboxSessionFromNativeSandbox(sandbox);
-  const portEndpoint = await sandboxSession.getPortEndpoint({
-    port: 4000,
-    protocol: 'ws',
-  });
+  const rawPortEndpoint = await sandbox.getPortEndpoint({ port: 4000 });
+  const portEndpoint = {
+    ...rawPortEndpoint,
+    url: rawPortEndpoint.url.replace(/^http/, 'ws'),
+  };
   const deepAgents = createDeepAgents({ port: 4000, portEndpoint });
 
   const agent = new HarnessAgent({
@@ -29,7 +34,24 @@ run(async () => {
   let session: HarnessAgentSession | undefined;
   try {
     session = await agent.createSession({
-      sandboxSession: createVercelSandboxSessionFromNativeSandbox(sandbox),
+      sandbox: {
+        ...sandbox,
+        async getPortEndpoint() {
+          throw new UnsupportedFunctionalityError({
+            functionality: 'sandbox port endpoints',
+          });
+        },
+        async setNetworkPolicy() {
+          throw new UnsupportedFunctionalityError({
+            functionality: 'sandbox network policy',
+          });
+        },
+        async addRequestTransformations() {
+          throw new UnsupportedFunctionalityError({
+            functionality: 'sandbox request transformations',
+          });
+        },
+      } satisfies Sandbox,
     });
     const result = await agent.stream({
       session,
@@ -42,6 +64,6 @@ run(async () => {
     console.log('usage:', await result.usage);
   } finally {
     await session?.destroy();
-    await sandboxSession.destroy();
+    await sandbox.delete();
   }
 });

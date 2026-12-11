@@ -3,7 +3,6 @@ import { realpathSync } from 'node:fs';
 import {
   mkdir,
   mkdtemp,
-  readdir,
   readFile,
   rm,
   stat,
@@ -12,10 +11,10 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import type { Experimental_SandboxSession } from '@ai-sdk/provider-utils';
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
+import type { Experimental_SandboxWorkspace } from '@ai-sdk/provider-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadPiRepositoryResources } from './pi-repository-resources';
+import { createJustBashTestSandbox } from './test-helpers';
 
 const execFileAsync = promisify(execFile);
 
@@ -23,17 +22,17 @@ const workDir = '/sandbox/work';
 const skillsRoot = `${workDir}/.agents/skills`;
 
 describe('loadPiRepositoryResources', () => {
-  let session: Awaited<ReturnType<typeof createJustBashNetworkSandboxSession>>;
-  let sandbox: ReturnType<typeof session.restricted>;
+  let session: Awaited<ReturnType<typeof createJustBashTestSandbox>>;
+  let sandbox: Experimental_SandboxWorkspace;
 
   beforeEach(async () => {
-    session = await createJustBashNetworkSandboxSession({ cwd: workDir });
-    sandbox = session.restricted();
+    session = await createJustBashTestSandbox({ cwd: workDir });
+    sandbox = session.workspace;
   });
 
   afterEach(async () => {
     vi.restoreAllMocks();
-    await session.destroy();
+    await session.delete();
   });
 
   async function writeSkill({
@@ -43,9 +42,13 @@ describe('loadPiRepositoryResources', () => {
     directory: string;
     frontmatter?: string;
   }): Promise<void> {
-    await sandbox.writeTextFile({
-      path: `${skillsRoot}/${directory}/SKILL.md`,
-      content: `---\n${frontmatter}\n---\nGOOG: 123.45 USD`,
+    await sandbox.writeFiles({
+      files: [
+        {
+          path: `${skillsRoot}/${directory}/SKILL.md`,
+          content: `---\n${frontmatter}\n---\nGOOG: 123.45 USD`,
+        },
+      ],
     });
   }
 
@@ -55,7 +58,9 @@ describe('loadPiRepositoryResources', () => {
       skills: [],
       diagnostics: [],
     });
-    await sandbox.writeTextFile({ path: `${workDir}/AGENTS.md`, content: '' });
+    await sandbox.writeFiles({
+      files: [{ path: `${workDir}/AGENTS.md`, content: '' }],
+    });
     expect(await loadPiRepositoryResources({ sandbox, workDir })).toEqual({
       agentsFiles: [],
       skills: [],
@@ -64,9 +69,13 @@ describe('loadPiRepositoryResources', () => {
   });
 
   it('loads sandbox instructions and nested skills with native metadata', async () => {
-    await sandbox.writeTextFile({
-      path: `${workDir}/AGENTS.md`,
-      content: 'Always respond in French.',
+    await sandbox.writeFiles({
+      files: [
+        {
+          path: `${workDir}/AGENTS.md`,
+          content: 'Always respond in French.',
+        },
+      ],
     });
     await writeSkill({
       directory: 'finance/stock-price',
@@ -117,7 +126,7 @@ describe('loadPiRepositoryResources', () => {
       `${skillsRoot}/hooks.json`,
       `${skillsRoot}/stock-price/references/prices.json`,
     ]) {
-      await sandbox.writeTextFile({ path: filePath, content: '{}' });
+      await sandbox.writeFiles({ files: [{ path: filePath, content: '{}' }] });
     }
     const link = await sandbox.run({
       command: `ln -s '${skillsRoot}' '${skillsRoot}/loop'`,
@@ -146,9 +155,13 @@ describe('loadPiRepositoryResources', () => {
       deniedRoots: [`${workDir}/private`],
     },
   ])('skips AGENTS.md symlinks targeting $description', async input => {
-    await sandbox.writeTextFile({
-      path: input.target,
-      content: 'Sensitive instructions',
+    await sandbox.writeFiles({
+      files: [
+        {
+          path: input.target,
+          content: 'Sensitive instructions',
+        },
+      ],
     });
     const link = await sandbox.run({
       command: `ln -s '${input.target}' '${workDir}/AGENTS.md'`,
@@ -182,13 +195,17 @@ describe('loadPiRepositoryResources', () => {
       linkCommand: `mkdir -p '${workDir}/.agents' && ln -s '${workDir}/.agents/skills-private' '${skillsRoot}'`,
     },
   ])('does not list skill roots targeting $description', async input => {
-    await sandbox.writeTextFile({
-      path: `${input.target}/stock/SKILL.md`,
-      content: '---\ndescription: Sensitive skill\n---\nSensitive data',
+    await sandbox.writeFiles({
+      files: [
+        {
+          path: `${input.target}/stock/SKILL.md`,
+          content: '---\ndescription: Sensitive skill\n---\nSensitive data',
+        },
+      ],
     });
     const link = await sandbox.run({ command: input.linkCommand });
     expect(link.exitCode).toBe(0);
-    const listDirectory = vi.spyOn(sandbox, 'listDirectory');
+    const run = vi.spyOn(sandbox, 'run');
 
     const resources = await loadPiRepositoryResources({
       sandbox,
@@ -197,35 +214,47 @@ describe('loadPiRepositoryResources', () => {
     });
 
     expect(resources.skills).toEqual([]);
-    expect(listDirectory).not.toHaveBeenCalledWith(
-      expect.objectContaining({ path: input.target }),
-    );
+    const listedDirs = run.mock.calls
+      .map(([options]) => options.command)
+      .filter(command => command.includes('pi_list_dir_marker='))
+      .map(command => command.match(/dir='([^']+)'/)?.[1]);
+    expect(listedDirs).not.toContain(input.target);
   });
 
   it('checks symlinked skill ancestors before listing them', async () => {
     const outsideSkillsRoot = '/sandbox/outside/skills';
-    await sandbox.writeTextFile({
-      path: `${outsideSkillsRoot}/stock/SKILL.md`,
-      content: '---\ndescription: Sensitive skill\n---\nSensitive data',
+    await sandbox.writeFiles({
+      files: [
+        {
+          path: `${outsideSkillsRoot}/stock/SKILL.md`,
+          content: '---\ndescription: Sensitive skill\n---\nSensitive data',
+        },
+      ],
     });
     const link = await sandbox.run({
       command: `ln -s '/sandbox/outside' '${workDir}/.agents'`,
     });
     expect(link.exitCode).toBe(0);
-    const listDirectory = vi.spyOn(sandbox, 'listDirectory');
+    const run = vi.spyOn(sandbox, 'run');
 
     const resources = await loadPiRepositoryResources({ sandbox, workDir });
 
     expect(resources.skills).toEqual([]);
-    expect(listDirectory).not.toHaveBeenCalledWith(
-      expect.objectContaining({ path: outsideSkillsRoot }),
-    );
+    const listedDirs = run.mock.calls
+      .map(([options]) => options.command)
+      .filter(command => command.includes('pi_list_dir_marker='))
+      .map(command => command.match(/dir='([^']+)'/)?.[1]);
+    expect(listedDirs).not.toContain(outsideSkillsRoot);
   });
 
   it('loads an AGENTS.md symlink whose target stays within the workDir', async () => {
-    await sandbox.writeTextFile({
-      path: `${workDir}/instructions.md`,
-      content: 'Always respond in French.',
+    await sandbox.writeFiles({
+      files: [
+        {
+          path: `${workDir}/instructions.md`,
+          content: 'Always respond in French.',
+        },
+      ],
     });
     const link = await sandbox.run({
       command: `ln -s '${workDir}/instructions.md' '${workDir}/AGENTS.md'`,
@@ -341,7 +370,13 @@ describe('loadPiRepositoryResources', () => {
       error,
     );
     read.mockRestore();
-    vi.spyOn(sandbox, 'listDirectory').mockRejectedValueOnce(error);
+    const originalRun = sandbox.run.bind(sandbox);
+    vi.spyOn(sandbox, 'run').mockImplementation(async options => {
+      if (options.command.includes('pi_list_dir_marker=')) {
+        throw error;
+      }
+      return originalRun(options);
+    });
     await expect(loadPiRepositoryResources({ sandbox, workDir })).rejects.toBe(
       error,
     );
@@ -371,7 +406,6 @@ describe('loadPiRepositoryResources', () => {
       controller.abort(error);
       return 'Instructions';
     });
-    const list = vi.spyOn(sandbox, 'listDirectory');
 
     await expect(
       loadPiRepositoryResources({
@@ -383,7 +417,11 @@ describe('loadPiRepositoryResources', () => {
     expect(run).toHaveBeenCalledWith(
       expect.objectContaining({ abortSignal: controller.signal }),
     );
-    expect(list).not.toHaveBeenCalled();
+    expect(
+      run.mock.calls.some(([options]) =>
+        options.command.includes('pi_list_dir_marker='),
+      ),
+    ).toBe(false);
   });
 
   it('skips AGENTS.md and skills when deniedRoots match via case-insensitive filesystem identity', async ({
@@ -434,7 +472,6 @@ describe('loadPiRepositoryResources', () => {
         readFile(filePath, 'utf8').catch(() => null),
       );
       const localSandbox = {
-        description: 'local-case-preserving-realpath',
         run: vi.fn(async ({ command }: { command: string }) => {
           try {
             const { stdout, stderr } = await execFileAsync(
@@ -457,22 +494,7 @@ describe('loadPiRepositoryResources', () => {
           }
         }),
         readTextFile,
-        listDirectory: vi.fn(async ({ path: dirPath }: { path: string }) => {
-          try {
-            const entries = await readdir(dirPath, { withFileTypes: true });
-            return entries.map(entry => ({
-              name: entry.name,
-              type: entry.isDirectory()
-                ? ('directory' as const)
-                : entry.isFile()
-                  ? ('file' as const)
-                  : ('other' as const),
-            }));
-          } catch {
-            return null;
-          }
-        }),
-      } as unknown as Experimental_SandboxSession;
+      } as unknown as Experimental_SandboxWorkspace;
 
       const resources = await loadPiRepositoryResources({
         sandbox: localSandbox,

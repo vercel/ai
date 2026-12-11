@@ -72,26 +72,30 @@ All harness adapters are used with `HarnessAgent`:
 ```ts
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { codex } from '@ai-sdk/harness-codex';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox } from 'ai';
 
 const agent = new HarnessAgent({
   harness: codex,
   model: 'gpt-5.6-luna',
 });
 
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
-  ports: [4000],
+const sandbox = await experimental_createSandbox({
+  provider: vercelSandbox,
+  ports: [4319],
   template: await agent.getSandboxTemplate(),
+  providerOptions: {
+    vercel: { runtime: 'node24' },
+  },
 });
-const session = await agent.createSession({ sandboxSession });
+const session = await agent.createSession({ sandbox });
 try {
   console.log(
     (await agent.generate({ session, prompt: 'Inspect this project.' })).text,
   );
 } finally {
   await session.destroy();
-  await sandboxSession.destroy();
+  await sandbox.delete();
 }
 ```
 

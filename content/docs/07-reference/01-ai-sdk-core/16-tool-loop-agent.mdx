@@ -771,10 +771,10 @@ const result = await agent.generate({
     },
     {
       name: 'experimental_sandbox',
-      type: 'Experimental_SandboxSession',
+      type: 'Experimental_Sandbox',
       isOptional: true,
       description:
-        'Experimental sandbox environment that is passed through to `prepareStep`, tool description functions, and tool execution. Tools can access it from their description function options and execution options.',
+        'Experimental sandbox that is passed through to `prepareStep` and exposed to tool execution as `experimental_sandboxWorkspace`.',
     },
     {
       name: 'experimental_steering',
@@ -894,10 +894,10 @@ for await (const chunk of stream.textStream) {
     },
     {
       name: 'experimental_sandbox',
-      type: 'Experimental_SandboxSession',
+      type: 'Experimental_Sandbox',
       isOptional: true,
       description:
-        'Experimental sandbox environment that is passed through to `prepareStep`, tool description functions, and tool execution. Tools can access it from their description function options and execution options.',
+        'Experimental sandbox that is passed through to `prepareStep` and exposed to tool execution as `experimental_sandboxWorkspace`.',
     },
     {
       name: 'experimental_steering',

@@ -65,27 +65,57 @@ async function createBridgeSession({
     port: 4000,
     turnStartTimeoutMs: 2_000,
   });
-  const startOptions = {
-    sandboxSession: {
-      run: async ({ command }: { command: string }) => ({
-        exitCode: 0,
-        stdout: command.includes('$HOME') ? '/home/user' : '',
-        stderr: '',
+  const run = async ({ command }: { command: string }) => ({
+    exitCode: 0,
+    stdout: command.includes('$HOME') ? '/home/user' : '',
+    stderr: '',
+  });
+  const startOptions: Parameters<typeof harness.doStart>[0] = {
+    sandbox: {
+      id: 'test-sandbox',
+      workspace: {
+        run,
+        readFiles: async ({ paths }) =>
+          paths.map(path => ({ path, content: null })),
+        readFile: async () => null,
+        readBinaryFile: async () => null,
+        readTextFile,
+        writeFiles: async () => {},
+        spawn: async ({ command }) => {
+          if (command.includes('bridge.mjs')) {
+            return {
+              stdout: new Response('{"type":"bridge-ready","port":4000}\n')
+                .body!,
+              stderr: new Response('').body!,
+              stdin: new WritableStream<Uint8Array>(),
+              kill: async () => {},
+              exited: Promise.resolve({ exitCode: 0 }),
+            };
+          }
+          const result = await run({ command });
+          return {
+            stdout: new Response(result.stdout).body!,
+            stderr: new Response(result.stderr).body!,
+            stdin: new WritableStream<Uint8Array>(),
+            kill: async () => {},
+            exited: Promise.resolve({ exitCode: result.exitCode }),
+          };
+        },
+      },
+      getStatus: async () => 'running',
+      stop: async () => {},
+      resume: async () => {},
+      delete: async () => {},
+      getPortEndpoint: async () => ({
+        url: `http://127.0.0.1:${address.port}/`,
       }),
-      readTextFile,
-      writeTextFile: async () => {},
-      spawn: async () => ({
-        stdout: new Response('{"type":"bridge-ready","port":4000}\n').body,
-        stderr: new Response('').body,
-        kill: async () => {},
-        wait: async () => ({ exitCode: 0 }),
-      }),
-      getPortEndpoint: async () => ({ url: `ws://127.0.0.1:${address.port}/` }),
+      setNetworkPolicy: async () => {},
+      addRequestTransformations: async () => {},
     },
     sessionId: 's',
     sessionWorkDir: '/w',
     observability: { report },
-  } as unknown as Parameters<typeof harness.doStart>[0];
+  };
   const session = await harness.doStart(startOptions);
   cleanups.push(async () => {
     await session.doDestroy();
@@ -219,26 +249,56 @@ async function startTurn({
     port: 4000,
     turnStartTimeoutMs: 2_000,
   });
+  const run = async ({ command }: { command: string }) => ({
+    exitCode: 0,
+    stdout: command.includes('$HOME') ? '/home/user' : '',
+    stderr: '',
+  });
   const session = await harness.doStart({
-    sandboxSession: {
-      run: async ({ command }: { command: string }) => ({
-        exitCode: 0,
-        stdout: command.includes('$HOME') ? '/home/user' : '',
-        stderr: '',
+    sandbox: {
+      id: 'test-sandbox',
+      workspace: {
+        run,
+        readFiles: async ({ paths }) =>
+          paths.map(path => ({ path, content: null })),
+        readFile: async () => null,
+        readBinaryFile: async () => null,
+        readTextFile: async () => null,
+        writeFiles: async () => {},
+        spawn: async ({ command }) => {
+          if (command.includes('bridge.mjs')) {
+            return {
+              stdout: new Response('{"type":"bridge-ready","port":4000}\n')
+                .body!,
+              stderr: new Response('').body!,
+              stdin: new WritableStream<Uint8Array>(),
+              kill: async () => {},
+              exited: Promise.resolve({ exitCode: 0 }),
+            };
+          }
+          const result = await run({ command });
+          return {
+            stdout: new Response(result.stdout).body!,
+            stderr: new Response(result.stderr).body!,
+            stdin: new WritableStream<Uint8Array>(),
+            kill: async () => {},
+            exited: Promise.resolve({ exitCode: result.exitCode }),
+          };
+        },
+      },
+      getStatus: async () => 'running',
+      stop: async () => {},
+      resume: async () => {},
+      delete: async () => {},
+      getPortEndpoint: async () => ({
+        url: `http://127.0.0.1:${address.port}/`,
       }),
-      readTextFile: async () => null,
-      writeTextFile: async () => {},
-      spawn: async () => ({
-        stdout: new Response('{"type":"bridge-ready","port":4000}\n').body,
-        stderr: new Response('').body,
-        kill: async () => {},
-        wait: async () => ({ exitCode: 0 }),
-      }),
-      getPortEndpoint: async () => ({ url: `ws://127.0.0.1:${address.port}/` }),
+      setNetworkPolicy: async () => {},
+      addRequestTransformations: async () => {},
     },
     sessionId: 's',
     sessionWorkDir: '/w',
-  } as unknown as Parameters<typeof harness.doStart>[0]);
+  });
   cleanups.push(async () => {
     abort.abort();
     await session.doDestroy?.();

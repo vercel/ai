@@ -42,19 +42,23 @@ configuration.
 ```ts
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { githubCopilot } from '@ai-sdk/harness-github-copilot';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox } from 'ai';
 
 const agent = new HarnessAgent({
   harness: githubCopilot,
   model: 'gpt-5.5',
 });
 
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
-  ports: [4000],
+const sandbox = await experimental_createSandbox({
+  provider: vercelSandbox,
+  ports: [4319],
   template: await agent.getSandboxTemplate(),
+  providerOptions: {
+    vercel: { runtime: 'node24' },
+  },
 });
-const session = await agent.createSession({ sandboxSession });
+const session = await agent.createSession({ sandbox });
 
 let exitCode = 0;
 try {
@@ -73,7 +77,7 @@ try {
   console.error(err);
 } finally {
   await session.destroy();
-  await sandboxSession.destroy();
+  await sandbox.delete();
   process.exit(exitCode);
 }
 ```
@@ -118,9 +122,9 @@ Settings:
   When omitted, GitHub Copilot uses its configured default.
 - `mcpServers`: ACP-native stdio, HTTP, or SSE MCP server definitions keyed by
   server name.
-- `port`: ACP bridge port override.
-- `portEndpoint`: host endpoint for the ACP bridge when the sandbox session
-  cannot expose ports directly.
+- `port`: ACP bridge port override (defaults to `4319`).
+- `portEndpoint`: host endpoint for the ACP bridge when the sandbox provider
+  does not support exposing ports directly.
 - `startupTimeoutMs`: maximum time to wait for the ACP bridge to start.
 - `hostDisconnectTimeoutMs`: aborts a running turn when the host disconnects
   and no host reconnects within this many milliseconds. A suspended turn is
@@ -205,13 +209,20 @@ GitHub MCP capabilities do.
 ## Sandbox
 
 GitHub Copilot runs inside the sandbox through `@ai-sdk/harness-acp`. It
-requires a network sandbox with at least one exposed port:
+requires a sandbox provider that supports exposed ports (default port `4319`),
+such as `@ai-sdk/sandbox-vercel`:
 
 ```ts
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
-  ports: [4000],
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox } from 'ai';
+
+const sandbox = await experimental_createSandbox({
+  provider: vercelSandbox,
+  ports: [4319],
   template: await agent.getSandboxTemplate(),
+  providerOptions: {
+    vercel: { runtime: 'node24' },
+  },
 });
 ```
 

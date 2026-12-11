@@ -14,8 +14,7 @@ describe('bash_20250124 tool', () => {
         messages: [],
         abortSignal: abortController.signal,
         context: {},
-        experimental_sandbox: {
-          description: 'test sandbox',
+        experimental_sandboxWorkspace: {
           run: async ({ abortSignal }) => {
             receivedAbortSignal = abortSignal;
 
@@ -25,15 +24,11 @@ describe('bash_20250124 tool', () => {
               stderr: '',
             };
           },
+          readFiles: async () => [],
           readFile: async () => null,
           readBinaryFile: async () => null,
           readTextFile: async () => null,
-          writeFile: async () => {},
-          writeBinaryFile: async () => {},
-          writeTextFile: async () => {},
-          stat: async () => null,
-          listDirectory: async () => null,
-          deleteFile: async () => false,
+          writeFiles: async () => {},
           spawn: async () => {
             throw new Error('spawn is not implemented in this mock.');
           },

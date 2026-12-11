@@ -1,5 +1,6 @@
 import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox } from 'ai';
 import { createCursorACP } from './_create';
 import { run } from '../../lib/run';
 
@@ -8,15 +9,20 @@ run(async () => {
     harness: createCursorACP(),
   });
 
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
-    ports: [4000],
+  const sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
+    ports: [4319],
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
+    providerOptions: {
+      vercel: {
+        runtime: 'node24',
+      },
+    },
   });
   let session: HarnessAgentSession | undefined;
   try {
-    session = await agent.createSession({ sandboxSession });
+    session = await agent.createSession({ sandbox });
     await agent.generate({
       session,
       prompt: 'Reply with exactly ready.',
@@ -24,6 +30,6 @@ run(async () => {
     await session.compact();
   } finally {
     await session?.destroy();
-    await sandboxSession.destroy();
+    await sandbox.delete();
   }
 });

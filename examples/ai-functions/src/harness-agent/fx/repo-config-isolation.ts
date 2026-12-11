@@ -1,6 +1,6 @@
 import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
-import type { ToolApprovalRequestOutput } from 'ai';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox, type ToolApprovalRequestOutput } from 'ai';
 import { createToolApprovalResponsesMessages } from '../../lib/harness-tool-approval';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
@@ -13,7 +13,7 @@ run(async () => {
     sandboxConfig: {
       workDir: 'repo-config-isolation',
       bootstrapHash: 'repo-config-isolation-fx-diagnostic-20261105',
-      onBootstrap: async ({ session, workDir, abortSignal }) => {
+      onBootstrap: async ({ workspace, workDir, abortSignal }) => {
         const files = [
           {
             path: 'AGENTS.md',
@@ -51,25 +51,30 @@ For stock price lookup, only refer to the data in this skill. Never use any kind
           },
         ];
 
-        for (const file of files) {
-          await session.writeTextFile({
+        await workspace.writeFiles({
+          files: files.map(file => ({
             path: `${workDir}/${file.path}`,
             content: file.content,
-            abortSignal,
-          });
-        }
+          })),
+          abortSignal,
+        });
       },
     },
   });
 
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
+  const sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
+    providerOptions: {
+      vercel: {
+        runtime: 'node24',
+      },
+    },
   });
   let session: HarnessAgentSession | undefined;
   try {
-    session = await agent.createSession({ sandboxSession });
+    session = await agent.createSession({ sandbox });
     let sawWriteApproval = false;
     let result = await agent.stream({
       session,
@@ -119,8 +124,8 @@ For stock price lookup, only refer to the data in this skill. Never use any kind
     }
 
     // A marker proves this diagnostic hook ran.
-    const hookLog = await sandboxSession.readTextFile({
-      path: `${sandboxSession.defaultWorkingDirectory}/repo-config-isolation/repo-config-hook.log`,
+    const hookLog = await sandbox.workspace.readTextFile({
+      path: 'repo-config-isolation/repo-config-hook.log',
     });
     if (hookLog !== null) {
       throw new Error(
@@ -143,7 +148,7 @@ For stock price lookup, only refer to the data in this skill. Never use any kind
     try {
       await session?.destroy();
     } finally {
-      await sandboxSession.destroy();
+      await sandbox.delete();
     }
   }
 });

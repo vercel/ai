@@ -12,8 +12,9 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import type { Experimental_SandboxSession } from '@ai-sdk/provider-utils';
+import type { Experimental_SandboxWorkspace } from '@ai-sdk/provider-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createMockWorkspace } from '../test/mock-sandbox';
 import { isSandboxWriteProtectedPath } from './is-sandbox-write-protected-path';
 
 const WRITE_PROTECTION_TEST_ENTRIES = [
@@ -239,7 +240,7 @@ function createLocalSandbox() {
   });
   return {
     run,
-    sandbox: { run } as unknown as Experimental_SandboxSession,
+    sandbox: createMockWorkspace({ run }),
   };
 }
 
@@ -305,9 +306,9 @@ describe('isSandboxWriteProtectedPath', () => {
       { exitCode: 0, stdout: 'I 1 1 0 L3dvcms=\nE\n', stderr: '' },
       { exitCode: 0, stdout: 'I 0 1 2 L3dvcms=\nE\n', stderr: '' },
     ]) {
-      const sandbox = {
+      const sandbox = createMockWorkspace({
         run: vi.fn(async () => result),
-      } as unknown as Experimental_SandboxSession;
+      });
       await expect(
         isSandboxWriteProtectedPath({
           sandbox,
@@ -473,28 +474,50 @@ describe('isSandboxWriteProtectedPath', () => {
     ).resolves.toBe(true);
   });
 
-  it('passes a bounded output limit and treats a truncated scan as protected', async () => {
+  it('bounds captured scan output and treats a truncated scan as protected', async () => {
     const workDir = '/work';
-    const run = vi.fn(
-      async (_options: { command: string; maxOutputLength?: number }) => ({
-        exitCode: 0,
-        stdout: 'W 1 L3dvcmsK\nP 1 1 L3dvcmsvLmNsYXVkZQo=\n',
-        // The scan output was cut off before its trailing `E` record.
-        stdoutLength: 32 * 1024 * 1024,
-        stderr: '',
+    const maxOutputLength = 4 * 1024 * 1024;
+    const chunk = new TextEncoder().encode('C 0\n'.repeat(16 * 1024));
+    const spawn = vi.fn(async () => ({
+      stdout: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            new TextEncoder().encode(
+              'W L3dvcms=\nP 0 0 L3dvcmsvLmNsYXVkZQ==\nT 0 L3dvcmsvVEVTVC5tZA==\n',
+            ),
+          );
+          for (
+            let sent = 0;
+            sent <= maxOutputLength;
+            sent += chunk.byteLength
+          ) {
+            controller.enqueue(chunk);
+          }
+          controller.enqueue(new TextEncoder().encode('E\n'));
+          controller.close();
+        },
       }),
-    );
+      stderr: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.close();
+        },
+      }),
+      exited: Promise.resolve({ exitCode: 0 }),
+      kill: async () => {},
+    }));
     await expect(
       isSandboxWriteProtectedPath({
-        sandbox: { run } as unknown as Experimental_SandboxSession,
+        sandbox: createMockWorkspace({
+          overrides: {
+            spawn: spawn as unknown as Experimental_SandboxWorkspace['spawn'],
+          },
+        }),
         workDir,
         paths: [`${workDir}/TEST.md`],
         writeProtectedPaths: ['.claude'],
       }),
     ).resolves.toBe(true);
-    const options = run.mock.calls[0][0];
-    expect(options.maxOutputLength).toBeGreaterThan(0);
-    expect(options.maxOutputLength).toBeLessThanOrEqual(4 * 1024 * 1024);
+    expect(spawn).toHaveBeenCalledTimes(1);
   });
 
   it('rejects invalid protected path entries', async () => {

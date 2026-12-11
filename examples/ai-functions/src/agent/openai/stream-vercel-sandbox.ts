@@ -1,22 +1,28 @@
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox } from 'ai';
 import { run } from '../../lib/run';
 import { sandboxAgent } from './sandbox-agent';
 import { printFullStream } from '../../lib/print-full-stream';
 
 run(async () => {
-  const sandboxSession = await createVercelNetworkSandboxSession({
+  const sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
     timeout: 5 * 60 * 1000,
-    runtime: 'node22',
+    providerOptions: {
+      vercel: {
+        runtime: 'node22',
+      },
+    },
   });
 
   try {
     const result = await sandboxAgent.stream({
       prompt: 'Run ls -la and tell me what you see.',
-      experimental_sandbox: sandboxSession.restricted(),
+      experimental_sandbox: sandbox,
     });
 
     await printFullStream({ result });
   } finally {
-    await sandboxSession.destroy();
+    await sandbox.delete();
   }
 });

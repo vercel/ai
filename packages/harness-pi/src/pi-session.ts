@@ -33,7 +33,6 @@ import {
   type HarnessV1ContinueTurnState,
   type HarnessV1PromptControl,
   type HarnessV1PromptTurnOptions,
-  type HarnessV1NetworkSandboxSession,
   type HarnessV1LifecycleState,
   type HarnessV1PermissionMode,
   type HarnessV1ResumeSessionState,
@@ -43,15 +42,16 @@ import {
   type HarnessV1ToolSpec,
 } from '@ai-sdk/harness';
 import {
-  getRestrictedSandboxSession,
   convertHarnessToolModelOutput,
   isSandboxWriteProtectedPath,
+  resolveSandboxDefaultWorkingDirectory,
   resolveSandboxHomeDir,
   writeSkills,
 } from '@ai-sdk/harness/utils';
 import {
   secureJsonParse,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_Sandbox as Sandbox,
+  type Experimental_SandboxWorkspace as SandboxWorkspace,
 } from '@ai-sdk/provider-utils';
 import {
   createPiModelRuntime,
@@ -278,9 +278,9 @@ export type PiCacheRetention = 'none' | 'short' | 'long';
  */
 export interface PiHarnessExtensionSession {
   /**
-   * The session's sandbox, restricted to the operations harness tools may use.
+   * The session's sandbox workspace, restricted to the operations harness tools may use.
    */
-  readonly sandboxSession: SandboxSession;
+  readonly sandboxWorkspace: SandboxWorkspace;
   /**
    * The sandbox directory the session works in.
    */
@@ -358,7 +358,7 @@ export interface PiSessionSettings {
 
 export interface CreatePiSessionInput {
   readonly sessionId: string;
-  readonly sandboxSession: HarnessV1NetworkSandboxSession | SandboxSession;
+  readonly sandbox: Sandbox;
   readonly sessionWorkDir: string;
   readonly settings: PiSessionSettings;
   readonly clientApp: string;
@@ -390,7 +390,7 @@ function hasCompatibleReattachSettings(
   current: CreatePiSessionInput,
 ): boolean {
   return (
-    parked.sandboxSession === current.sandboxSession &&
+    parked.sandbox === current.sandbox &&
     parked.sessionWorkDir === current.sessionWorkDir &&
     parked.clientApp === current.clientApp &&
     parked.permissionMode === current.permissionMode &&
@@ -421,6 +421,7 @@ type HostToolSubmission = Parameters<
 interface PiSandboxPaths {
   readonly homeDir: string;
   readonly skillRootDir: string;
+  readonly sessionWorkDir: string;
   readonly remoteOps: PiRemoteOps;
 }
 
@@ -493,9 +494,7 @@ export async function createPiSession(
 
   const hostRoot = await mkdtemp(path.join(tmpdir(), 'ai-sdk-harness-pi-'));
   const hostAgentDir = path.join(hostRoot, 'agent');
-  const toolSafeSandboxSession = getRestrictedSandboxSession(
-    input.sandboxSession,
-  );
+  const toolSafeSandboxSession = input.sandbox.workspace;
   const fileToolPathPolicy = input.settings.fileToolPathPolicy;
 
   const sessionWorkDir = input.sessionWorkDir;
@@ -517,24 +516,35 @@ export async function createPiSession(
   let sandboxPaths: Promise<PiSandboxPaths> | undefined;
   const resolveSandboxPaths = (): Promise<PiSandboxPaths> => {
     sandboxPaths ??= (async () => {
-      const [canonicalDeniedRoots, homeDir] = await Promise.all([
-        Promise.all(
-          (fileToolPathPolicy?.deniedRoots ?? []).map(deniedRoot =>
-            resolvePiSandboxPathOrParent({
-              sandbox: toolSafeSandboxSession,
-              remotePath: path.posix.normalize(deniedRoot),
-              inputPath: deniedRoot,
-            }),
+      const [canonicalDeniedRoots, homeDir, resolvedSessionWorkDir] =
+        await Promise.all([
+          Promise.all(
+            (fileToolPathPolicy?.deniedRoots ?? []).map(deniedRoot =>
+              resolvePiSandboxPathOrParent({
+                sandbox: toolSafeSandboxSession,
+                remotePath: path.posix.normalize(deniedRoot),
+                inputPath: deniedRoot,
+              }),
+            ),
           ),
-        ),
-        resolveSandboxHomeDir({
-          sandbox: toolSafeSandboxSession,
-          ...(input.abortSignal ? { abortSignal: input.abortSignal } : {}),
-        }),
-      ]);
+          resolveSandboxHomeDir({
+            sandbox: toolSafeSandboxSession,
+            ...(input.abortSignal ? { abortSignal: input.abortSignal } : {}),
+          }),
+          path.posix.isAbsolute(sessionWorkDir)
+            ? Promise.resolve(sessionWorkDir)
+            : resolveSandboxDefaultWorkingDirectory({
+                sandbox: toolSafeSandboxSession,
+                ...(input.abortSignal
+                  ? { abortSignal: input.abortSignal }
+                  : {}),
+              }).then(defaultDir =>
+                path.posix.resolve(defaultDir, sessionWorkDir),
+              ),
+        ]);
       const skillRootDir = path.posix.join(homeDir, '.agents', 'skills');
       const paths = createPiPathMapper({
-        sandboxWorkDir: sessionWorkDir,
+        sandboxWorkDir: resolvedSessionWorkDir,
         readableRoots: [
           { sandboxDir: skillRootDir },
           ...configuredSkills.map(skill => ({ sandboxDir: skill.baseDir })),
@@ -560,7 +570,12 @@ export async function createPiSession(
           currentEmit?.({ type: 'file-change', event, path: relPath });
         },
       });
-      return { homeDir, skillRootDir, remoteOps };
+      return {
+        homeDir,
+        skillRootDir,
+        sessionWorkDir: resolvedSessionWorkDir,
+        remoteOps,
+      };
     })().catch(error => {
       sandboxPaths = undefined;
       throw error;
@@ -746,7 +761,7 @@ export async function createPiSession(
   let sessionInstructions: string | undefined;
 
   const extensionSession: PiHarnessExtensionSession = {
-    sandboxSession: toolSafeSandboxSession,
+    sandboxWorkspace: toolSafeSandboxSession,
     sessionWorkDir,
     instructions: () => sessionInstructions,
   };
@@ -1335,17 +1350,17 @@ export async function createPiSession(
     filePath: string | undefined;
   }): Promise<boolean> {
     if (filePath == null) return true;
+    let resolvedPaths: PiSandboxPaths;
     let sandboxPath: string;
     try {
-      sandboxPath = (await resolveSandboxPaths()).remoteOps.paths.toSandboxPath(
-        filePath,
-      );
+      resolvedPaths = await resolveSandboxPaths();
+      sandboxPath = resolvedPaths.remoteOps.paths.toSandboxPath(filePath);
     } catch {
       return true;
     }
     return isSandboxWriteProtectedPath({
       sandbox: toolSafeSandboxSession,
-      workDir: sessionWorkDir,
+      workDir: resolvedPaths.sessionWorkDir,
       paths: [sandboxPath],
       writeProtectedPaths: PI_WRITE_PROTECTED_PATHS,
     });

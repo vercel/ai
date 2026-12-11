@@ -1,29 +1,41 @@
-import type { Experimental_SandboxSession as SandboxSession } from 'ai';
+import type {
+  Experimental_Sandbox as Sandbox,
+  Experimental_SandboxWorkspace as SandboxWorkspace,
+} from 'ai';
 
 /**
- * Build a minimal {@link SandboxSession} for tests. Only `run` returns a usable
- * result by default; every other method throws so tests stay explicit about
- * what they exercise. Pass `overrides` to customize individual methods.
+ * Build a minimal {@link Sandbox} for tests. Only `workspace.run` returns a
+ * usable result by default; every other method throws so tests stay explicit
+ * about what they exercise. Pass `overrides` to customize individual methods.
  */
 export function createTestSandbox(
-  overrides: Partial<SandboxSession> = {},
-): SandboxSession {
+  overrides: {
+    id?: string;
+    workspace?: Partial<SandboxWorkspace>;
+  } = {},
+): Sandbox & { readonly id: string } {
   const notImplemented = () => {
     throw new Error('not implemented in test sandbox');
   };
-  return {
-    description: 'test sandbox',
+  const workspace: SandboxWorkspace = {
+    readFiles: notImplemented,
     readFile: notImplemented,
     readBinaryFile: notImplemented,
     readTextFile: notImplemented,
-    writeFile: notImplemented,
-    writeBinaryFile: notImplemented,
-    writeTextFile: notImplemented,
-    stat: notImplemented,
-    listDirectory: notImplemented,
-    deleteFile: notImplemented,
+    writeFiles: notImplemented,
     spawn: notImplemented,
     run: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
-    ...overrides,
+    ...overrides.workspace,
+  };
+  return {
+    id: overrides.id ?? 'test-sandbox',
+    workspace,
+    getStatus: async () => 'running',
+    stop: notImplemented,
+    resume: notImplemented,
+    delete: notImplemented,
+    getPortEndpoint: notImplemented,
+    setNetworkPolicy: notImplemented,
+    addRequestTransformations: notImplemented,
   };
 }

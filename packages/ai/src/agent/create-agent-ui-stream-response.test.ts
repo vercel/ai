@@ -1,6 +1,6 @@
 import type { LanguageModelV4CallOptions } from '@ai-sdk/provider';
 import {
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_SandboxWorkspace as SandboxWorkspace,
   tool,
 } from '@ai-sdk/provider-utils';
 import {
@@ -8,7 +8,7 @@ import {
   convertReadableStreamToArray,
 } from '@ai-sdk/provider-utils/test';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { mockSandboxSessionFileStubs } from '../test/mock-sandbox';
+import { createMockSandbox } from '../test/mock-sandbox';
 import { z } from 'zod/v4';
 import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
 import { createAgentUIStreamResponse } from './create-agent-ui-stream-response';
@@ -444,17 +444,9 @@ describe('createAgentUIStreamResponse', () => {
     });
   });
 
-  it('should pass sandbox to tool execution', async () => {
-    const sandbox = {
-      description: 'test sandbox',
-      run: async () => ({
-        exitCode: 0,
-        stdout: 'ok',
-        stderr: '',
-      }),
-      ...mockSandboxSessionFileStubs,
-    } satisfies SandboxSession;
-    let receivedSandbox: SandboxSession | undefined;
+  it('should pass sandbox workspace to tool execution', async () => {
+    const sandbox = createMockSandbox();
+    let receivedWorkspace: SandboxWorkspace | undefined;
     let callCount = 0;
 
     const agent = new ToolLoopAgent({
@@ -550,8 +542,11 @@ describe('createAgentUIStreamResponse', () => {
         testTool: tool({
           description: 'Test tool',
           inputSchema: z.object({ value: z.string() }),
-          execute: async ({ value }, { experimental_sandbox: sandbox }) => {
-            receivedSandbox = sandbox;
+          execute: async (
+            { value },
+            { experimental_sandboxWorkspace: workspace },
+          ) => {
+            receivedWorkspace = workspace;
             return `${value}-result`;
           },
         }),
@@ -572,6 +567,6 @@ describe('createAgentUIStreamResponse', () => {
 
     await convertReadableStreamToArray(response.body!);
 
-    expect(receivedSandbox).toBe(sandbox);
+    expect(receivedWorkspace).toBe(sandbox.workspace);
   });
 });

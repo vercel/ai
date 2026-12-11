@@ -78,32 +78,36 @@ message history private to the transport contract.
 
 ## Sandbox
 
-Pass a sandbox session with the `sandbox` option when your agent tools need an
-execution environment:
+Pass an `Experimental_Sandbox` with the `sandbox` option when your agent tools
+need an execution environment:
 
 ```ts
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
+import { justBashSandbox } from '@ai-sdk/sandbox-just-bash';
+import { experimental_createSandbox } from 'ai';
 
-const sandboxSession = await createJustBashNetworkSandboxSession({
-  cwd: '/home/user',
+const sandbox = await experimental_createSandbox({
+  provider: justBashSandbox,
+  providerOptions: {
+    justBash: { cwd: '/home/user' },
+  },
 });
 
 try {
   await runAgentTUI({
     title: 'Sandbox Agent',
     agent,
-    sandbox: sandboxSession.restricted(),
+    sandbox,
   });
 } finally {
-  await sandboxSession.destroy();
+  await sandbox.delete();
 }
 ```
 
 The terminal UI forwards the sandbox to every agent call as
-`experimental_sandbox`. Tool description functions and tool `execute` functions
-can read it from their options and delegate command or file operations to it.
-Add the sandbox description to your agent instructions if the model should know
-details such as the working directory, public hostname, or exposed ports.
+`experimental_sandbox`, exposing its workspace to tool `execute` functions as
+`experimental_sandboxWorkspace`. Include any environment details the model
+should know (such as the working directory or exposed ports) in your agent
+instructions.
 
 ## Display Options
 

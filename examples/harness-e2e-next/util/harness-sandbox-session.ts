@@ -1,13 +1,16 @@
-import type { HarnessV1NetworkSandboxSession } from '@ai-sdk/harness';
 import type {
   HarnessAgent,
   HarnessAgentContinueTurnState,
   HarnessAgentResumeSessionState,
 } from '@ai-sdk/harness/agent';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
 import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
+  experimental_createSandbox,
+  experimental_getSandbox,
+  type Experimental_Sandbox as Sandbox,
+} from 'ai';
+
+const DEFAULT_BRIDGE_PORT = 4319;
 
 export async function acquireHarnessSandboxSession({
   agent,
@@ -21,16 +24,30 @@ export async function acquireHarnessSandboxSession({
   resumeFrom?: HarnessAgentResumeSessionState;
   continueFrom?: HarnessAgentContinueTurnState;
   ports?: number[];
-}): Promise<HarnessV1NetworkSandboxSession> {
+}): Promise<Sandbox> {
   const sandboxId = `ai-sdk-harness-session-${sessionId}`;
   if (resumeFrom != null || continueFrom != null) {
-    return resumeVercelNetworkSandboxSession({ sandboxId });
+    const sandbox = await experimental_getSandbox({
+      provider: vercelSandbox,
+      sandboxId,
+    });
+    await sandbox.resume();
+    return sandbox;
   }
 
-  return createVercelNetworkSandboxSession({
-    sandboxId,
-    runtime: 'node24',
-    ...(ports == null ? {} : { ports }),
+  const exposedPorts = Array.from(
+    new Set([DEFAULT_BRIDGE_PORT, ...(ports ?? [])]),
+  );
+
+  return experimental_createSandbox({
+    provider: vercelSandbox,
+    ports: exposedPorts,
     template: await agent.getSandboxTemplate(),
+    providerOptions: {
+      vercel: {
+        name: sandboxId,
+        runtime: 'node24',
+      },
+    },
   });
 }

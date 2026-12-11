@@ -23,7 +23,7 @@ export async function timeSliceStep(
     await import('@/agent/harness/cline/basic-agent');
   const { acquireHarnessSandboxSession } =
     await import('@/util/harness-sandbox-session');
-  const sandboxSession = await acquireHarnessSandboxSession({
+  const sandbox = await acquireHarnessSandboxSession({
     agent: clineHarnessAgent,
     sessionId: state.sessionId,
     resumeFrom: state.resumeFrom,
@@ -32,7 +32,7 @@ export async function timeSliceStep(
   return runHarnessAgentTimeSlice({
     agent: clineHarnessAgent,
     state,
-    sandboxSession,
+    sandbox,
     timeSliceSeconds: DEMO_TIME_SLICE_SECONDS,
   });
 }

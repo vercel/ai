@@ -12,7 +12,6 @@ import {
 } from '@earendil-works/pi-coding-agent';
 import type * as PiCodingAgentModule from '@earendil-works/pi-coding-agent';
 import type {
-  HarnessV1NetworkSandboxSession,
   HarnessV1Session,
   HarnessV1Skill,
   HarnessV1StreamPart,
@@ -22,7 +21,12 @@ import {
   HarnessAgent,
   type HarnessAgentContinueTurnState,
 } from '@ai-sdk/harness/agent';
-import { tool, type ToolResultOutput } from '@ai-sdk/provider-utils';
+import {
+  tool,
+  type Experimental_Sandbox,
+  type Experimental_SandboxWriteFile,
+  type ToolResultOutput,
+} from '@ai-sdk/provider-utils';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
@@ -241,7 +245,7 @@ describe('createPiSession', () => {
   it('rejects structured output turns', async () => {
     const session = await createPiSession({
       sessionId: 'session-structured-output',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -274,7 +278,7 @@ describe('createPiSession', () => {
     piMock.session = fakePiSession;
     const session = await createPiSession({
       sessionId: 'session-unknown-model',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -320,7 +324,7 @@ describe('createPiSession', () => {
     ];
     const session = await createPiSession({
       sessionId: 'session-image-input-text-only-model',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -363,7 +367,7 @@ describe('createPiSession', () => {
     piMock.session = fakePiSession;
     const session = await createPiSession({
       sessionId: 'session-image-input',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -406,7 +410,7 @@ describe('createPiSession', () => {
       extensionFactories: [factory],
     }).doStart({
       sessionId: 'session-inline-extension',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
     });
 
@@ -441,7 +445,7 @@ describe('createPiSession', () => {
 
     const session = await createPi({ extensionFactories: [factory] }).doStart({
       sessionId: 'session-extension-harness-session',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/sandbox/work',
     });
 
@@ -459,7 +463,7 @@ describe('createPiSession', () => {
 
       expect(sessions).toHaveLength(1);
       expect(sessions[0]).toMatchObject({
-        sandboxSession: sandboxSession.restricted(),
+        sandboxWorkspace: sandboxSession.workspace,
         sessionWorkDir: '/sandbox/work',
       });
       expect(instructionsSeen).toEqual([
@@ -479,7 +483,7 @@ describe('createPiSession', () => {
       extensionFactories: [factory],
     }).doStart({
       sessionId: 'session-extension-tools',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
     });
 
@@ -544,7 +548,7 @@ describe('createPiSession', () => {
         extensionFactories: [vi.fn()],
       }).doStart({
         sessionId: `session-filtered-extension-${nativeName}`,
-        sandboxSession: createSandboxSession(),
+        sandbox: createSandboxSession(),
         sessionWorkDir: '/sandbox/work',
         builtinToolFiltering: { mode: 'deny', toolNames: [filteredTool] },
       });
@@ -611,7 +615,7 @@ describe('createPiSession', () => {
 
     const session = await createPi({ cacheRetention: 'long' }).doStart({
       sessionId: 'session-cache-retention',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
     });
 
@@ -659,7 +663,7 @@ describe('createPiSession', () => {
 
     const session = await createPi({ extensionFactories }).doStart({
       sessionId: 'session-ordered-extensions',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
     });
 
@@ -701,7 +705,7 @@ describe('createPiSession', () => {
       extensionFactories: [factory],
     }).doStart({
       sessionId: 'session-multiple-extension-turns',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
     });
 
@@ -759,7 +763,7 @@ describe('createPiSession', () => {
     }).session;
     const session = await createPiSession({
       sessionId: 'session-turn-usage',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -853,7 +857,7 @@ describe('createPiSession', () => {
     }).session;
     const session = await createPiSession({
       sessionId: 'session-retried-turn',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -918,7 +922,7 @@ describe('createPiSession', () => {
     }).session;
     const session = await createPiSession({
       sessionId: 'session-retries-exhausted',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -971,7 +975,7 @@ describe('createPiSession', () => {
     piMock.session = fake.session;
     const session = await createPiSession({
       sessionId: 'session-suspend-terminal-error',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -1007,7 +1011,7 @@ describe('createPiSession', () => {
     piMock.session = fake.session;
     const session = await createPiSession({
       sessionId: 'session-suspend-thrown-error',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -1041,7 +1045,7 @@ describe('createPiSession', () => {
       });
       const session = await createPiSession({
         sessionId: `session-repository-resources-${isResume}`,
-        sandboxSession,
+        sandbox: sandboxSession,
         sessionWorkDir: '/sandbox/work',
         settings: {},
         clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -1049,7 +1053,7 @@ describe('createPiSession', () => {
       });
 
       try {
-        expect(sandboxSession.readTextFile).not.toHaveBeenCalled();
+        expect(sandboxSession.workspace.readTextFile).not.toHaveBeenCalled();
         const control = await session.doPromptTurn({
           skills: [],
           prompt: '/skill:get-stock-price',
@@ -1120,7 +1124,7 @@ describe('createPiSession', () => {
     });
     const session = await createPi({ extensionFactories: [factory] }).doStart({
       sessionId: 'session-repository-resource-refresh',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/sandbox/work',
     });
     const loader = piMock.resourceLoaderOptions.at(-1)!;
@@ -1137,13 +1141,17 @@ describe('createPiSession', () => {
     try {
       await runTurn();
       expect(setActiveToolsByName).not.toHaveBeenCalled();
-      await sandboxSession.writeTextFile({
-        path: agentsPath,
-        content: 'Answer in German.',
-      });
-      await sandboxSession.writeTextFile({
-        path: skillPath,
-        content: '---\ndescription: Updated prices\n---\nGOOG: 234.56 USD',
+      await sandboxSession.workspace.writeFiles({
+        files: [
+          {
+            path: agentsPath,
+            content: 'Answer in German.',
+          },
+          {
+            path: skillPath,
+            content: '---\ndescription: Updated prices\n---\nGOOG: 234.56 USD',
+          },
+        ],
       });
       await runTurn();
       expect(loader.agentsFilesOverride?.({ agentsFiles: [] })).toEqual({
@@ -1155,8 +1163,8 @@ describe('createPiSession', () => {
       ).toBe('Updated prices');
       expect(setActiveToolsByName).toHaveBeenCalledWith(['read']);
 
-      await sandboxSession.deleteFile({ path: agentsPath });
-      await sandboxSession.deleteFile({ path: skillPath });
+      await sandboxSession.workspace.run({ command: `rm -f '${agentsPath}'` });
+      await sandboxSession.workspace.run({ command: `rm -f '${skillPath}'` });
       await runTurn();
       expect(loader.agentsFilesOverride?.({ agentsFiles: [] })).toEqual({
         agentsFiles: [],
@@ -1195,7 +1203,7 @@ describe('createPiSession', () => {
       },
     }).doStart({
       sessionId: 'session-repository-skill-precedence',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/sandbox/work',
     });
 
@@ -1262,7 +1270,7 @@ describe('createPiSession', () => {
     const sandboxSession = createSandboxSession();
     const session = await createPiSession({
       sessionId: 'session-skills',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -1284,16 +1292,20 @@ describe('createPiSession', () => {
       });
       await control.done;
 
-      expect(sandboxSession.run).toHaveBeenCalledWith(
+      expect(sandboxSession.workspace.run).toHaveBeenCalledWith(
         expect.objectContaining({
           command: "mkdir -p '/sandbox/home/.agents/skills'",
         }),
       );
-      expect(sandboxSession.writeTextFile).toHaveBeenCalledWith(
+      expect(sandboxSession.workspace.writeFiles).toHaveBeenCalledWith(
         expect.objectContaining({
-          path: '/sandbox/home/.agents/skills/demo-skill/SKILL.md',
-          content:
-            '---\nname: demo-skill\ndescription: Demo skill description\n---\n\nSkill instructions content',
+          files: expect.arrayContaining([
+            expect.objectContaining({
+              path: '/sandbox/home/.agents/skills/demo-skill/SKILL.md',
+              content:
+                '---\nname: demo-skill\ndescription: Demo skill description\n---\n\nSkill instructions content',
+            }),
+          ]),
         }),
       );
     } finally {
@@ -1306,7 +1318,7 @@ describe('createPiSession', () => {
     const sandboxSession = createSandboxSession();
     const session = await createPiSession({
       sessionId: 'session-skills-removed',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -1331,27 +1343,29 @@ describe('createPiSession', () => {
         },
       ]);
       await runTurn([]);
-      expect(sandboxSession.run).toHaveBeenCalledWith(
+      expect(sandboxSession.workspace.run).toHaveBeenCalledWith(
         expect.objectContaining({
           command: "rm -rf -- '/sandbox/home/.agents/skills/demo-skill'",
         }),
       );
 
-      vi.mocked(sandboxSession.run).mockClear();
-      vi.mocked(sandboxSession.readTextFile).mockClear();
+      vi.mocked(sandboxSession.workspace.run).mockClear();
+      vi.mocked(sandboxSession.workspace.readTextFile).mockClear();
       await runTurn([]);
-      expect(vi.mocked(sandboxSession.run).mock.calls.length).toBeGreaterThan(
-        0,
-      );
+      expect(
+        vi.mocked(sandboxSession.workspace.run).mock.calls.length,
+      ).toBeGreaterThan(0);
       expect(
         vi
-          .mocked(sandboxSession.run)
-          .mock.calls.every(([{ command }]) =>
-            command.includes('realpath_marker'),
+          .mocked(sandboxSession.workspace.run)
+          .mock.calls.every(
+            ([{ command }]) =>
+              command.includes('realpath_marker') ||
+              command.includes('pi_list_dir_marker'),
           ),
       ).toBe(true);
-      expect(sandboxSession.readTextFile).toHaveBeenCalledOnce();
-      expect(sandboxSession.readTextFile).toHaveBeenCalledWith(
+      expect(sandboxSession.workspace.readTextFile).toHaveBeenCalledOnce();
+      expect(sandboxSession.workspace.readTextFile).toHaveBeenCalledWith(
         expect.objectContaining({ path: '/sandbox/work/AGENTS.md' }),
       );
     } finally {
@@ -1364,7 +1378,7 @@ describe('createPiSession', () => {
     const startSession = (isResume: boolean) =>
       createPiSession({
         sessionId: 'session-skills-cold-resume',
-        sandboxSession,
+        sandbox: sandboxSession,
         sessionWorkDir: '/sandbox/work',
         settings: {},
         clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -1408,22 +1422,24 @@ describe('createPiSession', () => {
     }).session;
     const second = await startSession(true);
     try {
-      vi.mocked(sandboxSession.run).mockClear();
+      vi.mocked(sandboxSession.workspace.run).mockClear();
       await runTurn(second, []);
-      expect(vi.mocked(sandboxSession.run).mock.calls.length).toBeGreaterThan(
-        0,
-      );
+      expect(
+        vi.mocked(sandboxSession.workspace.run).mock.calls.length,
+      ).toBeGreaterThan(0);
       expect(
         vi
-          .mocked(sandboxSession.run)
-          .mock.calls.every(([{ command }]) =>
-            command.includes('realpath_marker'),
+          .mocked(sandboxSession.workspace.run)
+          .mock.calls.every(
+            ([{ command }]) =>
+              command.includes('realpath_marker') ||
+              command.includes('pi_list_dir_marker'),
           ),
       ).toBe(true);
 
       readTool = true;
       await runTurn(second, []);
-      expect(sandboxSession.run).toHaveBeenCalledWith(removeSkill);
+      expect(sandboxSession.workspace.run).toHaveBeenCalledWith(removeSkill);
     } finally {
       await second.doDestroy();
     }
@@ -1445,7 +1461,7 @@ describe('createPiSession', () => {
     const sandboxSession = createSandboxSession();
     const session = await createPiSession({
       sessionId: 'session-skill-command-prompt',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -1467,7 +1483,7 @@ describe('createPiSession', () => {
       });
       await control.done;
 
-      expect(sandboxSession.readTextFile).toHaveBeenCalledWith(
+      expect(sandboxSession.workspace.readTextFile).toHaveBeenCalledWith(
         expect.objectContaining({
           path: '/sandbox/home/.agents/skills/demo-skill/SKILL.md',
         }),
@@ -1497,7 +1513,7 @@ describe('createPiSession', () => {
     const sandboxSession = createSandboxSession();
     const readSkillStarted = createDeferred<void>();
     const readSkillResult = createDeferred<string>();
-    const readTextFile = vi.mocked(sandboxSession.readTextFile);
+    const readTextFile = vi.mocked(sandboxSession.workspace.readTextFile);
     const readTextFileDefault = readTextFile.getMockImplementation()!;
     readTextFile.mockImplementation(async options => {
       if (options.path.endsWith('/demo-skill/SKILL.md')) {
@@ -1508,7 +1524,7 @@ describe('createPiSession', () => {
     });
     const session = await createPiSession({
       sessionId: 'session-skill-command-abort',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -1560,7 +1576,7 @@ describe('createPiSession', () => {
     } as unknown as AgentSession;
     const session = await createPiSession({
       sessionId: 'session-skill-command-steer',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -1606,14 +1622,14 @@ describe('createPiSession', () => {
       ['/sandbox/home/.credentials/token', 'secret body'],
     ]);
     const sandboxSession = createSandboxSession();
-    const run = vi.mocked(sandboxSession.run);
+    const run = vi.mocked(sandboxSession.workspace.run);
     const runWithoutRealpath = run.getMockImplementation()!;
     run.mockImplementation(
       async input =>
         mockCanonicalPathResolution({ command: input.command }) ??
         runWithoutRealpath(input),
     );
-    vi.mocked(sandboxSession.readBinaryFile).mockImplementation(
+    vi.mocked(sandboxSession.workspace.readBinaryFile).mockImplementation(
       async ({ path: filePath }) => {
         const content = files.get(filePath);
         return content == null ? null : new TextEncoder().encode(content);
@@ -1637,7 +1653,7 @@ describe('createPiSession', () => {
       },
     }).doStart({
       sessionId: 'session-file-tool-path-policy',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/sandbox/work',
     });
 
@@ -1669,7 +1685,7 @@ describe('createPiSession', () => {
     const alias = '/sandbox/home/blocked';
     const target = '/sandbox/work/private';
     const sandboxSession = createSandboxSession();
-    const run = vi.mocked(sandboxSession.run);
+    const run = vi.mocked(sandboxSession.workspace.run);
     const runWithoutRealpath = run.getMockImplementation()!;
     run.mockImplementation(
       async input =>
@@ -1679,7 +1695,7 @@ describe('createPiSession', () => {
             remotePath === alias ? target : remotePath,
         }) ?? runWithoutRealpath(input),
     );
-    vi.mocked(sandboxSession.readBinaryFile).mockImplementation(
+    vi.mocked(sandboxSession.workspace.readBinaryFile).mockImplementation(
       async ({ path: filePath }) =>
         filePath === `${target}/notes.txt`
           ? new TextEncoder().encode('private notes')
@@ -1706,7 +1722,7 @@ describe('createPiSession', () => {
       },
     }).doStart({
       sessionId: 'session-symlinked-denied-root',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/sandbox/work',
     });
 
@@ -1737,7 +1753,7 @@ describe('createPiSession', () => {
           value: expect.stringContaining('public notes'),
         },
       ]);
-      expect(sandboxSession.readBinaryFile).not.toHaveBeenCalledWith({
+      expect(sandboxSession.workspace.readBinaryFile).not.toHaveBeenCalledWith({
         path: `${target}/notes.txt`,
       });
     } finally {
@@ -1748,7 +1764,7 @@ describe('createPiSession', () => {
   it('fails native file tools when a denied root cannot be resolved in the sandbox', async () => {
     const alias = '/sandbox/home/blocked';
     const sandboxSession = createSandboxSession();
-    const run = vi.mocked(sandboxSession.run);
+    const run = vi.mocked(sandboxSession.workspace.run);
     run.mockImplementation(async ({ command }) => {
       if (command.startsWith(`target='${alias}'`)) {
         return {
@@ -1778,7 +1794,7 @@ describe('createPiSession', () => {
       fileToolPathPolicy: { deniedRoots: [alias] },
     }).doStart({
       sessionId: 'session-unresolved-denied-root',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/sandbox/work',
     });
     expect(run).not.toHaveBeenCalled();
@@ -1801,7 +1817,7 @@ describe('createPiSession', () => {
           command.startsWith(`target='${alias}'`),
         ),
       ).toHaveLength(3);
-      expect(sandboxSession.readBinaryFile).not.toHaveBeenCalled();
+      expect(sandboxSession.workspace.readBinaryFile).not.toHaveBeenCalled();
     } finally {
       await session.doDestroy();
     }
@@ -1814,7 +1830,7 @@ describe('createPiSession', () => {
 
     const session = await createPi().doStart({
       sessionId: 'session-chat-only',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/sandbox/work',
     });
     const control = await session.doPromptTurn({
@@ -1844,7 +1860,7 @@ describe('createPiSession', () => {
 
     const first = await harness.doStart({
       sessionId: 'session-before',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/sandbox/work',
     });
     const firstTurn = await first.doPromptTurn({
@@ -1867,7 +1883,7 @@ describe('createPiSession', () => {
     piMock.session = resumedPiSession;
     const resumed = await harness.doStart({
       sessionId: 'session-after',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/sandbox/work',
       resumeFrom: state,
     });
@@ -1914,7 +1930,7 @@ describe('createPiSession', () => {
 
     const first = await harness.doStart({
       sessionId: 'session-slice',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/sandbox/work',
     });
     const firstTurn = await first.doPromptTurn({
@@ -1943,7 +1959,7 @@ describe('createPiSession', () => {
     piMock.session = nextPiSession;
     const next = await harness.doStart({
       sessionId: 'session-slice',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/sandbox/work',
       continueFrom: state,
     });
@@ -1969,7 +1985,7 @@ describe('createPiSession', () => {
     piMock.session = createFakePiSession().session;
     const session = await createPiSession({
       sessionId: '2026-05-29T17:54:27',
-      sandboxSession: createEmptyRepositorySandboxSession(),
+      sandbox: createEmptyRepositorySandboxSession(),
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -1994,7 +2010,7 @@ describe('createPiSession', () => {
 
     const direct = await createPi().doStart({
       sessionId: 'session-legacy-direct',
-      sandboxSession: createEmptyRepositorySandboxSession(),
+      sandbox: createEmptyRepositorySandboxSession(),
       sessionWorkDir: '/sandbox/work',
       resumeFrom,
     });
@@ -2012,7 +2028,7 @@ describe('createPiSession', () => {
     });
     const session = await agent.createSession({
       sessionId: 'session-legacy-agent',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       resumeFrom,
     });
     try {
@@ -2036,7 +2052,7 @@ describe('createPiSession', () => {
     piMock.session = createFakePiSession().session;
     const session = await createPiSession({
       sessionId: 'session-tool-set-change',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -2077,7 +2093,7 @@ describe('createPiSession', () => {
 
     const session = await createPi().doStart({
       sessionId: 'session-default-file-tool-paths',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/sandbox/work',
     });
 
@@ -2097,7 +2113,7 @@ describe('createPiSession', () => {
         }),
       };
       expect(reads).toEqual([escapesWorkspace, escapesWorkspace]);
-      expect(sandboxSession.readBinaryFile).not.toHaveBeenCalledWith(
+      expect(sandboxSession.workspace.readBinaryFile).not.toHaveBeenCalledWith(
         expect.objectContaining({ path: '/tmp/report.txt' }),
       );
     } finally {
@@ -2116,7 +2132,7 @@ describe('createPiSession', () => {
       read: () => Promise<unknown>,
     ) {
       const sandboxSession = createSandboxSession();
-      const run = vi.mocked(sandboxSession.run);
+      const run = vi.mocked(sandboxSession.workspace.run);
       const runWithoutRealpath = run.getMockImplementation()!;
       run.mockImplementation(async input => {
         const targets = [...input.command.matchAll(/target='([^']+)'/g)].map(
@@ -2133,7 +2149,7 @@ describe('createPiSession', () => {
           exitCode: 0,
         };
       });
-      vi.mocked(sandboxSession.readBinaryFile).mockImplementation(
+      vi.mocked(sandboxSession.workspace.readBinaryFile).mockImplementation(
         async ({ path: filePath }) => {
           const content = files[filePath];
           return typeof content === 'string'
@@ -2150,7 +2166,7 @@ describe('createPiSession', () => {
 
       const session = await createPi().doStart({
         sessionId: 'session-native-read',
-        sandboxSession,
+        sandbox: sandboxSession,
         sessionWorkDir: '/sandbox/work',
       });
       try {
@@ -2213,7 +2229,7 @@ describe('createPiSession', () => {
           text: `${Array.from({ length: 10 }, (_, index) => `line ${index + 2001}`).join('\n')}\n\n[990 more lines in file. Use offset=2011 to continue.]`,
         },
       ]);
-      expect(sandboxSession.readBinaryFile).toHaveBeenCalledTimes(2);
+      expect(sandboxSession.workspace.readBinaryFile).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -2236,7 +2252,7 @@ describe('createPiSession', () => {
     } as unknown as AgentSession;
     const session = await createPiSession({
       sessionId: 'session-steering',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -2281,7 +2297,7 @@ describe('createPiSession', () => {
       extensionFactories: [factory],
     }).doStart({
       sessionId: 'session-rebuilt-extension-runtime',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
     });
 
@@ -2315,7 +2331,7 @@ describe('createPiSession', () => {
   it('keeps filesystem extensions and other resources disabled by default', async () => {
     const session = await createPi().doStart({
       sessionId: 'session-no-extensions',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
     });
 
@@ -2345,7 +2361,7 @@ describe('createPiSession', () => {
   it('gives Pi the configured skills and lets read open the skill file', async () => {
     const skillPath = '/sandbox/skills/brand-voice/SKILL.md';
     const sandboxSession = createSandboxSession();
-    const run = vi.mocked(sandboxSession.run);
+    const run = vi.mocked(sandboxSession.workspace.run);
     const runWithoutRealpath = run.getMockImplementation()!;
     run.mockImplementation(async input => {
       const targets = [...input.command.matchAll(/target='([^']+)'/g)].map(
@@ -2362,7 +2378,7 @@ describe('createPiSession', () => {
         exitCode: 0,
       };
     });
-    vi.mocked(sandboxSession.readBinaryFile).mockImplementation(
+    vi.mocked(sandboxSession.workspace.readBinaryFile).mockImplementation(
       async ({ path: filePath }) =>
         filePath === skillPath ? new TextEncoder().encode('voice rules') : null,
     );
@@ -2388,7 +2404,7 @@ describe('createPiSession', () => {
       },
     }).doStart({
       sessionId: 'session-resources',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/sandbox/work',
     });
 
@@ -2454,7 +2470,7 @@ describe('createPiSession', () => {
     const sandboxSession = createSandboxSession();
     const session = await createPiSession({
       sessionId: 'session-mcp',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/sandbox/work',
       settings: {
         mcpServers: {
@@ -2527,7 +2543,7 @@ describe('createPiSession', () => {
     for (let index = 0; index < 2; index++) {
       const session = await harness.doStart({
         sessionId: `session-mcp-literals-${index}`,
-        sandboxSession: createSandboxSession(),
+        sandbox: createSandboxSession(),
         sessionWorkDir: '/sandbox/work',
       });
       try {
@@ -2564,7 +2580,7 @@ describe('createPiSession', () => {
 
     const session = await createPi({ mcpServers: { brand } }).doStart({
       sessionId: 'session-mcp-exposure',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
     });
 
@@ -2595,7 +2611,7 @@ describe('createPiSession', () => {
 
     const session = await createPiSession({
       sessionId: 'session-mcp-dispose',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
       settings: {
         mcpServers: {
@@ -2674,7 +2690,7 @@ describe('createPiSession', () => {
       },
     }).doStart({
       sessionId: 'session-mcp-rebuild',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
     });
 
@@ -2734,7 +2750,7 @@ describe('createPiSession', () => {
       mcpServers: { memory: { command: 'memory-mcp', args: [] } },
     }).doStart({
       sessionId: 'session-mcp-and-extensions',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
     });
 
@@ -2759,7 +2775,7 @@ describe('createPiSession', () => {
       },
     }).doStart({
       sessionId: 'session-mcp-undefined-exposure',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
     });
 
@@ -2785,7 +2801,7 @@ describe('createPiSession', () => {
       mcpServers: { memory: { command: 'memory-mcp', args: [], ...exposure } },
     }).doStart({
       sessionId: 'session-mcp-codemode',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
     });
 
@@ -2812,7 +2828,7 @@ describe('createPiSession', () => {
         mcpSettings,
       }).doStart({
         sessionId: 'session-mcp-settings',
-        sandboxSession: createSandboxSession(),
+        sandbox: createSandboxSession(),
         sessionWorkDir: '/sandbox/work',
       });
 
@@ -2829,7 +2845,7 @@ describe('createPiSession', () => {
       mcpSettings: { toolPrefix: 'mcp', outputGuard: true },
     }).doStart({
       sessionId: 'session-mcp-settings-native',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
     });
 
@@ -2846,7 +2862,7 @@ describe('createPiSession', () => {
 
     const session = await createPiSession({
       sessionId: 'session-cold-resume-compaction',
-      sandboxSession: createEmptyRepositorySandboxSession(),
+      sandbox: createEmptyRepositorySandboxSession(),
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -2908,7 +2924,7 @@ describe('createPiSession', () => {
       const session = await createPiSession({
         sessionId: 'session-compaction-between-turns',
         isResume: false,
-        sandboxSession: createEmptyRepositorySandboxSession(),
+        sandbox: createEmptyRepositorySandboxSession(),
         sessionWorkDir: '/sandbox/work',
         settings: {},
         clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -2990,7 +3006,7 @@ describe('createPiSession', () => {
 
     const session = await createPiSession({
       sessionId: 'session-instructions',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
       settings: {
         mcpServers: { memory: { command: 'memory-mcp', args: [] } },
@@ -3044,7 +3060,7 @@ describe('createPiSession', () => {
     const sandboxSession = createSandboxSession();
     const session = await createPiSession({
       sessionId: 'session-1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -3069,7 +3085,7 @@ describe('createPiSession', () => {
 
     const resumedSession = await createPiSession({
       sessionId: 'session-1',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -3132,7 +3148,7 @@ describe('createPiSession', () => {
     const sandboxSession = createSandboxSession();
     const session = await createPiSession({
       sessionId: 'session-detached',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -3150,7 +3166,7 @@ describe('createPiSession', () => {
 
     const resumedSession = await createPiSession({
       sessionId: session.sessionId,
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -3215,7 +3231,7 @@ describe('createPiSession', () => {
       const sessionId = `session-disabled-reattach-${lifecycle}`;
       const session = await createPiSession({
         sessionId,
-        sandboxSession: createSandboxSession(),
+        sandbox: createSandboxSession(),
         sessionWorkDir: '/sandbox/work',
         settings: { reattachInProcess: false },
         clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -3293,7 +3309,7 @@ describe('createPiSession', () => {
       sessionId: `session-cold-restore-${input.resumeStateType}-${String(
         'reattachInProcess' in input.settings,
       )}`,
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -3311,7 +3327,7 @@ describe('createPiSession', () => {
 
     const resumedSession = await createPiSession({
       sessionId: session.sessionId,
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/sandbox/work',
       settings: input.settings,
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -3354,7 +3370,7 @@ describe('createPiSession', () => {
       const sandboxSession = createSandboxSession();
       const session = await createPiSession({
         sessionId: 'session-cross-process-image',
-        sandboxSession,
+        sandbox: sandboxSession,
         sessionWorkDir: '/sandbox/work',
         settings: {},
         clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -3516,7 +3532,7 @@ describe('createPiSession', () => {
           piMock.sessionManagerInMemory.mockImplementation(() => journal);
           const session = await createPiSession({
             sessionId: 'session-live-truncation',
-            sandboxSession: createSandboxSession(),
+            sandbox: createSandboxSession(),
             sessionWorkDir: '/sandbox/work',
             settings: {},
             clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -3651,7 +3667,7 @@ describe('createPiSession', () => {
 
     const session = await createPiSession({
       sessionId: 'session-cross-process-replay',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -3783,7 +3799,7 @@ describe('createPiSession', () => {
       piMock.sessionManagerInMemory.mockImplementation(() => journal);
       const session = await createPiSession({
         sessionId: 'session-cross-process-tampered-journal',
-        sandboxSession: createSandboxSession(),
+        sandbox: createSandboxSession(),
         sessionWorkDir: '/sandbox/work',
         settings: {},
         clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -3837,7 +3853,7 @@ describe('createPiSession', () => {
     piMock.sessionManagerInMemory.mockImplementation(() => sessionManager);
     const session = await createPiSession({
       sessionId: 'session-cross-process-partial',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -4041,7 +4057,7 @@ describe('createPiSession', () => {
     piMock.session = fakePiSession;
     const session = await createPiSession({
       sessionId: 'session-live-checkpoint',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -4142,7 +4158,7 @@ describe('createPiSession', () => {
     piMock.session = fakePiSession;
     const session = await createPiSession({
       sessionId: 'session-early-tool-result',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -4212,7 +4228,7 @@ describe('createPiSession', () => {
     piMock.session = fakePiSession;
     const session = await createPiSession({
       sessionId: 'session-stale-early-tool-result',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -4272,7 +4288,7 @@ describe('createPiSession', () => {
     const sandboxSession = createEmptyRepositorySandboxSession();
     const session = await createPiSession({
       sessionId: 'session-cross-process-resolved',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -4484,7 +4500,7 @@ describe('createPiSession', () => {
     const session = await agent.createSession({
       sessionId: 'session-harness-agent-cross-process',
       continueFrom,
-      sandboxSession,
+      sandbox: sandboxSession,
     });
 
     try {
@@ -4520,7 +4536,7 @@ describe('createPiSession', () => {
     try {
       await createPiSession({
         sessionId: 'session-agentdir',
-        sandboxSession,
+        sandbox: sandboxSession,
         sessionWorkDir: '/sandbox/work',
         settings: { auth: 'openai' },
         clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -4565,7 +4581,7 @@ describe('createPiSession', () => {
 
     await createPiSession({
       sessionId: 'session-custom-provider',
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandboxSession(),
       sessionWorkDir: '/sandbox/work',
       settings: { providers: { myprovider: provider } },
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -4586,7 +4602,7 @@ describe('createPiSession', () => {
     const sandboxSession = createSandboxSession();
     await createPiSession({
       sessionId: 'session-no-agentdir',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/sandbox/work',
       settings: {},
       clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -4610,7 +4626,7 @@ describe('createPiSession', () => {
     const startSession = (sessionId: string) =>
       createPiSession({
         sessionId,
-        sandboxSession: createSandboxSession(),
+        sandbox: createSandboxSession(),
         sessionWorkDir: '/sandbox/work',
         settings: {},
         clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -4813,7 +4829,7 @@ async function startDeferredCrossProcessRerun({
   );
   const session = await createPiSession({
     sessionId,
-    sandboxSession: createEmptyRepositorySandboxSession(),
+    sandbox: createEmptyRepositorySandboxSession(),
     sessionWorkDir: '/sandbox/work',
     settings: {},
     clientApp: 'ai-sdk-harness-pi/0.0.0-test',
@@ -4941,78 +4957,149 @@ function createSandboxSession({
   files = {},
 }: {
   files?: Readonly<Record<string, string>>;
-} = {}): HarnessV1NetworkSandboxSession {
+} = {}): Experimental_Sandbox {
   const textFiles = new Map(Object.entries(files));
+  const textStream = (text: string): ReadableStream<Uint8Array> => {
+    const bytes = new TextEncoder().encode(text);
+    return new ReadableStream({
+      start(controller) {
+        if (bytes.byteLength > 0) {
+          controller.enqueue(bytes);
+        }
+        controller.close();
+      },
+    });
+  };
+  const run = vi.fn(async ({ command }: { command: string }) => {
+    if (command === 'pwd') {
+      return { stdout: '/sandbox\n', stderr: '', exitCode: 0 };
+    }
+    const pathResolution = mockCanonicalPathResolution({ command });
+    if (pathResolution != null) return pathResolution;
+
+    if (command.includes('pi_list_dir_marker=')) {
+      const directory = command.match(/dir='([^']+)'/)?.[1];
+      const entries = new Map<string, 'file' | 'directory'>();
+      if (directory != null) {
+        for (const filePath of textFiles.keys()) {
+          if (!filePath.startsWith(`${directory}/`)) continue;
+          const [name, ...rest] = filePath
+            .slice(directory.length + 1)
+            .split('/');
+          entries.set(name, rest.length === 0 ? 'file' : 'directory');
+        }
+      }
+      if (entries.size === 0) {
+        return { stdout: '', stderr: '', exitCode: 44 };
+      }
+      const stdout = Array.from(
+        entries,
+        ([name, type]) => `${type}\t${name}\0`,
+      ).join('');
+      return { stdout, stderr: '', exitCode: 0 };
+    }
+
+    const rmFile = command.match(/^rm -f '([^']+)'$/);
+    if (rmFile != null) {
+      textFiles.delete(rmFile[1]);
+      return { stdout: '', stderr: '', exitCode: 0 };
+    }
+
+    const manifestMove = command.match(/^mv -f '([^']+)' '([^']+)'$/);
+    if (manifestMove != null) {
+      const content = textFiles.get(manifestMove[1]);
+      if (content != null) textFiles.set(manifestMove[2], content);
+    }
+    return {
+      stdout: command === 'printf "%s" "$HOME"' ? '/sandbox/home' : '',
+      stderr: '',
+      exitCode: 0,
+    };
+  });
+  const spawn = vi.fn(async ({ command }: { command: string }) => {
+    const result = await run({ command });
+    return {
+      stdout: textStream(result.stdout),
+      stderr: textStream(result.stderr),
+      exited: Promise.resolve({ exitCode: result.exitCode }),
+      kill: async () => {},
+    };
+  });
   const sandbox = {
     id: 'sandbox',
-    defaultWorkingDirectory: '/sandbox',
-    ports: [],
-    destroy: vi.fn(async () => {}),
-    getPortEndpoint: vi.fn(),
-    readBinaryFile: vi.fn(async () => undefined),
-    readTextFile: vi.fn(async ({ path }: { path: string }) =>
-      textFiles.get(path),
-    ),
-    listDirectory: vi.fn(async ({ path: directory }: { path: string }) => {
-      const entries = new Map<string, 'file' | 'directory'>();
-      for (const filePath of textFiles.keys()) {
-        if (!filePath.startsWith(`${directory}/`)) continue;
-        const [name, ...rest] = filePath.slice(directory.length + 1).split('/');
-        entries.set(name, rest.length === 0 ? 'file' : 'directory');
-      }
-      return entries.size === 0
-        ? null
-        : Array.from(entries, ([name, type]) => ({ name, type }));
-    }),
-    deleteFile: vi.fn(async ({ path }: { path: string }) =>
-      textFiles.delete(path),
-    ),
-    restricted: vi.fn(() => sandbox),
-    run: vi.fn(async ({ command }: { command: string }) => {
-      const pathResolution = mockCanonicalPathResolution({ command });
-      if (pathResolution != null) return pathResolution;
-
-      const manifestMove = command.match(/^mv -f '([^']+)' '([^']+)'$/);
-      if (manifestMove != null) {
-        const content = textFiles.get(manifestMove[1]);
-        if (content != null) textFiles.set(manifestMove[2], content);
-      }
-      return {
-        stdout: command === 'printf "%s" "$HOME"' ? '/sandbox/home' : '',
-        stderr: '',
-        exitCode: 0,
-      };
-    }),
+    workspace: {
+      readFiles: vi.fn(async ({ paths }: { paths: ReadonlyArray<string> }) =>
+        paths.map(path => ({
+          path,
+          content: textFiles.has(path)
+            ? textStream(textFiles.get(path)!)
+            : null,
+        })),
+      ),
+      readFile: vi.fn(async ({ path }: { path: string }) =>
+        textFiles.has(path) ? textStream(textFiles.get(path)!) : null,
+      ),
+      readBinaryFile: vi.fn(async () => null),
+      readTextFile: vi.fn(
+        async ({ path }: { path: string }) => textFiles.get(path) ?? null,
+      ),
+      run,
+      spawn,
+      writeFiles: vi.fn(
+        async ({
+          files: entries,
+        }: {
+          files: ReadonlyArray<Experimental_SandboxWriteFile>;
+        }) => {
+          for (const entry of entries) {
+            textFiles.set(
+              entry.path,
+              typeof entry.content === 'string'
+                ? entry.content
+                : entry.content instanceof Uint8Array
+                  ? new TextDecoder().decode(entry.content)
+                  : await new Response(entry.content).text(),
+            );
+          }
+        },
+      ),
+    },
+    getStatus: vi.fn(async () => 'running' as const),
     stop: vi.fn(async () => {}),
-    writeBinaryFile: vi.fn(async () => {}),
-    writeTextFile: vi.fn(
-      async ({ path, content }: { path: string; content: string }) => {
-        textFiles.set(path, content);
-      },
-    ),
+    resume: vi.fn(async () => {}),
+    delete: vi.fn(async () => {}),
+    getPortEndpoint: vi.fn(),
+    setNetworkPolicy: vi.fn(async () => {}),
+    addRequestTransformations: vi.fn(async () => {}),
   };
-  return sandbox as unknown as HarnessV1NetworkSandboxSession;
+  return sandbox as unknown as Experimental_Sandbox;
 }
 
 function expectOnlyRepositoryResourcesRead(
-  sandboxSession: HarnessV1NetworkSandboxSession,
+  sandbox: Experimental_Sandbox,
 ): void {
-  expect(sandboxSession.readTextFile).toHaveBeenCalled();
-  expect(sandboxSession.listDirectory).toHaveBeenCalled();
+  expect(sandbox.workspace.readTextFile).toHaveBeenCalled();
+  const runCommands = vi
+    .mocked(sandbox.workspace.run)
+    .mock.calls.map(([{ command }]) => command);
+  expect(
+    runCommands.some(command => command.includes('pi_list_dir_marker')),
+  ).toBe(true);
   for (const method of [
-    sandboxSession.spawn,
-    sandboxSession.readFile,
-    sandboxSession.readBinaryFile,
-    sandboxSession.writeFile,
-    sandboxSession.writeBinaryFile,
-    sandboxSession.writeTextFile,
-    sandboxSession.stop,
-    sandboxSession.destroy,
-    sandboxSession.getPortEndpoint,
+    sandbox.workspace.spawn,
+    sandbox.workspace.readFile,
+    sandbox.workspace.readBinaryFile,
+    sandbox.workspace.writeFiles,
+    sandbox.stop,
+    sandbox.delete,
+    sandbox.getPortEndpoint,
   ]) {
     expect(method).not.toHaveBeenCalled();
   }
-  for (const [{ command }] of vi.mocked(sandboxSession.run).mock.calls) {
-    expect(command).toContain('realpath_marker');
+  for (const command of runCommands) {
+    expect(
+      command.includes('realpath_marker') ||
+        command.includes('pi_list_dir_marker'),
+    ).toBe(true);
   }
 }

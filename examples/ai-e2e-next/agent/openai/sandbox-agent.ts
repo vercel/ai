@@ -4,17 +4,10 @@ import { ToolLoopAgent, type InferAgentUIMessage } from 'ai';
 
 export const sandboxAgent = new ToolLoopAgent({
   model: openai('gpt-6-astra'),
-
+  instructions: 'You are a helpful assistant that can run shell commands.',
   tools: {
     shell: sandboxShellTool(),
   },
-
-  prepareCall: ({ experimental_sandbox: sandbox, ...rest }) => ({
-    ...rest,
-    instructions:
-      `You are a helpful assistant that can run shell commands.\n` +
-      `You are operating in the following sandbox: ${sandbox?.description}`,
-  }),
 });
 
 export type SandboxAgentUIMessage = InferAgentUIMessage<

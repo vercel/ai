@@ -2,7 +2,7 @@ import {
   validateTypes,
   withUserAgentSuffix,
   type Context,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_Sandbox as Sandbox,
   type ModelMessage,
   type ToolSet,
 } from '@ai-sdk/provider-utils';
@@ -103,7 +103,7 @@ export class ToolLoopAgent<
     prompt?: string | Array<ModelMessage>;
     messages?: Array<ModelMessage>;
     options?: CALL_OPTIONS;
-    experimental_sandbox?: SandboxSession;
+    experimental_sandbox?: Sandbox;
   }): Promise<
     Omit<
       ToolLoopAgentSettings<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT, OUTPUT>,

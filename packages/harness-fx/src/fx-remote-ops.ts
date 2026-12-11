@@ -1,14 +1,34 @@
 import path from 'node:path';
-import { shellQuote } from '@ai-sdk/harness/utils';
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import {
+  resolveSandboxDefaultWorkingDirectory,
+  shellQuote,
+} from '@ai-sdk/harness/utils';
+import type { Experimental_SandboxWorkspace as SandboxWorkspace } from '@ai-sdk/provider-utils';
 
 export function createFxRemoteOps(options: {
-  sandbox: SandboxSession;
+  sandbox: SandboxWorkspace;
   workDir: string;
 }) {
   const { sandbox } = options;
-  const workDir = path.posix.resolve(options.workDir);
+  const absoluteWorkDir = path.posix.isAbsolute(options.workDir)
+    ? path.posix.resolve(options.workDir)
+    : undefined;
+  let pendingWorkDir: Promise<string> | undefined;
   let canonicalRoot: Promise<string> | undefined;
+
+  async function resolveWorkDir(signal?: AbortSignal): Promise<string> {
+    if (absoluteWorkDir != null) return absoluteWorkDir;
+    pendingWorkDir ??= resolveSandboxDefaultWorkingDirectory({
+      sandbox,
+      abortSignal: signal,
+    })
+      .then(defaultDir => path.posix.resolve(defaultDir, options.workDir))
+      .catch(error => {
+        pendingWorkDir = undefined;
+        throw error;
+      });
+    return pendingWorkDir;
+  }
 
   function assertContained(input: { root: string; candidate: string }): string {
     const relative = path.posix.relative(input.root, input.candidate);
@@ -24,6 +44,7 @@ export function createFxRemoteOps(options: {
 
   async function run(input: { command: string; signal?: AbortSignal }) {
     input.signal?.throwIfAborted();
+    const workDir = await resolveWorkDir(input.signal);
     return sandbox.run({
       command: input.command,
       workingDirectory: workDir,
@@ -52,11 +73,15 @@ export function createFxRemoteOps(options: {
     filePath: string;
     signal?: AbortSignal;
   }): Promise<string> {
+    const workDir = await resolveWorkDir(input.signal);
     const candidate = assertContained({
       root: workDir,
       candidate: path.posix.resolve(workDir, input.filePath),
     });
-    canonicalRoot ??= realpath({ target: workDir });
+    canonicalRoot ??= realpath({ target: workDir }).catch(error => {
+      canonicalRoot = undefined;
+      throw error;
+    });
     return assertContained({
       root: await canonicalRoot,
       candidate: await realpath({ target: candidate, signal: input.signal }),
@@ -85,9 +110,8 @@ export function createFxRemoteOps(options: {
       filePath: input.file_path,
       signal: input.signal,
     });
-    await sandbox.writeTextFile({
-      path: filePath,
-      content: input.content,
+    await sandbox.writeFiles({
+      files: [{ path: filePath, content: input.content }],
       abortSignal: input.signal,
     });
     return `Wrote ${input.file_path}`;
@@ -208,7 +232,7 @@ export function createFxRemoteOps(options: {
       .slice(0, input.limit ?? 500);
   }
 
-  return { read, write, edit, bash, grep, glob, ls };
+  return { read, write, edit, bash, grep, glob, ls, resolveWorkDir };
 }
 
 export type FxRemoteOps = ReturnType<typeof createFxRemoteOps>;

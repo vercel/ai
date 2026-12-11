@@ -1,7 +1,7 @@
 import type {
   Arrayable,
   Context,
-  Experimental_SandboxSession as SandboxSession,
+  Experimental_Sandbox as Sandbox,
   ModelMessage,
   ToolSet,
 } from '@ai-sdk/provider-utils';
@@ -155,7 +155,7 @@ export type AgentCallParameters<
     /**
      * The sandbox environment that is passed through to tool execution.
      */
-    experimental_sandbox?: SandboxSession;
+    experimental_sandbox?: Sandbox;
   };
 
 /**

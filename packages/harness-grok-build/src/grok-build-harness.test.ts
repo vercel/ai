@@ -1,6 +1,6 @@
 import { posix } from 'node:path';
 import type { ACPHarnessSettings } from '@ai-sdk/harness-acp';
-import type { Experimental_SandboxSession } from '@ai-sdk/provider-utils';
+import type { Experimental_SandboxWorkspace } from '@ai-sdk/provider-utils';
 import { parse } from '@iarna/toml';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createGrokBuild } from './grok-build-harness';
@@ -367,7 +367,7 @@ describe('prepareSandbox', () => {
   }
 
   it('creates the native read ask rule when configuration is absent', async () => {
-    const { sandbox, files, configPath, run, writeTextFile, deleteFile } =
+    const { sandbox, files, configPath, run, writeFiles } =
       preparationSandbox();
     const controller = new AbortController();
 
@@ -386,8 +386,8 @@ describe('prepareSandbox', () => {
         },
       }
     `);
-    expect(writeTextFile).toHaveBeenCalledOnce();
-    const temporaryPath = writeTextFile.mock.calls[0][0].path;
+    expect(writeFiles).toHaveBeenCalledOnce();
+    const temporaryPath = writeFiles.mock.calls[0][0].files[0].path;
     expect(temporaryPath).toMatch(
       /^\/home\/agent\/\.grok\/config\.toml\.[\da-f-]+\.tmp$/,
     );
@@ -399,7 +399,9 @@ describe('prepareSandbox', () => {
       command: `chmod 600 '${temporaryPath}' && mv -f '${temporaryPath}' '${configPath}'`,
       abortSignal: controller.signal,
     });
-    expect(deleteFile).toHaveBeenCalledWith({ path: temporaryPath });
+    expect(run).toHaveBeenCalledWith({
+      command: `rm -f -- '${temporaryPath}'`,
+    });
     expect(files.has(temporaryPath)).toBe(false);
   });
 
@@ -445,18 +447,18 @@ describe('prepareSandbox', () => {
   it('does not rewrite configuration that already asks for reads', async () => {
     const content =
       '# native configuration\n[permission]\nask = ["Read", "Bash"]\n';
-    const { sandbox, files, configPath, writeTextFile } = preparationSandbox({
+    const { sandbox, files, configPath, writeFiles } = preparationSandbox({
       content,
     });
 
     await prepareSandbox()({ sandbox, workDir });
 
     expect(files.get(configPath)).toBe(content);
-    expect(writeTextFile).not.toHaveBeenCalled();
+    expect(writeFiles).not.toHaveBeenCalled();
   });
 
   it('is idempotent across repeated preparation calls', async () => {
-    const { sandbox, writeTextFile } = preparationSandbox({
+    const { sandbox, writeFiles } = preparationSandbox({
       content: 'model = "grok"',
     });
     const prepare = prepareSandbox();
@@ -464,7 +466,7 @@ describe('prepareSandbox', () => {
     await prepare({ sandbox, workDir });
     await prepare({ sandbox, workDir });
 
-    expect(writeTextFile).toHaveBeenCalledOnce();
+    expect(writeFiles).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -511,7 +513,7 @@ describe('prepareSandbox', () => {
   ])(
     'rejects invalid configuration without overwriting it: %s',
     async content => {
-      const { sandbox, files, configPath, writeTextFile } = preparationSandbox({
+      const { sandbox, files, configPath, writeFiles } = preparationSandbox({
         content,
       });
 
@@ -519,7 +521,7 @@ describe('prepareSandbox', () => {
         /^Grok Build configuration /,
       );
       expect(files.get(configPath)).toBe(content);
-      expect(writeTextFile).not.toHaveBeenCalled();
+      expect(writeFiles).not.toHaveBeenCalled();
     },
   );
 
@@ -527,18 +529,11 @@ describe('prepareSandbox', () => {
     'preserves the original configuration when the %s operation fails',
     async operation => {
       const content = 'model = "grok"';
-      const {
-        sandbox,
-        files,
-        configPath,
-        run,
-        readTextFile,
-        writeTextFile,
-        deleteFile,
-      } = preparationSandbox({ content });
+      const { sandbox, files, configPath, run, readTextFile, writeFiles } =
+        preparationSandbox({ content });
       const failure = new Error('Sandbox filesystem failure.');
       if (operation === 'read') readTextFile.mockRejectedValueOnce(failure);
-      if (operation === 'write') writeTextFile.mockRejectedValueOnce(failure);
+      if (operation === 'write') writeFiles.mockRejectedValueOnce(failure);
       const originalRun = run.getMockImplementation()!;
       run.mockImplementation(async options => {
         if (
@@ -552,14 +547,17 @@ describe('prepareSandbox', () => {
 
       await expect(prepareSandbox()({ sandbox, workDir })).rejects.toThrow();
       expect(files.get(configPath)).toBe(content);
-      expect(deleteFile).toHaveBeenCalledTimes(
+      const cleanupCalls = run.mock.calls.filter(([options]) =>
+        options.command.startsWith('rm -f -- '),
+      );
+      expect(cleanupCalls).toHaveLength(
         operation === 'write' || operation === 'replace' ? 1 : 0,
       );
     },
   );
 
   it('propagates cancellation without writing configuration', async () => {
-    const { sandbox, run, writeTextFile } = preparationSandbox();
+    const { sandbox, run, writeFiles } = preparationSandbox();
     const controller = new AbortController();
     const failure = new Error('Cancelled preparation.');
     controller.abort(failure);
@@ -568,16 +566,17 @@ describe('prepareSandbox', () => {
       prepareSandbox()({ sandbox, workDir, abortSignal: controller.signal }),
     ).rejects.toBe(failure);
     expect(run).not.toHaveBeenCalled();
-    expect(writeTextFile).not.toHaveBeenCalled();
+    expect(writeFiles).not.toHaveBeenCalled();
   });
 
   it('cleans up a cancelled write without replacing configuration', async () => {
     const content = 'model = "grok"';
-    const { sandbox, files, configPath, writeTextFile, deleteFile } =
-      preparationSandbox({ content });
+    const { sandbox, files, configPath, run, writeFiles } = preparationSandbox({
+      content,
+    });
     const controller = new AbortController();
     const failure = new Error('Cancelled write.');
-    writeTextFile.mockImplementationOnce(async () => {
+    writeFiles.mockImplementationOnce(async () => {
       controller.abort(failure);
       throw failure;
     });
@@ -586,11 +585,14 @@ describe('prepareSandbox', () => {
       prepareSandbox()({ sandbox, workDir, abortSignal: controller.signal }),
     ).rejects.toBe(failure);
     expect(files.get(configPath)).toBe(content);
-    expect(deleteFile).toHaveBeenCalledOnce();
+    const cleanupCalls = run.mock.calls.filter(([options]) =>
+      options.command.startsWith('rm -f -- '),
+    );
+    expect(cleanupCalls).toHaveLength(1);
   });
 
   it('rejects failed configuration-directory resolution without writing files', async () => {
-    const { sandbox, run, writeTextFile } = preparationSandbox();
+    const { sandbox, run, writeFiles } = preparationSandbox();
     run.mockResolvedValueOnce({
       exitCode: 1,
       stdout: '',
@@ -600,9 +602,20 @@ describe('prepareSandbox', () => {
     await expect(prepareSandbox()({ sandbox, workDir })).rejects.toThrow(
       'Unable to resolve the Grok Build configuration directory.',
     );
-    expect(writeTextFile).not.toHaveBeenCalled();
+    expect(writeFiles).not.toHaveBeenCalled();
   });
 });
+
+function textStream(text: string): ReadableStream<Uint8Array> {
+  return new ReadableStream({
+    start(controller) {
+      if (text.length > 0) {
+        controller.enqueue(new TextEncoder().encode(text));
+      }
+      controller.close();
+    },
+  });
+}
 
 function preparationSandbox({
   grokHome = '',
@@ -621,7 +634,7 @@ function preparationSandbox({
   const files = new Map<string, string>(
     content == null ? [] : [[configPath, content]],
   );
-  const run = vi.fn<Experimental_SandboxSession['run']>(
+  const run = vi.fn<Experimental_SandboxWorkspace['run']>(
     async ({ command, abortSignal }) => {
       abortSignal?.throwIfAborted();
       if (command === 'printf "%s" "${GROK_HOME:-}"') {
@@ -635,38 +648,55 @@ function preparationSandbox({
         files.set(move[2], files.get(move[1])!);
         files.delete(move[1]);
       }
+      const remove = command.match(/^rm -f -- '([^']+)'$/);
+      if (remove != null) {
+        files.delete(remove[1]);
+      }
       return { exitCode: 0, stdout: '', stderr: '' };
     },
   );
-  const readTextFile = vi.fn<Experimental_SandboxSession['readTextFile']>(
+  const spawn = vi.fn(async (options: Parameters<typeof run>[0]) => {
+    const result = await run(options);
+    return {
+      stdout: textStream(result.stdout),
+      stderr: textStream(result.stderr),
+      exited: Promise.resolve({ exitCode: result.exitCode }),
+      kill: async () => {},
+    };
+  }) as unknown as Experimental_SandboxWorkspace['spawn'];
+  const readTextFile = vi.fn<Experimental_SandboxWorkspace['readTextFile']>(
     async ({ path, abortSignal }) => {
       abortSignal?.throwIfAborted();
       return files.get(path) ?? null;
     },
   );
-  const writeTextFile = vi.fn<Experimental_SandboxSession['writeTextFile']>(
-    async ({ path, content, abortSignal }) => {
+  const writeFiles = vi.fn<Experimental_SandboxWorkspace['writeFiles']>(
+    async ({ files: filesToWrite, abortSignal }) => {
       abortSignal?.throwIfAborted();
-      files.set(path, content);
+      for (const file of filesToWrite) {
+        const text =
+          typeof file.content === 'string'
+            ? file.content
+            : file.content instanceof Uint8Array
+              ? new TextDecoder().decode(file.content)
+              : '';
+        files.set(file.path, text);
+      }
     },
-  );
-  const deleteFile = vi.fn<Experimental_SandboxSession['deleteFile']>(
-    async ({ path }) => files.delete(path),
   );
   const sandbox = {
     run,
+    spawn,
     readTextFile,
-    writeTextFile,
-    deleteFile,
-  } as unknown as Experimental_SandboxSession;
+    writeFiles,
+  } as unknown as Experimental_SandboxWorkspace;
   return {
     sandbox,
     files,
     configPath,
     run,
     readTextFile,
-    writeTextFile,
-    deleteFile,
+    writeFiles,
   };
 }
 

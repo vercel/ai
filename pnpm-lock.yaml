@@ -3342,6 +3342,9 @@ importers:
       '@ai-sdk/harness':
         specifier: workspace:*
         version: link:../harness
+      '@ai-sdk/provider':
+        specifier: workspace:*
+        version: link:../provider
       '@ai-sdk/provider-utils':
         specifier: workspace:*
         version: link:../provider-utils
@@ -3551,6 +3554,9 @@ importers:
       '@ai-sdk/harness':
         specifier: workspace:*
         version: link:../harness
+      '@ai-sdk/provider':
+        specifier: workspace:*
+        version: link:../provider
       '@ai-sdk/provider-utils':
         specifier: workspace:*
         version: link:../provider-utils
@@ -3815,6 +3821,9 @@ importers:
       '@vercel/ai-tsdown-config':
         specifier: workspace:*
         version: link:../../tools/tsdown-config
+      ai:
+        specifier: workspace:*
+        version: link:../ai
       just-bash:
         specifier: ^2.14.5
         version: 2.14.5(supports-color@10.2.2)
@@ -4905,9 +4914,9 @@ importers:
 
   packages/sandbox-just-bash:
     dependencies:
-      '@ai-sdk/harness':
+      '@ai-sdk/provider':
         specifier: workspace:*
-        version: link:../harness
+        version: link:../provider
       '@ai-sdk/provider-utils':
         specifier: workspace:*
         version: link:../provider-utils
@@ -4936,9 +4945,9 @@ importers:
 
   packages/sandbox-vercel:
     dependencies:
-      '@ai-sdk/harness':
+      '@ai-sdk/provider':
         specifier: workspace:*
-        version: link:../harness
+        version: link:../provider
       '@ai-sdk/provider-utils':
         specifier: workspace:*
         version: link:../provider-utils

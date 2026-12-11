@@ -95,14 +95,12 @@ Persist the opaque resume state returned by `session.detach()`. If the
 turn paused for approval or was otherwise interrupted, that resume state carries
 the continuation state internally. The chat ID can also be the harness
 `sessionId`. Here we derive a stable `sandboxId` from that known chat id. If
-you do not derive one, persist the returned `sandboxSession.id` separately.
+you do not derive one, persist the returned `sandbox.id` separately.
 
 ```ts filename='app/api/chat/session-store.ts'
 import type { HarnessAgentResumeSessionState } from '@ai-sdk/harness/agent';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox, experimental_getSandbox } from 'ai';
 
 const states: Record<string, HarnessAgentResumeSessionState | undefined> = {};
 
@@ -115,20 +113,29 @@ export async function resumeOrCreateSession({
 }) {
   const resumeFrom = states[chatId];
   const sandboxId = `harness-${chatId}`;
-  const sandboxSession = resumeFrom
-    ? await resumeVercelNetworkSandboxSession({ sandboxId })
-    : await createVercelNetworkSandboxSession({
-        sandboxId,
-        runtime: 'node24',
-        ports: [4000],
-        template: await agent.getSandboxTemplate(),
-      });
+  let sandbox;
+  if (resumeFrom) {
+    sandbox = await experimental_getSandbox({
+      provider: vercelSandbox,
+      sandboxId,
+    });
+    await sandbox.resume();
+  } else {
+    sandbox = await experimental_createSandbox({
+      provider: vercelSandbox,
+      ports: [4319],
+      template: await agent.getSandboxTemplate(),
+      providerOptions: {
+        vercel: { name: sandboxId, runtime: 'node24' },
+      },
+    });
+  }
   const session = await agent.createSession({
     sessionId: chatId,
     resumeFrom,
-    sandboxSession,
+    sandbox,
   });
-  return { session, sandboxSession };
+  return { session, sandbox };
 }
 
 export async function detachAndPersist({
@@ -142,9 +149,10 @@ export async function detachAndPersist({
 }
 ```
 
-Use durable storage instead of an in-memory map in production. The creator
-always creates a new sandbox and fails on a conflicting `sandboxId`; only the
-resume function reattaches an existing one.
+Use durable storage instead of an in-memory map in production.
+`experimental_createSandbox` always creates a new sandbox and fails on a
+conflicting `name`; use `experimental_getSandbox` (followed by
+`sandbox.resume()`) to reattach an existing one.
 
 ## Route
 
@@ -220,9 +228,10 @@ or replay efficiently. If the turn is unfinished, `detach()` includes the turn
 continuation state in the returned resume state.
 
 `session.stop()` saves resume state and stops the harness runtime, but does not
-stop a supplied sandbox. The caller owns that network session and should call
-its `destroy()` method when the chat ends, not while a later request needs to
-reattach. Preserve the chosen `sandboxId` across processes.
+stop a supplied sandbox. The caller owns the sandbox and should call
+`sandbox.delete()` (or `experimental_deleteSandbox()`) when the chat ends, not
+while a later request needs to reattach. Preserve the chosen `sandboxId` across
+processes.
 
 ## Rendering Harness Parts
 

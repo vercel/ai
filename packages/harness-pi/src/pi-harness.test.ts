@@ -76,7 +76,7 @@ describe('createPi adapter', () => {
 
       const startOptions = {
         sessionId: `session-${resumeStateType}`,
-        sandboxSession: {} as never,
+        sandbox: {} as never,
         sessionWorkDir: '/sandbox/work',
       };
       if (resumeStateType === 'continue-turn') {
@@ -115,7 +115,7 @@ describe('createPi adapter', () => {
 
     await harness.doStart({
       sessionId: 'session-with-file-tool-policy',
-      sandboxSession: {} as never,
+      sandbox: {} as never,
       sessionWorkDir: '/sandbox/work',
     });
 
@@ -165,7 +165,7 @@ describe('createPi adapter', () => {
 
       await createPi().doStart({
         sessionId: 'session-1',
-        sandboxSession: {} as never,
+        sandbox: {} as never,
         sessionWorkDir: '/sandbox/work',
         ...(lifecycleState.type === 'continue-turn'
           ? { continueFrom: lifecycleState }
@@ -187,7 +187,7 @@ describe('createPi adapter', () => {
 
     await createPi().doStart({
       sessionId: 'session-1',
-      sandboxSession: {} as never,
+      sandbox: {} as never,
       sessionWorkDir: '/sandbox/work',
       continueFrom: {
         type: 'continue-turn',

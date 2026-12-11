@@ -1,10 +1,5 @@
 import { AgentTUIRunner } from './agent-tui-runner';
-import type {
-  Agent,
-  ChatTransport,
-  Experimental_SandboxSession,
-  UIMessage,
-} from 'ai';
+import type { Agent, ChatTransport, Experimental_Sandbox, UIMessage } from 'ai';
 
 /**
  * Controls how terminal UI sections for stream parts are displayed.
@@ -87,7 +82,7 @@ export type RunAgentTUIOptions = {
       /**
        * Sandbox session that is passed through to agent tool execution.
        */
-      sandbox?: Experimental_SandboxSession;
+      sandbox?: Experimental_Sandbox;
     }
   | {
       agent?: never;

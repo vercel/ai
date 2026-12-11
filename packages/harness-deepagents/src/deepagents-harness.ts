@@ -28,7 +28,6 @@ import {
   drainBridgeProcessStream,
   extractHarnessPromptContent,
   forwardBridgeProcessStream,
-  getRestrictedSandboxSession,
   harnessSessionDataDirectoryPath,
   harnessStateDirectoryPath,
   resolveBridgeEndpoint,
@@ -36,17 +35,17 @@ import {
   resolveSandboxHomeDir,
   SandboxChannel,
   shellQuote,
-  validateBridgeSandboxSettings,
   warnCredentialBrokeringUnavailable,
   warnMintBridgeTokenIgnored,
   waitForBridgeReady,
   writeSkills,
   type SandboxChannelReconnectOptions,
 } from '@ai-sdk/harness/utils';
+import { UnsupportedFunctionalityError } from '@ai-sdk/provider';
 import {
   tool,
   type Experimental_SandboxProcess,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_SandboxWorkspace as SandboxWorkspace,
 } from '@ai-sdk/provider-utils';
 import { WebSocket } from 'ws';
 import { z } from 'zod/v4';
@@ -110,11 +109,11 @@ export type DeepAgentsHarnessSettings = {
    * Unset uses the LangChain Anthropic client default.
    */
   readonly effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
-  /** Bridge port override; defaults to the sandbox's first declared port. */
+  /** Bridge port override; defaults to `4319`. */
   readonly port?: number;
   /**
-   * Override the host endpoint used to connect to the sandbox bridge. Required
-   * together with `port` when using a basic sandbox session.
+   * Override the host endpoint used to connect to the sandbox bridge. Use this
+   * when the sandbox does not support exposing ports via `getPortEndpoint`.
    */
   readonly portEndpoint?: HarnessV1PortEndpoint;
   /** Maximum milliseconds to wait for the bridge to advertise its port. Defaults to 120000. */
@@ -252,15 +251,9 @@ export function createDeepAgents(
     getBootstrap: getDeepAgentsBootstrap,
     doStart: async startOpts => {
       const permissionMode = startOpts.permissionMode;
-      const sandboxSession = startOpts.sandboxSession;
-      const toolSafeSandboxSession =
-        getRestrictedSandboxSession(sandboxSession);
-      const sandboxId = 'id' in sandboxSession ? sandboxSession.id : undefined;
-      validateBridgeSandboxSettings({
-        sandboxSession,
-        portOverride: settings.port,
-        portEndpointOverride: settings.portEndpoint,
-      });
+      const sandbox = startOpts.sandbox;
+      const workspace = sandbox.workspace;
+      const sandboxId = sandbox.id;
       const lifecycleState = startOpts.continueFrom ?? startOpts.resumeFrom;
       const isResume = lifecycleState != null;
       const isContinue = startOpts.continueFrom != null;
@@ -281,40 +274,44 @@ export function createDeepAgents(
       let sandboxAuthEnvironment = resolvedAuthEnvironment;
       let sandboxCredentialEnvironment: Record<string, string> | undefined;
       let credentialsBrokered = false;
-      if (
-        'addRequestTransformations' in sandboxSession &&
-        sandboxSession.addRequestTransformations != null
-      ) {
-        sandboxCredentialEnvironment =
-          await resolveSandboxCredentialEnvironment({
-            environment: resolvedAuthEnvironment,
-            credentialEnvironmentVariables:
-              DEEPAGENTS_CREDENTIAL_ENVIRONMENT_VARIABLES,
-            credentialForwarding: settings.credentialForwarding,
-            previousSandboxCredentialEnvironment:
-              resumeData?.sandboxCredentialEnvironment,
-          });
-        sandboxAuthEnvironment = {
-          ...resolvedAuthEnvironment,
-          ...sandboxCredentialEnvironment,
-        };
-        const requestTransformations = createDeepAgentsRequestTransformations({
-          env: resolvedAuthEnvironment,
-          sandboxEnv: sandboxAuthEnvironment,
-          auth: authenticationMode,
+      const candidateSandboxCredentialEnvironment =
+        await resolveSandboxCredentialEnvironment({
+          environment: resolvedAuthEnvironment,
+          credentialEnvironmentVariables:
+            DEEPAGENTS_CREDENTIAL_ENVIRONMENT_VARIABLES,
+          credentialForwarding: settings.credentialForwarding,
+          previousSandboxCredentialEnvironment:
+            resumeData?.sandboxCredentialEnvironment,
         });
-        if (requestTransformations.length > 0) {
-          await sandboxSession.addRequestTransformations(
-            requestTransformations,
-          );
+      const candidateSandboxAuthEnvironment = {
+        ...resolvedAuthEnvironment,
+        ...candidateSandboxCredentialEnvironment,
+      };
+      const requestTransformations = createDeepAgentsRequestTransformations({
+        env: resolvedAuthEnvironment,
+        sandboxEnv: candidateSandboxAuthEnvironment,
+        auth: authenticationMode,
+      });
+      if (requestTransformations.length > 0) {
+        try {
+          await sandbox.addRequestTransformations({
+            transformations: requestTransformations,
+            abortSignal: startOpts.abortSignal,
+          });
+          sandboxCredentialEnvironment = candidateSandboxCredentialEnvironment;
+          sandboxAuthEnvironment = candidateSandboxAuthEnvironment;
+          credentialsBrokered = true;
+        } catch (error) {
+          if (!UnsupportedFunctionalityError.isInstance(error)) {
+            throw error;
+          }
         }
-        credentialsBrokered = true;
       }
       // Harness SDK state (bootstrap, per-session runs) always lives under
       // the sandbox's own HOME, never the working directory, so it stays
       // out of a user-owned workspace.
       const homeDir = await resolveSandboxHomeDir({
-        sandbox: toolSafeSandboxSession,
+        sandbox: workspace,
         abortSignal: startOpts.abortSignal,
       });
       const stateDir = harnessStateDirectoryPath({ sandboxHomeDir: homeDir });
@@ -354,9 +351,10 @@ export function createDeepAgents(
       if (coords) {
         try {
           const attachEndpoint = await resolveBridgeEndpoint({
-            sandboxSession,
+            sandbox,
             port: coords.port,
             portEndpointOverride: settings.portEndpoint,
+            abortSignal: startOpts.abortSignal,
           });
           const attachChannel: DeepAgentsChannel = new SandboxChannel({
             connect: createBridgeWebSocketConnect({
@@ -383,7 +381,7 @@ export function createDeepAgents(
             sandboxId,
             sandboxCredentialEnvironment,
             isResume: true,
-            sandbox: toolSafeSandboxSession,
+            sandbox: workspace,
             homeDir,
             skillsPaths,
             permissionMode,
@@ -398,7 +396,6 @@ export function createDeepAgents(
       }
 
       const port = resolveBridgePort({
-        sandboxSession,
         portOverride: settings.port,
       });
       const bridgeAuth = createBridgeAuthKeyPair();
@@ -426,19 +423,19 @@ export function createDeepAgents(
         BRIDGE_WS_PORT: String(port),
       };
 
-      await toolSafeSandboxSession.run({
+      await workspace.run({
         command: `mkdir -p ${shellQuote(workDir)} ${shellQuote(bridgeStateDir)}`,
         abortSignal: startOpts.abortSignal,
       });
 
       await markBridgeStarting({
-        sandbox: toolSafeSandboxSession,
+        sandbox: workspace,
         bridgeStateDir,
         bridgeType: 'deepagents',
         abortSignal: startOpts.abortSignal,
       });
 
-      const proc = await toolSafeSandboxSession.spawn({
+      const proc = await workspace.spawn({
         command: `node ${shellQuote(`${bootstrapDir}/bridge.mjs`)} --workdir ${shellQuote(workDir)} --home-dir ${shellQuote(homeDir)} --bridge-state-dir ${shellQuote(bridgeStateDir)} --bootstrap-dir ${shellQuote(bootstrapDir)}${isResume ? ' --resume true' : ''}${settings.hostDisconnectTimeoutMs !== undefined ? ` --host-disconnect-timeout-ms ${shellQuote(String(settings.hostDisconnectTimeoutMs))}` : ''}`,
         env,
         abortSignal: startOpts.abortSignal,
@@ -453,7 +450,7 @@ export function createDeepAgents(
 
       const { port: boundPort } = await waitForBridgeReady({
         proc,
-        sandbox: toolSafeSandboxSession,
+        sandbox: workspace,
         bridgeStateDir,
         bridgeType: 'deepagents',
         timeoutMs,
@@ -478,9 +475,10 @@ export function createDeepAgents(
       void drainBridgeProcessStream(proc.stdout);
 
       const bridgeEndpoint = await resolveBridgeEndpoint({
-        sandboxSession,
+        sandbox,
         port: boundPort,
         portEndpointOverride: settings.portEndpoint,
+        abortSignal: startOpts.abortSignal,
       });
 
       const channel: DeepAgentsChannel = new SandboxChannel({
@@ -510,7 +508,7 @@ export function createDeepAgents(
         sandboxId,
         sandboxCredentialEnvironment,
         isResume,
-        sandbox: toolSafeSandboxSession,
+        sandbox: workspace,
         homeDir,
         skillsPaths,
         permissionMode,
@@ -554,7 +552,7 @@ function createSession({
   sandboxId: string | undefined;
   sandboxCredentialEnvironment: Record<string, string> | undefined;
   isResume: boolean;
-  sandbox: SandboxSession;
+  sandbox: SandboxWorkspace;
   homeDir: string;
   skillsPaths?: string[];
   permissionMode?: HarnessV1PermissionMode;
@@ -873,7 +871,7 @@ async function teardown({
   try {
     if (proc) {
       await Promise.race([
-        proc.wait(),
+        proc.exited,
         new Promise<void>(resolve => {
           stopTimer = setTimeout(resolve, 5000);
           stopTimer.unref?.();

@@ -22,7 +22,7 @@ export async function timeSliceStep(
   const { piHarnessAgent } = await import('@/agent/harness/pi/basic-agent');
   const { acquireHarnessSandboxSession } =
     await import('@/util/harness-sandbox-session');
-  const sandboxSession = await acquireHarnessSandboxSession({
+  const sandbox = await acquireHarnessSandboxSession({
     agent: piHarnessAgent,
     sessionId: state.sessionId,
     resumeFrom: state.resumeFrom,
@@ -31,7 +31,7 @@ export async function timeSliceStep(
   return runHarnessAgentTimeSlice({
     agent: piHarnessAgent,
     state,
-    sandboxSession,
+    sandbox,
     timeSliceSeconds: DEMO_TIME_SLICE_SECONDS,
   });
 }

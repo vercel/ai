@@ -1,7 +1,6 @@
 import type { HarnessV1ResumeSessionState } from '@ai-sdk/harness';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { tool } from '@ai-sdk/provider-utils';
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod/v4';
 import {
@@ -16,6 +15,7 @@ import {
 import {
   createFakePi,
   createEmptyRepositorySandboxSession,
+  createJustBashTestSandbox,
   runPromptTurn,
   toolCallChunks,
   useScriptedPiModel,
@@ -74,7 +74,7 @@ describe('Pi with a session storage', () => {
   const scripted = useScriptedPiModel();
   const sessionStart = {
     sessionId: 'session-pelican',
-    sandboxSession: createEmptyRepositorySandboxSession(),
+    sandbox: createEmptyRepositorySandboxSession(),
     sessionWorkDir: '/sandbox/work',
   };
 
@@ -197,7 +197,7 @@ describe('Pi with a session storage', () => {
 
   it('continues a suspended client tool call from the log', async () => {
     const { storage } = createMemoryStorage();
-    const sandboxSession = await createJustBashNetworkSandboxSession({
+    const sandbox = await createJustBashTestSandbox({
       cwd: '/sandbox/work',
     });
     const newAgent = () =>
@@ -218,7 +218,7 @@ describe('Pi with a session storage', () => {
 
     const agent = newAgent();
     const session = await agent.createSession({
-      sandboxSession,
+      sandbox,
       sessionId: 'session-heron',
     });
     await (
@@ -235,7 +235,7 @@ describe('Pi with a session storage', () => {
     const before = scripted.model.requests.length;
     const resumedAgent = newAgent();
     const resumed = await resumedAgent.createSession({
-      sandboxSession,
+      sandbox,
       sessionId: 'session-heron',
       continueFrom,
     });

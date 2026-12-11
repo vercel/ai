@@ -36,19 +36,23 @@ configuration.
 ```ts
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { grokBuild } from '@ai-sdk/harness-grok-build';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox } from 'ai';
 
 const agent = new HarnessAgent({
   harness: grokBuild,
   model: 'grok-build-0.1',
 });
 
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
-  ports: [4000],
+const sandbox = await experimental_createSandbox({
+  provider: vercelSandbox,
+  ports: [4319],
   template: await agent.getSandboxTemplate(),
+  providerOptions: {
+    vercel: { runtime: 'node24' },
+  },
 });
-const session = await agent.createSession({ sandboxSession });
+const session = await agent.createSession({ sandbox });
 
 let exitCode = 0;
 try {
@@ -67,7 +71,7 @@ try {
   console.error(err);
 } finally {
   await session.destroy();
-  await sandboxSession.destroy();
+  await sandbox.delete();
   process.exit(exitCode);
 }
 ```
@@ -107,7 +111,7 @@ Settings:
   values are `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`.
   When omitted, Grok Build uses its configured default.
 - `mcpServers`: MCP server definitions keyed by server name.
-- `port`: ACP bridge port override.
+- `port`: ACP bridge port override (defaults to `4319`).
 - `startupTimeoutMs`: maximum time to wait for the ACP bridge to start.
 - `hostDisconnectTimeoutMs`: aborts a running turn when the host disconnects
   and no host reconnects within this many milliseconds. A suspended turn is
@@ -188,14 +192,20 @@ discovery, so it can also select direct authentication with `XAI_API_KEY`.
 ## Sandbox
 
 Grok Build runs inside the sandbox through `@ai-sdk/harness-acp`. It requires a
-network sandbox with at least one exposed port, such as
+sandbox provider that supports exposed ports (default port `4319`), such as
 `@ai-sdk/sandbox-vercel`:
 
 ```ts
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
-  ports: [4000],
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox } from 'ai';
+
+const sandbox = await experimental_createSandbox({
+  provider: vercelSandbox,
+  ports: [4319],
   template: await agent.getSandboxTemplate(),
+  providerOptions: {
+    vercel: { runtime: 'node24' },
+  },
 });
 ```
 

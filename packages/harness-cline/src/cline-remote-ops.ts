@@ -1,18 +1,21 @@
 import path from 'node:path';
-import { shellQuote } from '@ai-sdk/harness/utils';
-import type { Experimental_SandboxSession } from '@ai-sdk/provider-utils';
+import {
+  resolveSandboxDefaultWorkingDirectory,
+  shellQuote,
+} from '@ai-sdk/harness/utils';
+import type { Experimental_SandboxWorkspace } from '@ai-sdk/provider-utils';
 
 /**
  * Sandbox-backed implementations of the Cline harness's built-in tools.
  *
  * The Cline runtime executes on the host, but the workspace the model reasons
  * about lives in the sandbox — every file/shell operation goes through the
- * restricted `SandboxSession` surface. Relative paths resolve against the
+ * `SandboxWorkspace` surface. Relative paths resolve against the
  * per-session working directory the framework created.
  */
 export interface ClineRemoteOpsOptions {
-  readonly sandbox: Experimental_SandboxSession;
-  /** Absolute sandbox path of the session's working directory. */
+  readonly sandbox: Experimental_SandboxWorkspace;
+  /** Sandbox path of the session's working directory (absolute or relative to the sandbox default cwd). */
   readonly workDir: string;
 }
 
@@ -49,6 +52,26 @@ export function createClineRemoteOps(
 ): ClineRemoteOps {
   const { sandbox, workDir } = options;
   const normalizedWorkDir = path.posix.normalize(workDir);
+  const workDirIsAbsolute = path.posix.isAbsolute(normalizedWorkDir);
+  let resolvedAbsoluteWorkDir: Promise<string> | undefined;
+
+  const getAbsoluteWorkDir = async (signal?: AbortSignal): Promise<string> => {
+    if (workDirIsAbsolute) {
+      return normalizedWorkDir;
+    }
+    resolvedAbsoluteWorkDir ??= resolveSandboxDefaultWorkingDirectory({
+      sandbox,
+      abortSignal: signal,
+    })
+      .then(defaultDir =>
+        path.posix.normalize(path.posix.resolve(defaultDir, normalizedWorkDir)),
+      )
+      .catch(error => {
+        resolvedAbsoluteWorkDir = undefined;
+        throw error;
+      });
+    return resolvedAbsoluteWorkDir;
+  };
 
   const isInsidePath = ({
     parent,
@@ -66,19 +89,48 @@ export function createClineRemoteOps(
     );
   };
 
-  const assertWorkspacePath = (inputPath: string): string => {
+  const assertWorkspacePath = (
+    inputPath: string,
+    workspaceRoot: string = normalizedWorkDir,
+  ): string => {
     const normalized = path.posix.normalize(inputPath);
-    if (!isInsidePath({ parent: normalizedWorkDir, candidate: normalized })) {
+    if (!isInsidePath({ parent: workspaceRoot, candidate: normalized })) {
       throw new Error(`Cline path escapes the workspace: ${inputPath}`);
     }
     return normalized;
   };
 
   const resolvePath = (inputPath: string): string => {
+    if (!workDirIsAbsolute && path.posix.isAbsolute(inputPath)) {
+      throw new Error(`Cline path escapes the workspace: ${inputPath}`);
+    }
     const resolved = path.posix.isAbsolute(inputPath)
       ? path.posix.normalize(inputPath)
       : path.posix.normalize(path.posix.join(normalizedWorkDir, inputPath));
     return assertWorkspacePath(resolved);
+  };
+
+  const resolveAbsolutePath = async (
+    inputPath: string,
+  ): Promise<{ remotePath: string; workspaceRoot: string }> => {
+    if (workDirIsAbsolute) {
+      return {
+        remotePath: resolvePath(inputPath),
+        workspaceRoot: normalizedWorkDir,
+      };
+    }
+    // Check relative traversal first before touching the sandbox.
+    const relativeCandidate = resolvePath(inputPath);
+    const workspaceRoot = await getAbsoluteWorkDir();
+    const relFromWorkDir = path.posix.relative(
+      normalizedWorkDir,
+      relativeCandidate,
+    );
+    const remotePath = assertWorkspacePath(
+      path.posix.normalize(path.posix.join(workspaceRoot, relFromWorkDir)),
+      workspaceRoot,
+    );
+    return { remotePath, workspaceRoot };
   };
 
   const runShell = async ({
@@ -88,11 +140,12 @@ export function createClineRemoteOps(
     command: string;
     signal?: AbortSignal;
   }): Promise<{ exitCode: number; output: string }> => {
+    const workingDirectory = await getAbsoluteWorkDir(signal);
     // `sandbox.run({ command })` already wraps in a shell; interpolated
     // paths/values inside `command` are quoted with `shellQuote` by callers.
     const result = await sandbox.run({
       command,
-      workingDirectory: normalizedWorkDir,
+      workingDirectory,
       ...(signal ? { abortSignal: signal } : {}),
     });
     return {
@@ -141,10 +194,12 @@ export function createClineRemoteOps(
 
   const resolveReadableSandboxPath = async ({
     remotePath,
+    workspaceRoot,
     inputPath,
     missingMessage,
   }: {
     remotePath: string;
+    workspaceRoot: string;
     inputPath: string;
     missingMessage?: string;
   }): Promise<string> =>
@@ -154,13 +209,16 @@ export function createClineRemoteOps(
         inputPath,
         ...(missingMessage ? { missingMessage } : {}),
       }),
+      workspaceRoot,
     );
 
   const resolveWritableSandboxPath = async ({
     remotePath,
+    workspaceRoot,
     inputPath,
   }: {
     remotePath: string;
+    workspaceRoot: string;
     inputPath: string;
   }): Promise<string> => {
     const result = await runShell({
@@ -188,13 +246,14 @@ export function createClineRemoteOps(
     if (!resolvedPath) {
       throw new Error(`Unable to resolve path: ${inputPath}`);
     }
-    return assertWorkspacePath(resolvedPath);
+    return assertWorkspacePath(resolvedPath, workspaceRoot);
   };
 
   const readFile = async (inputPath: string): Promise<string> => {
-    const remotePath = resolvePath(inputPath);
+    const { remotePath, workspaceRoot } = await resolveAbsolutePath(inputPath);
     const resolved = await resolveReadableSandboxPath({
       remotePath,
+      workspaceRoot,
       inputPath,
       missingMessage: `File not found: ${inputPath}`,
     });
@@ -209,14 +268,15 @@ export function createClineRemoteOps(
     inputPath: string,
     content: string,
   ): Promise<void> => {
-    const remotePath = resolvePath(inputPath);
+    const { remotePath, workspaceRoot } = await resolveAbsolutePath(inputPath);
     const resolved = await resolveWritableSandboxPath({
       remotePath,
+      workspaceRoot,
       inputPath,
     });
-    // `writeTextFile` creates parent directories recursively per the
-    // SandboxSession contract, so no explicit mkdir is needed.
-    await sandbox.writeTextFile({ path: resolved, content });
+    // `writeFiles` creates parent directories recursively per the
+    // SandboxWorkspace contract, so no explicit mkdir is needed.
+    await sandbox.writeFiles({ files: [{ path: resolved, content }] });
   };
 
   const editFile = async (
@@ -224,13 +284,14 @@ export function createClineRemoteOps(
     oldText: string,
     newText: string,
   ): Promise<void> => {
-    const remotePath = resolvePath(inputPath);
+    const { remotePath, workspaceRoot } = await resolveAbsolutePath(inputPath);
     const resolved = assertWorkspacePath(
       await resolveExistingSandboxPath({
         remotePath,
         inputPath,
         missingMessage: `File not found: ${inputPath}`,
       }),
+      workspaceRoot,
     );
     const current = await sandbox.readTextFile({ path: resolved });
     if (current == null) {
@@ -281,9 +342,11 @@ export function createClineRemoteOps(
 
     async grep(pattern, input = {}) {
       const inputPath = input.path ?? '.';
-      const remotePath = resolvePath(inputPath);
+      const { remotePath, workspaceRoot } =
+        await resolveAbsolutePath(inputPath);
       const target = await resolveReadableSandboxPath({
         remotePath,
+        workspaceRoot,
         inputPath,
       });
       const flags = [
@@ -317,9 +380,11 @@ export function createClineRemoteOps(
     },
 
     async glob(pattern, inputPath = '.', limit = 1_000) {
-      const remotePath = resolvePath(inputPath);
+      const { remotePath, workspaceRoot } =
+        await resolveAbsolutePath(inputPath);
       const target = await resolveReadableSandboxPath({
         remotePath,
+        workspaceRoot,
         inputPath,
       });
       const result = await runShell({
@@ -358,9 +423,11 @@ export function createClineRemoteOps(
     },
 
     async ls(inputPath = '.', limit = 500) {
-      const remotePath = resolvePath(inputPath);
+      const { remotePath, workspaceRoot } =
+        await resolveAbsolutePath(inputPath);
       const target = await resolveReadableSandboxPath({
         remotePath,
+        workspaceRoot,
         inputPath,
       });
       const result = await runShell({

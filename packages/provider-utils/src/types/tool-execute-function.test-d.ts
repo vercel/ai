@@ -1,7 +1,8 @@
 import { describe, expectTypeOf, it } from 'vitest';
 import type { Context } from './context';
 import type { ModelMessage } from './model-message';
-import type { SandboxSession } from './sandbox';
+import type { ProviderOptions } from './provider-options';
+import type { SandboxWorkspace } from './sandbox';
 import type {
   ToolExecuteFunction,
   ToolExecutionOptions,
@@ -14,19 +15,18 @@ describe('tool execute function types', () => {
       messages: ModelMessage[];
       abortSignal?: AbortSignal;
       context: { requestId: string };
-      experimental_sandbox?: SandboxSession;
+      experimental_sandboxWorkspace?: SandboxWorkspace;
     }>();
   });
 
-  it('should include abort signal in sandbox command options', () => {
-    expectTypeOf<Parameters<SandboxSession['run']>[0]>().toEqualTypeOf<
-      {
-        command: string;
-        workingDirectory?: string;
-        env?: Record<string, string>;
-        abortSignal?: AbortSignal;
-      } & { maxOutputLength?: number }
-    >();
+  it('should include abort signal and providerOptions in sandbox workspace run options', () => {
+    expectTypeOf<Parameters<SandboxWorkspace['run']>[0]>().toEqualTypeOf<{
+      readonly command: string;
+      readonly workingDirectory?: string;
+      readonly env?: Readonly<Record<string, string>>;
+      readonly abortSignal?: AbortSignal;
+      readonly providerOptions?: ProviderOptions;
+    }>();
   });
 
   it('should type the input, output, and execution options', () => {

@@ -1604,27 +1604,26 @@ commands through the `experimental_sandbox` that you pass to `generateText` or `
 
 ```ts
 import { anthropic } from '@ai-sdk/anthropic';
-import { generateText, isStepCount } from 'ai';
+import { justBashSandbox } from '@ai-sdk/sandbox-just-bash';
+import { experimental_createSandbox, generateText, isStepCount } from 'ai';
 
-const result = await generateText({
-  model: anthropic('claude-opus-4-8'),
-  tools: {
-    bash: anthropic.tools.bash_20250124(),
-  },
-  experimental_sandbox: {
-    description: 'A sandboxed shell environment.',
-    run: async ({ command }) => {
-      // Run the command in your sandbox and return the result.
-      return {
-        exitCode: 0,
-        stdout: `Executed: ${command}`,
-        stderr: '',
-      };
-    },
-  },
-  stopWhen: isStepCount(2),
-  prompt: 'List the files in the current directory.',
+const sandbox = await experimental_createSandbox({
+  provider: justBashSandbox,
 });
+
+try {
+  const result = await generateText({
+    model: anthropic('claude-opus-4-8'),
+    tools: {
+      bash: anthropic.tools.bash_20250124(),
+    },
+    experimental_sandbox: sandbox,
+    stopWhen: isStepCount(2),
+    prompt: 'List the files in the current directory.',
+  });
+} finally {
+  await sandbox.delete();
+}
 ```
 
 Parameters:

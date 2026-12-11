@@ -1,6 +1,7 @@
 import {
   InvalidArgumentError,
   tool,
+  type Experimental_SandboxWorkspace as SandboxWorkspace,
   type Tool,
   type ToolExecuteFunction,
 } from 'ai';
@@ -30,17 +31,97 @@ function limitOutput(
     return output;
   }
 
-  // Also copy prefixes returned by older or custom sandboxes, which may not
-  // support bounded output and can return a substring backed by a large string.
   const prefix = output.slice(0, maxLength).split('').join('');
   return `${prefix}\n[Output truncated: ${totalLength - maxLength} characters omitted.]`;
 }
 
+async function captureBoundedText(
+  stream: ReadableStream<Uint8Array>,
+  maxLength: number,
+): Promise<{ text: string; length: number }> {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let text = '';
+  let length = 0;
+
+  const append = (chunk: string) => {
+    if (chunk.length === 0) return;
+    length += chunk.length;
+    const remaining = maxLength - text.length;
+    if (remaining > 0) {
+      text += chunk.slice(0, remaining).split('').join('');
+    }
+  };
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value != null && value.byteLength > 0) {
+        append(decoder.decode(value, { stream: true }));
+      }
+    }
+    append(decoder.decode());
+  } finally {
+    reader.releaseLock();
+  }
+
+  return { text, length };
+}
+
+async function runBounded({
+  workspace,
+  command,
+  workingDirectory,
+  abortSignal,
+  callerAbortSignal,
+  maxOutputLength,
+}: {
+  workspace: SandboxWorkspace;
+  command: string;
+  workingDirectory?: string;
+  abortSignal?: AbortSignal;
+  callerAbortSignal?: AbortSignal;
+  maxOutputLength: number;
+}): Promise<{
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+  stdoutLength: number;
+  stderrLength: number;
+}> {
+  callerAbortSignal?.throwIfAborted();
+  abortSignal?.throwIfAborted();
+  const proc = await workspace.spawn({
+    command,
+    ...(workingDirectory !== undefined ? { workingDirectory } : {}),
+    abortSignal,
+    stdin: 'ignore',
+  });
+
+  const [stdout, stderr, { exitCode }] = await Promise.all([
+    captureBoundedText(proc.stdout, maxOutputLength),
+    captureBoundedText(proc.stderr, maxOutputLength),
+    proc.exited,
+  ]);
+
+  callerAbortSignal?.throwIfAborted();
+
+  return {
+    exitCode,
+    stdout: stdout.text,
+    stderr: stderr.text,
+    stdoutLength: stdout.length,
+    stderrLength: stderr.length,
+  };
+}
+
 /**
- * Create a provider-independent bash tool that uses the sandbox supplied through
- * `experimental_sandbox` at execution time.
+ * Create a provider-independent bash tool that uses the sandbox workspace
+ * supplied through `experimental_sandbox` (exposed to tools as
+ * `experimental_sandboxWorkspace`) at execution time.
  *
- * The caller owns the sandbox's lifecycle. Tools using the same session share
+ * The caller owns the sandbox's lifecycle. Tools using the same sandbox share
  * its files. Available commands and persistence depend on the sandbox.
  * Creating the tool does not require a sandbox or execute any commands.
  *
@@ -94,22 +175,21 @@ export function createBashTool({
   }
 
   return tool<BashInput, BashOutput, {}>({
-    description: ({ experimental_sandbox: sandbox }) =>
+    description:
       'Run Bash commands in the sandbox. ' +
       (workingDirectory !== undefined
         ? `Every command starts in ${workingDirectory}. `
         : "Commands run in the sandbox's default working directory. ") +
       'Use ls to discover files and commands such as cat, grep, sort, awk, ' +
       'and jq to inspect and transform them. Pipes and redirections are supported. ' +
-      'Returns stdout, stderr, and exitCode; long output is truncated.' +
-      (sandbox != null ? `\n${sandbox.description}` : ''),
+      'Returns stdout, stderr, and exitCode; long output is truncated.',
     inputSchema,
     outputSchema,
     execute: async (
       { command },
-      { abortSignal, experimental_sandbox: sandbox },
+      { abortSignal, experimental_sandboxWorkspace: workspace },
     ) => {
-      if (sandbox == null) {
+      if (workspace == null) {
         throw new Error(
           'Bash tool requires a sandbox. Pass experimental_sandbox to the agent or generation call.',
         );
@@ -125,9 +205,11 @@ export function createBashTool({
             : AbortSignal.any([abortSignal, timeoutSignal]);
 
       if (workingDirectory !== undefined) {
-        const directoryResult = await sandbox.run({
+        const directoryResult = await runBounded({
+          workspace,
           command: `mkdir -p -- '${workingDirectory.replace(/'/g, "'\\''")}'`,
           abortSignal: commandSignal,
+          callerAbortSignal: abortSignal,
           maxOutputLength,
         });
         if (directoryResult.exitCode !== 0) {
@@ -138,10 +220,12 @@ export function createBashTool({
       }
 
       const { stdout, stderr, exitCode, stdoutLength, stderrLength } =
-        await sandbox.run({
+        await runBounded({
+          workspace,
           command,
           ...(workingDirectory !== undefined ? { workingDirectory } : {}),
           abortSignal: commandSignal,
+          callerAbortSignal: abortSignal,
           maxOutputLength,
         });
 

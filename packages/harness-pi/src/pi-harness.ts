@@ -103,7 +103,7 @@ export type PiHarnessSettings = {
    * Trusted inline Pi extensions loaded for each harness session.
    *
    * Each factory receives the Pi extension API and the harness session it
-   * runs in: the restricted sandbox session, the session work directory and
+   * runs in: the sandbox workspace, the session work directory and
    * a getter for the current turn's instructions. Plain Pi `ExtensionFactory`
    * functions that take only the API keep working.
    *
@@ -226,7 +226,7 @@ export function createPi(
 
       return createPiSession({
         sessionId: startOpts.sessionId,
-        sandboxSession: startOpts.sandboxSession,
+        sandbox: startOpts.sandbox,
         sessionWorkDir: startOpts.sessionWorkDir,
         settings: {
           ...(settings.auth ? { auth: settings.auth } : {}),

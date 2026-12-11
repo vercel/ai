@@ -1,103 +1,42 @@
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
-import type { HarnessV1NetworkSandboxSession } from '../../v1';
-import type { HarnessAgentSandboxCreator } from '../harness-agent-settings';
-import { getRestrictedSandboxSession } from '../../utils/get-restricted-sandbox-session';
-import { delegateSandboxOperations } from './sandbox-operations';
+import type { Experimental_Sandbox as Sandbox } from '@ai-sdk/provider-utils';
+import { delegateWorkspaceOperations } from './sandbox-operations';
 
+/**
+ * Wraps a `Sandbox` so that `setup` runs lazily before the first workspace
+ * operation. Concurrent first operations share one `setup` execution, and if
+ * `setup` fails a subsequent operation may retry it.
+ */
 export function deferSandboxSetup({
-  sandboxSession,
+  sandbox,
   setup,
 }: {
-  readonly sandboxSession: HarnessV1NetworkSandboxSession | SandboxSession;
+  readonly sandbox: Sandbox;
   readonly setup: () => Promise<void>;
-}): HarnessV1NetworkSandboxSession | SandboxSession {
+}): Sandbox {
   let setupCompleted: Promise<void> | undefined;
   const ensureSetup = () =>
     (setupCompleted ??= setup().catch(error => {
       setupCompleted = undefined;
       throw error;
     }));
-  const gatedOperations = (target: SandboxSession) =>
-    delegateSandboxOperations(async () => {
-      await ensureSetup();
-      return target;
-    });
-  const gate = (target: SandboxSession): SandboxSession => ({
-    get description() {
-      return target.description;
-    },
-    ...gatedOperations(target),
+
+  const workspace = delegateWorkspaceOperations(async () => {
+    await ensureSetup();
+    return sandbox.workspace;
   });
 
-  if (!('restricted' in sandboxSession)) {
-    return gate(sandboxSession);
-  }
-
-  const original = sandboxSession;
-  const setNetworkPolicy = original.setNetworkPolicy?.bind(original);
-  const setRequestTransformations =
-    original.setRequestTransformations?.bind(original);
-  const addRequestTransformations =
-    original.addRequestTransformations?.bind(original);
-  const setPorts = original.setPorts?.bind(original);
-  let restricted: SandboxSession | undefined;
   return {
-    ...gatedOperations(original),
-    get description() {
-      return original.description;
-    },
     get id() {
-      return original.id;
+      return sandbox.id;
     },
-    get defaultWorkingDirectory() {
-      return original.defaultWorkingDirectory;
-    },
-    get ports() {
-      return original.ports;
-    },
-    getPortEndpoint: options => original.getPortEndpoint(options),
-    stop: () => original.stop(),
-    destroy: () => original.destroy(),
-    ...(setNetworkPolicy != null ? { setNetworkPolicy } : {}),
-    ...(setRequestTransformations != null ? { setRequestTransformations } : {}),
-    ...(addRequestTransformations != null ? { addRequestTransformations } : {}),
-    ...(setPorts != null ? { setPorts } : {}),
-    restricted: () => (restricted ??= gate(original.restricted())),
-  };
-}
-
-export function deferSandboxSession({
-  defaultWorkingDirectory,
-  createSandboxSession,
-  setupSandboxSession,
-}: {
-  readonly defaultWorkingDirectory: string;
-  readonly createSandboxSession: HarnessAgentSandboxCreator['createSandboxSession'];
-  readonly setupSandboxSession: (options: {
-    session: HarnessV1NetworkSandboxSession | SandboxSession;
-  }) => Promise<void>;
-}): SandboxSession {
-  let createdSandboxSession:
-    | HarnessV1NetworkSandboxSession
-    | SandboxSession
-    | undefined;
-  let sandboxSessionReady: Promise<SandboxSession> | undefined;
-  const ensureSandboxSession = () =>
-    (sandboxSessionReady ??= (async () => {
-      createdSandboxSession ??= await createSandboxSession({});
-      await setupSandboxSession({ session: createdSandboxSession });
-      return getRestrictedSandboxSession(createdSandboxSession);
-    })().catch(error => {
-      sandboxSessionReady = undefined;
-      throw error;
-    }));
-  return {
-    get description() {
-      return (
-        createdSandboxSession?.description ??
-        `Sandbox with the working directory ${defaultWorkingDirectory}. It starts on first use.`
-      );
-    },
-    ...delegateSandboxOperations(ensureSandboxSession),
+    workspace,
+    getStatus: options => sandbox.getStatus(options),
+    stop: options => sandbox.stop(options),
+    resume: options => sandbox.resume(options),
+    delete: options => sandbox.delete(options),
+    getPortEndpoint: options => sandbox.getPortEndpoint(options),
+    setNetworkPolicy: options => sandbox.setNetworkPolicy(options),
+    addRequestTransformations: options =>
+      sandbox.addRequestTransformations(options),
   };
 }

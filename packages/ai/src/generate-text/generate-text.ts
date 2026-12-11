@@ -13,7 +13,7 @@ import {
   withUserAgentSuffix,
   type Arrayable,
   type Context,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_Sandbox as Sandbox,
   type IdGenerator,
   type InferToolSetContext,
   type ProviderOptions,
@@ -391,7 +391,7 @@ async function generateTextInternal<
       /**
        * The sandbox environment that is passed through to tool execution.
        */
-      experimental_sandbox?: SandboxSession;
+      experimental_sandbox?: Sandbox;
 
       /**
        * A steering object created with `experimental_createSteering()`.
@@ -1140,7 +1140,6 @@ async function generateTextInternal<
                   } = prepareToolsForToolCallers({
                     tools: prepareToolSearch(stepActiveTools, {
                       toolsContext,
-                      experimental_sandbox: stepSandbox,
                     }),
                     toolCallers: resolvedToolCallers,
                   });
@@ -1160,7 +1159,6 @@ async function generateTextInternal<
                       toolsContext as unknown as InferToolSetContext<
                         ActiveToolSubset<TOOLS, ActiveTools<NoInfer<TOOLS>>>
                       >,
-                    experimental_sandbox: stepSandbox,
                   });
 
                   const stepToolChoice = prepareToolChoice({
@@ -2001,7 +1999,7 @@ async function executeTools<TOOLS extends ToolSet>({
   messages: ModelMessage[];
   abortSignal: AbortSignal | undefined;
   timeout?: TimeoutConfiguration<TOOLS>;
-  experimental_sandbox?: SandboxSession;
+  experimental_sandbox?: Sandbox;
   toolsContext: InferToolSetContext<TOOLS>;
   onToolExecutionStart?: OnToolExecutionStartCallback<TOOLS>;
   onToolExecutionEnd?: OnToolExecutionEndCallback<TOOLS>;

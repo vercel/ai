@@ -11,13 +11,14 @@ results while a preconfigured harness powers these results.
 
 ## Installation
 
-Install the core harness package, a harness adapter, and a sandbox adapter:
+Install the core harness package, a harness adapter, and a sandbox provider:
 
 <InstallPackages packages="@ai-sdk/harness @ai-sdk/harness-claude-code @ai-sdk/sandbox-vercel" />
 
-Bridge-backed harnesses such as Claude Code and Codex require using a real network sandbox
-like `@ai-sdk/sandbox-vercel`. Host-runtime harnesses such as Pi can also run with
-`@ai-sdk/sandbox-just-bash` because they do not need a sandbox-exposed port.
+Bridge-backed harnesses such as Claude Code and Codex require a sandbox provider
+that supports exposed ports, such as `@ai-sdk/sandbox-vercel`. Host-runtime
+harnesses such as Pi can also run with `@ai-sdk/sandbox-just-bash` because they
+do not need a sandbox-exposed port.
 
 ## Create an Agent
 
@@ -35,15 +36,19 @@ export const agent = new HarnessAgent({
 
 Construct the agent at module scope. It holds configuration, not a live session.
 Live state belongs to `HarnessAgentSession`.
-Create a sandbox session separately and pass it to `agent.createSession()`:
+Create a sandbox separately and pass it to `agent.createSession()`:
 
 ```ts
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox } from 'ai';
 
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
-  ports: [4000],
+const sandbox = await experimental_createSandbox({
+  provider: vercelSandbox,
+  ports: [4319],
   template: await agent.getSandboxTemplate(),
+  providerOptions: {
+    vercel: { runtime: 'node24' },
+  },
 });
 ```
 
@@ -57,7 +62,7 @@ are set.
 ## Run a Turn
 
 ```ts
-const session = await agent.createSession({ sandboxSession });
+const session = await agent.createSession({ sandbox });
 
 let exitCode = 0;
 try {
@@ -72,7 +77,7 @@ try {
   console.error(err);
 } finally {
   await session.destroy();
-  await sandboxSession.destroy();
+  await sandbox.delete();
   process.exit(exitCode);
 }
 ```
@@ -82,7 +87,7 @@ try {
 Use `stream()` for incremental output:
 
 ```ts
-const session = await agent.createSession({ sandboxSession });
+const session = await agent.createSession({ sandbox });
 
 let exitCode = 0;
 try {
@@ -101,7 +106,7 @@ try {
   console.error(err);
 } finally {
   await session.destroy();
-  await sandboxSession.destroy();
+  await sandbox.delete();
   process.exit(exitCode);
 }
 ```
@@ -234,7 +239,7 @@ const agent = new HarnessAgent({
   }),
 });
 
-const session = await agent.createSession({ sandboxSession });
+const session = await agent.createSession({ sandbox });
 try {
   const result = await agent.generate({
     session,
@@ -348,7 +353,7 @@ const agent = new HarnessAgent({
   }),
 });
 
-const session = await agent.createSession({ sandboxSession });
+const session = await agent.createSession({ sandbox });
 try {
   await agent.generate({
     session,
@@ -394,15 +399,14 @@ Pass `abortSignal` directly to `generate()` or `stream()`; it is already a
 per-call setting and is not part of `prepareCall`. `output` also stays fixed on
 the agent because its response format is tied to the agent's output schema.
 
-When you pass `sandboxSession` to `agent.createSession()`, the caller retains
+When you pass `sandbox` to `agent.createSession()`, the caller retains
 ownership of that sandbox. `session.stop()` and `session.destroy()` still end
-the harness runtime but do not stop or destroy the supplied sandbox session.
-In this case, the agent does not need a `sandbox` provider in its constructor.
+the harness runtime but do not stop or delete the supplied sandbox.
 
 ```ts
 const session = await agent.createSession({
   sessionId: chatId,
-  sandboxSession,
+  sandbox,
 });
 
 try {
@@ -426,37 +430,52 @@ try {
 
 Persist the opaque resume state. In this example, the harness `sessionId` is
 `chatId`, and the sandbox ID is derived from the same known ID. If your
-application cannot derive the sandbox ID, persist `sandboxSession.id` alongside
-the harness `sessionId` and resume state instead. Reattach the sandbox before
-asking the agent to resume. When you choose `sandboxId` on creation, it names a **new**
-live sandbox and never looks one up. Reusing that ID with the creator fails
-if the named sandbox exists; only the resume function performs a lookup.
+application cannot derive the sandbox ID, persist `sandbox.id` alongside the
+harness `sessionId` and resume state instead. Reattach the sandbox before asking
+the agent to resume. When you set `providerOptions.vercel.name` on creation, it
+names a **new** live sandbox and never looks one up. Reusing that name with
+`experimental_createSandbox` fails if the sandbox already exists; use
+`experimental_getSandbox` (followed by `sandbox.resume()`) to reattach an
+existing sandbox.
 
 ```ts
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox, experimental_getSandbox } from 'ai';
+
 const resumeState = await loadResumeState({ chatId });
 const sandboxId = `chat-${chatId}`;
 
-const sandboxSession = resumeState
-  ? await resumeVercelNetworkSandboxSession({ sandboxId })
-  : await createVercelNetworkSandboxSession({
-      sandboxId,
-      ports: [4000],
-      template: await agent.getSandboxTemplate(),
-    });
+let sandbox;
+if (resumeState) {
+  sandbox = await experimental_getSandbox({
+    provider: vercelSandbox,
+    sandboxId,
+  });
+  await sandbox.resume();
+} else {
+  sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
+    ports: [4319],
+    template: await agent.getSandboxTemplate(),
+    providerOptions: {
+      vercel: { name: sandboxId, runtime: 'node24' },
+    },
+  });
+}
 
 const session = await agent.createSession(
   resumeState
-    ? { sessionId: chatId, resumeFrom: resumeState, sandboxSession }
-    : { sessionId: chatId, sandboxSession },
+    ? { sessionId: chatId, resumeFrom: resumeState, sandbox }
+    : { sessionId: chatId, sandbox },
 );
 ```
 
 `HarnessAgent` validates that the resume state was produced by the same harness
 adapter before handing it to the runtime. If the resume state includes an
 unfinished turn, call `continueStream()` or `continueGenerate()` before sending a
-new prompt. The Vercel resume function reattaches whether the sandbox is still
-running after `detach()` or stopped with a restorable snapshot. After
-`sandboxSession.destroy()` deletes it, that ID cannot be resumed.
+new prompt. Calling `experimental_getSandbox` followed by `sandbox.resume()`
+reattaches whether the sandbox is still running after `detach()` or stopped.
+After `sandbox.delete()` deletes it, that ID cannot be resumed.
 
 Treat resume state as a secret. For sandbox bridge adapters, it contains the
 private key that authorizes reconnecting to the running bridge. Store it on the
@@ -481,7 +500,7 @@ When you only have raw continuation state from `suspendTurn()`, resume with
 const session = await agent.createSession({
   sessionId: chatId,
   continueFrom: continuationState,
-  sandboxSession,
+  sandbox,
   // Rebind this when the suspended turn used host-only tool context:
   toolsContext,
   runtimeContext,
@@ -517,7 +536,7 @@ const steppedAgent = new HarnessAgent({
   stopWhen: isStepCount(1),
 });
 
-const session = await steppedAgent.createSession({ sandboxSession });
+const session = await steppedAgent.createSession({ sandbox });
 const result = await steppedAgent.generate({
   session,
   prompt: 'Create a short TODO.md for this repository.',
@@ -533,7 +552,7 @@ if (session.hasUnfinishedTurn()) {
 the turn naturally finishes or pauses for host input, preserving the behavior
 of agents without step control. Pass one predicate or an array; matching any
 predicate finishes the current result slice. Resume a stopped turn with
-`createSession({ continueFrom, sandboxSession })` and `continueStream()` or
+`createSession({ continueFrom, sandbox })` and `continueStream()` or
 `continueGenerate()`.
 
 ## Prepare the Sandbox
@@ -546,7 +565,7 @@ snapshot. Use it for expensive setup that should be reused by future sessions.
 When you provide `onBootstrap`, also provide `bootstrapHash`; change the hash
 whenever the bootstrap output should invalidate the reusable snapshot.
 
-`sandboxConfig.onSession` runs after each sandbox session is acquired and its
+`sandboxConfig.onSession` runs after each sandbox is acquired and its
 working directory exists, including resumed sessions. Use it for per-session
 files or lightweight configuration.
 
@@ -556,20 +575,25 @@ const agent = new HarnessAgent({
   sandboxConfig: {
     workDir: 'repo',
     bootstrapHash: 'ripgrep-v1',
-    onBootstrap: async ({ session, abortSignal }) => {
-      const result = await session.run({
+    onBootstrap: async ({ workspace, workDir, abortSignal }) => {
+      const result = await workspace.run({
         command:
           'command -v rg >/dev/null || (apt-get update && apt-get install -y ripgrep)',
+        workingDirectory: workDir,
         abortSignal,
       });
       if (result.exitCode !== 0) {
         throw new Error(`Failed to install ripgrep: ${result.stderr}`);
       }
     },
-    onSession: async ({ session, sessionWorkDir, abortSignal }) => {
-      await session.writeTextFile({
-        path: `${sessionWorkDir}/README.md`,
-        content: 'Session notes for the harness.',
+    onSession: async ({ workspace, sessionWorkDir, abortSignal }) => {
+      await workspace.writeFiles({
+        files: [
+          {
+            path: `${sessionWorkDir}/README.md`,
+            content: 'Session notes for the harness.',
+          },
+        ],
         abortSignal,
       });
     },
@@ -590,84 +614,90 @@ working directory, and calls `onSession`. For any other harness, such as Pi,
 the setup runs on the first file, exec, or spawn operation that the harness or
 a host tool performs on the sandbox. A session whose turns never touch the
 sandbox then makes no setup calls. If the setup fails, the operation that
-triggered it rejects, and the next operation runs the setup again. A sandbox
-session without `defaultWorkingDirectory` still answers one `pwd` in
-`createSession()`, because the session working directory is derived from it.
-When the sandbox comes from the `sandbox` provider setting instead of
-`sandboxSession`, the provider runs `onBootstrap` when it creates a new
-sandbox, which happens in `createSession()`.
+triggered it rejects, and the next operation runs the setup again.
 
 ## Start the Sandbox on First Use
 
-Deferring the setup does not defer the sandbox itself: a session you pass to
-`createSession()` already exists. To defer the sandbox as well, pass
-`defaultWorkingDirectory` and a `createSandboxSession` function instead. With
-a harness that has no sandbox bootstrap recipe, such as Pi, `createSession()`
-returns without calling `createSandboxSession`, and the first file, exec, or
-spawn operation calls it, so a turn that only chats never starts the sandbox.
-For any other harness, `createSession()` calls it right away.
+Pass a handle from `experimental_lazySandbox` to `createSession({ sandbox })`
+to defer sandbox creation until first use. With a harness that has no sandbox
+bootstrap recipe, such as Pi, `createSession()` returns without provisioning
+the sandbox, and the first workspace operation provisions it, so a turn that
+only chats never starts the sandbox. For a harness with a bootstrap recipe,
+`createSession()` triggers provisioning right away.
 
 ```ts
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { pi } from '@ai-sdk/harness-pi';
-import { createVercelNetworkSandboxSessionFromNativeSandbox } from '@ai-sdk/sandbox-vercel';
-import { Sandbox } from '@vercel/sandbox';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_lazySandbox } from 'ai';
 
 const agent = new HarnessAgent({ harness: pi });
 
+const sandbox = experimental_lazySandbox({
+  provider: vercelSandbox,
+  providerOptions: {
+    vercel: {
+      name: `chat-${chatId}`,
+      runtime: 'node24',
+    },
+  },
+  onCreate: ({ sandbox }) => {
+    console.log('Provisioned sandbox:', sandbox.id);
+  },
+});
+
 const session = await agent.createSession({
   sessionId: chatId,
-  resumeFrom: resumeState,
-  sandboxSession: {
-    defaultWorkingDirectory: '/vercel/sandbox',
-    createSandboxSession: async () =>
-      createVercelNetworkSandboxSessionFromNativeSandbox(
-        await Sandbox.getOrCreate({
-          name: `chat-${chatId}`,
-          runtime: 'node24',
-        }),
-      ),
-  },
+  sandbox,
 });
 ```
 
-The harness needs the working directory before the sandbox exists, so
-`defaultWorkingDirectory` must match the one the sandbox reports. Because the
-sandbox is looked up by name, the same call works for the first turn and for
-every later one. A failed `createSandboxSession` or setup is retried on the
-next operation. You own the sandbox lifecycle, as with any session you pass to
-`createSession()`.
+Until provisioned, `sandbox.id` is `undefined`, `sandbox.getStatus()` returns
+`'not-created'` without a network call, and `sandbox.stop()`,
+`sandbox.resume()`, and `sandbox.delete()` are no-ops. Concurrent first
+workspace calls share a single creation. You retain ownership of the sandbox
+lifecycle, as with any sandbox passed to `createSession()`.
 
 ## Prepare Reusable Sandboxes
 
 Use `agent.getSandboxTemplate()` to resolve one harness's bootstrap recipe and
-`sandboxConfig.onBootstrap` before creating a sandbox. The template's identity
-is known before sandbox creation. Vercel persists the prepared snapshot and
-creates a live sandbox from it; identical calls reuse that snapshot:
+`sandboxConfig.onBootstrap` into an `Experimental_SandboxTemplate` before
+creating a sandbox. The template's identity is known before sandbox creation.
+Vercel Sandbox caches the prepared snapshot and creates a live sandbox from it;
+identical calls reuse that snapshot:
 
 ```ts
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
-  ports: [4000],
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox } from 'ai';
+
+const sandbox = await experimental_createSandbox({
+  provider: vercelSandbox,
+  ports: [4319],
   template: await agent.getSandboxTemplate(),
+  providerOptions: {
+    vercel: { runtime: 'node24' },
+  },
 });
 
-const session = await agent.createSession({ sandboxSession });
+const session = await agent.createSession({ sandbox });
 try {
   await agent.generate({ session, prompt: 'Inspect this repository.' });
 } finally {
   await session.destroy();
-  await sandboxSession.destroy();
+  await sandbox.delete();
 }
 ```
 
-For multiple harnesses sharing a caller bootstrap hook, build one template from
-all adapters. The last adapter wins for duplicate `harnessId` values, and the
-recipe identities are sorted before hashing. `onSession` is not part of the
-template and runs separately on every acquired session.
+For multiple harnesses sharing a caller bootstrap hook, build one
+`Experimental_SandboxTemplate` from all adapters with
+`createHarnessSandboxTemplate`. The last adapter wins for duplicate `harnessId`
+values, and the recipe identities are sorted before hashing. `onSession` is not
+part of the template and runs separately on every acquired session.
 
 ```ts
 import { createHarnessSandboxTemplate } from '@ai-sdk/harness/agent';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox } from 'ai';
 
 const template = await createHarnessSandboxTemplate({
   harnesses: [claudeCode, codex],
@@ -675,32 +705,41 @@ const template = await createHarnessSandboxTemplate({
 });
 console.log(template?.identity);
 
-const sandboxSession = await createVercelNetworkSandboxSession({
-  source: { type: 'snapshot', snapshotId: baseSnapshotId },
-  ports: [4000],
+const sandbox = await experimental_createSandbox({
+  provider: vercelSandbox,
+  ports: [4319],
   template,
+  providerOptions: {
+    vercel: {
+      source: { type: 'snapshot', snapshotId: baseSnapshotId },
+    },
+  },
 });
 ```
 
 The derived template includes the source snapshot ID in its cache key, so
 repeated calls with the same source and template reuse the prepared snapshot.
 Pin mutable Git revisions, image tags, and source URLs when relying on cached
-templates. `sandboxId` names the live sandbox, not its reusable template.
-The existing native `name` option still names the live sandbox; if both are
-supplied, their values must match.
+templates. `providerOptions.vercel.name` names the live sandbox, not its
+reusable template.
 
-Set `templateName` to choose the name of the reusable template, for example to
-keep production and preview deployments on separate templates, or to list your
-templates by name prefix:
+Set `providerOptions.vercel.templateName` to choose the name of the reusable
+template, for example to keep production and preview deployments on separate
+templates, or to list your templates by name prefix:
 
 ```ts
 const template = await agent.getSandboxTemplate();
 
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
-  ports: [4000],
+const sandbox = await experimental_createSandbox({
+  provider: vercelSandbox,
+  ports: [4319],
   template,
-  templateName: `my-app-${process.env.VERCEL_ENV}-${template?.identity}`,
+  providerOptions: {
+    vercel: {
+      runtime: 'node24',
+      templateName: `my-app-${process.env.VERCEL_ENV}-${template?.identity}`,
+    },
+  },
 });
 ```
 
@@ -753,83 +792,33 @@ Adapter-specific settings belong on the adapter factory, for example
 
 ## Custom Sandbox Orchestration
 
-When your application creates and manages sandboxes itself, prepare the network
-sandbox session first and then pass that same session to `agent.createSession()`.
-The agent does not create the sandbox and does not stop or destroy the
+When your application uses a custom sandbox provider (implementing
+`Experimental_SandboxProviderV4`) or manages port routing outside the sandbox
+provider, create the sandbox with `experimental_createSandbox` and pass it to
+`agent.createSession({ sandbox })`. The agent never stops or deletes a
 caller-owned sandbox.
 
-```ts
-import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { claudeCode } from '@ai-sdk/harness-claude-code';
-import { createVercelNetworkSandboxSessionFromNativeSandbox } from '@ai-sdk/sandbox-vercel';
-import { Sandbox } from '@vercel/sandbox';
-
-const sandbox = await Sandbox.create({
-  runtime: 'node24',
-  ports: [4000],
-});
-const sandboxSession =
-  createVercelNetworkSandboxSessionFromNativeSandbox(sandbox);
-
-const agent = new HarnessAgent({ harness: claudeCode });
-const session = await agent.createSession({ sandboxSession });
-
-try {
-  const result = await agent.stream({
-    session,
-    prompt: 'Create a short TODO.md for this repository.',
-  });
-
-  for await (const part of result.stream) {
-    if (part.type === 'text-delta') {
-      process.stdout.write(part.text);
-    }
-  }
-} finally {
-  await session.destroy();
-  await sandboxSession.destroy();
-}
-```
-
-### Basic Sandbox Sessions Without Network Control
-
-The following example demonstrates how the basic-session API works. If your
-project can expose a full network sandbox session, passing that session is
-strongly recommended. Pass a restricted basic session only when your project
-cannot expose the full network session.
-
-A basic sandbox session only exposes filesystem and process APIs. The agent
-still leaves the sandbox lifecycle to the caller. For a bridge-backed harness,
-configure the bridge port and its externally reachable endpoint on the adapter
-because the basic session cannot resolve them.
+Bridge-backed harnesses default to port `4319` inside the sandbox and resolve
+the host endpoint through `sandbox.getPortEndpoint({ port })`. If your sandbox
+provider does not implement `doGetPortEndpoint`, pass explicit `port` and
+`portEndpoint` settings to the harness adapter factory:
 
 ```ts
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createClaudeCode } from '@ai-sdk/harness-claude-code';
-import {
-  createVercelNetworkSandboxSessionFromNativeSandbox,
-  createVercelSandboxSessionFromNativeSandbox,
-} from '@ai-sdk/sandbox-vercel';
-import { Sandbox } from '@vercel/sandbox';
+import { experimental_createSandbox } from 'ai';
 
-const sandbox = await Sandbox.create({
-  runtime: 'node24',
-  ports: [4000],
+const sandbox = await experimental_createSandbox({
+  provider: customSandboxProvider,
 });
-const sandboxSession =
-  createVercelNetworkSandboxSessionFromNativeSandbox(sandbox);
-const portEndpoint = await sandboxSession.getPortEndpoint({
-  port: 4000,
-  protocol: 'ws',
+
+const claudeCode = createClaudeCode({
+  port: 4319,
+  portEndpoint: { url: 'wss://my-sandbox-host.example/bridge' },
 });
-const restrictedSandboxSession =
-  createVercelSandboxSessionFromNativeSandbox(sandbox);
-const claudeCode = createClaudeCode({ port: 4000, portEndpoint });
 
 const agent = new HarnessAgent({ harness: claudeCode });
-const session = await agent.createSession({
-  sandboxSession: restrictedSandboxSession,
-});
+const session = await agent.createSession({ sandbox });
 
 try {
   const result = await agent.stream({
@@ -844,7 +833,7 @@ try {
   }
 } finally {
   await session.destroy();
-  await sandboxSession.destroy();
+  await sandbox.delete();
 }
 ```
 

@@ -1,14 +1,14 @@
 # Harness abstraction architecture
 
-This document explains how harness agents, sandbox sessions, and harness adapters fit together in the AI SDK.
+This document explains how harness agents, sandboxes, and harness adapters fit together in the AI SDK.
 It starts with a high-level view and then describes the main decisions involved in adding a new harness adapter.
 
 ## High-level architecture
 
 - **Harness agent**: user-facing agent runtime wrapper (`HarnessAgent`)
 - **Harness specification**: `HarnessV1`
-- **Sandbox template**: `HarnessSandboxTemplate`, prepared by a sandbox session creator before a live session starts
-- **Sandbox session**: either `HarnessV1NetworkSandboxSession` (recommended) or the narrower `Experimental_SandboxSession`
+- **Sandbox template**: `HarnessSandboxTemplate` (alias of `Experimental_SandboxTemplate`), prepared by `experimental_createSandbox` or `experimental_lazySandbox` before a live session starts
+- **Sandbox**: `Experimental_Sandbox` (created with `experimental_createSandbox`, lazily provisioned with `experimental_lazySandbox`, or attached via `experimental_getSandbox`)
 - **Harness implementations**: provider-specific coding-agent adapters that implement `HarnessV1`
 
 ```mermaid
@@ -17,32 +17,31 @@ classDiagram
     class HarnessV1 {
       <<interface>>
     }
-    class HarnessSandboxTemplate {
+    class Experimental_SandboxTemplate {
       identity
       prepare(options)
     }
-    class HarnessV1NetworkSandboxSession {
+    class Experimental_Sandbox {
       <<interface>>
     }
-    class Experimental_SandboxSession {
+    class Experimental_SandboxWorkspace {
       <<interface>>
     }
     class HarnessImplementationA
     class HarnessImplementationB
 
     HarnessAgent ..> HarnessV1 : uses
-    HarnessAgent ..> HarnessSandboxTemplate : resolves bootstrap
-    HarnessSandboxTemplate ..> Experimental_SandboxSession : prepares
-    HarnessV1NetworkSandboxSession --|> Experimental_SandboxSession : extends
-    HarnessAgent ..> Experimental_SandboxSession : passes to adapter
-    HarnessV1 ..> Experimental_SandboxSession : operates on
-    HarnessV1 ..> HarnessV1NetworkSandboxSession : may use network capabilities
+    HarnessAgent ..> Experimental_SandboxTemplate : produces via createHarnessSandboxTemplate
+    Experimental_SandboxTemplate ..> Experimental_Sandbox : prepares
+    Experimental_Sandbox *-- Experimental_SandboxWorkspace : workspace
+    HarnessAgent ..> Experimental_Sandbox : passes to adapter
+    HarnessV1 ..> Experimental_Sandbox : operates on
     HarnessImplementationA ..|> HarnessV1 : implements
     HarnessImplementationB ..|> HarnessV1 : implements
 ```
 
-The caller creates or reattaches a sandbox session and passes it to `HarnessAgent.createSession({ sandboxSession })`.
-It then creates the per-session work directory and calls `HarnessV1.doStart()` with both the `sandboxSession` and `sessionWorkDir`.
+The caller creates, lazily configures, or reattaches a sandbox and passes it to `HarnessAgent.createSession({ sandbox })`.
+It then prepares the per-session work directory and calls `HarnessV1.doStart()` with both the `sandbox` and `sessionWorkDir`.
 Sandbox provisioning and lifecycle behavior are described in [Sandbox ownership and lifecycle](#sandbox-ownership-and-lifecycle).
 
 The adapter must operate on that provided sandbox.
@@ -61,16 +60,19 @@ It should expose native runtime output, tool calls, approvals, completion, and u
   - Represents one active harness session.
   - Handles prompt turns, continued turns, compaction, suspension, detach, stop, and destroy.
 
-`HarnessSandboxTemplate` is the agent-layer alias of the sandbox contract `HarnessV1SandboxTemplate`. It and `HarnessV1NetworkSandboxSession` are sandbox contracts rather than harness adapter contracts. To implement a sandbox that supports the harness layer, see the [sandbox abstraction architecture doc](./sandbox-abstraction.md).
+`HarnessSandboxTemplate` is the agent-layer alias of `Experimental_SandboxTemplate`. It and `Experimental_Sandbox` are sandbox contracts rather than harness adapter contracts. To implement a sandbox provider, see the [sandbox abstraction architecture doc](./sandbox-abstraction.md).
 
-A harness implementer consumes the `sandboxSession` that `HarnessAgent` passes to `doStart()`; they do not implement sandbox session interfaces.
+A harness implementer consumes the `sandbox` that `HarnessAgent` passes to `doStart()`; they do not implement sandbox interfaces.
 
 ## Sandbox ownership and lifecycle
 
-Pass a `HarnessV1NetworkSandboxSession` to `createSession({ sandboxSession })` when an adapter needs ports or network policy. A basic `Experimental_SandboxSession` is sufficient for adapters that do not need network ports to communicate with an in-sandbox process. To resume, reattach the native sandbox and supply its adapted session together with the harness lifecycle state.
+Pass an `Experimental_Sandbox` to `createSession({ sandbox })` — either an eager handle from `experimental_createSandbox` / `experimental_getSandbox`, or a lazy handle from `experimental_lazySandbox`. When an adapter needs ports or outbound request transformations, use a sandbox provider that implements `doGetPortEndpoint` / `doAddRequestTransformations` (such as `@ai-sdk/sandbox-vercel`). Adapters that only need shell and filesystem access work with any `Experimental_Sandbox`. To resume, reattach the sandbox via `experimental_getSandbox` (resuming it first with `experimental_resumeSandbox` or `sandbox.resume()` if stopped) and supply it together with the harness lifecycle state.
 
-Passing `sandboxSession` directly always leaves its lifecycle with the caller, regardless of which sandbox session interface it implements.
-`HarnessAgent` does not stop or destroy a caller-provided sandbox.
+Passing `sandbox` always leaves its lifecycle with the caller.
+`HarnessAgent` does not stop or delete a caller-provided sandbox.
+
+- Harnesses with a bootstrap recipe resolve the session work directory and apply the bootstrap recipe eagerly in `createSession()`.
+- Harnesses without a bootstrap recipe defer setup (including lazy provisioning and default working directory resolution) until the first workspace operation.
 
 ### With a supplied sandbox
 
@@ -78,18 +80,18 @@ Passing `sandboxSession` directly always leaves its lifecycle with the caller, r
 - `session.stop()`: Calls adapter `doStop()`, or `doSuspendTurn()` for an unfinished turn; leaves the sandbox unchanged.
 - `session.destroy()`: Calls adapter `doDestroy()`; leaves the sandbox unchanged.
 
-Explicit calls to `sandboxSession.stop()` or `sandboxSession.destroy()` on a network adaptation still operate on the native sandbox. These methods are not called by `HarnessAgentSession` when the sandbox session was supplied by the caller, including when startup fails.
+Explicit calls to `sandbox.stop()` or `sandbox.delete()` remain the caller's responsibility. These methods are not called by `HarnessAgentSession`, including when startup fails.
 
 The adapter never owns the sandbox lifecycle.
-It receives the selected sandbox session through `HarnessV1.doStart()` and must not stop or destroy it.
+It receives the `sandbox` through `HarnessV1.doStart()` and must not stop or delete it.
 
 ```mermaid
 flowchart TD
     Template["HarnessAgent.getSandboxTemplate()"]
-    Creator["Sandbox creator applies template and returns network session"]
-    ProvidedCall["createSession({ sandboxSession }) with a caller-provided network or regular session"]
-    Setup["HarnessAgent creates sessionWorkDir"]
-    Adapter["HarnessV1.doStart({ sandboxSession, sessionWorkDir })"]
+    Creator["experimental_createSandbox / experimental_lazySandbox applies template"]
+    ProvidedCall["createSession({ sandbox }) with an eager or lazy Experimental_Sandbox"]
+    Setup["HarnessAgent prepares sessionWorkDir and runs onSession"]
+    Adapter["HarnessV1.doStart({ sandbox, sessionWorkDir })"]
     Runtime["Coding agent runtime"]
 
     Template --> Creator
@@ -113,7 +115,7 @@ The preferred shape is a host-resident adapter that runs in the host Node.js pro
 A host-driven harness implementation follows this approach:
 
 - the agent runtime is created on the host,
-- remote filesystem and shell operations are translated to `sandboxSession` calls,
+- remote filesystem and shell operations are translated to `sandbox.workspace` calls,
 - no bridge process is installed in the sandbox,
 - no sandbox port is required.
 
@@ -127,30 +129,30 @@ This is only necessary when those assumptions cannot be adapted at the host boun
 A bridge-backed harness implementation follows this approach:
 
 - the adapter declares or applies bootstrap files for an in-sandbox bridge,
-- the bridge binds to a TCP port inside the sandbox,
+- the bridge binds to a TCP port inside the sandbox (defaulting to port `4319` when `port` is not specified),
 - the host connects to the bridge through an endpoint that routes to that port,
 - the bridge drives the native SDK or CLI inside the sandbox,
 - the adapter maps bridge messages to `HarnessV1StreamPart` events.
 
 Bridge-backed adapters are valid when required by the underlying runtime. If so, the bridge must be installed in the sandbox and all interactions to the harness must happen through the bridge communication protocol.
 
-Prefer passing a `HarnessV1NetworkSandboxSession` to a bridge-backed adapter.
-The adapter can obtain the sandbox's declared ports and resolve the selected port through `getPortEndpoint()`.
+Prefer using a sandbox provider that supports `ports` and `getPortEndpoint()` (such as `@ai-sdk/sandbox-vercel`).
+Expose the bridge port (default `4319`) when creating the sandbox, and the adapter resolves the endpoint via `sandbox.getPortEndpoint({ port })`, converting `http(s):` URLs to `ws(s):`.
 
-A bridge-backed adapter can alternatively use a regular `Experimental_SandboxSession` when both `port` and `portEndpoint` are passed to the harness adapter's constructor.
+A bridge-backed adapter can alternatively work with a sandbox whose provider does not implement `doGetPortEndpoint` when both `port` and `portEndpoint` are passed to the harness adapter's constructor.
 In that configuration, the caller is responsible for ensuring that `portEndpoint` routes to the bridge's in-sandbox `port`.
-This setup is less preferable because the connection details live outside the sandbox session contract, but it supports environments that cannot provide a full `HarnessV1NetworkSandboxSession`.
+This setup is less preferable because the connection details live outside the sandbox contract, but it supports environments that cannot expose ports through the sandbox provider.
 
 ## Harness and sandbox interaction
 
-Ideally, the harness runtime runs in the host environment and operates exclusively on the sandbox session passed to it by `HarnessAgent`.
+Ideally, the harness runtime runs in the host environment and operates exclusively on the sandbox passed to it by `HarnessAgent`.
 
 ```mermaid
 flowchart LR
     Host["Host process\nharness runtime"]
     Sandbox["Sandbox\nworkspace + shell"]
 
-    Host -->|"Experimental_SandboxSession APIs"| Sandbox
+    Host -->|"Experimental_SandboxWorkspace APIs"| Sandbox
 ```
 
 In practice, many coding-agent runtimes cannot run this way.
@@ -163,7 +165,7 @@ flowchart LR
     Runtime["In-sandbox runtime"]
     Sandbox["Sandbox filesystem/processes"]
 
-    Host -->|"getPortEndpoint() or configured portEndpoint"| Bridge
+    Host -->|"sandbox.getPortEndpoint() or configured portEndpoint"| Bridge
     Bridge --> Runtime
     Runtime --> Sandbox
 ```
@@ -171,7 +173,7 @@ flowchart LR
 Bridge-backed harnesses must bootstrap the sandbox that is passed to them.
 That bootstrap must be declared as a [`HarnessV1Bootstrap`](../packages/harness/src/v1/harness-v1-bootstrap.ts) recipe so the agent and sandbox templates can apply it consistently.
 
-Call `agent.getSandboxTemplate()` for one adapter, or pass the same `sandboxConfig` you gave the `agent` to `createHarnessSandboxTemplate({ harnesses, sandboxConfig })`, to prepare the sandbox template for multiple harness adapters. Both resolve recipes and a deterministic aggregate identity before returning. A sandbox creator calls `template.prepare({ session, abortSignal })` on a basic session, then persists the prepared filesystem when its SDK supports snapshots. A creator with no snapshot support prepares every fresh sandbox.
+Call `agent.getSandboxTemplate()` for one adapter, or pass the same `sandboxConfig` you gave the `agent` to `createHarnessSandboxTemplate({ harnesses, sandboxConfig })`, to produce an `Experimental_SandboxTemplate` for one or more harness adapters. Both resolve recipes and a deterministic aggregate identity before returning. Pass that template to `experimental_createSandbox({ provider, template, ... })` or `experimental_lazySandbox({ provider, template, ... })`: if the provider implements `doPrepareTemplate`, core delegates template preparation so the provider can cache a snapshot; otherwise core creates a sandbox, runs `template.prepare({ sandbox, abortSignal })`, and deletes the sandbox if preparation fails.
 
 The identity includes normalized `workDir`, `bootstrapHash`, and sorted harness recipe identities. The caller changes `bootstrapHash` when the bootstrap hook's side effects change. Recipe and successful-hook markers live under the sandbox's HOME, separate from the session work directory. `onSession` runs each time the agent acquires a session, not during template preparation.
 
@@ -207,15 +209,15 @@ Model and provider credentials must not enter the sandbox.
 
 Bridge-backed adapters pass only a per-session public key into the sandbox for bridge authentication. The matching private key stays on the host.
 
-Credential brokering requires a `HarnessV1NetworkSandboxSession` implementation with `addRequestTransformations()` and is strongly recommended. The adapter installs outbound HTTPS request transformations that match the placeholder and destination, then inject the real credential after the request leaves the sandbox security boundary.
+Credential brokering requires a sandbox provider that implements `doAddRequestTransformations` (exposed as `sandbox.addRequestTransformations()`) and is strongly recommended. The adapter installs outbound HTTPS request transformations that match the placeholder and destination, then inject the real credential after the request leaves the sandbox security boundary.
 
 On every brokered start or resume, bridge-backed adapters must call `resolveSandboxCredentialEnvironment` from `@ai-sdk/harness/utils`. It returns only currently present credential names, preserves sandbox-facing values for matching names, and generates placeholders for newly present names. Use that result in the sandbox environment and persist it in the next lifecycle state; build request transformations against the current host credentials.
 
-When `addRequestTransformations()` is unavailable, adapters fall back to forwarding authentication values into the sandbox process. This is the only supported case in which real model or provider credentials may enter the sandbox. The adapter warns if a real credential remains in the forwarded environment. It does not warn if `credentialForwarding` replaces every real credential with a caller-managed value.
+When `addRequestTransformations()` is unavailable (throws `UnsupportedFunctionalityError`), adapters fall back to forwarding authentication values into the sandbox process. This is the only supported case in which real model or provider credentials may enter the sandbox. The adapter warns if a real credential remains in the forwarded environment. It does not warn if `credentialForwarding` replaces every real credential with a caller-managed value.
 
 The optional `credentialForwarding` adapter setting provides advanced control over each value before it enters the sandbox. It receives a non-secret placeholder when credential brokering is available and the real credential otherwise; its return value is what the sandbox process receives. It does not restrict which credentials the adapter can discover or access on the host.
 
-You can use the `credentialForwarding` setting if you handle credential brokering on your own, for example when passing a regular `Experimental_SandboxSession` (which lacks `addRequestTransformations()`) to `agent.createSession()`:
+You can use the `credentialForwarding` setting if you handle credential brokering on your own, for example when using a sandbox provider that does not implement `addRequestTransformations()`:
 
 - `credentialForwarding` allows you to inject custom placeholder credentials into the sandbox instead of the real credentials from environment variables.
 - Alternatively, provide placeholder credentials in the environment variables themselves.

@@ -72,25 +72,33 @@ export async function agentStep(
   'use step';
 
   const { agent } = await import('./agent');
-  const {
-    createVercelNetworkSandboxSession,
-    resumeVercelNetworkSandboxSession,
-  } = await import('@ai-sdk/sandbox-vercel');
+  const { vercelSandbox } = await import('@ai-sdk/sandbox-vercel');
+  const { experimental_createSandbox, experimental_getSandbox } =
+    await import('ai');
   const sandboxId = `harness-${state.sessionId}`;
   const isFirstStep = state.resumeFrom == null && state.continueFrom == null;
-  const sandboxSession = isFirstStep
-    ? await createVercelNetworkSandboxSession({
-        sandboxId,
-        runtime: 'node24',
-        ports: [4000],
-        template: await agent.getSandboxTemplate(),
-      })
-    : await resumeVercelNetworkSandboxSession({ sandboxId });
+  let sandbox;
+  if (isFirstStep) {
+    sandbox = await experimental_createSandbox({
+      provider: vercelSandbox,
+      ports: [4319],
+      template: await agent.getSandboxTemplate(),
+      providerOptions: {
+        vercel: { name: sandboxId, runtime: 'node24' },
+      },
+    });
+  } else {
+    sandbox = await experimental_getSandbox({
+      provider: vercelSandbox,
+      sandboxId,
+    });
+    await sandbox.resume();
+  }
 
   return runHarnessAgentStep({
     agent,
     state,
-    sandboxSession,
+    sandbox,
   });
 }
 ```
@@ -206,25 +214,33 @@ export async function timeSliceStep(
   'use step';
 
   const { agent } = await import('./agent');
-  const {
-    createVercelNetworkSandboxSession,
-    resumeVercelNetworkSandboxSession,
-  } = await import('@ai-sdk/sandbox-vercel');
+  const { vercelSandbox } = await import('@ai-sdk/sandbox-vercel');
+  const { experimental_createSandbox, experimental_getSandbox } =
+    await import('ai');
   const sandboxId = `harness-${state.sessionId}`;
   const isFirstStep = state.resumeFrom == null && state.continueFrom == null;
-  const sandboxSession = isFirstStep
-    ? await createVercelNetworkSandboxSession({
-        sandboxId,
-        runtime: 'node24',
-        ports: [4000],
-        template: await agent.getSandboxTemplate(),
-      })
-    : await resumeVercelNetworkSandboxSession({ sandboxId });
+  let sandbox;
+  if (isFirstStep) {
+    sandbox = await experimental_createSandbox({
+      provider: vercelSandbox,
+      ports: [4319],
+      template: await agent.getSandboxTemplate(),
+      providerOptions: {
+        vercel: { name: sandboxId, runtime: 'node24' },
+      },
+    });
+  } else {
+    sandbox = await experimental_getSandbox({
+      provider: vercelSandbox,
+      sandboxId,
+    });
+    await sandbox.resume();
+  }
 
   return runHarnessAgentTimeSlice({
     agent,
     state,
-    sandboxSession,
+    sandbox,
   });
 }
 ```
@@ -321,16 +337,16 @@ export default withWorkflow(nextConfig);
 ```
 
 The workflow state `sessionId` identifies the harness session. The step derives
-`sandboxId` from it; otherwise, you must persist `sandboxSession.id` separately
+`sandboxId` from it; otherwise, you must persist `sandbox.id` separately
 to reattach across steps. Keep
 `agent.ts`, `time-slice-step.ts`, `workflow.ts`, and the route in separate
 modules so the workflow bundle does not include Node-heavy agent, sandbox, or
 framework dependencies.
 
 `destroyOnFinish` destroys the harness session, but never the supplied sandbox.
-The caller can explicitly call `sandboxSession.destroy()` on the network
-session when no later step needs to reattach. Never destroy it at a
-time-slice boundary where a subsequent step must resume it.
+The caller can explicitly call `sandbox.delete()` (or
+`experimental_deleteSandbox()`) when no later step needs to reattach. Never
+delete it at a time-slice boundary where a subsequent step must resume it.
 
 ## Resume Persistence
 

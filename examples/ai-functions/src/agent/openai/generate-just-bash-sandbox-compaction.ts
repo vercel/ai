@@ -1,13 +1,14 @@
 import {
   type ModelMessage,
   type PrepareStepFunction,
+  experimental_createSandbox,
   generateText,
   isStepCount,
   pruneMessages,
 } from 'ai';
 import { run } from '../../lib/run';
 import { anthropic } from '@ai-sdk/anthropic';
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
+import { justBashSandbox } from '@ai-sdk/sandbox-just-bash';
 import { openai } from '@ai-sdk/openai';
 
 const COMPACTION_THRESHOLD = 8000;
@@ -38,18 +39,21 @@ const compactMessages: PrepareStepFunction<{
 };
 
 run(async () => {
-  const sandboxSession = await createJustBashNetworkSandboxSession({
-    overlayRoot: process.cwd(),
+  const sandbox = await experimental_createSandbox({
+    provider: justBashSandbox,
+    providerOptions: {
+      justBash: {
+        overlayRoot: process.cwd(),
+      },
+    },
   });
 
   try {
     const result = await generateText({
       model: openai('gpt-6-astra'),
-      instructions:
-        'You have access to a filesystem. Details: ' +
-        sandboxSession.description,
+      instructions: 'You have access to a filesystem.',
       prompt: 'Read every .ts file in this directory',
-      experimental_sandbox: sandboxSession.restricted(),
+      experimental_sandbox: sandbox,
       tools: {
         bash: anthropic.tools.bash_20250124(),
       },
@@ -59,6 +63,6 @@ run(async () => {
 
     console.log(result.text);
   } finally {
-    await sandboxSession.destroy();
+    await sandbox.delete();
   }
 });

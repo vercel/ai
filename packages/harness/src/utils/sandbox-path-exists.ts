@@ -1,4 +1,5 @@
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import type { Experimental_SandboxWorkspace as SandboxWorkspace } from '@ai-sdk/provider-utils';
+import { runBoundedSandboxCommand } from './run-sandbox-command';
 import { MAX_EXISTENCE_CHECK_OUTPUT_LENGTH } from './sandbox-output-limits';
 
 /**
@@ -17,11 +18,12 @@ export async function sandboxPathExists({
   path,
   abortSignal,
 }: {
-  sandbox: SandboxSession;
+  sandbox: SandboxWorkspace;
   path: string;
   abortSignal?: AbortSignal;
 }): Promise<boolean> {
-  const result = await sandbox.run({
+  const result = await runBoundedSandboxCommand({
+    workspace: sandbox,
     command: 'test -e "$SANDBOX_PATH"',
     env: { SANDBOX_PATH: path },
     maxOutputLength: MAX_EXISTENCE_CHECK_OUTPUT_LENGTH,

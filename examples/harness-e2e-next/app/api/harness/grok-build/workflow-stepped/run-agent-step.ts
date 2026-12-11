@@ -12,16 +12,16 @@ export async function runGrokBuildStep(
     await import('@/agent/harness/grok-build/basic-stepped-agent');
   const { acquireHarnessSandboxSession } =
     await import('@/util/harness-sandbox-session');
-  const sandboxSession = await acquireHarnessSandboxSession({
+  const sandbox = await acquireHarnessSandboxSession({
     agent: grokBuildSteppedWorkflowAgent,
     sessionId: state.sessionId,
-    ports: [4000],
+    ports: [4319],
     resumeFrom: state.resumeFrom,
     continueFrom: state.continueFrom,
   });
   return runHarnessAgentStep({
     agent: grokBuildSteppedWorkflowAgent,
     state,
-    sandboxSession,
+    sandbox,
   });
 }

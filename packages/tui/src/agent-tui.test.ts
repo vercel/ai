@@ -12,7 +12,7 @@ import {
   type Agent,
   type AgentStreamParameters,
   type ChatTransport,
-  type Experimental_SandboxSession,
+  type Experimental_Sandbox,
   type ModelMessage,
   type TextStreamPart,
   type ToolSet,
@@ -509,26 +509,31 @@ function createAISDKAgent(): Agent<any, any, any, any> {
   return { version: 'agent-v1' } as Agent<any, any, any, any>;
 }
 
-function createSandboxSession(): Experimental_SandboxSession {
+function createSandboxSession(): Experimental_Sandbox {
   return {
-    description: 'test sandbox',
-    readFile: async () => null,
-    readBinaryFile: async () => null,
-    readTextFile: async () => null,
-    writeFile: async () => {},
-    writeBinaryFile: async () => {},
-    writeTextFile: async () => {},
-    stat: async () => null,
-    listDirectory: async () => null,
-    deleteFile: async () => false,
-    spawn: async () => {
-      throw new Error('spawn is not implemented in this mock.');
+    id: 'test-sandbox',
+    workspace: {
+      readFiles: async () => [],
+      readFile: async () => null,
+      readBinaryFile: async () => null,
+      readTextFile: async () => null,
+      writeFiles: async () => {},
+      spawn: async () => {
+        throw new Error('spawn is not implemented in this mock.');
+      },
+      run: async () => ({
+        exitCode: 0,
+        stdout: '',
+        stderr: '',
+      }),
     },
-    run: async () => ({
-      exitCode: 0,
-      stdout: '',
-      stderr: '',
-    }),
+    getStatus: async () => 'running',
+    stop: async () => {},
+    resume: async () => {},
+    delete: async () => {},
+    getPortEndpoint: async () => ({ url: 'http://localhost:3000' }),
+    setNetworkPolicy: async () => {},
+    addRequestTransformations: async () => {},
   };
 }
 

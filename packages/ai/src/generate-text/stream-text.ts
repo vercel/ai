@@ -14,7 +14,7 @@ import {
   isAbortError,
   type Arrayable,
   type Context,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_Sandbox as Sandbox,
   type IdGenerator,
   type InferToolSetContext,
   type ModelMessage,
@@ -587,7 +587,7 @@ function streamTextInternal<
       /**
        * The sandbox environment that is passed through to tool execution.
        */
-      experimental_sandbox?: SandboxSession;
+      experimental_sandbox?: Sandbox;
 
       /**
        * A steering object created with `experimental_createSteering()`.
@@ -1485,7 +1485,7 @@ class DefaultStreamTextResult<
     prompt: Prompt['prompt'];
     messages: Prompt['messages'];
     allowSystemInMessages: Prompt['allowSystemInMessages'];
-    experimental_sandbox: SandboxSession | undefined;
+    experimental_sandbox: Sandbox | undefined;
     steeringRun: SteeringRun | undefined;
     tools: TOOLS | undefined;
     toolChoice: ToolChoice<TOOLS> | undefined;
@@ -2702,7 +2702,6 @@ class DefaultStreamTextResult<
           } = prepareToolsForToolCallers({
             tools: prepareToolSearch(stepActiveTools, {
               toolsContext,
-              experimental_sandbox: stepSandbox,
             }),
             toolCallers: resolvedToolCallers,
           });
@@ -2720,7 +2719,6 @@ class DefaultStreamTextResult<
             toolsContext: toolsContext as unknown as InferToolSetContext<
               ActiveToolSubset<TOOLS, ActiveTools<NoInfer<TOOLS>>>
             >,
-            experimental_sandbox: stepSandbox,
           });
 
           const stepToolChoice = prepareToolChoice({
@@ -2865,7 +2863,6 @@ class DefaultStreamTextResult<
                   executeLanguageModelCallInTelemetryContext:
                     telemetryDispatcher.executeLanguageModelCall,
                   toolsContext,
-                  experimental_sandbox: stepSandbox,
                   onLanguageModelCallStart: filterNullable(
                     onLanguageModelCallStart,
                     telemetryDispatcher.onLanguageModelCallStart,

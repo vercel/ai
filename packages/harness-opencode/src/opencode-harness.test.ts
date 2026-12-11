@@ -1,9 +1,10 @@
 import {
   HarnessCapabilityUnsupportedError,
-  type HarnessV1NetworkSandboxSession,
   type HarnessV1PromptControl,
 } from '@ai-sdk/harness';
 import type * as HarnessUtils from '@ai-sdk/harness/utils';
+import { UnsupportedFunctionalityError } from '@ai-sdk/provider';
+import type { Experimental_Sandbox as Sandbox } from '@ai-sdk/provider-utils';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import type * as NodeFsPromises from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -255,6 +256,104 @@ function getBuiltinToolMetadata(tool: unknown): {
   return tool as { nativeName?: string; commonName?: string };
 }
 
+function textStream(text: string): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      if (text.length > 0) {
+        controller.enqueue(new TextEncoder().encode(text));
+      }
+      controller.close();
+    },
+  });
+}
+
+function createFakeSandbox({
+  runCommands,
+  writes,
+  spawns,
+  spawnEnvs,
+  spawnRecords,
+  bridgePortUrl = 'http://sandbox.example',
+  getPortEndpoint,
+  addRequestTransformations,
+}: {
+  runCommands?: string[];
+  writes?: Array<{ path: string; content: string }>;
+  spawns?: string[];
+  spawnEnvs?: Array<Record<string, string | undefined>>;
+  spawnRecords?: Array<{
+    command: string;
+    env: Record<string, string | undefined>;
+  }>;
+  bridgePortUrl?: string;
+  getPortEndpoint?: Sandbox['getPortEndpoint'];
+  addRequestTransformations?: Sandbox['addRequestTransformations'];
+} = {}): Sandbox {
+  const run = async ({ command }: { command: string }) => {
+    runCommands?.push(command);
+    return command === 'printf "%s" "$HOME"'
+      ? { exitCode: 0, stdout: '/home/vercel-sandbox', stderr: '' }
+      : { exitCode: 0, stdout: '', stderr: '' };
+  };
+  return {
+    id: 'test-sandbox',
+    workspace: {
+      run,
+      readFiles: async ({ paths }) =>
+        paths.map(path => ({ path, content: null })),
+      readFile: async () => null,
+      readBinaryFile: async () => null,
+      readTextFile: async () => null,
+      writeFiles: async ({ files: filesToWrite }) => {
+        for (const file of filesToWrite) {
+          const content =
+            typeof file.content === 'string'
+              ? file.content
+              : file.content instanceof Uint8Array
+                ? new TextDecoder().decode(file.content)
+                : await new Response(file.content).text();
+          writes?.push({ path: file.path, content });
+        }
+      },
+      spawn: async ({ command, env }) => {
+        if (command.includes('bridge.mjs')) {
+          spawns?.push(command);
+          if (env) spawnEnvs?.push(env);
+          spawnRecords?.push({ command, env: env ?? {} });
+          return {
+            stdout: textStream(''),
+            stderr: textStream(''),
+            stdin: new WritableStream<Uint8Array>(),
+            exited: Promise.resolve({ exitCode: 0 }),
+            kill: async () => {},
+          };
+        }
+        const result = await run({ command });
+        return {
+          stdout: textStream(result.stdout),
+          stderr: textStream(result.stderr),
+          stdin: new WritableStream<Uint8Array>(),
+          exited: Promise.resolve({ exitCode: result.exitCode }),
+          kill: async () => {},
+        };
+      },
+    },
+    getStatus: async () => 'running',
+    stop: async () => {},
+    resume: async () => {},
+    delete: async () => {},
+    getPortEndpoint: getPortEndpoint ?? (async () => ({ url: bridgePortUrl })),
+    setNetworkPolicy: async () => {},
+    addRequestTransformations:
+      addRequestTransformations ??
+      (async () => {
+        throw new UnsupportedFunctionalityError({
+          functionality: 'sandbox request transformations',
+        });
+      }),
+  };
+}
+
 async function startOpenCodeSession({
   resumed = false,
   settings = {},
@@ -264,33 +363,9 @@ async function startOpenCodeSession({
 } = {}) {
   harnessUtilsMocks.waitForBridgeReady.mockResolvedValueOnce({ port: 4000 });
   const spawns: string[] = [];
-  const sandbox = {
-    async run({ command }: { command: string }) {
-      return command === 'printf "%s" "$HOME"'
-        ? { exitCode: 0, stdout: '/home/vercel-sandbox', stderr: '' }
-        : { exitCode: 0, stdout: '', stderr: '' };
-    },
-    async readTextFile() {
-      return null;
-    },
-    async writeTextFile() {},
-    async spawn({ command }: { command: string }) {
-      spawns.push(command);
-      return { async wait() {}, async kill() {} } as never;
-    },
-  };
   const session = await createOpenCode(settings).doStart({
     sessionId: 's1',
-    sandboxSession: {
-      id: 'test-sandbox',
-      defaultWorkingDirectory: '/workspace',
-      restricted: () => sandbox,
-      ports: [4000] as ReadonlyArray<number>,
-      async getPortEndpoint() {
-        return { url: 'ws://sandbox.example' };
-      },
-      async stop() {},
-    } as unknown as HarnessV1NetworkSandboxSession,
+    sandbox: createFakeSandbox({ spawns }),
     sessionWorkDir: '/workspace/project',
     ...(resumed
       ? {
@@ -345,31 +420,20 @@ describe('createOpenCode adapter', () => {
     ).toBeUndefined();
   });
 
-  it('throws HarnessCapabilityUnsupportedError when the network sandbox session exposes no ports', async () => {
+  it('throws HarnessCapabilityUnsupportedError when the sandbox does not support exposing ports', async () => {
+    harnessUtilsMocks.waitForBridgeReady.mockResolvedValueOnce({ port: 4000 });
     const harness = createOpenCode();
-    const sandboxSession = {
-      id: 'test-sandbox',
-      defaultWorkingDirectory: '/vercel/sandbox',
-      restricted: () =>
-        ({
-          run: async () => ({
-            exitCode: 0,
-            stdout: '/home/vercel-sandbox',
-            stderr: '',
-          }),
-          readTextFile: async () => null,
-          writeTextFile: async () => {},
-        }) as never,
-      ports: [] as ReadonlyArray<number>,
-      async getPortEndpoint() {
-        return { url: '' };
+    const sandbox = createFakeSandbox({
+      getPortEndpoint: async () => {
+        throw new UnsupportedFunctionalityError({
+          functionality: 'sandbox port endpoints',
+        });
       },
-      async stop() {},
-    } as unknown as HarnessV1NetworkSandboxSession;
+    });
     await expect(
       harness.doStart({
         sessionId: 's1',
-        sandboxSession,
+        sandbox,
         sessionWorkDir: '/vercel/sandbox/opencode-s1',
       }),
     ).rejects.toSatisfy(HarnessCapabilityUnsupportedError.isInstance);
@@ -384,7 +448,7 @@ describe('createOpenCode adapter', () => {
       const harness = createOpenCode();
       const start = harness.doStart({
         sessionId: 's1',
-        sandboxSession: {} as HarnessV1NetworkSandboxSession,
+        sandbox: {} as Sandbox,
         sessionWorkDir: '/tmp/opencode-s1',
         builtinToolFiltering,
       });
@@ -407,41 +471,10 @@ describe('createOpenCode adapter', () => {
     const mintBridgeToken = vi.fn(
       (sandboxId: string) => `token-for-${sandboxId}`,
     );
-    const emptyStream = () =>
-      new ReadableStream<Uint8Array>({
-        start(controller) {
-          controller.close();
-        },
-      });
-    const sandbox = {
-      async run({ command }: { command: string }) {
-        return command === 'printf "%s" "$HOME"'
-          ? { exitCode: 0, stdout: '/home/vercel-sandbox', stderr: '' }
-          : { exitCode: 0, stdout: '', stderr: '' };
-      },
-      async readTextFile() {
-        return null;
-      },
-      async spawn({ env }: { env: Record<string, string | undefined> }) {
-        spawnEnvs.push(env);
-        return {
-          stdout: emptyStream(),
-          stderr: emptyStream(),
-          async wait() {},
-          async kill() {},
-        };
-      },
-    };
-    const sandboxSession = {
-      id: 'test-sandbox',
-      defaultWorkingDirectory: '/workspace',
-      restricted: () => sandbox,
-      ports: [4000] as ReadonlyArray<number>,
-      async getPortEndpoint() {
-        return { url: 'ws://unused.example' };
-      },
-      async stop() {},
-    } as unknown as HarnessV1NetworkSandboxSession;
+    const sandbox = createFakeSandbox({
+      spawnEnvs,
+      bridgePortUrl: 'http://unused.example',
+    });
     const portEndpoint = {
       url: 'wss://sandbox.example/bridge?existing=value',
       headers: { 'E2B-Traffic-Access-Token': 'traffic-token' },
@@ -469,7 +502,7 @@ describe('createOpenCode adapter', () => {
     warn.mockRestore();
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox,
       sessionWorkDir: '/workspace/project',
     });
 
@@ -487,7 +520,7 @@ describe('createOpenCode adapter', () => {
 
     const attachedSession = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox,
       sessionWorkDir: '/workspace/project',
       resumeFrom,
     });
@@ -519,42 +552,10 @@ describe('createOpenCode adapter', () => {
       environmentVariableName: string;
     }> = [];
     const addRequestTransformations = vi.fn(async () => {});
-    const emptyStream = () =>
-      new ReadableStream<Uint8Array>({
-        start(controller) {
-          controller.close();
-        },
-      });
-    const sandbox = {
-      async run({ command }: { command: string }) {
-        return command === 'printf "%s" "$HOME"'
-          ? { exitCode: 0, stdout: '/home/vercel-sandbox', stderr: '' }
-          : { exitCode: 0, stdout: '', stderr: '' };
-      },
-      async readTextFile() {
-        return null;
-      },
-      async spawn({ env }: { env: Record<string, string | undefined> }) {
-        spawnEnvs.push(env);
-        return {
-          stdout: emptyStream(),
-          stderr: emptyStream(),
-          async wait() {},
-          async kill() {},
-        };
-      },
-    };
-    const sandboxSession = {
-      id: 'test-sandbox',
-      defaultWorkingDirectory: '/workspace',
-      restricted: () => sandbox,
-      ports: [4000] as ReadonlyArray<number>,
+    const sandbox = createFakeSandbox({
+      spawnEnvs,
       addRequestTransformations,
-      async getPortEndpoint() {
-        return { url: 'ws://sandbox.example' };
-      },
-      async stop() {},
-    } as unknown as HarnessV1NetworkSandboxSession;
+    });
     const harness = createOpenCode({
       provider: 'openai',
       auth: {
@@ -569,27 +570,30 @@ describe('createOpenCode adapter', () => {
 
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox,
       sessionWorkDir: '/workspace/project',
     });
 
-    expect(addRequestTransformations).toHaveBeenCalledWith([
-      {
-        match: {
-          host: 'openai.example',
-          path: { startsWith: '/v1' },
-          headers: [
-            {
-              key: { exact: 'Authorization' },
-              value: { exact: 'Bearer ephemeral-OPENAI_API_KEY' },
-            },
-          ],
+    expect(addRequestTransformations).toHaveBeenCalledWith({
+      transformations: [
+        {
+          match: {
+            host: 'openai.example',
+            path: { startsWith: '/v1' },
+            headers: [
+              {
+                key: { exact: 'Authorization' },
+                value: { exact: 'Bearer ephemeral-OPENAI_API_KEY' },
+              },
+            ],
+          },
+          transform: {
+            headers: { Authorization: 'Bearer openai-secret' },
+          },
         },
-        transform: {
-          headers: { Authorization: 'Bearer openai-secret' },
-        },
-      },
-    ]);
+      ],
+      abortSignal: undefined,
+    });
     expect(forwardedCredentials).toEqual([
       {
         credential: expect.stringMatching(/^aisdkhc_[A-Za-z0-9_-]{43}$/),
@@ -613,7 +617,7 @@ describe('createOpenCode adapter', () => {
       auth: { ANTHROPIC_API_KEY: 'new-anthropic-secret' },
     }).doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox,
       sessionWorkDir: '/workspace/project',
       resumeFrom: {
         ...resumeFrom,
@@ -624,20 +628,23 @@ describe('createOpenCode adapter', () => {
     expect(resumedCredential).toMatch(/^aisdkhc_[A-Za-z0-9_-]{43}$/);
     expect(spawnEnvs[1]?.OPENAI_API_KEY).toBeUndefined();
     expect(JSON.stringify(spawnEnvs[1])).not.toContain('new-anthropic-secret');
-    expect(addRequestTransformations).toHaveBeenNthCalledWith(2, [
-      {
-        match: {
-          host: 'api.anthropic.com',
-          headers: [
-            {
-              key: { exact: 'x-api-key' },
-              value: { exact: resumedCredential },
-            },
-          ],
+    expect(addRequestTransformations).toHaveBeenNthCalledWith(2, {
+      transformations: [
+        {
+          match: {
+            host: 'api.anthropic.com',
+            headers: [
+              {
+                key: { exact: 'x-api-key' },
+                value: { exact: resumedCredential },
+              },
+            ],
+          },
+          transform: { headers: { 'x-api-key': 'new-anthropic-secret' } },
         },
-        transform: { headers: { 'x-api-key': 'new-anthropic-secret' } },
-      },
-    ]);
+      ],
+      abortSignal: undefined,
+    });
     const nextState = await resumedSession.doDetach();
     expect(
       (
@@ -653,7 +660,7 @@ describe('createOpenCode adapter', () => {
       auth: { ANTHROPIC_API_KEY: 'older-state-secret' },
     }).doStart({
       sessionId: 'older-state',
-      sandboxSession,
+      sandbox,
       sessionWorkDir: '/workspace/older-state',
       resumeFrom: {
         type: 'resume-session',
@@ -673,42 +680,10 @@ describe('createOpenCode adapter', () => {
     harnessUtilsMocks.waitForBridgeReady.mockResolvedValueOnce({ port: 4000 });
     const spawnEnvironments: Array<Record<string, string | undefined>> = [];
     const addRequestTransformations = vi.fn(async () => {});
-    const emptyStream = () =>
-      new ReadableStream<Uint8Array>({
-        start(controller) {
-          controller.close();
-        },
-      });
-    const sandbox = {
-      async run({ command }: { command: string }) {
-        return command === 'printf "%s" "$HOME"'
-          ? { exitCode: 0, stdout: '/home/vercel-sandbox', stderr: '' }
-          : { exitCode: 0, stdout: '', stderr: '' };
-      },
-      async readTextFile() {
-        return null;
-      },
-      async spawn({ env }: { env: Record<string, string | undefined> }) {
-        spawnEnvironments.push(env);
-        return {
-          stdout: emptyStream(),
-          stderr: emptyStream(),
-          async wait() {},
-          async kill() {},
-        };
-      },
-    };
-    const sandboxSession = {
-      id: 'test-sandbox',
-      defaultWorkingDirectory: '/workspace',
-      restricted: () => sandbox,
-      ports: [4000] as ReadonlyArray<number>,
+    const sandbox = createFakeSandbox({
+      spawnEnvs: spawnEnvironments,
       addRequestTransformations,
-      async getPortEndpoint() {
-        return { url: 'ws://sandbox.example' };
-      },
-      async stop() {},
-    } as unknown as HarnessV1NetworkSandboxSession;
+    });
     const harness = createOpenCode({
       provider: 'gitlab',
       auth: {
@@ -718,7 +693,7 @@ describe('createOpenCode adapter', () => {
     });
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox,
       sessionWorkDir: '/workspace/project',
     });
     const placeholder = spawnEnvironments[0]?.GITLAB_TOKEN;
@@ -740,9 +715,10 @@ describe('createOpenCode adapter', () => {
         transform: { headers: { Authorization: 'Bearer gitlab-secret' } },
       },
     ];
-    expect(addRequestTransformations).toHaveBeenCalledExactlyOnceWith(
-      expectedTransformations,
-    );
+    expect(addRequestTransformations).toHaveBeenCalledExactlyOnceWith({
+      transformations: expectedTransformations,
+      abortSignal: undefined,
+    });
 
     const resumeFrom = await session.doDetach();
     expect(
@@ -754,15 +730,15 @@ describe('createOpenCode adapter', () => {
     ).toEqual({ GITLAB_TOKEN: placeholder });
     const resumedSession = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox,
       sessionWorkDir: '/workspace/project',
       resumeFrom,
     });
     expect(addRequestTransformations).toHaveBeenCalledTimes(2);
-    expect(addRequestTransformations).toHaveBeenNthCalledWith(
-      2,
-      expectedTransformations,
-    );
+    expect(addRequestTransformations).toHaveBeenNthCalledWith(2, {
+      transformations: expectedTransformations,
+      abortSignal: undefined,
+    });
     expect(spawnEnvironments).toHaveLength(1);
     await resumedSession.doDetach();
   });
@@ -807,48 +783,15 @@ describe('createOpenCode adapter', () => {
 
     const spawnEnvironments: Array<Record<string, string | undefined>> = [];
     const addRequestTransformations = vi.fn(async () => {});
-    const emptyStream = () =>
-      new ReadableStream<Uint8Array>({
-        start(controller) {
-          controller.close();
-        },
-      });
-    const sandbox = {
-      async run({ command }: { command: string }) {
-        return command === 'printf "%s" "$HOME"'
-          ? { exitCode: 0, stdout: '/home/vercel-sandbox', stderr: '' }
-          : { exitCode: 0, stdout: '', stderr: '' };
-      },
-      async readTextFile() {
-        return null;
-      },
-      async writeTextFile() {},
-      async spawn({ env }: { env: Record<string, string | undefined> }) {
-        spawnEnvironments.push(env);
-        return {
-          stdout: emptyStream(),
-          stderr: emptyStream(),
-          async wait() {},
-          async kill() {},
-        };
-      },
-    };
-    const sandboxSession = {
-      id: 'test-sandbox',
-      defaultWorkingDirectory: '/workspace',
-      restricted: () => sandbox,
-      ports: [4000] as ReadonlyArray<number>,
+    const sandbox = createFakeSandbox({
+      spawnEnvs: spawnEnvironments,
       addRequestTransformations,
-      async getPortEndpoint() {
-        return { url: 'ws://sandbox.example' };
-      },
-      async stop() {},
-    } as unknown as HarnessV1NetworkSandboxSession;
+    });
 
     try {
       const session = await createOpenCode({ provider: 'gitlab' }).doStart({
         sessionId: 's1',
-        sandboxSession,
+        sandbox,
         sessionWorkDir: '/workspace/project',
       });
       const control = await session.doPromptTurn({
@@ -929,43 +872,10 @@ describe('createOpenCode adapter', () => {
 
     const spawnEnvironments: Array<Record<string, string | undefined>> = [];
     const addRequestTransformations = vi.fn(async () => {});
-    const emptyStream = () =>
-      new ReadableStream<Uint8Array>({
-        start(controller) {
-          controller.close();
-        },
-      });
-    const sandbox = {
-      async run({ command }: { command: string }) {
-        return command === 'printf "%s" "$HOME"'
-          ? { exitCode: 0, stdout: '/home/vercel-sandbox', stderr: '' }
-          : { exitCode: 0, stdout: '', stderr: '' };
-      },
-      async readTextFile() {
-        return null;
-      },
-      async writeTextFile() {},
-      async spawn({ env }: { env: Record<string, string | undefined> }) {
-        spawnEnvironments.push(env);
-        return {
-          stdout: emptyStream(),
-          stderr: emptyStream(),
-          async wait() {},
-          async kill() {},
-        };
-      },
-    };
-    const sandboxSession = {
-      id: 'test-sandbox',
-      defaultWorkingDirectory: '/workspace',
-      restricted: () => sandbox,
-      ports: [4000] as ReadonlyArray<number>,
+    const sandbox = createFakeSandbox({
+      spawnEnvs: spawnEnvironments,
       addRequestTransformations,
-      async getPortEndpoint() {
-        return { url: 'ws://sandbox.example' };
-      },
-      async stop() {},
-    } as unknown as HarnessV1NetworkSandboxSession;
+    });
 
     try {
       const session = await createOpenCode({
@@ -973,7 +883,7 @@ describe('createOpenCode adapter', () => {
         provider: 'github-copilot',
       }).doStart({
         sessionId: 's1',
-        sandboxSession,
+        sandbox,
         sessionWorkDir: '/workspace/project',
       });
       const spawnEnvironment = spawnEnvironments.at(0);
@@ -984,22 +894,25 @@ describe('createOpenCode adapter', () => {
       const sandboxAccessToken = sandboxAuthContent['github-copilot']?.access;
 
       expect(sandboxAccessToken).toMatch(/^aisdkhc_[A-Za-z0-9_-]{43}$/);
-      expect(addRequestTransformations).toHaveBeenCalledExactlyOnceWith([
-        {
-          match: expect.objectContaining({
-            host: 'api.githubcopilot.com',
-            headers: [
-              {
-                key: { exact: 'Authorization' },
-                value: { exact: `Bearer ${sandboxAccessToken}` },
-              },
-            ],
-          }),
-          transform: {
-            headers: { Authorization: 'Bearer copilot-oauth-refresh-token' },
+      expect(addRequestTransformations).toHaveBeenCalledExactlyOnceWith({
+        transformations: [
+          {
+            match: expect.objectContaining({
+              host: 'api.githubcopilot.com',
+              headers: [
+                {
+                  key: { exact: 'Authorization' },
+                  value: { exact: `Bearer ${sandboxAccessToken}` },
+                },
+              ],
+            }),
+            transform: {
+              headers: { Authorization: 'Bearer copilot-oauth-refresh-token' },
+            },
           },
-        },
-      ]);
+        ],
+        abortSignal: undefined,
+      });
       expect(spawnEnvironment).not.toHaveProperty('AI_GATEWAY_API_KEY');
       expect(spawnEnvironment).not.toHaveProperty('AI_GATEWAY_BASE_URL');
       expect(serializedEnvironment).not.toContain('vercel-oidc-token');
@@ -1026,41 +939,7 @@ describe('createOpenCode adapter', () => {
       credential: string;
       environmentVariableName: string;
     }> = [];
-    const emptyStream = () =>
-      new ReadableStream<Uint8Array>({
-        start(controller) {
-          controller.close();
-        },
-      });
-    const sandbox = {
-      async run({ command }: { command: string }) {
-        return command === 'printf "%s" "$HOME"'
-          ? { exitCode: 0, stdout: '/home/vercel-sandbox', stderr: '' }
-          : { exitCode: 0, stdout: '', stderr: '' };
-      },
-      async readTextFile() {
-        return null;
-      },
-      async spawn({ env }: { env: Record<string, string | undefined> }) {
-        spawnEnvs.push(env);
-        return {
-          stdout: emptyStream(),
-          stderr: emptyStream(),
-          async wait() {},
-          async kill() {},
-        };
-      },
-    };
-    const sandboxSession = {
-      id: 'test-sandbox',
-      defaultWorkingDirectory: '/workspace',
-      restricted: () => sandbox,
-      ports: [4000] as ReadonlyArray<number>,
-      async getPortEndpoint() {
-        return { url: 'ws://sandbox.example' };
-      },
-      async stop() {},
-    } as unknown as HarnessV1NetworkSandboxSession;
+    const sandbox = createFakeSandbox({ spawnEnvs });
     const harness = createOpenCode({
       provider: 'openai',
       auth: { OPENAI_API_KEY: 'openai-secret' },
@@ -1072,11 +951,15 @@ describe('createOpenCode adapter', () => {
 
     const session = await harness.doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox,
       sessionWorkDir: '/workspace/project',
     });
 
     expect(forwardedCredentials).toEqual([
+      {
+        credential: expect.stringMatching(/^aisdkhc_[A-Za-z0-9_-]{43}$/),
+        environmentVariableName: 'OPENAI_API_KEY',
+      },
       {
         credential: 'openai-secret',
         environmentVariableName: 'OPENAI_API_KEY',
@@ -1096,7 +979,7 @@ describe('createOpenCode adapter', () => {
     harnessUtilsMocks.waitForBridgeReady.mockResolvedValueOnce({ port: 4000 });
     const identitySession = await identityHarness.doStart({
       sessionId: 's2',
-      sandboxSession,
+      sandbox,
       sessionWorkDir: '/workspace/project-2',
     });
 
@@ -1116,58 +999,15 @@ describe('createOpenCode adapter', () => {
       command: string;
       env: Record<string, string | undefined>;
     }> = [];
-    const sandbox = {
-      async run({ command }: { command: string }) {
-        runCommands.push(command);
-        if (command === 'printf "%s" "$HOME"') {
-          return {
-            exitCode: 0,
-            stdout: '/home/vercel-sandbox',
-            stderr: '',
-          };
-        }
-        return { exitCode: 0, stdout: '', stderr: '' };
-      },
-      async writeTextFile({
-        path,
-        content,
-      }: {
-        path: string;
-        content: string;
-      }) {
-        writes.push({ path, content });
-      },
-      async readTextFile() {
-        return null;
-      },
-      async spawn({
-        command,
-        env,
-      }: {
-        command: string;
-        env: Record<string, string | undefined>;
-      }) {
-        spawns.push({ command, env });
-        return {
-          async wait() {},
-          async kill() {},
-        } as never;
-      },
-    };
-    const sandboxSession = {
-      id: 'test-sandbox',
-      defaultWorkingDirectory: '/workspace',
-      restricted: () => sandbox,
-      ports: [4000] as ReadonlyArray<number>,
-      async getPortEndpoint() {
-        return { url: 'ws://sandbox.example' };
-      },
-      async stop() {},
-    } as unknown as HarnessV1NetworkSandboxSession;
+    const sandbox = createFakeSandbox({
+      runCommands,
+      writes,
+      spawnRecords: spawns,
+    });
 
     const session = await createOpenCode().doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox,
       sessionWorkDir: '/workspace/project',
     });
     await session.doPromptTurn({
@@ -1293,46 +1133,7 @@ describe('createOpenCode adapter', () => {
   it('passes native config through prompts, compaction, and resumed sessions', async () => {
     harnessUtilsMocks.channels.length = 0;
     harnessUtilsMocks.waitForBridgeReady.mockResolvedValueOnce({ port: 4000 });
-    const emptyStream = () =>
-      new ReadableStream<Uint8Array>({
-        start(controller) {
-          controller.close();
-        },
-      });
-    const sandbox = {
-      async run({ command }: { command: string }) {
-        if (command === 'printf "%s" "$HOME"') {
-          return {
-            exitCode: 0,
-            stdout: '/home/vercel-sandbox',
-            stderr: '',
-          };
-        }
-        return { exitCode: 0, stdout: '', stderr: '' };
-      },
-      async readTextFile() {
-        return null;
-      },
-      async writeTextFile() {},
-      async spawn() {
-        return {
-          stdout: emptyStream(),
-          stderr: emptyStream(),
-          async wait() {},
-          async kill() {},
-        };
-      },
-    };
-    const sandboxSession = {
-      id: 'test-sandbox',
-      defaultWorkingDirectory: '/workspace',
-      restricted: () => sandbox,
-      ports: [4000] as ReadonlyArray<number>,
-      async getPortEndpoint() {
-        return { url: 'ws://sandbox.example' };
-      },
-      async stop() {},
-    } as unknown as HarnessV1NetworkSandboxSession;
+    const sandbox = createFakeSandbox();
 
     const mcpServers = {
       context7: {
@@ -1356,7 +1157,7 @@ describe('createOpenCode adapter', () => {
     const session = await harness.doStart({
       sessionId: 's1',
       headers: { 'x-tenant': 'acme' },
-      sandboxSession,
+      sandbox,
       sessionWorkDir: '/workspace/project',
       builtinToolFiltering,
     });
@@ -1410,7 +1211,7 @@ describe('createOpenCode adapter', () => {
     const resumedSession = await harness.doStart({
       sessionId: 's1',
       headers: { 'x-tenant': 'acme' },
-      sandboxSession,
+      sandbox,
       sessionWorkDir: '/workspace/project',
       resumeFrom,
       builtinToolFiltering,
@@ -1449,44 +1250,10 @@ describe('createOpenCode adapter', () => {
     harnessUtilsMocks.channels.length = 0;
     harnessUtilsMocks.connectOnOpen = true;
     harnessUtilsMocks.waitForBridgeReady.mockResolvedValueOnce({ port: 4000 });
-    const emptyStream = () =>
-      new ReadableStream<Uint8Array>({
-        start(controller) {
-          controller.close();
-        },
-      });
-    const sandbox = {
-      async run({ command }: { command: string }) {
-        return command === 'printf "%s" "$HOME"'
-          ? { exitCode: 0, stdout: '/home/vercel-sandbox', stderr: '' }
-          : { exitCode: 0, stdout: '', stderr: '' };
-      },
-      async readTextFile() {
-        return null;
-      },
-      async writeTextFile() {},
-      async spawn() {
-        return {
-          stdout: emptyStream(),
-          stderr: emptyStream(),
-          async wait() {},
-          async kill() {},
-        };
-      },
-    };
-    const sandboxSession = {
-      id: 'test-sandbox',
-      defaultWorkingDirectory: '/workspace',
-      restricted: () => sandbox,
-      ports: [4000] as ReadonlyArray<number>,
-      async getPortEndpoint() {
-        return { url: 'ws://sandbox.example' };
-      },
-      async stop() {},
-    } as unknown as HarnessV1NetworkSandboxSession;
+    const sandbox = createFakeSandbox();
     const session = await createOpenCode().doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox,
       sessionWorkDir: '/workspace/project',
     });
     const control = await session.doPromptTurn({
@@ -1526,40 +1293,10 @@ describe('createOpenCode adapter', () => {
 
   it('drains an aborted turn through error and finish before attaching the next turn', async () => {
     harnessUtilsMocks.waitForBridgeReady.mockResolvedValueOnce({ port: 4000 });
-    const sandbox = {
-      async run({ command }: { command: string }) {
-        return command === 'printf "%s" "$HOME"'
-          ? {
-              exitCode: 0,
-              stdout: '/home/vercel-sandbox',
-              stderr: '',
-            }
-          : { exitCode: 0, stdout: '', stderr: '' };
-      },
-      async readTextFile() {
-        return null;
-      },
-      async writeTextFile() {},
-      async spawn() {
-        return {
-          async wait() {},
-          async kill() {},
-        } as never;
-      },
-    };
-    const sandboxSession = {
-      id: 'test-sandbox',
-      defaultWorkingDirectory: '/workspace',
-      restricted: () => sandbox,
-      ports: [4000] as ReadonlyArray<number>,
-      async getPortEndpoint() {
-        return { url: 'ws://sandbox.example' };
-      },
-      async stop() {},
-    } as unknown as HarnessV1NetworkSandboxSession;
+    const sandbox = createFakeSandbox();
     const session = await createOpenCode().doStart({
       sessionId: 's1',
-      sandboxSession,
+      sandbox,
       sessionWorkDir: '/workspace/project',
     });
     const channel = harnessUtilsMocks.channels.at(-1)!;

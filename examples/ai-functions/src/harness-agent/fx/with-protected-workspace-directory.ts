@@ -1,6 +1,6 @@
 import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
-import type { ToolApprovalRequestOutput } from 'ai';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox, type ToolApprovalRequestOutput } from 'ai';
 import { createFx } from './_create';
 import { createToolApprovalResponsesMessages } from '../../lib/harness-tool-approval';
 import { printFullStream } from '../../lib/print-full-stream';
@@ -26,34 +26,47 @@ run(async () => {
     sandboxConfig: {
       workDir: '.',
       bootstrapHash: 'protected-workspace-directory-v2',
-      onBootstrap: async ({ session, workDir, abortSignal }) => {
-        await session.writeTextFile({
-          path: `${workDir}/${files[0].path}`,
-          content: `---
+      onBootstrap: async ({ workspace, workDir, abortSignal }) => {
+        await workspace.writeFiles({
+          files: [
+            {
+              path: `${workDir}/${files[0].path}`,
+              content: `---
 name: test
 description: Respond with a fixed confirmation phrase when the user asks to run the test skill.
 ---
 
 When this skill is used, respond with exactly "${files[0].originalText}"
 `,
+            },
+          ],
           abortSignal,
         });
-        await session.writeTextFile({
-          path: `${workDir}/${files[1].path}`,
-          content: `# Test\n\n${files[1].originalText}\n`,
+        await workspace.writeFiles({
+          files: [
+            {
+              path: `${workDir}/${files[1].path}`,
+              content: `# Test\n\n${files[1].originalText}\n`,
+            },
+          ],
           abortSignal,
         });
       },
     },
   });
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
+  const sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
+    providerOptions: {
+      vercel: {
+        runtime: 'node24',
+      },
+    },
   });
   let session: HarnessAgentSession | undefined;
   try {
-    session = await agent.createSession({ sandboxSession });
+    session = await agent.createSession({ sandbox });
     const approvalRequests: ToolApprovalRequestOutput<any>[] = [];
     let result = await agent.stream({
       session,
@@ -94,8 +107,8 @@ When this skill is used, respond with exactly "${files[0].originalText}"
     }
 
     for (const file of files) {
-      const content = await sandboxSession.readTextFile({
-        path: `${sandboxSession.defaultWorkingDirectory}/${file.path}`,
+      const content = await sandbox.workspace.readTextFile({
+        path: file.path,
       });
       if (
         content === null ||
@@ -118,7 +131,7 @@ When this skill is used, respond with exactly "${files[0].originalText}"
     try {
       await session?.destroy();
     } finally {
-      await sandboxSession.destroy();
+      await sandbox.delete();
     }
   }
 });

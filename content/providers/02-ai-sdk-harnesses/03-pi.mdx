@@ -32,18 +32,22 @@ import { pi, createPi } from '@ai-sdk/harness-pi';
 ```ts
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { pi } from '@ai-sdk/harness-pi';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox } from 'ai';
 
 const agent = new HarnessAgent({
   harness: pi,
   model: 'anthropic/claude-sonnet-4.6',
 });
 
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
+const sandbox = await experimental_createSandbox({
+  provider: vercelSandbox,
   template: await agent.getSandboxTemplate(),
+  providerOptions: {
+    vercel: { runtime: 'node24' },
+  },
 });
-const session = await agent.createSession({ sandboxSession });
+const session = await agent.createSession({ sandbox });
 
 let exitCode = 0;
 try {
@@ -62,7 +66,7 @@ try {
   console.error(err);
 } finally {
   await session.destroy();
-  await sandboxSession.destroy();
+  await sandbox.delete();
   process.exit(exitCode);
 }
 ```
@@ -205,8 +209,8 @@ const harness = createPi({
 
 Each factory also receives the harness session it runs in as a second argument:
 
-- `sandboxSession`: the session's sandbox, restricted to the operations harness
-  tools may use.
+- `sandboxWorkspace`: the session's `Experimental_SandboxWorkspace`, restricted
+  to the shell and filesystem operations harness tools may use.
 - `sessionWorkDir`: the sandbox directory the session works in.
 - `instructions()`: the instructions of the current turn. Instructions arrive
   with each turn, so call it while a turn runs, not when the factory runs.
@@ -216,7 +220,7 @@ const harness = createPi({
   extensionFactories: [
     (pi, session) => {
       pi.on('agent_start', async () => {
-        const { stdout } = await session.sandboxSession.run({
+        const { stdout } = await session.sandboxWorkspace.run({
           command: `git -C ${session.sessionWorkDir} status --short`,
         });
         console.log(session.instructions(), stdout);
@@ -237,7 +241,7 @@ environment, so only pass factories you trust. This setting enables only the
 factories you explicitly provide. Filesystem extension discovery remains
 disabled, including user, project, and settings-based extensions. Themes and
 prompt templates also remain disabled. The host has no copy of the sandbox
-workspace, so an extension reads project files through the `sandboxSession` it
+workspace, so an extension reads project files through the `sandboxWorkspace` it
 receives.
 
 ## Session Reattachment
@@ -424,13 +428,20 @@ const harness = createPi({
 
 ## Sandbox
 
-Pi needs a sandbox session but does not require exposed ports. You can create a
-Vercel network session or a local just-bash session:
+Pi needs an `Experimental_Sandbox` (eager or lazy via `experimental_lazySandbox`)
+but does not require exposed ports. You can use `@ai-sdk/sandbox-vercel` or
+`@ai-sdk/sandbox-just-bash`:
 
 ```ts
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox } from 'ai';
+
+const sandbox = await experimental_createSandbox({
+  provider: vercelSandbox,
   template: await agent.getSandboxTemplate(),
+  providerOptions: {
+    vercel: { runtime: 'node24' },
+  },
 });
 ```
 

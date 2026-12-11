@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import {
   safeParseJSON,
-  type Experimental_SandboxSession,
+  type Experimental_SandboxWorkspace as Experimental_SandboxSession,
 } from '@ai-sdk/provider-utils';
+import { runBoundedSandboxCommand } from './run-sandbox-command';
 import type { HarnessV1Skill } from '../v1';
 import {
   MAX_EXISTENCE_CHECK_OUTPUT_LENGTH,
@@ -356,9 +357,13 @@ async function writeSkillsManifest({
   abortSignal?: AbortSignal;
 }): Promise<void> {
   const temporaryPath = `${manifestPath}.tmp`;
-  await sandbox.writeTextFile({
-    path: temporaryPath,
-    content: `${JSON.stringify(manifest, null, 2)}\n`,
+  await sandbox.writeFiles({
+    files: [
+      {
+        path: temporaryPath,
+        content: `${JSON.stringify(manifest, null, 2)}\n`,
+      },
+    ],
     abortSignal,
   });
   await runSandboxCommand({
@@ -381,7 +386,8 @@ async function assertSkillDirectoryAvailable({
   abortSignal?: AbortSignal;
 }): Promise<void> {
   const skillDir = path.posix.join(rootDir, skillName);
-  const result = await sandbox.run({
+  const result = await runBoundedSandboxCommand({
+    workspace: sandbox,
     command: `test ! -e ${shellQuote(skillDir)}`,
     // Only the exit code matters, never the output.
     maxOutputLength: MAX_EXISTENCE_CHECK_OUTPUT_LENGTH,
@@ -432,9 +438,10 @@ async function writeProjectedSkills({
   for (const skill of skills) {
     const skillDir = path.posix.join(rootDir, skill.name);
     for (const file of skill.files) {
-      await sandbox.writeTextFile({
-        path: path.posix.join(skillDir, file.path),
-        content: file.content,
+      await sandbox.writeFiles({
+        files: [
+          { path: path.posix.join(skillDir, file.path), content: file.content },
+        ],
         abortSignal,
       });
     }
@@ -452,7 +459,8 @@ async function runSandboxCommand({
   abortSignal?: AbortSignal;
   errorMessage: string;
 }): Promise<void> {
-  const result = await sandbox.run({
+  const result = await runBoundedSandboxCommand({
+    workspace: sandbox,
     command,
     // The output is only used in the error message below.
     maxOutputLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,

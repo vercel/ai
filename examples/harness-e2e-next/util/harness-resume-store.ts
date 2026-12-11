@@ -1,12 +1,12 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { HarnessV1NetworkSandboxSession } from '@ai-sdk/harness';
 import type {
   HarnessAgent,
   HarnessAgentResumeSessionState,
   HarnessAgentSession,
 } from '@ai-sdk/harness/agent';
 import { safeParseJSON } from '@ai-sdk/provider-utils';
+import type { Experimental_Sandbox as Sandbox } from 'ai';
 import { acquireHarnessSandboxSession } from './harness-sandbox-session';
 
 /*
@@ -16,14 +16,14 @@ import { acquireHarnessSandboxSession } from './harness-sandbox-session';
  * registry, we persist only the serializable payload returned by `detach()`
  * or `stop()`. On the next request, even in a fresh server process, we resume
  * the named sandbox and call `createSession({ sessionId, resumeFrom,
- * sandboxSession })`. Routes that want to keep the sandbox warm use `detach()`:
+ * sandbox })`. Routes that want to keep the sandbox warm use `detach()`:
  * bridge-backed harnesses usually resume by `attach`/`replay`, while
  * host-resident harnesses may resume by `rerun`.
  *
  * Files live under the git-ignored `.harness-sessions/` directory, keyed by
  * chat id. The chat id doubles as the `sessionId`, so the deterministic sandbox
  * name is derived from it. A fresh process resumes the existing sandbox
- * session instead of attempting to create a second sandbox with that name.
+ * instead of attempting to create a second sandbox with that name.
  */
 const STORE_DIR = path.join(process.cwd(), '.harness-sessions');
 
@@ -59,7 +59,7 @@ type SessionFactory = Pick<HarnessAgent, 'getSandboxTemplate'> & {
   createSession(options: {
     sessionId: string;
     resumeFrom?: HarnessAgentResumeSessionState;
-    sandboxSession: HarnessV1NetworkSandboxSession;
+    sandbox: Sandbox;
   }): Promise<HarnessAgentSession>;
 };
 
@@ -78,10 +78,10 @@ export async function resumeOrCreateSession({
   ports?: number[];
 }): Promise<{
   session: HarnessAgentSession;
-  sandboxSession: HarnessV1NetworkSandboxSession;
+  sandbox: Sandbox;
 }> {
   const resumeFrom = await loadResumeState(chatId);
-  const sandboxSession = await acquireHarnessSandboxSession({
+  const sandbox = await acquireHarnessSandboxSession({
     agent,
     sessionId: chatId,
     resumeFrom,
@@ -91,12 +91,12 @@ export async function resumeOrCreateSession({
     const session = await agent.createSession({
       sessionId: chatId,
       resumeFrom,
-      sandboxSession,
+      sandbox,
     });
-    return { session, sandboxSession };
+    return { session, sandbox };
   } catch (error) {
     if (resumeFrom == null) {
-      await Promise.resolve(sandboxSession.destroy()).catch(cleanupError => {
+      await Promise.resolve(sandbox.delete()).catch(cleanupError => {
         console.error(`[harness] failed to clean up ${chatId}:`, cleanupError);
       });
     }
@@ -133,11 +133,11 @@ export async function detachAndPersist({
 export async function stopAndPersist({
   chatId,
   session,
-  sandboxSession,
+  sandbox,
 }: {
   chatId: string;
   session: HarnessAgentSession;
-  sandboxSession: HarnessV1NetworkSandboxSession;
+  sandbox: Sandbox;
 }): Promise<void> {
   let resumeFrom: HarnessAgentResumeSessionState | undefined;
   try {
@@ -146,7 +146,7 @@ export async function stopAndPersist({
     console.error(`[harness] failed to stop harness for ${chatId}:`, error);
   }
   try {
-    await sandboxSession.stop();
+    await sandbox.stop();
   } catch (error) {
     console.error(`[harness] failed to stop sandbox for ${chatId}:`, error);
   }

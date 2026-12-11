@@ -30,7 +30,7 @@ export async function POST(request: Request) {
         const { session } = await resumeOrCreateSession({
           agent: weatherOpenCodeHarnessAgent,
           chatId,
-          ports: [4000],
+          ports: [4319],
         });
 
         const result = await weatherOpenCodeHarnessAgent.stream({

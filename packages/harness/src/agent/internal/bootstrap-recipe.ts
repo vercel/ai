@@ -1,7 +1,8 @@
 import { posix } from 'node:path';
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import type { Experimental_SandboxWorkspace as SandboxWorkspace } from '@ai-sdk/provider-utils';
 import type { HarnessV1Bootstrap } from '../../v1';
 import { harnessStateDirectoryPath } from '../../utils/harness-state-directory-path';
+import { runBoundedSandboxCommand } from '../../utils/run-sandbox-command';
 import {
   MAX_DIAGNOSTIC_OUTPUT_LENGTH,
   sandboxOutputTruncationNote,
@@ -101,13 +102,13 @@ export function bootstrapMarkerPath({
  * an earlier process) this is a single bounded existence probe.
  */
 export async function applyBootstrapRecipe({
-  session,
+  workspace,
   recipe,
   identity,
   stateDirectory,
   abortSignal,
 }: {
-  session: SandboxSession;
+  workspace: SandboxWorkspace;
   recipe: HarnessV1Bootstrap;
   identity: string;
   stateDirectory: string;
@@ -122,7 +123,11 @@ export async function applyBootstrapRecipe({
   // The marker is sandbox-writable, so only probe for its existence instead of
   // loading its contents into the host.
   if (
-    await sandboxPathExists({ sandbox: session, path: markerPath, abortSignal })
+    await sandboxPathExists({
+      sandbox: workspace,
+      path: markerPath,
+      abortSignal,
+    })
   ) {
     return;
   }
@@ -131,7 +136,8 @@ export async function applyBootstrapRecipe({
     path: recipe.bootstrapDir,
     stateDirectory,
   });
-  const mkdirResult = await session.run({
+  const mkdirResult = await runBoundedSandboxCommand({
+    workspace,
     command: 'mkdir -p "$BOOTSTRAP_DIR"',
     env: { BOOTSTRAP_DIR: bootstrapDir },
     // The output is only used in the error message below.
@@ -144,19 +150,22 @@ export async function applyBootstrapRecipe({
     );
   }
 
-  for (const file of recipe.files) {
-    await session.writeTextFile({
-      path: resolveBootstrapPath({
-        path: file.path,
-        stateDirectory,
-      }),
-      content: file.content,
+  if (recipe.files.length > 0) {
+    await workspace.writeFiles({
+      files: recipe.files.map(file => ({
+        path: resolveBootstrapPath({
+          path: file.path,
+          stateDirectory,
+        }),
+        content: file.content,
+      })),
       abortSignal,
     });
   }
 
   for (const cmd of recipe.commands) {
-    const result = await session.run({
+    const result = await runBoundedSandboxCommand({
+      workspace,
       command: cmd.command,
       workingDirectory: bootstrapDir,
       // Recipe commands can print a lot; keep only a bounded prefix for the
@@ -171,9 +180,8 @@ export async function applyBootstrapRecipe({
     }
   }
 
-  await session.writeTextFile({
-    path: markerPath,
-    content: '',
+  await workspace.writeFiles({
+    files: [{ path: markerPath, content: '' }],
     abortSignal,
   });
 }

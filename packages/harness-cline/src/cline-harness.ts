@@ -179,7 +179,7 @@ export function createCline(
 
       return createClineSession({
         sessionId: startOpts.sessionId,
-        sandboxSession: startOpts.sandboxSession,
+        sandbox: startOpts.sandbox,
         sessionWorkDir: startOpts.sessionWorkDir,
         settings: {
           authEnv: authentication.environment,

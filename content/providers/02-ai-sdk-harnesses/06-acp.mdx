@@ -31,19 +31,23 @@ pass it to `HarnessAgent`:
 
 ```ts
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox } from 'ai';
 import { codexACPHarness } from './codex-acp-harness';
 
 const agent = new HarnessAgent({
   harness: codexACPHarness,
 });
 
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
-  ports: [4000],
+const sandbox = await experimental_createSandbox({
+  provider: vercelSandbox,
+  ports: [4319],
   template: await agent.getSandboxTemplate(),
+  providerOptions: {
+    vercel: { runtime: 'node24' },
+  },
 });
-const session = await agent.createSession({ sandboxSession });
+const session = await agent.createSession({ sandbox });
 try {
   const result = await agent.generate({
     session,
@@ -52,7 +56,7 @@ try {
   console.log(result.text);
 } finally {
   await session.destroy();
-  await sandboxSession.destroy();
+  await sandbox.delete();
 }
 ```
 
@@ -87,7 +91,7 @@ try {
   the host process.
 - `prepareSandbox`: optional synchronous or asynchronous callback for
   runtime-specific sandbox configuration. Receives `{ sandbox, workDir,
-abortSignal }`, where `sandbox` is the restricted sandbox session and
+abortSignal }`, where `sandbox` is the `Experimental_SandboxWorkspace` and
   `workDir` is the session working directory. It runs after authentication
   files are written and before each new bridge process starts, including
   recovery starts. It is skipped when reconnecting to a live bridge. Errors
@@ -323,20 +327,27 @@ one callback works for both authentication modes.
 
 ## Sandbox
 
-Every ACP harness requires a network sandbox with at least one exposed port,
-e.g. `@ai-sdk/sandbox-vercel`:
+Every ACP harness requires a sandbox provider that supports exposed ports
+(default port `4319`), such as `@ai-sdk/sandbox-vercel`:
 
 ```ts
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
-  ports: [4000],
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox } from 'ai';
+
+const sandbox = await experimental_createSandbox({
+  provider: vercelSandbox,
+  ports: [4319],
   template: await agent.getSandboxTemplate(),
+  providerOptions: {
+    vercel: { runtime: 'node24' },
+  },
 });
 ```
 
-By default, the adapter uses the first exposed port. Set `port` on `createACP`
-to select another exposed port. If neither is available, session startup throws
-`HarnessCapabilityUnsupportedError` with instructions to configure one.
+By default, the bridge listens on port `4319`. Set `port` on `createACP`
+to select another exposed port. If the sandbox provider does not support
+`getPortEndpoint()`, configure `portEndpoint` on `createACP`; otherwise session
+startup throws `HarnessCapabilityUnsupportedError`.
 
 Bridge packages, ACP installations, and replay state live in adapter-owned
 directories outside the session project. Skills are written to the configured

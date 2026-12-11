@@ -1,159 +1,187 @@
+import { UnsupportedFunctionalityError } from '@ai-sdk/provider';
 import { describe, expect, it, vi } from 'vitest';
 import { HarnessCapabilityUnsupportedError } from '../errors/harness-capability-unsupported-error';
-import type { HarnessV1NetworkSandboxSession } from '../v1';
+import { createMockSandbox } from '../test/mock-sandbox';
 import {
+  DEFAULT_BRIDGE_PORT,
   resolveBridgeEndpoint,
   resolveBridgePort,
-  validateBridgeSandboxSettings,
   warnMintBridgeTokenIgnored,
 } from './bridge-endpoint';
 
-function createNetworkSandboxSession({
-  ports = [4000],
+function createTestSandbox({
+  url = 'https://sandbox.example/{port}',
+  headers,
 }: {
-  ports?: number[];
-} = {}): HarnessV1NetworkSandboxSession {
-  return {
+  url?: string;
+  headers?: Record<string, string>;
+} = {}) {
+  const getPortEndpoint = vi.fn(async ({ port }: { port: number }) => ({
+    url: url.replace('{port}', String(port)),
+    ...(headers ? { headers } : {}),
+  }));
+  const sandbox = createMockSandbox({
     id: 'sandbox-1',
-    ports,
-    getPortEndpoint: vi.fn(async ({ port }: { port: number }) => ({
-      url: `wss://sandbox.example/${port}`,
-      headers: { 'x-access-token': 'traffic-token' },
-    })),
-  } as unknown as HarnessV1NetworkSandboxSession;
+    overrides: { getPortEndpoint },
+  });
+  return { sandbox, getPortEndpoint };
 }
-
-const basicSandboxSession = {} as unknown as HarnessV1NetworkSandboxSession;
-
-function captureError(fn: () => unknown): unknown {
-  try {
-    fn();
-  } catch (error) {
-    return error;
-  }
-  throw new Error('Expected function to throw.');
-}
-
-describe('validateBridgeSandboxSettings', () => {
-  it('accepts a network sandbox session without settings', () => {
-    expect(() =>
-      validateBridgeSandboxSettings({
-        sandboxSession: createNetworkSandboxSession(),
-        portOverride: undefined,
-        portEndpointOverride: undefined,
-      }),
-    ).not.toThrow();
-  });
-
-  it('requires a port setting for a basic sandbox session', () => {
-    const error = captureError(() =>
-      validateBridgeSandboxSettings({
-        sandboxSession: basicSandboxSession,
-        portOverride: undefined,
-        portEndpointOverride: { url: 'wss://example' },
-      }),
-    );
-
-    expect(error).toBeInstanceOf(HarnessCapabilityUnsupportedError);
-    expect((error as Error).message).toMatchInlineSnapshot(
-      `"The harness requires an explicit \`port\` setting when using a basic sandbox session."`,
-    );
-  });
-
-  it('requires a portEndpoint setting for a basic sandbox session', () => {
-    const error = captureError(() =>
-      validateBridgeSandboxSettings({
-        sandboxSession: basicSandboxSession,
-        portOverride: 4000,
-        portEndpointOverride: undefined,
-      }),
-    );
-
-    expect((error as Error).message).toMatchInlineSnapshot(
-      `"The harness requires an explicit \`portEndpoint\` setting when using a basic sandbox session."`,
-    );
-  });
-});
 
 describe('resolveBridgePort', () => {
   it('prefers the port setting', () => {
     expect(
       resolveBridgePort({
-        sandboxSession: createNetworkSandboxSession(),
         portOverride: 5000,
       }),
     ).toBe(5000);
   });
 
-  it('falls back to the first sandbox port', () => {
+  it('falls back to the default bridge port', () => {
     expect(
       resolveBridgePort({
-        sandboxSession: createNetworkSandboxSession({ ports: [4100, 4200] }),
         portOverride: undefined,
       }),
-    ).toBe(4100);
-  });
-
-  it('throws when no port is available', () => {
-    const error = captureError(() =>
-      resolveBridgePort({
-        sandboxSession: createNetworkSandboxSession({ ports: [] }),
-        portOverride: undefined,
-      }),
-    );
-
-    expect(error).toBeInstanceOf(HarnessCapabilityUnsupportedError);
-    expect((error as Error).message).toMatchInlineSnapshot(
-      `"The harness needs a TCP port exposed by the sandbox. Create the sandbox with \`ports: [<port>]\` or configure the harness \`port\` setting."`,
-    );
+    ).toBe(DEFAULT_BRIDGE_PORT);
+    expect(DEFAULT_BRIDGE_PORT).toBe(4319);
   });
 });
 
 describe('resolveBridgeEndpoint', () => {
-  it('resolves the sandbox endpoint without credentials in the URL', async () => {
-    const sandboxSession = createNetworkSandboxSession();
+  it('resolves the sandbox endpoint and converts https to wss while preserving headers', async () => {
+    const { sandbox, getPortEndpoint } = createTestSandbox({
+      url: 'https://sandbox.example/{port}',
+      headers: { 'x-access-token': 'traffic-token' },
+    });
+    const abortController = new AbortController();
 
     await expect(
       resolveBridgeEndpoint({
-        sandboxSession,
+        sandbox,
         port: 4321,
         portEndpointOverride: undefined,
+        abortSignal: abortController.signal,
       }),
     ).resolves.toEqual({
       url: 'wss://sandbox.example/4321',
       headers: { 'x-access-token': 'traffic-token' },
     });
-    expect(sandboxSession.getPortEndpoint).toHaveBeenCalledWith({
+    expect(getPortEndpoint).toHaveBeenCalledWith({
       port: 4321,
-      protocol: 'ws',
+      abortSignal: abortController.signal,
+    });
+  });
+
+  it('converts http to ws and leaves ws/wss unchanged', async () => {
+    const httpSandbox = createTestSandbox({
+      url: 'http://sandbox.example/{port}',
+      headers: undefined,
+    });
+    await expect(
+      resolveBridgeEndpoint({
+        sandbox: httpSandbox.sandbox,
+        port: 4321,
+        portEndpointOverride: undefined,
+      }),
+    ).resolves.toEqual({
+      url: 'ws://sandbox.example/4321',
+    });
+
+    const wssSandbox = createTestSandbox({
+      url: 'wss://sandbox.example/{port}',
+      headers: undefined,
+    });
+    await expect(
+      resolveBridgeEndpoint({
+        sandbox: wssSandbox.sandbox,
+        port: 4321,
+        portEndpointOverride: undefined,
+      }),
+    ).resolves.toEqual({
+      url: 'wss://sandbox.example/4321',
     });
   });
 
   it('prefers the portEndpoint setting as-is', async () => {
-    const sandboxSession = createNetworkSandboxSession();
+    const { sandbox, getPortEndpoint } = createTestSandbox();
 
     await expect(
       resolveBridgeEndpoint({
-        sandboxSession,
+        sandbox,
         port: 4321,
         portEndpointOverride: { url: 'wss://custom.example/bridge?a=b' },
       }),
     ).resolves.toEqual({
       url: 'wss://custom.example/bridge?a=b',
     });
-    expect(sandboxSession.getPortEndpoint).not.toHaveBeenCalled();
+    expect(getPortEndpoint).not.toHaveBeenCalled();
   });
 
-  it('throws for a basic sandbox session without a portEndpoint setting', async () => {
+  it('wraps UnsupportedFunctionalityError into HarnessCapabilityUnsupportedError', async () => {
+    const unsupportedError = new UnsupportedFunctionalityError({
+      functionality: 'sandbox.getPortEndpoint',
+    });
+    const sandbox = createMockSandbox({
+      overrides: {
+        getPortEndpoint: vi.fn(async () => {
+          throw unsupportedError;
+        }),
+      },
+    });
+
+    const error = await resolveBridgeEndpoint({
+      sandbox,
+      port: 4321,
+      portEndpointOverride: undefined,
+    }).catch(err => err);
+
+    expect(error).toBeInstanceOf(HarnessCapabilityUnsupportedError);
+    expect((error as HarnessCapabilityUnsupportedError).cause).toBe(
+      unsupportedError,
+    );
+    expect((error as Error).message).toBe(unsupportedError.message);
+  });
+
+  it('uses a fallback message when UnsupportedFunctionalityError has an empty message', async () => {
+    const unsupportedError = new UnsupportedFunctionalityError({
+      functionality: 'sandbox.getPortEndpoint',
+      message: '',
+    });
+    const sandbox = createMockSandbox({
+      overrides: {
+        getPortEndpoint: vi.fn(async () => {
+          throw unsupportedError;
+        }),
+      },
+    });
+
     await expect(
       resolveBridgeEndpoint({
-        sandboxSession: basicSandboxSession,
+        sandbox,
         port: 4321,
         portEndpointOverride: undefined,
       }),
     ).rejects.toThrow(
-      'The harness requires an explicit `portEndpoint` setting when using a basic sandbox session.',
+      'The sandbox does not support exposing port 4321. Configure the harness `portEndpoint` setting or use a port-capable sandbox.',
     );
+  });
+
+  it('rethrows non-UnsupportedFunctionalityError failures', async () => {
+    const boom = new Error('network failure');
+    const sandbox = createMockSandbox({
+      overrides: {
+        getPortEndpoint: vi.fn(async () => {
+          throw boom;
+        }),
+      },
+    });
+
+    await expect(
+      resolveBridgeEndpoint({
+        sandbox,
+        port: 4321,
+        portEndpointOverride: undefined,
+      }),
+    ).rejects.toBe(boom);
   });
 });
 

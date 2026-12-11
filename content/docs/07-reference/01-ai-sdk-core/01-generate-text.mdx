@@ -345,9 +345,9 @@ To see `generateText` in action, check out [these examples](#examples).
             {
               name: 'description',
               isOptional: true,
-              type: 'string | ((options: { context: CONTEXT; experimental_sandbox?: Experimental_SandboxSession }) => string)',
+              type: 'string | ((options: { context: CONTEXT }) => string)',
               description:
-                'Information about the purpose of the tool including details on how and when it can be used by the model. Provide a string for a fixed description, or a function to derive the description from the tool-specific context and optional experimental sandbox before each model call.',
+                'Information about the purpose of the tool including details on how and when it can be used by the model. Provide a string for a fixed description, or a function to derive the description from the tool-specific context before each model call.',
             },
             {
               name: 'inputSchema',
@@ -680,10 +680,10 @@ To see `generateText` in action, check out [these examples](#examples).
                     },
                     {
                       name: 'experimental_sandbox',
-                      type: 'Experimental_SandboxSession | undefined',
+                      type: 'Experimental_Sandbox | undefined',
                       isOptional: true,
                       description:
-                        'The experimental sandbox environment passed via the `experimental_sandbox` setting.',
+                        'The experimental sandbox passed via the `experimental_sandbox` setting.',
                     },
                   ],
                 },
@@ -816,10 +816,10 @@ To see `generateText` in action, check out [these examples](#examples).
             },
             {
               name: 'experimental_sandbox',
-              type: 'Experimental_SandboxSession',
+              type: 'Experimental_Sandbox',
               isOptional: true,
               description:
-                'Experimental sandbox environment for this step. Changing it will affect tool execution in this step only.',
+                'Experimental sandbox for this step. Changing it will affect tool execution in this step only (tools receive `experimental_sandboxWorkspace`).',
             },
             {
               name: 'providerOptions',
@@ -847,10 +847,10 @@ To see `generateText` in action, check out [these examples](#examples).
     },
     {
       name: 'experimental_sandbox',
-      type: 'Experimental_SandboxSession',
+      type: 'Experimental_Sandbox',
       isOptional: true,
       description:
-        'Experimental sandbox environment that is passed through to `prepareStep`, tool description functions, and tool execution. Tools can access it from their description function options and execution options.',
+        'Experimental sandbox that is passed through to `prepareStep` and exposed to tool execution as `experimental_sandboxWorkspace`.',
     },
     {
       name: 'experimental_steering',
