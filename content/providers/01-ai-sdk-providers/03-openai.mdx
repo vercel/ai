@@ -2235,6 +2235,151 @@ respond to questions about it.
 The PDF file should be passed using the `data` field,
 and the `mediaType` should be set to `'application/pdf'`.
 
+#### Video Understanding
+
+`gpt-6.3-astra` supports video understanding in the OpenAI Responses API through the `openai.tools.videoRead` tool and `video/*` file references in user messages.
+
+Video understanding is gated to `gpt-6.3-astra` in the Responses API. Other models and the Chat Completions API reject video understanding requests.
+
+##### Hosted Video Reads (`execution: 'server'`)
+
+Upload the video with `purpose: 'user_data'` using the Files API, pass its `providerReference` as a `video/*` file part, and include `openai.tools.videoRead({ execution: 'server' })`:
+
+```ts
+import { openai } from '@ai-sdk/openai';
+import { generateText, uploadFile } from 'ai';
+import { readFile } from 'node:fs/promises';
+
+const files = openai.files();
+const uploaded = await uploadFile({
+  api: files,
+  data: await readFile('./data/prudence.mp4'),
+  filename: 'prudence.mp4',
+  mediaType: 'video/mp4',
+  providerOptions: {
+    openai: { purpose: 'user_data' },
+  },
+});
+
+try {
+  const firstTurn = await generateText({
+    model: openai('gpt-6.3-astra'),
+    tools: {
+      video_read: openai.tools.videoRead({ execution: 'server' }),
+    },
+    messages: [
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'file',
+            mediaType: 'video/mp4',
+            data: { type: 'reference', reference: uploaded.providerReference },
+          },
+          {
+            type: 'text',
+            text: 'What happens in this video? Include approximate timestamps.',
+          },
+        ],
+      },
+    ],
+  });
+
+  const followUp = await generateText({
+    model: openai('gpt-6.3-astra'),
+    tools: {
+      video_read: openai.tools.videoRead({ execution: 'server' }),
+    },
+    messages: [
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'file',
+            mediaType: 'video/mp4',
+            data: { type: 'reference', reference: uploaded.providerReference },
+          },
+          {
+            type: 'text',
+            text: 'What happens in this video? Include approximate timestamps.',
+          },
+        ],
+      },
+      ...firstTurn.response.messages,
+      {
+        role: 'user',
+        content: 'What is the most notable detail from the second half of the clip?',
+      },
+    ],
+  });
+
+  console.log(followUp.text);
+} finally {
+  await files.deleteFile?.({
+    file: uploaded.providerReference,
+  });
+}
+```
+
+##### Client-Side Video Reads (`execution: 'client'`)
+
+To keep video files in your own storage, set `execution: 'client'` on `openai.tools.videoRead`, pass a client `video_id` via `data: { type: 'reference', reference: { openai: 'checkout' } }`, and handle both `metadata` and `read` requests in `execute`:
+
+```ts
+import { openai } from '@ai-sdk/openai';
+import { generateText, stepCountIs } from 'ai';
+
+const result = await generateText({
+  model: openai('gpt-6.3-astra'),
+  stopWhen: stepCountIs(5),
+  tools: {
+    video_read: openai.tools.videoRead({
+      execution: 'client',
+      execute: async input => {
+        if (input.type === 'metadata') {
+          return {
+            type: 'metadata',
+            output: {
+              durationSeconds: 12,
+              width: 1920,
+              height: 1080,
+              sourceFps: 30,
+              hasAudio: true,
+            },
+          };
+        }
+
+        return {
+          type: 'read',
+          output: {
+            frames: [
+              {
+                timestampSeconds: input.startSeconds ?? 0,
+                imageUrl: 'data:image/jpeg;base64,...',
+              },
+            ],
+          },
+        };
+      },
+    }),
+  },
+  messages: [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'file',
+          mediaType: 'video/mp4',
+          data: { type: 'reference', reference: { openai: 'checkout' } },
+          providerOptions: { openai: { execution: 'client' } },
+        },
+        { type: 'text', text: 'What happens between 0:01 and 0:03?' },
+      ],
+    },
+  ],
+});
+```
+
 #### Structured Outputs
 
 The OpenAI Responses API supports structured outputs. You can use `generateText` or `streamText` with [`Output`](/docs/reference/ai-sdk-core/output) to enforce structured outputs.
@@ -3523,44 +3668,44 @@ console.log(model?.endpoints.responses);
 
 {/* model-capabilities:openai-language:start */}
 
-| Model                 | Image Input | Audio Input | Object Generation | Tool Usage |
-| --------------------- | ----------- | ----------- | ----------------- | ---------- |
-| `gpt-6.3-astra`       | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-6.2-astra`       | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-6.2-sol`         | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-6-astra`         | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-6.1-sol`         | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-6.1-terra`       | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-6-luna`          | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-6-sol`           | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.6`             | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.6-luna`        | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.6-sol`         | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.6-terra`       | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.5`             | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.4-pro`         | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.4`             | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.4-mini`        | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.4-nano`        | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.3-chat-latest` | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.2-pro`         | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.2-chat-latest` | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.2`             | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.1-codex-mini`  | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.1-codex`       | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.1-chat-latest` | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.1`             | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5-pro`           | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5`               | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5-mini`          | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5-nano`          | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5-codex`         | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5-chat-latest`   | <Check />   | <Cross />   | <Cross />         | <Cross />  |
-| `gpt-4.1`             | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-4.1-mini`        | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-4.1-nano`        | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-4o`              | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-4o-mini`         | <Check />   | <Cross />   | <Check />         | <Check />  |
+| Model                 | Image Input | Audio Input | Video Input                      | Object Generation | Tool Usage |
+| --------------------- | ----------- | ----------- | -------------------------------- | ----------------- | ---------- |
+| `gpt-6.3-astra`       | <Check />   | <Cross />   | Conditional: Responses API only. | <Check />         | <Check />  |
+| `gpt-6.2-astra`       | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-6.2-sol`         | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-6-astra`         | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-6.1-sol`         | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-6.1-terra`       | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-6-luna`          | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-6-sol`           | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.6`             | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.6-luna`        | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.6-sol`         | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.6-terra`       | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.5`             | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.4-pro`         | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.4`             | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.4-mini`        | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.4-nano`        | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.3-chat-latest` | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.2-pro`         | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.2-chat-latest` | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.2`             | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.1-codex-mini`  | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.1-codex`       | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.1-chat-latest` | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.1`             | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5-pro`           | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5`               | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5-mini`          | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5-nano`          | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5-codex`         | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5-chat-latest`   | <Check />   | <Cross />   | <Cross />                        | <Cross />         | <Cross />  |
+| `gpt-4.1`             | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-4.1-mini`        | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-4.1-nano`        | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-4o`              | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
+| `gpt-4o-mini`         | <Check />   | <Cross />   | <Cross />                        | <Check />         | <Check />  |
 
 {/* model-capabilities:openai-language:end */}
 
