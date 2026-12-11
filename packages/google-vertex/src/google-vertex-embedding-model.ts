@@ -36,7 +36,7 @@ export class GoogleVertexEmbeddingModel implements EmbeddingModelV4 {
         return providerOptions;
       }
 
-      let transformedOptions = providerOptions;
+      let transformedOptions: typeof providerOptions | undefined;
       for (const namespace of PROVIDER_OPTIONS_NAMESPACES) {
         const namespaceOptions = providerOptions[namespace];
         const multimodalContent = namespaceOptions?.content;
@@ -48,16 +48,14 @@ export class GoogleVertexEmbeddingModel implements EmbeddingModelV4 {
 
         validateMultimodalContentLength({ multimodalContent, values });
 
-        transformedOptions = {
-          ...transformedOptions,
-          [namespace]: {
-            ...namespaceOptions,
-            content: multimodalContent.slice(startIndex, endIndex),
-          },
+        transformedOptions ??= { ...providerOptions };
+        transformedOptions[namespace] = {
+          ...namespaceOptions,
+          content: multimodalContent.slice(startIndex, endIndex),
         };
       }
 
-      return transformedOptions;
+      return transformedOptions ?? providerOptions;
     };
 
   private readonly config: GoogleVertexConfig;
