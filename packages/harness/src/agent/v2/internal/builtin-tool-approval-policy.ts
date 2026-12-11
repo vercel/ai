@@ -495,7 +495,15 @@ function evaluateSingleFilePath(options: {
       workDir,
       homeDir,
     });
-    if (expandedPattern == null) continue;
+    if (expandedPattern == null) {
+      if (
+        APPROVAL_STATUS_SEVERITY[rule.status.type] >
+        APPROVAL_STATUS_SEVERITY[foldedDecision.type]
+      ) {
+        foldedDecision = rule.status;
+      }
+      continue;
+    }
 
     const exactMatch = matchPosixGlob({
       path: filePath,
@@ -537,8 +545,9 @@ function evaluateSingleFilePath(options: {
  * When `getSandboxSession` is provided, also canonicalizes `workDir`,
  * `homeDir`, and every target path inside the sandbox (following symlinks) and
  * takes the most restrictive outcome of the lexical and canonical evaluations.
- * Resolution failures (dangling/looping symlinks, probe errors, or truncated
- * output) fail closed to the most restrictive status declared in the category.
+ * Resolution failures (missing or unresolvable `$HOME` when `$HOME/` rules are
+ * configured, dangling/looping symlinks, probe errors, or truncated output)
+ * fail closed to the most restrictive status declared in the category.
  */
 async function evaluateFilePathCategory(options: {
   filePaths: readonly string[];
@@ -567,14 +576,32 @@ async function evaluateFilePathCategory(options: {
     ],
   });
 
+  const hasHomeRule = categoryPolicy.rules.some(rule =>
+    rule.path.startsWith('$HOME/'),
+  );
   const needsHomeDir =
-    categoryPolicy.rules.some(rule => rule.path.startsWith('$HOME/')) ||
+    hasHomeRule ||
     filePaths.some(filePath => filePath === '~' || filePath.startsWith('~/'));
 
-  const [workDir, homeDir] = await Promise.all([
+  const [workDir, rawHomeDir] = await Promise.all([
     getWorkDir(),
-    needsHomeDir ? getHomeDir() : Promise.resolve(undefined),
+    needsHomeDir
+      ? Promise.resolve()
+          .then(() => getHomeDir())
+          .catch(() => undefined)
+      : Promise.resolve(undefined),
   ]);
+  const homeDir =
+    rawHomeDir != null &&
+    rawHomeDir.startsWith('/') &&
+    !rawHomeDir.includes('\0') &&
+    !rawHomeDir.includes('\\')
+      ? rawHomeDir
+      : undefined;
+
+  if (hasHomeRule && homeDir == null) {
+    return failClosedStatus;
+  }
 
   const statuses: ResolvedToolApprovalStatus[] = [];
   const rawTargets: Array<string | undefined> = [];

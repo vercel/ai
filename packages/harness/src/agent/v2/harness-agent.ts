@@ -3227,14 +3227,18 @@ async function runDrivePass(options: {
     let resolvedHomeDir: Promise<string | undefined> | undefined;
     const getHomeDir = (): Promise<string | undefined> => {
       if (resolvedHomeDir == null) {
-        resolvedHomeDir = getSandboxSession()
-          .then(session =>
-            resolveSandboxHomeDir({
-              session,
-              abortSignal: stopAbortSignal,
-            }),
-          )
-          .catch(() => undefined);
+        const resolution = getSandboxSession().then(session =>
+          resolveSandboxHomeDir({
+            session,
+            abortSignal: stopAbortSignal,
+          }),
+        );
+        resolvedHomeDir = resolution;
+        resolution.catch(() => {
+          if (resolvedHomeDir === resolution) {
+            resolvedHomeDir = undefined;
+          }
+        });
       }
       return resolvedHomeDir;
     };
