@@ -717,6 +717,12 @@ export class CodexDrive {
       if (outcome == null) return;
       outcomes.set(pendingTool.toolCallId, outcome);
     }
+    const pendingSteers = this.context.log
+      .getUndeliveredSubmissions()
+      .filter(
+        submission =>
+          submission.data.type === 'steer' && !this.given.has(submission.id),
+      );
     await this.runTurn({
       turn,
       input: [
@@ -727,6 +733,11 @@ export class CodexDrive {
                 .map(tool => outcomes.get(tool.toolCallId))
                 .join('\n\n'),
         ),
+        ...(pendingSteers.length > 0
+          ? toCodexInput({
+              messages: pendingSteers.map(submission => getMessage(submission)),
+            })
+          : []),
       ],
       onStart: async () => {
         for (const pendingTool of pendingTools) {
@@ -738,6 +749,18 @@ export class CodexDrive {
             continue;
           }
           await this.recordToolDone({ toolCallId: pendingTool.toolCallId });
+        }
+        if (pendingSteers.length > 0) {
+          const submissionIds = pendingSteers.map(submission => submission.id);
+          for (const id of submissionIds) this.given.add(id);
+          await this.context.effect({
+            key: `steer:${submissionIds.at(-1)}`,
+            name: 'codex.steer',
+            replay: 'safe',
+            input: { submissionIds },
+            deliveredSubmissionIds: submissionIds,
+            fn: async () => ({ submissionIds }),
+          });
         }
       },
     });

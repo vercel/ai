@@ -5336,4 +5336,113 @@ describe('CodexDrive', () => {
       ]
     `);
   });
+
+  test('includes pending steering messages in the turn/start input when continuing a suspended turn', async () => {
+    const firstCodex = createFakeCodex({
+      turns: [
+        ({ threadId, turnId, send }) => {
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          send({
+            method: 'item/started',
+            params: {
+              threadId,
+              turnId,
+              item: {
+                type: 'dynamicToolCall',
+                id: 'call-1',
+                tool: 'weather',
+                arguments: { city: 'Paris' },
+                status: 'inProgress',
+              },
+            },
+          });
+          send({
+            id: 'request-call-1',
+            method: 'item/tool/call',
+            params: {
+              threadId,
+              turnId,
+              callId: 'call-1',
+              tool: 'weather',
+              arguments: { city: 'Paris' },
+            },
+          });
+        },
+      ],
+    });
+    const first = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Weather in Paris?',
+          turnSettings: toolSettings,
+        }),
+      ],
+      codex: firstCodex,
+    });
+    first.context.executeHostTool.mockResolvedValueOnce({
+      type: 'suspended',
+      reason: 'approval',
+    });
+
+    await new CodexDrive({
+      context: first.context,
+      sessionId: 'session-1',
+    }).run();
+
+    const secondCodex = createFakeCodex({
+      turns: [textTurn('Checking Paris, Texas.')],
+    });
+    const second = createContext({
+      submissions: [
+        ...first.submissions,
+        steer({ id: 's1', text: 'Actually, I meant Paris, Texas.' }),
+      ],
+      turns: [first.context.log.getCurrentTurn()!],
+      adapterEvents: first.adapterEvents,
+      codex: secondCodex,
+    });
+    second.context.executeHostTool.mockResolvedValueOnce({
+      type: 'result',
+      value: { raw: { city: 'Paris', celsius: 12 } },
+    });
+
+    await new CodexDrive({
+      context: second.context,
+      sessionId: 'session-1',
+    }).run();
+
+    expect(
+      requests(secondCodex).find(request => request.method === 'turn/start')
+        ?.params?.input,
+    ).toMatchInlineSnapshot(`
+      [
+        {
+          "text": "Your weather call (ID call-1) was paused until the user responded. It then ran. This is its result:
+      {"city":"Paris","celsius":12}
+      Use this result and continue; do not repeat this exact call.",
+          "text_elements": [],
+          "type": "text",
+        },
+        {
+          "text": "Actually, I meant Paris, Texas.",
+          "text_elements": [],
+          "type": "text",
+        },
+      ]
+    `);
+    expect(
+      requests(secondCodex).filter(request => request.method === 'turn/steer'),
+    ).toEqual([]);
+    expect(
+      second.context.effect.mock.calls.some(
+        ([effect]) =>
+          effect.name === 'codex.steer' &&
+          effect.deliveredSubmissionIds?.includes('s1'),
+      ),
+    ).toBe(true);
+  });
 });
