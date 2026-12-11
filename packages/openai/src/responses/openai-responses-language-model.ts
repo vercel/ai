@@ -23,6 +23,7 @@ import {
   createJsonResponseHandler,
   createToolNameMapping,
   generateId,
+  isRecord,
   postJsonToApi,
   resolveProviderOptions,
   serializeModelOptions,
@@ -3158,12 +3159,10 @@ function isRefusalDoneChunk(
 }
 
 function isOpenAIChatCompletionChunk(value: unknown): boolean {
-  const chunk = asRecord(value);
-
   return (
-    chunk != null &&
-    Array.isArray(chunk.choices) &&
-    typeof chunk.type !== 'string'
+    isRecord(value) &&
+    Array.isArray(value.choices) &&
+    typeof value.type !== 'string'
   );
 }
 
@@ -3193,12 +3192,6 @@ function createOpenAIResponsesChatCompletionsMismatchError({
     data: value,
     isRetryable: false,
   });
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value != null
-    ? (value as Record<string, unknown>)
-    : undefined;
 }
 
 function isResponseOutputItemDoneChunk(

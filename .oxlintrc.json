@@ -48,9 +48,19 @@
       "rules": {
         "react-hooks/rules-of-hooks": "off"
       }
+    },
+    {
+      "files": [
+        "packages/provider-utils/src/is-record.ts",
+        "packages/harness/src/bridge/is-record.ts"
+      ],
+      "rules": {
+        "ai-sdk/no-duplicate-is-record": "off"
+      }
     }
   ],
   "rules": {
+    "ai-sdk/no-duplicate-is-record": "error",
     "ai-sdk/require-validate-url": "error",
     "accessor-pairs": "off",
     "array-callback-return": "off",

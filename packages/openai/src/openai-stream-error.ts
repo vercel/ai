@@ -1,6 +1,7 @@
 import { APICallError } from '@ai-sdk/provider';
 import {
   createProviderStreamError,
+  isRecord,
   type ParseResult,
   type ProviderStreamError,
 } from '@ai-sdk/provider-utils';
@@ -198,15 +199,15 @@ function createOpenAIStreamError({
 }
 
 function parseStreamError(frame: unknown): StreamError | undefined {
-  const value = asRecord(frame);
-
-  if (value == null) {
+  if (!isRecord(frame)) {
     return undefined;
   }
 
-  if (value.type === 'response.failed') {
-    const response = asRecord(value.response);
-    const responseError = asRecord(response?.error);
+  if (frame.type === 'response.failed') {
+    const response = isRecord(frame.response) ? frame.response : undefined;
+    const responseError = isRecord(response?.error)
+      ? response.error
+      : undefined;
 
     return typeof responseError?.message === 'string'
       ? {
@@ -217,10 +218,11 @@ function parseStreamError(frame: unknown): StreamError | undefined {
       : undefined;
   }
 
-  const error = asRecord(value.error) ?? value;
+  const nestedError = isRecord(frame.error) ? frame.error : undefined;
+  const error = nestedError ?? frame;
 
   return typeof error.message === 'string' &&
-    (asRecord(value.error) != null ||
+    (nestedError != null ||
       typeof error.type === 'string' ||
       'code' in error ||
       'param' in error)
@@ -264,12 +266,6 @@ function getStatusCode(error: StreamError): number {
   if (discriminator.includes('timeout')) return 504;
 
   return 500;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value != null
-    ? (value as Record<string, unknown>)
-    : undefined;
 }
 
 function getStringOrNumber(value: unknown): string | number | undefined {
