@@ -3,6 +3,118 @@ import { convertToAlibabaChatMessages } from './convert-to-alibaba-chat-messages
 import { CacheControlValidator } from './get-cache-control';
 
 describe('convertToAlibabaChatMessages', () => {
+  describe('video file parts', () => {
+    it('should send a video URL as video_url', () => {
+      const result = convertToAlibabaChatMessages({
+        prompt: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'file',
+                mediaType: 'video/mp4',
+                data: new URL('https://example.com/clip.mp4'),
+              },
+            ],
+          },
+        ],
+      });
+
+      expect((result[0].content as unknown[])[0]).toEqual({
+        type: 'video_url',
+        video_url: { url: 'https://example.com/clip.mp4' },
+      });
+    });
+
+    it('should send inline video data as a base64 data URL', () => {
+      const result = convertToAlibabaChatMessages({
+        prompt: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'file',
+                mediaType: 'video/mp4',
+                data: 'AAAAGGZ0eXA=',
+              },
+            ],
+          },
+        ],
+      });
+
+      expect((result[0].content as unknown[])[0]).toEqual({
+        type: 'video_url',
+        video_url: { url: 'data:video/mp4;base64,AAAAGGZ0eXA=' },
+      });
+    });
+
+    it('should send inline video data with a top-level media type as video/mp4', () => {
+      const result = convertToAlibabaChatMessages({
+        prompt: [
+          {
+            role: 'user',
+            content: [
+              { type: 'file', mediaType: 'video/*', data: 'AAAAGGZ0eXA=' },
+            ],
+          },
+        ],
+      });
+
+      expect((result[0].content as unknown[])[0]).toEqual({
+        type: 'video_url',
+        video_url: { url: 'data:video/mp4;base64,AAAAGGZ0eXA=' },
+      });
+    });
+
+    it('should send cache_control on a video part', () => {
+      const result = convertToAlibabaChatMessages({
+        prompt: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'file',
+                mediaType: 'video/mp4',
+                data: new URL('https://example.com/clip.mp4'),
+                providerOptions: {
+                  alibaba: { cacheControl: { type: 'ephemeral', ttl: '1h' } },
+                },
+              },
+            ],
+          },
+        ],
+        cacheControlValidator: new CacheControlValidator(),
+      });
+
+      expect((result[0].content as unknown[])[0]).toEqual({
+        type: 'video_url',
+        video_url: { url: 'https://example.com/clip.mp4' },
+        cache_control: { type: 'ephemeral', ttl: '1h' },
+      });
+    });
+
+    it('should throw for file types other than image and video', () => {
+      expect(() =>
+        convertToAlibabaChatMessages({
+          prompt: [
+            {
+              role: 'user',
+              content: [
+                {
+                  type: 'file',
+                  mediaType: 'application/pdf',
+                  data: 'JVBERi0=',
+                },
+              ],
+            },
+          ],
+        }),
+      ).toThrow(
+        "'Only image and video file parts are supported' functionality not supported",
+      );
+    });
+  });
+
   it('should use array format for single text user message', () => {
     const result = convertToAlibabaChatMessages({
       prompt: [
@@ -101,6 +213,453 @@ describe('convertToAlibabaChatMessages', () => {
         },
       ]
     `);
+  });
+
+  it('should omit prior-round reasoning from assistant message content by default', () => {
+    const result = convertToAlibabaChatMessages({
+      prompt: [
+        {
+          role: 'assistant',
+          content: [
+            { type: 'reasoning', text: 'Hidden reasoning.' },
+            { type: 'text', text: 'Visible answer.' },
+          ],
+        },
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Continue.' }],
+        },
+      ],
+    });
+
+    expect(result).toEqual([
+      {
+        role: 'assistant',
+        content: 'Visible answer.',
+        tool_calls: undefined,
+      },
+      {
+        role: 'user',
+        content: [{ type: 'text', text: 'Continue.' }],
+      },
+    ]);
+  });
+
+  it('should omit an assistant message when reasoning is its only content', () => {
+    const result = convertToAlibabaChatMessages({
+      prompt: [
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Think before answering.' }],
+        },
+        {
+          role: 'assistant',
+          content: [{ type: 'reasoning', text: 'Hidden reasoning.' }],
+        },
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Continue.' }],
+        },
+      ],
+    });
+
+    expect(result).toEqual([
+      {
+        role: 'user',
+        content: [{ type: 'text', text: 'Think before answering.' }],
+      },
+      {
+        role: 'user',
+        content: [{ type: 'text', text: 'Continue.' }],
+      },
+    ]);
+  });
+
+  describe('preserveThinking', () => {
+    it('should omit prior-round reasoning when preserveThinking is explicitly false', () => {
+      const result = convertToAlibabaChatMessages({
+        prompt: [
+          {
+            role: 'assistant',
+            content: [
+              { type: 'reasoning', text: 'Hidden reasoning.' },
+              { type: 'text', text: 'Visible answer.' },
+            ],
+          },
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'Continue.' }],
+          },
+        ],
+        preserveThinking: false,
+      });
+
+      expect(result).toEqual([
+        {
+          role: 'assistant',
+          content: 'Visible answer.',
+          tool_calls: undefined,
+        },
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Continue.' }],
+        },
+      ]);
+    });
+
+    it('should emit prior-round reasoning as reasoning_content when preserveThinking is true', () => {
+      const result = convertToAlibabaChatMessages({
+        prompt: [
+          {
+            role: 'assistant',
+            content: [
+              { type: 'reasoning', text: 'Hidden reasoning.' },
+              { type: 'text', text: 'Visible answer.' },
+            ],
+          },
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'Continue.' }],
+          },
+        ],
+        preserveThinking: true,
+      });
+
+      expect(result).toEqual([
+        {
+          role: 'assistant',
+          content: 'Visible answer.',
+          reasoning_content: 'Hidden reasoning.',
+          tool_calls: undefined,
+        },
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Continue.' }],
+        },
+      ]);
+    });
+
+    it('should concatenate multiple reasoning parts in order', () => {
+      const result = convertToAlibabaChatMessages({
+        prompt: [
+          {
+            role: 'assistant',
+            content: [
+              { type: 'reasoning', text: 'First thought. ' },
+              { type: 'reasoning', text: 'Second thought.' },
+              { type: 'text', text: 'Visible answer.' },
+            ],
+          },
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'Continue.' }],
+          },
+        ],
+        preserveThinking: true,
+      });
+
+      expect(result).toEqual([
+        {
+          role: 'assistant',
+          content: 'Visible answer.',
+          reasoning_content: 'First thought. Second thought.',
+          tool_calls: undefined,
+        },
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Continue.' }],
+        },
+      ]);
+    });
+
+    it('should emit reasoning_content alongside tool calls', () => {
+      const result = convertToAlibabaChatMessages({
+        prompt: [
+          {
+            role: 'assistant',
+            content: [
+              { type: 'reasoning', text: 'Need to check the weather.' },
+              {
+                type: 'tool-call',
+                toolCallId: 'call-1',
+                toolName: 'get_weather',
+                input: { location: 'San Francisco' },
+              },
+            ],
+          },
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'Continue.' }],
+          },
+        ],
+        preserveThinking: true,
+      });
+
+      expect(result).toEqual([
+        {
+          role: 'assistant',
+          content: null,
+          reasoning_content: 'Need to check the weather.',
+          tool_calls: [
+            {
+              id: 'call-1',
+              type: 'function',
+              function: {
+                name: 'get_weather',
+                arguments: '{"location":"San Francisco"}',
+              },
+            },
+          ],
+        },
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Continue.' }],
+        },
+      ]);
+    });
+
+    it('should retain a reasoning-only assistant message when preserveThinking is true', () => {
+      const result = convertToAlibabaChatMessages({
+        prompt: [
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'Think before answering.' }],
+          },
+          {
+            role: 'assistant',
+            content: [{ type: 'reasoning', text: 'Hidden reasoning.' }],
+          },
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'Continue.' }],
+          },
+        ],
+        preserveThinking: true,
+      });
+
+      expect(result).toEqual([
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Think before answering.' }],
+        },
+        {
+          role: 'assistant',
+          content: null,
+          reasoning_content: 'Hidden reasoning.',
+          tool_calls: undefined,
+        },
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Continue.' }],
+        },
+      ]);
+    });
+
+    it('should omit a reasoning-only assistant message when preserveThinking is false', () => {
+      const result = convertToAlibabaChatMessages({
+        prompt: [
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'Think before answering.' }],
+          },
+          {
+            role: 'assistant',
+            content: [{ type: 'reasoning', text: 'Hidden reasoning.' }],
+          },
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'Continue.' }],
+          },
+        ],
+        preserveThinking: false,
+      });
+
+      expect(result).toEqual([
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Think before answering.' }],
+        },
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Continue.' }],
+        },
+      ]);
+    });
+
+    it('should emit content null for a preserved reasoning-only message with message-level cache control', () => {
+      const validator = new CacheControlValidator();
+
+      const result = convertToAlibabaChatMessages({
+        prompt: [
+          {
+            role: 'assistant',
+            content: [{ type: 'reasoning', text: 'Hidden reasoning.' }],
+            providerOptions: {
+              alibaba: {
+                cacheControl: { type: 'ephemeral' },
+              },
+            },
+          },
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'Continue.' }],
+          },
+        ],
+        cacheControlValidator: validator,
+        preserveThinking: true,
+      });
+
+      expect(result).toEqual([
+        {
+          role: 'assistant',
+          content: null,
+          reasoning_content: 'Hidden reasoning.',
+          tool_calls: undefined,
+        },
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Continue.' }],
+        },
+      ]);
+    });
+
+    it('should retain the cached content block for a tool-call-only message with message-level cache control', () => {
+      const validator = new CacheControlValidator();
+
+      const result = convertToAlibabaChatMessages({
+        prompt: [
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-call',
+                toolCallId: 'call-1',
+                toolName: 'get_weather',
+                input: { location: 'San Francisco' },
+              },
+            ],
+            providerOptions: {
+              alibaba: {
+                cacheControl: { type: 'ephemeral' },
+              },
+            },
+          },
+        ],
+        cacheControlValidator: validator,
+        preserveThinking: true,
+      });
+
+      expect(result).toEqual([
+        {
+          role: 'assistant',
+          content: [
+            { type: 'text', text: '', cache_control: { type: 'ephemeral' } },
+          ],
+          tool_calls: [
+            {
+              id: 'call-1',
+              type: 'function',
+              function: {
+                name: 'get_weather',
+                arguments: '{"location":"San Francisco"}',
+              },
+            },
+          ],
+        },
+      ]);
+    });
+
+    describe('same-round reasoning', () => {
+      it('should keep reasoning with tool calls after the last user message even when preserveThinking is false', () => {
+        const result = convertToAlibabaChatMessages({
+          prompt: [
+            {
+              role: 'user',
+              content: [{ type: 'text', text: 'Weather in San Francisco?' }],
+            },
+            {
+              role: 'assistant',
+              content: [
+                { type: 'reasoning', text: 'Need to check the weather.' },
+                {
+                  type: 'tool-call',
+                  toolCallId: 'call-1',
+                  toolName: 'get_weather',
+                  input: { location: 'San Francisco' },
+                },
+              ],
+            },
+            {
+              role: 'tool',
+              content: [
+                {
+                  type: 'tool-result',
+                  toolCallId: 'call-1',
+                  toolName: 'get_weather',
+                  output: { type: 'text', value: 'Sunny, 72F.' },
+                },
+              ],
+            },
+          ],
+          preserveThinking: false,
+        });
+
+        expect(result).toEqual([
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'Weather in San Francisco?' }],
+          },
+          {
+            role: 'assistant',
+            content: null,
+            reasoning_content: 'Need to check the weather.',
+            tool_calls: [
+              {
+                id: 'call-1',
+                type: 'function',
+                function: {
+                  name: 'get_weather',
+                  arguments: '{"location":"San Francisco"}',
+                },
+              },
+            ],
+          },
+          {
+            role: 'tool',
+            tool_call_id: 'call-1',
+            content: 'Sunny, 72F.',
+          },
+        ]);
+      });
+
+      it('should retain a reasoning-only assistant message after the last user message by default', () => {
+        const result = convertToAlibabaChatMessages({
+          prompt: [
+            {
+              role: 'user',
+              content: [{ type: 'text', text: 'Think before answering.' }],
+            },
+            {
+              role: 'assistant',
+              content: [{ type: 'reasoning', text: 'Hidden reasoning.' }],
+            },
+          ],
+        });
+
+        expect(result).toEqual([
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'Think before answering.' }],
+          },
+          {
+            role: 'assistant',
+            content: null,
+            reasoning_content: 'Hidden reasoning.',
+            tool_calls: undefined,
+          },
+        ]);
+      });
+    });
   });
 
   it('should convert tool results', () => {

@@ -12,7 +12,14 @@ type ReferenceContext = {
   definitions: Record<string, JSONSchema7Definition> | undefined;
   dollarDefinitions: Record<string, JSONSchema7Definition> | undefined;
   resolvingReferences: ReadonlySet<string>;
+  budget: { nodes: number; size: number };
+  depth: number;
+  preserveConstraints: boolean;
 };
+
+const maxSchemaDepth = 100;
+const maxSchemaNodes = 10_000;
+const maxSchemaSize = 1_000_000;
 
 const recursiveReferenceFunctionalityPrefix =
   'recursive JSON Schema reference:';
@@ -28,11 +35,23 @@ export function isRecursiveJSONSchemaReferenceError(
 
 /**
  * Converts JSON Schema 7 to OpenAPI Schema 3.0
+ *
+ * @param options.preserveConstraints - Also keep `minItems`, `maxItems`,
+ * `minimum`, `maximum`, `maxLength` and `pattern`. Tool parameters set it, so
+ * the model sees the limits of a tool's input. Response schemas do not: Gemini
+ * can reject a response schema with many such constraints as too complex.
  */
 export function convertJSONSchemaToOpenAPISchema(
   jsonSchema: JSONSchema7Definition | undefined,
   isRoot = true,
+  { preserveConstraints = false }: { preserveConstraints?: boolean } = {},
 ): unknown {
+  // Bound the input too, including metadata copied while resolving references.
+  consumeSchemaBudget(jsonSchema, {
+    nodes: maxSchemaNodes,
+    size: maxSchemaSize,
+  });
+
   const rootSchema =
     typeof jsonSchema === 'object'
       ? (jsonSchema as JSONSchema7WithDefinitions)
@@ -42,6 +61,9 @@ export function convertJSONSchemaToOpenAPISchema(
     definitions: rootSchema?.definitions,
     dollarDefinitions: rootSchema?.$defs,
     resolvingReferences: new Set(),
+    budget: { nodes: maxSchemaNodes, size: maxSchemaSize },
+    depth: 0,
+    preserveConstraints,
   });
 }
 
@@ -54,9 +76,43 @@ function convertJSONSchemaDefinition(
     return undefined;
   }
 
+  // Every visit is charged, even when the same definition was already expanded.
+  // Reserve space for emitted schema keywords and container punctuation.
+  referenceContext.budget.nodes--;
+  referenceContext.budget.size -= 128;
+  checkSchemaBudget(referenceContext.budget, referenceContext.depth);
+  referenceContext = {
+    ...referenceContext,
+    depth: referenceContext.depth + 1,
+  };
+
   if (typeof jsonSchema === 'boolean') {
     return { type: 'boolean', properties: {} };
   }
+
+  consumeSchemaBudget(
+    [
+      jsonSchema.$ref,
+      jsonSchema.type,
+      jsonSchema.description,
+      jsonSchema.required,
+      jsonSchema.format,
+      jsonSchema.const,
+      jsonSchema.enum,
+      jsonSchema.minLength,
+      ...(referenceContext.preserveConstraints
+        ? [
+            jsonSchema.minItems,
+            jsonSchema.maxItems,
+            jsonSchema.minimum,
+            jsonSchema.maximum,
+            jsonSchema.maxLength,
+            jsonSchema.pattern,
+          ]
+        : []),
+    ],
+    referenceContext.budget,
+  );
 
   if (jsonSchema.$ref != null) {
     return convertJSONSchemaReference({
@@ -109,8 +165,18 @@ function convertJSONSchemaDefinition(
       if (nonNullTypes.length === 0) {
         // Only null type
         result.type = 'null';
+      } else if (nonNullTypes.length === 1) {
+        // A single type stays a plain node so sibling keywords (items,
+        // format, ...) remain valid: Gemini rejects fields beside anyOf and
+        // items on a non-array node.
+        result.type = nonNullTypes[0];
+        if (hasNull) {
+          result.nullable = true;
+        }
       } else {
-        // One or more non-null types: always use anyOf
+        // Multiple non-null types: use anyOf. Type-specific keywords
+        // (items, format, ...) still land beside it, which Gemini rejects;
+        // splitting them per branch is not handled yet.
         result.anyOf = nonNullTypes.map(t => ({ type: t }));
         if (hasNull) {
           result.nullable = true;
@@ -131,6 +197,7 @@ function convertJSONSchemaDefinition(
   if (properties != null) {
     result.properties = Object.entries(properties).reduce(
       (acc, [key, value]) => {
+        consumeSchemaBudget(key, referenceContext.budget);
         acc[key] = convertJSONSchemaDefinition(value, false, referenceContext);
         return acc;
       },
@@ -196,7 +263,123 @@ function convertJSONSchemaDefinition(
     result.minLength = minLength;
   }
 
+  if (referenceContext.preserveConstraints) {
+    addConstraintsToSchema({ jsonSchema, result });
+  }
+
   return result;
+}
+
+/**
+ * Copies the constraints that Google's schema format supports besides
+ * `minLength`. A constraint is only copied to a node of its own type: Vertex AI
+ * rejects other fields beside `anyOf`, which is what a node with several types
+ * converts to. Counts must be integers, because Gemini rejects other numbers.
+ *
+ * The node can already have a constraint from a nullable `anyOf` branch that
+ * was merged into it. Both apply, so the stricter one is kept.
+ */
+function addConstraintsToSchema({
+  jsonSchema,
+  result,
+}: {
+  jsonSchema: JSONSchema7;
+  result: Record<string, unknown>;
+}): void {
+  const { minItems, maxItems, minimum, maximum, maxLength, pattern } =
+    jsonSchema;
+
+  const setLowerLimit = (key: string, value: number) => {
+    const current = result[key];
+    result[key] =
+      typeof current === 'number' ? Math.max(current, value) : value;
+  };
+  const setUpperLimit = (key: string, value: number) => {
+    const current = result[key];
+    result[key] =
+      typeof current === 'number' ? Math.min(current, value) : value;
+  };
+
+  switch (result.type) {
+    case 'array': {
+      if (isCount(minItems)) setLowerLimit('minItems', minItems);
+      if (isCount(maxItems)) setUpperLimit('maxItems', maxItems);
+      break;
+    }
+    case 'number':
+    case 'integer': {
+      if (isBound(minimum)) setLowerLimit('minimum', minimum);
+      if (isBound(maximum)) setUpperLimit('maximum', maximum);
+      break;
+    }
+    case 'string': {
+      if (isCount(maxLength)) setUpperLimit('maxLength', maxLength);
+      if (typeof pattern === 'string') result.pattern ??= pattern;
+      break;
+    }
+  }
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+/**
+ * Zod 4 gives every integer the range of safe integers. Such a bound limits
+ * nothing that a model would write, so it is left out.
+ */
+function isBound(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isFinite(value) &&
+    Math.abs(value) < Number.MAX_SAFE_INTEGER
+  );
+}
+
+function checkSchemaBudget(
+  budget: ReferenceContext['budget'],
+  depth: number,
+): void {
+  if (budget.nodes < 0 || budget.size < 0 || depth > maxSchemaDepth) {
+    throw new UnsupportedFunctionalityError({
+      functionality: 'JSON Schema conversion exceeding resource limits',
+      message:
+        'Google schema conversion exceeded its node, size, or depth limit.',
+    });
+  }
+}
+
+function consumeSchemaBudget(
+  value: unknown,
+  budget: ReferenceContext['budget'],
+  depth = 0,
+): void {
+  if (value === undefined) {
+    return;
+  }
+
+  budget.nodes--;
+  // A JSON string can require six characters per UTF-16 code unit when escaped.
+  // Other values reserve room for numbers, delimiters, and separators.
+  budget.size -= typeof value === 'string' ? value.length * 6 + 2 : 32;
+  checkSchemaBudget(budget, depth);
+
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      consumeSchemaBudget(item, budget, depth + 1);
+    }
+  } else if (value !== null && typeof value === 'object') {
+    for (const key in value) {
+      if (Object.prototype.hasOwnProperty.call(value, key)) {
+        consumeSchemaBudget(key, budget, depth + 1);
+        consumeSchemaBudget(
+          (value as Record<string, unknown>)[key],
+          budget,
+          depth + 1,
+        );
+      }
+    }
+  }
 }
 
 type EnumValues = NonNullable<JSONSchema7['enum']>;

@@ -92,6 +92,14 @@ export async function loadChat(id: string): Promise<UIMessage[]> {
 
 When processing messages on the server that contain tool calls, custom metadata, or data parts, you should validate them using `validateUIMessages` before sending them to the model.
 
+### Persisting streaming tool input
+
+An `input-streaming` tool part includes `rawInput` while tool arguments are
+still arriving. Persist the complete UI message, including this field, so a
+resumed stream can append later tool-input deltas to the exact text received
+before the interruption. AI SDK updates `rawInput` as each delta arrives and
+removes it when the tool input becomes available.
+
 ### Validation with tools
 
 When your messages include tool calls, validate them against your tool definitions:
@@ -331,6 +339,15 @@ export async function saveChat({
 
 // ... rest of the file
 ```
+
+<Note>
+  If you use prompt caching, store messages in a type that keeps the key order
+  of JSON objects, such as a Postgres `json` or `text` column. Types that
+  reorder keys, such as Postgres `jsonb` or a DynamoDB map, change the request
+  text of tool calls and tool results, which causes cache misses. See [Prompt
+  Cache Misses With Stored
+  Messages](/docs/troubleshooting/prompt-cache-misses-with-stored-messages).
+</Note>
 
 ## Message IDs
 

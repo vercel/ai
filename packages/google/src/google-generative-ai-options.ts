@@ -35,6 +35,12 @@ export type GoogleGenerativeAIModelId =
   | 'gemini-3.6-flash'
   | 'gemini-3.7-flash'
   | 'gemini-3.8-flash'
+  | 'gemini-4-argon'
+  | 'gemini-4-carbon'
+  | 'gemini-4-hydrogen'
+  | 'gemini-4-neon'
+  | 'gemini-nano-banana-2.1'
+  | 'gemini-nano-banana-3'
   // latest version
   // https://ai.google.dev/gemini-api/docs/models#latest
   | 'gemini-pro-latest'
@@ -65,7 +71,7 @@ export const googleLanguageModelOptions = lazySchema(() =>
           includeThoughts: z.boolean().optional(),
           // https://ai.google.dev/gemini-api/docs/gemini-3?thinking=high#thinking_level
           thinkingLevel: z
-            .enum(['minimal', 'low', 'medium', 'high'])
+            .enum(['minimal', 'low', 'medium', 'high', 'xhigh'])
             .optional(),
         })
         .optional(),
@@ -177,7 +183,21 @@ export const googleLanguageModelOptions = lazySchema(() =>
               '4:1',
             ])
             .optional(),
-          imageSize: z.enum(['1K', '2K', '4K', '512']).optional(),
+          imageSize: z.enum(['1K', '2K', '4K', '8K', '512']).optional(),
+
+          /**
+           * Optional. Alpha handling for generated images. `TRANSPARENT`
+           * forces an RGBA PNG, `OPAQUE` forces an opaque background, and
+           * `AUTO` lets the model decide from the prompt and input images.
+           */
+          background: z.enum(['AUTO', 'TRANSPARENT', 'OPAQUE']).optional(),
+
+          /**
+           * Optional. Image task. `UPSCALE` enlarges the input images to
+           * `imageSize` without changing their content; `SVG_LAYERING`
+           * returns a layered SVG plus a flattened preview.
+           */
+          task: z.enum(['UPSCALE', 'SVG_LAYERING']).optional(),
 
           /**
            * Optional. Controls the generation of people in images.
@@ -255,6 +275,17 @@ export const googleLanguageModelOptions = lazySchema(() =>
        * `serviceTier` body field. Gemini API only.
        */
       serviceTier: z.enum(['standard', 'flex', 'priority']).optional(),
+
+      /**
+       * Optional. Resumes a response that stopped with `MAX_TOKENS` because it
+       * used up its `maxOutputTokens` budget (Gemini 4 long decode). Pass the
+       * `continuationToken` from the previous response's provider metadata
+       * together with the original prompt and a higher `maxOutputTokens` (the
+       * budget is cumulative across requests). Requests that reach the
+       * per-request cap while budget remains (`CONTINUATION`) are continued
+       * automatically. Sent as the `continuationToken` body field.
+       */
+      continuationToken: z.string().optional(),
 
       /**
        * Optional. Vertex AI only. Sent as the

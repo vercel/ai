@@ -85,10 +85,16 @@
       "path": "packages/groq"
     },
     {
+      "path": "packages/heygen"
+    },
+    {
       "path": "packages/huggingface"
     },
     {
       "path": "packages/hume"
+    },
+    {
+      "path": "packages/inworld"
     },
     {
       "path": "packages/klingai"
@@ -151,13 +157,22 @@
       "path": "packages/rsc"
     },
     {
+      "path": "packages/subquadratic"
+    },
+    {
       "path": "packages/svelte"
+    },
+    {
+      "path": "packages/tencent"
     },
     {
       "path": "packages/test-server"
     },
     {
       "path": "packages/togetherai"
+    },
+    {
+      "path": "packages/topaz"
     },
     {
       "path": "packages/valibot"

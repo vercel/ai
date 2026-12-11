@@ -1,6 +1,7 @@
 import type * as AnthropicInternal from '@ai-sdk/anthropic/internal';
 import type {
   LanguageModelV3CallOptions,
+  LanguageModelV3FunctionTool,
   LanguageModelV3Prompt,
   SharedV3ProviderOptions,
 } from '@ai-sdk/provider';
@@ -118,6 +119,22 @@ const customOpenaiSubstringGenerateUrl = `${baseUrl}/model/${encodeURIComponent(
   customOpenaiSubstringModelId,
 )}/converse`;
 
+const usErgoModelId = 'us.amazon.ergo-1.0';
+const usErgoGenerateUrl = `${baseUrl}/model/${encodeURIComponent(
+  usErgoModelId,
+)}/converse`;
+
+const globalErgoModelId = 'global.amazon.ergo-1.0';
+const globalErgoGenerateUrl = `${baseUrl}/model/${encodeURIComponent(
+  globalErgoModelId,
+)}/converse`;
+
+const ergoProfileArnModelId =
+  'arn:aws:bedrock:us-east-1:123456789012:inference-profile/global.amazon.ergo-1.0';
+const ergoProfileArnGenerateUrl = `${baseUrl}/model/${encodeURIComponent(
+  ergoProfileArnModelId,
+)}/converse`;
+
 const newerAnthropicModelId = 'anthropic.claude-sonnet-4-6-v1';
 const newerAnthropicGenerateUrl = `${baseUrl}/model/${encodeURIComponent(
   newerAnthropicModelId,
@@ -144,12 +161,34 @@ const opus5AnthropicGenerateUrl = `${baseUrl}/model/${encodeURIComponent(
   opus5AnthropicModelId,
 )}/converse`;
 
+const opus55AnthropicModelId = 'us.anthropic.claude-opus-5-5';
+const opus55AnthropicGenerateUrl = `${baseUrl}/model/${encodeURIComponent(
+  opus55AnthropicModelId,
+)}/converse`;
+
+const haiku55AnthropicModelId = 'us.anthropic.claude-haiku-5-5';
+const haiku55AnthropicGenerateUrl = `${baseUrl}/model/${encodeURIComponent(
+  haiku55AnthropicModelId,
+)}/converse`;
+
 const sonnet5AnthropicModelId = 'us.anthropic.claude-sonnet-5';
 const sonnet5AnthropicGenerateUrl = `${baseUrl}/model/${encodeURIComponent(
   sonnet5AnthropicModelId,
 )}/converse`;
 
+const futureMajorAnthropicModelId = 'us.anthropic.claude-opus-6-v1:0';
+const futureMajorAnthropicGenerateUrl = `${baseUrl}/model/${encodeURIComponent(futureMajorAnthropicModelId)}/converse`;
+
+const futureMinorAnthropicModelId = 'us.anthropic.claude-opus-4-9-v1:0';
+const futureMinorAnthropicGenerateUrl = `${baseUrl}/model/${encodeURIComponent(futureMinorAnthropicModelId)}/converse`;
+
+const sonnet55AnthropicModelId = 'us.anthropic.claude-sonnet-5-5';
+const sonnet55AnthropicGenerateUrl = `${baseUrl}/model/${encodeURIComponent(sonnet55AnthropicModelId)}/converse`;
+
 const server = createTestServer({
+  [sonnet55AnthropicGenerateUrl]: {},
+  [futureMajorAnthropicGenerateUrl]: {},
+  [futureMinorAnthropicGenerateUrl]: {},
   [generateUrl]: {},
   [streamUrl]: {
     response: {
@@ -166,12 +205,17 @@ const server = createTestServer({
   [usOpenaiGenerateUrl]: {},
   [globalOpenaiGenerateUrl]: {},
   [customOpenaiSubstringGenerateUrl]: {},
+  [usErgoGenerateUrl]: {},
+  [globalErgoGenerateUrl]: {},
+  [ergoProfileArnGenerateUrl]: {},
   [newerAnthropicGenerateUrl]: {},
   [haiku45AnthropicGenerateUrl]: {},
   [nativeStructuredOutputAnthropicGenerateUrl]: {},
   [opusAnthropicGenerateUrl]: {},
   [opus5AnthropicGenerateUrl]: {},
+  [opus55AnthropicGenerateUrl]: {},
   [sonnet5AnthropicGenerateUrl]: {},
+  [haiku55AnthropicGenerateUrl]: {},
 });
 
 describe('supportedUrls', () => {
@@ -336,6 +380,26 @@ const opus5AnthropicModel = new BedrockChatLanguageModel(
   },
 );
 
+const haiku55AnthropicModel = new BedrockChatLanguageModel(
+  haiku55AnthropicModelId,
+  {
+    baseUrl: () => baseUrl,
+    headers: {},
+    fetch: fakeFetchWithAuth,
+    generateId: () => 'test-id',
+  },
+);
+
+const opus55AnthropicModel = new BedrockChatLanguageModel(
+  opus55AnthropicModelId,
+  {
+    baseUrl: () => baseUrl,
+    headers: {},
+    fetch: fakeFetchWithAuth,
+    generateId: () => 'test-id',
+  },
+);
+
 describe('application inference profile reasoning', () => {
   it('returns reasoning for an Anthropic application inference profile ARN when budgetTokens is configured', async () => {
     const applicationProfileArn =
@@ -427,6 +491,83 @@ describe('application inference profile reasoning', () => {
       }),
     );
   });
+});
+
+describe('application inference profile structured output', () => {
+  it.each(['outputFormat', 'auto'] as const)(
+    'uses native structured output in %s mode when the Anthropic family is declared',
+    async structuredOutputMode => {
+      const applicationProfileArn =
+        'arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/custom-profile';
+      let requestBody: any;
+      const applicationProfileModel = new BedrockChatLanguageModel(
+        applicationProfileArn,
+        {
+          baseUrl: () => baseUrl,
+          headers: {},
+          generateId: () => 'test-id',
+          modelFamily: 'anthropic',
+          fetch: async (_input, init) => {
+            requestBody = JSON.parse(String(init?.body));
+            return new Response(
+              JSON.stringify({
+                output: {
+                  message: {
+                    role: 'assistant',
+                    content: [{ text: '{"name":"Test"}' }],
+                  },
+                },
+                stopReason: 'end_turn',
+                usage: {
+                  inputTokens: 1,
+                  outputTokens: 1,
+                  totalTokens: 2,
+                },
+              }),
+              {
+                status: 200,
+                headers: { 'content-type': 'application/json' },
+              },
+            );
+          },
+        },
+      );
+
+      await applicationProfileModel.doGenerate({
+        prompt: TEST_PROMPT,
+        responseFormat: {
+          type: 'json',
+          schema: {
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+            },
+            required: ['name'],
+          },
+        },
+        providerOptions: {
+          bedrock: {
+            structuredOutputMode,
+          },
+        },
+      });
+
+      expect(requestBody.toolConfig).toBeUndefined();
+      expect(
+        requestBody.additionalModelRequestFields?.output_config?.format,
+      ).toEqual({
+        type: 'json_schema',
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            name: { type: 'string' },
+          },
+          required: ['name'],
+        },
+      });
+    },
+  );
 });
 
 let mockOptions: {
@@ -2592,6 +2733,22 @@ describe('doStream', () => {
     `);
   });
 
+  it('should omit disabled thinking on Claude 3 in stream requests', async () => {
+    setupMockEventStreamHandler();
+    const { stream } = await model.doStream({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        bedrock: { reasoningConfig: { type: 'disabled' } },
+      },
+    });
+
+    const parts = await convertReadableStreamToArray(stream);
+    expect(
+      (await server.calls[0].requestBodyJson).additionalModelRequestFields,
+    ).toBeUndefined();
+    expect(parts[0]).toEqual({ type: 'stream-start', warnings: [] });
+  });
+
   it('should transform reasoningConfig to thinking in stream requests', async () => {
     setupMockEventStreamHandler();
     server.urls[streamUrl].response = {
@@ -4351,59 +4508,157 @@ describe('doGenerate', () => {
     expect(requestBody.toolConfig.toolChoice).toBeUndefined();
   });
 
-  it('should only send the forced tool when toolChoice specifies a specific tool', async () => {
-    prepareJsonFixtureResponse('bedrock-text');
+  describe('named tool choice', () => {
+    const forcedToolChoiceTools: LanguageModelV3FunctionTool[] = [
+      {
+        type: 'function',
+        name: 'getWeatherByCity',
+        description: 'Get weather by city',
+        inputSchema: {
+          type: 'object',
+          properties: { city: { type: 'string' } },
+          required: ['city'],
+          additionalProperties: false,
+        },
+      },
+      {
+        type: 'function',
+        name: 'getCurrentWeather',
+        description: 'Get current weather',
+        inputSchema: {
+          type: 'object',
+          properties: { location: { type: 'string' } },
+          required: ['location'],
+          additionalProperties: false,
+        },
+      },
+      {
+        type: 'function',
+        name: 'getWeatherForecast',
+        description: 'Get forecast',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            location: { type: 'string' },
+            days: { type: 'number' },
+          },
+          required: ['location', 'days'],
+          additionalProperties: false,
+        },
+      },
+    ];
 
-    await model.doGenerate({
-      tools: [
-        {
-          type: 'function',
-          name: 'getWeatherByCity',
-          description: 'Get weather by city',
-          inputSchema: {
-            type: 'object',
-            properties: { city: { type: 'string' } },
-            required: ['city'],
-            additionalProperties: false,
+    it('should only send the forced tool for models that do not enforce a named tool choice', async () => {
+      server.urls[openaiGenerateUrl].response = {
+        type: 'json-value',
+        body: {
+          output: {
+            message: { content: [{ text: 'Hello' }], role: 'assistant' },
           },
+          stopReason: 'stop_sequence',
+          usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
         },
-        {
-          type: 'function',
-          name: 'getCurrentWeather',
-          description: 'Get current weather',
-          inputSchema: {
-            type: 'object',
-            properties: { location: { type: 'string' } },
-            required: ['location'],
-            additionalProperties: false,
-          },
-        },
-        {
-          type: 'function',
-          name: 'getWeatherForecast',
-          description: 'Get forecast',
-          inputSchema: {
-            type: 'object',
-            properties: {
-              location: { type: 'string' },
-              days: { type: 'number' },
-            },
-            required: ['location', 'days'],
-            additionalProperties: false,
-          },
-        },
-      ],
-      toolChoice: { type: 'tool', toolName: 'getWeatherByCity' },
-      prompt: TEST_PROMPT,
+      };
+
+      await openaiModel.doGenerate({
+        tools: forcedToolChoiceTools,
+        toolChoice: { type: 'tool', toolName: 'getWeatherByCity' },
+        prompt: TEST_PROMPT,
+      });
+
+      const requestBody = await server.calls[0].requestBodyJson;
+      expect(requestBody.toolConfig.tools).toHaveLength(1);
+      expect(requestBody.toolConfig.tools[0].toolSpec.name).toBe(
+        'getWeatherByCity',
+      );
+      expect(requestBody.toolConfig.toolChoice).toEqual({
+        tool: { name: 'getWeatherByCity' },
+      });
     });
 
-    const requestBody = await server.calls[0].requestBodyJson;
-    expect(requestBody.toolConfig.tools).toHaveLength(1);
-    expect(requestBody.toolConfig.tools[0].toolSpec.name).toBe(
-      'getWeatherByCity',
-    );
-    expect(requestBody.toolConfig.toolChoice).toEqual({
-      tool: { name: 'getWeatherByCity' },
+    it('should send every tool and disable parallel tool use by default on Anthropic models', async () => {
+      prepareJsonFixtureResponse('bedrock-text');
+
+      await model.doGenerate({
+        tools: forcedToolChoiceTools,
+        toolChoice: { type: 'tool', toolName: 'getWeatherByCity' },
+        prompt: TEST_PROMPT,
+      });
+
+      const requestBody = await server.calls[0].requestBodyJson;
+      expect(
+        requestBody.toolConfig.tools.map((tool: any) => tool.toolSpec.name),
+      ).toEqual([
+        'getWeatherByCity',
+        'getCurrentWeather',
+        'getWeatherForecast',
+      ]);
+      expect(requestBody.additionalModelRequestFields.tool_choice).toEqual({
+        type: 'tool',
+        name: 'getWeatherByCity',
+        disable_parallel_tool_use: true,
+      });
+      expect(requestBody.toolConfig.toolChoice).toBeUndefined();
+    });
+
+    it('should send every tool with the forced tool choice when parallel tool use is enabled', async () => {
+      prepareJsonFixtureResponse('bedrock-text');
+
+      await model.doGenerate({
+        tools: forcedToolChoiceTools,
+        toolChoice: { type: 'tool', toolName: 'getWeatherByCity' },
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          anthropic: {
+            disableParallelToolUse: false,
+          },
+        },
+      });
+
+      const requestBody = await server.calls[0].requestBodyJson;
+      expect(
+        requestBody.toolConfig.tools.map((tool: any) => tool.toolSpec.name),
+      ).toEqual([
+        'getWeatherByCity',
+        'getCurrentWeather',
+        'getWeatherForecast',
+      ]);
+      expect(requestBody.toolConfig.toolChoice).toEqual({
+        tool: { name: 'getWeatherByCity' },
+      });
+      expect(
+        requestBody.additionalModelRequestFields?.tool_choice,
+      ).toBeUndefined();
+    });
+
+    it('should send every tool with the Anthropic tool choice when parallel tool use is disabled', async () => {
+      prepareJsonFixtureResponse('bedrock-text');
+
+      await model.doGenerate({
+        tools: forcedToolChoiceTools,
+        toolChoice: { type: 'tool', toolName: 'getWeatherByCity' },
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          anthropic: {
+            disableParallelToolUse: true,
+          },
+        },
+      });
+
+      const requestBody = await server.calls[0].requestBodyJson;
+      expect(
+        requestBody.toolConfig.tools.map((tool: any) => tool.toolSpec.name),
+      ).toEqual([
+        'getWeatherByCity',
+        'getCurrentWeather',
+        'getWeatherForecast',
+      ]);
+      expect(requestBody.additionalModelRequestFields.tool_choice).toEqual({
+        type: 'tool',
+        name: 'getWeatherByCity',
+        disable_parallel_tool_use: true,
+      });
+      expect(requestBody.toolConfig.toolChoice).toBeUndefined();
     });
   });
 
@@ -5007,6 +5262,136 @@ describe('doGenerate', () => {
     });
   });
 
+  it.each([
+    [anthropicModelId, undefined],
+    [legacyAnthropic37ModelId, 'disabled'],
+    [sonnet55AnthropicModelId, 'between_tools'],
+    [opus55AnthropicModelId, 'adaptive'],
+  ] as const)(
+    'should resolve disabled thinking for %s',
+    async (modelId, type) => {
+      const url = `${baseUrl}/model/${encodeURIComponent(modelId)}/converse`;
+      prepareJsonFixtureResponse('bedrock-text');
+      server.urls[url].response = server.urls[generateUrl].response;
+      const reasoningModel = new BedrockChatLanguageModel(modelId, {
+        baseUrl: () => baseUrl,
+        headers: {},
+        generateId: () => 'test-id',
+      });
+
+      const { warnings } = await reasoningModel.doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: { bedrock: { reasoningConfig: { type: 'disabled' } } },
+      });
+
+      const body = await server.calls[0].requestBodyJson;
+      expect(body.additionalModelRequestFields).toEqual(
+        type == null ? undefined : { thinking: { type } },
+      );
+      expect(warnings).toEqual(
+        type === 'adaptive' || type === 'between_tools'
+          ? [
+              expect.objectContaining({
+                type: 'unsupported',
+                feature: 'providerOptions.bedrock.reasoningConfig',
+              }),
+            ]
+          : [],
+      );
+    },
+  );
+
+  it('should preserve settings without adding a disabled thinking budget or display', async () => {
+    prepareJsonFixtureResponse('bedrock-text');
+    server.urls[newerAnthropicGenerateUrl].response =
+      server.urls[generateUrl].response;
+    const { warnings } = await newerAnthropicModel.doGenerate({
+      prompt: TEST_PROMPT,
+      maxOutputTokens: 1024,
+      temperature: 0.7,
+      topP: 0.9,
+      topK: 5,
+      providerOptions: {
+        bedrock: {
+          reasoningConfig: {
+            type: 'disabled',
+            budgetTokens: 3000,
+            display: 'summarized',
+            maxReasoningEffort: 'high',
+          },
+          additionalModelRequestFields: {
+            custom: 'preserved',
+            output_config: { effort: 'max' },
+          },
+        },
+      },
+    });
+
+    const body = await server.calls[0].requestBodyJson;
+    expect(body.additionalModelRequestFields).toEqual({
+      custom: 'preserved',
+      thinking: { type: 'disabled' },
+      output_config: { effort: 'high' },
+    });
+    expect(body.inferenceConfig).toEqual({
+      maxTokens: 1024,
+      temperature: 0.7,
+      topP: 0.9,
+      topK: 5,
+    });
+    expect(warnings).toEqual([]);
+  });
+
+  it.each([
+    [opus5AnthropicModelId, 'typed', 'disabled'],
+    [sonnet55AnthropicModelId, 'raw', 'between_tools'],
+  ] as const)(
+    'should lower incompatible disabled thinking effort for %s (%s)',
+    async (modelId, source, type) => {
+      prepareJsonFixtureResponse('bedrock-text');
+      const url = `${baseUrl}/model/${encodeURIComponent(modelId)}/converse`;
+      server.urls[url].response = server.urls[generateUrl].response;
+      const reasoningModel = new BedrockChatLanguageModel(modelId, {
+        baseUrl: () => baseUrl,
+        headers: {},
+        generateId: () => 'test-id',
+      });
+      const { warnings } = await reasoningModel.doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          bedrock: {
+            reasoningConfig: {
+              type: 'disabled',
+              ...(source === 'typed' && { maxReasoningEffort: 'xhigh' }),
+            },
+            additionalModelRequestFields: {
+              output_config: {
+                custom: 'preserved',
+                ...(source === 'raw' && { effort: 'max' }),
+              },
+            },
+          },
+        },
+      });
+
+      expect(
+        (await server.calls[0].requestBodyJson).additionalModelRequestFields,
+      ).toEqual({
+        thinking: { type },
+        output_config: { custom: 'preserved', effort: 'high' },
+      });
+      expect(warnings).toContainEqual(
+        expect.objectContaining({
+          type: 'unsupported',
+          feature:
+            source === 'typed'
+              ? 'providerOptions.bedrock.reasoningConfig.maxReasoningEffort'
+              : 'providerOptions.bedrock.additionalModelRequestFields.output_config.effort',
+        }),
+      );
+    },
+  );
+
   it('should transform reasoningConfig to thinking in additionalModelRequestFields', async () => {
     prepareJsonFixtureResponse('bedrock-text');
 
@@ -5292,6 +5677,169 @@ describe('doGenerate', () => {
     ).toBeUndefined();
   });
 
+  describe.each([
+    [usErgoModelId, usErgoGenerateUrl],
+    [globalErgoModelId, globalErgoGenerateUrl],
+    [ergoProfileArnModelId, ergoProfileArnGenerateUrl],
+  ])('Amazon Ergo model %s', (ergoModelId, ergoGenerateUrl) => {
+    const ergoModel = new BedrockChatLanguageModel(ergoModelId, {
+      baseUrl: () => baseUrl,
+      headers: {},
+      fetch: fakeFetchWithAuth,
+      generateId: () => 'test-id',
+    });
+
+    beforeEach(() => {
+      server.urls[ergoGenerateUrl].response = {
+        type: 'json-value',
+        body: {
+          output: {
+            message: { content: [{ text: 'Hello' }], role: 'assistant' },
+          },
+          stopReason: 'end_turn',
+          usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+        },
+      };
+    });
+
+    it.each(['low', 'medium', 'high', 'xhigh', 'max'] as const)(
+      'maps maxReasoningEffort "%s" to nested reasoning.effort',
+      async maxReasoningEffort => {
+        const result = await ergoModel.doGenerate({
+          prompt: TEST_PROMPT,
+          providerOptions: {
+            bedrock: { reasoningConfig: { maxReasoningEffort } },
+          },
+        });
+
+        const requestBody = await server.calls[0].requestBodyJson;
+        expect(requestBody.additionalModelRequestFields).toStrictEqual({
+          reasoning: { effort: maxReasoningEffort },
+        });
+        expect(result.warnings).toStrictEqual([]);
+      },
+    );
+
+    it('does not send the reasoningConfig type with the reasoning effort', async () => {
+      await ergoModel.doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          bedrock: {
+            reasoningConfig: { type: 'enabled', maxReasoningEffort: 'high' },
+          },
+        },
+      });
+
+      const requestBody = await server.calls[0].requestBodyJson;
+      expect(requestBody.additionalModelRequestFields).toStrictEqual({
+        reasoning: { effort: 'high' },
+      });
+    });
+
+    it('keeps a requested reasoning summary when mapping maxReasoningEffort', async () => {
+      await ergoModel.doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          bedrock: {
+            reasoningConfig: { maxReasoningEffort: 'high' },
+            additionalModelRequestFields: { reasoning: { summary: 'auto' } },
+          },
+        },
+      });
+
+      const requestBody = await server.calls[0].requestBodyJson;
+      expect(requestBody.additionalModelRequestFields).toStrictEqual({
+        reasoning: { summary: 'auto', effort: 'high' },
+      });
+    });
+
+    it('does not send a reasoning effort without maxReasoningEffort', async () => {
+      const result = await ergoModel.doGenerate({ prompt: TEST_PROMPT });
+
+      const requestBody = await server.calls[0].requestBodyJson;
+      expect(requestBody.additionalModelRequestFields).toBeUndefined();
+      expect(result.warnings).toStrictEqual([]);
+    });
+
+    it('strips unsupported sampling settings', async () => {
+      const result = await ergoModel.doGenerate({
+        prompt: TEST_PROMPT,
+        temperature: 0.5,
+        topP: 0.5,
+        stopSequences: ['END'],
+        maxOutputTokens: 8192,
+      });
+
+      const requestBody = await server.calls[0].requestBodyJson;
+      expect(requestBody.inferenceConfig).toStrictEqual({ maxTokens: 8192 });
+      expect(result.warnings).toStrictEqual([
+        {
+          type: 'unsupported',
+          feature: 'temperature',
+          details:
+            'temperature is not supported by this model on the Converse API',
+        },
+        {
+          type: 'unsupported',
+          feature: 'topP',
+          details: 'topP is not supported by this model on the Converse API',
+        },
+        {
+          type: 'unsupported',
+          feature: 'stopSequences',
+          details:
+            'stopSequences is not supported by this model on the Converse API',
+        },
+      ]);
+    });
+
+    it('does not warn about clamping an unsupported temperature', async () => {
+      const result = await ergoModel.doGenerate({
+        prompt: TEST_PROMPT,
+        temperature: 2,
+      });
+
+      const requestBody = await server.calls[0].requestBodyJson;
+      expect(requestBody.inferenceConfig).toBeUndefined();
+      expect(result.warnings).toStrictEqual([
+        {
+          type: 'unsupported',
+          feature: 'temperature',
+          details:
+            'temperature is not supported by this model on the Converse API',
+        },
+      ]);
+    });
+  });
+
+  it('keeps sampling settings for other Amazon models', async () => {
+    server.urls[novaGenerateUrl].response = {
+      type: 'json-value',
+      body: {
+        output: {
+          message: { content: [{ text: 'Hello' }], role: 'assistant' },
+        },
+        stopReason: 'end_turn',
+        usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+      },
+    };
+
+    const result = await novaModel.doGenerate({
+      prompt: TEST_PROMPT,
+      temperature: 0.5,
+      topP: 0.5,
+      stopSequences: ['END'],
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.inferenceConfig).toStrictEqual({
+      temperature: 0.5,
+      topP: 0.5,
+      stopSequences: ['END'],
+    });
+    expect(result.warnings).toStrictEqual([]);
+  });
+
   it('should pass maxReasoningEffort as output_config.effort for Anthropic models (generate)', async () => {
     prepareJsonFixtureResponse('bedrock-text');
 
@@ -5497,26 +6045,18 @@ describe('doGenerate', () => {
     expect(result.providerMetadata?.bedrock?.isJsonResponseFromTool).toBe(true);
   });
 
-  it('should use the json tool fallback for claude-opus-5 (Bedrock rejects output_config.format)', async () => {
+  it('should use native structured output for claude-opus-5 (Bedrock supports output_config.format)', async () => {
     server.urls[opus5AnthropicGenerateUrl].response = {
       type: 'json-value',
       body: {
         output: {
           message: {
             role: 'assistant',
-            content: [
-              {
-                toolUse: {
-                  toolUseId: 'json-tool-id',
-                  name: 'json',
-                  input: { name: 'Test' },
-                },
-              },
-            ],
+            content: [{ text: '{"name":"Test"}' }],
           },
         },
         usage: { inputTokens: 4, outputTokens: 10, totalTokens: 14 },
-        stopReason: 'tool_use',
+        stopReason: 'end_turn',
       },
     };
 
@@ -5541,10 +6081,129 @@ describe('doGenerate', () => {
 
     const requestBody = await server.calls[0].requestBodyJson;
 
-    expect(requestBody.toolConfig.tools[0].toolSpec.name).toBe('json');
+    expect(requestBody.toolConfig).toBeUndefined();
+    expect(
+      requestBody.additionalModelRequestFields?.output_config?.format,
+    ).toEqual({
+      type: 'json_schema',
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          name: { type: 'string' },
+        },
+        required: ['name'],
+      },
+    });
+  });
+
+  it('should use native structured output for claude-haiku-5-5 (Bedrock supports output_config.format)', async () => {
+    server.urls[haiku55AnthropicGenerateUrl].response = {
+      type: 'json-value',
+      body: {
+        output: {
+          message: {
+            role: 'assistant',
+            content: [{ text: '{"name":"Test"}' }],
+          },
+        },
+        usage: { inputTokens: 4, outputTokens: 10, totalTokens: 14 },
+        stopReason: 'end_turn',
+      },
+    };
+
+    await haiku55AnthropicModel.doGenerate({
+      prompt: [
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Generate a name' }],
+        },
+      ],
+      responseFormat: {
+        type: 'json',
+        schema: {
+          type: 'object',
+          properties: {
+            name: { type: 'string' },
+          },
+          required: ['name'],
+        },
+      },
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+
+    expect(requestBody.toolConfig).toBeUndefined();
+    expect(
+      requestBody.additionalModelRequestFields?.output_config?.format,
+    ).toEqual({
+      type: 'json_schema',
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          name: { type: 'string' },
+        },
+        required: ['name'],
+      },
+    });
+  });
+
+  it('should use JSON instructions instead of forced tool use for claude-opus-5-5 with structuredOutputMode jsonTool', async () => {
+    server.urls[opus55AnthropicGenerateUrl].response = {
+      type: 'json-value',
+      body: {
+        output: {
+          message: {
+            role: 'assistant',
+            content: [{ text: '{"answer":"OK"}' }],
+          },
+        },
+        usage: { inputTokens: 4, outputTokens: 5, totalTokens: 9 },
+        stopReason: 'end_turn',
+      },
+    };
+
+    const result = await opus55AnthropicModel.doGenerate({
+      prompt: [
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Return an answer of OK.' }],
+        },
+      ],
+      responseFormat: {
+        type: 'json',
+        schema: {
+          type: 'object',
+          properties: {
+            answer: { type: 'string' },
+          },
+          required: ['answer'],
+        },
+      },
+      providerOptions: {
+        bedrock: { structuredOutputMode: 'jsonTool' },
+      },
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+
+    expect(requestBody.toolConfig).toBeUndefined();
     expect(
       requestBody.additionalModelRequestFields?.output_config,
     ).toBeUndefined();
+    expect(requestBody.system).toEqual([
+      {
+        text:
+          'JSON schema:\n' +
+          '{"type":"object","properties":{"answer":{"type":"string"}},"required":["answer"]}\n' +
+          'You MUST answer with only a JSON object that matches the JSON schema above. Do not wrap it in markdown fences or include any other text.',
+      },
+    ]);
+    expect(result.content).toEqual([{ type: 'text', text: '{"answer":"OK"}' }]);
+    expect(result.providerMetadata?.bedrock?.isJsonResponseFromTool).toBe(
+      undefined,
+    );
   });
 
   it.each([
@@ -5916,7 +6575,7 @@ describe('doGenerate', () => {
       },
     };
 
-    it('should use native structured output for a platform-prefixed unknown Claude model', async () => {
+    it('should use JSON instructions for a platform-prefixed unknown Claude model', async () => {
       server.urls[futureAnthropicGenerateUrl].response = simpleResponse;
 
       await futureAnthropicModel.doGenerate({
@@ -5927,8 +6586,17 @@ describe('doGenerate', () => {
       const requestBody = await server.calls[0].requestBodyJson;
       expect(requestBody.toolConfig).toBeUndefined();
       expect(
-        requestBody.additionalModelRequestFields?.output_config?.format?.type,
-      ).toBe('json_schema');
+        requestBody.additionalModelRequestFields?.output_config?.format,
+      ).toBeUndefined();
+      expect(requestBody.system).toEqual(
+        expect.arrayContaining([
+          {
+            text: expect.stringContaining(
+              'You MUST answer with only a JSON object',
+            ),
+          },
+        ]),
+      );
     });
 
     it.each([
@@ -6021,9 +6689,9 @@ describe('doGenerate', () => {
 
   it.each([
     [opusAnthropicModelId, opusAnthropicGenerateUrl],
-    [sonnet5AnthropicModelId, sonnet5AnthropicGenerateUrl],
+    [futureAnthropicModelId, futureAnthropicGenerateUrl],
   ])(
-    'should use JSON instructions instead of a response tool when structured output is combined with tools on %s',
+    'should use JSON instructions instead of a response tool when structured output is combined with tools on unsupported model %s',
     async (modelId, modelGenerateUrl) => {
       server.urls[modelGenerateUrl].response = {
         type: 'json-value',
@@ -7240,3 +7908,75 @@ describe('doGenerate', () => {
     `);
   });
 });
+
+it.each([
+  [futureMajorAnthropicModelId, futureMajorAnthropicGenerateUrl, false],
+  [futureMajorAnthropicModelId, futureMajorAnthropicGenerateUrl, true],
+  [futureMinorAnthropicModelId, futureMinorAnthropicGenerateUrl, false],
+  [futureMinorAnthropicModelId, futureMinorAnthropicGenerateUrl, true],
+] as const)(
+  'should use JSON instructions for future Claude model %s at %s (with tools: %s)',
+  async (modelId, generateUrl, withTools) => {
+    server.urls[generateUrl].response = {
+      type: 'json-value',
+      body: {
+        output: {
+          message: {
+            role: 'assistant',
+            content: [{ text: '{"name":"Test"}' }],
+          },
+        },
+        usage: { inputTokens: 4, outputTokens: 10, totalTokens: 14 },
+        stopReason: 'end_turn',
+      },
+    };
+    const model = new BedrockChatLanguageModel(modelId, {
+      baseUrl: () => baseUrl,
+      headers: {},
+      fetch: fakeFetchWithAuth,
+      generateId: () => 'test-id',
+    });
+    const result = await model.doGenerate({
+      prompt: TEST_PROMPT,
+      responseFormat: {
+        type: 'json',
+        schema: { type: 'object', properties: { name: { type: 'string' } } },
+      },
+      tools: withTools
+        ? [
+            {
+              type: 'function',
+              name: 'lookup',
+              strict: true,
+              inputSchema: {
+                type: 'object',
+                properties: {},
+                additionalProperties: false,
+              },
+            },
+          ]
+        : undefined,
+    });
+    const body = await server.calls[0].requestBodyJson;
+    expect(
+      body.additionalModelRequestFields?.output_config?.format,
+    ).toBeUndefined();
+    expect(body.system).toEqual(
+      expect.arrayContaining([
+        {
+          text: expect.stringContaining(
+            'You MUST answer with only a JSON object',
+          ),
+        },
+      ]),
+    );
+    if (withTools) {
+      expect(body.toolConfig.tools).toHaveLength(1);
+      expect(body.toolConfig.tools[0].toolSpec.name).toBe('lookup');
+      expect(body.toolConfig.tools[0].toolSpec.strict).toBeUndefined();
+    } else {
+      expect(body.toolConfig).toBeUndefined();
+    }
+    expect(result.content).toEqual([{ type: 'text', text: '{"name":"Test"}' }]);
+  },
+);

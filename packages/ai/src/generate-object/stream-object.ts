@@ -519,6 +519,7 @@ class DefaultStreamObjectResult<
             prompt: standardizedPrompt,
             supportedUrls: await model.supportedUrls,
             download,
+            abortSignal,
           }),
           providerOptions,
           abortSignal,
@@ -599,6 +600,7 @@ class DefaultStreamObjectResult<
         let terminalError: { error: unknown } | undefined;
 
         // pipe chunks through a transformation stream that extracts metadata:
+        let arrayStreamParser = outputStrategy.createArrayStreamParser?.();
         let accumulatedText = '';
         let textDelta = '';
         let fullResponse: {
@@ -653,6 +655,27 @@ class DefaultStreamObjectResult<
                 if (typeof chunk === 'string') {
                   accumulatedText += chunk;
                   textDelta += chunk;
+
+                  if (arrayStreamParser != null) {
+                    const result = await arrayStreamParser(chunk);
+                    if (result !== 'fallback') {
+                      if (result != null) {
+                        latestObject = result.partial as PARTIAL;
+                        controller.enqueue({
+                          type: 'object',
+                          object: latestObject,
+                        });
+                        controller.enqueue({
+                          type: 'text-delta',
+                          textDelta: result.textDelta,
+                        });
+                        textDelta = '';
+                        isFirstDelta = false;
+                      }
+                      return;
+                    }
+                    arrayStreamParser = undefined;
+                  }
 
                   const { value: currentObjectJson, state: parseState } =
                     await parsePartialJson(accumulatedText);
@@ -813,8 +836,9 @@ class DefaultStreamObjectResult<
                         'ai.response.model': fullResponse.modelId,
                         'ai.response.timestamp':
                           fullResponse.timestamp.toISOString(),
-                        'ai.response.providerMetadata':
-                          JSON.stringify(providerMetadata),
+                        'ai.response.providerMetadata': {
+                          output: () => JSON.stringify(providerMetadata),
+                        },
 
                         'ai.usage.inputTokens': finalUsage.inputTokens,
                         'ai.usage.outputTokens': finalUsage.outputTokens,
@@ -850,8 +874,9 @@ class DefaultStreamObjectResult<
                         'ai.response.object': {
                           output: () => JSON.stringify(object),
                         },
-                        'ai.response.providerMetadata':
-                          JSON.stringify(providerMetadata),
+                        'ai.response.providerMetadata': {
+                          output: () => JSON.stringify(providerMetadata),
+                        },
                       },
                     }),
                   );

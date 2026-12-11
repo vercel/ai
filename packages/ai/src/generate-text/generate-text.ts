@@ -36,6 +36,7 @@ import { getTracer } from '../telemetry/get-tracer';
 import { recordSpan } from '../telemetry/record-span';
 import { selectTelemetryAttributes } from '../telemetry/select-telemetry-attributes';
 import { stringifyForTelemetry } from '../telemetry/stringify-for-telemetry';
+import { redactToolDefinition } from '../telemetry/redact-tool-definition';
 import { getGlobalTelemetryIntegration } from '../telemetry/get-global-telemetry-integration';
 import type { TelemetrySettings } from '../telemetry/telemetry-settings';
 import type {
@@ -744,6 +745,7 @@ export async function generateText<
               },
               supportedUrls: await stepModel.supportedUrls,
               download,
+              abortSignal: mergedAbortSignal,
             });
 
             experimental_context =
@@ -830,7 +832,10 @@ export async function generateText<
                     },
                     'ai.prompt.tools': {
                       // convert the language model level tools:
-                      input: () => stepTools?.map(tool => JSON.stringify(tool)),
+                      input: () =>
+                        stepTools?.map(tool =>
+                          JSON.stringify(redactToolDefinition(tool)),
+                        ),
                     },
                     'ai.prompt.toolChoice': {
                       input: () =>
@@ -902,9 +907,9 @@ export async function generateText<
                         'ai.response.model': responseData.modelId,
                         'ai.response.timestamp':
                           responseData.timestamp.toISOString(),
-                        'ai.response.providerMetadata': JSON.stringify(
-                          result.providerMetadata,
-                        ),
+                        'ai.response.providerMetadata': {
+                          output: () => JSON.stringify(result.providerMetadata),
+                        },
 
                         'ai.usage.inputTokens': result.usage.inputTokens.total,
                         'ai.usage.inputTokenDetails.noCacheTokens':
@@ -955,7 +960,12 @@ export async function generateText<
                   parseToolCall({
                     toolCall,
                     tools: stepToolSet,
-                    repairToolCall,
+                    // tool calls are rejected with tool choice none,
+                    // so user callbacks must not process them:
+                    repairToolCall:
+                      stepToolChoice?.type === 'none'
+                        ? undefined
+                        : repairToolCall,
                     system,
                     messages: stepInputMessages,
                   }),
@@ -963,18 +973,17 @@ export async function generateText<
             );
 
             const enforcedToolChoice =
-              stepToolChoice?.type === 'required' ||
-              stepToolChoice?.type === 'tool'
-                ? stepToolChoice
-                : undefined;
+              stepToolChoice?.type === 'auto' ? undefined : stepToolChoice;
 
             if (
               enforcedToolChoice != null &&
-              !stepToolCalls.some(
-                toolCall =>
-                  enforcedToolChoice.type === 'required' ||
-                  toolCall.toolName === enforcedToolChoice.toolName,
-              )
+              (enforcedToolChoice.type === 'none'
+                ? stepToolCalls.length > 0
+                : !stepToolCalls.some(
+                    toolCall =>
+                      enforcedToolChoice.type === 'required' ||
+                      toolCall.toolName === enforcedToolChoice.toolName,
+                  ))
             ) {
               throw new ToolChoiceViolationError({
                 toolChoice: enforcedToolChoice,
@@ -1246,9 +1255,10 @@ export async function generateText<
                     : JSON.stringify(toolCalls);
                 },
               },
-              'ai.response.providerMetadata': JSON.stringify(
-                currentModelResponse.providerMetadata,
-              ),
+              'ai.response.providerMetadata': {
+                output: () =>
+                  JSON.stringify(currentModelResponse.providerMetadata),
+              },
             },
           }),
         );

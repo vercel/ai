@@ -1,5 +1,456 @@
 # @ai-sdk/amazon-bedrock
 
+## 4.0.225
+
+### Patch Changes
+
+- Updated dependencies [c656c49]
+  - @ai-sdk/anthropic@3.0.148
+
+## 4.0.224
+
+### Patch Changes
+
+- Updated dependencies [09db2ee]
+  - @ai-sdk/anthropic@3.0.147
+
+## 4.0.223
+
+### Patch Changes
+
+- Updated dependencies [d97e656]
+  - @ai-sdk/openai@3.0.148
+
+## 4.0.222
+
+### Patch Changes
+
+- 13b4d87: feat(amazon-bedrock): add Amazon Ergo 1.0 (`us.amazon.ergo-1.0`, `global.amazon.ergo-1.0`) on the Converse API. `reasoningConfig.maxReasoningEffort` is sent as `reasoning.effort`, and the `temperature`, `topP`, and `stopSequences` settings that the model rejects are removed with a warning.
+
+## 4.0.221
+
+### Patch Changes
+
+- Updated dependencies [dcfd6e6]
+  - @ai-sdk/anthropic@3.0.146
+
+## 4.0.220
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+  - @ai-sdk/openai@3.0.147
+  - @ai-sdk/anthropic@3.0.145
+
+## 4.0.219
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+  - @ai-sdk/anthropic@3.0.144
+  - @ai-sdk/openai@3.0.146
+
+## 4.0.218
+
+### Patch Changes
+
+- Updated dependencies [4acbcc9]
+  - @ai-sdk/openai@3.0.145
+
+## 4.0.217
+
+### Patch Changes
+
+- Updated dependencies [7be5eed]
+- Updated dependencies [d59eee0]
+  - @ai-sdk/openai@3.0.144
+  - @ai-sdk/provider-utils@4.0.67
+  - @ai-sdk/anthropic@3.0.143
+
+## 4.0.216
+
+### Patch Changes
+
+- Updated dependencies [61c32d9]
+  - @ai-sdk/openai@3.0.143
+
+## 4.0.215
+
+### Patch Changes
+
+- Updated dependencies [5a14668]
+- Updated dependencies [5a14668]
+  - @ai-sdk/openai@3.0.142
+
+## 4.0.214
+
+### Patch Changes
+
+- Updated dependencies [cbfe771]
+  - @ai-sdk/openai@3.0.141
+
+## 4.0.213
+
+### Patch Changes
+
+- Updated dependencies [05c2ec6]
+- Updated dependencies [e38b209]
+- Updated dependencies [88bb257]
+  - @ai-sdk/anthropic@3.0.142
+  - @ai-sdk/openai@3.0.140
+  - @ai-sdk/provider-utils@4.0.66
+
+## 4.0.212
+
+### Patch Changes
+
+- 69e9ea1: feat(anthropic): add Claude Fable 5.2 support
+
+  - add the `claude-fable-5-2` model ID to `@ai-sdk/anthropic` and `@ai-sdk/google-vertex`, `anthropic.claude-fable-5-2` and `us.anthropic.claude-fable-5-2` to `@ai-sdk/amazon-bedrock`, and `anthropic/claude-fable-5.2` to `@ai-sdk/gateway`
+  - recognize `claude-fable-5-2` as a known model with the same capabilities as `claude-fable-5-1`: 128k max output tokens, always-on adaptive thinking, all five effort levels, no sampling parameters, and no forced tool use
+
+- Updated dependencies [69e9ea1]
+- Updated dependencies [e319171]
+  - @ai-sdk/anthropic@3.0.141
+
+## 4.0.211
+
+### Patch Changes
+
+- Updated dependencies [f0dee4b]
+- Updated dependencies [c8feb7c]
+  - @ai-sdk/provider-utils@4.0.65
+  - @ai-sdk/anthropic@3.0.140
+  - @ai-sdk/openai@3.0.139
+
+## 4.0.210
+
+### Patch Changes
+
+- Updated dependencies [25c71b9]
+- Updated dependencies [c6d995a]
+- Updated dependencies [98eb47b]
+- Updated dependencies [95af5ce]
+- Updated dependencies [c21fadf]
+  - @ai-sdk/anthropic@3.0.139
+  - @ai-sdk/openai@3.0.138
+
+## 4.0.209
+
+### Patch Changes
+
+- Updated dependencies [afde897]
+  - @ai-sdk/openai@3.0.137
+
+## 4.0.208
+
+### Patch Changes
+
+- d900e58: Enable native structured output and strict tools for supported Claude 5 models on Bedrock. In automatic mode, Bedrock and Anthropic now fall back for schemas that native structured output cannot represent: recursive references, open objects, or more than ten optional properties. Anthropic uses the JSON response tool; Bedrock Converse uses the JSON tool or JSON instructions for models that reject forced tool use. The JSON-tool fallback excludes disabled and unselected application tools. Explicit `outputFormat` selection remains unchanged.
+- d900e58: fix(amazon-bedrock): keep every function tool on a named tool choice for Anthropic models
+
+  Anthropic models that accept forced tool use now receive every function tool on a named tool choice, as with `@ai-sdk/anthropic`, so a forced step no longer invalidates the prompt cache. Parallel tool use is disabled on that step by default, so the model still calls only the named tool. Set `providerOptions.anthropic.disableParallelToolUse: false` to allow parallel calls. Other models, and Anthropic models that reject forced tool use, still receive only the named tool.
+
+- d900e58: fix(amazon-bedrock): parse JSON string tool inputs and safely serialize BigInt and cycles in tool outputs
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+  - @ai-sdk/anthropic@3.0.138
+  - @ai-sdk/openai@3.0.136
+  - @ai-sdk/provider-utils@4.0.64
+
+## 4.0.207
+
+### Patch Changes
+
+- Updated dependencies [7f91bae]
+- Updated dependencies [210ca0a]
+- Updated dependencies [7f91bae]
+  - @ai-sdk/anthropic@3.0.137
+
+## 4.0.206
+
+### Patch Changes
+
+- 0d40f58: Fix disabled Anthropic thinking in Converse requests by forwarding `reasoningConfig: { type: 'disabled' }` for supported models and omitting the field for Claude 3.5 and earlier. Apply model-specific thinking fallbacks and effort limits with warnings, preserving explicit reasoning effort.
+
+## 4.0.205
+
+### Patch Changes
+
+- Updated dependencies [28252da]
+  - @ai-sdk/provider-utils@4.0.63
+  - @ai-sdk/anthropic@3.0.136
+  - @ai-sdk/openai@3.0.135
+
+## 4.0.204
+
+### Patch Changes
+
+- Updated dependencies [84a2231]
+- Updated dependencies [84a2231]
+  - @ai-sdk/openai@3.0.134
+
+## 4.0.203
+
+### Patch Changes
+
+- Updated dependencies [90fad7b]
+- Updated dependencies [529492f]
+  - @ai-sdk/openai@3.0.133
+
+## 4.0.202
+
+### Patch Changes
+
+- Updated dependencies [766eebd]
+  - @ai-sdk/openai@3.0.132
+
+## 4.0.201
+
+### Patch Changes
+
+- e11b555: Defer validation schema construction until first use to reduce provider import time.
+- Updated dependencies [1183cc4]
+- Updated dependencies [2223bf2]
+- Updated dependencies [6afa8a8]
+- Updated dependencies [aad3b66]
+- Updated dependencies [e172400]
+- Updated dependencies [d726591]
+  - @ai-sdk/provider-utils@4.0.62
+  - @ai-sdk/anthropic@3.0.135
+  - @ai-sdk/openai@3.0.131
+
+## 4.0.200
+
+### Patch Changes
+
+- Updated dependencies [eba06d9]
+  - @ai-sdk/anthropic@3.0.134
+
+## 4.0.199
+
+### Patch Changes
+
+- Updated dependencies [5aa3086]
+  - @ai-sdk/provider-utils@4.0.61
+  - @ai-sdk/anthropic@3.0.133
+  - @ai-sdk/openai@3.0.130
+
+## 4.0.198
+
+### Patch Changes
+
+- Updated dependencies [739e9f6]
+  - @ai-sdk/provider@3.0.19
+  - @ai-sdk/openai@3.0.129
+  - @ai-sdk/anthropic@3.0.132
+  - @ai-sdk/provider-utils@4.0.60
+
+## 4.0.197
+
+### Patch Changes
+
+- Updated dependencies [d5e7d82]
+- Updated dependencies [8228dfa]
+  - @ai-sdk/provider-utils@4.0.59
+  - @ai-sdk/anthropic@3.0.131
+  - @ai-sdk/openai@3.0.128
+
+## 4.0.196
+
+### Patch Changes
+
+- Updated dependencies [604b4d3]
+- Updated dependencies [347b939]
+  - @ai-sdk/provider-utils@4.0.58
+  - @ai-sdk/openai@3.0.127
+  - @ai-sdk/anthropic@3.0.130
+
+## 4.0.195
+
+### Patch Changes
+
+- 23b6d05: Use known supported Claude models for native structured output and strict tools on Bedrock. Future Claude model IDs omit those unsupported fields and use JSON instructions for structured output by default.
+- Updated dependencies [e8ce454]
+  - @ai-sdk/openai@3.0.126
+
+## 4.0.194
+
+### Patch Changes
+
+- Updated dependencies [ed0cd89]
+- Updated dependencies [ce4202b]
+- Updated dependencies [b5d3c2f]
+- Updated dependencies [fde0b6c]
+  - @ai-sdk/anthropic@3.0.129
+  - @ai-sdk/openai@3.0.125
+
+## 4.0.193
+
+### Patch Changes
+
+- e592459: fix(amazon-bedrock,anthropic-aws): skip SigV4 signing for non-ASCII header values
+
+## 4.0.192
+
+### Patch Changes
+
+- bedd5bb: feat(anthropic): add Claude Haiku 5.5 support
+
+  - add the `claude-haiku-5-5` model ID to `@ai-sdk/anthropic` and `@ai-sdk/google-vertex`, `anthropic.claude-haiku-5-5` and `us.anthropic.claude-haiku-5-5` to `@ai-sdk/amazon-bedrock`, and `anthropic/claude-haiku-5.5` to `@ai-sdk/gateway`
+  - recognize `claude-haiku-5-5` as a known model with a 128k max output token limit and all five effort levels; thinking can be disabled up to `high` effort, and `xhigh` and `max` are lowered to `high` with a warning when thinking is disabled
+  - `claude-haiku-5-5` does not support thinking token budgets: `thinking: { type: 'enabled', budgetTokens }` is converted to adaptive thinking with a warning
+  - use the JSON tool fallback for structured output on Amazon Bedrock for `claude-haiku-5-5`
+
+- Updated dependencies [bedd5bb]
+  - @ai-sdk/anthropic@3.0.128
+
+## 4.0.191
+
+### Patch Changes
+
+- Updated dependencies [d131a3b]
+  - @ai-sdk/openai@3.0.124
+
+## 4.0.190
+
+### Patch Changes
+
+- Updated dependencies [f56545c]
+  - @ai-sdk/openai@3.0.123
+
+## 4.0.189
+
+### Patch Changes
+
+- Updated dependencies [d5c12b2]
+  - @ai-sdk/anthropic@3.0.127
+
+## 4.0.188
+
+### Patch Changes
+
+- Updated dependencies [a9cea74]
+- Updated dependencies [a9cea74]
+- Updated dependencies [a9cea74]
+  - @ai-sdk/provider-utils@4.0.57
+  - @ai-sdk/anthropic@3.0.126
+  - @ai-sdk/openai@3.0.122
+
+## 4.0.187
+
+### Patch Changes
+
+- Updated dependencies [4972874]
+  - @ai-sdk/openai@3.0.121
+
+## 4.0.186
+
+### Patch Changes
+
+- 358683e: feat(anthropic): add Claude Sonnet 5.5 support
+
+  - add the `claude-sonnet-5-5` model ID to `@ai-sdk/anthropic` and `@ai-sdk/google-vertex`, `anthropic.claude-sonnet-5-5` and `us.anthropic.claude-sonnet-5-5` to `@ai-sdk/amazon-bedrock`, and `anthropic/claude-sonnet-5.5` to `@ai-sdk/gateway`
+  - add the `between_tools` thinking type (`thinking: { type: 'between_tools' }`), the lowest thinking setting on `claude-sonnet-5-5`; `xhigh` and `max` effort are lowered to `high` with a warning because the API rejects them with `between_tools`
+  - `claude-sonnet-5-5` rejects disabled thinking: `thinking: { type: 'disabled' }` is replaced with `between_tools` thinking (with a warning), and budget-based thinking is converted to adaptive thinking
+  - `claude-sonnet-5-5` rejects forced tool use: `required` and named tool choices fall back to `auto`, and `structuredOutputMode: 'jsonTool'` falls back to native structured outputs, each with a warning
+
+- Updated dependencies [358683e]
+- Updated dependencies [eeabdce]
+  - @ai-sdk/anthropic@3.0.125
+
+## 4.0.185
+
+### Patch Changes
+
+- Updated dependencies [29dc427]
+  - @ai-sdk/provider-utils@4.0.56
+  - @ai-sdk/openai@3.0.120
+  - @ai-sdk/anthropic@3.0.124
+
+## 4.0.184
+
+### Patch Changes
+
+- Updated dependencies [3983fea]
+- Updated dependencies [f04da68]
+  - @ai-sdk/provider@3.0.18
+  - @ai-sdk/provider-utils@4.0.55
+  - @ai-sdk/anthropic@3.0.123
+  - @ai-sdk/openai@3.0.119
+
+## 4.0.183
+
+### Patch Changes
+
+- Updated dependencies [0fb3a22]
+  - @ai-sdk/openai@3.0.118
+
+## 4.0.182
+
+### Patch Changes
+
+- Updated dependencies [a3e970b]
+- Updated dependencies [069a945]
+- Updated dependencies [d1a36d2]
+- Updated dependencies [f7f36d2]
+- Updated dependencies [57256a0]
+  - @ai-sdk/openai@3.0.117
+  - @ai-sdk/provider-utils@4.0.54
+  - @ai-sdk/anthropic@3.0.122
+
+## 4.0.181
+
+### Patch Changes
+
+- d0c9d86: fix(amazon-bedrock): avoid forced structured-output tools for incompatible Claude models
+- Updated dependencies [ad8de8d]
+- Updated dependencies [da2e17b]
+- Updated dependencies [0b9d00b]
+  - @ai-sdk/openai@3.0.116
+  - @ai-sdk/provider@3.0.17
+  - @ai-sdk/anthropic@3.0.121
+  - @ai-sdk/provider-utils@4.0.53
+
+## 4.0.180
+
+### Patch Changes
+
+- Updated dependencies [bd8bf1f]
+  - @ai-sdk/anthropic@3.0.120
+
+## 4.0.179
+
+### Patch Changes
+
+- Updated dependencies [82e18b0]
+  - @ai-sdk/provider-utils@4.0.52
+  - @ai-sdk/anthropic@3.0.119
+  - @ai-sdk/openai@3.0.115
+
+## 4.0.178
+
+### Patch Changes
+
+- 96b6d3f: fix(amazon-bedrock): preserve API error messages when the error type is omitted
+- Updated dependencies [e53d917]
+  - @ai-sdk/openai@3.0.114
+
+## 4.0.177
+
+### Patch Changes
+
+- b252045: fix(amazon-bedrock): enable Anthropic features for application inference profile chat models
+- Updated dependencies [90757ce]
+  - @ai-sdk/openai@3.0.113
+
 ## 4.0.176
 
 ### Patch Changes

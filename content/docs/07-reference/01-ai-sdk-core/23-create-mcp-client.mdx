@@ -114,7 +114,7 @@ It currently does not support accepting notifications from an MCP server, and cu
                       type: "'follow' | 'error'",
                       isOptional: true,
                       description:
-                        "Controls how HTTP redirects are handled for transport requests. Set to 'error' to reject any redirect response, preventing servers from redirecting requests to unintended hosts. Defaults to 'follow'.",
+                        "Controls how HTTP redirects are handled for transport requests. Defaults to 'error' for HTTP transport and 'follow' for SSE transport. Only set to 'follow' when redirect destinations are trusted, since redirects can reach unintended hosts and private networks.",
                     },
                   ],
                 },
@@ -198,7 +198,8 @@ Returns a Promise that resolves to an `MCPClient` with the following properties 
       type: `async (options?: {
         schemas?: TOOL_SCHEMAS
       }) => Promise<McpToolSet<TOOL_SCHEMAS>>`,
-      description: 'Gets the tools available from the MCP server.',
+      description:
+        'Gets the tools available from the MCP server. Follows tool-list pagination automatically for up to 100 pages and rejects a repeated pagination cursor. For larger catalogs, paginate manually with `listTools({ params: { cursor } })` and `toolsFromDefinitions()`.',
       properties: [
         {
           type: 'options',

@@ -1,3 +1,4 @@
+import type { GoogleFilePartOptions } from './google-file-part-options';
 import {
   type GroundingMetadataSchema,
   type PromptFeedbackSchema,
@@ -20,9 +21,12 @@ export type GoogleGenerativeAIContent = {
   parts: Array<GoogleGenerativeAIContentPart>;
 };
 
+export { googleVideoMetadataSchema } from './google-file-part-options';
+export type { GoogleVideoMetadata } from './google-file-part-options';
+
 export type GoogleGenerativeAIContentPart =
   | { text: string; thought?: boolean; thoughtSignature?: string }
-  | { inlineData: { mimeType: string; data: string } }
+  | ({ inlineData: { mimeType: string; data: string } } & GoogleFilePartOptions)
   | {
       functionCall: { id?: string; name: string; args: unknown };
       thoughtSignature?: string;
@@ -35,7 +39,9 @@ export type GoogleGenerativeAIContentPart =
         parts?: Array<GoogleGenerativeAIFunctionResponsePart>;
       };
     }
-  | { fileData: { mimeType: string; fileUri: string } }
+  | ({
+      fileData: { mimeType: string; fileUri: string };
+    } & GoogleFilePartOptions)
   | {
       toolCall: {
         toolType: string;
@@ -53,9 +59,15 @@ export type GoogleGenerativeAIContentPart =
       thoughtSignature?: string;
     };
 
-export type GoogleGenerativeAIFunctionResponsePart = {
-  inlineData: { mimeType: string; data: string };
-};
+export type GoogleGenerativeAIFunctionResponsePart = (
+  | {
+      inlineData: { mimeType: string; data: string };
+    }
+  | {
+      fileData: { mimeType: string; fileUri: string };
+    }
+) &
+  GoogleFilePartOptions;
 
 export type GoogleGenerativeAIGroundingMetadata = GroundingMetadataSchema;
 
@@ -70,9 +82,29 @@ export type GoogleGenerativeAIUsageMetadata = UsageMetadataSchema;
 export interface GoogleGenerativeAIProviderMetadata {
   promptFeedback: GoogleGenerativeAIPromptFeedback | null;
   groundingMetadata: GoogleGenerativeAIGroundingMetadata | null;
+  /** Grounding from each automatically continued request, in request order. */
+  groundingMetadataPerRequest?: Array<GoogleGenerativeAIGroundingMetadata | null>;
   urlContextMetadata: GoogleGenerativeAIUrlContextMetadata | null;
   safetyRatings: GoogleGenerativeAISafetyRating[] | null;
   usageMetadata: GoogleGenerativeAIUsageMetadata | null;
   finishMessage: string | null;
   serviceTier: string | null;
+
+  /**
+   * Opaque token returned when a response stops with `MAX_TOKENS` because it
+   * used up its `maxOutputTokens` budget. Pass it back as
+   * `providerOptions.google.continuationToken` together with a higher
+   * `maxOutputTokens` and the original prompt to resume generation.
+   */
+  continuationToken?: string | null;
+
+  /**
+   * Prompt token count of the first request of a long decode response that
+   * was continued automatically (Gemini 4). Usage is summed across requests
+   * to match billing, and each continued request re-sends the prompt plus all
+   * output so far as input. Use this value instead of the summed input tokens
+   * for context window checks and compaction. Only present when the response
+   * spanned more than one request.
+   */
+  initialPromptTokenCount?: number | null;
 }

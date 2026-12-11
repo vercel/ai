@@ -103,21 +103,19 @@ describe('bedrock-anthropic-provider', () => {
     'us.anthropic.claude-sonnet-4-6-v1',
     'eu.anthropic.claude-sonnet-4-6-v1',
     'global.anthropic.claude-sonnet-4-6-v1',
+    'us.anthropic.claude-opus-6-v1:0',
+    'global.anthropic.claude-future-v1:0',
     'anthropic.claude-opus-4-7',
     'us.anthropic.claude-opus-4-7',
     'eu.anthropic.claude-opus-4-7',
     'anthropic.claude-opus-4-8',
     'us.anthropic.claude-opus-4-8',
     'eu.anthropic.claude-opus-4-8',
-    'anthropic.claude-opus-5',
-    'us.anthropic.claude-opus-5',
-    'eu.anthropic.claude-opus-5',
     'anthropic.claude-fable-5',
     'us.anthropic.claude-fable-5',
     'eu.anthropic.claude-fable-5',
-    'anthropic.claude-sonnet-5',
-    'us.anthropic.claude-sonnet-5',
-    'eu.anthropic.claude-sonnet-5',
+    'anthropic.claude-fable-5-2',
+    'us.anthropic.claude-fable-5-2',
   ])('should disable native structured output for %s', modelId => {
     const provider = createBedrockAnthropic({
       region: 'us-east-1',
@@ -135,21 +133,19 @@ describe('bedrock-anthropic-provider', () => {
   });
 
   it.each([
+    'us.anthropic.claude-opus-6-v1:0',
+    'global.anthropic.claude-future-v1:0',
     'anthropic.claude-opus-4-7',
     'us.anthropic.claude-opus-4-7',
     'eu.anthropic.claude-opus-4-7',
     'anthropic.claude-opus-4-8',
     'us.anthropic.claude-opus-4-8',
     'eu.anthropic.claude-opus-4-8',
-    'anthropic.claude-opus-5',
-    'us.anthropic.claude-opus-5',
-    'eu.anthropic.claude-opus-5',
     'anthropic.claude-fable-5',
     'us.anthropic.claude-fable-5',
     'eu.anthropic.claude-fable-5',
-    'anthropic.claude-sonnet-5',
-    'us.anthropic.claude-sonnet-5',
-    'eu.anthropic.claude-sonnet-5',
+    'anthropic.claude-fable-5-2',
+    'us.anthropic.claude-fable-5-2',
   ])(
     'should disable strict tools for %s (Bedrock rejects tools[].strict)',
     modelId => {
@@ -164,6 +160,29 @@ describe('bedrock-anthropic-provider', () => {
         modelId,
         expect.objectContaining({
           supportsStrictTools: false,
+        }),
+      );
+    },
+  );
+
+  it.each([
+    'global.anthropic.claude-sonnet-5-5',
+    'global.anthropic.claude-haiku-5-5',
+  ])(
+    'should enable native structured output and strict tools for %s',
+    modelId => {
+      const provider = createBedrockAnthropic({
+        region: 'us-east-1',
+        accessKeyId: 'test-key',
+        secretAccessKey: 'test-secret',
+      });
+      provider(modelId as Parameters<typeof provider>[0]);
+
+      expect(AnthropicMessagesLanguageModel).toHaveBeenCalledWith(
+        modelId,
+        expect.objectContaining({
+          supportsNativeStructuredOutput: true,
+          supportsStrictTools: true,
         }),
       );
     },

@@ -1,3 +1,4 @@
+import { openaiResponsesTextFormatSchema } from './openai-responses-text-format';
 import {
   lazySchema,
   zodSchema,
@@ -58,6 +59,13 @@ export const openaiResponsesReasoningModelIds = [
   'gpt-5.6-sol',
   'gpt-5.6-terra',
   'gpt-6-astra',
+  'gpt-6.1-sol',
+  'gpt-6.1-terra',
+  'gpt-6.2-astra',
+  'gpt-6.2-sol',
+  'gpt-6.3-astra',
+  'gpt-6-luna',
+  'gpt-6-sol',
 ] as const;
 
 export const openaiResponsesModelIds = [
@@ -131,6 +139,13 @@ export type OpenAIResponsesModelId =
   | 'gpt-5.6-sol'
   | 'gpt-5.6-terra'
   | 'gpt-6-astra'
+  | 'gpt-6.1-sol'
+  | 'gpt-6.1-terra'
+  | 'gpt-6.2-astra'
+  | 'gpt-6.2-sol'
+  | 'gpt-6.3-astra'
+  | 'gpt-6-luna'
+  | 'gpt-6-sol'
   | 'gpt-5-2025-08-07'
   | 'gpt-5-chat-latest'
   | 'gpt-5-codex'
@@ -235,12 +250,15 @@ export const openaiLanguageModelResponsesOptionsSchema = lazySchema(() =>
       /**
        * Prompt cache behavior for GPT-5.6 and later models.
        * `mode` controls whether OpenAI also places an implicit breakpoint.
-       * `ttl` sets the minimum cache lifetime and currently only supports 30 minutes.
+       * `ttl` sets the minimum cache lifetime: `'30m'` (default) or `'12h'`.
+       * `prewarm` writes the prompt to the cache without generating output.
        */
       promptCacheOptions: z
         .object({
+          comparisonResponseId: z.string().optional(),
           mode: z.enum(['implicit', 'explicit']).optional(),
-          ttl: z.literal('30m').optional(),
+          ttl: z.enum(['30m', '12h']).optional(),
+          prewarm: z.boolean().optional(),
         })
         .optional(),
 
@@ -309,11 +327,13 @@ export const openaiLanguageModelResponsesOptionsSchema = lazySchema(() =>
        * Set to 'flex' for 50% cheaper processing at the cost of increased latency (available for o3, o4-mini, and gpt-5 models).
        * Set to 'priority' for faster processing with Enterprise access (available for gpt-4, gpt-5, gpt-5-mini, o3, o4-mini; gpt-5-nano is not supported).
        * Set to 'fast' for the same tier as 'priority' (OpenAI's newer name for it).
+       * Set to 'ultrafast' for access-controlled Ultrafast processing (available only for gpt-5.6-sol).
+       * GPT-6.3 Astra supports fast processing and does not support ultrafast.
        *
        * Defaults to 'auto'.
        */
       serviceTier: z
-        .enum(['auto', 'flex', 'priority', 'fast', 'default'])
+        .enum(['auto', 'flex', 'priority', 'fast', 'ultrafast', 'default'])
         .nullish(),
 
       /**
@@ -342,6 +362,9 @@ export const openaiLanguageModelResponsesOptionsSchema = lazySchema(() =>
        * Valid values: 'low', 'medium', 'high'.
        */
       textVerbosity: z.enum(['low', 'medium', 'high']).nullish(),
+
+      /** Keep the initial wire format stable while Output validates the current schema. */
+      textFormat: openaiResponsesTextFormatSchema().optional(),
 
       /**
        * Controls output truncation. 'auto' (default) performs truncation automatically;
@@ -379,6 +402,18 @@ export const openaiLanguageModelResponsesOptionsSchema = lazySchema(() =>
       forceReasoning: z.boolean().optional(),
 
       /**
+       * Enable server-side context management (compaction).
+       */
+      contextManagement: z
+        .array(
+          z.object({
+            type: z.literal('compaction'),
+            compactThreshold: z.number(),
+          }),
+        )
+        .nullish(),
+
+      /**
        * Restrict the callable tools to a subset while keeping the full tools
        * list intact, so prompt caching is preserved across requests with
        * different allowlists.
@@ -401,3 +436,95 @@ export const openaiLanguageModelResponsesOptionsSchema = lazySchema(() =>
 export type OpenAILanguageModelResponsesOptions = InferSchema<
   typeof openaiLanguageModelResponsesOptionsSchema
 >;
+
+export const openaiResponsesSystemMessageOptionsSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      /** Replace the format at this position; requires empty system content. */
+      textFormatUpdate: openaiResponsesTextFormatSchema().optional(),
+      /**
+       * Emit a configuration update at this position in Responses history.
+       * Requires empty system message content and the same supported
+       * configuration as the request-level reasoningEffortUpdate option.
+       * Unsupported historical updates throw instead of being omitted.
+       *
+       * @see https://developers.openai.com/api/docs/guides/reasoning#change-reasoning-mid-conversation
+       */
+      reasoningEffortUpdate: z
+        .enum(['low', 'medium', 'high', 'xhigh', 'max'])
+        .optional(),
+      /** Tool definitions to load at this position in history. Requires empty system message content. */
+      additionalTools: z
+        .array(openaiResponsesAdditionalToolSchema())
+        .optional(),
+    }),
+  ),
+);
+
+export type OpenAIResponsesSystemMessageOptions = InferSchema<
+  typeof openaiResponsesSystemMessageOptionsSchema
+>;
+
+export const openaiResponsesToolResultOptionsSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      /** Tool definitions to load immediately after this ordinary tool result. */
+      additionalTools: z
+        .array(openaiResponsesAdditionalToolSchema())
+        .optional(),
+    }),
+  ),
+);
+
+export type OpenAIResponsesToolResultOptions = InferSchema<
+  typeof openaiResponsesToolResultOptionsSchema
+>;
+
+/**
+ * A single OpenAI-format tool definition that can be loaded at a position in
+ * the conversation. Conversation history is replayable, so these definitions
+ * are treated as references to tools registered for the current request: the
+ * provider sends its own definition for the registered tool instead of the
+ * text supplied in the history.
+ */
+export type OpenAIResponsesAdditionalTool = NonNullable<
+  OpenAIResponsesToolResultOptions['additionalTools']
+>[number];
+
+function openaiResponsesFunctionToolDefinitionSchema() {
+  return z.strictObject({
+    type: z.literal('function'),
+    name: z.string().min(1),
+    description: z.string().optional(),
+    parameters: z.record(z.string(), z.json()),
+    strict: z.boolean().optional(),
+    defer_loading: z.boolean().optional(),
+  });
+}
+
+function openaiResponsesAdditionalToolSchema() {
+  return z.discriminatedUnion('type', [
+    openaiResponsesFunctionToolDefinitionSchema(),
+    z.strictObject({
+      type: z.literal('custom'),
+      name: z.string().min(1),
+      description: z.string().optional(),
+      format: z
+        .discriminatedUnion('type', [
+          z.strictObject({ type: z.literal('text') }),
+          z.strictObject({
+            type: z.literal('grammar'),
+            syntax: z.enum(['regex', 'lark']),
+            definition: z.string(),
+          }),
+        ])
+        .optional(),
+    }),
+    z.strictObject({
+      type: z.literal('namespace'),
+      name: z.string().min(1),
+      description: z.string(),
+      tools: z.array(openaiResponsesFunctionToolDefinitionSchema()).min(1),
+    }),
+  ]);
+}

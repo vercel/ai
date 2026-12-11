@@ -4,9 +4,10 @@ import type {
   SharedV3Warning,
 } from '@ai-sdk/provider';
 import {
+  lazySchema,
+  zodSchema,
   combineHeaders,
   convertUint8ArrayToBase64,
-  createJsonErrorResponseHandler,
   createJsonResponseHandler,
   postJsonToApi,
   resolve,
@@ -17,7 +18,7 @@ import {
   modelMaxImagesPerCall,
   type BedrockImageModelId,
 } from './bedrock-image-settings';
-import { BedrockErrorSchema } from './bedrock-error';
+import { bedrockFailedResponseHandler } from './bedrock-error';
 import { z } from 'zod/v4';
 
 type BedrockImageModelConfig = {
@@ -223,10 +224,7 @@ export class BedrockImageModel implements ImageModelV3 {
         combineHeaders(await resolve(this.config.headers), headers),
       ),
       body: args,
-      failedResponseHandler: createJsonErrorResponseHandler({
-        errorSchema: BedrockErrorSchema,
-        errorToMessage: error => `${error.type}: ${error.message}`,
-      }),
+      failedResponseHandler: bedrockFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(
         bedrockImageResponseSchema,
       ),
@@ -283,15 +281,19 @@ function getBase64Data(file: ImageModelV3File): string {
 
 // minimal version of the schema, focussed on what is needed for the implementation
 // this approach limits breakages when the API changes and increases efficiency
-const bedrockImageResponseSchema = z.object({
-  // Normal successful response
-  images: z.array(z.string()).optional(),
+const bedrockImageResponseSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      // Normal successful response
+      images: z.array(z.string()).optional(),
 
-  // Moderation response fields
-  id: z.string().optional(),
-  status: z.string().optional(),
-  result: z.unknown().optional(),
-  progress: z.unknown().optional(),
-  details: z.record(z.string(), z.unknown()).optional(),
-  preview: z.unknown().optional(),
-});
+      // Moderation response fields
+      id: z.string().optional(),
+      status: z.string().optional(),
+      result: z.unknown().optional(),
+      progress: z.unknown().optional(),
+      details: z.record(z.string(), z.unknown()).optional(),
+      preview: z.unknown().optional(),
+    }),
+  ),
+);

@@ -30,6 +30,7 @@ import {
   webSearchWireActionSchema,
   webSearchWireSourceSchema,
   xaiResponsesChunkSchema,
+  xaiResponsesResponseSchemaValidator,
   xaiResponsesResponseSchema,
   type XaiResponsesIncludeOptions,
 } from './xai-responses-api';
@@ -201,6 +202,9 @@ export class XaiResponsesLanguageModel implements LanguageModelV3 {
       ...(options.previousResponseId != null && {
         previous_response_id: options.previousResponseId,
       }),
+      ...(options.safetyIdentifier != null && {
+        safety_identifier: options.safetyIdentifier,
+      }),
       ...(options.serviceTier != null && {
         service_tier: options.serviceTier,
       }),
@@ -248,7 +252,7 @@ export class XaiResponsesLanguageModel implements LanguageModelV3 {
       body,
       failedResponseHandler: xaiFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(
-        xaiResponsesResponseSchema,
+        xaiResponsesResponseSchemaValidator,
       ),
       abortSignal: options.abortSignal,
       fetch: this.config.fetch,
@@ -448,9 +452,21 @@ export class XaiResponsesLanguageModel implements LanguageModelV3 {
             inputTokens: { total: 0, noCache: 0, cacheRead: 0, cacheWrite: 0 },
             outputTokens: { total: 0, text: 0, reasoning: 0 },
           },
-      ...(response.service_tier != null && {
+      ...((response.usage?.cost_in_usd_ticks != null ||
+        response.service_tier != null ||
+        response.safety_identifier != null) && {
         providerMetadata: {
-          xai: { serviceTier: response.service_tier },
+          xai: {
+            ...(response.usage?.cost_in_usd_ticks != null && {
+              costInUsdTicks: response.usage.cost_in_usd_ticks,
+            }),
+            ...(response.service_tier != null && {
+              serviceTier: response.service_tier,
+            }),
+            ...(response.safety_identifier != null && {
+              safetyIdentifier: response.safety_identifier,
+            }),
+          },
         },
       }),
       request: { body },
@@ -499,6 +515,8 @@ export class XaiResponsesLanguageModel implements LanguageModelV3 {
     let hasFunctionCall = false;
     let usage: LanguageModelV3Usage | undefined = undefined;
     let serviceTier: string | undefined = undefined;
+    let safetyIdentifier: string | undefined = undefined;
+    let costInUsdTicks: number | undefined = undefined;
     let isFirstChunk = true;
     const contentBlocks: Record<string, { type: 'text' }> = {};
     const seenToolCalls = new Set<string>();
@@ -520,7 +538,7 @@ export class XaiResponsesLanguageModel implements LanguageModelV3 {
     return {
       stream: response.pipeThrough(
         new TransformStream<
-          ParseResult<z.infer<typeof xaiResponsesChunkSchema>>,
+          ParseResult<InferSchema<typeof xaiResponsesChunkSchema>>,
           LanguageModelV3StreamPart
         >({
           start(controller) {
@@ -690,9 +708,11 @@ export class XaiResponsesLanguageModel implements LanguageModelV3 {
 
               if (response.usage) {
                 usage = convertXaiResponsesUsage(response.usage);
+                costInUsdTicks = response.usage.cost_in_usd_ticks ?? undefined;
               }
 
               serviceTier = response.service_tier ?? undefined;
+              safetyIdentifier = response.safety_identifier ?? undefined;
 
               if (event.type === 'response.incomplete') {
                 const reason =
@@ -907,7 +927,7 @@ export class XaiResponsesLanguageModel implements LanguageModelV3 {
                       : (part.arguments ?? '');
 
                 const shouldEmit =
-                  part.type === 'custom_tool_call'
+                  part.type === 'custom_tool_call' || part.type === 'mcp_call'
                     ? event.type === 'response.output_item.done'
                     : !seenToolCalls.has(part.id);
 
@@ -1049,8 +1069,16 @@ export class XaiResponsesLanguageModel implements LanguageModelV3 {
                 },
                 outputTokens: { total: 0, text: 0, reasoning: 0 },
               },
-              ...(serviceTier != null && {
-                providerMetadata: { xai: { serviceTier } },
+              ...((costInUsdTicks != null ||
+                serviceTier != null ||
+                safetyIdentifier != null) && {
+                providerMetadata: {
+                  xai: {
+                    ...(costInUsdTicks != null && { costInUsdTicks }),
+                    ...(serviceTier != null && { serviceTier }),
+                    ...(safetyIdentifier != null && { safetyIdentifier }),
+                  },
+                },
               }),
             });
           },

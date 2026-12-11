@@ -1,5 +1,293 @@
 # @ai-sdk/openai
 
+## 3.0.148
+
+### Patch Changes
+
+- d97e656: Omit the submitted request body from errors raised by OpenAI streams before output begins.
+
+## 3.0.147
+
+### Patch Changes
+
+- 9e7f32b: fix(openai): accept OpenAI Responses stream events larger than 64 MiB
+
+  `createEventSourceResponseHandler` has a new `maxEventSize` option. The OpenAI Responses language model uses it to accept events of up to 512 MiB, because `response.completed` repeats every output item, including base64 image generation results. Streams with several large generated images exceeded the default limit and failed after all images were delivered.
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+
+## 3.0.146
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+
+## 3.0.145
+
+### Patch Changes
+
+- 4acbcc9: feat(openai): add GPT-6.2 Astra and GPT-6.2 Sol model support
+
+## 3.0.144
+
+### Patch Changes
+
+- 7be5eed: fix(openai): send `additionalTools` definitions only for tools registered in the request
+
+  `additionalTools` entries can come from replayed, client-supplied conversation history. The Responses provider now uses an entry only to select a tool registered in the call's `tools` and sends the definition derived from that tool: its description, input schema, `strict` setting, and `deferLoading` option instead of the values in the history. Entries for tools that are not registered are dropped with a warning, and a namespace entry loads only the registered tools it names.
+
+- Updated dependencies [d59eee0]
+  - @ai-sdk/provider-utils@4.0.67
+
+## 3.0.143
+
+### Patch Changes
+
+- 61c32d9: feat(openai): support Responses contextManagement and compaction items
+
+## 3.0.142
+
+### Patch Changes
+
+- 5a14668: feat(openai): add positioned additionalTools and accept custom and namespace tools
+- 5a14668: feat(openai): support ordered 'additional_tools' from tool results
+
+## 3.0.141
+
+### Patch Changes
+
+- cbfe771: Support positioned Responses API format updates so changing structured output schemas can preserve earlier reasoning and prompt cache reuse. Add a stable request-level text format override and expose prompt cache comparison diagnostics for generation and streaming results.
+
+## 3.0.140
+
+### Patch Changes
+
+- e38b209: Avoid repeating the complete parallel-tool wrapper input in every expanded tool call's metadata while preserving wrapper reconstruction for follow-up Responses API requests.
+- Updated dependencies [88bb257]
+  - @ai-sdk/provider-utils@4.0.66
+
+## 3.0.139
+
+### Patch Changes
+
+- Updated dependencies [f0dee4b]
+  - @ai-sdk/provider-utils@4.0.65
+
+## 3.0.138
+
+### Patch Changes
+
+- c6d995a: fix(openai): surface Chat Completions refusals as text content
+
+  The Chat Completions model ignored `message.refusal` (non-streaming) and `delta.refusal` (streaming). When the model refused to answer, `content` was `null`, so the AI SDK returned empty text with a `stop` finish reason and silently dropped the refusal. Refusal text is now emitted as text content in both `generateText` and `streamText` results, and it is emitted in addition to content when the API returns both. A refusal with a `stop` finish reason is now reported as a `content-filter` finish reason, matching the Anthropic provider and the Responses API.
+
+- 98eb47b: fix(openai,openai-compatible): surface refusal logprobs and openai-compatible refusals
+
+  `@ai-sdk/openai`: Chat Completions responses that contain a refusal can return `logprobs.refusal` next to `logprobs.content`. The provider previously read only `logprobs.content`, so `providerMetadata.openai.logprobs` was empty or missing for refusals. Refusal logprobs are now included in emission order (content logprobs followed by refusal logprobs) in both `generateText` and `streamText`.
+
+  Streaming logprobs are now collected across all chunks in `streamText`: previously only the logprobs of the last streamed chunk were reported. This applies to content logprobs as well, so `providerMetadata.openai.logprobs` now contains the logprobs of every streamed token instead of only the last chunk's tokens. Explicitly empty logprobs (`logprobs: { content: [], refusal: null }`) are reported as an empty array, as before.
+
+  A refusal that arrives in the same streamed chunk as the `finish_reason` is now taken into account: such a response is reported with a `content-filter` finish reason instead of `stop`.
+
+  `@ai-sdk/openai-compatible`: Chat Completions responses that carry `message.refusal` (non-streaming) or `delta.refusal` (streaming) were ignored, so providers such as OpenAI served through `createOpenAICompatible` lost the refusal text and reported an empty `stop` response. Refusals are now returned as text content after any content text, and a non-empty refusal with a `stop` finish reason is reported as a `content-filter` finish reason. This also applies when the refusal and the finish reason arrive in the same streamed chunk. Non-string refusals (for example `refusal: false` from servers that use booleans) are ignored instead of failing the response.
+
+- c21fadf: fix(openai): handle refusal content parts in the Responses API
+
+  The Responses API returns a `refusal` content part instead of `output_text` when the model declines a request. The response schema rejected these parts, so non-streaming calls failed with an `APICallError` ("Invalid JSON response"), and streamed `response.refusal.delta` / `response.refusal.done` events were dropped, producing empty text. Refusal content parts and stream events are now parsed: the refusal explanation is surfaced as text and the finish reason is mapped to `content-filter`. When the response also contains a client-side function call, the finish reason stays `tool-calls` so the tools are still executed.
+
+## 3.0.137
+
+### Patch Changes
+
+- afde897: feat(openai): support GPT Image 2.6 models with `complexity`, markup-guided edits (`markup`), animated GIF output (`outputFormat: 'gif'`, `frameCount`, `frameDurationMs`), and `safetyIdentifier` for image models
+
+## 3.0.136
+
+### Patch Changes
+
+- d900e58: fix(openai): preserve valid JSON string tool arguments and serialize BigInt and cycles in tool calls and results, retaining malformed argument replay fallbacks
+- d900e58: Forward `languages` and `keywords` transcription hints as repeated multipart fields instead of silently dropping them.
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+  - @ai-sdk/provider-utils@4.0.64
+
+## 3.0.135
+
+### Patch Changes
+
+- Updated dependencies [28252da]
+  - @ai-sdk/provider-utils@4.0.63
+
+## 3.0.134
+
+### Patch Changes
+
+- 84a2231: fix(openai): report unfinished web searches as tool errors
+- 84a2231: Report failed and incomplete web searches as tool errors instead of successful tool results in OpenAI Responses API calls.
+
+## 3.0.133
+
+### Patch Changes
+
+- 90fad7b: feat(openai): add GPT-6.1 Terra model support
+- 529492f: Fix `gpt-transcribe` REST transcription. Requests with OpenAI provider options now use `response_format: 'json'` for `gpt-transcribe` and dated `gpt-4o-mini-transcribe` snapshots, which reject `verbose_json`. `durationInSeconds` is read from `usage.seconds` when a duration-billed response has no top-level `duration`.
+
+## 3.0.132
+
+### Patch Changes
+
+- 766eebd: add azure.tools.toolSearch and support azure provider options on responses function tools
+
+## 3.0.131
+
+### Patch Changes
+
+- 6afa8a8: Defer validation schema construction until first use to reduce provider import time.
+- aad3b66: feat(openai): support 12h prompt cache writes and cache prewarming
+- Updated dependencies [1183cc4]
+- Updated dependencies [d726591]
+  - @ai-sdk/provider-utils@4.0.62
+
+## 3.0.130
+
+### Patch Changes
+
+- Updated dependencies [5aa3086]
+  - @ai-sdk/provider-utils@4.0.61
+
+## 3.0.129
+
+### Patch Changes
+
+- 739e9f6: Restore raw OpenAI custom-tool input deltas for consumers that forward them to Responses API clients. Mark streamed input with `inputEncoding: 'text'` so UI clients can display it progressively without JSON parsing. Preserve the encoding when partial UI messages are saved and resumed. Final provider tool-call inputs remain JSON-encoded.
+- Updated dependencies [739e9f6]
+  - @ai-sdk/provider@3.0.19
+  - @ai-sdk/provider-utils@4.0.60
+
+## 3.0.128
+
+### Patch Changes
+
+- Updated dependencies [d5e7d82]
+  - @ai-sdk/provider-utils@4.0.59
+
+## 3.0.127
+
+### Patch Changes
+
+- 347b939: fix(openai): send assistant text with content instead of an item reference when its reasoning was removed
+
+  With reasoning models, pruning reasoning (e.g. `pruneMessages({ reasoning: 'all' })`) caused follow-up requests to fail with "Item 'msg\_...' of type 'message' was provided without its required 'reasoning' item". Assistant text parts are now only sent as item references, or with their item id, when they are preceded by reasoning in the same assistant message.
+
+- Updated dependencies [604b4d3]
+  - @ai-sdk/provider-utils@4.0.58
+
+## 3.0.126
+
+### Patch Changes
+
+- e8ce454: fix(openai): JSON-encode custom tool input deltas for progressive UI updates
+
+## 3.0.125
+
+### Patch Changes
+
+- ce4202b: fix(openai): replay web search results when response storage is disabled
+- fde0b6c: fix(openai): classify Responses stream errors with null codes
+
+## 3.0.124
+
+### Patch Changes
+
+- d131a3b: fix(openai): rewrite recursive Zod schemas that use `allOf` wrappers
+
+## 3.0.123
+
+### Patch Changes
+
+- f56545c: feat(openai): add support for ultrafast service tier
+
+## 3.0.122
+
+### Patch Changes
+
+- Updated dependencies [a9cea74]
+- Updated dependencies [a9cea74]
+- Updated dependencies [a9cea74]
+  - @ai-sdk/provider-utils@4.0.57
+
+## 3.0.121
+
+### Patch Changes
+
+- 4972874: feat(openai): add GPT-6.1 Sol model support
+
+## 3.0.120
+
+### Patch Changes
+
+- 29dc427: fix(provider-utils): preserve streamed tool calls with unreliable IDs and indices
+- Updated dependencies [29dc427]
+  - @ai-sdk/provider-utils@4.0.56
+
+## 3.0.119
+
+### Patch Changes
+
+- Updated dependencies [3983fea]
+  - @ai-sdk/provider@3.0.18
+  - @ai-sdk/provider-utils@4.0.55
+
+## 3.0.118
+
+### Patch Changes
+
+- 0fb3a22: The OpenAI Responses provider now accepts `providerOptions.openai.reasoningEffortUpdate` on empty system messages and sends each update at its position in the conversation. This lets applications change reasoning effort during a conversation while preserving the prompt prefix for caching.
+
+## 3.0.117
+
+### Patch Changes
+
+- a3e970b: fix(openai): expose Chat Completions audio transcripts as generated text
+- f7f36d2: chore: enable dead code lint rules
+- 57256a0: fix(openai): preserve retryability for early stream errors
+- Updated dependencies [069a945]
+- Updated dependencies [d1a36d2]
+- Updated dependencies [f7f36d2]
+  - @ai-sdk/provider-utils@4.0.54
+
+## 3.0.116
+
+### Patch Changes
+
+- ad8de8d: fix(openai): accept `incomplete` function_call and custom_tool_call items on the Responses stream, so a call truncated by `max_output_tokens` finishes with `length` instead of a `TypeValidationError`
+- 0b9d00b: feat: GPT-6 Sol and Luna model IDs
+- Updated dependencies [da2e17b]
+  - @ai-sdk/provider@3.0.17
+  - @ai-sdk/provider-utils@4.0.53
+
+## 3.0.115
+
+### Patch Changes
+
+- Updated dependencies [82e18b0]
+  - @ai-sdk/provider-utils@4.0.52
+
+## 3.0.114
+
+### Patch Changes
+
+- e53d917: fix(openai): preserve provider file references in Responses tool results
+
+## 3.0.113
+
+### Patch Changes
+
+- 90757ce: fix(openai): report apply patch responses with a tool-calls finish reason
+
 ## 3.0.112
 
 ### Patch Changes

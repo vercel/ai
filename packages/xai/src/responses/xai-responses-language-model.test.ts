@@ -1,4 +1,5 @@
 import type { LanguageModelV3Prompt } from '@ai-sdk/provider';
+import { safeParseJSON } from '@ai-sdk/provider-utils';
 import {
   convertReadableStreamToArray,
   mockId,
@@ -6,8 +7,21 @@ import {
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
 import { beforeEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
+import { mcpServer } from '../tool/mcp-server';
 import { XaiResponsesLanguageModel } from './xai-responses-language-model';
 import type { XaiLanguageModelResponsesOptions } from './xai-responses-options';
+
+const MCP_SERVER_ARGS = {
+  serverUrl: 'https://mcp.deepwiki.com/mcp',
+  serverLabel: 'deepwiki',
+};
+
+const MCP_TOOL = {
+  type: 'provider' as const,
+  id: 'xai.mcp' as const,
+  name: 'mcp',
+  args: MCP_SERVER_ARGS,
+};
 
 const TEST_PROMPT: LanguageModelV3Prompt = [
   { role: 'user', content: [{ type: 'text', text: 'hello' }] },
@@ -154,6 +168,90 @@ describe('XaiResponsesLanguageModel', () => {
             },
           }
         `);
+      });
+
+      it('should expose cost_in_usd_ticks in providerMetadata', async () => {
+        prepareJsonResponse({
+          id: 'resp_123',
+          object: 'response',
+          status: 'completed',
+          model: 'grok-4-fast-non-reasoning',
+          output: [],
+          usage: {
+            input_tokens: 10,
+            output_tokens: 5,
+            cost_in_usd_ticks: 113500,
+          },
+        });
+
+        const result = await createModel().doGenerate({
+          prompt: TEST_PROMPT,
+        });
+
+        expect(result.providerMetadata).toStrictEqual({
+          xai: { costInUsdTicks: 113500 },
+        });
+      });
+
+      it('should expose cost_in_usd_ticks alongside serviceTier', async () => {
+        prepareJsonResponse({
+          id: 'resp_123',
+          object: 'response',
+          status: 'completed',
+          model: 'grok-4-fast-non-reasoning',
+          output: [],
+          usage: {
+            input_tokens: 10,
+            output_tokens: 5,
+            cost_in_usd_ticks: 113500,
+          },
+          service_tier: 'priority',
+        });
+
+        const result = await createModel().doGenerate({
+          prompt: TEST_PROMPT,
+        });
+
+        expect(result.providerMetadata).toStrictEqual({
+          xai: { costInUsdTicks: 113500, serviceTier: 'priority' },
+        });
+      });
+
+      it('should expose the echoed safety identifier in providerMetadata', async () => {
+        prepareJsonResponse({
+          id: 'resp_123',
+          object: 'response',
+          status: 'completed',
+          model: 'grok-4-fast-non-reasoning',
+          output: [],
+          usage: { input_tokens: 10, output_tokens: 5 },
+          safety_identifier: 'hashed-user-123',
+        });
+
+        const result = await createModel().doGenerate({
+          prompt: TEST_PROMPT,
+        });
+
+        expect(result.providerMetadata).toStrictEqual({
+          xai: { safetyIdentifier: 'hashed-user-123' },
+        });
+      });
+
+      it('should not include providerMetadata when cost_in_usd_ticks is missing', async () => {
+        prepareJsonResponse({
+          id: 'resp_123',
+          object: 'response',
+          status: 'completed',
+          model: 'grok-4-fast-non-reasoning',
+          output: [],
+          usage: { input_tokens: 10, output_tokens: 5 },
+        });
+
+        const result = await createModel().doGenerate({
+          prompt: TEST_PROMPT,
+        });
+
+        expect(result.providerMetadata).toBeUndefined();
       });
 
       it('should extract finish reason from status', async () => {
@@ -708,6 +806,29 @@ describe('XaiResponsesLanguageModel', () => {
 
           const requestBody = await server.calls[0].requestBodyJson;
           expect(requestBody.previous_response_id).toBe('resp_456');
+        });
+
+        it('safetyIdentifier', async () => {
+          prepareJsonResponse({
+            id: 'resp_123',
+            object: 'response',
+            status: 'completed',
+            model: 'grok-4-fast-non-reasoning',
+            output: [],
+            usage: { input_tokens: 10, output_tokens: 5 },
+          });
+
+          await createModel().doGenerate({
+            prompt: TEST_PROMPT,
+            providerOptions: {
+              xai: {
+                safetyIdentifier: 'hashed-user-123',
+              } satisfies XaiLanguageModelResponsesOptions,
+            },
+          });
+
+          const requestBody = await server.calls[0].requestBodyJson;
+          expect(requestBody.safety_identifier).toBe('hashed-user-123');
         });
 
         it('serviceTier', async () => {
@@ -1429,6 +1550,31 @@ describe('XaiResponsesLanguageModel', () => {
       });
     });
 
+    describe('mcp tool', () => {
+      it('should keep the mcp arguments when the tool call input is parsed', async () => {
+        prepareJsonFixtureResponse('xai-mcp-tool.1');
+
+        const result = await createModel().doGenerate({
+          prompt: TEST_PROMPT,
+          tools: [MCP_TOOL],
+        });
+
+        const toolCall = result.content.find(part => part.type === 'tool-call');
+
+        expect(toolCall).toMatchObject({
+          toolName: 'mcp',
+          input: '{"repoName":"vercel/ai"}',
+          providerExecuted: true,
+        });
+        expect(
+          await safeParseJSON({
+            text: toolCall!.input,
+            schema: mcpServer(MCP_SERVER_ARGS).inputSchema,
+          }),
+        ).toMatchObject({ success: true, value: { repoName: 'vercel/ai' } });
+      });
+    });
+
     describe('file_search tool', () => {
       it('should include file_search tool call and result with providerExecuted true', async () => {
         prepareJsonFixtureResponse('xai-file-search-tool.1');
@@ -1605,144 +1751,6 @@ describe('XaiResponsesLanguageModel', () => {
               "type": "tool-call",
             },
           ]
-        `);
-      });
-
-      it('should omit additionalProperties from serialized function tool schemas', async () => {
-        prepareJsonResponse({
-          id: 'resp_123',
-          object: 'response',
-          status: 'completed',
-          model: 'grok-4-fast-non-reasoning',
-          output: [],
-          usage: { input_tokens: 10, output_tokens: 5 },
-        });
-
-        await createModel().doGenerate({
-          prompt: TEST_PROMPT,
-          tools: [
-            {
-              type: 'function',
-              name: 'saveContactWithAddress',
-              description: 'Save a contact with an address.',
-              inputSchema: {
-                type: 'object',
-                properties: {
-                  address: {
-                    type: 'object',
-                    properties: {
-                      city: { type: 'string' },
-                      country: { type: 'string' },
-                    },
-                    required: ['city', 'country'],
-                    additionalProperties: false,
-                  },
-                },
-                required: ['address'],
-                additionalProperties: false,
-                $schema: 'http://json-schema.org/draft-07/schema#',
-              },
-            },
-            {
-              type: 'function',
-              name: 'saveContactWithProperties',
-              description: 'Save a contact with a properties field.',
-              inputSchema: {
-                type: 'object',
-                properties: {
-                  properties: {
-                    type: 'object',
-                    properties: {
-                      city: { type: 'string' },
-                      country: { type: 'string' },
-                    },
-                    required: ['city', 'country'],
-                    additionalProperties: false,
-                  },
-                },
-                required: ['properties'],
-                additionalProperties: false,
-                $schema: 'http://json-schema.org/draft-07/schema#',
-              },
-            },
-          ],
-        });
-
-        expect(await server.calls[0].requestBodyJson).toMatchInlineSnapshot(`
-          {
-            "input": [
-              {
-                "content": [
-                  {
-                    "text": "hello",
-                    "type": "input_text",
-                  },
-                ],
-                "role": "user",
-              },
-            ],
-            "model": "grok-4-fast-non-reasoning",
-            "tools": [
-              {
-                "description": "Save a contact with an address.",
-                "name": "saveContactWithAddress",
-                "parameters": {
-                  "$schema": "http://json-schema.org/draft-07/schema#",
-                  "properties": {
-                    "address": {
-                      "properties": {
-                        "city": {
-                          "type": "string",
-                        },
-                        "country": {
-                          "type": "string",
-                        },
-                      },
-                      "required": [
-                        "city",
-                        "country",
-                      ],
-                      "type": "object",
-                    },
-                  },
-                  "required": [
-                    "address",
-                  ],
-                  "type": "object",
-                },
-                "type": "function",
-              },
-              {
-                "description": "Save a contact with a properties field.",
-                "name": "saveContactWithProperties",
-                "parameters": {
-                  "$schema": "http://json-schema.org/draft-07/schema#",
-                  "properties": {
-                    "properties": {
-                      "properties": {
-                        "city": {
-                          "type": "string",
-                        },
-                        "country": {
-                          "type": "string",
-                        },
-                      },
-                      "required": [
-                        "city",
-                        "country",
-                      ],
-                      "type": "object",
-                    },
-                  },
-                  "required": [
-                    "properties",
-                  ],
-                  "type": "object",
-                },
-                "type": "function",
-              },
-            ],
-          }
         `);
       });
     });
@@ -2751,6 +2759,50 @@ describe('XaiResponsesLanguageModel', () => {
     });
 
     describe('tool call streaming', () => {
+      it('should stream the mcp tool call with its arguments', async () => {
+        prepareChunksFixtureResponse('xai-mcp-tool.1');
+
+        const { stream } = await createModel().doStream({
+          prompt: TEST_PROMPT,
+          tools: [MCP_TOOL],
+        });
+
+        const parts = await convertReadableStreamToArray(stream);
+        const toolParts = parts.filter(
+          part =>
+            part.type === 'tool-input-start' ||
+            part.type === 'tool-input-delta' ||
+            part.type === 'tool-input-end' ||
+            part.type === 'tool-call' ||
+            part.type === 'tool-result',
+        );
+
+        expect(toolParts.map(part => part.type)).toEqual([
+          'tool-input-start',
+          'tool-input-delta',
+          'tool-input-end',
+          'tool-call',
+          'tool-result',
+        ]);
+        expect(toolParts[1]).toMatchObject({
+          delta: '{"repoName":"vercel/ai"}',
+        });
+
+        const toolCall = parts.find(part => part.type === 'tool-call');
+
+        expect(toolCall).toMatchObject({
+          toolName: 'mcp',
+          input: '{"repoName":"vercel/ai"}',
+          providerExecuted: true,
+        });
+        expect(
+          await safeParseJSON({
+            text: toolCall!.input,
+            schema: mcpServer(MCP_SERVER_ARGS).inputSchema,
+          }),
+        ).toMatchObject({ success: true, value: { repoName: 'vercel/ai' } });
+      });
+
       it('should stream web_search tool calls', async () => {
         prepareStreamChunks([
           JSON.stringify({
@@ -3701,6 +3753,140 @@ describe('XaiResponsesLanguageModel', () => {
           id: 'id-0',
           url: 'https://example.com',
           title: 'example',
+        });
+      });
+    });
+
+    describe('cost_in_usd_ticks streaming', () => {
+      it('should expose cost_in_usd_ticks in finish providerMetadata', async () => {
+        prepareStreamChunks([
+          JSON.stringify({
+            type: 'response.created',
+            response: {
+              id: 'resp_123',
+              object: 'response',
+              model: 'grok-4-fast-non-reasoning',
+              output: [],
+            },
+          }),
+          JSON.stringify({
+            type: 'response.output_text.delta',
+            output_index: 0,
+            content_index: 0,
+            delta: 'Hello',
+          }),
+          JSON.stringify({
+            type: 'response.completed',
+            response: {
+              id: 'resp_123',
+              object: 'response',
+              model: 'grok-4-fast-non-reasoning',
+              status: 'completed',
+              output: [
+                {
+                  type: 'message',
+                  id: 'msg_001',
+                  role: 'assistant',
+                  status: 'completed',
+                  content: [{ type: 'output_text', text: 'Hello' }],
+                },
+              ],
+              usage: {
+                input_tokens: 10,
+                output_tokens: 5,
+                cost_in_usd_ticks: 113500,
+              },
+            },
+          }),
+        ]);
+
+        const { stream } = await createModel().doStream({
+          prompt: TEST_PROMPT,
+        });
+
+        const parts = await convertReadableStreamToArray(stream);
+        const finishPart = parts.find(p => p.type === 'finish');
+
+        expect(finishPart).toMatchObject({
+          type: 'finish',
+          providerMetadata: {
+            xai: { costInUsdTicks: 113500 },
+          },
+        });
+      });
+
+      it('should expose cost_in_usd_ticks alongside serviceTier', async () => {
+        prepareStreamChunks([
+          JSON.stringify({
+            type: 'response.completed',
+            response: {
+              id: 'resp_123',
+              object: 'response',
+              model: 'grok-4-fast-non-reasoning',
+              status: 'completed',
+              output: [],
+              usage: {
+                input_tokens: 10,
+                output_tokens: 5,
+                cost_in_usd_ticks: 113500,
+              },
+              service_tier: 'priority',
+            },
+          }),
+        ]);
+
+        const { stream } = await createModel().doStream({
+          prompt: TEST_PROMPT,
+        });
+
+        const parts = await convertReadableStreamToArray(stream);
+        const finishPart = parts.find(p => p.type === 'finish');
+
+        expect(finishPart).toMatchObject({
+          type: 'finish',
+          providerMetadata: {
+            xai: { costInUsdTicks: 113500, serviceTier: 'priority' },
+          },
+        });
+      });
+
+      it('should expose the echoed safety identifier in finish providerMetadata', async () => {
+        prepareStreamChunks([
+          JSON.stringify({
+            type: 'response.created',
+            response: {
+              id: 'resp_123',
+              object: 'response',
+              model: 'grok-4-fast-non-reasoning',
+              output: [],
+            },
+          }),
+          JSON.stringify({
+            type: 'response.completed',
+            response: {
+              id: 'resp_123',
+              object: 'response',
+              model: 'grok-4-fast-non-reasoning',
+              status: 'completed',
+              output: [],
+              usage: { input_tokens: 10, output_tokens: 5 },
+              safety_identifier: 'hashed-user-123',
+            },
+          }),
+        ]);
+
+        const { stream } = await createModel().doStream({
+          prompt: TEST_PROMPT,
+        });
+
+        const parts = await convertReadableStreamToArray(stream);
+        const finishPart = parts.find(p => p.type === 'finish');
+
+        expect(finishPart).toMatchObject({
+          type: 'finish',
+          providerMetadata: {
+            xai: { safetyIdentifier: 'hashed-user-123' },
+          },
         });
       });
     });

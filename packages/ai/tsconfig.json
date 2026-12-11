@@ -28,6 +28,15 @@
       "path": "../gateway"
     },
     {
+      "path": "../google"
+    },
+    {
+      "path": "../openai"
+    },
+    {
+      "path": "../perplexity"
+    },
+    {
       "path": "../provider"
     },
     {

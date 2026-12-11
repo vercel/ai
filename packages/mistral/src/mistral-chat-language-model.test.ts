@@ -279,7 +279,7 @@ describe('doGenerate', () => {
     `);
   });
 
-  it('should preserve the complete raw usage object without changing normalized usage', async () => {
+  it('should map reasoning tokens and preserve the complete raw usage object', async () => {
     prepareJsonFixtureResponse('mistral-usage-details');
 
     const { usage } = await model.doGenerate({
@@ -295,8 +295,8 @@ describe('doGenerate', () => {
       },
       outputTokens: {
         total: 2,
-        text: 2,
-        reasoning: undefined,
+        text: 1,
+        reasoning: 1,
       },
       raw: {
         prompt_tokens: 20,
@@ -326,7 +326,7 @@ describe('doGenerate', () => {
           additional_prompt_token_detail: ['value'],
         },
         completion_tokens_details: {
-          reasoning_tokens: 7,
+          reasoning_tokens: 1,
           additional_completion_detail: 'value',
         },
         additional_usage_field: { nested: true },
@@ -794,6 +794,27 @@ describe('doGenerate', () => {
       ]
     `);
   });
+  describe('reasoning_effort', () => {
+    beforeEach(() => {
+      prepareJsonFixtureResponse('mistral-text');
+    });
+
+    it.each(['none', 'low', 'high', 'max'] as const)(
+      'should send provider reasoning_effort %s',
+      async reasoningEffort => {
+        await provider.chat('zai-glm-5-3').doGenerate({
+          prompt: TEST_PROMPT,
+          providerOptions: {
+            mistral: { reasoningEffort },
+          },
+        });
+
+        expect(await server.calls[0].requestBodyJson).toMatchObject({
+          reasoning_effort: reasoningEffort,
+        });
+      },
+    );
+  });
 });
 
 describe('doStream', () => {
@@ -959,7 +980,7 @@ describe('doStream', () => {
     `);
   });
 
-  it('should preserve the final complete raw usage object without changing normalized usage', async () => {
+  it('should map reasoning tokens and preserve the final complete raw usage object', async () => {
     prepareChunksFixtureResponse('mistral-usage-details');
 
     const { stream } = await model.doStream({
@@ -983,8 +1004,8 @@ describe('doStream', () => {
         },
         outputTokens: {
           total: 2,
-          text: 2,
-          reasoning: undefined,
+          text: 1,
+          reasoning: 1,
         },
         raw: {
           prompt_tokens: 20,
@@ -1014,7 +1035,7 @@ describe('doStream', () => {
             additional_prompt_token_detail: ['value'],
           },
           completion_tokens_details: {
-            reasoning_tokens: 7,
+            reasoning_tokens: 1,
             additional_completion_detail: 'value',
           },
           additional_usage_field: { nested: true },

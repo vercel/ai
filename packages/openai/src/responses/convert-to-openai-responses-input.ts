@@ -1,3 +1,4 @@
+import { normalizeOpenAIResponsesTextFormat } from './openai-responses-text-format';
 import {
   UnsupportedFunctionalityError,
   type LanguageModelV3Prompt,
@@ -8,14 +9,25 @@ import {
   type SharedV3Warning,
 } from '@ai-sdk/provider';
 import {
+  secureJsonParse,
+  stringifyWithBigIntAndCycles,
+  lazySchema,
+  zodSchema,
+  type InferSchema,
   convertToBase64,
   isNonNullable,
   parseJSON,
   parseProviderOptions,
+  safeValidateTypes,
   validateTypes,
   type ToolNameMapping,
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
+import {
+  openaiResponsesSystemMessageOptionsSchema,
+  openaiResponsesToolResultOptionsSchema,
+  type OpenAIResponsesAdditionalTool,
+} from './openai-responses-options';
 import {
   applyPatchInputSchema,
   applyPatchOutputSchema,
@@ -29,11 +41,15 @@ import {
   toolSearchInputSchema,
   toolSearchOutputSchema,
 } from '../tool/tool-search';
+import { webSearchOutputSchema } from '../tool/web-search';
 import type {
+  OpenAIResponsesCompactionItem,
   OpenAIResponsesCustomToolCallOutput,
   OpenAIResponsesFunctionCallOutput,
   OpenAIResponsesInput,
+  OpenAIResponsesPromptCacheBreakpoint,
   OpenAIResponsesReasoning,
+  OpenAIResponsesWebSearchCall,
 } from './openai-responses-api';
 import {
   getParallelToolCallMetadata,
@@ -41,7 +57,74 @@ import {
 } from './expand-parallel-tool-call';
 
 function serializeToolCallArguments(input: unknown): string {
-  return JSON.stringify(input === undefined ? {} : input);
+  if (typeof input === 'string') {
+    try {
+      secureJsonParse(input);
+      return input;
+    } catch {
+      return stringifyWithBigIntAndCycles(input);
+    }
+  }
+  return stringifyWithBigIntAndCycles(input === undefined ? {} : input);
+}
+
+async function convertWebSearchToolResultOutput({
+  output,
+  id,
+}: {
+  output: LanguageModelV3ToolResultOutput;
+  id: string;
+}): Promise<OpenAIResponsesWebSearchCall | undefined> {
+  if (output.type !== 'json') {
+    return undefined;
+  }
+
+  const validation = await safeValidateTypes({
+    value: output.value,
+    schema: webSearchOutputSchema,
+  });
+
+  if (!validation.success || validation.value.action == null) {
+    return undefined;
+  }
+
+  const { action, sources } = validation.value;
+
+  switch (action.type) {
+    case 'search':
+      return {
+        type: 'web_search_call',
+        id,
+        status: 'completed',
+        action: {
+          type: 'search',
+          ...(action.query != null && { query: action.query }),
+          ...(action.queries != null && { queries: action.queries }),
+          ...(sources != null && { sources }),
+        },
+      };
+    case 'openPage':
+      return {
+        type: 'web_search_call',
+        id,
+        status: 'completed',
+        action: {
+          type: 'open_page',
+          url: action.url,
+        },
+      };
+    case 'findInPage':
+      return {
+        type: 'web_search_call',
+        id,
+        status: 'completed',
+        action: {
+          type: 'find_in_page',
+          url: action.url,
+          pattern: action.pattern,
+        },
+      };
+  }
 }
 
 async function convertFunctionToolResultOutput({
@@ -51,7 +134,7 @@ async function convertFunctionToolResultOutput({
   warnings,
 }: {
   output: LanguageModelV3ToolResultOutput;
-  promptCacheBreakpoint?: OpenAIPromptCacheBreakpoint;
+  promptCacheBreakpoint?: OpenAIResponsesPromptCacheBreakpoint;
   providerOptionsName: string;
   warnings: Array<SharedV3Warning>;
 }): Promise<OpenAIResponsesFunctionCallOutput['output']> {
@@ -79,7 +162,7 @@ async function convertFunctionToolResultOutput({
     }
     case 'json':
     case 'error-json':
-      return convertScalarOutput(JSON.stringify(output.value));
+      return convertScalarOutput(stringifyWithBigIntAndCycles(output.value));
     case 'content':
       return output.value
         .map(item => {
@@ -114,6 +197,34 @@ async function convertFunctionToolResultOutput({
               return {
                 type: 'input_image' as const,
                 image_url: item.url,
+                detail:
+                  item.providerOptions?.[providerOptionsName]?.imageDetail,
+                ...(promptCacheBreakpoint != null && {
+                  prompt_cache_breakpoint: promptCacheBreakpoint,
+                }),
+              };
+            }
+
+            case 'file-id': {
+              return {
+                type: 'input_file' as const,
+                file_id:
+                  typeof item.fileId === 'string'
+                    ? item.fileId
+                    : item.fileId[providerOptionsName],
+                ...(promptCacheBreakpoint != null && {
+                  prompt_cache_breakpoint: promptCacheBreakpoint,
+                }),
+              };
+            }
+
+            case 'image-file-id': {
+              return {
+                type: 'input_image' as const,
+                file_id:
+                  typeof item.fileId === 'string'
+                    ? item.fileId
+                    : item.fileId[providerOptionsName],
                 detail:
                   item.providerOptions?.[providerOptionsName]?.imageDetail,
                 ...(promptCacheBreakpoint != null && {
@@ -157,7 +268,7 @@ async function convertFunctionToolResultOutput({
 }
 
 type ParallelToolResultGroup = {
-  metadata: ParallelToolCallMetadata;
+  metadata: ParallelToolCallMetadata & { input: string };
   results: Array<LanguageModelV3ToolResultPart>;
 };
 
@@ -169,7 +280,9 @@ function hasSameParallelToolCall(
     first.itemId === second.itemId &&
     first.toolCallId === second.toolCallId &&
     first.toolName === second.toolName &&
-    first.input === second.input &&
+    (first.input === undefined ||
+      second.input === undefined ||
+      first.input === second.input) &&
     first.count === second.count
   );
 }
@@ -227,6 +340,12 @@ function collectCompleteParallelToolResultGroups({
         continue;
       }
 
+      if (
+        existing.metadata.input === undefined &&
+        metadata.input !== undefined
+      ) {
+        existing.metadata = metadata;
+      }
       existing.results.set(metadata.index, part);
     }
   }
@@ -234,7 +353,11 @@ function collectCompleteParallelToolResultGroups({
   const completeGroups = new Map<string, ParallelToolResultGroup>();
 
   for (const [toolCallId, group] of pendingGroups) {
-    if (group.invalid || group.results.size !== group.metadata.count) {
+    if (
+      group.invalid ||
+      group.results.size !== group.metadata.count ||
+      group.metadata.input === undefined
+    ) {
       continue;
     }
 
@@ -244,7 +367,7 @@ function collectCompleteParallelToolResultGroups({
 
     if (results.every(isNonNullable)) {
       completeGroups.set(toolCallId, {
-        metadata: group.metadata,
+        metadata: { ...group.metadata, input: group.metadata.input },
         results,
       });
     }
@@ -253,14 +376,12 @@ function collectCompleteParallelToolResultGroups({
   return completeGroups;
 }
 
-type OpenAIPromptCacheBreakpoint = { mode: 'explicit' };
-
 function getPromptCacheBreakpoint(
   providerOptions: SharedV3ProviderOptions | undefined,
   providerOptionsName: string,
-): OpenAIPromptCacheBreakpoint | undefined {
+): OpenAIResponsesPromptCacheBreakpoint | undefined {
   return providerOptions?.[providerOptionsName]?.promptCacheBreakpoint as
-    | OpenAIPromptCacheBreakpoint
+    | OpenAIResponsesPromptCacheBreakpoint
     | undefined;
 }
 
@@ -272,7 +393,7 @@ function getScalarToolResultPromptCacheBreakpoint({
   output: LanguageModelV3ToolResultOutput;
   toolResultProviderOptions: SharedV3ProviderOptions | undefined;
   providerOptionsName: string;
-}): OpenAIPromptCacheBreakpoint | undefined {
+}): OpenAIResponsesPromptCacheBreakpoint | undefined {
   return output.type === 'content'
     ? undefined
     : (getPromptCacheBreakpoint(output.providerOptions, providerOptionsName) ??
@@ -291,6 +412,16 @@ function isFileId(data: string, prefixes?: readonly string[]): boolean {
   return prefixes.some(prefix => data.startsWith(prefix));
 }
 
+type AdditionalToolResolver = (
+  additionalTool: Pick<OpenAIResponsesAdditionalTool, 'type' | 'name'>,
+) => Promise<
+  | {
+      definition: OpenAIResponsesAdditionalTool | undefined;
+      warnings: Array<SharedV3Warning>;
+    }
+  | undefined
+>;
+
 export async function convertToOpenAIResponsesInput({
   prompt,
   toolNameMapping,
@@ -300,13 +431,16 @@ export async function convertToOpenAIResponsesInput({
   fileIdPrefixes,
   passThroughUnsupportedFiles = false,
   store,
+  isReasoningModel = false,
   hasConversation = false,
   hasPreviousResponseId = false,
+  configurationUpdateUnsupportedReason,
   hasLocalShellTool = false,
   hasShellTool = false,
   hasApplyPatchTool = false,
   toolSearchToolName,
   customProviderToolNames,
+  findAdditionalToolDefinition,
 }: {
   prompt: LanguageModelV3Prompt;
   toolNameMapping: ToolNameMapping;
@@ -316,19 +450,31 @@ export async function convertToOpenAIResponsesInput({
   fileIdPrefixes?: readonly string[];
   passThroughUnsupportedFiles?: boolean;
   store: boolean;
+  isReasoningModel?: boolean; // when true, stored assistant messages are only referenced together with their reasoning
   hasConversation?: boolean; // when true, skip assistant messages that already have item IDs
   hasPreviousResponseId?: boolean; // when true, skip reasoning and function-call items that already exist in the previous response chain
+  configurationUpdateUnsupportedReason?: string;
   hasLocalShellTool?: boolean;
   hasShellTool?: boolean;
   hasApplyPatchTool?: boolean;
   toolSearchToolName?: string;
   customProviderToolNames?: Set<string>;
+  /**
+   * Resolves an `additionalTools` entry from the prompt to the definition of
+   * the tool registered for this request. Entries come from replayable
+   * conversation history, so they only select a registered tool: the resolver
+   * returns the registered definition, and entries it cannot resolve are
+   * dropped.
+   */
+  findAdditionalToolDefinition?: AdditionalToolResolver;
 }): Promise<{
   input: OpenAIResponsesInput;
   warnings: Array<SharedV3Warning>;
 }> {
   let input: OpenAIResponsesInput = [];
   const warnings: Array<SharedV3Warning> = [];
+  const seenAdditionalToolWarnings = new Set<string>();
+  const droppedAdditionalToolNames = new Set<string>();
   const processedApprovalIds = new Set<string>();
   const parallelToolResultGroups =
     hasConversation || hasPreviousResponseId
@@ -343,6 +489,74 @@ export async function convertToOpenAIResponsesInput({
   for (const { role, content, providerOptions } of prompt) {
     switch (role) {
       case 'system': {
+        // Keep effort updates at their original positions so they apply to
+        // the same parts of the conversation when the history is sent again.
+        let options = await parseProviderOptions({
+          provider: providerOptionsName,
+          providerOptions,
+          schema: openaiResponsesSystemMessageOptionsSchema,
+        });
+        if (options == null && providerOptionsName !== 'openai') {
+          options = await parseProviderOptions({
+            provider: 'openai',
+            providerOptions,
+            schema: openaiResponsesSystemMessageOptionsSchema,
+          });
+        }
+        const effort = options?.reasoningEffortUpdate;
+        const textFormat = options?.textFormatUpdate;
+        const additionalTools = options?.additionalTools;
+        if (effort != null || textFormat != null || additionalTools != null) {
+          const hasConfigurationUpdate = effort != null || textFormat != null;
+          const feature =
+            effort != null
+              ? 'reasoningEffortUpdate'
+              : textFormat != null
+                ? 'textFormatUpdate'
+                : 'additionalTools';
+          const unsupportedReason =
+            content !== ''
+              ? `Message-level ${feature} requires empty system message content.`
+              : hasConfigurationUpdate
+                ? configurationUpdateUnsupportedReason
+                : undefined;
+
+          if (unsupportedReason != null) {
+            throw new UnsupportedFunctionalityError({
+              functionality: `Message-level ${feature}`,
+              message: unsupportedReason,
+            });
+          }
+
+          if (hasConfigurationUpdate) {
+            input.push({
+              type: 'configuration_update',
+              ...(effort != null && { reasoning: { effort } }),
+              ...(textFormat != null && {
+                text: {
+                  format: normalizeOpenAIResponsesTextFormat(textFormat),
+                },
+              }),
+            });
+          }
+          const resolvedAdditionalTools = await filterAdditionalTools({
+            additionalTools,
+            findAdditionalToolDefinition,
+            seenWarnings: seenAdditionalToolWarnings,
+            droppedToolNames: droppedAdditionalToolNames,
+            warnings,
+          });
+          if (resolvedAdditionalTools != null) {
+            input.push({
+              type: 'additional_tools',
+              role: 'developer',
+              tools: resolvedAdditionalTools,
+            });
+          }
+          // The controls are independent of systemMessageMode's text handling.
+          break;
+        }
+
         switch (systemMessageMode) {
           case 'system': {
             const promptCacheBreakpoint = getPromptCacheBreakpoint(
@@ -496,6 +710,13 @@ export async function convertToOpenAIResponsesInput({
       case 'assistant': {
         const reasoningMessages: Record<string, OpenAIResponsesReasoning> = {};
 
+        // Stored messages of reasoning models are bound to the reasoning item
+        // that produced them. When the reasoning has been removed (e.g. with
+        // `pruneMessages`), referencing the message fails with "Item 'msg_...'
+        // of type 'message' was provided without its required 'reasoning'
+        // item", so it is sent with its content and without its id instead.
+        let hasPrecedingReasoning = false;
+
         for (const part of content) {
           switch (part.type) {
             case 'text': {
@@ -512,8 +733,13 @@ export async function convertToOpenAIResponsesInput({
                 break;
               }
 
+              // stored messages of reasoning models can only be referenced by id
+              // together with their reasoning (see above):
+              const canUseItemId =
+                id != null && (!isReasoningModel || hasPrecedingReasoning);
+
               // item references reduce the payload size
-              if (store && id != null) {
+              if (store && canUseItemId) {
                 input.push({ type: 'item_reference', id });
                 break;
               }
@@ -522,7 +748,7 @@ export async function convertToOpenAIResponsesInput({
                 ...(explicitMessageItemType && { type: 'message' as const }),
                 role: 'assistant',
                 content: [{ type: 'output_text', text: part.text }],
-                id,
+                id: canUseItemId ? id : undefined,
                 ...(phase != null && { phase }),
               });
 
@@ -756,7 +982,7 @@ export async function convertToOpenAIResponsesInput({
                   input:
                     typeof part.input === 'string'
                       ? part.input
-                      : JSON.stringify(part.input),
+                      : stringifyWithBigIntAndCycles(part.input),
                   ...(isAsync != null && { async: isAsync }),
                   id,
                 });
@@ -797,6 +1023,33 @@ export async function convertToOpenAIResponsesInput({
               const resolvedResultToolName = toolNameMapping.toProviderToolName(
                 part.toolName,
               );
+
+              if (
+                resolvedResultToolName === 'web_search' ||
+                resolvedResultToolName === 'web_search_preview'
+              ) {
+                const itemId =
+                  (
+                    part.providerOptions?.[providerOptionsName] as
+                      | { itemId?: string }
+                      | undefined
+                  )?.itemId ?? part.toolCallId;
+
+                if (store) {
+                  input.push({ type: 'item_reference', id: itemId });
+                  break;
+                }
+
+                const webSearchCall = await convertWebSearchToolResultOutput({
+                  output: part.output,
+                  id: itemId,
+                });
+
+                if (webSearchCall != null) {
+                  input.push(webSearchCall);
+                  break;
+                }
+              }
 
               if (part.toolName === toolSearchToolName) {
                 const itemId = (part.providerOptions?.[providerOptionsName]
@@ -882,6 +1135,32 @@ export async function convertToOpenAIResponsesInput({
             }
 
             case 'reasoning': {
+              const compaction = part.providerOptions?.[providerOptionsName];
+              if (
+                compaction?.type === 'compaction' &&
+                typeof compaction.itemId === 'string'
+              ) {
+                if (hasConversation) {
+                  break;
+                }
+
+                if (store) {
+                  input.push({ type: 'item_reference', id: compaction.itemId });
+                  break;
+                }
+
+                if (typeof compaction.encryptedContent === 'string') {
+                  input.push({
+                    type: 'compaction',
+                    id: compaction.itemId,
+                    encrypted_content: compaction.encryptedContent,
+                  } satisfies OpenAIResponsesCompactionItem);
+                }
+                break;
+              }
+
+              hasPrecedingReasoning = true;
+
               const providerOptions = await parseProviderOptions({
                 provider: providerOptionsName,
                 providerOptions: part.providerOptions,
@@ -927,7 +1206,7 @@ export async function convertToOpenAIResponsesInput({
                   } else if (reasoningMessage !== undefined) {
                     warnings.push({
                       type: 'other',
-                      message: `Cannot append empty reasoning part to existing reasoning sequence. Skipping reasoning part: ${JSON.stringify(part)}.`,
+                      message: `Cannot append empty reasoning part to existing reasoning sequence. Skipping reasoning part: ${stringifyWithBigIntAndCycles(part)}.`,
                     });
                   }
 
@@ -978,7 +1257,7 @@ export async function convertToOpenAIResponsesInput({
                 } else {
                   warnings.push({
                     type: 'other',
-                    message: `Non-OpenAI reasoning parts are not supported. Skipping reasoning part: ${JSON.stringify(part)}.`,
+                    message: `Non-OpenAI reasoning parts are not supported. Skipping reasoning part: ${stringifyWithBigIntAndCycles(part)}.`,
                   });
                 }
               }
@@ -1064,7 +1343,9 @@ export async function convertToOpenAIResponsesInput({
                 }),
               );
               const serializedToolOutputs = toolOutputs.map(({ output }) =>
-                typeof output === 'string' ? output : JSON.stringify(output),
+                typeof output === 'string'
+                  ? output
+                  : stringifyWithBigIntAndCycles(output),
               );
               const hasPromptCacheBreakpoint = toolOutputs.some(
                 ({ promptCacheBreakpoint }) => promptCacheBreakpoint != null,
@@ -1086,6 +1367,24 @@ export async function convertToOpenAIResponsesInput({
                     }))
                   : serializedToolOutputs.join('\n'),
               });
+
+              for (const result of parallelToolResultGroup.results) {
+                const additionalTools = await resolveAdditionalTools({
+                  providerOptions: result.providerOptions,
+                  providerOptionsName,
+                  findAdditionalToolDefinition,
+                  seenWarnings: seenAdditionalToolWarnings,
+                  droppedToolNames: droppedAdditionalToolNames,
+                  warnings,
+                });
+                if (additionalTools != null) {
+                  input.push({
+                    type: 'additional_tools',
+                    role: 'developer',
+                    tools: additionalTools,
+                  });
+                }
+              }
             }
             continue;
           }
@@ -1220,7 +1519,9 @@ export async function convertToOpenAIResponsesInput({
                 break;
               case 'json':
               case 'error-json':
-                outputValue = convertScalarOutput(JSON.stringify(output.value));
+                outputValue = convertScalarOutput(
+                  stringifyWithBigIntAndCycles(output.value),
+                );
                 break;
               case 'content':
                 outputValue = output.value
@@ -1314,6 +1615,22 @@ export async function convertToOpenAIResponsesInput({
             call_id: part.toolCallId,
             output: contentValue,
           });
+
+          const additionalTools = await resolveAdditionalTools({
+            providerOptions: part.providerOptions,
+            providerOptionsName,
+            findAdditionalToolDefinition,
+            seenWarnings: seenAdditionalToolWarnings,
+            droppedToolNames: droppedAdditionalToolNames,
+            warnings,
+          });
+          if (additionalTools != null) {
+            input.push({
+              type: 'additional_tools',
+              role: 'developer',
+              tools: additionalTools,
+            });
+          }
         }
 
         break;
@@ -1349,14 +1666,281 @@ export async function convertToOpenAIResponsesInput({
     );
   }
 
+  if (droppedAdditionalToolNames.size > 0) {
+    warnings.push({
+      type: 'unsupported',
+      feature: 'additionalTools',
+      details: `additional tool definitions are only sent for tools registered in the request; dropped the definitions of unregistered tools: ${formatDroppedToolNames(droppedAdditionalToolNames)}`,
+    });
+  }
+
   return { input, warnings };
 }
 
-const openaiResponsesReasoningProviderOptionsSchema = z.object({
-  itemId: z.string().nullish(),
-  reasoningEncryptedContent: z.string().nullish(),
-});
+const openaiResponsesReasoningProviderOptionsSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      itemId: z.string().nullish(),
+      reasoningEncryptedContent: z.string().nullish(),
+    }),
+  ),
+);
 
-export type OpenAIResponsesReasoningProviderOptions = z.infer<
+export type OpenAIResponsesReasoningProviderOptions = InferSchema<
   typeof openaiResponsesReasoningProviderOptionsSchema
 >;
+
+async function parseToolResultAdditionalTools({
+  providerOptions,
+  providerOptionsName,
+}: {
+  providerOptions: SharedV3ProviderOptions | undefined;
+  providerOptionsName: string;
+}) {
+  const options = await parseProviderOptions({
+    provider: providerOptionsName,
+    providerOptions,
+    schema: openaiResponsesToolResultOptionsSchema,
+  });
+  if (options?.additionalTools != null || providerOptionsName === 'openai') {
+    return options?.additionalTools;
+  }
+  const openaiOptions = await parseProviderOptions({
+    provider: 'openai',
+    providerOptions,
+    schema: openaiResponsesToolResultOptionsSchema,
+  });
+  return openaiOptions?.additionalTools;
+}
+
+/**
+ * Replaces `additionalTools` entries from a tool result with the definitions of
+ * the tools registered for this request.
+ */
+async function resolveAdditionalTools({
+  providerOptions,
+  providerOptionsName,
+  findAdditionalToolDefinition,
+  seenWarnings,
+  droppedToolNames,
+  warnings,
+}: {
+  providerOptions: SharedV3ProviderOptions | undefined;
+  providerOptionsName: string;
+  findAdditionalToolDefinition: AdditionalToolResolver | undefined;
+  seenWarnings: Set<string>;
+  droppedToolNames: Set<string>;
+  warnings: Array<SharedV3Warning>;
+}): Promise<Array<OpenAIResponsesAdditionalTool> | undefined> {
+  const additionalTools = await parseToolResultAdditionalTools({
+    providerOptions,
+    providerOptionsName,
+  });
+
+  return filterAdditionalTools({
+    additionalTools,
+    findAdditionalToolDefinition,
+    seenWarnings,
+    droppedToolNames,
+    warnings,
+  });
+}
+
+/**
+ * Replaces `additionalTools` entries from the prompt with the definitions of
+ * the tools registered for this request.
+ *
+ * Prompts can contain replayed conversation history, so their tool definitions
+ * are not trusted. An entry only selects a registered tool: the provider sends
+ * the definition derived from the registered tool, and entries for tools that
+ * are not registered are dropped.
+ */
+async function filterAdditionalTools({
+  additionalTools,
+  findAdditionalToolDefinition,
+  seenWarnings,
+  droppedToolNames,
+  warnings,
+}: {
+  additionalTools: Array<OpenAIResponsesAdditionalTool> | undefined;
+  findAdditionalToolDefinition: AdditionalToolResolver | undefined;
+  seenWarnings: Set<string>;
+  droppedToolNames: Set<string>;
+  warnings: Array<SharedV3Warning>;
+}): Promise<Array<OpenAIResponsesAdditionalTool> | undefined> {
+  if (additionalTools == null || additionalTools.length === 0) {
+    return undefined;
+  }
+
+  const resolvedTools: Array<OpenAIResponsesAdditionalTool> = [];
+  const seenDefinitions = new Set<string>();
+
+  for (const additionalTool of additionalTools) {
+    const resolved = await findAdditionalToolDefinition?.({
+      type: additionalTool.type,
+      name: additionalTool.name,
+    });
+
+    if (resolved == null) {
+      droppedToolNames.add(additionalTool.name);
+      continue;
+    }
+
+    for (const warning of resolved.warnings) {
+      const signature = JSON.stringify(warning);
+
+      if (!seenWarnings.has(signature)) {
+        seenWarnings.add(signature);
+        warnings.push(warning);
+      }
+    }
+
+    if (resolved.definition == null) {
+      continue;
+    }
+
+    pushDefinitionMismatchWarning({
+      additionalTool,
+      definition: resolved.definition,
+      seenWarnings,
+      warnings,
+    });
+
+    const definition = narrowNamespaceDefinition({
+      registeredDefinition: resolved.definition,
+      additionalTool,
+      droppedToolNames,
+    });
+
+    if (definition == null) {
+      continue;
+    }
+
+    // Replayed history can repeat an entry; send each definition once.
+    const signature = JSON.stringify(definition);
+
+    if (seenDefinitions.has(signature)) {
+      continue;
+    }
+
+    seenDefinitions.add(signature);
+    resolvedTools.push(definition);
+  }
+
+  return resolvedTools.length > 0 ? resolvedTools : undefined;
+}
+
+/**
+ * A namespace entry names the tools to load. Send only the registered tools of
+ * the namespace that the entry names, so an entry cannot load more of a
+ * namespace than it asked for.
+ */
+function narrowNamespaceDefinition({
+  registeredDefinition,
+  additionalTool,
+  droppedToolNames,
+}: {
+  registeredDefinition: OpenAIResponsesAdditionalTool;
+  additionalTool: OpenAIResponsesAdditionalTool;
+  droppedToolNames: Set<string>;
+}): OpenAIResponsesAdditionalTool | undefined {
+  if (
+    registeredDefinition.type !== 'namespace' ||
+    additionalTool.type !== 'namespace'
+  ) {
+    return registeredDefinition;
+  }
+
+  const requestedToolNames = new Set(
+    additionalTool.tools.map(tool => tool.name),
+  );
+  const registeredToolNames = new Set(
+    registeredDefinition.tools.map(tool => tool.name),
+  );
+
+  for (const toolName of requestedToolNames) {
+    if (!registeredToolNames.has(toolName)) {
+      droppedToolNames.add(toolName);
+    }
+  }
+
+  const tools = registeredDefinition.tools.filter(tool =>
+    requestedToolNames.has(tool.name),
+  );
+
+  return tools.length > 0 ? { ...registeredDefinition, tools } : undefined;
+}
+
+/**
+ * The entry in the history is not sent, so a `strict` or `defer_loading` value
+ * that differs from the registered tool is ignored. Warn instead of silently
+ * changing the behavior the entry asks for.
+ */
+function pushDefinitionMismatchWarning({
+  additionalTool,
+  definition,
+  seenWarnings,
+  warnings,
+}: {
+  additionalTool: OpenAIResponsesAdditionalTool;
+  definition: OpenAIResponsesAdditionalTool;
+  seenWarnings: Set<string>;
+  warnings: Array<SharedV3Warning>;
+}) {
+  if (additionalTool.type !== 'function' || definition.type !== 'function') {
+    return;
+  }
+
+  const mismatchedFields: Array<string> = [];
+
+  // v6 omits `strict` from the definition when the registered tool does not set
+  // it, so only warn about an explicit difference.
+  if (
+    additionalTool.strict != null &&
+    definition.strict != null &&
+    additionalTool.strict !== definition.strict
+  ) {
+    mismatchedFields.push('strict');
+  }
+
+  if (
+    additionalTool.defer_loading != null &&
+    additionalTool.defer_loading !== (definition.defer_loading ?? false)
+  ) {
+    mismatchedFields.push('defer_loading');
+  }
+
+  if (mismatchedFields.length === 0) {
+    return;
+  }
+
+  const warning: SharedV3Warning = {
+    type: 'unsupported',
+    feature: `additionalTools entry "${definition.name}"`,
+    details: `the history entry sets ${mismatchedFields.join(' and ')} differently from the registered tool; the registered definition is sent`,
+  };
+  const signature = JSON.stringify(warning);
+
+  if (!seenWarnings.has(signature)) {
+    seenWarnings.add(signature);
+    warnings.push(warning);
+  }
+}
+
+function formatDroppedToolNames(names: Set<string>): string {
+  const maxNames = 5;
+  const maxNameLength = 80;
+  const formattedNames = [...names]
+    .slice(0, maxNames)
+    .map(name =>
+      JSON.stringify(
+        name.length > maxNameLength
+          ? `${name.slice(0, maxNameLength)}...`
+          : name,
+      ),
+    );
+
+  return names.size > maxNames
+    ? `${formattedNames.join(', ')} and ${names.size - maxNames} more`
+    : formattedNames.join(', ');
+}

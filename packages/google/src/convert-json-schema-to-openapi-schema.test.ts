@@ -157,6 +157,167 @@ it('should reject recursive references', () => {
   );
 });
 
+it.each(['properties', 'items', 'allOf', 'anyOf', 'oneOf'])(
+  'should share the size budget across references in %s',
+  keyword => {
+    const reference = { $ref: '#/definitions/Value' };
+    const pair = {
+      [keyword]:
+        keyword === 'properties'
+          ? { first: reference, second: reference }
+          : [reference, reference],
+    };
+    const input: JSONSchema7 = {
+      type: 'object',
+      properties: {
+        first: { $ref: '#/definitions/Pair' },
+        second: { $ref: '#/definitions/Pair' },
+      },
+      definitions: {
+        Pair: pair,
+        Value: { type: 'string', description: 'x'.repeat(48_000) },
+      },
+    };
+
+    // Only four leaf occurrences: rejection does not require a large expansion.
+    expect(() => convertJSONSchemaToOpenAPISchema(input)).toThrow(
+      'Google schema conversion exceeded its node, size, or depth limit.',
+    );
+  },
+);
+
+it('should share the node budget across sibling schemas', () => {
+  const input: JSONSchema7 = {
+    type: 'object',
+    properties: Object.fromEntries(
+      Array.from({ length: 3_000 }, (_, i) => [
+        `value${i}`,
+        { type: 'string' },
+      ]),
+    ),
+  };
+
+  expect(() => convertJSONSchemaToOpenAPISchema(input)).toThrow(
+    'Google schema conversion exceeded its node, size, or depth limit.',
+  );
+});
+
+it('should bound compact branching references with small leaves', () => {
+  const definitions: NonNullable<JSONSchema7['definitions']> = {
+    value11: { type: 'string' },
+  };
+  // Fixed depth: even without the guard this fixture has only 2,048 leaves.
+  for (let i = 10; i >= 0; i--) {
+    const reference = { $ref: `#/definitions/value${i + 1}` };
+    definitions[`value${i}`] = {
+      type: 'object',
+      properties: { first: reference, second: reference },
+    };
+  }
+
+  expect(() =>
+    convertJSONSchemaToOpenAPISchema({
+      $ref: '#/definitions/value0',
+      definitions,
+    }),
+  ).toThrow(
+    'Google schema conversion exceeded its node, size, or depth limit.',
+  );
+});
+
+it.each([
+  {
+    name: '2,000 properties',
+    schema: {
+      type: 'object',
+      properties: Object.fromEntries(
+        Array.from({ length: 2_000 }, (_, i) => [
+          `value${i}`,
+          { type: 'string' },
+        ]),
+      ),
+    },
+  },
+  {
+    name: '5,000 enum values',
+    schema: {
+      type: 'string',
+      enum: Array.from({ length: 5_000 }, (_, i) => `value${i}`),
+    },
+  },
+  {
+    name: '100 KB description',
+    schema: { type: 'string', description: 'x'.repeat(100_000) },
+  },
+])(
+  'should keep input and conversion budgets separate for $name',
+  ({ schema }) => {
+    expect(convertJSONSchemaToOpenAPISchema(schema as JSONSchema7)).toEqual(
+      schema,
+    );
+  },
+);
+
+it.each([
+  { name: 'description', metadata: { description: 'x'.repeat(170_000) } },
+  { name: 'enum', metadata: { enum: ['x'.repeat(170_000)] } },
+  { name: 'required', metadata: { required: ['x'.repeat(170_000)] } },
+  {
+    name: 'property names',
+    metadata: { properties: { ['x'.repeat(170_000)]: { type: 'string' } } },
+  },
+])('should bound retained $name', ({ metadata }) => {
+  expect(() =>
+    convertJSONSchemaToOpenAPISchema(metadata as JSONSchema7),
+  ).toThrow(UnsupportedFunctionalityError);
+});
+
+it('should preserve repeated acyclic references within the budget', () => {
+  expect(
+    convertJSONSchemaToOpenAPISchema({
+      type: 'object',
+      properties: {
+        first: { $ref: '#/definitions/Value' },
+        second: { $ref: '#/definitions/Value' },
+      },
+      definitions: { Value: { type: 'string', enum: ['a', 'b'] } },
+    }),
+  ).toEqual({
+    type: 'object',
+    properties: {
+      first: { type: 'string', enum: ['a', 'b'] },
+      second: { type: 'string', enum: ['a', 'b'] },
+    },
+  });
+});
+
+it('should bound conversion depth through acyclic references', () => {
+  const definitions: NonNullable<JSONSchema7['definitions']> = {
+    value120: { type: 'string' },
+  };
+  for (let i = 119; i >= 0; i--) {
+    definitions[`value${i}`] = { $ref: `#/definitions/value${i + 1}` };
+  }
+
+  expect(() =>
+    convertJSONSchemaToOpenAPISchema({
+      $ref: '#/definitions/value0',
+      definitions,
+    }),
+  ).toThrow(
+    'Google schema conversion exceeded its node, size, or depth limit.',
+  );
+});
+
+it('should use a fresh budget for each conversion', () => {
+  expect(() =>
+    convertJSONSchemaToOpenAPISchema({ description: 'x'.repeat(170_000) }),
+  ).toThrow(UnsupportedFunctionalityError);
+  expect(convertJSONSchemaToOpenAPISchema({ type: 'string' })).toEqual({
+    type: 'string',
+  });
+});
+
 it('should remove additionalProperties object from nested object schemas', function () {
   const input: JSONSchema7 = {
     type: 'object',
@@ -571,7 +732,7 @@ it('should handle null type correctly', () => {
     type: 'object',
     properties: {
       nullableField: {
-        anyOf: [{ type: 'string' }],
+        type: 'string',
         nullable: true,
       },
       explicitNullField: {
@@ -868,6 +1029,75 @@ it('should convert nullable string enum', () => {
   });
 });
 
+it('should keep sibling keywords on a single nullable type', () => {
+  const input: JSONSchema7 = {
+    type: 'object',
+    properties: {
+      tags: { type: ['array', 'null'], items: { type: 'string' } },
+      at: { type: ['string', 'null'], format: 'date-time' },
+      count: { type: ['integer', 'null'] },
+    },
+  };
+
+  expect(convertJSONSchemaToOpenAPISchema(input)).toEqual({
+    type: 'object',
+    properties: {
+      tags: { type: 'array', nullable: true, items: { type: 'string' } },
+      at: { type: 'string', nullable: true, format: 'date-time' },
+      count: { type: 'integer', nullable: true },
+    },
+  });
+});
+
+it('should convert a nullable object type array with its properties', () => {
+  const input: JSONSchema7 = {
+    type: 'object',
+    properties: {
+      address: {
+        type: ['object', 'null'],
+        properties: { city: { type: ['string', 'null'] } },
+        required: ['city'],
+      },
+    },
+  };
+
+  expect(convertJSONSchemaToOpenAPISchema(input)).toEqual({
+    type: 'object',
+    properties: {
+      address: {
+        type: 'object',
+        nullable: true,
+        required: ['city'],
+        properties: { city: { type: 'string', nullable: true } },
+      },
+    },
+  });
+});
+
+it('should convert a single-element type array to a plain type', () => {
+  expect(
+    convertJSONSchemaToOpenAPISchema({
+      type: 'object',
+      properties: { name: { type: ['string'], minLength: 1 } },
+    }),
+  ).toEqual({
+    type: 'object',
+    properties: { name: { type: 'string', minLength: 1 } },
+  });
+});
+
+it('should convert a nullable type array with const', () => {
+  expect(
+    convertJSONSchemaToOpenAPISchema({
+      type: 'object',
+      properties: { fixed: { type: ['string', 'null'], const: 'a' } },
+    }),
+  ).toEqual({
+    type: 'object',
+    properties: { fixed: { type: 'string', nullable: true, enum: ['a'] } },
+  });
+});
+
 it('should handle type arrays with multiple non-null types plus null', () => {
   const input: JSONSchema7 = {
     type: 'object',
@@ -891,7 +1121,7 @@ it('should handle type arrays with multiple non-null types plus null', () => {
   expect(convertJSONSchemaToOpenAPISchema(input)).toEqual(expected);
 });
 
-it('should convert type arrays without null to anyOf', () => {
+it('should convert multi-type arrays without null to anyOf', () => {
   const input: JSONSchema7 = {
     type: 'object',
     properties: {
@@ -911,4 +1141,240 @@ it('should convert type arrays without null to anyOf', () => {
   };
 
   expect(convertJSONSchemaToOpenAPISchema(input)).toEqual(expected);
+});
+
+it('should drop constraints other than minLength by default', () => {
+  expect(
+    convertJSONSchemaToOpenAPISchema({
+      type: 'object',
+      properties: {
+        pages: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 16,
+          items: { type: 'integer', minimum: 1, maximum: 500 },
+        },
+        label: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 20,
+          pattern: '^[a-z-]+$',
+        },
+      },
+    }),
+  ).toEqual({
+    type: 'object',
+    properties: {
+      pages: { type: 'array', items: { type: 'integer' } },
+      label: { type: 'string', minLength: 1 },
+    },
+  });
+});
+
+it('should keep the constraints Google supports with preserveConstraints', () => {
+  expect(
+    convertJSONSchemaToOpenAPISchema(
+      {
+        type: 'object',
+        properties: {
+          pages: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 16,
+            items: { type: 'integer', minimum: 1, maximum: 500 },
+          },
+          label: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 20,
+            pattern: '^[a-z-]+$',
+          },
+          ratio: { type: 'number', minimum: 0.5, maximum: 1.5 },
+          // Google's schema format has no exclusive bounds.
+          level: { type: 'integer', exclusiveMinimum: 0, exclusiveMaximum: 5 },
+        },
+      },
+      true,
+      { preserveConstraints: true },
+    ),
+  ).toEqual({
+    type: 'object',
+    properties: {
+      pages: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 16,
+        items: { type: 'integer', minimum: 1, maximum: 500 },
+      },
+      label: {
+        type: 'string',
+        minLength: 1,
+        maxLength: 20,
+        pattern: '^[a-z-]+$',
+      },
+      ratio: { type: 'number', minimum: 0.5, maximum: 1.5 },
+      level: { type: 'integer' },
+    },
+  });
+});
+
+it('should keep constraints on nullable and referenced schemas with preserveConstraints', () => {
+  expect(
+    convertJSONSchemaToOpenAPISchema(
+      {
+        type: 'object',
+        properties: {
+          tags: { type: ['array', 'null'], maxItems: 3, items: {} },
+          limit: { anyOf: [{ $ref: '#/$defs/Limit' }, { type: 'null' }] },
+        },
+        $defs: { Limit: { type: 'integer', minimum: 1, maximum: 20 } },
+      } as JSONSchema7,
+      true,
+      { preserveConstraints: true },
+    ),
+  ).toEqual({
+    type: 'object',
+    properties: {
+      tags: { type: 'array', nullable: true, maxItems: 3, items: {} },
+      limit: { type: 'integer', nullable: true, minimum: 1, maximum: 20 },
+    },
+  });
+});
+
+it('should only keep a constraint on a node of its own type with preserveConstraints', () => {
+  expect(
+    convertJSONSchemaToOpenAPISchema(
+      {
+        type: 'object',
+        properties: {
+          // Vertex AI rejects other fields beside anyOf.
+          mixed: { type: ['integer', 'string'], minimum: 1, maxLength: 3 },
+          label: { type: 'string', minimum: 1, maxItems: 3 },
+          level: { type: 'integer', maxLength: 3, pattern: '^[0-9]+$' },
+        },
+      },
+      true,
+      { preserveConstraints: true },
+    ),
+  ).toEqual({
+    type: 'object',
+    properties: {
+      mixed: { anyOf: [{ type: 'integer' }, { type: 'string' }] },
+      label: { type: 'string' },
+      level: { type: 'integer' },
+    },
+  });
+});
+
+it('should drop counts that are not non-negative integers with preserveConstraints', () => {
+  expect(
+    convertJSONSchemaToOpenAPISchema(
+      {
+        type: 'object',
+        properties: {
+          pages: {
+            type: 'array',
+            minItems: -1,
+            maxItems: 2.5,
+            items: { type: 'integer' },
+          },
+          label: { type: 'string', maxLength: 2.5 },
+        },
+      },
+      true,
+      { preserveConstraints: true },
+    ),
+  ).toEqual({
+    type: 'object',
+    properties: {
+      pages: { type: 'array', items: { type: 'integer' } },
+      label: { type: 'string' },
+    },
+  });
+});
+
+it('should drop the safe integer range with preserveConstraints', () => {
+  expect(
+    convertJSONSchemaToOpenAPISchema(
+      {
+        type: 'object',
+        properties: {
+          count: {
+            type: 'integer',
+            minimum: Number.MIN_SAFE_INTEGER,
+            maximum: Number.MAX_SAFE_INTEGER,
+          },
+          page: {
+            type: 'integer',
+            minimum: 1,
+            maximum: Number.MAX_SAFE_INTEGER,
+          },
+        },
+      },
+      true,
+      { preserveConstraints: true },
+    ),
+  ).toEqual({
+    type: 'object',
+    properties: {
+      count: { type: 'integer' },
+      page: { type: 'integer', minimum: 1 },
+    },
+  });
+});
+
+it('should keep the stricter constraint of a nullable anyOf and its branch with preserveConstraints', () => {
+  expect(
+    convertJSONSchemaToOpenAPISchema(
+      {
+        type: 'object',
+        properties: {
+          limit: {
+            anyOf: [
+              { type: 'integer', minimum: 5, maximum: 10 },
+              { type: 'null' },
+            ],
+            minimum: 1,
+            maximum: 20,
+          },
+          pages: {
+            anyOf: [
+              { type: 'array', minItems: 1, maxItems: 30, items: {} },
+              { type: 'null' },
+            ],
+            minItems: 2,
+            maxItems: 16,
+          },
+          label: {
+            anyOf: [
+              { type: 'string', maxLength: 40, pattern: '^[a-z]+$' },
+              { type: 'null' },
+            ],
+            maxLength: 20,
+            pattern: '^[a-z-]+$',
+          },
+        },
+      },
+      true,
+      { preserveConstraints: true },
+    ),
+  ).toEqual({
+    type: 'object',
+    properties: {
+      limit: { type: 'integer', nullable: true, minimum: 5, maximum: 10 },
+      pages: {
+        type: 'array',
+        nullable: true,
+        minItems: 2,
+        maxItems: 16,
+        items: {},
+      },
+      label: {
+        type: 'string',
+        nullable: true,
+        maxLength: 20,
+        pattern: '^[a-z]+$',
+      },
+    },
+  });
 });

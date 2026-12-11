@@ -119,6 +119,33 @@ The following optional provider options are available for Alibaba models:
 
   Maximum number of reasoning tokens to generate. Limits the length of thinking content.
 
+- **reasoningEffort** _'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'_
+
+  Reasoning effort level, sent as Alibaba `reasoning_effort` as given. Some
+  models reject values they do not support (for example, `glm-5.3` accepts only
+  `low`, `high`, and `max`), and some reject `reasoningEffort` together with
+  `thinkingBudget`. `none` disables thinking on models that can turn it off.
+
+- **promptCacheOptions** _object_
+
+  Request-level prompt cache settings, sent as Alibaba `prompt_cache_options`.
+  See [Cache TTL and automatic caching](#cache-ttl-and-automatic-caching).
+  - **mode** _'implicit' | 'explicit'_: `implicit` places an automatic cache
+    breakpoint at the end of the input; `explicit` caches only at
+    `cacheControl` breakpoints.
+  - **ttl** _'5m' | '1h'_: cache lifetime for every breakpoint in the request.
+    Defaults to `5m`.
+
+- **preserveThinking** _boolean_
+
+  Preserve reasoning from previous assistant messages for supported models.
+  When enabled, reasoning is sent separately as Alibaba `reasoning_content` and
+  `preserve_thinking` is enabled. Defaults to `true` for models that support
+  preserved thinking; set to `false` to opt out. Append AI SDK `responseMessages`
+  unchanged when continuing the conversation. See Alibaba's
+  [preserved-thinking documentation](https://docs.qwencloud.com/developer-guides/text-generation/thinking#preserve-thinking-in-multi-turn)
+  for the list of supported models.
+
 - **parallelToolCalls** _boolean_
 
   Whether to enable parallel function calling during tool use.
@@ -148,6 +175,114 @@ console.log('Answer:', text);
 ```
 
 For models that are thinking-only (like `qwen3-235b-a22b-thinking-2507`), thinking mode is enabled by default.
+
+Models that accept Alibaba's `reasoning_effort` parameter, such as `qwen4-max`,
+can take a named effort level with `reasoningEffort` instead of a token budget:
+
+```ts
+import { alibaba, type AlibabaLanguageModelOptions } from '@ai-sdk/alibaba';
+import { generateText } from 'ai';
+
+const { text, reasoning } = await generateText({
+  model: alibaba('qwen4-max'),
+  providerOptions: {
+    alibaba: {
+      reasoningEffort: 'xhigh',
+    } satisfies AlibabaLanguageModelOptions,
+  },
+  prompt: 'How many "r"s are in the word "strawberry"?',
+});
+```
+
+### Preserved Thinking in Multi-Turn Conversations
+
+For models that support preserved thinking, the AI SDK replays reasoning from
+previous assistant messages as Alibaba `reasoning_content` by default, so the
+model can build on its earlier thought process:
+
+```ts
+import { alibaba, type AlibabaLanguageModelChatOptions } from '@ai-sdk/alibaba';
+import { generateText, type ModelMessage } from 'ai';
+
+const providerOptions = {
+  alibaba: {
+    enableThinking: true,
+    thinkingBudget: 2048,
+  } satisfies AlibabaLanguageModelChatOptions,
+};
+
+const opening: ModelMessage = {
+  role: 'user',
+  content: 'Is Kafka or RocketMQ a better fit for transactional messages?',
+};
+
+const first = await generateText({
+  model: alibaba('qwen3.7-max'),
+  messages: [opening],
+  providerOptions,
+});
+
+const second = await generateText({
+  model: alibaba('qwen3.7-max'),
+  messages: [
+    opening,
+    ...first.responseMessages, // append unchanged to keep the reasoning parts
+    { role: 'user', content: 'Which tradeoff mattered most?' },
+  ],
+  providerOptions,
+});
+```
+
+When continuing the conversation, append `responseMessages` unchanged. If you
+rebuild assistant history from visible text only, the reasoning parts are
+discarded before the provider can serialize them as `reasoning_content`. Set
+`preserveThinking: false` to opt out of replay, and note the following caveats:
+
+- `preserveThinking` does not enable thinking by itself. Pair it with
+  `enableThinking`/`thinkingBudget` or the top-level `reasoning` option.
+- It is enabled by default only for models that Alibaba documents as supporting
+  preserved thinking; for other models, `preserve_thinking` is not sent unless
+  you set the option explicitly. See Alibaba's
+  [preserved-thinking documentation](https://docs.qwencloud.com/developer-guides/text-generation/thinking#preserve-thinking-in-multi-turn)
+  for the current list of supported models.
+- Reasoning from the current tool-call round (after the last user message) is
+  always sent back with tool results, as Alibaba recommends; the option only
+  controls reasoning from earlier rounds.
+- Preserved reasoning increases input token usage and billing.
+- Historical reasoning remains separate from visible assistant text; it is never
+  merged into `content`.
+
+### Image and Video Input
+
+Multimodal Qwen models accept image and video file parts. Images are sent as
+Alibaba `image_url` content and videos as `video_url` content. Both accept a
+public URL or inline data, which is sent as a base64 data URL:
+
+```ts
+import { alibaba } from '@ai-sdk/alibaba';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: alibaba('qwen4-max'),
+  messages: [
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Describe what happens in this video.' },
+        {
+          type: 'file',
+          mediaType: 'video/mp4',
+          data: new URL('https://example.com/clip.mp4'),
+        },
+      ],
+    },
+  ],
+});
+```
+
+Other file types, such as PDFs, are not supported. Video input requires a
+model that accepts video; see Alibaba's
+[visual understanding documentation](https://www.alibabacloud.com/help/en/model-studio/vision).
 
 ### Tool Calling
 
@@ -238,6 +373,34 @@ const { text, usage } = await generateText({
 ```
 
 **Note:** The minimum content length for a cache block is 1,024 tokens.
+
+### Cache TTL and automatic caching
+
+Models that support Alibaba's cache TTL, such as `qwen4-max`, keep explicit
+cache entries for 5 minutes by default. Set `ttl: '1h'` on a `cacheControl`
+breakpoint, or set `promptCacheOptions.ttl` to apply one TTL to every
+breakpoint in the request. `promptCacheOptions.mode: 'implicit'` adds an
+automatic breakpoint at the end of the input, so multi-turn conversations do
+not need to move breakpoints by hand:
+
+```ts
+import { alibaba, type AlibabaLanguageModelOptions } from '@ai-sdk/alibaba';
+import { generateText } from 'ai';
+
+const { text, usage } = await generateText({
+  model: alibaba('qwen4-max'),
+  providerOptions: {
+    alibaba: {
+      promptCacheOptions: { mode: 'implicit', ttl: '1h' },
+    } satisfies AlibabaLanguageModelOptions,
+  },
+  prompt: 'Summarize this document: [... long document ...]',
+});
+```
+
+1-hour cache writes are priced differently from 5-minute writes. The split is
+available in `usage.raw.prompt_tokens_details.cache_creation`
+(`ephemeral_5m_input_tokens` and `ephemeral_1h_input_tokens`).
 
 ## Embedding Models
 
@@ -493,6 +656,67 @@ const { video } = await generateVideo({
 });
 ```
 
+### HappyWan
+
+`happywan` and `happywan-prime` (the same capabilities with faster generation;
+`happywan-prime-us` in the US region) are all-in-one models: one model ID covers
+text-to-video, image-to-video from a first and/or last frame, reference-to-video,
+video editing, and video extension. Clips run from 2 to 45 seconds at 480P, 720P,
+or 1080P.
+
+Pass images, videos, and audio as `inputReferences` and refer to them in the
+prompt as `Image 1`, `Video 1`, `Audio 1`, and so on (each type is counted
+separately, in reference order). A reference is typed by its `mediaType`, or by
+its file extension for a URL without one. Video references must be public URLs;
+images and audio can also be inline data. References cannot be combined with
+`frameImages`.
+
+```ts
+import { alibaba } from '@ai-sdk/alibaba';
+import { experimental_generateVideo as generateVideo } from 'ai';
+
+const { video } = await generateVideo({
+  model: alibaba.video('happywan'),
+  prompt: 'The cat from Image 1 sings along to Audio 1.',
+  resolution: '1280x720',
+  duration: 5,
+  inputReferences: [
+    { data: 'https://example.com/cat.png', mediaType: 'image/png' },
+    { data: 'https://example.com/song.mp3', mediaType: 'audio/mpeg' },
+  ],
+});
+```
+
+To edit or extend a video, pass it as a video reference and set
+`referenceTaskType`. Editing requires `ratio: 'adaptive'` and `duration: -1`;
+extension requires `ratio: 'adaptive'`, and `duration` sets the length of the
+added segment:
+
+```ts
+import { alibaba, type AlibabaVideoModelOptions } from '@ai-sdk/alibaba';
+import { experimental_generateVideo as generateVideo } from 'ai';
+
+const { video } = await generateVideo({
+  model: alibaba.video('happywan'),
+  prompt: 'Turn the whole scene into a watercolor painting.',
+  resolution: '1280x720',
+  duration: -1,
+  inputReferences: [
+    { data: 'https://example.com/clip.mp4', mediaType: 'video/mp4' },
+  ],
+  providerOptions: {
+    alibaba: {
+      referenceTaskType: 'edit',
+      ratio: 'adaptive',
+    } satisfies AlibabaVideoModelOptions,
+  },
+});
+```
+
+Set `returnLastFrame: true` to receive the last frame of the generated video as a
+JPEG URL in `providerMetadata.alibaba.lastFrameUrl`, and `outputFormat: 'mov'` for
+a QuickTime file (returned with the `video/quicktime` media type).
+
 ### Video Provider Options
 
 The following provider options are available via `providerOptions.alibaba`:
@@ -533,10 +757,26 @@ The following provider options are available via `providerOptions.alibaba`:
   `data:{mime};base64,{data}` URI for images), and an optional `referenceVoice` audio URL.
   Overrides the automatic mapping from `inputReferences` and `frameImages`.
 
-- **ratio** `'16:9'` | `'9:16'` | `'1:1'` | `'4:3'` | `'3:4'`
+- **ratio** `'adaptive'` | `'21:9'` | `'16:9'` | `'9:16'` | `'1:1'` | `'4:3'` | `'3:4'`
 
-  Aspect ratio (`wan2.7` text-to-video and reference-to-video models).
+  Aspect ratio (`wan2.7` text-to-video and reference-to-video models, and every `wan3`
+  generation, including HappyWan). `'adaptive'` and `'21:9'` are `wan3`-only.
   The top-level `aspectRatio` option is mapped to this parameter automatically.
+
+- **referenceTaskType** `'auto'` | `'reference'` | `'edit'` | `'extend'`
+
+  Task type for `wan3` models such as HappyWan. `'auto'` (the default) infers the task
+  from the media. `'edit'` changes an input video and requires `ratio: 'adaptive'` and
+  `duration: -1`; `'extend'` continues an input video and requires `ratio: 'adaptive'`.
+
+- **returnLastFrame** _boolean_
+
+  Return the last frame of the generated video as a JPEG (`wan3` models such as
+  HappyWan). Its URL is returned as `providerMetadata.alibaba.lastFrameUrl`. Defaults to `false`.
+
+- **outputFormat** `'mp4'` | `'mov'`
+
+  Output container for `wan3` models such as HappyWan. Defaults to `'mp4'`.
 
 - **pollIntervalMs** _number_
 
@@ -556,12 +796,15 @@ The following provider options are available via `providerOptions.alibaba`:
 
 #### Text-to-Video
 
-| Model                   | Audio | Resolution        | Duration |
-| ----------------------- | ----- | ----------------- | -------- |
-| `wan2.6-t2v`            | Yes   | 720P, 1080P       | 2-15s    |
-| `wan2.5-t2v-preview`    | Yes   | 480P, 720P, 1080P | 5s, 10s  |
-| `wan2.7-t2v`            | Yes   | 720P, 1080P       | 2-15s    |
-| `wan2.7-t2v-2026-06-12` | Yes   | 720P, 1080P       | 2-15s    |
+| Model                   | Audio    | Resolution        | Duration |
+| ----------------------- | -------- | ----------------- | -------- |
+| `wan2.6-t2v`            | Yes      | 720P, 1080P       | 2-15s    |
+| `wan2.5-t2v-preview`    | Yes      | 480P, 720P, 1080P | 5s, 10s  |
+| `wan2.7-t2v`            | Yes      | 720P, 1080P       | 2-15s    |
+| `wan2.7-t2v-2026-06-12` | Yes      | 720P, 1080P       | 2-15s    |
+| `happywan`              | Optional | 480P, 720P, 1080P | 2-45s    |
+| `happywan-prime`        | Optional | 480P, 720P, 1080P | 2-45s    |
+| `happywan-prime-us`     | Optional | 480P, 720P, 1080P | 2-45s    |
 
 #### Image-to-Video (First Frame)
 

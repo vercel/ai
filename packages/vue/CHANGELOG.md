@@ -1,5 +1,487 @@
 # @ai-sdk/vue
 
+## 3.0.346
+
+### Patch Changes
+
+- ai@6.0.346
+
+## 3.0.345
+
+### Patch Changes
+
+- ai@6.0.345
+
+## 3.0.344
+
+### Patch Changes
+
+- ai@6.0.344
+
+## 3.0.343
+
+### Patch Changes
+
+- ai@6.0.343
+
+## 3.0.342
+
+### Patch Changes
+
+- ai@6.0.342
+
+## 3.0.341
+
+### Patch Changes
+
+- ai@6.0.341
+
+## 3.0.340
+
+### Patch Changes
+
+- ai@6.0.340
+
+## 3.0.339
+
+### Patch Changes
+
+- ai@6.0.339
+
+## 3.0.338
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+  - ai@6.0.338
+
+## 3.0.337
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+  - ai@6.0.337
+
+## 3.0.336
+
+### Patch Changes
+
+- ai@6.0.336
+
+## 3.0.335
+
+### Patch Changes
+
+- Updated dependencies [a6d5850]
+  - ai@6.0.335
+
+## 3.0.334
+
+### Patch Changes
+
+- ai@6.0.334
+
+## 3.0.333
+
+### Patch Changes
+
+- Updated dependencies [2771b61]
+- Updated dependencies [d59eee0]
+  - ai@6.0.333
+  - @ai-sdk/provider-utils@4.0.67
+
+## 3.0.332
+
+### Patch Changes
+
+- ai@6.0.332
+
+## 3.0.331
+
+### Patch Changes
+
+- Updated dependencies [60dc26c]
+- Updated dependencies [9e8f918]
+  - ai@6.0.331
+
+## 3.0.330
+
+### Patch Changes
+
+- Updated dependencies [1b19ee5]
+  - ai@6.0.330
+
+## 3.0.329
+
+### Patch Changes
+
+- ai@6.0.329
+
+## 3.0.328
+
+### Patch Changes
+
+- Updated dependencies [6b9a53a]
+- Updated dependencies [88bb257]
+  - ai@6.0.328
+  - @ai-sdk/provider-utils@4.0.66
+
+## 3.0.327
+
+### Patch Changes
+
+- ai@6.0.327
+
+## 3.0.326
+
+### Patch Changes
+
+- ai@6.0.326
+
+## 3.0.325
+
+### Patch Changes
+
+- Updated dependencies [4ac871e]
+- Updated dependencies [f0dee4b]
+  - ai@6.0.325
+  - @ai-sdk/provider-utils@4.0.65
+
+## 3.0.324
+
+### Patch Changes
+
+- Updated dependencies [ba3743f]
+  - ai@6.0.324
+
+## 3.0.323
+
+### Patch Changes
+
+- ai@6.0.323
+
+## 3.0.322
+
+### Patch Changes
+
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+  - ai@6.0.322
+  - @ai-sdk/provider-utils@4.0.64
+
+## 3.0.321
+
+### Patch Changes
+
+- ai@6.0.321
+
+## 3.0.320
+
+### Patch Changes
+
+- ai@6.0.320
+
+## 3.0.319
+
+### Patch Changes
+
+- ai@6.0.319
+
+## 3.0.318
+
+### Patch Changes
+
+- Updated dependencies [28252da]
+  - @ai-sdk/provider-utils@4.0.63
+  - ai@6.0.318
+
+## 3.0.317
+
+### Patch Changes
+
+- ai@6.0.317
+
+## 3.0.316
+
+### Patch Changes
+
+- ai@6.0.316
+
+## 3.0.315
+
+### Patch Changes
+
+- ai@6.0.315
+
+## 3.0.314
+
+### Patch Changes
+
+- Updated dependencies [6572f26]
+  - ai@6.0.314
+
+## 3.0.313
+
+### Patch Changes
+
+- Updated dependencies [52803fb]
+- Updated dependencies [a0f7494]
+- Updated dependencies [a48e8a9]
+  - ai@6.0.313
+
+## 3.0.312
+
+### Patch Changes
+
+- Updated dependencies [1183cc4]
+- Updated dependencies [d726591]
+  - @ai-sdk/provider-utils@4.0.62
+  - ai@6.0.312
+
+## 3.0.311
+
+### Patch Changes
+
+- Updated dependencies [af9972b]
+  - ai@6.0.311
+
+## 3.0.310
+
+### Patch Changes
+
+- ai@6.0.310
+
+## 3.0.309
+
+### Patch Changes
+
+- Updated dependencies [5aa3086]
+  - @ai-sdk/provider-utils@4.0.61
+  - ai@6.0.309
+
+## 3.0.308
+
+### Patch Changes
+
+- Updated dependencies [739e9f6]
+  - ai@6.0.308
+  - @ai-sdk/provider-utils@4.0.60
+
+## 3.0.307
+
+### Patch Changes
+
+- Updated dependencies [d5e7d82]
+  - @ai-sdk/provider-utils@4.0.59
+  - ai@6.0.307
+
+## 3.0.306
+
+### Patch Changes
+
+- ai@6.0.306
+
+## 3.0.305
+
+### Patch Changes
+
+- fac482b: fix(vue): cancel useObject submissions stopped before their request starts
+- 2479c33: fix(vue): preserve headers supplied as a Headers instance in useObject requests
+- Updated dependencies [604b4d3]
+  - @ai-sdk/provider-utils@4.0.58
+  - ai@6.0.305
+
+## 3.0.304
+
+### Patch Changes
+
+- Updated dependencies [fade070]
+- Updated dependencies [8e74de0]
+- Updated dependencies [a5c9cca]
+- Updated dependencies [7888841]
+- Updated dependencies [e466fb0]
+  - ai@6.0.304
+
+## 3.0.303
+
+### Patch Changes
+
+- Updated dependencies [c0350be]
+- Updated dependencies [88aa201]
+- Updated dependencies [8444abe]
+  - ai@6.0.303
+
+## 3.0.302
+
+### Patch Changes
+
+- Updated dependencies [5430af1]
+- Updated dependencies [f8d8324]
+- Updated dependencies [5df41a7]
+- Updated dependencies [6a12ead]
+  - ai@6.0.302
+
+## 3.0.301
+
+### Patch Changes
+
+- ai@6.0.301
+
+## 3.0.300
+
+### Patch Changes
+
+- ai@6.0.300
+
+## 3.0.299
+
+### Patch Changes
+
+- ai@6.0.299
+
+## 3.0.298
+
+### Patch Changes
+
+- Updated dependencies [a9cea74]
+- Updated dependencies [a9cea74]
+- Updated dependencies [a9cea74]
+  - ai@6.0.298
+  - @ai-sdk/provider-utils@4.0.57
+
+## 3.0.297
+
+### Patch Changes
+
+- Updated dependencies [8349396]
+- Updated dependencies [ab0b94b]
+- Updated dependencies [ce660b0]
+- Updated dependencies [850d4d5]
+- Updated dependencies [cdc5b56]
+- Updated dependencies [d4203d2]
+  - ai@6.0.297
+
+## 3.0.296
+
+### Patch Changes
+
+- Updated dependencies [0741da8]
+- Updated dependencies [a63fa9b]
+- Updated dependencies [a61bea9]
+  - ai@6.0.296
+
+## 3.0.295
+
+### Patch Changes
+
+- Updated dependencies [0b38b6b]
+  - ai@6.0.295
+
+## 3.0.294
+
+### Patch Changes
+
+- Updated dependencies [16a04d7]
+- Updated dependencies [29dc427]
+  - ai@6.0.294
+  - @ai-sdk/provider-utils@4.0.56
+
+## 3.0.293
+
+### Patch Changes
+
+- Updated dependencies [3983fea]
+  - ai@6.0.293
+  - @ai-sdk/provider-utils@4.0.55
+
+## 3.0.292
+
+### Patch Changes
+
+- ai@6.0.292
+
+## 3.0.291
+
+### Patch Changes
+
+- ai@6.0.291
+
+## 3.0.290
+
+### Patch Changes
+
+- Updated dependencies [069a945]
+- Updated dependencies [7f42b4d]
+- Updated dependencies [d1a36d2]
+- Updated dependencies [f7f36d2]
+- Updated dependencies [7c41f5e]
+  - ai@6.0.290
+  - @ai-sdk/provider-utils@4.0.54
+
+## 3.0.289
+
+### Patch Changes
+
+- Updated dependencies [86f0089]
+- Updated dependencies [da2e17b]
+- Updated dependencies [f211ce5]
+- Updated dependencies [2f1488e]
+  - ai@6.0.289
+  - @ai-sdk/provider-utils@4.0.53
+
+## 3.0.288
+
+### Patch Changes
+
+- ai@6.0.288
+
+## 3.0.287
+
+### Patch Changes
+
+- Updated dependencies [9af6cfa]
+- Updated dependencies [82e18b0]
+  - ai@6.0.287
+  - @ai-sdk/provider-utils@4.0.52
+
+## 3.0.286
+
+### Patch Changes
+
+- Updated dependencies [8a9722e]
+- Updated dependencies [6a0f2d9]
+- Updated dependencies [db02971]
+- Updated dependencies [4d91999]
+- Updated dependencies [b2ad994]
+- Updated dependencies [9c85bd4]
+- Updated dependencies [becaa32]
+  - ai@6.0.286
+
+## 3.0.285
+
+### Patch Changes
+
+- ai@6.0.285
+
+## 3.0.284
+
+### Patch Changes
+
+- Updated dependencies [124aa53]
+- Updated dependencies [0f48555]
+  - ai@6.0.284
+
+## 3.0.283
+
+### Patch Changes
+
+- ai@6.0.283
+
 ## 3.0.282
 
 ### Patch Changes

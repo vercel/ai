@@ -1,5 +1,7 @@
 import {
   APICallError,
+  InvalidArgumentError,
+  InvalidResponseDataError,
   LanguageModelV3,
   type LanguageModelV3GenerateResult,
   type LanguageModelV3Prompt,
@@ -45,7 +47,6 @@ describe('AnthropicMessagesLanguageModel', () => {
         fs.readFileSync(`src/__fixtures__/${filename}.json`, 'utf8'),
       ),
     };
-    return;
   }
 
   function prepareChunksFixtureResponse(filename: string) {
@@ -61,7 +62,1214 @@ describe('AnthropicMessagesLanguageModel', () => {
     };
   }
 
+  it.each([
+    { mode: 'generate', writes: [11802, 192], input: 21581, output: 97 },
+    { mode: 'stream', writes: [11802, 172], input: 21553, output: 100 },
+  ])(
+    'preserves recorded Advisor 1h cache writes on $mode',
+    async ({ mode, writes, input, output }) => {
+      const model = provider('claude-sonnet-4-6');
+      const options = {
+        prompt: TEST_PROMPT,
+        tools: [
+          {
+            type: 'provider' as const,
+            id: 'anthropic.advisor_20260301' as const,
+            name: 'advisor',
+            args: {
+              model: 'claude-opus-4-8',
+              caching: { type: 'ephemeral', ttl: '1h' },
+            },
+          },
+        ],
+      };
+      let result;
+      if (mode === 'generate') {
+        prepareJsonFixtureResponse('anthropic-advisor-cache-1h');
+        result = await model.doGenerate(options);
+      } else {
+        prepareChunksFixtureResponse('anthropic-advisor-cache-1h');
+        const { stream } = await model.doStream(options);
+        result = (await convertReadableStreamToArray(stream)).find(
+          part => part.type === 'finish',
+        );
+      }
+
+      expect(result?.usage.raw?.iterations).toEqual(
+        expect.arrayContaining(
+          writes.map(tokens =>
+            expect.objectContaining({
+              type: 'advisor_message',
+              cache_creation: {
+                ephemeral_5m_input_tokens: 0,
+                ephemeral_1h_input_tokens: tokens,
+              },
+            }),
+          ),
+        ),
+      );
+      expect(result?.providerMetadata?.anthropic?.iterations).toEqual(
+        expect.arrayContaining(
+          writes.map(tokens =>
+            expect.objectContaining({
+              type: 'advisor_message',
+              model: 'claude-opus-4-8',
+              cacheCreation: {
+                ephemeral5mInputTokens: 0,
+                ephemeral1hInputTokens: tokens,
+              },
+            }),
+          ),
+        ),
+      );
+      expect(result?.usage).toMatchObject({
+        inputTokens: { total: input, cacheWrite: 0 },
+        outputTokens: { total: output },
+      });
+    },
+  );
+
+  it('keeps a later system message in messages with midConversationSystemMessages', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+    await model.doGenerate({
+      prompt: [
+        ...TEST_PROMPT,
+        {
+          role: 'system',
+          content: 'Be concise.',
+          providerOptions: {
+            anthropic: { cacheControl: { type: 'ephemeral' } },
+          },
+        },
+      ],
+      providerOptions: { anthropic: { midConversationSystemMessages: true } },
+    });
+
+    const body = await server.calls[0].requestBodyJson;
+    expect(body).not.toHaveProperty('system');
+    expect(body).not.toHaveProperty('midConversationSystemMessages');
+    expect(body.messages).toEqual([
+      { role: 'user', content: [{ type: 'text', text: 'Hello' }] },
+      {
+        role: 'system',
+        content: [
+          {
+            type: 'text',
+            text: 'Be concise.',
+            cache_control: { type: 'ephemeral' },
+          },
+        ],
+      },
+    ]);
+    expect(server.calls[0].requestHeaders['anthropic-beta']).toContain(
+      'mid-conversation-system-2026-04-07',
+    );
+  });
+
+  describe('initial per-message effort', () => {
+    it.each([
+      { method: 'generate', requestEffort: undefined },
+      { method: 'generate', requestEffort: 'high' },
+      { method: 'stream', requestEffort: undefined },
+      { method: 'stream', requestEffort: 'high' },
+    ])(
+      'should send initial effort via $method with request effort $requestEffort',
+      async ({ method, requestEffort }) => {
+        const options = {
+          prompt: [
+            { role: 'system', content: 'initial instructions' },
+            {
+              role: 'system',
+              content: '',
+              providerOptions: { anthropic: { effort: 'low' } },
+            },
+            {
+              role: 'system',
+              content: '',
+              providerOptions: { anthropic: { effort: 'medium' } },
+            },
+            ...TEST_PROMPT,
+          ] satisfies LanguageModelV3Prompt,
+          ...(requestEffort != null && {
+            providerOptions: { anthropic: { effort: requestEffort } },
+          }),
+        };
+
+        if (method === 'generate') {
+          prepareJsonFixtureResponse('anthropic-text');
+          const result = await provider('claude-fable-5-1').doGenerate(options);
+          expect(result.warnings).toEqual([]);
+        } else {
+          prepareChunksFixtureResponse('anthropic-message-delta-input-tokens');
+          const result = await provider('claude-fable-5-1').doStream(options);
+          const chunks = await convertReadableStreamToArray(result.stream);
+          expect(chunks[0]).toEqual({ type: 'stream-start', warnings: [] });
+          expect(chunks.some(chunk => chunk.type === 'error')).toBe(false);
+        }
+
+        const body = await server.calls[0].requestBodyJson;
+        expect(body.system).toEqual([
+          { type: 'text', text: 'initial instructions' },
+        ]);
+        expect(body.messages).toEqual([
+          { role: 'system', content: [], output_config: { effort: 'low' } },
+          { role: 'system', content: [], output_config: { effort: 'medium' } },
+          ...TEST_PROMPT,
+        ]);
+        expect(body.output_config?.effort).toBe(requestEffort);
+        expect(server.calls[0].requestHeaders['anthropic-beta']).toContain(
+          'mid-conversation-output-config-2026-07-01',
+        );
+      },
+    );
+  });
+
+  describe('pruned programmatic tool history', () => {
+    it.each(['generate', 'stream'])(
+      'should omit orphaned callers and expose the warning for %s',
+      async method => {
+        const options = {
+          prompt: [
+            {
+              role: 'assistant',
+              content: [
+                {
+                  type: 'tool-call',
+                  toolCallId: 'lookup-call',
+                  toolName: 'lookup',
+                  input: { ticker: 'AAPL' },
+                  providerOptions: {
+                    anthropic: {
+                      caller: {
+                        type: 'code_execution_20250825',
+                        toolId: 'pruned-source',
+                      },
+                    },
+                  },
+                },
+              ],
+            },
+            {
+              role: 'tool',
+              content: [
+                {
+                  type: 'tool-result',
+                  toolCallId: 'lookup-call',
+                  toolName: 'lookup',
+                  output: { type: 'text', value: '185.42' },
+                },
+              ],
+            },
+            ...TEST_PROMPT,
+          ] satisfies LanguageModelV3Prompt,
+        };
+        const warnings = [
+          {
+            type: 'other',
+            message:
+              'Omitted caller metadata for tool lookup-call because source code execution tool pruned-source is missing from the conversation history.',
+          },
+        ];
+
+        if (method === 'generate') {
+          prepareJsonFixtureResponse('anthropic-text');
+          expect((await model.doGenerate(options)).warnings).toEqual(warnings);
+        } else {
+          prepareChunksFixtureResponse('anthropic-text');
+          const result = await model.doStream(options);
+          const chunks = await convertReadableStreamToArray(result.stream);
+          expect(chunks[0]).toEqual({ type: 'stream-start', warnings });
+          expect(chunks.some(chunk => chunk.type === 'error')).toBe(false);
+        }
+
+        const body = await server.calls[0].requestBodyJson;
+        expect(body.messages[0].content).toEqual([
+          {
+            type: 'tool_use',
+            id: 'lookup-call',
+            name: 'lookup',
+            input: { ticker: 'AAPL' },
+          },
+        ]);
+        expect(body.messages[1].content[0]).toEqual({
+          type: 'tool_result',
+          tool_use_id: 'lookup-call',
+          content: '185.42',
+        });
+      },
+    );
+  });
+
+  describe.each(['generate', 'stream'] as const)(
+    'JSON response tool with manual thinking (%s)',
+    method => {
+      it.each([
+        { modelId: 'claude-sonnet-4-20250514', structuredOutputMode: 'auto' },
+        { modelId: 'claude-sonnet-4-5', structuredOutputMode: 'jsonTool' },
+      ] as const)(
+        'should fall back to auto tool choice for $modelId in $structuredOutputMode mode',
+        async ({ modelId, structuredOutputMode }) => {
+          const options = {
+            prompt: TEST_PROMPT,
+            maxOutputTokens: 1000,
+            providerOptions: {
+              anthropic: {
+                structuredOutputMode,
+                thinking: { type: 'enabled', budgetTokens: 5000 },
+              },
+            },
+            responseFormat: {
+              type: 'json' as const,
+              schema: { type: 'object' as const, properties: {} },
+            },
+          };
+          const warnings = [
+            {
+              type: 'unsupported',
+              feature: 'toolChoice',
+              details: expect.stringContaining(
+                'not supported with this model or thinking configuration',
+              ),
+            },
+          ];
+
+          if (method === 'generate') {
+            prepareJsonFixtureResponse('anthropic-json-tool.1');
+            const result = await provider(modelId).doGenerate(options);
+            expect(result.warnings).toEqual(warnings);
+            expect(result.content).toEqual([
+              { type: 'text', text: expect.stringContaining('"elements"') },
+            ]);
+            expect(result.finishReason.unified).toBe('stop');
+          } else {
+            prepareChunksFixtureResponse('anthropic-json-tool.1');
+            const result = await provider(modelId).doStream(options);
+            const chunks = await convertReadableStreamToArray(result.stream);
+            expect(chunks[0]).toEqual({ type: 'stream-start', warnings });
+            expect(chunks.some(chunk => chunk.type === 'error')).toBe(false);
+          }
+
+          const body = await server.calls[0].requestBodyJson;
+          expect(body.thinking).toEqual({
+            type: 'enabled',
+            budget_tokens: 5000,
+          });
+          expect(body.tool_choice).toEqual({
+            type: 'auto',
+            disable_parallel_tool_use: true,
+          });
+          expect(body.tools).toMatchObject([
+            {
+              name: 'json',
+              description: 'Respond with a JSON object.',
+              input_schema: options.responseFormat.schema,
+            },
+          ]);
+        },
+      );
+    },
+  );
+
+  describe.each(['generate', 'stream'] as const)(
+    'MCP tools with JSON response tool (%s)',
+    method => {
+      const mcpServers = [
+        { type: 'url', name: 'default', url: 'https://default.invalid/mcp' },
+        {
+          type: 'url',
+          name: 'enabled',
+          url: 'https://enabled.invalid/mcp',
+          toolConfiguration: { enabled: true, allowedTools: ['selected'] },
+        },
+        {
+          type: 'url',
+          name: 'disabled',
+          url: 'https://disabled.invalid/mcp',
+          toolConfiguration: { enabled: false, allowedTools: ['other'] },
+        },
+        {
+          type: 'url',
+          name: 'allowlist',
+          url: 'https://allowlist.invalid/mcp',
+          toolConfiguration: { allowedTools: ['selected'] },
+        },
+      ];
+      const tools = [
+        {
+          type: 'function' as const,
+          name: 'selected',
+          inputSchema: { type: 'object' as const, properties: {} },
+        },
+        {
+          type: 'function' as const,
+          name: 'other',
+          inputSchema: { type: 'object' as const, properties: {} },
+        },
+      ];
+
+      beforeEach(() => {
+        if (method === 'generate') {
+          prepareJsonFixtureResponse('anthropic-json-tool.1');
+        } else {
+          prepareChunksFixtureResponse('anthropic-json-tool.1');
+        }
+      });
+
+      describe.each(['auto', 'jsonTool'] as const)(
+        'structured output mode %s',
+        structuredOutputMode => {
+          it.each([
+            { type: 'none' },
+            { type: 'tool', toolName: 'selected' },
+          ] as const)(
+            'should disable all MCP tools for $type tool choice',
+            async toolChoice => {
+              const options = {
+                prompt: TEST_PROMPT,
+                tools,
+                toolChoice,
+                responseFormat: {
+                  type: 'json' as const,
+                  schema: {
+                    type: 'object' as const,
+                    additionalProperties: true,
+                  },
+                },
+                providerOptions: {
+                  anthropic: { mcpServers, structuredOutputMode },
+                },
+              };
+
+              if (method === 'generate') {
+                await provider('claude-sonnet-4-5').doGenerate(options);
+              } else {
+                const result =
+                  await provider('claude-sonnet-4-5').doStream(options);
+                const chunks = await convertReadableStreamToArray(
+                  result.stream,
+                );
+                expect(chunks.some(chunk => chunk.type === 'error')).toBe(
+                  false,
+                );
+              }
+
+              const body = await server.calls[0].requestBodyJson;
+              expect(body.mcp_servers).toEqual([
+                {
+                  type: 'url',
+                  name: 'default',
+                  url: 'https://default.invalid/mcp',
+                  tool_configuration: { enabled: false },
+                },
+                {
+                  type: 'url',
+                  name: 'enabled',
+                  url: 'https://enabled.invalid/mcp',
+                  tool_configuration: {
+                    enabled: false,
+                    allowed_tools: ['selected'],
+                  },
+                },
+                {
+                  type: 'url',
+                  name: 'disabled',
+                  url: 'https://disabled.invalid/mcp',
+                  tool_configuration: {
+                    enabled: false,
+                    allowed_tools: ['other'],
+                  },
+                },
+                {
+                  type: 'url',
+                  name: 'allowlist',
+                  url: 'https://allowlist.invalid/mcp',
+                  tool_configuration: {
+                    enabled: false,
+                    allowed_tools: ['selected'],
+                  },
+                },
+              ]);
+              expect(
+                body.tools.map((tool: { name: string }) => tool.name),
+              ).toEqual(
+                toolChoice.type === 'none' ? ['json'] : ['selected', 'json'],
+              );
+              expect(body.tool_choice).toEqual({
+                type: 'any',
+                disable_parallel_tool_use: true,
+              });
+            },
+          );
+        },
+      );
+
+      it.each([undefined, { type: 'auto' }, { type: 'required' }] as const)(
+        'should preserve MCP configuration for unrestricted choice %j',
+        async toolChoice => {
+          const options = {
+            prompt: TEST_PROMPT,
+            tools,
+            toolChoice,
+            responseFormat: {
+              type: 'json' as const,
+              schema: { type: 'object' as const, additionalProperties: true },
+            },
+            providerOptions: { anthropic: { mcpServers } },
+          };
+          if (method === 'generate') {
+            await provider('claude-sonnet-4-5').doGenerate(options);
+          } else {
+            const result =
+              await provider('claude-sonnet-4-5').doStream(options);
+            await convertReadableStreamToArray(result.stream);
+          }
+          const body = await server.calls[0].requestBodyJson;
+          expect(body.mcp_servers).toEqual([
+            {
+              type: 'url',
+              name: 'default',
+              url: 'https://default.invalid/mcp',
+            },
+            {
+              type: 'url',
+              name: 'enabled',
+              url: 'https://enabled.invalid/mcp',
+              tool_configuration: {
+                enabled: true,
+                allowed_tools: ['selected'],
+              },
+            },
+            {
+              type: 'url',
+              name: 'disabled',
+              url: 'https://disabled.invalid/mcp',
+              tool_configuration: { enabled: false, allowed_tools: ['other'] },
+            },
+            {
+              type: 'url',
+              name: 'allowlist',
+              url: 'https://allowlist.invalid/mcp',
+              tool_configuration: { allowed_tools: ['selected'] },
+            },
+          ]);
+        },
+      );
+    },
+  );
+
+  describe.each(['generate', 'stream'] as const)(
+    'MCP tools with named tool choice fallback (%s)',
+    method => {
+      it.each([
+        { modelId: 'claude-opus-5-5', thinking: undefined },
+        {
+          modelId: 'claude-sonnet-4-5',
+          thinking: { type: 'enabled', budgetTokens: 1024 },
+        },
+      ] as const)(
+        'should disable MCP tools for $modelId with thinking $thinking',
+        async ({ modelId, thinking }) => {
+          const options = {
+            prompt: TEST_PROMPT,
+            tools: [
+              {
+                type: 'function' as const,
+                name: 'selected',
+                inputSchema: { type: 'object' as const },
+              },
+              {
+                type: 'function' as const,
+                name: 'other',
+                inputSchema: { type: 'object' as const },
+              },
+            ],
+            toolChoice: { type: 'tool' as const, toolName: 'selected' },
+            providerOptions: {
+              anthropic: {
+                thinking,
+                mcpServers: [
+                  {
+                    type: 'url',
+                    name: 'echo',
+                    url: 'https://echo.invalid/mcp',
+                  },
+                ],
+              },
+            },
+          };
+          if (method === 'generate') {
+            prepareJsonFixtureResponse('anthropic-text');
+            await provider(modelId).doGenerate(options);
+          } else {
+            prepareChunksFixtureResponse('anthropic-text');
+            const result = await provider(modelId).doStream(options);
+            await convertReadableStreamToArray(result.stream);
+          }
+          const body = await server.calls[0].requestBodyJson;
+          expect(body.tool_choice).toEqual({ type: 'auto' });
+          expect(body.tools.map((tool: { name: string }) => tool.name)).toEqual(
+            ['selected'],
+          );
+          expect(body.mcp_servers).toEqual([
+            {
+              type: 'url',
+              name: 'echo',
+              url: 'https://echo.invalid/mcp',
+              tool_configuration: { enabled: false },
+            },
+          ]);
+        },
+      );
+    },
+  );
+
+  describe.each(['generate', 'stream'] as const)(
+    'MCP tools with provider-enforced tool choice (%s)',
+    method => {
+      describe.each([false, true])(
+        'native structured output %s',
+        useStructuredOutput => {
+          it.each([
+            { type: 'none' },
+            { type: 'tool', toolName: 'selected' },
+          ] as const)(
+            'should preserve MCP configuration for $type',
+            async toolChoice => {
+              const options = {
+                prompt: TEST_PROMPT,
+                tools: [
+                  {
+                    type: 'function' as const,
+                    name: 'selected',
+                    inputSchema: { type: 'object' as const },
+                  },
+                ],
+                toolChoice,
+                ...(useStructuredOutput && {
+                  responseFormat: {
+                    type: 'json' as const,
+                    schema: {
+                      type: 'object' as const,
+                      properties: {},
+                      additionalProperties: false,
+                    },
+                  },
+                }),
+                providerOptions: {
+                  anthropic: {
+                    mcpServers: [
+                      {
+                        type: 'url',
+                        name: 'echo',
+                        url: 'https://echo.invalid/mcp',
+                        toolConfiguration: {
+                          enabled: true,
+                          allowedTools: ['selected'],
+                        },
+                      },
+                    ],
+                  },
+                },
+              };
+              if (method === 'generate') {
+                prepareJsonFixtureResponse('anthropic-text');
+                await provider('claude-sonnet-4-5').doGenerate(options);
+              } else {
+                prepareChunksFixtureResponse('anthropic-text');
+                const result =
+                  await provider('claude-sonnet-4-5').doStream(options);
+                await convertReadableStreamToArray(result.stream);
+              }
+              const body = await server.calls[0].requestBodyJson;
+              expect(body.tool_choice).toEqual(
+                toolChoice.type === 'none'
+                  ? { type: 'none' }
+                  : { type: 'tool', name: 'selected' },
+              );
+              expect(
+                body.tools.map((tool: { name: string }) => tool.name),
+              ).toEqual(['selected']);
+              expect(body.output_config?.format?.type).toEqual(
+                useStructuredOutput ? 'json_schema' : undefined,
+              );
+              expect(body.mcp_servers).toEqual([
+                {
+                  type: 'url',
+                  name: 'echo',
+                  url: 'https://echo.invalid/mcp',
+                  tool_configuration: {
+                    enabled: true,
+                    allowed_tools: ['selected'],
+                  },
+                },
+              ]);
+            },
+          );
+        },
+      );
+    },
+  );
+
+  describe.each(['generate', 'stream'] as const)(
+    'inline tool trust (%s)',
+    method => {
+      it.each([
+        { choice: undefined, trust: undefined, replacement: false },
+        { choice: 'auto', trust: undefined, replacement: false },
+        { choice: undefined, trust: false, replacement: false },
+        { choice: 'auto', trust: false, replacement: false },
+        { choice: undefined, trust: undefined, replacement: true },
+        { choice: 'auto', trust: undefined, replacement: true },
+      ] as const)(
+        'should reject an inline definition before sending with choice=$choice, trust=$trust, replacement=$replacement',
+        async ({ choice, trust, replacement }) => {
+          prepareJsonFixtureResponse('anthropic-text');
+          const options = {
+            prompt: [
+              ...TEST_PROMPT,
+              {
+                role: 'system',
+                content: '',
+                providerOptions: {
+                  anthropic: {
+                    // A message cannot grant trust to its own definitions.
+                    allowInlineToolDefinitions: true,
+                    toolChanges: [
+                      {
+                        type: 'tool_addition',
+                        tool: {
+                          type: 'function',
+                          name: replacement ? 'lookup' : 'forecast',
+                          inputSchema: { type: 'object', properties: {} },
+                        },
+                      },
+                    ],
+                  },
+                },
+              },
+              { role: 'assistant', content: [{ type: 'text', text: 'OK.' }] },
+              ...TEST_PROMPT,
+            ] satisfies LanguageModelV3Prompt,
+            tools: [
+              {
+                type: 'function' as const,
+                name: 'lookup',
+                inputSchema: { type: 'object' as const },
+              },
+            ],
+            ...(choice != null && { toolChoice: { type: choice } }),
+            ...(trust != null && {
+              providerOptions: {
+                anthropic: { allowInlineToolDefinitions: trust },
+              },
+            }),
+          };
+
+          await expect(
+            method === 'generate'
+              ? model.doGenerate(options)
+              : model.doStream(options),
+          ).rejects.toThrow(
+            'Inline tool definitions require providerOptions.anthropic.allowInlineToolDefinitions to be true',
+          );
+          expect(server.calls).toHaveLength(0);
+        },
+      );
+    },
+  );
+
+  describe.each(['generate', 'stream'] as const)(
+    'named tool choice with inline tools (%s)',
+    method => {
+      const selectedTool = {
+        type: 'function' as const,
+        name: 'selected',
+        inputSchema: { type: 'object' as const },
+      };
+      const thinking = { type: 'enabled', budgetTokens: 1024 };
+
+      it.each([false, true])(
+        'should keep ignoring initial system tool additions with JSON tool %s',
+        async useJsonTool => {
+          prepareJsonFixtureResponse(
+            useJsonTool ? 'anthropic-json-tool.1' : 'anthropic-text',
+          );
+          const options = {
+            prompt: [
+              {
+                role: 'system',
+                content: 'Initial instructions',
+                providerOptions: {
+                  anthropic: {
+                    toolChanges: [
+                      {
+                        type: 'tool_addition',
+                        tool: { ...selectedTool, name: 'other' },
+                      },
+                    ],
+                  },
+                },
+              },
+              ...TEST_PROMPT,
+            ] satisfies LanguageModelV3Prompt,
+            tools: [selectedTool],
+            toolChoice: { type: 'tool' as const, toolName: 'selected' },
+            providerOptions: {
+              anthropic: { thinking, structuredOutputMode: 'jsonTool' },
+            },
+            ...(useJsonTool && {
+              responseFormat: {
+                type: 'json' as const,
+                schema: { type: 'object' as const, properties: {} },
+              },
+            }),
+          };
+
+          if (method === 'stream') {
+            prepareChunksFixtureResponse(
+              useJsonTool
+                ? 'anthropic-json-tool.1'
+                : 'anthropic-message-delta-input-tokens',
+            );
+          }
+          const result =
+            method === 'generate'
+              ? await provider('claude-haiku-4-5').doGenerate(options)
+              : await provider('claude-haiku-4-5').doStream(options);
+          const warnings =
+            'stream' in result
+              ? (await convertReadableStreamToArray(result.stream)).find(
+                  part => part.type === 'stream-start',
+                )?.warnings
+              : result.warnings;
+
+          const body = await server.calls[0].requestBodyJson;
+          expect(body.system).toEqual([
+            { type: 'text', text: 'Initial instructions' },
+          ]);
+          expect(body.messages).toHaveLength(1);
+          expect(body.messages[0].role).toBe('user');
+          expect(warnings).toContainEqual({
+            type: 'other',
+            message:
+              'tool changes on the initial system message are not supported by Anthropic. ' +
+              'Configure the initial tool set via the tools option instead. ' +
+              'The tool changes have been ignored.',
+          });
+        },
+      );
+
+      describe.each([
+        { ...selectedTool, name: 'other' },
+        {
+          type: 'provider' as const,
+          id: 'anthropic.web_search_20250305',
+          name: 'web_search',
+          args: {},
+        },
+        {
+          type: 'provider' as const,
+          id: 'anthropic.web_fetch_20250910',
+          name: 'web_fetch',
+          args: {},
+        },
+        {
+          type: 'provider' as const,
+          id: 'anthropic.web_search_20250305',
+          name: 'selected',
+          args: {},
+        },
+      ])('$name', inlineTool => {
+        it.each([
+          { modelId: 'claude-haiku-4-5', source: 'providerOptions' },
+          { modelId: 'claude-opus-5-5', source: 'model' },
+          { modelId: 'claude-haiku-4-5', source: 'inlineOnly' },
+        ])(
+          'should reject conflicting additions before sending a request for $modelId via $source',
+          async ({ modelId, source }) => {
+            prepareJsonFixtureResponse('anthropic-text');
+
+            const options = {
+              prompt: [
+                ...TEST_PROMPT,
+                {
+                  role: 'system',
+                  content: '',
+                  providerOptions: {
+                    anthropic: {
+                      toolChanges: [
+                        { type: 'tool_addition', tool: inlineTool },
+                      ],
+                    },
+                  },
+                },
+                // Also check definitions replayed from earlier turns.
+                ...(source === 'providerOptions'
+                  ? []
+                  : [
+                      {
+                        role: 'assistant' as const,
+                        content: [{ type: 'text' as const, text: 'OK.' }],
+                      },
+                      ...TEST_PROMPT,
+                    ]),
+              ] satisfies LanguageModelV3Prompt,
+              ...(source !== 'inlineOnly' && { tools: [selectedTool] }),
+              toolChoice: { type: 'tool' as const, toolName: 'selected' },
+              providerOptions: {
+                anthropic: {
+                  allowInlineToolDefinitions: true,
+                  ...(source !== 'model' && { thinking }),
+                },
+              },
+            };
+
+            await expect(
+              method === 'generate'
+                ? provider(modelId).doGenerate(options)
+                : provider(modelId).doStream(options),
+            ).rejects.toThrow(InvalidArgumentError);
+            expect(server.calls).toHaveLength(0);
+          },
+        );
+      });
+
+      it.each([
+        {
+          modelId: 'claude-haiku-4-5',
+          thinking,
+          toolName: 'selected',
+          choice: 'tool',
+        },
+        {
+          modelId: 'claude-haiku-4-5',
+          thinking,
+          toolName: 'other',
+          choice: 'auto',
+        },
+        {
+          modelId: 'claude-haiku-4-5',
+          thinking,
+          toolName: 'other',
+          choice: 'required',
+        },
+        {
+          modelId: 'claude-sonnet-4-6',
+          thinking: { type: 'adaptive' },
+          toolName: 'other',
+          choice: 'tool',
+        },
+        {
+          modelId: 'claude-haiku-5-5',
+          thinking,
+          toolName: 'other',
+          choice: 'tool',
+        },
+      ] as const)(
+        'should preserve inline $toolName with $choice choice on $modelId',
+        async ({ modelId, thinking, toolName, choice }) => {
+          const options = {
+            prompt: [
+              ...TEST_PROMPT,
+              {
+                role: 'system',
+                content: '',
+                providerOptions: {
+                  anthropic: {
+                    toolChanges: [
+                      {
+                        type: 'tool_addition',
+                        tool: { ...selectedTool, name: toolName },
+                      },
+                    ],
+                  },
+                },
+              },
+            ] satisfies LanguageModelV3Prompt,
+            toolChoice:
+              choice === 'tool'
+                ? { type: 'tool' as const, toolName: 'selected' }
+                : { type: choice },
+            providerOptions: {
+              anthropic: { allowInlineToolDefinitions: true, thinking },
+            },
+          };
+
+          if (method === 'generate') {
+            prepareJsonFixtureResponse('anthropic-text');
+            await provider(modelId).doGenerate(options);
+          } else {
+            prepareChunksFixtureResponse(
+              'anthropic-message-delta-input-tokens',
+            );
+            const result = await provider(modelId).doStream(options);
+            await convertReadableStreamToArray(result.stream);
+          }
+
+          const body = await server.calls[0].requestBodyJson;
+          expect(body.tools).toBeUndefined();
+          expect(body.messages[1].content[0]).toMatchObject({
+            type: 'tool_addition',
+            tool: { type: 'tool_definition', definition: { name: toolName } },
+          });
+          expect(body.tool_choice).toEqual(
+            choice === 'tool' && modelId !== 'claude-haiku-4-5'
+              ? { type: 'tool', name: 'selected' }
+              : { type: 'auto' },
+          );
+        },
+      );
+
+      describe.each([false, true])(
+        'JSON response tool (thinking %s)',
+        useThinking => {
+          const responseFormat = {
+            type: 'json' as const,
+            schema: { type: 'object' as const, properties: {} },
+          };
+
+          it.each([
+            { choice: 'tool', providerAlias: false, reuseSelectedName: false },
+            { choice: 'none', providerAlias: false, reuseSelectedName: false },
+            { choice: 'tool', providerAlias: true, reuseSelectedName: false },
+            { choice: 'tool', providerAlias: false, reuseSelectedName: true },
+            { choice: 'tool', providerAlias: true, reuseSelectedName: true },
+          ] as const)(
+            'should reject conflicting inline tools with $choice choice, providerAlias=$providerAlias and reuseSelectedName=$reuseSelectedName before sending a request',
+            async ({ choice, providerAlias, reuseSelectedName }) => {
+              prepareJsonFixtureResponse('anthropic-json-tool.1');
+
+              const providerTool = {
+                type: 'provider' as const,
+                id: 'anthropic.web_fetch_20250910' as const,
+                name: 'selected',
+                args: {},
+              };
+              const options = {
+                prompt: [
+                  ...TEST_PROMPT,
+                  {
+                    role: 'system',
+                    content: '',
+                    providerOptions: {
+                      anthropic: {
+                        toolChanges: [
+                          {
+                            type: 'tool_addition',
+                            tool: {
+                              ...providerTool,
+                              ...(reuseSelectedName
+                                ? { id: 'anthropic.web_search_20250305' }
+                                : {}),
+                              name: reuseSelectedName
+                                ? 'selected'
+                                : providerAlias
+                                  ? 'other'
+                                  : 'web_fetch',
+                            },
+                          },
+                        ],
+                      },
+                    },
+                  },
+                ] satisfies LanguageModelV3Prompt,
+                tools: [providerAlias ? providerTool : selectedTool],
+                toolChoice:
+                  choice === 'tool'
+                    ? { type: 'tool' as const, toolName: 'selected' }
+                    : { type: choice },
+                responseFormat,
+                providerOptions: {
+                  anthropic: {
+                    allowInlineToolDefinitions: true,
+                    structuredOutputMode: 'jsonTool',
+                    ...(useThinking && { thinking }),
+                  },
+                },
+              };
+
+              await expect(
+                method === 'generate'
+                  ? provider('claude-opus-4-8').doGenerate(options)
+                  : provider('claude-opus-4-8').doStream(options),
+              ).rejects.toThrow(InvalidArgumentError);
+              expect(server.calls).toHaveLength(0);
+            },
+          );
+
+          it.each([
+            { choice: 'tool', providerAlias: false, inlineOnly: false },
+            { choice: 'auto', providerAlias: false, inlineOnly: false },
+            { choice: 'required', providerAlias: false, inlineOnly: false },
+            { choice: 'tool', providerAlias: true, inlineOnly: false },
+            { choice: 'tool', providerAlias: false, inlineOnly: true },
+            { choice: 'tool', providerAlias: true, inlineOnly: true },
+          ] as const)(
+            'should preserve allowed inline tools with $choice choice, providerAlias=$providerAlias and inlineOnly=$inlineOnly',
+            async ({ choice, providerAlias, inlineOnly }) => {
+              const inlineTool = providerAlias
+                ? {
+                    type: 'provider' as const,
+                    id: 'anthropic.web_search_20250305' as const,
+                    name: 'selected',
+                    args: {},
+                  }
+                : {
+                    ...selectedTool,
+                    name: choice === 'tool' ? 'selected' : 'other',
+                  };
+              const options = {
+                prompt: [
+                  ...TEST_PROMPT,
+                  {
+                    role: 'system',
+                    content: '',
+                    providerOptions: {
+                      anthropic: {
+                        toolChanges: [
+                          { type: 'tool_addition', tool: inlineTool },
+                        ],
+                      },
+                    },
+                  },
+                ] satisfies LanguageModelV3Prompt,
+                tools: inlineOnly
+                  ? []
+                  : [providerAlias ? inlineTool : selectedTool],
+                toolChoice:
+                  choice === 'tool'
+                    ? { type: 'tool' as const, toolName: 'selected' }
+                    : { type: choice },
+                responseFormat,
+                providerOptions: {
+                  anthropic: {
+                    allowInlineToolDefinitions: true,
+                    structuredOutputMode: 'jsonTool',
+                    ...(useThinking && { thinking }),
+                  },
+                },
+              };
+
+              if (method === 'generate') {
+                prepareJsonFixtureResponse('anthropic-json-tool.1');
+                await provider('claude-opus-4-8').doGenerate(options);
+              } else {
+                prepareChunksFixtureResponse('anthropic-json-tool.1');
+                const result =
+                  await provider('claude-opus-4-8').doStream(options);
+                await convertReadableStreamToArray(result.stream);
+              }
+
+              const body = await server.calls[0].requestBodyJson;
+              expect(body.tool_choice).toEqual({
+                type: useThinking ? 'auto' : 'any',
+                disable_parallel_tool_use: true,
+              });
+              expect(
+                body.tools.map((tool: { name: string }) => tool.name),
+              ).toEqual(
+                inlineOnly
+                  ? ['json']
+                  : [providerAlias ? 'web_search' : 'selected', 'json'],
+              );
+              expect(body.messages[1].content[0]).toMatchObject({
+                type: 'tool_addition',
+                tool: {
+                  type: 'tool_definition',
+                  definition: {
+                    name: providerAlias ? 'web_search' : inlineTool.name,
+                  },
+                },
+              });
+            },
+          );
+        },
+      );
+    },
+  );
+
   describe('doGenerate', () => {
+    describe('forced tool choice with thinking', () => {
+      const tools = ['lookup', 'other'].map(name => ({
+        type: 'function' as const,
+        name,
+        inputSchema: { type: 'object' as const, properties: {} },
+      }));
+
+      describe.each([
+        { type: 'required' as const },
+        { type: 'tool' as const, toolName: 'lookup' },
+      ])('$type', toolChoice => {
+        it('should fall back to auto for manual thinking set through providerOptions', async () => {
+          prepareJsonFixtureResponse('anthropic-text');
+
+          const result = await provider('claude-haiku-4-5').doGenerate({
+            prompt: TEST_PROMPT,
+            tools,
+            toolChoice,
+            providerOptions: {
+              anthropic: {
+                thinking: { type: 'enabled', budgetTokens: 5000 },
+              },
+            },
+          });
+
+          const body = await server.calls[0].requestBodyJson;
+          expect(body.thinking.type).toBe('enabled');
+          expect(body.tool_choice).toEqual({ type: 'auto' });
+          expect(body.tools.map((tool: { name: string }) => tool.name)).toEqual(
+            toolChoice.type === 'tool' ? ['lookup'] : ['lookup', 'other'],
+          );
+          expect(result.warnings).toEqual([
+            {
+              type: 'unsupported',
+              feature: 'toolChoice',
+              details: expect.stringContaining(
+                'not supported with this model or thinking configuration',
+              ),
+            },
+          ]);
+        });
+
+        it.each([
+          { modelId: 'claude-haiku-4-5', thinkingType: 'disabled' },
+          { modelId: 'claude-sonnet-4-6', thinkingType: 'adaptive' },
+          // Budget thinking is normalized to adaptive on this model.
+          { modelId: 'claude-haiku-5-5', thinkingType: 'enabled' },
+        ])(
+          'should preserve forced tool choice for $modelId with $thinkingType thinking',
+          async ({ modelId, thinkingType }) => {
+            prepareJsonFixtureResponse('anthropic-text');
+
+            const result = await provider(modelId).doGenerate({
+              prompt: TEST_PROMPT,
+              tools,
+              toolChoice,
+              providerOptions: {
+                anthropic: {
+                  thinking: { type: thinkingType },
+                },
+              },
+            });
+
+            const body = await server.calls[0].requestBodyJson;
+            expect(body.thinking.type).toBe(
+              thinkingType === 'disabled' ? 'disabled' : 'adaptive',
+            );
+            expect(body.tool_choice).toEqual(
+              toolChoice.type === 'tool'
+                ? { type: 'tool', name: 'lookup' }
+                : { type: 'any' },
+            );
+            expect(body.tools).toHaveLength(2);
+            expect(result.warnings).not.toContainEqual(
+              expect.objectContaining({ feature: 'toolChoice' }),
+            );
+          },
+        );
+      });
+    });
+
     describe('reasoning (thinking enabled)', () => {
       it('should pass thinking config; add budget tokens; clear out temperature, top_p, top_k; and return warnings', async () => {
         prepareJsonFixtureResponse('anthropic-text');
@@ -5829,6 +7037,129 @@ describe('AnthropicMessagesLanguageModel', () => {
         });
       });
     });
+
+    describe('safeguards', () => {
+      const safeguardResults = [
+        {
+          type: 'dangerous_tool_use',
+          status: {
+            type: 'available',
+            tool_uses: {
+              toolu_01: { type: 'evaluated', outcome: 'not_flagged' },
+            },
+          },
+        },
+      ];
+
+      it('should send safeguards in request body and add the beta', async () => {
+        prepareJsonFixtureResponse('anthropic-text');
+
+        await model.doGenerate({
+          prompt: TEST_PROMPT,
+          providerOptions: {
+            anthropic: {
+              safeguards: [
+                {
+                  type: 'dangerous_tool_use',
+                  classifierContext: { v: 1, permission_mode: 'auto' },
+                },
+              ],
+            },
+          },
+        });
+
+        expect(await server.calls[0].requestBodyJson).toMatchObject({
+          safeguards: [
+            {
+              type: 'dangerous_tool_use',
+              classifier_context: { v: 1, permission_mode: 'auto' },
+            },
+          ],
+        });
+        expect(server.calls[0].requestHeaders['anthropic-beta']).toContain(
+          'dangerous-tool-use-2026-09-03',
+        );
+      });
+
+      it('should not send safeguards or the beta when the option is absent', async () => {
+        prepareJsonFixtureResponse('anthropic-text');
+
+        await model.doGenerate({ prompt: TEST_PROMPT });
+
+        expect(await server.calls[0].requestBodyJson).not.toHaveProperty(
+          'safeguards',
+        );
+        expect(
+          server.calls[0].requestHeaders['anthropic-beta'] ?? '',
+        ).not.toContain('dangerous-tool-use');
+      });
+
+      it('should expose safeguard_results as provider metadata', async () => {
+        server.urls['https://api.anthropic.com/v1/messages'].response = {
+          type: 'json-value',
+          body: {
+            id: 'msg_123',
+            type: 'message',
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool_use',
+                id: 'toolu_01',
+                name: 'Bash',
+                input: { command: 'echo hello' },
+              },
+            ],
+            model: 'claude-3-haiku-20240307',
+            stop_reason: 'tool_use',
+            stop_sequence: null,
+            usage: { input_tokens: 100, output_tokens: 50 },
+            safeguard_results: [
+              {
+                type: 'dangerous_tool_use',
+                status: {
+                  type: 'available',
+                  tool_uses: {
+                    toolu_01: {
+                      type: 'evaluated',
+                      outcome: 'flagged',
+                      explanation: '[Data Exfiltration]',
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        };
+
+        const result = await model.doGenerate({ prompt: TEST_PROMPT });
+
+        expect(result.providerMetadata?.anthropic?.safeguardResults).toEqual([
+          {
+            type: 'dangerous_tool_use',
+            status: {
+              type: 'available',
+              tool_uses: {
+                toolu_01: {
+                  type: 'evaluated',
+                  outcome: 'flagged',
+                  explanation: '[Data Exfiltration]',
+                },
+              },
+            },
+          },
+        ]);
+      });
+
+      it('should omit safeguardResults when the response has none', async () => {
+        prepareJsonFixtureResponse('anthropic-text');
+
+        const result = await model.doGenerate({ prompt: TEST_PROMPT });
+
+        expect(result.providerMetadata?.anthropic).not.toHaveProperty(
+          'safeguardResults',
+        );
+      });
+    });
   });
 
   describe('doStream', () => {
@@ -7022,6 +8353,73 @@ describe('AnthropicMessagesLanguageModel', () => {
           },
         ],
       });
+    });
+
+    it('should expose the last non-null safeguard_results from message_delta', async () => {
+      const safeguardResults = [
+        {
+          type: 'dangerous_tool_use',
+          status: {
+            type: 'available',
+            tool_uses: {
+              toolu_01: { type: 'evaluated', outcome: 'not_flagged' },
+            },
+          },
+        },
+      ];
+      server.urls['https://api.anthropic.com/v1/messages'].response = {
+        type: 'stream-chunks',
+        chunks: [
+          `data: {"type":"message_start","message":{"id":"msg_01KfpJoAEabmH2iHRRFjQMAG","type":"message","role":"assistant","content":[],"model":"claude-3-haiku-20240307","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":17,"output_tokens":1}}}\n\n`,
+          `data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_01","name":"Bash","input":{}}}\n\n`,
+          `data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\\"command\\":\\"echo hello\\"}"}}\n\n`,
+          `data: {"type":"content_block_stop","index":0}\n\n`,
+          `data: {"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null,"safeguard_results":null},"usage":{"output_tokens":50}}\n\n`,
+          `data: {"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null,"safeguard_results":${JSON.stringify(safeguardResults)}},"usage":{"output_tokens":50}}\n\n`,
+          `data: {"type":"message_stop"}\n\n`,
+        ],
+      };
+
+      const { stream } = await model.doStream({
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          anthropic: { safeguards: [{ type: 'dangerous_tool_use' }] },
+        },
+      });
+
+      const result = await convertReadableStreamToArray(stream);
+      const finishPart = result.find(part => part.type === 'finish');
+
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        safeguards: [{ type: 'dangerous_tool_use' }],
+      });
+      expect(finishPart?.finishReason).toEqual({
+        unified: 'tool-calls',
+        raw: 'tool_use',
+      });
+      expect(finishPart?.providerMetadata?.anthropic?.safeguardResults).toEqual(
+        safeguardResults,
+      );
+    });
+
+    it('should omit safeguardResults when no message_delta carries them', async () => {
+      server.urls['https://api.anthropic.com/v1/messages'].response = {
+        type: 'stream-chunks',
+        chunks: [
+          `data: {"type":"message_start","message":{"id":"msg_01KfpJoAEabmH2iHRRFjQMAG","type":"message","role":"assistant","content":[],"model":"claude-3-haiku-20240307","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":17,"output_tokens":1}}}\n\n`,
+          `data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null,"safeguard_results":null},"usage":{"output_tokens":50}}\n\n`,
+          `data: {"type":"message_stop"}\n\n`,
+        ],
+      };
+
+      const { stream } = await model.doStream({ prompt: TEST_PROMPT });
+
+      const result = await convertReadableStreamToArray(stream);
+      const finishPart = result.find(part => part.type === 'finish');
+
+      expect(finishPart?.providerMetadata?.anthropic).not.toHaveProperty(
+        'safeguardResults',
+      );
     });
 
     it('should stream compaction content blocks with provider metadata', async () => {
@@ -10358,8 +11756,12 @@ describe('getModelCapabilities', () => {
       {
         "isKnownModel": true,
         "maxOutputTokens": 128000,
+        "rejectsBudgetThinking": false,
+        "rejectsForcedToolUse": false,
         "rejectsSamplingParameters": true,
+        "rejectsThinkingDisabled": false,
         "rejectsThinkingDisabledAboveHighEffort": false,
+        "supportsBetweenToolsThinking": false,
         "supportsStructuredOutput": true,
       }
     `);
@@ -10370,8 +11772,28 @@ describe('getModelCapabilities', () => {
       {
         "isKnownModel": true,
         "maxOutputTokens": 128000,
+        "rejectsBudgetThinking": true,
+        "rejectsForcedToolUse": false,
         "rejectsSamplingParameters": true,
+        "rejectsThinkingDisabled": true,
         "rejectsThinkingDisabledAboveHighEffort": false,
+        "supportsBetweenToolsThinking": false,
+        "supportsStructuredOutput": true,
+      }
+    `);
+  });
+
+  it('should return correct capabilities for claude-fable-5-2', () => {
+    expect(getModelCapabilities('claude-fable-5-2')).toMatchInlineSnapshot(`
+      {
+        "isKnownModel": true,
+        "maxOutputTokens": 128000,
+        "rejectsBudgetThinking": true,
+        "rejectsForcedToolUse": true,
+        "rejectsSamplingParameters": true,
+        "rejectsThinkingDisabled": true,
+        "rejectsThinkingDisabledAboveHighEffort": false,
+        "supportsBetweenToolsThinking": false,
         "supportsStructuredOutput": true,
       }
     `);
@@ -10382,8 +11804,12 @@ describe('getModelCapabilities', () => {
       {
         "isKnownModel": true,
         "maxOutputTokens": 128000,
+        "rejectsBudgetThinking": false,
+        "rejectsForcedToolUse": false,
         "rejectsSamplingParameters": true,
+        "rejectsThinkingDisabled": false,
         "rejectsThinkingDisabledAboveHighEffort": false,
+        "supportsBetweenToolsThinking": false,
         "supportsStructuredOutput": true,
       }
     `);
@@ -10394,8 +11820,12 @@ describe('getModelCapabilities', () => {
       {
         "isKnownModel": true,
         "maxOutputTokens": 128000,
+        "rejectsBudgetThinking": false,
+        "rejectsForcedToolUse": false,
         "rejectsSamplingParameters": true,
+        "rejectsThinkingDisabled": false,
         "rejectsThinkingDisabledAboveHighEffort": false,
+        "supportsBetweenToolsThinking": false,
         "supportsStructuredOutput": true,
       }
     `);
@@ -10418,8 +11848,12 @@ describe('getModelCapabilities', () => {
       {
         "isKnownModel": true,
         "maxOutputTokens": 128000,
+        "rejectsBudgetThinking": false,
+        "rejectsForcedToolUse": false,
         "rejectsSamplingParameters": true,
+        "rejectsThinkingDisabled": false,
         "rejectsThinkingDisabledAboveHighEffort": true,
+        "supportsBetweenToolsThinking": false,
         "supportsStructuredOutput": true,
       }
     `);
@@ -10554,6 +11988,473 @@ describe('mid-conversation tool changes', () => {
       'mid-conversation-tool-changes-2026-07-01',
     );
   });
+
+  it('should send tools added by value as tool definitions with the inline tools beta', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+
+    const { warnings } = await provider('claude-opus-4-8').doGenerate({
+      providerOptions: { anthropic: { allowInlineToolDefinitions: true } },
+      prompt: [
+        { role: 'user', content: [{ type: 'text', text: 'Say OK.' }] },
+        {
+          role: 'system',
+          content: '',
+          providerOptions: {
+            anthropic: {
+              toolChanges: [
+                {
+                  type: 'tool_addition',
+                  tool: {
+                    type: 'function',
+                    name: 'get_forecast',
+                    description: 'Get forecast',
+                    inputSchema: {
+                      type: 'object',
+                      properties: { city: { type: 'string' } },
+                    },
+                    providerOptions: { anthropic: { deferLoading: true } },
+                  },
+                },
+                {
+                  type: 'tool_addition',
+                  tool: {
+                    type: 'provider',
+                    id: 'anthropic.web_search_20260209',
+                    name: 'search',
+                    args: { maxUses: 3 },
+                  },
+                },
+                { type: 'tool_removal', toolName: 'get_weather' },
+              ],
+            },
+          },
+        },
+      ],
+      tools: [
+        {
+          type: 'function',
+          name: 'get_weather',
+          description: 'Get weather',
+          inputSchema: {
+            type: 'object',
+            properties: { city: { type: 'string' } },
+          },
+        },
+      ],
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.messages[1]).toMatchInlineSnapshot(`
+      {
+        "content": [
+          {
+            "tool": {
+              "definition": {
+                "defer_loading": true,
+                "description": "Get forecast",
+                "input_schema": {
+                  "properties": {
+                    "city": {
+                      "type": "string",
+                    },
+                  },
+                  "type": "object",
+                },
+                "name": "get_forecast",
+              },
+              "type": "tool_definition",
+            },
+            "type": "tool_addition",
+          },
+          {
+            "tool": {
+              "definition": {
+                "max_uses": 3,
+                "name": "web_search",
+                "type": "web_search_20260209",
+              },
+              "type": "tool_definition",
+            },
+            "type": "tool_addition",
+          },
+          {
+            "tool": {
+              "name": "get_weather",
+              "type": "tool_reference",
+            },
+            "type": "tool_removal",
+          },
+        ],
+        "role": "system",
+      }
+    `);
+    // the definitions live in the message, not in the top-level tools:
+    expect(
+      requestBody.tools.map((tool: { name: string }) => tool.name),
+    ).toEqual(['get_weather']);
+
+    const betas = server.calls[0].requestHeaders['anthropic-beta'];
+    expect(betas).toContain('inline-tools-2026-09-15');
+    expect(betas).not.toContain('mid-conversation-tool-changes-2026-07-01');
+    expect(warnings).toEqual([]);
+  });
+
+  it('should send the same definition for streaming and non-streaming requests', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+
+    const prompt: LanguageModelV3Prompt = [
+      { role: 'user', content: [{ type: 'text', text: 'Say OK.' }] },
+      {
+        role: 'system',
+        content: '',
+        providerOptions: {
+          anthropic: {
+            toolChanges: [
+              {
+                type: 'tool_addition',
+                tool: {
+                  type: 'function',
+                  name: 'get_forecast',
+                  inputSchema: { type: 'object' },
+                },
+              },
+            ],
+          },
+        },
+      },
+    ];
+
+    await provider('claude-opus-4-8').doGenerate({
+      prompt,
+      providerOptions: { anthropic: { allowInlineToolDefinitions: true } },
+    });
+    const generateBody = await server.calls[0].requestBodyJson;
+
+    server.urls['https://api.anthropic.com/v1/messages'].response = {
+      type: 'stream-chunks',
+      chunks: [
+        `data: {"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"model":"claude-opus-4-8","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":1}}}\n\n`,
+        `data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":1}}\n\n`,
+        `data: {"type":"message_stop"}\n\n`,
+      ],
+    };
+    const { stream } = await provider('claude-opus-4-8').doStream({
+      prompt,
+      providerOptions: { anthropic: { allowInlineToolDefinitions: true } },
+    });
+    await convertReadableStreamToArray(stream);
+    const streamBody = await server.calls[1].requestBodyJson;
+
+    expect(streamBody.messages).toEqual(generateBody.messages);
+    expect(JSON.stringify(streamBody.messages)).not.toContain(
+      'eager_input_streaming',
+    );
+  });
+
+  it('should warn and ignore computer tools added by value', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+
+    const { warnings } = await provider('claude-opus-4-8').doGenerate({
+      prompt: [
+        { role: 'user', content: [{ type: 'text', text: 'Say OK.' }] },
+        {
+          role: 'system',
+          content: '',
+          providerOptions: {
+            anthropic: {
+              toolChanges: [
+                {
+                  type: 'tool_addition',
+                  tool: {
+                    type: 'provider',
+                    id: 'anthropic.computer_20251124',
+                    name: 'computer',
+                    args: {
+                      displayWidthPx: 1024,
+                      displayHeightPx: 768,
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      ],
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.messages).toHaveLength(1);
+    expect(
+      server.calls[0].requestHeaders['anthropic-beta'] ?? '',
+    ).not.toContain('inline-tools-2026-09-15');
+    expect(warnings).toContainEqual(
+      expect.objectContaining({
+        type: 'other',
+        message: expect.stringContaining('cannot be added by value'),
+      }),
+    );
+  });
+
+  it('should keep the response name of a declared computer toolset when an inline computer tool is ignored', async () => {
+    server.urls['https://api.anthropic.com/v1/messages'].response = {
+      type: 'json-value',
+      body: {
+        id: 'msg_1',
+        type: 'message',
+        role: 'assistant',
+        model: 'claude-opus-4-8',
+        content: [
+          {
+            type: 'tool_use',
+            id: 'toolu_1',
+            name: 'left_click',
+            input: { coordinate: [1, 2] },
+            toolset_name: 'computer',
+          },
+        ],
+        stop_reason: 'tool_use',
+        stop_sequence: null,
+        usage: { input_tokens: 1, output_tokens: 1 },
+      },
+    };
+
+    const { content } = await provider('claude-opus-4-8').doGenerate({
+      prompt: [
+        { role: 'user', content: [{ type: 'text', text: 'Click.' }] },
+        {
+          role: 'system',
+          content: '',
+          providerOptions: {
+            anthropic: {
+              toolChanges: [
+                {
+                  type: 'tool_addition',
+                  tool: {
+                    type: 'provider',
+                    id: 'anthropic.computer_20251124',
+                    name: 'otherComputer',
+                    args: { displayWidthPx: 1024, displayHeightPx: 768 },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      ],
+      tools: [
+        {
+          type: 'provider',
+          id: 'anthropic.computer_toolset_20260801',
+          name: 'myComputer',
+          args: {},
+        },
+      ],
+    });
+
+    expect(content).toMatchObject([
+      { type: 'tool-call', toolName: 'myComputer' },
+    ]);
+  });
+
+  it('should keep the name of a declared function tool when an inline provider tool has the same name', async () => {
+    server.urls['https://api.anthropic.com/v1/messages'].response = {
+      type: 'json-value',
+      body: {
+        id: 'msg_1',
+        type: 'message',
+        role: 'assistant',
+        model: 'claude-opus-4-8',
+        content: [{ type: 'text', text: 'ok' }],
+        stop_reason: 'end_turn',
+        stop_sequence: null,
+        usage: { input_tokens: 1, output_tokens: 1 },
+      },
+    };
+
+    await provider('claude-opus-4-8').doGenerate({
+      providerOptions: { anthropic: { allowInlineToolDefinitions: true } },
+      prompt: [
+        { role: 'user', content: [{ type: 'text', text: 'Hi.' }] },
+        {
+          role: 'system',
+          content: '',
+          providerOptions: {
+            anthropic: {
+              toolChanges: [
+                {
+                  type: 'tool_addition',
+                  tool: {
+                    type: 'provider',
+                    id: 'anthropic.web_search_20260209',
+                    name: 'lookup',
+                    args: {},
+                  },
+                },
+                { type: 'tool_removal', toolName: 'lookup' },
+              ],
+            },
+          },
+        },
+      ],
+      tools: [
+        {
+          type: 'function',
+          name: 'lookup',
+          description: 'declared function',
+          inputSchema: { type: 'object', properties: {} },
+        },
+      ],
+    });
+
+    const body = await server.calls[0].requestBodyJson;
+    expect(
+      body.messages.find((m: { role: string }) => m.role === 'system').content,
+    ).toMatchObject([
+      { type: 'tool_addition', tool: { type: 'tool_definition' } },
+      // removal by reference targets the declared function, not the web search
+      {
+        type: 'tool_removal',
+        tool: { type: 'tool_reference', name: 'lookup' },
+      },
+    ]);
+  });
+
+  it('should keep the response name of a declared provider tool when an inline provider tool has the same provider name', async () => {
+    server.urls['https://api.anthropic.com/v1/messages'].response = {
+      type: 'json-value',
+      body: {
+        id: 'msg_1',
+        type: 'message',
+        role: 'assistant',
+        model: 'claude-opus-4-8',
+        content: [
+          {
+            type: 'server_tool_use',
+            id: 'srvtoolu_1',
+            name: 'web_search',
+            input: { query: 'weather' },
+          },
+        ],
+        stop_reason: 'pause_turn',
+        stop_sequence: null,
+        usage: { input_tokens: 1, output_tokens: 1 },
+      },
+    };
+
+    const { content } = await provider('claude-opus-4-8').doGenerate({
+      providerOptions: { anthropic: { allowInlineToolDefinitions: true } },
+      prompt: [
+        { role: 'user', content: [{ type: 'text', text: 'Search.' }] },
+        {
+          role: 'system',
+          content: '',
+          providerOptions: {
+            anthropic: {
+              toolChanges: [
+                {
+                  type: 'tool_addition',
+                  tool: {
+                    type: 'provider',
+                    id: 'anthropic.web_search_20260209',
+                    name: 'inlineSearch',
+                    args: {},
+                  },
+                },
+              ],
+            },
+          },
+        },
+      ],
+      tools: [
+        {
+          type: 'provider',
+          id: 'anthropic.web_search_20260209',
+          name: 'declaredSearch',
+          args: {},
+        },
+      ],
+    });
+
+    expect(content).toMatchObject([
+      { type: 'tool-call', toolName: 'declaredSearch' },
+    ]);
+  });
+
+  it('should send the tool choice and disabled parallel tool use when all tools are added by value', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+
+    const inlineToolChange = {
+      role: 'system' as const,
+      content: '',
+      providerOptions: {
+        anthropic: {
+          toolChanges: [
+            {
+              type: 'tool_addition',
+              tool: {
+                type: 'function',
+                name: 'get_forecast',
+                inputSchema: { type: 'object' },
+              },
+            },
+          ],
+        },
+      },
+    };
+    const prompt: LanguageModelV3Prompt = [
+      { role: 'user', content: [{ type: 'text', text: 'Say OK.' }] },
+      inlineToolChange,
+    ];
+
+    await provider('claude-opus-4-8').doGenerate({
+      prompt,
+      providerOptions: { anthropic: { allowInlineToolDefinitions: true } },
+      toolChoice: { type: 'none' },
+    });
+    await provider('claude-opus-4-8').doGenerate({
+      prompt,
+      providerOptions: {
+        anthropic: {
+          allowInlineToolDefinitions: true,
+          disableParallelToolUse: true,
+        },
+      },
+    });
+    await provider('claude-opus-4-8').doGenerate({
+      prompt,
+      providerOptions: { anthropic: { allowInlineToolDefinitions: true } },
+      toolChoice: { type: 'tool', toolName: 'get_forecast' },
+    });
+
+    const bodies = await Promise.all(
+      server.calls.map(call => call.requestBodyJson),
+    );
+
+    // the tools only exist in the message, so there is no top-level list:
+    expect(bodies.map(body => body.tools)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(bodies.map(body => body.tool_choice)).toEqual([
+      { type: 'none' },
+      { type: 'auto', disable_parallel_tool_use: true },
+      { type: 'tool', name: 'get_forecast' },
+    ]);
+  });
+
+  it('should not send a tool choice without any tools', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+
+    await provider('claude-opus-4-8').doGenerate({
+      prompt: [{ role: 'user', content: [{ type: 'text', text: 'Say OK.' }] }],
+      toolChoice: { type: 'none' },
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.tool_choice).toBeUndefined();
+    expect(requestBody.tools).toBeUndefined();
+  });
 });
 
 describe('mid-conversation system options', () => {
@@ -10563,7 +12464,7 @@ describe('mid-conversation system options', () => {
 
   const provider = createAnthropic({ apiKey: 'test-api-key' });
 
-  it('should send clear_at, per-turn effort, and both beta headers', async () => {
+  it('should send separate effort updates and turn-scoped reminders with their beta headers', async () => {
     server.urls['https://api.anthropic.com/v1/messages'].response = {
       type: 'json-value',
       body: JSON.parse(
@@ -10573,32 +12474,45 @@ describe('mid-conversation system options', () => {
 
     await provider('claude-fable-5-1').doGenerate({
       prompt: [
-        { role: 'user', content: [{ type: 'text', text: 'Draft a title.' }] },
+        { role: 'user', content: [{ type: 'text', text: 'Draft an answer.' }] },
+        { role: 'assistant', content: [{ type: 'text', text: 'Draft.' }] },
         {
           role: 'system',
           content: '',
           providerOptions: {
             anthropic: {
-              clearAt: 'next_user_message',
-              effort: 'high',
+              effort: 'xhigh',
             },
+          },
+        },
+        { role: 'user', content: [{ type: 'text', text: 'Now finalize it.' }] },
+        {
+          role: 'system',
+          content: 'Verify every claim in this answer.',
+          providerOptions: {
+            anthropic: { clearAt: 'next_user_message' },
           },
         },
       ],
     });
 
     const requestBody = await server.calls[0].requestBodyJson;
-    expect(requestBody.messages).toContainEqual({
-      role: 'system',
-      content: [],
-      clear_at: 'next_user_message',
-      output_config: { effort: 'high' },
-    });
+    expect(requestBody.messages).toEqual([
+      { role: 'user', content: [{ type: 'text', text: 'Draft an answer.' }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'Draft.' }] },
+      { role: 'system', content: [], output_config: { effort: 'xhigh' } },
+      { role: 'user', content: [{ type: 'text', text: 'Now finalize it.' }] },
+      {
+        role: 'system',
+        content: [{ type: 'text', text: 'Verify every claim in this answer.' }],
+        clear_at: 'next_user_message',
+      },
+    ]);
     expect(server.calls[0].requestHeaders['anthropic-beta']).toContain(
       'mid-conversation-system-clear-at-2026-08-21',
     );
     expect(server.calls[0].requestHeaders['anthropic-beta']).toContain(
-      'mid-conversation-effort-2026-08-01',
+      'mid-conversation-output-config-2026-07-01',
     );
   });
 });
@@ -10779,5 +12693,1258 @@ describe('claude-opus-4-7 specific behavior', () => {
     expect(server.calls[0].requestHeaders['anthropic-beta']).toContain(
       'thinking-binding-controls-2026-08-01',
     );
+  });
+});
+
+describe('claude-opus-5-5 specific behavior', () => {
+  const server = createTestServer({
+    'https://api.anthropic.com/v1/messages': {},
+  });
+
+  function prepareJsonFixtureResponse(filename: string) {
+    server.urls['https://api.anthropic.com/v1/messages'].response = {
+      type: 'json-value',
+      body: JSON.parse(
+        fs.readFileSync(`src/__fixtures__/${filename}.json`, 'utf8'),
+      ),
+    };
+  }
+
+  const TEST_TOOL = {
+    type: 'function' as const,
+    name: 'testTool',
+    inputSchema: {
+      type: 'object' as const,
+      properties: { value: { type: 'string' as const } },
+      required: ['value'],
+      additionalProperties: false,
+    },
+  };
+
+  it('should return capabilities that always use adaptive thinking and reject forced tool use', () => {
+    expect(getModelCapabilities('claude-opus-5-5')).toMatchInlineSnapshot(`
+      {
+        "isKnownModel": true,
+        "maxOutputTokens": 128000,
+        "rejectsBudgetThinking": true,
+        "rejectsForcedToolUse": true,
+        "rejectsSamplingParameters": true,
+        "rejectsThinkingDisabled": true,
+        "rejectsThinkingDisabledAboveHighEffort": true,
+        "supportsBetweenToolsThinking": false,
+        "supportsStructuredOutput": true,
+      }
+    `);
+  });
+
+  it('should not send thinking by default', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+
+    const result = await provider('claude-opus-5-5').doGenerate({
+      prompt: TEST_PROMPT,
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.thinking).toBeUndefined();
+    expect(requestBody.max_tokens).toBe(128000);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('should remove disabled thinking and warn', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+
+    const result = await provider('claude-opus-5-5').doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        anthropic: {
+          thinking: { type: 'disabled' },
+          effort: 'low',
+        } satisfies AnthropicLanguageModelOptions,
+      },
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.thinking).toBeUndefined();
+    expect(requestBody.output_config).toEqual({ effort: 'low' });
+    expect(result.warnings).toMatchInlineSnapshot(`
+      [
+        {
+          "details": "thinking cannot be disabled for claude-opus-5-5; it always uses adaptive thinking. The thinking setting has been removed. Lower 'effort' to reduce thinking.",
+          "feature": "providerOptions.anthropic.thinking",
+          "type": "unsupported",
+        },
+      ]
+    `);
+  });
+
+  it('should not lower the effort when disabled thinking is removed at xhigh effort', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+
+    const result = await provider('claude-opus-5-5').doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        anthropic: {
+          thinking: { type: 'disabled' },
+          effort: 'xhigh',
+        } satisfies AnthropicLanguageModelOptions,
+      },
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.thinking).toBeUndefined();
+    expect(requestBody.output_config).toEqual({ effort: 'xhigh' });
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toMatchObject({
+      feature: 'providerOptions.anthropic.thinking',
+    });
+  });
+
+  it('should convert budget-based thinking to adaptive thinking and warn', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+
+    const result = await provider('claude-opus-5-5').doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        anthropic: {
+          thinking: { type: 'enabled', budgetTokens: 5000 },
+        } satisfies AnthropicLanguageModelOptions,
+      },
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.thinking).toEqual({ type: 'adaptive' });
+    expect(requestBody.max_tokens).toBe(128000);
+    expect(result.warnings).toMatchInlineSnapshot(`
+      [
+        {
+          "details": "budget-based thinking is not supported by claude-opus-5-5; it always uses adaptive thinking. Using adaptive thinking instead. Use 'effort' to control how much the model thinks.",
+          "feature": "providerOptions.anthropic.thinking",
+          "type": "unsupported",
+        },
+      ]
+    `);
+  });
+
+  it('should keep adaptive thinking with display and block binding', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+
+    await provider('claude-opus-5-5').doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        anthropic: {
+          thinking: {
+            type: 'adaptive',
+            display: 'updates',
+            blockBinding: { prefixMismatchBehavior: 'drop_block' },
+          },
+        } satisfies AnthropicLanguageModelOptions,
+      },
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.thinking).toEqual({
+      type: 'adaptive',
+      display: 'updates',
+      block_binding: { prefix_mismatch_behavior: 'drop_block' },
+    });
+    expect(server.calls[0].requestHeaders['anthropic-beta']).toContain(
+      'thinking-display-updates-2026-08-18',
+    );
+    expect(server.calls[0].requestHeaders['anthropic-beta']).toContain(
+      'thinking-binding-controls-2026-08-01',
+    );
+  });
+
+  it('should fall back to auto tool choice when tool choice is "required"', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+
+    const result = await provider('claude-opus-5-5').doGenerate({
+      prompt: TEST_PROMPT,
+      tools: [TEST_TOOL],
+      toolChoice: { type: 'required' },
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.tool_choice).toEqual({ type: 'auto' });
+    expect(requestBody.tools).toHaveLength(1);
+    expect(result.warnings).toMatchInlineSnapshot(`
+      [
+        {
+          "details": "toolChoice 'required' is not supported with this model or thinking configuration. Using 'auto' instead. Instruct the model to use a tool in the prompt and verify that a tool call was made.",
+          "feature": "toolChoice",
+          "type": "unsupported",
+        },
+      ]
+    `);
+  });
+
+  it('should only send the selected tool with auto tool choice when tool choice is "tool"', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+
+    const result = await provider('claude-opus-5-5').doGenerate({
+      prompt: TEST_PROMPT,
+      tools: [TEST_TOOL, { ...TEST_TOOL, name: 'otherTool' }],
+      toolChoice: { type: 'tool', toolName: 'otherTool' },
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.tool_choice).toEqual({ type: 'auto' });
+    expect(
+      requestBody.tools.map((tool: { name: string }) => tool.name),
+    ).toEqual(['otherTool']);
+    expect(result.warnings).toMatchInlineSnapshot(`
+      [
+        {
+          "details": "toolChoice 'tool' is not supported with this model or thinking configuration. Only the 'otherTool' tool is sent with 'auto' tool choice. Instruct the model to use the tool in the prompt and verify that a tool call was made.",
+          "feature": "toolChoice",
+          "type": "unsupported",
+        },
+      ]
+    `);
+  });
+
+  it('should use native structured outputs when jsonTool mode is requested', async () => {
+    prepareJsonFixtureResponse('anthropic-json-output-format.1');
+
+    const result = await provider('claude-opus-5-5').doGenerate({
+      prompt: TEST_PROMPT,
+      responseFormat: {
+        type: 'json',
+        schema: {
+          type: 'object',
+          properties: { name: { type: 'string' } },
+          required: ['name'],
+          additionalProperties: false,
+        },
+      },
+      providerOptions: {
+        anthropic: {
+          structuredOutputMode: 'jsonTool',
+        } satisfies AnthropicLanguageModelOptions,
+      },
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.output_config?.format).toEqual({
+      type: 'json_schema',
+      schema: {
+        type: 'object',
+        properties: { name: { type: 'string' } },
+        required: ['name'],
+        additionalProperties: false,
+      },
+    });
+    expect(requestBody.tools).toBeUndefined();
+    expect(requestBody.tool_choice).toBeUndefined();
+    expect(result.warnings).toMatchInlineSnapshot(`
+      [
+        {
+          "details": "structuredOutputMode 'jsonTool' is not supported by claude-opus-5-5 because it rejects forced tool use. Using 'outputFormat' instead.",
+          "feature": "providerOptions.anthropic.structuredOutputMode",
+          "type": "unsupported",
+        },
+      ]
+    `);
+  });
+
+  it.each(['claude-fable-5-1', 'claude-fable-5-2'])(
+    'should use auto tool choice for %s when tool choice is "required"',
+    async modelId => {
+      prepareJsonFixtureResponse('anthropic-text');
+
+      const result = await provider(modelId).doGenerate({
+        prompt: TEST_PROMPT,
+        tools: [TEST_TOOL],
+        toolChoice: { type: 'required' },
+      });
+
+      const requestBody = await server.calls[0].requestBodyJson;
+      expect(requestBody.tool_choice).toEqual({ type: 'auto' });
+      expect(result.warnings).toHaveLength(1);
+    },
+  );
+
+  it('should remove disabled thinking for claude-fable-5-2 and warn', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+
+    const result = await provider('claude-fable-5-2').doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        anthropic: {
+          thinking: { type: 'disabled' },
+          effort: 'xhigh',
+        } satisfies AnthropicLanguageModelOptions,
+      },
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.thinking).toBeUndefined();
+    expect(requestBody.max_tokens).toBe(128000);
+    expect(requestBody.output_config).toEqual({ effort: 'xhigh' });
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toMatchObject({
+      feature: 'providerOptions.anthropic.thinking',
+    });
+  });
+
+  it('should still send forced tool choice for claude-opus-5', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+
+    const result = await provider('claude-opus-5').doGenerate({
+      prompt: TEST_PROMPT,
+      tools: [TEST_TOOL],
+      toolChoice: { type: 'required' },
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.tool_choice).toEqual({ type: 'any' });
+    expect(result.warnings).toEqual([]);
+  });
+});
+
+describe('claude-sonnet-5-5 specific behavior', () => {
+  const server = createTestServer({
+    'https://api.anthropic.com/v1/messages': {},
+  });
+
+  function prepareJsonFixtureResponse(filename: string) {
+    server.urls['https://api.anthropic.com/v1/messages'].response = {
+      type: 'json-value',
+      body: JSON.parse(
+        fs.readFileSync(`src/__fixtures__/${filename}.json`, 'utf8'),
+      ),
+    };
+  }
+
+  const TEST_TOOL = {
+    type: 'function' as const,
+    name: 'testTool',
+    inputSchema: {
+      type: 'object' as const,
+      properties: { value: { type: 'string' as const } },
+      required: ['value'],
+      additionalProperties: false,
+    },
+  };
+
+  it('should return capabilities that reject disabled thinking and forced tool use', () => {
+    expect(getModelCapabilities('claude-sonnet-5-5')).toMatchInlineSnapshot(`
+      {
+        "isKnownModel": true,
+        "maxOutputTokens": 128000,
+        "rejectsBudgetThinking": true,
+        "rejectsForcedToolUse": true,
+        "rejectsSamplingParameters": true,
+        "rejectsThinkingDisabled": true,
+        "rejectsThinkingDisabledAboveHighEffort": true,
+        "supportsBetweenToolsThinking": true,
+        "supportsStructuredOutput": true,
+      }
+    `);
+  });
+
+  it('should not send thinking by default', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+
+    const result = await provider('claude-sonnet-5-5').doGenerate({
+      prompt: TEST_PROMPT,
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.thinking).toBeUndefined();
+    expect(requestBody.max_tokens).toBe(128000);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('should send between_tools thinking', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+
+    const result = await provider('claude-sonnet-5-5').doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        anthropic: {
+          thinking: { type: 'between_tools' },
+          effort: 'medium',
+        } satisfies AnthropicLanguageModelOptions,
+      },
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.thinking).toEqual({ type: 'between_tools' });
+    expect(requestBody.output_config).toEqual({ effort: 'medium' });
+    expect(requestBody.max_tokens).toBe(128000);
+    expect(server.calls[0].requestHeaders['anthropic-beta']).toBeUndefined();
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('should replace disabled thinking with between_tools thinking and warn', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+
+    const result = await provider('claude-sonnet-5-5').doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        anthropic: {
+          thinking: { type: 'disabled' },
+          effort: 'low',
+        } satisfies AnthropicLanguageModelOptions,
+      },
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.thinking).toEqual({ type: 'between_tools' });
+    expect(requestBody.output_config).toEqual({ effort: 'low' });
+    expect(result.warnings).toMatchInlineSnapshot(`
+      [
+        {
+          "details": "thinking cannot be disabled for claude-sonnet-5-5. Using 'between_tools' thinking, the lowest thinking setting, instead.",
+          "feature": "providerOptions.anthropic.thinking",
+          "type": "unsupported",
+        },
+      ]
+    `);
+  });
+
+  it('should lower xhigh effort to high with between_tools thinking and warn', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+
+    const result = await provider('claude-sonnet-5-5').doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        anthropic: {
+          thinking: { type: 'between_tools' },
+          effort: 'xhigh',
+        } satisfies AnthropicLanguageModelOptions,
+      },
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.thinking).toEqual({ type: 'between_tools' });
+    expect(requestBody.output_config).toEqual({ effort: 'high' });
+    expect(result.warnings).toMatchInlineSnapshot(`
+      [
+        {
+          "details": "effort 'xhigh' is not supported with 'between_tools' thinking. The effort has been lowered to 'high'.",
+          "feature": "providerOptions.anthropic.effort",
+          "type": "unsupported",
+        },
+      ]
+    `);
+  });
+
+  it('should lower max effort to high when disabled thinking is replaced', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+
+    const result = await provider('claude-sonnet-5-5').doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        anthropic: {
+          thinking: { type: 'disabled' },
+          effort: 'max',
+        } satisfies AnthropicLanguageModelOptions,
+      },
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.thinking).toEqual({ type: 'between_tools' });
+    expect(requestBody.output_config).toEqual({ effort: 'high' });
+    expect(
+      result.warnings.map(warning =>
+        'feature' in warning ? warning.feature : undefined,
+      ),
+    ).toEqual([
+      'providerOptions.anthropic.thinking',
+      'providerOptions.anthropic.effort',
+    ]);
+  });
+
+  it('should convert budget-based thinking to adaptive thinking and warn', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+
+    const result = await provider('claude-sonnet-5-5').doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        anthropic: {
+          thinking: { type: 'enabled', budgetTokens: 5000 },
+        } satisfies AnthropicLanguageModelOptions,
+      },
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.thinking).toEqual({ type: 'adaptive' });
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toMatchObject({
+      feature: 'providerOptions.anthropic.thinking',
+    });
+  });
+
+  it('should fall back to auto tool choice when tool choice is "required"', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+
+    const result = await provider('claude-sonnet-5-5').doGenerate({
+      prompt: TEST_PROMPT,
+      tools: [TEST_TOOL],
+      toolChoice: { type: 'required' },
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.tool_choice).toEqual({ type: 'auto' });
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toMatchObject({ feature: 'toolChoice' });
+  });
+
+  it('should use native structured outputs when jsonTool mode is requested', async () => {
+    prepareJsonFixtureResponse('anthropic-json-output-format.1');
+
+    const result = await provider('claude-sonnet-5-5').doGenerate({
+      prompt: TEST_PROMPT,
+      responseFormat: {
+        type: 'json',
+        schema: {
+          type: 'object',
+          properties: { name: { type: 'string' } },
+          required: ['name'],
+          additionalProperties: false,
+        },
+      },
+      providerOptions: {
+        anthropic: {
+          structuredOutputMode: 'jsonTool',
+        } satisfies AnthropicLanguageModelOptions,
+      },
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.output_config?.format).toMatchObject({
+      type: 'json_schema',
+    });
+    expect(requestBody.tools).toBeUndefined();
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toMatchObject({
+      feature: 'providerOptions.anthropic.structuredOutputMode',
+    });
+  });
+
+  it('should keep disabled thinking for claude-sonnet-5', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+
+    const result = await provider('claude-sonnet-5').doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        anthropic: {
+          thinking: { type: 'disabled' },
+        } satisfies AnthropicLanguageModelOptions,
+      },
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.thinking).toEqual({ type: 'disabled' });
+    expect(result.warnings).toEqual([]);
+  });
+});
+
+describe('claude-haiku-5-5 specific behavior', () => {
+  const server = createTestServer({
+    'https://api.anthropic.com/v1/messages': {},
+  });
+
+  function prepareJsonFixtureResponse(filename: string) {
+    server.urls['https://api.anthropic.com/v1/messages'].response = {
+      type: 'json-value',
+      body: JSON.parse(
+        fs.readFileSync(`src/__fixtures__/${filename}.json`, 'utf8'),
+      ),
+    };
+  }
+
+  it('should return known capabilities that allow disabling thinking up to high effort', () => {
+    expect(getModelCapabilities('claude-haiku-5-5')).toMatchInlineSnapshot(`
+      {
+        "isKnownModel": true,
+        "maxOutputTokens": 128000,
+        "rejectsBudgetThinking": true,
+        "rejectsForcedToolUse": false,
+        "rejectsSamplingParameters": true,
+        "rejectsThinkingDisabled": false,
+        "rejectsThinkingDisabledAboveHighEffort": true,
+        "supportsBetweenToolsThinking": false,
+        "supportsStructuredOutput": true,
+      }
+    `);
+  });
+
+  it('should not warn about an unknown model and use the 128k output limit', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+
+    const result = await provider('claude-haiku-5-5').doGenerate({
+      prompt: TEST_PROMPT,
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.max_tokens).toBe(128000);
+    expect(requestBody.thinking).toBeUndefined();
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('should send disabled thinking at low effort', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+
+    const result = await provider('claude-haiku-5-5').doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        anthropic: {
+          thinking: { type: 'disabled' },
+          effort: 'low',
+        } satisfies AnthropicLanguageModelOptions,
+      },
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.thinking).toEqual({ type: 'disabled' });
+    expect(requestBody.output_config).toEqual({ effort: 'low' });
+    expect(result.warnings).toEqual([]);
+  });
+
+  it.each(['xhigh', 'max'] as const)(
+    'should lower effort "%s" to "high" when thinking is disabled',
+    async effort => {
+      prepareJsonFixtureResponse('anthropic-text');
+
+      const result = await provider('claude-haiku-5-5').doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          anthropic: {
+            thinking: { type: 'disabled' },
+            effort,
+          } satisfies AnthropicLanguageModelOptions,
+        },
+      });
+
+      const requestBody = await server.calls[0].requestBodyJson;
+      expect(requestBody.thinking).toEqual({ type: 'disabled' });
+      expect(requestBody.output_config).toEqual({ effort: 'high' });
+      expect(result.warnings).toEqual([
+        {
+          type: 'unsupported',
+          feature: 'providerOptions.anthropic.effort',
+          details: `effort '${effort}' is not supported by claude-haiku-5-5 when thinking is disabled. The effort has been lowered to 'high'.`,
+        },
+      ]);
+    },
+  );
+
+  it('should send adaptive thinking with xhigh effort', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+
+    const result = await provider('claude-haiku-5-5').doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        anthropic: {
+          thinking: { type: 'adaptive' },
+          effort: 'xhigh',
+        } satisfies AnthropicLanguageModelOptions,
+      },
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.thinking).toEqual({ type: 'adaptive' });
+    expect(requestBody.output_config).toEqual({ effort: 'xhigh' });
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('should convert budget-based thinking to adaptive thinking', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+
+    const result = await provider('claude-haiku-5-5').doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        anthropic: {
+          thinking: { type: 'enabled', budgetTokens: 4000 },
+        } satisfies AnthropicLanguageModelOptions,
+      },
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.thinking).toEqual({ type: 'adaptive' });
+    expect(result.warnings).toEqual([
+      {
+        type: 'unsupported',
+        feature: 'providerOptions.anthropic.thinking',
+        details:
+          "budget-based thinking is not supported by claude-haiku-5-5. Using adaptive thinking instead. Use 'effort' to control how much the model thinks.",
+      },
+    ]);
+  });
+
+  it('should use native structured outputs', async () => {
+    prepareJsonFixtureResponse('anthropic-json-output-format.1');
+
+    await provider('claude-haiku-5-5').doGenerate({
+      prompt: TEST_PROMPT,
+      responseFormat: {
+        type: 'json',
+        schema: {
+          type: 'object',
+          properties: { name: { type: 'string' } },
+          required: ['name'],
+          additionalProperties: false,
+        },
+      },
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.output_config?.format).toMatchObject({
+      type: 'json_schema',
+    });
+    expect(requestBody.tools).toBeUndefined();
+  });
+});
+
+describe('computer toolset', () => {
+  const server = createTestServer({
+    'https://api.anthropic.com/v1/messages': {},
+  });
+
+  const computerToolset = {
+    type: 'provider' as const,
+    id: 'anthropic.computer_toolset_20260801' as const,
+    name: 'computer',
+    args: {},
+  };
+
+  function prepareMemberResponse({
+    streaming,
+    memberName = 'screenshot',
+    toolsetName = 'computer',
+    input = {},
+    partialJson = JSON.stringify(input),
+  }: {
+    streaming: boolean;
+    memberName?: string;
+    toolsetName?: string;
+    input?: Record<string, unknown>;
+    partialJson?: string;
+  }) {
+    const member = {
+      type: 'tool_use',
+      id: 'toolu_member',
+      name: memberName,
+      toolset_name: toolsetName,
+      input: streaming ? {} : input,
+    };
+    const message = {
+      id: 'msg_toolset',
+      type: 'message',
+      role: 'assistant',
+      content: streaming ? [] : [member],
+      model: 'claude-opus-5-5',
+      stop_reason: streaming ? null : 'tool_use',
+      stop_sequence: null,
+      usage: { input_tokens: 4, output_tokens: 30 },
+    };
+
+    server.urls['https://api.anthropic.com/v1/messages'].response = streaming
+      ? {
+          type: 'stream-chunks',
+          chunks: [
+            { type: 'message_start', message },
+            { type: 'content_block_start', index: 0, content_block: member },
+            {
+              type: 'content_block_delta',
+              index: 0,
+              delta: { type: 'input_json_delta', partial_json: partialJson },
+            },
+            { type: 'content_block_stop', index: 0 },
+            {
+              type: 'message_delta',
+              delta: { stop_reason: 'tool_use', stop_sequence: null },
+              usage: { output_tokens: 30 },
+            },
+            { type: 'message_stop' },
+          ].map(chunk => `data: ${JSON.stringify(chunk)}\n\n`),
+        }
+      : { type: 'json-value', body: message };
+  }
+
+  it.each([false, true])(
+    'should preserve the returned member action (streaming: %s)',
+    async streaming => {
+      prepareMemberResponse({
+        streaming,
+        input: { action: 'wait', duration: 0 },
+      });
+      const options = {
+        prompt: TEST_PROMPT,
+        tools: [
+          {
+            ...computerToolset,
+            args: { configs: { wait: { enabled: false } } },
+          },
+        ],
+      };
+      const parts = streaming
+        ? await convertReadableStreamToArray(
+            (await provider('claude-opus-5-5').doStream(options)).stream,
+          )
+        : (await provider('claude-opus-5-5').doGenerate(options)).content;
+      const calls = parts.filter(part => part.type === 'tool-call');
+
+      expect(calls).toHaveLength(1);
+      expect(JSON.parse(calls[0].input)).toEqual({
+        action: 'screenshot',
+        duration: 0,
+      });
+      if (streaming) {
+        expect(parts.filter(part => part.type === 'tool-input-delta')).toEqual([
+          expect.objectContaining({ delta: calls[0].input }),
+        ]);
+      }
+    },
+  );
+
+  it.each(
+    [false, true].flatMap(streaming =>
+      ['disabled', 'unknown member', 'unknown toolset', 'undeclared'].map(
+        scenario => ({ streaming, scenario }),
+      ),
+    ),
+  )(
+    'should reject $scenario members (streaming: $streaming)',
+    async ({ streaming, scenario }) => {
+      prepareMemberResponse({
+        streaming,
+        memberName: scenario === 'unknown member' ? 'unknown' : 'screenshot',
+        toolsetName: scenario === 'unknown toolset' ? 'other' : 'computer',
+      });
+      const options = {
+        prompt: TEST_PROMPT,
+        tools:
+          scenario === 'undeclared'
+            ? []
+            : [
+                {
+                  ...computerToolset,
+                  args: {
+                    configs: {
+                      screenshot: { enabled: scenario !== 'disabled' },
+                    },
+                  },
+                },
+              ],
+      };
+
+      if (streaming) {
+        const { stream } = await provider('claude-opus-5-5').doStream(options);
+        const parts: LanguageModelV3StreamPart[] = [];
+        const reader = stream.getReader();
+        const consume = async () => {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) return;
+            parts.push(value);
+          }
+        };
+        await expect(consume()).rejects.toBeInstanceOf(
+          InvalidResponseDataError,
+        );
+        expect(parts.some(part => part.type.startsWith('tool-'))).toBe(false);
+      } else {
+        await expect(
+          provider('claude-opus-5-5').doGenerate(options),
+        ).rejects.toBeInstanceOf(InvalidResponseDataError);
+      }
+    },
+  );
+
+  it.each(['{', 'null', '[]', '"text"', '1'])(
+    'should reject invalid streamed member input (%s)',
+    async partialJson => {
+      prepareMemberResponse({ streaming: true, partialJson });
+      const { stream } = await provider('claude-opus-5-5').doStream({
+        prompt: TEST_PROMPT,
+        tools: [computerToolset],
+      });
+      await expect(convertReadableStreamToArray(stream)).rejects.toBeInstanceOf(
+        InvalidResponseDataError,
+      );
+    },
+  );
+
+  it('should send the toolset definition without a name and map member calls to the computer tool', async () => {
+    server.urls['https://api.anthropic.com/v1/messages'].response = {
+      type: 'json-value',
+      body: {
+        id: 'msg_toolset',
+        type: 'message',
+        role: 'assistant',
+        content: [
+          { type: 'text', text: 'Clicking the search box.' },
+          {
+            type: 'tool_use',
+            id: 'toolu_click',
+            name: 'left_click',
+            toolset_name: 'computer',
+            input: { coordinate: [640, 60] },
+          },
+          {
+            type: 'tool_use',
+            id: 'toolu_type',
+            name: 'type',
+            toolset_name: 'computer',
+            input: { text: 'pictures of cats' },
+          },
+          {
+            type: 'tool_use',
+            id: 'toolu_screenshot',
+            name: 'screenshot',
+            toolset_name: 'computer',
+            input: {},
+          },
+        ],
+        model: 'claude-opus-5-5',
+        stop_reason: 'tool_use',
+        stop_sequence: null,
+        usage: { input_tokens: 4, output_tokens: 30 },
+      },
+    };
+
+    const { content } = await provider('claude-opus-5-5').doGenerate({
+      prompt: TEST_PROMPT,
+      tools: [computerToolset],
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.tools).toEqual([{ type: 'computer_toolset_20260801' }]);
+    expect(server.calls[0].requestHeaders['anthropic-beta']).toBeUndefined();
+
+    expect(content).toMatchInlineSnapshot(`
+      [
+        {
+          "text": "Clicking the search box.",
+          "type": "text",
+        },
+        {
+          "input": "{"coordinate":[640,60],"action":"left_click"}",
+          "providerMetadata": {
+            "anthropic": {
+              "toolsetName": "computer",
+            },
+          },
+          "toolCallId": "toolu_click",
+          "toolName": "computer",
+          "type": "tool-call",
+        },
+        {
+          "input": "{"text":"pictures of cats","action":"type"}",
+          "providerMetadata": {
+            "anthropic": {
+              "toolsetName": "computer",
+            },
+          },
+          "toolCallId": "toolu_type",
+          "toolName": "computer",
+          "type": "tool-call",
+        },
+        {
+          "input": "{"action":"screenshot"}",
+          "providerMetadata": {
+            "anthropic": {
+              "toolsetName": "computer",
+            },
+          },
+          "toolCallId": "toolu_screenshot",
+          "toolName": "computer",
+          "type": "tool-call",
+        },
+      ]
+    `);
+  });
+
+  it('should map member calls to a custom tool name', async () => {
+    server.urls['https://api.anthropic.com/v1/messages'].response = {
+      type: 'json-value',
+      body: {
+        id: 'msg_toolset',
+        type: 'message',
+        role: 'assistant',
+        content: [
+          {
+            type: 'tool_use',
+            id: 'toolu_screenshot',
+            name: 'screenshot',
+            toolset_name: 'computer',
+            input: {},
+          },
+        ],
+        model: 'claude-opus-5-5',
+        stop_reason: 'tool_use',
+        stop_sequence: null,
+        usage: { input_tokens: 4, output_tokens: 30 },
+      },
+    };
+
+    const { content } = await provider('claude-opus-5-5').doGenerate({
+      prompt: TEST_PROMPT,
+      tools: [{ ...computerToolset, name: 'desktop' }],
+    });
+
+    expect(content).toMatchObject([
+      {
+        type: 'tool-call',
+        toolCallId: 'toolu_screenshot',
+        toolName: 'desktop',
+        input: '{"action":"screenshot"}',
+      },
+    ]);
+  });
+
+  it('should send member configs', async () => {
+    server.urls['https://api.anthropic.com/v1/messages'].response = {
+      type: 'json-value',
+      body: {
+        id: 'msg_toolset',
+        type: 'message',
+        role: 'assistant',
+        content: [{ type: 'text', text: 'ok' }],
+        model: 'claude-opus-5-5',
+        stop_reason: 'end_turn',
+        stop_sequence: null,
+        usage: { input_tokens: 4, output_tokens: 30 },
+      },
+    };
+
+    await provider('claude-opus-5-5').doGenerate({
+      prompt: TEST_PROMPT,
+      tools: [
+        {
+          ...computerToolset,
+          args: {
+            configs: {
+              zoom: { enabled: false },
+              hold_key: { deferLoading: true },
+            },
+          },
+        },
+      ],
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.tools).toEqual([
+      {
+        type: 'computer_toolset_20260801',
+        configs: {
+          zoom: { enabled: false },
+          hold_key: { defer_loading: true },
+        },
+      },
+    ]);
+  });
+
+  it('should round-trip member calls and results with toolset_name', async () => {
+    server.urls['https://api.anthropic.com/v1/messages'].response = {
+      type: 'json-value',
+      body: {
+        id: 'msg_toolset',
+        type: 'message',
+        role: 'assistant',
+        content: [{ type: 'text', text: 'Done.' }],
+        model: 'claude-opus-5-5',
+        stop_reason: 'end_turn',
+        stop_sequence: null,
+        usage: { input_tokens: 4, output_tokens: 30 },
+      },
+    };
+
+    await provider('claude-opus-5-5').doGenerate({
+      tools: [computerToolset],
+      prompt: [
+        { role: 'user', content: [{ type: 'text', text: 'Open the search.' }] },
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool-call',
+              toolCallId: 'toolu_click',
+              toolName: 'computer',
+              input: { action: 'left_click', coordinate: [640, 60] },
+            },
+            {
+              type: 'tool-call',
+              toolCallId: 'toolu_screenshot',
+              toolName: 'computer',
+              input: { action: 'screenshot' },
+            },
+          ],
+        },
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: 'toolu_click',
+              toolName: 'computer',
+              output: { type: 'text', value: 'OK' },
+            },
+            {
+              type: 'tool-result',
+              toolCallId: 'toolu_screenshot',
+              toolName: 'computer',
+              output: {
+                type: 'error-text',
+                value:
+                  'Not executed: an earlier computer action in this turn failed.',
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.messages).toMatchInlineSnapshot(`
+      [
+        {
+          "content": [
+            {
+              "text": "Open the search.",
+              "type": "text",
+            },
+          ],
+          "role": "user",
+        },
+        {
+          "content": [
+            {
+              "id": "toolu_click",
+              "input": {
+                "coordinate": [
+                  640,
+                  60,
+                ],
+              },
+              "name": "left_click",
+              "toolset_name": "computer",
+              "type": "tool_use",
+            },
+            {
+              "id": "toolu_screenshot",
+              "input": {},
+              "name": "screenshot",
+              "toolset_name": "computer",
+              "type": "tool_use",
+            },
+          ],
+          "role": "assistant",
+        },
+        {
+          "content": [
+            {
+              "content": "OK",
+              "tool_use_id": "toolu_click",
+              "toolset_name": "computer",
+              "type": "tool_result",
+            },
+            {
+              "content": "Not executed: an earlier computer action in this turn failed.",
+              "is_error": true,
+              "tool_use_id": "toolu_screenshot",
+              "toolset_name": "computer",
+              "type": "tool_result",
+            },
+          ],
+          "role": "user",
+        },
+      ]
+    `);
+  });
+
+  it('should stream member calls as a single input delta with the action injected', async () => {
+    server.urls['https://api.anthropic.com/v1/messages'].response = {
+      type: 'stream-chunks',
+      chunks: [
+        `data: {"type":"message_start","message":{"id":"msg_toolset","type":"message","role":"assistant","model":"claude-opus-5-5","stop_sequence":null,"usage":{"input_tokens":10,"output_tokens":1},"content":[],"stop_reason":null}}\n\n`,
+        `data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_click","name":"left_click","toolset_name":"computer","input":{}}}\n\n`,
+        `data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":""}}\n\n`,
+        `data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\\"coordinate\\""}}\n\n`,
+        `data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":":[640,60]}"}}\n\n`,
+        `data: {"type":"content_block_stop","index":0}\n\n`,
+        `data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_screenshot","name":"screenshot","toolset_name":"computer","input":{}}}\n\n`,
+        `data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":""}}\n\n`,
+        `data: {"type":"content_block_stop","index":1}\n\n`,
+        `data: {"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":20}}\n\n`,
+        `data: {"type":"message_stop"}\n\n`,
+      ],
+    };
+
+    const { stream } = await provider('claude-opus-5-5').doStream({
+      prompt: TEST_PROMPT,
+      tools: [computerToolset],
+    });
+
+    const parts = await convertReadableStreamToArray(stream);
+    expect(
+      parts.filter(part =>
+        [
+          'tool-input-start',
+          'tool-input-delta',
+          'tool-input-end',
+          'tool-call',
+        ].includes(part.type),
+      ),
+    ).toMatchInlineSnapshot(`
+      [
+        {
+          "id": "toolu_click",
+          "toolName": "computer",
+          "type": "tool-input-start",
+        },
+        {
+          "delta": "{"coordinate":[640,60],"action":"left_click"}",
+          "id": "toolu_click",
+          "type": "tool-input-delta",
+        },
+        {
+          "id": "toolu_click",
+          "type": "tool-input-end",
+        },
+        {
+          "input": "{"coordinate":[640,60],"action":"left_click"}",
+          "providerExecuted": undefined,
+          "providerMetadata": {
+            "anthropic": {
+              "toolsetName": "computer",
+            },
+          },
+          "toolCallId": "toolu_click",
+          "toolName": "computer",
+          "type": "tool-call",
+        },
+        {
+          "id": "toolu_screenshot",
+          "toolName": "computer",
+          "type": "tool-input-start",
+        },
+        {
+          "delta": "{"action":"screenshot"}",
+          "id": "toolu_screenshot",
+          "type": "tool-input-delta",
+        },
+        {
+          "id": "toolu_screenshot",
+          "type": "tool-input-end",
+        },
+        {
+          "input": "{"action":"screenshot"}",
+          "providerExecuted": undefined,
+          "providerMetadata": {
+            "anthropic": {
+              "toolsetName": "computer",
+            },
+          },
+          "toolCallId": "toolu_screenshot",
+          "toolName": "computer",
+          "type": "tool-call",
+        },
+      ]
+    `);
   });
 });

@@ -98,6 +98,9 @@
       "path": "../../packages/rsc"
     },
     {
+      "path": "../../packages/subquadratic"
+    },
+    {
       "path": "../../packages/valibot"
     },
     {

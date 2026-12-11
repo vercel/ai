@@ -1,3 +1,4 @@
+import { APICallError } from '@ai-sdk/provider';
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
 import { ElevenLabsTranscriptionModel } from './elevenlabs-transcription-model';
 import { createElevenLabs } from './elevenlabs-provider';
@@ -32,8 +33,70 @@ function prepareJsonFixtureResponse(
 }
 
 describe('doGenerate', () => {
+  describe('errors', () => {
+    it('should surface the ElevenLabs error message and code', async () => {
+      server.urls['https://api.elevenlabs.io/v1/speech-to-text'].response = {
+        type: 'error',
+        status: 404,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          detail: {
+            type: 'not_found',
+            code: 'model_not_found',
+            message: "A model with model_id 'scribe_v1' was not found.",
+            status: 'model_not_found',
+            request_id: 'req_test_transcription',
+          },
+        }),
+      };
+
+      const result = model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+      });
+
+      await expect(result).rejects.toBeInstanceOf(APICallError);
+      await expect(result).rejects.toMatchObject({
+        message:
+          "A model with model_id 'scribe_v1' was not found. (model_not_found)",
+        statusCode: 404,
+        data: { detail: { request_id: 'req_test_transcription' } },
+      });
+    });
+  });
+
   describe('transcription', () => {
     beforeEach(() => prepareJsonFixtureResponse('elevenlabs-transcription'));
+
+    describe('duration', () => {
+      const words = [{ text: 'Hello', type: 'word', start: 0, end: 2.06 }];
+
+      it.each([
+        ['includes trailing silence', 4.24, words, 4.24],
+        ['does not require word timestamps', 4.24, null, 4.24],
+        ['preserves a reported zero', 0, words, 0],
+        ['falls back when audio duration is absent', undefined, words, 2.06],
+        ['falls back when audio duration is null', null, words, 2.06],
+      ])('%s', async (_name, audioDuration, words, expectedDuration) => {
+        server.urls['https://api.elevenlabs.io/v1/speech-to-text'].response = {
+          type: 'json-value',
+          body: {
+            audio_duration_secs: audioDuration,
+            language_code: 'en',
+            language_probability: 1,
+            text: 'Hello',
+            words,
+          },
+        };
+
+        const result = await model.doGenerate({
+          audio: audioData,
+          mediaType: 'audio/wav',
+        });
+
+        expect(result.durationInSeconds).toBe(expectedDuration);
+      });
+    });
 
     it('should pass the model', async () => {
       await model.doGenerate({
@@ -86,6 +149,43 @@ describe('doGenerate', () => {
       );
     });
 
+    it('preserves Scribe word and character timestamps in provider metadata', async () => {
+      const words = [
+        {
+          text: 'Hi',
+          type: 'word',
+          start: 0,
+          end: 0.4,
+          speaker_id: 'speaker_0',
+          characters: [
+            { text: 'H', start: 0, end: 0.2 },
+            { text: 'i', start: 0.2, end: 0.4 },
+          ],
+        },
+      ];
+      server.urls['https://api.elevenlabs.io/v1/speech-to-text'].response = {
+        type: 'json-value',
+        body: {
+          language_code: 'eng',
+          language_probability: 1,
+          text: 'Hi',
+          words,
+        },
+      };
+      const result = await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        providerOptions: { elevenlabs: { timestampsGranularity: 'character' } },
+      });
+      expect(
+        (await server.calls[0].requestBodyMultipart)?.timestamps_granularity,
+      ).toBe('character');
+      expect(result.segments).toStrictEqual([
+        { text: 'Hi', startSecond: 0, endSecond: 0.4 },
+      ]);
+      expect(result.providerMetadata).toStrictEqual({ elevenlabs: { words } });
+    });
+
     it('should pass provider options correctly', async () => {
       await model.doGenerate({
         audio: audioData,
@@ -117,6 +217,47 @@ describe('doGenerate', () => {
       expect(multipart!.file).toBeInstanceOf(File);
       expect(multipart!.file.type).toBe('audio/wav');
       expect(multipart!.file.size).toBe(40169);
+    });
+
+    it('should send source_url instead of a file when sourceUrl is set', async () => {
+      const result = await model.doGenerate({
+        audio: new Uint8Array(),
+        mediaType: 'audio/mpeg',
+        providerOptions: {
+          elevenlabs: { sourceUrl: 'https://example.com/audio.mp3' },
+        },
+      });
+
+      const multipart = await server.calls[0].requestBodyMultipart;
+      expect(multipart).not.toHaveProperty('file');
+      expect(multipart).toEqual(
+        expect.objectContaining({
+          model_id: 'scribe_v1',
+          source_url: 'https://example.com/audio.mp3',
+        }),
+      );
+      expect(result.warnings).toEqual([]);
+    });
+
+    it('should warn that audio is ignored when sourceUrl is set', async () => {
+      const result = await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/mpeg',
+        providerOptions: {
+          elevenlabs: { sourceUrl: 'https://example.com/audio.mp3' },
+        },
+      });
+
+      expect(await server.calls[0].requestBodyMultipart).not.toHaveProperty(
+        'file',
+      );
+      expect(result.warnings).toEqual([
+        {
+          type: 'other',
+          message:
+            'ElevenLabs transcribes providerOptions.elevenlabs.sourceUrl; the audio input was ignored.',
+        },
+      ]);
     });
   });
 
@@ -189,7 +330,9 @@ describe('doGenerate', () => {
         mediaType: 'audio/wav',
       });
 
-      expect(result).toMatchSnapshot();
+      expect(result).toMatchSnapshot({
+        providerMetadata: { elevenlabs: { words: expect.any(Array) } },
+      });
     });
   });
 });

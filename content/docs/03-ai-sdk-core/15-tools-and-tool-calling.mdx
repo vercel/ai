@@ -180,7 +180,7 @@ for (const part of result.content) {
       type: 'tool-approval-response',
       approvalId: part.approvalId,
       approved: true, // or false to deny
-      reason: 'User confirmed the command', // Optional context for the model
+      reason: 'User confirmed the command', // Optional, see below
     };
     approvals.push(response);
   }
@@ -191,6 +191,19 @@ messages.push({ role: 'tool', content: approvals });
 ```
 
 Then call `generateText` again with the updated messages. If approved, the tool executes. If denied, the model receives the denial and can respond accordingly.
+
+The optional `reason` is handled differently depending on the decision:
+
+- **Denied**: the reason is included in the `execution-denied` tool result, so the model can see why the tool call was not executed.
+- **Approved** (tools executed by the AI SDK): the reason remains in the approval response in your messages (e.g. for rendering in the UI or for audit logs). The SDK does not include it in the model prompt, modify the tool's input, or expose it through a dedicated execution option. The model only sees the tool result. In manual `generateText` and `streamText` continuations, the approval response is available to the tool's `execute` function through `options.messages`.
+
+<Note>
+  The approval `reason` is not a channel for passing data to an approved tool.
+  If you need input from the user (for example, an answer to a question or a
+  corrected value), use a tool without an `execute` function and provide its
+  result from the client instead. See [Chatbot Tool
+  Usage](/docs/ai-sdk-ui/chatbot-tool-usage).
+</Note>
 
 <Note>
   When a tool execution is denied, consider adding a system instruction like
@@ -589,6 +602,12 @@ It supports the following settings:
 - `required`: the model must call a tool. It can choose which tool to call.
 - `none`: the model must not call tools
 - `{ type: 'tool', toolName: string (typed) }`: the model must call the specified tool
+
+When `toolChoice` is `'none'`, the SDK prevents local tool execution even if the
+model returns a tool call. Such responses produce a
+[`ToolChoiceViolationError`](/docs/reference/ai-sdk-errors/ai-tool-choice-violation-error).
+With `streamText`, tool parts are withheld from the stream, so client-side tools
+are not invoked either. Tool call repair is skipped for rejected tool calls.
 
 ```ts highlight="18"
 import { z } from 'zod';
@@ -1065,8 +1084,11 @@ const { text } = await generateText({
 </Note>
 
 For Google, use base64 media parts (`image-data` / `file-data`) or base64
-`data:` URLs in URL-style parts. Remote HTTP(S) URLs in tool-result URL parts
-are not supported.
+`data:` URLs in URL-style parts. HTTP(S) tool-result files are downloaded and
+sent as inline data. With Google Vertex and Gemini 3 or later, `file-url` parts
+can also reference `gs://` URLs directly when a supported full `mediaType` is
+provided. See [Google Vertex tool result files](/providers/ai-sdk-providers/google-vertex#tool-result-files)
+for supported MIME types and an example.
 
 In order to send multi-modal tool results, e.g. screenshots, back to the model,
 they need to be converted into a specific format.

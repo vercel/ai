@@ -1,32 +1,49 @@
-import type { ImageModelV3, SharedV3Warning } from '@ai-sdk/provider';
 import {
+  APICallError,
+  UnsupportedFunctionalityError,
+  type ImageModelV3,
+  type SharedV3Warning,
+} from '@ai-sdk/provider';
+import {
+  lazySchema,
+  zodSchema,
   combineHeaders,
   createBinaryResponseHandler,
   createJsonResponseHandler,
   createStatusCodeErrorResponseHandler,
   delay,
   getFromApi,
-  lazySchema,
+  isSameOrigin,
   parseProviderOptions,
   postJsonToApi,
   resolve,
-  zodSchema,
-  type InferSchema,
   type Resolvable,
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
 import {
+  bflErrorSchema,
   bflFailedResponseHandler,
   isTrustedUrl,
 } from './black-forest-labs-api';
 import {
-  type BlackForestLabsAspectRatio,
-  type BlackForestLabsImageModelId,
+  blackForestLabsFlux3ImageModelOptionsSchema,
+  blackForestLabsLatestImageModelOptionsSchema,
+  blackForestLabsImageModelOptionsSchema,
+  blackForestLabsKleinImageModelOptionsSchema,
+} from './black-forest-labs-image-model-options';
+import type {
+  BlackForestLabsAspectRatio,
+  BlackForestLabsImageModelId,
 } from './black-forest-labs-image-settings';
 
 const DEFAULT_POLL_INTERVAL_MILLIS = 500;
 const DEFAULT_POLL_TIMEOUT_MILLIS = 60000;
+// Webhook jobs can answer `get_result` with "Task not found" for a moment after
+// submission. Cap those retries separately from the overall poll timeout: at the
+// default 500ms interval this gives the job roughly 10s to register, and a task
+// that stays unknowable fails with a clear error instead of a generic timeout.
+const MAX_TASK_NOT_FOUND_ATTEMPTS = 20;
 
 interface BlackForestLabsImageModelConfig {
   provider: string;
@@ -50,6 +67,33 @@ export class BlackForestLabsImageModel implements ImageModelV3 {
   readonly specificationVersion = 'v3';
   readonly maxImagesPerCall = 1;
 
+  private get modelApi():
+    | 'legacy'
+    | 'flux-3-image'
+    | 'flux-3-image-klein'
+    | 'latest' {
+    if (
+      this.modelId === 'flux-pro' ||
+      this.modelId === 'flux-dev' ||
+      this.modelId.startsWith('flux-pro-') ||
+      this.modelId.startsWith('flux-kontext-') ||
+      /^flux-[12](?:[.-]|$)/.test(this.modelId)
+    ) {
+      return 'legacy';
+    }
+
+    if (this.modelId === 'flux-3-image') {
+      return 'flux-3-image';
+    }
+
+    if (this.modelId.startsWith('flux-3-image-klein')) {
+      return 'flux-3-image-klein';
+    }
+
+    // FLUX 3.1 Image and unknown model IDs inherit the latest supported image API.
+    return 'latest';
+  }
+
   get provider(): string {
     return this.config.provider;
   }
@@ -69,33 +113,57 @@ export class BlackForestLabsImageModel implements ImageModelV3 {
     providerOptions,
   }: Parameters<ImageModelV3['doGenerate']>[0]) {
     const warnings: Array<SharedV3Warning> = [];
+    const modelApi = this.modelApi;
+    const acceptsDimensions =
+      modelApi === 'flux-3-image-klein' || modelApi === 'latest';
 
     const finalAspectRatio =
       aspectRatio ?? (size ? convertSizeToAspectRatio(size) : undefined);
 
-    if (size && !aspectRatio) {
+    if (size && !aspectRatio && !acceptsDimensions) {
       warnings.push({
         type: 'unsupported',
         feature: 'size',
         details:
-          'Deriving aspect_ratio from size. Use the width and height provider options to specify dimensions for models that support them.',
+          modelApi === 'flux-3-image'
+            ? 'Deriving aspect_ratio from size. FLUX 3 uses the resolution provider option to select output resolution.'
+            : 'Deriving aspect_ratio from size. Use the width and height provider options to specify dimensions for models that support them.',
       });
-    } else if (size && aspectRatio) {
+    } else if (size && aspectRatio && !acceptsDimensions) {
       warnings.push({
         type: 'unsupported',
         feature: 'size',
         details:
-          'Black Forest Labs ignores size when aspectRatio is provided. Use the width and height provider options to specify dimensions for models that support them',
+          modelApi === 'flux-3-image'
+            ? 'FLUX 3 ignores size when aspectRatio is provided. Use the resolution provider option to select output resolution.'
+            : 'Black Forest Labs ignores size when aspectRatio is provided. Use the width and height provider options to specify dimensions for models that support them',
       });
     }
 
+    const [widthStr, heightStr] = size?.split('x') ?? [];
+
     const bflOptions = await parseProviderOptions({
       provider: 'blackForestLabs',
-      providerOptions,
-      schema: blackForestLabsImageModelOptionsSchema,
+      providerOptions:
+        acceptsDimensions && size != null
+          ? {
+              ...providerOptions,
+              blackForestLabs: {
+                width: Number(widthStr),
+                height: Number(heightStr),
+                ...providerOptions.blackForestLabs,
+              },
+            }
+          : providerOptions,
+      schema:
+        modelApi === 'flux-3-image-klein'
+          ? blackForestLabsKleinImageModelOptionsSchema
+          : modelApi === 'latest'
+            ? blackForestLabsLatestImageModelOptionsSchema
+            : modelApi === 'flux-3-image'
+              ? blackForestLabsFlux3ImageModelOptionsSchema
+              : blackForestLabsImageModelOptionsSchema,
     });
-
-    const [widthStr, heightStr] = size?.split('x') ?? [];
 
     const inputImages: string[] =
       files?.map(file => {
@@ -112,6 +180,123 @@ export class BlackForestLabsImageModel implements ImageModelV3 {
 
     if (inputImages.length > 10) {
       throw new Error('Black Forest Labs supports up to 10 input images.');
+    }
+
+    if (modelApi !== 'legacy') {
+      const hasDimensions = acceptsDimensions && bflOptions?.width != null;
+      // The endpoint uses 21:9 and 9:21 instead of their reduced forms.
+      let flux3AspectRatio = hasDimensions
+        ? undefined
+        : finalAspectRatio === '7:3'
+          ? '21:9'
+          : finalAspectRatio === '3:7'
+            ? '9:21'
+            : finalAspectRatio;
+      if (
+        flux3AspectRatio != null &&
+        ![
+          '21:9',
+          '2:1',
+          '16:9',
+          '3:2',
+          '7:5',
+          '4:3',
+          '5:4',
+          '1:1',
+          '4:5',
+          '3:4',
+          '5:7',
+          '2:3',
+          '9:16',
+          '1:2',
+          '9:21',
+        ].includes(flux3AspectRatio)
+      ) {
+        warnings.push({
+          type: 'unsupported',
+          feature: 'aspectRatio',
+          details: `FLUX 3 does not support aspect ratio ${finalAspectRatio}. Using the endpoint's default auto aspect ratio.`,
+        });
+        flux3AspectRatio = undefined;
+      }
+      if (mask != null) {
+        throw new UnsupportedFunctionalityError({
+          functionality: 'FLUX 3 image masks',
+        });
+      }
+      if (seed != null && modelApi !== 'flux-3-image-klein') {
+        warnings.push({ type: 'unsupported', feature: 'seed' });
+      }
+      const supportedOptions =
+        modelApi === 'latest'
+          ? [
+              'height',
+              'mode',
+              'outputFormat',
+              'pollIntervalMillis',
+              'pollTimeoutMillis',
+              'resolution',
+              'safetyTolerance',
+              'width',
+            ]
+          : modelApi === 'flux-3-image-klein'
+            ? [
+                'height',
+                'outputFormat',
+                'pollIntervalMillis',
+                'pollTimeoutMillis',
+                'resolution',
+                'safetyTolerance',
+                'steps',
+                'width',
+              ]
+            : [
+                'grounding',
+                'pollIntervalMillis',
+                'pollTimeoutMillis',
+                'resolution',
+                'safetyTolerance',
+                'version',
+              ];
+      for (const [key, value] of Object.entries(bflOptions ?? {})) {
+        if (value != null && !supportedOptions.includes(key)) {
+          warnings.push({
+            type: 'unsupported',
+            feature: `blackForestLabs.${key}`,
+          });
+        }
+      }
+
+      return {
+        body: {
+          prompt,
+          aspect_ratio: flux3AspectRatio,
+          images: inputImages.length > 0 ? inputImages : undefined,
+          resolution: hasDimensions ? undefined : bflOptions?.resolution,
+          safety_tolerance: bflOptions?.safetyTolerance,
+          ...(modelApi === 'latest'
+            ? {
+                width: bflOptions?.width,
+                height: bflOptions?.height,
+                mode: bflOptions?.mode,
+                output_format: bflOptions?.outputFormat,
+              }
+            : modelApi === 'flux-3-image-klein'
+              ? {
+                  width: bflOptions?.width,
+                  height: bflOptions?.height,
+                  seed,
+                  steps: bflOptions?.steps,
+                  output_format: bflOptions?.outputFormat,
+                }
+              : {
+                  grounding: bflOptions?.grounding,
+                  version: bflOptions?.version,
+                }),
+        },
+        warnings,
+        bflOptions,
+      };
     }
 
     const inputImageField =
@@ -201,7 +386,12 @@ export class BlackForestLabsImageModel implements ImageModelV3 {
       fetch: this.config.fetch,
     });
 
-    const pollUrl = submit.value.polling_url;
+    // BFL responds with a webhook-shaped object (no `polling_url`) when a
+    // webhook is registered for the request. The task can still be polled via
+    // the documented `get_result` endpoint using the configured base URL.
+    const pollingUrl = submit.value.polling_url;
+    const usesGetResultFallback = pollingUrl == null;
+    const pollUrl = pollingUrl ?? `${this.config.baseURL}/get_result`;
     const requestId = submit.value.id;
 
     const {
@@ -213,6 +403,7 @@ export class BlackForestLabsImageModel implements ImageModelV3 {
     } = await this.pollForImageUrl({
       pollUrl,
       requestId,
+      allowTaskNotFound: usesGetResultFallback,
       headers: combinedHeaders,
       abortSignal,
       pollOverrides: {
@@ -221,14 +412,22 @@ export class BlackForestLabsImageModel implements ImageModelV3 {
       },
     });
 
+    const baseHostname = new URL(this.config.baseURL).hostname;
+    const useCustomDownloadHeaders =
+      isSameOrigin(imageUrl, this.config.baseURL) &&
+      baseHostname !== 'bfl.ai' &&
+      !baseHostname.endsWith('.bfl.ai');
     const { value: imageBytes, responseHeaders } = await getFromApi({
       url: imageUrl,
-      // Only send credentials if the response-supplied URL points back at the
-      // provider; the image is typically delivered from a CDN, so the API key
-      // must not travel to a foreign host.
-      headers: isTrustedUrl(imageUrl, this.config.baseURL)
-        ? combinedHeaders
+      validateUrl: true,
+      trustedOrigin: this.config.baseURL,
+      credentialedOrigin: useCustomDownloadHeaders
+        ? this.config.baseURL
         : undefined,
+      // Signed BFL downloads need no credentials; custom proxies may need them.
+      headers: useCustomDownloadHeaders
+        ? combinedHeaders
+        : { 'user-agent': combinedHeaders['user-agent'] },
       abortSignal,
       failedResponseHandler: createStatusCodeErrorResponseHandler(),
       successfulResponseHandler: createBinaryResponseHandler(),
@@ -268,12 +467,14 @@ export class BlackForestLabsImageModel implements ImageModelV3 {
   private async pollForImageUrl({
     pollUrl,
     requestId,
+    allowTaskNotFound = false,
     headers,
     abortSignal,
     pollOverrides,
   }: {
     pollUrl: string;
     requestId: string;
+    allowTaskNotFound?: boolean;
     headers: Record<string, string | undefined>;
     abortSignal: AbortSignal | undefined;
     pollOverrides?: {
@@ -304,9 +505,11 @@ export class BlackForestLabsImageModel implements ImageModelV3 {
       url.searchParams.set('id', requestId);
     }
 
-    for (let i = 0; i < maxPollAttempts; i++) {
+    const fetchPollResult = async () => {
       const { value } = await getFromApi({
         url: url.toString(),
+        validateUrl: true,
+        trustedOrigin: this.config.baseURL,
         // The polling URL comes from the provider response; only send
         // credentials when it stays on a trusted provider host.
         headers: isTrustedUrl(url.toString(), this.config.baseURL)
@@ -317,8 +520,44 @@ export class BlackForestLabsImageModel implements ImageModelV3 {
         abortSignal,
         fetch: this.config.fetch,
       });
+      return value;
+    };
+
+    const taskNotFoundError = () =>
+      new Error(
+        `Black Forest Labs task ${requestId} was not found via get_result before timing out`,
+      );
+
+    let lastStatus: string | undefined;
+    let taskNotFoundAttempts = 0;
+
+    // Record "Task not found" answers so that a task that never appears is
+    // reported as such instead of as a generic poll timeout.
+    const trackTaskNotFound = () => {
+      lastStatus = 'Task not found';
+      taskNotFoundAttempts += 1;
+      if (taskNotFoundAttempts >= MAX_TASK_NOT_FOUND_ATTEMPTS) {
+        throw taskNotFoundError();
+      }
+    };
+
+    for (let i = 0; i < maxPollAttempts; i++) {
+      let value: Awaited<ReturnType<typeof fetchPollResult>>;
+      try {
+        value = await fetchPollResult();
+      } catch (error) {
+        // Webhook jobs are registered asynchronously: `get_result` can
+        // briefly answer HTTP 404 "Task not found" after submission.
+        if (allowTaskNotFound && isTaskNotFoundError(error)) {
+          trackTaskNotFound();
+          await delay(pollIntervalMillis, { abortSignal });
+          continue;
+        }
+        throw error;
+      }
 
       const status = value.status;
+      lastStatus = status;
       if (status === 'Ready') {
         if (typeof value.result?.sample === 'string') {
           return {
@@ -333,61 +572,30 @@ export class BlackForestLabsImageModel implements ImageModelV3 {
           'Black Forest Labs poll response is Ready but missing result.sample',
         );
       }
+      if (status === 'Task not found' && allowTaskNotFound) {
+        trackTaskNotFound();
+        await delay(pollIntervalMillis, { abortSignal });
+        continue;
+      }
       if (status === 'Error' || status === 'Failed') {
         throw new Error('Black Forest Labs generation failed.');
       }
+      if (
+        status === 'Request Moderated' ||
+        status === 'Content Moderated' ||
+        status === 'Task not found'
+      ) {
+        throw new Error(`Black Forest Labs generation failed: ${status}.`);
+      }
 
-      await delay(pollIntervalMillis);
+      await delay(pollIntervalMillis, { abortSignal });
     }
 
-    throw new Error('Black Forest Labs generation timed out.');
+    throw lastStatus === 'Task not found'
+      ? taskNotFoundError()
+      : new Error('Black Forest Labs generation timed out.');
   }
 }
-
-export const blackForestLabsImageModelOptionsSchema = lazySchema(() =>
-  zodSchema(
-    z.object({
-      imagePrompt: z.string().optional(),
-      imagePromptStrength: z.number().min(0).max(1).optional(),
-      /** @deprecated use prompt.images instead */
-      inputImage: z.string().optional(),
-      /** @deprecated use prompt.images instead */
-      inputImage2: z.string().optional(),
-      /** @deprecated use prompt.images instead */
-      inputImage3: z.string().optional(),
-      /** @deprecated use prompt.images instead */
-      inputImage4: z.string().optional(),
-      /** @deprecated use prompt.images instead */
-      inputImage5: z.string().optional(),
-      /** @deprecated use prompt.images instead */
-      inputImage6: z.string().optional(),
-      /** @deprecated use prompt.images instead */
-      inputImage7: z.string().optional(),
-      /** @deprecated use prompt.images instead */
-      inputImage8: z.string().optional(),
-      /** @deprecated use prompt.images instead */
-      inputImage9: z.string().optional(),
-      /** @deprecated use prompt.images instead */
-      inputImage10: z.string().optional(),
-      steps: z.number().int().positive().optional(),
-      guidance: z.number().min(0).optional(),
-      width: z.number().int().min(256).max(1920).optional(),
-      height: z.number().int().min(256).max(1920).optional(),
-      outputFormat: z.enum(['jpeg', 'png']).optional(),
-      promptUpsampling: z.boolean().optional(),
-      raw: z.boolean().optional(),
-      safetyTolerance: z.number().int().min(0).max(6).optional(),
-      webhookSecret: z.string().optional(),
-      webhookUrl: z.url().optional(),
-      pollIntervalMillis: z.number().int().positive().optional(),
-      pollTimeoutMillis: z.number().int().positive().optional(),
-    }),
-  ),
-);
-
-export type BlackForestLabsImageModelOptions = InferSchema<
-  typeof blackForestLabsImageModelOptionsSchema
->;
 
 function convertSizeToAspectRatio(
   size: string,
@@ -418,41 +626,67 @@ function gcd(a: number, b: number): number {
   return x;
 }
 
-const bflSubmitSchema = z.object({
-  id: z.string(),
-  polling_url: z.url(),
-  cost: z.number().nullish(),
-  input_mp: z.number().nullish(),
-  output_mp: z.number().nullish(),
-});
+function isTaskNotFoundError(error: unknown): boolean {
+  if (!APICallError.isInstance(error) || error.statusCode !== 404) {
+    return false;
+  }
 
-const bflStatus = z.union([
-  z.literal('Pending'),
-  z.literal('Ready'),
-  z.literal('Error'),
-  z.literal('Failed'),
-  z.literal('Request Moderated'),
-]);
+  const parsed = bflErrorSchema.safeParse(error.data);
+  return (
+    parsed.success &&
+    (parsed.data.status ?? parsed.data.state) === 'Task not found'
+  );
+}
 
-const bflPollSchema = z
-  .object({
-    status: bflStatus.optional(),
-    state: bflStatus.optional(),
-    details: z.unknown().optional(),
-    result: z
+const bflSubmitSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      id: z.string(),
+      // Absent for webhook-shaped responses (`AsyncWebhookResponse`).
+      polling_url: z.url().nullish(),
+      cost: z.number().nullish(),
+      input_mp: z.number().nullish(),
+      output_mp: z.number().nullish(),
+    }),
+  ),
+);
+
+const bflStatus = () =>
+  z.union([
+    z.literal('Content Moderated'),
+    z.literal('Generating'),
+    z.literal('Pending'),
+    z.literal('Reasoning'),
+    z.literal('Ready'),
+    z.literal('Error'),
+    z.literal('Failed'),
+    z.literal('Request Moderated'),
+    z.literal('Task not found'),
+  ]);
+
+const bflPollSchema = lazySchema(() =>
+  zodSchema(
+    z
       .object({
-        sample: z.url(),
-        seed: z.number().optional(),
-        start_time: z.number().optional(),
-        end_time: z.number().optional(),
-        duration: z.number().optional(),
+        status: bflStatus().optional(),
+        state: bflStatus().optional(),
+        details: z.unknown().optional(),
+        result: z
+          .object({
+            sample: z.url(),
+            seed: z.number().optional(),
+            start_time: z.number().optional(),
+            end_time: z.number().optional(),
+            duration: z.number().optional(),
+          })
+          .nullish(),
       })
-      .nullish(),
-  })
-  .refine(v => v.status != null || v.state != null, {
-    message: 'Missing status in Black Forest Labs poll response',
-  })
-  .transform(v => ({
-    status: (v.status ?? v.state)!,
-    result: v.result,
-  }));
+      .refine(v => v.status != null || v.state != null, {
+        message: 'Missing status in Black Forest Labs poll response',
+      })
+      .transform(v => ({
+        status: (v.status ?? v.state)!,
+        result: v.result,
+      })),
+  ),
+);

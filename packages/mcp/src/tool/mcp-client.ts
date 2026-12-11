@@ -68,6 +68,10 @@ import {
 
 const CLIENT_VERSION = '1.0.0';
 const DEFAULT_MAX_TOOL_CALL_RETRIES = 0;
+// Upper bound for the tool-list pages that tools() fetches automatically.
+// The server controls the continuation cursors, so an unbounded loop would let
+// it stream pages (and retained tool definitions) forever.
+const MAX_AUTOMATIC_TOOL_PAGES = 100;
 
 const DEFAULT_RETRY_ERROR_CODES = [
   'ConnectionRefused',
@@ -757,24 +761,20 @@ class DefaultMCPClient implements MCPClient {
     args: Record<string, unknown>;
     options?: ToolExecutionOptions;
   }): Promise<CallToolResult> {
-    try {
-      return this.callToolWithRetry({
-        options,
-        execute: () =>
-          this.request({
-            request: {
-              method: 'tools/call',
-              params: { name, arguments: args },
-            },
-            resultSchema: CallToolResultSchema,
-            options: {
-              signal: options?.abortSignal,
-            },
-          }),
-      });
-    } catch (error) {
-      throw error;
-    }
+    return this.callToolWithRetry({
+      options,
+      execute: () =>
+        this.request({
+          request: {
+            method: 'tools/call',
+            params: { name, arguments: args },
+          },
+          resultSchema: CallToolResultSchema,
+          options: {
+            signal: options?.abortSignal,
+          },
+        }),
+    });
   }
 
   private async listResourcesInternal({
@@ -784,15 +784,11 @@ class DefaultMCPClient implements MCPClient {
     params?: PaginatedRequest['params'];
     options?: RequestOptions;
   } = {}): Promise<ListResourcesResult> {
-    try {
-      return this.request({
-        request: { method: 'resources/list', params },
-        resultSchema: ListResourcesResultSchema,
-        options,
-      });
-    } catch (error) {
-      throw error;
-    }
+    return this.request({
+      request: { method: 'resources/list', params },
+      resultSchema: ListResourcesResultSchema,
+      options,
+    });
   }
 
   private async readResourceInternal({
@@ -802,15 +798,11 @@ class DefaultMCPClient implements MCPClient {
     uri: string;
     options?: RequestOptions;
   }): Promise<ReadResourceResult> {
-    try {
-      return this.request({
-        request: { method: 'resources/read', params: { uri } },
-        resultSchema: ReadResourceResultSchema,
-        options,
-      });
-    } catch (error) {
-      throw error;
-    }
+    return this.request({
+      request: { method: 'resources/read', params: { uri } },
+      resultSchema: ReadResourceResultSchema,
+      options,
+    });
   }
 
   private async listResourceTemplatesInternal({
@@ -818,15 +810,11 @@ class DefaultMCPClient implements MCPClient {
   }: {
     options?: RequestOptions;
   } = {}): Promise<ListResourceTemplatesResult> {
-    try {
-      return this.request({
-        request: { method: 'resources/templates/list' },
-        resultSchema: ListResourceTemplatesResultSchema,
-        options,
-      });
-    } catch (error) {
-      throw error;
-    }
+    return this.request({
+      request: { method: 'resources/templates/list' },
+      resultSchema: ListResourceTemplatesResultSchema,
+      options,
+    });
   }
 
   private async listPromptsInternal({
@@ -836,15 +824,11 @@ class DefaultMCPClient implements MCPClient {
     params?: PaginatedRequest['params'];
     options?: RequestOptions;
   } = {}): Promise<ListPromptsResult> {
-    try {
-      return this.request({
-        request: { method: 'prompts/list', params },
-        resultSchema: ListPromptsResultSchema,
-        options,
-      });
-    } catch (error) {
-      throw error;
-    }
+    return this.request({
+      request: { method: 'prompts/list', params },
+      resultSchema: ListPromptsResultSchema,
+      options,
+    });
   }
 
   private async getPromptInternal({
@@ -856,15 +840,11 @@ class DefaultMCPClient implements MCPClient {
     args?: Record<string, unknown>;
     options?: RequestOptions;
   }): Promise<GetPromptResult> {
-    try {
-      return this.request({
-        request: { method: 'prompts/get', params: { name, arguments: args } },
-        resultSchema: GetPromptResultSchema,
-        options,
-      });
-    } catch (error) {
-      throw error;
-    }
+    return this.request({
+      request: { method: 'prompts/get', params: { name, arguments: args } },
+      resultSchema: GetPromptResultSchema,
+      options,
+    });
   }
 
   private async completeInternal({
@@ -906,10 +886,33 @@ class DefaultMCPClient implements MCPClient {
   } = {}): Promise<McpToolSet<TOOL_SCHEMAS>> {
     let definitions = await this.listTools();
     const tools = [...definitions.tools];
+    const requestedCursors = new Set<string>();
+    let pageCount = 1;
 
     while (definitions.nextCursor != null) {
+      const cursor = definitions.nextCursor;
+
+      // A server that hands back a cursor it already received never makes
+      // progress, so reject it instead of requesting the same page again.
+      if (requestedCursors.has(cursor)) {
+        throw new MCPClientError({
+          message: 'Repeated MCP tools pagination cursor',
+        });
+      }
+
+      if (pageCount >= MAX_AUTOMATIC_TOOL_PAGES) {
+        throw new MCPClientError({
+          message:
+            `MCP tools pagination exceeded ${MAX_AUTOMATIC_TOOL_PAGES} pages. ` +
+            'Paginate manually with listTools({ params: { cursor } }) and toolsFromDefinitions().',
+        });
+      }
+
+      requestedCursors.add(cursor);
+      pageCount++;
+
       definitions = await this.listTools({
-        params: { cursor: definitions.nextCursor },
+        params: { cursor },
       });
       tools.push(...definitions.tools);
     }
@@ -928,7 +931,8 @@ class DefaultMCPClient implements MCPClient {
       schemas?: TOOL_SCHEMAS;
     },
   ): McpToolSet<TOOL_SCHEMAS> {
-    const tools: Record<string, Tool & { _meta?: ToolMeta }> = {};
+    const tools: Record<string, Tool & { _meta?: ToolMeta }> =
+      Object.create(null);
 
     for (const {
       name,
@@ -976,7 +980,7 @@ class DefaultMCPClient implements MCPClient {
 
       const execute = async (
         args: any,
-        options: ToolExecutionOptions,
+        options?: ToolExecutionOptions,
       ): Promise<unknown> => {
         options?.abortSignal?.throwIfAborted();
         const result = await self.callTool({ name, args, options });

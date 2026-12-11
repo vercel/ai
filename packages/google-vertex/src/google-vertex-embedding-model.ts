@@ -1,10 +1,15 @@
 import {
   TooManyEmbeddingValuesForCallError,
   type EmbeddingModelV3,
+  type SharedV3Warning,
 } from '@ai-sdk/provider';
 import {
+  lazySchema,
+  zodSchema,
   combineHeaders,
   createJsonResponseHandler,
+  type EmbeddingModelProviderOptionsTransformer,
+  EXPERIMENTAL_EMBEDDING_MODEL_PROVIDER_OPTIONS_TRANSFORMER,
   postJsonToApi,
   resolve,
   parseProviderOptions,
@@ -21,6 +26,35 @@ export class GoogleVertexEmbeddingModel implements EmbeddingModelV3 {
   readonly specificationVersion = 'v3';
   readonly modelId: GoogleVertexEmbeddingModelId;
   readonly supportsParallelCalls = true;
+  readonly [EXPERIMENTAL_EMBEDDING_MODEL_PROVIDER_OPTIONS_TRANSFORMER]: EmbeddingModelProviderOptionsTransformer =
+    ({ providerOptions, values, startIndex, endIndex }) => {
+      if (providerOptions == null) {
+        return providerOptions;
+      }
+
+      let transformedOptions = providerOptions;
+      for (const namespace of PROVIDER_OPTIONS_NAMESPACES) {
+        const namespaceOptions = providerOptions[namespace];
+        const multimodalContent = namespaceOptions?.content;
+
+        // Leave schema validation to doEmbed, after middleware transforms options.
+        if (!Array.isArray(multimodalContent)) {
+          continue;
+        }
+
+        validateMultimodalContentLength({ multimodalContent, values });
+
+        transformedOptions = {
+          ...transformedOptions,
+          [namespace]: {
+            ...namespaceOptions,
+            content: multimodalContent.slice(startIndex, endIndex),
+          },
+        };
+      }
+
+      return transformedOptions;
+    };
 
   private readonly config: GoogleVertexConfig;
 
@@ -80,7 +114,18 @@ export class GoogleVertexEmbeddingModel implements EmbeddingModelV3 {
       headers,
     );
 
+    const multimodalContent = googleOptions.content;
+
+    validateMultimodalContentLength({ multimodalContent, values });
+
     if (usesEmbedContentEndpoint(this.modelId)) {
+      const valueParts = multimodalContent?.[0];
+      const textPart = values[0] ? [{ text: values[0] }] : [];
+      const parts =
+        valueParts != null
+          ? [...textPart, ...valueParts]
+          : [{ text: values[0] }];
+
       const {
         responseHeaders,
         value: response,
@@ -89,7 +134,7 @@ export class GoogleVertexEmbeddingModel implements EmbeddingModelV3 {
         url: `${this.config.baseURL}/models/${this.modelId}:embedContent`,
         headers: mergedHeaders,
         body: {
-          content: { parts: [{ text: values[0] }] },
+          content: { parts },
           embedContentConfig: {
             outputDimensionality: googleOptions.outputDimensionality,
             taskType: googleOptions.taskType,
@@ -105,15 +150,31 @@ export class GoogleVertexEmbeddingModel implements EmbeddingModelV3 {
         fetch: this.config.fetch,
       });
 
+      const usageMetadata = response.usageMetadata;
+
       return {
         warnings: [],
         embeddings: [response.embedding.values],
         usage:
-          response.usageMetadata?.promptTokenCount == null
+          usageMetadata?.promptTokenCount == null
             ? undefined
-            : { tokens: response.usageMetadata.promptTokenCount },
+            : { tokens: usageMetadata.promptTokenCount },
+        // Per-modality token counts (promptTokensDetails) are not part of the
+        // usage spec, so they are exposed as provider metadata.
+        providerMetadata:
+          usageMetadata == null ? undefined : { vertex: { usageMetadata } },
         response: { headers: responseHeaders, body: rawValue },
       };
+    }
+
+    const warnings: SharedV3Warning[] = [];
+    if (multimodalContent != null) {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'content',
+        details:
+          'Multimodal content is only supported by embedding models that use the embedContent endpoint, such as gemini-embedding-2.',
+      });
     }
 
     const url = `${this.config.baseURL}/models/${this.modelId}:predict`;
@@ -144,7 +205,7 @@ export class GoogleVertexEmbeddingModel implements EmbeddingModelV3 {
     });
 
     return {
-      warnings: [],
+      warnings,
       embeddings: response.predictions.map(
         prediction => prediction.embeddings.values,
       ),
@@ -162,29 +223,62 @@ export class GoogleVertexEmbeddingModel implements EmbeddingModelV3 {
 
 // minimal version of the schema, focussed on what is needed for the implementation
 // this approach limits breakages when the API changes and increases efficiency
-const googleVertexTextEmbeddingResponseSchema = z.object({
-  predictions: z.array(
+const googleVertexTextEmbeddingResponseSchema = lazySchema(() =>
+  zodSchema(
     z.object({
-      embeddings: z.object({
-        values: z.array(z.number()),
-        statistics: z.object({
-          token_count: z.number(),
+      predictions: z.array(
+        z.object({
+          embeddings: z.object({
+            values: z.array(z.number()),
+            statistics: z.object({
+              token_count: z.number(),
+            }),
+          }),
         }),
-      }),
+      ),
     }),
   ),
-});
+);
 
-const googleVertexEmbedContentResponseSchema = z.object({
-  embedding: z.object({
-    values: z.array(z.number()),
-  }),
-  usageMetadata: z
-    .object({
-      promptTokenCount: z.number().nullish(),
-    })
-    .nullish(),
-});
+const googleVertexEmbedContentResponseSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      embedding: z.object({
+        values: z.array(z.number()),
+      }),
+      usageMetadata: z
+        .object({
+          promptTokenCount: z.number().nullish(),
+          promptTokensDetails: z
+            .array(
+              z.object({
+                modality: z.string(),
+                tokenCount: z.number(),
+              }),
+            )
+            .nullish(),
+        })
+        .nullish(),
+    }),
+  ),
+);
+
+// Options are read from the first present of these keys.
+const PROVIDER_OPTIONS_NAMESPACES = ['vertex', 'google'];
+
+function validateMultimodalContentLength({
+  multimodalContent,
+  values,
+}: {
+  multimodalContent: Array<unknown> | undefined;
+  values: Array<string>;
+}) {
+  if (multimodalContent != null && multimodalContent.length !== values.length) {
+    throw new Error(
+      `The number of multimodal content entries (${multimodalContent.length}) must match the number of values (${values.length}).`,
+    );
+  }
+}
 
 function usesEmbedContentEndpoint(modelId: GoogleVertexEmbeddingModelId) {
   return (

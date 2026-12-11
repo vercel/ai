@@ -1,8 +1,13 @@
 import { resolve } from '@ai-sdk/provider-utils';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { resolveKlingAIAuthToken } from './klingai-auth';
+import { KlingAIImageModel } from './klingai-image-model';
 import { createKlingAI } from './klingai-provider';
 import { KlingAIVideoModel } from './klingai-video-model';
+
+vi.mock('./klingai-image-model', () => ({
+  KlingAIImageModel: vi.fn(),
+}));
 
 vi.mock('./klingai-video-model', () => ({
   KlingAIVideoModel: vi.fn(),
@@ -129,6 +134,37 @@ describe('createKlingAI', () => {
     });
   });
 
+  describe('image', () => {
+    it('should construct an image model with default configuration', () => {
+      const provider = createKlingAI();
+      const modelId = 'kling-image-4.0';
+
+      provider.image(modelId);
+
+      expect(KlingAIImageModel).toHaveBeenCalledWith(
+        modelId,
+        expect.objectContaining({
+          provider: 'klingai.image',
+          baseURL: 'https://api-singapore.klingai.com',
+        }),
+      );
+    });
+
+    it('should expose imageModel as an alias for image', () => {
+      const provider = createKlingAI();
+      const modelId = 'kling-image-4.0';
+
+      provider.imageModel(modelId);
+
+      expect(KlingAIImageModel).toHaveBeenCalledWith(
+        modelId,
+        expect.objectContaining({
+          provider: 'klingai.image',
+        }),
+      );
+    });
+  });
+
   describe('videoModel', () => {
     it('should be an alias for video', () => {
       const provider = createKlingAI();
@@ -143,6 +179,44 @@ describe('createKlingAI', () => {
         }),
       );
     });
+
+    it('should require API key authentication for Kling 4.0 video and image models', async () => {
+      const provider = createKlingAI({
+        accessKey: 'legacy-ak',
+        secretKey: 'legacy-sk',
+      });
+
+      provider.video('kling-4.0');
+      const v4VideoConfig = vi.mocked(KlingAIVideoModel).mock.calls.at(-1)?.[1];
+      await resolve(v4VideoConfig?.headers);
+      expect(vi.mocked(resolveKlingAIAuthToken)).toHaveBeenLastCalledWith({
+        apiKey: undefined,
+        accessKey: 'legacy-ak',
+        secretKey: 'legacy-sk',
+        apiKeyOnly: true,
+      });
+
+      provider.image('kling-image-4.0');
+      const imageConfig = vi.mocked(KlingAIImageModel).mock.calls.at(-1)?.[1];
+      await resolve(imageConfig?.headers);
+      expect(vi.mocked(resolveKlingAIAuthToken)).toHaveBeenLastCalledWith({
+        apiKey: undefined,
+        accessKey: 'legacy-ak',
+        secretKey: 'legacy-sk',
+        apiKeyOnly: true,
+      });
+
+      provider.video('kling-v3.0-t2v');
+      const legacyVideoConfig = vi
+        .mocked(KlingAIVideoModel)
+        .mock.calls.at(-1)?.[1];
+      await resolve(legacyVideoConfig?.headers);
+      expect(vi.mocked(resolveKlingAIAuthToken)).toHaveBeenLastCalledWith({
+        apiKey: undefined,
+        accessKey: 'legacy-ak',
+        secretKey: 'legacy-sk',
+      });
+    });
   });
 
   describe('unsupported model types', () => {
@@ -156,12 +230,6 @@ describe('createKlingAI', () => {
       const provider = createKlingAI();
 
       expect(() => provider.embeddingModel('some-model')).toThrow();
-    });
-
-    it('should throw NoSuchModelError for imageModel', () => {
-      const provider = createKlingAI();
-
-      expect(() => provider.imageModel('some-model')).toThrow();
     });
   });
 

@@ -17,6 +17,16 @@ export type GoogleInteractionsImageContent = {
   mime_type?: string;
   uri?: string;
   resolution?: 'low' | 'medium' | 'high' | 'ultra_high';
+  annotations?: Array<GoogleInteractionsImageMetadataAnnotation>;
+};
+
+/**
+ * Marks an input image as the editable base or as the binary mask for a
+ * mask-constrained edit.
+ */
+export type GoogleInteractionsImageMetadataAnnotation = {
+  type: 'image_metadata';
+  reference_type: 'base_image' | 'mask';
 };
 
 export type GoogleInteractionsAudioContent = {
@@ -26,6 +36,7 @@ export type GoogleInteractionsAudioContent = {
   uri?: string;
   channels?: number;
   sample_rate?: number;
+  processing?: GoogleInteractionsFileProcessing;
 };
 
 export type GoogleInteractionsDocumentContent = {
@@ -33,7 +44,30 @@ export type GoogleInteractionsDocumentContent = {
   data?: string;
   mime_type?: string;
   uri?: string;
+  resolution?: 'low' | 'medium' | 'high' | 'ultra_high';
+  processing?: GoogleInteractionsFileProcessing;
 };
+
+export type GoogleInteractionsFileProcessing =
+  | 'agentic'
+  | 'static'
+  | {
+      type: 'static';
+      start_offset?: string;
+      end_offset?: string;
+      fps?: number;
+      content_layers?: Array<'frames' | 'audio' | 'transcript'>;
+      page_options?: {
+        start_page?: number;
+        end_page?: number;
+        content_layers?: Array<'page_image' | 'page_text'>;
+      };
+      spreadsheet_options?: {
+        sheet_index?: number;
+        visible_cells?: string;
+        content_layers?: Array<'data' | 'formulas' | 'visual'>;
+      };
+    };
 
 export type GoogleInteractionsVideoContent = {
   type: 'video';
@@ -41,6 +75,7 @@ export type GoogleInteractionsVideoContent = {
   mime_type?: string;
   uri?: string;
   resolution?: 'low' | 'medium' | 'high' | 'ultra_high';
+  processing?: GoogleInteractionsFileProcessing;
 };
 
 export type GoogleInteractionsThoughtSummaryItem =
@@ -50,14 +85,14 @@ export type GoogleInteractionsThoughtSummaryItem =
 export type GoogleInteractionsFunctionResultContent = {
   type: 'function_result';
   call_id: string;
-  result:
-    | string
-    | Array<GoogleInteractionsTextContent | GoogleInteractionsImageContent>
-    | unknown;
+  result: string | Array<GoogleInteractionsFunctionResultPart>;
   name?: string;
   is_error?: boolean;
   signature?: string;
 };
+
+// Files remain nested in top-level function_result inputs.
+export type GoogleInteractionsFunctionResultPart = GoogleInteractionsContent;
 
 /**
  * Annotation types attached to a `text` content block:
@@ -290,6 +325,7 @@ export type GoogleInteractionsBuiltinToolResultStep =
     } & GoogleInteractionsMCPServerToolResultStepPayload);
 
 export type GoogleInteractionsStep =
+  | GoogleInteractionsFunctionResultContent
   | GoogleInteractionsUserInputStep
   | GoogleInteractionsModelOutputStep
   | GoogleInteractionsFunctionCallStep
@@ -309,14 +345,17 @@ export type GoogleInteractionsContentBlock =
   | GoogleInteractionsAudioContent
   | GoogleInteractionsDocumentContent
   | GoogleInteractionsVideoContent
-  | GoogleInteractionsFunctionResultContent
   | { type: string; [k: string]: unknown };
 
 /**
- * Alias kept for the file-part converter surface; identical to
- * `GoogleInteractionsContentBlock`.
+ * Content emitted by the file-part converter.
  */
-export type GoogleInteractionsContent = GoogleInteractionsContentBlock;
+export type GoogleInteractionsContent =
+  | GoogleInteractionsTextContent
+  | GoogleInteractionsImageContent
+  | GoogleInteractionsAudioContent
+  | GoogleInteractionsDocumentContent
+  | GoogleInteractionsVideoContent;
 
 /*
  * `input` is an array of steps. A single-turn user prompt is sent as
@@ -393,7 +432,8 @@ export type GoogleInteractionsThinkingLevel =
   | 'minimal'
   | 'low'
   | 'medium'
-  | 'high';
+  | 'high'
+  | 'xhigh';
 
 export type GoogleInteractionsThinkingSummaries = 'auto' | 'none';
 
@@ -422,7 +462,7 @@ export type GoogleInteractionsAspectRatio =
   | '1:4'
   | '4:1';
 
-export type GoogleInteractionsImageSize = '1K' | '2K' | '4K' | '512';
+export type GoogleInteractionsImageSize = '1K' | '2K' | '4K' | '8K' | '512';
 
 /*
  * `response_format` is a polymorphic entry. Multiple modalities are requested
@@ -450,6 +490,7 @@ export type GoogleInteractionsResponseFormatImageEntry = {
   mime_type?: string;
   aspect_ratio?: GoogleInteractionsAspectRatio;
   image_size?: GoogleInteractionsImageSize;
+  background?: 'auto' | 'transparent' | 'opaque';
 };
 
 export type GoogleInteractionsResponseFormatAudioEntry = {
@@ -482,6 +523,7 @@ export type GoogleInteractionsGenerationConfig = {
   thinking_level?: GoogleInteractionsThinkingLevel;
   thinking_summaries?: GoogleInteractionsThinkingSummaries;
   tool_choice?: GoogleInteractionsToolChoice;
+  image_config?: { task?: 'upscale' | 'svg_layering' };
 };
 
 export type GoogleInteractionsAgentConfig =
@@ -546,6 +588,7 @@ export type GoogleInteractionsRequestBody = {
   model?: string;
   agent?: string;
   input: GoogleInteractionsInput;
+  labels?: Record<string, string>;
   system_instruction?: string;
   tools?: Array<GoogleInteractionsTool>;
   response_format?: Array<GoogleInteractionsResponseFormatEntry>;

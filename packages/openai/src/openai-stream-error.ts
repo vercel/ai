@@ -47,14 +47,12 @@ export async function throwIfOpenAIStreamErrorBeforeOutput<T>({
   getError,
   isOutputChunk,
   url,
-  requestBodyValues,
   responseHeaders,
 }: {
   stream: ReadableStream<ParseResult<T>>;
   getError: (chunk: T) => unknown | undefined;
   isOutputChunk: (chunk: T) => boolean;
   url: string;
-  requestBodyValues: unknown;
   responseHeaders?: Record<string, string>;
 }): Promise<ReadableStream<ParseResult<T>>> {
   const [streamForEarlyError, streamForConsumer] = stream.tee();
@@ -81,7 +79,6 @@ export async function throwIfOpenAIStreamErrorBeforeOutput<T>({
         throw createOpenAIStreamError({
           frame: errorFrame,
           url,
-          requestBodyValues,
           responseHeaders,
         });
       }
@@ -99,12 +96,10 @@ export async function throwIfOpenAIStreamErrorBeforeOutput<T>({
 function createOpenAIStreamError({
   frame,
   url,
-  requestBodyValues,
   responseHeaders,
 }: {
   frame: unknown;
   url: string;
-  requestBodyValues: unknown;
   responseHeaders?: Record<string, string>;
 }): APICallError {
   const streamError = parseStreamError(frame);
@@ -113,11 +108,15 @@ function createOpenAIStreamError({
       streamError?.message ??
       'OpenAI stream failed before any output was generated',
     url,
-    requestBodyValues,
+    requestBodyValues: undefined,
     statusCode: streamError == null ? 500 : getStatusCode(streamError),
     responseHeaders,
     responseBody: JSON.stringify(frame),
     data: frame,
+    isRetryable:
+      streamError == null
+        ? true
+        : isRetryableStreamError(streamError, getStatusCode(streamError)),
   });
 }
 

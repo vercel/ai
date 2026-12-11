@@ -1,3 +1,4 @@
+import { googleFilesUrlPattern } from '../google-supported-file-url';
 import type {
   LanguageModelV3,
   LanguageModelV3CallOptions,
@@ -107,6 +108,7 @@ export class GoogleInteractionsLanguageModel implements LanguageModelV3 {
       return this.config.supportedUrls();
     }
     return {
+      '*': [googleFilesUrlPattern],
       'image/*': [/^https?:\/\/.+/],
       'application/pdf': [/^https?:\/\/.+/],
       'audio/*': [/^https?:\/\/.+/],
@@ -212,6 +214,7 @@ export class GoogleInteractionsLanguageModel implements LanguageModelV3 {
               mime_type: entry.mimeType ?? undefined,
               aspect_ratio: entry.aspectRatio ?? undefined,
               image_size: entry.imageSize ?? undefined,
+              background: entry.background ?? undefined,
             }),
           );
         } else if (entry.type === 'audio') {
@@ -293,6 +296,7 @@ export class GoogleInteractionsLanguageModel implements LanguageModelV3 {
         droppedFields.push('thinkingSummaries');
       }
       if (opts?.imageConfig != null) droppedFields.push('imageConfig');
+      if (opts?.imageTask != null) droppedFields.push('imageTask');
       if (droppedFields.length > 0) {
         warnings.push({
           type: 'other',
@@ -314,6 +318,8 @@ export class GoogleInteractionsLanguageModel implements LanguageModelV3 {
         thinking_level: opts?.thinkingLevel ?? undefined,
         thinking_summaries: opts?.thinkingSummaries ?? undefined,
         tool_choice: toolChoiceForBody,
+        image_config:
+          opts?.imageTask != null ? { task: opts.imageTask } : undefined,
       });
 
       /*
@@ -420,6 +426,7 @@ export class GoogleInteractionsLanguageModel implements LanguageModelV3 {
     const args: GoogleInteractionsRequestBody = pruneUndefined({
       ...(isAgent ? { agent: this.agent } : { model: this.modelId }),
       input,
+      labels: opts?.labels ?? undefined,
       system_instruction: systemInstruction,
       tools: toolsForBody,
       response_format:
@@ -454,7 +461,7 @@ export class GoogleInteractionsLanguageModel implements LanguageModelV3 {
   async doGenerate(
     options: LanguageModelV3CallOptions,
   ): Promise<LanguageModelV3GenerateResult> {
-    const { args, warnings, isAgent, pollingTimeoutMs } =
+    const { args, warnings, isAgent, isBackground, pollingTimeoutMs } =
       await this.getArgs(options);
 
     const url = `${this.config.baseURL}/interactions`;
@@ -484,12 +491,12 @@ export class GoogleInteractionsLanguageModel implements LanguageModelV3 {
     } = postResult;
 
     /*
-     * Agent calls may return a non-terminal status (`in_progress` /
-     * `requires_action`) when invoked with `background: true`. Poll
-     * `GET /interactions/{id}` until terminal so the user-facing surface
-     * matches a synchronous call.
+     * Agent calls and `background: true` calls (e.g. Gemini 4 long decode,
+     * where the server runs every hop) may return a non-terminal status
+     * (`in_progress` / `requires_action`). Poll `GET /interactions/{id}` until
+     * terminal so the user-facing surface matches a synchronous call.
      */
-    if (isAgent && !isTerminalStatus(response.status)) {
+    if ((isAgent || isBackground) && !isTerminalStatus(response.status)) {
       const polled = await pollGoogleInteractionUntilTerminal({
         baseURL: this.config.baseURL,
         interactionId: response.id,

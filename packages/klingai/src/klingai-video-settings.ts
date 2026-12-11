@@ -1,4 +1,7 @@
 export type KlingAIVideoModelId =
+  // Kling 4.0+ (unified T2V / I2V / Omni)
+  | 'kling-4.0'
+  | 'kling-4.0-flash'
   // Text-to-Video
   | 'kling-v1-t2v'
   | 'kling-v1.6-t2v'

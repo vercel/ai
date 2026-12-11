@@ -1,5 +1,353 @@
 # @ai-sdk/azure
 
+## 3.0.159
+
+### Patch Changes
+
+- Updated dependencies [d97e656]
+  - @ai-sdk/openai@3.0.148
+
+## 3.0.158
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+  - @ai-sdk/openai@3.0.147
+  - @ai-sdk/deepseek@2.0.84
+
+## 3.0.157
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+  - @ai-sdk/deepseek@2.0.83
+  - @ai-sdk/openai@3.0.146
+
+## 3.0.156
+
+### Patch Changes
+
+- Updated dependencies [4acbcc9]
+  - @ai-sdk/openai@3.0.145
+
+## 3.0.155
+
+### Patch Changes
+
+- 0bf4ade: feat(azure): support MAI-Image-2.7 and MAI-Image-2.7-Flash with the `background` option
+- Updated dependencies [7be5eed]
+- Updated dependencies [d59eee0]
+  - @ai-sdk/openai@3.0.144
+  - @ai-sdk/provider-utils@4.0.67
+  - @ai-sdk/deepseek@2.0.82
+
+## 3.0.154
+
+### Patch Changes
+
+- Updated dependencies [61c32d9]
+  - @ai-sdk/openai@3.0.143
+
+## 3.0.153
+
+### Patch Changes
+
+- Updated dependencies [5a14668]
+- Updated dependencies [5a14668]
+  - @ai-sdk/openai@3.0.142
+
+## 3.0.152
+
+### Patch Changes
+
+- Updated dependencies [cbfe771]
+  - @ai-sdk/openai@3.0.141
+
+## 3.0.151
+
+### Patch Changes
+
+- Updated dependencies [e38b209]
+- Updated dependencies [88bb257]
+  - @ai-sdk/openai@3.0.140
+  - @ai-sdk/provider-utils@4.0.66
+  - @ai-sdk/deepseek@2.0.81
+
+## 3.0.150
+
+### Patch Changes
+
+- Updated dependencies [f0dee4b]
+  - @ai-sdk/provider-utils@4.0.65
+  - @ai-sdk/deepseek@2.0.80
+  - @ai-sdk/openai@3.0.139
+
+## 3.0.149
+
+### Patch Changes
+
+- Updated dependencies [c6d995a]
+- Updated dependencies [98eb47b]
+- Updated dependencies [c21fadf]
+  - @ai-sdk/openai@3.0.138
+
+## 3.0.148
+
+### Patch Changes
+
+- Updated dependencies [afde897]
+  - @ai-sdk/openai@3.0.137
+
+## 3.0.147
+
+### Patch Changes
+
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+  - @ai-sdk/deepseek@2.0.79
+  - @ai-sdk/openai@3.0.136
+  - @ai-sdk/provider-utils@4.0.64
+
+## 3.0.146
+
+### Patch Changes
+
+- Updated dependencies [28252da]
+  - @ai-sdk/provider-utils@4.0.63
+  - @ai-sdk/deepseek@2.0.78
+  - @ai-sdk/openai@3.0.135
+
+## 3.0.145
+
+### Patch Changes
+
+- Updated dependencies [84a2231]
+- Updated dependencies [84a2231]
+  - @ai-sdk/openai@3.0.134
+
+## 3.0.144
+
+### Patch Changes
+
+- bf75974: fix(azure): treat all Azure Speech 502s as retryable again. MAI-Voice-2.1 now rejects unknown voices and unsupported styles with a 400, so the Envoy protocol-error 502 special case is removed.
+- Updated dependencies [90fad7b]
+- Updated dependencies [529492f]
+  - @ai-sdk/openai@3.0.133
+
+## 3.0.143
+
+### Patch Changes
+
+- 766eebd: add azure.tools.toolSearch and support azure provider options on responses function tools
+- Updated dependencies [766eebd]
+  - @ai-sdk/openai@3.0.132
+
+## 3.0.142
+
+### Patch Changes
+
+- a7e1746: Defer validation schema construction until first use to reduce provider import time.
+- Updated dependencies [1183cc4]
+- Updated dependencies [69664c4]
+- Updated dependencies [6afa8a8]
+- Updated dependencies [aad3b66]
+- Updated dependencies [d726591]
+  - @ai-sdk/provider-utils@4.0.62
+  - @ai-sdk/deepseek@2.0.77
+  - @ai-sdk/openai@3.0.131
+
+## 3.0.141
+
+### Patch Changes
+
+- Updated dependencies [5aa3086]
+  - @ai-sdk/provider-utils@4.0.61
+  - @ai-sdk/deepseek@2.0.76
+  - @ai-sdk/openai@3.0.130
+
+## 3.0.140
+
+### Patch Changes
+
+- Updated dependencies [739e9f6]
+  - @ai-sdk/provider@3.0.19
+  - @ai-sdk/openai@3.0.129
+  - @ai-sdk/deepseek@2.0.75
+  - @ai-sdk/provider-utils@4.0.60
+
+## 3.0.139
+
+### Patch Changes
+
+- Updated dependencies [d5e7d82]
+  - @ai-sdk/provider-utils@4.0.59
+  - @ai-sdk/deepseek@2.0.74
+  - @ai-sdk/openai@3.0.128
+
+## 3.0.138
+
+### Patch Changes
+
+- Updated dependencies [604b4d3]
+- Updated dependencies [347b939]
+  - @ai-sdk/provider-utils@4.0.58
+  - @ai-sdk/openai@3.0.127
+  - @ai-sdk/deepseek@2.0.73
+
+## 3.0.137
+
+### Patch Changes
+
+- Updated dependencies [fd1b82b]
+- Updated dependencies [e8ce454]
+  - @ai-sdk/deepseek@2.0.72
+  - @ai-sdk/openai@3.0.126
+
+## 3.0.136
+
+### Patch Changes
+
+- Updated dependencies [ce4202b]
+- Updated dependencies [fde0b6c]
+  - @ai-sdk/openai@3.0.125
+
+## 3.0.135
+
+### Patch Changes
+
+- ba91e05: feat(azure): support MAI-Image models through the MAI image API
+
+## 3.0.134
+
+### Patch Changes
+
+- 6373ac7: fix(azure): report the Azure Speech voice-reset 502 as a non-retryable 400. An unknown voice or unsupported style on MAI-Voice-2.1 makes Azure Speech reset the connection with an Envoy `protocol error` 502; since this is a client input error, the resulting `APICallError` now carries `statusCode: 400` so HTTP clients and gateways do not retry it as a server error.
+
+## 3.0.133
+
+### Patch Changes
+
+- fd352cd: feat(azure): support MAI-Voice-2.1 and MAI-Voice-2.1-Flash speech generation. Unknown MAI voices or styles now fail with a descriptive, non-retryable error.
+- Updated dependencies [d131a3b]
+  - @ai-sdk/openai@3.0.124
+
+## 3.0.132
+
+### Patch Changes
+
+- Updated dependencies [f56545c]
+  - @ai-sdk/openai@3.0.123
+
+## 3.0.131
+
+### Patch Changes
+
+- b98e43b: Route `mai-transcribe-1.5` to the Azure Speech API by default, like `mai-transcribe-2`. MAI-Transcribe-1.5 requests no longer send the `segment` timestamps default, which the model rejects.
+- 2443982: Add MAI-Voice-2-Flash and MAI-Voice-2 speech generation through `azure.speech()` using Azure Speech text to speech (SSML), with voice, output format, speed, and `style`/`styleDegree` provider options. `language` picks a default voice when no voice is set. Select the API with `providerOptions.azure.api` to override model-based routing, and add `azure.speechModel()` as an alias of `azure.speech()`.
+- e66dcd5: Reject an Azure `resourceName` that is not a single DNS label, so a malformed value cannot rewrite the request host.
+
+## 3.0.130
+
+### Patch Changes
+
+- Updated dependencies [a9cea74]
+- Updated dependencies [a9cea74]
+- Updated dependencies [a9cea74]
+  - @ai-sdk/provider-utils@4.0.57
+  - @ai-sdk/deepseek@2.0.71
+  - @ai-sdk/openai@3.0.122
+
+## 3.0.129
+
+### Patch Changes
+
+- Updated dependencies [4972874]
+- Updated dependencies [f6a20b4]
+  - @ai-sdk/openai@3.0.121
+  - @ai-sdk/deepseek@2.0.70
+
+## 3.0.128
+
+### Patch Changes
+
+- 8fff951: Add MAI-Transcribe-2 file transcription through `azure.transcription()` using the Azure Speech API, with diarization, word/segment timestamps, transcript styles, locale forcing, and phrase lists. Select the API with `providerOptions.azure.api` to override model-based routing, add a `speechBaseURL` setting for the Speech endpoint, and add `azure.transcriptionModel()` as an alias of `azure.transcription()`.
+- Updated dependencies [29dc427]
+  - @ai-sdk/provider-utils@4.0.56
+  - @ai-sdk/openai@3.0.120
+  - @ai-sdk/deepseek@2.0.69
+
+## 3.0.127
+
+### Patch Changes
+
+- Updated dependencies [3983fea]
+  - @ai-sdk/provider@3.0.18
+  - @ai-sdk/provider-utils@4.0.55
+  - @ai-sdk/deepseek@2.0.68
+  - @ai-sdk/openai@3.0.119
+
+## 3.0.126
+
+### Patch Changes
+
+- 0fb3a22: Export `OpenAIResponsesSystemMessageOptions` for typed message-level reasoning effort updates in Azure Responses models.
+- Updated dependencies [0fb3a22]
+  - @ai-sdk/openai@3.0.118
+
+## 3.0.125
+
+### Patch Changes
+
+- Updated dependencies [a3e970b]
+- Updated dependencies [069a945]
+- Updated dependencies [d1a36d2]
+- Updated dependencies [f7f36d2]
+- Updated dependencies [57256a0]
+  - @ai-sdk/openai@3.0.117
+  - @ai-sdk/provider-utils@4.0.54
+  - @ai-sdk/deepseek@2.0.67
+
+## 3.0.124
+
+### Patch Changes
+
+- Updated dependencies [ad8de8d]
+- Updated dependencies [da2e17b]
+- Updated dependencies [0b9d00b]
+  - @ai-sdk/openai@3.0.116
+  - @ai-sdk/provider@3.0.17
+  - @ai-sdk/deepseek@2.0.66
+  - @ai-sdk/provider-utils@4.0.53
+
+## 3.0.123
+
+### Patch Changes
+
+- Updated dependencies [82e18b0]
+  - @ai-sdk/provider-utils@4.0.52
+  - @ai-sdk/deepseek@2.0.65
+  - @ai-sdk/openai@3.0.115
+
+## 3.0.122
+
+### Patch Changes
+
+- Updated dependencies [e53d917]
+  - @ai-sdk/openai@3.0.114
+
+## 3.0.121
+
+### Patch Changes
+
+- Updated dependencies [90757ce]
+  - @ai-sdk/openai@3.0.113
+
 ## 3.0.120
 
 ### Patch Changes

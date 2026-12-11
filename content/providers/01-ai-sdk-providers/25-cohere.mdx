@@ -5,7 +5,7 @@ description: Learn how to use the Cohere provider for the AI SDK.
 
 # Cohere Provider
 
-The [Cohere](https://cohere.com/) provider contains language and embedding model support for the Cohere chat API.
+The [Cohere](https://cohere.com/) provider contains language, embedding, reranking, and transcription model support for the Cohere API.
 
 ## Setup
 
@@ -77,11 +77,11 @@ You can use the following optional settings to customize the Cohere provider ins
 ## Language Models
 
 You can create models that call the [Cohere chat API](https://docs.cohere.com/v2/docs/chat-api) using a provider instance.
-The first argument is the model id, e.g. `command-r-plus`.
+The first argument is the model id, e.g. `command-a-03-2025`.
 Some Cohere chat models support tool calls.
 
 ```ts
-const model = cohere('command-r-plus');
+const model = cohere('command-a-03-2025');
 ```
 
 ### Example
@@ -93,7 +93,7 @@ import { cohere } from '@ai-sdk/cohere';
 import { generateText } from 'ai';
 
 const { text } = await generateText({
-  model: cohere('command-r-plus'),
+  model: cohere('command-a-03-2025'),
   prompt: 'Write a vegetarian lasagna recipe for 4 people.',
 });
 ```
@@ -106,19 +106,20 @@ and support structured data generation with [`Output`](/docs/reference/ai-sdk-co
 
 | Model                         | Image Input         | Object Generation   | Tool Usage          | Tool Streaming      |
 | ----------------------------- | ------------------- | ------------------- | ------------------- | ------------------- |
+| `command-a-plus-05-2026`      | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `command-a-03-2025`           | <Cross size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `command-a-reasoning-08-2025` | <Cross size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
-| `command-a-vision-07-2025`    | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `command-a-vision-07-2025`    | <Check size={18} /> | <Check size={18} /> | <Cross size={18} /> | <Cross size={18} /> |
+| `command-a-translate-08-2025` | <Cross size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `command-r7b-12-2024`         | <Cross size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
-| `command-r-plus-04-2024`      | <Cross size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
-| `command-r-plus`              | <Cross size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `command-r7b-arabic-02-2025`  | <Cross size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `command-r-plus-08-2024`      | <Cross size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `command-r-08-2024`           | <Cross size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
-| `command-r-03-2024`           | <Cross size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
-| `command-r`                   | <Cross size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
-| `command`                     | <Cross size={18} /> | <Cross size={18} /> | <Cross size={18} /> | <Cross size={18} /> |
-| `command-nightly`             | <Cross size={18} /> | <Cross size={18} /> | <Cross size={18} /> | <Cross size={18} /> |
-| `command-light`               | <Cross size={18} /> | <Cross size={18} /> | <Cross size={18} /> | <Cross size={18} /> |
-| `command-light-nightly`       | <Cross size={18} /> | <Cross size={18} /> | <Cross size={18} /> | <Cross size={18} /> |
+| `command-nightly`             | <Cross size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `north-mini-code-1.0`         | <Cross size={18} /> | <Cross size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `north-small-translate-1.0`   | <Cross size={18} /> | <Cross size={18} /> | <Cross size={18} /> | <Cross size={18} /> |
+| `c4ai-aya-expanse-32b`        | <Cross size={18} /> | <Cross size={18} /> | <Cross size={18} /> | <Cross size={18} /> |
+| `c4ai-aya-vision-32b`         | <Check size={18} /> | <Cross size={18} /> | <Cross size={18} /> | <Cross size={18} /> |
 
 <Note>
   The table above lists popular models. Please see the [Cohere
@@ -129,7 +130,7 @@ and support structured data generation with [`Output`](/docs/reference/ai-sdk-co
 
 #### Image Inputs
 
-Vision-capable Cohere models such as `command-a-vision-07-2025` accept image inputs as part of the message content. You can pass images as raw bytes, base64-encoded strings, or URLs:
+Vision-capable Cohere models such as `command-a-plus-05-2026` and `command-a-vision-07-2025` accept image inputs as part of the message content. You can pass images as raw bytes, base64-encoded strings, or URLs:
 
 ```ts
 import { cohere } from '@ai-sdk/cohere';
@@ -185,7 +186,7 @@ const { text } = await generateText({
 
 #### Reasoning
 
-Cohere has introduced reasoning with the `command-a-reasoning-08-2025` model. You can learn more at https://docs.cohere.com/docs/reasoning.
+Cohere models such as `command-a-plus-05-2026`, `command-a-reasoning-08-2025`, and `north-mini-code-1.0` support reasoning. You can learn more at https://docs.cohere.com/docs/reasoning.
 
 ```ts
 import { cohere, type CohereLanguageModelOptions } from '@ai-sdk/cohere';
@@ -213,6 +214,165 @@ async function main() {
 
 main().catch(console.error);
 ```
+
+#### Sources
+
+You can ground a Cohere response in documents by adding text files to the prompt
+as file parts. When the model cites one of these documents, the provider returns
+the cited text span as a source.
+
+With `generateText`, cited documents are available in `result.sources`:
+
+```ts
+import { cohere } from '@ai-sdk/cohere';
+import { generateText } from 'ai';
+import { readFileSync } from 'node:fs';
+
+const model = cohere('command-a-03-2025');
+
+const { text, sources } = await generateText({
+  model,
+  messages: [
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'What is the capital of Zephyria?' },
+        {
+          type: 'file',
+          mediaType: 'text/plain',
+          filename: 'zephyria.txt',
+          data: readFileSync('./data/zephyria.txt'),
+        },
+      ],
+    },
+  ],
+});
+
+console.log(sources);
+```
+
+With `streamText`, the same citations are emitted as `source` stream parts:
+
+```ts
+import { streamText } from 'ai';
+
+const result = streamText({
+  model,
+  messages: [
+    // same messages as above
+  ],
+});
+
+for await (const part of result.fullStream) {
+  if (part.type === 'source') {
+    console.log(part.sourceType); // 'document'
+    console.log(part.title);
+    console.log(part.providerMetadata?.cohere);
+  }
+}
+```
+
+Each source has `sourceType: 'document'`, the document title (`'Document'` when
+Cohere does not return one), and citation details in `providerMetadata.cohere`:
+
+- `start` / `end` _number_ - character offsets of the cited text in the response.
+- `text` _string_ - the cited text.
+- `sources` _array_ - the raw Cohere sources, including each document's `id`, `text`, and `title`.
+- `citationType` _string_ - the Cohere citation type, e.g. `'TEXT_CONTENT'`.
+
+Keys that Cohere omits are absent from `providerMetadata.cohere`. Citations that
+only reference tool output have no document to cite and are not emitted as
+sources.
+
+#### Billed Units
+
+Cohere does not bill the tokens it adds to the prompt itself, so the billed
+units of a call can be lower than its token usage. They are returned in
+`providerMetadata.cohere.billedUnits`, next to the regular token usage:
+
+```ts
+import {
+  cohere,
+  type CohereLanguageModelChatProviderMetadata,
+} from '@ai-sdk/cohere';
+import { generateText } from 'ai';
+
+const { usage, providerMetadata } = await generateText({
+  model: cohere('command-a-03-2025'),
+  prompt: 'Write a haiku about the ocean.',
+});
+
+const { billedUnits } =
+  (providerMetadata as CohereLanguageModelChatProviderMetadata | undefined)
+    ?.cohere ?? {};
+
+console.log(usage.inputTokens); // tokens the model processed
+console.log(billedUnits?.inputTokens); // input tokens Cohere bills
+```
+
+`billedUnits` can contain `inputTokens`, `outputTokens`, `searchUnits`, and
+`classifications`. Keys that Cohere omits are absent. With `streamText`, the
+billed units are returned on the `finish` part and in the final
+`providerMetadata`.
+
+#### Provider Options
+
+Cohere language models support additional provider options that can be passed via `providerOptions.cohere`:
+
+```ts highlight="8-11"
+import { cohere, type CohereLanguageModelOptions } from '@ai-sdk/cohere';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: cohere('command-r-08-2024'),
+  prompt: 'Write a vegetarian lasagna recipe for 4 people.',
+  providerOptions: {
+    cohere: {
+      safetyMode: 'STRICT',
+      priority: 1,
+    } satisfies CohereLanguageModelOptions,
+  },
+});
+```
+
+The following provider options are available:
+
+- **thinking** _object_
+
+  Reasoning configuration. See [Reasoning](#reasoning).
+
+- **safetyMode** _'CONTEXTUAL' | 'STRICT' | 'OFF'_
+
+  The [safety instruction](https://docs.cohere.com/docs/safety-modes) that Cohere inserts into the prompt.
+  `CONTEXTUAL` is the default. `STRICT` avoids all sensitive topics. `OFF` omits the safety instruction
+  and is rejected by most models released since Command R7B.
+  Cohere uses `CONTEXTUAL` whenever tools or documents are sent.
+
+- **citationOptions** _object_
+
+  Options for the citations that the model generates for [documents](#sources).
+
+  - **mode** _'ENABLED' | 'DISABLED' | 'FAST' | 'ACCURATE' | 'OFF'_
+
+    `DISABLED` turns citations off, so no sources are returned. `FAST` and `ACCURATE` choose between
+    citations that are generated inline and citations that are generated after the response.
+    Which modes are accepted depends on the model.
+
+- **strictTools** _boolean_
+
+  Force tool calls to follow the tool definitions strictly. Can only be used when tools are passed.
+
+- **logprobs** _boolean_
+
+  Return the log probabilities of the generated tokens. They are returned in `providerMetadata.cohere.logprobs`
+  as a list with one entry per text chunk. Each entry has the `text` of the chunk, its `token_ids`,
+  and the `logprobs` of those tokens.
+
+- **priority** _number_
+
+  Priority of the request, between `0` and `999`. Lower numbers are handled earlier when the system is under load. Default is `0`.
+
+Not every model accepts every option. The Cohere API rejects a request with an option that the model does not support.
 
 ## Embedding Models
 
@@ -260,7 +420,7 @@ const { embedding } = await embed({
 
 The following provider options are available:
 
-- **inputType** _'search_document' | 'search_query' | 'classification' | 'clustering'_
+- **inputType** _'search_document' | 'search_query' | 'classification' | 'clustering' | 'image'_
 
   Specifies the type of input passed to the model. Default is `search_query`.
 
@@ -268,6 +428,14 @@ The following provider options are available:
   - `search_query`: Used for embeddings of search queries run against a vector DB to find relevant documents.
   - `classification`: Used for embeddings passed through a text classifier.
   - `clustering`: Used for embeddings run through a clustering algorithm.
+  - `image`: Used for image embeddings. Embed v3.0 models require it for images.
+
+- **outputDimension** _256 | 512 | 768 | 1024 | 1536 | 2048_
+
+  The number of dimensions of the output embedding. Available for Embed v4.0
+  and newer models. Embed v4.0 supports `256`, `512`, `1024`, and `1536`
+  (default). Embed v5.0 Pro and Fast also support `768` and `2048` (default).
+  When omitted, the API uses the model's default dimension.
 
 - **truncate** _'NONE' | 'START' | 'END'_
 
@@ -278,17 +446,202 @@ The following provider options are available:
   - `START`: Will discard the start of the input until the remaining input is exactly the maximum input token length for the model.
   - `END`: Will discard the end of the input until the remaining input is exactly the maximum input token length for the model.
 
+- **content** _array_
+
+  Per-value content parts for embedding images and mixed text and image inputs. See [Image Embeddings](#image-embeddings).
+
+### Image Embeddings
+
+Embed v3.0 and newer models can embed images. Pass the images with the `content` provider option.
+It has one entry per value: the parts of an entry are sent after the text of the value at the same index.
+
+```ts highlight="13-22"
+import { cohere, type CohereEmbeddingModelOptions } from '@ai-sdk/cohere';
+import { embed } from 'ai';
+import { readFile } from 'fs/promises';
+
+const image = await readFile('cat.png');
+
+const { embedding } = await embed({
+  model: cohere.embedding('embed-v4.0'),
+  value: 'A drawing of a cat',
+  providerOptions: {
+    cohere: {
+      inputType: 'search_document',
+      content: [
+        [
+          {
+            type: 'image_url',
+            image_url: {
+              url: `data:image/png;base64,${image.toString('base64')}`,
+            },
+          },
+        ],
+      ],
+    } satisfies CohereEmbeddingModelOptions,
+  },
+});
+```
+
+Use an empty string as the value to embed an image without text.
+With `embedMany`, the `content` array must have the same length as `values`. Use `null` for values that are text only:
+
+```ts
+import { cohere, type CohereEmbeddingModelOptions } from '@ai-sdk/cohere';
+import { embedMany } from 'ai';
+
+const imageDataUri = 'data:image/png;base64,...';
+
+const { embeddings } = await embedMany({
+  model: cohere.embedding('embed-v4.0'),
+  values: ['', 'rainy afternoon in the city'],
+  providerOptions: {
+    cohere: {
+      content: [
+        [{ type: 'image_url', image_url: { url: imageDataUri } }], // image only, pairs with values[0]
+        null, // text only, pairs with values[1]
+      ],
+    } satisfies CohereEmbeddingModelOptions,
+  },
+});
+```
+
+Each part is either `{ type: 'image_url', image_url: { url } }` or `{ type: 'text', text }`.
+Images have to be base64 data URIs in `image/jpeg`, `image/png`, `image/webp`, or `image/gif` format. Cohere rejects other URLs.
+
+<Note>
+  Embed v3.0 models only accept a single image per call, without text, and
+  require `inputType: 'image'`. Embed v4.0 and newer models accept several
+  images, and text and images in the same input.
+</Note>
+
 ### Model Capabilities
 
-| Model                           | Embedding Dimensions |
-| ------------------------------- | -------------------- |
-| `embed-english-v3.0`            | 1024                 |
-| `embed-multilingual-v3.0`       | 1024                 |
-| `embed-english-light-v3.0`      | 384                  |
-| `embed-multilingual-light-v3.0` | 384                  |
-| `embed-english-v2.0`            | 4096                 |
-| `embed-english-light-v2.0`      | 1024                 |
-| `embed-multilingual-v2.0`       | 768                  |
+| Model                           | Embedding Dimensions                      |
+| ------------------------------- | ----------------------------------------- |
+| `embed-v5.0-pro`                | 256, 512, 768, 1024, 1536, 2048 (default) |
+| `embed-v5.0-fast`               | 256, 512, 768, 1024, 1536, 2048 (default) |
+| `embed-v4.0`                    | 256, 512, 1024, 1536 (default)            |
+| `embed-english-v3.0`            | 1024                                      |
+| `embed-multilingual-v3.0`       | 1024                                      |
+| `embed-english-light-v3.0`      | 384                                       |
+| `embed-multilingual-light-v3.0` | 384                                       |
+
+## Transcription Models
+
+You can create models that call the [Cohere audio transcriptions API](https://docs.cohere.com/reference/create-audio-transcription)
+using the `.transcription()` factory method.
+
+```ts
+const model = cohere.transcription('cohere-transcribe-2.0');
+```
+
+You can use Cohere transcription models with the [`transcribe`](/docs/reference/ai-sdk-core/transcribe) function:
+
+```ts
+import { cohere } from '@ai-sdk/cohere';
+import { experimental_transcribe as transcribe } from 'ai';
+import { readFile } from 'fs/promises';
+
+const result = await transcribe({
+  model: cohere.transcription('cohere-transcribe-2.0'),
+  audio: await readFile('audio.mp3'),
+});
+
+console.log(result.text);
+console.log(result.durationInSeconds);
+```
+
+Cohere accepts FLAC, MP3, MPEG, MPGA, OGG, and WAV files of up to 25MB.
+
+### Word Timestamps
+
+Cohere Transcribe 2 models return the start and end time of each word when you set the `timestampGranularities` provider option to `['word']`.
+The words are returned in `segments`:
+
+```ts highlight="9-11"
+import { cohere, type CohereTranscriptionModelOptions } from '@ai-sdk/cohere';
+import { experimental_transcribe as transcribe } from 'ai';
+import { readFile } from 'fs/promises';
+
+const result = await transcribe({
+  model: cohere.transcription('cohere-transcribe-2.0'),
+  audio: await readFile('audio.mp3'),
+  providerOptions: {
+    cohere: {
+      timestampGranularities: ['word'],
+    } satisfies CohereTranscriptionModelOptions,
+  },
+});
+
+console.log(result.segments);
+// [
+//   { text: 'Galileo', startSecond: 0.16, endSecond: 0.72 },
+//   { text: 'was', startSecond: 0.72, endSecond: 0.88 },
+//   ...
+// ]
+```
+
+Cohere does not provide segment timestamps: `segments` is empty unless you request word timestamps.
+Models without word timestamps return a warning when you request them.
+
+### Provider Options
+
+Cohere transcription models support additional provider options that can be passed via `providerOptions.cohere`:
+
+```ts highlight="9-12"
+import { cohere, type CohereTranscriptionModelOptions } from '@ai-sdk/cohere';
+import { experimental_transcribe as transcribe } from 'ai';
+import { readFile } from 'fs/promises';
+
+const result = await transcribe({
+  model: cohere.transcription('cohere-transcribe-2.0'),
+  audio: await readFile('audio.mp3'),
+  providerOptions: {
+    cohere: {
+      language: 'en',
+      transcriptMode: 'clean',
+    } satisfies CohereTranscriptionModelOptions,
+  },
+});
+```
+
+The following provider options are available:
+
+- **language** _string_
+
+  The language of the audio in ISO-639-1 format (e.g. `en`), or `auto` to let the model detect it.
+  Cohere requires a language for every request. Cohere Transcribe 2 models default to `auto`.
+  `cohere-transcribe-03-2026` and `cohere-transcribe-arabic-07-2026` do not detect the language:
+  the SDK throws an `InvalidArgumentError` when you omit this option for them.
+
+- **temperature** _number_
+
+  The sampling temperature, between 0 and 1.
+
+- **transcriptMode** _'verbatim' | 'clean'_
+
+  `verbatim` keeps the transcript as spoken. `clean` removes disfluencies such as filler words and repetitions.
+  Only Cohere Transcribe 2 models support `clean`. Default is `verbatim`.
+
+- **timestampGranularities** _Array&lt;'word'&gt;_
+
+  Set to `['word']` to return the start and end time of each word in `segments`. See [Word Timestamps](#word-timestamps).
+
+<Note>
+  Cohere does not report the language that a model detects. `result.language` is
+  `undefined` unless you request a language code from a Cohere Transcribe 2
+  model, which returns that code.
+</Note>
+
+### Model Capabilities
+
+| Model                              | Duration            | Word Timestamps     | Language Detection  | Clean Transcripts   |
+| ---------------------------------- | ------------------- | ------------------- | ------------------- | ------------------- |
+| `cohere-transcribe-2.0`            | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `cohere-transcribe-2.0-nano`       | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `cohere-transcribe-03-2026`        | <Cross size={18} /> | <Cross size={18} /> | <Cross size={18} /> | <Cross size={18} /> |
+| `cohere-transcribe-arabic-07-2026` | <Cross size={18} /> | <Cross size={18} /> | <Cross size={18} /> | <Cross size={18} /> |
 
 ## Reranking Models
 
@@ -354,10 +707,75 @@ The following provider options are available:
 
   Priority of the request. Default is `0`.
 
+- **relevantSpans** _object_
+
+  Return the spans of each document that are most relevant to the query. See [Relevant Spans](#relevant-spans).
+  - **threshold** _number_
+
+    Only spans with a relevance score above the threshold are returned. Default is `0.1`.
+
+  - **maxSpans** _number_
+
+    Maximum number of spans per document. All relevant spans are returned when it is not set.
+
+### Relevant Spans
+
+Rerank 5 models can return the passages of each document that are most relevant to the query.
+Set the `relevantSpans` provider option to request them. Use an empty object for the default settings.
+The spans are returned in `providerMetadata.cohere.relevantSpans`, in the order of the ranking:
+
+```ts
+import {
+  cohere,
+  type CohereRerankingModelOptions,
+  type CohereRerankingProviderMetadata,
+} from '@ai-sdk/cohere';
+import { rerank } from 'ai';
+
+const documents = [
+  'Carson City is the capital city of the American state of Nevada.',
+  'Washington, D.C. is the capital of the United States. It is a federal district.',
+];
+
+const { providerMetadata } = await rerank({
+  model: cohere.reranking('rerank-v5.0-pro'),
+  documents,
+  query: 'What is the capital of the United States?',
+  providerOptions: {
+    cohere: {
+      relevantSpans: { threshold: 0.1, maxSpans: 3 },
+    } satisfies CohereRerankingModelOptions,
+  },
+});
+
+const { relevantSpans } = (providerMetadata as CohereRerankingProviderMetadata)
+  .cohere;
+
+for (const { index, spans } of relevantSpans) {
+  const characters = Array.from(documents[index]);
+
+  for (const { start, end, score } of spans) {
+    console.log(score, characters.slice(start, end).join(''));
+  }
+}
+```
+
+Each entry has the `index` of the document in the original list and its `spans`, from most to least relevant.
+`spans` is empty when the model found no relevant span in the document.
+
+<Note>
+  `start` and `end` are counted in Unicode code points, not in UTF-16 code
+  units. Use `Array.from(document)` before slicing, as in the example above. For
+  object documents, the positions refer to the JSON string that is sent to
+  Cohere.
+</Note>
+
 ### Model Capabilities
 
-| Model                      |
-| -------------------------- |
-| `rerank-v3.5`              |
-| `rerank-english-v3.0`      |
-| `rerank-multilingual-v3.0` |
+| Model                      | Relevant Spans      |
+| -------------------------- | ------------------- |
+| `rerank-v5.0-pro`          | <Check size={18} /> |
+| `rerank-v5.0-fast`         | <Check size={18} /> |
+| `rerank-v3.5`              | <Cross size={18} /> |
+| `rerank-english-v3.0`      | <Cross size={18} /> |
+| `rerank-multilingual-v3.0` | <Cross size={18} /> |
