@@ -384,7 +384,7 @@ describe('useChat', () => {
         type: 'data-notification',
         data: { message: 'processing' },
         transient: true,
-      } as UIMessageChunk);
+      });
 
       await waitForCondition(
         () =>
@@ -406,7 +406,7 @@ describe('useChat', () => {
         type: 'data-notification',
         data: { message: 'still processing' },
         transient: true,
-      } as UIMessageChunk);
+      });
       await waitForCondition(() => onData.mock.calls.length === 2);
 
       // Published parts are snapshots, so unrelated reactive reads cannot
@@ -462,7 +462,7 @@ describe('useChat', () => {
         const { unmount } = render(
           defineComponent({
             setup() {
-              chat = useChat<UIMessage>({
+              chat = useChat({
                 generateId: mockId(),
                 throttle,
                 transport,
@@ -508,6 +508,18 @@ describe('useChat', () => {
       const { controller, transport } = createControlledTransport();
       const renderCounts = new Map<string, number>();
       let chat!: ReturnType<typeof useChat>;
+      const initialMessages: UIMessage[] = [
+        {
+          id: 'history-1',
+          role: 'user',
+          parts: [{ type: 'text', text: 'first' }],
+        },
+        {
+          id: 'history-2',
+          role: 'assistant',
+          parts: [{ type: 'text', text: 'second' }],
+        },
+      ];
 
       const RenderCountingMessage = defineComponent({
         props: {
@@ -531,20 +543,9 @@ describe('useChat', () => {
       const { unmount } = render(
         defineComponent({
           setup() {
-            chat = useChat<UIMessage>({
+            chat = useChat({
               generateId: mockId(),
-              messages: [
-                {
-                  id: 'history-1',
-                  role: 'user',
-                  parts: [{ type: 'text', text: 'first' }],
-                },
-                {
-                  id: 'history-2',
-                  role: 'assistant',
-                  parts: [{ type: 'text', text: 'second' }],
-                },
-              ],
+              messages: initialMessages,
               throttle: 50,
               transport,
             });
@@ -650,7 +651,7 @@ describe('useChat', () => {
         type: 'data-notification',
         data: { message: 'processed' },
         transient: true,
-      } as UIMessageChunk);
+      });
       await waitForCondition(() => onData.mock.calls.length === 1);
       expect(chat.messages.value).toHaveLength(1);
 
@@ -720,5 +721,50 @@ describe('useChat', () => {
       await request;
       expect(chat.messages.value).toHaveLength(1);
     });
+  });
+});
+
+describe('experimental_queue', () => {
+  it('should expose queued messages and send them after the response finishes', async () => {
+    const controllers: ReadableStreamDefaultController<UIMessageChunk>[] = [];
+    const transport: ChatTransport<UIMessage> = {
+      sendMessages: async () =>
+        new ReadableStream<UIMessageChunk>({
+          start(controller) {
+            controllers.push(controller);
+          },
+        }),
+      reconnectToStream: async () => null,
+    };
+    const scope = effectScope();
+    const helpers = scope.run(() =>
+      useChat({ transport, experimental_queue: true }),
+    )!;
+    const chat = helpers;
+    const text = (message: UIMessage) =>
+      message.parts
+        .map(part => (part.type === 'text' ? part.text : ''))
+        .join('');
+
+    const sent = chat.sendMessage({ text: 'first' });
+    await vi.waitFor(() => expect(controllers).toHaveLength(1));
+    await chat.sendMessage({ text: 'second' });
+
+    expect(helpers.experimental_queuedMessages.value.map(text)).toEqual([
+      'second',
+    ]);
+
+    controllers[0].enqueue({ type: 'start' });
+    controllers[0].enqueue({ type: 'finish' });
+    controllers[0].close();
+    await vi.waitFor(() => expect(controllers).toHaveLength(2));
+
+    expect(helpers.experimental_queuedMessages.value).toEqual([]);
+
+    controllers[1].enqueue({ type: 'start' });
+    controllers[1].enqueue({ type: 'finish' });
+    controllers[1].close();
+    await sent;
+    scope.stop();
   });
 });

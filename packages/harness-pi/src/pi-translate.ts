@@ -151,7 +151,7 @@ function newId(): string {
  */
 function unwrapPiToolResult(event: PiSessionEvent): never {
   const candidates: unknown[] = [];
-  const result = event.result as unknown;
+  const result = event.result;
   if (result && typeof result === 'object') {
     const inner = (result as { content?: unknown }).content;
     if (Array.isArray(inner)) {
@@ -621,7 +621,7 @@ export function translatePiEvent(
           ...(wire !== native ? { nativeName: native } : {}),
           ...(kind !== 'host' ? { providerExecuted: true } : {}),
           ...(isDynamicToolKind(kind) ? { dynamic: true } : {}),
-        } as HarnessV1StreamPart,
+        },
       ];
     }
 

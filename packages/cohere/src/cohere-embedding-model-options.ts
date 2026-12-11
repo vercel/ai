@@ -4,16 +4,26 @@ import {
   type InferSchema,
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
+import type { CohereModelIds } from './cohere-model-catalog';
 
 export type CohereEmbeddingModelId =
-  | 'embed-english-v3.0'
-  | 'embed-multilingual-v3.0'
-  | 'embed-english-light-v3.0'
-  | 'embed-multilingual-light-v3.0'
-  | 'embed-english-v2.0'
-  | 'embed-english-light-v2.0'
-  | 'embed-multilingual-v2.0'
+  | CohereModelIds['embedding']
   | (string & {});
+
+// https://docs.cohere.com/reference/embed#request.body.inputs
+const cohereEmbeddingContentPartSchema = () =>
+  z.union([
+    z.object({ type: z.literal('text'), text: z.string() }),
+    z.object({
+      type: z.literal('image_url'),
+      image_url: z.object({
+        /**
+         * The image as a base64 data URI.
+         */
+        url: z.string(),
+      }),
+    }),
+  ]);
 
 export const cohereEmbeddingModelOptions = lazySchema(() =>
   zodSchema(
@@ -34,6 +44,7 @@ export const cohereEmbeddingModelOptions = lazySchema(() =>
        * - "search_query": Used for embeddings of search queries run against a vector DB to find relevant documents.
        * - "classification": Used for embeddings passed through a text classifier.
        * - "clustering": Used for embeddings run through a clustering algorithm.
+       * - "image": Used for image embeddings. Embed v3.0 models require it for images.
        */
       inputType: z
         .enum([
@@ -41,6 +52,7 @@ export const cohereEmbeddingModelOptions = lazySchema(() =>
           'search_query',
           'classification',
           'clustering',
+          'image',
         ])
         .optional(),
 
@@ -70,6 +82,23 @@ export const cohereEmbeddingModelOptions = lazySchema(() =>
           z.literal(1536),
           z.literal(2048),
         ])
+        .optional(),
+
+      /**
+       * Per-value content parts for embedding images and mixed text and image
+       * inputs. Each entry corresponds to the embedding value at the same
+       * index. Its parts are sent after the text of the value. Use an empty
+       * string as the value for an input without text, and `null` for entries
+       * that are text only.
+       *
+       * The array length must match the number of values being embedded. In
+       * the case of a single embedding, the array length must be 1.
+       *
+       * Images have to be base64 data URIs. Image embeddings require Embed
+       * v3.0 or newer.
+       */
+      content: z
+        .array(z.array(cohereEmbeddingContentPartSchema()).min(1).nullable())
         .optional(),
     }),
   ),

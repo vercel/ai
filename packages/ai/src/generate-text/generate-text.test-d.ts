@@ -466,6 +466,12 @@ describe('generateText types', () => {
             requestId: string;
           }>();
         },
+        onStepError: ({ runtimeContext }) => {
+          expectTypeOf(runtimeContext).toEqualTypeOf<{
+            userId: string;
+            requestId: string;
+          }>();
+        },
         onFinish: ({ runtimeContext }) => {
           expectTypeOf(runtimeContext).toEqualTypeOf<{
             userId: string;
@@ -584,16 +590,12 @@ describe('generateText types', () => {
               writeFile: async () => {},
               writeBinaryFile: async () => {},
               writeTextFile: async () => {},
-              spawn: async () => ({
-                stdout: new ReadableStream<Uint8Array>({
-                  start: c => c.close(),
-                }),
-                stderr: new ReadableStream<Uint8Array>({
-                  start: c => c.close(),
-                }),
-                wait: async () => ({ exitCode: 0 }),
-                kill: async () => {},
-              }),
+              stat: async () => null,
+              listDirectory: async () => null,
+              deleteFile: async () => false,
+              spawn: async () => {
+                throw new Error('spawn is not implemented in this mock.');
+              },
             },
           }),
         });
@@ -626,7 +628,7 @@ describe('generateText types', () => {
         prompt: 'Hello',
         tools: mixedTools,
         toolsContext: { weather: { weatherApiKey: 'k' } },
-        runtimeContext: { tenantId: 'acme' } as RC,
+        runtimeContext: { tenantId: 'acme' },
         toolApproval: ({ runtimeContext }) => {
           expectTypeOf(runtimeContext).toEqualTypeOf<RC>();
           return 'not-applicable';
@@ -638,7 +640,7 @@ describe('generateText types', () => {
         prompt: 'Hello',
         tools: mixedTools,
         toolsContext: { weather: { weatherApiKey: 'k' } },
-        runtimeContext: { tenantId: 'acme' } as RC,
+        runtimeContext: { tenantId: 'acme' },
         toolApproval: {
           weather: (_input, { runtimeContext }) => {
             expectTypeOf(runtimeContext).toEqualTypeOf<RC>();

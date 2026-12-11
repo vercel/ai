@@ -24,6 +24,10 @@ import {
   createAsyncIterableStream,
   type AsyncIterableStream,
 } from '../util/async-iterable-stream';
+import {
+  createArrayOutputStreamParser,
+  type ArrayOutputStreamParser,
+} from '../util/array-output-stream';
 import type { DeepPartial } from '../util/deep-partial';
 import type { ObjectStreamPart } from './stream-object-result';
 
@@ -31,6 +35,8 @@ export interface OutputStrategy<PARTIAL, RESULT, ELEMENT_STREAM> {
   readonly type: 'object' | 'array' | 'enum' | 'no-schema';
 
   jsonSchema(): Promise<JSONSchema7 | undefined>;
+
+  createArrayStreamParser?(): ArrayOutputStreamParser<any>;
 
   validatePartialResult({
     value,
@@ -136,6 +142,8 @@ const arrayOutputStrategy = <ELEMENT>(
   return {
     type: 'array',
 
+    createArrayStreamParser: () => createArrayOutputStreamParser(schema, false),
+
     // wrap in object that contains array of elements, since most LLMs will not
     // be able to generate an array directly:
     // possible future optimization: use arrays directly when model supports grammar-guided generation
@@ -146,9 +154,7 @@ const arrayOutputStrategy = <ELEMENT>(
         definitions,
         $defs,
         ...itemSchema
-      } = (await schema.jsonSchema) as JSONSchema7 & {
-        $defs?: JSONSchema7['definitions'];
-      };
+      } = await schema.jsonSchema;
 
       return {
         $schema: 'http://json-schema.org/draft-07/schema#',
@@ -341,7 +347,7 @@ const enumOutputStrategy = <ENUM extends string>(
         };
       }
 
-      const result = value.result as string;
+      const result = value.result;
 
       return enumValues.includes(result as ENUM)
         ? { success: true, value: result as ENUM }
@@ -366,7 +372,7 @@ const enumOutputStrategy = <ENUM extends string>(
         };
       }
 
-      const result = value.result as string;
+      const result = value.result;
       const possibleEnumValues = enumValues.filter(enumValue =>
         enumValue.startsWith(result),
       );
@@ -411,9 +417,9 @@ export function getOutputStrategy<SCHEMA>({
 }): OutputStrategy<any, any, any> {
   switch (output) {
     case 'object':
-      return objectOutputStrategy(asSchema(schema!));
+      return objectOutputStrategy(asSchema(schema));
     case 'array':
-      return arrayOutputStrategy(asSchema(schema!));
+      return arrayOutputStrategy(asSchema(schema));
     case 'enum':
       return enumOutputStrategy(enumValues! as Array<string>);
     case 'no-schema':

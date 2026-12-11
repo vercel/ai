@@ -58,13 +58,14 @@ import {
 
 /**
  * The subset of a host-defined tool that travels on the `start` message. The
- * runtime only needs the name, description, and JSON-Schema input to surface
- * the tool; `execute` stays on the host.
+ * runtime only needs the name, description, JSON-Schema input, and whether to
+ * defer loading it to surface the tool; `execute` stays on the host.
  */
 export const harnessV1BridgeToolWireSchema = z.object({
   name: z.string(),
   description: z.string().optional(),
   inputSchema: z.unknown().optional(),
+  deferLoading: z.boolean().optional(),
 });
 
 export type HarnessV1BridgeToolWire = z.infer<
@@ -114,6 +115,7 @@ export const harnessV1BridgeResponseFormatSchema: z.ZodType<HarnessV1ResponseFor
  */
 export const harnessV1BridgeStartBaseSchema = z.object({
   type: z.literal('start'),
+  startId: z.string().optional(),
   prompt: z.string(),
   tools: z.array(harnessV1BridgeToolWireSchema).optional(),
   model: z.string().optional(),
@@ -138,6 +140,7 @@ export const harnessV1BridgeHelloSchema = z.object({
   lastSeq: z.number().optional(),
   capabilities: z
     .object({
+      idempotentStart: z.boolean().nullish(),
       experimental_userMessageResponses: z.boolean().optional(),
     })
     .optional(),

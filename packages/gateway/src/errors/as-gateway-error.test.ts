@@ -1,13 +1,29 @@
 import { APICallError } from '@ai-sdk/provider';
 import { describe, expect, it } from 'vitest';
 import { asGatewayError } from './as-gateway-error';
-import {
-  GatewayError,
-  GatewayTimeoutError,
-  GatewayResponseError,
-} from './index';
+import { GatewayTimeoutError, GatewayResponseError } from './index';
 
 describe('asGatewayError', () => {
+  describe('caller cancellation', () => {
+    it.each(['AbortError', 'TimeoutError'])(
+      'should rethrow a %s DOMException unchanged',
+      async name => {
+        const error = new DOMException('Request cancelled', name);
+
+        await expect(asGatewayError(error)).rejects.toBe(error);
+      },
+    );
+
+    it.each(['AbortError', 'TimeoutError'])(
+      'should rethrow an Error named %s unchanged',
+      async name => {
+        const error = Object.assign(new Error('Request cancelled'), { name });
+
+        await expect(asGatewayError(error)).rejects.toBe(error);
+      },
+    );
+  });
+
   describe('timeout error detection', () => {
     it('should detect error with UND_ERR_HEADERS_TIMEOUT code', async () => {
       const error = Object.assign(new Error('Request timeout'), {

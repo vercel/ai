@@ -62,6 +62,49 @@ describe('generateObject', () => {
 
   describe('output = "object"', () => {
     describe('result.object', () => {
+      it('should parse structured output text while preserving raw callback text and response metadata', async () => {
+        const draft = '{"content":"draft"}';
+        const finalAnswer = '{"content":"final"}';
+        const responseBody = { output: [draft, finalAnswer] };
+        const onStepEnd = vi.fn();
+
+        const result = await generateObject({
+          model: new MockLanguageModelV4({
+            doGenerate: {
+              ...dummyResponseValues,
+              content: [
+                { type: 'reasoning', text: 'Checking both answers.' },
+                { type: 'text', text: draft },
+                { type: 'text', text: finalAnswer },
+              ],
+              structuredOutputText: finalAnswer,
+              response: {
+                ...dummyResponseValues.response,
+                body: responseBody,
+              },
+            },
+          }),
+          schema: z.object({ content: z.string() }),
+          prompt: 'prompt',
+          onStepEnd,
+        });
+
+        expect(result.object).toEqual({ content: 'final' });
+        expect(result.reasoning).toBe('Checking both answers.');
+        expect(result.response.body).toEqual(responseBody);
+        expect(result.usage).toEqual(
+          asLanguageModelUsage(dummyResponseValues.usage),
+        );
+        expect(onStepEnd).toHaveBeenCalledWith(
+          expect.objectContaining({
+            objectText: draft + finalAnswer,
+            reasoning: 'Checking both answers.',
+            response: result.response,
+            usage: result.usage,
+          }),
+        );
+      });
+
       it('should generate object', async () => {
         const model = new MockLanguageModelV4({
           doGenerate: {
@@ -498,7 +541,7 @@ describe('generateObject', () => {
       it('should return JSON response', async () => {
         const result = await generateObject({
           model: new MockLanguageModelV4({
-            doGenerate: async ({}) => ({
+            doGenerate: async () => ({
               ...dummyResponseValues,
               content: [
                 { type: 'text', text: '{ "content": "Hello, world!" }' },
@@ -530,7 +573,7 @@ describe('generateObject', () => {
       it('should contain provider metadata', async () => {
         const result = await generateObject({
           model: new MockLanguageModelV4({
-            doGenerate: async ({}) => ({
+            doGenerate: async () => ({
               ...dummyResponseValues,
               content: [
                 { type: 'text', text: '{ "content": "Hello, world!" }' },
@@ -587,7 +630,7 @@ describe('generateObject', () => {
       it('should be able to repair a JSONParseError', async () => {
         const result = await generateObject({
           model: new MockLanguageModelV4({
-            doGenerate: async ({}) => {
+            doGenerate: async () => {
               return {
                 ...dummyResponseValues,
                 content: [
@@ -618,7 +661,7 @@ describe('generateObject', () => {
       it('should be able to repair a TypeValidationError', async () => {
         const result = await generateObject({
           model: new MockLanguageModelV4({
-            doGenerate: async ({}) => {
+            doGenerate: async () => {
               return {
                 ...dummyResponseValues,
                 content: [
@@ -649,7 +692,7 @@ describe('generateObject', () => {
       it('should be able to handle repair that returns null', async () => {
         const result = generateObject({
           model: new MockLanguageModelV4({
-            doGenerate: async ({}) => {
+            doGenerate: async () => {
               return {
                 ...dummyResponseValues,
                 content: [
@@ -790,7 +833,7 @@ describe('generateObject', () => {
         try {
           await generateObject({
             model: new MockLanguageModelV4({
-              doGenerate: async ({}) => ({
+              doGenerate: async () => ({
                 ...dummyResponseValues,
                 content: [{ type: 'text', text: '{ "content": 123 }' }],
               }),
@@ -811,7 +854,7 @@ describe('generateObject', () => {
         try {
           await generateObject({
             model: new MockLanguageModelV4({
-              doGenerate: async ({}) => ({
+              doGenerate: async () => ({
                 ...dummyResponseValues,
                 content: [{ type: 'text', text: '{ broken json' }],
               }),
@@ -832,7 +875,7 @@ describe('generateObject', () => {
         try {
           await generateObject({
             model: new MockLanguageModelV4({
-              doGenerate: async ({}) => ({
+              doGenerate: async () => ({
                 ...dummyResponseValues,
                 content: [{ type: 'text', text: '{ broken json' }],
               }),
@@ -854,7 +897,7 @@ describe('generateObject', () => {
         try {
           await generateObject({
             model: new MockLanguageModelV4({
-              doGenerate: async ({}) => ({
+              doGenerate: async () => ({
                 ...dummyResponseValues,
                 content: [],
               }),
@@ -1108,14 +1151,11 @@ describe('generateObject', () => {
       class MockLanguageModelWithImageSupport extends MockLanguageModelV4 {
         constructor() {
           super({
-            supportedUrls: () => {
+            supportedUrls: (): Record<string, RegExp[]> => {
               supportedUrlsCalled = true;
               // Reference 'this' to verify context
               return this.modelId === 'mock-model-id'
-                ? ({ 'image/*': [/^https:\/\/.*$/] } as Record<
-                    string,
-                    RegExp[]
-                  >)
+                ? { 'image/*': [/^https:\/\/.*$/] }
                 : {};
             },
             doGenerate: async () => ({
@@ -1646,4 +1686,37 @@ describe('generateObject', () => {
       });
     });
   });
+});
+
+it('sanitizes provider request URLs in object results and callbacks', async () => {
+  const onStepEnd = vi.fn();
+  const onFinish = vi.fn();
+  const result = await generateObject({
+    model: new MockLanguageModelV4({
+      doGenerate: {
+        ...dummyResponseValues,
+        content: [{ type: 'text', text: '{"value":"hello"}' }],
+        request: {
+          url: 'https://user:password@model.example.test:8443/private?key=secret#fragment',
+        },
+      },
+    }),
+    schema: z.object({ value: z.string() }),
+    prompt: 'hello',
+    onStepEnd,
+    onFinish,
+  });
+  expect(result.request.url).toBe('https://model.example.test:8443');
+  for (const callback of [onStepEnd, onFinish]) {
+    expect(callback).toHaveBeenCalledWith(
+      expect.objectContaining({
+        request: expect.objectContaining({
+          url: 'https://model.example.test:8443',
+        }),
+      }),
+    );
+    expect(JSON.stringify(callback.mock.calls)).not.toMatch(
+      /password|private|secret|fragment/,
+    );
+  }
 });

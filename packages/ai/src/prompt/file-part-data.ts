@@ -1,10 +1,12 @@
+import { convertDataContentToUint8Array } from './data-content';
 import type { LanguageModelV4FilePart } from '@ai-sdk/provider';
 import {
+  isUint8Array,
+  isArrayBuffer,
   isBuffer,
   isProviderReference,
   type DataContent,
   type FilePart,
-  type ProviderReference,
 } from '@ai-sdk/provider-utils';
 import { InvalidDataContentError } from './invalid-data-content-error';
 import { splitDataUrl } from './split-data-url';
@@ -58,12 +60,9 @@ function convertUrlStringToFilePartData(content: string): ConvertResult {
 }
 
 function convertInlineDataToFilePartData(content: DataContent): ConvertResult {
-  if (content instanceof Uint8Array) {
-    return { data: { type: 'data', data: content }, mediaType: undefined };
-  }
-  if (content instanceof ArrayBuffer) {
+  if (isUint8Array(content) || isArrayBuffer(content)) {
     return {
-      data: { type: 'data', data: new Uint8Array(content) },
+      data: { type: 'data', data: convertDataContentToUint8Array(content) },
       mediaType: undefined,
     };
   }
@@ -74,7 +73,7 @@ function convertInlineDataToFilePartData(content: DataContent): ConvertResult {
     };
   }
   return {
-    data: { type: 'data', data: content as string },
+    data: { type: 'data', data: content },
     mediaType: undefined,
   };
 }
@@ -130,12 +129,16 @@ export function convertToLanguageModelV4FilePart(
     }
   }
 
+  if (isUint8Array(content) || isArrayBuffer(content)) {
+    return convertInlineDataToFilePartData(content);
+  }
+
   if (isProviderReference(content)) {
     return {
-      data: { type: 'reference', reference: content as ProviderReference },
+      data: { type: 'reference', reference: content },
       mediaType: undefined,
     };
   }
 
-  return convertInlineDataToFilePartData(content as DataContent);
+  return convertInlineDataToFilePartData(content);
 }

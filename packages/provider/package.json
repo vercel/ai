@@ -1,6 +1,7 @@
 {
   "name": "@ai-sdk/provider",
-  "version": "4.0.33",
+  "version": "4.0.40",
+  "description": "Provider specification and TypeScript interfaces for the AI SDK.",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -18,10 +19,10 @@
     "README.md"
   ],
   "scripts": {
-    "build": "pnpm clean && tsdown",
-    "build:watch": "pnpm clean && tsdown --watch",
-    "clean": "del-cli *.tsbuildinfo",
-    "type-check": "tsc --build"
+    "build": "tsdown",
+    "build:watch": "tsdown --watch",
+    "type-check": "tsc --noEmit",
+    "lint:types": "cd ../.. && oxlint --type-aware packages/provider"
   },
   "exports": {
     "./package.json": "./package.json",
@@ -37,10 +38,11 @@
   "devDependencies": {
     "@types/json-schema": "7.0.15",
     "@types/node": "22.19.19",
+    "@typescript/native": "npm:typescript@7.0.2",
     "@vercel/ai-tsconfig": "workspace:*",
     "@vercel/ai-tsdown-config": "workspace:*",
     "tsdown": "^0.23.0",
-    "typescript": "6.0.3"
+    "typescript": "npm:@typescript/typescript6@6.0.2"
   },
   "engines": {
     "node": ">=22"

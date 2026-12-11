@@ -1,4 +1,4 @@
-import type { JSONSchema7 } from '@ai-sdk/provider';
+import type { JSONSchema7, JSONValue } from '@ai-sdk/provider';
 import {
   lazySchema,
   zodSchema,
@@ -35,13 +35,26 @@ export interface AnthropicSystemMessage {
  * conversation's tool set without invalidating the prompt cache.
  *
  * Only valid inside system messages that appear in the `messages` array.
- * Requires the `mid-conversation-tool-changes-2026-07-01` beta.
+ * Changes by reference require the `mid-conversation-tool-changes-2026-07-01`
+ * beta. Additions by value (`tool_definition`) require the
+ * `inline-tools-2026-09-15` beta, which also covers changes by reference.
  */
-export interface AnthropicToolChangeContent {
-  type: 'tool_addition' | 'tool_removal';
-  tool: { type: 'tool_reference'; name: string };
-  cache_control?: never;
-}
+export type AnthropicToolChangeContent =
+  | {
+      type: 'tool_addition' | 'tool_removal';
+      tool: { type: 'tool_reference'; name: string };
+      cache_control?: AnthropicCacheControl;
+    }
+  | {
+      type: 'tool_addition';
+      /**
+       * The tool definition, in the same shape as an entry of the top-level
+       * `tools` array. It replaces any earlier definition with the same name
+       * from this point on.
+       */
+      tool: { type: 'tool_definition'; definition: AnthropicTool };
+      cache_control?: AnthropicCacheControl;
+    };
 
 export interface AnthropicUserMessage {
   role: 'user';
@@ -557,6 +570,9 @@ export type AnthropicTool =
       max_uses?: number;
       allowed_domains?: string[];
       blocked_domains?: string[];
+      allowed_callers?: Array<
+        'direct' | 'code_execution_20250825' | 'code_execution_20260120'
+      >;
       citations?: { enabled: boolean };
       max_content_tokens?: number;
       use_cache?: boolean;
@@ -572,6 +588,9 @@ export type AnthropicTool =
       max_uses?: number;
       allowed_domains?: string[];
       blocked_domains?: string[];
+      allowed_callers?: Array<
+        'direct' | 'code_execution_20250825' | 'code_execution_20260120'
+      >;
       user_location?: {
         type: 'approximate';
         city?: string;
@@ -815,6 +834,24 @@ const anthropicInputTransformationSchema = () =>
 
 // limited version of the schema, focussed on what is needed for the implementation
 // this approach limits breakages when the API changes and increases efficiency
+const anthropicUsageIterationSchema = () =>
+  z.object({
+    type: z.union([
+      z.literal('compaction'),
+      z.literal('message'),
+      z.literal('advisor_message'),
+      z.literal('fallback_message'),
+    ]),
+    model: z.string().nullish(),
+    input_tokens: z.number(),
+    output_tokens: z.number(),
+    cache_creation_input_tokens: z.number().nullish(),
+    cache_read_input_tokens: z.number().nullish(),
+    // Keep the provider's value in raw usage without rejecting an otherwise
+    // valid response if the optional breakdown is malformed.
+    cache_creation: z.custom<JSONValue>().optional(),
+  });
+
 export const anthropicResponseSchema = lazySchema(() =>
   zodSchema(
     z.object({
@@ -1072,12 +1109,14 @@ export const anthropicResponseSchema = lazySchema(() =>
       ),
       stop_reason: z.string().nullish(),
       stop_sequence: z.string().nullish(),
+      service_tier: z.string().nullish(),
       stop_details: anthropicStopDetailsSchema().nullish(),
       input_transformations: z
         .array(anthropicInputTransformationSchema())
         .nullish(),
       safeguard_results: z.array(anthropicSafeguardResultSchema()).nullish(),
       usage: z.looseObject({
+        service_tier: z.string().nullish(),
         input_tokens: z.number(),
         output_tokens: z.number(),
         output_tokens_details: z
@@ -1087,23 +1126,7 @@ export const anthropicResponseSchema = lazySchema(() =>
           .nullish(),
         cache_creation_input_tokens: z.number().nullish(),
         cache_read_input_tokens: z.number().nullish(),
-        iterations: z
-          .array(
-            z.object({
-              type: z.union([
-                z.literal('compaction'),
-                z.literal('message'),
-                z.literal('advisor_message'),
-                z.literal('fallback_message'),
-              ]),
-              model: z.string().nullish(),
-              input_tokens: z.number(),
-              output_tokens: z.number(),
-              cache_creation_input_tokens: z.number().nullish(),
-              cache_read_input_tokens: z.number().nullish(),
-            }),
-          )
-          .nullish(),
+        iterations: z.array(anthropicUsageIterationSchema()).nullish(),
       }),
       container: z
         .object({
@@ -1145,6 +1168,206 @@ export const anthropicResponseSchema = lazySchema(() =>
   ),
 );
 
+function anthropicToolResultSchemas() {
+  return [
+    z.object({
+      type: z.literal('mcp_tool_result'),
+      tool_use_id: z.string(),
+      is_error: z.boolean(),
+      content: anthropicMcpToolResultContentSchema(),
+    }),
+    z.object({
+      type: z.literal('web_fetch_tool_result'),
+      tool_use_id: z.string(),
+      caller: anthropicToolCallCallerSchema().optional(),
+      content: z.union([
+        z.object({
+          type: z.literal('web_fetch_result'),
+          url: z.string(),
+          retrieved_at: z.string().nullable(),
+          content: z.object({
+            type: z.literal('document'),
+            title: z.string().nullable(),
+            citations: z.object({ enabled: z.boolean() }).optional(),
+            source: z.union([
+              z.object({
+                type: z.literal('base64'),
+                media_type: z.literal('application/pdf'),
+                data: z.string(),
+              }),
+              z.object({
+                type: z.literal('text'),
+                media_type: z.literal('text/plain'),
+                data: z.string(),
+              }),
+            ]),
+          }),
+        }),
+        z.object({
+          type: z.literal('web_fetch_tool_result_error'),
+          error_code: z.string(),
+        }),
+      ]),
+    }),
+    z.object({
+      type: z.literal('web_search_tool_result'),
+      tool_use_id: z.string(),
+      caller: anthropicToolCallCallerSchema().optional(),
+      content: z.union([
+        z.array(
+          z.object({
+            type: z.literal('web_search_result'),
+            url: z.string(),
+            title: z.string().nullable(),
+            encrypted_content: z.string(),
+            page_age: z.string().nullish(),
+          }),
+        ),
+        z.object({
+          type: z.literal('web_search_tool_result_error'),
+          error_code: z.string(),
+        }),
+      ]),
+    }),
+    // code execution results for code_execution_20250522 tool:
+    z.object({
+      type: z.literal('code_execution_tool_result'),
+      tool_use_id: z.string(),
+      content: z.union([
+        z.object({
+          type: z.literal('code_execution_result'),
+          stdout: z.string(),
+          stderr: z.string(),
+          return_code: z.number(),
+          content: z
+            .array(
+              z.object({
+                type: z.literal('code_execution_output'),
+                file_id: z.string(),
+              }),
+            )
+            .optional()
+            .default([]),
+        }),
+        z.object({
+          type: z.literal('encrypted_code_execution_result'),
+          encrypted_stdout: z.string(),
+          stderr: z.string(),
+          return_code: z.number(),
+          content: z
+            .array(
+              z.object({
+                type: z.literal('code_execution_output'),
+                file_id: z.string(),
+              }),
+            )
+            .optional()
+            .default([]),
+        }),
+        z.object({
+          type: z.literal('code_execution_tool_result_error'),
+          error_code: z.string(),
+        }),
+      ]),
+    }),
+    // bash code execution results for code_execution_20250825 tool:
+    z.object({
+      type: z.literal('bash_code_execution_tool_result'),
+      tool_use_id: z.string(),
+      content: z.discriminatedUnion('type', [
+        z.object({
+          type: z.literal('bash_code_execution_result'),
+          content: z.array(
+            z.object({
+              type: z.literal('bash_code_execution_output'),
+              file_id: z.string(),
+            }),
+          ),
+          stdout: z.string(),
+          stderr: z.string(),
+          return_code: z.number(),
+        }),
+        z.object({
+          type: z.literal('bash_code_execution_tool_result_error'),
+          error_code: z.string(),
+        }),
+      ]),
+    }),
+    // text editor code execution results for code_execution_20250825 tool:
+    z.object({
+      type: z.literal('text_editor_code_execution_tool_result'),
+      tool_use_id: z.string(),
+      content: z.discriminatedUnion('type', [
+        z.object({
+          type: z.literal('text_editor_code_execution_tool_result_error'),
+          error_code: z.string(),
+        }),
+        z.object({
+          type: z.literal('text_editor_code_execution_view_result'),
+          content: z.string(),
+          file_type: z.string(),
+          num_lines: z.number().nullable(),
+          start_line: z.number().nullable(),
+          total_lines: z.number().nullable(),
+        }),
+        z.object({
+          type: z.literal('text_editor_code_execution_create_result'),
+          is_file_update: z.boolean(),
+        }),
+        z.object({
+          type: z.literal('text_editor_code_execution_str_replace_result'),
+          lines: z.array(z.string()).nullable(),
+          new_lines: z.number().nullable(),
+          new_start: z.number().nullable(),
+          old_lines: z.number().nullable(),
+          old_start: z.number().nullable(),
+        }),
+      ]),
+    }),
+    // tool search tool results for tool_search_tool_regex_20251119 and tool_search_tool_bm25_20251119:
+    z.object({
+      type: z.literal('tool_search_tool_result'),
+      tool_use_id: z.string(),
+      content: z.union([
+        z.object({
+          type: z.literal('tool_search_tool_search_result'),
+          tool_references: z.array(
+            z.object({
+              type: z.literal('tool_reference'),
+              tool_name: z.string(),
+            }),
+          ),
+        }),
+        z.object({
+          type: z.literal('tool_search_tool_result_error'),
+          error_code: z.string(),
+        }),
+      ]),
+    }),
+    // advisor results for advisor_20260301:
+    z.object({
+      type: z.literal('advisor_tool_result'),
+      tool_use_id: z.string(),
+      content: z.discriminatedUnion('type', [
+        z.object({
+          type: z.literal('advisor_result'),
+          text: z.string(),
+          stop_reason: z.string().nullish(),
+        }),
+        z.object({
+          type: z.literal('advisor_redacted_result'),
+          encrypted_content: z.string(),
+          stop_reason: z.string().nullish(),
+        }),
+        z.object({
+          type: z.literal('advisor_tool_result_error'),
+          error_code: z.string(),
+        }),
+      ]),
+    }),
+  ] as const;
+}
+
 // limited version of the schema, focused on what is needed for the implementation
 // this approach limits breakages when the API changes and increases efficiency
 export const anthropicChunkSchema = lazySchema(() =>
@@ -1156,12 +1379,14 @@ export const anthropicChunkSchema = lazySchema(() =>
           id: z.string().nullish(),
           model: z.string().nullish(),
           role: z.string().nullish(),
+          service_tier: z.string().nullish(),
           usage: z.looseObject({
+            service_tier: z.string().nullish(),
             input_tokens: z.number(),
             cache_creation_input_tokens: z.number().nullish(),
             cache_read_input_tokens: z.number().nullish(),
           }),
-          // Programmatic tool calling: content may be pre-populated for deferred tool calls
+          // Resumed responses may contain deferred tool calls and server tool results.
           content: z
             .array(
               z.discriminatedUnion('type', [
@@ -1173,6 +1398,7 @@ export const anthropicChunkSchema = lazySchema(() =>
                   caller: anthropicToolCallCallerSchema().optional(),
                   toolset_name: z.string().nullish(),
                 }),
+                ...anthropicToolResultSchemas(),
               ]),
             )
             .nullish(),
@@ -1234,203 +1460,7 @@ export const anthropicChunkSchema = lazySchema(() =>
             input: z.unknown(),
             server_name: z.string(),
           }),
-          z.object({
-            type: z.literal('mcp_tool_result'),
-            tool_use_id: z.string(),
-            is_error: z.boolean(),
-            content: anthropicMcpToolResultContentSchema(),
-          }),
-          z.object({
-            type: z.literal('web_fetch_tool_result'),
-            tool_use_id: z.string(),
-            caller: anthropicToolCallCallerSchema().optional(),
-            content: z.union([
-              z.object({
-                type: z.literal('web_fetch_result'),
-                url: z.string(),
-                retrieved_at: z.string().nullable(),
-                content: z.object({
-                  type: z.literal('document'),
-                  title: z.string().nullable(),
-                  citations: z.object({ enabled: z.boolean() }).optional(),
-                  source: z.union([
-                    z.object({
-                      type: z.literal('base64'),
-                      media_type: z.literal('application/pdf'),
-                      data: z.string(),
-                    }),
-                    z.object({
-                      type: z.literal('text'),
-                      media_type: z.literal('text/plain'),
-                      data: z.string(),
-                    }),
-                  ]),
-                }),
-              }),
-              z.object({
-                type: z.literal('web_fetch_tool_result_error'),
-                error_code: z.string(),
-              }),
-            ]),
-          }),
-          z.object({
-            type: z.literal('web_search_tool_result'),
-            tool_use_id: z.string(),
-            caller: anthropicToolCallCallerSchema().optional(),
-            content: z.union([
-              z.array(
-                z.object({
-                  type: z.literal('web_search_result'),
-                  url: z.string(),
-                  title: z.string().nullable(),
-                  encrypted_content: z.string(),
-                  page_age: z.string().nullish(),
-                }),
-              ),
-              z.object({
-                type: z.literal('web_search_tool_result_error'),
-                error_code: z.string(),
-              }),
-            ]),
-          }),
-          // code execution results for code_execution_20250522 tool:
-          z.object({
-            type: z.literal('code_execution_tool_result'),
-            tool_use_id: z.string(),
-            content: z.union([
-              z.object({
-                type: z.literal('code_execution_result'),
-                stdout: z.string(),
-                stderr: z.string(),
-                return_code: z.number(),
-                content: z
-                  .array(
-                    z.object({
-                      type: z.literal('code_execution_output'),
-                      file_id: z.string(),
-                    }),
-                  )
-                  .optional()
-                  .default([]),
-              }),
-              z.object({
-                type: z.literal('encrypted_code_execution_result'),
-                encrypted_stdout: z.string(),
-                stderr: z.string(),
-                return_code: z.number(),
-                content: z
-                  .array(
-                    z.object({
-                      type: z.literal('code_execution_output'),
-                      file_id: z.string(),
-                    }),
-                  )
-                  .optional()
-                  .default([]),
-              }),
-              z.object({
-                type: z.literal('code_execution_tool_result_error'),
-                error_code: z.string(),
-              }),
-            ]),
-          }),
-          // bash code execution results for code_execution_20250825 tool:
-          z.object({
-            type: z.literal('bash_code_execution_tool_result'),
-            tool_use_id: z.string(),
-            content: z.discriminatedUnion('type', [
-              z.object({
-                type: z.literal('bash_code_execution_result'),
-                content: z.array(
-                  z.object({
-                    type: z.literal('bash_code_execution_output'),
-                    file_id: z.string(),
-                  }),
-                ),
-                stdout: z.string(),
-                stderr: z.string(),
-                return_code: z.number(),
-              }),
-              z.object({
-                type: z.literal('bash_code_execution_tool_result_error'),
-                error_code: z.string(),
-              }),
-            ]),
-          }),
-          // text editor code execution results for code_execution_20250825 tool:
-          z.object({
-            type: z.literal('text_editor_code_execution_tool_result'),
-            tool_use_id: z.string(),
-            content: z.discriminatedUnion('type', [
-              z.object({
-                type: z.literal('text_editor_code_execution_tool_result_error'),
-                error_code: z.string(),
-              }),
-              z.object({
-                type: z.literal('text_editor_code_execution_view_result'),
-                content: z.string(),
-                file_type: z.string(),
-                num_lines: z.number().nullable(),
-                start_line: z.number().nullable(),
-                total_lines: z.number().nullable(),
-              }),
-              z.object({
-                type: z.literal('text_editor_code_execution_create_result'),
-                is_file_update: z.boolean(),
-              }),
-              z.object({
-                type: z.literal(
-                  'text_editor_code_execution_str_replace_result',
-                ),
-                lines: z.array(z.string()).nullable(),
-                new_lines: z.number().nullable(),
-                new_start: z.number().nullable(),
-                old_lines: z.number().nullable(),
-                old_start: z.number().nullable(),
-              }),
-            ]),
-          }),
-          // tool search tool results for tool_search_tool_regex_20251119 and tool_search_tool_bm25_20251119:
-          z.object({
-            type: z.literal('tool_search_tool_result'),
-            tool_use_id: z.string(),
-            content: z.union([
-              z.object({
-                type: z.literal('tool_search_tool_search_result'),
-                tool_references: z.array(
-                  z.object({
-                    type: z.literal('tool_reference'),
-                    tool_name: z.string(),
-                  }),
-                ),
-              }),
-              z.object({
-                type: z.literal('tool_search_tool_result_error'),
-                error_code: z.string(),
-              }),
-            ]),
-          }),
-          // advisor results for advisor_20260301:
-          z.object({
-            type: z.literal('advisor_tool_result'),
-            tool_use_id: z.string(),
-            content: z.discriminatedUnion('type', [
-              z.object({
-                type: z.literal('advisor_result'),
-                text: z.string(),
-                stop_reason: z.string().nullish(),
-              }),
-              z.object({
-                type: z.literal('advisor_redacted_result'),
-                encrypted_content: z.string(),
-                stop_reason: z.string().nullish(),
-              }),
-              z.object({
-                type: z.literal('advisor_tool_result_error'),
-                error_code: z.string(),
-              }),
-            ]),
-          }),
+          ...anthropicToolResultSchemas(),
           anthropicFallbackContentSchema(),
         ]),
       }),
@@ -1508,6 +1538,7 @@ export const anthropicChunkSchema = lazySchema(() =>
             .nullish(),
         }),
         usage: z.looseObject({
+          service_tier: z.string().nullish(),
           input_tokens: z.number().nullish(),
           output_tokens: z.number(),
           output_tokens_details: z
@@ -1517,23 +1548,7 @@ export const anthropicChunkSchema = lazySchema(() =>
             .nullish(),
           cache_creation_input_tokens: z.number().nullish(),
           cache_read_input_tokens: z.number().nullish(),
-          iterations: z
-            .array(
-              z.object({
-                type: z.union([
-                  z.literal('compaction'),
-                  z.literal('message'),
-                  z.literal('advisor_message'),
-                  z.literal('fallback_message'),
-                ]),
-                model: z.string().nullish(),
-                input_tokens: z.number(),
-                output_tokens: z.number(),
-                cache_creation_input_tokens: z.number().nullish(),
-                cache_read_input_tokens: z.number().nullish(),
-              }),
-            )
-            .nullish(),
+          iterations: z.array(anthropicUsageIterationSchema()).nullish(),
         }),
         input_transformations: z
           .array(anthropicInputTransformationSchema())

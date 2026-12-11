@@ -50,12 +50,10 @@ import {
   type AnthropicLanguageModelConfig,
 } from './anthropic-language-model';
 import type { AnthropicModelId } from './anthropic-language-model-options';
-import type {
-  AnthropicMessageMetadata,
-  AnthropicUsageIteration,
-} from './anthropic-message-metadata';
+import type { AnthropicMessageMetadata } from './anthropic-message-metadata';
 import { convertAnthropicUsage } from './convert-anthropic-usage';
 import { mapAnthropicStopReason } from './map-anthropic-stop-reason';
+import { mapAnthropicUsageIteration } from './map-anthropic-usage-iteration';
 
 const anthropicBatchRequestIdPattern = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -260,6 +258,12 @@ export class AnthropicBatch implements BatchV4<{
           userSuppliedBetas: new Set(explicitBatchBetas),
         },
       });
+      if (prepared.args.thread != null) {
+        throw new UnsupportedFunctionalityError({
+          functionality: 'message threads in batches',
+          message: `Anthropic Message Batches do not support message threads (request "${request.id}").`,
+        });
+      }
       if (prepared.usesJsonResponseTool) {
         throw new UnsupportedFunctionalityError({
           functionality: 'batch responseFormat JSON-tool fallback',
@@ -1126,10 +1130,12 @@ function anthropicCallerMetadata(
 
 function convertAnthropicMessageMetadata(response: AnthropicResponse) {
   const stopDetails = mapAnthropicStopDetails(response.stop_details);
+  const serviceTier = response.usage.service_tier ?? response.service_tier;
 
   return {
     usage: response.usage as JSONObject,
     stopSequence: response.stop_sequence ?? null,
+    ...(serviceTier != null ? { serviceTier } : {}),
     ...(stopDetails != null ? { stopDetails } : {}),
     ...(response.input_transformations != null
       ? { inputTransformations: response.input_transformations }
@@ -1137,26 +1143,8 @@ function convertAnthropicMessageMetadata(response: AnthropicResponse) {
     ...(response.safeguard_results != null
       ? { safeguardResults: response.safeguard_results }
       : {}),
-    iterations: response.usage.iterations
-      ? response.usage.iterations.map(
-          iteration =>
-            ({
-              type: iteration.type,
-              ...(iteration.model != null ? { model: iteration.model } : {}),
-              inputTokens: iteration.input_tokens,
-              outputTokens: iteration.output_tokens,
-              ...(iteration.cache_creation_input_tokens
-                ? {
-                    cacheCreationInputTokens:
-                      iteration.cache_creation_input_tokens,
-                  }
-                : {}),
-              ...(iteration.cache_read_input_tokens
-                ? { cacheReadInputTokens: iteration.cache_read_input_tokens }
-                : {}),
-            }) satisfies AnthropicUsageIteration,
-        )
-      : null,
+    iterations:
+      response.usage.iterations?.map(mapAnthropicUsageIteration) ?? null,
     container: response.container
       ? {
           expiresAt: response.container.expires_at,

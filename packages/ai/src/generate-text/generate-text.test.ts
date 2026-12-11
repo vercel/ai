@@ -2,6 +2,7 @@ import {
   InvalidPromptError,
   JSONParseError,
   type LanguageModelV4CallOptions,
+  type LanguageModelV4Content,
   type LanguageModelV4FinishReason,
   type LanguageModelV4FunctionTool,
   type LanguageModelV4Prompt,
@@ -20,6 +21,7 @@ import {
   type ToolExecuteFunction,
   type ToolResultOutput,
 } from '@ai-sdk/provider-utils';
+import { GatewayAuthenticationError } from '@ai-sdk/gateway';
 import { mockId } from '@ai-sdk/provider-utils/test';
 import {
   afterEach,
@@ -764,24 +766,6 @@ describe('experimental_toolCallers', () => {
       'getInventory',
     ]);
     expect(result.toolResults[0]?.output).toEqual(['getInventory']);
-  });
-
-  it('rejects caller names that are not caller-capable tools', async () => {
-    await expect(
-      generateText({
-        model: new MockLanguageModelV4(),
-        tools: {
-          getInventory: tool({
-            inputSchema: z.object({}),
-            execute: async () => undefined,
-          }),
-        },
-        experimental_toolCallers: {
-          getInventory: ['getInventory'],
-        } as never,
-        prompt: 'Check inventory.',
-      }),
-    ).rejects.toThrow('tool "getInventory" contains an invalid caller.');
   });
 });
 
@@ -2743,7 +2727,7 @@ describe('generateText', () => {
     it('should exclude request body and request messages by default', async () => {
       const result = await generateText({
         model: new MockLanguageModelV4({
-          doGenerate: async ({}) => ({
+          doGenerate: async () => ({
             ...dummyResponseValues,
             content: [{ type: 'text', text: 'Hello, world!' }],
             request: {
@@ -2763,7 +2747,7 @@ describe('generateText', () => {
     it('should include request body when retention.requestBody is true', async () => {
       const result = await generateText({
         model: new MockLanguageModelV4({
-          doGenerate: async ({}) => ({
+          doGenerate: async () => ({
             ...dummyResponseValues,
             content: [{ type: 'text', text: 'Hello, world!' }],
             request: {
@@ -2784,7 +2768,7 @@ describe('generateText', () => {
     it('should accept deprecated experimental_include as an alias for include', async () => {
       const result = await generateText({
         model: new MockLanguageModelV4({
-          doGenerate: async ({}) => ({
+          doGenerate: async () => ({
             ...dummyResponseValues,
             content: [{ type: 'text', text: 'Hello, world!' }],
             request: {
@@ -2805,7 +2789,7 @@ describe('generateText', () => {
     it('should prefer include over deprecated experimental_include', async () => {
       const result = await generateText({
         model: new MockLanguageModelV4({
-          doGenerate: async ({}) => ({
+          doGenerate: async () => ({
             ...dummyResponseValues,
             content: [{ type: 'text', text: 'Hello, world!' }],
             request: {
@@ -2827,7 +2811,7 @@ describe('generateText', () => {
     it('should include request messages when retention.requestMessages is true', async () => {
       const result = await generateText({
         model: new MockLanguageModelV4({
-          doGenerate: async ({}) => ({
+          doGenerate: async () => ({
             ...dummyResponseValues,
             content: [{ type: 'text', text: 'Hello, world!' }],
             request: {
@@ -2855,7 +2839,7 @@ describe('generateText', () => {
 
       const result = await generateText({
         model: new MockLanguageModelV4({
-          doGenerate: async ({}) => ({
+          doGenerate: async () => ({
             ...dummyResponseValues,
             content: [{ type: 'text', text: 'Hello, world!' }],
           }),
@@ -2938,7 +2922,7 @@ describe('generateText', () => {
     it('should contain response body and headers', async () => {
       const result = await generateText({
         model: new MockLanguageModelV4({
-          doGenerate: async ({}) => ({
+          doGenerate: async () => ({
             ...dummyResponseValues,
             content: [{ type: 'text', text: 'Hello, world!' }],
             response: {
@@ -3274,7 +3258,6 @@ describe('generateText', () => {
       const stepStartEvents: Parameters<
         GenerateTextOnStepStartCallback<any, any>
       >[0][] = [];
-      let responseCount = 0;
 
       const alternateModel = new MockLanguageModelV4({
         provider: 'alternate-provider',
@@ -3288,7 +3271,6 @@ describe('generateText', () => {
       await generateText({
         model: new MockLanguageModelV4({
           doGenerate: async () => {
-            responseCount++;
             return {
               ...dummyResponseValues,
               content: [
@@ -3936,6 +3918,185 @@ describe('generateText', () => {
       });
       expect(recordedToolContext).toEqual({ label: 'updated' });
     });
+  });
+
+  describe('options.onStepError', () => {
+    it('should be called when the provider call fails', async () => {
+      const onStepStart = vi.fn();
+      const onStepError = vi.fn();
+      const onStepEnd = vi.fn();
+      const providerError = new Error('provider failure');
+
+      await expect(
+        generateText({
+          model: new MockLanguageModelV4({
+            doGenerate: async () => {
+              throw providerError;
+            },
+          }),
+          prompt: 'test-input',
+          maxRetries: 0,
+          onStepStart,
+          onStepError,
+          onStepEnd,
+        }),
+      ).rejects.toBe(providerError);
+
+      expect(onStepEnd).not.toHaveBeenCalled();
+      expect(onStepError).toHaveBeenCalledTimes(1);
+      expect(onStepError).toHaveBeenCalledWith({
+        ...onStepStart.mock.calls[0][0],
+        error: providerError,
+      });
+    });
+
+    it('should report the step that failed in a multi-step run', async () => {
+      const onStepError = vi.fn();
+      const onStepEnd = vi.fn();
+      const providerError = new Error('provider failure');
+      let responseCount = 0;
+
+      await expect(
+        generateText({
+          model: new MockLanguageModelV4({
+            doGenerate: async () => {
+              if (responseCount++ > 0) {
+                throw providerError;
+              }
+              return {
+                ...dummyResponseValues,
+                content: [
+                  {
+                    type: 'tool-call',
+                    toolCallType: 'function',
+                    toolCallId: 'call-1',
+                    toolName: 'tool1',
+                    input: '{ "value": "value" }',
+                  },
+                ],
+                finishReason: { unified: 'tool-calls', raw: undefined },
+              };
+            },
+          }),
+          tools: {
+            tool1: tool({
+              inputSchema: z.object({ value: z.string() }),
+              execute: async () => 'result1',
+            }),
+          },
+          prompt: 'test-input',
+          maxRetries: 0,
+          stopWhen: isStepCount(3),
+          onStepError,
+          onStepEnd,
+        }),
+      ).rejects.toBe(providerError);
+
+      expect(onStepEnd).toHaveBeenCalledTimes(1);
+      expect(onStepError).toHaveBeenCalledTimes(1);
+      expect(onStepError).toHaveBeenCalledWith(
+        expect.objectContaining({ stepNumber: 1, error: providerError }),
+      );
+    });
+
+    it('should not be called when the step completes', async () => {
+      const onStepError = vi.fn();
+
+      await generateText({
+        model: new MockLanguageModelV4({
+          doGenerate: async () => ({
+            ...dummyResponseValues,
+            content: [{ type: 'text', text: 'Hello!' }],
+          }),
+        }),
+        prompt: 'test-input',
+        onStepError,
+      });
+
+      expect(onStepError).not.toHaveBeenCalled();
+    });
+
+    it('should be called with the same wrapped gateway error that is thrown', async () => {
+      const onStepError = vi.fn();
+
+      const error = await generateText({
+        model: new MockLanguageModelV4({
+          doGenerate: async () => {
+            throw new GatewayAuthenticationError();
+          },
+        }),
+        prompt: 'test-input',
+        maxRetries: 0,
+        onStepError,
+      }).catch(error => error);
+
+      expect(error.name).toBe('GatewayAuthenticationError');
+      expect(onStepError).toHaveBeenCalledTimes(1);
+      expect(onStepError.mock.calls[0][0].error).toBe(error);
+    });
+
+    it('should be called with the abort error when the call is aborted', async () => {
+      const onStepError = vi.fn();
+      const onStepEnd = vi.fn();
+      const abortController = new AbortController();
+
+      await expect(
+        generateText({
+          model: new MockLanguageModelV4({
+            doGenerate: async () => {
+              abortController.abort();
+              throw new DOMException('aborted', 'AbortError');
+            },
+          }),
+          prompt: 'test-input',
+          maxRetries: 0,
+          abortSignal: abortController.signal,
+          onStepEnd,
+          onStepError,
+        }),
+      ).rejects.toThrow();
+
+      expect(onStepEnd).not.toHaveBeenCalled();
+      expect(onStepError).toHaveBeenCalledTimes(1);
+      expect(onStepError.mock.calls[0][0].error).toMatchObject({
+        name: 'AbortError',
+      });
+    });
+
+    it.each([
+      ['total', { totalMs: 10 }],
+      ['step', { stepMs: 10 }],
+    ] as const)(
+      'should be called with the timeout error when the %s timeout is reached',
+      async (_, timeout) => {
+        const onStepError = vi.fn();
+
+        const result = generateText({
+          model: new MockLanguageModelV4({
+            doGenerate: ({ abortSignal }) =>
+              new Promise((_, reject) => {
+                abortSignal?.addEventListener('abort', () =>
+                  reject(abortSignal.reason),
+                );
+              }),
+          }),
+          prompt: 'test-input',
+          maxRetries: 0,
+          timeout,
+          onStepError,
+        });
+        const rejection = expect(result).rejects.toThrow();
+
+        await vi.advanceTimersByTimeAsync(10);
+        await rejection;
+
+        expect(onStepError).toHaveBeenCalledTimes(1);
+        expect(onStepError.mock.calls[0][0]).toMatchObject({
+          stepNumber: 0,
+          error: { name: 'TimeoutError' },
+        });
+      },
+    );
   });
 
   describe('options.onStepEnd stepNumber', () => {
@@ -5539,7 +5700,7 @@ describe('generateText', () => {
           generateCallId: () => 'test-telemetry-call-id',
         },
         onEnd: async event => {
-          result = event as unknown as typeof result;
+          result = event;
         },
         prompt: 'irrelevant',
       });
@@ -5935,6 +6096,7 @@ describe('generateText', () => {
               "warnings": [],
             },
           ],
+          "stoppedBy": "stop-condition",
           "text": "Hello, World!",
           "toolCalls": [
             {
@@ -6154,7 +6316,7 @@ describe('generateText', () => {
             generateCallId: () => 'test-telemetry-call-id',
           },
           onFinish: async event => {
-            onFinishResult = event as unknown as typeof onFinishResult;
+            onFinishResult = event;
           },
           onStepFinish: async event => {
             onStepFinishResults.push(event);
@@ -8680,14 +8842,11 @@ describe('generateText', () => {
       class MockLanguageModelWithImageSupport extends MockLanguageModelV4 {
         constructor() {
           super({
-            supportedUrls() {
+            supportedUrls(): Record<string, RegExp[]> {
               supportedUrlsCalled = true;
               // Reference 'this' to verify context
               return this.modelId === 'mock-model-id'
-                ? ({ 'image/*': [/^https:\/\/.*$/] } as Record<
-                    string,
-                    RegExp[]
-                  >)
+                ? { 'image/*': [/^https:\/\/.*$/] }
                 : {};
             },
             doGenerate: async () => ({
@@ -8950,6 +9109,257 @@ describe('generateText', () => {
           }
         `);
       });
+
+      it('should pass custom schema keywords such as propertyOrdering to the model', async () => {
+        const model = new MockLanguageModelV4({
+          doGenerate: {
+            ...dummyResponseValues,
+            content: [
+              { type: 'text', text: `{ "apple": "red", "zebra": "striped" }` },
+            ],
+          },
+        });
+
+        await generateText({
+          model,
+          prompt: 'prompt',
+          output: Output.object({
+            schema: z
+              .object({ zebra: z.string(), apple: z.string() })
+              .meta({ propertyOrdering: ['apple', 'zebra'] }),
+          }),
+        });
+
+        expect(model.doGenerateCalls[0].responseFormat).toEqual({
+          type: 'json',
+          schema: {
+            $schema: 'http://json-schema.org/draft-07/schema#',
+            type: 'object',
+            properties: {
+              zebra: { type: 'string' },
+              apple: { type: 'string' },
+            },
+            required: ['zebra', 'apple'],
+            additionalProperties: false,
+            propertyOrdering: ['apple', 'zebra'],
+          },
+        });
+      });
+    });
+
+    describe('provider-selected structured output', () => {
+      it('should parse the selected text while preserving content, messages, and callbacks', async () => {
+        const source = {
+          type: 'source' as const,
+          sourceType: 'url' as const,
+          id: 'source-1',
+          url: 'https://example.com',
+          title: 'Example',
+        };
+        const draftMetadata = {
+          testProvider: {
+            itemId: 'draft',
+            phase: 'commentary',
+            annotations: [
+              { type: 'url_citation', url: source.url, title: source.title },
+            ],
+          },
+        };
+        const finalMetadata = {
+          testProvider: { itemId: 'final', phase: 'final_answer' },
+        };
+        const content: LanguageModelV4Content[] = [
+          { type: 'reasoning', text: 'Thinking.' },
+          {
+            type: 'text',
+            text: '{"value":"draft"}',
+            citations: [{ source, startIndex: 0, endIndex: 17 }],
+            providerMetadata: draftMetadata,
+          },
+          source,
+          {
+            type: 'text',
+            text: '{"value":',
+            providerMetadata: finalMetadata,
+          },
+          {
+            type: 'text',
+            text: '"final"}',
+            providerMetadata: finalMetadata,
+          },
+        ];
+        const onLanguageModelCallEnd = vi.fn();
+        const onStepEnd = vi.fn();
+        const onEnd = vi.fn();
+
+        const result = await generateText({
+          model: new MockLanguageModelV4({
+            doGenerate: {
+              ...dummyResponseValues,
+              content,
+              structuredOutputText: '{"value":"final"}',
+            },
+          }),
+          prompt: 'prompt',
+          output: Output.object({ schema: z.object({ value: z.string() }) }),
+          onLanguageModelCallEnd,
+          onStepEnd,
+          onEnd,
+        });
+
+        const expectedText = '{"value":"draft"}{"value":"final"}';
+        const expectedMessages = [
+          {
+            role: 'assistant',
+            content: content
+              .filter(part => part.type === 'text' || part.type === 'reasoning')
+              .map(part => ({
+                type: part.type,
+                text: part.text,
+                providerOptions: part.providerMetadata,
+              })),
+          },
+        ];
+
+        expect(result.output).toEqual({ value: 'final' });
+        expect(result.text).toBe(expectedText);
+        expect(result.content).toEqual(content);
+        expect(result.sources).toEqual([source]);
+        expect(result.finalStep.content).toEqual(content);
+        expect(result.response.messages).toEqual(expectedMessages);
+        expect(result.responseMessages).toEqual(expectedMessages);
+        expect(result.usage.totalTokens).toBe(13);
+        expect(onLanguageModelCallEnd).toHaveBeenCalledWith(
+          expect.objectContaining({ content }),
+        );
+        expect(onStepEnd).toHaveBeenCalledWith(
+          expect.objectContaining({
+            text: expectedText,
+            content,
+            response: expect.objectContaining({ messages: expectedMessages }),
+          }),
+        );
+        expect(onEnd).toHaveBeenCalledWith(
+          expect.objectContaining({
+            text: expectedText,
+            content,
+            responseMessages: expectedMessages,
+          }),
+        );
+      });
+
+      it('should concatenate all text parts when no structured output text is supplied', async () => {
+        const result = await generateText({
+          model: new MockLanguageModelV4({
+            doGenerate: {
+              ...dummyResponseValues,
+              content: [
+                { type: 'text', text: '{"value":' },
+                { type: 'text', text: '"final"}' },
+              ],
+            },
+          }),
+          prompt: 'prompt',
+          output: Output.object({ schema: z.object({ value: z.string() }) }),
+        });
+
+        expect(result.output).toEqual({ value: 'final' });
+        expect(result.text).toBe('{"value":"final"}');
+      });
+
+      it.each(['', '{"value":'])(
+        'should reject invalid selected text %j without falling back to valid content',
+        async structuredOutputText => {
+          await expect(
+            generateText({
+              model: new MockLanguageModelV4({
+                doGenerate: {
+                  ...dummyResponseValues,
+                  content: [{ type: 'text', text: '{"value":"draft"}' }],
+                  structuredOutputText,
+                },
+              }),
+              prompt: 'prompt',
+              output: Output.object({
+                schema: z.object({ value: z.string() }),
+              }),
+            }),
+          ).rejects.toMatchObject({
+            name: 'AI_NoObjectGeneratedError',
+            text: structuredOutputText,
+            cause: expect.any(JSONParseError),
+          });
+        },
+      );
+
+      it.each([
+        { name: 'default', output: undefined },
+        { name: 'text', output: Output.text() },
+      ])('should preserve all text for $name output', async ({ output }) => {
+        const result = await generateText({
+          model: new MockLanguageModelV4({
+            doGenerate: {
+              ...dummyResponseValues,
+              content: [
+                { type: 'text', text: 'Commentary. ' },
+                { type: 'text', text: 'Final answer.' },
+              ],
+              structuredOutputText: 'Final answer.',
+            },
+          }),
+          prompt: 'prompt',
+          output,
+        });
+
+        expect(result.output).toBe('Commentary. Final answer.');
+        expect(result.text).toBe('Commentary. Final answer.');
+      });
+
+      it.each([undefined, '{"value":"final"}'])(
+        'should not reuse an earlier step selection when the final selection is %j',
+        async structuredOutputText => {
+          const result = await generateText({
+            model: new MockLanguageModelV4({
+              doGenerate: [
+                {
+                  ...dummyResponseValues,
+                  finishReason: { unified: 'tool-calls', raw: undefined },
+                  content: [
+                    { type: 'text', text: '{"value":"earlier"}' },
+                    {
+                      type: 'tool-call',
+                      toolCallId: 'call-1',
+                      toolName: 'testTool',
+                      input: '{}',
+                    },
+                  ],
+                  structuredOutputText: '{"value":"earlier"}',
+                },
+                {
+                  ...dummyResponseValues,
+                  content: [{ type: 'text', text: '{"value":"final"}' }],
+                  structuredOutputText,
+                },
+              ],
+            }),
+            prompt: 'prompt',
+            output: Output.object({ schema: z.object({ value: z.string() }) }),
+            tools: {
+              testTool: tool({
+                inputSchema: z.object({}),
+                execute: async () => 'tool result',
+              }),
+            },
+            stopWhen: isStepCount(2),
+          });
+
+          expect(result.output).toEqual({ value: 'final' });
+          expect(result.text).toBe('{"value":"final"}');
+          expect(result.steps).toHaveLength(2);
+          expect(result.steps[0].text).toBe('{"value":"earlier"}');
+          expect(result.toolResults[0].output).toBe('tool result');
+        },
+      );
     });
 
     describe('array output', () => {
@@ -9754,7 +10164,7 @@ describe('generateText', () => {
           prompt: 'Play a dice game between two players.',
           stopWhen: isStepCount(10),
           onFinish: async event => {
-            onFinishResult = event as unknown as typeof onFinishResult;
+            onFinishResult = event;
           },
           onStepFinish: async event => {
             onStepFinishResults.push(event);
@@ -10828,7 +11238,6 @@ describe('generateText', () => {
         runtimeContext: { myData: 'test-value' },
         prepareStep: async ({ runtimeContext }) => {
           capturedContext = runtimeContext;
-          return undefined;
         },
         prompt: 'test',
       });
@@ -10858,7 +11267,6 @@ describe('generateText', () => {
         experimental_sandbox: sandbox,
         prepareStep: async ({ experimental_sandbox: sandbox }) => {
           capturedSandbox = sandbox;
-          return undefined;
         },
         prompt: 'test',
       });
@@ -11714,6 +12122,89 @@ describe('generateText', () => {
   });
 
   describe('tool execution approval', () => {
+    describe('messages array passed to the approval function', () => {
+      async function collectApprovalMessages({
+        prepareStep,
+      }: {
+        prepareStep?: () => { messages: ModelMessage[] };
+      } = {}) {
+        const approvalMessages: ModelMessage[][] = [];
+        let responseCount = 0;
+
+        await generateText({
+          model: new MockLanguageModelV4({
+            doGenerate: async () => {
+              const step = responseCount++;
+              return step < 2
+                ? {
+                    ...dummyResponseValues,
+                    content: [1, 2].map(index => ({
+                      type: 'tool-call' as const,
+                      toolCallId: `call-${step}-${index}`,
+                      toolName: 'tool1',
+                      input: `{ "value": "value" }`,
+                    })),
+                    finishReason: {
+                      unified: 'tool-calls' as const,
+                      raw: undefined,
+                    },
+                  }
+                : {
+                    ...dummyResponseValues,
+                    content: [{ type: 'text' as const, text: 'done' }],
+                  };
+            },
+          }),
+          tools: {
+            tool1: tool({
+              inputSchema: z.object({ value: z.string() }),
+              execute: async () => 'result1',
+            }),
+          },
+          toolApproval: ({ messages }) => {
+            approvalMessages.push(messages);
+            return 'approved';
+          },
+          prepareStep,
+          stopWhen: isStepCount(3),
+          prompt: 'test-input',
+        });
+
+        return approvalMessages;
+      }
+
+      it('should be the same for all tool calls of a step and new for every step', async () => {
+        const approvalMessages = await collectApprovalMessages();
+
+        expect(approvalMessages).toHaveLength(4);
+        expect(approvalMessages[1]).toBe(approvalMessages[0]);
+        expect(approvalMessages[3]).toBe(approvalMessages[2]);
+        expect(approvalMessages[2]).not.toBe(approvalMessages[0]);
+      });
+
+      it('should be new for every step when prepareStep returns the same messages array', async () => {
+        const preparedMessages: ModelMessage[] = [
+          { role: 'user', content: 'prepared-input' },
+        ];
+
+        const approvalMessages = await collectApprovalMessages({
+          prepareStep: () => ({ messages: preparedMessages }),
+        });
+
+        expect(approvalMessages).toEqual([
+          preparedMessages,
+          preparedMessages,
+          preparedMessages,
+          preparedMessages,
+        ]);
+        expect(approvalMessages[0]).not.toBe(preparedMessages);
+        expect(approvalMessages[1]).toBe(approvalMessages[0]);
+        expect(approvalMessages[2]).not.toBe(preparedMessages);
+        expect(approvalMessages[2]).not.toBe(approvalMessages[0]);
+        expect(approvalMessages[3]).toBe(approvalMessages[2]);
+      });
+    });
+
     it('should surface the reason for user approval requests', async () => {
       const result = await generateText({
         model: new MockLanguageModelV4({
@@ -12405,7 +12896,6 @@ describe('generateText', () => {
           ],
           prepareStep: ({ responseMessages }) => {
             prepareStepResponseMessages.push([...responseMessages]);
-            return undefined;
           },
         });
 
@@ -12591,7 +13081,7 @@ describe('generateText', () => {
           input,
         });
 
-        const result = await generateText({
+        await generateText({
           model: new MockLanguageModelV4({
             doGenerate: async () => ({
               ...dummyResponseValues,
@@ -12814,15 +13304,183 @@ describe('generateText', () => {
 
         expect(executeFunction).toHaveBeenCalledOnce();
       });
+
+      describe('when the model calls a tool', () => {
+        type Status =
+          | 'user-approval'
+          | 'approved'
+          | 'denied'
+          | 'not-applicable';
+
+        const callTool = ({
+          getStatus,
+          executeFunction,
+          messages = [{ role: 'user', content: 'test' }],
+        }: {
+          getStatus: () => Status;
+          executeFunction: ToolExecuteFunction<any, any, any>;
+          messages?: ModelMessage[];
+        }) => {
+          let step = 0;
+
+          return generateText({
+            model: new MockLanguageModelV4({
+              doGenerate: async () => {
+                if (step++ === 0) {
+                  return {
+                    ...dummyResponseValues,
+                    content: [
+                      {
+                        type: 'tool-call',
+                        toolCallType: 'function',
+                        toolCallId: 'call-1',
+                        toolName: 'tool1',
+                        input: `{ "value": "test" }`,
+                      },
+                    ],
+                    finishReason: { unified: 'tool-calls', raw: undefined },
+                  };
+                }
+
+                return {
+                  ...dummyResponseValues,
+                  content: [{ type: 'text', text: 'done' }],
+                  finishReason: { unified: 'stop', raw: 'stop' },
+                };
+              },
+            }),
+            tools: {
+              tool1: tool({
+                inputSchema: z.object({ value: z.string() }),
+                execute: executeFunction,
+              }),
+            },
+            toolApproval: { tool1: () => getStatus() },
+            experimental_toolApprovalSecret: testSecret,
+            stopWhen: isStepCount(3),
+            messages,
+          });
+        };
+
+        const getApprovalRequest = (messages: ModelMessage[]) =>
+          messages
+            .flatMap(message =>
+              message.role === 'assistant' &&
+              typeof message.content !== 'string'
+                ? message.content
+                : [],
+            )
+            .find(part => part.type === 'tool-approval-request');
+
+        it.each(['user-approval', 'approved'] as const)(
+          'should sign the approval request when the tool approval status is %s',
+          async status => {
+            const result = await callTool({
+              getStatus: () => status,
+              executeFunction: vi.fn().mockReturnValue('result1'),
+            });
+
+            const approvalRequest = getApprovalRequest(result.responseMessages);
+
+            expect(approvalRequest?.signature).toBe(
+              await signToolApproval({
+                secret: testSecret,
+                approvalId: approvalRequest!.approvalId,
+                toolCallId: 'call-1',
+                toolName: 'tool1',
+                input: { value: 'test' },
+              }),
+            );
+          },
+        );
+
+        it('should not sign the approval request when the tool call is denied automatically', async () => {
+          const result = await callTool({
+            getStatus: () => 'denied',
+            executeFunction: vi.fn().mockReturnValue('result1'),
+          });
+
+          const approvalRequest = getApprovalRequest(result.responseMessages);
+
+          expect(approvalRequest).toMatchObject({
+            toolCallId: 'call-1',
+            isAutomatic: true,
+          });
+          expect(approvalRequest).not.toHaveProperty('signature');
+        });
+
+        it('should reject an approved response to a tool call that was denied automatically', async () => {
+          const executeFunction = vi.fn().mockReturnValue('result1');
+          let status: Status = 'denied';
+
+          const result = await callTool({
+            getStatus: () => status,
+            executeFunction,
+          });
+
+          // The client omits the history that caused the denial, so the policy
+          // no longer denies the tool call when the approval is checked again.
+          status = 'not-applicable';
+
+          const [assistantMessage] = result.responseMessages;
+
+          await expect(
+            callTool({
+              getStatus: () => status,
+              executeFunction,
+              messages: [
+                { role: 'user', content: 'test' },
+                assistantMessage,
+                {
+                  role: 'tool',
+                  content: [
+                    {
+                      type: 'tool-approval-response',
+                      approvalId: getApprovalRequest(result.responseMessages)!
+                        .approvalId,
+                      approved: true,
+                    },
+                  ],
+                },
+              ],
+            }),
+          ).rejects.toThrowError(/missing signature/);
+
+          expect(executeFunction).not.toHaveBeenCalled();
+        });
+
+        it('should continue a conversation that ends with an automatic denial', async () => {
+          const executeFunction = vi.fn().mockReturnValue('result1');
+
+          const result = await callTool({
+            getStatus: () => 'denied',
+            executeFunction,
+          });
+
+          const [assistantMessage, toolMessage] = result.responseMessages;
+
+          const continued = await callTool({
+            getStatus: () => 'denied',
+            executeFunction,
+            messages: [
+              { role: 'user', content: 'test' },
+              assistantMessage,
+              toolMessage,
+            ],
+          });
+
+          expect(continued.text).toBe('done');
+          expect(executeFunction).not.toHaveBeenCalled();
+        });
+      });
     });
 
     describe('when a call from a single tool that needs approval is approved and the tool throws', () => {
-      let result: GenerateTextResult<any, any, any>;
       let prompts: LanguageModelV4Prompt[];
 
       beforeEach(async () => {
         prompts = [];
-        result = await generateText({
+        await generateText({
           model: new MockLanguageModelV4({
             doGenerate: async ({ prompt }) => {
               prompts.push(prompt);
@@ -14303,6 +14961,7 @@ describe('generateText', () => {
       expect(downloadCalls).toMatchInlineSnapshot(`
         [
           {
+            "abortSignal": undefined,
             "isUrlSupportedByModel": false,
             "url": "https://example.com/test.jpg",
           },
@@ -14599,4 +15258,39 @@ describe('generateText', () => {
       expect(events).toEqual(['first', 'second']);
     });
   });
+});
+
+it('sanitizes provider request URLs in results and step/end events', async () => {
+  const onStepEnd = vi.fn();
+  const onEnd = vi.fn();
+  const request = {
+    url: 'https://user:password@model.example.test:8443/private?key=secret#fragment',
+  };
+  const result = await generateText({
+    model: new MockLanguageModelV4({
+      doGenerate: async () => ({
+        ...dummyResponseValues,
+        content: [{ type: 'text', text: 'hello' }],
+        request,
+      }),
+    }),
+    prompt: 'hello',
+    onStepEnd,
+    onEnd,
+  });
+  expect(result.finalStep.request.url).toBe('https://model.example.test:8443');
+  expect(result.steps[0].request.url).toBe('https://model.example.test:8443');
+  for (const callback of [onStepEnd, onEnd]) {
+    expect(callback).toHaveBeenCalledWith(
+      expect.objectContaining({
+        request: expect.objectContaining({
+          url: 'https://model.example.test:8443',
+        }),
+      }),
+    );
+    expect(JSON.stringify(callback.mock.calls)).not.toMatch(
+      /password|private|secret|fragment/,
+    );
+  }
+  expect(request.url).toContain('password');
 });

@@ -2,6 +2,7 @@ import type { LanguageModelV4Prompt } from '@ai-sdk/provider';
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
 import { convertReadableStreamToArray } from '@ai-sdk/provider-utils/test';
 import fs from 'node:fs';
+import type { CohereLanguageModelChatOptions } from './cohere-chat-language-model-options';
 import { createCohere } from './cohere-provider';
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 
@@ -16,7 +17,7 @@ const TEST_PROMPT: LanguageModelV4Prompt = [
 const provider = createCohere({
   apiKey: 'test-api-key',
 });
-const model = provider('command-r-plus');
+const model = provider('command-r-plus-08-2024');
 
 const server = createTestServer({
   'https://api.cohere.com/v2/chat': {},
@@ -32,6 +33,13 @@ function prepareJsonFixtureResponse(
     body: JSON.parse(
       fs.readFileSync(`src/__fixtures__/${filename}.json`, 'utf8'),
     ),
+  };
+}
+
+function prepareJsonValueResponse(body: Record<string, unknown>) {
+  server.urls['https://api.cohere.com/v2/chat'].response = {
+    type: 'json-value',
+    body,
   };
 }
 
@@ -77,6 +85,60 @@ describe('doGenerate', () => {
       });
 
       expect(result).toMatchSnapshot();
+    });
+  });
+
+  describe('response id', () => {
+    it('should use the id from the response', async () => {
+      prepareJsonFixtureResponse('cohere-text');
+
+      const { response } = await model.doGenerate({
+        prompt: TEST_PROMPT,
+      });
+
+      expect(response?.id).toBe('e7592632-1e3d-424f-b129-bd5f9f980f7b');
+    });
+
+    it('should prefer id over generation_id', async () => {
+      prepareJsonValueResponse({
+        id: 'response-id',
+        generation_id: 'legacy-generation-id',
+        message: { role: 'assistant', content: [] },
+        finish_reason: 'COMPLETE',
+      });
+
+      const { response } = await model.doGenerate({
+        prompt: TEST_PROMPT,
+      });
+
+      expect(response?.id).toBe('response-id');
+    });
+
+    it('should fall back to generation_id', async () => {
+      prepareJsonValueResponse({
+        generation_id: 'legacy-generation-id',
+        message: { role: 'assistant', content: [] },
+        finish_reason: 'COMPLETE',
+      });
+
+      const { response } = await model.doGenerate({
+        prompt: TEST_PROMPT,
+      });
+
+      expect(response?.id).toBe('legacy-generation-id');
+    });
+
+    it('should leave the id undefined when the response has neither', async () => {
+      prepareJsonValueResponse({
+        message: { role: 'assistant', content: [] },
+        finish_reason: 'COMPLETE',
+      });
+
+      const { response } = await model.doGenerate({
+        prompt: TEST_PROMPT,
+      });
+
+      expect(response?.id).toBeUndefined();
     });
   });
 
@@ -236,7 +298,7 @@ describe('doGenerate', () => {
         apiKey: 'test-api-key',
         generateId: mockGenerateId,
       });
-      const testModel = testProvider('command-r-plus');
+      const testModel = testProvider('command-r-plus-08-2024');
 
       const result = await testModel.doGenerate({
         prompt: [
@@ -248,7 +310,9 @@ describe('doGenerate', () => {
                 type: 'file',
                 data: {
                   type: 'data' as const,
-                  data: 'AI provides automation and efficiency.',
+                  data: Buffer.from(
+                    'AI provides automation and efficiency.',
+                  ).toString('base64'),
                 },
                 mediaType: 'text/plain',
                 filename: 'ai-benefits.txt',
@@ -259,6 +323,119 @@ describe('doGenerate', () => {
       });
 
       expect(result).toMatchSnapshot();
+    });
+
+    it('should map document citations without title and with missing fields', async () => {
+      const testProvider = createCohere({
+        apiKey: 'test-api-key',
+        generateId: () => 'test-citation-id',
+      });
+
+      server.urls['https://api.cohere.com/v2/chat'].response = {
+        type: 'json-value',
+        body: {
+          message: {
+            role: 'assistant',
+            content: [{ type: 'text', text: 'Automation of tasks' }],
+            citations: [
+              {
+                text: 'Automation of tasks',
+                sources: [
+                  {
+                    type: 'document',
+                    id: 'doc:0',
+                    document: {
+                      id: 'doc:0',
+                      text: 'AI provides automation of tasks.',
+                      extra_field: 'passed through',
+                    },
+                  },
+                ],
+                type: 'TEXT_CONTENT',
+              },
+            ],
+          },
+          finish_reason: 'COMPLETE',
+          usage: {
+            tokens: { input_tokens: 10, output_tokens: 5 },
+          },
+        },
+      };
+
+      const result = await testProvider('command-r-plus-08-2024').doGenerate({
+        prompt: TEST_PROMPT,
+      });
+
+      expect(result.content).toStrictEqual([
+        { type: 'text', text: 'Automation of tasks' },
+        {
+          type: 'source',
+          sourceType: 'document',
+          id: 'test-citation-id',
+          mediaType: 'text/plain',
+          title: 'Document',
+          providerMetadata: {
+            cohere: {
+              text: 'Automation of tasks',
+              sources: [
+                {
+                  type: 'document',
+                  id: 'doc:0',
+                  document: {
+                    id: 'doc:0',
+                    text: 'AI provides automation of tasks.',
+                    extra_field: 'passed through',
+                  },
+                },
+              ],
+              citationType: 'TEXT_CONTENT',
+            },
+          },
+        },
+      ]);
+    });
+
+    it('should not emit sources for tool-sourced citations', async () => {
+      server.urls['https://api.cohere.com/v2/chat'].response = {
+        type: 'json-value',
+        body: {
+          message: {
+            role: 'assistant',
+            content: [{ type: 'text', text: 'It is sunny in Berlin.' }],
+            citations: [
+              {
+                start: 6,
+                end: 11,
+                text: 'sunny',
+                sources: [
+                  {
+                    type: 'tool',
+                    id: 'getWeather:0',
+                    tool_output: { city: 'Berlin', condition: 'sunny' },
+                  },
+                ],
+                type: 'TEXT_CONTENT',
+              },
+              {
+                start: 0,
+                end: 5,
+                text: 'It is',
+                sources: null,
+              },
+            ],
+          },
+          finish_reason: 'COMPLETE',
+          usage: {
+            tokens: { input_tokens: 10, output_tokens: 5 },
+          },
+        },
+      };
+
+      const result = await model.doGenerate({ prompt: TEST_PROMPT });
+
+      expect(result.content).toStrictEqual([
+        { type: 'text', text: 'It is sunny in Berlin.' },
+      ]);
     });
 
     it('should extract text documents and send to API', async () => {
@@ -272,7 +449,9 @@ describe('doGenerate', () => {
                 type: 'file',
                 data: {
                   type: 'data' as const,
-                  data: 'This is a test document.',
+                  data: Buffer.from('This is a test document.').toString(
+                    'base64',
+                  ),
                 },
                 mediaType: 'text/plain',
                 filename: 'test.txt',
@@ -298,7 +477,7 @@ describe('doGenerate', () => {
               "role": "user",
             },
           ],
-          "model": "command-r-plus",
+          "model": "command-r-plus-08-2024",
         }
       `);
     });
@@ -355,7 +534,7 @@ describe('doGenerate', () => {
               "role": "user",
             },
           ],
-          "model": "command-r-plus",
+          "model": "command-r-plus-08-2024",
         }
       `);
     });
@@ -397,7 +576,7 @@ describe('doGenerate', () => {
               "role": "user",
             },
           ],
-          "model": "command-r-plus",
+          "model": "command-r-plus-08-2024",
         }
       `);
     });
@@ -494,6 +673,312 @@ describe('doGenerate', () => {
     });
   });
 
+  describe('usage', () => {
+    beforeEach(() => {
+      prepareJsonFixtureResponse('cohere-text');
+    });
+
+    it('should return undefined token counts when usage is absent', async () => {
+      server.urls['https://api.cohere.com/v2/chat'].response = {
+        type: 'json-value',
+        body: {
+          message: {
+            role: 'assistant',
+            content: [{ type: 'text', text: 'Hello' }],
+          },
+          finish_reason: 'COMPLETE',
+        },
+      };
+
+      const { usage } = await model.doGenerate({ prompt: TEST_PROMPT });
+
+      expect(usage).toStrictEqual({
+        inputTokens: {
+          total: undefined,
+          noCache: undefined,
+          cacheRead: undefined,
+          cacheWrite: undefined,
+        },
+        outputTokens: {
+          total: undefined,
+          text: undefined,
+          reasoning: undefined,
+        },
+        raw: undefined,
+      });
+    });
+
+    it('should return undefined token counts for an empty usage object', async () => {
+      server.urls['https://api.cohere.com/v2/chat'].response = {
+        type: 'json-value',
+        body: {
+          message: {
+            role: 'assistant',
+            content: [{ type: 'text', text: 'Hello' }],
+          },
+          finish_reason: 'COMPLETE',
+          usage: {},
+        },
+      };
+
+      const { usage } = await model.doGenerate({ prompt: TEST_PROMPT });
+
+      expect(usage).toStrictEqual({
+        inputTokens: {
+          total: undefined,
+          noCache: undefined,
+          cacheRead: undefined,
+          cacheWrite: undefined,
+        },
+        outputTokens: {
+          total: undefined,
+          text: undefined,
+          reasoning: undefined,
+        },
+        raw: {},
+      });
+    });
+
+    it('should not treat billed units as token counts', async () => {
+      server.urls['https://api.cohere.com/v2/chat'].response = {
+        type: 'json-value',
+        body: {
+          message: {
+            role: 'assistant',
+            content: [{ type: 'text', text: 'Hello' }],
+          },
+          finish_reason: 'COMPLETE',
+          usage: {
+            billed_units: { input_tokens: 12, output_tokens: 7 },
+            cached_tokens: 448,
+          },
+        },
+      };
+
+      const { usage } = await model.doGenerate({ prompt: TEST_PROMPT });
+
+      // billed units measure something else than tokens, so no token counts are
+      // reported and cached tokens are not subtracted from them.
+      expect(usage).toStrictEqual({
+        inputTokens: {
+          total: undefined,
+          noCache: undefined,
+          cacheRead: 448,
+          cacheWrite: undefined,
+        },
+        outputTokens: {
+          total: undefined,
+          text: undefined,
+          reasoning: undefined,
+        },
+        raw: {
+          billed_units: { input_tokens: 12, output_tokens: 7 },
+          cached_tokens: 448,
+        },
+      });
+    });
+
+    it('should report reasoning tokens and exclude them from the text tokens', async () => {
+      server.urls['https://api.cohere.com/v2/chat'].response = {
+        type: 'json-value',
+        body: {
+          message: {
+            role: 'assistant',
+            content: [
+              { type: 'thinking', thinking: '17 * 20 = 340, 17 * 3 = 51' },
+              { type: 'text', text: '391' },
+            ],
+          },
+          finish_reason: 'COMPLETE',
+          usage: {
+            billed_units: { input_tokens: 16, output_tokens: 79 },
+            tokens: {
+              input_tokens: 1402,
+              output_tokens: 84,
+              reasoning_tokens: 67,
+            },
+            cached_tokens: 1360,
+          },
+        },
+      };
+
+      const { usage } = await model.doGenerate({ prompt: TEST_PROMPT });
+
+      expect(usage.outputTokens).toStrictEqual({
+        total: 84,
+        text: 17,
+        reasoning: 67,
+      });
+    });
+  });
+
+  describe('provider options', () => {
+    it('should not send provider option parameters by default', async () => {
+      prepareJsonFixtureResponse('cohere-text');
+
+      await model.doGenerate({ prompt: TEST_PROMPT });
+
+      const body = await server.calls[0].requestBodyJson;
+
+      expect(body).not.toHaveProperty('safety_mode');
+      expect(body).not.toHaveProperty('citation_options');
+      expect(body).not.toHaveProperty('strict_tools');
+      expect(body).not.toHaveProperty('logprobs');
+      expect(body).not.toHaveProperty('priority');
+    });
+
+    it('should send the safety mode, citation options, strict tools and priority', async () => {
+      prepareJsonFixtureResponse('cohere-text');
+
+      await model.doGenerate({
+        prompt: TEST_PROMPT,
+        tools: [
+          {
+            type: 'function',
+            name: 'test-tool',
+            inputSchema: {
+              type: 'object',
+              properties: { value: { type: 'string' } },
+              required: ['value'],
+              additionalProperties: false,
+            },
+          },
+        ],
+        providerOptions: {
+          cohere: {
+            safetyMode: 'STRICT',
+            citationOptions: { mode: 'FAST' },
+            strictTools: true,
+            priority: 5,
+          } satisfies CohereLanguageModelChatOptions,
+        },
+      });
+
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        safety_mode: 'STRICT',
+        citation_options: { mode: 'FAST' },
+        strict_tools: true,
+        priority: 5,
+      });
+    });
+  });
+
+  describe('logprobs', () => {
+    it('should request the log probabilities and return them as provider metadata', async () => {
+      prepareJsonFixtureResponse('cohere-logprobs');
+
+      const result = await model.doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          cohere: { logprobs: true } satisfies CohereLanguageModelChatOptions,
+        },
+      });
+
+      expect((await server.calls[0].requestBodyJson).logprobs).toBe(true);
+      expect(result.providerMetadata).toMatchInlineSnapshot(`
+        {
+          "cohere": {
+            "billedUnits": {
+              "inputTokens": 3,
+              "outputTokens": 8,
+            },
+            "logprobs": [
+              {
+                "logprobs": [
+                  -0.20925146,
+                ],
+                "text": "Hello",
+                "token_ids": [
+                  28339,
+                ],
+              },
+              {
+                "logprobs": [
+                  -0.76003593,
+                ],
+                "text": "!",
+                "token_ids": [
+                  8,
+                ],
+              },
+              {
+                "logprobs": [
+                  -0.35428324,
+                ],
+                "text": " It",
+                "token_ids": [
+                  2332,
+                ],
+              },
+              {
+                "logprobs": [
+                  -0.00050567713,
+                ],
+                "text": "'s",
+                "token_ids": [
+                  1914,
+                ],
+              },
+              {
+                "logprobs": [
+                  -0.26957017,
+                ],
+                "text": " great",
+                "token_ids": [
+                  4153,
+                ],
+              },
+              {
+                "logprobs": [
+                  -5.9604633e-7,
+                ],
+                "text": " to",
+                "token_ids": [
+                  1726,
+                ],
+              },
+              {
+                "logprobs": [
+                  -0.70860577,
+                ],
+                "text": " connect",
+                "token_ids": [
+                  8671,
+                ],
+              },
+              {
+                "logprobs": [
+                  -0.0005252174,
+                ],
+                "text": " with",
+                "token_ids": [
+                  1865,
+                ],
+              },
+            ],
+          },
+        }
+      `);
+    });
+
+    it('should return only the billed units without log probabilities', async () => {
+      prepareJsonFixtureResponse('cohere-text');
+
+      const result = await model.doGenerate({ prompt: TEST_PROMPT });
+
+      expect(result.providerMetadata).toMatchInlineSnapshot(`
+        {
+          "cohere": {
+            "billedUnits": {
+              "inputTokens": 12,
+              "outputTokens": 7,
+            },
+          },
+        }
+      `);
+    });
+  });
+
   describe('request', () => {
     beforeEach(() => {
       prepareJsonFixtureResponse('cohere-text');
@@ -516,7 +1001,7 @@ describe('doGenerate', () => {
               "role": "user",
             },
           ],
-          "model": "command-r-plus",
+          "model": "command-r-plus-08-2024",
         }
       `);
     });
@@ -554,7 +1039,7 @@ describe('doGenerate', () => {
               "role": "user",
             },
           ],
-          "model": "command-r-plus",
+          "model": "command-r-plus-08-2024",
           "tool_choice": "NONE",
           "tools": [
             {
@@ -589,7 +1074,7 @@ describe('doGenerate', () => {
         },
       });
 
-      await provider('command-r-plus').doGenerate({
+      await provider('command-r-plus-08-2024').doGenerate({
         prompt: TEST_PROMPT,
         headers: {
           'Custom-Request-Header': 'request-header-value',
@@ -633,7 +1118,7 @@ describe('doGenerate', () => {
               "role": "user",
             },
           ],
-          "model": "command-r-plus",
+          "model": "command-r-plus-08-2024",
           "response_format": {
             "json_schema": {
               "properties": {
@@ -673,7 +1158,7 @@ describe('doGenerate', () => {
                 "role": "user",
               },
             ],
-            "model": "command-r-plus",
+            "model": "command-r-plus-08-2024",
             "p": undefined,
             "presence_penalty": undefined,
             "response_format": undefined,
@@ -842,7 +1327,7 @@ describe('doGenerate', () => {
         modelId: response?.modelId,
       }).toMatchInlineSnapshot(`
         {
-          "id": undefined,
+          "id": "e7592632-1e3d-424f-b129-bd5f9f980f7b",
           "modelId": undefined,
           "timestamp": undefined,
         }
@@ -926,6 +1411,44 @@ describe('doStream', () => {
       expect(chunks.filter(chunk => chunk.type === 'raw')).toHaveLength(0);
     });
 
+    it('should report reasoning tokens and exclude them from the text tokens', async () => {
+      prepareChunkLinesResponse([
+        {
+          type: 'message-end',
+          delta: {
+            finish_reason: 'COMPLETE',
+            usage: {
+              billed_units: { input_tokens: 14, output_tokens: 73 },
+              tokens: {
+                input_tokens: 39,
+                output_tokens: 77,
+                reasoning_tokens: 72,
+              },
+              cached_tokens: 0,
+            },
+          },
+        },
+      ]);
+
+      const { stream } = await model.doStream({
+        prompt: TEST_PROMPT,
+        includeRawChunks: false,
+      });
+
+      expect((await convertReadableStreamToArray(stream)).at(-1)).toMatchObject(
+        {
+          type: 'finish',
+          usage: {
+            outputTokens: {
+              total: 77,
+              text: 5,
+              reasoning: 72,
+            },
+          },
+        },
+      );
+    });
+
     it('should preserve extra top-level and nested fields in raw usage', async () => {
       const rawUsage = {
         billed_units: {
@@ -962,6 +1485,11 @@ describe('doStream', () => {
           finishReason: {
             unified: 'stop',
             raw: 'COMPLETE',
+          },
+          providerMetadata: {
+            cohere: {
+              billedUnits: { inputTokens: 12, outputTokens: 7 },
+            },
           },
           usage: {
             inputTokens: {
@@ -1020,6 +1548,56 @@ describe('doStream', () => {
             outputTokens: {
               total: 10,
               text: 10,
+              reasoning: undefined,
+            },
+            raw: rawUsage,
+          },
+        },
+      );
+    });
+
+    it('should return undefined token counts when message-end has no tokens', async () => {
+      const rawUsage = {
+        billed_units: { input_tokens: 88, output_tokens: 13 },
+        cached_tokens: 128,
+      };
+      prepareChunkLinesResponse([
+        {
+          type: 'message-end',
+          delta: {
+            finish_reason: 'COMPLETE',
+            usage: rawUsage,
+          },
+        },
+      ]);
+
+      const { stream } = await model.doStream({
+        prompt: TEST_PROMPT,
+        includeRawChunks: false,
+      });
+
+      expect((await convertReadableStreamToArray(stream)).at(-1)).toStrictEqual(
+        {
+          type: 'finish',
+          finishReason: {
+            unified: 'stop',
+            raw: 'COMPLETE',
+          },
+          providerMetadata: {
+            cohere: {
+              billedUnits: { inputTokens: 88, outputTokens: 13 },
+            },
+          },
+          usage: {
+            inputTokens: {
+              total: undefined,
+              noCache: undefined,
+              cacheRead: 128,
+              cacheWrite: undefined,
+            },
+            outputTokens: {
+              total: undefined,
+              text: undefined,
               reasoning: undefined,
             },
             raw: rawUsage,
@@ -1106,6 +1684,351 @@ describe('doStream', () => {
     });
   });
 
+  describe('citations', () => {
+    it('should stream sources for citations', async () => {
+      prepareChunksFixtureResponse('cohere-citations');
+
+      const mockGenerateId = vi.fn().mockReturnValue('test-citation-id');
+      const testProvider = createCohere({
+        apiKey: 'test-api-key',
+        generateId: mockGenerateId,
+      });
+      const testModel = testProvider('command-a-03-2025');
+
+      const { stream } = await testModel.doStream({
+        prompt: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'What is the capital of Zephyria?' },
+              {
+                type: 'file',
+                data: {
+                  type: 'data' as const,
+                  data: Buffer.from(
+                    'Zephyria is a fictional country. Its capital city is Marrowdale, a coastal city known for its lighthouses.',
+                  ).toString('base64'),
+                },
+                mediaType: 'text/plain',
+                filename: 'zephyria.txt',
+              },
+            ],
+          },
+        ],
+        includeRawChunks: false,
+      });
+
+      expect(
+        (await convertReadableStreamToArray(stream)).filter(
+          part => part.type === 'source',
+        ),
+      ).toStrictEqual([
+        {
+          type: 'source',
+          sourceType: 'document',
+          id: 'test-citation-id',
+          mediaType: 'text/plain',
+          title: 'zephyria.txt',
+          providerMetadata: {
+            cohere: {
+              start: 49,
+              end: 60,
+              text: 'Marrowdale.',
+              sources: [
+                {
+                  type: 'document',
+                  id: 'doc:0',
+                  document: {
+                    id: 'doc:0',
+                    text: 'Zephyria is a fictional country. Its capital city is Marrowdale, a coastal city known for its lighthouses.',
+                    title: 'zephyria.txt',
+                  },
+                },
+              ],
+              citationType: 'TEXT_CONTENT',
+            },
+          },
+        },
+      ]);
+    });
+
+    it('should stream a source for each citation in a citation-start event', async () => {
+      const citation = {
+        start: 0,
+        end: 4,
+        text: 'text',
+        sources: [
+          {
+            type: 'document',
+            id: 'doc:0',
+            document: { id: 'doc:0', text: 'text', title: 'test.txt' },
+          },
+        ],
+        type: 'TEXT_CONTENT',
+      };
+      prepareChunkLinesResponse([
+        {
+          type: 'citation-start',
+          index: 0,
+          delta: { message: { citations: [citation, citation] } },
+        },
+        { type: 'citation-end', index: 0 },
+      ]);
+
+      const mockGenerateId = vi
+        .fn()
+        .mockReturnValueOnce('test-citation-id-1')
+        .mockReturnValueOnce('test-citation-id-2');
+      const testProvider = createCohere({
+        apiKey: 'test-api-key',
+        generateId: mockGenerateId,
+      });
+      const testModel = testProvider('command-a-03-2025');
+
+      const { stream } = await testModel.doStream({ prompt: TEST_PROMPT });
+
+      expect(
+        (await convertReadableStreamToArray(stream)).filter(
+          part => part.type === 'source',
+        ),
+      ).toStrictEqual([
+        {
+          type: 'source',
+          sourceType: 'document',
+          id: 'test-citation-id-1',
+          mediaType: 'text/plain',
+          title: 'test.txt',
+          providerMetadata: {
+            cohere: {
+              start: 0,
+              end: 4,
+              text: 'text',
+              sources: citation.sources,
+              citationType: 'TEXT_CONTENT',
+            },
+          },
+        },
+        {
+          type: 'source',
+          sourceType: 'document',
+          id: 'test-citation-id-2',
+          mediaType: 'text/plain',
+          title: 'test.txt',
+          providerMetadata: {
+            cohere: {
+              start: 0,
+              end: 4,
+              text: 'text',
+              sources: citation.sources,
+              citationType: 'TEXT_CONTENT',
+            },
+          },
+        },
+      ]);
+    });
+
+    it('should tolerate citations without optional fields', async () => {
+      prepareChunkLinesResponse([
+        {
+          type: 'citation-start',
+          index: 0,
+          delta: {
+            message: {
+              citations: { sources: [{ type: 'document', document: {} }] },
+            },
+          },
+        },
+        { type: 'citation-end', index: 0 },
+      ]);
+
+      const mockGenerateId = vi.fn().mockReturnValue('test-citation-id');
+      const testProvider = createCohere({
+        apiKey: 'test-api-key',
+        generateId: mockGenerateId,
+      });
+      const testModel = testProvider('command-a-03-2025');
+
+      const { stream } = await testModel.doStream({ prompt: TEST_PROMPT });
+      const parts = await convertReadableStreamToArray(stream);
+
+      expect(parts.some(part => part.type === 'error')).toBe(false);
+      expect(parts.filter(part => part.type === 'source')).toStrictEqual([
+        {
+          type: 'source',
+          sourceType: 'document',
+          id: 'test-citation-id',
+          mediaType: 'text/plain',
+          title: 'Document',
+          providerMetadata: {
+            cohere: {
+              sources: [{ type: 'document', document: {} }],
+            },
+          },
+        },
+      ]);
+    });
+
+    it('should tolerate a citation-start event without citations', async () => {
+      prepareChunkLinesResponse([
+        { type: 'citation-start', index: 0 },
+        { type: 'citation-end', index: 0 },
+        {
+          type: 'message-end',
+          delta: {
+            finish_reason: 'COMPLETE',
+            usage: { tokens: { input_tokens: 5, output_tokens: 2 } },
+          },
+        },
+      ]);
+
+      const testProvider = createCohere({ apiKey: 'test-api-key' });
+      const testModel = testProvider('command-a-03-2025');
+
+      const { stream } = await testModel.doStream({ prompt: TEST_PROMPT });
+      const parts = await convertReadableStreamToArray(stream);
+
+      expect(parts.some(part => part.type === 'error')).toBe(false);
+      expect(parts.some(part => part.type === 'source')).toBe(false);
+      expect(parts.at(-1)).toMatchObject({
+        type: 'finish',
+        finishReason: { unified: 'stop' },
+      });
+    });
+
+    it('should skip tool-only citations', async () => {
+      prepareChunkLinesResponse([
+        {
+          type: 'citation-start',
+          index: 0,
+          delta: {
+            message: {
+              citations: {
+                start: 6,
+                end: 11,
+                text: 'sunny',
+                sources: [
+                  {
+                    type: 'tool',
+                    id: 'getWeather:0',
+                    tool_output: { city: 'Berlin', condition: 'sunny' },
+                  },
+                ],
+                type: 'TEXT_CONTENT',
+              },
+            },
+          },
+        },
+        { type: 'citation-end', index: 0 },
+      ]);
+
+      const testProvider = createCohere({ apiKey: 'test-api-key' });
+      const testModel = testProvider('command-a-03-2025');
+
+      const { stream } = await testModel.doStream({ prompt: TEST_PROMPT });
+      const parts = await convertReadableStreamToArray(stream);
+
+      expect(parts.some(part => part.type === 'error')).toBe(false);
+      expect(parts.some(part => part.type === 'source')).toBe(false);
+    });
+
+    it('should emit a source with a distinct id for each citation-start event', async () => {
+      const citation = {
+        start: 49,
+        end: 60,
+        text: 'Marrowdale.',
+        sources: [
+          {
+            type: 'document',
+            id: 'doc:0',
+            document: {
+              id: 'doc:0',
+              text: 'Zephyria is a fictional country.',
+              title: 'zephyria.txt',
+            },
+          },
+        ],
+        type: 'TEXT_CONTENT',
+      };
+      prepareChunkLinesResponse([
+        {
+          type: 'citation-start',
+          index: 0,
+          delta: { message: { citations: citation } },
+        },
+        { type: 'citation-end', index: 0 },
+        {
+          type: 'citation-start',
+          index: 0,
+          delta: { message: { citations: citation } },
+        },
+        { type: 'citation-end', index: 0 },
+      ]);
+
+      const mockGenerateId = vi
+        .fn()
+        .mockReturnValueOnce('test-citation-id-1')
+        .mockReturnValueOnce('test-citation-id-2');
+      const testProvider = createCohere({
+        apiKey: 'test-api-key',
+        generateId: mockGenerateId,
+      });
+      const testModel = testProvider('command-a-03-2025');
+
+      const { stream } = await testModel.doStream({ prompt: TEST_PROMPT });
+      const sources = (await convertReadableStreamToArray(stream)).filter(
+        part => part.type === 'source',
+      );
+
+      expect(
+        sources.map(source => (source as { id: string }).id),
+      ).toStrictEqual(['test-citation-id-1', 'test-citation-id-2']);
+      expect(sources).toMatchObject([
+        { sourceType: 'document', title: 'zephyria.txt' },
+        { sourceType: 'document', title: 'zephyria.txt' },
+      ]);
+    });
+
+    it('should use a fallback title for untitled documents', async () => {
+      prepareChunkLinesResponse([
+        {
+          type: 'citation-start',
+          index: 0,
+          delta: {
+            message: {
+              citations: {
+                start: 0,
+                end: 4,
+                text: 'text',
+                sources: [
+                  {
+                    type: 'document',
+                    id: 'doc:0',
+                    document: { id: 'doc:0', text: 'text' },
+                  },
+                ],
+                type: 'TEXT_CONTENT',
+              },
+            },
+          },
+        },
+        { type: 'citation-end', index: 0 },
+      ]);
+
+      const testProvider = createCohere({
+        apiKey: 'test-api-key',
+        generateId: () => 'test-citation-id',
+      });
+      const testModel = testProvider('command-a-03-2025');
+
+      const { stream } = await testModel.doStream({ prompt: TEST_PROMPT });
+      const sources = (await convertReadableStreamToArray(stream)).filter(
+        part => part.type === 'source',
+      );
+
+      expect(sources).toMatchObject([{ title: 'Document' }]);
+    });
+  });
+
   describe('reasoning', () => {
     beforeEach(() => {
       prepareChunksFixtureResponse('cohere-reasoning');
@@ -1148,15 +2071,56 @@ describe('doStream', () => {
       const responseArray = await convertReadableStreamToArray(stream);
 
       expect(responseArray).toMatchSnapshot();
+    });
 
-      const toolCallIds = responseArray
-        .filter(
-          chunk =>
-            chunk.type === 'tool-input-delta' || chunk.type === 'tool-call',
-        )
-        .map(chunk =>
-          chunk.type === 'tool-call' ? chunk.toolCallId : chunk.id,
-        );
+    it('should handle string "null" tool call arguments', async () => {
+      prepareChunkLinesResponse([
+        {
+          type: 'tool-call-start',
+          index: 0,
+          delta: {
+            message: {
+              tool_calls: {
+                id: 'test-tool-call',
+                type: 'function',
+                function: { name: 'currentTime', arguments: '' },
+              },
+            },
+          },
+        },
+        {
+          type: 'tool-call-delta',
+          index: 0,
+          delta: {
+            message: {
+              tool_calls: { function: { arguments: 'null' } },
+            },
+          },
+        },
+        { type: 'tool-call-end', index: 0 },
+      ]);
+
+      const { stream } = await model.doStream({
+        prompt: TEST_PROMPT,
+        tools: [
+          {
+            type: 'function',
+            name: 'currentTime',
+            inputSchema: {
+              type: 'object',
+              properties: {},
+              additionalProperties: false,
+            },
+          },
+        ],
+      });
+
+      expect(await convertReadableStreamToArray(stream)).toContainEqual({
+        type: 'tool-call',
+        toolCallId: 'test-tool-call',
+        toolName: 'currentTime',
+        input: '{}',
+      });
     });
 
     it('rejects prototype keys in streamed tool call arguments', async () => {
@@ -1244,6 +2208,200 @@ describe('doStream', () => {
     });
   });
 
+  describe('logprobs', () => {
+    it('should request the log probabilities and return them with the finish part', async () => {
+      prepareChunksFixtureResponse('cohere-logprobs');
+
+      const { stream } = await model.doStream({
+        prompt: TEST_PROMPT,
+        includeRawChunks: false,
+        providerOptions: {
+          cohere: { logprobs: true } satisfies CohereLanguageModelChatOptions,
+        },
+      });
+
+      const parts = await convertReadableStreamToArray(stream);
+
+      expect((await server.calls[0].requestBodyJson).logprobs).toBe(true);
+      expect(
+        parts
+          .filter(part => part.type === 'text-delta')
+          .map(part => part.delta)
+          .join(''),
+      ).toMatchInlineSnapshot(`"Hello there! It's great to connect"`);
+      expect(parts.at(-1)).toMatchInlineSnapshot(`
+        {
+          "finishReason": {
+            "raw": "MAX_TOKENS",
+            "unified": "length",
+          },
+          "providerMetadata": {
+            "cohere": {
+              "billedUnits": {
+                "inputTokens": 3,
+                "outputTokens": 8,
+              },
+              "logprobs": [
+                {
+                  "logprobs": [
+                    -0.35610703,
+                  ],
+                  "text": "Hello",
+                  "token_ids": [
+                    28339,
+                  ],
+                },
+                {
+                  "logprobs": [
+                    -0.28278017,
+                  ],
+                  "text": " there",
+                  "token_ids": [
+                    2782,
+                  ],
+                },
+                {
+                  "logprobs": [
+                    -0.00025888908,
+                  ],
+                  "text": "!",
+                  "token_ids": [
+                    8,
+                  ],
+                },
+                {
+                  "logprobs": [
+                    -0.19623011,
+                  ],
+                  "text": " It",
+                  "token_ids": [
+                    2332,
+                  ],
+                },
+                {
+                  "logprobs": [
+                    -0.00006437094,
+                  ],
+                  "text": "'s",
+                  "token_ids": [
+                    1914,
+                  ],
+                },
+                {
+                  "logprobs": [
+                    -0.30644256,
+                  ],
+                  "text": " great",
+                  "token_ids": [
+                    4153,
+                  ],
+                },
+                {
+                  "logprobs": [
+                    -2.3841855e-7,
+                  ],
+                  "text": " to",
+                  "token_ids": [
+                    1726,
+                  ],
+                },
+                {
+                  "logprobs": [
+                    -0.85927266,
+                  ],
+                  "text": " connect",
+                  "token_ids": [
+                    8671,
+                  ],
+                },
+              ],
+            },
+          },
+          "type": "finish",
+          "usage": {
+            "inputTokens": {
+              "cacheRead": 192,
+              "cacheWrite": undefined,
+              "noCache": 11,
+              "total": 203,
+            },
+            "outputTokens": {
+              "reasoning": undefined,
+              "text": 8,
+              "total": 8,
+            },
+            "raw": {
+              "billed_units": {
+                "input_tokens": 3,
+                "output_tokens": 8,
+              },
+              "cached_tokens": 192,
+              "tokens": {
+                "input_tokens": 203,
+                "output_tokens": 8,
+              },
+            },
+          },
+        }
+      `);
+    });
+
+    it('should return the log probabilities of reasoning and text', async () => {
+      prepareChunksFixtureResponse('cohere-logprobs-reasoning');
+
+      const { stream } = await model.doStream({
+        prompt: TEST_PROMPT,
+        includeRawChunks: false,
+        providerOptions: {
+          cohere: { logprobs: true } satisfies CohereLanguageModelChatOptions,
+        },
+      });
+
+      const parts = await convertReadableStreamToArray(stream);
+      const finishPart = parts.at(-1);
+      const logprobs =
+        finishPart?.type === 'finish'
+          ? (finishPart.providerMetadata?.cohere?.logprobs as Array<{
+              text: string;
+            }>)
+          : [];
+
+      const deltas = (type: 'reasoning-delta' | 'text-delta') =>
+        parts
+          .flatMap(part => (part.type === type ? [part.delta] : []))
+          .join('');
+
+      expect(deltas('text-delta')).toBe('4');
+      expect(logprobs.map(item => item.text).join('')).toBe(
+        deltas('reasoning-delta') + deltas('text-delta'),
+      );
+    });
+
+    it('should return only the billed units without log probabilities', async () => {
+      prepareChunksFixtureResponse('cohere-text');
+
+      const { stream } = await model.doStream({
+        prompt: TEST_PROMPT,
+        includeRawChunks: false,
+      });
+
+      const finishPart = (await convertReadableStreamToArray(stream)).at(-1);
+
+      expect(
+        finishPart?.type === 'finish' ? finishPart.providerMetadata : undefined,
+      ).toMatchInlineSnapshot(`
+        {
+          "cohere": {
+            "billedUnits": {
+              "inputTokens": 12,
+              "outputTokens": 7,
+            },
+          },
+        }
+      `);
+    });
+  });
+
   describe('error handling', () => {
     it('should handle unparsable stream parts', async () => {
       server.urls['https://api.cohere.com/v2/chat'].response = {
@@ -1283,7 +2441,7 @@ describe('doStream', () => {
               "role": "user",
             },
           ],
-          "model": "command-r-plus",
+          "model": "command-r-plus-08-2024",
           "stream": true,
         }
       `);
@@ -1297,7 +2455,7 @@ describe('doStream', () => {
         },
       });
 
-      await provider('command-r-plus').doStream({
+      await provider('command-r-plus-08-2024').doStream({
         prompt: TEST_PROMPT,
         headers: {
           'Custom-Request-Header': 'request-header-value',
@@ -1337,7 +2495,7 @@ describe('doStream', () => {
                 "role": "user",
               },
             ],
-            "model": "command-r-plus",
+            "model": "command-r-plus-08-2024",
             "p": undefined,
             "presence_penalty": undefined,
             "response_format": undefined,

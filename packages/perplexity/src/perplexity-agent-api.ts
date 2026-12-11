@@ -4,7 +4,7 @@ import {
   type InferSchema,
 } from '@ai-sdk/provider-utils';
 import type { JSONSchema7 } from '@ai-sdk/provider';
-import { z } from 'zod/v4';
+import { z } from './zod';
 
 export type PerplexityAgentTool =
   | {
@@ -65,6 +65,7 @@ export const perplexityOutputItemSchema = () =>
     }),
     z.looseObject({
       type: z.literal('search_results'),
+      queries: z.array(z.string()).nullish(),
       results: z.array(perplexitySearchResultSchema()).nullish(),
     }),
     z.looseObject({

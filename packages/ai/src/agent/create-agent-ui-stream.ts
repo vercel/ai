@@ -2,7 +2,6 @@ import type {
   Arrayable,
   Context,
   Experimental_SandboxSession as SandboxSession,
-  Tool,
   ToolSet,
 } from '@ai-sdk/provider-utils';
 import type {
@@ -17,18 +16,16 @@ import type { InferUIMessageChunk } from '../ui-message-stream';
 import type { UIMessageStreamOnStepEndCallback } from '../ui-message-stream/ui-message-stream-on-step-end-callback';
 import { toUIMessageStream } from '../ui-message-stream/to-ui-message-stream';
 import { convertToModelMessages } from '../ui/convert-to-model-messages';
-import type {
-  InferUIMessageTools,
-  InferUITools,
-  UIMessage,
-  UIDataTypes,
-} from '../ui/ui-messages';
+import type { InferUITools, UIMessage, UIDataTypes } from '../ui/ui-messages';
 import { validateUIMessagesForAgent } from '../ui/validate-ui-messages';
 import {
   createAsyncIterableStream,
   type AsyncIterableStream,
 } from '../util/async-iterable-stream';
+import { InvalidArgumentError } from '../error/invalid-argument-error';
+import type { Steering } from '../generate-text/steering';
 import type { Agent } from './agent';
+import { ToolLoopAgent } from './tool-loop-agent';
 
 /**
  * UI stream options with separate generation and UI message step callbacks.
@@ -56,6 +53,7 @@ export type AgentUIMessageStreamOptions<
  * @param abortSignal - The abort signal. Optional.
  * @param timeout - Timeout in milliseconds. Optional.
  * @param experimental_sandbox - The sandbox environment that is passed through to tool execution. Optional.
+ * @param experimental_steering - A steering object that adds user messages to the run at the next step boundary. Only supported by `ToolLoopAgent`. Optional.
  * @param options - The options for the agent.
  * @param experimental_transform - The stream transformations. Optional.
  * @param onStepEnd - Callback that is called when each step ends. Optional.
@@ -83,6 +81,7 @@ export async function createAgentUIStream<
   abortSignal,
   timeout,
   experimental_sandbox: sandbox,
+  experimental_steering: steering,
   experimental_transform,
   onStepEnd,
   onStepFinish,
@@ -101,22 +100,27 @@ export async function createAgentUIStream<
   abortSignal?: AbortSignal;
   timeout?: TimeoutConfiguration<TOOLS>;
   experimental_sandbox?: SandboxSession;
+  experimental_steering?: Steering;
   options?: CALL_OPTIONS;
   experimental_transform?: Arrayable<StreamTextTransform<TOOLS>>;
   // TODO `originalMessages` is part of this for bc, omit in v7
 } & AgentUIMessageStreamOptions<TOOLS, UI_MESSAGE>): Promise<
   AsyncIterableStream<InferUIMessageChunk<UI_MESSAGE>>
 > {
+  // other agents would ignore the steering object and never resolve its messages:
+  if (steering != null && !(agent instanceof ToolLoopAgent)) {
+    throw new InvalidArgumentError({
+      parameter: 'experimental_steering',
+      value: steering,
+      message: 'Steering is only supported by ToolLoopAgent.',
+    });
+  }
+
   const validatedMessages = await validateUIMessagesForAgent<UI_MESSAGE>({
     messages: uiMessages,
     // tools are compatible; the casting is required because the context param is
     // not available in ui messages
-    tools: agent.tools as unknown as {
-      [NAME in keyof InferUIMessageTools<UI_MESSAGE> & string]?: Tool<
-        InferUIMessageTools<UI_MESSAGE>[NAME]['input'],
-        InferUIMessageTools<UI_MESSAGE>[NAME]['output']
-      >;
-    },
+    tools: agent.tools,
   });
 
   const modelMessages = await convertToModelMessages(validatedMessages, {
@@ -130,6 +134,7 @@ export async function createAgentUIStream<
     abortSignal,
     timeout,
     experimental_sandbox: sandbox,
+    experimental_steering: steering,
     experimental_transform,
     onStepEnd: onStepEnd ?? onStepFinish,
   });

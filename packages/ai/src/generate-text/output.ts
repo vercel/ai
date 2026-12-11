@@ -1,6 +1,5 @@
 import {
   TypeValidationError,
-  type JSONSchema7,
   type JSONValue,
   type LanguageModelV4CallOptions,
 } from '@ai-sdk/provider';
@@ -10,12 +9,17 @@ import {
   safeParseJSON,
   safeValidateTypes,
   type FlexibleSchema,
+  type InferSchema,
 } from '@ai-sdk/provider-utils';
 import { InvalidArgumentError } from '../error/invalid-argument-error';
 import { NoObjectGeneratedError } from '../error/no-object-generated-error';
 import type { FinishReason } from '../types/language-model';
 import type { LanguageModelResponseMetadata } from '../types/language-model-response-metadata';
 import type { LanguageModelUsage } from '../types/usage';
+import {
+  createArrayOutputStreamParser,
+  arrayStreamParserFactories,
+} from '../util/array-output-stream';
 import type { DeepPartial } from '../util/deep-partial';
 import { parsePartialJson } from '../util/parse-partial-json';
 import type { EnrichedStreamPart } from './stream-text';
@@ -76,10 +80,39 @@ export const text = (): Output<string, string, never> => ({
     return { partial: text };
   },
 
-  createElementStreamTransform() {
-    return undefined;
-  },
+  createElementStreamTransform() {},
 });
+
+// pass through explicit `any` types for backward compat
+type ValidatedSchema<SCHEMA> = 0 extends 1 & SCHEMA
+  ? never
+  : [SCHEMA] extends [FlexibleSchema]
+    ? SCHEMA
+    : never;
+
+// The output type is the first type parameter so that an explicit output type
+// (e.g. `typeof Output.object<Person>`) is preserved. Otherwise it is inferred
+// from the schema.
+type ResolveOutput<OUTPUT, SCHEMA> = [OUTPUT] extends [never]
+  ? InferSchema<SCHEMA>
+  : OUTPUT;
+
+type ObjectOptions<SCHEMA> = {
+  /**
+   * The schema of the object to generate.
+   */
+  schema: SCHEMA;
+  /**
+   * Optional name of the output that should be generated.
+   * Used by some providers for additional LLM guidance, e.g. via tool or schema name.
+   */
+  name?: string;
+  /**
+   * Optional description of the output that should be generated.
+   * Used by some providers for additional LLM guidance, e.g. via tool or schema description.
+   */
+  description?: string;
+};
 
 /**
  * Output specification for typed object generation using schemas.
@@ -91,23 +124,25 @@ export const text = (): Output<string, string, never> => ({
  *
  * @returns An output specification for generating objects with the specified schema.
  */
-export const object = <OBJECT>({
+export function object<OBJECT>(
+  options: ObjectOptions<FlexibleSchema<OBJECT>>,
+): Output<OBJECT, DeepPartial<OBJECT>, never>;
+export function object<OUTPUT = never, SCHEMA = FlexibleSchema<OUTPUT>>(
+  options: ObjectOptions<ValidatedSchema<SCHEMA>>,
+): Output<
+  ResolveOutput<OUTPUT, SCHEMA>,
+  DeepPartial<ResolveOutput<OUTPUT, SCHEMA>>,
+  never
+>;
+export function object<OBJECT>({
   schema: inputSchema,
   name,
   description,
-}: {
-  schema: FlexibleSchema<OBJECT>;
-  /**
-   * Optional name of the output that should be generated.
-   * Used by some providers for additional LLM guidance, e.g. via tool or schema name.
-   */
-  name?: string;
-  /**
-   * Optional description of the output that should be generated.
-   * Used by some providers for additional LLM guidance, e.g. via tool or schema description.
-   */
-  description?: string;
-}): Output<OBJECT, DeepPartial<OBJECT>, never> => {
+}: ObjectOptions<FlexibleSchema<OBJECT>>): Output<
+  OBJECT,
+  DeepPartial<OBJECT>,
+  never
+> {
   const schema = asSchema(inputSchema);
 
   return {
@@ -132,12 +167,10 @@ export const object = <OBJECT>({
 
       if (!parseResult.success) {
         throw new NoObjectGeneratedError({
+          ...context,
           message: 'No object generated: could not parse the response.',
           cause: parseResult.error,
           text,
-          response: context.response,
-          usage: context.usage,
-          finishReason: context.finishReason,
         });
       }
 
@@ -148,12 +181,10 @@ export const object = <OBJECT>({
 
       if (!validationResult.success) {
         throw new NoObjectGeneratedError({
+          ...context,
           message: 'No object generated: response did not match schema.',
           cause: validationResult.error,
           text,
-          response: context.response,
-          usage: context.usage,
-          finishReason: context.finishReason,
         });
       }
 
@@ -166,7 +197,7 @@ export const object = <OBJECT>({
       switch (result.state) {
         case 'failed-parse':
         case 'undefined-input': {
-          return undefined;
+          return;
         }
 
         case 'repaired-parse':
@@ -179,32 +210,15 @@ export const object = <OBJECT>({
       }
     },
 
-    createElementStreamTransform() {
-      return undefined;
-    },
+    createElementStreamTransform() {},
   };
-};
+}
 
-/**
- * Output specification for array generation.
- * When the model generates a text response, it will return an array of elements.
- *
- * @param element - The schema of the array elements to generate.
- * @param minItems - Optional minimum number of elements to generate.
- * @param maxItems - Optional maximum number of elements to generate.
- * @param name - Optional name of the output that should be generated. Used by some providers for additional LLM guidance, e.g. via tool or schema name.
- * @param description - Optional description of the output that should be generated. Used by some providers for additional LLM guidance, e.g. via tool or schema description.
- *
- * @returns An output specification for generating an array of elements.
- */
-export const array = <ELEMENT>({
-  element: inputElementSchema,
-  minItems,
-  maxItems,
-  name,
-  description,
-}: {
-  element: FlexibleSchema<ELEMENT>;
+type ArrayOptions<SCHEMA> = {
+  /**
+   * The schema of the array elements to generate.
+   */
+  element: SCHEMA;
   /**
    * Optional minimum number of elements to generate.
    */
@@ -223,7 +237,41 @@ export const array = <ELEMENT>({
    * Used by some providers for additional LLM guidance, e.g. via tool or schema description.
    */
   description?: string;
-}): Output<Array<ELEMENT>, Array<ELEMENT>, ELEMENT> => {
+};
+
+/**
+ * Output specification for array generation.
+ * When the model generates a text response, it will return an array of elements.
+ *
+ * @param element - The schema of the array elements to generate.
+ * @param minItems - Optional minimum number of elements to generate.
+ * @param maxItems - Optional maximum number of elements to generate.
+ * @param name - Optional name of the output that should be generated. Used by some providers for additional LLM guidance, e.g. via tool or schema name.
+ * @param description - Optional description of the output that should be generated. Used by some providers for additional LLM guidance, e.g. via tool or schema description.
+ *
+ * @returns An output specification for generating an array of elements.
+ */
+export function array<ELEMENT>(
+  options: ArrayOptions<FlexibleSchema<ELEMENT>>,
+): Output<Array<ELEMENT>, Array<ELEMENT>, ELEMENT>;
+export function array<OUTPUT = never, SCHEMA = FlexibleSchema<OUTPUT>>(
+  options: ArrayOptions<ValidatedSchema<SCHEMA>>,
+): Output<
+  Array<ResolveOutput<OUTPUT, SCHEMA>>,
+  Array<ResolveOutput<OUTPUT, SCHEMA>>,
+  ResolveOutput<OUTPUT, SCHEMA>
+>;
+export function array<ELEMENT>({
+  element: inputElementSchema,
+  minItems,
+  maxItems,
+  name,
+  description,
+}: ArrayOptions<FlexibleSchema<ELEMENT>>): Output<
+  Array<ELEMENT>,
+  Array<ELEMENT>,
+  ELEMENT
+> {
   validateArrayBound({ name: 'minItems', value: minItems });
   validateArrayBound({ name: 'maxItems', value: maxItems });
 
@@ -237,7 +285,7 @@ export const array = <ELEMENT>({
 
   const elementSchema = asSchema(inputElementSchema);
 
-  return {
+  const output: Output<Array<ELEMENT>, Array<ELEMENT>, ELEMENT> = {
     name: 'array',
 
     // JSON schema that describes an array of elements:
@@ -248,9 +296,7 @@ export const array = <ELEMENT>({
         definitions,
         $defs,
         ...itemSchema
-      } = jsonSchema as JSONSchema7 & {
-        $defs?: JSONSchema7['definitions'];
-      };
+      } = jsonSchema;
 
       return {
         type: 'json' as const,
@@ -287,12 +333,10 @@ export const array = <ELEMENT>({
 
       if (!parseResult.success) {
         throw new NoObjectGeneratedError({
+          ...context,
           message: 'No object generated: could not parse the response.',
           cause: parseResult.error,
           text,
-          response: context.response,
-          usage: context.usage,
-          finishReason: context.finishReason,
         });
       }
 
@@ -305,15 +349,13 @@ export const array = <ELEMENT>({
         !Array.isArray(outerValue.elements)
       ) {
         throw new NoObjectGeneratedError({
+          ...context,
           message: 'No object generated: response did not match schema.',
           cause: new TypeValidationError({
             value: outerValue,
             cause: 'response must be an object with an elements array',
           }),
           text,
-          response: context.response,
-          usage: context.usage,
-          finishReason: context.finishReason,
         });
       }
 
@@ -325,12 +367,10 @@ export const array = <ELEMENT>({
 
       if (lengthValidationError != null) {
         throw new NoObjectGeneratedError({
+          ...context,
           message: 'No object generated: response did not match schema.',
           cause: lengthValidationError,
           text,
-          response: context.response,
-          usage: context.usage,
-          finishReason: context.finishReason,
         });
       }
 
@@ -343,12 +383,10 @@ export const array = <ELEMENT>({
 
         if (!validationResult.success) {
           throw new NoObjectGeneratedError({
+            ...context,
             message: 'No object generated: response did not match schema.',
             cause: validationResult.error,
             text,
-            response: context.response,
-            usage: context.usage,
-            finishReason: context.finishReason,
           });
         }
 
@@ -364,7 +402,7 @@ export const array = <ELEMENT>({
       switch (result.state) {
         case 'failed-parse':
         case 'undefined-input': {
-          return undefined;
+          return;
         }
 
         case 'repaired-parse':
@@ -378,7 +416,7 @@ export const array = <ELEMENT>({
             !('elements' in outerValue) ||
             !Array.isArray(outerValue.elements)
           ) {
-            return undefined;
+            return;
           }
 
           const rawElements =
@@ -435,7 +473,15 @@ export const array = <ELEMENT>({
       });
     },
   };
-};
+
+  const parsePartialOutput = output.parsePartialOutput;
+  arrayStreamParserFactories.set(output, () =>
+    output.parsePartialOutput === parsePartialOutput
+      ? createArrayOutputStreamParser(elementSchema, true)
+      : undefined,
+  );
+  return output;
+}
 
 function validateArrayBound({
   name,
@@ -547,12 +593,10 @@ export const choice = <CHOICE extends string>({
 
       if (!parseResult.success) {
         throw new NoObjectGeneratedError({
+          ...context,
           message: 'No object generated: could not parse the response.',
           cause: parseResult.error,
           text,
-          response: context.response,
-          usage: context.usage,
-          finishReason: context.finishReason,
         });
       }
 
@@ -566,15 +610,13 @@ export const choice = <CHOICE extends string>({
         !choiceOptions.includes(outerValue.result as any)
       ) {
         throw new NoObjectGeneratedError({
+          ...context,
           message: 'No object generated: response did not match schema.',
           cause: new TypeValidationError({
             value: outerValue,
             cause: 'response must be an object that contains a choice value.',
           }),
           text,
-          response: context.response,
-          usage: context.usage,
-          finishReason: context.finishReason,
         });
       }
 
@@ -587,7 +629,7 @@ export const choice = <CHOICE extends string>({
       switch (result.state) {
         case 'failed-parse':
         case 'undefined-input': {
-          return undefined;
+          return;
         }
 
         case 'repaired-parse':
@@ -600,7 +642,7 @@ export const choice = <CHOICE extends string>({
             !('result' in outerValue) ||
             typeof outerValue.result !== 'string'
           ) {
-            return undefined;
+            return;
           }
 
           // list of potential matches.
@@ -616,16 +658,14 @@ export const choice = <CHOICE extends string>({
           } else {
             // repaired parse: only return if not ambiguous
             return potentialMatches.length === 1
-              ? { partial: potentialMatches[0] as CHOICE }
+              ? { partial: potentialMatches[0] }
               : undefined;
           }
         }
       }
     },
 
-    createElementStreamTransform() {
-      return undefined;
-    },
+    createElementStreamTransform() {},
   };
 };
 
@@ -674,12 +714,10 @@ export const json = ({
 
       if (!parseResult.success) {
         throw new NoObjectGeneratedError({
+          ...context,
           message: 'No object generated: could not parse the response.',
           cause: parseResult.error,
           text,
-          response: context.response,
-          usage: context.usage,
-          finishReason: context.finishReason,
         });
       }
 
@@ -692,7 +730,7 @@ export const json = ({
       switch (result.state) {
         case 'failed-parse':
         case 'undefined-input': {
-          return undefined;
+          return;
         }
 
         case 'repaired-parse':
@@ -704,8 +742,6 @@ export const json = ({
       }
     },
 
-    createElementStreamTransform() {
-      return undefined;
-    },
+    createElementStreamTransform() {},
   };
 };

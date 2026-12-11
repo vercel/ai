@@ -389,6 +389,15 @@ export async function saveChat({
 // ... rest of the file
 ```
 
+<Note>
+  If you use prompt caching, store messages in a type that keeps the key order
+  of JSON objects, such as a Postgres `json` or `text` column. Types that
+  reorder keys, such as Postgres `jsonb` or a DynamoDB map, change the request
+  text of tool calls and tool results, which causes cache misses. See [Prompt
+  Cache Misses With Stored
+  Messages](/docs/troubleshooting/prompt-cache-misses-with-stored-messages).
+</Note>
+
 ## Message IDs
 
 In addition to a chat ID, each message has an ID.

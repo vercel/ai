@@ -1,3 +1,4 @@
+import { getAmazonBedrockLanguageModelEntry } from './amazon-bedrock-model-catalog';
 import type {
   JSONObject,
   LanguageModelV4,
@@ -26,6 +27,7 @@ import {
   parseProviderOptions,
   postJsonToApi,
   resolve,
+  resolveProviderOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -36,6 +38,7 @@ import {
 import {
   getModelCapabilities,
   sanitizeJsonSchema,
+  supportsNativeStructuredOutputSchema,
 } from '@ai-sdk/anthropic/internal';
 import { z } from 'zod/v4';
 import {
@@ -162,17 +165,14 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
     // Parse provider options. Prefer `amazonBedrock`; fall back to legacy
     // `bedrock` key for backward compatibility.
     let amazonBedrockOptions =
-      (await parseProviderOptions({
-        provider: 'amazonBedrock',
-        providerOptions,
-        schema: amazonBedrockLanguageModelChatOptions,
-      })) ??
-      (await parseProviderOptions({
-        provider: 'bedrock',
-        providerOptions,
-        schema: amazonBedrockLanguageModelChatOptions,
-      })) ??
-      {};
+      (
+        await resolveProviderOptions({
+          providerOptions,
+          namespaces: ['amazonBedrock', 'bedrock'],
+          resolution: 'first',
+          schema: amazonBedrockLanguageModelChatOptions,
+        })
+      ).options ?? {};
 
     const anthropicOptions = await parseProviderOptions({
       provider: 'anthropic',
@@ -182,12 +182,17 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
 
     const warnings: SharedV4Warning[] = [];
 
+    const modelRequestConfig = getAmazonBedrockLanguageModelEntry(this.modelId)
+      .requestConfig.language;
     const {
       supportsStructuredOutput: modelSupportsStructuredOutput,
       rejectsSamplingParameters,
       rejectsForcedToolUse,
+      rejectsThinkingDisabled,
+      rejectsThinkingDisabledAboveHighEffort,
+      supportsBetweenToolsThinking,
       isKnownModel,
-    } = getModelCapabilities(this.modelId);
+    } = getModelCapabilities(modelRequestConfig.anthropicModelId);
 
     if (frequencyPenalty != null) {
       warnings.push({
@@ -239,12 +244,11 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
       }
     }
 
-    const openAIModelId = /^(?:[^.]+\.)?(openai\..+)$/.exec(this.modelId)?.[1];
-    const isOpenAIModel = openAIModelId != null;
-    const isOpenAIGptOssModel =
-      openAIModelId?.startsWith('openai.gpt-oss-') ?? false;
-    const isNovaReasoningModel = isNova2ReasoningModel(this.modelId);
-    const shouldNormalizeTemperature = !isOpenAIModel || isOpenAIGptOssModel;
+    const { reasoningEffort: reasoningEffortField, rejectedSettings } =
+      modelRequestConfig;
+    // A rejected temperature is removed below, so it is not clamped.
+    const shouldNormalizeTemperature =
+      !rejectedSettings.includes('temperature');
 
     if (shouldNormalizeTemperature && temperature != null && temperature > 1) {
       warnings.push({
@@ -284,18 +288,89 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
       reasoningBudgetTokens: amazonBedrockOptions.reasoningConfig?.budgetTokens,
     });
 
+    const hasExplicitDisabledThinking =
+      amazonBedrockOptions.reasoningConfig?.type === 'disabled';
+    const explicitReasoningEffort =
+      amazonBedrockOptions.reasoningConfig?.maxReasoningEffort;
+
     amazonBedrockOptions = resolveAmazonBedrockReasoningConfig({
       reasoning,
       amazonBedrockOptions,
       warnings,
       isAnthropicModel,
-      isOpenAIModel,
       modelId: this.modelId,
     });
 
+    let thinkingType:
+      | 'enabled'
+      | 'disabled'
+      | 'adaptive'
+      | 'between_tools'
+      | undefined = amazonBedrockOptions.reasoningConfig?.type;
+    let maxReasoningEffort =
+      amazonBedrockOptions.reasoningConfig?.maxReasoningEffort;
+
+    if (isAnthropicModel && thinkingType === 'disabled') {
+      if (!modelRequestConfig.thinkingField) {
+        // Claude 3.5 and earlier do not accept a thinking field, even disabled.
+        thinkingType = undefined;
+      } else if (rejectsThinkingDisabled) {
+        thinkingType = supportsBetweenToolsThinking
+          ? 'between_tools'
+          : 'adaptive';
+
+        if (!hasExplicitDisabledThinking && thinkingType === 'adaptive') {
+          maxReasoningEffort ??= explicitReasoningEffort;
+
+          if (
+            maxReasoningEffort == null &&
+            amazonBedrockOptions.additionalModelRequestFields?.output_config
+              ?.effort == null
+          ) {
+            maxReasoningEffort = 'low';
+          }
+        }
+
+        warnings.push({
+          type: hasExplicitDisabledThinking ? 'unsupported' : 'compatibility',
+          feature: hasExplicitDisabledThinking
+            ? 'providerOptions.amazonBedrock.reasoningConfig'
+            : 'reasoning',
+          details:
+            `thinking cannot be disabled for ${this.modelId}. ` +
+            `Using '${thinkingType}' thinking instead.`,
+        });
+      }
+
+      const effort =
+        maxReasoningEffort ??
+        amazonBedrockOptions.additionalModelRequestFields?.output_config
+          ?.effort;
+
+      if (
+        ((thinkingType === 'disabled' &&
+          rejectsThinkingDisabledAboveHighEffort) ||
+          thinkingType === 'between_tools') &&
+        (effort === 'xhigh' || effort === 'max')
+      ) {
+        warnings.push({
+          type: 'unsupported',
+          feature:
+            maxReasoningEffort != null
+              ? 'providerOptions.amazonBedrock.reasoningConfig.maxReasoningEffort'
+              : 'providerOptions.amazonBedrock.additionalModelRequestFields.output_config.effort',
+          details:
+            `effort '${effort}' is not supported by ${this.modelId} with '${thinkingType}' thinking. ` +
+            `The effort has been lowered to 'high'.`,
+        });
+        maxReasoningEffort = 'high';
+      }
+    }
+
     const isThinkingEnabled =
-      amazonBedrockOptions.reasoningConfig?.type === 'enabled' ||
-      amazonBedrockOptions.reasoningConfig?.type === 'adaptive';
+      thinkingType === 'enabled' ||
+      thinkingType === 'adaptive' ||
+      thinkingType === 'between_tools';
 
     const structuredOutputMode =
       amazonBedrockOptions.structuredOutputMode ??
@@ -342,7 +417,8 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
       responseFormat.schema != null &&
       (structuredOutputMode === 'outputFormat' ||
         (structuredOutputMode === 'auto' &&
-          modelSupportsNativeStructuredOutput));
+          modelSupportsNativeStructuredOutput &&
+          supportsNativeStructuredOutputSchema(responseFormat.schema)));
 
     const useJsonInstructionForStructuredOutput =
       !useNativeStructuredOutput &&
@@ -350,8 +426,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
       responseFormat?.type === 'json' &&
       responseFormat.schema != null &&
       (rejectsForcedToolUse ||
-        (this.modelId.includes('claude-') &&
-          (!isKnownModel || !modelSupportsStructuredOutput) &&
+        ((!isKnownModel || !modelSupportsStructuredOutput) &&
           !supportsNativeStructuredOutput(this.modelId) &&
           structuredOutputMode !== 'jsonTool') ||
         (structuredOutputMode !== 'jsonTool' &&
@@ -374,7 +449,17 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
 
     const { toolConfig, additionalTools, toolWarnings, betas } =
       await prepareTools({
-        tools: jsonResponseTool ? [...(tools ?? []), jsonResponseTool] : tools,
+        tools: jsonResponseTool
+          ? [
+              ...(tools ?? []).filter(
+                tool =>
+                  toolChoice?.type !== 'none' &&
+                  (toolChoice?.type !== 'tool' ||
+                    tool.name === toolChoice.toolName),
+              ),
+              jsonResponseTool,
+            ]
+          : tools,
         toolChoice:
           jsonResponseTool != null ? { type: 'required' } : toolChoice,
         modelId: this.modelId,
@@ -407,7 +492,6 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
       };
     }
 
-    const thinkingType = amazonBedrockOptions.reasoningConfig?.type;
     const thinkingBudget =
       thinkingType === 'enabled'
         ? amazonBedrockOptions.reasoningConfig?.budgetTokens
@@ -426,7 +510,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
       ...(stopSequences != null && { stopSequences }),
     };
 
-    if (isAnthropicThinkingEnabled) {
+    if (isAnthropicModel) {
       if (thinkingBudget != null) {
         if (inferenceConfig.maxTokens != null) {
           inferenceConfig.maxTokens += thinkingBudget;
@@ -448,8 +532,16 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
             ...(thinkingDisplay != null && { display: thinkingDisplay }),
           },
         };
+      } else if (
+        thinkingType === 'disabled' ||
+        thinkingType === 'between_tools'
+      ) {
+        amazonBedrockOptions.additionalModelRequestFields = {
+          ...amazonBedrockOptions.additionalModelRequestFields,
+          thinking: { type: thinkingType },
+        };
       }
-    } else if (!isAnthropicModel) {
+    } else {
       if (amazonBedrockOptions.reasoningConfig?.budgetTokens != null) {
         warnings.push({
           type: 'unsupported',
@@ -468,9 +560,6 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
       }
     }
 
-    const maxReasoningEffort =
-      amazonBedrockOptions.reasoningConfig?.maxReasoningEffort;
-
     if (maxReasoningEffort != null) {
       if (isAnthropicModel) {
         amazonBedrockOptions.additionalModelRequestFields = {
@@ -480,21 +569,22 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
             effort: maxReasoningEffort,
           },
         };
-      } else if (isOpenAIModel) {
-        // gpt-oss models expect `reasoning_effort` as a flat value, while
-        // GPT-5.x models expect a nested `reasoning.effort` object.
-        amazonBedrockOptions.additionalModelRequestFields = isOpenAIGptOssModel
-          ? {
-              ...amazonBedrockOptions.additionalModelRequestFields,
-              reasoning_effort: maxReasoningEffort,
-            }
-          : {
-              ...amazonBedrockOptions.additionalModelRequestFields,
-              reasoning: {
-                ...amazonBedrockOptions.additionalModelRequestFields?.reasoning,
-                effort: maxReasoningEffort,
-              },
-            };
+      } else if (reasoningEffortField === 'reasoning_effort') {
+        amazonBedrockOptions.additionalModelRequestFields = {
+          ...amazonBedrockOptions.additionalModelRequestFields,
+          reasoning_effort: maxReasoningEffort,
+        };
+      } else if (
+        reasoningEffortField === 'reasoning.effort' ||
+        reasoningEffortField === 'reasoning.effort:low-max'
+      ) {
+        amazonBedrockOptions.additionalModelRequestFields = {
+          ...amazonBedrockOptions.additionalModelRequestFields,
+          reasoning: {
+            ...amazonBedrockOptions.additionalModelRequestFields?.reasoning,
+            effort: maxReasoningEffort,
+          },
+        };
       } else {
         // other models (such as Nova 2) use reasoningConfig format
         amazonBedrockOptions.additionalModelRequestFields = {
@@ -510,7 +600,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
     }
 
     if (
-      isNovaReasoningModel &&
+      reasoningEffortField === 'reasoningConfig' &&
       thinkingType === 'enabled' &&
       (maxReasoningEffort === 'high' ||
         maxReasoningEffort === 'xhigh' ||
@@ -532,7 +622,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
           ...amazonBedrockOptions.additionalModelRequestFields?.output_config,
           format: {
             type: 'json_schema',
-            schema: sanitizeJsonSchema(responseFormat!.schema!),
+            schema: sanitizeJsonSchema(responseFormat.schema!),
           },
         },
       };
@@ -565,22 +655,14 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
       });
     }
 
-    // OpenAI models reject stopSequences on the Converse API. Models other
-    // than gpt-oss also reject temperature and topP.
-    if (isOpenAIModel) {
-      const unsupportedFeatures = isOpenAIGptOssModel
-        ? (['stopSequences'] as const)
-        : (['temperature', 'topP', 'stopSequences'] as const);
-
-      for (const feature of unsupportedFeatures) {
-        if (inferenceConfig[feature] != null) {
-          delete inferenceConfig[feature];
-          warnings.push({
-            type: 'unsupported',
-            feature,
-            details: `${feature} is not supported by this OpenAI model on the Converse API`,
-          });
-        }
+    for (const feature of rejectedSettings) {
+      if (inferenceConfig[feature] != null) {
+        delete inferenceConfig[feature];
+        warnings.push({
+          type: 'unsupported',
+          feature,
+          details: `${feature} is not supported by this model on the Converse API`,
+        });
       }
     }
 
@@ -627,7 +709,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
     if (useJsonInstructionForStructuredOutput) {
       filteredPrompt = injectJsonInstructionIntoMessages({
         messages: filteredPrompt,
-        schema: responseFormat!.schema,
+        schema: responseFormat.schema,
         schemaSuffix:
           'You MUST answer with only a JSON object that matches the JSON schema above. Do not wrap it in markdown fences or include any other text.',
       });
@@ -720,7 +802,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
       body: args,
       failedResponseHandler: createJsonErrorResponseHandler({
         errorSchema: AmazonBedrockErrorSchema,
-        errorToMessage: error => `${error.message ?? 'Unknown error'}`,
+        errorToMessage: error => error.message ?? 'Unknown error',
       }),
       successfulResponseHandler: createJsonResponseHandler(
         AmazonBedrockResponseSchema,
@@ -1292,18 +1374,18 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
             const contentBlockStart = value.contentBlockStart;
             if (contentBlockStart?.start?.toolUse != null) {
               const toolUse = contentBlockStart.start.toolUse;
-              const blockIndex = contentBlockStart.contentBlockIndex!;
+              const blockIndex = contentBlockStart.contentBlockIndex;
               const isJsonResponseTool =
                 usesJsonResponseTool && toolUse.name === 'json';
 
               const normalizedToolCallId = normalizeToolCallId(
-                toolUse.toolUseId!,
+                toolUse.toolUseId,
                 isMistral,
               );
               contentBlocks[blockIndex] = {
                 type: 'tool-call',
                 toolCallId: normalizedToolCallId,
-                toolName: toolUse.name!,
+                toolName: toolUse.name,
                 jsonText: '',
                 isJsonResponseTool,
               };
@@ -1313,7 +1395,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
                 controller.enqueue({
                   type: 'tool-input-start',
                   id: normalizedToolCallId,
-                  toolName: toolUse.name!,
+                  toolName: toolUse.name,
                 });
               }
             }
@@ -1324,7 +1406,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
               'toolUse' in contentBlockDelta.delta &&
               contentBlockDelta.delta.toolUse
             ) {
-              const blockIndex = contentBlockDelta.contentBlockIndex!;
+              const blockIndex = contentBlockDelta.contentBlockIndex;
               const contentBlock = contentBlocks[blockIndex];
 
               if (contentBlock?.type === 'tool-call') {
@@ -1636,45 +1718,68 @@ export {
   type AmazonBedrockReasoningMetadata,
 } from './amazon-bedrock-reasoning-metadata';
 
-const amazonBedrockReasoningEffortMap: Partial<
-  Record<string, 'low' | 'medium' | 'high' | 'max'>
-> = {
-  minimal: 'low',
+// Effort maps only list the supported levels. Other levels are mapped to the
+// closest supported level by mapReasoningToProviderEffort.
+const amazonBedrockReasoningEffortMap = {
   low: 'low',
   medium: 'medium',
   high: 'high',
-  xhigh: 'max',
   max: 'max',
-};
+} as const;
 
-const amazonNovaReasoningEffortMap: Partial<
-  Record<string, 'low' | 'medium' | 'high'>
-> = {
-  minimal: 'low',
+const amazonNovaReasoningEffortMap = {
   low: 'low',
   medium: 'medium',
   high: 'high',
-  xhigh: 'high',
-  max: 'high',
-};
+} as const;
 
-function isNova2ReasoningModel(modelId: string): boolean {
-  return modelId.includes('amazon.nova-2-lite-v1:0');
-}
+const openAIGptOssReasoningEffortMap = {
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+} as const;
+
+// The reasoning efforts of other OpenAI models are not known, so reasoning
+// values are sent directly.
+const openAIReasoningEffortMap = {
+  none: 'none',
+  minimal: 'minimal',
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+  xhigh: 'xhigh',
+  max: 'max',
+} as const;
+
+// Amazon Ergo always reasons, so it has no 'none' or 'minimal' effort.
+const amazonErgoReasoningEffortMap = {
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+  xhigh: 'xhigh',
+  max: 'max',
+} as const;
+
+/** The efforts accepted by each request field that carries the effort. */
+const reasoningEffortMaps = {
+  'reasoning.effort': openAIReasoningEffortMap,
+  'reasoning.effort:low-max': amazonErgoReasoningEffortMap,
+  reasoning_effort: openAIGptOssReasoningEffortMap,
+  reasoningConfig: amazonNovaReasoningEffortMap,
+  unknown: amazonBedrockReasoningEffortMap,
+} as const;
 
 function resolveAmazonBedrockReasoningConfig({
   reasoning,
   amazonBedrockOptions,
   warnings,
   isAnthropicModel,
-  isOpenAIModel,
   modelId,
 }: {
   reasoning: LanguageModelV4CallOptions['reasoning'];
   amazonBedrockOptions: AmazonBedrockLanguageModelChatOptions;
   warnings: SharedV4Warning[];
   isAnthropicModel: boolean;
-  isOpenAIModel: boolean;
   modelId: string;
 }): AmazonBedrockLanguageModelChatOptions {
   const reasoningConfig = amazonBedrockOptions.reasoningConfig;
@@ -1685,8 +1790,8 @@ function resolveAmazonBedrockReasoningConfig({
 
   const result = { ...amazonBedrockOptions };
 
-  // Preserve disabled thinking without deriving settings or warnings that will
-  // not be sent. Clone the configuration before removing effort and budget.
+  // Do not derive effort or budget from portable reasoning when thinking is
+  // explicitly disabled. Clone the configuration before removing those fields.
   if (reasoningConfig?.type === 'disabled') {
     result.reasoningConfig = { ...reasoningConfig };
     delete result.reasoningConfig.maxReasoningEffort;
@@ -1694,13 +1799,15 @@ function resolveAmazonBedrockReasoningConfig({
     return result;
   }
 
-  const hasPortableReasoning = reasoning !== 'none';
-  const isNovaReasoningModel = isNova2ReasoningModel(modelId);
-  const supportsPortableReasoning =
-    isOpenAIModel || isNovaReasoningModel || reasoningConfig != null;
+  const { anthropicModelId, reasoningEffort: reasoningEffortField } =
+    getAmazonBedrockLanguageModelEntry(modelId).requestConfig.language;
+  // Reasoning in the `reasoningConfig` field is off unless an effort is sent.
+  const isOffWithoutEffort = reasoningEffortField === 'reasoningConfig';
+  const sendsPortableReasoning =
+    reasoningEffortField !== 'unknown' || reasoningConfig != null;
 
   if (isAnthropicModel) {
-    const capabilities = getModelCapabilities(modelId);
+    const capabilities = getModelCapabilities(anthropicModelId);
 
     if (reasoning === 'none') {
       result.reasoningConfig = { type: 'disabled' };
@@ -1709,7 +1816,12 @@ function resolveAmazonBedrockReasoningConfig({
         reasoningConfig?.maxReasoningEffort ??
         mapReasoningToProviderEffort({
           reasoning,
-          effortMap: amazonBedrockReasoningEffortMap,
+          effortMap: {
+            ...amazonBedrockReasoningEffortMap,
+            ...(capabilities.supportsXhighEffort && {
+              xhigh: 'xhigh' as const,
+            }),
+          },
           warnings,
         });
       result.reasoningConfig = {
@@ -1726,28 +1838,31 @@ function resolveAmazonBedrockReasoningConfig({
           maxReasoningBudget: capabilities.maxOutputTokens,
           warnings,
         });
-      if (budgetTokens != null) {
-        result.reasoningConfig = {
-          ...reasoningConfig,
-          type: reasoningConfig?.type ?? 'enabled',
-          budgetTokens,
-        };
-      }
-    }
-  } else if (hasPortableReasoning) {
-    if (supportsPortableReasoning) {
-      const effort =
-        reasoningConfig?.maxReasoningEffort ??
-        mapReasoningToProviderEffort({
-          reasoning,
-          effortMap: isNovaReasoningModel
-            ? amazonNovaReasoningEffortMap
-            : amazonBedrockReasoningEffortMap,
-          warnings,
-        });
       result.reasoningConfig = {
         ...reasoningConfig,
-        ...(isNovaReasoningModel && {
+        type: reasoningConfig?.type ?? 'enabled',
+        budgetTokens,
+      };
+    }
+  } else if (reasoning === 'none' && isOffWithoutEffort) {
+    // Reasoning is off unless a reasoning effort is sent, so there is
+    // nothing to add.
+  } else {
+    if (sendsPortableReasoning) {
+      const effort =
+        reasoningConfig?.maxReasoningEffort ??
+        // OpenAI efforts such as 'none' are sent as `reasoning_effort` even
+        // though they are not accepted in the reasoningConfig provider option.
+        (mapReasoningToProviderEffort({
+          reasoning,
+          effortMap: reasoningEffortMaps[reasoningEffortField],
+          warnings,
+        }) as NonNullable<
+          AmazonBedrockLanguageModelChatOptions['reasoningConfig']
+        >['maxReasoningEffort']);
+      result.reasoningConfig = {
+        ...reasoningConfig,
+        ...(isOffWithoutEffort && {
           type: reasoningConfig?.type ?? 'enabled',
         }),
         maxReasoningEffort: effort,

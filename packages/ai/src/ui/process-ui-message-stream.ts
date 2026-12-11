@@ -22,7 +22,6 @@ import {
   type DataUIPart,
   type DynamicToolUIPart,
   type InferUIMessageData,
-  type InferUIMessageMetadata,
   type InferUIMessageToolCall,
   type InferUIMessageTools,
   type ReasoningUIPart,
@@ -339,7 +338,7 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
                 )
                   ? { callProviderMetadata: anyOptions.providerMetadata }
                   : {}),
-              } as ToolUIPart<InferUIMessageTools<UI_MESSAGE>>);
+              });
             }
           }
 
@@ -460,7 +459,7 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
                 )
                   ? { callProviderMetadata: anyOptions.providerMetadata }
                   : {}),
-              } as DynamicToolUIPart);
+              });
             }
           }
 
@@ -482,8 +481,7 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
                 });
               }
 
-              state.message.metadata =
-                mergedMetadata as InferUIMessageMetadata<UI_MESSAGE>;
+              state.message.metadata = mergedMetadata;
             }
           }
 
@@ -961,6 +959,16 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
               break;
             }
 
+            case 'steering-message': {
+              state.message.parts.push({
+                type: 'steering-message',
+                id: chunk.id,
+                parts: chunk.parts,
+              });
+              write();
+              break;
+            }
+
             case 'start-step': {
               // add a step boundary part to the message
               state.message.parts.push({ type: 'step-start' });
@@ -1056,7 +1064,9 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
             default: {
               if (isDataUIMessageChunk(chunk)) {
                 // validate data chunk if dataPartSchemas is provided
-                if (dataPartSchemas?.[chunk.type] != null) {
+                // (schemas are keyed by the part name without the 'data-' prefix)
+                const dataPartSchema = dataPartSchemas?.[chunk.type.slice(5)];
+                if (dataPartSchema != null) {
                   const partIdx = state.message.parts.findIndex(
                     p =>
                       'id' in p &&
@@ -1069,7 +1079,7 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
 
                   await validateTypes({
                     value: chunk.data,
-                    schema: dataPartSchemas[chunk.type],
+                    schema: dataPartSchema,
                     context: {
                       field: `message.parts[${actualPartIdx}].data`,
                       entityName: chunk.type,

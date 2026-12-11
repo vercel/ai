@@ -10,7 +10,7 @@ import { safeParseJSON, safeValidateTypes, tool } from '@ai-sdk/provider-utils';
 import * as fsPromises from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
-import { createACP } from './acp-harness';
+import { createACP, type ACPHarnessSettings } from './acp-harness';
 import { serializeBuiltinTools } from './v1/acp-v1-harness';
 import { ACP_BRIDGE_CONFIGURATION_ENV } from './v1/bridge/acp-v1-bridge-environment';
 import type { ACPPermissionModeMapping } from './v1/acp-v1-settings';
@@ -21,13 +21,24 @@ const webSocketMocks = vi.hoisted(() => {
     url: string;
     headers: Record<string, string> | undefined;
   }> = [];
-
   class FakeWebSocket {
     private readonly listeners = new Map<string, Set<Listener>>();
+    readonly sent: string[] = [];
+    private challengeSent = false;
 
     constructor(url: string, options?: { headers?: Record<string, string> }) {
       calls.push({ url, headers: options?.headers });
-      queueMicrotask(() => this.emit('open'));
+      queueMicrotask(() => {
+        this.emit('open');
+        this.emit('message', JSON.stringify({ type: 'bridge-hello' }));
+      });
+    }
+
+    on(type: string, listener: Listener): this {
+      const listeners = this.listeners.get(type) ?? new Set();
+      listeners.add(listener);
+      this.listeners.set(type, listeners);
+      return this;
     }
 
     once(type: string, listener: Listener): this {
@@ -46,7 +57,25 @@ const webSocketMocks = vi.hoisted(() => {
       return this;
     }
 
+    send(frame: string): void {
+      this.sent.push(frame);
+    }
+
     private emit(type: string, ...args: unknown[]): void {
+      if (
+        type === 'message' &&
+        !this.challengeSent &&
+        String(args[0]).includes('"bridge-hello"')
+      ) {
+        this.challengeSent = true;
+        this.emit(
+          'message',
+          JSON.stringify({
+            type: 'bridge-auth-challenge',
+            challenge: 'a'.repeat(64),
+          }),
+        );
+      }
       for (const listener of [...(this.listeners.get(type) ?? [])]) {
         listener(...args);
       }
@@ -64,7 +93,11 @@ const harnessUtilsMocks = vi.hoisted(() => {
     readonly sent: unknown[] = [];
     readonly options: {
       initialLastSeenEventId?: number;
-      connect: (options: { abortSignal: AbortSignal }) => Promise<unknown>;
+      connect: (options: {
+        abortSignal: AbortSignal;
+        reason: 'open' | 'reconnect';
+      }) => Promise<unknown>;
+      keepAliveMs?: number;
       reconnect?: {
         readonly maxElapsedMs?: number;
         readonly initialDelayMs?: number;
@@ -87,7 +120,11 @@ const harnessUtilsMocks = vi.hoisted(() => {
 
     constructor(options: {
       initialLastSeenEventId?: number;
-      connect: (options: { abortSignal: AbortSignal }) => Promise<unknown>;
+      connect: (options: {
+        abortSignal: AbortSignal;
+        reason: 'open' | 'reconnect';
+      }) => Promise<unknown>;
+      keepAliveMs?: number;
       reconnect?: {
         readonly maxElapsedMs?: number;
         readonly initialDelayMs?: number;
@@ -105,6 +142,7 @@ const harnessUtilsMocks = vi.hoisted(() => {
       if (harnessUtilsMocks.connectOnOpen) {
         await this.options.connect({
           abortSignal: new AbortController().signal,
+          reason: 'open',
         });
       }
     }
@@ -207,7 +245,7 @@ vi.mock('node:fs/promises', async importOriginal => {
         return '// mock host tool MCP\n';
       if (path.endsWith('/bridge/package.json'))
         return '{"name":"@ai-sdk-harness-acp-bridge"}\n';
-      if (path.endsWith('/bridge/pnpm-lock.yaml'))
+      if (path.endsWith('/bridge/pnpm-lockfile.yaml'))
         return 'lockfileVersion: "9.0"\n';
       const readFile = actual.readFile as unknown as (
         ...args: unknown[]
@@ -247,6 +285,8 @@ const agentSettings = {
     type: 'session-config-option' as const,
     path: 'model',
   },
+  resolveHostToolCall: () => undefined,
+  isMcpToolCall: () => false,
 } as const;
 
 const permissionModeMapping = {
@@ -314,8 +354,8 @@ function fakeSandbox({
       }
       const manifestMove = command.match(/^mv -f '([^']+)' '([^']+)'$/);
       if (manifestMove != null) {
-        const content = storedFiles.get(manifestMove[1]!);
-        if (content != null) storedFiles.set(manifestMove[2]!, content);
+        const content = storedFiles.get(manifestMove[1]);
+        if (content != null) storedFiles.set(manifestMove[2], content);
       }
       return { exitCode: 0, stdout: '', stderr: '' };
     },
@@ -343,7 +383,6 @@ function fakeSandbox({
     ports: [4319],
     restricted: () => restricted,
     getPortEndpoint: async () => bridgePortEndpoint,
-    getPortUrl: async () => 'ws://127.0.0.1:4319',
     stop,
     ...(addRequestTransformations == null ? {} : { addRequestTransformations }),
     ...restricted,
@@ -442,22 +481,208 @@ describe('createACP', () => {
     webSocketMocks.calls.length = 0;
   });
 
-  it('translates ACP question requests and client results', async () => {
-    const fromNativeRequest = vi.fn(
-      ({ nativeRequest }: { nativeRequest: unknown }) => ({
-        type: 'tool-call' as const,
-        toolCallId: 'question-1',
-        toolName: 'askUserQuestions',
-        input: JSON.stringify({
-          allowPartialAnswers: false,
-          questions: [{ id: 'q1', question: 'Framework?' }],
+  it('awaits sandbox preparation after authentication files and before bridge startup', async () => {
+    const spawns: Array<{
+      command: string;
+      env: Record<string, string | undefined>;
+    }> = [];
+    const writes: Array<{ path: string; content: string }> = [];
+    const sandboxSession = fakeSandbox({
+      runs: [],
+      spawns,
+      writes,
+      stop: async () => {},
+    });
+    const controller = new AbortController();
+    let release!: () => void;
+    const preparation = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    const prepareSandbox = vi.fn<
+      NonNullable<ACPHarnessSettings['prepareSandbox']>
+    >(() => preparation);
+    const harness = createACP({
+      harnessId: 'prepared-acp',
+      ...agentSettings,
+      authenticationFiles: () => [
+        { path: '.agent/auth.json', content: 'private-auth' },
+      ],
+      prepareSandbox,
+    });
+
+    const startup = harness.doStart({
+      sessionId: 'session-prepared',
+      sandboxSession,
+      sessionWorkDir: '/workspace/user-project',
+      abortSignal: controller.signal,
+    });
+    await vi.waitFor(() => expect(prepareSandbox).toHaveBeenCalledOnce());
+
+    expect(prepareSandbox).toHaveBeenCalledWith({
+      sandbox: sandboxSession.restricted(),
+      workDir: '/workspace/user-project',
+      abortSignal: controller.signal,
+    });
+    expect(writes).toContainEqual({
+      path: '/home/agent/.agent/auth.json',
+      content: 'private-auth',
+    });
+    expect(spawns).toEqual([]);
+    expect(harnessUtilsMocks.markBridgeStarting).not.toHaveBeenCalled();
+
+    release();
+    const session = await startup;
+    expect(spawns).toHaveLength(1);
+    expect(harnessUtilsMocks.markBridgeStarting).toHaveBeenCalledOnce();
+    await session.doDestroy();
+  });
+
+  it('supports synchronous preparation and skips it when reattaching to a live bridge', async () => {
+    const prepareSandbox = vi.fn(() => {});
+    const sandboxSession = fakeSandbox({
+      runs: [],
+      spawns: [],
+      stop: async () => {},
+    });
+    const harness = createACP({
+      harnessId: 'prepared-acp',
+      ...agentSettings,
+      prepareSandbox,
+    });
+    const session = await harness.doStart({
+      sessionId: 'session-prepared',
+      sandboxSession,
+      sessionWorkDir: '/workspace/user-project',
+    });
+    const resumeFrom = await session.doDetach();
+    const resumed = await harness.doStart({
+      sessionId: 'session-prepared',
+      sandboxSession,
+      sessionWorkDir: '/workspace/user-project',
+      resumeFrom,
+    });
+
+    expect(prepareSandbox).toHaveBeenCalledOnce();
+    await resumed.doDestroy();
+  });
+
+  it.each([
+    [60_000, '60000'],
+    [undefined, undefined],
+  ])(
+    'passes hostDisconnectTimeoutMs %s to the bridge',
+    async (hostDisconnectTimeoutMs, expected) => {
+      const spawns: Array<{
+        command: string;
+        env: Record<string, string | undefined>;
+      }> = [];
+      const session = await createACP({
+        harnessId: 'timeout-acp',
+        ...agentSettings,
+        hostDisconnectTimeoutMs,
+      }).doStart({
+        sessionId: 'session-timeout',
+        sandboxSession: fakeSandbox({
+          runs: [],
+          spawns,
+          stop: async () => {},
         }),
-        providerExecuted: false,
-        providerMetadata: {
-          test: { preserved: true },
+        sessionWorkDir: '/workspace/user-project',
+      });
+
+      expect(
+        spawns
+          .at(0)
+          ?.command.match(/--host-disconnect-timeout-ms '?(\d+)'?/)?.[1],
+      ).toBe(expected);
+      await session.doDestroy();
+    },
+  );
+
+  it.each(['throw', 'reject'] as const)(
+    'does not start a bridge when sandbox preparation fails through %s',
+    async failureMode => {
+      const spawns: Array<{
+        command: string;
+        env: Record<string, string | undefined>;
+      }> = [];
+      const failure = new Error('Preparation failed.');
+      const harness = createACP({
+        harnessId: 'prepared-acp',
+        ...agentSettings,
+        prepareSandbox: () => {
+          if (failureMode === 'throw') throw failure;
+          return Promise.reject(failure);
         },
+      });
+
+      await expect(
+        harness.doStart({
+          sessionId: 'session-prepared',
+          sandboxSession: fakeSandbox({
+            runs: [],
+            spawns,
+            stop: async () => {},
+          }),
+          sessionWorkDir: '/workspace/user-project',
+        }),
+      ).rejects.toBe(failure);
+      expect(spawns).toEqual([]);
+      expect(harnessUtilsMocks.markBridgeStarting).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['before', 'during'] as const)(
+    'does not start a bridge when startup is cancelled %s preparation',
+    async timing => {
+      const spawns: Array<{
+        command: string;
+        env: Record<string, string | undefined>;
+      }> = [];
+      const controller = new AbortController();
+      const failure = new Error('Cancelled startup.');
+      const prepareSandbox = vi.fn(() => {
+        controller.abort(failure);
+      });
+      if (timing === 'before') controller.abort(failure);
+      const harness = createACP({
+        harnessId: 'prepared-acp',
+        ...agentSettings,
+        prepareSandbox,
+      });
+
+      await expect(
+        harness.doStart({
+          sessionId: 'session-prepared',
+          sandboxSession: fakeSandbox({
+            runs: [],
+            spawns,
+            stop: async () => {},
+          }),
+          sessionWorkDir: '/workspace/user-project',
+          abortSignal: controller.signal,
+        }),
+      ).rejects.toBe(failure);
+      expect(prepareSandbox).toHaveBeenCalledTimes(timing === 'before' ? 0 : 1);
+      expect(spawns).toEqual([]);
+      expect(harnessUtilsMocks.markBridgeStarting).not.toHaveBeenCalled();
+    },
+  );
+
+  it('translates ACP question requests and client results', async () => {
+    const fromNativeRequest = vi.fn(() => ({
+      type: 'tool-call' as const,
+      toolCallId: 'question-1',
+      toolName: 'askUserQuestions',
+      input: JSON.stringify({
+        allowPartialAnswers: false,
+        questions: [{ id: 'q1', question: 'Framework?' }],
       }),
-    );
+      providerExecuted: false,
+      providerMetadata: {
+        test: { preserved: true },
+      },
+    }));
     const toNativeResponse = vi.fn(
       ({ toolResult }: { toolResult: unknown }) => ({
         native: toolResult,
@@ -488,7 +713,7 @@ describe('createACP', () => {
       prompt: 'Ask.',
       emit: event => events.push(event),
     });
-    const channel = harnessUtilsMocks.channels[0]!;
+    const channel = harnessUtilsMocks.channels[0];
     const nativeRequest = {
       sessionId: 'native-session',
       toolCallId: 'native-question-1',
@@ -612,7 +837,7 @@ describe('createACP', () => {
       emit: () => {},
     });
 
-    expect(harnessUtilsMocks.channels[0]!.sent[0]).toMatchObject({
+    expect(harnessUtilsMocks.channels[0].sent[0]).toMatchObject({
       type: 'start',
       model: 'agent-model',
       modelMapping: {
@@ -620,7 +845,48 @@ describe('createACP', () => {
         path: 'model',
       },
     });
-    harnessUtilsMocks.channels[0]!.emit({
+    harnessUtilsMocks.channels[0].emit({
+      type: 'finish',
+      finishReason: { unified: 'stop', raw: 'end_turn' },
+      totalUsage: unknownUsage(),
+    });
+    await control.done;
+
+    await session.doDestroy();
+  });
+
+  it('sends the model mapping without a model so the bridge can report the agent default', async () => {
+    const harness = createACP({
+      harnessId: 'model-mapping-acp',
+      ...agentSettings,
+    });
+
+    const session = await harness.doStart({
+      sessionId: 'session-1',
+      sandboxSession: fakeSandbox({
+        runs: [],
+        spawns: [],
+        stop: async () => {},
+      }),
+      sessionWorkDir: '/workspace/user-project',
+    });
+    const control = await session.doPromptTurn({
+      skills: [],
+      tools: [],
+      prompt: 'Hello',
+      emit: () => {},
+    });
+
+    const startMessage = harnessUtilsMocks.channels[0].sent[0];
+    expect(startMessage).toMatchObject({
+      type: 'start',
+      modelMapping: {
+        type: 'session-config-option',
+        path: 'model',
+      },
+    });
+    expect(startMessage).not.toHaveProperty('model');
+    harnessUtilsMocks.channels[0].emit({
       type: 'finish',
       finishReason: { unified: 'stop', raw: 'end_turn' },
       totalUsage: unknownUsage(),
@@ -751,7 +1017,7 @@ describe('createACP', () => {
         },
       },
     ]);
-    expect(spawns[0]!.env).toMatchObject({
+    expect(spawns[0].env).toMatchObject({
       PROVIDER_API_KEY: 'ephemeral-PROVIDER_API_KEY',
       PROVIDER_BASE_URL: 'https://provider.example/v1',
       HOST_PROVIDER_BASE_URL: 'https://host-provider.example/v1',
@@ -761,7 +1027,7 @@ describe('createACP', () => {
       credential: expect.stringMatching(/^aisdkhc_[A-Za-z0-9_-]{43}$/),
       environmentVariableName: 'PROVIDER_API_KEY',
     });
-    expect(JSON.stringify(spawns[0]!.env)).not.toContain('direct-secret');
+    expect(JSON.stringify(spawns[0].env)).not.toContain('direct-secret');
 
     await session.doDestroy();
   });
@@ -776,9 +1042,7 @@ describe('createACP', () => {
     }> = [];
     const authenticationFiles = vi.fn(
       ({
-        env,
         sandboxEnv,
-        credentialBrokeringAvailable,
       }: {
         env: Readonly<Record<string, string>>;
         sandboxEnv: Readonly<Record<string, string>>;
@@ -937,13 +1201,13 @@ describe('createACP', () => {
         },
       },
     ]);
-    expect(spawns[0]!.env.PROVIDER_API_KEY).toBe('ephemeral-PROVIDER_API_KEY');
-    expect(spawns[0]!.env.PROVIDER_BASE_URL).toBe('https://gateway.example/v1');
-    expect(spawns[0]!.env.AI_SDK_ACP_GATEWAY_API_KEY).toBeUndefined();
-    expect(JSON.stringify(spawns[0]!.env)).not.toContain('gateway-secret');
+    expect(spawns[0].env.PROVIDER_API_KEY).toBe('ephemeral-PROVIDER_API_KEY');
+    expect(spawns[0].env.PROVIDER_BASE_URL).toBe('https://gateway.example/v1');
+    expect(spawns[0].env.AI_SDK_ACP_GATEWAY_API_KEY).toBeUndefined();
+    expect(JSON.stringify(spawns[0].env)).not.toContain('gateway-secret');
     await expect(
       safeParseJSON({
-        text: spawns[0]!.env[ACP_BRIDGE_CONFIGURATION_ENV]!,
+        text: spawns[0].env[ACP_BRIDGE_CONFIGURATION_ENV]!,
       }),
     ).resolves.toMatchObject({
       success: true,
@@ -1029,7 +1293,7 @@ describe('createACP', () => {
       sessionWorkDir: '/workspace/user-project',
     });
 
-    const sandboxCredentialEnvironment = credentialBrokering.mock.calls[0]![0]
+    const sandboxCredentialEnvironment = credentialBrokering.mock.calls[0][0]
       .sandboxEnv as Readonly<Record<string, string>>;
     expect(sandboxCredentialEnvironment.RUNTIME_PROVIDER_API_KEY).toMatch(
       /^aisdkhc_[A-Za-z0-9_-]{43}$/,
@@ -1062,11 +1326,11 @@ describe('createACP', () => {
       credential: sandboxCredentialEnvironment.RUNTIME_PROVIDER_API_KEY,
       environmentVariableName: 'RUNTIME_PROVIDER_API_KEY',
     });
-    expect(spawns[0]!.env.RUNTIME_PROVIDER_API_KEY).toBe(
+    expect(spawns[0].env.RUNTIME_PROVIDER_API_KEY).toBe(
       sandboxCredentialEnvironment.RUNTIME_PROVIDER_API_KEY,
     );
-    expect(spawns[0]!.env.AI_SDK_ACP_GATEWAY_API_KEY).toBeUndefined();
-    expect(JSON.stringify(spawns[0]!.env)).not.toContain('gateway-secret');
+    expect(spawns[0].env.AI_SDK_ACP_GATEWAY_API_KEY).toBeUndefined();
+    expect(JSON.stringify(spawns[0].env)).not.toContain('gateway-secret');
 
     await session.doDestroy();
   });
@@ -1138,7 +1402,7 @@ describe('createACP', () => {
     expect(persistedEnvironment?.PROVIDER_API_KEY).toMatch(
       /^aisdkhc_[A-Za-z0-9_-]{43}$/,
     );
-    expect(spawns[0]!.env.PROVIDER_API_KEY).toBe(
+    expect(spawns[0].env.PROVIDER_API_KEY).toBe(
       persistedEnvironment?.PROVIDER_API_KEY,
     );
     expect(JSON.stringify(resumeFrom)).not.toContain('direct-secret');
@@ -1155,7 +1419,7 @@ describe('createACP', () => {
     expect(addRequestTransformations.mock.calls[1]).toEqual(
       addRequestTransformations.mock.calls[0],
     );
-    expect(addRequestTransformations.mock.calls[1]![0]).toEqual([
+    expect(addRequestTransformations.mock.calls[1][0]).toEqual([
       {
         match: {
           host: 'provider.example',
@@ -1234,7 +1498,7 @@ describe('createACP', () => {
       tools: [],
       emit: () => {},
     });
-    const firstChannel = harnessUtilsMocks.channels[0]!;
+    const firstChannel = harnessUtilsMocks.channels[0];
     firstChannel.emit({ type: 'bridge-thread', threadId: 'acp-session-1' });
     firstChannel.emit({
       type: 'finish',
@@ -1283,7 +1547,7 @@ describe('createACP', () => {
       },
     ]);
     emitColdRestoration({
-      channel: harnessUtilsMocks.channels[1]!,
+      channel: harnessUtilsMocks.channels[1],
       method: 'resume',
     });
     const resumedSession = await resumedPromise;
@@ -1324,7 +1588,7 @@ describe('createACP', () => {
     });
 
     expect(credentialBrokering).not.toHaveBeenCalled();
-    expect(spawns[0]!.env.PROVIDER_API_KEY).toBe('legacy-secret');
+    expect(spawns[0].env.PROVIDER_API_KEY).toBe('legacy-secret');
     expect(warn).toHaveBeenCalledExactlyOnceWith(
       'The sandbox implementation does not support configuring request transformations, so credential brokering does not work. Falling back to less secure credential forwarding.',
     );
@@ -1384,14 +1648,14 @@ describe('createACP', () => {
       credential: 'gateway-secret',
       environmentVariableName: 'RUNTIME_PROVIDER_API_KEY',
     });
-    expect(spawns[0]!.env.PROVIDER_API_KEY).toBe('ephemeral-direct-credential');
-    expect(spawns[0]!.env.RUNTIME_PROVIDER_API_KEY).toBe(
+    expect(spawns[0].env.PROVIDER_API_KEY).toBe('ephemeral-direct-credential');
+    expect(spawns[0].env.RUNTIME_PROVIDER_API_KEY).toBe(
       'ephemeral-gateway-credential',
     );
-    expect(spawns[0]!.env.AI_SDK_ACP_GATEWAY_API_KEY).toBeUndefined();
+    expect(spawns[0].env.AI_SDK_ACP_GATEWAY_API_KEY).toBeUndefined();
     await expect(
       safeParseJSON({
-        text: spawns[0]!.env[ACP_BRIDGE_CONFIGURATION_ENV]!,
+        text: spawns[0].env[ACP_BRIDGE_CONFIGURATION_ENV]!,
       }),
     ).resolves.toMatchObject({
       success: true,
@@ -1524,7 +1788,7 @@ describe('createACP', () => {
       prompt: 'Use the external tool.',
       emit: event => events.push(event),
     });
-    const channel = harnessUtilsMocks.channels[0]!;
+    const channel = harnessUtilsMocks.channels[0];
 
     expect(channel.sent[0]).toMatchObject({
       type: 'start',
@@ -1604,6 +1868,201 @@ describe('createACP', () => {
     await session.doDestroy();
   });
 
+  it('resolves host tool calls through the adapter resolver', async () => {
+    const resolveHostToolCall = vi.fn(
+      ({
+        toolCall,
+        serverName,
+        toolNames,
+      }: {
+        toolCall: { rawInput?: unknown };
+        serverName: string;
+        toolNames: ReadonlyArray<string>;
+      }) => {
+        const rawInput = toolCall.rawInput as Record<string, unknown>;
+        return rawInput.server === serverName &&
+          toolNames.includes(rawInput.tool as string)
+          ? {
+              toolName: rawInput.tool as string,
+              input: rawInput.arguments as Record<string, unknown>,
+            }
+          : undefined;
+      },
+    );
+    const harness = createACP({
+      harnessId: 'codex-acp',
+      ...agentSettings,
+      resolveHostToolCall,
+    });
+    const session = await harness.doStart({
+      sessionId: 'session-1',
+      sandboxSession: fakeSandbox({
+        runs: [],
+        spawns: [],
+        stop: async () => {},
+      }),
+      sessionWorkDir: '/workspace/user-project',
+    });
+    const control = await session.doPromptTurn({
+      skills: [],
+      tools: [],
+      prompt: 'Use the weather tool.',
+      emit: () => {},
+    });
+    const channel = harnessUtilsMocks.channels[0];
+
+    channel.emit({
+      type: 'acp-host-tool-call-resolution-request',
+      requestId: 'resolution-1',
+      toolCall: {
+        toolCallId: 'call-1',
+        title: 'mcp.ai-sdk-harness-tools.weather',
+        rawInput: {
+          server: 'ai-sdk-harness-tools',
+          tool: 'weather',
+          arguments: { city: 'Lima' },
+        },
+      },
+      serverName: 'ai-sdk-harness-tools',
+      toolNames: ['weather'],
+    });
+    channel.emit({
+      type: 'acp-host-tool-call-resolution-request',
+      requestId: 'resolution-2',
+      toolCall: {
+        toolCallId: 'call-2',
+        title: 'Read README.md',
+        rawInput: { path: 'README.md' },
+      },
+      serverName: 'ai-sdk-harness-tools',
+      toolNames: ['weather'],
+    });
+    channel.emit({
+      type: 'finish',
+      finishReason: { unified: 'stop', raw: 'end_turn' },
+      totalUsage: unknownUsage(),
+    });
+    await control.done;
+
+    expect(resolveHostToolCall).toHaveBeenCalledWith({
+      toolCall: {
+        toolCallId: 'call-1',
+        title: 'mcp.ai-sdk-harness-tools.weather',
+        rawInput: {
+          server: 'ai-sdk-harness-tools',
+          tool: 'weather',
+          arguments: { city: 'Lima' },
+        },
+      },
+      serverName: 'ai-sdk-harness-tools',
+      toolNames: ['weather'],
+    });
+    expect(
+      channel.sent.filter(
+        (message: unknown) =>
+          (message as { type?: string }).type === 'tool-result',
+      ),
+    ).toMatchInlineSnapshot(`
+      [
+        {
+          "output": {
+            "hostToolCall": {
+              "input": {
+                "city": "Lima",
+              },
+              "toolName": "weather",
+            },
+          },
+          "toolCallId": "resolution-1",
+          "type": "tool-result",
+        },
+        {
+          "output": {
+            "hostToolCall": null,
+          },
+          "toolCallId": "resolution-2",
+          "type": "tool-result",
+        },
+      ]
+    `);
+    await session.doDestroy();
+  });
+
+  it.each([
+    {
+      name: 'unknown tool name',
+      resolveHostToolCall: () => ({ toolName: 'unknown', input: {} }),
+    },
+    {
+      name: 'non-object input',
+      resolveHostToolCall: () => ({
+        toolName: 'weather',
+        input: null as unknown as Record<string, unknown>,
+      }),
+    },
+    {
+      name: 'thrown error',
+      resolveHostToolCall: () => {
+        throw new Error('resolver failed');
+      },
+    },
+  ])(
+    'fails the turn when the host tool resolver has a $name',
+    async ({ resolveHostToolCall }) => {
+      const harness = createACP({
+        harnessId: 'codex-acp',
+        ...agentSettings,
+        resolveHostToolCall,
+      });
+      const session = await harness.doStart({
+        sessionId: 'session-1',
+        sandboxSession: fakeSandbox({
+          runs: [],
+          spawns: [],
+          stop: async () => {},
+        }),
+        sessionWorkDir: '/workspace/user-project',
+      });
+      const events: Array<{ type: string }> = [];
+      const control = await session.doPromptTurn({
+        skills: [],
+        tools: [],
+        prompt: 'Use the weather tool.',
+        emit: event => events.push(event),
+      });
+      const channel = harnessUtilsMocks.channels[0];
+      const done = Promise.resolve(control.done).catch(
+        (error: unknown) => error,
+      );
+
+      channel.emit({
+        type: 'acp-host-tool-call-resolution-request',
+        requestId: 'resolution-1',
+        toolCall: { toolCallId: 'call-1', title: 'Weather', rawInput: {} },
+        serverName: 'ai-sdk-harness-tools',
+        toolNames: ['weather'],
+      });
+
+      expect(await done).toBeInstanceOf(Error);
+      expect(events.map(event => event.type)).toContain('error');
+      expect(
+        channel.sent.filter(
+          (message: unknown) =>
+            (message as { type?: string }).type === 'tool-result' ||
+            (message as { type?: string }).type === 'abort',
+        ),
+      ).toEqual([
+        {
+          type: 'tool-result',
+          toolCallId: 'resolution-1',
+          output: { hostToolCall: null },
+        },
+        { type: 'abort' },
+      ]);
+      await session.doDestroy();
+    },
+  );
+
   it('reserves the host-tool MCP server name', () => {
     expect(() =>
       createACP({
@@ -1656,7 +2115,7 @@ describe('createACP', () => {
       prompt: 'Check permissions.',
       emit: () => {},
     });
-    const channel = harnessUtilsMocks.channels[0]!;
+    const channel = harnessUtilsMocks.channels[0];
 
     expect(channel.sent[0]).toMatchObject({
       type: 'start',
@@ -1702,7 +2161,7 @@ describe('createACP', () => {
       prompt: 'Check permissions.',
       emit: () => {},
     });
-    const channel = harnessUtilsMocks.channels[0]!;
+    const channel = harnessUtilsMocks.channels[0];
 
     expect(channel.sent[0]).toMatchObject({
       type: 'start',
@@ -1881,8 +2340,8 @@ describe('createACP', () => {
       },
     });
     expect(spawns[0].env.CODEX_API_KEY).toBe('test-key');
-    expect(spawns[0].env.BRIDGE_CHANNEL_TOKEN).toMatch(/^[a-f0-9]{64}$/);
-    expect(spawns[0].env.BRIDGE_CHANNEL_TOKEN).not.toBe('test-key');
+    expect(spawns[0].env.BRIDGE_AUTH_PUBLIC_KEY).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(spawns[0].env).not.toHaveProperty('BRIDGE_CHANNEL_TOKEN');
     expect(spawns[0].env.AI_SDK_ACP_GATEWAY_API_KEY).toBeUndefined();
     expect(spawns[0].env.AI_SDK_ACP_CLIENT_APP_NAME).toBe('ai-sdk-harness-acp');
     expect(spawns[0].env.AI_SDK_ACP_CLIENT_APP_VERSION).toBe('0.0.0-test');
@@ -1890,6 +2349,35 @@ describe('createACP', () => {
 
     await session.doDestroy();
     expect(stop).not.toHaveBeenCalled();
+  });
+
+  it('passes write-protected paths to the bridge configuration', async () => {
+    const spawns: Array<{
+      command: string;
+      env: Record<string, string | undefined>;
+    }> = [];
+    const harness = createACP({
+      harnessId: 'codex-acp',
+      auth: 'direct',
+      ...agentSettings,
+      writeProtectedPaths: ['.example', '.example-config/hooks'],
+    });
+    const session = await harness.doStart({
+      sessionId: 'session-1',
+      sandboxSession: fakeSandbox({ runs: [], spawns, stop: async () => {} }),
+      sessionWorkDir: '/workspace/user-project',
+    });
+
+    await expect(
+      safeParseJSON({ text: spawns[0].env[ACP_BRIDGE_CONFIGURATION_ENV]! }),
+    ).resolves.toMatchObject({
+      success: true,
+      value: {
+        writeProtectedPaths: ['.example', '.example-config/hooks'],
+      },
+    });
+
+    await session.doDestroy();
   });
 
   it('requires explicit bridge settings for a basic sandbox session', async () => {
@@ -1948,7 +2436,7 @@ describe('createACP', () => {
     expect(resumeFrom.data).toMatchObject({
       bridge: {
         port: 4319,
-        token: expect.any(String),
+        privateKey: expect.any(String),
         lastSeenEventId: 0,
       },
     });
@@ -1957,37 +2445,51 @@ describe('createACP', () => {
     });
   });
 
-  it('requires a sandbox id for custom bridge token minting', async () => {
+  it('ignores a mintBridgeToken callback and warns once at creation', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const mintBridgeToken = vi.fn((sandboxId: string) => sandboxId);
     const networkSession = fakeSandbox({
       runs: [],
       spawns: [],
       stop: async () => {},
     });
 
-    await expect(
-      createACP({
+    try {
+      const harness = createACP({
         harnessId: 'codex-acp',
         ...agentSettings,
         port: 4319,
         portEndpoint: { url: 'ws://127.0.0.1:4319' },
-        mintBridgeToken: sandboxId => sandboxId,
-      }).doStart({
+        mintBridgeToken,
+      });
+      const session = await harness.doStart({
         sessionId: 'session-1',
         sandboxSession: networkSession.restricted(),
         sessionWorkDir: '/workspace/user-project',
-      }),
-    ).rejects.toThrow(/does not expose an id/);
+      });
+      await session.doDetach();
+
+      expect(mintBridgeToken).not.toHaveBeenCalled();
+      expect(
+        warn.mock.calls.filter(([message]) =>
+          String(message).includes('mintBridgeToken'),
+        ),
+      ).toEqual([
+        [
+          'The codex-acp harness ignores the deprecated `mintBridgeToken` setting. Sandbox bridge authentication now uses an adapter-generated key pair.',
+        ],
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
-  it('reuses a caller-minted token and passes endpoint headers when attaching', async () => {
+  it('keeps the bridge private key on the host and passes endpoint headers when attaching', async () => {
     harnessUtilsMocks.connectOnOpen = true;
     const spawns: Array<{
       command: string;
       env: Record<string, string | undefined>;
     }> = [];
-    const mintBridgeToken = vi.fn(
-      (sandboxId: string) => `token-for-${sandboxId}`,
-    );
     const portEndpoint = {
       url: 'wss://sandbox.example/bridge?existing=value',
       headers: { 'E2B-Traffic-Access-Token': 'traffic-token' },
@@ -2000,9 +2502,9 @@ describe('createACP', () => {
     const harness = createACP({
       harnessId: 'codex-acp',
       ...agentSettings,
-      mintBridgeToken,
       portEndpoint,
       reconnect,
+      keepAliveMs: 100,
     });
     const sandboxSession = fakeSandbox({
       runs: [],
@@ -2016,13 +2518,14 @@ describe('createACP', () => {
       sessionWorkDir: '/workspace/user-project',
     });
 
-    expect(mintBridgeToken).toHaveBeenCalledExactlyOnceWith('sandbox-1');
-    expect(spawns[0].env.BRIDGE_CHANNEL_TOKEN).toBe('token-for-sandbox-1');
+    expect(spawns[0].env.BRIDGE_AUTH_PUBLIC_KEY).toMatch(/^[A-Za-z0-9_-]{43}$/);
 
     const resumeFrom = await session.doDetach();
-    expect(resumeFrom.data).toMatchObject({
-      bridge: { token: 'token-for-sandbox-1' },
-    });
+    const { privateKey } = (
+      resumeFrom.data as { bridge: { privateKey: string } }
+    ).bridge;
+    expect(privateKey).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(JSON.stringify(spawns)).not.toContain(privateKey);
 
     const attachedSession = await harness.doStart({
       sessionId: 'session-1',
@@ -2030,17 +2533,19 @@ describe('createACP', () => {
       sessionWorkDir: '/workspace/user-project',
       resumeFrom,
     });
-    expect(mintBridgeToken).toHaveBeenCalledTimes(1);
     expect(
       harnessUtilsMocks.channels.map(channel => channel.options.reconnect),
     ).toEqual([reconnect, reconnect]);
+    expect(
+      harnessUtilsMocks.channels.map(channel => channel.options.keepAliveMs),
+    ).toEqual([100, 100]);
     expect(webSocketMocks.calls).toEqual([
       {
-        url: 'wss://sandbox.example/bridge?existing=value&agent_bridge_token=token-for-sandbox-1',
+        url: 'wss://sandbox.example/bridge?existing=value',
         headers: portEndpoint.headers,
       },
       {
-        url: 'wss://sandbox.example/bridge?existing=value&agent_bridge_token=token-for-sandbox-1',
+        url: 'wss://sandbox.example/bridge?existing=value',
         headers: portEndpoint.headers,
       },
     ]);
@@ -2074,7 +2579,7 @@ describe('createACP', () => {
         emit: () => {},
       }),
     ).rejects.toBe(abortError);
-    expect(harnessUtilsMocks.channels[0]!.sent).toEqual([]);
+    expect(harnessUtilsMocks.channels[0].sent).toEqual([]);
 
     await session.doDestroy();
   });
@@ -2108,7 +2613,7 @@ describe('createACP', () => {
     ).rejects.toSatisfy(error =>
       HarnessCapabilityUnsupportedError.isInstance(error),
     );
-    expect(harnessUtilsMocks.channels[0]!.sent).toEqual([]);
+    expect(harnessUtilsMocks.channels[0].sent).toEqual([]);
 
     await session.doDestroy();
   });
@@ -2148,7 +2653,7 @@ describe('createACP', () => {
       responseFormat,
       emit: () => {},
     });
-    const channel = harnessUtilsMocks.channels[0]!;
+    const channel = harnessUtilsMocks.channels[0];
     expect(channel.sent[0]).toMatchObject({
       type: 'start',
       responseFormat,
@@ -2197,7 +2702,7 @@ describe('createACP', () => {
       }),
       sessionWorkDir: '/workspace/user-project',
     });
-    const channel = harnessUtilsMocks.channels[0]!;
+    const channel = harnessUtilsMocks.channels[0];
 
     const first = await session.doPromptTurn({
       skills,
@@ -2311,6 +2816,8 @@ describe('createACP', () => {
       executable: 'agent',
       args: ['--disable-auto-update', 'acp'],
       modelMapping: agentSettings.modelMapping,
+      resolveHostToolCall: agentSettings.resolveHostToolCall,
+      isMcpToolCall: agentSettings.isMcpToolCall,
     });
     const session = await harness.doStart({
       sessionId: 'session-1',
@@ -2344,7 +2851,7 @@ describe('createACP', () => {
         '---\n\n' +
         'Use active voice.',
     });
-    harnessUtilsMocks.channels[0]!.emit({
+    harnessUtilsMocks.channels[0].emit({
       type: 'finish',
       finishReason: { unified: 'stop', raw: 'end_turn' },
       totalUsage: unknownUsage(),
@@ -2381,7 +2888,7 @@ describe('createACP', () => {
       }),
       sessionWorkDir: '/workspace/user-project',
     });
-    const channel = harnessUtilsMocks.channels[0]!;
+    const channel = harnessUtilsMocks.channels[0];
 
     const first = await session.doPromptTurn({
       skills,
@@ -2474,7 +2981,7 @@ describe('createACP', () => {
       }),
       sessionWorkDir: '/workspace/user-project',
     });
-    const channel = harnessUtilsMocks.channels[0]!;
+    const channel = harnessUtilsMocks.channels[0];
 
     const first = await session.doPromptTurn({
       skills: [],
@@ -2555,7 +3062,7 @@ describe('createACP', () => {
       }),
       sessionWorkDir: '/workspace/user-project',
     });
-    const channel = harnessUtilsMocks.channels[0]!;
+    const channel = harnessUtilsMocks.channels[0];
     const first = await session.doPromptTurn({
       skills: [
         {
@@ -2636,7 +3143,7 @@ describe('createACP', () => {
       sandboxSession: sandbox,
       sessionWorkDir: '/workspace/user-project',
     });
-    const firstChannel = harnessUtilsMocks.channels[0]!;
+    const firstChannel = harnessUtilsMocks.channels[0];
     const firstTurn = await firstSession.doPromptTurn({
       skills,
       tools: [],
@@ -2667,7 +3174,7 @@ describe('createACP', () => {
       acpSessionId: 'acp-session-1',
       bridge: {
         port: 4319,
-        token: expect.stringMatching(/^[a-f0-9]{64}$/),
+        privateKey: expect.stringMatching(/^[A-Za-z0-9_-]+$/),
         lastSeenEventId: 17,
         sandboxId: 'sandbox-1',
       },
@@ -2683,7 +3190,7 @@ describe('createACP', () => {
       sessionWorkDir: '/workspace/user-project',
       resumeFrom,
     });
-    const secondChannel = harnessUtilsMocks.channels[1]!;
+    const secondChannel = harnessUtilsMocks.channels[1];
     expect(secondSession.isResume).toBe(true);
     expect(spawns).toHaveLength(1);
     expect(writes).toHaveLength(writeCount);
@@ -2737,8 +3244,10 @@ describe('createACP', () => {
       writes,
       stop,
     });
+    const prepareSandbox = vi.fn(async () => {});
     const harness = createACP({
       harnessId: 'cold-gateway-acp',
+      prepareSandbox,
       auth: 'ai-gateway',
       ...agentSettings,
       forwardEnv: [],
@@ -2767,7 +3276,7 @@ describe('createACP', () => {
       sessionWorkDir: '/workspace/user-project',
       permissionMode: 'allow-edits',
     });
-    const firstChannel = harnessUtilsMocks.channels[0]!;
+    const firstChannel = harnessUtilsMocks.channels[0];
     const firstTurn = await firstSession.doPromptTurn({
       skills,
       prompt: 'Remember the private phrase cedar-lantern.',
@@ -2836,8 +3345,9 @@ describe('createACP', () => {
       expect(harnessUtilsMocks.channels).toHaveLength(2);
       expect(harnessUtilsMocks.channels[1]?.sent).toHaveLength(1);
     });
-    const resumedChannel = harnessUtilsMocks.channels[1]!;
+    const resumedChannel = harnessUtilsMocks.channels[1];
     const restoreFrame = resumedChannel.sent[0];
+    expect(prepareSandbox).toHaveBeenCalledTimes(2);
     expect(restoreFrame).toMatchObject({
       type: 'start',
       prompt: [],
@@ -2864,7 +3374,7 @@ describe('createACP', () => {
     );
     expect(restoreFrame).not.toHaveProperty('sessionMeta');
     const bridgeConfiguration = await safeParseJSON({
-      text: spawns[1]!.env[ACP_BRIDGE_CONFIGURATION_ENV]!,
+      text: spawns[1].env[ACP_BRIDGE_CONFIGURATION_ENV]!,
     });
     expect(bridgeConfiguration).toMatchObject({
       success: true,
@@ -2982,7 +3492,7 @@ describe('createACP', () => {
       sandboxSession: sandbox,
       sessionWorkDir: '/workspace/user-project',
     });
-    const firstChannel = harnessUtilsMocks.channels[0]!;
+    const firstChannel = harnessUtilsMocks.channels[0];
     const firstTurn = await firstSession.doPromptTurn({
       skills: [],
       tools: [],
@@ -3011,7 +3521,7 @@ describe('createACP', () => {
       expect(harnessUtilsMocks.channels).toHaveLength(2);
       expect(harnessUtilsMocks.channels[1]?.sent).toHaveLength(1);
     });
-    const replacementChannel = harnessUtilsMocks.channels[1]!;
+    const replacementChannel = harnessUtilsMocks.channels[1];
     replacementChannel.emit({
       type: 'error',
       error: {
@@ -3053,7 +3563,7 @@ describe('createACP', () => {
       sandboxSession: sandbox,
       sessionWorkDir: '/workspace/user-project',
     });
-    const channel = harnessUtilsMocks.channels[0]!;
+    const channel = harnessUtilsMocks.channels[0];
     const turn = await firstSession.doPromptTurn({
       model: 'model-before-stop',
       skills: [],
@@ -3087,7 +3597,7 @@ describe('createACP', () => {
       expect(harnessUtilsMocks.channels).toHaveLength(2);
       expect(harnessUtilsMocks.channels[1]?.sent).toHaveLength(1);
     });
-    const resumedChannel = harnessUtilsMocks.channels[1]!;
+    const resumedChannel = harnessUtilsMocks.channels[1];
     emitColdRestoration({ channel: resumedChannel, method: 'resume' });
     const resumedSession = await resumedPromise;
     const resumedTurn = await resumedSession.doPromptTurn({
@@ -3132,7 +3642,7 @@ describe('createACP', () => {
       sandboxSession: sandbox,
       sessionWorkDir: '/workspace/stop',
     });
-    const stopChannel = harnessUtilsMocks.channels[0]!;
+    const stopChannel = harnessUtilsMocks.channels[0];
     const stopTurn = await stoppedSession.doPromptTurn({
       skills: [],
       tools: [],
@@ -3164,7 +3674,7 @@ describe('createACP', () => {
       sandboxSession: sandbox,
       sessionWorkDir: '/workspace/destroy',
     });
-    const destroyChannel = harnessUtilsMocks.channels[1]!;
+    const destroyChannel = harnessUtilsMocks.channels[1];
     const destroyTurn = await destroyedSession.doPromptTurn({
       skills: [],
       tools: [],
@@ -3206,7 +3716,7 @@ describe('createACP', () => {
       }),
       sessionWorkDir: '/workspace/user-project',
     });
-    const channel = harnessUtilsMocks.channels[0]!;
+    const channel = harnessUtilsMocks.channels[0];
 
     await expect(session.doCompact()).rejects.toBeInstanceOf(
       HarnessCapabilityUnsupportedError,
@@ -3237,7 +3747,7 @@ describe('createACP', () => {
       sandboxSession: sandbox,
       sessionWorkDir: '/workspace/user-project',
     });
-    const firstChannel = harnessUtilsMocks.channels[0]!;
+    const firstChannel = harnessUtilsMocks.channels[0];
     const delivered: string[] = [];
     const firstTurn = await firstSession.doPromptTurn({
       skills: [],
@@ -3277,7 +3787,7 @@ describe('createACP', () => {
         continueFrom,
       },
     });
-    const resumedChannel = harnessUtilsMocks.channels[1]!;
+    const resumedChannel = harnessUtilsMocks.channels[1];
     expect(resumedSession.isResume).toBe(true);
     expect(spawns).toHaveLength(1);
     expect(resumedChannel.options.initialLastSeenEventId).toBe(23);
@@ -3321,7 +3831,7 @@ describe('createACP', () => {
       sandboxSession: sandbox,
       sessionWorkDir: '/workspace/user-project',
     });
-    const firstChannel = harnessUtilsMocks.channels[0]!;
+    const firstChannel = harnessUtilsMocks.channels[0];
     const firstTurn = await firstSession.doPromptTurn({
       skills: [],
       tools: [],
@@ -3348,7 +3858,7 @@ describe('createACP', () => {
         continueFrom,
       },
     });
-    const resumedChannel = harnessUtilsMocks.channels[1]!;
+    const resumedChannel = harnessUtilsMocks.channels[1];
     resumedChannel.emit({
       type: 'finish',
       finishReason: { unified: 'stop', raw: 'end_turn' },
@@ -3379,16 +3889,18 @@ describe('createACP', () => {
       files,
       stop: async () => {},
     });
+    const prepareSandbox = vi.fn(async () => {});
     const harness = createACP({
       harnessId: 'codex-acp',
       ...agentSettings,
+      prepareSandbox,
     });
     const initialSession = await harness.doStart({
       sessionId: 'session-replay',
       sandboxSession: sandbox,
       sessionWorkDir: '/workspace/user-project',
     });
-    const initialChannel = harnessUtilsMocks.channels[0]!;
+    const initialChannel = harnessUtilsMocks.channels[0];
     const initialTurn = await initialSession.doPromptTurn({
       skills: [],
       tools: [],
@@ -3427,9 +3939,10 @@ describe('createACP', () => {
       sessionWorkDir: '/workspace/user-project',
       continueFrom,
     });
-    const replayChannel = harnessUtilsMocks.channels[2]!;
+    const replayChannel = harnessUtilsMocks.channels[2];
     expect(spawns).toHaveLength(2);
-    expect(spawns[1]!.env.BRIDGE_REPLAY_FROM_DISK).toBe('1');
+    expect(prepareSandbox).toHaveBeenCalledTimes(2);
+    expect(spawns[1].env.BRIDGE_REPLAY_FROM_DISK).toBe('1');
     expect(replayChannel.options.initialLastSeenEventId).toBe(10);
     expect(replayChannel.openOptions).toEqual({ resume: true });
 
@@ -3507,7 +4020,7 @@ describe('createACP', () => {
       sandboxSession: sandbox,
       sessionWorkDir: '/workspace/user-project',
     });
-    const initialChannel = harnessUtilsMocks.channels[0]!;
+    const initialChannel = harnessUtilsMocks.channels[0];
     const initialTurn = await initialSession.doPromptTurn({
       skills: [],
       tools: [],
@@ -3553,12 +4066,12 @@ describe('createACP', () => {
       continueFrom,
     });
     expect(spawns).toHaveLength(2);
-    expect(spawns[1]!.env.AI_SDK_ACP_GATEWAY_API_KEY).toBe(
+    expect(spawns[1].env.AI_SDK_ACP_GATEWAY_API_KEY).toBe(
       'gateway-secret-after',
     );
-    expect(spawns[1]!.env.BRIDGE_REPLAY_FROM_DISK).toBeUndefined();
+    expect(spawns[1].env.BRIDGE_REPLAY_FROM_DISK).toBeUndefined();
 
-    const rerunChannel = harnessUtilsMocks.channels[2]!;
+    const rerunChannel = harnessUtilsMocks.channels[2];
     const continued = await recoveredSession.doContinueTurn({
       skills: [],
       tools: [],
@@ -3633,7 +4146,7 @@ describe('createACP', () => {
         stop: async () => {},
       }),
     });
-    const channel = harnessUtilsMocks.channels[0]!;
+    const channel = harnessUtilsMocks.channels[0];
     const result = await agent.stream({
       session,
       prompt: 'Inspect the image.',
@@ -3745,7 +4258,7 @@ describe('createACP', () => {
         sessionId: 'session-1',
         sandboxSession,
       });
-      const firstChannel = harnessUtilsMocks.channels[0]!;
+      const firstChannel = harnessUtilsMocks.channels[0];
       const first = await firstAgent.stream({
         session: firstSession,
         prompt: 'Use the client tool.',
@@ -3786,7 +4299,7 @@ describe('createACP', () => {
         continueFrom,
         sandboxSession,
       });
-      const secondChannel = harnessUtilsMocks.channels[1]!;
+      const secondChannel = harnessUtilsMocks.channels[1];
       const continued = await secondAgent.continueStream({
         session: secondSession,
         toolResultContinuations: [
@@ -3868,7 +4381,7 @@ describe('createACP', () => {
       sessionId: 'session-1',
       sandboxSession,
     });
-    const firstChannel = harnessUtilsMocks.channels[0]!;
+    const firstChannel = harnessUtilsMocks.channels[0];
     const first = await firstAgent.stream({
       session: firstSession,
       prompt: 'Run pwd.',
@@ -3917,7 +4430,7 @@ describe('createACP', () => {
       continueFrom,
       sandboxSession,
     });
-    const secondChannel = harnessUtilsMocks.channels[1]!;
+    const secondChannel = harnessUtilsMocks.channels[1];
     const continued = await secondAgent.continueStream({
       session: secondSession,
       toolApprovalContinuations: [
@@ -3977,7 +4490,7 @@ describe('createACP', () => {
         sessionWorkDir: '/workspace/user-project',
         permissionMode,
       });
-      const channel = harnessUtilsMocks.channels[0]!;
+      const channel = harnessUtilsMocks.channels[0];
       const control = await session.doPromptTurn({
         skills: [],
         tools: [],
@@ -4016,7 +4529,7 @@ describe('createACP', () => {
       sessionWorkDir: '/workspace/user-project',
       permissionMode: 'allow-edits',
     });
-    const channel = harnessUtilsMocks.channels[0]!;
+    const channel = harnessUtilsMocks.channels[0];
     const initial = await session.doPromptTurn({
       skills: [],
       tools: [],
@@ -4064,7 +4577,7 @@ describe('createACP', () => {
       }),
       sessionWorkDir: '/workspace/user-project',
     });
-    const channel = harnessUtilsMocks.channels[0]!;
+    const channel = harnessUtilsMocks.channels[0];
     const recursiveSchema = {
       type: 'object',
       properties: {
@@ -4148,7 +4661,7 @@ describe('createACP', () => {
       }),
       sessionWorkDir: '/workspace/user-project',
     });
-    const channel = harnessUtilsMocks.channels[0]!;
+    const channel = harnessUtilsMocks.channels[0];
     const finishTurn = () => {
       channel.emit({
         type: 'finish',
@@ -4247,7 +4760,7 @@ describe('createACP', () => {
       }),
       sessionWorkDir: '/workspace/user-project',
     });
-    const channel = harnessUtilsMocks.channels[0]!;
+    const channel = harnessUtilsMocks.channels[0];
     const events: Array<{ type: string; [key: string]: unknown }> = [];
     const turn = await session.doPromptTurn({
       skills: [],
@@ -4304,7 +4817,7 @@ describe('createACP', () => {
       tools: { weather },
     });
     const session = await agent.createSession({ sandboxSession });
-    const channel = harnessUtilsMocks.channels[0]!;
+    const channel = harnessUtilsMocks.channels[0];
     const result = await agent.stream({
       session,
       prompt: 'Use weather for Lima.',
@@ -4379,7 +4892,7 @@ describe('createACP', () => {
       tools: { clientTool },
     });
     const session = await agent.createSession({ sandboxSession });
-    const channel = harnessUtilsMocks.channels[0]!;
+    const channel = harnessUtilsMocks.channels[0];
     const first = await agent.stream({
       session,
       prompt: 'Use the client tool.',
@@ -4466,7 +4979,7 @@ describe('createACP', () => {
       }),
       sessionWorkDir: '/workspace/user-project',
     });
-    const channel = harnessUtilsMocks.channels[0]!;
+    const channel = harnessUtilsMocks.channels[0];
     const abortController = new AbortController();
     const abortError = new Error('cancel active turn');
     const events: Array<{ type: string; [key: string]: unknown }> = [];
@@ -4546,7 +5059,7 @@ describe('createACP', () => {
       }),
       sessionWorkDir: '/workspace/user-project',
     });
-    const channel = harnessUtilsMocks.channels[0]!;
+    const channel = harnessUtilsMocks.channels[0];
     const abortController = new AbortController();
     const abortError = new Error('cancel before disconnect');
     const events: Array<{ type: string; [key: string]: unknown }> = [];
@@ -4607,7 +5120,7 @@ describe('createACP', () => {
     );
     expect(spawns[0].env.AI_SDK_ACP_CLIENT_APP_NAME).toBe('custom-client');
     expect(spawns[0].env.AI_SDK_ACP_CLIENT_APP_VERSION).toBe('1.2.3');
-    expect(spawns[0].env.BRIDGE_CHANNEL_TOKEN).not.toBe('gateway-key');
+    expect(spawns[0].env.BRIDGE_AUTH_PUBLIC_KEY).not.toBe('gateway-key');
     expect(spawns[0].env.CODEX_API_KEY).toBeUndefined();
 
     await session.doDestroy();
@@ -4645,13 +5158,13 @@ describe('createACP', () => {
       sessionWorkDir: '/workspace/user-project',
     });
 
-    expect(spawns[0]!.env.AI_SDK_ACP_GATEWAY_API_KEY).toBe('late-gateway-key');
-    expect(spawns[0]!.env.AI_SDK_ACP_GATEWAY_BASE_URL).toBe(
+    expect(spawns[0].env.AI_SDK_ACP_GATEWAY_API_KEY).toBe('late-gateway-key');
+    expect(spawns[0].env.AI_SDK_ACP_GATEWAY_BASE_URL).toBe(
       'https://gateway.example/late',
     );
     expect(
       await safeParseJSON({
-        text: spawns[0]!.env[ACP_BRIDGE_CONFIGURATION_ENV]!,
+        text: spawns[0].env[ACP_BRIDGE_CONFIGURATION_ENV]!,
       }),
     ).toMatchObject({
       success: true,
@@ -4813,5 +5326,19 @@ describe('createACP', () => {
     ).rejects.toThrow(
       'ACP lifecycle state is incompatible with the configured agent.',
     );
+  });
+
+  it('rejects lifecycle state with a legacy bridge token', async () => {
+    const harness = createACP({ harnessId: 'codex-acp', ...agentSettings });
+
+    const result = await safeValidateTypes({
+      value: {
+        agentIdentity: 'agent',
+        bridge: { port: 4319, token: 'legacy-token', lastSeenEventId: 0 },
+      },
+      schema: harness.lifecycleStateSchema!,
+    });
+
+    expect(result.success).toBe(false);
   });
 });

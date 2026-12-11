@@ -232,12 +232,12 @@ export class GoogleVideoModel implements VideoModelV4 {
       parameters.durationSeconds = options.duration;
     }
 
-    if (options.seed) {
+    if (options.seed != null) {
       parameters.seed = options.seed;
     }
 
     if (googleOptions != null) {
-      const opts = googleOptions as GoogleVideoModelOptions;
+      const opts = googleOptions;
 
       if (
         opts.personGeneration !== undefined &&

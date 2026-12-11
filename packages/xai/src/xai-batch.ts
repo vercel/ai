@@ -22,6 +22,7 @@ import {
   type ImageModelV4Result,
 } from '@ai-sdk/provider';
 import {
+  resolve,
   combineHeaders,
   convertImageModelFileToDataUri,
   convertBase64ToUint8Array,
@@ -39,7 +40,7 @@ import {
   zodSchema,
   type InferSchema,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z, type ZodInfer } from './zod';
 import { getResponseMetadata } from './get-response-metadata';
 import { mapXaiFinishReason } from './map-xai-finish-reason';
 import { xaiFailedResponseHandler } from './xai-error';
@@ -167,7 +168,7 @@ const xaiBatchResultSchema = () =>
     error_message: z.string().nullish(),
   });
 
-type XaiBatchResult = z.infer<ReturnType<typeof xaiBatchResultSchema>>;
+type XaiBatchResult = ZodInfer<ReturnType<typeof xaiBatchResultSchema>>;
 
 // xAI returns text batch results in Chat Completions API shape even when the
 // request was submitted to the Responses API endpoint.
@@ -221,7 +222,7 @@ const xaiBatchTextResponseSchema = () =>
     error: z.string().nullish(),
   });
 
-type XaiBatchTextResponse = z.infer<
+type XaiBatchTextResponse = ZodInfer<
   ReturnType<typeof xaiBatchTextResponseSchema>
 >;
 
@@ -314,14 +315,12 @@ export class XaiBatch implements BatchV4<XaiBatchModelIds> {
     }
     formData.append('file', file, filename);
 
-    const headers = combineHeaders(
-      this.options.config.headers?.(),
-      options.headers,
-    );
-
     const { value: uploadedFile } = await postFormDataToApi({
       url: this.getUrl('/files'),
-      headers,
+      headers: combineHeaders(
+        await resolve(this.options.config.headers),
+        options.headers,
+      ),
       formData,
       failedResponseHandler: xaiFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(
@@ -333,7 +332,10 @@ export class XaiBatch implements BatchV4<XaiBatchModelIds> {
 
     const { value: batch } = await postJsonToApi({
       url: this.getUrl('/batches'),
-      headers,
+      headers: combineHeaders(
+        await resolve(this.options.config.headers),
+        options.headers,
+      ),
       body: {
         name: xaiBatchName,
         input_file_id: uploadedFile.id,
@@ -378,7 +380,10 @@ export class XaiBatch implements BatchV4<XaiBatchModelIds> {
       url: this.getUrl(
         `/batches/${encodeURIComponent(options.batchId)}:cancel`,
       ),
-      headers: combineHeaders(this.options.config.headers?.(), options.headers),
+      headers: combineHeaders(
+        await resolve(this.options.config.headers),
+        options.headers,
+      ),
       body: {},
       failedResponseHandler: xaiFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(
@@ -402,7 +407,10 @@ export class XaiBatch implements BatchV4<XaiBatchModelIds> {
 
     const { value: page } = await getFromApi({
       url: url.toString(),
-      headers: combineHeaders(this.options.config.headers?.(), options.headers),
+      headers: combineHeaders(
+        await resolve(this.options.config.headers),
+        options.headers,
+      ),
       failedResponseHandler: xaiFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(
         xaiBatchListResponseSchema,
@@ -444,7 +452,10 @@ export class XaiBatch implements BatchV4<XaiBatchModelIds> {
   ): Promise<XaiBatchResponse> {
     const { value: batch } = await getFromApi({
       url: this.getUrl(`/batches/${encodeURIComponent(options.batchId)}`),
-      headers: combineHeaders(this.options.config.headers?.(), options.headers),
+      headers: combineHeaders(
+        await resolve(this.options.config.headers),
+        options.headers,
+      ),
       failedResponseHandler: xaiFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(
         xaiBatchResponseSchema,
@@ -475,7 +486,7 @@ export class XaiBatch implements BatchV4<XaiBatchModelIds> {
           `/batches/${encodeURIComponent(options.batchId)}/results?${query}`,
         ),
         headers: combineHeaders(
-          this.options.config.headers?.(),
+          await resolve(this.options.config.headers),
           options.headers,
         ),
         failedResponseHandler: xaiFailedResponseHandler,
@@ -607,6 +618,19 @@ export class XaiBatch implements BatchV4<XaiBatchModelIds> {
       providerOptions,
       schema: xaiImageModelOptions,
     });
+    if (xaiOptions?.responseFormat === 'url') {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'providerOptions.xai.responseFormat',
+        details: 'Batch image requests always use `b64_json`.',
+      });
+    }
+    if (xaiOptions?.storageOptions != null) {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'providerOptions.xai.storageOptions',
+      });
+    }
     const imageUrls = (files ?? []).map(convertImageModelFileToDataUri);
     const body: Record<string, unknown> = {
       model: request.modelId,
@@ -637,7 +661,7 @@ export class XaiBatch implements BatchV4<XaiBatchModelIds> {
   }
 
   private async convertImageBatchResponse(
-    response: z.infer<ReturnType<typeof xaiBatchImageResponseSchema>>,
+    response: ZodInfer<ReturnType<typeof xaiBatchImageResponseSchema>>,
     abortSignal: AbortSignal | undefined,
   ): Promise<ImageModelV4Result> {
     const hasAllBase64 = response.data.every(image => image.b64_json != null);

@@ -1,3 +1,4 @@
+import type { SerializableTelemetryBody } from './serializable-telemetry-body.js';
 import type {
   JSONObject,
   LanguageModelV4CallOptions,
@@ -7,7 +8,8 @@ import type {
 } from '@ai-sdk/provider';
 import type { Context } from '@ai-sdk/provider-utils';
 import type {
-  Experimental_LanguageModelStreamPart,
+  DurableTelemetryContext,
+  LanguageModelStreamPart,
   FinishReason,
   LanguageModelUsage,
   StepResultPerformance,
@@ -15,25 +17,78 @@ import type {
   TelemetryOptions,
   ToolCallRepairFunction,
   ToolChoice,
+  ToolOrder,
   ToolSet,
 } from 'ai';
-import type {
-  DownloadFunction,
-  ProviderOptions,
-  StreamTextTransform,
-} from './workflow-agent.js';
+import type { DownloadFunction, ProviderOptions } from './workflow-agent.js';
+
+/**
+ * Fields that relate a stream part to the executions of a model step. A model
+ * step can run more than once, and two executions can overlap. Readers use
+ * these fields to keep the parts of one execution only (see
+ * `createModelCallToUIChunkTransform`).
+ */
+interface ModelStepExecutionFields {
+  /** The execution of a model step that wrote this part. */
+  attemptId?: string;
+  /**
+   * The execution of the preceding model step that the workflow continued
+   * with. Set on the first part that the workflow writes once the model step
+   * has returned.
+   */
+  commitAttemptId?: string;
+  /**
+   * Identifies a part that the workflow asked a step to write. The step can
+   * run more than once and then writes the part again with the same id, so a
+   * reader drops a part whose id it has already seen.
+   */
+  writeId?: string;
+}
+
+type WithModelStepExecution<PART> = PART extends unknown
+  ? PART & ModelStepExecutionFields
+  : never;
 
 export type ModelCallStreamPart<TTools extends ToolSet = ToolSet> =
-  | Experimental_LanguageModelStreamPart<TTools>
+  | WithModelStepExecution<
+      | LanguageModelStreamPart<TTools>
+      | {
+          type: 'tool-approval-request';
+          approvalId: string;
+          toolCallId: string;
+          signature?: string;
+          /** Raw input before the original tool schema transformed it. */
+          inputSchemaInput?: unknown;
+        }
+    >
+  /**
+   * Starts an execution of a model step. Parts that an earlier execution of
+   * the same model call wrote are no longer valid.
+   */
+  | ({ type: 'reset-step' } & ModelStepExecutionFields)
+  /**
+   * Carries `commitAttemptId` when the workflow has no other part to write
+   * after a model step.
+   */
   | {
-      type: 'tool-approval-request';
-      approvalId: string;
-      toolCallId: string;
-      signature?: string;
-      /** Raw input before the original tool schema transformed it. */
-      inputSchemaInput?: unknown;
+      type: 'commit-step';
+      commitAttemptId: string;
+      attemptId?: undefined;
+      writeId?: string;
     }
-  | { type: 'reset-step' };
+  /** Ends the agent's output for one `stream()` call. */
+  | ({ type: 'finish' | 'finish-step' | 'start-step' } & {
+      attemptId?: undefined;
+      commitAttemptId?: string;
+      writeId?: string;
+    })
+  | {
+      type: 'tool-output-denied';
+      toolCallId: string;
+      attemptId?: undefined;
+      commitAttemptId?: string;
+      writeId?: string;
+    };
 
 export type ModelStopCondition = StopCondition<NoInfer<ToolSet>, any>;
 
@@ -64,10 +119,17 @@ export interface ModelCallOptions {
   maxRetries?: number;
   abortSignal?: AbortSignal;
   timeoutAt?: number;
+  /** Time limit for this model call, including SDK retries. */
+  stepTimeoutMs?: number;
+  /** Stream mode: time limit for the first output chunk of this model call. */
+  firstChunkTimeoutMs?: number;
+  /** Stream mode: time limit between two output chunks of this model call. */
+  chunkTimeoutMs?: number;
   headers?: Record<string, string | undefined>;
   reasoning?: LanguageModelV4CallOptions['reasoning'];
   providerOptions?: ProviderOptions;
   toolChoice?: ToolChoice<ToolSet>;
+  toolOrder?: ToolOrder<ToolSet>;
   includeRawChunks?: boolean;
   repairToolCall?: ToolCallRepairFunction<ToolSet>;
   download?: DownloadFunction;
@@ -77,12 +139,17 @@ export interface ModelCallOptions {
     requestMessages?: boolean;
   };
   responseFormat?: LanguageModelV4CallOptions['responseFormat'];
-  experimental_transform?:
-    | StreamTextTransform<ToolSet>
-    | Array<StreamTextTransform<ToolSet>>;
   /**
-   * Set when the model step dispatches telemetry to globally registered
-   * integrations, which are not available in the workflow body.
+   * Stream mode: parts that the workflow held back for this step to write
+   * before its own output, such as the results of the tools that ran after
+   * the previous model call.
+   */
+  streamPrelude?: Array<ModelCallStreamPart>;
+  /**
+   * Set when globally registered integrations are not available in the
+   * workflow body. The model step then runs the provider call in the
+   * integrations' context and returns its timing, so the workflow can report
+   * the call when the run ends.
    */
   telemetry?: ModelCallTelemetry;
 }
@@ -91,6 +158,20 @@ export interface ModelCallOptions {
  * Serializable telemetry settings for a durable model call.
  */
 export interface ModelCallTelemetry {
+  /**
+   * Telemetry call ID of the durable run, shared with the events reported
+   * when the run ends.
+   */
+  callId?: string;
+  contexts?: Array<DurableTelemetryContext | undefined>;
+  /**
+   * The recorded start event of the run. Set while no model step has returned
+   * the integrations' durable contexts: the model step then captures them
+   * and returns them as `telemetryContexts`. When an integration returns a
+   * durable context, the step returns without calling the model (`deferred`)
+   * so the context is persisted before a model call is reported with it.
+   */
+  startEvent?: Record<string, unknown>;
   functionId?: string;
   recordInputs?: boolean;
   recordOutputs?: boolean;
@@ -196,6 +277,11 @@ export interface ModelCallRawResult {
     text: string;
     providerMetadata?: SharedV4ProviderMetadata;
   }>;
+  /** Provider-owned views of included bodies, retained across the step return. */
+  telemetryBodies?: {
+    request?: SerializableTelemetryBody;
+    response?: SerializableTelemetryBody;
+  };
   responseMetadata?: {
     id?: string;
     timestamp?: Date;
@@ -215,13 +301,60 @@ export interface ModelCallRawResult {
   warnings?: unknown[];
 }
 
+/**
+ * Wall-clock time of the provider call inside a durable model step, in
+ * milliseconds since the Unix epoch. Used to report model-call telemetry with
+ * the time it happened.
+ */
+export interface ModelCallTiming {
+  startedAt: number;
+  endedAt: number;
+}
+
+/**
+ * Provider name and model ID of the model that a durable model step called.
+ * Optional wherever it crosses the step boundary because results persisted by
+ * older versions do not contain it.
+ */
+export interface ModelCallModelInfo {
+  provider: string;
+  modelId: string;
+}
+
+/**
+ * The integrations' durable telemetry contexts, in registration order.
+ * Present only on the result of a model step that captured them.
+ */
+export type ModelCallTelemetryContexts = Array<
+  DurableTelemetryContext | undefined
+>;
+
 export type ModelCallResult =
-  | { aborted: true }
+  | {
+      /** The model was not called, or the call was aborted. */
+      aborted: true;
+      timing?: ModelCallTiming;
+      telemetryContexts?: ModelCallTelemetryContexts;
+      /**
+       * The step captured a durable telemetry context and returned before
+       * calling the model. Run the model step again with `telemetryContexts`.
+       */
+      deferred?: true;
+    }
   | {
       aborted?: false;
+      timing?: ModelCallTiming;
+      /**
+       * Execution of the model step that produced this result, as written on
+       * its stream parts. Present only on streamed results that recorded it.
+       */
+      attemptId?: string;
+      telemetryContexts?: ModelCallTelemetryContexts;
       toolCalls: ParsedToolCall[];
       finish: ModelCallFinish | undefined;
       raw: ModelCallRawResult;
+      /** Present only on results that recorded the model they called. */
+      model?: ModelCallModelInfo;
       providerExecutedToolResults: Map<string, ProviderExecutedToolResult>;
       /**
        * Optional for compatibility with model-step results persisted before

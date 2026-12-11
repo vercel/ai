@@ -1,5 +1,267 @@
 # @ai-sdk/deepgram
 
+## 3.1.65
+
+### Patch Changes
+
+- 2bb9526: feat(deepgram): add `redactUsage`, `keyterm` lists and streaming entity detection
+
+  - Add the `redactUsage` transcription option, sent as `redact_usage` on pre-recorded (`/v1/listen`), live Nova (`/v1/listen` WebSocket) and Flux (`/v2/listen` WebSocket) transcription. Deepgram then stores `[REDACTED]` in its usage records in place of user-supplied text parameters such as `keyterm`, `replace` and `search`.
+  - `keyterm` accepts an array of strings. Each entry is sent as its own `keyterm` query parameter on all three routes; empty and whitespace-only entries are skipped, so a list with nothing left sends no `keyterm`. A single string is sent as before.
+  - Send `detectEntities` as `detect_entities` on live Nova transcription, where Deepgram returns `entities` on final `Results` messages. It was dropped with a warning before. `detectEntities: false` is now sent as `detect_entities=false`, like the other boolean options. Flux, which has no entity detection, keeps the warning.
+  - Correct the `replace` description: it is Deepgram's find and replace (`find:replacement`).
+
+- a0284d4: feat(deepgram): return audio intelligence, entities and speaker labels as provider metadata
+
+  Transcription results now include `providerMetadata.deepgram` with the summary, topics, intents, sentiments, entities, speaker labels and utterances that Deepgram returns, and the per-feature usage Deepgram reports for its audio intelligence features (`inputTokens`, `outputTokens`). Live final transcript parts carry speaker labels and entities. Each feature, and each item of a list, is parsed on its own, so an unexpected shape drops only that feature or item without failing the transcription. Features Deepgram accepts but does not run (for example for an unsupported language) are reported as `unsupported` warnings on the result. The shape is exported as `DeepgramTranscriptionProviderMetadata`.
+
+- 409f5d4: feat(deepgram): entity `rawValue`, a streaming metadata type, and catalog and docs corrections
+
+  - Entities in `providerMetadata.deepgram` carry `rawValue` (the entity as spoken, before formatting) when Deepgram returns `raw_value`. A malformed `raw_value` is left out without dropping the entity.
+  - Export `DeepgramStreamingTranscriptionProviderMetadata`, the `providerMetadata` of a live Nova transcript part: `speechFinal`, plus `speakerLabels` and `entities` on final parts.
+  - The model catalog lists `detectEntities` as batch only on the Base models, which Deepgram does not support for streaming entity detection.
+  - The model catalog lists `keyterm` as supported on the Nova-3 models and Flux only, matching Deepgram's keyterm prompting support; `deepgramModelCapabilities()` now reports it as unsupported on Nova, Nova-2, Enhanced and Base models. Requests are unchanged: the option is still sent to whichever model is selected.
+  - Speaker labels validate only the words that carry a speaker; the result is unchanged.
+  - The provider docs say `keyterm` is supported on Nova-3 and Flux only, and that `providerMetadata.deepgram`, not `providerMetadata`, is absent when no feature was returned.
+
+## 3.1.64
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+
+## 3.1.63
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
+## 3.1.62
+
+### Patch Changes
+
+- 60b6860: fix(deepgram): send array `tag` options as repeated query parameters on REST speech requests
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
+## 3.1.61
+
+### Patch Changes
+
+- 978ec93: feat(deepgram): add streaming speech for Aura models
+
+  `experimental_streamSpeech` now streams Aura and Aura-2 voices over Deepgram's `/v1/speak` WebSocket, in addition to Flux TTS. The model ID is composed from the family, voice and language as for `generateSpeech`, and model IDs that are neither Flux nor Aura voices still throw before connecting. Text parts are sent as `Speak` messages, the end of the text flushes, and usage reports the number of characters sent, since the Aura socket reports none.
+
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
+## 3.1.60
+
+### Patch Changes
+
+- f958ef0: Promote `streamTranscription` (formerly `experimental_streamTranscribe`) and the `TranscriptionModelV4Stream*` provider types to stable, with deprecated experimental aliases for backwards compatibility.
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 3.1.59
+
+### Patch Changes
+
+- 72d45b7: fix(deepgram): apply downstream backpressure to streaming speech
+
+  `experimental_streamSpeech` with Deepgram Flux TTS now stops submitting `Speak` text while more than 1 MiB of audio is queued for the consumer, and resumes when the consumer reads. Previously the adapter kept sending text and enqueuing every audio frame regardless of demand, so a slow consumer of an unbounded text stream could accumulate raw audio in memory without bound.
+
+- 9f9e0fe: fix(deepgram): keep caller-controlled warning values on one log line
+
+  Warnings echoed caller-controlled strings verbatim, so a voice or language preference (or a model ID or provider option name) containing a line break could add forged lines to plain-text warning logs. Control characters in warning text are now rendered as visible escapes (`\n`, `\r`, `\u2028`), while plain values are unchanged.
+
+## 3.1.58
+
+### Patch Changes
+
+- 743e15b: Add Deepgram Flux support: Flux speech-to-text (`flux-general-en`, `flux-general-multi`) with `experimental_streamTranscribe` over the turn-based `/v2/listen` WebSocket, and Flux text-to-speech (the `flux` voice family) with `generateSpeech` and `experimental_streamSpeech` over `/v2/speak`. Flux transcription models now reject non-streaming `transcribe` calls with a clear error instead of failing upstream.
+- 0e37b97: fix(deepgram): decode base64 audio before uploading it for transcription
+- 29dc375: fix(deepgram): handle empty transcription results and repeated list options
+
+  Pre-recorded transcription of audio without samples, which Deepgram answers with no channels, threw a `TypeError` instead of returning a result; it now returns an empty transcript with no segments and the duration Deepgram reports. A `redact` list was sent as one comma-joined value (`redact=pci%2Cssn`), which Deepgram rejects with a 400; each entry is now sent as its own `redact` parameter, as the streaming paths already do. The Flux speech-to-text entries in the model catalog now list `mipOptOut` as supported.
+
+- 362bd2c: Add the `mipOptOut` transcription provider option, which opts requests out of the Deepgram Model Improvement Program. It is sent as `mip_opt_out` on pre-recorded transcription (`/v1/listen`), Nova live transcription (the `/v1/listen` WebSocket) and Flux live transcription (the `/v2/listen` WebSocket), and omitted when unset.
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+
+## 3.1.57
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+
+## 3.1.56
+
+### Patch Changes
+
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+
+## 3.1.55
+
+### Patch Changes
+
+- Updated dependencies [1d2c2ff]
+  - @ai-sdk/provider-utils@5.0.83
+
+## 3.1.54
+
+### Patch Changes
+
+- Updated dependencies [10ff0b1]
+- Updated dependencies [e878ab3]
+- Updated dependencies [d99098a]
+  - @ai-sdk/provider@4.0.39
+  - @ai-sdk/provider-utils@5.0.82
+
+## 3.1.53
+
+### Patch Changes
+
+- Updated dependencies [6d50947]
+  - @ai-sdk/provider-utils@5.0.81
+
+## 3.1.52
+
+### Patch Changes
+
+- c2ef713: Centralize Deepgram speech and transcription model IDs, streaming capabilities, voice-family request policies, and provider option metadata in a model catalog.
+- Updated dependencies [2ebc78b]
+- Updated dependencies [cb4fa52]
+  - @ai-sdk/provider-utils@5.0.80
+  - @ai-sdk/provider@4.0.38
+
+## 3.1.51
+
+### Patch Changes
+
+- Updated dependencies [4311fa1]
+- Updated dependencies [4311fa1]
+  - @ai-sdk/provider-utils@5.0.79
+
+## 3.1.50
+
+### Patch Changes
+
+- Updated dependencies [88b9575]
+  - @ai-sdk/provider-utils@5.0.78
+
+## 3.1.49
+
+### Patch Changes
+
+- Updated dependencies [9f37b45]
+  - @ai-sdk/provider-utils@5.0.77
+
+## 3.1.48
+
+### Patch Changes
+
+- Updated dependencies [6400cf8]
+- Updated dependencies [f608c05]
+- Updated dependencies [cab9c1f]
+- Updated dependencies [c70adf6]
+  - @ai-sdk/provider-utils@5.0.76
+  - @ai-sdk/provider@4.0.37
+
+## 3.1.47
+
+### Patch Changes
+
+- 5cc6dca: fix (deepgram): reject the speech `callback` provider option instead of returning Deepgram's JSON acknowledgement as audio. With a callback URL, Deepgram processes the request asynchronously and answers with `{"request_id": "..."}` instead of audio, which `generateSpeech` previously returned as corrupt audio bytes. The provider now throws an `InvalidArgumentError` before sending the request, and warns when `callbackMethod` is passed without `callback`.
+
+  If you relied on callback delivery, call Deepgram's `/v1/speak` REST API directly; `generateSpeech` always needs the audio in the response.
+
+## 3.1.46
+
+### Patch Changes
+
+- 5b89b25: Add live streaming transcription for Deepgram Nova models through `experimental_streamTranscribe`, including partial and final transcripts, word timings, usage, and streaming provider options.
+- Updated dependencies [36802d4]
+- Updated dependencies [e0143b0]
+- Updated dependencies [934100c]
+- Updated dependencies [892af4d]
+- Updated dependencies [89aff56]
+- Updated dependencies [41465fd]
+- Updated dependencies [9754014]
+- Updated dependencies [4bb73b0]
+- Updated dependencies [2e44144]
+  - @ai-sdk/provider@4.0.36
+  - @ai-sdk/provider-utils@5.0.75
+
+## 3.1.45
+
+### Patch Changes
+
+- Updated dependencies [fa15312]
+  - @ai-sdk/provider-utils@5.0.74
+
+## 3.1.44
+
+### Patch Changes
+
+- Updated dependencies [51ca5b7]
+- Updated dependencies [dc6f1c3]
+- Updated dependencies [4ae6986]
+  - @ai-sdk/provider-utils@5.0.73
+
+## 3.1.43
+
+### Patch Changes
+
+- 7716e18: Support promises and synchronous or asynchronous callbacks in provider API key and token settings. Resolve credentials per authenticated request while preserving existing authentication behavior and synchronous credential serialization.
+
+  The experimental OpenAI Live `getServerWebSocketConfig()` method can now resolve asynchronously. Await its result before using the connection settings.
+
+- Updated dependencies [7716e18]
+- Updated dependencies [5c247e9]
+- Updated dependencies [dcd2f8d]
+  - @ai-sdk/provider-utils@5.0.72
+  - @ai-sdk/provider@4.0.35
+
+## 3.1.42
+
+### Patch Changes
+
+- Updated dependencies [61a315e]
+  - @ai-sdk/provider-utils@5.0.71
+
+## 3.1.41
+
+### Patch Changes
+
+- Updated dependencies [57086ff]
+- Updated dependencies [95348b3]
+  - @ai-sdk/provider-utils@5.0.70
+
+## 3.1.40
+
+### Patch Changes
+
+- Updated dependencies [e64ed82]
+  - @ai-sdk/provider-utils@5.0.69
+
+## 3.1.39
+
+### Patch Changes
+
+- e729d58: chore(docs): update `README.md` for consistent format and to avoid duplication
+- Updated dependencies [5475347]
+- Updated dependencies [e729d58]
+  - @ai-sdk/provider@4.0.34
+  - @ai-sdk/provider-utils@5.0.68
+
 ## 3.1.38
 
 ### Patch Changes

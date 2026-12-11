@@ -93,6 +93,14 @@ exports[`doGenerate > citations > should extract citations from response 1`] = `
     "raw": "COMPLETE",
     "unified": "stop",
   },
+  "providerMetadata": {
+    "cohere": {
+      "billedUnits": {
+        "inputTokens": 39,
+        "outputTokens": 27,
+      },
+    },
+  },
   "request": {
     "body": {
       "documents": [
@@ -112,7 +120,7 @@ exports[`doGenerate > citations > should extract citations from response 1`] = `
           "role": "user",
         },
       ],
-      "model": "command-r-plus",
+      "model": "command-r-plus-08-2024",
       "p": undefined,
       "presence_penalty": undefined,
       "response_format": undefined,
@@ -208,7 +216,7 @@ exports[`doGenerate > citations > should extract citations from response 1`] = `
       "content-length": "1175",
       "content-type": "application/json",
     },
-    "id": undefined,
+    "id": "68475c80-574b-4c65-98a4-e81cebab5dce",
   },
   "usage": {
     "inputTokens": {
@@ -265,6 +273,14 @@ exports[`doGenerate > reasoning > should extract reasoning from response 1`] = `
     "raw": "COMPLETE",
     "unified": "stop",
   },
+  "providerMetadata": {
+    "cohere": {
+      "billedUnits": {
+        "inputTokens": 8,
+        "outputTokens": 578,
+      },
+    },
+  },
   "request": {
     "body": {
       "frequency_penalty": undefined,
@@ -280,7 +296,7 @@ exports[`doGenerate > reasoning > should extract reasoning from response 1`] = `
           "role": "user",
         },
       ],
-      "model": "command-r-plus",
+      "model": "command-r-plus-08-2024",
       "p": undefined,
       "presence_penalty": undefined,
       "response_format": undefined,
@@ -324,7 +340,7 @@ exports[`doGenerate > reasoning > should extract reasoning from response 1`] = `
       "content-length": "411",
       "content-type": "application/json",
     },
-    "id": undefined,
+    "id": "53bcb235-5179-4a91-a578-cb372b5430bc",
   },
   "usage": {
     "inputTokens": {
@@ -366,6 +382,14 @@ exports[`doGenerate > text > should extract text response 1`] = `
     "raw": "COMPLETE",
     "unified": "stop",
   },
+  "providerMetadata": {
+    "cohere": {
+      "billedUnits": {
+        "inputTokens": 12,
+        "outputTokens": 7,
+      },
+    },
+  },
   "request": {
     "body": {
       "frequency_penalty": undefined,
@@ -381,7 +405,7 @@ exports[`doGenerate > text > should extract text response 1`] = `
           "role": "user",
         },
       ],
-      "model": "command-r-plus",
+      "model": "command-r-plus-08-2024",
       "p": undefined,
       "presence_penalty": undefined,
       "response_format": undefined,
@@ -421,7 +445,7 @@ exports[`doGenerate > text > should extract text response 1`] = `
       "content-length": "304",
       "content-type": "application/json",
     },
-    "id": undefined,
+    "id": "e7592632-1e3d-424f-b129-bd5f9f980f7b",
   },
   "usage": {
     "inputTokens": {
@@ -471,6 +495,14 @@ exports[`doGenerate > tool call > should extract tool calls 1`] = `
     "raw": "TOOL_CALL",
     "unified": "tool-calls",
   },
+  "providerMetadata": {
+    "cohere": {
+      "billedUnits": {
+        "inputTokens": 119,
+        "outputTokens": 52,
+      },
+    },
+  },
   "request": {
     "body": {
       "frequency_penalty": undefined,
@@ -486,7 +518,7 @@ exports[`doGenerate > tool call > should extract tool calls 1`] = `
           "role": "user",
         },
       ],
-      "model": "command-r-plus",
+      "model": "command-r-plus-08-2024",
       "p": undefined,
       "presence_penalty": undefined,
       "response_format": undefined,
@@ -560,7 +592,7 @@ exports[`doGenerate > tool call > should extract tool calls 1`] = `
       "content-length": "693",
       "content-type": "application/json",
     },
-    "id": undefined,
+    "id": "f201af17-e24a-4396-8f6a-98e8bf9c3432",
   },
   "usage": {
     "inputTokens": {
@@ -619,6 +651,14 @@ exports[`doStream > empty tool call > should handle empty tool call arguments 1`
     "finishReason": {
       "raw": "TOOL_CALL",
       "unified": "tool-calls",
+    },
+    "providerMetadata": {
+      "cohere": {
+        "billedUnits": {
+          "inputTokens": 46,
+          "outputTokens": 14,
+        },
+      },
     },
     "type": "finish",
     "usage": {
@@ -940,6 +980,14 @@ exports[`doStream > reasoning > should stream reasoning deltas 1`] = `
       "raw": "COMPLETE",
       "unified": "stop",
     },
+    "providerMetadata": {
+      "cohere": {
+        "billedUnits": {
+          "inputTokens": 8,
+          "outputTokens": 50,
+        },
+      },
+    },
     "type": "finish",
     "usage": {
       "inputTokens": {
@@ -1188,6 +1236,14 @@ exports[`doStream > text > should stream text deltas 1`] = `
       "raw": "COMPLETE",
       "unified": "stop",
     },
+    "providerMetadata": {
+      "cohere": {
+        "billedUnits": {
+          "inputTokens": 12,
+          "outputTokens": 7,
+        },
+      },
+    },
     "type": "finish",
     "usage": {
       "inputTokens": {
@@ -1331,6 +1387,14 @@ exports[`doStream > tool call > should stream tool deltas 1`] = `
     "finishReason": {
       "raw": "TOOL_CALL",
       "unified": "tool-calls",
+    },
+    "providerMetadata": {
+      "cohere": {
+        "billedUnits": {
+          "inputTokens": 119,
+          "outputTokens": 44,
+        },
+      },
     },
     "type": "finish",
     "usage": {

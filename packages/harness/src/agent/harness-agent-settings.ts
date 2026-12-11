@@ -2,7 +2,7 @@ import type {
   HarnessDebugConfig,
   HarnessDiagnostic,
 } from './observability/types';
-import type { HarnessV1SandboxProvider } from '../v1';
+import type { HarnessV1NetworkSandboxSession } from '../v1';
 import type {
   HarnessAgentAdapter,
   HarnessAgentPermissionMode,
@@ -42,6 +42,26 @@ export type HarnessAgentToolApprovalConfiguration = Readonly<
   Record<string, ToolApprovalStatus>
 >;
 
+/**
+ * Creates the sandbox session for `HarnessAgent.createSession()` when it is
+ * needed instead of upfront.
+ *
+ * For a harness without a sandbox bootstrap recipe (such as Pi),
+ * `createSandboxSession` runs on the first file, exec, or spawn operation, so
+ * a session that never touches the sandbox never creates it. For any other
+ * harness, it runs in `createSession()`.
+ */
+export type HarnessAgentSandboxCreator = {
+  /**
+   * Working directory of the sandbox that `createSandboxSession` returns. The
+   * session work directory is derived from it before the sandbox exists.
+   */
+  readonly defaultWorkingDirectory: string;
+  readonly createSandboxSession: (options: {
+    abortSignal?: AbortSignal;
+  }) => PromiseLike<HarnessV1NetworkSandboxSession | SandboxSession>;
+};
+
 export type HarnessAgentSandboxConfig = {
   /**
    * Optional fixed working directory for all sessions, relative to the
@@ -71,8 +91,12 @@ export type HarnessAgentSandboxConfig = {
 
   /**
    * Called after each sandbox session is acquired and the session work
-   * directory exists, before the harness adapter starts. Runs for fresh and
-   * resumed sessions.
+   * directory exists. Runs for fresh and resumed sessions.
+   *
+   * For a harness adapter with a sandbox bootstrap recipe (such as Claude
+   * Code or Codex), it runs before the adapter starts. For any other adapter,
+   * it runs on the first file, exec, or spawn operation on the session's
+   * sandbox, so a session that never touches the sandbox never calls it.
    *
    * Use this to write per-session config, install lightweight tools, activate
    * licenses, or prepare files in `sessionWorkDir`. Keep it idempotent if the
@@ -359,20 +383,9 @@ export type HarnessAgentSettings<
   readonly toolApproval?: HarnessAgentToolApprovalConfiguration;
 
   /**
-   * Optional sandbox provider used to create or resume network sandbox
-   * sessions. When omitted, every `createSession()` call must provide an
-   * existing network sandbox session.
-   */
-  /** @deprecated Supply `sandboxSession` to `HarnessAgent.createSession()` instead. */
-  readonly sandbox?: HarnessV1SandboxProvider;
-
-  /**
    * Sandbox working-directory and lifecycle hook configuration.
    */
   readonly sandboxConfig?: HarnessAgentSandboxConfig;
-
-  /** @deprecated Use `sandboxConfig.onSession` instead. */
-  readonly onSandboxSession?: HarnessAgentSandboxConfig['onSession'];
 
   /**
    * Telemetry configuration. The harness drives AI SDK's pluggable

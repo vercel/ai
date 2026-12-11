@@ -1,12 +1,8 @@
 import type {
   GenerateTextStartEvent,
   GenerateTextStepStartEvent,
-  GenerateTextStepEndEvent,
   GenerateObjectStartEvent,
-  GenerateObjectStepStartEvent,
-  GenerateObjectStepEndEvent,
   Telemetry,
-  ToolSet,
 } from 'ai';
 import {
   createRun,
@@ -42,6 +38,19 @@ export interface DevToolsTelemetryOptions {
 }
 
 const activeSteps = new Map<string, StepState>();
+
+async function failStep(stepState: StepState, error: unknown) {
+  activeSteps.delete(stepState.stepId);
+  await updateStepResult(stepState.stepId, {
+    duration_ms: Date.now() - stepState.startTime,
+    output: null,
+    usage: null,
+    error: error instanceof Error ? error.message : String(error),
+    raw_request: null,
+    raw_response: null,
+    raw_chunks: null,
+  });
+}
 
 let signalHandlersRegistered = false;
 const registerSignalHandlers = () => {
@@ -213,7 +222,7 @@ export function DevToolsTelemetry(
       }
 
       const startEvent = event as (
-        | GenerateTextStartEvent<ToolSet>
+        | GenerateTextStartEvent
         | GenerateObjectStartEvent
       ) & {
         functionId?: string | undefined;
@@ -236,7 +245,7 @@ export function DevToolsTelemetry(
     },
 
     onStepStart: async event => {
-      const stepStartEvent = event as GenerateTextStepStartEvent<ToolSet> & {
+      const stepStartEvent = event as GenerateTextStepStartEvent & {
         promptMessages?: unknown[];
       };
 
@@ -289,9 +298,7 @@ export function DevToolsTelemetry(
     },
 
     onObjectStepStart: async event => {
-      const stepStartEvent = event as GenerateObjectStepStartEvent & {
-        promptMessages?: unknown[];
-      };
+      const stepStartEvent = event;
 
       const state = callStates.get(stepStartEvent.callId);
       if (!state) return;
@@ -331,7 +338,7 @@ export function DevToolsTelemetry(
     },
 
     onStepEnd: async event => {
-      const stepResult = event as GenerateTextStepEndEvent<ToolSet>;
+      const stepResult = event;
 
       const state = callStates.get(stepResult.callId);
       if (!state) return;
@@ -372,7 +379,7 @@ export function DevToolsTelemetry(
     },
 
     onObjectStepEnd: async event => {
-      const stepResult = event as GenerateObjectStepEndEvent;
+      const stepResult = event;
 
       const state = callStates.get(stepResult.callId);
       if (!state) return;
@@ -410,6 +417,19 @@ export function DevToolsTelemetry(
       state.stepStates.delete(stepResult.stepNumber);
     },
 
+    onStepError: async event => {
+      const stepErrorEvent = event;
+
+      const state = callStates.get(stepErrorEvent.callId);
+      if (!state) return;
+
+      const stepState = state.stepStates.get(stepErrorEvent.stepNumber);
+      if (!stepState) return;
+
+      await failStep(stepState, stepErrorEvent.error);
+      state.stepStates.delete(stepErrorEvent.stepNumber);
+    },
+
     onEnd: async event => {
       const endEvent = event as { callId: string };
       callStates.delete(endEvent.callId);
@@ -426,21 +446,9 @@ export function DevToolsTelemetry(
       if (!state) return;
 
       const cause = errorObj?.error ?? error;
-      const errorMessage =
-        cause instanceof Error ? cause.message : String(cause);
 
       for (const [, stepState] of state.stepStates) {
-        activeSteps.delete(stepState.stepId);
-        const durationMs = Date.now() - stepState.startTime;
-        await updateStepResult(stepState.stepId, {
-          duration_ms: durationMs,
-          output: null,
-          usage: null,
-          error: errorMessage,
-          raw_request: null,
-          raw_response: null,
-          raw_chunks: null,
-        });
+        await failStep(stepState, cause);
       }
 
       callStates.delete(callId);

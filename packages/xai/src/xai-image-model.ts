@@ -1,5 +1,7 @@
 import type { ImageModelV4, SharedV4Warning } from '@ai-sdk/provider';
 import {
+  type Resolvable,
+  resolve,
   lazySchema,
   zodSchema,
   combineHeaders,
@@ -15,37 +17,36 @@ import {
   WORKFLOW_DESERIALIZE,
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z } from './zod';
 import { xaiFailedResponseHandler } from './xai-error';
 import { xaiImageModelOptions } from './xai-image-model-options';
 import type { XaiImageModelId } from './xai-image-settings';
+import { getXaiImageModelEntry } from './xai-model-catalog';
 
 interface XaiImageModelConfig {
   provider: string;
   baseURL: string | undefined;
-  headers?: () => Record<string, string | undefined>;
+  headers?: Resolvable<Record<string, string | undefined>>;
   fetch?: FetchFunction;
   _internal?: {
     currentDate?: () => Date;
   };
 }
 
-const fileInputModelIds: ReadonlySet<string> = new Set<XaiImageModelId>([
-  'grok-imagine-image',
-  'grok-imagine-image-2.0',
-  'grok-imagine-image-pro',
-]);
-
 export class XaiImageModel implements ImageModelV4 {
   readonly specificationVersion = 'v4';
-  readonly maxImagesPerCall = 3;
+  readonly maxImagesPerCall: number;
 
   get supportsFileInputs(): boolean | undefined {
-    return fileInputModelIds.has(this.modelId) ? true : undefined;
+    const support = getXaiImageModelEntry(this.modelId).capabilities.image
+      .fileInput;
+    return typeof support === 'boolean' ? support : undefined;
   }
 
   get supportsMaskInputs(): boolean | undefined {
-    return this.supportsFileInputs === true ? false : undefined;
+    const support = getXaiImageModelEntry(this.modelId).capabilities.image
+      .maskInput;
+    return typeof support === 'boolean' ? support : undefined;
   }
 
   get provider(): string {
@@ -69,7 +70,10 @@ export class XaiImageModel implements ImageModelV4 {
   constructor(
     readonly modelId: XaiImageModelId,
     private config: XaiImageModelConfig,
-  ) {}
+  ) {
+    this.maxImagesPerCall =
+      getXaiImageModelEntry(modelId).capabilities.image.maxImagesPerCall;
+  }
 
   async doGenerate({
     prompt,
@@ -127,7 +131,7 @@ export class XaiImageModel implements ImageModelV4 {
       model: this.modelId,
       prompt,
       n,
-      response_format: 'b64_json',
+      response_format: xaiOptions?.responseFormat ?? 'b64_json',
     };
 
     if (aspectRatio != null) {
@@ -158,6 +162,26 @@ export class XaiImageModel implements ImageModelV4 {
       body.user = xaiOptions.user;
     }
 
+    if (xaiOptions?.storageOptions != null) {
+      const { filename, expiresAfter, publicUrl } = xaiOptions.storageOptions;
+      body.storage_options = {
+        filename,
+        ...(expiresAfter != null ? { expires_after: expiresAfter } : {}),
+        ...(publicUrl != null
+          ? {
+              public_url:
+                typeof publicUrl === 'boolean'
+                  ? publicUrl
+                  : {
+                      ...(publicUrl.expiresAfter != null
+                        ? { expires_after: publicUrl.expiresAfter }
+                        : {}),
+                    },
+            }
+          : {}),
+      };
+    }
+
     if (imageUrls.length === 1) {
       body.image = { url: imageUrls[0], type: 'image_url' };
     } else if (imageUrls.length > 1) {
@@ -168,7 +192,7 @@ export class XaiImageModel implements ImageModelV4 {
     const currentDate = this.config._internal?.currentDate?.() ?? new Date();
     const { value: response, responseHeaders } = await postJsonToApi({
       url: `${baseURL}${endpoint}`,
-      headers: combineHeaders(this.config.headers?.(), headers),
+      headers: combineHeaders(await resolve(this.config.headers), headers),
       body,
       failedResponseHandler: xaiFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(
@@ -208,6 +232,33 @@ export class XaiImageModel implements ImageModelV4 {
             ...(item.revised_prompt
               ? { revisedPrompt: item.revised_prompt }
               : {}),
+            ...(item.url != null ? { url: item.url } : {}),
+            ...(item.file_output != null
+              ? {
+                  fileOutput: {
+                    fileId: item.file_output.file_id,
+                    filename: item.file_output.filename,
+                    ...(item.file_output.expires_at != null
+                      ? { expiresAt: item.file_output.expires_at }
+                      : {}),
+                    ...(item.file_output.public_url != null
+                      ? { publicUrl: item.file_output.public_url }
+                      : {}),
+                    ...(item.file_output.public_url_error != null
+                      ? { publicUrlError: item.file_output.public_url_error }
+                      : {}),
+                    ...(item.file_output.public_url_expires_at != null
+                      ? {
+                          publicUrlExpiresAt:
+                            item.file_output.public_url_expires_at,
+                        }
+                      : {}),
+                  },
+                }
+              : {}),
+            ...(item.storage_error != null
+              ? { storageError: item.storage_error }
+              : {}),
           })),
           ...(response.usage?.cost_in_usd_ticks != null
             ? { costInUsdTicks: response.usage.cost_in_usd_ticks }
@@ -244,6 +295,17 @@ const xaiImageResponseSchema = lazySchema(() =>
           b64_json: z.string().nullish(),
           revised_prompt: z.string().nullish(),
           respect_moderation: z.boolean().nullish(),
+          file_output: z
+            .object({
+              file_id: z.string(),
+              filename: z.string(),
+              expires_at: z.number().nullish(),
+              public_url: z.string().nullish(),
+              public_url_error: z.string().nullish(),
+              public_url_expires_at: z.number().nullish(),
+            })
+            .nullish(),
+          storage_error: z.string().nullish(),
         }),
       ),
       usage: z

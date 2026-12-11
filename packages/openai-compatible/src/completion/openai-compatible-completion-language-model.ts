@@ -10,6 +10,8 @@ import type {
   SharedV4Warning,
 } from '@ai-sdk/provider';
 import {
+  type Resolvable,
+  resolve,
   lazySchema,
   zodSchema,
   combineHeaders,
@@ -25,7 +27,7 @@ import {
   type ParseResult,
   type ResponseHandler,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z, type $ZodType, type ZodInfer } from '../zod';
 import {
   toCamelCase,
   warnIfDeprecatedProviderOptionsKey,
@@ -45,7 +47,7 @@ import {
 type OpenAICompatibleCompletionConfig = {
   provider: string;
   includeUsage?: boolean;
-  headers?: () => Record<string, string | undefined>;
+  headers?: Resolvable<Record<string, string | undefined>>;
   url: (options: { modelId: string; path: string }) => string;
   fetch?: FetchFunction;
   errorStructure?: ProviderErrorStructure<any>;
@@ -217,7 +219,10 @@ export class OpenAICompatibleCompletionLanguageModel implements LanguageModelV4 
         path: '/completions',
         modelId: this.modelId,
       }),
-      headers: combineHeaders(this.config.headers?.(), options.headers),
+      headers: combineHeaders(
+        await resolve(this.config.headers),
+        options.headers,
+      ),
       body: args,
       failedResponseHandler: this.failedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(
@@ -272,7 +277,10 @@ export class OpenAICompatibleCompletionLanguageModel implements LanguageModelV4 
         path: '/completions',
         modelId: this.modelId,
       }),
-      headers: combineHeaders(this.config.headers?.(), options.headers),
+      headers: combineHeaders(
+        await resolve(this.config.headers),
+        options.headers,
+      ),
       body,
       failedResponseHandler: this.failedResponseHandler,
       successfulResponseHandler: createEventSourceResponseHandler(
@@ -298,7 +306,7 @@ export class OpenAICompatibleCompletionLanguageModel implements LanguageModelV4 
     return {
       stream: response.pipeThrough(
         new TransformStream<
-          ParseResult<z.infer<typeof this.chunkSchema>>,
+          ParseResult<ZodInfer<typeof this.chunkSchema>>,
           LanguageModelV4StreamPart
         >({
           start(controller) {
@@ -411,7 +419,7 @@ const openaiCompatibleCompletionResponseSchema = lazySchema(() =>
 // limited version of the schema, focussed on what is needed for the implementation
 // this approach limits breakages when the API changes and increases efficiency
 const createOpenAICompatibleCompletionChunkSchema = <
-  ERROR_SCHEMA extends z.core.$ZodType,
+  ERROR_SCHEMA extends $ZodType,
 >(
   errorSchema: ERROR_SCHEMA,
 ) =>

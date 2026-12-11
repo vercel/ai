@@ -149,7 +149,10 @@ describe('doGenerate', () => {
           },
         },
       ],
-      tool_choice: 'any',
+      tool_choice: {
+        type: 'function',
+        function: { name: 'test-tool' },
+      },
     });
   });
 
@@ -279,7 +282,7 @@ describe('doGenerate', () => {
     `);
   });
 
-  it('should preserve the complete raw usage object without changing normalized usage', async () => {
+  it('should map reasoning tokens and preserve the complete raw usage object', async () => {
     prepareJsonFixtureResponse('mistral-usage-details');
 
     const { usage } = await model.doGenerate({
@@ -295,8 +298,8 @@ describe('doGenerate', () => {
       },
       outputTokens: {
         total: 2,
-        text: 2,
-        reasoning: undefined,
+        text: 1,
+        reasoning: 1,
       },
       raw: {
         prompt_tokens: 20,
@@ -326,7 +329,7 @@ describe('doGenerate', () => {
           additional_prompt_token_detail: ['value'],
         },
         completion_tokens_details: {
-          reasoning_tokens: 7,
+          reasoning_tokens: 1,
           additional_completion_detail: 'value',
         },
         additional_usage_field: { nested: true },
@@ -901,6 +904,55 @@ describe('doGenerate', () => {
       );
     });
 
+    it('should warn and drop unsupported tool-result content parts', async () => {
+      const result = await model.doGenerate({
+        prompt: [
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'Read the file' }],
+          },
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-call',
+                toolCallId: 'call-1',
+                toolName: 'read_file',
+                input: {},
+              },
+            ],
+          },
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-result',
+                toolCallId: 'call-1',
+                toolName: 'read_file',
+                output: {
+                  type: 'content',
+                  value: [
+                    { type: 'text', text: 'Loaded file' },
+                    {
+                      type: 'file',
+                      mediaType: 'text/plain',
+                      data: { type: 'data', data: 'aGVsbG8=' },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      });
+
+      expect(result.warnings).toContainEqual({
+        type: 'other',
+        message:
+          'unsupported tool content part type: file with media type: text/plain',
+      });
+    });
+
     it.each([
       'mistral-large-4',
       'mistral-large-4-0',
@@ -1069,6 +1121,135 @@ describe('doGenerate', () => {
       });
     });
 
+    describe.each([
+      'zai-glm-5-3',
+      'zai-glm-5',
+      'zai-glm-latest',
+      'zai-glm-5-3-flash',
+    ] as const)('low, high, and max reasoning effort model %s', modelId => {
+      it.each([
+        ['minimal', 'low'],
+        ['low', 'low'],
+        ['medium', 'low'],
+        ['high', 'high'],
+        ['xhigh', 'high'],
+        ['max', 'max'],
+      ] as const)(
+        'should map reasoning %s to reasoning_effort %s',
+        async (reasoning, effort) => {
+          await provider.chat(modelId).doGenerate({
+            prompt: TEST_PROMPT,
+            reasoning,
+          });
+
+          expect(await server.calls[0].requestBodyJson).toMatchObject({
+            reasoning_effort: effort,
+          });
+        },
+      );
+
+      it('should map reasoning none to reasoning_effort low with a warning', async () => {
+        const result = await provider.chat(modelId).doGenerate({
+          prompt: TEST_PROMPT,
+          reasoning: 'none',
+        });
+
+        expect(await server.calls[0].requestBodyJson).toMatchObject({
+          reasoning_effort: 'low',
+        });
+        expect(result.warnings).toContainEqual({
+          type: 'compatibility',
+          feature: 'reasoning',
+          details:
+            'reasoning "none" is not directly supported by this model. mapped to effort "low".',
+        });
+      });
+    });
+
+    describe.each(['mistral-large-4', 'mistral-large-4-0'] as const)(
+      'low, medium and high reasoning effort model %s',
+      modelId => {
+        it.each([
+          ['minimal', 'low'],
+          ['low', 'low'],
+          ['medium', 'medium'],
+          ['high', 'high'],
+          ['xhigh', 'high'],
+          ['max', 'high'],
+        ] as const)(
+          'should map reasoning %s to reasoning_effort %s',
+          async (reasoning, effort) => {
+            await provider.chat(modelId).doGenerate({
+              prompt: TEST_PROMPT,
+              reasoning,
+            });
+
+            expect(await server.calls[0].requestBodyJson).toMatchObject({
+              reasoning_effort: effort,
+            });
+          },
+        );
+
+        it('preserves native medium reasoning effort without warnings', async () => {
+          const result = await provider.chat(modelId).doGenerate({
+            prompt: TEST_PROMPT,
+            providerOptions: { mistral: { reasoningEffort: 'medium' } },
+          });
+          expect(await server.calls[0].requestBodyJson).toMatchObject({
+            reasoning_effort: 'medium',
+          });
+          expect(result.warnings).toEqual([]);
+        });
+
+        it('should map reasoning none to reasoning_effort low with a warning', async () => {
+          const result = await provider.chat(modelId).doGenerate({
+            prompt: TEST_PROMPT,
+            reasoning: 'none',
+          });
+
+          expect(await server.calls[0].requestBodyJson).toMatchObject({
+            reasoning_effort: 'low',
+          });
+          expect(result.warnings).toContainEqual({
+            type: 'compatibility',
+            feature: 'reasoning',
+            details:
+              'reasoning "none" is not directly supported by this model. mapped to effort "low".',
+          });
+        });
+      },
+    );
+
+    it.each(['low', 'max'] as const)(
+      'should send provider reasoning_effort %s',
+      async reasoningEffort => {
+        await provider.chat('zai-glm-5-3').doGenerate({
+          prompt: TEST_PROMPT,
+          providerOptions: {
+            mistral: { reasoningEffort },
+          },
+        });
+
+        expect(await server.calls[0].requestBodyJson).toMatchObject({
+          reasoning_effort: reasoningEffort,
+        });
+      },
+    );
+
+    it.each(['zai-glm-5-2', 'glm-5-2'] as const)(
+      'should send reasoning_effort none for reasoning none on %s',
+      async modelId => {
+        await provider.chat(modelId).doGenerate({
+          prompt: TEST_PROMPT,
+          reasoning: 'none',
+        });
+
+        expect(await server.calls[0].requestBodyJson).toMatchObject({
+          reasoning_effort: 'none',
+        });
+      },
+    );
+
     it.each(['mistral-large-4', 'mistral-large-4-0'] as const)(
       'should send provider reasoning_effort for %s',
       async modelId => {
@@ -1090,6 +1271,40 @@ describe('doGenerate', () => {
 });
 
 describe('doStream', () => {
+  it('sends native specific tool choice and keeps all function tools', async () => {
+    prepareChunksFixtureResponse('mistral-tool-call');
+
+    const { stream } = await model.doStream({
+      prompt: TEST_PROMPT,
+      tools: [
+        {
+          type: 'function',
+          name: 'selected',
+          inputSchema: { type: 'object', properties: {} },
+        },
+        {
+          type: 'function',
+          name: 'other',
+          inputSchema: { type: 'object', properties: {} },
+        },
+      ],
+      toolChoice: { type: 'tool', toolName: 'selected' },
+    });
+
+    await convertReadableStreamToArray(stream);
+
+    const request = await server.calls[0].requestBodyJson;
+    expect(request.tool_choice).toEqual({
+      type: 'function',
+      function: { name: 'selected' },
+    });
+    expect(
+      request.tools.map(
+        (tool: { function: { name: string } }) => tool.function.name,
+      ),
+    ).toEqual(['selected', 'other']);
+  });
+
   it.each([
     ['missing', 'interrupted'],
     ['unknown_reason', 'other'],
@@ -1312,7 +1527,7 @@ describe('doStream', () => {
     `);
   });
 
-  it('should preserve the final complete raw usage object without changing normalized usage', async () => {
+  it('should map reasoning tokens and preserve the final complete raw usage object', async () => {
     prepareChunksFixtureResponse('mistral-usage-details');
 
     const { stream } = await model.doStream({
@@ -1336,8 +1551,8 @@ describe('doStream', () => {
         },
         outputTokens: {
           total: 2,
-          text: 2,
-          reasoning: undefined,
+          text: 1,
+          reasoning: 1,
         },
         raw: {
           prompt_tokens: 20,
@@ -1367,7 +1582,7 @@ describe('doStream', () => {
             additional_prompt_token_detail: ['value'],
           },
           completion_tokens_details: {
-            reasoning_tokens: 7,
+            reasoning_tokens: 1,
             additional_completion_detail: 'value',
           },
           additional_usage_field: { nested: true },

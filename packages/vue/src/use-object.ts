@@ -105,7 +105,7 @@ export function useObject<
   );
 
   isLoading.value ??= false;
-  data.value ||= initialValue as DeepPartial<RESULT> | undefined;
+  data.value ||= initialValue;
 
   const mutateObject = (value: DeepPartial<RESULT> | undefined) => {
     store[key] = value;
@@ -184,7 +184,7 @@ export function useObject<
       }
 
       let accumulatedText = '';
-      let latestObject: DeepPartial<RESULT> | undefined = undefined;
+      let latestObject: DeepPartial<RESULT> | undefined;
 
       await response.body.pipeThrough(new TextDecoderStream()).pipeTo(
         new WritableStream<string>({

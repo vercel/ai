@@ -1,6 +1,6 @@
 import type {
-  Experimental_TranscriptionModelV4StreamPart as TranscriptionModelV4StreamPart,
   JSONObject,
+  TranscriptionModelV4StreamPart,
 } from '@ai-sdk/provider';
 import { isRecord } from './is-record';
 import { secureJsonParse } from './secure-json-parse';

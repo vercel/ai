@@ -12,12 +12,12 @@ import {
   type SharedV4Warning,
 } from '@ai-sdk/provider';
 import {
+  resolve,
   combineHeaders,
   createEventSourceResponseHandler,
   createJsonErrorResponseHandler,
   createJsonResponseHandler,
   createProviderStreamError,
-  isCustomReasoning,
   jsonSchema,
   mapReasoningToProviderEffort,
   parseProviderOptions,
@@ -28,7 +28,7 @@ import {
   WORKFLOW_DESERIALIZE,
   type ParseResult,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z } from '../zod';
 import {
   asOpenResponsesExtensionRecord,
   createOpenResponsesExtensionRegistry,
@@ -336,24 +336,21 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
       schema: openResponsesLanguageModelOptions,
     });
 
-    const resolvedReasoningEffort =
-      openResponsesOptions?.reasoningEffort ??
-      (isCustomReasoning(reasoning)
-        ? reasoning === 'none'
-          ? 'none'
-          : mapReasoningToProviderEffort({
-              reasoning,
-              effortMap: {
-                minimal: 'low',
-                low: 'low',
-                medium: 'medium',
-                high: 'high',
-                xhigh: 'xhigh',
-                max: 'max',
-              },
-              warnings,
-            })
-        : undefined);
+    const resolvedReasoningEffort = mapReasoningToProviderEffort({
+      reasoning,
+      providerOptionsEffort: openResponsesOptions?.reasoningEffort,
+      // The Open Responses efforts, plus 'max', which is passed through so
+      // that compatible servers can interpret it.
+      effortMap: {
+        none: 'none',
+        low: 'low',
+        medium: 'medium',
+        high: 'high',
+        xhigh: 'xhigh',
+        max: 'max',
+      },
+      warnings,
+    });
 
     return {
       body: {
@@ -396,7 +393,10 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
       rawValue: rawResponse,
     } = await postJsonToApi({
       url: this.config.url,
-      headers: combineHeaders(this.config.headers?.(), options.headers),
+      headers: combineHeaders(
+        await resolve(this.config.headers),
+        options.headers,
+      ),
       body,
       failedResponseHandler:
         this.config.failedResponseHandler ?? defaultFailedResponseHandler,
@@ -577,7 +577,7 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
       request: { body },
       response: {
         id: response.id,
-        timestamp: new Date(response.created_at! * 1000),
+        timestamp: new Date(response.created_at * 1000),
         modelId: response.model,
         headers: responseHeaders,
         body: rawResponse,
@@ -594,7 +594,10 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
 
     const { responseHeaders, value: response } = await postJsonToApi({
       url: this.config.url,
-      headers: combineHeaders(this.config.headers?.(), options.headers),
+      headers: combineHeaders(
+        await resolve(this.config.headers),
+        options.headers,
+      ),
       body: {
         ...body,
         stream: true,
@@ -721,8 +724,15 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
               }
             }
 
-            // Tool call events (single-shot tool-call when complete)
-            if (
+            if (chunk.type === 'response.created') {
+              controller.enqueue({
+                type: 'response-metadata',
+                id: chunk.response.id,
+                timestamp: new Date(chunk.response.created_at * 1000),
+                modelId: chunk.response.model,
+              });
+            } else if (
+              // Tool call events (single-shot tool-call when complete)
               chunk.type === 'response.output_item.added' &&
               chunk.item.type === 'function_call'
             ) {

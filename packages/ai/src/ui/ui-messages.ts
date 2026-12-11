@@ -89,6 +89,7 @@ export type UIMessagePart<
   | FileUIPart
   | ReasoningFileUIPart
   | DataUIPart<DATA_TYPES>
+  | SteeringMessageUIPart
   | StepStartUIPart;
 
 /**
@@ -250,6 +251,25 @@ export type ReasoningFileUIPart = {
    * The provider metadata.
    */
   providerMetadata?: ProviderMetadata;
+};
+
+/**
+ * Experimental. A user message that was added to the run with steering while
+ * the assistant message was generated. It is placed before the output of the
+ * step that received it.
+ */
+export type SteeringMessageUIPart = {
+  type: 'steering-message';
+
+  /**
+   * The id of the steering message.
+   */
+  id: string;
+
+  /**
+   * The content of the user message.
+   */
+  parts: Array<TextUIPart | FileUIPart>;
 };
 
 /**
@@ -677,7 +697,7 @@ export function isToolOutputErrorUIPart<TOOLS extends UITools>(
 export function getStaticToolName<TOOLS extends UITools>(
   part: ToolUIPart<TOOLS>,
 ): keyof TOOLS {
-  return part.type.split('-').slice(1).join('-') as keyof TOOLS;
+  return part.type.split('-').slice(1).join('-');
 }
 
 /**
@@ -686,9 +706,7 @@ export function getStaticToolName<TOOLS extends UITools>(
  * This function will not restrict the name to the keys of the tool set.
  * If you need to restrict the name to the keys of the tool set, use `getStaticToolName` instead.
  */
-export function getToolName(
-  part: ToolUIPart<UITools> | DynamicToolUIPart,
-): string {
+export function getToolName(part: ToolUIPart | DynamicToolUIPart): string {
   return isDynamicToolUIPart(part) ? part.toolName : getStaticToolName(part);
 }
 

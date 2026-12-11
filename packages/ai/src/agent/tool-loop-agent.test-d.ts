@@ -17,10 +17,23 @@ import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
 import type { AsyncIterableStream } from '../util/async-iterable-stream';
 import type { DeepPartial } from '../util/deep-partial';
 import type { AgentCallParameters, AgentStreamParameters } from './agent';
-import { ToolLoopAgent } from './tool-loop-agent';
+import {
+  ToolLoopAgent,
+  type ToolLoopAgentCallExtensions,
+} from './tool-loop-agent';
 import type { ToolLoopAgentSettings } from './tool-loop-agent-settings';
 
 describe('ToolLoopAgent', () => {
+  describe('settings', () => {
+    it('should expose the settings as read-only', () => {
+      const agent = new ToolLoopAgent({ model: new MockLanguageModelV4() });
+
+      expectTypeOf(agent.settings).toEqualTypeOf<
+        Readonly<ToolLoopAgentSettings>
+      >();
+    });
+  });
+
   describe('onFinish callback type compatibility', () => {
     it('should allow StreamTextOnFinishCallback where ToolLoopAgentOnFinishCallback is expected', () => {
       const streamTextCallback: GenerateTextOnEndCallback<
@@ -85,7 +98,8 @@ describe('ToolLoopAgent', () => {
       });
 
       expectTypeOf<Parameters<typeof agent.generate>[0]>().toEqualTypeOf<
-        AgentCallParameters<{ callOption: string }>
+        AgentCallParameters<{ callOption: string }> &
+          ToolLoopAgentCallExtensions
       >();
     });
 
@@ -95,7 +109,7 @@ describe('ToolLoopAgent', () => {
       });
 
       expectTypeOf<Parameters<typeof agent.generate>[0]>().toEqualTypeOf<
-        AgentCallParameters<never>
+        AgentCallParameters<never> & ToolLoopAgentCallExtensions
       >();
     });
 
@@ -323,7 +337,8 @@ describe('ToolLoopAgent', () => {
       });
 
       expectTypeOf<Parameters<typeof agent.stream>[0]>().toEqualTypeOf<
-        AgentStreamParameters<{ callOption: string }, {}>
+        AgentStreamParameters<{ callOption: string }, {}> &
+          ToolLoopAgentCallExtensions
       >();
     });
 
@@ -333,7 +348,7 @@ describe('ToolLoopAgent', () => {
       });
 
       expectTypeOf<Parameters<typeof agent.stream>[0]>().toEqualTypeOf<
-        AgentStreamParameters<never, {}>
+        AgentStreamParameters<never, {}> & ToolLoopAgentCallExtensions
       >();
     });
 

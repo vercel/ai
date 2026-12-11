@@ -1,5 +1,6 @@
 import {
   HarnessBridgeCapabilityUnsupportedError,
+  isRecord,
   runBridge,
   type BridgeEvent,
   type BridgeTurn,
@@ -32,6 +33,7 @@ import {
 } from './acp-diagnostics';
 import { monitorACPAgentStderr } from './agent-stderr-monitor';
 import { createEmitStreamEvent } from './create-emit-stream-event';
+import { createHostToolCallResolver } from './host-tool-call-resolver';
 import { resolveACPInstructionConfiguration } from './instruction-mapping';
 import {
   startHostToolRelay,
@@ -47,6 +49,7 @@ import {
 import { createACPPermissionController } from './permission-controller';
 import { configureACPPermissionMode } from './permission-mode';
 import { configureACPModel } from './model-mapping';
+import { resolveACPModelId } from './resolve-acp-model-id';
 import {
   assertACPResumeCapability,
   createACPRecoveredSession,
@@ -59,7 +62,6 @@ import {
 } from './session-lifecycle';
 
 const HOST_TOOL_MCP_SERVER_NAME = 'ai-sdk-harness-tools';
-const CATALOG_REFRESH_TIMEOUT_MS = 10_000;
 
 const args = parseArgs({ args: argv.slice(2) });
 const workDir = requireArg({ value: args.workDir, name: '--workdir' });
@@ -87,12 +89,15 @@ let streamCapture: ACPStreamCapture | undefined;
 let initializationDiagnostic: Record<string, unknown> | undefined;
 let hostToolRelay: HostToolRelay | undefined;
 let catalogRefreshError: HarnessBridgeCapabilityUnsupportedError | undefined;
+let sessionPrompted = false;
 let sessionConfigurationFailure: { readonly error: unknown } | undefined;
 let historicalUpdatesSuppressed = false;
 let coldRestorationMethod: ACPSessionRestorationMethod | undefined;
+let currentModelId: string | undefined;
 let activePermissionController:
   | ReturnType<typeof createACPPermissionController>
   | undefined;
+let activeEmitStreamEvent: ReturnType<typeof createEmitStreamEvent> | undefined;
 let activeQuestionRequest:
   | {
       method: string;
@@ -104,6 +109,9 @@ let activeQuestionRequest:
 await runBridge<StartMessage>({
   bridgeType,
   bridgeStateDir,
+  ...(args.hostDisconnectTimeoutMs !== undefined
+    ? { hostDisconnectTimeoutMs: args.hostDisconnectTimeoutMs }
+    : {}),
   onStart: runTurn,
   onStop: () => (session == null ? {} : { sessionId: session.sessionId }),
   onExit: () => {
@@ -220,12 +228,13 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
     return;
   }
 
-  await configureACPModel({
+  const configuredModelId = await configureACPModel({
     agent: connection!.agent,
     sessionId: activeSession.sessionId,
     model: start.model,
     mapping: start.modelMapping,
   });
+  if (configuredModelId != null) currentModelId = configuredModelId;
 
   let rejectCancellationFailure!: (error: unknown) => void;
   const cancellationFailure = new Promise<never>((_, reject) => {
@@ -234,7 +243,9 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
   void cancellationFailure.catch(() => {});
   let cancellationRequested = false;
   let cancellationFailureError: Error | undefined;
-  const hostToolAuthorization = createHostToolRelayAuthorization({
+  const hostToolAuthorization = createHostToolRelayAuthorization();
+  const hostToolCallResolver = createHostToolCallResolver({
+    turn,
     serverName: HOST_TOOL_MCP_SERVER_NAME,
     toolNames: (start.tools ?? []).map(tool => tool.name),
   });
@@ -242,6 +253,7 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
     if (cancellationRequested) return;
     cancellationRequested = true;
     hostToolAuthorization.close();
+    hostToolCallResolver.close();
     activePermissionController?.cancelAll();
     try {
       if (connection == null) {
@@ -258,9 +270,13 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
       rejectCancellationFailure(cancellationFailureError);
     }
   };
-  turn.emit({ type: 'stream-start' });
+  const streamStartModelId = currentModelId ?? start.model;
+  turn.emit({
+    type: 'stream-start',
+    ...(streamStartModelId ? { modelId: streamStartModelId } : {}),
+  });
   const emitStreamEvent = createEmitStreamEvent({
-    emit: event => turn.emit(event as BridgeEvent),
+    emit: (event: BridgeEvent) => turn.emit(event),
     emitToolCallCandidate: ({ toolCall }) => {
       const requestId = crypto.randomUUID();
       turn.emit({
@@ -284,7 +300,9 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
     builtinTools: start.builtinTools,
     hostToolServerName: HOST_TOOL_MCP_SERVER_NAME,
     hostTools: start.tools ?? [],
+    hostToolCallResolver,
   });
+  activeEmitStreamEvent = emitStreamEvent;
   if (bridgeConfiguration.askUserQuestionsRequestMethod != null) {
     activeQuestionRequest = {
       method: bridgeConfiguration.askUserQuestionsRequestMethod,
@@ -295,8 +313,10 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
   const permissionController = createACPPermissionController({
     turn,
     sessionId: activeSession.sessionId,
+    workDir,
     permissionMode: start.permissionMode ?? 'allow-all',
     hasPermissionModeMapping: start.permissionModeMapping != null,
+    writeProtectedPaths: bridgeConfiguration.writeProtectedPaths,
     emitToolCall: emitStreamEvent.permissionToolCall,
     claimHostToolPermission: emitStreamEvent.claimHostToolPermission,
     onHostToolPermissionAllowed: hostToolAuthorization.authorizePermission,
@@ -317,13 +337,28 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
   activeHostToolRelay.bindTurn({ turn: relayTurn });
   try {
     const promptMeta = createOutputSchemaPromptMeta({ start });
-    const startPrompt = () =>
-      promptActiveSession({
+    const startPrompt = () => {
+      sessionPrompted = true;
+      const prompted = promptActiveSession({
         session: activeSession,
         agent: connection!.agent,
         prompt: start.prompt,
         meta: promptMeta,
       });
+      /*
+       * The prompt runs from here on, so an abort has to reach the agent from
+       * here on, including while the bridge still waits for the agent to load
+       * the initial host tool catalog.
+       */
+      if (turn.abortSignal.aborted) {
+        void cancel();
+      } else {
+        turn.abortSignal.addEventListener('abort', () => void cancel(), {
+          once: true,
+        });
+      }
+      return prompted;
+    };
     if (initialHostToolCatalogRefreshRequired) {
       try {
         await promptAndRefreshInitialHostToolCatalog({
@@ -331,7 +366,7 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
           relay: activeHostToolRelay,
           tools: start.tools ?? [],
           harnessId: bridgeType,
-          timeoutMs: CATALOG_REFRESH_TIMEOUT_MS,
+          abortSignal: turn.abortSignal,
         });
       } catch (error) {
         if (HarnessBridgeCapabilityUnsupportedError.isInstance(error)) {
@@ -340,16 +375,17 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
         sessionConfigurationFailure = { error };
         throw error;
       }
+      if (turn.abortSignal.aborted) {
+        /*
+         * The abort ended the wait, so the agent may not have loaded the
+         * catalog. The next prompt waits for it like a first prompt.
+         */
+        sessionPrompted = false;
+      }
     } else {
       void startPrompt();
     }
-    if (turn.abortSignal.aborted) {
-      await cancel();
-    } else {
-      turn.abortSignal.addEventListener('abort', () => void cancel(), {
-        once: true,
-      });
-    }
+    let pendingHostToolResolutions: Promise<void> = Promise.resolve();
     for (;;) {
       let message: acp.ActiveSessionMessage;
       try {
@@ -370,19 +406,55 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
         });
       }
       if (message.kind === 'session_update') {
+        if (message.update.sessionUpdate === 'config_option_update') {
+          currentModelId =
+            resolveACPModelId({
+              sessionState: message.update,
+              modelMapping: start.modelMapping,
+            }) ?? currentModelId;
+        }
         const captured = streamCapture?.takeForUpdate({
           update: message.update,
         });
-        hostToolAuthorization.observeUpdate({ update: message.update });
+        const update = message.update;
+        const isToolUpdate =
+          update.sessionUpdate === 'tool_call' ||
+          update.sessionUpdate === 'tool_call_update';
         for (const rawValue of captured?.precedingRawValues ?? []) {
           emitStreamEvent.raw({ rawValue });
         }
-        emitStreamEvent.message({
-          message,
-          rawUpdate: captured?.rawUpdate,
-        });
+        if (!isToolUpdate) {
+          hostToolAuthorization.observeUpdate({ update });
+          emitStreamEvent.message({ message, rawUpdate: captured?.rawUpdate });
+          continue;
+        }
+        /*
+         * Host tool resolution requires a round trip to the host. Updates are
+         * still recorded as soon as they arrive, so that a permission request
+         * received meanwhile can be matched against them, and the resolution
+         * is applied once it is known. Resolutions are applied in update
+         * order. The flush hold keeps a host tool call from being released to
+         * the stream while its resolution is pending. Released tool calls
+         * still need resolution for relay authorization, even though their
+         * stream events can no longer be suppressed.
+         */
+        const flushHold = emitStreamEvent.deferFlush();
+        const resolution = hostToolCallResolver.resolveUpdate({ update });
+        emitStreamEvent.message({ message, rawUpdate: captured?.rawUpdate });
+        pendingHostToolResolutions = pendingHostToolResolutions
+          .then(() => resolution)
+          .catch(() => undefined)
+          .then(hostToolCall => {
+            hostToolAuthorization.observeUpdate({ update, hostToolCall });
+            emitStreamEvent.applyHostToolCall({
+              toolCallId: update.toolCallId,
+              hostToolCall,
+            });
+          })
+          .finally(() => flushHold.release());
         continue;
       }
+      await pendingHostToolResolutions;
       for (const rawValue of streamCapture?.drainRawValues() ?? []) {
         emitStreamEvent.raw({ rawValue });
       }
@@ -390,8 +462,12 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
     }
   } finally {
     hostToolAuthorization.close();
+    hostToolCallResolver.close();
     if (activeQuestionRequest?.turn === turn) {
       activeQuestionRequest = undefined;
+    }
+    if (activeEmitStreamEvent === emitStreamEvent) {
+      activeEmitStreamEvent = undefined;
     }
     permissionController.cancelAll();
     activePermissionController = undefined;
@@ -430,12 +506,14 @@ async function ensureSession({
     if (relay == null) {
       throw new Error('The host tool MCP relay is unavailable.');
     }
+    if (!sessionPrompted) {
+      return { initialHostToolCatalogRefreshRequired: true };
+    }
     try {
       await refreshHostToolCatalog({
         relay,
         tools: start.tools ?? [],
         harnessId: bridgeType,
-        timeoutMs: CATALOG_REFRESH_TIMEOUT_MS,
       });
     } catch (error) {
       if (HarnessBridgeCapabilityUnsupportedError.isInstance(error)) {
@@ -490,9 +568,7 @@ async function ensureSession({
   });
 
   const input = Writable.toWeb(child.stdin);
-  const output = Readable.toWeb(child.stdout) as ReadableStream<
-    Uint8Array<ArrayBufferLike>
-  >;
+  const output = Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>;
   const capturedStream = captureACPStream({
     stream: acp.ndJsonStream(input, output),
   });
@@ -568,6 +644,21 @@ async function ensureSession({
             requestId,
           });
         }
+      },
+    );
+  }
+  for (const method of bridgeConfiguration.customExtensionMethods ?? []) {
+    client = client.onRequest<unknown, Record<string, never>>(
+      method,
+      value => value,
+      ({ params }) => {
+        activeEmitStreamEvent?.raw({
+          rawValue: {
+            method,
+            params,
+          },
+        });
+        return {};
       },
     );
   }
@@ -712,6 +803,10 @@ async function ensureSession({
     throw error;
   }
   session = createdSession;
+  currentModelId = resolveACPModelId({
+    sessionState: createdSession.newSessionResponse,
+    modelMapping: start.modelMapping,
+  });
   initializationDiagnostic = createACPInitializationDiagnostic({
     initialization,
     sessionId: createdSession.sessionId,
@@ -840,7 +935,7 @@ function createChildEnvironment({
   home: string | undefined;
 }): NodeJS.ProcessEnv {
   const blocked = new Set([
-    'BRIDGE_CHANNEL_TOKEN',
+    'BRIDGE_AUTH_PUBLIC_KEY',
     'BRIDGE_WS_PORT',
     'AI_SDK_ACP_GATEWAY_API_KEY',
     'AI_SDK_ACP_GATEWAY_BASE_URL',
@@ -871,10 +966,6 @@ function createChildEnvironment({
   };
 }
 
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
-}
-
 function createOutputSchemaPromptMeta({
   start,
 }: {
@@ -892,10 +983,10 @@ function createOutputSchemaPromptMeta({
   const path = start.outputSchemaMapping.path;
   for (let index = 0; index < path.length - 1; index++) {
     const child: Record<string, unknown> = {};
-    target[path[index]!] = child;
+    target[path[index]] = child;
     target = child;
   }
-  target[path[path.length - 1]!] = start.responseFormat.schema;
+  target[path[path.length - 1]] = start.responseFormat.schema;
   return root;
 }
 
@@ -954,11 +1045,13 @@ function parseArgs({ args }: { args: ReadonlyArray<string> }): {
   workDir?: string;
   bridgeStateDir?: string;
   bridgeType?: string;
+  hostDisconnectTimeoutMs?: number;
 } {
   const result: {
     workDir?: string;
     bridgeStateDir?: string;
     bridgeType?: string;
+    hostDisconnectTimeoutMs?: number;
   } = {};
   for (let index = 0; index < args.length; index++) {
     const value = args[index + 1];
@@ -967,6 +1060,8 @@ function parseArgs({ args }: { args: ReadonlyArray<string> }): {
     else if (args[index] === '--bridge-state-dir')
       result.bridgeStateDir = value;
     else if (args[index] === '--bridge-type') result.bridgeType = value;
+    else if (args[index] === '--host-disconnect-timeout-ms')
+      result.hostDisconnectTimeoutMs = Number(value);
   }
   return result;
 }

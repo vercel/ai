@@ -1,5 +1,23 @@
 # @ai-sdk/codemod
 
+## 4.0.6
+
+### Patch Changes
+
+- 93b8ff6: chore: remove unnecessary type arguments
+
+## 4.0.5
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+
+## 4.0.4
+
+### Patch Changes
+
+- 77a09fb: Preserve Google provider import bindings and application exports during the v7 migration, and map deprecated provider option types to their actual replacements.
+
 ## 4.0.3
 
 ### Patch Changes

@@ -6,6 +6,7 @@ import type {
   GoogleInteractionsTool,
   GoogleInteractionsToolChoice,
 } from './google-interactions-prompt';
+import type { GoogleInteractionsToolOptions } from './google-interactions-system-message-options';
 
 export type PrepareGoogleInteractionsToolsResult = {
   tools: Array<GoogleInteractionsTool> | undefined;
@@ -39,7 +40,7 @@ export type PrepareGoogleInteractionsToolsResult = {
  * `toolChoice` shapes:
  * - `'auto'`     -> `'auto'`
  * - `'required'` -> `'any'`
- * - `'none'`     -> `'none'`
+ * - `'none'`     -> omit all tools and `tool_choice`
  * - `{ type: 'tool', toolName }` -> `{ allowed_tools: { mode: 'validated', tools: [name] } }`
  *   (Interactions `AllowedTools.tools` is an `Array<string>` of function
  *   names, not tool descriptors -- see `src/interactions/resources/interactions.ts`
@@ -54,6 +55,12 @@ export function prepareGoogleInteractionsTools({
 }): PrepareGoogleInteractionsToolsResult {
   const toolWarnings: Array<SharedV4Warning> = [];
 
+  // The API's tool_choice only controls function tools. Omit all tools to
+  // disable provider-executed tools as well.
+  if (toolChoice?.type === 'none') {
+    return { tools: undefined, toolChoice: undefined, toolWarnings };
+  }
+
   const normalized = tools?.length ? tools : undefined;
 
   if (normalized == null) {
@@ -64,6 +71,12 @@ export function prepareGoogleInteractionsTools({
 
   for (const tool of normalized) {
     if (tool.type === 'function') {
+      const googleOptions = tool.providerOptions?.google as
+        | GoogleInteractionsToolOptions
+        | undefined;
+      if (googleOptions?.omitFromRequestTools === true) {
+        continue;
+      }
       interactionsTools.push({
         type: 'function',
         name: tool.name,
@@ -74,7 +87,7 @@ export function prepareGoogleInteractionsTools({
     }
 
     if (tool.type === 'provider') {
-      const args = (tool.args ?? {}) as Record<string, unknown>;
+      const args = tool.args ?? {};
       switch (tool.id) {
         case 'google.google_search': {
           const searchTypesArg = args.searchTypes as
@@ -222,9 +235,6 @@ export function prepareGoogleInteractionsTools({
         break;
       case 'required':
         mappedToolChoice = 'any';
-        break;
-      case 'none':
-        mappedToolChoice = 'none';
         break;
       case 'tool':
         mappedToolChoice = {

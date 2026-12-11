@@ -1,0 +1,266 @@
+---
+title: Compaction
+description: Composable message helpers for compacting long-running model conversations in AI SDK Core, ToolLoopAgent, or custom agent loops.
+---
+
+# Compaction
+
+Long-running conversations and multi-step tool loops grow past model context
+limits. Rather than locking you into a single monolithic compaction algorithm,
+AI SDK Core provides small, composable, typesafe helpers over `ModelMessage[]`
+that work cleanly inside `prepareStep` (for `generateText`, `streamText`, and
+`ToolLoopAgent`) or inside custom agent harnesses outside the tool loop.
+
+Every message helper is generic over `M extends ModelMessage`, so custom fields
+attached to your stored messages are preserved without casts.
+
+## Tracking Request Token Usage
+
+`tokenUsage()` aggregates actual provider-reported input and output token
+consumption across requests and steps — with no heuristic estimation:
+
+- `usage.onStepEnd` plugs directly into `generateText`, `streamText`, or
+  `ToolLoopAgent`.
+- `usage.record(res.usage, meta?)` records usage from any model call (including
+  standalone compaction/summarization calls or custom loops outside
+  `ToolLoopAgent`).
+- `usage.last` exposes the most recent request's actual usage (for example,
+  `usage.last?.inputTokens` to decide when to compact).
+- `usage.records` and `usage.totals` expose per-request and cumulative
+  consumption (including cache read/write and reasoning tokens).
+- `usage.toJSON()` and `tokenUsage({ snapshot })` persist recorded usage across
+  turns or durable sessions.
+
+```ts
+import { ToolLoopAgent, tokenUsage } from 'ai';
+
+const usage = tokenUsage();
+
+const agent = new ToolLoopAgent({
+  model: __MODEL__,
+  tools,
+  onStepEnd: usage.onStepEnd,
+  prepareStep: ({ messages }) => {
+    if ((usage.last?.inputTokens ?? 0) < 100_000) return;
+    // Compact `messages` once actual provider input tokens cross your threshold...
+  },
+});
+```
+
+## Summary Messages
+
+Repeated compaction passes need to recognize an existing summary message in
+history and fold it in place instead of stacking multiple summaries or tracking
+fragile index-based sidecar checkpoints.
+
+- `createSummaryMessage(content)` creates a `user` message tagged with
+  `summary: true`.
+- `markSummaryMessage(message)` sets `summary: true` on any `ModelMessage`
+  (preserving custom fields and `providerOptions` such as prompt cache
+  controls). `summary` is never sent to model providers.
+- `isSummaryMessage(message)` checks whether a message carries `summary: true`.
+- `extractSummary(messages)` returns `{ summary, summaryIndex, messages }`,
+  separating the most recent marked summary from the remaining messages.
+
+```ts
+import { createSummaryMessage, extractSummary, generateText } from 'ai';
+
+const { summary: previousSummary, messages: conversation } =
+  extractSummary(history);
+
+const { text } = await generateText({
+  model: __MODEL__,
+  instructions: 'Update the conversation summary concisely.',
+  messages: [
+    ...(previousSummary ? [previousSummary] : []),
+    ...conversation,
+    { role: 'user', content: 'Produce the updated summary.' },
+  ],
+});
+
+const nextSummary = createSummaryMessage(text);
+```
+
+## Splitting History Along Exchange Boundaries
+
+Slicing `messages.slice(-n)` directly can cut between an assistant `tool-call`
+and its `tool-result` (or `tool-approval-request` / `tool-approval-response`),
+which causes provider API errors.
+
+- `groupMessageExchanges(messages)` losslessly groups messages into atomic
+  exchanges (`'system'`, `'custom'`, `'user'`, `'assistant'`, `'tool-exchange'`).
+- `splitMessages(options)` partitions `messages` into
+  `{ system, custom, older, recent }` along atomic exchange boundaries, either
+  by trailing exchange count (`keepRecentExchanges`) or by token budget
+  (`maxRecentTokens` + a caller-supplied `countTokens` function).
+  - Leading `system` messages and leading `custom`-only assistant messages
+    (`custom`, such as OpenAI or Anthropic native compaction items) are
+    preserved in their own prefixes so text summaries never get placed ahead of
+    them.
+  - `keepCurrentTurn` (default `true`) keeps the active user turn intact in
+    `recent`.
+
+```ts
+import { splitMessages } from 'ai';
+
+const { system, custom, older, recent } = splitMessages({
+  messages,
+  keepRecentExchanges: 4,
+  keepCurrentTurn: true,
+});
+```
+
+## Transforming Tool Results
+
+While `pruneMessages` deletes entire tool calls and results, `mapToolResults`
+lets you shorten, redact, or swap oversized `tool-result` outputs for external
+storage references while keeping the tool exchange intact.
+
+- Returning `undefined` (or nothing) leaves a part untouched and preserves the
+  original message object reference.
+- `exchangesFromEnd` is `0` for the most recent tool-result exchange, `1` for
+  the previous one, and so on.
+- `role` distinguishes client `'tool'` results from provider-executed
+  `'assistant'` tool results.
+
+```ts
+import { mapToolResults } from 'ai';
+
+const trimmed = mapToolResults(messages, ({ output, exchangesFromEnd }) => {
+  if (
+    exchangesFromEnd > 2 &&
+    output.type === 'text' &&
+    output.value.length > 2_000
+  ) {
+    return {
+      type: 'text',
+      value: `${output.value.slice(0, 2_000)}\n...[truncated]`,
+    };
+  }
+});
+```
+
+## Validating Rewritten History
+
+Whenever user code or a custom compaction strategy rewrites `ModelMessage[]`,
+subtle bugs (orphaned tool results, dropped pending tool calls, or empty
+messages) can otherwise surface only as opaque HTTP 400s at request time.
+
+`validateModelMessages` synchronously checks:
+
+- Message and content-part schemas, plus empty messages / empty rewrites
+- `tool-call` / `tool-result` pairing, tool-name consistency, and duplicates
+- `tool-approval-request` / `tool-approval-response` pairing
+- Preservation of pending client tool calls across a rewrite (`previousMessages`)
+
+```ts
+import { validateModelMessages } from 'ai';
+
+const checked = validateModelMessages({
+  messages: compacted,
+  previousMessages: messages,
+});
+
+if (!checked.valid) {
+  throw new Error(
+    checked.issues.map(issue => `[${issue.code}] ${issue.message}`).join('\n'),
+  );
+}
+```
+
+## Putting It Together
+
+All five primitives compose cleanly inside `prepareStep` — or in any custom
+agent loop outside `ToolLoopAgent`:
+
+```ts
+import {
+  ToolLoopAgent,
+  createSummaryMessage,
+  extractSummary,
+  generateText,
+  mapToolResults,
+  splitMessages,
+  tokenUsage,
+  validateModelMessages,
+} from 'ai';
+
+const usage = tokenUsage();
+
+const agent = new ToolLoopAgent({
+  model: __MODEL__,
+  tools,
+  onStepEnd: usage.onStepEnd,
+  prepareStep: async ({ messages }) => {
+    const trimmed = mapToolResults(messages, ({ output, exchangesFromEnd }) => {
+      if (
+        exchangesFromEnd > 2 &&
+        output.type === 'text' &&
+        output.value.length > 2_000
+      ) {
+        return {
+          type: 'text',
+          value: `${output.value.slice(0, 2_000)}\n...[truncated]`,
+        };
+      }
+    });
+
+    if ((usage.last?.inputTokens ?? 0) < 100_000) {
+      return { messages: trimmed };
+    }
+
+    const { system, custom, older, recent } = splitMessages({
+      messages: trimmed,
+      keepRecentExchanges: 4,
+      keepCurrentTurn: true,
+    });
+    if (older.length === 0) return { messages: trimmed };
+
+    const { summary: previousSummary, messages: toSummarize } =
+      extractSummary(older);
+    const summaryResult = await generateText({
+      model: __SUMMARY_MODEL__,
+      instructions: 'Summarize the conversation concisely.',
+      messages: [
+        ...(previousSummary ? [previousSummary] : []),
+        ...toSummarize,
+        { role: 'user', content: 'Update the conversation summary.' },
+      ],
+    });
+    usage.record(summaryResult.usage, { label: 'compaction' });
+
+    const next = [
+      ...system,
+      ...custom,
+      createSummaryMessage(summaryResult.text),
+      ...recent,
+    ];
+    const checked = validateModelMessages({
+      messages: next,
+      previousMessages: messages,
+    });
+    if (!checked.valid) {
+      throw new Error(checked.issues.map(i => i.message).join('; '));
+    }
+
+    return { messages: checked.messages };
+  },
+});
+```
+
+## Prompt Caching and OpenAI `store: true`
+
+- **Prompt caching:** `tools` and `system`/`instructions` stay cache-warm across
+  compaction (keep `toolOrder` stable). Replacing `older` with a summary
+  invalidates the message prefix once and establishes `[summary, ...recent]` as
+  the new cache prefix for subsequent steps. To avoid breaking the cache on
+  every step, prefer trimming large tool results on arrival
+  (`exchangesFromEnd === 0`) or only when crossing your compaction threshold.
+- **OpenAI Responses (`store: true`):** Client-executed tool calls and results
+  are sent inline (not as `item_reference`), so `mapToolResults` works cleanly
+  with `store: true`. Kept `recent` assistant messages preserve their `itemId`
+  references, and `splitMessages` preserves leading `custom` OpenAI compaction
+  items ahead of any text summary. If you chain requests with
+  `previousResponseId` or `conversation`, drop `previousResponseId` when
+  switching to client-compacted history (or use OpenAI's server-side
+  compaction).

@@ -56,6 +56,97 @@ const stubDefaultEnv = () => {
 };
 
 describe('createAnthropicAws', () => {
+  it("exposes the shared Anthropic mapper's Advisor cache-write split", async () => {
+    const model = createAnthropicAws({
+      region: 'us-west-2',
+      workspaceId: 'wrkspc_test',
+      apiKey: 'test-api-key',
+      fetch: async () =>
+        Response.json({
+          type: 'message',
+          id: 'msg_1',
+          model: 'claude-sonnet-4-6',
+          role: 'assistant',
+          content: [],
+          stop_reason: 'end_turn',
+          usage: {
+            input_tokens: 10,
+            output_tokens: 5,
+            iterations: [
+              {
+                type: 'advisor_message',
+                model: 'claude-opus-4-8',
+                input_tokens: 100,
+                output_tokens: 10,
+                cache_creation_input_tokens: 20,
+                cache_creation: {
+                  ephemeral_5m_input_tokens: 0,
+                  ephemeral_1h_input_tokens: 20,
+                },
+              },
+            ],
+          },
+        }),
+    })('claude-sonnet-4-6');
+
+    const result = await model.doGenerate({ prompt: TEST_PROMPT });
+    expect(result.providerMetadata?.anthropic?.iterations).toMatchObject([
+      {
+        type: 'advisor_message',
+        model: 'claude-opus-4-8',
+        cacheCreationInputTokens: 20,
+        cacheCreation: {
+          ephemeral5mInputTokens: 0,
+          ephemeral1hInputTokens: 20,
+        },
+      },
+    ]);
+  });
+
+  it.each(['create', 'continue'] as const)(
+    'supports thread %s requests',
+    async type => {
+      const fetchMock = vi.fn(
+        async (_url: RequestInfo | URL, _init?: RequestInit) =>
+          createSuccessfulResponse(),
+      );
+      const model = createAnthropicAws({
+        region: 'us-east-1',
+        workspaceId: 'wrkspc_test',
+        apiKey: 'test-api-key',
+        fetch: fetchMock,
+      })('claude-sonnet-4-6');
+      await model.doGenerate({
+        prompt: [{ role: 'system', content: 'Be concise.' }, ...TEST_PROMPT],
+        providerOptions: {
+          anthropic: {
+            thread:
+              type === 'create'
+                ? { type: 'create' }
+                : { type: 'continue', previousMessageId: 'msg_previous' },
+          },
+        },
+      });
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe(
+        'https://aws-external-anthropic.us-east-1.api.aws/v1/messages',
+      );
+      const body = JSON.parse(init!.body as string);
+      expect(body.thread).toEqual(
+        type === 'create'
+          ? { type: 'create' }
+          : { type: 'continue', previous_message_id: 'msg_previous' },
+      );
+      expect(new Headers(init!.headers).get('anthropic-beta')).toContain(
+        'message-threads-2026-08-12',
+      );
+      expect(new Headers(init!.headers).get('anthropic-workspace-id')).toBe(
+        'wrkspc_test',
+      );
+      if (type === 'continue') expect(body).not.toHaveProperty('system');
+    },
+  );
+
   describe('baseURL configuration', () => {
     beforeEach(() => {
       vi.restoreAllMocks();
@@ -78,7 +169,7 @@ describe('createAnthropicAws', () => {
       await provider('claude-sonnet-4-6').doGenerate({ prompt: TEST_PROMPT });
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      const [requestUrl] = fetchMock.mock.calls[0]!;
+      const [requestUrl] = fetchMock.mock.calls[0];
       expect(requestUrl).toBe(
         'https://aws-external-anthropic.us-east-1.api.aws/v1/messages',
       );
@@ -95,7 +186,7 @@ describe('createAnthropicAws', () => {
 
       await provider('claude-sonnet-4-6').doGenerate({ prompt: TEST_PROMPT });
 
-      const [requestUrl] = fetchMock.mock.calls[0]!;
+      const [requestUrl] = fetchMock.mock.calls[0];
       expect(requestUrl).toBe(
         'https://aws-external-anthropic.eu-west-1.api.aws/v1/messages',
       );
@@ -113,7 +204,7 @@ describe('createAnthropicAws', () => {
 
       await provider('claude-sonnet-4-6').doGenerate({ prompt: TEST_PROMPT });
 
-      const [requestUrl] = fetchMock.mock.calls[0]!;
+      const [requestUrl] = fetchMock.mock.calls[0];
       expect(requestUrl).toBe('https://proxy.example.com/v1/messages');
     });
   });
@@ -141,7 +232,7 @@ describe('anthropicAws provider - authentication', () => {
 
       await provider('claude-sonnet-4-6').doGenerate({ prompt: TEST_PROMPT });
 
-      const [, requestOptions] = fetchMock.mock.calls[0]!;
+      const [, requestOptions] = fetchMock.mock.calls[0];
       expect(requestOptions.headers['x-api-key']).toBe('sk-aws-platform-key');
       expect(requestOptions.headers.authorization).toBeUndefined();
     });
@@ -157,7 +248,7 @@ describe('anthropicAws provider - authentication', () => {
 
       await provider('claude-sonnet-4-6').doGenerate({ prompt: TEST_PROMPT });
 
-      const [, requestOptions] = fetchMock.mock.calls[0]!;
+      const [, requestOptions] = fetchMock.mock.calls[0];
       expect(requestOptions.headers['x-api-key']).toBe('sk-from-env');
     });
   });
@@ -175,7 +266,7 @@ describe('anthropicAws provider - authentication', () => {
 
       await provider('claude-sonnet-4-6').doGenerate({ prompt: TEST_PROMPT });
 
-      const [, requestOptions] = fetchMock.mock.calls[0]!;
+      const [, requestOptions] = fetchMock.mock.calls[0];
       expect(requestOptions.headers.authorization).toBe(
         'AWS4-HMAC-SHA256 Credential=test',
       );
@@ -250,7 +341,7 @@ describe('anthropicAws provider - workspaceId', () => {
 
     await provider('claude-sonnet-4-6').doGenerate({ prompt: TEST_PROMPT });
 
-    const [, requestOptions] = fetchMock.mock.calls[0]!;
+    const [, requestOptions] = fetchMock.mock.calls[0];
     expect(requestOptions.headers['anthropic-version']).toBe('2023-06-01');
   });
 
@@ -265,7 +356,7 @@ describe('anthropicAws provider - workspaceId', () => {
 
     await provider('claude-sonnet-4-6').doGenerate({ prompt: TEST_PROMPT });
 
-    const [, requestOptions] = fetchMock.mock.calls[0]!;
+    const [, requestOptions] = fetchMock.mock.calls[0];
     expect(requestOptions.headers['anthropic-workspace-id']).toBe(
       'wrkspc_unique',
     );
@@ -282,7 +373,7 @@ describe('anthropicAws provider - workspaceId', () => {
 
     await provider('claude-sonnet-4-6').doGenerate({ prompt: TEST_PROMPT });
 
-    const [, requestOptions] = fetchMock.mock.calls[0]!;
+    const [, requestOptions] = fetchMock.mock.calls[0];
     expect(requestOptions.headers['anthropic-workspace-id']).toBe(
       'wrkspc_from_env',
     );
@@ -345,7 +436,7 @@ describe('anthropicAws provider - headers', () => {
 
     await provider('claude-sonnet-4-6').doGenerate({ prompt: TEST_PROMPT });
 
-    const [, requestOptions] = fetchMock.mock.calls[0]!;
+    const [, requestOptions] = fetchMock.mock.calls[0];
     expect(requestOptions.headers['anthropic-workspace-id']).toBe(
       'wrkspc_test',
     );
@@ -375,7 +466,7 @@ describe('anthropicAws provider - supportedUrls', () => {
 
     expect(supportedUrls['image/*']).toBeDefined();
     expect(
-      supportedUrls['image/*']![0]!.test('https://example.com/image.png'),
+      supportedUrls['image/*'][0].test('https://example.com/image.png'),
     ).toBe(true);
   });
 
@@ -391,7 +482,7 @@ describe('anthropicAws provider - supportedUrls', () => {
 
     expect(supportedUrls['application/pdf']).toBeDefined();
     expect(
-      supportedUrls['application/pdf']![0]!.test(
+      supportedUrls['application/pdf'][0].test(
         'https://arxiv.org/pdf/2401.00001',
       ),
     ).toBe(true);
@@ -506,7 +597,7 @@ describe('anthropicAws provider - auth precedence', () => {
 
     await provider('claude-sonnet-4-6').doGenerate({ prompt: TEST_PROMPT });
 
-    const [, requestOptions] = fetchMock.mock.calls[0]!;
+    const [, requestOptions] = fetchMock.mock.calls[0];
     expect(requestOptions.headers['x-api-key']).toBe('sk-aws-platform-key');
     expect(requestOptions.headers.authorization).toBeUndefined();
     expect(requestOptions.headers['x-amz-date']).toBeUndefined();
@@ -583,7 +674,7 @@ describe('anthropicAws provider - streaming', () => {
 
     // confirm the same workspace + version headers we tested for doGenerate
     // also fire for streaming requests
-    const [, requestOptions] = fetchMock.mock.calls[0]!;
+    const [, requestOptions] = fetchMock.mock.calls[0];
     expect(requestOptions.headers['anthropic-version']).toBe('2023-06-01');
     expect(requestOptions.headers['anthropic-workspace-id']).toBe(
       'wrkspc_test',

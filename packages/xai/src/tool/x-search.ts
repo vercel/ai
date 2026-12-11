@@ -3,7 +3,7 @@ import {
   lazySchema,
   zodSchema,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z } from '../zod';
 
 export const xSearchArgsSchema = lazySchema(() =>
   zodSchema(
@@ -35,7 +35,7 @@ const xSearchOutputSchema = lazySchema(() =>
 );
 
 const xSearchToolFactory = createProviderExecutedToolFactory<
-  {},
+  Record<string, unknown>,
   {
     query: string;
     posts: Array<{
@@ -55,7 +55,7 @@ const xSearchToolFactory = createProviderExecutedToolFactory<
   }
 >({
   id: 'xai.x_search',
-  inputSchema: lazySchema(() => zodSchema(z.object({}))),
+  inputSchema: lazySchema(() => zodSchema(z.looseObject({}))),
   outputSchema: xSearchOutputSchema,
 });
 

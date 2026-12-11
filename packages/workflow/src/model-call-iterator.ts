@@ -9,10 +9,11 @@ import {
   asSchema,
   getErrorMessage,
   safeParseJSON,
+  withUserAgentSuffix,
   type Context,
 } from '@ai-sdk/provider-utils';
 import {
-  experimental_filterActiveTools as filterActiveTools,
+  filterActiveTools,
   InvalidToolInputError,
   isDeepEqualData,
   type ActiveTools,
@@ -21,14 +22,18 @@ import {
   type LanguageModel,
   type ModelMessage,
   type StepResult,
+  type Telemetry,
   type ToolCallRepairFunction,
+  type ToolInputRefinement,
   type ToolChoice,
+  type ToolOrder,
   type ToolSet,
 } from 'ai';
 import {
   createRestrictedTelemetryDispatcher,
   createToolSearchState,
   filterIncludedContext,
+  mergeObjects,
   parseToolCall,
 } from 'ai/internal';
 import { buildModelStepResult } from './build-model-step-result.js';
@@ -47,13 +52,20 @@ import {
   addToolResultsToConversation,
   type ProviderExecutedToolResultPosition,
 } from './add-tool-results-to-conversation.js';
+import { createStreamOutbox, type StreamOutbox } from './stream-outbox.js';
 import { toModelResponseMessages } from './to-model-response-messages.js';
 import { resolveToolContext } from './resolve-tool-context.js';
 import {
   resolveSerializableTools,
   serializeToolSet,
+  toLanguageModelToolDefinitions,
   type SerializableToolDef,
 } from './serializable-schema.js';
+import { withServerToolFields } from './with-server-tool-fields.js';
+import {
+  getRecordedStartEvent,
+  type createWorkflowAgentTelemetryRecorder,
+} from './workflow-agent-telemetry.js';
 import type {
   GenerationSettings,
   PrepareStepCallback,
@@ -62,7 +74,6 @@ import type {
   WorkflowAgentOnStepFinishCallback,
   TelemetryOptions,
   WorkflowAgentOnStepStartCallback,
-  StreamTextTransform,
 } from './workflow-agent.js';
 
 // Re-export for consumers
@@ -78,9 +89,7 @@ const prepareStepGenerationSettingKeys = [
   'stopSequences',
   'seed',
   'maxRetries',
-  'headers',
   'reasoning',
-  'providerOptions',
 ] as const satisfies readonly (keyof GenerationSettings)[];
 
 function mergePrepareStepGenerationSettings(
@@ -95,7 +104,68 @@ function mergePrepareStepGenerationSettings(
     }
   }
 
-  return { ...current, ...definedOverrides };
+  return {
+    ...current,
+    ...definedOverrides,
+    ...(overrides.providerOptions !== undefined && {
+      providerOptions: mergeObjects(
+        current.providerOptions,
+        overrides.providerOptions,
+      ),
+    }),
+    ...(overrides.headers !== undefined && {
+      headers: mergePrepareStepHeaders(current.headers, overrides.headers),
+    }),
+  };
+}
+
+function mergePrepareStepHeaders(
+  callHeaders: Record<string, string | undefined> | undefined,
+  stepHeaders: Record<string, string | undefined>,
+): Record<string, string | undefined> {
+  const merged = { ...callHeaders, ...stepHeaders };
+
+  const stepSetsUserAgent = Object.keys(stepHeaders).some(
+    key => key.toLowerCase() === 'user-agent',
+  );
+
+  // A user-agent returned by prepareStep replaces the call value. Add the
+  // agent suffix again so usage stays attributed to WorkflowAgent.
+  return stepSetsUserAgent
+    ? withUserAgentSuffix(merged, 'ai-sdk-agent/workflow')
+    : merged;
+}
+
+function countInstructionMessages(
+  instructions: Instructions | undefined,
+): number {
+  if (instructions === undefined) return 0;
+  if (typeof instructions === 'string') return 1;
+  return Array.isArray(instructions) ? instructions.length : 1;
+}
+
+function toInstructionMessages(
+  instructions: Instructions,
+): LanguageModelV4Prompt {
+  return typeof instructions === 'string'
+    ? [{ role: 'system', content: instructions }]
+    : (Array.isArray(instructions) ? instructions : [instructions]).map(
+        message => ({
+          role: 'system' as const,
+          content: message.content,
+          providerOptions: message.providerOptions,
+        }),
+      );
+}
+
+function countLeadingSystemMessages(prompt: LanguageModelV4Prompt): number {
+  let count = 0;
+
+  while (prompt[count]?.role === 'system') {
+    count++;
+  }
+
+  return count;
 }
 
 /**
@@ -139,9 +209,10 @@ export async function* modelCallIterator({
   mode = 'stream',
   include,
   initialInstructions,
-  initialMessages = prompt as unknown as ModelMessage[],
+  initialMessages = prompt,
   tools = {},
   writable,
+  streamOutbox = createStreamOutbox(writable),
   model,
   stopConditions,
   onStepEnd,
@@ -151,15 +222,21 @@ export async function* modelCallIterator({
   prepareStep,
   generationSettings,
   toolChoice,
+  toolOrder,
   runtimeContext,
   toolsContext,
   telemetry,
+  telemetryRecorder,
+  telemetryRun,
   includeRawChunks = false,
   timeoutAt,
+  stepTimeoutMs,
+  firstChunkTimeoutMs,
+  chunkTimeoutMs,
   repairToolCall,
+  refineToolInput,
   download,
   responseFormat,
-  experimental_transform,
   experimental_sandbox: sandbox,
 }: {
   prompt: LanguageModelV4Prompt;
@@ -168,7 +245,12 @@ export async function* modelCallIterator({
   initialInstructions?: Instructions;
   initialMessages?: Array<ModelMessage>;
   tools: ToolSet;
-  writable?: WritableStream<ModelCallStreamPart<ToolSet>>;
+  writable?: WritableStream<ModelCallStreamPart>;
+  /**
+   * Holds the parts that the workflow writes around the model calls. Created
+   * for `writable` when the caller does not share one.
+   */
+  streamOutbox?: StreamOutbox;
   model: LanguageModel;
   stopConditions?: ModelStopCondition[] | ModelStopCondition;
   onStepEnd?: WorkflowAgentOnStepEndCallback<any>;
@@ -179,17 +261,34 @@ export async function* modelCallIterator({
   prepareStep?: PrepareStepCallback<any>;
   generationSettings?: GenerationSettings;
   toolChoice?: ToolChoice<ToolSet>;
+  toolOrder?: ToolOrder<ToolSet>;
   runtimeContext?: Context;
   toolsContext?: Record<string, Context | undefined>;
-  telemetry?: TelemetryOptions<Context, ToolSet>;
+  telemetry?: TelemetryOptions;
+  /**
+   * Records telemetry events instead of dispatching them, so a durable run
+   * can report them when it ends. Model-call events then use the timing
+   * measured inside the model step.
+   */
+  telemetryRecorder?: Telemetry;
+  /**
+   * The recorded run. Model steps receive its call ID and the integrations'
+   * durable contexts. The first model step captures the contexts from the
+   * run's start event; they are stored here when it returns.
+   */
+  telemetryRun?: Pick<
+    ReturnType<typeof createWorkflowAgentTelemetryRecorder>,
+    'callId' | 'events' | 'contexts' | 'hasModelStepStarted'
+  >;
   includeRawChunks?: boolean;
   timeoutAt?: number;
+  stepTimeoutMs?: number;
+  firstChunkTimeoutMs?: number;
+  chunkTimeoutMs?: number;
   repairToolCall?: ToolCallRepairFunction<ToolSet>;
+  refineToolInput?: ToolInputRefinement<ToolSet>;
   download?: ModelCallOptions['download'];
   responseFormat?: LanguageModelV4CallOptions['responseFormat'];
-  experimental_transform?:
-    | StreamTextTransform<ToolSet>
-    | Array<StreamTextTransform<ToolSet>>;
   experimental_sandbox?: SandboxSession;
 }): AsyncGenerator<
   ModelCallIteratorYieldValue,
@@ -199,9 +298,12 @@ export async function* modelCallIterator({
   LanguageModelV4ToolResultPart[]
 > {
   let conversationPrompt = [...prompt]; // Create a mutable copy
+  let instructionMessageCount = countInstructionMessages(initialInstructions);
+  let currentInstructions = initialInstructions;
   let currentModel: LanguageModel = model;
   let currentGenerationSettings = generationSettings ?? {};
   let currentToolChoice = toolChoice;
+  let currentToolOrder = toolOrder;
   let currentRuntimeContext: Context = runtimeContext ?? {};
   let currentToolsContext: Record<string, Context | undefined> =
     toolsContext ?? {};
@@ -231,7 +333,9 @@ export async function* modelCallIterator({
     any,
     any
   >({
-    telemetry: telemetry as any,
+    telemetry: (telemetryRecorder == null
+      ? telemetry
+      : { ...telemetry, integrations: telemetryRecorder }) as any,
     includeRuntimeContext: telemetry?.includeRuntimeContext,
     includeToolsContext: telemetry?.includeToolsContext,
   }) as any;
@@ -248,11 +352,22 @@ export async function* modelCallIterator({
 
     let stepSandbox = sandbox;
 
+    // Like in generateText and streamText, prepareStep overrides for the
+    // model, tool choice, active tools, and generation settings apply to the
+    // current step only. Every step starts from the call-level values.
+    // Messages, the instructions, and contexts stay changed for later steps.
+    currentModel = model;
+    currentGenerationSettings = generationSettings ?? {};
+    currentToolChoice = toolChoice;
+    currentToolOrder = toolOrder;
+    currentActiveTools = undefined;
+
     // Call prepareStep callback before each step if provided
     if (prepareStep) {
       const prepareResult = await prepareStep({
         model: currentModel,
         initialInstructions,
+        instructions: currentInstructions,
         initialMessages,
         stepNumber,
         steps,
@@ -268,43 +383,37 @@ export async function* modelCallIterator({
       if (prepareResult?.model !== undefined) {
         currentModel = prepareResult.model;
       }
-      // Apply messages override BEFORE system so the system message
-      // isn't lost when messages replaces the prompt.
+      // The messages override is applied first so the instructions are not
+      // lost when messages replaces the prompt.
       if (prepareResult?.messages !== undefined) {
         conversationPrompt = [...prepareResult.messages];
+        instructionMessageCount =
+          countLeadingSystemMessages(conversationPrompt);
       }
-      if (prepareResult?.system !== undefined) {
-        // Update or prepend system message in the conversation prompt.
-        // Applied AFTER messages override so the system message isn't
-        // lost when messages replaces the prompt.
-        if (
-          conversationPrompt.length > 0 &&
-          conversationPrompt[0].role === 'system'
-        ) {
-          // Replace existing system message
-          conversationPrompt[0] = {
-            role: 'system',
-            content: prepareResult.system,
-          };
-        } else {
-          // Prepend new system message
-          conversationPrompt.unshift({
-            role: 'system',
-            content: prepareResult.system,
-          });
-        }
+      const instructionOverride =
+        prepareResult?.instructions ?? prepareResult?.system;
+      if (instructionOverride !== undefined) {
+        // The instructions are the leading system messages of the prompt.
+        // Replace them with the messages of the new instructions.
+        const instructionMessages = toInstructionMessages(instructionOverride);
+        conversationPrompt = [
+          ...instructionMessages,
+          ...conversationPrompt.slice(instructionMessageCount),
+        ];
+        instructionMessageCount = instructionMessages.length;
+        currentInstructions = instructionOverride;
       }
       if (prepareResult?.runtimeContext !== undefined) {
         currentRuntimeContext = prepareResult.runtimeContext;
       }
       if (prepareResult?.toolsContext !== undefined) {
-        currentToolsContext = prepareResult.toolsContext as Record<
-          string,
-          Context | undefined
-        >;
+        currentToolsContext = prepareResult.toolsContext;
       }
       if (prepareResult?.activeTools !== undefined) {
         currentActiveTools = prepareResult.activeTools;
+      }
+      if (prepareResult?.toolOrder !== undefined) {
+        currentToolOrder = prepareResult.toolOrder;
       }
       currentGenerationSettings = mergePrepareStepGenerationSettings(
         currentGenerationSettings,
@@ -319,10 +428,10 @@ export async function* modelCallIterator({
       await onStepStart({
         stepNumber,
         model: currentModel,
-        messages: conversationPrompt as unknown as ModelMessage[],
+        messages: conversationPrompt,
         steps: [...steps],
         runtimeContext: currentRuntimeContext,
-        toolsContext: currentToolsContext as never,
+        toolsContext: currentToolsContext,
       });
     }
 
@@ -351,7 +460,7 @@ export async function* modelCallIterator({
       });
       const effectiveTools =
         prepareToolSearch(stepActiveTools, {
-          toolsContext: currentToolsContext as never,
+          toolsContext: currentToolsContext,
           experimental_sandbox: stepSandbox,
         }) ?? {};
 
@@ -359,21 +468,18 @@ export async function* modelCallIterator({
       // contain functions that can't be serialized by the workflow runtime.
       // Tools are reconstructed with Ajv validation inside doStreamStep.
       const serializedTools = serializeToolSet(effectiveTools, {
-        toolsContext: currentToolsContext as never,
+        toolsContext: currentToolsContext,
         experimental_sandbox: stepSandbox,
       });
       const modelCallInfo = getModelInfo(currentModel);
 
-      await telemetryDispatcher.onLanguageModelCallStart?.({
+      const languageModelCallStartEvent = {
         callId: 'workflow-agent',
         provider: modelCallInfo.provider,
         modelId: modelCallInfo.modelId,
         system: undefined,
         messages: conversationPrompt as unknown as ModelMessage[],
-        tools:
-          serializedTools == null
-            ? undefined
-            : Object.values(serializedTools).map(tool => ({ ...tool })),
+        tools: toLanguageModelToolDefinitions(serializedTools),
         maxOutputTokens: currentGenerationSettings.maxOutputTokens,
         temperature: currentGenerationSettings.temperature,
         topP: currentGenerationSettings.topP,
@@ -385,7 +491,14 @@ export async function* modelCallIterator({
         reasoning: currentGenerationSettings.reasoning,
         providerOptions: currentGenerationSettings.providerOptions,
         headers: currentGenerationSettings.headers,
-      } as never);
+      };
+      // A recorded call is reported after the model step returns, with the
+      // time the provider call started inside the step.
+      if (telemetryRecorder == null) {
+        await telemetryDispatcher.onLanguageModelCallStart?.(
+          languageModelCallStartEvent,
+        );
+      }
 
       const stepInputMessages = (mode === 'generate'
         ? [...conversationPrompt]
@@ -393,15 +506,33 @@ export async function* modelCallIterator({
       const callOptions = {
         ...currentGenerationSettings,
         toolChoice: currentToolChoice,
+        toolOrder: currentToolOrder,
         includeRawChunks,
         timeoutAt,
+        stepTimeoutMs,
+        firstChunkTimeoutMs,
+        chunkTimeoutMs,
         repairToolCall,
         download,
         responseFormat,
         include,
-        experimental_transform,
-        telemetry: dispatchTelemetryInStep
+      };
+      // Evaluated for every dispatch: the contexts are stored on the run when
+      // the first model step returns them.
+      const getModelStepTelemetry = () =>
+        dispatchTelemetryInStep
           ? {
+              ...(telemetryRun == null
+                ? {}
+                : telemetryRun.contexts == null
+                  ? {
+                      callId: telemetryRun.callId,
+                      startEvent: getRecordedStartEvent(telemetryRun.events),
+                    }
+                  : {
+                      callId: telemetryRun.callId,
+                      contexts: telemetryRun.contexts,
+                    }),
               functionId: telemetry?.functionId,
               recordInputs: telemetry?.recordInputs,
               recordOutputs: telemetry?.recordOutputs,
@@ -413,23 +544,64 @@ export async function* modelCallIterator({
                 includeContext: telemetry?.includeRuntimeContext,
               }),
             }
-          : undefined,
-      };
-      const modelCallResult =
-        mode === 'generate'
-          ? await doGenerateStep(
+          : undefined;
+      // The model step writes what the workflow held back, such as the
+      // results of the tools that ran since the last model call. Taken once,
+      // so that a model step that is dispatched again gets the same parts.
+      const streamPrelude = streamOutbox.take();
+      const runModelStep = () => {
+        const options = { ...callOptions, telemetry: getModelStepTelemetry() };
+        return mode === 'generate'
+          ? doGenerateStep(
               conversationPrompt,
               currentModel,
               serializedTools,
-              callOptions,
+              options,
             )
-          : await doStreamStep(
+          : doStreamStep(
               conversationPrompt,
               currentModel,
               writable,
               serializedTools,
-              callOptions,
+              { ...options, streamPrelude },
             );
+      };
+      // Fallback start time for a model step that fails without returning its
+      // timing. In a workflow, this is the time of the last delivered event.
+      let modelStepStartedAt = Date.now();
+      let modelCallResult: Awaited<ReturnType<typeof runModelStep>>;
+      try {
+        if (telemetryRun != null) telemetryRun.hasModelStepStarted = true;
+        modelCallResult = await runModelStep();
+        if (telemetryRun != null) {
+          telemetryRun.contexts ??= modelCallResult.telemetryContexts;
+        }
+        if (modelCallResult.aborted && modelCallResult.deferred) {
+          // The step captured a durable context and did not call the model.
+          modelStepStartedAt = Date.now();
+          modelCallResult = await runModelStep();
+        }
+      } catch (error) {
+        // The provider call failed inside the step, for example when the
+        // stream could not be started after all retries. Report the call so
+        // the failed request has a model-call span; the run's error event,
+        // recorded when the failure is delivered, ends it.
+        if (telemetryRecorder != null) {
+          await telemetryDispatcher.onLanguageModelCallStart?.({
+            ...languageModelCallStartEvent,
+            timestamp: modelStepStartedAt,
+          });
+        }
+        throw error;
+      }
+      const modelCallTiming = modelCallResult.timing;
+
+      if (telemetryRecorder != null) {
+        await telemetryDispatcher.onLanguageModelCallStart?.({
+          ...languageModelCallStartEvent,
+          timestamp: modelCallTiming?.startedAt ?? modelStepStartedAt,
+        });
+      }
 
       if (modelCallResult.aborted) {
         wasAborted = true;
@@ -446,6 +618,7 @@ export async function* modelCallIterator({
         toolCalls: serializedToolCalls,
         finish,
         raw,
+        model: modelInfo,
         providerExecutedToolResults,
         toolInputLifecycleEvents,
         repairedToolCallIds,
@@ -455,6 +628,7 @@ export async function* modelCallIterator({
         tools: effectiveTools,
         serializedTools,
         repairToolCall,
+        refineToolInput,
         repairedToolCallIds: new Set(repairedToolCallIds),
         instructions:
           conversationPrompt
@@ -466,15 +640,20 @@ export async function* modelCallIterator({
         ),
         abortSignal: currentGenerationSettings.abortSignal,
       });
-      if (mode === 'stream' && writable != null) {
-        // Replace the tool-call chunk deferred inside the model step with the
-        // original schema's validated, normalized, or repaired result.
-        await writeDeferredToolCalls(
-          writable,
-          toolCalls.filter(
-            (_, index) =>
-              serializedTools[serializedToolCalls[index].toolName]
-                ?.hasOwnValidator,
+      if (mode === 'stream') {
+        // Name the execution of the model step whose result this workflow
+        // continues with, and replace the tool-call chunk deferred inside the
+        // model step with the original schema's validated, normalized, or
+        // repaired result. Held until the next step that writes: the caller
+        // writes them while the tools run, or when it ends the stream.
+        streamOutbox.commit(modelCallResult.attemptId);
+        streamOutbox.push(
+          ...deferredToolCallParts(
+            toolCalls.filter(
+              (_, index) =>
+                serializedTools[serializedToolCalls[index].toolName]
+                  ?.hasOwnValidator,
+            ),
           ),
         );
       }
@@ -496,6 +675,7 @@ export async function* modelCallIterator({
         finish,
         providerExecutedToolResults,
         {
+          model: modelInfo,
           tools: effectiveTools,
           requestMessages:
             mode === 'generate' && include?.requestMessages
@@ -515,8 +695,12 @@ export async function* modelCallIterator({
         usage: step.usage,
         content: step.content,
         responseId: step.response.id,
+        performance: step.performance,
         ...(finish?.providerMetadata != null
           ? { providerMetadata: finish.providerMetadata }
+          : {}),
+        ...(modelCallTiming != null
+          ? { timestamp: modelCallTiming.endedAt }
           : {}),
       });
 
@@ -571,9 +755,8 @@ export async function* modelCallIterator({
           ),
         );
 
-        // Add assistant message content in provider emission order. Invalid
-        // tool calls are not part of StepResult.content, so retain the previous
-        // behavior of appending them to the prompt.
+        // Add assistant message content in provider emission order. Tool calls
+        // that are missing from the step content are appended to the prompt.
         // Note: providerMetadata from the tool call is mapped to providerOptions
         // in the prompt format, following the AI SDK convention. This is critical
         // for providers like Gemini that require thoughtSignature to be preserved
@@ -626,17 +809,17 @@ export async function* modelCallIterator({
             : Array.isArray(stopConditions)
               ? stopConditions
               : [stopConditions];
-        const stopConditionMet = stopConditionList.some(test =>
-          test({ steps }),
-        );
         const hasClientToolCalls = toolCalls.some(
           toolCall => !toolCall.providerExecuted,
         );
+        // Like in generateText, stop conditions are only evaluated when the
+        // loop can otherwise continue. A condition that records why the loop
+        // stopped is then not called for a run that ends on its own.
+        const canContinue =
+          isToolExecutionAllowed &&
+          (hasClientToolCalls || pendingDeferredToolCallIds.size > 0);
 
-        done =
-          !isToolExecutionAllowed ||
-          stopConditionMet ||
-          (!hasClientToolCalls && pendingDeferredToolCallIds.size === 0);
+        done = !canContinue || stopConditionList.some(test => test({ steps }));
       } else if (
         hasTerminalError ||
         mode === 'generate' ||
@@ -719,6 +902,7 @@ async function validateToolCallInputs({
   tools,
   serializedTools,
   repairToolCall,
+  refineToolInput,
   repairedToolCallIds,
   instructions,
   messages,
@@ -728,6 +912,7 @@ async function validateToolCallInputs({
   tools: ToolSet;
   serializedTools: Record<string, SerializableToolDef>;
   repairToolCall?: ToolCallRepairFunction<ToolSet>;
+  refineToolInput?: ToolInputRefinement<ToolSet>;
   repairedToolCallIds: Set<string>;
   instructions?: Instructions;
   messages: ModelMessage[];
@@ -739,14 +924,50 @@ async function validateToolCallInputs({
         return toolCall;
       }
 
-      const tool = tools[toolCall.toolName];
+      const tool = Object.prototype.hasOwnProperty.call(
+        tools,
+        toolCall.toolName,
+      )
+        ? tools[toolCall.toolName]
+        : undefined;
       if (tool == null) {
         return toolCall;
       }
 
       const inputSchema = asSchema(tool.inputSchema);
       if (inputSchema.validate == null) {
-        return toolCall;
+        // The input parsed inside the model step is final for a tool without
+        // a runtime validator, so only the refinement is left to apply.
+        const refine =
+          refineToolInput != null &&
+          Object.prototype.hasOwnProperty.call(
+            refineToolInput,
+            toolCall.toolName,
+          )
+            ? refineToolInput[toolCall.toolName]
+            : undefined;
+        if (refine == null) {
+          return withServerToolFields(toolCall, tool);
+        }
+        try {
+          const input = await refine(toolCall.input);
+          return withServerToolFields(
+            {
+              ...toolCall,
+              input,
+              // Keep the input from before the refinement. When an approved call
+              // is validated again, the refinement runs on this value, so a
+              // refinement that is not idempotent still gives the approved input.
+              ...(isDeepEqualData(toolCall.input, input)
+                ? {}
+                : { inputSchemaInput: toolCall.input }),
+            },
+            tool,
+          );
+        } catch (error) {
+          // Like parseToolCall, a refinement that throws makes the call invalid.
+          return { ...toolCall, dynamic: true, invalid: true, error };
+        }
       }
 
       let repairedInput: { value: unknown } | undefined;
@@ -793,6 +1014,7 @@ async function validateToolCallInputs({
                 }
                 return repairedToolCall;
               },
+        refineToolInput,
         instructions,
         messages,
         abortSignal,
@@ -854,30 +1076,26 @@ async function repairToolCallInStep({
   });
 }
 
-async function writeDeferredToolCalls(
-  writable: WritableStream<ModelCallStreamPart<ToolSet>>,
+/** The stream parts of tool calls that the model step did not write. */
+function deferredToolCallParts(
   toolCalls: ParsedToolCall[],
-) {
-  'use step';
-  const writer = writable.getWriter();
-  try {
-    for (const toolCall of toolCalls) {
-      await writer.write(toolCall as ModelCallStreamPart<ToolSet>);
-      // Match streamModelCall, which follows an invalid call with a tool-error.
-      if (toolCall.invalid && !toolCall.providerExecuted) {
-        await writer.write({
-          type: 'tool-error',
-          toolCallId: toolCall.toolCallId,
-          toolName: toolCall.toolName,
-          input: toolCall.input,
-          error: getErrorMessage(toolCall.error),
-          dynamic: true,
-        } as ModelCallStreamPart<ToolSet>);
-      }
+): Array<ModelCallStreamPart> {
+  const parts: Array<ModelCallStreamPart> = [];
+  for (const toolCall of toolCalls) {
+    parts.push(toolCall as ModelCallStreamPart);
+    // Match streamModelCall, which follows an invalid call with a tool-error.
+    if (toolCall.invalid && !toolCall.providerExecuted) {
+      parts.push({
+        type: 'tool-error',
+        toolCallId: toolCall.toolCallId,
+        toolName: toolCall.toolName,
+        input: toolCall.input,
+        error: getErrorMessage(toolCall.error),
+        dynamic: true,
+      });
     }
-  } finally {
-    writer.releaseLock();
   }
+  return parts;
 }
 
 async function invokeToolInputLifecycleCallbacks({
@@ -909,8 +1127,13 @@ async function invokeToolInputLifecycleCallbacks({
       toolNamesByCallId.set(toolCallId, value);
     }
 
+    // An available event can lack a start event when the input was not
+    // streamed, so the parsed tool call provides the tool name.
     const toolName =
-      type === 'start' ? value : toolNamesByCallId.get(toolCallId);
+      type === 'start'
+        ? value
+        : (toolNamesByCallId.get(toolCallId) ??
+          toolCallsById.get(toolCallId)?.toolName);
     if (toolName == null) {
       continue;
     }
@@ -1001,7 +1224,7 @@ function getAssistantMessageContent(
   for (const part of step.content) {
     switch (part.type) {
       case 'text':
-        if (part.text.length > 0) {
+        if (part.text.length > 0 || part.providerMetadata != null) {
           content.push({
             type: 'text',
             text: part.text,
@@ -1038,8 +1261,7 @@ function getAssistantMessageContent(
           mediaType: part.file.mediaType,
           ...(part.providerMetadata != null
             ? {
-                providerOptions:
-                  part.providerMetadata as SharedV4ProviderOptions,
+                providerOptions: part.providerMetadata,
               }
             : {}),
         });

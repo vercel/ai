@@ -8,6 +8,7 @@ export type {
 } from './tool/json-rpc-message';
 
 // Stable exports
+export { createMCPTools } from './tool/create-mcp-tools';
 export {
   createMCPClient,
   type MCPClientConfig,
@@ -26,9 +27,27 @@ export {
   fingerprintMCPAppResource,
   detectMCPAppResourceDrift,
 } from './tool/mcp-app-fingerprint';
-export { ElicitationRequestSchema, ElicitResultSchema } from './tool/types';
+export {
+  CancelledNotificationParamsSchema,
+  CancelledNotificationSchema,
+  ElicitationRequestSchema,
+  ElicitResultSchema,
+  ProgressNotificationParamsSchema,
+  ProgressNotificationSchema,
+  PromptListChangedNotificationSchema,
+  ResourceListChangedNotificationSchema,
+  ResourceUpdatedNotificationParamsSchema,
+  ResourceUpdatedNotificationSchema,
+  SubscriptionFilterSchema,
+  SubscriptionsAcknowledgedNotificationParamsSchema,
+  SubscriptionsAcknowledgedNotificationSchema,
+  SubscriptionsListenResultSchema,
+  ToolListChangedNotificationSchema,
+} from './tool/types';
 export type {
   CallToolResult,
+  CancelledNotification,
+  CancelledNotificationParams,
   CompleteRequestParams,
   CompleteResult,
   Configuration,
@@ -36,8 +55,25 @@ export type {
   ElicitResult,
   InitializeResult,
   ListToolsResult,
+  MCPSubscription,
+  MCPSubscriptionCloseResult,
+  MCPSubscriptionNotification,
   McpProviderMetadata,
   McpToolAnnotations,
+  NotificationMetaObject,
+  NotificationParams,
+  ProgressNotification,
+  ProgressNotificationParams,
+  ProgressToken,
+  PromptListChangedNotification,
+  ResourceListChangedNotification,
+  ResourceUpdatedNotification,
+  ResourceUpdatedNotificationParams,
+  SubscriptionFilter,
+  SubscriptionsAcknowledgedNotification,
+  SubscriptionsAcknowledgedNotificationParams,
+  SubscriptionsListenResult,
+  ToolListChangedNotification,
   ClientCapabilities as MCPClientCapabilities,
 } from './tool/types';
 export { auth, UnauthorizedError } from './tool/oauth';
@@ -46,6 +82,11 @@ export {
   AuthorizationServerMismatchError,
 } from './error/oauth-error';
 export { MCPClientError } from './error/mcp-client-error';
+export {
+  WebMCPTransport as Experimental_WebMCPTransport,
+  type WebMCPModelContext as Experimental_WebMCPModelContext,
+  type WebMCPTool as Experimental_WebMCPTool,
+} from './tool/webmcp-transport';
 export type { ManagedMCPClient as Experimental_ManagedMCPClient } from './tool/mcp-client';
 export type {
   MCPEventOperations as Experimental_MCPEventOperations,

@@ -107,9 +107,7 @@ describe('experimental_startVideo', () => {
     await experimental_startVideo({
       model: new MockVideoModelV4({
         doStart: async options => {
-          seenKeys.push(
-            options.headers?.['idempotency-key'] as string | undefined,
-          );
+          seenKeys.push(options.headers?.['idempotency-key']);
           if (seenKeys.length === 1) {
             throw new APICallError({
               message: 'lost response',
