@@ -556,6 +556,16 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
         tool.type === 'video_read',
     )?.execution;
 
+    // Client video tool loops replay calls and results when no server-side
+    // conversation or response chain is configured.
+    const store =
+      openaiOptions?.store ??
+      (videoReadExecution === 'client' &&
+      openaiOptions?.conversation == null &&
+      openaiOptions?.previousResponseId == null
+        ? false
+        : undefined);
+
     // Prompts can contain client-supplied conversation history. Only the tools
     // registered for this request may be loaded from such history; each entry
     // resolves to the definition derived from its registered tool. Cache the
@@ -613,7 +623,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
         fileIdPrefixes: config.fileIdPrefixes,
         passThroughUnsupportedFiles:
           openaiOptions?.passThroughUnsupportedFiles ?? false,
-        store: openaiOptions?.store ?? true,
+        store: store ?? true,
         isReasoningModel,
         hasConversation: openaiOptions?.conversation != null,
         hasPreviousResponseId: openaiOptions?.previousResponseId != null,
@@ -779,8 +789,6 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
     if (hasOpenAITool('openai.code_interpreter')) {
       addInclude('code_interpreter_call.outputs');
     }
-
-    const store = openaiOptions?.store;
 
     // store defaults to true in the OpenAI responses API, so check for false exactly:
     if (

@@ -1114,6 +1114,10 @@ describe('OpenAI Responses video understanding', () => {
       const toolCallPart = parts.find(part => part.type === 'tool-call');
       const finishPart = parts.find(part => part.type === 'finish');
 
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        store: false,
+        include: expect.arrayContaining(['reasoning.encrypted_content']),
+      });
       expect(toolCallPart).toEqual({
         type: 'tool-call',
         toolCallId: 'call_client_1',
