@@ -1,62 +1,88 @@
 ---
 title: Streaming
-description: Why use streaming for AI applications?
+description: Stream text, typed reasoning and tool events, partial structured data, and HTTP responses with the AI SDK.
 ---
 
 # Streaming
 
-Streaming conversational text UIs (like ChatGPT) have gained massive popularity over the past few months. This section explores the benefits and drawbacks of streaming and blocking interfaces.
+[`streamText`](/docs/reference/ai-sdk-core/stream-text) normalizes provider SSE protocols into typed async iterables and standard Web `Response` streams—no manual line buffering, chunk decoding, or vendor-specific event unions required.
 
-[Large language models (LLMs)](/docs/foundations/overview#large-language-models) are extremely powerful. However, when generating long outputs, they can be very slow compared to the latency you're likely used to. If you try to build a traditional blocking UI, your users might easily find themselves staring at loading spinners for 5, 10, even up to 40s waiting for the entire LLM response to be generated. This can lead to a poor user experience, especially in conversational applications like chatbots. Streaming UIs can help mitigate this issue by **displaying parts of the response as they become available**.
+## Streaming Text (`textStream`)
 
-<div className="grid lg:grid-cols-2 grid-cols-1 gap-4 mt-8">
-  <Card
-    title="Blocking UI"
-    description="Blocking responses wait until the full response is available before displaying it."
-  >
-    <BrowserIllustration highlight blocking />
-  </Card>
-  <Card
-    title="Streaming UI"
-    description="Streaming responses can transmit parts of the response as they become available."
-  >
-    <BrowserIllustration highlight />
-  </Card>
-</div>
-
-## Real-world Examples
-
-Here are 2 examples that illustrate how streaming UIs can improve user experiences in a real-world setting – the first uses a blocking UI, while the second uses a streaming UI.
-
-### Blocking UI
-
-<InlinePrompt
-  initialInput="Come up with the first 200 characters of the first book in the Harry Potter series."
-  blocking
-/>
-
-### Streaming UI
-
-<InlinePrompt initialInput="Come up with the first 200 characters of the first book in the Harry Potter series." />
-
-As you can see, the streaming UI is able to start displaying the response much faster than the blocking UI. This is because the blocking UI has to wait for the entire response to be generated before it can display anything, while the streaming UI can display parts of the response as they become available.
-
-While streaming interfaces can greatly enhance user experiences, especially with larger language models, they aren't always necessary or beneficial. If you can achieve your desired functionality using a smaller, faster model without resorting to streaming, this route can often lead to simpler and more manageable development processes.
-
-However, regardless of the speed of your model, the AI SDK is designed to make implementing streaming UIs as simple as possible. In the example below, we stream text generation in under 10 lines of code using the SDK's [`streamText`](/docs/reference/ai-sdk-core/stream-text) function:
+For CLIs, scripts, or plain-text responses, iterate over `textStream`:
 
 ```ts
 import { streamText } from 'ai';
 __PROVIDER_IMPORT__;
 
-const { textStream } = streamText({
+const result = streamText({
   model: __MODEL__,
-  prompt: 'Write a poem about embedding models.',
+  prompt: 'Explain how HTTP streaming works in three sentences.',
 });
 
-for await (const textPart of textStream) {
-  console.log(textPart);
+for await (const delta of result.textStream) {
+  process.stdout.write(delta);
 }
 ```
 
-For an introduction to streaming UIs and the AI SDK, check out our [Getting Started guides](/docs/getting-started).
+## Streaming All Events (`fullStream`)
+
+When you need reasoning tokens, tool calls, tool results, lifecycle events, or inline stream errors, iterate over `fullStream`:
+
+```ts
+import { streamText } from 'ai';
+__PROVIDER_IMPORT__;
+
+const result = streamText({
+  model: __MODEL__,
+  prompt: 'Write a haiku about TypeScript.',
+});
+
+for await (const part of result.fullStream) {
+  switch (part.type) {
+    case 'text-delta':
+      process.stdout.write(part.text);
+      break;
+    case 'tool-call':
+      console.log('Tool called:', part.toolName, part.input);
+      break;
+    case 'error':
+      console.error('Stream error:', part.error);
+      break;
+  }
+}
+```
+
+## Streaming Structured Data (`partialOutputStream`)
+
+Pass `output: Output.object({ schema })` to `streamText` to receive incrementally populated, typed objects as the model generates JSON:
+
+```ts
+import { Output, streamText } from 'ai';
+__PROVIDER_IMPORT__;
+import { z } from 'zod';
+
+const result = streamText({
+  model: __MODEL__,
+  output: Output.object({
+    schema: z.object({
+      title: z.string(),
+      tags: z.array(z.string()),
+    }),
+  }),
+  prompt: 'Suggest a blog post title and tags about TypeScript streams.',
+});
+
+for await (const partial of result.partialOutputStream) {
+  console.log(partial);
+}
+```
+
+## HTTP Stream Responses
+
+Return a Web Standard `Response` directly from any server framework (Next.js, Hono, Express, Fastify, Node HTTP, Cloudflare Workers):
+
+- `result.toTextStreamResponse()` — plain-text HTTP stream for any client or `curl`.
+- `result.toUIMessageStreamResponse()` — typed protocol stream for [AI SDK UI](/docs/ai-sdk-ui/overview) hooks (`useChat`) and custom UI clients.
+
+See [Generating and Streaming Text](/docs/ai-sdk-core/generating-text#streamtext) for callbacks (`onChunk`, `onFinish`, `onError`), backpressure, and cancellation.

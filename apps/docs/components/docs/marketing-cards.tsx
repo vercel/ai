@@ -31,6 +31,12 @@ const quickstarts: {
   title: string;
 }[] = [
   {
+    title: 'Node.js',
+    href: '/docs/getting-started/nodejs',
+    logo: <NodeIcon size={LOGO_SIZE} />,
+    color: '72B954',
+  },
+  {
     title: 'Next.js App Router',
     href: '/docs/getting-started/nextjs-app-router',
     logo: <LogoNextjs className="text-gray-1000" height={LOGO_SIZE} />,
@@ -47,12 +53,6 @@ const quickstarts: {
     href: '/docs/getting-started/nuxt',
     logo: <NuxtIcon size={LOGO_SIZE} />,
     color: '00DC82',
-  },
-  {
-    title: 'Node.js',
-    href: '/docs/getting-started/nodejs',
-    logo: <NodeIcon size={LOGO_SIZE} />,
-    color: '72B954',
   },
   {
     title: 'Expo',

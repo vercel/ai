@@ -1,43 +1,26 @@
 ---
 title: Overview
-description: An overview of foundational concepts critical to understanding the AI SDK
+description: Understand how the AI SDK's layered architecture connects model providers, core TypeScript primitives, agents, and optional UI hooks.
 ---
 
-# Overview
+# Foundations Overview
 
-<Note>
-  This page is a beginner-friendly introduction to high-level artificial
-  intelligence (AI) concepts. To dive right into implementing the AI SDK, feel
-  free to skip ahead to our [quickstarts](/docs/getting-started) or learn about
-  our [supported models and providers](/docs/foundations/providers-and-models).
-</Note>
-
-The AI SDK standardizes integrating artificial intelligence (AI) models across [supported providers](/docs/foundations/providers-and-models). This enables developers to focus on building great AI applications, not waste time on technical details.
-
-For example, here’s how you can generate text with various models using the AI SDK:
+The AI SDK is built as a small set of composable TypeScript layers so you get clean, type-safe ergonomics whether you're calling a single model from a Node.js script or building a multi-step agent with a streaming frontend.
 
 <PreviewSwitchProviders />
 
-To effectively leverage the AI SDK, it helps to familiarize yourself with the following concepts:
+## Layered Architecture
 
-## Generative Artificial Intelligence
+1. **[Provider Specification (`@ai-sdk/provider`)](/docs/foundations/providers-and-models):** A shared TypeScript contract (`LanguageModelV4`, `EmbeddingModelV4`, `ImageModelV4`, `SpeechModelV4`, `TranscriptionModelV4`, and more) that normalizes inputs, outputs, streams, and errors across vendors.
+2. **[AI Gateway & Provider Packages](/providers):** By default, `'provider/model'` strings route through [Vercel AI Gateway](/providers/ai-sdk-providers/ai-gateway) so you can call 100+ models with one API key. You can also connect directly using dedicated packages (`@ai-sdk/openai`, `@ai-sdk/anthropic`, `@ai-sdk/google`, `@ai-sdk/openai-compatible`, or custom providers) and pass vendor-specific parameters via typed [`providerOptions`](/docs/foundations/provider-options).
+3. **[AI SDK Core & Agents (`ai`)](/docs/ai-sdk-core/overview):** Runtime-agnostic functions (`generateText`, `streamText`, `embed`, `generateImage`, `transcribe`, `tool`, `Output.object`) and agent classes (`ToolLoopAgent`) that handle schema validation, multi-step tool execution, streaming, middleware, telemetry, and testing (`ai/test`).
+4. **[AI SDK UI (`@ai-sdk/react`, `@ai-sdk/vue`, `@ai-sdk/svelte`, `@ai-sdk/angular`, `@ai-sdk/tui`)](/docs/ai-sdk-ui/overview):** Optional client packages that consume the same typed message and tool definitions when you need a web or terminal interface.
 
-**Generative artificial intelligence** refers to models that predict and generate various types of outputs (such as text, images, or audio) based on what’s statistically likely, pulling from patterns they’ve learned from their training data. For example:
+## Core Building Blocks
 
-- Given a photo, a generative model can generate a caption.
-- Given an audio file, a generative model can generate a transcription.
-- Given a text description, a generative model can generate an image.
-
-## Large Language Models
-
-A **large language model (LLM)** is a subset of generative models focused primarily on **text**. An LLM takes a sequence of words as input and aims to predict the most likely sequence to follow. It assigns probabilities to potential next sequences and then selects one. The model continues to generate sequences until it meets a specified stopping criterion.
-
-LLMs learn by training on massive collections of written text, which means they will be better suited to some use cases than others. For example, a model trained on GitHub data would understand the probabilities of sequences in source code particularly well.
-
-However, it's crucial to understand LLMs' limitations. When asked about less known or absent information, like the birthday of a personal relative, LLMs might "hallucinate" or make up information. It's essential to consider how well-represented the information you need is in the model.
-
-## Embedding Models
-
-An **embedding model** is used to convert complex data (like words or images) into a dense vector (a list of numbers) representation, known as an embedding. Unlike generative models, embedding models do not generate new text or data. Instead, they provide representations of semantic and syntactic relationships between entities that can be used as input for other models or other natural language processing tasks.
-
-In the next section, you will learn about the difference between model providers and models, and which ones are available in the AI SDK.
+- **[Providers and Models](/docs/foundations/providers-and-models):** How model instances work with AI Gateway, direct provider packages, and custom providers.
+- **[Prompts](/docs/foundations/prompts):** Text prompts, trusted system `instructions`, and typed multimodal `ModelMessage[]` histories.
+- **[Tools](/docs/foundations/tools):** Schema-validated function tools (`tool()`), inferred TypeScript execution types, provider-executed tools, and MCP.
+- **[Streaming](/docs/foundations/streaming):** Consuming `textStream`, `fullStream`, `partialOutputStream`, and HTTP stream responses.
+- **[Provider Options](/docs/foundations/provider-options):** Accessing vendor-specific features like prompt caching, reasoning budgets, and provider tools with full TypeScript autocomplete.
+- **[Agents](/docs/agents/overview):** Running multi-step model-and-tool loops with `ToolLoopAgent` or integrating established harnesses with `HarnessAgent`.

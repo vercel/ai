@@ -5,39 +5,17 @@ description: Learn about tools with the AI SDK.
 
 # Tools
 
-While [large language models (LLMs)](/docs/foundations/overview#large-language-models) have incredible generation capabilities,
-they struggle with discrete tasks (e.g. mathematics) and interacting with the outside world (e.g. getting the weather).
+The AI SDK's [`tool()`](/docs/reference/ai-sdk-core/tool) helper replaces raw JSON tool definitions with schema-validated, type-safe TypeScript functions. Pass tools to [`generateText`](/docs/reference/ai-sdk-core/generate-text), [`streamText`](/docs/reference/ai-sdk-core/stream-text), or [`ToolLoopAgent`](/docs/agents/building-agents), and the SDK validates model arguments against your schema, infers parameter and return types for `execute`, and automatically runs multi-step tool loops when configured.
 
-Tools are actions that an LLM can invoke.
-The results of these actions can be reported back to the LLM to be considered in the next response.
+## Tool Structure
 
-For example, when you ask an LLM for the "weather in London", and there is a weather tool available, it could call a tool
-with London as the argument. The tool would then fetch the weather data and return it to the LLM. The LLM can then use this
-information in its response.
+A tool consists of three core properties:
 
-## What is a tool?
+- **`description`**: An optional description that helps the model decide when to call the tool. Function and dynamic tools can use either a string or a function that derives the description from the tool's context and experimental sandbox.
+- **`inputSchema`**: A [Zod schema](/docs/reference/ai-sdk-core/zod-schema), [Valibot schema](/docs/reference/ai-sdk-core/valibot-schema), or [JSON Schema](/docs/reference/ai-sdk-core/json-schema) that defines and validates the arguments passed by the model.
+- **`execute`**: An optional async function called with the validated, typed arguments. Omit `execute` when you want to forward tool calls to a client, queue, or approval step instead of running them in-process.
 
-A tool is an object that can be called by the model to perform a specific task.
-You can use tools with [`generateText`](/docs/reference/ai-sdk-core/generate-text)
-and [`streamText`](/docs/reference/ai-sdk-core/stream-text) by passing one or more tools to the `tools` parameter.
-
-A tool consists of three properties:
-
-- **`description`**: An optional description of the tool that can influence when the tool is picked. Function and dynamic tools can use either a string or a function that derives the description from the tool's context and experimental sandbox.
-- **`inputSchema`**: A [Zod schema](/docs/reference/ai-sdk-core/zod-schema) or a [JSON schema](/docs/reference/ai-sdk-core/json-schema) that defines the input required for the tool to run. The schema is consumed by the LLM, and also used to validate the LLM tool calls.
-- **`execute`**: An optional async function that is called with the arguments from the tool call.
-
-<Note>
-  `streamUI` uses UI generator tools with a `generate` function that can return
-  React components.
-</Note>
-
-If the LLM decides to use a tool, it will generate a tool call.
-Tools with an `execute` function are run automatically when these calls are generated.
-The output of the tool calls is returned using tool result objects.
-
-You can automatically pass tool results back to the LLM
-using [multi-step calls](/docs/ai-sdk-core/tools-and-tool-calling#multi-step-calls-using-stopwhen) with `streamText` and `generateText`.
+Tools with an `execute` function run automatically when called by the model, and [multi-step loops](/docs/ai-sdk-core/tools-and-tool-calling#multi-step-calls-using-stopwhen) feed tool results back to the model until a stopping condition is reached.
 
 ## Types of Tools
 

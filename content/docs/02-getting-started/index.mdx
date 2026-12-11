@@ -1,19 +1,37 @@
 ---
 title: Getting Started
-description: Welcome to the AI SDK documentation!
+description: Install the AI SDK and make your first TypeScript model call, or follow a guide for your runtime or framework.
 ---
 
 # Getting Started
 
-The following guides are intended to provide you with an introduction to some of the core features provided by the AI SDK.
+Install `ai` to start calling models from any TypeScript runtime (Node.js, Bun, Deno, Workers, backend APIs, or web apps):
+
+<InstallPackages packages="ai" />
+
+```ts
+import { generateText } from 'ai';
+__PROVIDER_IMPORT__;
+
+const { text } = await generateText({
+  model: __MODEL__,
+  prompt: 'Explain the event loop in three sentences.',
+});
+
+console.log(text);
+```
+
+By default, `'provider/model'` strings route through [Vercel AI Gateway](/docs/getting-started/choosing-a-provider#ai-gateway) (`AI_GATEWAY_API_KEY`, or automatic OIDC auth on Vercel). You can also install a dedicated provider package such as `@ai-sdk/openai`, `@ai-sdk/anthropic`, or `@ai-sdk/google`—see [Choosing a Provider](/docs/getting-started/choosing-a-provider).
+
+## Quickstarts
 
 <QuickstartFrameworkCards />
 
-[Using an existing Next.js Pages Router app?](/docs/getting-started/nextjs-pages-router)
+[Using an existing Next.js Pages Router app?](/docs/getting-started/nextjs-pages-router) · [Setting up a coding agent?](/docs/getting-started/coding-agents)
 
 ## Backend Framework Examples
 
-You can also use [AI SDK Core](/docs/ai-sdk-core/overview) and [AI SDK UI](/docs/ai-sdk-ui/overview) with the following backend frameworks:
+Use [AI SDK Core](/docs/ai-sdk-core/overview) in standalone HTTP servers and backend frameworks:
 
 <IndexCards
   cards={[
