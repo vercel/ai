@@ -1891,4 +1891,181 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       thinking: expect.anything(),
     });
   });
+
+  test('waits for the live model effect to commit before finishing the step, checkpoint, and turn', async () => {
+    globalThis.fetch = vi.fn(async () =>
+      createAnthropicTextSseResponse({
+        id: 'msg_commit_order_1',
+        text: 'Committed before checkpoint.',
+      }),
+    );
+
+    const events: string[] = [];
+    let markModelEffectReachedCommit!: () => void;
+    const modelEffectReachedCommit = new Promise<void>(resolve => {
+      markModelEffectReachedCommit = resolve;
+    });
+    let releaseModelCommit!: () => void;
+    const modelCommitGate = new Promise<void>(resolve => {
+      releaseModelCommit = resolve;
+    });
+
+    const baseHarness = createOpenCode();
+    const wrappedHarness = {
+      ...baseHarness,
+      drive: async ({
+        sessionId,
+        context,
+      }: Parameters<typeof baseHarness.drive>[0]) => {
+        const wrappedContext: typeof context = {
+          ...context,
+          effect: (async options => {
+            if (options.name === 'model') {
+              const outcome = await context.effect(options);
+              markModelEffectReachedCommit();
+              await modelCommitGate;
+              events.push(`model-committed:${options.key}`);
+              return outcome;
+            }
+            if (options.name === 'checkpoint') {
+              events.push(`checkpoint-start:${options.key}`);
+            }
+            return context.effect(options);
+          }) as typeof context.effect,
+          finishStep: async options => {
+            events.push(`finish-step:${options.stepNumber}`);
+            return context.finishStep(options);
+          },
+          finishTurn: async options => {
+            events.push('finish-turn');
+            return context.finishTurn(options);
+          },
+        };
+        await baseHarness.drive({ sessionId, context: wrappedContext });
+      },
+    };
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const agent = new HarnessAgent({
+      harness: wrappedHarness,
+      model: 'anthropic/claude-sonnet-4.6',
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+
+    const generatePromise = agent.generate({
+      session,
+      prompt: 'Say hello.',
+    });
+
+    await modelEffectReachedCommit;
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(events).toEqual([]);
+
+    releaseModelCommit();
+    const result = await generatePromise;
+
+    expect(result.text).toBe('Committed before checkpoint.');
+    expect(events).toEqual([
+      'model-committed:model:0:0',
+      'finish-step:0',
+      'checkpoint-start:checkpoint:0',
+      'finish-turn',
+    ]);
+  });
+
+  test('waits for an aborted live model effect to commit before checkpoint and finishTurn', async () => {
+    globalThis.fetch = vi.fn(async () =>
+      createAnthropicTextSseResponse({
+        id: 'msg_commit_cancel_1',
+        text: 'Cancelled mid-step.',
+      }),
+    );
+
+    const events: string[] = [];
+    let markModelEffectReachedCommit!: () => void;
+    const modelEffectReachedCommit = new Promise<void>(resolve => {
+      markModelEffectReachedCommit = resolve;
+    });
+    let releaseModelCommit!: () => void;
+    const modelCommitGate = new Promise<void>(resolve => {
+      releaseModelCommit = resolve;
+    });
+
+    let triggerCancel: (() => void) | undefined;
+    let cancelTriggered = false;
+
+    const baseHarness = createOpenCode();
+    const wrappedHarness = {
+      ...baseHarness,
+      drive: async ({
+        sessionId,
+        context,
+      }: Parameters<typeof baseHarness.drive>[0]) => {
+        const wrappedContext: typeof context = {
+          ...context,
+          effect: (async options => {
+            if (options.name === 'model') {
+              const outcome = await context.effect({
+                ...options,
+                fn: effectContext =>
+                  options.fn({
+                    ...effectContext,
+                    emit: part => {
+                      effectContext.emit(part);
+                      if (!cancelTriggered) {
+                        cancelTriggered = true;
+                        triggerCancel?.();
+                      }
+                    },
+                  }),
+              });
+              markModelEffectReachedCommit();
+              await modelCommitGate;
+              events.push(`model-committed:${options.key}`);
+              return outcome;
+            }
+            if (options.name === 'checkpoint') {
+              events.push(`checkpoint-start:${options.key}`);
+            }
+            return context.effect(options);
+          }) as typeof context.effect,
+          finishTurn: async options => {
+            events.push('finish-turn');
+            return context.finishTurn(options);
+          },
+        };
+        await baseHarness.drive({ sessionId, context: wrappedContext });
+      },
+    };
+
+    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const agent = new HarnessAgent({
+      harness: wrappedHarness,
+      model: 'anthropic/claude-sonnet-4.6',
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+    triggerCancel = () => {
+      void agent.cancel({ session }).catch(() => {});
+    };
+
+    const generatePromise = agent.generate({
+      session,
+      prompt: 'Say hello.',
+    });
+
+    await modelEffectReachedCommit;
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(events).toEqual([]);
+
+    releaseModelCommit();
+    await generatePromise.catch(() => undefined);
+
+    expect(events).toEqual([
+      'model-committed:model:0:0',
+      'checkpoint-start:checkpoint:0',
+      'finish-turn',
+    ]);
+  });
 });

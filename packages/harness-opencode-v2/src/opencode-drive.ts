@@ -607,14 +607,22 @@ export class OpenCodeDrive {
       /**
        * Promise that settles once the effect's committed output is handled.
        */
-      promise?: Promise<void>;
+      promise: Promise<void>;
     };
     const activeModelEffects: ActiveModelEffectEntry[] = [];
+    const pendingModelEffectPromises = new Set<Promise<void>>();
     const drainActiveModelEffects = async () => {
-      while (activeModelEffects.length > 0) {
-        const entry = activeModelEffects.shift()!;
-        entry.resolveStepDone();
-        await entry.promise;
+      while (
+        activeModelEffects.length > 0 ||
+        pendingModelEffectPromises.size > 0
+      ) {
+        if (activeModelEffects.length > 0) {
+          const entry = activeModelEffects.shift()!;
+          entry.resolveStepDone();
+          await entry.promise;
+        } else {
+          await Promise.all([...pendingModelEffectPromises]);
+        }
       }
     };
     let modelEffectFailed = false;
@@ -805,7 +813,11 @@ export class OpenCodeDrive {
           };
         });
 
-        let entry: ActiveModelEffectEntry | undefined;
+        let resolveEffectSettled!: () => void;
+        const effectSettled = new Promise<void>(resolve => {
+          resolveEffectSettled = resolve;
+        });
+
         const effectPromise = this.context.effect<OpenCodeModelEffectValue>({
           key: effectKey,
           name: 'model',
@@ -871,9 +883,10 @@ export class OpenCodeDrive {
             const currentEntry: ActiveModelEffectEntry = {
               effectContext,
               resolveStepDone,
+              promise: effectSettled,
             };
-            entry = currentEntry;
             activeModelEffects.push(currentEntry);
+            pendingModelEffectPromises.add(effectSettled);
             const onAbort = () => resolveStepDone();
             liveAbort.addEventListener('abort', onAbort, { once: true });
             try {
@@ -896,8 +909,8 @@ export class OpenCodeDrive {
           },
         });
 
-        const settledPromise = effectPromise.then(
-          async outcome => {
+        void effectPromise
+          .then(async outcome => {
             if (outcome.type === 'result') {
               /*
                * During replay, OpenCode's inbox does not hold steering messages
@@ -933,14 +946,14 @@ export class OpenCodeDrive {
             }
             modelEffectFailed = true;
             rejectResponse(new Error(outcome.error.message));
-          },
-          error => {
+          })
+          .catch(error => {
             rejectResponse(error);
-          },
-        );
-        if (entry != null) {
-          entry.promise = settledPromise;
-        }
+          })
+          .finally(() => {
+            pendingModelEffectPromises.delete(effectSettled);
+            resolveEffectSettled();
+          });
 
         return responsePromise;
       };
@@ -1373,14 +1386,14 @@ export class OpenCodeDrive {
       eventAbort.abort();
       await eventLoop;
 
+      await drainActiveModelEffects();
+
       if (this.halted && !cancelled) {
         return undefined;
       }
       if (suspended && !cancelled) {
         return undefined;
       }
-
-      await drainActiveModelEffects();
 
       const finalFinishReason: HarnessV2FinishReason = cancelled
         ? { unified: 'cancelled', raw: undefined }
@@ -1414,6 +1427,7 @@ export class OpenCodeDrive {
     } finally {
       unsubscribeLog();
       this.context.stopAbortSignal.removeEventListener('abort', onStopAbort);
+      await drainActiveModelEffects();
       await mcpRuntime?.close().catch(() => {});
       await activeHost?.dispose().catch(() => {});
     }
