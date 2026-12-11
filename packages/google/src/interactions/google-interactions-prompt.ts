@@ -206,7 +206,11 @@ export type GoogleInteractionsURLContextResultStepPayload = {
 export type GoogleInteractionsGoogleSearchCallStepPayload = {
   id: string;
   arguments?: { queries?: Array<string> };
-  search_type?: 'web_search' | 'image_search' | 'enterprise_web_search';
+  search_type?:
+    | 'web_search'
+    | 'image_search'
+    | 'enterprise_web_search'
+    | (string & {});
   signature?: string;
 };
 
@@ -231,6 +235,7 @@ export type GoogleInteractionsFileSearchCallStepPayload = {
 export type GoogleInteractionsFileSearchResultStepPayload = {
   call_id: string;
   result?: Array<unknown>;
+  is_error?: boolean;
   signature?: string;
 };
 
@@ -259,13 +264,14 @@ export type GoogleInteractionsGoogleMapsResultEntry = {
 export type GoogleInteractionsGoogleMapsResultStepPayload = {
   call_id: string;
   result?: Array<GoogleInteractionsGoogleMapsResultEntry>;
+  is_error?: boolean;
   signature?: string;
 };
 
 export type GoogleInteractionsMCPServerToolCallStepPayload = {
   id: string;
   name: string;
-  server_name: string;
+  server_name?: string;
   arguments?: Record<string, unknown>;
   signature?: string;
 };
@@ -273,6 +279,7 @@ export type GoogleInteractionsMCPServerToolCallStepPayload = {
 export type GoogleInteractionsMCPServerToolResultStepPayload = {
   call_id: string;
   result?: unknown;
+  is_error?: boolean;
   name?: string;
   server_name?: string;
   signature?: string;
@@ -349,6 +356,25 @@ export type GoogleInteractionsBuiltinToolResultStep =
       type: 'mcp_server_tool_result';
     } & GoogleInteractionsMCPServerToolResultStepPayload);
 
+export type GoogleInteractionsBuiltinToolResultInputStep =
+  | {
+      type:
+        | 'google_search_result'
+        | 'url_context_result'
+        | 'file_search_result'
+        | 'google_maps_result';
+      call_id: string;
+      result?: Array<unknown>;
+      is_error?: boolean;
+      signature?: string;
+    }
+  | ({
+      type: 'code_execution_result';
+    } & GoogleInteractionsCodeExecutionResultStepPayload)
+  | ({
+      type: 'mcp_server_tool_result';
+    } & GoogleInteractionsMCPServerToolResultStepPayload);
+
 export type GoogleInteractionsStep =
   | GoogleInteractionsFunctionResultContent
   | GoogleInteractionsSystemInputStep
@@ -360,6 +386,7 @@ export type GoogleInteractionsStep =
   | GoogleInteractionsProcessingResultStep
   | GoogleInteractionsBuiltinToolCallStep
   | GoogleInteractionsBuiltinToolResultStep
+  | GoogleInteractionsBuiltinToolResultInputStep
   | { type: string; [k: string]: unknown };
 
 /*
