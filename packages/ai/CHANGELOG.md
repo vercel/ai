@@ -1,5 +1,212 @@
 # ai
 
+## 5.0.298
+
+### Patch Changes
+
+- Updated dependencies [6fd6d98]
+  - @ai-sdk/gateway@2.0.189
+
+## 5.0.297
+
+### Patch Changes
+
+- Updated dependencies [e375369]
+  - @ai-sdk/gateway@2.0.188
+
+## 5.0.296
+
+### Patch Changes
+
+- Updated dependencies [53a5394]
+- Updated dependencies [1e4ff5a]
+- Updated dependencies [88d3011]
+  - @ai-sdk/gateway@2.0.187
+
+## 5.0.295
+
+### Patch Changes
+
+- Updated dependencies [15322e9]
+  - @ai-sdk/gateway@2.0.186
+
+## 5.0.294
+
+### Patch Changes
+
+- Updated dependencies [a503655]
+  - @ai-sdk/provider-utils@3.0.48
+  - @ai-sdk/gateway@2.0.185
+
+## 5.0.293
+
+### Patch Changes
+
+- Updated dependencies [d4deb3b]
+- Updated dependencies [05c363b]
+  - @ai-sdk/provider-utils@3.0.47
+  - @ai-sdk/gateway@2.0.184
+
+## 5.0.292
+
+### Patch Changes
+
+- Updated dependencies [2bed31c]
+- Updated dependencies [4fb0c6d]
+- Updated dependencies [90ebfd5]
+  - @ai-sdk/gateway@2.0.183
+
+## 5.0.291
+
+### Patch Changes
+
+- d9bda29: Reduce memory and CPU usage when validating UI messages with deeply nested provider metadata. `validateUIMessages` and `safeValidateUIMessages` validated JSON values in `providerMetadata` and `callProviderMetadata` with a recursive union schema that needed several times the memory of the value. These values are now validated in a single pass and are no longer copied, except to remove `__proto__` keys.
+- Updated dependencies [e88ddaa]
+- Updated dependencies [68bf653]
+  - @ai-sdk/gateway@2.0.182
+
+## 5.0.290
+
+### Patch Changes
+
+- 4107bc6: Keep failed tool call error text consistent with the model's message history by default. Set `redactToolErrors: true` to replace it with the result of `onError`.
+- ec9c246: Prevent excessive memory and CPU usage when validating malformed UI messages. `validateUIMessages` and `safeValidateUIMessages` reported the issues of every part schema for every invalid part, so a small request with many malformed parts could exhaust memory. Each part is now validated against the schemas for its type only, validation stops at the first invalid message or part, and an invalid JSON value in provider metadata is reported as a single issue.
+- Updated dependencies [09657bb]
+- Updated dependencies [f046ed8]
+  - @ai-sdk/gateway@2.0.181
+
+## 5.0.289
+
+### Patch Changes
+
+- bdbf015: Fix excessive CPU usage when streaming long arrays with `streamObject` array output. Parse and validate completed elements incrementally instead of repeatedly processing the entire accumulated array on every text chunk.
+- Updated dependencies [71955f0]
+- Updated dependencies [7d50c2f]
+  - @ai-sdk/gateway@2.0.180
+
+## 5.0.288
+
+### Patch Changes
+
+- Updated dependencies [2041794]
+- Updated dependencies [c31e0a2]
+  - @ai-sdk/gateway@2.0.179
+  - @ai-sdk/provider-utils@3.0.46
+
+## 5.0.287
+
+### Patch Changes
+
+- Updated dependencies [e0eb120]
+- Updated dependencies [5111655]
+  - @ai-sdk/gateway@2.0.178
+
+## 5.0.286
+
+### Patch Changes
+
+- f15d448: hide provider metadata from telemetry when recordOutputs is false
+- 417a92c: Preserve `toolChoice: 'none'` when SDK tools are omitted or empty so providers can disable native tools configured through provider options.
+
+  For Perplexity native tools, also update `@ai-sdk/perplexity` to `2.1.6` or a later compatible version, which includes the provider-side guard.
+
+- Updated dependencies [c6c7ae0]
+- Updated dependencies [49c554d]
+- Updated dependencies [ebc2cd9]
+- Updated dependencies [b753c03]
+- Updated dependencies [a7ebf30]
+  - @ai-sdk/gateway@2.0.177
+  - @ai-sdk/provider-utils@3.0.45
+
+## 5.0.285
+
+### Patch Changes
+
+- 0a069bd: fix(ai): support cross-realm Uint8Array and ArrayBuffer in DefaultGeneratedFile
+- 0a069bd: fix(ai): handle cross-realm Uint8Array and ArrayBuffer in prompt data validation and conversion
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+  - @ai-sdk/provider-utils@3.0.44
+  - @ai-sdk/gateway@2.0.176
+
+## 5.0.284
+
+### Patch Changes
+
+- Updated dependencies [80dca68]
+- Updated dependencies [74e240d]
+- Updated dependencies [a16b8df]
+  - @ai-sdk/gateway@2.0.175
+
+## 5.0.283
+
+### Patch Changes
+
+- Updated dependencies [f912b4e]
+- Updated dependencies [4968d4a]
+- Updated dependencies [a1a772f]
+  - @ai-sdk/gateway@2.0.174
+  - @ai-sdk/provider-utils@3.0.43
+
+## 5.0.282
+
+### Patch Changes
+
+- Updated dependencies [ab8e7fe]
+  - @ai-sdk/gateway@2.0.173
+
+## 5.0.281
+
+### Patch Changes
+
+- 9ec221d: Fix `toolChoice: 'none'` by forwarding it to the Hugging Face Responses API and rejecting tool calls before local execution in `generateText` and `streamText` with a new `ToolChoiceViolationError`. Streamed tool parts are withheld so client-side tools cannot act on them, and `experimental_repairToolCall` is not invoked for rejected tool calls.
+- Updated dependencies [0a444c6]
+- Updated dependencies [6120af2]
+  - @ai-sdk/gateway@2.0.172
+
+## 5.0.280
+
+### Patch Changes
+
+- 1e4ab85: fix(ai): remove orphaned reasoning, including consecutive summary parts, when pruning tool calls
+- Updated dependencies [bd02a79]
+  - @ai-sdk/gateway@2.0.171
+
+## 5.0.279
+
+### Patch Changes
+
+- 11b886a: Stop forwarding buffered source stream parts after a transform calls `stopStream()`. This prevents text and errors from appearing after the transform emits its finish events.
+- Updated dependencies [d7b0ffa]
+- Updated dependencies [5a96038]
+- Updated dependencies [fd50c4d]
+- Updated dependencies [4146790]
+  - @ai-sdk/provider-utils@3.0.42
+  - @ai-sdk/gateway@2.0.170
+
+## 5.0.278
+
+### Patch Changes
+
+- Updated dependencies [250bb32]
+- Updated dependencies [d87bdb3]
+  - @ai-sdk/gateway@2.0.169
+
+## 5.0.277
+
+### Patch Changes
+
+- Updated dependencies [6d2c041]
+  - @ai-sdk/gateway@2.0.168
+
+## 5.0.276
+
+### Patch Changes
+
+- Updated dependencies [39cddec]
+  - @ai-sdk/gateway@2.0.167
+
 ## 5.0.275
 
 ### Patch Changes

@@ -1,4 +1,8 @@
-import type { ImageModelV2, ImageModelV2CallWarning } from '@ai-sdk/provider';
+import {
+  APICallError,
+  type ImageModelV2,
+  type ImageModelV2CallWarning,
+} from '@ai-sdk/provider';
 import {
   type InferValidator,
   type Resolvable,
@@ -25,6 +29,11 @@ import type {
 
 const DEFAULT_POLL_INTERVAL_MILLIS = 500;
 const DEFAULT_POLL_TIMEOUT_MILLIS = 60000;
+// Webhook jobs can answer `get_result` with "Task not found" for a moment after
+// submission. Cap those retries separately from the overall poll timeout: at the
+// default 500ms interval this gives the job roughly 10s to register, and a task
+// that stays unknowable fails with a clear error instead of a generic timeout.
+const MAX_TASK_NOT_FOUND_ATTEMPTS = 20;
 
 interface BlackForestLabsImageModelConfig {
   provider: string;
@@ -168,7 +177,12 @@ export class BlackForestLabsImageModel implements ImageModelV2 {
       fetch: this.config.fetch,
     });
 
-    const pollUrl = submit.value.polling_url;
+    // BFL responds with a webhook-shaped object (no `polling_url`) when a
+    // webhook is registered for the request. The task can still be polled via
+    // the documented `get_result` endpoint using the configured base URL.
+    const pollingUrl = submit.value.polling_url;
+    const usesGetResultFallback = pollingUrl == null;
+    const pollUrl = pollingUrl ?? `${this.config.baseURL}/get_result`;
     const requestId = submit.value.id;
 
     const {
@@ -180,6 +194,7 @@ export class BlackForestLabsImageModel implements ImageModelV2 {
     } = await this.pollForImageUrl({
       pollUrl,
       requestId,
+      allowTaskNotFound: usesGetResultFallback,
       headers: combinedHeaders,
       abortSignal,
       pollOverrides: {
@@ -190,10 +205,11 @@ export class BlackForestLabsImageModel implements ImageModelV2 {
 
     const { value: imageBytes, responseHeaders } = await getFromApi({
       url: imageUrl,
-      // Only send credentials if the response-supplied URL points back at the
-      // provider; the image is typically delivered from a CDN, so the API key
-      // must not travel to a foreign host.
-      headers: isTrustedUrl(imageUrl, this.config.baseURL)
+      validateUrl: true,
+      trustedOrigin: this.config.baseURL,
+      credentialedOrigin: this.config.baseURL,
+      // Downloads need credentials only for a configured same-origin proxy.
+      headers: isSameOrigin(imageUrl, this.config.baseURL)
         ? combinedHeaders
         : undefined,
       abortSignal,
@@ -235,12 +251,14 @@ export class BlackForestLabsImageModel implements ImageModelV2 {
   private async pollForImageUrl({
     pollUrl,
     requestId,
+    allowTaskNotFound = false,
     headers,
     abortSignal,
     pollOverrides,
   }: {
     pollUrl: string;
     requestId: string;
+    allowTaskNotFound?: boolean;
     headers: Record<string, string | undefined>;
     abortSignal: AbortSignal | undefined;
     pollOverrides?: {
@@ -271,9 +289,11 @@ export class BlackForestLabsImageModel implements ImageModelV2 {
       url.searchParams.set('id', requestId);
     }
 
-    for (let i = 0; i < maxPollAttempts; i++) {
+    const fetchPollResult = async () => {
       const { value } = await getFromApi({
         url: url.toString(),
+        validateUrl: true,
+        trustedOrigin: this.config.baseURL,
         // The polling URL comes from the provider response; only send
         // credentials when it stays on a trusted provider host.
         headers: isTrustedUrl(url.toString(), this.config.baseURL)
@@ -284,8 +304,44 @@ export class BlackForestLabsImageModel implements ImageModelV2 {
         abortSignal,
         fetch: this.config.fetch,
       });
+      return value;
+    };
+
+    const taskNotFoundError = () =>
+      new Error(
+        `Black Forest Labs task ${requestId} was not found via get_result before timing out`,
+      );
+
+    let lastStatus: string | undefined;
+    let taskNotFoundAttempts = 0;
+
+    // Record "Task not found" answers so that a task that never appears is
+    // reported as such instead of as a generic poll timeout.
+    const trackTaskNotFound = () => {
+      lastStatus = 'Task not found';
+      taskNotFoundAttempts += 1;
+      if (taskNotFoundAttempts >= MAX_TASK_NOT_FOUND_ATTEMPTS) {
+        throw taskNotFoundError();
+      }
+    };
+
+    for (let i = 0; i < maxPollAttempts; i++) {
+      let value: Awaited<ReturnType<typeof fetchPollResult>>;
+      try {
+        value = await fetchPollResult();
+      } catch (error) {
+        // Webhook jobs are registered asynchronously: `get_result` can
+        // briefly answer HTTP 404 "Task not found" after submission.
+        if (allowTaskNotFound && isTaskNotFoundError(error)) {
+          trackTaskNotFound();
+          await delay(pollIntervalMillis, { abortSignal });
+          continue;
+        }
+        throw error;
+      }
 
       const status = value.status;
+      lastStatus = status;
       if (status === 'Ready') {
         if (typeof value.result?.sample === 'string') {
           return {
@@ -300,14 +356,24 @@ export class BlackForestLabsImageModel implements ImageModelV2 {
           'Black Forest Labs poll response is Ready but missing result.sample',
         );
       }
+      if (status === 'Task not found' && allowTaskNotFound) {
+        trackTaskNotFound();
+        await delay(pollIntervalMillis, { abortSignal });
+        continue;
+      }
       if (status === 'Error' || status === 'Failed') {
         throw new Error('Black Forest Labs generation failed.');
       }
+      if (status === 'Task not found') {
+        throw new Error(`Black Forest Labs generation failed: ${status}.`);
+      }
 
-      await delay(pollIntervalMillis);
+      await delay(pollIntervalMillis, { abortSignal });
     }
 
-    throw new Error('Black Forest Labs generation timed out.');
+    throw lastStatus === 'Task not found'
+      ? taskNotFoundError()
+      : new Error('Black Forest Labs generation timed out.');
   }
 }
 
@@ -398,46 +464,71 @@ function gcd(a: number, b: number): number {
   return x;
 }
 
-const bflSubmitSchema = z.object({
-  id: z.string(),
-  polling_url: z.url(),
-  cost: z.number().nullish(),
-  input_mp: z.number().nullish(),
-  output_mp: z.number().nullish(),
-});
+function isTaskNotFoundError(error: unknown): boolean {
+  if (!APICallError.isInstance(error) || error.statusCode !== 404) {
+    return false;
+  }
 
-const bflStatus = z.union([
-  z.literal('Pending'),
-  z.literal('Ready'),
-  z.literal('Error'),
-  z.literal('Failed'),
-]);
+  const parsed = bflErrorSchema.safeParse(error.data);
+  return (
+    parsed.success &&
+    (parsed.data.status ?? parsed.data.state) === 'Task not found'
+  );
+}
 
-const bflPollSchema = z
-  .object({
-    status: bflStatus.optional(),
-    state: bflStatus.optional(),
-    result: z
+const bflSubmitSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      id: z.string(),
+      // Absent for webhook-shaped responses (`AsyncWebhookResponse`).
+      polling_url: z.url().nullish(),
+      cost: z.number().nullish(),
+      input_mp: z.number().nullish(),
+      output_mp: z.number().nullish(),
+    }),
+  ),
+);
+
+const bflStatus = () =>
+  z.union([
+    z.literal('Pending'),
+    z.literal('Ready'),
+    z.literal('Error'),
+    z.literal('Failed'),
+    z.literal('Task not found'),
+  ]);
+
+const bflPollSchema = lazySchema(() =>
+  zodSchema(
+    z
       .object({
-        sample: z.url(),
-        seed: z.number().optional(),
-        start_time: z.number().optional(),
-        end_time: z.number().optional(),
-        duration: z.number().optional(),
+        status: bflStatus().optional(),
+        state: bflStatus().optional(),
+        result: z
+          .object({
+            sample: z.url(),
+            seed: z.number().optional(),
+            start_time: z.number().optional(),
+            end_time: z.number().optional(),
+            duration: z.number().optional(),
+          })
+          .nullish(),
       })
-      .nullish(),
-  })
-  .refine(v => v.status != null || v.state != null, {
-    message: 'Missing status in Black Forest Labs poll response',
-  })
-  .transform(v => ({
-    status: (v.status ?? v.state)!,
-    result: v.result,
-  }));
+      .refine(v => v.status != null || v.state != null, {
+        message: 'Missing status in Black Forest Labs poll response',
+      })
+      .transform(v => ({
+        status: (v.status ?? v.state)!,
+        result: v.result,
+      })),
+  ),
+);
 
 const bflErrorSchema = z.object({
   message: z.string().optional(),
   detail: z.any().optional(),
+  status: z.string().nullish(),
+  state: z.string().nullish(),
 });
 
 const bflFailedResponseHandler = createJsonErrorResponseHandler({

@@ -963,9 +963,9 @@ class DefaultStreamTextResult<
                       ? JSON.stringify(finalStep.toolCalls)
                       : undefined,
                 },
-                'ai.response.providerMetadata': JSON.stringify(
-                  finalStep.providerMetadata,
-                ),
+                'ai.response.providerMetadata': {
+                  output: () => JSON.stringify(finalStep.providerMetadata),
+                },
 
                 'ai.usage.inputTokens': totalUsage.inputTokens,
                 'ai.usage.outputTokens': totalUsage.outputTokens,
@@ -1032,6 +1032,18 @@ class DefaultStreamTextResult<
       },
     });
 
+    // Drop source chunks that were buffered before a transform called stopStream.
+    let isRunning = true;
+    stream = stream.pipeThrough(
+      new TransformStream({
+        async transform(chunk, controller) {
+          if (isRunning) {
+            controller.enqueue(chunk);
+          }
+        },
+      }),
+    );
+
     // transform the stream before output parsing
     // to enable replacement of stream segments:
     for (const transform of transforms) {
@@ -1040,6 +1052,7 @@ class DefaultStreamTextResult<
           tools: tools as TOOLS,
           stopStream() {
             stitchableStream.terminate();
+            isRunning = false;
           },
         }),
       );
@@ -1216,6 +1229,8 @@ class DefaultStreamTextResult<
 
           const streamWithToolResults = runToolsTransformation({
             tools: stepToolSet,
+            toolChoice: stepToolChoice,
+            model: { provider: stepModel.provider, modelId: stepModel.modelId },
             generatorStream: stream,
             tracer,
             telemetry,
@@ -1447,8 +1462,9 @@ class DefaultStreamTextResult<
                           'ai.response.model': stepResponse.modelId,
                           'ai.response.timestamp':
                             stepResponse.timestamp.toISOString(),
-                          'ai.response.providerMetadata':
-                            JSON.stringify(stepProviderMetadata),
+                          'ai.response.providerMetadata': {
+                            output: () => JSON.stringify(stepProviderMetadata),
+                          },
 
                           'ai.usage.inputTokens': stepUsage.inputTokens,
                           'ai.usage.outputTokens': stepUsage.outputTokens,
@@ -1751,10 +1767,26 @@ However, the LLM results are expected to be small enough to not cause issues.
     sendSources = false,
     sendStart = true,
     sendFinish = true,
-    onError = () => 'An error occurred.', // prevent leaking server error details to the client by default
+    onError: onErrorOption,
+    redactToolErrors = onErrorOption != null,
   }: UIMessageStreamOptions<UI_MESSAGE> = {}): AsyncIterableStream<
     InferUIMessageChunk<UI_MESSAGE>
   > {
+    const onError = onErrorOption ?? (() => 'An error occurred.');
+    // UI messages become the next request's history, so keep this text aligned
+    // with what the model received unless the application opts into redaction.
+    const getToolErrorText = (error: unknown) => {
+      if (redactToolErrors) {
+        return onError(error);
+      }
+
+      try {
+        return getErrorMessage(error) ?? onError(error);
+      } catch {
+        return onError(error);
+      }
+    };
+
     let outcome: UIMessageStreamOutcome = { status: 'unknown' };
     let hasFatalFailure = false;
 
@@ -2000,7 +2032,9 @@ However, the LLM results are expected to be small enough to not cause issues.
                     ? { providerMetadata: part.providerMetadata }
                     : {}),
                   ...(dynamic != null ? { dynamic } : {}),
-                  errorText: onError(part.error),
+                  errorText: part.providerExecuted
+                    ? onError(part.error)
+                    : getToolErrorText(part.error),
                 });
               } else {
                 controller.enqueue({
@@ -2045,7 +2079,11 @@ However, the LLM results are expected to be small enough to not cause issues.
               controller.enqueue({
                 type: 'tool-output-error',
                 toolCallId: part.toolCallId,
-                errorText: onError(part.error),
+                errorText: part.providerExecuted
+                  ? typeof part.error === 'string'
+                    ? part.error
+                    : JSON.stringify(part.error)
+                  : getToolErrorText(part.error),
                 ...(part.providerExecuted != null
                   ? { providerExecuted: part.providerExecuted }
                   : {}),
@@ -2221,6 +2259,7 @@ However, the LLM results are expected to be small enough to not cause issues.
       sendFinish,
       sendStart,
       onError,
+      redactToolErrors,
       ...init
     }: UIMessageStreamResponseInit & UIMessageStreamOptions<UI_MESSAGE> = {},
   ) {
@@ -2236,6 +2275,7 @@ However, the LLM results are expected to be small enough to not cause issues.
         sendFinish,
         sendStart,
         onError,
+        redactToolErrors,
       }),
       ...init,
     });
@@ -2259,6 +2299,7 @@ However, the LLM results are expected to be small enough to not cause issues.
     sendFinish,
     sendStart,
     onError,
+    redactToolErrors,
     ...init
   }: UIMessageStreamResponseInit &
     UIMessageStreamOptions<UI_MESSAGE> = {}): Response {
@@ -2273,6 +2314,7 @@ However, the LLM results are expected to be small enough to not cause issues.
         sendFinish,
         sendStart,
         onError,
+        redactToolErrors,
       }),
       ...init,
     });

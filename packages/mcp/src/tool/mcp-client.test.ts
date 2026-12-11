@@ -87,6 +87,60 @@ class PaginatedToolsTransport implements MCPTransport {
   }
 }
 
+class ScriptedToolCursorTransport implements MCPTransport {
+  readonly toolListCursors: Array<string | undefined> = [];
+
+  onmessage?: (message: JSONRPCMessage) => void;
+  onclose?: () => void;
+  onerror?: (error: Error) => void;
+
+  constructor(
+    private readonly nextCursorForPage: (page: number) => string | undefined,
+  ) {}
+
+  async start(): Promise<void> {}
+
+  async close(): Promise<void> {
+    this.onclose?.();
+  }
+
+  async send(message: JSONRPCMessage): Promise<void> {
+    if (!('method' in message) || !('id' in message)) {
+      return;
+    }
+
+    if (message.method === 'initialize') {
+      this.onmessage?.({
+        jsonrpc: '2.0',
+        id: message.id,
+        result: {
+          protocolVersion: message.params?.protocolVersion,
+          serverInfo: { name: 'scripted-cursor-server', version: '1.0.0' },
+          capabilities: { tools: {} },
+        },
+      });
+      return;
+    }
+
+    if (message.method === 'tools/list') {
+      const cursor = message.params?.cursor as string | undefined;
+      this.toolListCursors.push(cursor);
+      const page = this.toolListCursors.length;
+      const nextCursor = this.nextCursorForPage(page);
+      this.onmessage?.({
+        jsonrpc: '2.0',
+        id: message.id,
+        result: {
+          tools: [
+            { name: `page-${page}-tool`, inputSchema: { type: 'object' } },
+          ],
+          ...(nextCursor === undefined ? {} : { nextCursor }),
+        },
+      });
+    }
+  }
+}
+
 vi.mock('./mcp-transport.ts', async importOriginal => {
   const actual =
     // oxlint-disable-next-line typescript-eslint/consistent-type-imports
@@ -189,6 +243,45 @@ describe('MCPClient', () => {
 
     expect(Object.keys(tools)).toEqual(['first-page-tool', 'second-page-tool']);
     expect(transport.toolListCursors).toEqual([undefined, 'second-page']);
+  });
+
+  it('should reject a repeated tools pagination cursor', async () => {
+    const transport = new ScriptedToolCursorTransport(() => 'same-cursor');
+    client = await createMCPClient({ transport });
+
+    await expect(client.tools()).rejects.toThrow(
+      'Repeated MCP tools pagination cursor',
+    );
+    expect(transport.toolListCursors).toEqual([undefined, 'same-cursor']);
+  });
+
+  it('should reject a tools pagination cursor cycle', async () => {
+    const cursors = ['first-cursor', 'second-cursor', 'first-cursor'];
+    const transport = new ScriptedToolCursorTransport(
+      page => cursors[page - 1],
+    );
+    client = await createMCPClient({ transport });
+
+    await expect(client.tools()).rejects.toThrow(
+      'Repeated MCP tools pagination cursor',
+    );
+    expect(transport.toolListCursors).toEqual([
+      undefined,
+      'first-cursor',
+      'second-cursor',
+    ]);
+  });
+
+  it('should bound automatic tools pagination when the server never stops paginating', async () => {
+    const transport = new ScriptedToolCursorTransport(page => `cursor-${page}`);
+    client = await createMCPClient({ transport });
+
+    const error = await client.tools().catch(error => error);
+
+    expect(MCPClientError.isInstance(error)).toBe(true);
+    expect(error.message).toContain('MCP tools pagination exceeded 100 pages');
+    expect(transport.toolListCursors).toHaveLength(100);
+    expect(new Set(transport.toolListCursors).size).toBe(100);
   });
 
   it('should list resources from the server', async () => {

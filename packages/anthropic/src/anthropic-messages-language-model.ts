@@ -25,6 +25,7 @@ import {
   parseProviderOptions,
   postJsonToApi,
   resolve,
+  secureJsonParse,
 } from '@ai-sdk/provider-utils';
 import { anthropicFailedResponseHandler } from './anthropic-error';
 import type { AnthropicMessageMetadata } from './anthropic-message-metadata';
@@ -33,6 +34,7 @@ import {
   type AnthropicReasoningMetadata,
   type AnthropicStopDetails,
   type Citation,
+  type AnthropicTool,
   anthropicMessagesChunkSchema,
   anthropicMessagesResponseSchema,
 } from './anthropic-messages-api';
@@ -45,6 +47,34 @@ import { convertToAnthropicMessagesPrompt } from './convert-to-anthropic-message
 import { CacheControlValidator } from './get-cache-control';
 import { mapAnthropicStopReason } from './map-anthropic-stop-reason';
 import { sanitizeJsonSchema } from './sanitize-json-schema';
+import { supportsNativeStructuredOutputSchema } from './supports-native-structured-output-schema';
+import { computerToolset_20260801Members } from './tool/computer-toolset_20260801';
+
+function validateToolsetMember({
+  toolsetName,
+  memberName,
+  tools,
+}: {
+  toolsetName: string;
+  memberName: string;
+  tools: AnthropicTool[] | undefined;
+}): void {
+  const toolset = tools?.find(
+    tool => 'type' in tool && tool.type === 'computer_toolset_20260801',
+  );
+
+  if (
+    toolsetName !== 'computer' ||
+    toolset == null ||
+    !computerToolset_20260801Members.some(member => member === memberName) ||
+    toolset.configs?.[memberName]?.enabled === false
+  ) {
+    throw new InvalidResponseDataError({
+      data: { toolsetName, memberName },
+      message: `Received an unavailable toolset member: ${toolsetName}.${memberName}.`,
+    });
+  }
+}
 
 /**
  * Maps the tool names of toolset tools (e.g. the computer toolset) to the
@@ -81,10 +111,10 @@ function toToolsetMemberInput({
   input: unknown;
 }): JSONObject {
   return {
-    action: memberName,
     ...(typeof input === 'object' && input !== null && !Array.isArray(input)
       ? (input as JSONObject)
       : {}),
+    action: memberName,
   };
 }
 
@@ -158,6 +188,48 @@ type AnthropicMessagesConfig = {
   supportedUrls?: () => LanguageModelV2['supportedUrls'];
   generateId?: () => string;
 };
+
+const TEXT_OR_THINKING_BLOCK_TYPES = new Set<string>([
+  'redacted_thinking',
+  'text',
+  'thinking',
+]);
+
+function isContinuationStopReason(
+  stopReason: string | null | undefined,
+): boolean {
+  return stopReason === 'pause_turn' || stopReason === 'tool_use';
+}
+
+/**
+ * Text parts to return when the JSON response tool is in use: the text after
+ * the last tool call or result, and only if the tool was never called.
+ */
+function getJsonResponseToolFallbackText<
+  PART extends { type: string; name?: unknown },
+>(
+  content: ReadonlyArray<PART>,
+  stopReason: string | null | undefined,
+  jsonResponseToolName: string,
+): Set<PART> {
+  const text = new Set<PART>();
+  if (isContinuationStopReason(stopReason)) {
+    return text;
+  }
+
+  for (const part of content) {
+    if (part.type === 'tool_use' && part.name === jsonResponseToolName) {
+      return new Set();
+    }
+    if (part.type === 'text') {
+      text.add(part);
+    } else if (!TEXT_OR_THINKING_BLOCK_TYPES.has(part.type)) {
+      text.clear();
+    }
+  }
+
+  return text;
+}
 
 export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
   readonly specificationVersion = 'v2';
@@ -314,26 +386,35 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
 
     const isAnthropicModel = isKnownModel || this.modelId.includes('claude-');
 
+    const supportsResponseSchema =
+      responseFormat?.type !== 'json' ||
+      responseFormat.schema == null ||
+      supportsNativeStructuredOutputSchema(responseFormat.schema);
+
     const structureOutputMode =
       anthropicOptions?.structuredOutputMode ??
       (this.modelId.includes('claude-fable-5-1') ||
+      this.modelId.includes('claude-fable-5-2') ||
       this.modelId.includes('claude-opus-5-5') ||
       this.modelId.includes('claude-sonnet-5-5')
         ? 'auto'
         : 'jsonTool');
     let useStructuredOutput =
       structureOutputMode === 'outputFormat' ||
-      (structureOutputMode === 'auto' && supportsStructuredOutput);
+      (structureOutputMode === 'auto' &&
+        supportsStructuredOutput &&
+        supportsResponseSchema);
 
     // The JSON response tool relies on forced tool use, which some models
-    // reject (e.g. Opus 5.5, Fable 5.1). Fall back to native structured
+    // reject (e.g. Opus 5.5, Fable 5.1, Fable 5.2). Fall back to native structured
     // outputs when the model supports them.
     if (
       !useStructuredOutput &&
       rejectsForcedToolUse &&
       supportsStructuredOutput &&
       responseFormat?.type === 'json' &&
-      responseFormat.schema != null
+      responseFormat.schema != null &&
+      supportsResponseSchema
     ) {
       warnings.push({
         type: 'unsupported-setting',
@@ -795,9 +876,18 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
     } = await prepareTools(
       jsonResponseTool != null
         ? {
-            tools: [...(tools ?? []), jsonResponseTool],
-            toolChoice:
-              tools != null && tools.length > 0
+            tools: [
+              ...(tools ?? []).filter(
+                tool =>
+                  toolChoice?.type !== 'none' &&
+                  (toolChoice?.type !== 'tool' ||
+                    tool.name === toolChoice.toolName),
+              ),
+              jsonResponseTool,
+            ],
+            toolChoice: rejectsForcedToolUse
+              ? { type: 'auto' }
+              : tools != null && tools.length > 0
                 ? { type: 'required' }
                 : { type: 'tool', toolName: jsonResponseTool.name },
             disableParallelToolUse: true,
@@ -953,13 +1043,24 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
     const content: Array<LanguageModelV2Content> = [];
     let isJsonResponseFromTool = false;
 
+    // Keep final text if the model never called the JSON response tool.
+    const jsonResponseToolFallbackText =
+      jsonResponseToolName != null
+        ? getJsonResponseToolFallbackText(
+            response.content,
+            response.stop_reason,
+            jsonResponseToolName,
+          )
+        : undefined;
+
     // map response content to content array
     for (const part of response.content) {
       switch (part.type) {
         case 'text': {
-          // when a json response tool is used, the tool call is returned as text,
-          // so we ignore the text content:
-          if (jsonResponseToolName == null) {
+          if (
+            jsonResponseToolFallbackText == null ||
+            jsonResponseToolFallbackText.has(part)
+          ) {
             const webSearchCitations = part.citations?.filter(
               citation => citation.type === 'web_search_result_location',
             );
@@ -1042,6 +1143,11 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
               text: JSON.stringify(part.input),
             });
           } else if (part.toolset_name != null) {
+            validateToolsetMember({
+              toolsetName: part.toolset_name,
+              memberName: part.name,
+              tools: args.tools,
+            });
             // toolset member calls (e.g. the computer toolset) are mapped to
             // the toolset tool with the member name as the `action`:
             content.push({
@@ -1444,6 +1550,22 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
       | AnthropicMessageMetadata['contextManagement']
       | null = null;
     let isJsonResponseFromTool = false;
+    let rawStopReason: string | null | undefined;
+    // Text held back while the JSON response tool is in use: it is only the
+    // answer if no tool block follows it and the model never calls the tool.
+    type HeldBackText = { id: string; text: string; citations: Citation[] };
+    const heldBackText: HeldBackText[] = [];
+    const heldBackTextByIndex = new Map<number, HeldBackText>();
+    const createTextEnd = (
+      id: string,
+      citations: Citation[],
+    ): LanguageModelV2StreamPart => ({
+      type: 'text-end',
+      id,
+      ...(citations.length > 0 && {
+        providerMetadata: { anthropic: { citations } },
+      }),
+    });
     let isMessageOpen = false;
     let activeMessageId: string | null | undefined;
     let hasInvalidMessageSequence = false;
@@ -1505,9 +1627,22 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
               }
 
               blockType = contentBlockType;
+              if (!TEXT_OR_THINKING_BLOCK_TYPES.has(contentBlockType)) {
+                heldBackText.length = 0;
+              }
 
               switch (contentBlockType) {
                 case 'text': {
+                  if (jsonResponseToolName != null) {
+                    const entry = {
+                      id: String(value.index),
+                      text: '',
+                      citations: [],
+                    };
+                    heldBackText.push(entry);
+                    heldBackTextByIndex.set(value.index, entry);
+                    return;
+                  }
                   contentBlocks[value.index] = {
                     type: 'text',
                     citations: [],
@@ -1576,6 +1711,11 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
                       id: String(value.index),
                     });
                   } else if (value.content_block.toolset_name != null) {
+                    validateToolsetMember({
+                      toolsetName: value.content_block.toolset_name,
+                      memberName: value.content_block.name,
+                      tools: args.tools,
+                    });
                     // toolset member input is accumulated and emitted when the
                     // block completes (see content_block_stop):
                     contentBlocks[value.index] = {
@@ -1843,21 +1983,20 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
                         memberInput =
                           contentBlock.input === ''
                             ? {}
-                            : JSON.parse(contentBlock.input);
+                            : secureJsonParse(contentBlock.input);
                       } catch {
-                        // ignore parse errors, fall back to the raw input
-                        memberInput = undefined;
+                        throw new InvalidResponseDataError({
+                          data: contentBlock.input,
+                          message: 'Invalid toolset member input JSON.',
+                        });
                       }
 
-                      contentBlock.input =
-                        memberInput === undefined
-                          ? contentBlock.input
-                          : JSON.stringify(
-                              toToolsetMemberInput({
-                                memberName: contentBlock.toolset.memberName,
-                                input: memberInput,
-                              }),
-                            );
+                      contentBlock.input = JSON.stringify(
+                        toToolsetMemberInput({
+                          memberName: contentBlock.toolset.memberName,
+                          input: memberInput,
+                        }),
+                      );
 
                       controller.enqueue({
                         type: 'tool-input-delta',
@@ -1907,9 +2046,10 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
               const deltaType = value.delta.type;
               switch (deltaType) {
                 case 'text_delta': {
-                  // when a json response tool is used, the tool call is returned as text,
-                  // so we ignore the text content:
+                  // Hold text until we know whether the JSON response tool was called.
                   if (jsonResponseToolName != null) {
+                    const entry = heldBackTextByIndex.get(value.index);
+                    if (entry != null) entry.text += value.delta.text;
                     return;
                   }
 
@@ -2017,11 +2157,12 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
                   const citation = value.delta.citation;
                   const contentBlock = contentBlocks[value.index];
 
-                  if (
-                    contentBlock?.type === 'text' &&
-                    citation.type === 'web_search_result_location'
-                  ) {
-                    contentBlock.citations.push(citation);
+                  if (citation.type === 'web_search_result_location') {
+                    if (contentBlock?.type === 'text')
+                      contentBlock.citations.push(citation);
+                    heldBackTextByIndex
+                      .get(value.index)
+                      ?.citations.push(citation);
                   }
 
                   const source = createCitationSource(
@@ -2067,6 +2208,7 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
 
               isMessageOpen = true;
               activeMessageId = value.message.id;
+              heldBackTextByIndex.clear();
 
               usage.inputTokens = value.message.usage.input_tokens;
               usage.cachedInputTokens =
@@ -2136,6 +2278,7 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
               usage.totalTokens =
                 (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0);
 
+              rawStopReason = value.delta.stop_reason;
               finishReason = mapAnthropicStopReason({
                 finishReason: value.delta.stop_reason,
                 isJsonResponseFromTool,
@@ -2226,6 +2369,20 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
             case 'message_stop': {
               isMessageOpen = false;
               activeMessageId = undefined;
+
+              // Text from a tool handoff or paused turn is not the final answer.
+              if (
+                !isJsonResponseFromTool &&
+                !isContinuationStopReason(rawStopReason)
+              ) {
+                for (const { id, text, citations } of heldBackText) {
+                  if (text.length === 0) continue;
+                  controller.enqueue({ type: 'text-start', id });
+                  controller.enqueue({ type: 'text-delta', id, delta: text });
+                  controller.enqueue(createTextEnd(id, citations));
+                }
+              }
+              heldBackText.length = 0;
 
               controller.enqueue({
                 type: 'finish',
@@ -2391,7 +2548,10 @@ export function getModelCapabilities(modelId: string): {
       supportsBetweenToolsThinking: false,
       isKnownModel: true,
     };
-  } else if (modelId.includes('claude-fable-5-1')) {
+  } else if (
+    modelId.includes('claude-fable-5-1') ||
+    modelId.includes('claude-fable-5-2')
+  ) {
     return {
       maxOutputTokens: 128000,
       supportsStructuredOutput: true,

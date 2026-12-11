@@ -1,5 +1,154 @@
 # @ai-sdk/langchain
 
+## 1.0.298
+
+### Patch Changes
+
+- ai@5.0.298
+
+## 1.0.297
+
+### Patch Changes
+
+- ai@5.0.297
+
+## 1.0.296
+
+### Patch Changes
+
+- ai@5.0.296
+
+## 1.0.295
+
+### Patch Changes
+
+- ai@5.0.295
+
+## 1.0.294
+
+### Patch Changes
+
+- ai@5.0.294
+
+## 1.0.293
+
+### Patch Changes
+
+- ai@5.0.293
+
+## 1.0.292
+
+### Patch Changes
+
+- ai@5.0.292
+
+## 1.0.291
+
+### Patch Changes
+
+- Updated dependencies [d9bda29]
+  - ai@5.0.291
+
+## 1.0.290
+
+### Patch Changes
+
+- Updated dependencies [4107bc6]
+- Updated dependencies [ec9c246]
+  - ai@5.0.290
+
+## 1.0.289
+
+### Patch Changes
+
+- Updated dependencies [bdbf015]
+  - ai@5.0.289
+
+## 1.0.288
+
+### Patch Changes
+
+- ai@5.0.288
+
+## 1.0.287
+
+### Patch Changes
+
+- ai@5.0.287
+
+## 1.0.286
+
+### Patch Changes
+
+- Updated dependencies [f15d448]
+- Updated dependencies [417a92c]
+  - ai@5.0.286
+
+## 1.0.285
+
+### Patch Changes
+
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+  - ai@5.0.285
+
+## 1.0.284
+
+### Patch Changes
+
+- ai@5.0.284
+
+## 1.0.283
+
+### Patch Changes
+
+- ai@5.0.283
+
+## 1.0.282
+
+### Patch Changes
+
+- ai@5.0.282
+
+## 1.0.281
+
+### Patch Changes
+
+- Updated dependencies [9ec221d]
+  - ai@5.0.281
+
+## 1.0.280
+
+### Patch Changes
+
+- Updated dependencies [1e4ab85]
+  - ai@5.0.280
+
+## 1.0.279
+
+### Patch Changes
+
+- Updated dependencies [11b886a]
+  - ai@5.0.279
+
+## 1.0.278
+
+### Patch Changes
+
+- ai@5.0.278
+
+## 1.0.277
+
+### Patch Changes
+
+- ai@5.0.277
+
+## 1.0.276
+
+### Patch Changes
+
+- ai@5.0.276
+
 ## 1.0.275
 
 ### Patch Changes

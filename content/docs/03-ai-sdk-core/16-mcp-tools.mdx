@@ -39,9 +39,17 @@ const mcpClient = await createMCPClient({
 
     // optional: provide an OAuth client provider for automatic authorization
     authProvider: myOAuthClientProvider,
+
+    // optional: reject redirect responses (the default for HTTP transport)
+    redirect: 'error',
   },
 });
 ```
+
+The built-in HTTP transport rejects redirects by default for GET, POST, and DELETE
+requests. Configure the final MCP endpoint URL directly, including private endpoints
+you intend to access. Only set `redirect: 'follow'` when you trust all redirect
+destinations, since redirects can reach unintended hosts and private networks.
 
 Alternatively, you can use `StreamableHTTPClientTransport` from MCP's official TypeScript SDK:
 
@@ -115,6 +123,99 @@ transports by providing an `authProvider`.
 
 </Note>
 
+### OAuth Resource Binding
+
+The MCP client includes the OAuth `resource` parameter in authorization,
+authorization-code exchange, and token refresh requests. It uses the validated
+resource from protected resource metadata when available. If metadata is
+unavailable, it uses the configured MCP server URL with its fragment removed.
+
+To customize resource validation and selection, implement
+`OAuthClientProvider.validateResourceURL`. Return a `URL` to select a resource,
+or throw to reject it. Returning `undefined` uses the canonical MCP server URL;
+it does not omit the `resource` parameter.
+
+### OAuth Credential Storage
+
+Keep each user's OAuth tokens, client information, PKCE verifier, and pending
+callback state in storage scoped to that user's authenticated application session
+and MCP server. Never share one OAuth provider instance across unrelated users.
+The local Next.js OAuth example starts a separate authorization flow for each
+request and is disabled in production; deployed apps need authenticated sessions
+before they can persist and reuse credentials.
+
+The SDK binds saved credentials to the discovered authorization server and token
+endpoint. Preserve the optional `issuer`, `authorization_server`, and
+`token_endpoint` fields when storing `OAuthClientInformation` and `OAuthTokens`,
+or implement the `authorizationServerInformation` and
+`saveAuthorizationServerInformation` provider hooks. An issuer or endpoint change
+throws an OAuth error before credential exchange. The application must explicitly
+clear the old credentials and pending flow before authorizing the new server.
+Legacy refresh tokens without a stored binding are not refreshed.
+
+Pre-registered confidential clients, including providers that use
+`addClientAuthentication`, must set their expected `issuer` on the client
+information or supply a trusted stored authorization-server binding. Use the exact
+issuer string returned by that server's metadata, including its trailing slash.
+Before redirecting, the complete binding must also be persistable through
+`saveClientInformation` or `saveAuthorizationServerInformation`; a read-only client
+can instead configure all three binding fields in advance. An issuer alone does
+not store the pending flow's token endpoint.
+
+For fixed client configuration, implement these methods on your session-scoped
+provider in addition to its existing token, verifier, state, and redirect methods:
+
+
+```ts
+// sessionStore is isolated to the authenticated user and MCP server.
+clientInformation() {
+  return {
+    client_id: process.env.OAUTH_CLIENT_ID!,
+    client_secret: process.env.OAUTH_CLIENT_SECRET!,
+    issuer: 'https://login.example.com',
+  };
+}
+authorizationServerInformation() {
+  return sessionStore.authorizationServerInformation;
+}
+saveAuthorizationServerInformation(info: OAuthAuthorizationServerInformation) {
+  sessionStore.authorizationServerInformation = info;
+}
+```
+
+When upgrading an existing credential store, set
+`isClientInformationDynamicallyRegistered()` to `true` only for client information
+obtained through dynamic registration. Together with `invalidateCredentials`,
+this enables re-registration for unbound legacy dynamic clients and recovery from
+`invalid_client` / `unauthorized_client` refresh errors. Without that explicit
+signal the SDK treats existing clients as pre-registered and does not delete them;
+configure their trusted issuer/binding or clear the old registration manually.
+If unbound legacy tokens or dynamic credentials cannot be invalidated, the SDK
+throws before saving a new binding or registering a new client; clear that old
+storage manually before restarting authorization.
+Never infer an issuer for an existing secret from untrusted resource metadata.
+
+Persist the authorization-server binding before redirecting, along with a random
+OAuth state. Providers can use `state`, `saveState`, and `storedState` to manage
+state; pass the callback's `state` and optional `iss` values to `auth` as
+`callbackState` and `callbackIssuer`. Reject callbacks that do not match the
+initiating session before exchanging their code.
+
+### OAuth DNS Validation
+
+On Node.js, OAuth discovery validates and pins DNS results for untrusted
+URLs. On Bun, Deno, and other server runtimes without this transport, discovery
+blocks untrusted authorization-server URLs, redirects, token endpoints, and
+registration endpoints unless you supply a
+custom `fetch` with equivalent connect-time address validation and DNS pinning.
+Passing global `fetch` explicitly does not opt out of this requirement. The
+configured MCP server origin remains supported, including local endpoints;
+response-supplied authorization-server hosts are not automatically trusted.
+Browser window discovery remains supported. Browser Web Workers and Service
+Workers without a DOM follow the strict custom-fetch requirement as well;
+worker globals alone cannot establish that the runtime is a browser rather
+than a server worker.
+
 ### Closing the MCP Client
 
 After initialization, you should close the MCP client based on your usage pattern:
@@ -168,6 +269,10 @@ const tools = await mcpClient.tools();
 ```
 
 This approach is simpler to implement and automatically stays in sync with server changes. However, you won't have TypeScript type safety during development, and all tools from the server will be loaded
+
+`tools()` follows tool-list pagination automatically for up to 100 pages and
+rejects a repeated pagination cursor. Servers that offer more than 100 pages of
+tools cannot be listed with `tools()`.
 
 ### Schema Definition
 

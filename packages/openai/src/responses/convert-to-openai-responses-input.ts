@@ -7,6 +7,11 @@ import {
   UnsupportedFunctionalityError,
 } from '@ai-sdk/provider';
 import {
+  stringifyWithBigIntAndCycles,
+  secureJsonParse,
+  lazySchema,
+  zodSchema,
+  type InferSchema,
   convertToBase64,
   parseProviderOptions,
   safeValidateTypes,
@@ -150,22 +155,30 @@ export async function convertToOpenAIResponsesInput({
           });
         }
         const effort = options?.reasoningEffortUpdate;
-        if (effort != null) {
+        const textFormat = options?.textFormatUpdate;
+        if (effort != null || textFormat != null) {
+          const feature =
+            effort != null ? 'reasoningEffortUpdate' : 'textFormatUpdate';
           const unsupportedReason =
             content !== ''
-              ? 'Message-level reasoningEffortUpdate requires empty system message content.'
+              ? `Message-level ${feature} requires empty system message content.`
               : configurationUpdateUnsupportedReason;
 
           if (unsupportedReason != null) {
             throw new UnsupportedFunctionalityError({
-              functionality: 'Message-level reasoningEffortUpdate',
+              functionality: `Message-level ${feature}`,
               message: unsupportedReason,
             });
           }
 
           input.push({
             type: 'configuration_update',
-            reasoning: { effort },
+            ...(effort != null && { reasoning: { effort } }),
+            ...(textFormat != null && {
+              text: {
+                format: textFormat,
+              },
+            }),
           });
           // The control is independent of systemMessageMode's text handling.
           break;
@@ -402,7 +415,7 @@ export async function convertToOpenAIResponsesInput({
                 type: 'function_call',
                 call_id: part.toolCallId,
                 name: part.toolName,
-                arguments: JSON.stringify(part.input),
+                arguments: serializeToolCallArguments(part.input),
                 ...(isAsync != null && { async: isAsync }),
                 id: canUseItemId ? id : undefined,
               });
@@ -493,7 +506,7 @@ export async function convertToOpenAIResponsesInput({
                   } else if (reasoningMessage !== undefined) {
                     warnings.push({
                       type: 'other',
-                      message: `Cannot append empty reasoning part to existing reasoning sequence. Skipping reasoning part: ${JSON.stringify(part)}.`,
+                      message: `Cannot append empty reasoning part to existing reasoning sequence. Skipping reasoning part: ${stringifyWithBigIntAndCycles(part)}.`,
                     });
                   }
 
@@ -519,7 +532,7 @@ export async function convertToOpenAIResponsesInput({
               } else {
                 warnings.push({
                   type: 'other',
-                  message: `Non-OpenAI reasoning parts are not supported. Skipping reasoning part: ${JSON.stringify(part)}.`,
+                  message: `Non-OpenAI reasoning parts are not supported. Skipping reasoning part: ${stringifyWithBigIntAndCycles(part)}.`,
                 });
               }
               break;
@@ -574,11 +587,11 @@ export async function convertToOpenAIResponsesInput({
             case 'error-json':
               contentValue =
                 promptCacheBreakpoint == null
-                  ? JSON.stringify(output.value)
+                  ? stringifyWithBigIntAndCycles(output.value)
                   : [
                       {
                         type: 'input_text',
-                        text: JSON.stringify(output.value),
+                        text: stringifyWithBigIntAndCycles(output.value),
                         prompt_cache_breakpoint: promptCacheBreakpoint,
                       },
                     ];
@@ -664,11 +677,27 @@ export async function convertToOpenAIResponsesInput({
   return { input, warnings };
 }
 
-const openaiResponsesReasoningProviderOptionsSchema = z.object({
-  itemId: z.string().nullish(),
-  reasoningEncryptedContent: z.string().nullish(),
-});
+const openaiResponsesReasoningProviderOptionsSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      itemId: z.string().nullish(),
+      reasoningEncryptedContent: z.string().nullish(),
+    }),
+  ),
+);
 
-export type OpenAIResponsesReasoningProviderOptions = z.infer<
+export type OpenAIResponsesReasoningProviderOptions = InferSchema<
   typeof openaiResponsesReasoningProviderOptionsSchema
 >;
+
+function serializeToolCallArguments(input: unknown): string {
+  if (typeof input === 'string') {
+    try {
+      secureJsonParse(input);
+      return input;
+    } catch {
+      return stringifyWithBigIntAndCycles(input);
+    }
+  }
+  return stringifyWithBigIntAndCycles(input === undefined ? {} : input);
+}

@@ -1,3 +1,4 @@
+import type { GoogleFilePartOptions } from './google-file-part-options';
 import type {
   GroundingMetadataSchema,
   UrlContextMetadataSchema,
@@ -20,7 +21,7 @@ export type GoogleGenerativeAIContent = {
 
 export type GoogleGenerativeAIContentPart =
   | { text: string; thought?: boolean; thoughtSignature?: string }
-  | { inlineData: { mimeType: string; data: string } }
+  | ({ inlineData: { mimeType: string; data: string } } & GoogleFilePartOptions)
   | {
       functionCall: { id?: string; name: string; args: unknown };
       thoughtSignature?: string;
@@ -33,7 +34,9 @@ export type GoogleGenerativeAIContentPart =
         parts?: Array<GoogleGenerativeAIFunctionResponsePart>;
       };
     }
-  | { fileData: { mimeType: string; fileUri: string } };
+  | ({
+      fileData: { mimeType: string; fileUri: string };
+    } & GoogleFilePartOptions);
 
 export type GoogleGenerativeAIFunctionResponsePart = {
   inlineData: { mimeType: string; data: string };
@@ -47,6 +50,8 @@ export type GoogleGenerativeAISafetyRating = SafetyRatingSchema;
 
 export interface GoogleGenerativeAIProviderMetadata {
   groundingMetadata: GoogleGenerativeAIGroundingMetadata | null;
+  /** Grounding from each automatically continued request, in request order. */
+  groundingMetadataPerRequest?: Array<GoogleGenerativeAIGroundingMetadata | null>;
   urlContextMetadata: GoogleGenerativeAIUrlContextMetadata | null;
   safetyRatings: GoogleGenerativeAISafetyRating[] | null;
   serviceTier: string | null;

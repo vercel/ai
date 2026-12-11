@@ -1,5 +1,172 @@
 # @ai-sdk/svelte
 
+## 3.0.298
+
+### Patch Changes
+
+- ai@5.0.298
+
+## 3.0.297
+
+### Patch Changes
+
+- ai@5.0.297
+
+## 3.0.296
+
+### Patch Changes
+
+- ai@5.0.296
+
+## 3.0.295
+
+### Patch Changes
+
+- ai@5.0.295
+
+## 3.0.294
+
+### Patch Changes
+
+- Updated dependencies [a503655]
+  - @ai-sdk/provider-utils@3.0.48
+  - ai@5.0.294
+
+## 3.0.293
+
+### Patch Changes
+
+- Updated dependencies [d4deb3b]
+  - @ai-sdk/provider-utils@3.0.47
+  - ai@5.0.293
+
+## 3.0.292
+
+### Patch Changes
+
+- ai@5.0.292
+
+## 3.0.291
+
+### Patch Changes
+
+- Updated dependencies [d9bda29]
+  - ai@5.0.291
+
+## 3.0.290
+
+### Patch Changes
+
+- Updated dependencies [4107bc6]
+- Updated dependencies [ec9c246]
+  - ai@5.0.290
+
+## 3.0.289
+
+### Patch Changes
+
+- Updated dependencies [bdbf015]
+  - ai@5.0.289
+
+## 3.0.288
+
+### Patch Changes
+
+- Updated dependencies [c31e0a2]
+  - @ai-sdk/provider-utils@3.0.46
+  - ai@5.0.288
+
+## 3.0.287
+
+### Patch Changes
+
+- ai@5.0.287
+
+## 3.0.286
+
+### Patch Changes
+
+- Updated dependencies [49c554d]
+- Updated dependencies [f15d448]
+- Updated dependencies [b753c03]
+- Updated dependencies [417a92c]
+  - @ai-sdk/provider-utils@3.0.45
+  - ai@5.0.286
+
+## 3.0.285
+
+### Patch Changes
+
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+  - ai@5.0.285
+  - @ai-sdk/provider-utils@3.0.44
+
+## 3.0.284
+
+### Patch Changes
+
+- ai@5.0.284
+
+## 3.0.283
+
+### Patch Changes
+
+- Updated dependencies [a1a772f]
+  - @ai-sdk/provider-utils@3.0.43
+  - ai@5.0.283
+
+## 3.0.282
+
+### Patch Changes
+
+- ai@5.0.282
+
+## 3.0.281
+
+### Patch Changes
+
+- Updated dependencies [9ec221d]
+  - ai@5.0.281
+
+## 3.0.280
+
+### Patch Changes
+
+- Updated dependencies [1e4ab85]
+  - ai@5.0.280
+
+## 3.0.279
+
+### Patch Changes
+
+- Updated dependencies [d7b0ffa]
+- Updated dependencies [4146790]
+- Updated dependencies [11b886a]
+  - @ai-sdk/provider-utils@3.0.42
+  - ai@5.0.279
+
+## 3.0.278
+
+### Patch Changes
+
+- ai@5.0.278
+
+## 3.0.277
+
+### Patch Changes
+
+- ai@5.0.277
+
+## 3.0.276
+
+### Patch Changes
+
+- ai@5.0.276
+
 ## 3.0.275
 
 ### Patch Changes

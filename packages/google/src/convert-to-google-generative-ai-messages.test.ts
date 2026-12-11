@@ -329,6 +329,52 @@ describe('tool messages', () => {
       ],
     });
   });
+
+  it('should serialize JSON Schema references in function response content', async () => {
+    const toolResult = {
+      tools: [
+        {
+          name: 'find_records',
+          inputSchema: {
+            $defs: {
+              Node: {
+                type: 'object',
+                properties: {
+                  child: { $ref: '#/$defs/Node' },
+                },
+              },
+            },
+            $ref: '#/$defs/Node',
+          },
+        },
+      ],
+    };
+
+    const result = convertToGoogleGenerativeAIMessages([
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolName: 'get_schema',
+            toolCallId: 'testCallId',
+            output: { type: 'json', value: toolResult },
+          },
+        ],
+      },
+    ]);
+
+    expect(result.contents[0].parts[0]).toEqual({
+      functionResponse: {
+        id: 'testCallId',
+        name: 'get_schema',
+        response: {
+          name: 'get_schema',
+          content: JSON.stringify(toolResult),
+        },
+      },
+    });
+  });
 });
 
 describe('assistant messages', () => {
@@ -616,6 +662,125 @@ describe('parallel tool calls', () => {
       thoughtSignature: undefined,
     });
   });
+
+  it('should parse JSON string input into args object for functionCall', async () => {
+    const result = convertToGoogleGenerativeAIMessages([
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'tool-call',
+            toolCallId: 'call1',
+            toolName: 'checkweather',
+            input: '{"city":"berlin","units":"metric"}',
+          },
+        ],
+      },
+    ]);
+
+    expect(result.contents[0].parts[0]).toEqual({
+      functionCall: {
+        id: 'call1',
+        args: { city: 'berlin', units: 'metric' },
+        name: 'checkweather',
+      },
+      thoughtSignature: undefined,
+    });
+  });
+
+  it('should handle circular references in tool-result without recursion error', async () => {
+    const cyclicObj: any = { status: 'ok' };
+    cyclicObj.self = cyclicObj;
+
+    const result = convertToGoogleGenerativeAIMessages([
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolName: 'inspectData',
+            toolCallId: 'call_cycle',
+            output: { type: 'json', value: cyclicObj },
+          },
+        ],
+      },
+    ]);
+
+    expect(result.contents[0].parts[0]).toEqual({
+      functionResponse: {
+        id: 'call_cycle',
+        name: 'inspectData',
+        response: {
+          name: 'inspectData',
+          content: { status: 'ok', self: '[Circular]' },
+        },
+      },
+    });
+  });
+
+  it('should handle circular references and BigInt with $ref in tool-result safely', async () => {
+    const cyclicSchema: any = {
+      $ref: '#/components/schemas/Item',
+      count: BigInt('100'),
+    };
+    cyclicSchema.self = cyclicSchema;
+
+    const result = convertToGoogleGenerativeAIMessages([
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolName: 'getSchema',
+            toolCallId: 'call_schema',
+            output: { type: 'json', value: cyclicSchema },
+          },
+        ],
+      },
+    ]);
+
+    const content = (result.contents[0].parts[0] as any).functionResponse
+      .response.content;
+    expect(content).toBe(
+      JSON.stringify({
+        $ref: '#/components/schemas/Item',
+        count: '100',
+        self: '[Circular]',
+      }),
+    );
+  });
+
+  it('should preserve reused non-circular objects with $ref in tool-result', async () => {
+    const shared: any = { id: 1 };
+    const schema: any = {
+      $ref: '#/components/schemas/Item',
+      first: shared,
+      second: shared,
+    };
+
+    const result = convertToGoogleGenerativeAIMessages([
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolName: 'getSchema',
+            toolCallId: 'call_schema',
+            output: { type: 'json', value: schema },
+          },
+        ],
+      },
+    ]);
+
+    const content = (result.contents[0].parts[0] as any).functionResponse
+      .response.content;
+    expect(content).toBe(JSON.stringify(schema));
+    expect(JSON.parse(content)).toEqual({
+      $ref: '#/components/schemas/Item',
+      first: { id: 1 },
+      second: { id: 1 },
+    });
+  });
 });
 
 describe('tool results with thought signatures', () => {
@@ -672,4 +837,70 @@ describe('tool results with thought signatures', () => {
 
     expect(result.contents[1].parts[0]).not.toHaveProperty('thoughtSignature');
   });
+});
+
+it.each(['{"city":', 'null'])(
+  'retains malformed input or parsed null without throwing: %s',
+  input => {
+    const result = convertToGoogleGenerativeAIMessages([
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'tool-call',
+            toolCallId: 'call1',
+            toolName: 'weather',
+            input,
+          },
+        ],
+      },
+    ]);
+    expect((result.contents[0].parts[0] as any).functionCall.args).toBe(
+      input === 'null' ? null : input,
+    );
+  },
+);
+
+it('keeps non-ref tool results JSON serializable with BigInt and cycles', () => {
+  const value: any = { count: BigInt('42') };
+  value.self = value;
+  const result = convertToGoogleGenerativeAIMessages([
+    {
+      role: 'tool',
+      content: [
+        {
+          type: 'tool-result',
+          toolCallId: 'call1',
+          toolName: 'inspect',
+          output: { type: 'json', value },
+        },
+      ],
+    },
+  ]);
+  expect(
+    (result.contents[0].parts[0] as any).functionResponse.response.content,
+  ).toEqual({ count: '42', self: '[Circular]' });
+  expect(() => JSON.stringify(result)).not.toThrow();
+});
+
+it('serializes BigInt returned by toJSON in structured tool results', () => {
+  const result = convertToGoogleGenerativeAIMessages([
+    {
+      role: 'tool',
+      content: [
+        {
+          type: 'tool-result',
+          toolCallId: 'call1',
+          toolName: 'inspect',
+          output: {
+            type: 'json',
+            value: { count: { toJSON: () => BigInt('42') } } as any,
+          },
+        },
+      ],
+    },
+  ]);
+  expect(
+    (result.contents[0].parts[0] as any).functionResponse.response.content,
+  ).toEqual({ count: '42' });
 });

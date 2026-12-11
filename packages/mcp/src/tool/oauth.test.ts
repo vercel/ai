@@ -3,14 +3,15 @@ import {
   extractResourceMetadataUrl,
   type OAuthClientProvider,
   type AuthResult,
-  discoverOAuthProtectedResourceMetadata,
+  discoverOAuthProtectedResourceMetadata as discoverOAuthProtectedResourceMetadataImpl,
   buildDiscoveryUrls,
-  discoverAuthorizationServerMetadata,
+  discoverAuthorizationServerMetadata as discoverAuthorizationServerMetadataImpl,
   startAuthorization,
-  exchangeAuthorization,
-  refreshAuthorization,
-  registerClient,
-  auth,
+  exchangeAuthorization as exchangeAuthorizationImpl,
+  refreshAuthorization as refreshAuthorizationImpl,
+  registerClient as registerClientImpl,
+  auth as authImpl,
+  selectResourceURL,
 } from './oauth';
 import type { AuthorizationServerMetadata } from './oauth-types';
 import { ServerError } from '../error/oauth-error';
@@ -25,7 +26,44 @@ vi.mock('pkce-challenge', () => ({
 }));
 
 const mockFetch = vi.fn();
-global.fetch = mockFetch;
+global.fetch = (input, init) => mockFetch(input, init);
+
+// Successful discovery fixtures explicitly provide their inert transport. Edge
+// runtimes now reject untrusted discovery through the native/global default.
+const discoverOAuthProtectedResourceMetadata = (
+  ...[serverUrl, options, fetchFn = mockFetch]: Parameters<
+    typeof discoverOAuthProtectedResourceMetadataImpl
+  >
+) => discoverOAuthProtectedResourceMetadataImpl(serverUrl, options, fetchFn);
+
+const discoverAuthorizationServerMetadata = (
+  serverUrl: Parameters<typeof discoverAuthorizationServerMetadataImpl>[0],
+  options: Parameters<typeof discoverAuthorizationServerMetadataImpl>[1] = {},
+) =>
+  discoverAuthorizationServerMetadataImpl(serverUrl, {
+    fetchFn: mockFetch,
+    ...options,
+  });
+
+const auth = (
+  provider: OAuthClientProvider,
+  options: Parameters<typeof authImpl>[1],
+) => authImpl(provider, { fetchFn: mockFetch, ...options });
+
+const exchangeAuthorization = (
+  serverUrl: Parameters<typeof exchangeAuthorizationImpl>[0],
+  options: Parameters<typeof exchangeAuthorizationImpl>[1],
+) => exchangeAuthorizationImpl(serverUrl, { fetchFn: mockFetch, ...options });
+
+const refreshAuthorization = (
+  serverUrl: Parameters<typeof refreshAuthorizationImpl>[0],
+  options: Parameters<typeof refreshAuthorizationImpl>[1],
+) => refreshAuthorizationImpl(serverUrl, { fetchFn: mockFetch, ...options });
+
+const registerClient = (
+  serverUrl: Parameters<typeof registerClientImpl>[0],
+  options: Parameters<typeof registerClientImpl>[1],
+) => registerClientImpl(serverUrl, { fetchFn: mockFetch, ...options });
 
 beforeEach(() => {
   mockFetch.mockReset();
@@ -119,24 +157,37 @@ describe('discoverOAuthProtectedResourceMetadata', () => {
     );
   });
 
-  it('rejects redirects from protected resource discovery to private addresses', async () => {
-    mockFetch.mockResolvedValueOnce(
-      new Response(null, {
-        status: 302,
-        headers: {
-          location: 'http://169.254.169.254/latest/meta-data',
-        },
-      }),
-    );
+  it.each([
+    {
+      location: 'https://169.254.169.254/latest/meta-data',
+      error: /169\.254\.169\.254/,
+    },
+    {
+      location:
+        'http://resource.example.com/.well-known/oauth-protected-resource',
+      error: /Redirect from HTTPS to HTTP was blocked/,
+    },
+  ])(
+    'rejects protected resource discovery redirects to $location',
+    async ({ location, error }) => {
+      mockFetch.mockResolvedValueOnce(
+        new Response(null, {
+          status: 302,
+          headers: {
+            location,
+          },
+        }),
+      );
 
-    await expect(
-      discoverOAuthProtectedResourceMetadata(
-        'https://resource.example.com/mcp',
-      ),
-    ).rejects.toThrow(/169\.254\.169\.254/);
+      await expect(
+        discoverOAuthProtectedResourceMetadata(
+          'https://resource.example.com/mcp',
+        ),
+      ).rejects.toThrow(error);
 
-    expect(mockFetch).toHaveBeenCalledTimes(1);
-  });
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('returns metadata when first fetch fails but second without MCP header succeeds', async () => {
     // Set up a counter to control behavior
@@ -586,22 +637,35 @@ describe('discoverAuthorizationServerMetadata', () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it('rejects authorization server discovery redirects to private addresses', async () => {
-    mockFetch.mockResolvedValueOnce(
-      new Response(null, {
-        status: 302,
-        headers: {
-          location: 'http://127.0.0.1:4000/.well-known/openid-configuration',
-        },
-      }),
-    );
+  it.each([
+    {
+      location: 'https://127.0.0.1:4000/.well-known/openid-configuration',
+      error: /127\.0\.0\.1/,
+    },
+    {
+      location:
+        'http://auth.example.com/.well-known/oauth-authorization-server',
+      error: /Redirect from HTTPS to HTTP was blocked/,
+    },
+  ])(
+    'rejects authorization server discovery redirects to $location',
+    async ({ location, error }) => {
+      mockFetch.mockResolvedValueOnce(
+        new Response(null, {
+          status: 302,
+          headers: {
+            location,
+          },
+        }),
+      );
 
-    await expect(
-      discoverAuthorizationServerMetadata('https://auth.example.com'),
-    ).rejects.toThrow(/127\.0\.0\.1/);
+      await expect(
+        discoverAuthorizationServerMetadata('https://auth.example.com'),
+      ).rejects.toThrow(error);
 
-    expect(mockFetch).toHaveBeenCalledTimes(1);
-  });
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('accepts OAuth metadata when code challenge methods are omitted', async () => {
     mockFetch.mockResolvedValueOnce({
@@ -701,7 +765,7 @@ describe('discoverAuthorizationServerMetadata', () => {
     });
 
     const metadata = await discoverAuthorizationServerMetadata(
-      'https://mcp.example.com',
+      'https://auth.example.com',
     );
 
     expect(metadata).toEqual(validOpenIdMetadata);
@@ -1564,6 +1628,12 @@ describe('registerClient', () => {
 });
 
 describe('auth function', () => {
+  const binding = {
+    issuer: 'https://auth.example.com',
+    authorization_server: 'https://auth.example.com/',
+    token_endpoint: 'https://auth.example.com/token',
+  };
+
   const mockProvider: OAuthClientProvider = {
     get redirectUrl() {
       return 'http://localhost:3000/callback';
@@ -1575,6 +1645,7 @@ describe('auth function', () => {
       };
     },
     clientInformation: vi.fn(),
+    saveClientInformation: vi.fn(),
     tokens: vi.fn(),
     saveTokens: vi.fn(),
     redirectToAuthorization: vi.fn(),
@@ -1584,6 +1655,65 @@ describe('auth function', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  describe('resource selection', () => {
+    it.each([
+      {
+        serverUrl: 'https://api.example.com',
+        resource: 'https://api.example.com/',
+      },
+      {
+        serverUrl: 'https://api.example.com/mcp-server?tenant=1#fragment',
+        resource: 'https://api.example.com/mcp-server?tenant=1',
+      },
+    ])('uses $resource without metadata', async ({ serverUrl, resource }) => {
+      expect(await selectResourceURL(serverUrl, mockProvider)).toEqual(
+        new URL(resource),
+      );
+    });
+
+    it.each([undefined, { resource: 'https://api.example.com' }])(
+      'uses the canonical resource when custom validation returns undefined (metadata: %j)',
+      async resourceMetadata => {
+        const validateResourceURL = vi.fn().mockResolvedValue(undefined);
+        const resource = new URL('https://api.example.com/mcp-server?tenant=1');
+
+        expect(
+          await selectResourceURL(
+            `${resource.href}#fragment`,
+            { ...mockProvider, validateResourceURL },
+            resourceMetadata,
+          ),
+        ).toEqual(resource);
+        expect(validateResourceURL).toHaveBeenCalledWith(
+          resource,
+          resourceMetadata?.resource,
+        );
+      },
+    );
+
+    it('uses a resource returned by custom validation', async () => {
+      const resource = new URL('https://custom-resource.example.com/mcp');
+
+      expect(
+        await selectResourceURL('https://api.example.com/mcp-server', {
+          ...mockProvider,
+          validateResourceURL: vi.fn().mockResolvedValue(resource),
+        }),
+      ).toEqual(resource);
+    });
+
+    it('propagates custom resource validation errors', async () => {
+      const error = new Error('Resource rejected');
+
+      await expect(
+        selectResourceURL('https://api.example.com/mcp-server', {
+          ...mockProvider,
+          validateResourceURL: vi.fn().mockRejectedValue(error),
+        }),
+      ).rejects.toBe(error);
+    });
   });
 
   it('falls back to /.well-known/oauth-authorization-server when no protected-resource-metadata', async () => {
@@ -1613,7 +1743,7 @@ describe('auth function', () => {
           ok: true,
           status: 200,
           json: async () => ({
-            issuer: 'https://auth.example.com',
+            issuer: 'https://resource.example.com',
             authorization_endpoint: 'https://auth.example.com/authorize',
             token_endpoint: 'https://auth.example.com/token',
             registration_endpoint: 'https://auth.example.com/register',
@@ -1700,6 +1830,7 @@ describe('auth function', () => {
 
     // Mock provider methods for authorization flow
     (mockProvider.clientInformation as Mock).mockResolvedValue({
+      ...binding,
       client_id: 'test-client',
       client_secret: 'test-secret',
     });
@@ -1775,6 +1906,7 @@ describe('auth function', () => {
 
     // Mock provider methods for token exchange
     (mockProvider.clientInformation as Mock).mockResolvedValue({
+      ...binding,
       client_id: 'test-client',
       client_secret: 'test-secret',
     });
@@ -1845,6 +1977,7 @@ describe('auth function', () => {
 
     // Mock provider methods for token refresh
     (mockProvider.clientInformation as Mock).mockResolvedValue({
+      ...binding,
       client_id: 'test-client',
       client_secret: 'test-secret',
     });
@@ -1936,6 +2069,7 @@ describe('auth function', () => {
 
     // Mock provider methods
     (providerWithCustomValidation.clientInformation as Mock).mockResolvedValue({
+      ...binding,
       client_id: 'test-client',
       client_secret: 'test-secret',
     });
@@ -1997,6 +2131,7 @@ describe('auth function', () => {
 
     // Mock provider methods
     (mockProvider.clientInformation as Mock).mockResolvedValue({
+      ...binding,
       client_id: 'test-client',
       client_secret: 'test-secret',
     });
@@ -2027,7 +2162,7 @@ describe('auth function', () => {
     );
   });
 
-  it('excludes resource parameter when Protected Resource Metadata is not present', async () => {
+  it('includes the canonical resource in authorization when Protected Resource Metadata is not present', async () => {
     // Mock metadata discovery where protected resource metadata is not available (404)
     // but authorization server metadata is available
     mockFetch.mockImplementation(url => {
@@ -2046,7 +2181,7 @@ describe('auth function', () => {
           ok: true,
           status: 200,
           json: async () => ({
-            issuer: 'https://auth.example.com',
+            issuer: 'https://api.example.com/mcp-server',
             authorization_endpoint: 'https://auth.example.com/authorize',
             token_endpoint: 'https://auth.example.com/token',
             response_types_supported: ['code'],
@@ -2060,6 +2195,9 @@ describe('auth function', () => {
 
     // Mock provider methods
     (mockProvider.clientInformation as Mock).mockResolvedValue({
+      ...binding,
+      issuer: 'https://api.example.com/mcp-server',
+      authorization_server: 'https://api.example.com/mcp-server',
       client_id: 'test-client',
       client_secret: 'test-secret',
     });
@@ -2067,14 +2205,14 @@ describe('auth function', () => {
     (mockProvider.saveCodeVerifier as Mock).mockResolvedValue(undefined);
     (mockProvider.redirectToAuthorization as Mock).mockResolvedValue(undefined);
 
-    // Call auth - should not include resource parameter
+    // Call auth without protected resource metadata.
     const result = await auth(mockProvider, {
       serverUrl: 'https://api.example.com/mcp-server',
     });
 
     expect(result).toBe('REDIRECT');
 
-    // Verify the authorization URL does NOT include the resource parameter
+    // The authorization URL must still include the canonical MCP resource.
     expect(mockProvider.redirectToAuthorization).toHaveBeenCalledWith(
       expect.objectContaining({
         searchParams: expect.any(URLSearchParams),
@@ -2084,11 +2222,12 @@ describe('auth function', () => {
     const redirectCall = (mockProvider.redirectToAuthorization as Mock).mock
       .calls[0];
     const authUrl: URL = redirectCall[0];
-    // Resource parameter should not be present when PRM is not available
-    expect(authUrl.searchParams.has('resource')).toBe(false);
+    expect(authUrl.searchParams.get('resource')).toBe(
+      'https://api.example.com/mcp-server',
+    );
   });
 
-  it('excludes resource parameter in token exchange when Protected Resource Metadata is not present', async () => {
+  it('includes the canonical resource in token exchange when Protected Resource Metadata is not present', async () => {
     // Mock metadata discovery - no protected resource metadata, but auth server metadata available
     mockFetch.mockImplementation(url => {
       const urlString = url.toString();
@@ -2105,7 +2244,7 @@ describe('auth function', () => {
           ok: true,
           status: 200,
           json: async () => ({
-            issuer: 'https://auth.example.com',
+            issuer: 'https://api.example.com/mcp-server',
             authorization_endpoint: 'https://auth.example.com/authorize',
             token_endpoint: 'https://auth.example.com/token',
             response_types_supported: ['code'],
@@ -2130,6 +2269,9 @@ describe('auth function', () => {
 
     // Mock provider methods for token exchange
     (mockProvider.clientInformation as Mock).mockResolvedValue({
+      ...binding,
+      issuer: 'https://api.example.com/mcp-server',
+      authorization_server: 'https://api.example.com/mcp-server',
       client_id: 'test-client',
       client_secret: 'test-secret',
     });
@@ -2151,12 +2293,11 @@ describe('auth function', () => {
     expect(tokenCall).toBeDefined();
 
     const body = tokenCall![1].body as URLSearchParams;
-    // Resource parameter should not be present when PRM is not available
-    expect(body.has('resource')).toBe(false);
+    expect(body.get('resource')).toBe('https://api.example.com/mcp-server');
     expect(body.get('code')).toBe('auth-code-123');
   });
 
-  it('excludes resource parameter in token refresh when Protected Resource Metadata is not present', async () => {
+  it('includes the canonical resource in token refresh when Protected Resource Metadata is not present', async () => {
     // Mock metadata discovery - no protected resource metadata, but auth server metadata available
     mockFetch.mockImplementation(url => {
       const urlString = url.toString();
@@ -2173,7 +2314,7 @@ describe('auth function', () => {
           ok: true,
           status: 200,
           json: async () => ({
-            issuer: 'https://auth.example.com',
+            issuer: 'https://api.example.com/mcp-server',
             authorization_endpoint: 'https://auth.example.com/authorize',
             token_endpoint: 'https://auth.example.com/token',
             response_types_supported: ['code'],
@@ -2197,6 +2338,9 @@ describe('auth function', () => {
 
     // Mock provider methods for token refresh
     (mockProvider.clientInformation as Mock).mockResolvedValue({
+      ...binding,
+      issuer: 'https://api.example.com/mcp-server',
+      authorization_server: 'https://api.example.com/mcp-server',
       client_id: 'test-client',
       client_secret: 'test-secret',
     });
@@ -2220,8 +2364,7 @@ describe('auth function', () => {
     expect(tokenCall).toBeDefined();
 
     const body = tokenCall![1].body as URLSearchParams;
-    // Resource parameter should not be present when PRM is not available
-    expect(body.has('resource')).toBe(false);
+    expect(body.get('resource')).toBe('https://api.example.com/mcp-server');
     expect(body.get('grant_type')).toBe('refresh_token');
     expect(body.get('refresh_token')).toBe('refresh123');
   });
@@ -2245,14 +2388,14 @@ describe('auth function', () => {
         });
       } else if (
         urlString ===
-        'https://auth.example.com/.well-known/oauth-authorization-server/path/name'
+        'https://auth.example.com/.well-known/oauth-authorization-server/oauth'
       ) {
         // Path-aware discovery on AS with path from serverUrl
         return Promise.resolve({
           ok: true,
           status: 200,
           json: async () => ({
-            issuer: 'https://auth.example.com',
+            issuer: 'https://auth.example.com/oauth',
             authorization_endpoint: 'https://auth.example.com/authorize',
             token_endpoint: 'https://auth.example.com/token',
             response_types_supported: ['code'],
@@ -2266,6 +2409,9 @@ describe('auth function', () => {
 
     // Mock provider methods
     (mockProvider.clientInformation as Mock).mockResolvedValue({
+      ...binding,
+      issuer: 'https://auth.example.com/oauth',
+      authorization_server: 'https://auth.example.com/oauth',
       client_id: 'test-client',
       client_secret: 'test-secret',
     });
@@ -2332,9 +2478,11 @@ describe('auth function', () => {
         };
       },
       clientInformation: vi.fn().mockResolvedValue({
+        ...binding,
         client_id: 'client123',
         client_secret: 'secret123',
       }),
+      saveClientInformation: vi.fn(),
       tokens: vi.fn().mockResolvedValue(undefined),
       saveTokens: vi.fn(),
       redirectToAuthorization: vi.fn(),

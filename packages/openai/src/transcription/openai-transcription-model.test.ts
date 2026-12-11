@@ -273,6 +273,96 @@ describe('doGenerate', () => {
     expect(multipart3!.file.size).toBe(40169);
   });
 
+  it.each([
+    'gpt-4o-mini-transcribe-2025-03-20',
+    'gpt-4o-mini-transcribe-2025-12-15',
+  ])(
+    'should request json for dated %s snapshots when provider options are set',
+    async modelId => {
+      prepareJsonResponse();
+
+      await provider.transcription(modelId).doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        providerOptions: { openai: { language: 'en' } },
+      });
+
+      expect(await server.calls[0].requestBodyMultipart).toMatchObject({
+        model: modelId,
+        response_format: 'json',
+      });
+    },
+  );
+
+  it('should request json for gpt-transcribe when provider options are set', async () => {
+    prepareJsonResponse();
+
+    await provider.transcription('gpt-transcribe').doGenerate({
+      audio: audioData,
+      mediaType: 'audio/wav',
+      providerOptions: { openai: { language: 'en' } },
+    });
+
+    expect(await server.calls[0].requestBodyMultipart).toMatchObject({
+      model: 'gpt-transcribe',
+      response_format: 'json',
+    });
+  });
+
+  it('should read the duration from duration usage when the response has no duration', async () => {
+    server.urls['https://api.openai.com/v1/audio/transcriptions'].response = {
+      type: 'json-value',
+      body: {
+        text: 'Hello from the Vercel AI SDK!',
+        usage: { type: 'duration', seconds: 37 },
+      },
+    };
+
+    const result = await provider.transcription('gpt-transcribe').doGenerate({
+      audio: audioData,
+      mediaType: 'audio/wav',
+    });
+
+    expect(result.durationInSeconds).toBe(37);
+  });
+
+  it('should prefer the response duration over duration usage', async () => {
+    server.urls['https://api.openai.com/v1/audio/transcriptions'].response = {
+      type: 'json-value',
+      body: {
+        text: 'Hello from the Vercel AI SDK!',
+        duration: 36.71,
+        usage: { type: 'duration', seconds: 37 },
+      },
+    };
+
+    const result = await provider.transcription('whisper-1').doGenerate({
+      audio: audioData,
+      mediaType: 'audio/wav',
+    });
+
+    expect(result.durationInSeconds).toBe(36.71);
+  });
+
+  it('should ignore token usage and malformed usage', async () => {
+    for (const usage of [
+      { type: 'tokens', input_tokens: 14, output_tokens: 45 },
+      { type: 'duration', seconds: 'thirty' },
+    ]) {
+      server.urls['https://api.openai.com/v1/audio/transcriptions'].response = {
+        type: 'json-value',
+        body: { text: 'Hello from the Vercel AI SDK!', usage },
+      };
+
+      const result = await provider
+        .transcription('gpt-4o-transcribe')
+        .doGenerate({ audio: audioData, mediaType: 'audio/wav' });
+
+      expect(result.text).toBe('Hello from the Vercel AI SDK!');
+      expect(result.durationInSeconds).toBeUndefined();
+    }
+  });
+
   it('should work when no words, language, or duration are returned', async () => {
     server.urls['https://api.openai.com/v1/audio/transcriptions'].response = {
       type: 'json-value',
@@ -501,4 +591,52 @@ describe('doGenerate', () => {
     expect(result.language).toBeUndefined();
     expect(result.durationInSeconds).toBeUndefined();
   });
+});
+
+it.each([
+  'gpt-transcribe',
+  'openai/gpt-transcribe',
+  'custom-transcription-model',
+])('should send language and vocabulary hints for %s', async modelId => {
+  let body: FormData | undefined;
+  const hintProvider = createOpenAI({
+    apiKey: 'test-api-key',
+    fetch: async (_url, init) => {
+      body = init?.body as FormData;
+      return Response.json({ text: 'Hello world' });
+    },
+  });
+  const result = await hintProvider.transcription(modelId).doGenerate({
+    audio: audioData,
+    mediaType: 'audio/mpeg',
+    providerOptions: {
+      openai: {
+        languages: ['en', 'fr'],
+        keywords: ['premium plan', 'AC-42'],
+        prompt: 'A customer support call.',
+      },
+    },
+  });
+  expect(body!.getAll('languages[]')).toEqual(['en', 'fr']);
+  expect(body!.getAll('keywords[]')).toEqual(['premium plan', 'AC-42']);
+  expect(body!.get('prompt')).toBe('A customer support call.');
+  expect(result.warnings).toEqual([]);
+});
+
+it('should omit empty hint arrays while preserving the singular language option', async () => {
+  server.urls['https://api.openai.com/v1/audio/transcriptions'].response = {
+    type: 'json-value',
+    body: { text: 'Hello' },
+  };
+  await model.doGenerate({
+    audio: audioData,
+    mediaType: 'audio/mpeg',
+    providerOptions: {
+      openai: { language: 'en', languages: [], keywords: [] },
+    },
+  });
+  const body = await server.calls[0].requestBodyMultipart;
+  expect(body!.language).toBe('en');
+  expect(body!['languages[]']).toBeUndefined();
+  expect(body!['keywords[]']).toBeUndefined();
 });

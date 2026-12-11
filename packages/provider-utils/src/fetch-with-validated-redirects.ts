@@ -3,7 +3,7 @@ import { DownloadError } from './download-error';
 import type { FetchFunction } from './fetch-function';
 import { isBrowserRuntime } from './is-browser-runtime';
 import { isSameOrigin } from './is-same-origin';
-import { getDefaultDownloadFetch } from './safe-node-fetch';
+import { getDefaultDownloadFetch, isNodeRuntime } from './safe-node-fetch';
 import { validateDownloadUrl } from './validate-download-url';
 
 const MAX_DOWNLOAD_REDIRECTS = 10;
@@ -33,6 +33,7 @@ export async function fetchWithValidatedEndpoint({
   fetch: customFetch,
   trustedOrigin,
   redirect = 'error',
+  requireDnsValidation = false,
 }: {
   url: string | URL;
   init?: RequestInit;
@@ -43,6 +44,11 @@ export async function fetchWithValidatedEndpoint({
    */
   trustedOrigin?: string;
   redirect?: 'error' | 'manual';
+  /**
+   * Reject untrusted URLs on server runtimes without a DNS-pinned default
+   * transport unless an explicit custom fetch provides equivalent validation.
+   */
+  requireDnsValidation?: boolean;
 }): Promise<Response> {
   const urlText = url.toString();
   const isTrusted =
@@ -50,6 +56,20 @@ export async function fetchWithValidatedEndpoint({
 
   if (!isTrusted) {
     validateDownloadUrl(urlText);
+
+    if (
+      requireDnsValidation &&
+      (customFetch == null || customFetch === globalThis.fetch) &&
+      !isNodeRuntime() &&
+      // A window alias alone does not distinguish older Deno from a browser.
+      !(isBrowserRuntime() && typeof document !== 'undefined')
+    ) {
+      throw new DownloadError({
+        url: urlText,
+        message:
+          'This server runtime requires a custom fetch with connect-time DNS validation for untrusted URLs',
+      });
+    }
   }
 
   const fetch =
@@ -73,6 +93,12 @@ export async function fetchWithValidatedEndpoint({
  * on the default `redirect: 'follow'` would issue the request to a redirect
  * target (e.g. an internal address) before we ever see its URL, defeating the
  * SSRF guard.
+ *
+ * Manually followed redirects from HTTPS to HTTP are rejected before requesting
+ * the target.
+ *
+ * All caller headers except User-Agent are dropped on cross-origin redirects.
+ * Callers must decide which credentials may be sent to the initial URL.
  *
  * A `redirect: 'manual'` request yields an unreadable opaque response in the
  * browser (and in other spec-compliant fetch implementations), so the redirect
@@ -119,13 +145,14 @@ export async function fetchWithValidatedRedirects({
    */
   trustedOrigin?: string;
 }): Promise<Response> {
-  // Per-hop request options. Only the `redirect` mode varies between hops, so
-  // the rest is assembled once. `headers` is omitted entirely when not provided
-  // so callers that send none issue a bare request.
-  const baseInit: RequestInit = { signal: abortSignal };
-  if (headers !== undefined) {
-    baseInit.headers = headers;
-  }
+  let currentHeaders = headers === undefined ? undefined : new Headers(headers);
+  const perHopInit = (redirect: RequestRedirect): RequestInit => ({
+    signal: abortSignal,
+    redirect,
+    ...(currentHeaders === undefined
+      ? {}
+      : { headers: new Headers(currentHeaders) }),
+  });
 
   let currentUrl = url;
   // The bound also acts as a backstop against an unterminated redirect chain.
@@ -146,10 +173,7 @@ export async function fetchWithValidatedRedirects({
           ? globalThis.fetch
           : await getValidatedFetch(customFetch);
 
-    const response = await fetch(currentUrl, {
-      ...baseInit,
-      redirect: 'manual',
-    });
+    const response = await fetch(currentUrl, perHopInit('manual'));
 
     if (response.type === 'opaqueredirect') {
       if (!isBrowserRuntime()) {
@@ -158,16 +182,35 @@ export async function fetchWithValidatedRedirects({
           message: `Redirect from ${currentUrl} could not be validated and was blocked`,
         });
       }
-      return await fetch(currentUrl, { ...baseInit, redirect: 'follow' });
+      return await fetch(currentUrl, perHopInit('follow'));
     }
 
     const location = response.headers?.get('location');
     if (response.status >= 300 && response.status < 400 && location) {
-      // Release the redirect response's connection before moving to the next
-      // hop. Whether that hop is followed or rejected by the SSRF guard, an
-      // unconsumed 3xx body would leak the underlying socket.
-      await cancelResponseBody(response);
-      currentUrl = new URL(location, currentUrl).toString();
+      // Start releasing the redirect response's connection without waiting:
+      // cancellation can stay pending when a fetch wrapper retains a clone.
+      void cancelResponseBody(response);
+      const nextUrl = new URL(location, currentUrl).toString();
+
+      if (
+        new URL(currentUrl).protocol === 'https:' &&
+        new URL(nextUrl).protocol === 'http:'
+      ) {
+        throw new DownloadError({
+          url,
+          message: 'Redirect from HTTPS to HTTP was blocked',
+        });
+      }
+
+      // Provider keys can use arbitrary header names. Retain only User-Agent
+      // when crossing origins, including when a later hop returns to the API.
+      if (currentHeaders !== undefined && !isSameOrigin(nextUrl, currentUrl)) {
+        const userAgent = currentHeaders.get('user-agent');
+        currentHeaders = new Headers(
+          userAgent == null ? undefined : { 'user-agent': userAgent },
+        );
+      }
+      currentUrl = nextUrl;
       continue;
     }
 

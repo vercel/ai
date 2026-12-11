@@ -13,8 +13,11 @@ import type {
 import {
   getModelCapabilities,
   sanitizeJsonSchema,
+  supportsNativeStructuredOutputSchema,
 } from '@ai-sdk/anthropic/internal';
 import {
+  lazySchema,
+  zodSchema,
   type FetchFunction,
   type ParseResult,
   type Resolvable,
@@ -37,7 +40,10 @@ import {
   type BedrockChatModelId,
   bedrockProviderOptions,
 } from './bedrock-chat-options';
-import { isAnthropicModel as detectAnthropicModel } from './bedrock-anthropic-model-support';
+import {
+  isAnthropicModel as detectAnthropicModel,
+  supportsClaude5NativeStructuredOutput,
+} from './bedrock-anthropic-model-support';
 import {
   bedrockFailedResponseHandler,
   BedrockErrorSchema,
@@ -56,10 +62,16 @@ type BedrockChatConfig = {
   modelFamily?: AmazonBedrockChatModelSettings['modelFamily'];
 };
 
-const anthropicProviderOptions = z.object({
-  disableParallelToolUse: z.boolean().optional(),
-  structuredOutputMode: z.enum(['outputFormat', 'jsonTool', 'auto']).optional(),
-});
+const anthropicProviderOptions = lazySchema(() =>
+  zodSchema(
+    z.object({
+      disableParallelToolUse: z.boolean().optional(),
+      structuredOutputMode: z
+        .enum(['outputFormat', 'jsonTool', 'auto'])
+        .optional(),
+    }),
+  ),
+);
 
 export class BedrockChatLanguageModel implements LanguageModelV2 {
   readonly specificationVersion = 'v2';
@@ -203,6 +215,7 @@ export class BedrockChatLanguageModel implements LanguageModelV2 {
 
     const modelSupportsNativeStructuredOutput =
       this.config.modelFamily === 'anthropic' ||
+      supportsClaude5NativeStructuredOutput(this.modelId) ||
       (supportsNativeStructuredOutput(this.modelId) && isThinkingRequested);
 
     const useNativeStructuredOutput =
@@ -211,7 +224,8 @@ export class BedrockChatLanguageModel implements LanguageModelV2 {
       responseFormat.schema != null &&
       (structuredOutputMode === 'outputFormat' ||
         (structuredOutputMode === 'auto' &&
-          modelSupportsNativeStructuredOutput));
+          modelSupportsNativeStructuredOutput &&
+          supportsNativeStructuredOutputSchema(responseFormat.schema)));
 
     const useJsonInstructionForStructuredOutput =
       !useNativeStructuredOutput &&
@@ -235,7 +249,17 @@ export class BedrockChatLanguageModel implements LanguageModelV2 {
 
     const { toolConfig, additionalTools, toolWarnings, betas } =
       await prepareTools({
-        tools: jsonResponseTool ? [...(tools ?? []), jsonResponseTool] : tools,
+        tools: jsonResponseTool
+          ? [
+              ...(tools ?? []).filter(
+                tool =>
+                  toolChoice?.type !== 'none' &&
+                  (toolChoice?.type !== 'tool' ||
+                    tool.name === toolChoice.toolName),
+              ),
+              jsonResponseTool,
+            ]
+          : tools,
         toolChoice:
           jsonResponseTool != null ? { type: 'required' } : toolChoice,
         modelId: this.modelId,
@@ -1126,74 +1150,81 @@ const BedrockToolUseSchema = z.object({
   input: z.unknown(),
 });
 
-const BedrockCitationsContentSchema = z.object({
-  content: z
-    .array(
-      z.object({
-        text: z.string().nullish(),
-      }),
-    )
-    .nullish(),
-});
+const BedrockCitationsContentSchema = () =>
+  z.object({
+    content: z
+      .array(
+        z.object({
+          text: z.string().nullish(),
+        }),
+      )
+      .nullish(),
+  });
 
-const BedrockReasoningTextSchema = z.object({
-  signature: z.string().nullish(),
-  text: z.string(),
-});
+const BedrockReasoningTextSchema = () =>
+  z.object({
+    signature: z.string().nullish(),
+    text: z.string(),
+  });
 
-const BedrockRedactedReasoningSchema = z.object({
-  data: z.string(),
-});
+const BedrockRedactedReasoningSchema = () =>
+  z.object({
+    data: z.string(),
+  });
 
 // limited version of the schema, focused on what is needed for the implementation
 // this approach limits breakages when the API changes and increases efficiency
-const BedrockResponseSchema = z.object({
-  metrics: z
-    .object({
-      latencyMs: z.number(),
-    })
-    .nullish(),
-  output: z.object({
-    message: z.object({
-      content: z.array(
-        z.object({
-          text: z.string().nullish(),
-          citationsContent: BedrockCitationsContentSchema.nullish(),
-          toolUse: BedrockToolUseSchema.nullish(),
-          reasoningContent: z
-            .union([
-              z.object({
-                reasoningText: BedrockReasoningTextSchema,
-              }),
-              z.object({
-                redactedReasoning: BedrockRedactedReasoningSchema,
-              }),
-              // `redactedContent` is a member of the documented
-              // ReasoningContentBlock union. OpenAI models on Bedrock
-              // (e.g. `us.openai.gpt-5.6-luna`) return their encrypted
-              // reasoning in this shape.
-              z.object({
-                redactedContent: z.string(),
-              }),
-            ])
-            .nullish(),
+const BedrockResponseSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      metrics: z
+        .object({
+          latencyMs: z.number(),
+        })
+        .nullish(),
+      output: z.object({
+        message: z.object({
+          content: z.array(
+            z.object({
+              text: z.string().nullish(),
+              citationsContent: BedrockCitationsContentSchema().nullish(),
+              toolUse: BedrockToolUseSchema.nullish(),
+              reasoningContent: z
+                .union([
+                  z.object({
+                    reasoningText: BedrockReasoningTextSchema(),
+                  }),
+                  z.object({
+                    redactedReasoning: BedrockRedactedReasoningSchema(),
+                  }),
+                  // `redactedContent` is a member of the documented
+                  // ReasoningContentBlock union. OpenAI models on Bedrock
+                  // (e.g. `us.openai.gpt-5.6-luna`) return their encrypted
+                  // reasoning in this shape.
+                  z.object({
+                    redactedContent: z.string(),
+                  }),
+                ])
+                .nullish(),
+            }),
+          ),
+          role: z.string(),
         }),
-      ),
-      role: z.string(),
+      }),
+      stopReason: BedrockStopReasonSchema,
+      additionalModelResponseFields:
+        BedrockAdditionalModelResponseFieldsSchema.nullish(),
+      trace: z.unknown().nullish(),
+      usage: z.object({
+        inputTokens: z.number(),
+        outputTokens: z.number(),
+        totalTokens: z.number(),
+        cacheReadInputTokens: z.number().nullish(),
+        cacheWriteInputTokens: z.number().nullish(),
+      }),
     }),
-  }),
-  stopReason: BedrockStopReasonSchema,
-  additionalModelResponseFields:
-    BedrockAdditionalModelResponseFieldsSchema.nullish(),
-  trace: z.unknown().nullish(),
-  usage: z.object({
-    inputTokens: z.number(),
-    outputTokens: z.number(),
-    totalTokens: z.number(),
-    cacheReadInputTokens: z.number().nullish(),
-    cacheWriteInputTokens: z.number().nullish(),
-  }),
-});
+  ),
+);
 
 // limited version of the schema, focussed on what is needed for the implementation
 // this approach limits breakages when the API changes and increases efficiency

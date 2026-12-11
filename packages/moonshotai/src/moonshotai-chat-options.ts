@@ -1,3 +1,4 @@
+import { lazySchema, zodSchema } from '@ai-sdk/provider-utils';
 import type { LanguageModelV2FunctionTool } from '@ai-sdk/provider';
 import { z } from 'zod/v4';
 
@@ -14,6 +15,8 @@ export type MoonshotAIChatModelId =
   | 'kimi-k2.7-code'
   | 'kimi-k2.7-code-highspeed'
   | 'kimi-k3'
+  | 'kimi-k3.1-pro'
+  | 'kimi-k3.1-pro-highspeed'
   | (string & {});
 
 export type MoonshotAIModelFamily =
@@ -32,7 +35,13 @@ export function getMoonshotAIModelFamily(
   if (modelId === 'kimi-k2.7-code' || modelId === 'kimi-k2.7-code-highspeed') {
     return 'kimi-k2.7';
   }
-  if (modelId === 'kimi-k3') return 'kimi-k3';
+  if (
+    modelId === 'kimi-k3' ||
+    modelId === 'kimi-k3.1-pro' ||
+    modelId === 'kimi-k3.1-pro-highspeed'
+  ) {
+    return 'kimi-k3';
+  }
   if (modelId.startsWith('moonshot-v1-')) return 'moonshot-v1';
   return 'unknown';
 }
@@ -41,71 +50,74 @@ export function isMoonshotAIKimiModel(modelId: MoonshotAIChatModelId): boolean {
   return getMoonshotAIModelFamily(modelId).startsWith('kimi-');
 }
 
-export const moonshotaiProviderOptions = z.object({
-  /**
-   * Whether to use strict JSON schema validation for structured outputs.
-   *
-   * @default true
-   */
-  strictJsonSchema: z.boolean().optional(),
+export const moonshotaiProviderOptions = () =>
+  z.object({
+    /**
+     * Whether to use strict JSON schema validation for structured outputs.
+     *
+     * @default true
+     */
+    strictJsonSchema: z.boolean().optional(),
 
-  /**
-   * Whether to return log probabilities for generated tokens.
-   */
-  logprobs: z.boolean().optional(),
+    /**
+     * Whether to return log probabilities for generated tokens.
+     */
+    logprobs: z.boolean().optional(),
 
-  /**
-   * Number of most likely tokens to return at each token position.
-   *
-   * Setting this option automatically enables `logprobs`.
-   */
-  topLogprobs: z.number().int().min(0).max(20).optional(),
+    /**
+     * Number of most likely tokens to return at each token position.
+     *
+     * Setting this option automatically enables `logprobs`.
+     */
+    topLogprobs: z.number().int().min(0).max(20).optional(),
 
-  /**
-   * Reasoning effort for Kimi K3. Supports `low`, `high`, and `max`;
-   * defaults to `max`.
-   */
-  reasoningEffort: z.enum(['low', 'high', 'max']).optional(),
+    /**
+     * Reasoning effort for Kimi K3. Supports `low`, `high`, and `max`;
+     * defaults to `max`.
+     */
+    reasoningEffort: z.enum(['low', 'high', 'max']).optional(),
 
-  /**
-   * Static predicted content that can accelerate responses when much of the
-   * output is known ahead of time.
-   */
-  prediction: z
-    .object({
-      type: z.literal('content'),
-      content: z.union([
-        z.string(),
-        z.array(z.object({ type: z.literal('text'), text: z.string() })),
-      ]),
-    })
-    .optional(),
+    /**
+     * Static predicted content that can accelerate responses when much of the
+     * output is known ahead of time.
+     */
+    prediction: z
+      .object({
+        type: z.literal('content'),
+        content: z.union([
+          z.string(),
+          z.array(z.object({ type: z.literal('text'), text: z.string() })),
+        ]),
+      })
+      .optional(),
 
-  /**
-   * Thinking configuration for Kimi K2.x models. Kimi K2.5 and K2.6 support
-   * enabling or disabling thinking. Kimi K2.7 Code always has thinking
-   * enabled.
-   */
-  thinking: z
-    .object({
-      type: z.enum(['enabled', 'disabled']).optional(),
-      /**
-       * @deprecated Moonshot Chat Completions does not support thinking
-       * budgets. Accepted for backwards compatibility, then omitted with a
-       * warning.
-       */
-      budgetTokens: z.number().int().min(1024).optional(),
-    })
-    .optional(),
+    /**
+     * Thinking configuration for Kimi K2.x models. Kimi K2.5 and K2.6 support
+     * enabling or disabling thinking. Kimi K2.7 Code always has thinking
+     * enabled.
+     */
+    thinking: z
+      .object({
+        type: z.enum(['enabled', 'disabled']).optional(),
+        /**
+         * @deprecated Moonshot Chat Completions does not support thinking
+         * budgets. Accepted for backwards compatibility, then omitted with a
+         * warning.
+         */
+        budgetTokens: z.number().int().min(1024).optional(),
+      })
+      .optional(),
 
-  /**
-   * Controls preserved reasoning behavior in multi-turn conversations.
-   * `disabled` and `interleaved` are compatibility values that leave the
-   * request unchanged. `preserved` maps to `thinking.keep: 'all'` for Kimi
-   * K2.6. Kimi K2.7 and K3 preserve reasoning by default.
-   */
-  reasoningHistory: z.enum(['disabled', 'interleaved', 'preserved']).optional(),
-});
+    /**
+     * Controls preserved reasoning behavior in multi-turn conversations.
+     * `disabled` and `interleaved` are compatibility values that leave the
+     * request unchanged. `preserved` maps to `thinking.keep: 'all'` for Kimi
+     * K2.6. Kimi K2.7 and K3 preserve reasoning by default.
+     */
+    reasoningHistory: z
+      .enum(['disabled', 'interleaved', 'preserved'])
+      .optional(),
+  });
 
 export type MoonshotAIProviderOptions = {
   /**
@@ -156,21 +168,22 @@ export type MoonshotAIProviderOptions = {
   reasoningHistory?: 'disabled' | 'interleaved' | 'preserved';
 };
 
-export const moonshotaiMessageProviderOptions = z.object({
-  /**
-   * The name of the participant represented by the message.
-   *
-   * Supported on system, user, and assistant messages.
-   */
-  name: z.string().optional(),
-});
+export const moonshotaiMessageProviderOptions = () =>
+  z.object({
+    /**
+     * The name of the participant represented by the message.
+     *
+     * Supported on system, user, and assistant messages.
+     */
+    name: z.string().optional(),
+  });
 
 export type MoonshotAIMessageProviderOptions = z.infer<
-  typeof moonshotaiMessageProviderOptions
+  ReturnType<typeof moonshotaiMessageProviderOptions>
 >;
 
-export const moonshotaiAssistantMessageProviderOptions =
-  moonshotaiMessageProviderOptions.extend({
+export const moonshotaiAssistantMessageProviderOptions = () =>
+  moonshotaiMessageProviderOptions().extend({
     /**
      * Whether the assistant message content is a partial response that Moonshot
      * should continue. Only supported on the final assistant message and cannot
@@ -180,22 +193,26 @@ export const moonshotaiAssistantMessageProviderOptions =
   });
 
 export type MoonshotAIAssistantMessageProviderOptions = z.infer<
-  typeof moonshotaiAssistantMessageProviderOptions
+  ReturnType<typeof moonshotaiAssistantMessageProviderOptions>
 >;
 
-const moonshotaiDynamicToolSchema = z.object({
-  type: z.literal('function'),
-  name: z.string(),
-  description: z.string().optional(),
-  inputSchema: z.record(z.string(), z.unknown()),
-  strict: z.boolean().optional(),
-});
-
-export const moonshotaiAllMessageProviderOptions =
-  moonshotaiAssistantMessageProviderOptions.extend({
-    /** Function tools to load at this point in a Kimi K3 conversation. */
-    tools: z.array(moonshotaiDynamicToolSchema).optional(),
+const moonshotaiDynamicToolSchema = () =>
+  z.object({
+    type: z.literal('function'),
+    name: z.string(),
+    description: z.string().optional(),
+    inputSchema: z.record(z.string(), z.unknown()),
+    strict: z.boolean().optional(),
   });
+
+export const moonshotaiAllMessageProviderOptions = lazySchema(() =>
+  zodSchema(
+    moonshotaiAssistantMessageProviderOptions().extend({
+      /** Function tools to load at this point in a Kimi K3 conversation. */
+      tools: z.array(moonshotaiDynamicToolSchema()).optional(),
+    }),
+  ),
+);
 
 export type MoonshotAISystemMessageProviderOptions =
   MoonshotAIMessageProviderOptions & {

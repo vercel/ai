@@ -1,5 +1,109 @@
 # @ai-sdk/azure
 
+## 2.0.153
+
+### Patch Changes
+
+- Updated dependencies [a503655]
+  - @ai-sdk/provider-utils@3.0.48
+  - @ai-sdk/openai@2.0.145
+  - @ai-sdk/deepseek@1.0.71
+
+## 2.0.152
+
+### Patch Changes
+
+- Updated dependencies [d4deb3b]
+  - @ai-sdk/provider-utils@3.0.47
+  - @ai-sdk/deepseek@1.0.70
+  - @ai-sdk/openai@2.0.144
+
+## 2.0.151
+
+### Patch Changes
+
+- Updated dependencies [4ddb1fa]
+  - @ai-sdk/deepseek@1.0.69
+
+## 2.0.150
+
+### Patch Changes
+
+- Updated dependencies [3f019a6]
+  - @ai-sdk/openai@2.0.143
+
+## 2.0.149
+
+### Patch Changes
+
+- Updated dependencies [c31e0a2]
+  - @ai-sdk/provider-utils@3.0.46
+  - @ai-sdk/deepseek@1.0.68
+  - @ai-sdk/openai@2.0.142
+
+## 2.0.148
+
+### Patch Changes
+
+- Updated dependencies [49c554d]
+- Updated dependencies [6b6433f]
+- Updated dependencies [ce27f15]
+- Updated dependencies [b753c03]
+- Updated dependencies [0e51536]
+  - @ai-sdk/provider-utils@3.0.45
+  - @ai-sdk/openai@2.0.141
+  - @ai-sdk/deepseek@1.0.67
+
+## 2.0.147
+
+### Patch Changes
+
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+  - @ai-sdk/deepseek@1.0.66
+  - @ai-sdk/openai@2.0.140
+  - @ai-sdk/provider-utils@3.0.44
+
+## 2.0.146
+
+### Patch Changes
+
+- Updated dependencies [a1a772f]
+  - @ai-sdk/provider-utils@3.0.43
+  - @ai-sdk/deepseek@1.0.65
+  - @ai-sdk/openai@2.0.139
+
+## 2.0.145
+
+### Patch Changes
+
+- Updated dependencies [1ff7951]
+- Updated dependencies [1ff7951]
+  - @ai-sdk/openai@2.0.138
+
+## 2.0.144
+
+### Patch Changes
+
+- Updated dependencies [6a87db5]
+  - @ai-sdk/openai@2.0.137
+
+## 2.0.143
+
+### Patch Changes
+
+- Updated dependencies [d7b0ffa]
+- Updated dependencies [ed46cf7]
+- Updated dependencies [2d22edb]
+- Updated dependencies [4146790]
+  - @ai-sdk/provider-utils@3.0.42
+  - @ai-sdk/deepseek@1.0.64
+  - @ai-sdk/openai@2.0.136
+
 ## 2.0.142
 
 ### Patch Changes

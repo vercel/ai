@@ -1,3 +1,4 @@
+import { openaiResponsesTextFormatSchema } from './openai-responses-text-format';
 import {
   type InferValidator,
   lazyValidator,
@@ -63,6 +64,7 @@ export const openaiResponsesReasoningModelIds = [
   'gpt-5.6-terra',
   'gpt-6-astra',
   'gpt-6.1-sol',
+  'gpt-6.3-astra',
   'gpt-6-luna',
   'gpt-6-sol',
 ] as const;
@@ -150,6 +152,7 @@ export type OpenAIResponsesModelId =
   | 'gpt-5.6-terra'
   | 'gpt-6-astra'
   | 'gpt-6.1-sol'
+  | 'gpt-6.3-astra'
   | 'gpt-6-luna'
   | 'gpt-6-sol'
   | 'gpt-5-2025-08-07'
@@ -221,6 +224,7 @@ export const openaiResponsesProviderOptionsSchema = lazyValidator(() =>
        */
       promptCacheOptions: z
         .object({
+          comparisonResponseId: z.string().optional(),
           mode: z.enum(['implicit', 'explicit']).optional(),
           ttl: z.literal('30m').optional(),
         })
@@ -279,6 +283,9 @@ export const openaiResponsesProviderOptionsSchema = lazyValidator(() =>
       store: z.boolean().nullish(),
       strictJsonSchema: z.boolean().nullish(),
       textVerbosity: z.enum(['low', 'medium', 'high']).nullish(),
+
+      /** Keep the initial wire format stable while Output validates the current schema. */
+      textFormat: openaiResponsesTextFormatSchema().optional(),
       truncation: z.enum(['auto', 'disabled']).nullish(),
       user: z.string().nullish(),
     }),
@@ -292,6 +299,8 @@ export type OpenAIResponsesProviderOptions = InferValidator<
 export const openaiResponsesSystemMessageOptionsSchema = lazyValidator(() =>
   zodSchema(
     z.object({
+      /** Replace the format at this position; requires empty system content. */
+      textFormatUpdate: openaiResponsesTextFormatSchema().optional(),
       /**
        * Emit a configuration update at this position in Responses history.
        * Requires empty system message content and the same supported

@@ -16,6 +16,8 @@ We provide detailed documentation for the following OpenAI compatible providers:
 - [ModelRush](/providers/openai-compatible-providers/modelrush)
 - [Heroku](/providers/openai-compatible-providers/heroku)
 - [Clarifai](/providers/openai-compatible-providers/clarifai)
+- [Synthorai](/providers/openai-compatible-providers/synthorai)
+- [Meta (Muse)](/providers/openai-compatible-providers/meta)
 
 The general setup and provider instance creation is the same for all of these providers.
 
@@ -98,6 +100,28 @@ The first argument is the model id, e.g. `model-id`.
 ```ts
 const model = provider('model-id');
 ```
+
+### Refusals
+
+Some OpenAI-compatible providers, including OpenAI itself, can return a
+`refusal` instead of content when the model declines a request. The refusal
+explanation is surfaced as text in both `generateText` and `streamText`. When a
+non-empty refusal is received and the provider reports a `stop` finish reason,
+the finish reason is `content-filter`:
+
+```ts
+const { text, finishReason } = await generateText({
+  model: provider('model-id'),
+  prompt: '...',
+});
+
+if (finishReason === 'content-filter') {
+  // `text` contains the model's refusal explanation
+}
+```
+
+When a response contains both content and a refusal, the content text is emitted
+first, followed by the refusal text.
 
 ### Example
 

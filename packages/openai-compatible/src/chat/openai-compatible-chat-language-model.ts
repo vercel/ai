@@ -10,6 +10,8 @@ import {
   InvalidResponseDataError,
 } from '@ai-sdk/provider';
 import {
+  lazySchema,
+  zodSchema,
   type FetchFunction,
   StreamingToolCallTracker,
   type ParseResult,
@@ -61,15 +63,19 @@ export type OpenAICompatibleChatConfig = {
    * Optional function to transform the request body before sending it to the API.
    * This is useful for proxy providers that may require a different request format
    * than the official OpenAI API.
+   * The optional warnings array can be used to report request transformations.
    */
-  transformRequestBody?: (args: Record<string, any>) => Record<string, any>;
+  transformRequestBody?: (
+    args: Record<string, any>,
+    warnings?: LanguageModelV2CallWarning[],
+  ) => Record<string, any>;
 
   /**
    * Optional usage converter for OpenAI-compatible providers with different
    * token accounting semantics.
    */
   convertUsage?: (
-    usage: z.infer<typeof openaiCompatibleTokenUsageSchema>,
+    usage: z.infer<ReturnType<typeof openaiCompatibleTokenUsageSchema>>,
   ) => LanguageModelV2Usage;
 };
 
@@ -113,12 +119,15 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV2 {
     return this.config.supportedUrls?.() ?? {};
   }
 
-  private transformRequestBody(args: Record<string, any>): Record<string, any> {
-    return this.config.transformRequestBody?.(args) ?? args;
+  private transformRequestBody(
+    args: Record<string, any>,
+    warnings: LanguageModelV2CallWarning[],
+  ): Record<string, any> {
+    return this.config.transformRequestBody?.(args, warnings) ?? args;
   }
 
   private convertUsage(
-    usage: z.infer<typeof openaiCompatibleTokenUsageSchema>,
+    usage: z.infer<ReturnType<typeof openaiCompatibleTokenUsageSchema>>,
   ): LanguageModelV2Usage {
     return (
       this.config.convertUsage?.(usage) ??
@@ -242,7 +251,7 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV2 {
   ): Promise<Awaited<ReturnType<LanguageModelV2['doGenerate']>>> {
     const { args, warnings } = await this.getArgs({ ...options });
 
-    const transformedArgs = this.transformRequestBody(args);
+    const transformedArgs = this.transformRequestBody(args, warnings);
     const body = JSON.stringify(transformedArgs);
 
     const {
@@ -278,6 +287,16 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV2 {
     const text = choice.message.content;
     if (text != null && text.length > 0) {
       content.push({ type: 'text', text });
+    }
+
+    // When the model refuses to answer, the API returns the refusal in
+    // `refusal` and sets `content` to null, so surface it as text instead of
+    // dropping it. Content and refusal are both returned when the model
+    // refuses after answering, so keep both:
+    const refusal = choice.message.refusal;
+    const hasRefusal = refusal != null && refusal.length > 0;
+    if (hasRefusal) {
+      content.push({ type: 'text', text: refusal });
     }
 
     // reasoning content:
@@ -322,7 +341,9 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV2 {
 
     return {
       content,
-      finishReason: mapOpenAICompatibleFinishReason(choice.finish_reason),
+      finishReason: mapOpenAICompatibleFinishReason(choice.finish_reason, {
+        hasRefusal,
+      }),
       usage: this.convertUsage(responseBody.usage),
       providerMetadata,
       request: { body },
@@ -340,15 +361,18 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV2 {
   ): Promise<Awaited<ReturnType<LanguageModelV2['doStream']>>> {
     const { args, warnings } = await this.getArgs({ ...options });
 
-    const body = this.transformRequestBody({
-      ...args,
-      stream: true,
+    const body = this.transformRequestBody(
+      {
+        ...args,
+        stream: true,
 
-      // only include stream_options when in strict compatibility mode:
-      stream_options: this.config.includeUsage
-        ? { include_usage: true }
-        : undefined,
-    });
+        // only include stream_options when in strict compatibility mode:
+        stream_options: this.config.includeUsage
+          ? { include_usage: true }
+          : undefined,
+      },
+      warnings,
+    );
 
     const metadataExtractor =
       this.config.metadataExtractor?.createStreamExtractor();
@@ -371,6 +395,8 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV2 {
     let toolCallTracker: StreamingToolCallTracker;
 
     let finishReason: LanguageModelV2FinishReason = 'unknown';
+    let rawFinishReason: string | undefined = undefined;
+    let hasRefusal = false;
     const usage: {
       completionTokens: number | undefined;
       completionTokensDetails: {
@@ -396,19 +422,23 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV2 {
       },
       totalTokens: undefined,
     };
-    let topLevelUsage: z.infer<typeof openaiCompatibleTokenUsageSchema> =
-      undefined;
-    let choiceUsage: z.infer<typeof openaiCompatibleTokenUsageSchema> =
-      undefined;
+    let topLevelUsage: z.infer<
+      ReturnType<typeof openaiCompatibleTokenUsageSchema>
+    > = undefined;
+    let choiceUsage: z.infer<
+      ReturnType<typeof openaiCompatibleTokenUsageSchema>
+    > = undefined;
     let isFirstChunk = true;
     const providerOptionsName = this.providerOptionsName;
     let isActiveReasoning = false;
     let isActiveText = false;
     const convertUsage = (
-      usage: z.infer<typeof openaiCompatibleTokenUsageSchema>,
+      usage: z.infer<ReturnType<typeof openaiCompatibleTokenUsageSchema>>,
     ) => this.convertUsage(usage);
     const setUsage = (
-      tokenUsage: NonNullable<z.infer<typeof openaiCompatibleTokenUsageSchema>>,
+      tokenUsage: NonNullable<
+        z.infer<ReturnType<typeof openaiCompatibleTokenUsageSchema>>
+      >,
     ) => {
       usage.promptTokens = tokenUsage.prompt_tokens ?? undefined;
       usage.completionTokens = tokenUsage.completion_tokens ?? undefined;
@@ -486,10 +516,13 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV2 {
               }
             }
 
+            // store the raw finish reason and map it in `flush`, after all
+            // chunks have been read: many OpenAI-compatible servers send the
+            // last delta (which can contain a refusal) in the same chunk as
+            // the finish reason, and a refusal turns `stop` into
+            // `content-filter`:
             if (choice?.finish_reason != null) {
-              finishReason = mapOpenAICompatibleFinishReason(
-                choice.finish_reason,
-              );
+              rawFinishReason = choice.finish_reason;
             }
 
             if (choice?.delta == null) {
@@ -529,6 +562,26 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV2 {
               });
             }
 
+            // When the model refuses to answer, the API streams the refusal in
+            // `refusal` instead of `content`. Content and refusal deltas can
+            // both occur, so append each to the same text part instead of
+            // dropping one:
+            const refusal = delta.refusal;
+            if (refusal != null && refusal.length > 0) {
+              hasRefusal = true;
+
+              if (!isActiveText) {
+                controller.enqueue({ type: 'text-start', id: 'txt-0' });
+                isActiveText = true;
+              }
+
+              controller.enqueue({
+                type: 'text-delta',
+                id: 'txt-0',
+                delta: refusal,
+              });
+            }
+
             if (delta.tool_calls != null) {
               for (const [
                 fallbackIndex,
@@ -553,6 +606,15 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV2 {
             }
 
             toolCallTracker.flush();
+
+            // map the stored finish reason now that all deltas (including
+            // refusals that arrived in the same chunk as the finish reason)
+            // have been read:
+            if (rawFinishReason != null) {
+              finishReason = mapOpenAICompatibleFinishReason(rawFinishReason, {
+                hasRefusal,
+              });
+            }
 
             const providerMetadata: SharedV2ProviderMetadata = {
               [providerOptionsName]: {},
@@ -586,28 +648,29 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV2 {
   }
 }
 
-const openaiCompatibleTokenUsageSchema = z
-  .object({
-    prompt_tokens: z.number().nullish(),
-    completion_tokens: z.number().nullish(),
-    total_tokens: z.number().nullish(),
-    prompt_tokens_details: z
-      .object({
-        cached_tokens: z.number().nullish(),
-      })
-      .nullish(),
-    completion_tokens_details: z
-      .object({
-        reasoning_tokens: z.number().nullish(),
-        accepted_prediction_tokens: z.number().nullish(),
-        rejected_prediction_tokens: z.number().nullish(),
-      })
-      .nullish(),
-  })
-  .nullish();
+const openaiCompatibleTokenUsageSchema = () =>
+  z
+    .object({
+      prompt_tokens: z.number().nullish(),
+      completion_tokens: z.number().nullish(),
+      total_tokens: z.number().nullish(),
+      prompt_tokens_details: z
+        .object({
+          cached_tokens: z.number().nullish(),
+        })
+        .nullish(),
+      completion_tokens_details: z
+        .object({
+          reasoning_tokens: z.number().nullish(),
+          accepted_prediction_tokens: z.number().nullish(),
+          rejected_prediction_tokens: z.number().nullish(),
+        })
+        .nullish(),
+    })
+    .nullish();
 
 function convertOpenAICompatibleChatUsage(
-  usage: z.infer<typeof openaiCompatibleTokenUsageSchema>,
+  usage: z.infer<ReturnType<typeof openaiCompatibleTokenUsageSchema>>,
 ): LanguageModelV2Usage {
   return {
     inputTokens: usage?.prompt_tokens ?? undefined,
@@ -621,34 +684,47 @@ function convertOpenAICompatibleChatUsage(
 
 // limited version of the schema, focussed on what is needed for the implementation
 // this approach limits breakages when the API changes and increases efficiency
-const OpenAICompatibleChatResponseSchema = z.object({
-  id: z.string().nullish(),
-  created: z.number().nullish(),
-  model: z.string().nullish(),
-  choices: z.array(
+const OpenAICompatibleChatResponseSchema = lazySchema(() =>
+  zodSchema(
     z.object({
-      message: z.object({
-        role: z.literal('assistant').nullish(),
-        content: z.string().nullish(),
-        reasoning_content: z.string().nullish(),
-        reasoning: z.string().nullish(),
-        tool_calls: z
-          .array(
-            z.object({
-              id: z.string().nullish(),
-              function: z.object({
-                name: z.string(),
-                arguments: z.string(),
-              }),
-            }),
-          )
-          .nullish(),
-      }),
-      finish_reason: z.string().nullish(),
+      id: z.string().nullish(),
+      created: z.number().nullish(),
+      model: z.string().nullish(),
+      choices: z.array(
+        z.object({
+          message: z.object({
+            role: z.literal('assistant').nullish(),
+            content: z.string().nullish(),
+            // set instead of `content` when the model refuses to answer. Some
+            // OpenAI-compatible servers send non-string values (e.g. `false`),
+            // which are ignored instead of failing the whole response:
+            refusal: z
+              .unknown()
+              .nullish()
+              .transform(value =>
+                typeof value === 'string' ? value : undefined,
+              ),
+            reasoning_content: z.string().nullish(),
+            reasoning: z.string().nullish(),
+            tool_calls: z
+              .array(
+                z.object({
+                  id: z.string().nullish(),
+                  function: z.object({
+                    name: z.string(),
+                    arguments: z.string(),
+                  }),
+                }),
+              )
+              .nullish(),
+          }),
+          finish_reason: z.string().nullish(),
+        }),
+      ),
+      usage: openaiCompatibleTokenUsageSchema(),
     }),
   ),
-  usage: openaiCompatibleTokenUsageSchema,
-});
+);
 
 // limited version of the schema, focussed on what is needed for the implementation
 // this approach limits breakages when the API changes and increases efficiency
@@ -668,6 +744,15 @@ const createOpenAICompatibleChatChunkSchema = <
             .object({
               role: z.enum(['assistant']).nullish(),
               content: z.string().nullish(),
+              // set instead of `content` when the model refuses to answer. Some
+              // OpenAI-compatible servers send non-string values (e.g. `false`),
+              // which are ignored instead of failing the whole response:
+              refusal: z
+                .unknown()
+                .nullish()
+                .transform(value =>
+                  typeof value === 'string' ? value : undefined,
+                ),
               // Most openai-compatible models set `reasoning_content`, but some
               // providers serving `gpt-oss` set `reasoning`. See #7866
               reasoning_content: z.string().nullish(),
@@ -687,10 +772,10 @@ const createOpenAICompatibleChatChunkSchema = <
             })
             .nullish(),
           finish_reason: z.string().nullish(),
-          usage: openaiCompatibleTokenUsageSchema,
+          usage: openaiCompatibleTokenUsageSchema(),
         }),
       ),
-      usage: openaiCompatibleTokenUsageSchema,
+      usage: openaiCompatibleTokenUsageSchema(),
     }),
     errorSchema,
   ]);

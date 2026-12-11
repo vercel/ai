@@ -33,6 +33,40 @@ To run the example locally you need to:
 5. `pnpm install` to install the required dependencies.
 6. `pnpm dev` to launch the development server.
 
+## Local shell
+
+The `/test-openai-local-shell` demo shares one sandbox across local chats. Its
+API route is available only in local development and rejects production, Vercel
+deployments (including `vercel dev`), non-loopback Host headers, forwarded external
+clients, and cross-origin browser requests before reading messages or invoking
+the agent. Run `pnpm dev`, which binds to `127.0.0.1`, and keep the server on
+loopback. Do not expose it through a public interface or tunnel; request headers
+cannot authenticate callers.
+
+For deployed use, authenticate callers, allocate sandboxes per authorized user or
+chat, verify ownership when retrieving them, and clean them up. Tool approval
+does not establish ownership of a sandbox.
+
+Run the route regression tests with `pnpm test:local-shell`.
+
+## Code execution file downloads
+
+Anthropic code execution file downloads are
+available only in local development. `pnpm dev` binds to `127.0.0.1`; keep the
+development server on loopback and open `http://127.0.0.1:3000`. Download routes
+reject production, Vercel deployments (including `vercel dev`), non-loopback Host
+headers, forwarded external clients, and cross-origin browser requests before
+using provider credentials. The loopback bind is the network access control;
+request headers cannot prove that a non-browser client is local. Do not expose
+the development server through a public interface or tunnel, including a proxy
+that rewrites the client address and Host to loopback values.
+
+To support downloads in a deployed application, add authentication and verify
+that the requested file belongs to a chat the user can access before contacting
+the provider. A file ID alone does not authorize a download.
+
+Run the download route regression tests with `pnpm test:downloads`.
+
 ## Learn More
 
 To learn more about OpenAI, Next.js, and the AI SDK take a look at the following resources:
