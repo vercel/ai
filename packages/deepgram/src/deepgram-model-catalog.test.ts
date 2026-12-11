@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   deepgramProviderOptions,
+  deepgramTranscriptionModelIds,
   getDeepgramTranscriptionModelEntry,
 } from './deepgram-model-catalog';
 
@@ -27,6 +28,29 @@ describe('getDeepgramTranscriptionModelEntry', () => {
     expect(transcriptionOptions('nova-3').detectEntities).toBe(true);
   });
 
+  it.each(['nova-2', 'nova-3-medical', 'enhanced', 'enhanced-meeting'])(
+    'lists detectEntities as supported on %s, batch and streaming',
+    modelId => {
+      expect(transcriptionOptions(modelId).detectEntities).toBe(true);
+    },
+  );
+
+  // Deepgram does not run entity detection on streaming Base models.
+  it.each([
+    'base',
+    'base-general',
+    'base-meeting',
+    'base-phonecall',
+    'base-finance',
+    'base-conversationalai',
+    'base-voicemail',
+    'base-video',
+  ])('lists detectEntities as batch only on %s', modelId => {
+    expect(transcriptionOptions(modelId).detectEntities).toEqual({
+      condition: 'Batch transcription only.',
+    });
+  });
+
   it.each(['flux-general-en', 'flux-general-multi'])(
     'lists detectEntities as unsupported on %s',
     modelId => {
@@ -41,6 +65,35 @@ describe('getDeepgramTranscriptionModelEntry', () => {
       expect(transcriptionOptions(modelId).keyterm).toBe(true);
     },
   );
+
+  it.each(['nova-3', 'nova-3-general', 'nova-3-medical'])(
+    'lists keyterm as supported on the Nova-3 model %s',
+    modelId => {
+      expect(transcriptionOptions(modelId).keyterm).toBe(true);
+    },
+  );
+
+  // Deepgram offers keyterm prompting on Nova-3 models and Flux only.
+  it.each(
+    deepgramTranscriptionModelIds.filter(
+      id => !id.startsWith('nova-3') && !id.startsWith('flux'),
+    ),
+  )('lists keyterm as unsupported on %s', modelId => {
+    expect(transcriptionOptions(modelId).keyterm).toBe(false);
+  });
+
+  it('names every known transcription model as Nova-3, Flux or unsupported for keyterm', () => {
+    expect(
+      deepgramTranscriptionModelIds.filter(id => id.startsWith('nova-3')),
+    ).toEqual(['nova-3', 'nova-3-general', 'nova-3-medical']);
+    expect(
+      deepgramTranscriptionModelIds.filter(id => id.startsWith('flux')),
+    ).toEqual(['flux-general-en', 'flux-general-multi']);
+  });
+
+  it('leaves keyterm unknown on a model ID the catalog does not list', () => {
+    expect(transcriptionOptions('nova-4-preview').keyterm).toBe('unknown');
+  });
 
   it("describes replace as Deepgram's find and replace", () => {
     expect(deepgramProviderOptions.transcription.replace.description).toBe(
