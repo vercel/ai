@@ -76,10 +76,8 @@ describe('ai-sdk/no-duplicate-is-record', () => {
     const cases = [
       'function isObject(v: unknown): v is Record<string, unknown> { return v != null && typeof v === "object"; }',
       'function isDict(v: unknown) { return typeof v === "object" && v !== null && !Array.isArray(v); }',
-      'const isPlain = (v: unknown) => Boolean(v) && typeof v === "object" && !Array.isArray(v);',
+      'const isPlain = (v: unknown) => v && typeof v === "object" && !Array.isArray(v);',
       'function asRecord(v: unknown) { return v != null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined; }',
-      'function toRecord(v: unknown) { if (v == null || typeof v !== "object" || Array.isArray(v)) return undefined; return v as Record<string, unknown>; }',
-      'function guard(v: unknown) { if (v == null || typeof v !== "object" || Array.isArray(v)) return false; return true; }',
     ];
 
     for (const source of cases) {

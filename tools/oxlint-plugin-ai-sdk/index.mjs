@@ -64,339 +64,120 @@ const requireValidateUrl = {
   },
 };
 
-function unwrapExpression(node) {
-  let current = node;
+const unwrap = node => {
   while (
-    current != null &&
-    (current.type === 'ParenthesizedExpression' ||
-      current.type === 'TSAsExpression' ||
-      current.type === 'TSSatisfiesExpression' ||
-      current.type === 'TSNonNullExpression' ||
-      current.type === 'TSTypeAssertion')
+    node != null &&
+    (node.type === 'ParenthesizedExpression' ||
+      node.type === 'TSAsExpression' ||
+      node.type === 'TSSatisfiesExpression' ||
+      node.type === 'TSNonNullExpression')
   ) {
-    current = current.expression;
+    node = node.expression;
   }
-  return current;
-}
+  return node;
+};
 
-function isIdentifier(node, name) {
-  const unwrapped = unwrapExpression(node);
-  return unwrapped != null && unwrapped.type === 'Identifier' && unwrapped.name === name;
-}
+const isIdent = (node, name) => {
+  const n = unwrap(node);
+  return n?.type === 'Identifier' && n.name === name;
+};
 
-function isNullLiteral(node) {
-  const unwrapped = unwrapExpression(node);
-  return unwrapped != null && unwrapped.type === 'Literal' && unwrapped.value === null;
-}
-
-function isUndefinedExpr(node) {
-  const unwrapped = unwrapExpression(node);
-  if (unwrapped == null) return false;
+const isNullish = node => {
+  const n = unwrap(node);
   return (
-    (unwrapped.type === 'Identifier' && unwrapped.name === 'undefined') ||
-    (unwrapped.type === 'UnaryExpression' && unwrapped.operator === 'void')
+    (n?.type === 'Literal' && n.value === null) ||
+    (n?.type === 'Identifier' && n.name === 'undefined')
   );
-}
+};
 
-function isNullishLiteral(node) {
-  return isNullLiteral(node) || isUndefinedExpr(node);
-}
+const isTypeofObject = (node, param) => {
+  const n = unwrap(node);
+  if (n?.type !== 'BinaryExpression' || (n.operator !== '===' && n.operator !== '==')) {
+    return false;
+  }
+  const isTypeof = side => {
+    const s = unwrap(side);
+    return s?.type === 'UnaryExpression' && s.operator === 'typeof' && isIdent(s.argument, param);
+  };
+  const isObjStr = side => {
+    const s = unwrap(side);
+    return s?.type === 'Literal' && s.value === 'object';
+  };
+  return (isTypeof(n.left) && isObjStr(n.right)) || (isTypeof(n.right) && isObjStr(n.left));
+};
 
-function isBooleanLiteral(node, expected) {
-  const unwrapped = unwrapExpression(node);
-  return (
-    unwrapped != null &&
-    unwrapped.type === 'Literal' &&
-    unwrapped.value === expected
-  );
-}
-
-function isTypeofParam(node, paramName) {
-  const unwrapped = unwrapExpression(node);
-  return (
-    unwrapped != null &&
-    unwrapped.type === 'UnaryExpression' &&
-    unwrapped.operator === 'typeof' &&
-    isIdentifier(unwrapped.argument, paramName)
-  );
-}
-
-function isStringLiteral(node, value) {
-  const unwrapped = unwrapExpression(node);
-  return (
-    unwrapped != null &&
-    unwrapped.type === 'Literal' &&
-    unwrapped.value === value
-  );
-}
-
-function isBinaryComparison(node, operators, matchA, matchB) {
-  const unwrapped = unwrapExpression(node);
-  if (
-    unwrapped == null ||
-    unwrapped.type !== 'BinaryExpression' ||
-    !operators.includes(unwrapped.operator)
-  ) {
+const isNonNullish = (node, param) => {
+  const n = unwrap(node);
+  if (isIdent(n, param)) return true;
+  if (n?.type !== 'BinaryExpression' || (n.operator !== '!==' && n.operator !== '!=')) {
     return false;
   }
   return (
-    (matchA(unwrapped.left) && matchB(unwrapped.right)) ||
-    (matchA(unwrapped.right) && matchB(unwrapped.left))
+    (isIdent(n.left, param) && isNullish(n.right)) ||
+    (isIdent(n.right, param) && isNullish(n.left))
   );
-}
+};
 
-function isTypeofObjectCheck(node, paramName, negated) {
-  const operators = negated ? ['!==', '!='] : ['===', '=='];
-  return isBinaryComparison(
-    node,
-    operators,
-    side => isTypeofParam(side, paramName),
-    side => isStringLiteral(side, 'object'),
-  );
-}
-
-function isArrayIsArrayCall(node, paramName) {
-  const unwrapped = unwrapExpression(node);
+const isNotArray = (node, param) => {
+  const n = unwrap(node);
+  if (n?.type !== 'UnaryExpression' || n.operator !== '!') return false;
+  const call = unwrap(n.argument);
   return (
-    unwrapped != null &&
-    unwrapped.type === 'CallExpression' &&
-    unwrapped.callee.type === 'MemberExpression' &&
-    !unwrapped.callee.computed &&
-    isIdentifier(unwrapped.callee.object, 'Array') &&
-    unwrapped.callee.property.type === 'Identifier' &&
-    unwrapped.callee.property.name === 'isArray' &&
-    unwrapped.arguments.length === 1 &&
-    isIdentifier(unwrapped.arguments[0], paramName)
+    call?.type === 'CallExpression' &&
+    call.callee.type === 'MemberExpression' &&
+    !call.callee.computed &&
+    isIdent(call.callee.object, 'Array') &&
+    call.callee.property.type === 'Identifier' &&
+    call.callee.property.name === 'isArray' &&
+    call.arguments.length === 1 &&
+    isIdent(call.arguments[0], param)
   );
-}
+};
 
-function isNotArrayCheck(node, paramName) {
-  const unwrapped = unwrapExpression(node);
-  return (
-    unwrapped != null &&
-    unwrapped.type === 'UnaryExpression' &&
-    unwrapped.operator === '!' &&
-    isArrayIsArrayCall(unwrapped.argument, paramName)
-  );
-}
-
-function isNonNullishCheck(node, paramName) {
-  const unwrapped = unwrapExpression(node);
-  if (unwrapped == null) return false;
-  if (isIdentifier(unwrapped, paramName)) return true;
-  if (
-    unwrapped.type === 'UnaryExpression' &&
-    unwrapped.operator === '!' &&
-    unwrapped.argument.type === 'UnaryExpression' &&
-    unwrapped.argument.operator === '!' &&
-    isIdentifier(unwrapped.argument.argument, paramName)
-  ) {
-    return true;
-  }
-  if (
-    unwrapped.type === 'CallExpression' &&
-    isIdentifier(unwrapped.callee, 'Boolean') &&
-    unwrapped.arguments.length === 1 &&
-    isIdentifier(unwrapped.arguments[0], paramName)
-  ) {
-    return true;
-  }
-  return isBinaryComparison(
-    unwrapped,
-    ['!==', '!='],
-    side => isIdentifier(side, paramName),
-    side => isNullishLiteral(side),
-  );
-}
-
-function isNullishCheck(node, paramName) {
-  const unwrapped = unwrapExpression(node);
-  if (unwrapped == null) return false;
-  if (
-    unwrapped.type === 'UnaryExpression' &&
-    unwrapped.operator === '!' &&
-    isIdentifier(unwrapped.argument, paramName)
-  ) {
-    return true;
-  }
-  return isBinaryComparison(
-    unwrapped,
-    ['===', '=='],
-    side => isIdentifier(side, paramName),
-    side => isNullishLiteral(side),
-  );
-}
-
-function flattenLogical(node, operator, out = []) {
-  const unwrapped = unwrapExpression(node);
-  if (
-    unwrapped != null &&
-    unwrapped.type === 'LogicalExpression' &&
-    unwrapped.operator === operator
-  ) {
-    flattenLogical(unwrapped.left, operator, out);
-    flattenLogical(unwrapped.right, operator, out);
-  } else if (unwrapped != null) {
-    out.push(unwrapped);
+const flattenAnd = (node, out = []) => {
+  const n = unwrap(node);
+  if (n?.type === 'LogicalExpression' && n.operator === '&&') {
+    flattenAnd(n.left, out);
+    flattenAnd(n.right, out);
+  } else if (n != null) {
+    out.push(n);
   }
   return out;
-}
+};
 
-function isPositiveRecordGuardExpr(node, paramName) {
-  const unwrapped = unwrapExpression(node);
-  if (unwrapped == null) return false;
-
-  if (unwrapped.type === 'UnaryExpression' && unwrapped.operator === '!') {
-    return isNegatedRecordGuardExpr(unwrapped.argument, paramName);
-  }
-
-  const clauses = flattenLogical(unwrapped, '&&');
+const isRecordGuardExpr = (expr, param) => {
+  const clauses = flattenAnd(expr);
   if (clauses.length < 2) return false;
-
-  let hasTypeofObject = false;
+  let hasTypeof = false;
   for (const clause of clauses) {
-    if (isTypeofObjectCheck(clause, paramName, false)) {
-      hasTypeofObject = true;
-    } else if (
-      isNonNullishCheck(clause, paramName) ||
-      isNotArrayCheck(clause, paramName)
-    ) {
-      // allowed guard clause
-    } else {
-      return false;
-    }
+    if (isTypeofObject(clause, param)) hasTypeof = true;
+    else if (!isNonNullish(clause, param) && !isNotArray(clause, param)) return false;
   }
-  return hasTypeofObject;
-}
+  return hasTypeof;
+};
 
-function isNegatedRecordGuardExpr(node, paramName) {
-  const unwrapped = unwrapExpression(node);
-  if (unwrapped == null) return false;
+const isDuplicateRecordGuardBody = node => {
+  if (node.params.length !== 1 || node.params[0].type !== 'Identifier') return false;
+  const param = node.params[0].name;
 
-  const clauses = flattenLogical(unwrapped, '||');
-  if (clauses.length < 2) return false;
+  const returned =
+    node.body.type !== 'BlockStatement'
+      ? node.body
+      : node.body.body.length === 1 && node.body.body[0].type === 'ReturnStatement'
+        ? node.body.body[0].argument
+        : null;
 
-  let hasTypeofNotObject = false;
-  for (const clause of clauses) {
-    if (isTypeofObjectCheck(clause, paramName, true)) {
-      hasTypeofNotObject = true;
-    } else if (
-      isNullishCheck(clause, paramName) ||
-      isArrayIsArrayCall(clause, paramName)
-    ) {
-      // allowed guard clause
-    } else {
-      return false;
-    }
-  }
-  return hasTypeofNotObject;
-}
+  const expr = unwrap(returned);
+  if (expr == null) return false;
+  if (isRecordGuardExpr(expr, param)) return true;
 
-function isRecordGuardReturnExpr(expr, paramName) {
-  const unwrapped = unwrapExpression(expr);
-  if (unwrapped == null) return false;
-
-  if (isPositiveRecordGuardExpr(unwrapped, paramName)) {
-    return true;
-  }
-
-  if (unwrapped.type === 'ConditionalExpression') {
-    const returnsParamOnTrue =
-      isIdentifier(unwrapped.consequent, paramName) &&
-      isNullishLiteral(unwrapped.alternate);
-    if (returnsParamOnTrue) {
-      return isPositiveRecordGuardExpr(unwrapped.test, paramName);
-    }
-    const returnsParamOnFalse =
-      isNullishLiteral(unwrapped.consequent) &&
-      isIdentifier(unwrapped.alternate, paramName);
-    if (returnsParamOnFalse) {
-      return isNegatedRecordGuardExpr(unwrapped.test, paramName);
-    }
-  }
-
-  return false;
-}
-
-function getSingleReturnExpr(stmt) {
-  if (stmt == null) return null;
-  if (stmt.type === 'ReturnStatement') return stmt.argument;
-  if (
-    stmt.type === 'BlockStatement' &&
-    stmt.body.length === 1 &&
-    stmt.body[0].type === 'ReturnStatement'
-  ) {
-    return stmt.body[0].argument;
-  }
-  return null;
-}
-
-function isRecordGuardFunctionBody(node) {
-  if (node.params.length !== 1) return false;
-  const param = node.params[0];
-  if (param.type !== 'Identifier') return false;
-  const paramName = param.name;
-
-  if (node.body.type !== 'BlockStatement') {
-    return isRecordGuardReturnExpr(node.body, paramName);
-  }
-
-  const { body } = node.body;
-  if (body.length === 1 && body[0].type === 'ReturnStatement') {
-    return isRecordGuardReturnExpr(body[0].argument, paramName);
-  }
-
-  if (
-    body.length === 2 &&
-    body[0].type === 'IfStatement' &&
-    body[0].alternate == null &&
-    body[1].type === 'ReturnStatement'
-  ) {
-    const branchReturn = getSingleReturnExpr(body[0].consequent);
-    const fallthroughReturn = body[1].argument;
-    if (
-      (isBooleanLiteral(branchReturn, false) &&
-        isBooleanLiteral(fallthroughReturn, true)) ||
-      (isNullishLiteral(branchReturn) &&
-        isIdentifier(fallthroughReturn, paramName))
-    ) {
-      return isNegatedRecordGuardExpr(body[0].test, paramName);
-    }
-    if (
-      (isBooleanLiteral(branchReturn, true) &&
-        isBooleanLiteral(fallthroughReturn, false)) ||
-      (isIdentifier(branchReturn, paramName) &&
-        isNullishLiteral(fallthroughReturn))
-    ) {
-      return isPositiveRecordGuardExpr(body[0].test, paramName);
-    }
-  }
-
-  return false;
-}
-
-function getFunctionName(node) {
-  if (node.id != null && node.id.type === 'Identifier') {
-    return node.id.name;
-  }
-  const { parent } = node;
-  if (
-    parent != null &&
-    parent.type === 'VariableDeclarator' &&
-    parent.init === node &&
-    parent.id.type === 'Identifier'
-  ) {
-    return parent.id.name;
-  }
-  return null;
-}
-
-function isHarnessBridgeFile(filename) {
-  const normalized = filename.replaceAll('\\', '/');
-  return /(?:^|\/)packages\/harness-[^/]+\/src\/(?:[^/]+\/)?bridge\//.test(
-    normalized,
+  return (
+    expr.type === 'ConditionalExpression' &&
+    isIdent(expr.consequent, param) &&
+    isNullish(expr.alternate) &&
+    isRecordGuardExpr(expr.test, param)
   );
-}
+};
 
 /**
  * `ai-sdk/no-duplicate-is-record`: disallow defining local `isRecord` helpers
@@ -414,7 +195,11 @@ const noDuplicateIsRecord = {
     },
   },
   create(context) {
-    const fallbackImport = isHarnessBridgeFile(context.filename)
+    const isHarnessBridge =
+      /(?:^|\/)packages\/harness-[^/]+\/src\/(?:[^/]+\/)?bridge\//.test(
+        context.filename.replaceAll('\\', '/'),
+      );
+    const fallbackImport = isHarnessBridge
       ? '@ai-sdk/harness/bridge'
       : '@ai-sdk/provider-utils';
 
@@ -422,12 +207,20 @@ const noDuplicateIsRecord = {
       `Do not define a local record guard. Prefer parsing payloads with Zod or narrowing with proper types; ` +
       `if a generic object check is genuinely needed as a last resort, import \`isRecord\` from \`${fallbackImport}\`.`;
 
-    function checkFunction(node) {
-      const name = getFunctionName(node);
-      if (name === 'isRecord' || isRecordGuardFunctionBody(node)) {
+    const checkFunction = node => {
+      const name =
+        node.id?.type === 'Identifier'
+          ? node.id.name
+          : node.parent?.type === 'VariableDeclarator' &&
+              node.parent.init === node &&
+              node.parent.id.type === 'Identifier'
+            ? node.parent.id.name
+            : null;
+
+      if (name === 'isRecord' || isDuplicateRecordGuardBody(node)) {
         context.report({ node, message });
       }
-    }
+    };
 
     return {
       FunctionDeclaration: checkFunction,
