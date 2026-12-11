@@ -15,6 +15,7 @@ import {
   convertToBase64,
   getTopLevelMediaType,
   isNonNullable,
+  isRecord,
   parseJSON,
   parseProviderOptions,
   resolveFullMediaType,
@@ -60,7 +61,6 @@ import {
 import {
   videoReadInputSchema,
   videoReadOutputSchema,
-  type OpenAIVideoReadOutput,
 } from '../tool/video-read';
 import {
   programmaticToolCallingInputSchema,
@@ -427,20 +427,31 @@ function collectCompleteParallelToolResultGroups({
   return completeGroups;
 }
 
-function toOpenAIResponsesVideoCallOutput({
-  parsedOutput,
+async function toOpenAIResponsesVideoCallOutput({
+  value,
+  callKind,
   callId,
   itemId,
-  defaultExecution,
+  execution,
 }: {
-  parsedOutput: OpenAIVideoReadOutput;
+  value: unknown;
+  callKind?: 'metadata' | 'read';
   callId: string;
   itemId?: string;
-  defaultExecution: 'server' | 'client';
-}):
-  | OpenAIResponsesVideoMetadataCallOutput
-  | OpenAIResponsesVideoReadCallOutput {
-  const execution = parsedOutput.execution ?? defaultExecution;
+  execution: 'server' | 'client';
+}): Promise<
+  OpenAIResponsesVideoMetadataCallOutput | OpenAIResponsesVideoReadCallOutput
+> {
+  const parsedOutput = await validateTypes({
+    value: isRecord(value) ? { ...value, execution } : value,
+    schema: videoReadOutputSchema,
+  });
+  if (callKind != null && parsedOutput.type !== callKind) {
+    throw new UnsupportedFunctionalityError({
+      functionality: 'mismatched video tool result',
+      message: `Expected a ${callKind} result for the client video call.`,
+    });
+  }
 
   if (parsedOutput.type === 'metadata') {
     const output =
@@ -1234,9 +1245,9 @@ export async function convertToOpenAIResponsesInput({
                     call_id: part.toolCallId,
                     execution: parsedInput.execution,
                     status: 'completed',
-                    start_seconds: parsedInput.startSeconds ?? 0,
-                    end_seconds: parsedInput.endSeconds ?? 0,
-                    modalities: parsedInput.modalities ?? ['frames'],
+                    start_seconds: parsedInput.startSeconds,
+                    end_seconds: parsedInput.endSeconds,
+                    modalities: parsedInput.modalities,
                     ...(parsedInput.fileId != null && {
                       file_id: parsedInput.fileId,
                     }),
@@ -1570,17 +1581,12 @@ export async function convertToOpenAIResponsesInput({
                 if (store) {
                   input.push({ type: 'item_reference', id: itemId });
                 } else if (part.output.type === 'json') {
-                  const parsedOutput = await validateTypes({
-                    value: part.output.value,
-                    schema: videoReadOutputSchema,
-                  });
-
                   input.push(
-                    toOpenAIResponsesVideoCallOutput({
-                      parsedOutput,
+                    await toOpenAIResponsesVideoCallOutput({
+                      value: part.output.value,
                       callId: part.toolCallId,
                       itemId,
-                      defaultExecution: 'server',
+                      execution: 'server',
                     }),
                   );
                 }
@@ -1971,43 +1977,26 @@ export async function convertToOpenAIResponsesInput({
             videoReadToolName != null &&
             part.toolName === videoReadToolName
           ) {
-            if (output.type === 'json') {
-              const parsedOutput = await validateTypes({
-                value: output.value,
-                schema: videoReadOutputSchema,
-              });
-
-              input.push(
-                toOpenAIResponsesVideoCallOutput({
-                  parsedOutput,
-                  callId: part.toolCallId,
-                  defaultExecution: 'client',
-                }),
-              );
-              continue;
-            }
-
-            if (output.type === 'text' || output.type === 'error-text') {
-              const callKind =
-                videoReadCallKinds.get(part.toolCallId) ?? 'read';
-              if (callKind === 'metadata') {
-                input.push({
-                  type: 'video_metadata_call_output',
-                  call_id: part.toolCallId,
-                  execution: 'client',
-                  output: output.value,
-                });
-              } else {
-                input.push({
-                  type: 'video_read_call_output',
-                  call_id: part.toolCallId,
-                  execution: 'client',
-                  status: 'completed',
-                  output: output.value,
-                });
-              }
-              continue;
-            }
+            const callKind = videoReadCallKinds.get(part.toolCallId);
+            const value =
+              output.type === 'json'
+                ? output.value
+                : {
+                    type: callKind ?? 'read',
+                    output:
+                      output.type === 'text'
+                        ? output.value
+                        : 'The requested video segment is unavailable.',
+                  };
+            input.push(
+              await toOpenAIResponsesVideoCallOutput({
+                value,
+                execution: 'client',
+                callKind,
+                callId: part.toolCallId,
+              }),
+            );
+            continue;
           }
 
           if (

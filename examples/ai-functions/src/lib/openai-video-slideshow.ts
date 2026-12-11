@@ -26,7 +26,7 @@ export async function readSlideshow(
   input: OpenAIVideoReadInput,
 ): Promise<OpenAIVideoReadOutput> {
   if (input.videoId !== videoId) {
-    return { type: input.type, output: 'Unknown video ID.' };
+    throw new Error('Unknown video ID.');
   }
 
   if (input.type === 'metadata') {
@@ -42,12 +42,12 @@ export async function readSlideshow(
     };
   }
 
-  if (input.modalities && !input.modalities.includes('frames')) {
+  if (!input.modalities.includes('frames')) {
     return { type: 'read', output: 'This slideshow has no audio.' };
   }
 
-  const start = Math.max(0, input.startSeconds ?? 0);
-  const end = Math.min(slides.length, input.endSeconds ?? slides.length);
+  const start = Math.max(0, input.startSeconds);
+  const end = Math.min(slides.length, input.endSeconds);
   const { fps = 1, crop, size } = input.frames ?? {};
   const frames = [];
 

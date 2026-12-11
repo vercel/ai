@@ -1,6 +1,8 @@
 import {
+  InvalidResponseDataError,
   UnsupportedFunctionalityError,
   type LanguageModelV4Prompt,
+  type LanguageModelV4ToolResultOutput,
 } from '@ai-sdk/provider';
 import { convertReadableStreamToArray } from '@ai-sdk/provider-utils/test';
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
@@ -122,6 +124,67 @@ describe('OpenAI Responses video understanding', () => {
   });
 
   describe('convertToOpenAIResponsesInput', () => {
+    it.each([
+      {
+        type: 'json',
+        value: {
+          type: 'metadata',
+          output: {
+            durationSeconds: 2,
+            width: 100,
+            height: 100,
+            hasAudio: false,
+          },
+        },
+      },
+      {
+        type: 'json',
+        value: {
+          type: 'metadata',
+          execution: 'server',
+          output: 'Unknown video.',
+        },
+      },
+      { type: 'error-text', value: 'Error: private decoder detail' },
+    ] satisfies LanguageModelV4ToolResultOutput[])(
+      'rejects invalid client metadata before sending it',
+      async output => {
+        await expect(
+          convertToOpenAIResponsesInput({
+            prompt: [
+              {
+                role: 'assistant',
+                content: [
+                  {
+                    type: 'tool-call',
+                    toolCallId: 'call_meta',
+                    toolName: 'video_read',
+                    input: { type: 'metadata', execution: 'client' },
+                  },
+                ],
+              },
+              {
+                role: 'tool',
+                content: [
+                  {
+                    type: 'tool-result',
+                    toolCallId: 'call_meta',
+                    toolName: 'video_read',
+                    output,
+                  },
+                ],
+              },
+            ],
+            toolNameMapping: defaultToolNameMapping,
+            systemMessageMode: 'developer',
+            providerOptionsName: 'openai',
+            store: false,
+            videoReadToolName: 'video_read',
+          }),
+        ).rejects.toThrow();
+      },
+    );
+
     it('converts hosted video provider references to server input_video_reference', async () => {
       const result = await convertToOpenAIResponsesInput({
         prompt: [
@@ -666,7 +729,18 @@ describe('OpenAI Responses video understanding', () => {
       ]);
     });
 
-    it('converts client video metadata, media, and diagnostic tool outputs in tool messages', async () => {
+    it.each([
+      {
+        outputType: 'text',
+        value: 'Request a shorter clip.',
+        expected: 'Request a shorter clip.',
+      },
+      {
+        outputType: 'error-text',
+        value: 'Error: private decoder detail',
+        expected: 'The requested video segment is unavailable.',
+      },
+    ] as const)('converts client video $outputType results', async testCase => {
       const prompt: LanguageModelV4Prompt = [
         {
           role: 'user',
@@ -776,9 +850,8 @@ describe('OpenAI Responses video understanding', () => {
               toolCallId: 'call_err',
               toolName: 'video_read',
               output: {
-                type: 'text',
-                value:
-                  'Requested interval is too large; request 5 seconds or less.',
+                type: testCase.outputType,
+                value: testCase.value,
               },
             },
           ],
@@ -816,7 +889,10 @@ describe('OpenAI Responses video understanding', () => {
           status: 'completed',
           output: {
             frames: [
-              { timestamp_seconds: 1, image_url: 'data:image/jpeg;base64,abc' },
+              {
+                timestamp_seconds: 1,
+                image_url: 'data:image/jpeg;base64,abc',
+              },
             ],
             audio: {
               start_seconds: 1,
@@ -829,13 +905,64 @@ describe('OpenAI Responses video understanding', () => {
           call_id: 'call_err',
           execution: 'client',
           status: 'completed',
-          output: 'Requested interval is too large; request 5 seconds or less.',
+          output: testCase.expected,
         },
       ]);
     });
   });
 
   describe('OpenAIResponsesLanguageModel', () => {
+    it('rejects previousResponseId with client video reads before sending a request', async () => {
+      await expect(
+        provider('gpt-6.3-astra').doGenerate({
+          prompt: [],
+          providerOptions: { openai: { previousResponseId: 'resp_previous' } },
+          tools: [
+            {
+              type: 'provider',
+              id: 'openai.video_read',
+              name: 'video_read',
+              args: { execution: 'client' },
+            },
+          ],
+        }),
+      ).rejects.toThrow(/Omit previousResponseId/);
+      expect(server.calls).toHaveLength(0);
+    });
+
+    it.each([
+      { type: 'video_read_call', execution: 'client', status: 'incomplete' },
+      { type: 'video_read_call', execution: 'server', status: 'completed' }, // missing range and modalities
+      {
+        type: 'video_read_call_output',
+        execution: 'server',
+        status: 'incomplete',
+      },
+    ])('rejects an unfinished $type in generate and stream', async fields => {
+      const item = { ...fields, id: 'vrc_1', call_id: 'call_read' };
+      const url = server.urls['https://api.openai.com/v1/responses'];
+      url.response = {
+        type: 'json-value',
+        body: createResponsesPayload([item]),
+      };
+      await expect(
+        provider('gpt-6.3-astra').doGenerate({ prompt: [] }),
+      ).rejects.toBeInstanceOf(InvalidResponseDataError);
+
+      url.response = {
+        type: 'stream-chunks',
+        chunks: [
+          `data: ${JSON.stringify({ type: 'response.output_item.done', output_index: 0, item })}\n\n`,
+        ],
+      };
+      const { stream } = await provider('gpt-6.3-astra').doStream({
+        prompt: [],
+      });
+      await expect(convertReadableStreamToArray(stream)).rejects.toBeInstanceOf(
+        InvalidResponseDataError,
+      );
+    });
+
     it('supports hosted video understanding on gpt-6.3-astra (doGenerate)', async () => {
       server.urls['https://api.openai.com/v1/responses'].response = {
         type: 'json-value',

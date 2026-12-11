@@ -55,12 +55,12 @@ export const videoReadInputSchema = lazySchema(() =>
       z.object({
         type: z.literal('read'),
         execution: videoReadExecutionSchema(),
-        status: z.enum(['in_progress', 'completed', 'incomplete']).optional(),
+        status: z.literal('completed').optional(),
         fileId: z.string().optional(),
         videoId: z.string().optional(),
-        startSeconds: z.number().optional(),
-        endSeconds: z.number().optional(),
-        modalities: z.array(z.enum(['frames', 'audio'])).optional(),
+        startSeconds: z.number(),
+        endSeconds: z.number(),
+        modalities: z.array(z.enum(['frames', 'audio'])),
         frames: videoFrameOptionsSchema().optional(),
         compression: z.number().optional(),
       }),
@@ -68,27 +68,35 @@ export const videoReadInputSchema = lazySchema(() =>
   ),
 );
 
+const videoMetadataSchema = () =>
+  z.object({
+    durationSeconds: z.number(),
+    width: z.number(),
+    height: z.number(),
+    sourceFps: z.number(),
+    hasAudio: z.boolean(),
+  });
+
 export const videoReadOutputSchema = lazySchema(() =>
   zodSchema(
-    z.discriminatedUnion('type', [
+    z.union([
       z.object({
         type: z.literal('metadata'),
-        execution: videoReadExecutionSchema().optional(),
+        execution: z.literal('client').optional(),
+        output: videoMetadataSchema(),
+      }),
+      z.object({
+        type: z.literal('metadata'),
+        execution: z.literal('server'),
         output: z.union([
           z.string(),
-          z.object({
-            durationSeconds: z.number(),
-            width: z.number(),
-            height: z.number(),
-            sourceFps: z.number().optional(),
-            hasAudio: z.boolean(),
-          }),
+          videoMetadataSchema().partial({ sourceFps: true }),
         ]),
       }),
       z.object({
         type: z.literal('read'),
         execution: videoReadExecutionSchema().optional(),
-        status: z.enum(['in_progress', 'completed', 'incomplete']).optional(),
+        status: z.literal('completed').optional(),
         output: z
           .union([
             z.string(),
