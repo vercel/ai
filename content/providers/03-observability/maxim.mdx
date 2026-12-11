@@ -21,6 +21,7 @@ description: Evaluate & Observe LLM applications with Maxim
 
 ```
 "ai"
+"@ai-sdk/react"
 "@ai-sdk/openai"
 "@ai-sdk/anthropic"
 "@ai-sdk/google"
@@ -279,7 +280,7 @@ export async function POST(req: Request) {
 
 ```javascript
 // components/Chat.jsx
-import { useChat } from 'ai/react';
+import { useChat } from '@ai-sdk/react';
 
 export default function Chat() {
   const { messages, input, handleInputChange, handleSubmit } = useChat({
