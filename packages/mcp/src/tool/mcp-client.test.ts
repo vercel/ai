@@ -1396,6 +1396,75 @@ describe('MCPClient', () => {
     `);
   });
 
+  it('should pass the cursor when listing resource templates', async () => {
+    const mockTransport = new MockMCPTransport();
+    const sendSpy = vi.spyOn(mockTransport, 'send');
+
+    client = await createMCPClient({
+      transport: mockTransport,
+    });
+
+    const result = await client.listResourceTemplates({
+      params: { cursor: 'page-2' },
+    });
+
+    expectTypeOf(result.nextCursor).toEqualTypeOf<string | undefined>();
+
+    expect(sendSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: 'resources/templates/list',
+        params: { cursor: 'page-2' },
+      }),
+    );
+  });
+
+  it('should page through resource templates with the returned cursor', async () => {
+    const mockTransport = new MockMCPTransport();
+    const send = mockTransport.send.bind(mockTransport);
+    vi.spyOn(mockTransport, 'send').mockImplementation(async message => {
+      if (
+        'id' in message &&
+        'method' in message &&
+        message.method === 'resources/templates/list'
+      ) {
+        const cursor = (message.params as { cursor?: string } | undefined)
+          ?.cursor;
+        mockTransport.onmessage?.({
+          jsonrpc: '2.0',
+          id: message.id,
+          result:
+            cursor === 'page-2'
+              ? {
+                  resourceTemplates: [
+                    { uriTemplate: 'file:///b/{path}', name: 'second' },
+                  ],
+                }
+              : {
+                  resourceTemplates: [
+                    { uriTemplate: 'file:///a/{path}', name: 'first' },
+                  ],
+                  nextCursor: 'page-2',
+                },
+        });
+        return;
+      }
+      return send(message);
+    });
+
+    client = await createMCPClient({
+      transport: mockTransport,
+    });
+
+    const page1 = await client.listResourceTemplates();
+    const page2 = await client.listResourceTemplates({
+      params: { cursor: page1.nextCursor },
+    });
+
+    expect(page1.resourceTemplates.map(t => t.name)).toEqual(['first']);
+    expect(page2.resourceTemplates.map(t => t.name)).toEqual(['second']);
+    expect(page2.nextCursor).toBeUndefined();
+  });
+
   it('should request completions from the server', async () => {
     const mockTransport = new MockMCPTransport({
       completionResult: {
