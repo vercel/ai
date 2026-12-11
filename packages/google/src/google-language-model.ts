@@ -461,7 +461,13 @@ export class GoogleLanguageModel implements LanguageModelV4 {
         ? options.tools?.filter(tool => tool.type === 'function')
         : options.tools;
     const entry = getGoogleLanguageModelEntry(this.modelId);
-    const { structuredOutput } = entry.capabilities.language;
+    const { structuredOutput, tools: toolCapabilities } =
+      entry.capabilities.language;
+    // Without mixed-tool support, provider tools drop every function tool,
+    // including the synthetic response tool. Keep the JSON response format.
+    const dropsFunctionTools =
+      tools?.some(tool => tool.type === 'provider') === true &&
+      !toolCapabilities.mixed;
     let jsonResponseTool: LanguageModelV4FunctionTool | undefined;
     // Gemini models before Gemini 3 reject JSON response formatting together
     // with function tools. Gemini 3 supports the combination only with automatic
@@ -470,6 +476,7 @@ export class GoogleLanguageModel implements LanguageModelV4 {
       responseFormat?.type === 'json' &&
       responseFormat.schema != null &&
       tools?.some(tool => tool.type === 'function') &&
+      !dropsFunctionTools &&
       entry.requestConfig.language.jsonResponseTool &&
       (!structuredOutput.withFunctionTools ||
         toolChoice?.type === 'required' ||

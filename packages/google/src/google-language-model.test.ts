@@ -1046,7 +1046,11 @@ describe('doGenerate', () => {
 
   const TEST_TOOL_RESULT_FILE_URL = 'https://example.com/tool-result-image.jpg';
 
+  const TEST_URL_GEMINI_3_PRO_IMAGE =
+    'https://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro-image-preview:generateContent';
+
   const server = createTestServer({
+    [TEST_URL_GEMINI_3_PRO_IMAGE]: {},
     [TEST_URL_GEMINI_PRO]: {},
     [TEST_URL_GEMINI_2_0_PRO]: {},
     [TEST_URL_GEMINI_2_0_FLASH_EXP]: {},
@@ -3160,6 +3164,49 @@ describe('doGenerate', () => {
         },
       }
     `);
+  });
+
+  it('should keep the JSON schema when provider tools drop the response tool', async () => {
+    server.urls[TEST_URL_GEMINI_3_PRO_IMAGE].response = {
+      type: 'json-value',
+      body: {
+        candidates: [
+          {
+            content: { parts: [{ text: '{}' }], role: 'model' },
+            finishReason: 'STOP',
+          },
+        ],
+      },
+    };
+
+    await provider.languageModel('gemini-3-pro-image-preview').doGenerate({
+      responseFormat: {
+        type: 'json',
+        schema: { type: 'object', properties: { a: { type: 'string' } } },
+      },
+      tools: [
+        {
+          type: 'function',
+          name: 'lookup',
+          inputSchema: { type: 'object', properties: {} },
+        },
+        {
+          type: 'provider',
+          id: 'google.google_search',
+          name: 'google_search',
+          args: {},
+        },
+      ],
+      prompt: TEST_PROMPT,
+    });
+
+    const body = (await server.calls[0].requestBodyJson) as any;
+    expect(body.generationConfig.responseMimeType).toBe('application/json');
+    expect(body.generationConfig.responseJsonSchema).toEqual({
+      type: 'object',
+      properties: { a: { type: 'string' } },
+    });
+    expect(body.tools).toEqual([{ googleSearch: {} }]);
   });
 
   it('should not pass specification with responseFormat and structuredOutputs = false', async () => {

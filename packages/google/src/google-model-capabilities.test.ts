@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { getGoogleLanguageModelEntry } from './google-model-catalog';
 import { getGoogleModelCapabilities } from './google-model-capabilities';
 
 describe('getGoogleModelCapabilities', () => {
@@ -101,10 +102,24 @@ describe('getGoogleModelCapabilities', () => {
         supportsMixedTools: false,
       },
     },
+    {
+      modelId: 'models/gemini-3-pro-image-preview',
+      expected: getGoogleModelCapabilities('gemini-3-pro-image-preview'),
+    },
+    {
+      modelId: 'publishers/google/models/gemini-3.1-flash-image-preview',
+      expected: getGoogleModelCapabilities('gemini-3.1-flash-image-preview'),
+    },
   ])(
     'classifies $modelId without falling back to legacy behavior',
     ({ modelId, expected }) => {
       expect(getGoogleModelCapabilities(modelId)).toEqual(expected);
     },
   );
+
+  it('uses the listed row for a models/ resource path', () => {
+    expect(
+      getGoogleLanguageModelEntry('models/gemini-3.1-flash-image-preview'),
+    ).toEqual(getGoogleLanguageModelEntry('gemini-3.1-flash-image-preview'));
+  });
 });

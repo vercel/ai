@@ -1717,11 +1717,14 @@ export const googleModelCatalog: Readonly<
 export function getGoogleLanguageModelEntry(
   modelId: string,
 ): GoogleLanguageModelEntry {
+  // Resource paths such as `models/<id>` and `publishers/google/models/<id>`
+  // name the same model as the bare ID.
+  const listedId = modelId.replace(/^(?:.*\/)?models\//, '');
   return Object.prototype.hasOwnProperty.call(
     googleListedLanguageModelEntries,
-    modelId,
+    listedId,
   )
-    ? googleListedLanguageModelEntries[modelId]
+    ? googleListedLanguageModelEntries[listedId]
     : createGoogleLanguageModelEntry(resolveUnlistedLanguageModelRow(modelId));
 }
 
