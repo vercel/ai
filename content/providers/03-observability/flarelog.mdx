@@ -1,0 +1,99 @@
+---
+title: FlareLog
+description: Track AI SDK costs per customer alongside your app's errors and logs with FlareLog
+---
+
+# FlareLog
+
+[FlareLog](https://flarelog.dev) is error tracking and logging for TypeScript apps, with AI cost tracking built in. It records every AI SDK call with its model, token usage, latency and cost, and breaks the cost down per customer, feature and plan, next to your app's errors and logs.
+
+FlareLog reads each call from the request your AI provider receives, so it works without the AI SDK `telemetry` option or an OpenTelemetry setup, streaming included.
+
+## Setup
+
+Sign up at [flarelog.dev](https://flarelog.dev), create a project and copy its API key into your environment:
+
+```bash filename=".env"
+FLARELOG_API_KEY=fl_...
+```
+
+Install the FlareLog SDK:
+
+<InstallPackages packages="@flarelog/sdk" />
+
+Create one logger with `ai: true`, in a module your server code loads before it calls the AI SDK:
+
+```ts filename="lib/flarelog.ts"
+import { flarelog } from '@flarelog/sdk';
+
+export const logger = flarelog({
+  apiKey: process.env.FLARELOG_API_KEY,
+  ai: true,
+});
+```
+
+That's all. `generateText`, `streamText`, `generateObject` and `streamObject` calls are recorded with no changes to your AI SDK code:
+
+```ts
+import './lib/flarelog';
+import { generateText } from 'ai';
+import { openai } from '@ai-sdk/openai';
+
+const { text } = await generateText({
+  model: openai('gpt-6-luna'),
+  prompt: 'What is love?',
+});
+```
+
+Token usage and cost are read for OpenAI (Responses and Chat Completions APIs) and Anthropic. Calls to other providers are recorded with their model and latency.
+
+## Cost per customer
+
+To see what each customer costs you, pass these headers with the AI SDK `headers` option. FlareLog reads them and removes them before the request is sent, so your provider never receives them:
+
+```ts highlight="6-10"
+import { streamText } from 'ai';
+import { anthropic } from '@ai-sdk/anthropic';
+
+const result = streamText({
+  model: anthropic('claude-sonnet-5-5'),
+  headers: {
+    'x-flarelog-user-id': user.id,
+    'x-flarelog-feature': 'chat',
+    'x-flarelog-plan': user.plan,
+  },
+  prompt,
+});
+```
+
+- `x-flarelog-user-id`: the customer or account the call is billed to. Use an ID, not an email or name.
+- `x-flarelog-feature`: the product feature that made the call, such as `chat` or `summarize`.
+- `x-flarelog-plan`: the customer's plan, such as `free` or `pro`.
+
+The FlareLog dashboard shows AI cost per customer, feature, plan and model. Set each plan's monthly price once and it also shows the margin per customer.
+
+## Without `ai: true`
+
+To record only some calls, leave `ai: true` off and wrap those calls with `withFlarelog`. It reads the usage the AI SDK reports. It returns `streamText` results right away and records them when the stream ends:
+
+```ts
+import { withFlarelog } from '@flarelog/sdk/ai';
+import { generateText, streamText } from 'ai';
+import { openai } from '@ai-sdk/openai';
+import { logger } from './lib/flarelog';
+
+const { text } = await withFlarelog(
+  generateText({ model: openai('gpt-6-luna'), prompt }),
+  { logger, userId: user.id, feature: 'summarize' },
+);
+
+const result = withFlarelog(
+  streamText({ model: openai('gpt-6-luna'), prompt }),
+  { logger, userId: user.id, feature: 'chat' },
+);
+```
+
+## Resources
+
+- [AI cost tracking guide](https://docs.flarelog.dev/ai-observability)
+- [FlareLog docs](https://docs.flarelog.dev)
