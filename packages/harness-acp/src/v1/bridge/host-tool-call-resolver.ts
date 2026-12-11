@@ -1,6 +1,7 @@
 import type { ToolCallUpdate } from '@agentclientprotocol/sdk';
-import { isRecord, type BridgeTurn } from '@ai-sdk/harness/bridge';
+import type { BridgeTurn } from '@ai-sdk/harness/bridge';
 import type { ACPToolCall } from '../../acp-tool-call';
+import { acpHostToolCallResolutionResultSchema } from './host-tool-relay-protocol';
 import { mergeObservedToolCall } from './merge-observed-tool-call';
 
 export type HostToolCall = {
@@ -117,15 +118,9 @@ function parseHostToolCall({
   output: unknown;
   toolNames: ReadonlyArray<string>;
 }): HostToolCall | undefined {
-  if (!isRecord(output)) return undefined;
-  const hostToolCall = output.hostToolCall;
-  if (
-    !isRecord(hostToolCall) ||
-    typeof hostToolCall.toolName !== 'string' ||
-    !toolNames.includes(hostToolCall.toolName) ||
-    !isRecord(hostToolCall.input)
-  ) {
-    return undefined;
-  }
-  return { toolName: hostToolCall.toolName, input: hostToolCall.input };
+  const parsed = acpHostToolCallResolutionResultSchema.safeParse(output);
+  if (!parsed.success || parsed.data.hostToolCall == null) return undefined;
+  const { hostToolCall } = parsed.data;
+  if (!toolNames.includes(hostToolCall.toolName)) return undefined;
+  return hostToolCall;
 }

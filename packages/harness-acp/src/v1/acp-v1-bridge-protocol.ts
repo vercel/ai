@@ -233,14 +233,7 @@ const acpHostToolCallResolutionRequestSchema = z.object({
   toolNames: z.array(z.string()),
 });
 
-export const acpHostToolCallResolutionResultSchema = z.object({
-  hostToolCall: z
-    .object({
-      toolName: z.string(),
-      input: z.record(z.string(), z.unknown()),
-    })
-    .nullable(),
-});
+export { acpHostToolCallResolutionResultSchema } from './bridge/host-tool-relay-protocol';
 
 export const outboundMessageSchema = z.union([
   harnessV1BridgeOutboundMessageSchema,

@@ -705,10 +705,7 @@ function getProperty({
   value: unknown;
   property: string;
 }): unknown {
-  if (value == null || typeof value !== 'object' || Array.isArray(value)) {
-    return undefined;
-  }
-  return Reflect.get(value, property);
+  return isRecord(value) ? value[property] : undefined;
 }
 
 function isTerminalToolUpdate(

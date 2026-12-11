@@ -11,12 +11,7 @@ export function resolveACPSessionRestorationMethod({
   initialization: ACPInitializeResult;
   harnessId: string;
 }): ACPSessionRestorationMethod {
-  const sessionCapabilities = initialization.agentCapabilities
-    ?.sessionCapabilities as Readonly<Record<string, unknown>> | undefined;
-  if (
-    sessionCapabilities?.resume != null &&
-    sessionCapabilities.resume !== false
-  ) {
+  if (initialization.agentCapabilities?.sessionCapabilities?.resume) {
     return 'resume';
   }
   if (initialization.agentCapabilities?.loadSession === true) {
