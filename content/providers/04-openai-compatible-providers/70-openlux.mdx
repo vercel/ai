@@ -1,0 +1,105 @@
+---
+title: OpenLux
+description: Use the OpenLux OpenAI compatible API with the AI SDK.
+---
+
+# OpenLux Provider
+
+[OpenLux](https://www.openlux.ai/) is an API gateway that serves models from OpenAI, Anthropic, Google, DeepSeek, Alibaba (Qwen), Moonshot (Kimi), Zhipu (GLM) and others through one OpenAI-compatible API, billed pay-as-you-go in USD. You can use its Chat Completions endpoint with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+## Setup
+
+Install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+[Create an OpenLux account](https://www.openlux.ai/register?channel=c_zluxhnwa), create an API key in the console, and set it as a server-side environment variable:
+
+```bash
+export OPENLUX_API_KEY=your-api-key
+```
+
+See the [OpenLux AI SDK guide](https://doc.openlux.ai/en/tutorials/vercel-ai-sdk-setup) for step-by-step instructions.
+
+## Provider Instance
+
+Create an OpenLux provider instance with `createOpenAICompatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const openlux = createOpenAICompatible({
+  name: 'openlux',
+  apiKey: process.env.OPENLUX_API_KEY,
+  baseURL: 'https://api.openlux.ai/v1',
+});
+```
+
+The `apiKey` setting sends your key as a Bearer token in the `Authorization` header.
+
+## Language Models
+
+Create a language model by passing an OpenLux model ID to the provider instance:
+
+```ts
+const model = openlux('claude-sonnet-5-5');
+```
+
+### Generate Text
+
+Use `generateText` to generate text with the model:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const openlux = createOpenAICompatible({
+  name: 'openlux',
+  apiKey: process.env.OPENLUX_API_KEY,
+  baseURL: 'https://api.openlux.ai/v1',
+});
+
+const { text } = await generateText({
+  model: openlux('claude-sonnet-5-5'),
+  prompt: 'Explain what an API gateway does in one sentence.',
+});
+
+console.log(text);
+```
+
+### Stream Text
+
+Use `streamText` to stream text as it is generated:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const openlux = createOpenAICompatible({
+  name: 'openlux',
+  apiKey: process.env.OPENLUX_API_KEY,
+  baseURL: 'https://api.openlux.ai/v1',
+});
+
+const result = streamText({
+  model: openlux('claude-sonnet-5-5'),
+  prompt: 'Count from 1 to 5, separated by spaces.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+## Supported Models and Capabilities
+
+This integration uses OpenLux's OpenAI-compatible Chat Completions endpoint for text generation and streaming. Support for tools, vision, structured outputs, and reasoning depends on the selected model.
+
+The model catalog changes over time. Use the authenticated `GET https://api.openlux.ai/v1/models` endpoint to list the model IDs available to your key, and see the [OpenLux pricing page](https://www.openlux.ai/pricing) for prices.
+
+## Resources
+
+- [OpenLux AI SDK guide](https://doc.openlux.ai/en/tutorials/vercel-ai-sdk-setup)
+- [OpenLux documentation](https://doc.openlux.ai/en/tutorials/00-intro)
+- [OpenLux pricing](https://www.openlux.ai/pricing)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
