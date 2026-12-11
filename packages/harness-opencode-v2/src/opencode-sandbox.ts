@@ -321,9 +321,38 @@ export function adaptWorkspaceBuiltinTool(options: {
 }
 
 /**
+ * Checks whether `normalizedTarget` starts with `normalizedPrefix` segment by
+ * segment (case-insensitively) and returns the remaining relative segments when
+ * matched.
+ */
+function matchVirtualWorkspacePrefix(options: {
+  normalizedTarget: string;
+  normalizedWorkspaceDir: string;
+}): string | undefined {
+  const workspaceSegments =
+    options.normalizedWorkspaceDir === '/'
+      ? []
+      : options.normalizedWorkspaceDir.slice(1).split('/');
+  const targetSegments =
+    options.normalizedTarget === '/'
+      ? []
+      : options.normalizedTarget.slice(1).split('/');
+  if (targetSegments.length < workspaceSegments.length) {
+    return undefined;
+  }
+  for (let i = 0; i < workspaceSegments.length; i++) {
+    if (
+      targetSegments[i].toLowerCase() !== workspaceSegments[i].toLowerCase()
+    ) {
+      return undefined;
+    }
+  }
+  return targetSegments.slice(workspaceSegments.length).join('/');
+}
+
+/**
  * Resolves a path requested by OpenCode against the sandbox `workDir`,
- * mapping OpenCode's virtual `workspaceDir` prefix onto the sandbox `workDir`
- * and rejecting paths that escape `workDir`.
+ * mapping OpenCode's virtual `workspaceDir` prefix onto the sandbox `workDir`.
  */
 export function resolveSandboxWorkDirPath(options: {
   /**
@@ -341,41 +370,33 @@ export function resolveSandboxWorkDirPath(options: {
    */
   workspaceDir?: string;
 }): string {
+  if (options.targetPath.includes('\0')) {
+    throw new Error('Path must not contain NUL bytes.');
+  }
   const normalizedWorkDir = posix.resolve('/', options.workDir);
   const normalizedWorkspaceDir =
     options.workspaceDir != null
       ? posix.resolve('/', options.workspaceDir)
       : normalizedWorkDir;
 
-  let resolved: string;
   if (posix.isAbsolute(options.targetPath)) {
     const normalizedTarget = posix.resolve(options.targetPath);
-    const virtualPrefix =
-      normalizedWorkspaceDir === '/' ? '/' : `${normalizedWorkspaceDir}/`;
-    if (
-      normalizedWorkspaceDir !== normalizedWorkDir &&
-      (normalizedTarget === normalizedWorkspaceDir ||
-        normalizedTarget.startsWith(virtualPrefix))
-    ) {
-      const relative = posix.relative(normalizedWorkspaceDir, normalizedTarget);
-      resolved =
-        relative.length === 0
-          ? normalizedWorkDir
-          : posix.resolve(normalizedWorkDir, relative);
-    } else {
-      resolved = normalizedTarget;
+    const relative =
+      normalizedWorkspaceDir !== normalizedWorkDir
+        ? matchVirtualWorkspacePrefix({
+            normalizedTarget,
+            normalizedWorkspaceDir,
+          })
+        : undefined;
+    if (relative !== undefined) {
+      return relative.length === 0
+        ? normalizedWorkDir
+        : posix.resolve(normalizedWorkDir, relative);
     }
-  } else {
-    resolved = posix.resolve(normalizedWorkDir, options.targetPath);
+    return normalizedTarget;
   }
 
-  const prefix = normalizedWorkDir === '/' ? '/' : `${normalizedWorkDir}/`;
-  if (resolved !== normalizedWorkDir && !resolved.startsWith(prefix)) {
-    throw new Error(
-      `Path "${options.targetPath}" is outside the workspace directory "${normalizedWorkDir}".`,
-    );
-  }
-  return resolved;
+  return posix.resolve(normalizedWorkDir, options.targetPath);
 }
 
 /**
@@ -438,6 +459,7 @@ export function createOpenCodeSandboxEnvironment(options: {
     Effect.tryPromise({
       try: async () => {
         const { session, workDir } = await accessor.getSandbox();
+        const abortSignal = accessor.getAbortSignal();
         const resolvedPath = resolveSandboxWorkDirPath({
           targetPath: params.path,
           workDir,
@@ -447,7 +469,7 @@ export function createOpenCodeSandboxEnvironment(options: {
           session,
           workDir,
           resolvedPath,
-          abortSignal: accessor.getAbortSignal(),
+          abortSignal,
         });
       },
       catch: error =>
@@ -739,23 +761,23 @@ export function createOpenCodeSandboxEnvironment(options: {
           };
         }
         const { session, workDir } = await accessor.getSandbox();
-        const cwd =
-          typeof command.options?.cwd === 'string'
-            ? resolveSandboxWorkDirPath({
-                targetPath: command.options.cwd,
-                workDir,
-                workspaceDir,
-              })
-            : workDir;
-        const script = formatSandboxCommand({
-          command: String(command.command),
-          args: (command.args ?? []).map(String),
-        });
         const abortSignal = AbortSignal.any([
           accessor.getAbortSignal(),
           commandAbort.signal,
         ]);
+        const script = formatSandboxCommand({
+          command: String(command.command),
+          args: (command.args ?? []).map(String),
+        });
         try {
+          const cwd =
+            typeof command.options?.cwd === 'string'
+              ? resolveSandboxWorkDirPath({
+                  targetPath: command.options.cwd,
+                  workDir,
+                  workspaceDir,
+                })
+              : workDir;
           const proc = await session.spawn({
             command: script,
             workingDirectory: cwd,
@@ -975,15 +997,15 @@ export function wrapRipgrepWithSandboxFallback(options: {
     abortSignal?: AbortSignal;
   }) => {
     const { session, workDir } = await accessor.getSandbox();
+    const abortSignal =
+      params.abortSignal == null
+        ? accessor.getAbortSignal()
+        : AbortSignal.any([accessor.getAbortSignal(), params.abortSignal]);
     const resolvedCwd = resolveSandboxWorkDirPath({
       targetPath: params.cwd,
       workDir,
       workspaceDir,
     });
-    const abortSignal =
-      params.abortSignal == null
-        ? accessor.getAbortSignal()
-        : AbortSignal.any([accessor.getAbortSignal(), params.abortSignal]);
     const hiddenFilter = params.hidden ? '' : " ! -path '*/.*'";
     const result = await session.run({
       command: `find . \\( -name .git -o -name node_modules \\) -prune -o -type f${hiddenFilter} -print 2>/dev/null | head -c ${MAX_SEARCH_OUTPUT_LENGTH}`,
@@ -1017,15 +1039,15 @@ export function wrapRipgrepWithSandboxFallback(options: {
 
   const grepInSandbox = async (params: Ripgrep.GrepInput) => {
     const { session, workDir } = await accessor.getSandbox();
+    const abortSignal =
+      params.signal == null
+        ? accessor.getAbortSignal()
+        : AbortSignal.any([accessor.getAbortSignal(), params.signal]);
     const resolvedCwd = resolveSandboxWorkDirPath({
       targetPath: params.cwd,
       workDir,
       workspaceDir,
     });
-    const abortSignal =
-      params.signal == null
-        ? accessor.getAbortSignal()
-        : AbortSignal.any([accessor.getAbortSignal(), params.signal]);
     const grepFlags = ['-n', params.literal ? '-F' : '-E'];
     if (params.caseSensitive === false) {
       grepFlags.push('-i');
@@ -1038,7 +1060,14 @@ export function wrapRipgrepWithSandboxFallback(options: {
     ].join(' ');
     let command: string;
     if (params.file != null && params.file.length > 0) {
-      command = `${grepCmd} -- ${shellQuote(params.file)} /dev/null`;
+      const resolvedFile = resolveSandboxWorkDirPath({
+        targetPath: posix.isAbsolute(params.file)
+          ? params.file
+          : posix.resolve(resolvedCwd, params.file),
+        workDir,
+        workspaceDir,
+      });
+      command = `${grepCmd} -- ${shellQuote(resolvedFile)} /dev/null`;
     } else {
       const includeClause =
         params.include != null && params.include.length > 0

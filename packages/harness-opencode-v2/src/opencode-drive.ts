@@ -149,22 +149,29 @@ export function stripOpenCodeWorkspacePrefix(options: {
   if (!options.value.startsWith('/')) {
     return options.value;
   }
-  const normalizedWorkspace = posix.resolve(options.workspaceDir);
-  const normalizedValue = posix.resolve(options.value);
-  const virtualPrefix =
-    normalizedWorkspace === '/' ? '/' : `${normalizedWorkspace}/`;
-  if (normalizedValue === normalizedWorkspace) return '.';
-  if (normalizedValue.startsWith(virtualPrefix)) {
-    return posix.relative(normalizedWorkspace, normalizedValue) || '.';
+  const normalizedWorkspace = posix.resolve('/', options.workspaceDir);
+  const normalizedValue = posix.resolve('/', options.value);
+  const workspaceSegments =
+    normalizedWorkspace === '/' ? [] : normalizedWorkspace.slice(1).split('/');
+  const valueSegments =
+    normalizedValue === '/' ? [] : normalizedValue.slice(1).split('/');
+  if (valueSegments.length < workspaceSegments.length) {
+    return options.value;
   }
-  return options.value;
+  for (let i = 0; i < workspaceSegments.length; i++) {
+    if (valueSegments[i].toLowerCase() !== workspaceSegments[i].toLowerCase()) {
+      return options.value;
+    }
+  }
+  const remaining = valueSegments.slice(workspaceSegments.length);
+  return remaining.length === 0 ? '.' : remaining.join('/');
 }
 
 /**
  * Normalizes OpenCode's virtual `workspaceDir` paths on a built-in tool input
  * before passing it to `executeBuiltinTool()`.
  */
-function normalizeOpenCodeBuiltinInput(options: {
+export function normalizeOpenCodeBuiltinInput(options: {
   input: JSONValue;
   workspaceDir: string;
 }): JSONValue {
@@ -186,6 +193,25 @@ function normalizeOpenCodeBuiltinInput(options: {
         copy[field] = stripped;
         changed = true;
       }
+    }
+  }
+  const patchText = record.patchText;
+  if (typeof patchText === 'string') {
+    const normalizedPatchText = patchText.replace(
+      /^(\*\*\* (?:Add File|Update File|Delete File|Move to): )([^\r\n]+)$/gm,
+      (_match, prefix: string, rawPath: string) => {
+        const trimmed = rawPath.trim();
+        if (trimmed.length === 0) return `${prefix}${rawPath}`;
+        const stripped = stripOpenCodeWorkspacePrefix({
+          value: trimmed,
+          workspaceDir,
+        });
+        return `${prefix}${stripped}`;
+      },
+    );
+    if (normalizedPatchText !== patchText) {
+      copy.patchText = normalizedPatchText;
+      changed = true;
     }
   }
   return changed ? copy : input;
