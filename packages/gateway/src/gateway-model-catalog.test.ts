@@ -11,13 +11,36 @@ import {
 import { gatewayModelCapabilities } from './index';
 
 describe('gatewayModelCapabilities', () => {
-  it('exposes each model through its operation with resolved options', () => {
+  it('exposes each model through its operation with public capabilities and resolved options', () => {
+    const internalFields = [
+      'overrides',
+      'autoCache',
+      'geminiInteractions',
+      'bedrockMantle',
+      'bedrockAnthropic',
+      'vertexAnthropic',
+      'vertexMaas',
+      'vertexXai',
+      'azureDeepSeek',
+      'azureMai',
+      'azureTypesafe',
+      'openaiLive',
+    ] as const;
+
     for (const [modelId, entry] of Object.entries(gatewayModelCatalog)) {
       const models: Readonly<Record<string, GatewayModelRowSpec>> =
         gatewayModelDefinitions[entry.type];
-      const { overrides: _overrides, ...capabilities } = models[modelId];
+      const row = models[modelId];
+      const capabilities = {
+        providers: [...row.providers],
+        ...(row.variant !== undefined ? { variant: row.variant } : {}),
+        ...(row.reasoning !== undefined ? { reasoning: row.reasoning } : {}),
+        ...(row.fast !== undefined ? { fast: row.fast } : {}),
+        ...(row.tiers !== undefined ? { tiers: { ...row.tiers } } : {}),
+      };
 
-      expect(gatewayModelCapabilities(modelId)).toEqual({
+      const result = gatewayModelCapabilities(modelId);
+      expect(result).toEqual({
         provider: 'gateway',
         modelId,
         endpoints: {
@@ -28,7 +51,41 @@ describe('gatewayModelCapabilities', () => {
           },
         },
       });
+
+      const returnedCapabilities = result?.endpoints[entry.type]?.capabilities;
+      for (const field of internalFields) {
+        expect(returnedCapabilities).not.toHaveProperty(field);
+      }
     }
+  });
+
+  it('returns isolated clones so caller mutations do not corrupt the catalog', () => {
+    const first = gatewayModelCapabilities('openai/gpt-5.4');
+    expect(first).toBeDefined();
+    const endpoint = first!.endpoints.language!;
+
+    (endpoint.capabilities.providers as string[]).push('mutated-provider');
+    if (endpoint.capabilities.tiers) {
+      (endpoint.capabilities.tiers as Record<string, string>).openai = 'none';
+    }
+    const storeCap = endpoint.providerOptions.openai.store;
+    expect(typeof storeCap).toBe('object');
+    (storeCap as { condition: string }).condition = 'mutated';
+    (endpoint.providerOptions.openai as Record<string, unknown>).extra = true;
+
+    const second = gatewayModelCapabilities('openai/gpt-5.4');
+    expect(second?.endpoints.language?.capabilities.providers).not.toContain(
+      'mutated-provider',
+    );
+    expect(second?.endpoints.language?.capabilities.tiers?.openai).toBe(
+      'flex+priority',
+    );
+    expect(second?.endpoints.language?.providerOptions.openai.store).toEqual({
+      condition: expect.stringContaining('Forced to false'),
+    });
+    expect(
+      second?.endpoints.language?.providerOptions.openai,
+    ).not.toHaveProperty('extra');
   });
 
   it('returns undefined for unlisted IDs', () => {
@@ -421,19 +478,40 @@ describe('gatewayModelCatalog', () => {
       ]);
     });
 
-    it('marks -free models as supporting allowFallbackFromFree', () => {
-      expect(
-        gatewayModelCatalog['nvidia/nemotron-3.5-lightning-free']
-          .providerOptions.gateway.allowFallbackFromFree,
-      ).toBe(true);
-      expect(
-        gatewayModelCatalog['fish-audio/s3-pro-free'].providerOptions.gateway
-          .allowFallbackFromFree,
-      ).toBe(true);
-      expect(
-        gatewayModelCatalog['nvidia/nemotron-3.5-lightning'].providerOptions
-          .gateway.allowFallbackFromFree,
-      ).toBe(false);
+    it('omits undocumented, entitlement-gated, and removed gateway options', () => {
+      const excludedOptions = [
+        'hipaaCompliant',
+        'transcripts',
+        'optIn',
+        'allowFallbackFromFree',
+        'contextManagement',
+        'cacheTtl',
+        'cacheAnchorMessageIndex',
+      ];
+
+      for (const options of Object.values(gatewayProviderOptions)) {
+        for (const key of excludedOptions) {
+          expect(options).not.toHaveProperty(key);
+        }
+      }
+
+      for (const entry of Object.values(gatewayModelCatalog)) {
+        for (const key of excludedOptions) {
+          expect(entry.providerOptions.gateway).not.toHaveProperty(key);
+        }
+      }
+    });
+
+    it('keeps internal capacity and vendor tier details out of condition strings', () => {
+      const pro = gatewayModelCatalog['google/gemini-2.5-pro'];
+      expect(pro.providerOptions.vertex.requestType).toMatchObject({
+        condition: expect.not.stringContaining('Provisioned Throughput'),
+      });
+
+      const fireworks = gatewayModelCatalog['fireworks/ember-1'];
+      expect(fireworks.providerOptions.fireworks.serviceTier).toMatchObject({
+        condition: expect.not.stringContaining('Forced to priority'),
+      });
     });
 
     it('disables dimensions on text-embedding-ada-002 and instructions on tts-1 / tts-1-hd', () => {

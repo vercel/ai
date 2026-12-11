@@ -1,8 +1,11 @@
 import {
   buildGatewayModelEntry,
   type GatewayModelCatalogEntry,
+  type GatewayModelProviderOptions,
   type GatewayModelRowSpec,
   type GatewayModelType,
+  type GatewayNamespaceProviderOptions,
+  type GatewayPublicModelCapabilities,
 } from './gateway-model-catalog-options';
 
 export {
@@ -13,6 +16,7 @@ export {
   type GatewayModelSpec,
   type GatewayModelType,
   type GatewayNamespaceProviderOptions,
+  type GatewayPublicModelCapabilities,
 } from './gateway-model-catalog-options';
 
 /**
@@ -3364,6 +3368,38 @@ export function getGatewayModelEntry(
     : undefined;
 }
 
+function projectPublicCapabilities(
+  row: GatewayModelRowSpec,
+): GatewayPublicModelCapabilities {
+  return {
+    providers: [...row.providers],
+    ...(row.variant !== undefined ? { variant: row.variant } : {}),
+    ...(row.reasoning !== undefined ? { reasoning: row.reasoning } : {}),
+    ...(row.fast !== undefined ? { fast: row.fast } : {}),
+    ...(row.tiers !== undefined ? { tiers: { ...row.tiers } } : {}),
+  };
+}
+
+function cloneProviderOptions(
+  providerOptions: GatewayModelProviderOptions,
+): GatewayModelProviderOptions {
+  const cloned: Record<string, GatewayNamespaceProviderOptions> = {};
+  for (const [namespace, options] of Object.entries(providerOptions)) {
+    const clonedNamespace: Record<
+      string,
+      GatewayNamespaceProviderOptions[string]
+    > = {};
+    for (const [key, capability] of Object.entries(options)) {
+      clonedNamespace[key] =
+        typeof capability === 'object' && capability !== null
+          ? { ...capability }
+          : capability;
+    }
+    cloned[namespace] = clonedNamespace;
+  }
+  return cloned;
+}
+
 /** Returns the declared capabilities and resolved options for a Gateway model. */
 export function gatewayModelCapabilities(
   modelId: GatewayCatalogModelId | (string & {}),
@@ -3371,17 +3407,18 @@ export function gatewayModelCapabilities(
   const entry = getGatewayModelEntry(modelId);
   if (entry == null) return;
 
-  const { type: operation, providerOptions } = entry;
+  const { type: operation } = entry;
   const models: Readonly<Record<string, GatewayModelRowSpec>> =
     gatewayModelDefinitions[operation];
-  const { overrides: _overrides, ...capabilities } = models[modelId];
+  const capabilities = projectPublicCapabilities(models[modelId]);
+  const providerOptions = cloneProviderOptions(entry.providerOptions);
 
   const endpoints: Partial<
     Record<
       GatewayModelType,
       {
         operation: GatewayModelType;
-        capabilities: Omit<GatewayModelRowSpec, 'overrides'>;
+        capabilities: GatewayPublicModelCapabilities;
         providerOptions: GatewayModelCatalogEntry['providerOptions'];
       }
     >
