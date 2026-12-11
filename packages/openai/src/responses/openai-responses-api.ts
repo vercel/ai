@@ -172,6 +172,20 @@ export type OpenAIResponsesSystemMessage = {
       }>;
 };
 
+export type OpenAIResponsesInputAudioFormat =
+  | {
+      type:
+        | 'audio/wav'
+        | 'audio/mpeg'
+        | 'audio/mp4'
+        | 'audio/webm'
+        | 'audio/ogg';
+    }
+  | {
+      type: 'audio/pcm';
+      sample_rate: number;
+    };
+
 export type OpenAIResponsesUserMessage = {
   type?: 'message';
   role: 'user';
@@ -205,6 +219,18 @@ export type OpenAIResponsesUserMessage = {
     | {
         type: 'input_file';
         file_id: string;
+        prompt_cache_breakpoint?: OpenAIResponsesPromptCacheBreakpoint;
+      }
+    | {
+        type: 'input_audio';
+        audio_url: string;
+        format?: OpenAIResponsesInputAudioFormat;
+        prompt_cache_breakpoint?: OpenAIResponsesPromptCacheBreakpoint;
+      }
+    | {
+        type: 'input_audio';
+        file_id: string;
+        format?: OpenAIResponsesInputAudioFormat;
         prompt_cache_breakpoint?: OpenAIResponsesPromptCacheBreakpoint;
       }
   >;

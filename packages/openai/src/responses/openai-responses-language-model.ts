@@ -277,6 +277,8 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
     });
 
     const customProviderToolNames = new Set<string>();
+    const supportsAudioUnderstanding =
+      modelCapabilities.supportsAudioUnderstanding;
     const {
       tools: openaiTools,
       toolChoice: openaiToolChoice,
@@ -356,6 +358,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
         hasShellTool: hasOpenAITool('openai.shell'),
         hasApplyPatchTool: hasOpenAITool('openai.apply_patch'),
         toolSearchToolName: getOpenAIToolName('openai.tool_search'),
+        supportsAudioUnderstanding,
         customProviderToolNames:
           customProviderToolNames.size > 0
             ? customProviderToolNames

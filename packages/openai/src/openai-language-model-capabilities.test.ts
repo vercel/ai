@@ -131,12 +131,13 @@ describe('getOpenAILanguageModelCapabilities', () => {
         supportsPriorityProcessing: true,
         supportsConfigurationUpdate: true,
         supportsAsyncToolCalling: true,
+        supportsAudioUnderstanding: false,
         supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
         supportsNonReasoningParameters: false,
       });
     });
 
-    it.each(['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.3-astra'])(
+    it.each(['gpt-6.2-astra', 'gpt-6.2-sol'])(
       'supports the documented %s capabilities',
       modelId => {
         expect(getOpenAILanguageModelCapabilities(modelId)).toEqual({
@@ -146,11 +147,26 @@ describe('getOpenAILanguageModelCapabilities', () => {
           supportsPriorityProcessing: true,
           supportsConfigurationUpdate: true,
           supportsAsyncToolCalling: true,
+          supportsAudioUnderstanding: false,
           supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
           supportsNonReasoningParameters: false,
         });
       },
     );
+
+    it('supports the documented gpt-6.3-astra capabilities', () => {
+      expect(getOpenAILanguageModelCapabilities('gpt-6.3-astra')).toEqual({
+        isReasoningModel: true,
+        systemMessageMode: 'developer',
+        supportsFlexProcessing: true,
+        supportsPriorityProcessing: true,
+        supportsConfigurationUpdate: true,
+        supportsAsyncToolCalling: true,
+        supportsAudioUnderstanding: true,
+        supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+        supportsNonReasoningParameters: false,
+      });
+    });
 
     it('supports the documented GPT-6.1 Terra capabilities', () => {
       expect(getOpenAILanguageModelCapabilities('gpt-6.1-terra')).toEqual({
@@ -160,6 +176,7 @@ describe('getOpenAILanguageModelCapabilities', () => {
         supportsPriorityProcessing: true,
         supportsConfigurationUpdate: true,
         supportsAsyncToolCalling: true,
+        supportsAudioUnderstanding: false,
         supportedReasoningEfforts: [
           'none',
           'low',
@@ -263,5 +280,30 @@ describe('getOpenAILanguageModelCapabilities', () => {
         ).toEqual(expectedCapabilities);
       },
     );
+  });
+
+  describe('supportsAudioUnderstanding', () => {
+    it('gates Responses API audio understanding to the exact gpt-6.3-astra model ID', () => {
+      expect(
+        getOpenAILanguageModelCapabilities('gpt-6.3-astra')
+          .supportsAudioUnderstanding,
+      ).toBe(true);
+
+      for (const modelId of [
+        'gpt-6.3-astra-2026-12-01',
+        'gpt-6.2-astra',
+        'gpt-6.2-sol',
+        'gpt-6-astra',
+        'gpt-5.6',
+        'gpt-4o',
+        'gpt-99',
+        'custom-model',
+      ]) {
+        expect(
+          getOpenAILanguageModelCapabilities(modelId)
+            .supportsAudioUnderstanding,
+        ).toBe(false);
+      }
+    });
   });
 });

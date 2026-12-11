@@ -1994,6 +1994,93 @@ respond to questions about it.
 The PDF file should be passed using the `data` field,
 and the `mediaType` should be set to `'application/pdf'`.
 
+#### Audio Understanding
+
+`gpt-6.3-astra` supports direct audio understanding in the OpenAI Responses API through `audio/*` file parts in user messages. Supported formats are `.wav` (`audio/wav`), `.mp3` (`audio/mpeg`), `.m4a` (`audio/mp4`), `.webm` (`audio/webm`), `.ogg` (`audio/ogg`), and raw mono signed 16-bit little-endian `.pcm` (`audio/pcm`).
+
+Audio understanding in the Responses API is gated to `gpt-6.3-astra`. Remote audio URLs are not supported; supply either inline audio bytes/base64 or an uploaded OpenAI Files API file ID (`purpose: 'user_data'`).
+
+##### Inline and Uploaded Audio
+
+```ts
+import { openai } from '@ai-sdk/openai';
+import { generateText } from 'ai';
+import { readFile } from 'node:fs/promises';
+
+// Inline audio
+const inlineResult = await generateText({
+  model: openai('gpt-6.3-astra'),
+  messages: [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'file',
+          mediaType: 'audio/mpeg',
+          data: await readFile('./data/galileo.mp3'),
+        },
+        {
+          type: 'text',
+          text: 'Summarize what the speaker says in this recording.',
+        },
+      ],
+    },
+  ],
+});
+
+// Uploaded audio via the OpenAI Files API (file-id)
+const uploadedResult = await generateText({
+  model: openai('gpt-6.3-astra'),
+  messages: [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'file',
+          mediaType: 'audio/mpeg',
+          data: 'file-8EFBcWHsQxZV7YGezBC1fq',
+        },
+        { type: 'text', text: 'What key points are mentioned?' },
+      ],
+    },
+  ],
+});
+```
+
+##### Raw PCM and Prompt Caching
+
+For raw PCM (`audio/pcm`), provide `providerOptions.openai.audioFormat` with an integer `sampleRate` between 8,000 and 48,000 Hz. To cache a recording across follow-up questions, set `promptCacheOptions: { mode: 'explicit' }` on the request and `promptCacheBreakpoint: { mode: 'explicit' }` on the audio part:
+
+```ts
+const pcmResult = await generateText({
+  model: openai('gpt-6.3-astra'),
+  providerOptions: {
+    openai: {
+      promptCacheOptions: { mode: 'explicit' },
+    },
+  },
+  messages: [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'file',
+          mediaType: 'audio/pcm',
+          data: await readFile('./clip.pcm'),
+          providerOptions: {
+            openai: {
+              audioFormat: { type: 'audio/pcm', sampleRate: 16000 },
+              promptCacheBreakpoint: { mode: 'explicit' },
+            },
+          },
+        },
+        { type: 'text', text: 'What interrupted the speaker?' },
+      ],
+    },
+  ],
+});
+```
+
 #### Structured Outputs
 
 The OpenAI Responses API supports structured outputs. You can use `generateText` or `streamText` with [`Output`](/docs/reference/ai-sdk-core/output) to enforce structured outputs.
