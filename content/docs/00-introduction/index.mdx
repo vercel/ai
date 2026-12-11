@@ -1,60 +1,62 @@
 ---
 title: AI SDK by Vercel
-description: The TypeScript library for working with AI models—type-safe text generation, streaming, structured outputs, tool loops, agents, and multimodal APIs for any runtime.
+description: The TypeScript library for calling AI models in any runtime, with schema-validated structured outputs, multi-step tool loops, normalized streaming, agents, and multimodal APIs.
 ---
 
 # AI SDK
 
-The AI SDK is the TypeScript library for working with AI models in any JavaScript runtime—from Node.js scripts, CLIs, and backend APIs to multi-step agents and full-stack web apps.
+The AI SDK is a TypeScript library for calling AI models in any JavaScript runtime, including Node.js, Bun, Deno, Cloudflare Workers, backend APIs, CLIs, and web apps. It handles schema-validated structured outputs, multi-step tool execution loops, normalized streaming, deterministic testing mocks, and multimodal APIs so you do not have to build that plumbing yourself.
+
+Models run through [Vercel AI Gateway](/providers/ai-sdk-providers/ai-gateway) by default using `'provider/model'` strings, or directly through dedicated packages for OpenAI, Anthropic, Google, and other vendors.
 
 ## Why AI SDK?
 
-Provider REST SDKs handle HTTP requests, leaving you to hand-roll schema validation, multi-step tool loops, stream parsing, retries, mocks, and tracing—and rewrite them whenever you add another model or modality.
+First-party model SDKs such as `openai`, `@anthropic-ai/sdk`, and `@google/genai` wrap each vendor's HTTP API, leaving you to write your own schema validation, tool-calling loops, stream parsing, retries, mocks, and tracing. Switching models or adding another modality means repeating that work.
 
-Even if you only use one provider, the AI SDK gives you cleaner, production-ready TypeScript primitives:
+Even when your application targets one vendor, the AI SDK gives you a single TypeScript API for:
 
-- **Type-safe structured outputs:** Validate responses directly against Zod, Valibot, or JSON Schema with `Output.object()` and `Output.array()`.
-- **Automatic multi-step tool loops:** Define typed tools with `tool()` and let `generateText`, `streamText`, or `ToolLoopAgent` run execution loops and manage message state.
-- **Ergonomic streaming:** Consume `textStream`, `fullStream`, or `partialOutputStream` as standard async iterables without manual SSE parsing.
-- **Beyond text:** Built-in APIs for embeddings, reranking, image generation, speech, transcription, video, and realtime in the same package.
-- **Built for production & testing:** Ships with deterministic mock models (`ai/test`), middleware, MCP clients, OpenTelemetry, batch and file APIs, and local [DevTools](/docs/ai-sdk-core/devtools).
-- **Any model, zero lock-in:** Call 100+ models out of the box through [Vercel AI Gateway](/providers/ai-sdk-providers/ai-gateway) with `'provider/model'` strings, or connect directly to OpenAI, Anthropic, Google, and [dozens of other providers](/providers).
+- Validated structured outputs with `Output.object()` and `Output.array()` using Zod, Valibot, or JSON Schema
+- Multi-step tool execution loops and message state through `tool()`, `generateText`, `streamText`, and `ToolLoopAgent`
+- Async-iterable streaming (`textStream`, `fullStream`, `partialOutputStream`) without manual SSE parsing
+- Embeddings, reranking, image generation, speech, transcription, video, and realtime audio in the same package
+- Offline unit testing (`ai/test`), model middleware, MCP clients, OpenTelemetry instrumentation, batch jobs, file uploads, and local [DevTools](/docs/ai-sdk-core/devtools)
+- Access to 100+ models through [Vercel AI Gateway](/providers/ai-sdk-providers/ai-gateway) or direct vendor packages
 
 <PreviewSwitchProviders />
 
 ## Architecture
 
-Install `ai` everywhere, and layer on optional packages only when you need them:
+Install `ai` in every project, then add optional packages only when your stack needs them:
 
-- **[AI SDK Core](/docs/ai-sdk-core):** Core TypeScript APIs for text, streaming, structured data, tools, embeddings, media, batch jobs, testing, and telemetry.
-- **[Agents](/docs/agents) & [Harnesses](/docs/ai-sdk-harnesses):** `ToolLoopAgent` for custom tool-calling loops and `HarnessAgent` for running established agent harnesses such as Claude Code, Codex, and Pi using compatible stream and response primitives.
-- **[AI SDK UI](/docs/ai-sdk-ui)** _(optional)_: End-to-end typed hooks for React, Next.js, Vue, Svelte, and Angular when streaming to a web frontend.
+- **[AI SDK Core](/docs/ai-sdk-core):** Runtime-agnostic TypeScript APIs for text, streaming, structured data, tools, embeddings, media, batch jobs, testing, and telemetry.
+- **[Agents](/docs/agents) and [Harnesses](/docs/ai-sdk-harnesses):** `ToolLoopAgent` for custom tool-calling loops and `HarnessAgent` for running agent harnesses such as Claude Code, Codex, and Pi with compatible stream and response primitives.
+- **[AI SDK UI](/docs/ai-sdk-ui)** _(optional)_: Typed frontend hooks for React, Next.js, Vue, Svelte, and Angular when streaming responses to a web interface.
 
-## Coding Agents & Bundled Docs
+## Coding agents and bundled docs
 
-Install the official skill so coding agents (Claude Code, Codex, Cursor, OpenCode, etc.) use current v7 APIs instead of stale memory:
+Install the official skill so coding agents such as Claude Code, Codex, Cursor, and OpenCode reference current v7 APIs:
 
 ```bash
 npx skills add vercel/ai
 ```
 
-The `ai` package also ships version-matched documentation and source code inside `node_modules/ai/docs/` and `node_modules/ai/src/`. You can also append `.md` to any docs URL or fetch the full index at [`/llms.txt`](/llms.txt). See [Getting Started with Coding Agents](/docs/getting-started/coding-agents) for setup and DevTools.
+The `ai` package also bundles version-matched documentation and source code inside `node_modules/ai/docs/` and `node_modules/ai/src/`. Append `.md` to any docs URL for Markdown output, or fetch the full index at [`/llms.txt`](/llms.txt). See [Getting Started with Coding Agents](/docs/getting-started/coding-agents) for setup and DevTools.
 
-## Model Providers
+## Model providers
 
-The AI SDK uses [Vercel AI Gateway](/providers/ai-sdk-providers/ai-gateway) by default and also supports dedicated packages for [dozens of model providers](/providers).
+The AI SDK uses [Vercel AI Gateway](/providers/ai-sdk-providers/ai-gateway) by default and supports dedicated packages for [dozens of model providers](/providers).
 
 <OfficialModelCards />
 
 ## Templates
 
-We've built [templates](https://vercel.com/templates?type=ai) that include AI SDK integrations for different use cases, providers, and frameworks.
+Browse [templates](https://vercel.com/templates?type=ai) covering common use cases, model providers, and frameworks.
 
-### Starter Kits
+### Starter kits
 
 <Templates type="starter-kits" />
 
-### Feature Exploration
+### Feature exploration
 
 <Templates type="feature-exploration" />
 
@@ -70,6 +72,6 @@ We've built [templates](https://vercel.com/templates?type=ai) that include AI SD
 
 <Templates type="security" />
 
-## Join our Community
+## Community
 
-If you have questions about anything related to the AI SDK, you're always welcome to ask our community on [the Vercel Community](https://community.vercel.com/c/ai-sdk/62).
+Ask questions and share projects on [the Vercel Community](https://community.vercel.com/c/ai-sdk/62).

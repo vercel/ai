@@ -5,11 +5,11 @@ description: Stream text, typed reasoning and tool events, partial structured da
 
 # Streaming
 
-[`streamText`](/docs/reference/ai-sdk-core/stream-text) normalizes provider SSE protocols into typed async iterables and standard Web `Response` streams—no manual line buffering, chunk decoding, or vendor-specific event unions required.
+[`streamText`](/docs/reference/ai-sdk-core/stream-text) normalizes vendor SSE protocols into typed async iterables and HTTP stream helpers, removing manual line buffering, chunk decoding, and vendor-specific event parsing.
 
-## Streaming Text (`textStream`)
+## Streaming text (`textStream`)
 
-For CLIs, scripts, or plain-text responses, iterate over `textStream`:
+For CLIs, scripts, or plain-text output, iterate over `textStream`:
 
 ```ts
 import { streamText } from 'ai';
@@ -25,7 +25,7 @@ for await (const delta of result.textStream) {
 }
 ```
 
-## Streaming All Events (`fullStream`)
+## Streaming all events (`fullStream`)
 
 When you need reasoning tokens, tool calls, tool results, lifecycle events, or inline stream errors, iterate over `fullStream`:
 
@@ -53,7 +53,7 @@ for await (const part of result.fullStream) {
 }
 ```
 
-## Streaming Structured Data (`partialOutputStream`)
+## Streaming structured data (`partialOutputStream`)
 
 Pass `output: Output.object({ schema })` to `streamText` to receive incrementally populated, typed objects as the model generates JSON:
 
@@ -78,11 +78,11 @@ for await (const partial of result.partialOutputStream) {
 }
 ```
 
-## HTTP Stream Responses
+## HTTP stream responses
 
-Return a Web Standard `Response` directly from any server framework (Next.js, Hono, Express, Fastify, Node HTTP, Cloudflare Workers):
+Use the standalone stream helpers from `'ai'` with `result.stream` to send streamed responses from your server:
 
-- `result.toTextStreamResponse()` — plain-text HTTP stream for any client or `curl`.
-- `result.toUIMessageStreamResponse()` — typed protocol stream for [AI SDK UI](/docs/ai-sdk-ui/overview) hooks (`useChat`) and custom UI clients.
+- **Web Standard `Response` handlers** (Next.js, Hono, SvelteKit, Nuxt, Cloudflare Workers): return `createTextStreamResponse({ stream: toTextStream({ stream: result.stream }) })` for plain text, or `createUIMessageStreamResponse({ stream: toUIMessageStream({ stream: result.stream }) })` for [AI SDK UI](/docs/ai-sdk-ui/overview) clients such as `useChat`.
+- **Node.js `ServerResponse` handlers** (Node `http`, Express, Fastify): write directly to the response object with `pipeTextStreamToResponse({ response: res, stream: toTextStream({ stream: result.stream }) })` or `pipeUIMessageStreamToResponse({ response: res, stream: toUIMessageStream({ stream: result.stream }) })`.
 
-See [Generating and Streaming Text](/docs/ai-sdk-core/generating-text#streamtext) for callbacks (`onChunk`, `onFinish`, `onError`), backpressure, and cancellation.
+See [Generating and Streaming Text](/docs/ai-sdk-core/generating-text#streamtext) for callbacks (`onChunk`, `onFinish`, `onError`), backpressure, and cancellation, or browse the [backend framework examples](/docs/getting-started#backend-framework-examples).

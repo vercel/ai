@@ -5,39 +5,35 @@ description: Choose the right AI SDK packages for your TypeScript runtime, agent
 
 # Navigating the Library
 
-Start with the `ai` package in every TypeScript project—scripts, CLIs, backend APIs, workers, agents, and web apps—and add optional packages only when your stack needs them.
+Install `ai` in every TypeScript project, including scripts, CLIs, backend APIs, workers, agents, and web apps. Add optional provider, UI, or harness packages only when your stack needs them.
 
-## What to Install
+## What to install
 
-| Stack                                                       | Packages                                                      |
-| ----------------------------------------------------------- | ------------------------------------------------------------- |
-| Node.js, Bun, Deno, Workers, Hono, Express, Fastify, NestJS | `ai`                                                          |
-| Interactive terminal agent UI                               | `ai` `@ai-sdk/tui`                                            |
-| React, Next.js, Expo                                        | `ai` `@ai-sdk/react`                                          |
-| Vue, Nuxt                                                   | `ai` `@ai-sdk/vue`                                            |
-| Svelte, SvelteKit                                           | `ai` `@ai-sdk/svelte`                                         |
-| Angular                                                     | `ai` `@ai-sdk/angular`                                        |
-| Direct provider connection (optional beyond AI Gateway)     | `@ai-sdk/openai`, `@ai-sdk/anthropic`, `@ai-sdk/google`, etc. |
-| Agent harnesses (Claude Code, Codex, Pi, etc.)              | `@ai-sdk/harness` + `@ai-sdk/harness-<name>`                  |
-| Local development inspector                                 | `@ai-sdk/devtools` (devDependency)                            |
+| Stack                                                       | Packages                                                            |
+| ----------------------------------------------------------- | ------------------------------------------------------------------- |
+| Node.js, Bun, Deno, Workers, Hono, Express, Fastify, NestJS | `ai`                                                                |
+| Interactive terminal agent UI                               | `ai` `@ai-sdk/tui`                                                  |
+| React, Next.js, Expo                                        | `ai` `@ai-sdk/react`                                                |
+| Vue, Nuxt                                                   | `ai` `@ai-sdk/vue`                                                  |
+| Svelte, SvelteKit                                           | `ai` `@ai-sdk/svelte`                                               |
+| Angular                                                     | `ai` `@ai-sdk/angular`                                              |
+| Direct vendor connection (optional beyond AI Gateway)       | `@ai-sdk/openai`, `@ai-sdk/anthropic`, `@ai-sdk/google`, and others |
+| Agent harnesses (Claude Code, Codex, Pi)                    | `@ai-sdk/harness` + `@ai-sdk/harness-<name>`                        |
+| Local development inspector                                 | `@ai-sdk/devtools` (devDependency)                                  |
 
-## Start with AI SDK Core & Agents
+## Start with AI SDK Core and Agents
 
-The `ai` package works in any JavaScript runtime and covers both direct model calls and multi-step agents:
+The `ai` package runs in any JavaScript runtime and covers direct model calls and multi-step agents.
 
 - **[AI SDK Core](/docs/ai-sdk-core/overview):** Type-safe functions for text generation and streaming (`generateText`, `streamText`), schema-validated structured data (`Output.object`), typed tool calling (`tool`), retrieval (`embed`, `rerank`), media (`generateImage`, `generateSpeech`, `transcribe`, `experimental_generateVideo`), realtime audio, batch processing, file uploads, middleware, OpenTelemetry, and deterministic mock models (`ai/test`).
-- **[Agents](/docs/agents/overview):** `ToolLoopAgent` manages multi-step tool execution loops, conversation state, runtime/tool context, approvals, and stopping conditions without manual loop boilerplate.
-- **[AI SDK Harnesses](/docs/ai-sdk-harnesses/overview):** `HarnessAgent` runs established agent harnesses (Claude Code, Codex, Pi, and more) through compatible stream and response primitives.
+- **[Agents](/docs/agents/overview):** `ToolLoopAgent` manages multi-step tool execution loops, conversation state, runtime and tool context, approvals, and stopping conditions.
+- **[AI SDK Harnesses](/docs/ai-sdk-harnesses/overview):** `HarnessAgent` runs established agent harnesses (Claude Code, Codex, Pi) through compatible stream and response primitives.
 
-## Adding AI SDK UI (Optional)
+## Adding AI SDK UI (optional)
 
-When you are building a web frontend, [AI SDK UI](/docs/ai-sdk-ui/overview) connects your server routes or agents to client state with end-to-end TypeScript types:
+When building a web frontend, [AI SDK UI](/docs/ai-sdk-ui/overview) connects your server routes or agents to client state with shared TypeScript types. It provides `useChat` for streaming chat, tool invocations, and generative UI, `useCompletion` for text completions, `useObject` for streaming structured objects, and `InferAgentUIMessage` to infer client message types directly from a server `ToolLoopAgent`.
 
-- Streaming chat, tool invocations, and generative UI (`useChat`)
-- Text completion (`useCompletion`) and streaming structured objects (`useObject`)
-- Shared message types inferred directly from your server `ToolLoopAgent` via `InferAgentUIMessage`
-
-### UI Framework Compatibility
+### UI framework compatibility
 
 | Framework                                                       | Package           | [useChat](/docs/reference/ai-sdk-ui/use-chat) | [useCompletion](/docs/reference/ai-sdk-ui/use-completion) | [useObject](/docs/reference/ai-sdk-ui/use-object) | [MCP Apps](/docs/ai-sdk-core/mcp-apps) |
 | --------------------------------------------------------------- | ----------------- | --------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------- | -------------------------------------- |
@@ -48,8 +44,8 @@ When you are building a web frontend, [AI SDK UI](/docs/ai-sdk-ui/overview) conn
 | [SolidJS](https://github.com/kodehort/ai-sdk-solid) (community) | `ai-sdk-solid`    | <Check />                                     | <Check />                                                 | <Check />                                         | <Cross />                              |
 
 <Note>
-  Looking for `@ai-sdk/rsc` (`streamUI` / `createStreamableUI`)? AI SDK RSC is
-  experimental and no longer recommended for new apps. Use [AI SDK
+  AI SDK RSC (`@ai-sdk/rsc`, `streamUI`, `createStreamableUI`) is experimental
+  and not recommended for new applications. Use [AI SDK
   UI](/docs/ai-sdk-ui/overview) instead, or follow the [RSC to UI migration
   guide](/docs/ai-sdk-rsc/migrating-to-ui).
 </Note>

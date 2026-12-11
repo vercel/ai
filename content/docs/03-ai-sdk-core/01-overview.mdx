@@ -5,39 +5,41 @@ description: Runtime-agnostic TypeScript APIs for text generation, streaming, st
 
 # AI SDK Core
 
-AI SDK Core (the `ai` package) is the core TypeScript API for working with AI models in any JavaScript runtime—Node.js, Bun, Deno, Cloudflare Workers, serverless functions, and browsers.
-
-It replaces provider-specific REST boilerplate with typed, composable primitives across every stage of an AI workflow:
+AI SDK Core (the `ai` package) provides runtime-agnostic TypeScript APIs for calling AI models in Node.js, Bun, Deno, Cloudflare Workers, serverless functions, and browsers. It replaces vendor-specific HTTP boilerplate with typed functions for generation, streaming, schema validation, tool loops, media modalities, testing, and observability.
 
 <PreviewSwitchProviders />
 
-## Core Capabilities
+## Text, streaming, and structured data
 
-### Text, Streaming & Structured Data
+Use [`generateText`](/docs/ai-sdk-core/generating-text) for scripts, background workers, and non-interactive backend workflows, and [`streamText`](/docs/ai-sdk-core/generating-text) to consume tokens, reasoning, tool events, and partial objects as standard async iterables (`textStream`, `fullStream`, `partialOutputStream`) or HTTP responses.
 
-- **[`generateText`](/docs/ai-sdk-core/generating-text):** Generate text, reasoning, and tool calls for scripts, workers, and backend workflows.
-- **[`streamText`](/docs/ai-sdk-core/generating-text):** Stream text, reasoning, tool events, and partial structured objects as standard async iterables (`textStream`, `fullStream`, `partialOutputStream`) or HTTP responses.
-- **[Structured Data](/docs/ai-sdk-core/generating-structured-data):** Pass `output: Output.object({ schema })` or `Output.array({ element })` to `generateText` and `streamText` to validate responses with Zod, Valibot, or JSON Schema—and combine structured output with tool calling in the same call.
+Pass `output: Output.object({ schema })` or `Output.array({ element })` to either function to validate [structured data](/docs/ai-sdk-core/generating-structured-data) against Zod, Valibot, or JSON Schema. Because structured output runs inside `generateText` and `streamText`, you can combine it with tool calling in the same request.
 
-### Tools & Agents
+## Tools and agents
 
-- **[Tool Calling](/docs/ai-sdk-core/tools-and-tool-calling):** Define strongly typed tools with `tool()`, validate inputs automatically, and run multi-step loops with `stopWhen`.
-- **[Agents](/docs/agents):** Encapsulate prompts, tools, runtime context, approvals, and loop control in reusable [`ToolLoopAgent`](/docs/agents/building-agents) classes.
-- **[MCP Tools](/docs/ai-sdk-core/mcp-tools), [Tool Search](/docs/ai-sdk-core/tool-search) & [Code Mode](/docs/ai-sdk-core/code-mode):** Connect to Model Context Protocol servers, load large tool catalogs on demand, or let models orchestrate tools in sandboxed TypeScript.
+Define typed tools with [`tool()`](/docs/ai-sdk-core/tools-and-tool-calling) so the SDK validates model inputs against your schema and infers parameter and return types for `execute`. Run multi-step loops inline with `stopWhen`, or package prompts, tools, runtime context, approvals, and loop control into a reusable [`ToolLoopAgent`](/docs/agents/building-agents).
 
-### Retrieval & Media Modalities
+For external tool ecosystems and large tool catalogs, AI SDK Core also supports [MCP tools](/docs/ai-sdk-core/mcp-tools), on-demand [tool search](/docs/ai-sdk-core/tool-search), and sandboxed TypeScript orchestration with [code mode](/docs/ai-sdk-core/code-mode).
 
-- **[Embeddings](/docs/ai-sdk-core/embeddings) & [Reranking](/docs/ai-sdk-core/reranking):** `embed`, `embedMany`, and `rerank` for semantic search and RAG pipelines.
-- **[Image](/docs/ai-sdk-core/image-generation) & [Video](/docs/ai-sdk-core/video-generation) Generation:** `generateImage` and `experimental_generateVideo`.
-- **[Speech](/docs/ai-sdk-core/speech), [Transcription](/docs/ai-sdk-core/transcription), [Translation](/docs/ai-sdk-core/translation) & [Realtime](/docs/ai-sdk-core/realtime):** `generateSpeech`, `transcribe`, `streamTranscription`, speech translation, and realtime voice sessions.
+## Retrieval and media modalities
 
-### Production Infrastructure
+| Capability          | Functions                           | Guide                                                  |
+| ------------------- | ----------------------------------- | ------------------------------------------------------ |
+| Embeddings          | `embed`, `embedMany`                | [Embeddings](/docs/ai-sdk-core/embeddings)             |
+| Reranking           | `rerank`                            | [Reranking](/docs/ai-sdk-core/reranking)               |
+| Image generation    | `generateImage`                     | [Image Generation](/docs/ai-sdk-core/image-generation) |
+| Video generation    | `experimental_generateVideo`        | [Video Generation](/docs/ai-sdk-core/video-generation) |
+| Speech (TTS)        | `generateSpeech`                    | [Speech](/docs/ai-sdk-core/speech)                     |
+| Transcription (STT) | `transcribe`, `streamTranscription` | [Transcription](/docs/ai-sdk-core/transcription)       |
+| Speech translation  | Speech translation models           | [Translation](/docs/ai-sdk-core/translation)           |
+| Realtime audio      | Realtime sessions                   | [Realtime](/docs/ai-sdk-core/realtime)                 |
 
-- **[Testing](/docs/ai-sdk-core/testing):** Unit test AI code deterministically without network calls or `fetch` mocking using `MockLanguageModelV4` and `MockEmbeddingModelV4` from `ai/test`.
-- **[Middleware](/docs/ai-sdk-core/middleware) & [Compaction](/docs/ai-sdk-core/compaction):** Wrap models for caching, guardrails, and logging, and trim or compact long-running message histories.
-- **[Batch](/docs/ai-sdk-core/batch) & [File Uploads](/docs/ai-sdk-core/file-uploads):** Submit asynchronous batch jobs and upload files directly to providers.
-- **[Telemetry](/docs/ai-sdk-core/telemetry), [Lifecycle Callbacks](/docs/ai-sdk-core/lifecycle-callbacks) & [DevTools](/docs/ai-sdk-core/devtools):** Instrument calls with OpenTelemetry and inspect prompts, tool calls, tokens, and multi-step runs locally.
+## Production and testing
 
-## API Reference
+AI SDK Core includes built-in tooling for running and testing models in production. Unit test AI code without network calls or `fetch` mocking using `MockLanguageModelV4` and `MockEmbeddingModelV4` from [`ai/test`](/docs/ai-sdk-core/testing). Wrap models with [middleware](/docs/ai-sdk-core/middleware) for caching, guardrails, and logging, and manage long conversations with [compaction](/docs/ai-sdk-core/compaction).
+
+For high-volume and binary workloads, use asynchronous [batch processing](/docs/ai-sdk-core/batch) and [file uploads](/docs/ai-sdk-core/file-uploads). Instrument requests with OpenTelemetry [telemetry](/docs/ai-sdk-core/telemetry) and [lifecycle callbacks](/docs/ai-sdk-core/lifecycle-callbacks), and inspect prompts, tool calls, token counts, and multi-step runs locally with [DevTools](/docs/ai-sdk-core/devtools).
+
+## API reference
 
 See the [AI SDK Core API Reference](/docs/reference/ai-sdk-core) for complete function signatures and types.

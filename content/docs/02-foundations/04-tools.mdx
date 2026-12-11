@@ -7,9 +7,9 @@ description: Learn about tools with the AI SDK.
 
 The AI SDK's [`tool()`](/docs/reference/ai-sdk-core/tool) helper replaces raw JSON tool definitions with schema-validated, type-safe TypeScript functions. Pass tools to [`generateText`](/docs/reference/ai-sdk-core/generate-text), [`streamText`](/docs/reference/ai-sdk-core/stream-text), or [`ToolLoopAgent`](/docs/agents/building-agents), and the SDK validates model arguments against your schema, infers parameter and return types for `execute`, and automatically runs multi-step tool loops when configured.
 
-## Tool Structure
+## Tool structure
 
-A tool consists of three core properties:
+Each tool defines three core properties:
 
 - **`description`**: An optional description that helps the model decide when to call the tool. Function and dynamic tools can use either a string or a function that derives the description from the tool's context and experimental sandbox.
 - **`inputSchema`**: A [Zod schema](/docs/reference/ai-sdk-core/zod-schema), [Valibot schema](/docs/reference/ai-sdk-core/valibot-schema), or [JSON Schema](/docs/reference/ai-sdk-core/json-schema) that defines and validates the arguments passed by the model.

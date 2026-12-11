@@ -5,11 +5,11 @@ description: Install the AI SDK and make your first TypeScript model call, or fo
 
 # Getting Started
 
-Install `ai` to start calling models from any TypeScript runtime (Node.js, Bun, Deno, Workers, backend APIs, or web apps):
+Install `ai` to call AI models from any TypeScript runtime, including Node.js, Bun, Deno, Cloudflare Workers, backend APIs, and web apps:
 
 <InstallPackages packages="ai" />
 
-```ts
+```ts filename="index.ts"
 import { generateText } from 'ai';
 __PROVIDER_IMPORT__;
 
@@ -21,7 +21,7 @@ const { text } = await generateText({
 console.log(text);
 ```
 
-By default, `'provider/model'` strings route through [Vercel AI Gateway](/docs/getting-started/choosing-a-provider#ai-gateway) (`AI_GATEWAY_API_KEY`, or automatic OIDC auth on Vercel). You can also install a dedicated provider package such as `@ai-sdk/openai`, `@ai-sdk/anthropic`, or `@ai-sdk/google`—see [Choosing a Provider](/docs/getting-started/choosing-a-provider).
+By default, `'provider/model'` strings route through [Vercel AI Gateway](/docs/getting-started/choosing-a-provider#ai-gateway) using `AI_GATEWAY_API_KEY`, or automatic OIDC authentication on Vercel. To connect directly to a vendor API, install a dedicated package such as `@ai-sdk/openai`, `@ai-sdk/anthropic`, or `@ai-sdk/google`. See [Choosing a Provider](/docs/getting-started/choosing-a-provider) for setup details.
 
 ## Quickstarts
 
@@ -29,7 +29,7 @@ By default, `'provider/model'` strings route through [Vercel AI Gateway](/docs/g
 
 [Using an existing Next.js Pages Router app?](/docs/getting-started/nextjs-pages-router) · [Setting up a coding agent?](/docs/getting-started/coding-agents)
 
-## Backend Framework Examples
+## Backend framework examples
 
 Use [AI SDK Core](/docs/ai-sdk-core/overview) in standalone HTTP servers and backend frameworks:
 

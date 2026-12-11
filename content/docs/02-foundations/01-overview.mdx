@@ -1,26 +1,26 @@
 ---
 title: Overview
-description: Understand how the AI SDK's layered architecture connects model providers, core TypeScript primitives, agents, and optional UI hooks.
+description: Understand how the AI SDK connects model providers, core TypeScript primitives, agents, and optional UI hooks.
 ---
 
 # Foundations Overview
 
-The AI SDK is built as a small set of composable TypeScript layers so you get clean, type-safe ergonomics whether you're calling a single model from a Node.js script or building a multi-step agent with a streaming frontend.
+The AI SDK is structured as four composable TypeScript layers so you can call a single model from a Node.js script or build a multi-step agent with a streaming frontend using the same types.
 
 <PreviewSwitchProviders />
 
-## Layered Architecture
+## How the layers fit together
 
-1. **[Provider Specification (`@ai-sdk/provider`)](/docs/foundations/providers-and-models):** A shared TypeScript contract (`LanguageModelV4`, `EmbeddingModelV4`, `ImageModelV4`, `SpeechModelV4`, `TranscriptionModelV4`, and more) that normalizes inputs, outputs, streams, and errors across vendors.
-2. **[AI Gateway & Provider Packages](/providers):** By default, `'provider/model'` strings route through [Vercel AI Gateway](/providers/ai-sdk-providers/ai-gateway) so you can call 100+ models with one API key. You can also connect directly using dedicated packages (`@ai-sdk/openai`, `@ai-sdk/anthropic`, `@ai-sdk/google`, `@ai-sdk/openai-compatible`, or custom providers) and pass vendor-specific parameters via typed [`providerOptions`](/docs/foundations/provider-options).
-3. **[AI SDK Core & Agents (`ai`)](/docs/ai-sdk-core/overview):** Runtime-agnostic functions (`generateText`, `streamText`, `embed`, `generateImage`, `transcribe`, `tool`, `Output.object`) and agent classes (`ToolLoopAgent`) that handle schema validation, multi-step tool execution, streaming, middleware, telemetry, and testing (`ai/test`).
-4. **[AI SDK UI (`@ai-sdk/react`, `@ai-sdk/vue`, `@ai-sdk/svelte`, `@ai-sdk/angular`, `@ai-sdk/tui`)](/docs/ai-sdk-ui/overview):** Optional client packages that consume the same typed message and tool definitions when you need a web or terminal interface.
+1. **[Provider specification (`@ai-sdk/provider`)](/docs/foundations/providers-and-models):** Defines shared TypeScript interfaces (`LanguageModelV4`, `EmbeddingModelV4`, `ImageModelV4`, `SpeechModelV4`, `TranscriptionModelV4`, and related specs) that normalize inputs, outputs, streams, and errors across vendors.
+2. **[AI Gateway and provider packages](/providers):** Routes `'provider/model'` strings through [Vercel AI Gateway](/providers/ai-sdk-providers/ai-gateway) by default using one API key. You can also connect directly through dedicated packages (`@ai-sdk/openai`, `@ai-sdk/anthropic`, `@ai-sdk/google`, `@ai-sdk/openai-compatible`, or custom providers) and pass vendor-specific parameters through typed [`providerOptions`](/docs/foundations/provider-options).
+3. **[AI SDK Core and Agents (`ai`)](/docs/ai-sdk-core/overview):** Provides runtime-agnostic functions (`generateText`, `streamText`, `embed`, `generateImage`, `transcribe`, `tool`, `Output.object`) and agent classes (`ToolLoopAgent`) for schema validation, multi-step tool execution, streaming, middleware, telemetry, and testing (`ai/test`).
+4. **[AI SDK UI](/docs/ai-sdk-ui/overview):** Optional client packages (`@ai-sdk/react`, `@ai-sdk/vue`, `@ai-sdk/svelte`, `@ai-sdk/angular`, `@ai-sdk/tui`) that consume the same typed message and tool definitions when you need a web or terminal interface.
 
-## Core Building Blocks
+## Continue reading
 
-- **[Providers and Models](/docs/foundations/providers-and-models):** How model instances work with AI Gateway, direct provider packages, and custom providers.
-- **[Prompts](/docs/foundations/prompts):** Text prompts, trusted system `instructions`, and typed multimodal `ModelMessage[]` histories.
-- **[Tools](/docs/foundations/tools):** Schema-validated function tools (`tool()`), inferred TypeScript execution types, provider-executed tools, and MCP.
-- **[Streaming](/docs/foundations/streaming):** Consuming `textStream`, `fullStream`, `partialOutputStream`, and HTTP stream responses.
-- **[Provider Options](/docs/foundations/provider-options):** Accessing vendor-specific features like prompt caching, reasoning budgets, and provider tools with full TypeScript autocomplete.
-- **[Agents](/docs/agents/overview):** Running multi-step model-and-tool loops with `ToolLoopAgent` or integrating established harnesses with `HarnessAgent`.
+- [Providers and Models](/docs/foundations/providers-and-models): configure AI Gateway, direct vendor packages, and custom providers.
+- [Prompts](/docs/foundations/prompts): pass text prompts, trusted system `instructions`, and multimodal `ModelMessage[]` histories.
+- [Tools](/docs/foundations/tools): define schema-validated function tools with `tool()`, provider-executed tools, and MCP integrations.
+- [Streaming](/docs/foundations/streaming): consume `textStream`, `fullStream`, `partialOutputStream`, and HTTP stream responses.
+- [Provider Options](/docs/foundations/provider-options): configure vendor-specific features such as prompt caching and reasoning budgets with TypeScript autocomplete.
+- [Agents](/docs/agents/overview): run multi-step tool loops with `ToolLoopAgent` or integrate coding harnesses with `HarnessAgent`.

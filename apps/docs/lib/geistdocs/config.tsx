@@ -26,7 +26,7 @@ export const config = defineConfig({
     product: {
       name: 'AI SDK',
       description:
-        'The TypeScript AI library for text generation, streaming, schema-validated structured outputs, typed tool loops, agents, embeddings, and media in any JS runtime—with optional UI hooks.',
+        'The TypeScript AI library for text generation, streaming, schema-validated structured outputs, typed tool loops, agents, embeddings, and media in any JS runtime, with optional UI hooks.',
       category: 'Developer tools',
       audience: [
         'TypeScript and JavaScript developers',
