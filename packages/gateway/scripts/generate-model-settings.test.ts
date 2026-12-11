@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 vi.mock('fs', () => ({
+  readFileSync: vi.fn(),
   writeFileSync: vi.fn(),
 }));
 vi.mock('child_process', () => ({ execFileSync: vi.fn() }));
@@ -22,7 +23,7 @@ it.each([
   { types: ['evaluation', 'decision'] },
   { types: ['decision', 'evaluation'] },
 ])(
-  'writes decision catalog IDs for upstream types $types',
+  'writes decision catalog definitions for upstream types $types',
   async ({ types }) => {
     vi.stubGlobal(
       'fetch',
@@ -41,11 +42,14 @@ it.each([
       expect.stringContaining('gateway-model-catalog.ts'),
       expect.stringContaining(
         [
-          '  decision: [',
+          '  decision: {',
           ...types
             .sort()
-            .map(type => `    ${JSON.stringify(`provider/${type}`)},`),
-          '  ],',
+            .map(
+              type =>
+                `    ${JSON.stringify(`provider/${type}`)}: {"providers":[]},`,
+            ),
+          '  },',
         ].join('\n'),
       ),
       'utf-8',
@@ -53,7 +57,7 @@ it.each([
   },
 );
 
-it('writes extraction catalog IDs for upstream extraction models', async () => {
+it('writes extraction catalog definitions for upstream extraction models', async () => {
   vi.stubGlobal(
     'fetch',
     vi.fn().mockResolvedValue({
@@ -70,8 +74,43 @@ it('writes extraction catalog IDs for upstream extraction models', async () => {
   expect(fs.writeFileSync).toHaveBeenCalledExactlyOnceWith(
     expect.stringContaining('gateway-model-catalog.ts'),
     expect.stringContaining(
-      ['  extraction: [', '    "provider/extract",', '  ],'].join('\n'),
+      [
+        '  extraction: {',
+        '    "provider/extract": {"providers":[]},',
+        '  },',
+      ].join('\n'),
     ),
     'utf-8',
+  );
+});
+
+it('preserves surrounding catalog code and existing model specs between markers', async () => {
+  const existing = [
+    '// header',
+    '// BEGIN GENERATED GATEWAY MODEL DEFINITIONS',
+    'export const gatewayModelDefinitions = { language: {} } as const;',
+    '// END GENERATED GATEWAY MODEL DEFINITIONS',
+    'export const gatewayModelCatalog = {};',
+  ].join('\n');
+  vi.mocked(fs.readFileSync).mockReturnValueOnce(existing);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        data: [{ id: 'scaledown/extract-1', type: 'extraction' }],
+      }),
+    }),
+  );
+
+  await import('./generate-model-settings');
+  await vi.waitFor(() => expect(execFileSync).toHaveBeenCalledOnce());
+
+  const writtenContent = vi.mocked(fs.writeFileSync).mock.calls[0][1] as string;
+  expect(writtenContent).toContain('// header');
+  expect(writtenContent).toContain('export const gatewayModelCatalog = {};');
+  // Existing spec for scaledown/extract-1 is preserved rather than reset.
+  expect(writtenContent).toContain(
+    '"scaledown/extract-1": {"providers":["scaledown"]}',
   );
 });
