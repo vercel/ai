@@ -1,5 +1,313 @@
 # @ai-sdk/google-vertex
 
+## 4.0.245
+
+### Patch Changes
+
+- Updated dependencies [5880646]
+  - @ai-sdk/google@3.0.154
+
+## 4.0.244
+
+### Patch Changes
+
+- Updated dependencies [c656c49]
+  - @ai-sdk/anthropic@3.0.148
+
+## 4.0.243
+
+### Patch Changes
+
+- Updated dependencies [09db2ee]
+  - @ai-sdk/anthropic@3.0.147
+
+## 4.0.242
+
+### Patch Changes
+
+- Updated dependencies [16a1c8a]
+  - @ai-sdk/google@3.0.153
+
+## 4.0.241
+
+### Patch Changes
+
+- 8d3a562: feat(google-vertex): support multimodal embedding content
+
+  Embedding models that use the `:embedContent` endpoint, such as `gemini-embedding-2`, now accept a per-value `content` provider option with image, video, PDF and audio parts, merged with the text value like the Google provider. Previously only the text value was sent. The response's `usageMetadata`, including the per-modality `promptTokensDetails`, is returned as provider metadata. Models on the `:predict` endpoint ignore `content` and return an `unsupported` warning.
+
+## 4.0.240
+
+### Patch Changes
+
+- Updated dependencies [dcfd6e6]
+  - @ai-sdk/anthropic@3.0.146
+
+## 4.0.239
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+  - @ai-sdk/anthropic@3.0.145
+  - @ai-sdk/google@3.0.152
+  - @ai-sdk/openai-compatible@2.0.96
+
+## 4.0.238
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+  - @ai-sdk/anthropic@3.0.144
+  - @ai-sdk/google@3.0.151
+  - @ai-sdk/openai-compatible@2.0.95
+
+## 4.0.237
+
+### Patch Changes
+
+- Updated dependencies [7840e5c]
+  - @ai-sdk/google@3.0.150
+
+## 4.0.236
+
+### Patch Changes
+
+- Updated dependencies [a2a26b8]
+  - @ai-sdk/google@3.0.149
+
+## 4.0.235
+
+### Patch Changes
+
+- 8a9bcc8: feat(google): add the `gemini-4-neon` model ID
+- Updated dependencies [85637dc]
+- Updated dependencies [8a9bcc8]
+  - @ai-sdk/google@3.0.148
+
+## 4.0.234
+
+### Patch Changes
+
+- ccd2caa: Limit the size of Google Vertex tool result file downloads with `toolResultDownloads.maxBytes`, which defaults to 7 MiB. This is lower than the previous 2 GiB default for these downloads; raise `toolResultDownloads.maxBytes` for larger files.
+- 578c141: Keep Google Vertex tool result downloads on the built-in validated transport and stop using the provider `fetch` option for them. Set `toolResultDownloads.fetch` to choose another transport for those downloads.
+
+  The built-in transport resolves every hostname through a validating lookup hook and pins the connection to the resolved address on Node.js. Reusing the provider `fetch` option for downloads would adopt a logging, tracing, or proxy wrapper that does not validate DNS results, so tool result URLs whose hostnames resolve to private addresses could reach internal hosts. A transport set with `toolResultDownloads.fetch` must perform equivalent connect-time DNS validation, for example a guarded fetch on Bun or Deno.
+
+- Updated dependencies [d59eee0]
+- Updated dependencies [ccd2caa]
+  - @ai-sdk/provider-utils@4.0.67
+  - @ai-sdk/google@3.0.147
+  - @ai-sdk/anthropic@3.0.143
+  - @ai-sdk/openai-compatible@2.0.94
+
+## 4.0.233
+
+### Patch Changes
+
+- Updated dependencies [271ca50]
+  - @ai-sdk/google@3.0.146
+
+## 4.0.232
+
+### Patch Changes
+
+- 3ea9b26: Reject invalid Cloud Speech transcription regions and default locations before resolving credentials or sending requests, preventing URL delimiters from redirecting bearer tokens and audio to another host.
+
+## 4.0.231
+
+### Patch Changes
+
+- 56c41d5: Add support for the `gemini-4-carbon` model with the same capabilities as `gemini-4-argon`.
+- Updated dependencies [56c41d5]
+  - @ai-sdk/google@3.0.145
+
+## 4.0.230
+
+### Patch Changes
+
+- d307e06: Route off-origin MaaS image downloads through the validated download transport so the built-in authentication wrappers in both entry points preserve Node.js DNS validation and manual redirect handling. Explicit custom fetch implementations and the browser redirect fallback remain supported.
+- Updated dependencies [d55ff04]
+- Updated dependencies [733b167]
+- Updated dependencies [05c2ec6]
+- Updated dependencies [88bb257]
+  - @ai-sdk/google@3.0.144
+  - @ai-sdk/anthropic@3.0.142
+  - @ai-sdk/provider-utils@4.0.66
+  - @ai-sdk/openai-compatible@2.0.93
+
+## 4.0.229
+
+### Patch Changes
+
+- 69e9ea1: feat(anthropic): add Claude Fable 5.2 support
+
+  - add the `claude-fable-5-2` model ID to `@ai-sdk/anthropic` and `@ai-sdk/google-vertex`, `anthropic.claude-fable-5-2` and `us.anthropic.claude-fable-5-2` to `@ai-sdk/amazon-bedrock`, and `anthropic/claude-fable-5.2` to `@ai-sdk/gateway`
+  - recognize `claude-fable-5-2` as a known model with the same capabilities as `claude-fable-5-1`: 128k max output tokens, always-on adaptive thinking, all five effort levels, no sampling parameters, and no forced tool use
+
+- Updated dependencies [69e9ea1]
+- Updated dependencies [e319171]
+  - @ai-sdk/anthropic@3.0.141
+
+## 4.0.228
+
+### Patch Changes
+
+- 2a57dab: Pass `providerOptions.google.labels` through to Google and Vertex AI Interactions requests, including streaming, so callers can attach request metadata such as `safety_identifier`.
+- 37931c8: only send google cloud credentials from the maas provider to its own api, not to image urls from a response or their redirects
+- Updated dependencies [93f4a18]
+- Updated dependencies [2a57dab]
+- Updated dependencies [f0dee4b]
+- Updated dependencies [f3c2cb3]
+- Updated dependencies [c8feb7c]
+  - @ai-sdk/google@3.0.143
+  - @ai-sdk/provider-utils@4.0.65
+  - @ai-sdk/anthropic@3.0.140
+  - @ai-sdk/openai-compatible@2.0.92
+
+## 4.0.227
+
+### Patch Changes
+
+- 5ba2f75: Omit Google provider-defined tools, including File Search and Vertex RAG Store, when `toolChoice` is `none` so disabled tools cannot retrieve data or execute server-side. Preserve function declarations needed by conversation history while disabling function calling.
+- Updated dependencies [25c71b9]
+- Updated dependencies [14c196a]
+- Updated dependencies [98eb47b]
+- Updated dependencies [95af5ce]
+- Updated dependencies [5ba2f75]
+  - @ai-sdk/anthropic@3.0.139
+  - @ai-sdk/openai-compatible@2.0.91
+  - @ai-sdk/google@3.0.142
+
+## 4.0.226
+
+### Patch Changes
+
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+  - @ai-sdk/anthropic@3.0.138
+  - @ai-sdk/google@3.0.141
+  - @ai-sdk/openai-compatible@2.0.90
+  - @ai-sdk/provider-utils@4.0.64
+
+## 4.0.225
+
+### Patch Changes
+
+- Updated dependencies [03066cf]
+  - @ai-sdk/openai-compatible@2.0.89
+
+## 4.0.224
+
+### Patch Changes
+
+- Updated dependencies [7f91bae]
+- Updated dependencies [210ca0a]
+- Updated dependencies [7f91bae]
+  - @ai-sdk/anthropic@3.0.137
+
+## 4.0.223
+
+### Patch Changes
+
+- Updated dependencies [9c9a131]
+- Updated dependencies [28252da]
+  - @ai-sdk/google@3.0.140
+  - @ai-sdk/provider-utils@4.0.63
+  - @ai-sdk/anthropic@3.0.136
+  - @ai-sdk/openai-compatible@2.0.88
+
+## 4.0.222
+
+### Patch Changes
+
+- Updated dependencies [08c1a86]
+  - @ai-sdk/google@3.0.139
+
+## 4.0.221
+
+### Patch Changes
+
+- Updated dependencies [2b59d8a]
+  - @ai-sdk/google@3.0.138
+
+## 4.0.220
+
+### Patch Changes
+
+- 85a1df6: Defer validation schema construction until first use to reduce provider import time.
+- Updated dependencies [1183cc4]
+- Updated dependencies [2223bf2]
+- Updated dependencies [f536aa8]
+- Updated dependencies [81df039]
+- Updated dependencies [e172400]
+- Updated dependencies [d726591]
+  - @ai-sdk/provider-utils@4.0.62
+  - @ai-sdk/anthropic@3.0.135
+  - @ai-sdk/google@3.0.137
+  - @ai-sdk/openai-compatible@2.0.87
+
+## 4.0.219
+
+### Patch Changes
+
+- Updated dependencies [eba06d9]
+  - @ai-sdk/anthropic@3.0.134
+
+## 4.0.218
+
+### Patch Changes
+
+- Updated dependencies [b3c2bb4]
+  - @ai-sdk/openai-compatible@2.0.86
+
+## 4.0.217
+
+### Patch Changes
+
+- Updated dependencies [8fccc63]
+  - @ai-sdk/google@3.0.136
+
+## 4.0.216
+
+### Patch Changes
+
+- Updated dependencies [5aa3086]
+  - @ai-sdk/openai-compatible@2.0.85
+  - @ai-sdk/provider-utils@4.0.61
+  - @ai-sdk/anthropic@3.0.133
+  - @ai-sdk/google@3.0.135
+
+## 4.0.215
+
+### Patch Changes
+
+- Updated dependencies [739e9f6]
+  - @ai-sdk/provider@3.0.19
+  - @ai-sdk/anthropic@3.0.132
+  - @ai-sdk/google@3.0.134
+  - @ai-sdk/openai-compatible@2.0.84
+  - @ai-sdk/provider-utils@4.0.60
+
+## 4.0.214
+
+### Patch Changes
+
+- Updated dependencies [d5e7d82]
+- Updated dependencies [8228dfa]
+  - @ai-sdk/provider-utils@4.0.59
+  - @ai-sdk/anthropic@3.0.131
+  - @ai-sdk/google@3.0.133
+  - @ai-sdk/openai-compatible@2.0.83
+
 ## 4.0.213
 
 ### Patch Changes

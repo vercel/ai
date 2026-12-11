@@ -1,3 +1,4 @@
+import { normalizeOpenAIResponsesTextFormat } from './openai-responses-text-format';
 import {
   UnsupportedFunctionalityError,
   APICallError,
@@ -75,16 +76,28 @@ import {
   openaiLanguageModelResponsesOptionsSchema,
   TOP_LOGPROBS_MAX,
   type OpenAILanguageModelResponsesOptions,
+  type OpenAIResponsesAdditionalTool,
   type OpenAIResponsesModelId,
 } from './openai-responses-options';
-import { prepareResponsesTools } from './openai-responses-prepare-tools';
+import {
+  findAdditionalToolDefinition,
+  prepareResponsesTools,
+} from './openai-responses-prepare-tools';
 import type {
   ResponsesProviderMetadata,
+  ResponsesCompactionProviderMetadata,
   ResponsesReasoningProviderMetadata,
   ResponsesSourceDocumentProviderMetadata,
   ResponsesTextProviderMetadata,
   ResponsesToolCallProviderMetadata,
 } from './openai-responses-provider-metadata';
+
+/**
+ * `response.completed` repeats every output item, including base64 image
+ * generation results, so it can be much larger than the default maximum event
+ * size. The limit is about the maximum length of a string in V8.
+ */
+const MAX_RESPONSES_EVENT_SIZE = 512 * 1024 * 1024;
 
 /**
  * Extracts a mapping from MCP approval request IDs to their corresponding tool call IDs
@@ -112,7 +125,7 @@ function extractApprovalRequestIdToToolCallIdMapping(
 }
 
 /**
- * Enforces OpenAI's configuration update restrictions for reasoningEffortUpdate,
+ * Enforces OpenAI's configuration update restrictions,
  * returning a string describing the unsupported reason if any.
  *
  * @see https://developers.openai.com/api/docs/guides/reasoning#change-reasoning-mid-conversation
@@ -125,11 +138,15 @@ function getConfigurationUpdateUnsupportedReason({
   options: OpenAILanguageModelResponsesOptions | undefined;
 }): string | undefined {
   if (!modelCapabilities.supportsConfigurationUpdate) {
-    return 'reasoningEffortUpdate is only supported by GPT-6 and later models';
+    return 'Configuration updates are only supported by GPT-6 and later models';
   }
 
-  if (options?.reasoningMode === 'pro' || options?.truncation === 'auto') {
-    return 'reasoningEffortUpdate requires standard reasoning mode without automatic truncation';
+  if (
+    options?.reasoningMode === 'pro' ||
+    options?.contextManagement != null ||
+    options?.truncation === 'auto'
+  ) {
+    return 'Configuration updates require standard reasoning mode without automatic compaction or automatic truncation';
   }
 
   return undefined;
@@ -271,7 +288,44 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
       toolNameMapping,
       customProviderToolNames,
       supportsAsyncToolCalling: modelCapabilities.supportsAsyncToolCalling,
+      providerOptionsName,
     });
+
+    // Prompts can contain client-supplied conversation history. Only the tools
+    // registered for this request may be loaded from such history; each entry
+    // resolves to the definition derived from its registered tool. Cache the
+    // resolutions because replayed history can repeat an entry.
+    const additionalToolResolutions = new Map<
+      string,
+      ReturnType<typeof findAdditionalToolDefinition>
+    >();
+    const allowedToolNames =
+      openaiOptions?.allowedTools != null
+        ? new Set(
+            openaiOptions.allowedTools.toolNames.map(name =>
+              toolNameMapping.toProviderToolName(name),
+            ),
+          )
+        : undefined;
+    const findAdditionalToolForRequest = ({
+      type,
+      name,
+    }: Pick<OpenAIResponsesAdditionalTool, 'type' | 'name'>) => {
+      const key = `${type}:${name}`;
+      let resolution = additionalToolResolutions.get(key);
+
+      if (resolution == null) {
+        resolution = findAdditionalToolDefinition({
+          tools,
+          providerOptionsName,
+          additionalTool: { type, name },
+          allowedToolNames,
+        });
+        additionalToolResolutions.set(key, resolution);
+      }
+
+      return resolution;
+    };
 
     const configurationUpdateUnsupportedReason =
       getConfigurationUpdateUnsupportedReason({
@@ -306,6 +360,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
           customProviderToolNames.size > 0
             ? customProviderToolNames
             : undefined,
+        findAdditionalToolDefinition: findAdditionalToolForRequest,
       });
 
     warnings.push(...inputWarnings);
@@ -326,7 +381,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
       // would create an adjacent pair that OpenAI rejects.
       if (
         firstItem?.type !== 'configuration_update' ||
-        firstItem.reasoning.effort !== reasoningEffortUpdate
+        firstItem.reasoning?.effort !== reasoningEffortUpdate
       ) {
         input.unshift({
           type: 'configuration_update',
@@ -343,12 +398,18 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
         input[i].type === 'configuration_update'
       ) {
         throw new UnsupportedFunctionalityError({
-          functionality: 'Adjacent reasoning effort configuration updates',
+          functionality: 'Adjacent configuration updates',
+          message:
+            'Configuration updates cannot be consecutive. Set reasoningEffortUpdate and textFormatUpdate in the same empty system message, and omit request-level reasoningEffortUpdate when using message-level updates.',
         });
       }
     }
 
     const strictJsonSchema = openaiOptions?.strictJsonSchema ?? true;
+    const requestTextFormat =
+      openaiOptions?.textFormat != null
+        ? normalizeOpenAIResponsesTextFormat(openaiOptions.textFormat)
+        : undefined;
 
     let include: OpenAIResponsesIncludeOptions = openaiOptions?.include;
 
@@ -414,20 +475,26 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
       top_p: topP,
       max_output_tokens: maxOutputTokens,
 
-      ...((responseFormat?.type === 'json' || openaiOptions?.textVerbosity) && {
+      ...((responseFormat?.type === 'json' ||
+        requestTextFormat != null ||
+        openaiOptions?.textVerbosity) && {
         text: {
-          ...(responseFormat?.type === 'json' && {
-            format:
-              responseFormat.schema != null
-                ? {
-                    type: 'json_schema',
-                    strict: strictJsonSchema,
-                    name: responseFormat.name ?? 'response',
-                    description: responseFormat.description,
-                    schema: normalizeOpenAIJsonSchema(responseFormat.schema),
-                  }
-                : { type: 'json_object' },
-          }),
+          ...(requestTextFormat != null
+            ? { format: requestTextFormat }
+            : responseFormat?.type === 'json' && {
+                format:
+                  responseFormat.schema != null
+                    ? {
+                        type: 'json_schema',
+                        strict: strictJsonSchema,
+                        name: responseFormat.name ?? 'response',
+                        description: responseFormat.description,
+                        schema: normalizeOpenAIJsonSchema(
+                          responseFormat.schema,
+                        ),
+                      }
+                    : { type: 'json_object' },
+              }),
           ...(openaiOptions?.textVerbosity && {
             verbosity: openaiOptions.textVerbosity,
           }),
@@ -446,11 +513,25 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
       service_tier: openaiOptions?.serviceTier,
       include,
       prompt_cache_key: openaiOptions?.promptCacheKey,
-      prompt_cache_options: openaiOptions?.promptCacheOptions,
+      prompt_cache_options: openaiOptions?.promptCacheOptions && {
+        mode: openaiOptions.promptCacheOptions.mode,
+        ttl: openaiOptions.promptCacheOptions.ttl,
+        prewarm: openaiOptions.promptCacheOptions.prewarm,
+        comparison_response_id:
+          openaiOptions.promptCacheOptions.comparisonResponseId,
+      },
       prompt_cache_retention: openaiOptions?.promptCacheRetention,
       safety_identifier: openaiOptions?.safetyIdentifier,
       top_logprobs: topLogprobs,
       truncation: openaiOptions?.truncation,
+
+      // context management (server-side compaction):
+      ...(openaiOptions?.contextManagement && {
+        context_management: openaiOptions.contextManagement.map(cm => ({
+          type: cm.type,
+          compact_threshold: cm.compactThreshold,
+        })),
+      }),
 
       // model-specific settings:
       ...(isReasoningModel &&
@@ -685,6 +766,9 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
     let hasFunctionCall = false;
     const hostedToolSearchCallIds: string[] = [];
 
+    // flag that checks if the model refused to answer:
+    let hasRefusal = false;
+
     // map response content to content array (defined when there is no error)
     for (const part of response.output!) {
       switch (part.type) {
@@ -706,6 +790,21 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
               },
             });
           }
+          break;
+        }
+
+        case 'compaction': {
+          content.push({
+            type: 'reasoning',
+            text: '',
+            providerMetadata: {
+              [providerOptionsName]: {
+                type: 'compaction',
+                itemId: part.id,
+                encryptedContent: part.encrypted_content,
+              } satisfies ResponsesCompactionProviderMetadata,
+            },
+          });
           break;
         }
 
@@ -841,6 +940,23 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
 
         case 'message': {
           for (const contentPart of part.content) {
+            if (contentPart.type === 'refusal') {
+              hasRefusal = true;
+
+              content.push({
+                type: 'text',
+                text: contentPart.refusal,
+                providerMetadata: {
+                  [providerOptionsName]: {
+                    itemId: part.id,
+                    ...(part.phase != null && { phase: part.phase }),
+                  } satisfies ResponsesTextProviderMetadata,
+                },
+              });
+
+              continue;
+            }
+
             if (
               options.providerOptions?.[providerOptionsName]?.logprobs &&
               contentPart.logprobs
@@ -1008,7 +1124,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
             toolName: toolNameMapping.toCustomToolName(
               webSearchToolName ?? 'web_search',
             ),
-            result: mapWebSearchOutput(part.action),
+            ...mapWebSearchResult(part),
           });
 
           break;
@@ -1185,6 +1301,9 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
         ...(typeof response.service_tier === 'string'
           ? { serviceTier: response.service_tier }
           : {}),
+        ...(response.prompt_cache_diagnostics != null
+          ? { promptCacheDiagnostics: response.prompt_cache_diagnostics }
+          : {}),
         ...(response.reasoning?.context != null
           ? { reasoningContext: response.reasoning.context }
           : {}),
@@ -1199,6 +1318,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
         unified: mapOpenAIResponseFinishReason({
           finishReason: response.incomplete_details?.reason,
           hasFunctionCall,
+          hasRefusal,
         }),
         raw: response.incomplete_details?.reason ?? undefined,
       },
@@ -1244,6 +1364,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
       failedResponseHandler: openaiFailedResponseHandler,
       successfulResponseHandler: createEventSourceResponseHandler(
         openaiResponsesChunkSchema,
+        { maxEventSize: MAX_RESPONSES_EVENT_SIZE },
       ),
       abortSignal: options.abortSignal,
       fetch: this.config.fetch,
@@ -1258,7 +1379,6 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
           : undefined,
       isOutputChunk: isResponseOutputChunk,
       url,
-      requestBodyValues: body,
       responseHeaders,
     });
 
@@ -1319,6 +1439,9 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
     // flag that checks if there have been client-side tool calls (not executed by openai)
     let hasFunctionCall = false;
 
+    // flag that checks if the model refused to answer:
+    let hasRefusal = false;
+
     const activeReasoning: Record<
       string,
       {
@@ -1330,6 +1453,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
 
     let serviceTier: string | undefined;
     let reasoningContext: ResponsesProviderMetadata['reasoningContext'];
+    let promptCacheDiagnostics: ResponsesProviderMetadata['promptCacheDiagnostics'];
     const hostedToolSearchCallIds: string[] = [];
     let encounteredStreamError = false;
 
@@ -1404,14 +1528,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
                   type: 'tool-input-start',
                   id: value.item.call_id,
                   toolName,
-                });
-
-                // Custom tool input is a string, so stream its JSON encoding
-                // consistently with the final tool call input.
-                controller.enqueue({
-                  type: 'tool-input-delta',
-                  id: value.item.call_id,
-                  delta: '"',
+                  inputEncoding: 'text',
                 });
               } else if (value.item.type === 'web_search_call') {
                 ongoingToolCalls[value.output_index] = {
@@ -1749,12 +1866,6 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
                 );
 
                 controller.enqueue({
-                  type: 'tool-input-delta',
-                  id: value.item.call_id,
-                  delta: '"',
-                });
-
-                controller.enqueue({
                   type: 'tool-input-end',
                   id: value.item.call_id,
                 });
@@ -1784,7 +1895,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
                   toolName: toolNameMapping.toCustomToolName(
                     webSearchToolName ?? 'web_search',
                   ),
-                  result: mapWebSearchOutput(value.item.action),
+                  ...mapWebSearchResult(value.item),
                 });
               } else if (value.item.type === 'computer_call') {
                 ongoingToolCalls[value.output_index] = undefined;
@@ -2144,6 +2255,24 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
                 }
 
                 delete activeReasoning[value.item.id];
+              } else if (value.item.type === 'compaction') {
+                const providerMetadata = {
+                  [providerOptionsName]: {
+                    type: 'compaction',
+                    itemId: value.item.id,
+                    encryptedContent: value.item.encrypted_content,
+                  } satisfies ResponsesCompactionProviderMetadata,
+                };
+                controller.enqueue({
+                  type: 'reasoning-start',
+                  id: value.item.id,
+                  providerMetadata,
+                });
+                controller.enqueue({
+                  type: 'reasoning-end',
+                  id: value.item.id,
+                  providerMetadata,
+                });
               }
             } else if (isResponseFunctionCallArgumentsDeltaChunk(value)) {
               const toolCall = ongoingToolCalls[value.output_index];
@@ -2166,7 +2295,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
                 controller.enqueue({
                   type: 'tool-input-delta',
                   id: toolCall.toolCallId,
-                  delta: escapeJSONDelta(value.delta),
+                  delta: value.delta,
                 });
               }
             } else if (isResponseApplyPatchCallOperationDiffDeltaChunk(value)) {
@@ -2277,6 +2406,16 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
               ) {
                 logprobs.push(value.logprobs);
               }
+            } else if (isRefusalDeltaChunk(value)) {
+              hasRefusal = true;
+
+              controller.enqueue({
+                type: 'text-delta',
+                id: value.item_id,
+                delta: value.delta,
+              });
+            } else if (isRefusalDoneChunk(value)) {
+              hasRefusal = true;
             } else if (value.type === 'response.reasoning_summary_part.added') {
               // the first reasoning start is pushed in isResponseOutputItemAddedReasoningChunk
               if (value.summary_index > 0) {
@@ -2357,11 +2496,14 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
                 ] = 'can-conclude';
               }
             } else if (isResponseFinishedChunk(value)) {
+              promptCacheDiagnostics =
+                value.response.prompt_cache_diagnostics ?? undefined;
               if (!encounteredStreamError) {
                 finishReason = {
                   unified: mapOpenAIResponseFinishReason({
                     finishReason: value.response.incomplete_details?.reason,
                     hasFunctionCall,
+                    hasRefusal,
                   }),
                   raw: value.response.incomplete_details?.reason ?? undefined,
                 };
@@ -2374,6 +2516,8 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
                 reasoningContext = value.response.reasoning.context;
               }
             } else if (isResponseFailedChunk(value)) {
+              promptCacheDiagnostics =
+                value.response.prompt_cache_diagnostics ?? undefined;
               const incompleteReason =
                 value.response.incomplete_details?.reason;
               finishReason = {
@@ -2511,6 +2655,9 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
                 ...(logprobs.length > 0 ? { logprobs } : {}),
                 ...(serviceTier !== undefined ? { serviceTier } : {}),
                 ...(reasoningContext !== undefined ? { reasoningContext } : {}),
+                ...(promptCacheDiagnostics !== undefined
+                  ? { promptCacheDiagnostics }
+                  : {}),
               } satisfies ResponsesProviderMetadata,
             };
 
@@ -2535,6 +2682,18 @@ function isTextDeltaChunk(
   chunk: OpenAIResponsesChunk,
 ): chunk is OpenAIResponsesChunk & { type: 'response.output_text.delta' } {
   return chunk.type === 'response.output_text.delta';
+}
+
+function isRefusalDeltaChunk(
+  chunk: OpenAIResponsesChunk,
+): chunk is OpenAIResponsesChunk & { type: 'response.refusal.delta' } {
+  return chunk.type === 'response.refusal.delta';
+}
+
+function isRefusalDoneChunk(
+  chunk: OpenAIResponsesChunk,
+): chunk is OpenAIResponsesChunk & { type: 'response.refusal.done' } {
+  return chunk.type === 'response.refusal.done';
 }
 
 function isOpenAIChatCompletionChunk(value: unknown): boolean {
@@ -2688,6 +2847,20 @@ function isResponseOutputChunk(chunk: OpenAIResponsesChunk): boolean {
     chunk.type === 'error' ||
     chunk.type === 'unknown_chunk'
   );
+}
+
+export function mapWebSearchResult({
+  action,
+  status,
+}: {
+  action?: OpenAIResponsesWebSearchAction | null;
+  status: string;
+}):
+  | { isError: true; result: { status: string } }
+  | { result: InferSchema<typeof webSearchOutputSchema> } {
+  return status === 'completed'
+    ? { result: mapWebSearchOutput(action) }
+    : { isError: true, result: { status } };
 }
 
 function mapWebSearchOutput(

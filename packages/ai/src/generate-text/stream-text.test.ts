@@ -1993,6 +1993,244 @@ describe('streamText', () => {
     });
   });
 
+  describe('tool choice none', () => {
+    it.each([
+      { toolChoice: 'none', stepToolChoice: undefined, finishReason: 'stop' },
+      {
+        toolChoice: 'none',
+        stepToolChoice: undefined,
+        finishReason: 'tool-calls',
+      },
+      {
+        toolChoice: 'auto',
+        stepToolChoice: 'none',
+        finishReason: 'tool-calls',
+      },
+    ] as const)(
+      'should reject tool calls with none ($toolChoice, $stepToolChoice, $finishReason)',
+      async ({ toolChoice, stepToolChoice, finishReason }) => {
+        const execute = vi.fn(async () => 'tool-result');
+        const onInputStart = vi.fn();
+        const onInputDelta = vi.fn();
+        const onInputAvailable = vi.fn();
+        const onError = vi.fn();
+
+        const result = streamText({
+          model: new MockLanguageModelV3({
+            doStream: {
+              stream: convertArrayToReadableStream([
+                { type: 'tool-input-start', id: 'call-1', toolName: 'tool1' },
+                { type: 'tool-input-delta', id: 'call-1', delta: '{}' },
+                { type: 'tool-input-end', id: 'call-1' },
+                {
+                  type: 'tool-call',
+                  toolCallId: 'call-1',
+                  toolName: 'tool1',
+                  input: '{}',
+                },
+                {
+                  type: 'finish',
+                  finishReason: { unified: finishReason, raw: finishReason },
+                  usage: testUsage,
+                },
+              ]),
+            },
+          }),
+          tools: {
+            tool1: tool({
+              inputSchema: z.object({}),
+              execute,
+              onInputStart,
+              onInputDelta,
+              onInputAvailable,
+            }),
+          },
+          toolChoice,
+          prepareStep:
+            stepToolChoice == null
+              ? undefined
+              : () => ({ toolChoice: stepToolChoice }),
+          prompt: 'test-input',
+          onError,
+        });
+
+        await result.consumeStream();
+
+        expect(onError).toHaveBeenCalledOnce();
+        expect(onError.mock.calls[0][0].error).toMatchObject({
+          name: 'AI_ToolChoiceViolationError',
+          message:
+            'Model response contained a tool call even though tool choice was none.',
+          toolChoice: { type: 'none' },
+          finishReason,
+          provider: 'mock-provider',
+          modelId: 'mock-model-id',
+          content: [expect.objectContaining({ type: 'tool-call' })],
+        });
+        await expect(result.finishReason).resolves.toBe('error');
+        await expect(result.usage).resolves.toEqual(
+          asLanguageModelUsage(testUsage),
+        );
+        expect(execute).not.toHaveBeenCalled();
+        expect(onInputStart).not.toHaveBeenCalled();
+        expect(onInputDelta).not.toHaveBeenCalled();
+        expect(onInputAvailable).not.toHaveBeenCalled();
+      },
+    );
+
+    it('should withhold tool parts with none and not repair tool calls', async () => {
+      const repairToolCall = vi.fn();
+
+      const result = streamText({
+        model: new MockLanguageModelV3({
+          doStream: {
+            stream: convertArrayToReadableStream([
+              { type: 'tool-input-start', id: 'call-1', toolName: 'tool1' },
+              { type: 'tool-input-delta', id: 'call-1', delta: 'invalid' },
+              { type: 'tool-input-end', id: 'call-1' },
+              {
+                type: 'tool-call',
+                toolCallId: 'call-1',
+                toolName: 'tool1',
+                input: 'invalid json',
+              },
+              {
+                type: 'tool-call',
+                toolCallId: 'call-2',
+                toolName: 'tool2',
+                input: '{"value":"x"}',
+              },
+              {
+                type: 'tool-call',
+                toolCallId: 'call-3',
+                toolName: 'web_search',
+                input: '{}',
+                providerExecuted: true,
+                dynamic: true,
+              },
+              {
+                type: 'tool-result',
+                toolCallId: 'call-3',
+                toolName: 'web_search',
+                result: { ok: true },
+                dynamic: true,
+              },
+              {
+                type: 'finish',
+                finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+                usage: testUsage,
+              },
+            ]),
+          },
+        }),
+        tools: {
+          // client-side tools without execute:
+          tool1: tool({ inputSchema: z.object({ value: z.string() }) }),
+          tool2: tool({ inputSchema: z.object({ value: z.string() }) }),
+        },
+        toolChoice: 'none',
+        experimental_repairToolCall: repairToolCall,
+        prompt: 'test-input',
+        onError: () => {},
+      });
+
+      const fullStreamTypes = (
+        await convertAsyncIterableToArray(result.fullStream)
+      ).map(part => part.type);
+      const uiStreamTypes = (
+        await convertAsyncIterableToArray(result.toUIMessageStream())
+      ).map(part => part.type);
+
+      expect(fullStreamTypes).toContain('error');
+      expect(fullStreamTypes.filter(type => type.startsWith('tool-'))).toEqual(
+        [],
+      );
+      expect(uiStreamTypes).toContain('error');
+      expect(uiStreamTypes.filter(type => type.startsWith('tool-'))).toEqual(
+        [],
+      );
+      expect(repairToolCall).not.toHaveBeenCalled();
+    });
+
+    it('should allow text responses with none and preserve tool definitions', async () => {
+      const onError = vi.fn();
+
+      const result = streamText({
+        model: new MockLanguageModelV3({
+          doStream: async ({ tools, toolChoice }) => {
+            expect(tools).toEqual([
+              expect.objectContaining({ type: 'function', name: 'tool1' }),
+            ]);
+            expect(toolChoice).toEqual({ type: 'none' });
+            return {
+              stream: convertArrayToReadableStream([
+                { type: 'text-start', id: '1' },
+                { type: 'text-delta', id: '1', delta: 'No tool call.' },
+                { type: 'text-end', id: '1' },
+                {
+                  type: 'finish',
+                  finishReason: { unified: 'stop', raw: 'stop' },
+                  usage: testUsage,
+                },
+              ]),
+            };
+          },
+        }),
+        tools: { tool1: tool({ inputSchema: z.object({}) }) },
+        toolChoice: 'none',
+        prompt: 'test-input',
+        onError,
+      });
+
+      await expect(result.text).resolves.toBe('No tool call.');
+      await expect(result.finishReason).resolves.toBe('stop');
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('should allow prepareStep to replace none with auto', async () => {
+      const execute = vi.fn(async () => 'tool-result');
+      const onInputAvailable = vi.fn();
+      const onError = vi.fn();
+
+      const result = streamText({
+        model: new MockLanguageModelV3({
+          doStream: {
+            stream: convertArrayToReadableStream([
+              {
+                type: 'tool-call',
+                toolCallId: 'call-1',
+                toolName: 'tool1',
+                input: '{}',
+              },
+              {
+                type: 'finish',
+                finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+                usage: testUsage,
+              },
+            ]),
+          },
+        }),
+        tools: {
+          tool1: tool({
+            inputSchema: z.object({}),
+            execute,
+            onInputAvailable,
+          }),
+        },
+        toolChoice: 'none',
+        prepareStep: () => ({ toolChoice: 'auto' }),
+        prompt: 'test-input',
+        onError,
+      });
+
+      await result.consumeStream();
+
+      expect(execute).toHaveBeenCalledOnce();
+      expect(onInputAvailable).toHaveBeenCalledOnce();
+      expect(onError).not.toHaveBeenCalled();
+    });
+  });
+
   describe('errors', () => {
     it('should swallow error to prevent server crash', async () => {
       const result = streamText({
@@ -2979,6 +3217,72 @@ describe('streamText', () => {
   });
 
   describe('result.toUIMessageStream', () => {
+    it.each([undefined, 'json', 'text'] as const)(
+      'should preserve tool input encoding %s in full and UI streams',
+      async inputEncoding => {
+        const input = 'text("probe");\n';
+        const delta = inputEncoding === 'text' ? input : JSON.stringify(input);
+        const result = streamText({
+          model: createTestModel({
+            stream: convertArrayToReadableStream([
+              {
+                type: 'tool-input-start',
+                id: 'call-1',
+                toolName: 'exec',
+                inputEncoding,
+              },
+              { type: 'tool-input-delta', id: 'call-1', delta },
+              { type: 'tool-input-end', id: 'call-1' },
+              {
+                type: 'tool-call',
+                toolCallId: 'call-1',
+                toolName: 'exec',
+                input: JSON.stringify(input),
+              },
+              {
+                type: 'finish',
+                finishReason: { unified: 'tool-calls', raw: 'tool-calls' },
+                usage: testUsage,
+              },
+            ]),
+          }),
+          tools: {
+            exec: dynamicTool({
+              inputSchema: z.string(),
+              execute: async input => input,
+            }),
+          },
+          prompt: 'test-input',
+        });
+
+        const fullStream = await convertAsyncIterableToArray(result.fullStream);
+        expect(fullStream).toContainEqual(
+          expect.objectContaining({ type: 'tool-input-start', inputEncoding }),
+        );
+
+        const chunks = await convertReadableStreamToArray(
+          result.toUIMessageStream(),
+        );
+        expect(chunks.find(chunk => chunk.type === 'tool-input-start')).toEqual(
+          {
+            type: 'tool-input-start',
+            toolCallId: 'call-1',
+            toolName: 'exec',
+            dynamic: true,
+            ...(inputEncoding != null ? { inputEncoding } : {}),
+          },
+        );
+        expect(chunks).toContainEqual({
+          type: 'tool-input-delta',
+          toolCallId: 'call-1',
+          inputTextDelta: delta,
+        });
+        expect(chunks).toContainEqual(
+          expect.objectContaining({ type: 'tool-input-available', input }),
+        );
+      },
+    );
+
     it('should include tool metadata in ui message stream chunks', async () => {
       const result = streamText({
         model: createTestModel({
@@ -14521,6 +14825,40 @@ describe('streamText', () => {
       expect(tracer.jsonSpans).toMatchSnapshot();
     });
 
+    it('should not record provider metadata in telemetry when recordOutputs is false', async () => {
+      const result = streamText({
+        model: createTestModel({
+          stream: convertArrayToReadableStream([
+            { type: 'text-start', id: '1' },
+            { type: 'text-delta', id: '1', delta: 'answer' },
+            { type: 'text-end', id: '1' },
+            {
+              type: 'finish',
+              finishReason: { unified: 'stop', raw: 'stop' },
+              usage: testUsage,
+              providerMetadata: {
+                openai: {
+                  logprobs: [
+                    { token: 'SECRET-TOKEN', logprob: -0.1, top_logprobs: [] },
+                  ],
+                },
+              },
+            },
+          ]),
+        }),
+        prompt: 'test-input',
+        experimental_telemetry: {
+          isEnabled: true,
+          recordOutputs: false,
+          tracer,
+        },
+      });
+
+      await result.consumeStream();
+
+      expect(JSON.stringify(tracer.jsonSpans)).not.toContain('SECRET-TOKEN');
+    });
+
     it('should record reasoning in telemetry when present', async () => {
       const result = streamText({
         model: createTestModel({
@@ -15223,7 +15561,7 @@ describe('streamText', () => {
               "type": "tool-input-available",
             },
             {
-              "errorText": "An error occurred.",
+              "errorText": "test error",
               "toolCallId": "call-1",
               "type": "tool-output-error",
             },
@@ -15236,6 +15574,83 @@ describe('streamText', () => {
             },
           ]
         `);
+    });
+    describe('redactToolErrors', () => {
+      it('should redact tool errors in toUIMessageStream', async () => {
+        const chunks = await convertReadableStreamToArray(
+          result.toUIMessageStream({ redactToolErrors: true }),
+        );
+
+        expect(
+          chunks.filter(chunk => chunk.type === 'tool-output-error'),
+        ).toEqual([
+          {
+            type: 'tool-output-error',
+            toolCallId: 'call-1',
+            errorText: 'An error occurred.',
+          },
+        ]);
+      });
+
+      it('should redact tool errors in toUIMessageStreamResponse', async () => {
+        const response = result.toUIMessageStreamResponse({
+          redactToolErrors: true,
+        });
+        const body = (await convertResponseStreamToArray(response)).join('');
+
+        expect(body).toContain('"errorText":"An error occurred."');
+        expect(body).not.toContain('test error');
+      });
+
+      it('should redact tool errors in pipeUIMessageStreamToResponse', async () => {
+        const mockResponse = createMockServerResponse();
+
+        result.pipeUIMessageStreamToResponse(mockResponse, {
+          redactToolErrors: true,
+        });
+
+        await mockResponse.waitForEnd();
+
+        const body = mockResponse.getDecodedChunks().join('');
+
+        expect(body).toContain('"errorText":"An error occurred."');
+        expect(body).not.toContain('test error');
+      });
+
+      it('should keep the provided onError behavior by default', async () => {
+        const chunks = await convertReadableStreamToArray(
+          result.toUIMessageStream({ onError: () => 'safe error' }),
+        );
+
+        expect(
+          chunks.filter(chunk => chunk.type === 'tool-output-error'),
+        ).toEqual([
+          {
+            type: 'tool-output-error',
+            toolCallId: 'call-1',
+            errorText: 'safe error',
+          },
+        ]);
+      });
+
+      it('should use model error text when redaction is disabled', async () => {
+        const chunks = await convertReadableStreamToArray(
+          result.toUIMessageStream({
+            onError: () => 'safe error',
+            redactToolErrors: false,
+          }),
+        );
+
+        expect(
+          chunks.filter(chunk => chunk.type === 'tool-output-error'),
+        ).toEqual([
+          {
+            type: 'tool-output-error',
+            toolCallId: 'call-1',
+            errorText: 'test error',
+          },
+        ]);
+      });
     });
   });
 
@@ -16560,151 +16975,74 @@ describe('streamText', () => {
 
         const fullStream = await convertAsyncIterableToArray(result.fullStream);
 
-        if (nodeVersionIs24_15) {
-          expect(fullStream).toMatchInlineSnapshot(`
-            [
-              {
-                "type": "start",
+        expect(fullStream).toMatchInlineSnapshot(`
+          [
+            {
+              "type": "start",
+            },
+            {
+              "request": {},
+              "type": "start-step",
+              "warnings": [],
+            },
+            {
+              "id": "1",
+              "type": "text-start",
+            },
+            {
+              "id": "1",
+              "providerMetadata": undefined,
+              "text": "Hello, ",
+              "type": "text-delta",
+            },
+            {
+              "finishReason": "stop",
+              "providerMetadata": undefined,
+              "rawFinishReason": undefined,
+              "response": {
+                "id": "response-id",
+                "modelId": "mock-model-id",
+                "timestamp": 1970-01-01T00:00:00.000Z,
               },
-              {
-                "request": {},
-                "type": "start-step",
-                "warnings": [],
-              },
-              {
-                "id": "1",
-                "type": "text-start",
-              },
-              {
-                "id": "1",
-                "providerMetadata": undefined,
-                "text": "Hello, ",
-                "type": "text-delta",
-              },
-              {
-                "finishReason": "stop",
-                "providerMetadata": undefined,
-                "rawFinishReason": undefined,
-                "response": {
-                  "id": "response-id",
-                  "modelId": "mock-model-id",
-                  "timestamp": 1970-01-01T00:00:00.000Z,
+              "type": "finish-step",
+              "usage": {
+                "inputTokenDetails": {
+                  "cacheReadTokens": undefined,
+                  "cacheWriteTokens": undefined,
+                  "noCacheTokens": undefined,
                 },
-                "type": "finish-step",
-                "usage": {
-                  "inputTokenDetails": {
-                    "cacheReadTokens": undefined,
-                    "cacheWriteTokens": undefined,
-                    "noCacheTokens": undefined,
-                  },
-                  "inputTokens": undefined,
-                  "outputTokenDetails": {
-                    "reasoningTokens": undefined,
-                    "textTokens": undefined,
-                  },
-                  "outputTokens": undefined,
-                  "raw": undefined,
-                  "totalTokens": undefined,
+                "inputTokens": undefined,
+                "outputTokenDetails": {
+                  "reasoningTokens": undefined,
+                  "textTokens": undefined,
                 },
+                "outputTokens": undefined,
+                "raw": undefined,
+                "totalTokens": undefined,
               },
-              {
-                "finishReason": "stop",
-                "rawFinishReason": undefined,
-                "totalUsage": {
-                  "inputTokenDetails": {
-                    "cacheReadTokens": undefined,
-                    "cacheWriteTokens": undefined,
-                    "noCacheTokens": undefined,
-                  },
-                  "inputTokens": undefined,
-                  "outputTokenDetails": {
-                    "reasoningTokens": undefined,
-                    "textTokens": undefined,
-                  },
-                  "outputTokens": undefined,
-                  "raw": undefined,
-                  "totalTokens": undefined,
+            },
+            {
+              "finishReason": "stop",
+              "rawFinishReason": undefined,
+              "totalUsage": {
+                "inputTokenDetails": {
+                  "cacheReadTokens": undefined,
+                  "cacheWriteTokens": undefined,
+                  "noCacheTokens": undefined,
                 },
-                "type": "finish",
-              },
-              {
-                "id": "1",
-                "providerMetadata": undefined,
-                "text": " World",
-                "type": "text-delta",
-              },
-            ]
-          `);
-        } else {
-          expect(fullStream).toMatchInlineSnapshot(`
-            [
-              {
-                "type": "start",
-              },
-              {
-                "request": {},
-                "type": "start-step",
-                "warnings": [],
-              },
-              {
-                "id": "1",
-                "type": "text-start",
-              },
-              {
-                "id": "1",
-                "providerMetadata": undefined,
-                "text": "Hello, ",
-                "type": "text-delta",
-              },
-              {
-                "finishReason": "stop",
-                "providerMetadata": undefined,
-                "rawFinishReason": undefined,
-                "response": {
-                  "id": "response-id",
-                  "modelId": "mock-model-id",
-                  "timestamp": 1970-01-01T00:00:00.000Z,
+                "inputTokens": undefined,
+                "outputTokenDetails": {
+                  "reasoningTokens": undefined,
+                  "textTokens": undefined,
                 },
-                "type": "finish-step",
-                "usage": {
-                  "inputTokenDetails": {
-                    "cacheReadTokens": undefined,
-                    "cacheWriteTokens": undefined,
-                    "noCacheTokens": undefined,
-                  },
-                  "inputTokens": undefined,
-                  "outputTokenDetails": {
-                    "reasoningTokens": undefined,
-                    "textTokens": undefined,
-                  },
-                  "outputTokens": undefined,
-                  "raw": undefined,
-                  "totalTokens": undefined,
-                },
+                "outputTokens": undefined,
+                "raw": undefined,
+                "totalTokens": undefined,
               },
-              {
-                "finishReason": "stop",
-                "rawFinishReason": undefined,
-                "totalUsage": {
-                  "inputTokenDetails": {
-                    "cacheReadTokens": undefined,
-                    "cacheWriteTokens": undefined,
-                    "noCacheTokens": undefined,
-                  },
-                  "inputTokens": undefined,
-                  "outputTokenDetails": {
-                    "reasoningTokens": undefined,
-                    "textTokens": undefined,
-                  },
-                  "outputTokens": undefined,
-                  "raw": undefined,
-                  "totalTokens": undefined,
-                },
-                "type": "finish",
-              },
-            ]
-          `);
-        }
+              "type": "finish",
+            },
+          ]
+        `);
       });
 
       it('options.onStepFinish should be called', async () => {
@@ -16736,75 +17074,62 @@ describe('streamText', () => {
 
         await resultObject.consumeStream();
 
-        if (nodeVersionIs24_15) {
-          expect(result.content[0]).toMatchObject({
-            providerMetadata: undefined,
-            text: 'Hello,  World',
-            type: 'text',
-          });
-          expect(result.response.messages[0].content[0]).toMatchObject({
-            providerOptions: undefined,
-            text: 'Hello, ',
-            type: 'text',
-          });
-        } else {
-          expect(result).toMatchInlineSnapshot(`
-          DefaultStepResult {
-            "content": [
+        expect(result).toMatchInlineSnapshot(`
+        DefaultStepResult {
+          "content": [
+            {
+              "providerMetadata": undefined,
+              "text": "Hello, ",
+              "type": "text",
+            },
+          ],
+          "experimental_context": undefined,
+          "finishReason": "stop",
+          "functionId": undefined,
+          "metadata": undefined,
+          "model": {
+            "modelId": "mock-model-id",
+            "provider": "mock-provider",
+          },
+          "providerMetadata": undefined,
+          "rawFinishReason": undefined,
+          "request": {},
+          "response": {
+            "id": "response-id",
+            "messages": [
               {
-                "providerMetadata": undefined,
-                "text": "Hello, ",
-                "type": "text",
+                "content": [
+                  {
+                    "providerOptions": undefined,
+                    "text": "Hello, ",
+                    "type": "text",
+                  },
+                ],
+                "role": "assistant",
               },
             ],
-            "experimental_context": undefined,
-            "finishReason": "stop",
-            "functionId": undefined,
-            "metadata": undefined,
-            "model": {
-              "modelId": "mock-model-id",
-              "provider": "mock-provider",
+            "modelId": "mock-model-id",
+            "timestamp": 1970-01-01T00:00:00.000Z,
+          },
+          "stepNumber": 0,
+          "usage": {
+            "inputTokenDetails": {
+              "cacheReadTokens": undefined,
+              "cacheWriteTokens": undefined,
+              "noCacheTokens": undefined,
             },
-            "providerMetadata": undefined,
-            "rawFinishReason": undefined,
-            "request": {},
-            "response": {
-              "id": "response-id",
-              "messages": [
-                {
-                  "content": [
-                    {
-                      "providerOptions": undefined,
-                      "text": "Hello, ",
-                      "type": "text",
-                    },
-                  ],
-                  "role": "assistant",
-                },
-              ],
-              "modelId": "mock-model-id",
-              "timestamp": 1970-01-01T00:00:00.000Z,
+            "inputTokens": undefined,
+            "outputTokenDetails": {
+              "reasoningTokens": undefined,
+              "textTokens": undefined,
             },
-            "stepNumber": 0,
-            "usage": {
-              "inputTokenDetails": {
-                "cacheReadTokens": undefined,
-                "cacheWriteTokens": undefined,
-                "noCacheTokens": undefined,
-              },
-              "inputTokens": undefined,
-              "outputTokenDetails": {
-                "reasoningTokens": undefined,
-                "textTokens": undefined,
-              },
-              "outputTokens": undefined,
-              "raw": undefined,
-              "totalTokens": undefined,
-            },
-            "warnings": [],
-          }
-        `);
+            "outputTokens": undefined,
+            "raw": undefined,
+            "totalTokens": undefined,
+          },
+          "warnings": [],
         }
+      `);
       });
     });
   });
@@ -19936,7 +20261,17 @@ describe('streamText', () => {
                 "type": "tool-input-delta",
               },
               {
-                "errorText": "An error occurred.",
+                "errorText": "Invalid input for tool cityAttractions: Type validation failed: Value: {"cities":"San Francisco"}.
+            Error message: [
+              {
+                "expected": "string",
+                "code": "invalid_type",
+                "path": [
+                  "city"
+                ],
+                "message": "Invalid input: expected string, received undefined"
+              }
+            ]",
                 "input": {
                   "cities": "San Francisco",
                 },
@@ -19945,7 +20280,17 @@ describe('streamText', () => {
                 "type": "tool-input-error",
               },
               {
-                "errorText": "An error occurred.",
+                "errorText": "Invalid input for tool cityAttractions: Type validation failed: Value: {"cities":"San Francisco"}.
+            Error message: [
+              {
+                "expected": "string",
+                "code": "invalid_type",
+                "path": [
+                  "city"
+                ],
+                "message": "Invalid input: expected string, received undefined"
+              }
+            ]",
                 "toolCallId": "call-1",
                 "type": "tool-output-error",
               },

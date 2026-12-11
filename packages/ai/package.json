@@ -1,6 +1,6 @@
 {
   "name": "ai",
-  "version": "6.0.305",
+  "version": "6.0.346",
   "description": "AI SDK by Vercel - build apps like ChatGPT, Claude, Gemini, and more with a single interface for any model using the Vercel AI Gateway or go direct to OpenAI, Anthropic, Google, or any other model provider.",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -65,6 +65,8 @@
   },
   "devDependencies": {
     "@ai-sdk/google": "workspace:*",
+    "@ai-sdk/openai": "workspace:*",
+    "@ai-sdk/perplexity": "workspace:*",
     "@ai-sdk/test-server": "workspace:*",
     "@edge-runtime/vm": "^5.0.0",
     "@types/json-schema": "7.0.15",

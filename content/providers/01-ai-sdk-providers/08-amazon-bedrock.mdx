@@ -270,6 +270,17 @@ choose how Amazon Bedrock generates structured outputs:
 - `"auto"`: Use native structured output when supported and otherwise fall
   back to the JSON tool. This is the default.
 
+In `"auto"` mode, supported Claude 5 models use native output for compatible
+schemas. Recursive references, open objects, and schemas with more than ten
+optional properties fall back to the JSON tool, or JSON instructions for models
+that reject forced tool use.
+
+The JSON-tool fallback limits which application tools are available:
+`toolChoice: 'none'` sends only the internal JSON response tool, and a named tool
+choice sends only that application tool alongside the JSON response tool. The
+fallback can produce a JSON response without calling the named application tool;
+verify the selected call if your application requires it.
+
 In `"auto"` mode, Claude Sonnet 4.6 and Claude Haiku 4.5 use the JSON tool
 fallback because native structured output can be unreliable across workloads
 and Bedrock accounts. You can set `"outputFormat"` to opt into native structured
@@ -584,6 +595,7 @@ Amazon Bedrock supports model creator-specific reasoning features:
 
 - Anthropic (e.g. `claude-sonnet-4-5-20250929`): enable via the `reasoningConfig` provider option and specifying a thinking budget in tokens (minimum: `1024`, maximum: `64000`).
 - Amazon (e.g. `us.amazon.nova-2-lite-v1:0`): enable via the `reasoningConfig` provider option and specifying a maximum reasoning effort level (`'low' | 'medium' | 'high'`).
+- Amazon Ergo (e.g. `global.amazon.ergo-1.0`): always reasons. Set the effort with `maxReasoningEffort` in the `reasoningConfig` provider option (`'low' | 'medium' | 'high' | 'xhigh' | 'max'`). See [Amazon Ergo](#amazon-ergo).
 
 ```ts
 import {
@@ -625,6 +637,56 @@ For Anthropic models, Bedrock's `maxTokens` limit includes both thinking and
 final text. The provider therefore adds `budgetTokens` to `maxOutputTokens`
 when setting `maxTokens`. When `maxOutputTokens` is omitted, the provider adds
 `budgetTokens` to the default of `4096`.
+
+To disable Anthropic thinking, set
+`providerOptions.bedrock.reasoningConfig: { type: 'disabled' }`. The provider
+sends `thinking: { type: 'disabled' }` for models that support it, and omits the
+field for Claude 3.5 and earlier. Disabled thinking does not add a thinking
+budget or display setting.
+
+For models that require thinking, the provider uses `between_tools` when
+supported, or adaptive thinking otherwise, and returns an unsupported-setting
+warning. Explicit `maxReasoningEffort` takes precedence over raw
+`additionalModelRequestFields.output_config.effort`. When a model rejects
+disabled or `between_tools` thinking at `xhigh` or `max` effort, the provider
+lowers the effort to `high` with a warning.
+
+### Amazon Ergo
+
+[Amazon Ergo](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html)
+is called with an inference profile ID: `us.amazon.ergo-1.0` or
+`global.amazon.ergo-1.0`. The model always reasons, so reasoning cannot be
+disabled.
+
+Bedrock returns the reasoning of Amazon Ergo encrypted. To get a readable
+summary, request one with `additionalModelRequestFields`:
+
+```ts
+import {
+  bedrock,
+  type AmazonBedrockLanguageModelOptions,
+} from '@ai-sdk/amazon-bedrock';
+import { generateText } from 'ai';
+
+const result = await generateText({
+  model: bedrock('global.amazon.ergo-1.0'),
+  prompt: 'How many people will live in the world in 2040?',
+  providerOptions: {
+    bedrock: {
+      reasoningConfig: { maxReasoningEffort: 'medium' },
+      additionalModelRequestFields: { reasoning: { summary: 'auto' } },
+    } satisfies AmazonBedrockLanguageModelOptions,
+  },
+});
+
+console.log(result.reasoningText); // reasoning summary
+console.log(result.text); // text response
+```
+
+Amazon Ergo accepts text input only. It rejects the `temperature`, `topP`, and
+`stopSequences` settings on the Converse API, so the provider removes them and
+returns a warning. Reasoning uses part of the output limit: when you set
+`maxOutputTokens`, AWS recommends at least `8192`.
 
 See [AI SDK UI: Chatbot](/docs/ai-sdk-ui/chatbot#reasoning) for more details
 on how to integrate reasoning into your chatbot.
@@ -859,6 +921,8 @@ These tools can be used in conjunction with the `anthropic.claude-3-5-sonnet-202
 | `us.amazon.nova-pro-v1:0`                      | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `us.amazon.nova-lite-v1:0`                     | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `us.amazon.nova-micro-v1:0`                    | <Cross size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `us.amazon.ergo-1.0`                           | <Cross size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `global.amazon.ergo-1.0`                       | <Cross size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `anthropic.claude-haiku-4-5-20251001-v1:0`     | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `anthropic.claude-sonnet-4-20250514-v1:0`      | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `anthropic.claude-sonnet-4-5-20250929-v1:0`    | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
@@ -1705,6 +1769,7 @@ Anthropic has reasoning support for Claude 3.7 and Claude 4 models on Bedrock, i
 
 - `us.anthropic.claude-sonnet-5-5`
 - `us.anthropic.claude-sonnet-5`
+- `us.anthropic.claude-fable-5-2`
 - `us.anthropic.claude-fable-5`
 - `us.anthropic.claude-opus-4-8`
 - `us.anthropic.claude-opus-4-7`
@@ -1752,6 +1817,7 @@ on how to integrate reasoning into your chatbot.
 | `us.anthropic.claude-sonnet-5-5`               | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `us.anthropic.claude-sonnet-5`                 | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `us.anthropic.claude-haiku-5-5`                 | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `us.anthropic.claude-fable-5-2`                | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `us.anthropic.claude-fable-5`                  | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `us.anthropic.claude-opus-4-8`                 | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `us.anthropic.claude-opus-4-7`                 | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |

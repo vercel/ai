@@ -4,6 +4,7 @@ import {
   type LanguageModelV3Prompt,
 } from '@ai-sdk/provider';
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
+import type { FetchFunction } from '@ai-sdk/provider-utils';
 import { convertReadableStreamToArray } from '@ai-sdk/provider-utils/test';
 import {
   GoogleGenerativeAILanguageModel,
@@ -26,6 +27,17 @@ vi.mock('./version', () => ({
 const TEST_PROMPT: LanguageModelV3Prompt = [
   { role: 'user', content: [{ type: 'text', text: 'Hello' }] },
 ];
+
+function readContinuationGroundingResponses() {
+  return [1, 2].map(index =>
+    JSON.parse(
+      fs.readFileSync(
+        `src/__fixtures__/google-continuation-grounding-${index}.json`,
+        'utf8',
+      ),
+    ),
+  );
+}
 
 const SAFETY_RATINGS = [
   {
@@ -583,6 +595,15 @@ describe('doGenerate', () => {
   const TEST_URL_GEMINI_PRO =
     'https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent';
 
+  const TEST_URL_GEMINI_4_HYDROGEN =
+    'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent';
+
+  const TEST_URL_GEMINI_4_HYDROGEN_001 =
+    'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen-001:generateContent';
+
+  const TEST_URL_GEMINI_4_NEON =
+    'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent';
+
   const TEST_URL_GEMINI_2_0_PRO =
     'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-pro:generateContent';
 
@@ -612,6 +633,9 @@ describe('doGenerate', () => {
 
   const server = createTestServer({
     [TEST_URL_GEMINI_PRO]: {},
+    [TEST_URL_GEMINI_4_HYDROGEN_001]: {},
+    [TEST_URL_GEMINI_4_HYDROGEN]: {},
+    [TEST_URL_GEMINI_4_NEON]: {},
     [TEST_URL_GEMINI_2_0_PRO]: {},
     [TEST_URL_GEMINI_2_0_FLASH_EXP]: {},
     [TEST_URL_GEMINI_1_0_PRO]: {},
@@ -632,6 +656,9 @@ describe('doGenerate', () => {
       headers?: Record<string, string>;
       url?:
         | typeof TEST_URL_GEMINI_PRO
+        | typeof TEST_URL_GEMINI_4_HYDROGEN
+        | typeof TEST_URL_GEMINI_4_HYDROGEN_001
+        | typeof TEST_URL_GEMINI_4_NEON
         | typeof TEST_URL_GEMINI_2_0_PRO
         | typeof TEST_URL_GEMINI_2_0_FLASH_EXP
         | typeof TEST_URL_GEMINI_1_0_PRO
@@ -699,6 +726,42 @@ describe('doGenerate', () => {
     };
   };
 
+  it('should send videoMetadata on video file parts', async () => {
+    prepareJsonResponse({ content: 'done' });
+
+    const videoMetadata = { startOffset: '0s', endOffset: '10.5s', fps: 0.5 };
+    await model.doGenerate({
+      prompt: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'file',
+              data: new URL('https://www.youtube.com/watch?v=example'),
+              mediaType: 'video/mp4',
+              providerOptions: { google: { videoMetadata } },
+            },
+          ],
+        },
+      ],
+    });
+
+    expect((await server.calls[0].requestBodyJson).contents).toEqual([
+      {
+        role: 'user',
+        parts: [
+          {
+            fileData: {
+              mimeType: 'video/mp4',
+              fileUri: 'https://www.youtube.com/watch?v=example',
+            },
+            videoMetadata,
+          },
+        ],
+      },
+    ]);
+  });
+
   it('should omit function call IDs from Vertex requests', async () => {
     prepareJsonResponse({ content: 'done' });
 
@@ -755,6 +818,106 @@ describe('doGenerate', () => {
         content: { answer: 'known' },
       },
     });
+  });
+
+  it('should download tool result files with the configured download fetch and size limit', async () => {
+    prepareJsonResponse({ content: 'done' });
+
+    const downloadFetch = vi.fn<FetchFunction>(
+      async () =>
+        new Response(new Uint8Array([1, 2, 3]), {
+          status: 200,
+          headers: { 'content-type': 'image/png' },
+        }),
+    );
+
+    const vertexModel = new GoogleGenerativeAILanguageModel('gemini-pro', {
+      provider: 'google.vertex.chat',
+      baseURL: 'https://generativelanguage.googleapis.com/v1beta',
+      headers: { 'x-goog-api-key': 'test-api-key' },
+      generateId: () => 'test-id',
+      downloadToolResultFiles: { maxBytes: 1024, fetch: downloadFetch },
+    });
+
+    await vertexModel.doGenerate({
+      prompt: [
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: 'call',
+              toolName: 'view',
+              output: {
+                type: 'content',
+                value: [
+                  {
+                    type: 'file-url',
+                    url: 'https://example.com/file.png',
+                    mediaType: 'image/png',
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(downloadFetch).toHaveBeenCalledTimes(1);
+    expect(downloadFetch.mock.calls[0][0]).toBe('https://example.com/file.png');
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.contents[0].parts).toContainEqual({
+      inlineData: { mimeType: 'image/png', data: 'AQID' },
+    });
+  });
+
+  it('should reject tool result files above the configured size limit', async () => {
+    prepareJsonResponse({ content: 'done' });
+
+    const downloadFetch = vi.fn<FetchFunction>(
+      async () =>
+        new Response(new Uint8Array([1, 2, 3]), {
+          status: 200,
+          headers: { 'content-type': 'image/png' },
+        }),
+    );
+
+    const vertexModel = new GoogleGenerativeAILanguageModel('gemini-pro', {
+      provider: 'google.vertex.chat',
+      baseURL: 'https://generativelanguage.googleapis.com/v1beta',
+      headers: { 'x-goog-api-key': 'test-api-key' },
+      generateId: () => 'test-id',
+      downloadToolResultFiles: { maxBytes: 2, fetch: downloadFetch },
+    });
+
+    await expect(
+      vertexModel.doGenerate({
+        prompt: [
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-result',
+                toolCallId: 'call',
+                toolName: 'view',
+                output: {
+                  type: 'content',
+                  value: [
+                    {
+                      type: 'file-url',
+                      url: 'https://example.com/file.png',
+                      mediaType: 'image/png',
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      }),
+    ).rejects.toThrow(/exceeded maximum size of 2 bytes/);
   });
 
   it('should send PDF tool result data as inlineData for Gemini 2.5 legacy tool results', async () => {
@@ -1266,6 +1429,7 @@ describe('doGenerate', () => {
   it('should read serviceTier from usageMetadata.serviceTier', async () => {
     server.urls[TEST_URL_GEMINI_PRO].response = {
       type: 'json-value',
+      headers: { 'x-gemini-service-tier': 'standard' },
       body: {
         candidates: [
           {
@@ -1291,6 +1455,22 @@ describe('doGenerate', () => {
 
     expect(providerMetadata?.google.serviceTier).toBe('priority');
   });
+
+  it.each(['flex', 'priority'])(
+    'should read serviceTier %s from the response header when absent from usageMetadata',
+    async serviceTier => {
+      prepareJsonResponse({
+        content: 'test response',
+        headers: { 'x-gemini-service-tier': serviceTier },
+      });
+
+      const { providerMetadata } = await model.doGenerate({
+        prompt: TEST_PROMPT,
+      });
+
+      expect(providerMetadata?.google.serviceTier).toBe(serviceTier);
+    },
+  );
 
   it('should expose null serviceTier in provider metadata when not present', async () => {
     prepareJsonResponse({ content: 'test response' });
@@ -1390,6 +1570,39 @@ describe('doGenerate', () => {
   });
 
   describe('long decode continuation', () => {
+    it.each([false, true])(
+      'preserves grounding per request (terminal grounding: %s)',
+      async terminalGrounding => {
+        const [first, last] = readContinuationGroundingResponses();
+        if (terminalGrounding) {
+          last.candidates[0].groundingMetadata =
+            first.candidates[0].groundingMetadata;
+        }
+        server.urls[TEST_URL_GEMINI_PRO].response = [first, last].map(body => ({
+          type: 'json-value',
+          body,
+        }));
+
+        const result = await model.doGenerate({
+          prompt: TEST_PROMPT,
+          maxOutputTokens: 33_280,
+        });
+
+        expect(server.calls).toHaveLength(2);
+        expect(
+          result.providerMetadata?.google.groundingMetadataPerRequest,
+        ).toEqual([
+          first.candidates[0].groundingMetadata,
+          last.candidates[0].groundingMetadata ?? null,
+        ]);
+        expect(result.providerMetadata?.google.groundingMetadata).toEqual(
+          last.candidates[0].groundingMetadata ?? null,
+        );
+        expect(result.usage.inputTokens.total).toBe(33_246);
+        expect(result.usage.outputTokens.total).toBe(33_306);
+      },
+    );
+
     const continuationResponse = {
       type: 'json-value' as const,
       body: {
@@ -2084,6 +2297,47 @@ describe('doGenerate', () => {
         locale: { type: 'string', enum: ['de', 'en'] },
       },
       required: ['locale'],
+    });
+  });
+
+  it('should keep constraints in tool parameters but not in response schemas', async () => {
+    prepareJsonFixtureResponse('google-text');
+
+    const schema: JSONSchema7 = {
+      type: 'object',
+      properties: {
+        pages: {
+          type: 'array',
+          maxItems: 16,
+          items: { type: 'integer', minimum: 1 },
+        },
+      },
+      required: ['pages'],
+    };
+
+    await model.doGenerate({
+      tools: [{ type: 'function', name: 'read_pages', inputSchema: schema }],
+      responseFormat: { type: 'json', schema },
+      prompt: TEST_PROMPT,
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+
+    expect(requestBody.tools[0].functionDeclarations[0].parameters).toEqual({
+      type: 'object',
+      properties: {
+        pages: {
+          type: 'array',
+          maxItems: 16,
+          items: { type: 'integer', minimum: 1 },
+        },
+      },
+      required: ['pages'],
+    });
+    expect(requestBody.generationConfig.responseSchema).toEqual({
+      type: 'object',
+      properties: { pages: { type: 'array', items: { type: 'integer' } } },
+      required: ['pages'],
     });
   });
 
@@ -4016,6 +4270,34 @@ describe('doGenerate', () => {
     });
   });
 
+  it('should pass imageConfig.background, imageConfig.task and an 8K imageSize', async () => {
+    prepareJsonFixtureResponse('google-text');
+
+    const result = await model.doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        google: {
+          imageConfig: {
+            imageSize: '8K',
+            background: 'TRANSPARENT',
+            task: 'UPSCALE',
+          },
+        },
+      },
+    });
+
+    expect(await server.calls[0].requestBodyJson).toMatchObject({
+      generationConfig: {
+        imageConfig: {
+          imageSize: '8K',
+          background: 'TRANSPARENT',
+          task: 'UPSCALE',
+        },
+      },
+    });
+    expect(result.warnings).toEqual([]);
+  });
+
   it('should pass imageConfig with both aspectRatio and imageSize', async () => {
     prepareJsonFixtureResponse('google-text');
 
@@ -4545,6 +4827,31 @@ describe('doGenerate', () => {
     });
   });
 
+  it.each([
+    ['gemini-4-hydrogen', TEST_URL_GEMINI_4_HYDROGEN],
+    ['gemini-4-hydrogen-001', TEST_URL_GEMINI_4_HYDROGEN_001],
+    ['gemini-4-neon', TEST_URL_GEMINI_4_NEON],
+  ] as const)(
+    'should pass thinkingLevel "xhigh" for %s',
+    async (modelId, url) => {
+      prepareJsonFixtureResponse('google-text', { url });
+
+      const result = await provider.chat(modelId).doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          google: { thinkingConfig: { thinkingLevel: 'xhigh' } },
+        },
+      });
+
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        generationConfig: {
+          thinkingConfig: { thinkingLevel: 'xhigh' },
+        },
+      });
+      expect(result.warnings).toEqual([]);
+    },
+  );
+
   describe('providerMetadata key based on provider string', () => {
     it('should use "vertex" as providerMetadata key when provider includes "vertex"', async () => {
       server.urls[TEST_URL_GEMINI_PRO].response = {
@@ -4837,6 +5144,43 @@ describe('doStream', () => {
     };
   };
 
+  it('should send videoMetadata on video file parts', async () => {
+    prepareStreamResponse({ content: ['done'] });
+
+    const videoMetadata = { startOffset: '0s', endOffset: '10.5s', fps: 0.5 };
+    const result = await model.doStream({
+      prompt: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'file',
+              data: new URL('https://www.youtube.com/watch?v=example'),
+              mediaType: 'video/mp4',
+              providerOptions: { google: { videoMetadata } },
+            },
+          ],
+        },
+      ],
+    });
+    await convertReadableStreamToArray(result.stream);
+
+    expect((await server.calls[0].requestBodyJson).contents).toEqual([
+      {
+        role: 'user',
+        parts: [
+          {
+            fileData: {
+              mimeType: 'video/mp4',
+              fileUri: 'https://www.youtube.com/watch?v=example',
+            },
+            videoMetadata,
+          },
+        ],
+      },
+    ]);
+  });
+
   describe('text', () => {
     beforeEach(() => {
       prepareChunksFixtureResponse('google-text');
@@ -5090,6 +5434,153 @@ describe('doStream', () => {
         ]
       `);
       expect(finish?.finishReason.unified).toBe('tool-calls');
+    });
+  });
+
+  describe('streaming-tool-call-empty-container-arguments', () => {
+    it('should keep empty arrays and objects in streamed function call arguments', async () => {
+      const functionCallChunk = (functionCall: Record<string, unknown>) => ({
+        candidates: [{ content: { role: 'model', parts: [{ functionCall }] } }],
+      });
+
+      server.urls[TEST_URL_GEMINI_PRO].response = {
+        type: 'stream-chunks',
+        chunks: [
+          functionCallChunk({ name: 't', willContinue: true }),
+          functionCallChunk({
+            partialArgs: [{ jsonPath: '$.id', stringValue: 'x' }],
+            willContinue: true,
+          }),
+          functionCallChunk({
+            partialArgs: [{ jsonPath: '$.emptyArr[]' }],
+            willContinue: true,
+          }),
+          functionCallChunk({
+            partialArgs: [{ jsonPath: '$.emptyObj' }],
+            willContinue: true,
+          }),
+          functionCallChunk({
+            partialArgs: [{ jsonPath: '$.nested.tags[]' }],
+            willContinue: true,
+          }),
+          functionCallChunk({
+            partialArgs: [{ jsonPath: '$.zero', numberValue: 0 }],
+          }),
+          {
+            candidates: [
+              {
+                content: { role: 'model', parts: [{ text: '' }] },
+                finishReason: 'STOP',
+              },
+            ],
+          },
+        ].map(chunk => `data: ${JSON.stringify(chunk)}\n\n`),
+      };
+
+      const vertexModel = new GoogleGenerativeAILanguageModel('gemini-pro', {
+        provider: 'google.vertex.chat',
+        baseURL: 'https://generativelanguage.googleapis.com/v1beta',
+        headers: { 'x-goog-api-key': 'test-api-key' },
+        generateId: () => 'test-id',
+      });
+
+      const { stream } = await vertexModel.doStream({
+        prompt: TEST_PROMPT,
+        includeRawChunks: false,
+        tools: [
+          {
+            type: 'function',
+            name: 't',
+            inputSchema: { type: 'object', properties: {} },
+          },
+        ],
+        providerOptions: {
+          vertex: {
+            streamFunctionCallArguments: true,
+          },
+        },
+      });
+
+      const events = await convertReadableStreamToArray(stream);
+      const inputDeltas = events.filter(e => e.type === 'tool-input-delta');
+      const toolCalls = events.filter(e => e.type === 'tool-call');
+
+      const expectedInput =
+        '{"id":"x","emptyArr":[],"emptyObj":{},"nested":{"tags":[]},"zero":0}';
+      expect(inputDeltas.map(e => e.delta).join('')).toBe(expectedInput);
+      expect(toolCalls.map(c => c.input)).toEqual([expectedInput]);
+    });
+  });
+
+  describe('streaming-tool-call-sparse-array-arguments', () => {
+    it('should skip streamed array indexes that leave a gap', async () => {
+      const functionCallChunk = (functionCall: Record<string, unknown>) => ({
+        candidates: [{ content: { role: 'model', parts: [{ functionCall }] } }],
+      });
+
+      server.urls[TEST_URL_GEMINI_PRO].response = {
+        type: 'stream-chunks',
+        chunks: [
+          functionCallChunk({ name: 't', willContinue: true }),
+          functionCallChunk({
+            partialArgs: [{ jsonPath: '$.items[0]', stringValue: 'a' }],
+            willContinue: true,
+          }),
+          functionCallChunk({
+            partialArgs: [{ jsonPath: '$.items[20000000]', stringValue: 'b' }],
+            willContinue: true,
+          }),
+          functionCallChunk({
+            partialArgs: [{ jsonPath: '$.items[1]', stringValue: 'c' }],
+          }),
+          {
+            candidates: [
+              {
+                content: { role: 'model', parts: [{ text: '' }] },
+                finishReason: 'STOP',
+              },
+            ],
+          },
+        ].map(chunk => `data: ${JSON.stringify(chunk)}\n\n`),
+      };
+
+      const vertexModel = new GoogleGenerativeAILanguageModel('gemini-pro', {
+        provider: 'google.vertex.chat',
+        baseURL: 'https://generativelanguage.googleapis.com/v1beta',
+        headers: { 'x-goog-api-key': 'test-api-key' },
+        generateId: () => 'test-id',
+      });
+
+      const { stream } = await vertexModel.doStream({
+        prompt: TEST_PROMPT,
+        includeRawChunks: false,
+        tools: [
+          {
+            type: 'function',
+            name: 't',
+            inputSchema: { type: 'object', properties: {} },
+          },
+        ],
+        providerOptions: {
+          vertex: {
+            streamFunctionCallArguments: true,
+          },
+        },
+      });
+
+      const events = await convertReadableStreamToArray(stream);
+      const input = events
+        .filter(e => e.type === 'tool-input-delta')
+        .map(e => e.delta)
+        .join('');
+      const toolCalls = events.filter(e => e.type === 'tool-call');
+
+      const expectedInput = '{"items":["a","c"]}';
+      expect(toolCalls.map(c => c.input.length)).toEqual([
+        expectedInput.length,
+      ]);
+      expect(toolCalls.map(c => c.input)).toEqual([expectedInput]);
+      expect(input).toBe(expectedInput);
     });
   });
 
@@ -5833,10 +6324,9 @@ describe('doStream', () => {
   });
 
   it('should read serviceTier from chunk usageMetadata', async () => {
-    // Gemini streaming does not set the x-gemini-service-tier response header
-    // but does include serviceTier in each chunk's usageMetadata.
     server.urls[TEST_URL_GEMINI_PRO].response = {
       type: 'stream-chunks',
+      headers: { 'x-gemini-service-tier': 'standard' },
       chunks: [
         `data: ${JSON.stringify({
           candidates: [
@@ -5868,6 +6358,25 @@ describe('doStream', () => {
         finishEvent.providerMetadata?.google.serviceTier,
     ).toBe('priority');
   });
+
+  it.each(['flex', 'priority'])(
+    'should read serviceTier %s from the stream response header when absent from usageMetadata',
+    async serviceTier => {
+      prepareStreamResponse({
+        content: ['test'],
+        headers: { 'x-gemini-service-tier': serviceTier },
+      });
+
+      const { stream } = await model.doStream({ prompt: TEST_PROMPT });
+      const events = await convertReadableStreamToArray(stream);
+      const finishEvent = events.find(event => event.type === 'finish');
+
+      expect(
+        finishEvent?.type === 'finish' &&
+          finishEvent.providerMetadata?.google.serviceTier,
+      ).toBe(serviceTier);
+    },
+  );
 
   it('should expose the continuationToken from the final chunk on finish', async () => {
     server.urls[TEST_URL_GEMINI_PRO].response = {
@@ -5935,6 +6444,38 @@ describe('doStream', () => {
       finishEvent?.type === 'finish' && finishEvent.providerMetadata?.google,
     ).not.toHaveProperty('continuationToken');
   });
+
+  it.each([false, true])(
+    'preserves grounding per streamed request (terminal grounding: %s)',
+    async terminalGrounding => {
+      const [first, last] = readContinuationGroundingResponses();
+      if (terminalGrounding) {
+        last.candidates[0].groundingMetadata =
+          first.candidates[0].groundingMetadata;
+      }
+      server.urls[TEST_URL_GEMINI_PRO].response = [first, last].map(body => ({
+        type: 'stream-chunks',
+        chunks: [`data: ${JSON.stringify(body)}\n\n`],
+      }));
+
+      const { stream } = await model.doStream({
+        prompt: TEST_PROMPT,
+        maxOutputTokens: 33_280,
+      });
+      const events = await convertReadableStreamToArray(stream);
+      const finish = events.find(event => event.type === 'finish');
+
+      expect(server.calls).toHaveLength(2);
+      expect(
+        finish?.providerMetadata?.google.groundingMetadataPerRequest,
+      ).toEqual([
+        first.candidates[0].groundingMetadata,
+        last.candidates[0].groundingMetadata ?? null,
+      ]);
+      expect(finish?.usage.inputTokens.total).toBe(33_246);
+      expect(finish?.usage.outputTokens.total).toBe(33_306);
+    },
+  );
 
   it('should continue the stream automatically on CONTINUATION', async () => {
     server.urls[TEST_URL_GEMINI_PRO].response = [

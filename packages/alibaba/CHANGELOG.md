@@ -1,5 +1,154 @@
 # @ai-sdk/alibaba
 
+## 1.0.81
+
+### Patch Changes
+
+- ab47236: feat(alibaba): HappyWan video models, audio references, and wan3 task options
+
+  - Add `happywan`, `happywan-prime`, and `happywan-prime-us` to the video model IDs.
+  - `inputReferences` are typed by their media type, or by file extension for URLs without one, so audio references (`audio/*`, `.mp3`, `.wav`) are sent as `reference_audio` on wan3 models instead of `reference_image`. Inline audio is sent as a data URI. wan2.7 skips audio references with a warning.
+  - New wan3 provider options: `referenceTaskType` (`auto`, `reference`, `edit`, `extend`) for video editing and extension, `returnLastFrame`, returned as `providerMetadata.alibaba.lastFrameUrl`, and `outputFormat` (`mp4` or `mov`, returned as `video/quicktime`). Older models ignore them with a warning.
+  - `ratio` accepts `21:9`.
+
+## 1.0.80
+
+### Patch Changes
+
+- 6a8e123: feat(alibaba): reasoning effort, prompt cache TTL, video input, and `qwen4-max`
+
+  - New `reasoningEffort` provider option, sent as `reasoning_effort` as given, so models such as `qwen4-max` can use named effort levels.
+  - New `promptCacheOptions` provider option, sent as `prompt_cache_options` for automatic caching and a 5-minute or 1-hour cache TTL. `cacheControl` breakpoints also accept `ttl`. The usage schema keeps undeclared fields, so the `cache_creation` split of cache writes by TTL and `cache_type` reach `usage.raw`; `cache_creation` is declared on `AlibabaUsage`.
+  - Video file parts (`video/*`) are sent as Alibaba `video_url` content, from a URL or as a base64 data URL. Video URLs are passed to Alibaba instead of being downloaded. Previously every non-image file part threw `UnsupportedFunctionalityError`.
+  - Adds the `qwen4-max` model ID and capability lists: JSON Schema structured output and `preserveThinking` on by default, as Alibaba documents for the model.
+
+## 1.0.79
+
+### Patch Changes
+
+- a60e55b: fix(provider/alibaba): accept video resolution tiers in any letter case
+
+  A resolution tier written in lowercase (`720p`, `1080p`, and `480p` on wan3) was not recognized. On wan2.6 image-to-video it was sent unchanged, and the API failed the task with `resolution 720p is not supported, available ones are ['720P', '1080P']`. On wan2.7 and wan3 it was dropped with an unsupported warning, and the video was generated at the model's default resolution. A tier that differs from a supported one only by letter case is now sent in the API's form. `WIDTHxHEIGHT` values and unsupported tiers behave as before.
+
+## 1.0.78
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+  - @ai-sdk/openai-compatible@2.0.96
+
+## 1.0.77
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+  - @ai-sdk/openai-compatible@2.0.95
+
+## 1.0.76
+
+### Patch Changes
+
+- Updated dependencies [d59eee0]
+  - @ai-sdk/provider-utils@4.0.67
+  - @ai-sdk/openai-compatible@2.0.94
+
+## 1.0.75
+
+### Patch Changes
+
+- Updated dependencies [88bb257]
+  - @ai-sdk/provider-utils@4.0.66
+  - @ai-sdk/openai-compatible@2.0.93
+
+## 1.0.74
+
+### Patch Changes
+
+- Updated dependencies [f0dee4b]
+  - @ai-sdk/provider-utils@4.0.65
+  - @ai-sdk/openai-compatible@2.0.92
+
+## 1.0.73
+
+### Patch Changes
+
+- Updated dependencies [14c196a]
+- Updated dependencies [98eb47b]
+  - @ai-sdk/openai-compatible@2.0.91
+
+## 1.0.72
+
+### Patch Changes
+
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+  - @ai-sdk/openai-compatible@2.0.90
+  - @ai-sdk/provider-utils@4.0.64
+
+## 1.0.71
+
+### Patch Changes
+
+- Updated dependencies [03066cf]
+  - @ai-sdk/openai-compatible@2.0.89
+
+## 1.0.70
+
+### Patch Changes
+
+- Updated dependencies [28252da]
+  - @ai-sdk/provider-utils@4.0.63
+  - @ai-sdk/openai-compatible@2.0.88
+
+## 1.0.69
+
+### Patch Changes
+
+- 2fcc92f: Defer validation schema construction until first use to reduce provider import time.
+- d726591: Encode provider-returned identifiers in follow-up request paths with a shared encodePathSegment helper.
+- Updated dependencies [1183cc4]
+- Updated dependencies [81df039]
+- Updated dependencies [d726591]
+  - @ai-sdk/provider-utils@4.0.62
+  - @ai-sdk/openai-compatible@2.0.87
+
+## 1.0.68
+
+### Patch Changes
+
+- b3c2bb4: fix(openai-compatible, groq, alibaba): put reasoning before text in doGenerate
+- Updated dependencies [b3c2bb4]
+  - @ai-sdk/openai-compatible@2.0.86
+
+## 1.0.67
+
+### Patch Changes
+
+- Updated dependencies [5aa3086]
+  - @ai-sdk/openai-compatible@2.0.85
+  - @ai-sdk/provider-utils@4.0.61
+
+## 1.0.66
+
+### Patch Changes
+
+- Updated dependencies [739e9f6]
+  - @ai-sdk/provider@3.0.19
+  - @ai-sdk/openai-compatible@2.0.84
+  - @ai-sdk/provider-utils@4.0.60
+
+## 1.0.65
+
+### Patch Changes
+
+- Updated dependencies [d5e7d82]
+  - @ai-sdk/provider-utils@4.0.59
+  - @ai-sdk/openai-compatible@2.0.83
+
 ## 1.0.64
 
 ### Patch Changes

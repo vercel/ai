@@ -1,5 +1,166 @@
 # @ai-sdk/minimax
 
+## 2.0.47
+
+### Patch Changes
+
+- Updated dependencies [c656c49]
+  - @ai-sdk/anthropic@3.0.148
+
+## 2.0.46
+
+### Patch Changes
+
+- Updated dependencies [09db2ee]
+  - @ai-sdk/anthropic@3.0.147
+
+## 2.0.45
+
+### Patch Changes
+
+- Updated dependencies [dcfd6e6]
+  - @ai-sdk/anthropic@3.0.146
+
+## 2.0.44
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+  - @ai-sdk/anthropic@3.0.145
+
+## 2.0.43
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+  - @ai-sdk/anthropic@3.0.144
+
+## 2.0.42
+
+### Patch Changes
+
+- Updated dependencies [d59eee0]
+  - @ai-sdk/provider-utils@4.0.67
+  - @ai-sdk/anthropic@3.0.143
+
+## 2.0.41
+
+### Patch Changes
+
+- 8a027f7: Add MiniMax H3 Image and H3 Image Highspeed support for text-to-image generation and image editing, including output controls and token usage details.
+
+## 2.0.40
+
+### Patch Changes
+
+- Updated dependencies [05c2ec6]
+- Updated dependencies [88bb257]
+  - @ai-sdk/anthropic@3.0.142
+  - @ai-sdk/provider-utils@4.0.66
+
+## 2.0.39
+
+### Patch Changes
+
+- Updated dependencies [69e9ea1]
+- Updated dependencies [e319171]
+  - @ai-sdk/anthropic@3.0.141
+
+## 2.0.38
+
+### Patch Changes
+
+- Updated dependencies [f0dee4b]
+- Updated dependencies [c8feb7c]
+  - @ai-sdk/provider-utils@4.0.65
+  - @ai-sdk/anthropic@3.0.140
+
+## 2.0.37
+
+### Patch Changes
+
+- Updated dependencies [25c71b9]
+- Updated dependencies [95af5ce]
+  - @ai-sdk/anthropic@3.0.139
+
+## 2.0.36
+
+### Patch Changes
+
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+  - @ai-sdk/anthropic@3.0.138
+  - @ai-sdk/provider-utils@4.0.64
+
+## 2.0.35
+
+### Patch Changes
+
+- Updated dependencies [7f91bae]
+- Updated dependencies [210ca0a]
+- Updated dependencies [7f91bae]
+  - @ai-sdk/anthropic@3.0.137
+
+## 2.0.34
+
+### Patch Changes
+
+- Updated dependencies [28252da]
+  - @ai-sdk/provider-utils@4.0.63
+  - @ai-sdk/anthropic@3.0.136
+
+## 2.0.33
+
+### Patch Changes
+
+- ee354ec: Defer validation schema construction until first use to reduce provider import time.
+- d726591: Encode provider-returned identifiers in follow-up request paths with a shared encodePathSegment helper.
+- Updated dependencies [1183cc4]
+- Updated dependencies [2223bf2]
+- Updated dependencies [e172400]
+- Updated dependencies [d726591]
+  - @ai-sdk/provider-utils@4.0.62
+  - @ai-sdk/anthropic@3.0.135
+
+## 2.0.32
+
+### Patch Changes
+
+- eba06d9: Add MiniMax M3.1 Flash support with reasoning effort, image detail, video input and frame sampling, prompt cache control, and sampling controls.
+- Updated dependencies [eba06d9]
+  - @ai-sdk/anthropic@3.0.134
+
+## 2.0.31
+
+### Patch Changes
+
+- Updated dependencies [5aa3086]
+  - @ai-sdk/provider-utils@4.0.61
+  - @ai-sdk/anthropic@3.0.133
+
+## 2.0.30
+
+### Patch Changes
+
+- Updated dependencies [739e9f6]
+  - @ai-sdk/provider@3.0.19
+  - @ai-sdk/anthropic@3.0.132
+  - @ai-sdk/provider-utils@4.0.60
+
+## 2.0.29
+
+### Patch Changes
+
+- Updated dependencies [d5e7d82]
+- Updated dependencies [8228dfa]
+  - @ai-sdk/provider-utils@4.0.59
+  - @ai-sdk/anthropic@3.0.131
+
 ## 2.0.28
 
 ### Patch Changes

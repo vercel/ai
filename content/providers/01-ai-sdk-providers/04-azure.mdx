@@ -689,6 +689,37 @@ The code interpreter tool can be configured with:
   Source Document Parts](#typed-providermetadata-in-source-document-parts).
 </Note>
 
+#### Tool Search Tool
+
+The Azure OpenAI provider supports [tool search](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search) through the `azure.tools.toolSearch` tool.
+Tool search lets the model load deferred tools only when it needs them. It requires `gpt-5.4` or later.
+Mark the tools to defer with `deferLoading: true`:
+
+```ts
+import { azure } from '@ai-sdk/azure';
+import { generateText, stepCountIs, tool } from 'ai';
+import { z } from 'zod';
+
+const result = await generateText({
+  model: azure('gpt-6.1-sol'),
+  prompt: 'What is the weather in San Francisco?',
+  stopWhen: stepCountIs(5),
+  tools: {
+    toolSearch: azure.tools.toolSearch(),
+    get_weather: tool({
+      description: 'Get the current weather at a specific location',
+      inputSchema: z.object({ location: z.string() }),
+      execute: async ({ location }) => ({ location, temperature: 64 }),
+      providerOptions: {
+        azure: { deferLoading: true },
+      },
+    }),
+  },
+});
+```
+
+`azure.tools.toolSearch` accepts the same options as [`openai.tools.toolSearch`](/providers/ai-sdk-providers/openai#tool-search), including client-executed tool search and namespaces.
+
 #### PDF support
 
 The Azure OpenAI provider supports reading PDF files.
@@ -1122,8 +1153,9 @@ Azure OpenAI supports DALL-E 2 and DALL-E 3 models through deployments. The capa
 
 ### MAI-Image
 
-MAI-Image models (`MAI-Image-2.6`, `MAI-Image-2.6-Flash`, `MAI-Image-2.5`,
-`MAI-Image-2.5-Flash`, `MAI-Image-2.5-Pro`) use the MAI image API at
+MAI-Image models (`MAI-Image-2.7`, `MAI-Image-2.7-Flash`, `MAI-Image-2.6`,
+`MAI-Image-2.6-Flash`, `MAI-Image-2.5`, `MAI-Image-2.5-Flash`,
+`MAI-Image-2.5-Pro`) use the MAI image API at
 `https://{resourceName}.services.ai.azure.com/mai/v1` (override with
 `maiBaseURL`). Deployments named after the model are detected automatically,
 case-insensitively. For other deployment names, set
@@ -1160,8 +1192,9 @@ const { image } = await generateImage({
 
 Each request returns one PNG image; `generateImage` sends one request per image.
 `size` is sent as `width` and `height`. Each side must be at least 768 pixels,
-and the total pixel count at most 2,359,296 for MAI-Image-2.6 models and
-1,048,576 for MAI-Image-2.5 models. Without `size`, `aspectRatio` is mapped to
+and the output at most 2048x2048 for MAI-Image-2.7 models, 2,359,296 total
+pixels for MAI-Image-2.6 models, and 1,048,576 total pixels for MAI-Image-2.5
+models. Without `size`, `aspectRatio` is mapped to
 dimensions of about one megapixel; without either, the model returns 1024x1024.
 `seed` is not supported. Token usage is returned in `usage`, with the input
 text and image token split in `providerMetadata.azure.images`.
@@ -1175,11 +1208,19 @@ The following provider options are available:
 - **autoAspectRatio** _boolean_
 
   Let the model choose the output aspect ratio from the prompt and reference
-  images. MAI-Image-2.6 models only.
+  images. MAI-Image-2.6 and MAI-Image-2.7 models only.
 
 - **webGrounding** _boolean_
 
-  Ground generation in Bing web search results. MAI-Image-2.6 models only.
+  Ground generation in Bing web search results. MAI-Image-2.6 and
+  MAI-Image-2.7 models only.
+
+- **background** _'transparent' | 'opaque'_
+
+  Output background. `'transparent'` returns a PNG with an alpha channel.
+  Defaults to `'opaque'`. MAI-Image-2.7 models only. For OpenAI image
+  deployments, set `background` under `providerOptions.openai` instead; on the
+  MAI image API, `'auto'` is ignored with a warning.
 
 ## Transcription Models
 

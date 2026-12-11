@@ -1,5 +1,352 @@
 # ai
 
+## 6.0.346
+
+### Patch Changes
+
+- Updated dependencies [ea7865f]
+  - @ai-sdk/gateway@3.0.251
+
+## 6.0.345
+
+### Patch Changes
+
+- Updated dependencies [4b5bd3e]
+  - @ai-sdk/gateway@3.0.250
+
+## 6.0.344
+
+### Patch Changes
+
+- Updated dependencies [dfd9d03]
+  - @ai-sdk/gateway@3.0.249
+
+## 6.0.343
+
+### Patch Changes
+
+- Updated dependencies [7f6afa5]
+- Updated dependencies [4c777ee]
+  - @ai-sdk/gateway@3.0.248
+
+## 6.0.342
+
+### Patch Changes
+
+- Updated dependencies [16d18b9]
+- Updated dependencies [12d1873]
+  - @ai-sdk/gateway@3.0.247
+
+## 6.0.341
+
+### Patch Changes
+
+- Updated dependencies [929eba0]
+  - @ai-sdk/gateway@3.0.246
+
+## 6.0.340
+
+### Patch Changes
+
+- Updated dependencies [0e66e3e]
+  - @ai-sdk/gateway@3.0.245
+
+## 6.0.339
+
+### Patch Changes
+
+- Updated dependencies [0ba4941]
+- Updated dependencies [2b42bf5]
+  - @ai-sdk/gateway@3.0.244
+
+## 6.0.338
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+  - @ai-sdk/gateway@3.0.243
+
+## 6.0.337
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+- Updated dependencies [3b63291]
+  - @ai-sdk/provider-utils@4.0.68
+  - @ai-sdk/gateway@3.0.242
+
+## 6.0.336
+
+### Patch Changes
+
+- Updated dependencies [b2e515b]
+  - @ai-sdk/gateway@3.0.241
+
+## 6.0.335
+
+### Patch Changes
+
+- a6d5850: fix(ai): redact Google MCP server credentials in telemetry tool definitions
+
+  `google.mcp_server` provider tool definitions accept headers such as
+  `Authorization` for the Interactions MCP connector. Telemetry redaction only
+  recognized OpenAI tool ids, so those reusable credentials were recorded in the
+  `ai.prompt.tools` span attribute of `generateText` and `streamText`. Telemetry
+  previews now redact every `google.mcp_server` header value. The tool arguments
+  sent to the provider and used by the application are unchanged.
+
+- Updated dependencies [eec7bd8]
+- Updated dependencies [8a9bcc8]
+- Updated dependencies [e1a5663]
+  - @ai-sdk/gateway@3.0.240
+
+## 6.0.334
+
+### Patch Changes
+
+- Updated dependencies [4acbcc9]
+  - @ai-sdk/gateway@3.0.239
+
+## 6.0.333
+
+### Patch Changes
+
+- 2771b61: Reduce memory and CPU usage when validating UI messages with deeply nested provider or tool metadata. `validateUIMessages` and `safeValidateUIMessages`, which the agent UI stream helpers also use, validated JSON values in `providerMetadata`, `callProviderMetadata`, `resultProviderMetadata`, and `toolMetadata` with a recursive union schema that needed several times the memory of the value. These values are now validated in a single pass and are no longer copied, except to remove `__proto__` keys.
+- Updated dependencies [9faffa5]
+- Updated dependencies [3cf16af]
+- Updated dependencies [d59eee0]
+  - @ai-sdk/gateway@3.0.238
+  - @ai-sdk/provider-utils@4.0.67
+
+## 6.0.332
+
+### Patch Changes
+
+- Updated dependencies [23ff635]
+  - @ai-sdk/gateway@3.0.237
+
+## 6.0.331
+
+### Patch Changes
+
+- 60dc26c: Keep failed tool call error text consistent with the model's message history by default. Set `redactToolErrors: true` to replace it with the result of `onError`.
+- 9e8f918: Prevent excessive memory and CPU usage when validating malformed UI messages. `validateUIMessages`, `safeValidateUIMessages`, and the agent UI stream helpers reported the issues of every part schema for every invalid part, so a small request with many malformed parts could exhaust memory. Each part is now validated against the schemas for its type only, validation stops at the first invalid message or part, and an invalid JSON value in provider or tool metadata is reported as a single issue.
+- Updated dependencies [271ca50]
+- Updated dependencies [f0a7beb]
+  - @ai-sdk/gateway@3.0.236
+
+## 6.0.330
+
+### Patch Changes
+
+- 1b19ee5: Fix excessive CPU usage when streaming long arrays with `Output.array` or `streamObject`. Parse and validate completed elements incrementally instead of repeatedly processing the entire accumulated array on every text chunk.
+
+## 6.0.329
+
+### Patch Changes
+
+- Updated dependencies [56c41d5]
+- Updated dependencies [2d7f444]
+  - @ai-sdk/gateway@3.0.235
+
+## 6.0.328
+
+### Patch Changes
+
+- 6b9a53a: Redact OpenAI MCP authorization and header values, and Code Interpreter and shell domain-secret values, from tool definitions recorded in generateText and streamText telemetry. Preserve the original application and provider arguments.
+- Updated dependencies [88bb257]
+- Updated dependencies [d1c2947]
+  - @ai-sdk/provider-utils@4.0.66
+  - @ai-sdk/gateway@3.0.234
+
+## 6.0.327
+
+### Patch Changes
+
+- Updated dependencies [69e9ea1]
+- Updated dependencies [94eba00]
+  - @ai-sdk/gateway@3.0.233
+
+## 6.0.326
+
+### Patch Changes
+
+- Updated dependencies [706b42a]
+  - @ai-sdk/gateway@3.0.232
+
+## 6.0.325
+
+### Patch Changes
+
+- 4ac871e: hide provider metadata from telemetry when recordOutputs is false
+- Updated dependencies [f0dee4b]
+  - @ai-sdk/provider-utils@4.0.65
+  - @ai-sdk/gateway@3.0.231
+
+## 6.0.324
+
+### Patch Changes
+
+- ba3743f: Preserve `toolChoice: 'none'` when SDK tools are omitted or empty so providers can disable native tools configured through provider options.
+
+  For Perplexity native tools, also update `@ai-sdk/perplexity` to `3.1.10` or a later compatible version, which includes the provider-side guard.
+
+- Updated dependencies [fbb8489]
+- Updated dependencies [26b7351]
+  - @ai-sdk/gateway@3.0.230
+
+## 6.0.323
+
+### Patch Changes
+
+- Updated dependencies [8b1acb6]
+- Updated dependencies [cafcf53]
+  - @ai-sdk/gateway@3.0.229
+
+## 6.0.322
+
+### Patch Changes
+
+- d900e58: fix(ai): support cross-realm Uint8Array and ArrayBuffer in DefaultGeneratedFile
+- d900e58: fix(ai): handle cross-realm Uint8Array and ArrayBuffer in prompt data validation and conversion
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+  - @ai-sdk/provider-utils@4.0.64
+  - @ai-sdk/gateway@3.0.228
+
+## 6.0.321
+
+### Patch Changes
+
+- Updated dependencies [3f6b482]
+- Updated dependencies [0b6be6d]
+- Updated dependencies [c8b17f0]
+  - @ai-sdk/gateway@3.0.227
+
+## 6.0.320
+
+### Patch Changes
+
+- Updated dependencies [e161391]
+  - @ai-sdk/gateway@3.0.226
+
+## 6.0.319
+
+### Patch Changes
+
+- Updated dependencies [7313ce2]
+  - @ai-sdk/gateway@3.0.225
+
+## 6.0.318
+
+### Patch Changes
+
+- Updated dependencies [52988b9]
+- Updated dependencies [28252da]
+  - @ai-sdk/gateway@3.0.224
+  - @ai-sdk/provider-utils@4.0.63
+
+## 6.0.317
+
+### Patch Changes
+
+- Updated dependencies [90fad7b]
+  - @ai-sdk/gateway@3.0.223
+
+## 6.0.316
+
+### Patch Changes
+
+- Updated dependencies [fe96bb3]
+  - @ai-sdk/gateway@3.0.222
+
+## 6.0.315
+
+### Patch Changes
+
+- Updated dependencies [e4469a3]
+  - @ai-sdk/gateway@3.0.221
+
+## 6.0.314
+
+### Patch Changes
+
+- 6572f26: Fix `toolChoice: 'none'` by forwarding it to the Hugging Face Responses API and rejecting tool calls before local execution in `generateText` and `streamText`. Streamed tool parts are withheld so client-side tools cannot act on them, and `experimental_repairToolCall` is not invoked for rejected tool calls.
+
+## 6.0.313
+
+### Patch Changes
+
+- 52803fb: fix(ai): process only the first approval response per tool call, so repeated or conflicting responses in the final tool message no longer execute a tool twice or both execute and deny it
+- a0f7494: fix(ai): remove orphaned reasoning, including consecutive reasoning parts, when pruning tool calls
+- a48e8a9: fix(ai): preserve repaired tool names in streamed UI message parts
+- Updated dependencies [fa49238]
+- Updated dependencies [d301a16]
+- Updated dependencies [965effe]
+- Updated dependencies [4f82ab0]
+  - @ai-sdk/gateway@3.0.220
+
+## 6.0.312
+
+### Patch Changes
+
+- Updated dependencies [1183cc4]
+- Updated dependencies [ae8a8d4]
+- Updated dependencies [93e9720]
+- Updated dependencies [d726591]
+  - @ai-sdk/provider-utils@4.0.62
+  - @ai-sdk/gateway@3.0.219
+
+## 6.0.311
+
+### Patch Changes
+
+- af9972b: fix(ai): stop emitting buffered stream parts after a `streamText` transform calls `stopStream`
+
+## 6.0.310
+
+### Patch Changes
+
+- Updated dependencies [37be196]
+  - @ai-sdk/gateway@3.0.218
+
+## 6.0.309
+
+### Patch Changes
+
+- Updated dependencies [5aa3086]
+- Updated dependencies [c42700c]
+  - @ai-sdk/provider-utils@4.0.61
+  - @ai-sdk/gateway@3.0.217
+
+## 6.0.308
+
+### Patch Changes
+
+- 739e9f6: Restore raw OpenAI custom-tool input deltas for consumers that forward them to Responses API clients. Mark streamed input with `inputEncoding: 'text'` so UI clients can display it progressively without JSON parsing. Preserve the encoding when partial UI messages are saved and resumed. Final provider tool-call inputs remain JSON-encoded.
+- Updated dependencies [739e9f6]
+  - @ai-sdk/provider@3.0.19
+  - @ai-sdk/gateway@3.0.216
+  - @ai-sdk/provider-utils@4.0.60
+
+## 6.0.307
+
+### Patch Changes
+
+- Updated dependencies [d5e7d82]
+- Updated dependencies [0650c06]
+  - @ai-sdk/provider-utils@4.0.59
+  - @ai-sdk/gateway@3.0.215
+
+## 6.0.306
+
+### Patch Changes
+
+- Updated dependencies [d9244d1]
+  - @ai-sdk/gateway@3.0.214
+
 ## 6.0.305
 
 ### Patch Changes

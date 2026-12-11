@@ -416,6 +416,8 @@ const { text } = await generateText({
 });
 ```
 
+The `input` of an MCP server tool call contains the arguments that the model passed to the MCP tool, for example `{ city: 'San Francisco' }`. The fields depend on the MCP tool that was called.
+
 #### MCP Server Parameters
 
 - **serverUrl** _string_ (required)
@@ -567,6 +569,10 @@ The following provider options are available:
 - **previousResponseId** _string_
 
   The ID of the previous response from the model. You can use it to continue a conversation.
+
+- **safetyIdentifier** _string_
+
+  Provide a stable, preferably hashed end-user identifier for safety monitoring. xAI echoes it back on `providerMetadata.xai.safetyIdentifier`. See [How do I identify which of my end users caused a policy violation?](https://docs.x.ai/developers/faq/security#how-do-i-identify-which-of-my-end-users-caused-a-policy-violation).
 
 - **serviceTier** _'default' | 'priority'_
 

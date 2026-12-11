@@ -1,5 +1,195 @@
 # @ai-sdk/azure
 
+## 3.0.159
+
+### Patch Changes
+
+- Updated dependencies [d97e656]
+  - @ai-sdk/openai@3.0.148
+
+## 3.0.158
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+  - @ai-sdk/openai@3.0.147
+  - @ai-sdk/deepseek@2.0.84
+
+## 3.0.157
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+  - @ai-sdk/deepseek@2.0.83
+  - @ai-sdk/openai@3.0.146
+
+## 3.0.156
+
+### Patch Changes
+
+- Updated dependencies [4acbcc9]
+  - @ai-sdk/openai@3.0.145
+
+## 3.0.155
+
+### Patch Changes
+
+- 0bf4ade: feat(azure): support MAI-Image-2.7 and MAI-Image-2.7-Flash with the `background` option
+- Updated dependencies [7be5eed]
+- Updated dependencies [d59eee0]
+  - @ai-sdk/openai@3.0.144
+  - @ai-sdk/provider-utils@4.0.67
+  - @ai-sdk/deepseek@2.0.82
+
+## 3.0.154
+
+### Patch Changes
+
+- Updated dependencies [61c32d9]
+  - @ai-sdk/openai@3.0.143
+
+## 3.0.153
+
+### Patch Changes
+
+- Updated dependencies [5a14668]
+- Updated dependencies [5a14668]
+  - @ai-sdk/openai@3.0.142
+
+## 3.0.152
+
+### Patch Changes
+
+- Updated dependencies [cbfe771]
+  - @ai-sdk/openai@3.0.141
+
+## 3.0.151
+
+### Patch Changes
+
+- Updated dependencies [e38b209]
+- Updated dependencies [88bb257]
+  - @ai-sdk/openai@3.0.140
+  - @ai-sdk/provider-utils@4.0.66
+  - @ai-sdk/deepseek@2.0.81
+
+## 3.0.150
+
+### Patch Changes
+
+- Updated dependencies [f0dee4b]
+  - @ai-sdk/provider-utils@4.0.65
+  - @ai-sdk/deepseek@2.0.80
+  - @ai-sdk/openai@3.0.139
+
+## 3.0.149
+
+### Patch Changes
+
+- Updated dependencies [c6d995a]
+- Updated dependencies [98eb47b]
+- Updated dependencies [c21fadf]
+  - @ai-sdk/openai@3.0.138
+
+## 3.0.148
+
+### Patch Changes
+
+- Updated dependencies [afde897]
+  - @ai-sdk/openai@3.0.137
+
+## 3.0.147
+
+### Patch Changes
+
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+  - @ai-sdk/deepseek@2.0.79
+  - @ai-sdk/openai@3.0.136
+  - @ai-sdk/provider-utils@4.0.64
+
+## 3.0.146
+
+### Patch Changes
+
+- Updated dependencies [28252da]
+  - @ai-sdk/provider-utils@4.0.63
+  - @ai-sdk/deepseek@2.0.78
+  - @ai-sdk/openai@3.0.135
+
+## 3.0.145
+
+### Patch Changes
+
+- Updated dependencies [84a2231]
+- Updated dependencies [84a2231]
+  - @ai-sdk/openai@3.0.134
+
+## 3.0.144
+
+### Patch Changes
+
+- bf75974: fix(azure): treat all Azure Speech 502s as retryable again. MAI-Voice-2.1 now rejects unknown voices and unsupported styles with a 400, so the Envoy protocol-error 502 special case is removed.
+- Updated dependencies [90fad7b]
+- Updated dependencies [529492f]
+  - @ai-sdk/openai@3.0.133
+
+## 3.0.143
+
+### Patch Changes
+
+- 766eebd: add azure.tools.toolSearch and support azure provider options on responses function tools
+- Updated dependencies [766eebd]
+  - @ai-sdk/openai@3.0.132
+
+## 3.0.142
+
+### Patch Changes
+
+- a7e1746: Defer validation schema construction until first use to reduce provider import time.
+- Updated dependencies [1183cc4]
+- Updated dependencies [69664c4]
+- Updated dependencies [6afa8a8]
+- Updated dependencies [aad3b66]
+- Updated dependencies [d726591]
+  - @ai-sdk/provider-utils@4.0.62
+  - @ai-sdk/deepseek@2.0.77
+  - @ai-sdk/openai@3.0.131
+
+## 3.0.141
+
+### Patch Changes
+
+- Updated dependencies [5aa3086]
+  - @ai-sdk/provider-utils@4.0.61
+  - @ai-sdk/deepseek@2.0.76
+  - @ai-sdk/openai@3.0.130
+
+## 3.0.140
+
+### Patch Changes
+
+- Updated dependencies [739e9f6]
+  - @ai-sdk/provider@3.0.19
+  - @ai-sdk/openai@3.0.129
+  - @ai-sdk/deepseek@2.0.75
+  - @ai-sdk/provider-utils@4.0.60
+
+## 3.0.139
+
+### Patch Changes
+
+- Updated dependencies [d5e7d82]
+  - @ai-sdk/provider-utils@4.0.59
+  - @ai-sdk/deepseek@2.0.74
+  - @ai-sdk/openai@3.0.128
+
 ## 3.0.138
 
 ### Patch Changes

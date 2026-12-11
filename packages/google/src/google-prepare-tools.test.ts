@@ -2,7 +2,9 @@ import type {
   JSONSchema7,
   LanguageModelV3ProviderTool,
 } from '@ai-sdk/provider';
+import { zodSchema } from '@ai-sdk/provider-utils';
 import { expect, it } from 'vitest';
+import * as z4 from 'zod/v4';
 import { prepareTools } from './google-prepare-tools';
 
 it('should return undefined tools and tool_choice when tools are null', () => {
@@ -53,6 +55,114 @@ it('should correctly prepare function tools', () => {
   expect(result.toolWarnings).toEqual([]);
 });
 
+it('should keep the constraints of function tool schemas', () => {
+  const result = prepareTools({
+    tools: [
+      {
+        type: 'function',
+        name: 'read_pages',
+        description: 'Reads pages of the open report.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            pages: {
+              type: 'array',
+              description: 'Page numbers to read.',
+              maxItems: 16,
+              items: { type: 'integer', minimum: 1 },
+            },
+            label: { type: 'string', maxLength: 20, pattern: '^[a-z-]+$' },
+          },
+          required: ['pages'],
+          additionalProperties: false,
+        },
+      },
+    ],
+    modelId: 'gemini-2.5-flash',
+  });
+
+  expect(result.tools).toEqual([
+    {
+      functionDeclarations: [
+        {
+          name: 'read_pages',
+          description: 'Reads pages of the open report.',
+          parameters: {
+            type: 'object',
+            properties: {
+              pages: {
+                type: 'array',
+                description: 'Page numbers to read.',
+                maxItems: 16,
+                items: { type: 'integer', minimum: 1 },
+              },
+              label: { type: 'string', maxLength: 20, pattern: '^[a-z-]+$' },
+            },
+            required: ['pages'],
+          },
+        },
+      ],
+    },
+  ]);
+});
+
+it('should keep the constraints of function tool schemas defined with Zod 4', async () => {
+  const result = prepareTools({
+    tools: [
+      {
+        type: 'function',
+        name: 'read_pages',
+        description: 'Reads pages of the open report.',
+        inputSchema: await zodSchema(
+          z4.object({
+            pages: z4.array(z4.number().int().min(1)).max(16),
+            limit: z4.number().int().max(20),
+            count: z4.number().int(),
+            label: z4
+              .string()
+              .max(20)
+              .regex(/^[a-z-]+$/)
+              .optional(),
+            id: z4.uuid(),
+          }),
+        ).jsonSchema,
+      },
+    ],
+    modelId: 'gemini-2.5-flash',
+  });
+
+  expect(result.tools).toEqual([
+    {
+      functionDeclarations: [
+        {
+          name: 'read_pages',
+          description: 'Reads pages of the open report.',
+          parameters: {
+            type: 'object',
+            properties: {
+              pages: {
+                type: 'array',
+                maxItems: 16,
+                items: { type: 'integer', minimum: 1 },
+              },
+              limit: { type: 'integer', maximum: 20 },
+              // Zod 4 gives every integer the range of safe integers.
+              count: { type: 'integer' },
+              label: { type: 'string', maxLength: 20, pattern: '^[a-z-]+$' },
+              id: {
+                type: 'string',
+                format: 'uuid',
+                pattern: z4.regexes.uuid().source,
+              },
+            },
+            required: ['pages', 'limit', 'count', 'id'],
+          },
+        },
+      ],
+    },
+  ]);
+});
+
 it('should preserve recursive function tool schemas as JSON Schema', () => {
   const inputSchema = {
     type: 'object',
@@ -96,6 +206,23 @@ it('should preserve recursive function tool schemas as JSON Schema', () => {
       ],
     },
   ]);
+});
+
+it('should propagate schema budget errors instead of falling back to JSON Schema', () => {
+  expect(() =>
+    prepareTools({
+      tools: [
+        {
+          type: 'function',
+          name: 'example',
+          inputSchema: { type: 'string', description: 'x'.repeat(170_000) },
+        },
+      ],
+      modelId: 'gemini-2.5-flash',
+    }),
+  ).toThrow(
+    'Google schema conversion exceeded its node, size, or depth limit.',
+  );
 });
 
 it('should correctly prepare provider-defined tools as array', () => {
@@ -690,7 +817,7 @@ it('should use ANY mode for combined tools with toolChoice required on Gemini 3'
   });
 });
 
-it('should use NONE mode for combined tools with toolChoice none on Gemini 3', () => {
+it('should omit provider tools with toolChoice none on Gemini 3', () => {
   const result = prepareTools({
     tools: [
       {
@@ -710,9 +837,19 @@ it('should use NONE mode for combined tools with toolChoice none on Gemini 3', (
     modelId: 'gemini-3-flash-preview',
   });
 
+  expect(result.tools).toEqual([
+    {
+      functionDeclarations: [
+        {
+          name: 'testFunction',
+          description: 'A test function',
+          parameters: undefined,
+        },
+      ],
+    },
+  ]);
   expect(result.toolConfig).toEqual({
     functionCallingConfig: { mode: 'NONE' },
-    includeServerSideToolInvocations: true,
   });
 });
 
@@ -1063,4 +1200,31 @@ it('should use AUTO mode when no tools have strict: true', () => {
   expect(result.toolConfig).toEqual({
     functionCallingConfig: { mode: 'AUTO' },
   });
+});
+
+it.each([
+  'google.google_search',
+  'google.enterprise_web_search',
+  'google.url_context',
+  'google.code_execution',
+  'google.file_search',
+  'google.vertex_rag_store',
+  'google.google_maps',
+  'google.unknown',
+] as const)('should omit %s when toolChoice is none', id => {
+  for (const modelId of ['gemini-2.5-flash', 'gemini-3-flash-preview']) {
+    for (const isVertexProvider of [false, true]) {
+      const result = prepareTools({
+        tools: [{ type: 'provider', id, name: 'disabled', args: {} }],
+        toolChoice: { type: 'none' },
+        modelId,
+        isVertexProvider,
+      });
+      expect(result).toEqual({
+        tools: undefined,
+        toolConfig: undefined,
+        toolWarnings: [],
+      });
+    }
+  }
 });

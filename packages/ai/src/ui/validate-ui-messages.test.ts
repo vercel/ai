@@ -1,6 +1,11 @@
 import { tool } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
-import type { InferUITool, UIMessage } from './ui-messages';
+import type {
+  InferUITool,
+  TextUIPart,
+  ToolUIPart,
+  UIMessage,
+} from './ui-messages';
 import {
   safeValidateUIMessages,
   validateUIMessages,
@@ -2050,7 +2055,525 @@ describe('validateUIMessages', () => {
       `);
     });
   });
+
+  describe('invalid messages and parts', () => {
+    it('should only report the issues of the schema for the part type', async () => {
+      await expect(
+        validateUIMessages({
+          messages: [{ id: '1', role: 'user', parts: [{ type: 'text' }] }],
+        }),
+      ).rejects.toThrowErrorMatchingInlineSnapshot(`
+        [AI_TypeValidationError: Type validation failed: Value: [{"id":"1","role":"user","parts":[{"type":"text"}]}].
+        Error message: [
+          {
+            "expected": "string",
+            "code": "invalid_type",
+            "path": [
+              0,
+              "parts",
+              0,
+              "text"
+            ],
+            "message": "Invalid input: expected string, received undefined"
+          }
+        ]]
+      `);
+    });
+
+    it('should report a part with an unknown type', async () => {
+      await expect(
+        validateUIMessages({
+          messages: [{ id: '1', role: 'user', parts: [{ type: 'unknown' }] }],
+        }),
+      ).rejects.toThrowErrorMatchingInlineSnapshot(`
+        [AI_TypeValidationError: Type validation failed: Value: [{"id":"1","role":"user","parts":[{"type":"unknown"}]}].
+        Error message: [
+          {
+            "code": "invalid_union",
+            "errors": [],
+            "note": "No matching discriminator",
+            "path": [
+              0,
+              "parts",
+              0,
+              "type"
+            ],
+            "message": "Invalid UI message part type. Expected a known part type (for example \\"text\\" or \\"dynamic-tool\\") or a type starting with \\"data-\\" or \\"tool-\\"."
+          }
+        ]]
+      `);
+    });
+
+    it('should report a tool part with an unknown state', async () => {
+      await expect(
+        validateUIMessages({
+          messages: [
+            {
+              id: '1',
+              role: 'assistant',
+              parts: [{ type: 'tool-foo', toolCallId: '1', state: 'unknown' }],
+            },
+          ],
+        }),
+      ).rejects.toThrowErrorMatchingInlineSnapshot(`
+        [AI_TypeValidationError: Type validation failed: Value: [{"id":"1","role":"assistant","parts":[{"type":"tool-foo","toolCallId":"1","state":"unknown"}]}].
+        Error message: [
+          {
+            "code": "invalid_union",
+            "errors": [],
+            "note": "No matching discriminator",
+            "path": [
+              0,
+              "parts",
+              0,
+              "state"
+            ],
+            "message": "Invalid input"
+          }
+        ]]
+      `);
+    });
+
+    it('should stop at the first invalid message', async () => {
+      const result = await safeValidateUIMessages({
+        messages: [
+          { id: '1', role: 'user', parts: [{ type: 'text', text: 'valid' }] },
+          {},
+          {},
+        ],
+      });
+
+      expectToBe(result.success, false);
+      expect(getIssuePaths(result.error)).toEqual([
+        [1, 'id'],
+        [1, 'role'],
+        [1, 'parts'],
+      ]);
+    });
+
+    it('should stop at the first invalid part', async () => {
+      const result = await safeValidateUIMessages({
+        messages: [
+          {
+            id: '1',
+            role: 'user',
+            parts: [{ type: 'text', text: 'valid' }, {}, {}],
+          },
+        ],
+      });
+
+      expectToBe(result.success, false);
+      expect(getIssuePaths(result.error)).toEqual([[0, 'parts', 1, 'type']]);
+    });
+
+    it('should not grow the error with the number of invalid parts', async () => {
+      const messages = [
+        {
+          id: '1',
+          role: 'user',
+          parts: Array.from({ length: 2500 }, () => ({})),
+        },
+      ];
+
+      const result = await safeValidateUIMessages({ messages });
+
+      expectToBe(result.success, false);
+      expect(getIssuePaths(result.error)).toEqual([[0, 'parts', 0, 'type']]);
+      // the error message contains the validated value once:
+      expect(result.error.message.length).toBeLessThan(
+        JSON.stringify(messages).length + 1000,
+      );
+    });
+  });
+
+  describe('valid JSON values in metadata', () => {
+    // Validating a JSON value with a recursive union schema needs several
+    // times the memory of the value. The values are validated in place instead.
+    function createNestedArrays(): unknown[] {
+      return Array.from({ length: 20 }, () =>
+        JSON.parse(`${'['.repeat(100)}[]${']'.repeat(100)}`),
+      );
+    }
+
+    it('should not copy JSON values in provider metadata', async () => {
+      const value = createNestedArrays();
+
+      const messages = await validateUIMessages({
+        messages: [
+          {
+            id: '1',
+            role: 'assistant',
+            parts: [
+              {
+                type: 'text',
+                text: 'Hello',
+                providerMetadata: { provider: { key: value } },
+              },
+            ],
+          },
+        ],
+      });
+
+      expect(messages[0].parts[0]).toStrictEqual({
+        type: 'text',
+        text: 'Hello',
+        providerMetadata: { provider: { key: value } },
+      });
+      expect(
+        (messages[0].parts[0] as TextUIPart).providerMetadata?.provider.key,
+      ).toBe(value);
+    });
+
+    it('should not copy JSON values in tool part metadata', async () => {
+      const callValue = createNestedArrays();
+      const resultValue = createNestedArrays();
+      const toolValue = createNestedArrays();
+
+      const messages = await validateUIMessages({
+        messages: [
+          {
+            id: '1',
+            role: 'assistant',
+            parts: [
+              {
+                type: 'tool-foo',
+                toolCallId: '1',
+                state: 'output-available',
+                input: {},
+                output: 'result',
+                callProviderMetadata: { provider: { key: callValue } },
+                resultProviderMetadata: { provider: { key: resultValue } },
+                toolMetadata: { key: toolValue },
+              },
+            ],
+          },
+        ],
+      });
+
+      const part = messages[0].parts[0] as ToolUIPart & {
+        state: 'output-available';
+      };
+      expect(part.callProviderMetadata?.provider.key).toBe(callValue);
+      expect(part.resultProviderMetadata?.provider.key).toBe(resultValue);
+      expect(part.toolMetadata?.key).toBe(toolValue);
+    });
+
+    it('should read JSON values in provider metadata once', async () => {
+      let readCount = 0;
+
+      await validateUIMessages({
+        messages: [
+          {
+            id: '1',
+            role: 'assistant',
+            parts: [
+              {
+                type: 'tool-foo',
+                toolCallId: '1',
+                state: 'input-available',
+                input: {},
+                callProviderMetadata: {
+                  provider: {
+                    key: {
+                      get nested() {
+                        readCount++;
+                        return createNestedArrays();
+                      },
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        ],
+      });
+
+      expect(readCount).toBe(1);
+    });
+
+    it('should remove __proto__ keys from JSON values in provider metadata', async () => {
+      const messages = await validateUIMessages({
+        messages: [
+          {
+            id: '1',
+            role: 'assistant',
+            parts: [
+              {
+                type: 'text',
+                text: 'Hello',
+                providerMetadata: JSON.parse(
+                  '{"provider":{"key":[{"__proto__":{"polluted":true},"a":1}]}}',
+                ),
+              },
+            ],
+          },
+        ],
+      });
+
+      const value = (messages[0].parts[0] as TextUIPart).providerMetadata
+        ?.provider.key as Array<Record<string, unknown>>;
+      expect(value).toStrictEqual([{ a: 1 }]);
+      expect(Object.keys(value[0])).toEqual(['a']);
+      expect(value[0].polluted).toBeUndefined();
+    });
+
+    it('should accept undefined properties in provider metadata', async () => {
+      const messages = await validateUIMessages({
+        messages: [
+          {
+            id: '1',
+            role: 'assistant',
+            parts: [
+              {
+                type: 'text',
+                text: 'Hello',
+                providerMetadata: {
+                  provider: { key: undefined, nested: { key: undefined } },
+                },
+              },
+            ],
+          },
+        ],
+      });
+
+      expect(messages[0].parts[0]).toStrictEqual({
+        type: 'text',
+        text: 'Hello',
+        providerMetadata: {
+          provider: { key: undefined, nested: { key: undefined } },
+        },
+      });
+    });
+
+    it.each([
+      ['an array', []],
+      ['a provider without an object', { provider: 'value' }],
+      ['an undefined provider', { provider: undefined }],
+    ])(
+      'should reject provider metadata that is %s',
+      async (_, providerMetadata) => {
+        const result = await safeValidateUIMessages({
+          messages: [
+            {
+              id: '1',
+              role: 'assistant',
+              parts: [{ type: 'text', text: 'Hello', providerMetadata }],
+            },
+          ],
+        });
+
+        expectToBe(result.success, false);
+        expect(
+          (result.error.cause as z.ZodError).issues.map(issue => issue.code),
+        ).toEqual(['invalid_type']);
+      },
+    );
+
+    it('should reject tool metadata that is not an object', async () => {
+      const result = await safeValidateUIMessages({
+        messages: [
+          {
+            id: '1',
+            role: 'assistant',
+            parts: [
+              {
+                type: 'dynamic-tool',
+                toolName: 'foo',
+                toolCallId: '1',
+                state: 'input-available',
+                input: {},
+                toolMetadata: ['value'],
+              },
+            ],
+          },
+        ],
+      });
+
+      expectToBe(result.success, false);
+      expect(getIssuePaths(result.error)).toEqual([
+        [0, 'parts', 0, 'toolMetadata'],
+      ]);
+    });
+  });
+
+  describe('invalid JSON values in metadata', () => {
+    // JSON.parse returns Infinity for numbers that are out of range:
+    const nonFiniteNumber: number = JSON.parse('1e999');
+
+    function nestInArrays(value: unknown, depth: number) {
+      let nested = value;
+      for (let i = 0; i < depth; i++) {
+        nested = [nested];
+      }
+      return nested;
+    }
+
+    it('should report an invalid JSON value in provider metadata', async () => {
+      await expect(
+        validateUIMessages({
+          messages: [
+            {
+              id: '1',
+              role: 'user',
+              parts: [
+                {
+                  type: 'text',
+                  text: 'Hello',
+                  providerMetadata: { provider: { key: [nonFiniteNumber] } },
+                },
+              ],
+            },
+          ],
+        }),
+      ).rejects.toThrowErrorMatchingInlineSnapshot(`
+        [AI_TypeValidationError: Type validation failed: Value: [{"id":"1","role":"user","parts":[{"type":"text","text":"Hello","providerMetadata":{"provider":{"key":[null]}}}]}].
+        Error message: [
+          {
+            "code": "custom",
+            "message": "Invalid JSON value. Expected null, a string, a finite number, a boolean, an array, or an object.",
+            "path": [
+              0,
+              "parts",
+              0,
+              "providerMetadata",
+              "provider",
+              "key",
+              0
+            ]
+          }
+        ]]
+      `);
+    });
+
+    it('should report a single issue for a deeply nested invalid JSON value', async () => {
+      const result = await safeValidateUIMessages({
+        messages: [
+          {
+            id: '1',
+            role: 'user',
+            parts: [
+              {
+                type: 'text',
+                text: 'Hello',
+                providerMetadata: {
+                  provider: { key: nestInArrays(nonFiniteNumber, 300) },
+                },
+              },
+            ],
+          },
+        ],
+      });
+
+      expectToBe(result.success, false);
+      expect(getIssuePaths(result.error)).toEqual([
+        [
+          0,
+          'parts',
+          0,
+          'providerMetadata',
+          'provider',
+          'key',
+          ...Array.from({ length: 300 }, () => 0),
+        ],
+      ]);
+      expect(result.error.message.length).toBeLessThan(10_000);
+    });
+
+    it('should report a single issue for many invalid JSON values', async () => {
+      const messages = [
+        {
+          id: '1',
+          role: 'assistant',
+          parts: [
+            {
+              type: 'tool-foo',
+              toolCallId: '1',
+              state: 'input-available',
+              input: {},
+              callProviderMetadata: {
+                provider: {
+                  key: nestInArrays(
+                    Array.from({ length: 1000 }, () => nonFiniteNumber),
+                    100,
+                  ),
+                },
+              },
+            },
+          ],
+        },
+      ];
+
+      const result = await safeValidateUIMessages({ messages });
+
+      expectToBe(result.success, false);
+      expect(getIssuePaths(result.error)).toHaveLength(1);
+      expect(result.error.message.length).toBeLessThan(
+        JSON.stringify(messages).length + 5000,
+      );
+    });
+
+    it('should report an invalid JSON value in tool metadata', async () => {
+      const result = await safeValidateUIMessages({
+        messages: [
+          {
+            id: '1',
+            role: 'assistant',
+            parts: [
+              {
+                type: 'dynamic-tool',
+                toolName: 'foo',
+                toolCallId: '1',
+                state: 'input-available',
+                input: {},
+                toolMetadata: { key: [[nonFiniteNumber]] },
+              },
+            ],
+          },
+        ],
+      });
+
+      expectToBe(result.success, false);
+      expect(getIssuePaths(result.error)).toEqual([
+        [0, 'parts', 0, 'toolMetadata', 'key', 0, 0],
+      ]);
+    });
+
+    it('should keep ignoring unknown properties with invalid JSON values', async () => {
+      const messages = await validateUIMessages({
+        messages: [
+          {
+            id: '1',
+            role: 'assistant',
+            parts: [
+              {
+                type: 'text',
+                text: 'Hello',
+                unknown: nonFiniteNumber,
+              },
+            ],
+          },
+        ],
+      });
+
+      expect(messages).toEqual([
+        {
+          id: '1',
+          role: 'assistant',
+          parts: [
+            {
+              type: 'text',
+              text: 'Hello',
+            },
+          ],
+        },
+      ]);
+    });
+  });
 });
+
+function getIssuePaths(error: Error) {
+  return (error.cause as z.ZodError).issues.map(issue => issue.path);
+}
 
 export function expectToBe<T extends boolean>(
   value: boolean,

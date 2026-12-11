@@ -109,14 +109,27 @@ Black Forest Labs offers many models optimized for different use cases. Here are
 
 | Model                | Description                                                                                                                |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `flux-3.1-image`     | FLUX 3.1 Image for text-to-image and editing with up to ten reference images, in fast or quality mode, up to 4K            |
 | `flux-3-image`       | FLUX 3 for text-to-image and editing with up to ten reference images and optional web grounding                            |
+| `flux-3-image-klein` | FLUX 3 Image Klein for fast generation and editing, with open weights and exact output dimensions                          |
+| `flux-2-pro`         | FLUX.2 [pro] for text-to-image and reference-based editing in one endpoint                                                 |
+| `flux-2-max`         | FLUX.2 [max] for the highest prompt adherence and detail in the FLUX.2 family                                              |
+| `flux-2-flex`        | FLUX.2 [flex] exposes `steps` and `guidance` so you can trade speed against quality                                        |
+| `flux-2-klein-9b`    | FLUX.2 [klein] 9B, an open-weight distilled model                                                                          |
+| `flux-2-klein-4b`    | FLUX.2 [klein] 4B, the smallest and cheapest open-weight FLUX.2 model                                                      |
 | `flux-kontext-pro`   | FLUX.1 Kontext [pro] handles both text and reference images as inputs, enabling targeted edits and complex transformations |
 | `flux-kontext-max`   | FLUX.1 Kontext [max] with improved prompt adherence and typography generation                                              |
 | `flux-pro-1.1-ultra` | Ultra-fast, ultra high-resolution image creation                                                                           |
 | `flux-pro-1.1`       | Fast, high-quality image generation from text.                                                                             |
 | `flux-pro-1.0-fill`  | Inpainting model for filling masked regions of images with new content                                                     |
 
-FLUX.1 models support aspect ratios from 3:7 (portrait) to 7:3 (landscape).
+Unknown image model IDs use the latest supported image API, currently FLUX 3.1
+Image's request format and options. Known older families (`flux-pro-*`,
+`flux-kontext-*`, `flux-1-*`, and `flux-2-*`) retain the legacy format, and
+`flux-3-image-klein` IDs retain Klein's format. The original `flux-3-image`
+retains its distinct grounding and version controls.
+
+FLUX.1 and FLUX.2 models support aspect ratios from 3:7 (portrait) to 7:3 (landscape).
 FLUX 3 accepts only `21:9`, `2:1`, `16:9`, `3:2`, `7:5`, `4:3`, `5:4`,
 `1:1`, `4:5`, `3:4`, `5:7`, `2:3`, `9:16`, `1:2`, and `9:21`.
 Omit `aspectRatio` to use the endpoint's `auto` default. Unsupported ratios
@@ -124,9 +137,10 @@ are omitted with a warning.
 
 ### FLUX 3 Image Generation and Editing
 
-The `flux-3-image` model generates images from text and edits reference images
-through the same endpoint. Pass reference images through `prompt.images` and
-select the output resolution with `providerOptions.blackForestLabs.resolution`:
+The `flux-3-image` and `flux-3-image-klein` models generate images from text and
+edit reference images through their respective endpoints. Pass reference images
+through `prompt.images` and select the output resolution with
+`providerOptions.blackForestLabs.resolution`:
 
 ```ts
 import {
@@ -162,17 +176,82 @@ const { image } = await generateImage({
 });
 ```
 
-FLUX 3 accepts up to ten reference images as URLs or base64-encoded data. Each
-reference image must be at least 256 × 256 pixels and no larger than 16 megapixels.
+Both FLUX 3 Image models accept up to ten reference images as URLs or
+base64-encoded data. For `flux-3-image`, each reference image must be at least
+256 × 256 pixels and no larger than 16 megapixels.
 Omitting `aspectRatio` lets the endpoint choose the ratio from the prompt or the
-first reference image. The default resolution is `1k`, and grounding is enabled
-by default.
+first reference image. Text-to-image generation defaults to `1k`. Klein edits
+default to the first reference image's size. Web grounding is available only on
+`flux-3-image` and is enabled by default.
 
-FLUX 3 does not accept `seed`, masks, explicit `width`/`height`, or the legacy
-image options such as `outputFormat`, `steps`, and `promptUpsampling`. A `size`
+The `flux-3-image` model does not accept `seed`, masks, explicit `width`/`height`,
+or the legacy image options such as `outputFormat`, `steps`, and
+`promptUpsampling`. A `size`
 is used only to derive a supported aspect ratio; ratios outside the list above
 are omitted with a warning. Use `resolution` to select the pixel-area
 tier. Unsupported options are omitted with warnings; masks are rejected.
+
+#### FLUX 3 Image Klein
+
+Klein uses the same `resolution`, `aspectRatio`, and `prompt.images` inputs as
+`flux-3-image`. It also accepts `seed`, `outputFormat` (`'jpeg'` or `'png'`),
+and `steps` (1–16, default 16):
+
+```ts
+const { image } = await generateImage({
+  model: blackForestLabs.image('flux-3-image-klein'),
+  prompt: {
+    text: 'Change the sky to sunset while preserving the buildings',
+    images: ['https://example.com/village.png'],
+  },
+  aspectRatio: '16:9',
+  seed: 42,
+  providerOptions: {
+    blackForestLabs: {
+      resolution: '2k',
+      outputFormat: 'png',
+      steps: 16,
+      pollTimeoutMillis: 240000,
+    } satisfies BlackForestLabsImageModelOptions,
+  },
+});
+```
+
+To request exact dimensions, pass `size` (for example, `'2048x2048'`) or set both
+`providerOptions.blackForestLabs.width` and `height`. Each dimension must be an
+integer from 64 to 6256, and their product must not exceed 16,822,272 pixels.
+Provider dimensions override `size`; exact dimensions override `resolution` and
+`aspectRatio`. Klein does not accept masks, `grounding`, or `version`.
+
+#### FLUX 3.1 Image
+
+`flux-3.1-image` generates and edits images up to 4K, and unknown model IDs use
+the same request format. Set `mode` to `'fast'` for high-volume generation and
+editing, or leave it unset for the endpoint's default `'quality'` mode:
+
+```ts
+const { image } = await generateImage({
+  model: blackForestLabs.image('flux-3.1-image'),
+  prompt:
+    'A botanical field notebook with pressed edelweiss and handwritten notes',
+  aspectRatio: '3:2',
+  providerOptions: {
+    blackForestLabs: {
+      mode: 'fast',
+      resolution: '2MP',
+      outputFormat: 'png',
+    } satisfies BlackForestLabsImageModelOptions,
+  },
+});
+```
+
+FLUX 3.1 Image accepts the resolutions `'1MP'`, `'2MP'`, `'4MP'`, `'8MP'`,
+`'12MP'`, `'16MP'`, `'1k'`, `'2k'`, `'4k'`, `'hd'`, `'fhd'`, `'qhd'`, `'uhd'`,
+`'match_first_image'`, and `'auto'`, but not `'768sq'` or `'1.5k'`. Exact
+dimensions from `size` or `width`/`height` must cover 250,000 to 16,822,272
+pixels and override `resolution` and `aspectRatio`. It accepts up to ten
+reference images through `prompt.images`. The endpoint rejects `seed` and
+`steps`, so they are omitted with warnings. Masks are rejected.
 
 The provider polls through `Pending`, `Reasoning`, and `Generating` until the
 image is ready. Increase `pollTimeoutMillis` for requests that exceed the default
@@ -260,22 +339,24 @@ The mask image should be a grayscale image where white areas indicate regions to
 
 Black Forest Labs image models support flexible provider options through the `providerOptions.blackForestLabs` object. The supported parameters depend on the used model ID:
 
-- **resolution** _"768sq" | "1k" | "1.5k" | "2k" | "4k"_ - FLUX 3 output resolution class. Defaults to `"1k"`; exact dimensions vary with aspect ratio.
-- **grounding** _boolean_ - FLUX 3 web and image search grounding. Defaults to `true`.
-- **version** _"latest"_ - FLUX 3 endpoint version. Only `"latest"` is currently available.
-- **width** _number_ - Output width in pixels (256–1920). When set, this overrides any width derived from `size`.
-- **height** _number_ - Output height in pixels (256–1920). When set, this overrides any height derived from `size`.
+- **resolution** _"768sq" | "1k" | "1.5k" | "2k" | "4k"_ - FLUX 3 Image output resolution class. Defaults to `"1k"` for generation; Klein edits default to the first reference image's size. Exact dimensions vary with aspect ratio.
+  FLUX 3.1 Image instead accepts `"1MP"`, `"2MP"`, `"4MP"`, `"8MP"`, `"12MP"`, `"16MP"`, `"1k"`, `"2k"`, `"4k"`, `"hd"`, `"fhd"`, `"qhd"`, `"uhd"`, `"match_first_image"`, or `"auto"` (the default).
+- **mode** _"fast" | "quality"_ - FLUX 3.1 Image speed and quality trade-off. Defaults to `"quality"`; unsupported on other models.
+- **grounding** _boolean_ - `flux-3-image` web and image search grounding. Defaults to `true`; unavailable on Klein.
+- **version** _"latest"_ - `flux-3-image` endpoint version. Only `"latest"` is currently available; unavailable on Klein.
+- **width** _number_ - Output width in pixels (256–1920 for legacy models, 64–6256 for Klein and FLUX 3.1 Image; unsupported on `flux-3-image`). When set, this overrides any width derived from `size`.
+- **height** _number_ - Output height in pixels (256–1920 for legacy models, 64–6256 for Klein and FLUX 3.1 Image; unsupported on `flux-3-image`). When set, this overrides any height derived from `size`.
 - **outputFormat** _string_ - Desired format of the output image (`"jpeg"` or `"png"`).
-- **steps** _number_ - Number of inference steps. Higher values may improve quality but increase generation time.
+- **steps** _number_ - Number of inference steps. Klein accepts 1–16 (default 16). Higher values may improve quality but increase generation time.
 - **guidance** _number_ - Guidance scale for generation. Higher values follow the prompt more closely.
 - **imagePrompt** _string_ - Base64-encoded image to use as additional visual context for generation.
 - **imagePromptStrength** _number_ - Strength of the image prompt influence on generation (0.0 to 1.0).
 - **promptUpsampling** _boolean_ - If true, performs upsampling on the prompt.
 - **raw** _boolean_ - Enable raw mode for more natural, authentic aesthetics.
-- **safetyTolerance** _number_ - Moderation level for inputs and outputs (0 = most strict, 6 = more permissive). FLUX 3 accepts only 0–4 and defaults to 2.
+- **safetyTolerance** _number_ - Moderation level for inputs and outputs (0 = most strict). FLUX 3 Image models accept 0–7 and default to 2; the endpoint and organization determine the approved maximum. Legacy models accept 0–6.
 - **pollIntervalMillis** _number_ - Interval in milliseconds between polling attempts (default 500ms).
 - **pollTimeoutMillis** _number_ - Overall timeout in milliseconds for polling before timing out (default 60s).
-- **webhookUrl** _string_ - URL for asynchronous completion notification. Must be a valid HTTP/HTTPS URL.
+- **webhookUrl** _string_ - URL for asynchronous completion notification. Must be a valid HTTP/HTTPS URL. When set, Black Forest Labs returns a submit response without a polling URL. The webhook is delivered as configured, and `generateImage` still waits for completion (subject to `pollTimeoutMillis`) by polling the `get_result` endpoint by request id. Polling `get_result` without a `polling_url` is a best-effort fallback: the task must become visible on that endpoint before the poll timeout.
 - **webhookSecret** _string_ - Secret for webhook signature verification, sent in the `X-Webhook-Secret` header.
 
 <Note>
@@ -324,7 +405,7 @@ const blackForestLabs = createBlackForestLabs({
 ```
 ## Video Models
 
-You can generate videos with the FLUX 3 video model using the
+You can generate videos with the FLUX 3.1 and FLUX 3 video models using the
 [`experimental_generateVideo`](/docs/reference/ai-sdk-core/generate-video)
 function:
 
@@ -336,21 +417,22 @@ import {
 import { experimental_generateVideo as generateVideo } from 'ai';
 
 const { video } = await generateVideo({
-  model: blackForestLabs.video('flux-3-video'),
+  model: blackForestLabs.video('flux-3.1-video'),
   prompt: 'A white kitten chases a butterfly across a sunlit garden.',
   aspectRatio: '16:9',
   duration: 8,
   providerOptions: {
     blackForestLabs: {
+      mode: 'fast',
       resolution: 'fhd',
     } satisfies BlackForestLabsVideoModelOptions,
   },
 });
 ```
 
-FLUX 3 generates one video per call. Generation is asynchronous — the model
-submits a job and polls until it completes, then passes the signed MP4 URL to AI
-SDK Core. `generateVideo` downloads it before resolving, so `video` is a
+The video models generate one video per call. Generation is asynchronous — the
+model submits a job and polls until it completes, then passes the signed MP4 URL
+to AI SDK Core. `generateVideo` downloads it before resolving, so `video` is a
 `GeneratedFile`. The signed URL remains available in
 `providerMetadata.blackForestLabs.videos[0].videoUrl`.
 
@@ -360,17 +442,80 @@ the 2-second interval or 10-minute timeout defaults need to be changed.
 
 `duration` accepts a whole number of seconds from 5 to 20. A fractional value is
 rounded and an out-of-range value is clamped, each with a warning. Omit it to let
-FLUX 3 fit the duration to the content.
+the model fit the duration to the content.
 
-Audio is generated by default, so `generateAudio` only has to be set to turn it
-off. `fps` and `seed` are not supported by the API and are reported as warnings.
+Both models render synchronized audio. FLUX 3 lets you turn it off with
+`generateAudio: false`; FLUX 3.1 always renders it and reports
+`generateAudio: false` as a warning. `fps` and `seed` are not supported by either
+API and are reported as warnings.
 
 <Note>
   The URL in provider metadata is time-limited. Persist the returned `video`
   bytes to your own storage.
 </Note>
 
+### FLUX 3.1 Video
+
+`flux-3.1-video` uses the latest FLUX video API. Model IDs the provider does not
+know also use it, so a later model with the same request format works without a
+provider update.
+
+- **Speed and quality** — `providerOptions.blackForestLabs.mode` selects
+  `'quality'` (the default) for the highest fidelity or `'fast'` for quicker
+  results. Both modes support every input, resolution, and reference type.
+- **Resolution** — `hd` (the default), `fhd`, `qhd`, or `uhd`. A tier keeps its
+  pixel count across aspect ratios (`fhd` is 1920 × 1088 at `16:9` and
+  1440 × 1440 at `1:1`), so the top-level `resolution` maps to the tier nearest
+  its pixel count, with a warning when the size is not an exact match.
+- **Aspect ratio** — the FLUX 3 ratios plus `9:21`.
+
+The task follows from the inputs you pass:
+
+- **Text-to-video** — `prompt` only.
+- **Image-to-video** — pass `image` (or a `frameImages` entry with
+  `frameType: 'first_frame'`) to set the opening frame. There is no closing
+  frame, so a `last_frame` is dropped with a warning.
+- **Reference-to-video** — pass 1 to 8 images, videos, and audio tracks in
+  `inputReferences`. The prompt refers to them by their order within each type
+  (image 1, video 1, audio 1). Set each reference's `mediaType` so its type is
+  known; a URL without one is sent as an image, with a warning. A video
+  reference can be edited with a prompt or used to transfer its motion.
+
+A start frame cannot be combined with references, so the references are dropped
+with a warning when both are passed. `keyframes`, `draft`, and `draftCache` are
+FLUX 3 options and are reported as unsupported.
+
+```ts
+import {
+  blackForestLabs,
+  type BlackForestLabsVideoModelOptions,
+} from '@ai-sdk/black-forest-labs';
+import { experimental_generateVideo as generateVideo } from 'ai';
+import { readFileSync } from 'node:fs';
+
+const { video } = await generateVideo({
+  model: blackForestLabs.video('flux-3.1-video'),
+  prompt:
+    'The cat from image 1 walks into the sunlit lounge from image 2 and ' +
+    'curls up on the sofa. Slow push-in; use audio 1 as the score.',
+  inputReferences: [
+    { data: readFileSync('cat.png'), mediaType: 'image/png' },
+    { data: readFileSync('lounge.png'), mediaType: 'image/png' },
+    { data: readFileSync('score.mp3'), mediaType: 'audio/mpeg' },
+  ],
+  duration: 6,
+  providerOptions: {
+    blackForestLabs: {
+      mode: 'quality',
+    } satisfies BlackForestLabsVideoModelOptions,
+  },
+});
+```
+
 ### Resolution and aspect ratio
+
+This section and the three that follow describe `flux-3-video`. For
+`flux-3.1-video`, see FLUX 3.1 Video above.
 
 The API takes a named resolution tier, `hd` or `fhd` (the default is `hd`), where
 `fhd` is finished by the video upsampler. The exact frame size depends on the
@@ -506,38 +651,48 @@ const enhanced = await generateVideo({
 
 ### Video Provider Options
 
-The following optional provider options are available for FLUX 3 video:
+The following optional provider options are available for the video models:
 
-- **resolution** _'hd' | 'fhd'_
+- **mode** _'fast' | 'quality'_
 
-  Output resolution tier. Takes precedence over the top-level `resolution`.
+  Speed and quality trade-off for FLUX 3.1 video: `fast` returns sooner,
+  `quality` gives the highest fidelity. Defaults to `quality`. Not supported by
+  `flux-3-video`.
 
-- **aspectRatio** _'21:9' | '2:1' | '16:9' | '4:3' | '1:1' | '3:4' | '9:16' | 'auto'_
+- **resolution** _'hd' | 'fhd' | 'qhd' | 'uhd'_
+
+  Output resolution tier. `qhd` and `uhd` require FLUX 3.1 video. Takes
+  precedence over the top-level `resolution`.
+
+- **aspectRatio** _'21:9' | '2:1' | '16:9' | '4:3' | '1:1' | '3:4' | '9:16' | '9:21' | 'auto'_
 
   Aspect ratio of the generated video. Takes precedence over the top-level
-  `aspectRatio`, and unlike it can be set to `auto`.
+  `aspectRatio`, and unlike it can be set to `auto`. `9:21` requires FLUX 3.1
+  video.
 
 - **keyframes** _Array&lt;string | [number, string]&gt;_
 
   Keyframes for image-to-video generation, for the shapes `image` and
   `frameImages` cannot express: more than two images, or images pinned to a
-  specific second. Takes precedence over both.
+  specific second. Takes precedence over both. `flux-3-video` only.
 
 - **safetyTolerance** _number_
 
-  Moderation strictness from 0 (strictest) to 4. Defaults to 2. Sexual content is
+  Moderation strictness from 0 (strictest). Defaults to 2. FLUX 3 video accepts
+  up to 4. FLUX 3.1 video accepts up to 6 with an approved organization
+  moderation policy, and up to 4 otherwise. On FLUX 3 video, sexual content is
   capped at 3 and hate content at 2 regardless of the request, and any request
   carrying conditioning media is capped at 2.
 
 - **draft** _boolean_
 
   Render a fast, lower-quality preview instead of the finished video. Defaults to
-  `false`.
+  `false`. `flux-3-video` only; use `mode: 'fast'` on FLUX 3.1 video.
 
 - **draftCache** _string_
 
   Encrypted draft-cache bundle from a prior `draft` generation, which switches the
-  request to draft-enhance mode.
+  request to draft-enhance mode. `flux-3-video` only.
 
 - **version** _string_
 
@@ -545,8 +700,8 @@ The following optional provider options are available for FLUX 3 video:
 
 ### Video Provider Metadata
 
-FLUX 3 video results include `providerMetadata.blackForestLabs.videos[]`. Each
-video object may contain the following properties:
+Video results include `providerMetadata.blackForestLabs.videos[]`. Each video
+object may contain the following properties:
 
 - **id** _string_ - ID of the Black Forest Labs generation request.
 - **videoUrl** _string_ - The signed, time-limited MP4 URL used to download `video`.
@@ -563,4 +718,5 @@ video object may contain the following properties:
 
 | Model          | Description                                                                                              |
 | -------------- | -------------------------------------------------------------------------------------------------------- |
+| `flux-3.1-video` | Up to 4K and 20 seconds, with synchronized audio, in fast or quality mode. Text-to-video, a start frame, and up to eight image, video, and audio references. |
 | `flux-3-video` | Up to full-HD and 20 seconds, with synchronized audio. Text-to-video, keyframes, and video continuation. |

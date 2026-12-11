@@ -38,6 +38,7 @@ import { getTracer } from '../telemetry/get-tracer';
 import { recordSpan } from '../telemetry/record-span';
 import { selectTelemetryAttributes } from '../telemetry/select-telemetry-attributes';
 import { stringifyForTelemetry } from '../telemetry/stringify-for-telemetry';
+import { redactToolDefinition } from '../telemetry/redact-tool-definition';
 import { getGlobalTelemetryIntegration } from '../telemetry/get-global-telemetry-integration';
 import type { TelemetrySettings } from '../telemetry/telemetry-settings';
 import { createTextStreamResponse } from '../text-stream/create-text-stream-response';
@@ -99,6 +100,7 @@ import type { ContentPart } from './content-part';
 import { executeToolCall } from './execute-tool-call';
 import { filterActiveTools } from './filter-active-tools';
 import { text, type Output } from './output';
+import { createArrayStreamParser } from '../util/array-output-stream';
 import type {
   InferCompleteOutput,
   InferElementOutput,
@@ -666,10 +668,14 @@ function createOutputTransformStream<
   let text = '';
   let textChunk = '';
   let textProviderMetadata: ProviderMetadata | undefined = undefined;
+  let arrayStreamParser = createArrayStreamParser(output);
+  let lastArrayPartial: InferPartialOutput<OUTPUT> | undefined;
   let lastPublishedValue: string | undefined = undefined;
   let hasPublishedValue = false;
 
   function resetOutputState() {
+    arrayStreamParser = createArrayStreamParser(output);
+    lastArrayPartial = undefined;
     firstTextChunkId = undefined;
     text = '';
     textChunk = '';
@@ -750,6 +756,24 @@ function createOutputTransformStream<
       if (chunk.text.length === 0 && chunk.providerMetadata != null) {
         controller.enqueue({ part: chunk, partialOutput: undefined });
         return;
+      }
+
+      // Built-in arrays publish only changed snapshots, so growing arrays do
+      // not need to be reparsed, revalidated, or stringified on every chunk.
+      if (arrayStreamParser != null) {
+        const result = await arrayStreamParser(chunk.text);
+        if (result !== 'fallback') {
+          if (result != null) {
+            lastArrayPartial = result.partial as InferPartialOutput<OUTPUT>;
+            publishTextChunk({ controller, partialOutput: lastArrayPartial });
+          }
+          return;
+        }
+        arrayStreamParser = undefined;
+        if (lastArrayPartial != null) {
+          lastPublishedValue = JSON.stringify(lastArrayPartial);
+          hasPublishedValue = true;
+        }
       }
 
       // only publish if partial json can be parsed:
@@ -1323,9 +1347,9 @@ class DefaultStreamTextResult<
                       ? JSON.stringify(finalStep.toolCalls)
                       : undefined,
                 },
-                'ai.response.providerMetadata': JSON.stringify(
-                  finalStep.providerMetadata,
-                ),
+                'ai.response.providerMetadata': {
+                  output: () => JSON.stringify(finalStep.providerMetadata),
+                },
                 'ai.usage.inputTokens': totalUsage.inputTokens,
                 'ai.usage.inputTokenDetails.noCacheTokens':
                   totalUsage.inputTokenDetails?.noCacheTokens,
@@ -1411,6 +1435,19 @@ class DefaultStreamTextResult<
       },
     });
 
+    // introduce a gate that prevent further tokens from
+    // being emitted after a transform calls stopStream
+    let isRunning = true;
+    stream = stream.pipeThrough(
+      new TransformStream({
+        async transform(chunk, controller) {
+          if (isRunning) {
+            controller.enqueue(chunk);
+          }
+        },
+      }),
+    );
+
     // transform the stream before output parsing
     // to enable replacement of stream segments:
     for (const transform of transforms) {
@@ -1419,6 +1456,7 @@ class DefaultStreamTextResult<
           tools: tools as TOOLS,
           stopStream() {
             stitchableStream.terminate();
+            isRunning = false;
           },
         }),
       );
@@ -1884,7 +1922,10 @@ class DefaultStreamTextResult<
                     },
                     'ai.prompt.tools': {
                       // convert the language model level tools:
-                      input: () => stepTools?.map(tool => JSON.stringify(tool)),
+                      input: () =>
+                        stepTools?.map(tool =>
+                          JSON.stringify(redactToolDefinition(tool)),
+                        ),
                     },
                     'ai.prompt.toolChoice': {
                       input: () =>
@@ -1932,6 +1973,7 @@ class DefaultStreamTextResult<
 
             const streamWithToolResults = runToolsTransformation({
               tools: stepToolSet,
+              toolChoice: stepToolChoice,
               generatorStream: stream,
               tracer,
               telemetry,
@@ -2318,9 +2360,10 @@ class DefaultStreamTextResult<
                             'ai.response.reasoning': {
                               output: () => processedStep.reasoningText,
                             },
-                            'ai.response.providerMetadata': JSON.stringify(
-                              processedStep.providerMetadata,
-                            ),
+                            'ai.response.providerMetadata': {
+                              output: () =>
+                                JSON.stringify(processedStep.providerMetadata),
+                            },
                           },
                         }),
                       );
@@ -2698,10 +2741,26 @@ class DefaultStreamTextResult<
     sendSources = false,
     sendStart = true,
     sendFinish = true,
-    onError = () => 'An error occurred.', // masks errors except provider-executed tool execution errors
+    onError: onErrorOption,
+    redactToolErrors = onErrorOption != null,
   }: UIMessageStreamOptions<UI_MESSAGE> = {}): AsyncIterableStream<
     InferUIMessageChunk<UI_MESSAGE>
   > {
+    const onError = onErrorOption ?? (() => 'An error occurred.');
+    // UI messages become the next request's history, so keep this text aligned
+    // with what the model received unless the application opts into redaction.
+    const getToolErrorText = (error: unknown) => {
+      if (redactToolErrors) {
+        return onError(error);
+      }
+
+      try {
+        return getErrorMessage(error) ?? onError(error);
+      } catch {
+        return onError(error);
+      }
+    };
+
     let outcome: UIMessageStreamOutcome = { status: 'unknown' };
     let hasFatalFailure = false;
 
@@ -2915,6 +2974,9 @@ class DefaultStreamTextResult<
                 type: 'tool-input-start',
                 toolCallId: part.id,
                 toolName: part.toolName,
+                ...(part.inputEncoding != null
+                  ? { inputEncoding: part.inputEncoding }
+                  : {}),
                 ...(part.providerExecuted != null
                   ? { providerExecuted: part.providerExecuted }
                   : {}),
@@ -2958,7 +3020,9 @@ class DefaultStreamTextResult<
                     ? { toolMetadata: part.toolMetadata }
                     : {}),
                   ...(dynamic != null ? { dynamic } : {}),
-                  errorText: onError(part.error),
+                  errorText: part.providerExecuted
+                    ? onError(part.error)
+                    : getToolErrorText(part.error),
                   ...(part.title != null ? { title: part.title } : {}),
                 });
               } else {
@@ -3042,7 +3106,7 @@ class DefaultStreamTextResult<
                   ? typeof part.error === 'string'
                     ? part.error
                     : JSON.stringify(part.error)
-                  : onError(part.error),
+                  : getToolErrorText(part.error),
                 ...(part.providerExecuted != null
                   ? { providerExecuted: part.providerExecuted }
                   : {}),
@@ -3182,6 +3246,7 @@ class DefaultStreamTextResult<
       sendFinish,
       sendStart,
       onError,
+      redactToolErrors,
       ...init
     }: UIMessageStreamResponseInit & UIMessageStreamOptions<UI_MESSAGE> = {},
   ) {
@@ -3197,6 +3262,7 @@ class DefaultStreamTextResult<
         sendFinish,
         sendStart,
         onError,
+        redactToolErrors,
       }),
       ...init,
     });
@@ -3220,6 +3286,7 @@ class DefaultStreamTextResult<
     sendFinish,
     sendStart,
     onError,
+    redactToolErrors,
     ...init
   }: UIMessageStreamResponseInit &
     UIMessageStreamOptions<UI_MESSAGE> = {}): Response {
@@ -3234,6 +3301,7 @@ class DefaultStreamTextResult<
         sendFinish,
         sendStart,
         onError,
+        redactToolErrors,
       }),
       ...init,
     });

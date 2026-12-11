@@ -1,5 +1,186 @@
 # @ai-sdk/deepgram
 
+## 2.1.2
+
+### Patch Changes
+
+- 9261a03: feat(deepgram): add `redactUsage` and `keyterm` lists
+
+  - Add the `redactUsage` transcription option, sent as `redact_usage` on `/v1/listen`. Deepgram then stores `[REDACTED]` in its usage records in place of user-supplied text parameters such as `keyterm`, `replace` and `search`.
+  - `keyterm` accepts an array of strings. Each entry is sent as its own `keyterm` query parameter; empty and whitespace-only entries are skipped, so a list with nothing left sends no `keyterm`. A single string is sent as before.
+
+- ad28b92: feat(deepgram): return audio intelligence, entities and speaker labels as provider metadata
+
+  Transcription results now include `providerMetadata.deepgram` with the summary, topics, intents, sentiments, entities, speaker labels and utterances that Deepgram returns, and the per-feature usage Deepgram reports for its audio intelligence features (`inputTokens`, `outputTokens`). Each feature, and each item of a list, is parsed on its own, so an unexpected shape drops only that feature or item without failing the transcription. Features Deepgram accepts but does not run (for example for an unsupported language) are reported as `unsupported` warnings on the result. The shape is exported as `DeepgramTranscriptionProviderMetadata`.
+
+- 5451265: feat(deepgram): entity `rawValue` in provider metadata, and a docs correction
+
+  - Entities in `providerMetadata.deepgram` carry `rawValue` (the entity as spoken, before formatting) when Deepgram returns `raw_value`. A malformed `raw_value` is left out without dropping the entity.
+  - Speaker labels validate only the words that carry a speaker; the result is unchanged.
+  - The provider docs say that `providerMetadata.deepgram`, not `providerMetadata`, is absent when no feature was returned.
+
+## 2.1.1
+
+### Patch Changes
+
+- 86de1cf: fix(deepgram): decode base64 audio before uploading it for transcription
+
+## 2.1.0
+
+### Minor Changes
+
+- 672925d: fix(deepgram): send `diarize` only when it is set
+
+  Transcription requests no longer send `diarize=true` by default. Before, every request asked Deepgram for speaker diarization unless `providerOptions.deepgram.diarize` was `false`; now the parameter is sent only when the option is set, like the other Deepgram request options, and Deepgram's own default (no diarization) applies otherwise.
+
+  This changes requests that leave `diarize` unset (or set it to `null`): the raw Deepgram response (`response.body`) no longer carries speaker labels for them, such as `speaker` and `speaker_confidence` on each word. The text, segments, language and duration that `transcribe` returns are built from fields that diarization does not add. To keep the previous behaviour, set the option explicitly:
+
+  ```ts
+  providerOptions: {
+    deepgram: {
+      diarize: true;
+    }
+  }
+  ```
+
+### Patch Changes
+
+- 672925d: fix(deepgram): stop throwing a `TypeError` for audio without speech samples
+
+  Transcribing audio with no samples (for example a WAV header with no data) threw `TypeError: Cannot read properties of undefined (reading 'alternatives')`, because Deepgram answers it with no channels. A channel with no alternatives threw the same way. The transcription model now returns an empty result for both: `doGenerate` gives `text: ''`, no segments, and Deepgram's reported duration as `durationInSeconds` (`0` for audio with no samples). `transcribe()` treats an empty text as no transcript, so it now throws `NoTranscriptGeneratedError` instead of the `TypeError`.
+
+- 672925d: fix(deepgram): show Deepgram's error message on failed requests
+
+  Deepgram answers failed requests with `{ "err_code", "err_msg", "request_id" }`. The provider did not recognize that shape, so an `APICallError` carried only the HTTP status text (for example `Bad Request`) and no `data`. It now uses `err_msg` as the error message (for example `Invalid 'model' value of 'aura-2'.`) and exposes the parsed body as `data`. The nested `{ "error": { "message", "code" } }` shape is still read as before.
+
+- 672925d: feat(deepgram): add Flux TTS speech models
+
+  `deepgram.speech('flux')` composes a Flux TTS voice from the `voice` and `language` options (`voice: 'haley'` selects `flux-haley-en`), and full Flux voice IDs such as `flux-haley-en` work too. Flux voices are sent to Deepgram's `POST /v2/speak`, which serves them; before, they were sent to `/v1/speak`, which does not. Flux accepts `linear16` at 44100 Hz and more `mp3` bit rates (8000 to 48000) than Aura, and takes the new `expressivity` provider option (an integer from -2 to 2). Aura models keep their output limits and ignore `expressivity` with a warning.
+
+- 672925d: fix(deepgram): send each `redact` entry as its own query parameter
+
+  A `redact` list such as `['pci', 'ssn']` was sent comma-joined (`redact=pci%2Cssn`), which Deepgram rejects with `Invalid 'redact' value of 'pci,ssn'.`. Each entry is now sent as its own parameter (`redact=pci&redact=ssn`), as Deepgram's pre-recorded API expects. A single string is sent as before, and an empty list now sends no `redact` parameter instead of an empty one.
+
+- 672925d: fix(deepgram): send the `intents`, `keyterm`, `paragraphs`, `replace` and `sentiment` transcription options
+
+  These five `providerOptions.deepgram` options were accepted but never sent to Deepgram, so they had no effect. They are now sent as the `intents`, `keyterm`, `paragraphs`, `replace` and `sentiment` query parameters when set (`false` is sent; unset or `null` sends nothing).
+
+  A caller who already passes any of them will now get the feature: for example `sentiment: true` returns Deepgram's sentiment analysis in the raw response, and `replace` (Deepgram's find and replace, `find:replacement`) now changes the transcript text. `paragraphs: true` also turns on punctuation, which Deepgram enables with paragraphs, so it changes the transcript text (on `nova-3`, `hello from the versal ai sdk` becomes `Hello from the Versal AI SDK.`). Deepgram supports `keyterm` on Nova-3 and Flux only: on other models, such as `nova-2`, a request with `keyterm` that used to succeed without it is now rejected with a 400 error (`` `keyterm` is only supported for Nova-3 and Flux. Please use `keywords` instead. ``). Deepgram bills some of these as add-ons on top of transcription: Keyterm Prompting (`keyterm`), Intent Recognition (`intents`) and Sentiment Analysis (`sentiment`); see [Deepgram's pricing](https://deepgram.com/pricing). Remove the option to keep the previous request.
+
+- 672925d: feat(deepgram): report Deepgram's speech response details in `providerMetadata`
+
+  Speech results now include `providerMetadata.deepgram`, read from Deepgram's response headers: `modelName` (for Flux, the voice name such as `haley`), `modelUuid`, `additionalModelUuids`, `charCount` (the billed character count), `breaksApplied`, `pronunciationsApplied` and `requestId`. A field is left out when its header is absent, so a response without these headers gives `{ deepgram: {} }`; before, speech results had no `providerMetadata`. The speech result in this version has no `usage` field, so the character count is reported only as `providerMetadata.deepgram.charCount`. `response.headers` is unchanged.
+
+- 672925d: feat(deepgram): pass the `speed` speech option to Deepgram
+
+  The `generateSpeech` `speed` option is now sent as Deepgram's `speed` query parameter, for Aura and Flux TTS models alike. Before, it was dropped with an `unsupported` warning ("Deepgram TTS REST API does not support speed adjustment"); that warning is removed. Deepgram supports `speed` on Aura-2 voices in English and Spanish (0.7 to 1.5) and on Flux TTS in English (0.5 to 1.5, in 0.05 steps), and rejects every other request with a 400 error: Aura-1 voices and Aura-2 voices in other languages get `Requested model does not support the 'speed' parameter.`, and a value outside the range gets `'speed' must be within documented range.`. A call that passed `speed` and got audio plus a warning before now gets audio at that pace on a supported voice, and is rejected by Deepgram on any other voice or with an out-of-range value. Remove the option to keep the previous request.
+
+- 672925d: fix(deepgram): compose the speech model ID from a voice family, `voice` and `language`
+
+  `deepgram.speech('aura-2')` and `deepgram.speech('aura')` now compose the Deepgram model ID as `<family>-<voice>-<language>` from the `voice` and `language` options (language defaults to `en`; `language: 'auto'` uses `en` with a warning), so `voice: 'thalia'` selects `aura-2-thalia-en`. Before, the bare family ID was sent as the model and Deepgram rejected the request. A family ID without a `voice` now throws before any request. Full voice model IDs such as `aura-2-helena-en` work exactly as before, including the warnings for an ignored `voice` or `language`.
+
+- 672925d: feat(deepgram): add the `mipOptOut` transcription provider option
+
+  `providerOptions.deepgram.mipOptOut` opts a transcription request out of the Deepgram Model Improvement Program, sent as `mip_opt_out`. Before, transcription dropped the option without sending it. It is omitted when unset or `null`, so existing requests are unchanged.
+
+## 2.0.77
+
+### Patch Changes
+
+- 8dc90f7: fix(deepgram): keep caller-controlled warning values on one log line
+
+  Warnings echoed caller-controlled strings verbatim, so a voice or language preference (or a provider option value such as the container or bit rate) containing a line break could add forged lines to plain-text warning logs. Control characters in warning text are now rendered as visible escapes (`\n`, `\r`, `\u2028`), while plain values are unchanged.
+
+## 2.0.76
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+
+## 2.0.75
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+
+## 2.0.74
+
+### Patch Changes
+
+- Updated dependencies [d59eee0]
+  - @ai-sdk/provider-utils@4.0.67
+
+## 2.0.73
+
+### Patch Changes
+
+- Updated dependencies [88bb257]
+  - @ai-sdk/provider-utils@4.0.66
+
+## 2.0.72
+
+### Patch Changes
+
+- Updated dependencies [f0dee4b]
+  - @ai-sdk/provider-utils@4.0.65
+
+## 2.0.71
+
+### Patch Changes
+
+- 8dfbbed: fix (deepgram): reject the speech `callback` provider option instead of returning Deepgram's JSON acknowledgement as audio. With a callback URL, Deepgram processes the request asynchronously and answers with `{"request_id": "..."}` instead of audio, which `generateSpeech` previously returned as corrupt audio bytes. The provider now throws an `InvalidArgumentError` before sending the request, and warns when `callbackMethod` is passed without `callback`.
+
+  If you relied on callback delivery, call Deepgram's `/v1/speak` REST API directly; `generateSpeech` always needs the audio in the response.
+
+## 2.0.70
+
+### Patch Changes
+
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+  - @ai-sdk/provider-utils@4.0.64
+
+## 2.0.69
+
+### Patch Changes
+
+- Updated dependencies [28252da]
+  - @ai-sdk/provider-utils@4.0.63
+
+## 2.0.68
+
+### Patch Changes
+
+- 4581b06: Defer validation schema construction until first use to reduce provider import time.
+- Updated dependencies [1183cc4]
+- Updated dependencies [d726591]
+  - @ai-sdk/provider-utils@4.0.62
+
+## 2.0.67
+
+### Patch Changes
+
+- Updated dependencies [5aa3086]
+  - @ai-sdk/provider-utils@4.0.61
+
+## 2.0.66
+
+### Patch Changes
+
+- Updated dependencies [739e9f6]
+  - @ai-sdk/provider@3.0.19
+  - @ai-sdk/provider-utils@4.0.60
+
+## 2.0.65
+
+### Patch Changes
+
+- Updated dependencies [d5e7d82]
+  - @ai-sdk/provider-utils@4.0.59
+
 ## 2.0.64
 
 ### Patch Changes

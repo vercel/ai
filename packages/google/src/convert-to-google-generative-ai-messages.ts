@@ -1,18 +1,22 @@
+import { googleFilesUrlPattern } from './google-supported-file-url';
+import { getGoogleFilePartOptions } from './google-file-part-options';
 import {
+  type JSONValue,
   UnsupportedFunctionalityError,
   type LanguageModelV3Prompt,
   type SharedV3Warning,
 } from '@ai-sdk/provider';
 import {
+  stringifyWithBigIntAndCycles,
   convertToBase64,
   isUrlSupported,
   secureJsonParse,
 } from '@ai-sdk/provider-utils';
-import type {
-  GoogleGenerativeAIContent,
-  GoogleGenerativeAIContentPart,
-  GoogleGenerativeAIFunctionResponsePart,
-  GoogleGenerativeAIPrompt,
+import {
+  type GoogleGenerativeAIContent,
+  type GoogleGenerativeAIContentPart,
+  type GoogleGenerativeAIFunctionResponsePart,
+  type GoogleGenerativeAIPrompt,
 } from './google-generative-ai-prompt';
 
 /**
@@ -34,6 +38,10 @@ type GoogleProviderOptions = {
   thoughtSignature?: unknown;
   serverToolCallId?: unknown;
   serverToolType?: unknown;
+  videoMetadata?: unknown;
+  documentMetadata?: unknown;
+  spreadsheetMetadata?: unknown;
+  audioMetadata?: unknown;
 };
 
 function getGoogleProviderOptions(
@@ -103,6 +111,64 @@ function convertUrlToolResultPart(
     : undefined;
 }
 
+function serializeFunctionResponseContent(
+  value: JSONValue,
+): JSONValue | string {
+  // Keep Google's structured response for ordinary JSON, but normalize values
+  // that would otherwise fail when the final request body is serialized.
+  const normalizedValue: JSONValue = containsNonJsonValue(value)
+    ? secureJsonParse(stringifyWithBigIntAndCycles(value))
+    : value;
+
+  // Google reserves { $ref: displayName } in structured function responses for
+  // multimodal parts. This conflicts with JSON Schema $ref, so serialize the
+  // result to preserve it without triggering Google's reference handling.
+  return containsJSONSchemaReference(normalizedValue)
+    ? JSON.stringify(normalizedValue)
+    : normalizedValue;
+}
+
+function containsJSONSchemaReference(value: JSONValue | undefined): boolean {
+  if (Array.isArray(value)) {
+    return value.some(containsJSONSchemaReference);
+  }
+
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+
+  return Object.entries(value).some(
+    ([key, nestedValue]) =>
+      key === '$ref' || containsJSONSchemaReference(nestedValue),
+  );
+}
+
+function containsNonJsonValue(
+  value: unknown,
+  ancestors = new Set<object>(),
+): boolean {
+  if (typeof value === 'bigint') {
+    return true;
+  }
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  if (typeof (value as { toJSON?: unknown }).toJSON === 'function') {
+    return true;
+  }
+  if (ancestors.has(value)) {
+    return true;
+  }
+  ancestors.add(value);
+  try {
+    return Object.values(value).some(item =>
+      containsNonJsonValue(item, ancestors),
+    );
+  } finally {
+    ancestors.delete(value);
+  }
+}
+
 /*
  * Appends tool result content parts to the message using the functionResponse
  * format with support for multimodal parts (e.g. inline images/files alongside
@@ -118,6 +184,7 @@ function appendToolResultParts(
   toolCallId?: string,
   includeFunctionCallIds = true,
   supportedFunctionResponseUrls: Record<string, RegExp[]> = {},
+  providerOptionsName = 'google',
 ): void {
   const functionResponseParts: GoogleGenerativeAIFunctionResponsePart[] = [];
   const responseTextParts: string[] = [];
@@ -135,6 +202,14 @@ function appendToolResultParts(
             mimeType: contentPart.mediaType as string,
             data: contentPart.data as string,
           },
+          ...getGoogleFilePartOptions(
+            getGoogleProviderOptions(
+              contentPart.providerOptions as
+                | Record<string, GoogleProviderOptions>
+                | undefined,
+              providerOptionsName,
+            ),
+          ),
         });
         break;
       }
@@ -147,14 +222,24 @@ function appendToolResultParts(
         );
 
         if (functionResponsePart != null) {
-          functionResponseParts.push(functionResponsePart);
+          functionResponseParts.push({
+            ...functionResponsePart,
+            ...getGoogleFilePartOptions(
+              getGoogleProviderOptions(
+                contentPart.providerOptions as
+                  | Record<string, GoogleProviderOptions>
+                  | undefined,
+                providerOptionsName,
+              ),
+            ),
+          });
         } else {
-          responseTextParts.push(JSON.stringify(contentPart));
+          responseTextParts.push(stringifyWithBigIntAndCycles(contentPart));
         }
         break;
       }
       default: {
-        responseTextParts.push(JSON.stringify(contentPart));
+        responseTextParts.push(stringifyWithBigIntAndCycles(contentPart));
         break;
       }
     }
@@ -232,7 +317,7 @@ function appendLegacyToolResultParts(
         break;
       }
       default:
-        parts.push({ text: JSON.stringify(contentPart) });
+        parts.push({ text: stringifyWithBigIntAndCycles(contentPart) });
         break;
     }
   }
@@ -273,7 +358,7 @@ export function convertToGoogleGenerativeAIMessages(
   const onWarning = options?.onWarning;
   const includeFunctionCallIds = options?.includeFunctionCallIds ?? true;
   const supportedFunctionResponseUrls =
-    options?.supportedFunctionResponseUrls ?? {};
+    options?.supportedFunctionResponseUrls ?? { '*': [googleFilesUrlPattern] };
 
   let sentinelInjected = false;
   const missingSignatureToolNames: string[] = [];
@@ -313,6 +398,12 @@ export function convertToGoogleGenerativeAIMessages(
               // default to image/jpeg for unknown image/* types
               const mediaType =
                 part.mediaType === 'image/*' ? 'image/jpeg' : part.mediaType;
+              const fileOptions = getGoogleFilePartOptions(
+                getGoogleProviderOptions(
+                  part.providerOptions,
+                  providerOptionsName,
+                ),
+              );
 
               parts.push(
                 part.data instanceof URL
@@ -325,12 +416,14 @@ export function convertToGoogleGenerativeAIMessages(
                             ? part.originalUrl
                             : part.data.toString(),
                       },
+                      ...fileOptions,
                     }
                   : {
                       inlineData: {
                         mimeType: mediaType,
                         data: convertToBase64(part.data),
                       },
+                      ...fileOptions,
                     },
               );
 
@@ -450,7 +543,7 @@ export function convertToGoogleGenerativeAIMessages(
                         ? { id: part.toolCallId }
                         : {}),
                       name: part.toolName,
-                      args: part.input,
+                      args: parseToolCallInput(part.input),
                     },
                     thoughtSignature: effectiveThoughtSignature,
                   };
@@ -545,6 +638,7 @@ export function convertToGoogleGenerativeAIMessages(
                 part.toolCallId,
                 includeFunctionCallIds,
                 supportedFunctionResponseUrls,
+                providerOptionsName,
               );
             } else {
               appendLegacyToolResultParts(
@@ -567,7 +661,7 @@ export function convertToGoogleGenerativeAIMessages(
                   content:
                     output.type === 'execution-denied'
                       ? (output.reason ?? 'Tool call execution denied.')
-                      : output.value,
+                      : serializeFunctionResponseContent(output.value),
                 },
               },
             });
@@ -620,4 +714,15 @@ export function convertToGoogleGenerativeAIMessages(
         : undefined,
     contents,
   };
+}
+
+function parseToolCallInput(input: unknown): unknown {
+  if (typeof input !== 'string') {
+    return input;
+  }
+  try {
+    return secureJsonParse(input);
+  } catch {
+    return input;
+  }
 }

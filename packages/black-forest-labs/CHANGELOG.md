@@ -1,5 +1,119 @@
 # @ai-sdk/black-forest-labs
 
+## 1.0.83
+
+### Patch Changes
+
+- b8b661d: feat(black-forest-labs): add FLUX 3.1 Video with fast and quality modes
+
+  `flux-3.1-video` now uses its own request format, which also becomes the default for unknown video model IDs; `flux-3-video` is unchanged. The new `mode` provider option (`'fast'` or `'quality'`) selects the endpoint's speed and quality trade-off, `resolution` accepts `qhd` and `uhd`, and `aspectRatio` accepts `9:21`. `image` or a `first_frame` is sent as `start_frame`, and `inputReferences` are sent as typed image, video, and audio `references`. Options the endpoint does not accept (`keyframes`, `draft`, `draftCache`, a `last_frame`, and `generateAudio: false`) are omitted with warnings.
+
+## 1.0.82
+
+### Patch Changes
+
+- 56296dc: feat(black-forest-labs): add FLUX 3.1 Image with fast and quality modes
+
+  `flux-3.1-image` now uses its own request format, which also becomes the default for unknown image model IDs; `flux-3-image-klein` IDs keep Klein's format. The new `mode` provider option (`'fast'` or `'quality'`) selects the endpoint's speed and quality trade-off, and `resolution` accepts FLUX 3.1's megapixel, `1k`/`2k`/`4k` and video-frame presets. Exact dimensions from `size` or `width`/`height` are sent as-is. `seed` and `steps`, which the endpoint rejects, are omitted with warnings.
+
+## 1.0.81
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+
+## 1.0.80
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+
+## 1.0.79
+
+### Patch Changes
+
+- Updated dependencies [d59eee0]
+  - @ai-sdk/provider-utils@4.0.67
+
+## 1.0.78
+
+### Patch Changes
+
+- Updated dependencies [88bb257]
+  - @ai-sdk/provider-utils@4.0.66
+
+## 1.0.77
+
+### Patch Changes
+
+- Updated dependencies [f0dee4b]
+  - @ai-sdk/provider-utils@4.0.65
+
+## 1.0.76
+
+### Patch Changes
+
+- d40ffe4: Validate response-supplied Black Forest Labs image and video polling URLs and image downloads, including redirects, to block requests to private destinations outside the configured provider origin. Preserve self-hosted endpoints and withhold credentials from foreign origins and cross-origin redirects.
+- 69746ae: fix: poll get_result when a webhook submit response has no polling URL
+
+  Setting `webhookUrl` makes Black Forest Labs return a webhook-shaped submit
+  response without `polling_url`, which caused `generateImage` to fail response
+  validation. The submit schema now accepts that response shape, and generation
+  polls the `get_result` endpoint by request id so the call still returns the
+  image. Transient `Task not found` responses are retried for a short grace
+  period; a task that never becomes visible now fails with an error naming the
+  request id instead of a generic poll timeout.
+
+## 1.0.75
+
+### Patch Changes
+
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+  - @ai-sdk/provider-utils@4.0.64
+
+## 1.0.74
+
+### Patch Changes
+
+- Updated dependencies [28252da]
+  - @ai-sdk/provider-utils@4.0.63
+
+## 1.0.73
+
+### Patch Changes
+
+- aa34f8b: Defer validation schema construction until first use to reduce provider import time.
+- Updated dependencies [1183cc4]
+- Updated dependencies [d726591]
+  - @ai-sdk/provider-utils@4.0.62
+
+## 1.0.72
+
+### Patch Changes
+
+- c11244e: Default unknown image model IDs to the latest supported FLUX image API, currently FLUX 3 Image Klein, while retaining older families' request formats and the original FLUX 3 Image controls. Forward resolution tiers and reference images using the supported API fields, preserve exact dimensions, seed, output format and steps, and support the documented 0–7 safety tolerance range for FLUX 3 Image models.
+- Updated dependencies [5aa3086]
+  - @ai-sdk/provider-utils@4.0.61
+
+## 1.0.71
+
+### Patch Changes
+
+- Updated dependencies [739e9f6]
+  - @ai-sdk/provider@3.0.19
+  - @ai-sdk/provider-utils@4.0.60
+
+## 1.0.70
+
+### Patch Changes
+
+- Updated dependencies [d5e7d82]
+  - @ai-sdk/provider-utils@4.0.59
+
 ## 1.0.69
 
 ### Patch Changes

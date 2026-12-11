@@ -5,6 +5,7 @@ import {
   type SharedV3Warning,
 } from '@ai-sdk/provider';
 import {
+  type InferSchema,
   combineHeaders,
   convertImageModelFileToDataUri,
   convertUint8ArrayToBase64,
@@ -12,6 +13,7 @@ import {
   createJsonResponseHandler,
   delay,
   type FetchFunction,
+  encodePathSegment,
   getFromApi,
   lazySchema,
   parseProviderOptions,
@@ -51,9 +53,11 @@ export type AlibabaVideoModelOptions = {
    * Use `Image 1`, `Video 1`, etc. in prompts to reference media items
    * (images, videos, and audio are counted separately, in array order).
    *
-   * `reference_audio`, `file`, and `link` are wan3-only and have no top-level
-   * call option, so they can only be passed here. wan3 also rejects mixing
-   * `reference_*`/`file`/`link` with `first_frame`/`last_frame`.
+   * `reference_audio`, `file`, and `link` are wan3-only. `file` and `link`
+   * have no top-level call option, so they can only be passed here; audio
+   * references can also be passed as `inputReferences` with an `audio/*`
+   * media type. wan3 also rejects mixing `reference_*`/`file`/`link` with
+   * `first_frame`/`last_frame`.
    */
   media?: Array<{
     type:
@@ -71,9 +75,26 @@ export type AlibabaVideoModelOptions = {
   }> | null;
   /**
    * Aspect ratio (wan2.7 text-to-video and reference-to-video models, and
-   * every wan3 generation). `adaptive` is wan3-only, and is its default.
+   * every wan3 generation). `adaptive` and `21:9` are wan3-only, and
+   * `adaptive` is its default.
    */
-  ratio?: 'adaptive' | '16:9' | '9:16' | '1:1' | '4:3' | '3:4' | null;
+  ratio?: 'adaptive' | '21:9' | '16:9' | '9:16' | '1:1' | '4:3' | '3:4' | null;
+  /**
+   * Task type for wan3 models such as HappyWan. `auto` (the default) infers
+   * the task from the media. `edit` changes an input video and requires
+   * `ratio: 'adaptive'` and `duration: -1`. `extend` continues an input video
+   * and requires `ratio: 'adaptive'`. Text-to-video and image-to-video
+   * requests must use `auto`.
+   */
+  referenceTaskType?: 'auto' | 'reference' | 'edit' | 'extend' | null;
+  /**
+   * Return the last frame of the generated video as a JPEG (wan3 models
+   * such as HappyWan). Its URL is returned as
+   * `providerMetadata.alibaba.lastFrameUrl`. Defaults to false.
+   */
+  returnLastFrame?: boolean | null;
+  /** Output container for wan3 models such as HappyWan. Defaults to `mp4`. */
+  outputFormat?: 'mp4' | 'mov' | null;
   /** Polling interval in milliseconds. Defaults to 5000 (5 seconds). */
   pollIntervalMs?: number | null;
   /** Maximum wait time in milliseconds for video generation. Defaults to 600000 (10 minutes). */
@@ -110,8 +131,13 @@ const alibabaVideoModelOptionsSchema = lazySchema(() =>
           )
           .nullish(),
         ratio: z
-          .enum(['adaptive', '16:9', '9:16', '1:1', '4:3', '3:4'])
+          .enum(['adaptive', '21:9', '16:9', '9:16', '1:1', '4:3', '3:4'])
           .nullish(),
+        referenceTaskType: z
+          .enum(['auto', 'reference', 'edit', 'extend'])
+          .nullish(),
+        returnLastFrame: z.boolean().nullish(),
+        outputFormat: z.enum(['mp4', 'mov']).nullish(),
         pollIntervalMs: z.number().positive().nullish(),
         pollTimeoutMs: z.number().positive().nullish(),
       })
@@ -130,58 +156,73 @@ interface AlibabaVideoModelConfig {
 }
 
 // DashScope native API error format (different from OpenAI-compatible endpoint)
-const alibabaVideoErrorSchema = z.object({
-  code: z.string().nullish(),
-  message: z.string(),
-  request_id: z.string().nullish(),
-});
+const alibabaVideoErrorSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      code: z.string().nullish(),
+      message: z.string(),
+      request_id: z.string().nullish(),
+    }),
+  ),
+);
 
 const alibabaVideoFailedResponseHandler = createJsonErrorResponseHandler({
   errorSchema: alibabaVideoErrorSchema,
   errorToMessage: data => data.message,
 });
 
-const alibabaVideoCreateTaskSchema = z.object({
-  output: z
-    .object({
-      task_status: z.string(),
-      task_id: z.string(),
-    })
-    .nullish(),
-  request_id: z.string().nullish(),
-});
+const alibabaVideoCreateTaskSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      output: z
+        .object({
+          task_status: z.string(),
+          task_id: z.string(),
+        })
+        .nullish(),
+      request_id: z.string().nullish(),
+    }),
+  ),
+);
 
-const alibabaVideoTaskStatusSchema = z.object({
-  output: z
-    .object({
-      task_id: z.string(),
-      task_status: z.string(),
-      video_url: z.string().nullish(),
-      submit_time: z.string().nullish(),
-      scheduled_time: z.string().nullish(),
-      end_time: z.string().nullish(),
-      orig_prompt: z.string().nullish(),
-      actual_prompt: z.string().nullish(),
-      code: z.string().nullish(),
-      message: z.string().nullish(),
-    })
-    .nullish(),
-  usage: z
-    .object({
-      duration: z.number().nullish(),
-      output_video_duration: z.number().nullish(),
-      // wan3 splits the total: input video counts toward its 30s ceiling.
-      input_video_duration: z.number().nullish(),
-      fps: z.number().nullish(),
-      SR: z.number().nullish(),
-      size: z.string().nullish(),
-      ratio: z.string().nullish(),
-    })
-    .nullish(),
-  request_id: z.string().nullish(),
-});
+const alibabaVideoTaskStatusSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      output: z
+        .object({
+          task_id: z.string(),
+          task_status: z.string(),
+          video_url: z.string().nullish(),
+          last_frame_url: z.string().nullish(),
+          output_format: z.string().nullish(),
+          submit_time: z.string().nullish(),
+          scheduled_time: z.string().nullish(),
+          end_time: z.string().nullish(),
+          orig_prompt: z.string().nullish(),
+          actual_prompt: z.string().nullish(),
+          code: z.string().nullish(),
+          message: z.string().nullish(),
+        })
+        .nullish(),
+      usage: z
+        .object({
+          duration: z.number().nullish(),
+          output_video_duration: z.number().nullish(),
+          // wan3 splits the total: input video counts toward its 30s ceiling.
+          input_video_duration: z.number().nullish(),
+          fps: z.number().nullish(),
+          SR: z.number().nullish(),
+          size: z.string().nullish(),
+          ratio: z.string().nullish(),
+          output_format: z.string().nullish(),
+        })
+        .nullish(),
+      request_id: z.string().nullish(),
+    }),
+  ),
+);
 
-type AlibabaVideoTaskStatusResponse = z.infer<
+type AlibabaVideoTaskStatusResponse = InferSchema<
   typeof alibabaVideoTaskStatusSchema
 >;
 
@@ -287,8 +328,26 @@ function resolveStartImage(
   return getFirstFrameImage(options) ?? options.image;
 }
 
-function isVideoUrl(url: string): boolean {
-  return /\.(mp4|mov)([?#]|$)/i.test(url);
+/**
+ * The kind of an `inputReferences` entry: its top-level media type when one is
+ * given, otherwise (URLs only) the file extension, defaulting to an image.
+ */
+function getReferenceKind(
+  reference: Experimental_VideoModelV3File,
+): 'image' | 'video' | 'audio' | undefined {
+  if (reference.mediaType != null) {
+    const topLevelType = reference.mediaType.split('/')[0]?.toLowerCase();
+    return topLevelType === 'image' ||
+      topLevelType === 'video' ||
+      topLevelType === 'audio'
+      ? topLevelType
+      : undefined;
+  }
+  if (reference.type === 'url') {
+    if (/\.(mp4|mov)([?#]|$)/i.test(reference.url)) return 'video';
+    if (/\.(mp3|wav)([?#]|$)/i.test(reference.url)) return 'audio';
+  }
+  return 'image';
 }
 
 // Builds the input.media array (wan2.7 and wan3) from inputReferences plus the
@@ -301,6 +360,7 @@ function resolveMedia(
     first?: Experimental_VideoModelV3File;
     last?: Experimental_VideoModelV3File;
   },
+  { supportsAudioReferences }: { supportsAudioReferences: boolean },
 ): Array<Record<string, unknown>> | undefined {
   if (alibabaOptions?.media != null && alibabaOptions.media.length > 0) {
     return alibabaOptions.media.map(item => ({
@@ -315,23 +375,39 @@ function resolveMedia(
   const media: Array<Record<string, unknown>> = [];
 
   for (const reference of options.inputReferences ?? []) {
-    if (reference.type === 'url') {
-      media.push({
-        type: isVideoUrl(reference.url) ? 'reference_video' : 'reference_image',
-        url: reference.url,
+    const kind = getReferenceKind(reference);
+
+    if (kind == null) {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'inputReferences',
+        details:
+          'Alibaba accepts image, video, and audio references; the ' +
+          `"${reference.mediaType}" reference was skipped.`,
       });
-    } else if (reference.mediaType.startsWith('image/')) {
-      media.push({
-        type: 'reference_image',
-        url: convertImageModelFileToDataUri(reference),
+    } else if (kind === 'audio' && !supportsAudioReferences) {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'inputReferences',
+        details:
+          'Audio references are only supported on wan3 models such as ' +
+          'HappyWan. The audio reference was skipped.',
       });
-    } else {
+    } else if (reference.type === 'url') {
+      media.push({ type: `reference_${kind}`, url: reference.url });
+    } else if (kind === 'video') {
       warnings.push({
         type: 'unsupported',
         feature: 'inputReferences',
         details:
           'Alibaba reference-to-video requires URL references for videos. ' +
           'Non-URL video reference was skipped.',
+      });
+    } else {
+      // Images and audio may be sent inline as data URIs.
+      media.push({
+        type: `reference_${kind}`,
+        url: convertImageModelFileToDataUri(reference),
       });
     }
   }
@@ -445,19 +521,26 @@ export class AlibabaVideoModel implements Experimental_VideoModelV3 {
       // The media the request carries decides whether this is text-, image-,
       // or reference-to-video, so there is no mode to read off the id. A bare
       // prompt stays text-to-video.
-      const media = resolveMedia(options, alibabaOptions, warnings, {
-        first: startImage,
-        last: getLastFrameImage(options),
-      });
+      const media = resolveMedia(
+        options,
+        alibabaOptions,
+        warnings,
+        { first: startImage, last: getLastFrameImage(options) },
+        { supportsAudioReferences: true },
+      );
       if (media != null) {
         input.media = media;
       }
     } else if (mode === 'r2v') {
       if (wan27) {
         // wan2.7: input.media
-        const media = resolveMedia(options, alibabaOptions, warnings, {
-          first: getFirstFrameImage(options),
-        });
+        const media = resolveMedia(
+          options,
+          alibabaOptions,
+          warnings,
+          { first: getFirstFrameImage(options) },
+          { supportsAudioReferences: false },
+        );
         if (media != null) {
           input.media = media;
         }
@@ -517,12 +600,22 @@ export class AlibabaVideoModel implements Experimental_VideoModelV3 {
     if (options.resolution != null) {
       if (mode === 'i2v' || tieredProtocol) {
         // I2V, wan2.7, and wan3 use the "720P" / "1080P" tier format
-        const resolutionTier =
-          resolutionTierMap[options.resolution] || options.resolution;
         // wan3 adds a 480P tier to wan2.7's two.
         const supportedTiers = wan3
           ? ['480P', '720P', '1080P']
           : ['720P', '1080P'];
+        const requestedTier =
+          resolutionTierMap[options.resolution] || options.resolution;
+        // The API matches tier names case-sensitively, so a tier that differs
+        // from a supported one only by letter case is sent in the API's form.
+        // Untyped callers can pass a non-string, and a key such as
+        // `constructor` finds an inherited member; those are left as they are.
+        const resolutionTier =
+          typeof requestedTier === 'string'
+            ? (supportedTiers.find(
+                tier => tier.toLowerCase() === requestedTier.toLowerCase(),
+              ) ?? requestedTier)
+            : requestedTier;
         if (tieredProtocol && !supportedTiers.includes(resolutionTier)) {
           warnings.push({
             type: 'unsupported',
@@ -589,6 +682,25 @@ export class AlibabaVideoModel implements Experimental_VideoModelV3 {
         });
       } else {
         parameters.audio = audio;
+      }
+    }
+
+    const wan3Parameters = [
+      ['referenceTaskType', 'reference_task_type'],
+      ['returnLastFrame', 'return_last_frame'],
+      ['outputFormat', 'output_format'],
+    ] as const;
+    for (const [option, parameter] of wan3Parameters) {
+      const value = alibabaOptions?.[option];
+      if (value == null) continue;
+      if (wan3) {
+        parameters[parameter] = value;
+      } else {
+        warnings.push({
+          type: 'unsupported',
+          feature: option,
+          details: `The ${option} option is only supported on wan3 models such as HappyWan. It was ignored.`,
+        });
       }
     }
 
@@ -667,7 +779,7 @@ export class AlibabaVideoModel implements Experimental_VideoModelV3 {
 
       const { value: statusResponse, responseHeaders: pollHeaders } =
         await getFromApi({
-          url: `${this.config.baseURL}/api/v1/tasks/${taskId}`,
+          url: `${this.config.baseURL}/api/v1/tasks/${encodePathSegment(taskId)}`,
           headers: combineHeaders(
             await resolve(this.config.headers),
             options.headers,
@@ -706,12 +818,20 @@ export class AlibabaVideoModel implements Experimental_VideoModelV3 {
       });
     }
 
+    const lastFrameUrl = finalResponse?.output?.last_frame_url;
+    const outputFormat =
+      finalResponse?.output?.output_format ??
+      finalResponse?.usage?.output_format;
+
     return {
       videos: [
         {
           type: 'url',
           url: videoUrl,
-          mediaType: 'video/mp4',
+          mediaType:
+            outputFormat?.toLowerCase() === 'mov'
+              ? 'video/quicktime'
+              : 'video/mp4',
         },
       ],
       warnings,
@@ -724,6 +844,7 @@ export class AlibabaVideoModel implements Experimental_VideoModelV3 {
         alibaba: {
           taskId,
           videoUrl,
+          ...(lastFrameUrl != null ? { lastFrameUrl } : {}),
           ...(finalResponse?.output?.actual_prompt
             ? { actualPrompt: finalResponse.output.actual_prompt }
             : {}),

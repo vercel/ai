@@ -2,11 +2,15 @@ import {
   UnsupportedFunctionalityError,
   type SharedV3Warning,
   type LanguageModelV3DataContent,
+  type LanguageModelV3FilePart,
+  type LanguageModelV3FunctionTool,
   type LanguageModelV3Message,
   type LanguageModelV3Prompt,
+  type LanguageModelV3ProviderTool,
   type SharedV3ProviderMetadata,
 } from '@ai-sdk/provider';
 import {
+  stringifyWithBigIntAndCycles,
   convertBase64ToUint8Array,
   convertToBase64,
   parseProviderOptions,
@@ -19,13 +23,16 @@ import {
 import {
   anthropicReasoningMetadataSchema,
   type AnthropicAssistantMessage,
+  type AnthropicImageContent,
   type AnthropicMessagesPrompt,
   type AnthropicSystemMessage,
   type AnthropicTextContent,
+  type AnthropicTool,
   type AnthropicToolChangeContent,
   type AnthropicToolCallCaller,
   type AnthropicToolResultContent,
   type AnthropicUserMessage,
+  type AnthropicVideoContent,
   type AnthropicWebFetchToolResultContent,
   type Citation,
 } from './anthropic-messages-api';
@@ -109,6 +116,74 @@ async function extractErrorValue(
   return {};
 }
 
+/** Return undefined to use the default file conversion. */
+export type AnthropicMediaPartConverter = (
+  part: LanguageModelV3FilePart,
+) => PromiseLike<
+  | Omit<AnthropicImageContent | AnthropicVideoContent, 'cache_control'>
+  | undefined
+>;
+
+// The computer use tools cannot be defined in a message (the API rejects
+// them), they must be declared in `tools` and added by reference.
+function isComputerTool(
+  tool: LanguageModelV3FunctionTool | LanguageModelV3ProviderTool,
+): boolean {
+  return tool.type === 'provider' && tool.id.startsWith('anthropic.computer_');
+}
+
+/**
+ * Collects the tools that mid-conversation tool changes add by value, so they
+ * can take part in tool name mapping like the tools of the `tools` option.
+ * Tools that cannot be added by value are left out because they are ignored.
+ */
+export async function getInlineToolsFromPrompt(
+  prompt: LanguageModelV3Prompt,
+): Promise<Array<LanguageModelV3FunctionTool | LanguageModelV3ProviderTool>> {
+  const inlineTools: Array<
+    LanguageModelV3FunctionTool | LanguageModelV3ProviderTool
+  > = [];
+
+  for (const message of prompt) {
+    if (message.role !== 'system' || message.providerOptions == null) {
+      continue;
+    }
+
+    const options = await parseProviderOptions({
+      provider: 'anthropic',
+      providerOptions: message.providerOptions,
+      schema: anthropicSystemMessageProviderOptions,
+    });
+
+    for (const toolChange of options?.toolChanges ?? []) {
+      if ('tool' in toolChange) {
+        const tool = toolChange.tool as
+          | LanguageModelV3FunctionTool
+          | LanguageModelV3ProviderTool;
+
+        if (!isComputerTool(tool)) {
+          inlineTools.push(tool);
+        }
+      }
+    }
+  }
+
+  return inlineTools;
+}
+
+/**
+ * Converts a tool that is defined by value in a mid-conversation tool change
+ * into the Anthropic tool definition, the same way entries of the top-level
+ * `tools` option are converted.
+ */
+export type AnthropicInlineToolConverter = (
+  tool: LanguageModelV3FunctionTool | LanguageModelV3ProviderTool,
+) => Promise<{
+  definition: AnthropicTool | undefined;
+  warnings: SharedV3Warning[];
+  betas: Set<string>;
+}>;
+
 export async function convertToAnthropicMessagesPrompt({
   prompt,
   sendReasoning,
@@ -116,12 +191,22 @@ export async function convertToAnthropicMessagesPrompt({
   cacheControlValidator,
   toolNameMapping,
   toolsetNames = {},
+  convertMediaPart,
+  convertInlineTool,
+  keepMidConversationSystemMessages = false,
 }: {
   prompt: LanguageModelV3Prompt;
   sendReasoning: boolean;
   warnings: SharedV3Warning[];
   cacheControlValidator?: CacheControlValidator;
   toolNameMapping: ToolNameMapping;
+  convertMediaPart?: AnthropicMediaPartConverter;
+
+  /**
+   * Converts tools that mid-conversation tool changes add by value. Required
+   * when the prompt contains such tool changes.
+   */
+  convertInlineTool?: AnthropicInlineToolConverter;
 
   /**
    * Maps custom tool names of toolset tools (e.g. the computer toolset) to
@@ -129,6 +214,13 @@ export async function convertToAnthropicMessagesPrompt({
    * serialized as toolset member calls.
    */
   toolsetNames?: Record<string, string>;
+
+  /**
+   * Keeps a system message that follows other messages in `messages` even
+   * when no system message comes before it, instead of making it the
+   * top-level `system` prompt.
+   */
+  keepMidConversationSystemMessages?: boolean;
 }): Promise<{
   prompt: AnthropicMessagesPrompt;
   betas: Set<string>;
@@ -177,6 +269,7 @@ export async function convertToAnthropicMessagesPrompt({
       case 'system': {
         const systemMessages: AnthropicSystemMessage[] = [];
         let toolChangeCount = 0;
+        let hasInlineToolDefinition = false;
         let hasMidConversationOptions = false;
 
         for (const { content: text, providerOptions } of block.messages) {
@@ -192,10 +285,10 @@ export async function convertToAnthropicMessagesPrompt({
 
           // A system message that only carries message-level options or tool
           // changes may have empty text; do not emit an empty text block for it.
-          if (
+          const emitsText =
             text !== '' ||
-            (toolChanges.length === 0 && clearAt == null && effort == null)
-          ) {
+            (toolChanges.length === 0 && clearAt == null && effort == null);
+          if (emitsText) {
             content.push({
               type: 'text' as const,
               text,
@@ -207,6 +300,52 @@ export async function convertToAnthropicMessagesPrompt({
           }
 
           for (const toolChange of toolChanges) {
+            if ('tool' in toolChange) {
+              if (convertInlineTool == null) {
+                throw new UnsupportedFunctionalityError({
+                  functionality:
+                    'tool additions by value in mid-conversation tool changes',
+                });
+              }
+
+              const tool = toolChange.tool as
+                | LanguageModelV3FunctionTool
+                | LanguageModelV3ProviderTool;
+
+              if (isComputerTool(tool)) {
+                warnings.push({
+                  type: 'other',
+                  message:
+                    `The tool '${tool.name}' cannot be added by value in a tool change. ` +
+                    'Declare it in the tools option and add it by reference with toolName. ' +
+                    'The tool change has been ignored.',
+                });
+                continue;
+              }
+
+              const {
+                definition,
+                warnings: toolWarnings,
+                betas: toolBetas,
+              } = await convertInlineTool(tool);
+              warnings.push(...toolWarnings);
+              for (const beta of toolBetas) {
+                betas.add(beta);
+              }
+
+              if (definition == null) {
+                continue;
+              }
+
+              content.push({
+                type: 'tool_addition',
+                tool: { type: 'tool_definition', definition },
+              } satisfies AnthropicToolChangeContent);
+              toolChangeCount++;
+              hasInlineToolDefinition = true;
+              continue;
+            }
+
             toolChangeCount++;
             content.push({
               type: toolChange.type,
@@ -215,6 +354,31 @@ export async function convertToAnthropicMessagesPrompt({
                 name: toolNameMapping.toProviderToolName(toolChange.toolName),
               },
             } satisfies AnthropicToolChangeContent);
+          }
+
+          // Without a text block, the message's cache control marks its last
+          // tool change, so the cached prefix ends where this message ends.
+          // A definition with its own cache control already ends the prefix
+          // there, and Anthropic rejects a marker in both places.
+          const lastToolChange = content.at(-1);
+          const definesOwnCacheControl =
+            lastToolChange?.type === 'tool_addition' &&
+            lastToolChange.tool.type === 'tool_definition' &&
+            'cache_control' in lastToolChange.tool.definition &&
+            lastToolChange.tool.definition.cache_control != null;
+          if (!emitsText && lastToolChange != null && !definesOwnCacheControl) {
+            const cacheControl = validator.getCacheControl(providerOptions, {
+              type: 'system message',
+              canCache: true,
+            });
+            if (cacheControl != null) {
+              lastToolChange.cache_control = cacheControl;
+            }
+          }
+
+          // Every change was ignored and nothing else is left to send.
+          if (content.length === 0 && clearAt == null && effort == null) {
+            continue;
           }
 
           hasMidConversationOptions ||= clearAt != null || effort != null;
@@ -235,7 +399,8 @@ export async function convertToAnthropicMessagesPrompt({
         // text).
         if (
           i === 0 ||
-          (system == null &&
+          (!keepMidConversationSystemMessages &&
+            system == null &&
             toolChangeCount === 0 &&
             !hasMidConversationOptions)
         ) {
@@ -279,7 +444,10 @@ export async function convertToAnthropicMessagesPrompt({
         } else {
           messages.push(...systemMessages);
           betas.add('mid-conversation-system-2026-04-07');
-          if (toolChangeCount > 0) {
+          // The inline tools beta also covers changes by reference.
+          if (hasInlineToolDefinition) {
+            betas.add('inline-tools-2026-09-15');
+          } else if (toolChangeCount > 0) {
             betas.add('mid-conversation-tool-changes-2026-07-01');
           }
           if (systemMessages.some(message => message.clear_at != null)) {
@@ -336,6 +504,15 @@ export async function convertToAnthropicMessagesPrompt({
                   }
 
                   case 'file': {
+                    const customContent = await convertMediaPart?.(part);
+                    if (customContent != null) {
+                      anthropicContent.push({
+                        ...customContent,
+                        cache_control: cacheControl,
+                      });
+                      break;
+                    }
+
                     if (part.mediaType.startsWith('image/')) {
                       anthropicContent.push({
                         type: 'image',
@@ -563,7 +740,7 @@ export async function convertToAnthropicMessagesPrompt({
                   case 'json':
                   case 'error-json':
                   default:
-                    contentValue = JSON.stringify(output.value);
+                    contentValue = stringifyWithBigIntAndCycles(output.value);
                     break;
                 }
 
@@ -877,7 +1054,7 @@ export async function convertToAnthropicMessagesPrompt({
                   type: 'tool_use',
                   id: part.toolCallId,
                   name: part.toolName,
-                  input: part.input,
+                  input: parseToolCallInput(part.input),
                   ...(caller && { caller }),
                   cache_control: cacheControl,
                 });
@@ -1541,4 +1718,22 @@ function getAnthropicCaller(
   }
 
   return caller?.type === 'direct' ? { type: 'direct' } : undefined;
+}
+
+function parseToolCallInput(input: unknown): unknown {
+  if (typeof input === 'string') {
+    try {
+      const parsed = secureJsonParse(input);
+      if (
+        typeof parsed === 'object' &&
+        parsed !== null &&
+        !Array.isArray(parsed)
+      ) {
+        return parsed;
+      }
+    } catch {
+      // Preserve malformed input for replay.
+    }
+  }
+  return input;
 }

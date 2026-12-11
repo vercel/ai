@@ -1,21 +1,47 @@
 import type { LanguageModelV3Prompt } from '@ai-sdk/provider';
 import type * as providerUtils from '@ai-sdk/provider-utils';
-import { downloadBlob } from '@ai-sdk/provider-utils';
+import { fetchWithValidatedRedirects } from '@ai-sdk/provider-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { downloadToolResultFiles } from './download-tool-result-files';
 
 vi.mock('@ai-sdk/provider-utils', async importOriginal => ({
   ...(await importOriginal<typeof providerUtils>()),
-  downloadBlob: vi.fn(),
+  fetchWithValidatedRedirects: vi.fn(),
 }));
+
+const fetchWithValidatedRedirectsMock = vi.mocked(fetchWithValidatedRedirects);
+
+const MAX_BYTES = 1024;
+
+function mockDownloadResponse({
+  body = new TextEncoder().encode('%PDF-demo'),
+  contentType = 'application/pdf',
+  contentLength,
+}: {
+  body?: Uint8Array;
+  contentType?: string;
+  contentLength?: number;
+} = {}) {
+  fetchWithValidatedRedirectsMock.mockResolvedValue(
+    new Response(body, {
+      status: 200,
+      headers: {
+        'content-type': contentType,
+        ...(contentLength == null
+          ? {}
+          : { 'content-length': String(contentLength) }),
+      },
+    }),
+  );
+}
 
 describe('downloadToolResultFiles', () => {
   beforeEach(() => {
-    vi.mocked(downloadBlob).mockReset();
+    fetchWithValidatedRedirectsMock.mockReset();
   });
 
   it.each(['assistant', 'tool'] as const)(
-    'downloads URLs in %s tool results without changing the input',
+    'downloads URLs in %s tool results with the provided fetch without changing the input',
     async role => {
       const url = 'https://example.com/report.pdf';
       const output = {
@@ -45,14 +71,19 @@ describe('downloadToolResultFiles', () => {
         },
       ];
       const abortSignal = new AbortController().signal;
-      vi.mocked(downloadBlob).mockResolvedValue(
-        new Blob(['%PDF-demo'], { type: 'application/pdf' }),
-      );
+      const fetch = vi.fn();
+      mockDownloadResponse();
 
-      const result = await downloadToolResultFiles(prompt, { abortSignal });
-
-      expect(downloadBlob).toHaveBeenCalledExactlyOnceWith(url, {
+      const result = await downloadToolResultFiles(prompt, {
         abortSignal,
+        fetch,
+        maxBytes: MAX_BYTES,
+      });
+
+      expect(fetchWithValidatedRedirectsMock).toHaveBeenCalledExactlyOnceWith({
+        url,
+        abortSignal,
+        fetch,
       });
       expect(result[0]).toBe(prompt[0]);
       expect(result[1].content).toEqual([
@@ -90,9 +121,12 @@ describe('downloadToolResultFiles', () => {
       mediaType: 'application/pdf',
     };
     const imageUrl = 'https://example.com/image.png';
-    vi.mocked(downloadBlob).mockResolvedValue(
-      new Blob(['image'], { type: 'image/png' }),
-    );
+    const fetch = vi.fn();
+    mockDownloadResponse({
+      body: new TextEncoder().encode('image'),
+      contentType: 'image/png',
+    });
+
     const result = await downloadToolResultFiles(
       [
         {
@@ -116,12 +150,16 @@ describe('downloadToolResultFiles', () => {
       ],
       {
         abortSignal: undefined,
+        fetch,
+        maxBytes: MAX_BYTES,
         supportedUrls: { 'image/png': [/^gs:\/\/.*$/] },
       },
     );
 
-    expect(downloadBlob).toHaveBeenCalledExactlyOnceWith(imageUrl, {
+    expect(fetchWithValidatedRedirectsMock).toHaveBeenCalledExactlyOnceWith({
+      url: imageUrl,
       abortSignal: undefined,
+      fetch,
     });
     expect(result[0].content).toMatchObject([
       {
@@ -134,5 +172,70 @@ describe('downloadToolResultFiles', () => {
         },
       },
     ]);
+  });
+
+  it('uses the default validated transport when no download fetch is configured', async () => {
+    const imageUrl = 'https://example.com/image.png';
+    mockDownloadResponse({
+      body: new TextEncoder().encode('image'),
+      contentType: 'image/png',
+    });
+
+    await downloadToolResultFiles(
+      [
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: 'call',
+              toolName: 'view',
+              output: {
+                type: 'content',
+                value: [{ type: 'image-url', url: imageUrl }],
+              },
+            },
+          ],
+        },
+      ],
+      { abortSignal: undefined, maxBytes: MAX_BYTES },
+    );
+
+    expect(fetchWithValidatedRedirectsMock).toHaveBeenCalledExactlyOnceWith({
+      url: imageUrl,
+      abortSignal: undefined,
+      fetch: undefined,
+    });
+  });
+
+  it('throws a DownloadError when a tool result file exceeds maxBytes', async () => {
+    mockDownloadResponse({
+      body: new TextEncoder().encode('too large'),
+      contentLength: 9,
+    });
+
+    await expect(
+      downloadToolResultFiles(
+        [
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-result',
+                toolCallId: 'call',
+                toolName: 'view',
+                output: {
+                  type: 'content',
+                  value: [
+                    { type: 'image-url', url: 'https://example.com/a.png' },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+        { abortSignal: undefined, maxBytes: 8 },
+      ),
+    ).rejects.toThrow(/exceeded maximum size of 8 bytes/);
   });
 });

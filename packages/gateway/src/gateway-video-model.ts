@@ -8,6 +8,8 @@ import {
   type SharedV3Warning,
 } from '@ai-sdk/provider';
 import {
+  lazySchema,
+  zodSchema,
   combineHeaders,
   convertUint8ArrayToBase64,
   createJsonErrorResponseHandler,
@@ -22,6 +24,15 @@ import { mapGatewayWarnings } from './map-gateway-warnings';
 import type { GatewayConfig } from './gateway-config';
 import { asGatewayError } from './errors';
 import { parseAuthMethod } from './errors/parse-auth-method';
+
+/**
+ * Maximum size of the result event: 512 * 1024 * 1024 characters.
+ *
+ * The result event contains all generated videos, which can be base64 encoded,
+ * so it can be much larger than the default maximum event size. The limit is
+ * about the maximum length of a string in V8.
+ */
+const MAX_RESULT_EVENT_SIZE = 512 * 1024 * 1024;
 
 export class GatewayVideoModel implements Experimental_VideoModelV3 {
   readonly specificationVersion = 'v3' as const;
@@ -120,6 +131,7 @@ export class GatewayVideoModel implements Experimental_VideoModelV3 {
           const eventStream = parseJsonEventStream({
             stream: response.body,
             schema: gatewayVideoEventSchema,
+            maxEventSize: MAX_RESULT_EVENT_SIZE,
           });
 
           const reader = eventStream.getReader();
@@ -221,61 +233,68 @@ function maybeEncodeVideoFile(file: Experimental_VideoModelV3File) {
   return file;
 }
 
-const providerMetadataEntrySchema = z
-  .object({
-    videos: z.array(z.unknown()).optional(),
-  })
-  .catchall(z.unknown());
+const providerMetadataEntrySchema = () =>
+  z
+    .object({
+      videos: z.array(z.unknown()).optional(),
+    })
+    .catchall(z.unknown());
 
-const gatewayVideoDataSchema = z.union([
-  z.object({
-    type: z.literal('url'),
-    url: z.string(),
-    mediaType: z.string(),
-  }),
-  z.object({
-    type: z.literal('base64'),
-    data: z.string(),
-    mediaType: z.string(),
-  }),
-]);
+const gatewayVideoDataSchema = () =>
+  z.union([
+    z.object({
+      type: z.literal('url'),
+      url: z.string(),
+      mediaType: z.string(),
+    }),
+    z.object({
+      type: z.literal('base64'),
+      data: z.string(),
+      mediaType: z.string(),
+    }),
+  ]);
 
-const gatewayVideoWarningSchema = z.discriminatedUnion('type', [
-  z.object({
-    type: z.literal('unsupported'),
-    feature: z.string(),
-    details: z.string().optional(),
-  }),
-  z.object({
-    type: z.literal('compatibility'),
-    feature: z.string(),
-    details: z.string().optional(),
-  }),
-  z.object({
-    type: z.literal('deprecated'),
-    setting: z.string(),
-    message: z.string(),
-  }),
-  z.object({
-    type: z.literal('other'),
-    message: z.string(),
-  }),
-]);
+const gatewayVideoWarningSchema = () =>
+  z.discriminatedUnion('type', [
+    z.object({
+      type: z.literal('unsupported'),
+      feature: z.string(),
+      details: z.string().optional(),
+    }),
+    z.object({
+      type: z.literal('compatibility'),
+      feature: z.string(),
+      details: z.string().optional(),
+    }),
+    z.object({
+      type: z.literal('deprecated'),
+      setting: z.string(),
+      message: z.string(),
+    }),
+    z.object({
+      type: z.literal('other'),
+      message: z.string(),
+    }),
+  ]);
 
-const gatewayVideoEventSchema = z.discriminatedUnion('type', [
-  z.object({
-    type: z.literal('result'),
-    videos: z.array(gatewayVideoDataSchema),
-    warnings: z.array(gatewayVideoWarningSchema).optional(),
-    providerMetadata: z
-      .record(z.string(), providerMetadataEntrySchema)
-      .optional(),
-  }),
-  z.object({
-    type: z.literal('error'),
-    message: z.string(),
-    errorType: z.string(),
-    statusCode: z.number(),
-    param: z.unknown().nullable(),
-  }),
-]);
+const gatewayVideoEventSchema = lazySchema(() =>
+  zodSchema(
+    z.discriminatedUnion('type', [
+      z.object({
+        type: z.literal('result'),
+        videos: z.array(gatewayVideoDataSchema()),
+        warnings: z.array(gatewayVideoWarningSchema()).optional(),
+        providerMetadata: z
+          .record(z.string(), providerMetadataEntrySchema())
+          .optional(),
+      }),
+      z.object({
+        type: z.literal('error'),
+        message: z.string(),
+        errorType: z.string(),
+        statusCode: z.number(),
+        param: z.unknown().nullable(),
+      }),
+    ]),
+  ),
+);

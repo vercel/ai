@@ -1,3 +1,4 @@
+import type { GoogleFilePartOptions } from './google-file-part-options';
 import {
   type GroundingMetadataSchema,
   type PromptFeedbackSchema,
@@ -20,9 +21,12 @@ export type GoogleGenerativeAIContent = {
   parts: Array<GoogleGenerativeAIContentPart>;
 };
 
+export { googleVideoMetadataSchema } from './google-file-part-options';
+export type { GoogleVideoMetadata } from './google-file-part-options';
+
 export type GoogleGenerativeAIContentPart =
   | { text: string; thought?: boolean; thoughtSignature?: string }
-  | { inlineData: { mimeType: string; data: string } }
+  | ({ inlineData: { mimeType: string; data: string } } & GoogleFilePartOptions)
   | {
       functionCall: { id?: string; name: string; args: unknown };
       thoughtSignature?: string;
@@ -35,7 +39,9 @@ export type GoogleGenerativeAIContentPart =
         parts?: Array<GoogleGenerativeAIFunctionResponsePart>;
       };
     }
-  | { fileData: { mimeType: string; fileUri: string } }
+  | ({
+      fileData: { mimeType: string; fileUri: string };
+    } & GoogleFilePartOptions)
   | {
       toolCall: {
         toolType: string;
@@ -53,13 +59,15 @@ export type GoogleGenerativeAIContentPart =
       thoughtSignature?: string;
     };
 
-export type GoogleGenerativeAIFunctionResponsePart =
+export type GoogleGenerativeAIFunctionResponsePart = (
   | {
       inlineData: { mimeType: string; data: string };
     }
   | {
       fileData: { mimeType: string; fileUri: string };
-    };
+    }
+) &
+  GoogleFilePartOptions;
 
 export type GoogleGenerativeAIGroundingMetadata = GroundingMetadataSchema;
 
@@ -74,6 +82,8 @@ export type GoogleGenerativeAIUsageMetadata = UsageMetadataSchema;
 export interface GoogleGenerativeAIProviderMetadata {
   promptFeedback: GoogleGenerativeAIPromptFeedback | null;
   groundingMetadata: GoogleGenerativeAIGroundingMetadata | null;
+  /** Grounding from each automatically continued request, in request order. */
+  groundingMetadataPerRequest?: Array<GoogleGenerativeAIGroundingMetadata | null>;
   urlContextMetadata: GoogleGenerativeAIUrlContextMetadata | null;
   safetyRatings: GoogleGenerativeAISafetyRating[] | null;
   usageMetadata: GoogleGenerativeAIUsageMetadata | null;

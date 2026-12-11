@@ -1,6 +1,7 @@
 {
   "$schema": "https://turbo.build/schema.json",
   "globalEnv": ["CI", "PORT"],
+  "globalPassThroughEnv": ["pnpm_config_verify_deps_before_run"],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
@@ -40,6 +41,7 @@
         "GMI_CLOUD_APIKEY",
         "GROQ_API_KEY",
         "HEYGEN_API_KEY",
+        "INWORLD_API_KEY",
         "KLINGAI_ACCESS_KEY",
         "KLINGAI_API_KEY",
         "KLINGAI_SECRET_KEY",
@@ -56,6 +58,12 @@
         "SENTRY_AUTH_TOKEN",
         "SENTRY_ORG",
         "SENTRY_PROJECT",
+        "SUBQUADRATIC_API_KEY",
+        "TENCENTCLOUD_SECRET_ID",
+        "TENCENTCLOUD_SECRET_KEY",
+        "TENCENTCLOUD_SESSION_TOKEN",
+        "TENCENTCLOUD_VOD_SUB_APP_ID",
+        "TENCENT_TOKENHUB_API_KEY",
         "TOGETHER_API_KEY",
         "TOGETHER_AI_API_KEY",
         "TOPAZ_API_KEY",

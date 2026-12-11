@@ -1,10 +1,15 @@
+export type { GoogleInteractionsFileOptions } from './interactions/google-interactions-file-options';
+export type { GoogleFilePartOptions } from './google-file-part-options';
 export type { GoogleErrorData } from './google-error';
 export type {
   GoogleLanguageModelOptions,
   /** @deprecated Use `GoogleLanguageModelOptions` instead. */
   GoogleLanguageModelOptions as GoogleGenerativeAIProviderOptions,
 } from './google-generative-ai-options';
-export type { GoogleGenerativeAIProviderMetadata } from './google-generative-ai-prompt';
+export type {
+  GoogleGenerativeAIProviderMetadata,
+  GoogleVideoMetadata,
+} from './google-generative-ai-prompt';
 export type {
   GoogleImageModelOptions,
   /** @deprecated Use `GoogleImageModelOptions` instead. */

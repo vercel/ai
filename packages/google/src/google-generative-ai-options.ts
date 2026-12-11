@@ -36,7 +36,11 @@ export type GoogleGenerativeAIModelId =
   | 'gemini-3.7-flash'
   | 'gemini-3.8-flash'
   | 'gemini-4-argon'
+  | 'gemini-4-carbon'
+  | 'gemini-4-hydrogen'
+  | 'gemini-4-neon'
   | 'gemini-nano-banana-2.1'
+  | 'gemini-nano-banana-3'
   // latest version
   // https://ai.google.dev/gemini-api/docs/models#latest
   | 'gemini-pro-latest'
@@ -67,7 +71,7 @@ export const googleLanguageModelOptions = lazySchema(() =>
           includeThoughts: z.boolean().optional(),
           // https://ai.google.dev/gemini-api/docs/gemini-3?thinking=high#thinking_level
           thinkingLevel: z
-            .enum(['minimal', 'low', 'medium', 'high'])
+            .enum(['minimal', 'low', 'medium', 'high', 'xhigh'])
             .optional(),
         })
         .optional(),
@@ -179,7 +183,21 @@ export const googleLanguageModelOptions = lazySchema(() =>
               '4:1',
             ])
             .optional(),
-          imageSize: z.enum(['1K', '2K', '4K', '512']).optional(),
+          imageSize: z.enum(['1K', '2K', '4K', '8K', '512']).optional(),
+
+          /**
+           * Optional. Alpha handling for generated images. `TRANSPARENT`
+           * forces an RGBA PNG, `OPAQUE` forces an opaque background, and
+           * `AUTO` lets the model decide from the prompt and input images.
+           */
+          background: z.enum(['AUTO', 'TRANSPARENT', 'OPAQUE']).optional(),
+
+          /**
+           * Optional. Image task. `UPSCALE` enlarges the input images to
+           * `imageSize` without changing their content; `SVG_LAYERING`
+           * returns a layered SVG plus a flattened preview.
+           */
+          task: z.enum(['UPSCALE', 'SVG_LAYERING']).optional(),
 
           /**
            * Optional. Controls the generation of people in images.

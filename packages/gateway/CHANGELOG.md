@@ -1,5 +1,291 @@
 # @ai-sdk/gateway
 
+## 3.0.251
+
+### Patch Changes
+
+- ea7865f: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.250
+
+### Patch Changes
+
+- 4b5bd3e: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.249
+
+### Patch Changes
+
+- dfd9d03: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.248
+
+### Patch Changes
+
+- 7f6afa5: Backport: chore(provider/gateway): update gateway model settings files
+- 4c777ee: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.247
+
+### Patch Changes
+
+- 16d18b9: Backport: chore(provider/gateway): update gateway model settings files
+- 12d1873: feat(provider/gateway): add Tako Contents tool
+
+## 3.0.246
+
+### Patch Changes
+
+- 929eba0: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.245
+
+### Patch Changes
+
+- 0e66e3e: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.244
+
+### Patch Changes
+
+- 0ba4941: Backport: chore(provider/gateway): update gateway model settings files
+- 2b42bf5: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.243
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+
+## 3.0.242
+
+### Patch Changes
+
+- ca77a27: fix(provider-utils): limit the size of a single server-sent event
+
+  `parseJsonEventStream` and `createEventSourceResponseHandler` buffered an event until it was complete, without a limit. A streaming response that never completed an event could exhaust the memory and crash the process. A single event is now limited to 67,108,864 characters (64 MiB of ASCII text). A stream that exceeds the limit fails with an error and the response body is cancelled.
+
+  The limit also applies to the streams that `useChat` and `useCompletion` read. `parseJsonEventStream` has a new `maxEventSize` option to change it. The gateway video model uses it to accept a result event of up to 536,870,912 characters, because that event contains the generated videos.
+
+- 3b63291: Backport: chore(provider/gateway): update gateway model settings files
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+
+## 3.0.241
+
+### Patch Changes
+
+- b2e515b: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.240
+
+### Patch Changes
+
+- eec7bd8: Backport: chore(provider/gateway): update gateway model settings files
+- 8a9bcc8: feat(google): add the `gemini-4-neon` model ID
+- e1a5663: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.239
+
+### Patch Changes
+
+- 4acbcc9: feat(openai): add GPT-6.2 Astra and GPT-6.2 Sol model support
+
+## 3.0.238
+
+### Patch Changes
+
+- 9faffa5: Map AI Gateway `access_policy_denied` error responses (HTTP 403) to the new `GatewayAccessPolicyDeniedError` instead of `GatewayInternalServerError`. Use `GatewayAccessPolicyDeniedError.isInstance(error)` to tell an access policy denial from other 403 errors. When the response includes them, the error exposes the denying policy IDs (`policyIds`) and the models and providers the policies removed (`removedModels`, `removedProviders`).
+- 3cf16af: Backport: chore(provider/gateway): update gateway model settings files
+- Updated dependencies [d59eee0]
+  - @ai-sdk/provider-utils@4.0.67
+
+## 3.0.237
+
+### Patch Changes
+
+- 23ff635: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.236
+
+### Patch Changes
+
+- 271ca50: Add the `gemini-4-hydrogen` model ID and support Hydrogen's `xhigh` thinking level in Google Generate Content and Interactions provider options.
+- f0a7beb: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.235
+
+### Patch Changes
+
+- 56c41d5: Add support for the `gemini-4-carbon` model with the same capabilities as `gemini-4-argon`.
+- 2d7f444: feat(provider/gateway): add developer-only `variableCost`, `maxVariableCostUsd` and `extraBody` options to `takoSearch`, and type Tako placeholder cards, `relevance_score`, premium and variable-cost pricing fields, and `usage.variable_cost`. Mark `export_pricing.free_rows` as deprecated and optional; Tako always sends 0 and will stop sending it.
+
+## 3.0.234
+
+### Patch Changes
+
+- d1c2947: Backport: chore(provider/gateway): update gateway model settings files
+- Updated dependencies [88bb257]
+  - @ai-sdk/provider-utils@4.0.66
+
+## 3.0.233
+
+### Patch Changes
+
+- 69e9ea1: feat(anthropic): add Claude Fable 5.2 support
+
+  - add the `claude-fable-5-2` model ID to `@ai-sdk/anthropic` and `@ai-sdk/google-vertex`, `anthropic.claude-fable-5-2` and `us.anthropic.claude-fable-5-2` to `@ai-sdk/amazon-bedrock`, and `anthropic/claude-fable-5.2` to `@ai-sdk/gateway`
+  - recognize `claude-fable-5-2` as a known model with the same capabilities as `claude-fable-5-1`: 128k max output tokens, always-on adaptive thinking, all five effort levels, no sampling parameters, and no forced tool use
+
+- 94eba00: Add `meta/muse-ember` to the available language model IDs.
+
+## 3.0.232
+
+### Patch Changes
+
+- 706b42a: feat(provider/gateway): type the headquarters provider option
+
+## 3.0.231
+
+### Patch Changes
+
+- Updated dependencies [f0dee4b]
+  - @ai-sdk/provider-utils@4.0.65
+
+## 3.0.230
+
+### Patch Changes
+
+- fbb8489: Backport: chore(provider/gateway): update gateway model settings files
+- 26b7351: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.229
+
+### Patch Changes
+
+- 8b1acb6: Backport: chore(provider/gateway): update gateway model settings files
+- cafcf53: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.228
+
+### Patch Changes
+
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+- Updated dependencies [d900e58]
+  - @ai-sdk/provider-utils@4.0.64
+
+## 3.0.227
+
+### Patch Changes
+
+- 3f6b482: fix(gateway): Preserve AbortError and TimeoutError cancellation reasons instead of wrapping them in retryable GatewayResponseError errors with status 500.
+- 0b6be6d: feat(provider/gateway): add DeepSeek Search and Fetch tools
+
+  Share lazy tool-error validation across DeepSeek, Parallel, and Tako while preserving additional error fields.
+
+  Tako tool errors also accept `gateway_rate_limit` and `unknown`; exhaustive error switches may need to handle these cases. Parallel and Tako errors gain optional `retryAfter` and `statusText` fields.
+
+- c8b17f0: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.226
+
+### Patch Changes
+
+- e161391: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.225
+
+### Patch Changes
+
+- 7313ce2: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.224
+
+### Patch Changes
+
+- 52988b9: Backport: chore(provider/gateway): update gateway model settings files
+- Updated dependencies [28252da]
+  - @ai-sdk/provider-utils@4.0.63
+
+## 3.0.223
+
+### Patch Changes
+
+- 90fad7b: feat(openai): add GPT-6.1 Terra model support
+
+## 3.0.222
+
+### Patch Changes
+
+- fe96bb3: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.221
+
+### Patch Changes
+
+- e4469a3: feat(provider/moonshotai): add kimi-k3.1-pro and kimi-k3.1-pro-highspeed
+
+## 3.0.220
+
+### Patch Changes
+
+- fa49238: Add Voxtral 3 speech model IDs and support speech expressiveness and pronunciation hints in the Mistral provider.
+- d301a16: Backport: chore(provider/gateway): update gateway model settings files
+- 965effe: Backport: chore(provider/gateway): update gateway model settings files
+- 4f82ab0: fix(provider/gateway): update `parallelSearch` for Parallel's GA Search API
+
+  - Accept the `turbo`, `fast`, `basic`, and `advanced` modes. Tool calls that use one of these modes no longer fail client-side input validation. `one-shot` and `agentic` are deprecated but still accepted.
+  - Add the `location` and top-level `maxCharsTotal` options, plus `fetchPolicy.timeoutSeconds` and `fetchPolicy.disableCacheFallback`. `excerpts.maxCharsTotal` is deprecated in favor of `maxCharsTotal`.
+  - Fix the result type and schema to match the response the gateway returns: `search_id`, results with `url`, nullable `title` and `publish_date`, and `excerpts: string[]`, plus optional `warnings`, `usage`, and `session_id`. The `searchId`, `excerpt`, `publishDate`, and `relevanceScore` fields were never populated and are removed; update code that reads them. `validateUIMessages` now accepts Parallel Search results.
+
+## 3.0.219
+
+### Patch Changes
+
+- ae8a8d4: Backport: chore(provider/gateway): update gateway model settings files
+- 93e9720: Defer validation schema construction until first use to reduce provider import time.
+- Updated dependencies [1183cc4]
+- Updated dependencies [d726591]
+  - @ai-sdk/provider-utils@4.0.62
+
+## 3.0.218
+
+### Patch Changes
+
+- 37be196: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.217
+
+### Patch Changes
+
+- c42700c: Backport: chore(provider/gateway): update gateway model settings files
+- Updated dependencies [5aa3086]
+  - @ai-sdk/provider-utils@4.0.61
+
+## 3.0.216
+
+### Patch Changes
+
+- Updated dependencies [739e9f6]
+  - @ai-sdk/provider@3.0.19
+  - @ai-sdk/provider-utils@4.0.60
+
+## 3.0.215
+
+### Patch Changes
+
+- 0650c06: Backport: chore(provider/gateway): update gateway model settings files
+- Updated dependencies [d5e7d82]
+  - @ai-sdk/provider-utils@4.0.59
+
+## 3.0.214
+
+### Patch Changes
+
+- d9244d1: Backport: chore(provider/gateway): update gateway model settings files
+
 ## 3.0.213
 
 ### Patch Changes

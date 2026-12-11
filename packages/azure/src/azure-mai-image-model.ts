@@ -5,6 +5,8 @@ import type {
   SharedV3Warning,
 } from '@ai-sdk/provider';
 import {
+  lazySchema,
+  zodSchema,
   combineHeaders,
   convertBase64ToUint8Array,
   createJsonErrorResponseHandler,
@@ -52,7 +54,11 @@ export class AzureMaiImageModel implements ImageModelV3 {
       headers,
       abortSignal,
     }: Parameters<ImageModelV3['doGenerate']>[0],
-    { autoAspectRatio, webGrounding }: AzureImageModelMaiOptions = {},
+    {
+      autoAspectRatio,
+      webGrounding,
+      background,
+    }: AzureImageModelMaiOptions = {},
   ): Promise<Awaited<ReturnType<ImageModelV3['doGenerate']>>> {
     const currentDate = this.config._internal?.currentDate?.() ?? new Date();
     const warnings: SharedV3Warning[] = [];
@@ -65,6 +71,16 @@ export class AzureMaiImageModel implements ImageModelV3 {
         type: 'unsupported',
         feature: 'mask',
         details: 'MAI image edits do not support masks.',
+      });
+    }
+
+    // `auto` is an OpenAI image value; the MAI API rejects it.
+    if (background === 'auto') {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'providerOptions.azure.background',
+        details:
+          "The MAI image API supports 'transparent' and 'opaque' backgrounds.",
       });
     }
 
@@ -93,6 +109,7 @@ export class AzureMaiImageModel implements ImageModelV3 {
       height: dimensions?.height,
       auto_aspect_ratio: autoAspectRatio,
       web_grounding: webGrounding,
+      background: background === 'auto' ? undefined : background,
     };
     const requestOptions = {
       headers: combineHeaders(this.config.headers(), headers),
@@ -232,12 +249,16 @@ async function fileToBlob(
   return new Blob([data as BlobPart], { type: file.mediaType });
 }
 
-const maiErrorSchema = z.object({
-  error: z.object({
-    code: z.union([z.string(), z.number()]).nullish(),
-    message: z.string(),
-  }),
-});
+const maiErrorSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      error: z.object({
+        code: z.union([z.string(), z.number()]).nullish(),
+        message: z.string(),
+      }),
+    }),
+  ),
+);
 
 const maiFailedResponseHandler = createJsonErrorResponseHandler({
   errorSchema: maiErrorSchema,
@@ -245,15 +266,19 @@ const maiFailedResponseHandler = createJsonErrorResponseHandler({
 });
 
 // Only the fields used here, to tolerate API additions.
-const maiImageResponseSchema = z.object({
-  created: z.number().nullish(),
-  size: z.string().nullish(),
-  usage: z
-    .object({
-      num_input_text_tokens: z.number().nullish(),
-      num_input_image_tokens: z.number().nullish(),
-      num_output_tokens: z.number().nullish(),
-    })
-    .nullish(),
-  data: z.array(z.object({ b64_json: z.string() })),
-});
+const maiImageResponseSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      created: z.number().nullish(),
+      size: z.string().nullish(),
+      usage: z
+        .object({
+          num_input_text_tokens: z.number().nullish(),
+          num_input_image_tokens: z.number().nullish(),
+          num_output_tokens: z.number().nullish(),
+        })
+        .nullish(),
+      data: z.array(z.object({ b64_json: z.string() })),
+    }),
+  ),
+);

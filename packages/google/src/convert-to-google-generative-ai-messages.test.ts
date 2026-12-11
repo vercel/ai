@@ -1,3 +1,4 @@
+import type { LanguageModelV3FilePart } from '@ai-sdk/provider';
 import { describe, expect, it, vi } from 'vitest';
 import {
   convertToGoogleGenerativeAIMessages,
@@ -544,6 +545,227 @@ describe('user messages', () => {
       ],
     });
   });
+
+  it('should include imageMetadata on base and mask image parts', () => {
+    const result = convertToGoogleGenerativeAIMessages([
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'file',
+            data: 'AQID',
+            mediaType: 'image/png',
+            providerOptions: {
+              google: { imageMetadata: { referenceType: 'BASE_IMAGE' } },
+            },
+          },
+          {
+            type: 'file',
+            data: 'BAUG',
+            mediaType: 'image/png',
+            providerOptions: {
+              google: { imageMetadata: { referenceType: 'MASK' } },
+            },
+          },
+          { type: 'text', text: 'Replace the mug inside the mask.' },
+        ],
+      },
+    ]);
+
+    expect(result.contents[0].parts).toEqual([
+      {
+        inlineData: { mimeType: 'image/png', data: 'AQID' },
+        imageMetadata: { referenceType: 'BASE_IMAGE' },
+      },
+      {
+        inlineData: { mimeType: 'image/png', data: 'BAUG' },
+        imageMetadata: { referenceType: 'MASK' },
+      },
+      { text: 'Replace the mug inside the mask.' },
+    ]);
+  });
+
+  describe('videoMetadata', () => {
+    const videoMetadata = { startOffset: '0s', endOffset: '10.5s', fps: 0.5 };
+    const fileUri =
+      'https://generativelanguage.googleapis.com/v1beta/files/video';
+
+    it.each<{
+      name: string;
+      data: LanguageModelV3FilePart['data'];
+      originalUrl?: string;
+      expected: object;
+    }>([
+      {
+        name: 'YouTube URL',
+        data: new URL('https://www.youtube.com/watch?v=example'),
+        expected: {
+          fileData: {
+            mimeType: 'video/mp4',
+            fileUri: 'https://www.youtube.com/watch?v=example',
+          },
+        },
+      },
+      {
+        name: 'Cloud Storage URL with original casing',
+        data: new URL('gs://VideoBucket/video.mp4'),
+        originalUrl: 'gs://VideoBucket/video.mp4',
+        expected: {
+          fileData: {
+            mimeType: 'video/mp4',
+            fileUri: 'gs://VideoBucket/video.mp4',
+          },
+        },
+      },
+      {
+        name: 'uploaded file URL',
+        data: new URL(fileUri),
+        expected: { fileData: { mimeType: 'video/mp4', fileUri } },
+      },
+      {
+        name: 'base64 data',
+        data: 'AAECAw==',
+        expected: { inlineData: { mimeType: 'video/mp4', data: 'AAECAw==' } },
+      },
+      {
+        name: 'binary data',
+        data: new Uint8Array([0, 1, 2, 3]),
+        expected: { inlineData: { mimeType: 'video/mp4', data: 'AAECAw==' } },
+      },
+    ])(
+      'should include videoMetadata for $name',
+      ({ data, originalUrl, expected }) => {
+        const result = convertToGoogleGenerativeAIMessages([
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'file',
+                data,
+                originalUrl,
+                mediaType: 'video/mp4',
+                providerOptions: { google: { videoMetadata } },
+              },
+            ],
+          },
+        ]);
+
+        expect(result.contents[0].parts[0]).toEqual({
+          ...expected,
+          videoMetadata,
+        });
+      },
+    );
+
+    it.each([
+      { providerOptionsName: 'google', namespace: 'google' },
+      {
+        providerOptionsName: 'vertex',
+        namespace: 'googleVertex',
+      },
+      { providerOptionsName: 'vertex', namespace: 'vertex' },
+      { providerOptionsName: 'vertex', namespace: 'google' },
+      { providerOptionsName: 'google', namespace: 'googleVertex' },
+      { providerOptionsName: 'google', namespace: 'vertex' },
+    ])(
+      'should resolve $namespace metadata with $providerOptionsName',
+      ({ providerOptionsName, namespace }) => {
+        const result = convertToGoogleGenerativeAIMessages(
+          [
+            {
+              role: 'user',
+              content: [
+                {
+                  type: 'file',
+                  data: new URL(
+                    'https://storage.googleapis.com/bucket/video.mp4',
+                  ),
+                  mediaType: 'video/mp4',
+                  providerOptions: {
+                    [namespace]: { videoMetadata: { fps: 2 } },
+                  },
+                },
+              ],
+            },
+          ],
+          { providerOptionsName },
+        );
+
+        expect(result.contents[0].parts[0]).toEqual({
+          fileData: {
+            mimeType: 'video/mp4',
+            fileUri: 'https://storage.googleapis.com/bucket/video.mp4',
+          },
+          videoMetadata: { fps: 2 },
+        });
+      },
+    );
+
+    it.each([
+      { providerOptionsName: 'google', expected: { fps: 1 } },
+      {
+        providerOptionsName: 'googleVertex',
+        expected: { fps: 2 },
+      },
+      { providerOptionsName: 'vertex', expected: { fps: 3 } },
+    ])(
+      'should prefer the configured namespace $providerOptionsName',
+      ({ providerOptionsName, expected }) => {
+        const result = convertToGoogleGenerativeAIMessages(
+          [
+            {
+              role: 'user',
+              content: [
+                {
+                  type: 'file',
+                  data: new URL(fileUri),
+                  mediaType: 'video/mp4',
+                  providerOptions: {
+                    google: { videoMetadata: { fps: 1 } },
+                    googleVertex: { videoMetadata: { fps: 2 } },
+                    vertex: { videoMetadata: { fps: 3 } },
+                  },
+                },
+              ],
+            },
+          ],
+          { providerOptionsName },
+        );
+
+        expect(result.contents[0].parts[0]).toEqual({
+          fileData: { mimeType: 'video/mp4', fileUri },
+          videoMetadata: expected,
+        });
+      },
+    );
+
+    it.each<LanguageModelV3FilePart['providerOptions']>([
+      undefined,
+      {},
+      { google: { videoMetadata: null } },
+    ])(
+      'should omit videoMetadata when it is not provided (%j)',
+      providerOptions => {
+        const result = convertToGoogleGenerativeAIMessages([
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'file',
+                data: 'AAECAw==',
+                mediaType: 'video/mp4',
+                providerOptions,
+              },
+            ],
+          },
+        ]);
+
+        expect(result.contents[0].parts[0]).toEqual({
+          inlineData: { mimeType: 'video/mp4', data: 'AAECAw==' },
+        });
+      },
+    );
+  });
 });
 
 describe('tool messages', () => {
@@ -581,6 +803,52 @@ describe('tool messages', () => {
           ],
         },
       ],
+    });
+  });
+
+  it('should serialize JSON Schema references in function response content', async () => {
+    const toolResult = {
+      tools: [
+        {
+          name: 'find_records',
+          inputSchema: {
+            $defs: {
+              Node: {
+                type: 'object',
+                properties: {
+                  child: { $ref: '#/$defs/Node' },
+                },
+              },
+            },
+            $ref: '#/$defs/Node',
+          },
+        },
+      ],
+    };
+
+    const result = convertToGoogleGenerativeAIMessages([
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolName: 'get_schema',
+            toolCallId: 'testCallId',
+            output: { type: 'json', value: toolResult },
+          },
+        ],
+      },
+    ]);
+
+    expect(result.contents[0].parts[0]).toEqual({
+      functionResponse: {
+        id: 'testCallId',
+        name: 'get_schema',
+        response: {
+          name: 'get_schema',
+          content: JSON.stringify(toolResult),
+        },
+      },
     });
   });
 
@@ -1137,6 +1405,125 @@ describe('parallel tool calls', () => {
         name: 'checkweather',
       },
       thoughtSignature: undefined,
+    });
+  });
+
+  it('should parse JSON string input into args object for functionCall', async () => {
+    const result = convertToGoogleGenerativeAIMessages([
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'tool-call',
+            toolCallId: 'call1',
+            toolName: 'checkweather',
+            input: '{"city":"berlin","units":"metric"}',
+          },
+        ],
+      },
+    ]);
+
+    expect(result.contents[0].parts[0]).toEqual({
+      functionCall: {
+        id: 'call1',
+        args: { city: 'berlin', units: 'metric' },
+        name: 'checkweather',
+      },
+      thoughtSignature: undefined,
+    });
+  });
+
+  it('should handle circular references in tool-result without recursion error', async () => {
+    const cyclicObj: any = { status: 'ok' };
+    cyclicObj.self = cyclicObj;
+
+    const result = convertToGoogleGenerativeAIMessages([
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolName: 'inspectData',
+            toolCallId: 'call_cycle',
+            output: { type: 'json', value: cyclicObj },
+          },
+        ],
+      },
+    ]);
+
+    expect(result.contents[0].parts[0]).toEqual({
+      functionResponse: {
+        id: 'call_cycle',
+        name: 'inspectData',
+        response: {
+          name: 'inspectData',
+          content: { status: 'ok', self: '[Circular]' },
+        },
+      },
+    });
+  });
+
+  it('should handle circular references and BigInt with $ref in tool-result safely', async () => {
+    const cyclicSchema: any = {
+      $ref: '#/components/schemas/Item',
+      count: BigInt('100'),
+    };
+    cyclicSchema.self = cyclicSchema;
+
+    const result = convertToGoogleGenerativeAIMessages([
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolName: 'getSchema',
+            toolCallId: 'call_schema',
+            output: { type: 'json', value: cyclicSchema },
+          },
+        ],
+      },
+    ]);
+
+    const content = (result.contents[0].parts[0] as any).functionResponse
+      .response.content;
+    expect(content).toBe(
+      JSON.stringify({
+        $ref: '#/components/schemas/Item',
+        count: '100',
+        self: '[Circular]',
+      }),
+    );
+  });
+
+  it('should preserve reused non-circular objects with $ref in tool-result', async () => {
+    const shared: any = { id: 1 };
+    const schema: any = {
+      $ref: '#/components/schemas/Item',
+      first: shared,
+      second: shared,
+    };
+
+    const result = convertToGoogleGenerativeAIMessages([
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolName: 'getSchema',
+            toolCallId: 'call_schema',
+            output: { type: 'json', value: schema },
+          },
+        ],
+      },
+    ]);
+
+    const content = (result.contents[0].parts[0] as any).functionResponse
+      .response.content;
+    expect(content).toBe(JSON.stringify(schema));
+    expect(JSON.parse(content)).toEqual({
+      $ref: '#/components/schemas/Item',
+      first: { id: 1 },
+      second: { id: 1 },
     });
   });
 });
@@ -1797,4 +2184,70 @@ describe('Gemini 3 missing thoughtSignature mitigation', () => {
     expect(onWarning.mock.calls[0][0].message).toContain('`weather`');
     expect(onWarning.mock.calls[0][0].message).toContain('`search`');
   });
+});
+
+it.each(['{"city":', 'null'])(
+  'retains malformed input or parsed null without throwing: %s',
+  input => {
+    const result = convertToGoogleGenerativeAIMessages([
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'tool-call',
+            toolCallId: 'call1',
+            toolName: 'weather',
+            input,
+          },
+        ],
+      },
+    ]);
+    expect((result.contents[0].parts[0] as any).functionCall.args).toBe(
+      input === 'null' ? null : input,
+    );
+  },
+);
+
+it('keeps non-ref tool results JSON serializable with BigInt and cycles', () => {
+  const value: any = { count: BigInt('42') };
+  value.self = value;
+  const result = convertToGoogleGenerativeAIMessages([
+    {
+      role: 'tool',
+      content: [
+        {
+          type: 'tool-result',
+          toolCallId: 'call1',
+          toolName: 'inspect',
+          output: { type: 'json', value },
+        },
+      ],
+    },
+  ]);
+  expect(
+    (result.contents[0].parts[0] as any).functionResponse.response.content,
+  ).toEqual({ count: '42', self: '[Circular]' });
+  expect(() => JSON.stringify(result)).not.toThrow();
+});
+
+it('serializes BigInt returned by toJSON in structured tool results', () => {
+  const result = convertToGoogleGenerativeAIMessages([
+    {
+      role: 'tool',
+      content: [
+        {
+          type: 'tool-result',
+          toolCallId: 'call1',
+          toolName: 'inspect',
+          output: {
+            type: 'json',
+            value: { count: { toJSON: () => BigInt('42') } } as any,
+          },
+        },
+      ],
+    },
+  ]);
+  expect(
+    (result.contents[0].parts[0] as any).functionResponse.response.content,
+  ).toEqual({ count: '42' });
 });

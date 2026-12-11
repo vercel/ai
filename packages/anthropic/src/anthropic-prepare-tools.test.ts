@@ -705,6 +705,56 @@ describe('prepareTools', () => {
       `);
     });
 
+    it('should forward allowedCallers on web search and web fetch tools', async () => {
+      for (const [id, name] of [
+        ['anthropic.web_search_20250305', 'web_search'],
+        ['anthropic.web_search_20260209', 'web_search'],
+        ['anthropic.web_fetch_20250910', 'web_fetch'],
+        ['anthropic.web_fetch_20260209', 'web_fetch'],
+      ] as const) {
+        const result = await prepareTools({
+          tools: [
+            {
+              type: 'provider',
+              id,
+              name,
+              args: { allowedCallers: ['direct'] },
+            },
+          ],
+          toolChoice: undefined,
+          supportsStructuredOutput: true,
+          supportsStrictTools: true,
+        });
+
+        expect(result.tools?.[0]).toHaveProperty('allowed_callers', ['direct']);
+      }
+    });
+
+    it('should omit allowed_callers on web tools when not specified', async () => {
+      const result = await prepareTools({
+        tools: [
+          {
+            type: 'provider',
+            id: 'anthropic.web_search_20260209',
+            name: 'web_search',
+            args: {},
+          },
+          {
+            type: 'provider',
+            id: 'anthropic.web_fetch_20260209',
+            name: 'web_fetch',
+            args: {},
+          },
+        ],
+        toolChoice: undefined,
+        supportsStructuredOutput: true,
+        supportsStrictTools: true,
+      });
+
+      expect(result.tools?.[0]).not.toHaveProperty('allowed_callers');
+      expect(result.tools?.[1]).not.toHaveProperty('allowed_callers');
+    });
+
     it('should correctly prepare web_search_20260209', async () => {
       const result = await prepareTools({
         tools: [
@@ -1868,7 +1918,7 @@ describe('rejectsForcedToolUse', () => {
     expect(result.toolWarnings).toMatchInlineSnapshot(`
       [
         {
-          "details": "toolChoice 'required' is not supported by this model because it rejects forced tool use. Using 'auto' instead. Instruct the model to use a tool in the prompt and verify that a tool call was made.",
+          "details": "toolChoice 'required' is not supported with this model or thinking configuration. Using 'auto' instead. Instruct the model to use a tool in the prompt and verify that a tool call was made.",
           "feature": "toolChoice",
           "type": "unsupported",
         },

@@ -801,7 +801,7 @@ console.log('Tool calls:', JSON.stringify(result.toolCalls, null, 2));
 console.log('Tool results:', JSON.stringify(result.toolResults, null, 2));
 ```
 
-Configure the search with effort, source selection, and localization defaults. These defaults override values the model includes in a tool call:
+Configure the search with effort, source selection, and localization defaults. These defaults override values the model includes in a tool call. `variableCost`, `maxVariableCostUsd`, and `extraBody` are developer-only: the model can't see or set them.
 
 ```ts
 import { gateway, generateText } from 'ai';
@@ -856,6 +856,43 @@ The Tako Search tool supports these optional configuration options:
 - **timezone** _string_ - IANA timezone, such as `'America/New_York'`.
 - **outputSettings** _object_ - Card rendering controls. `forceRefresh` is available only with `'instant'` effort.
 - **includeRelated** _number_ - Number of related search suggestions to include (1-20).
+- **variableCost** _boolean_ - Serve data from sources priced per unit, such as web traffic and SEO. Each such card adds a charge, and the total per call is capped by `maxVariableCostUsd`. Defaults to `true`. Set it to `false` to opt out; those cards then come back as placeholders. Only searches that include the data index (`sources.data` set, or `sources` omitted) return these cards.
+- **maxVariableCostUsd** _number | null_ - The most one search call can be charged in variable cost, in USD.
+  - Defaults to `0.25`, and `null` removes the cap.
+  - Tako checks each card's maximum charge (`content.export_pricing.variable_cost_max_usd`) in rank order. A card that doesn't fit comes back as a placeholder with `reason: 'over_cap'`, even if its actual charge would have fit.
+  - `0` returns only the cards whose charge the base price already covers.
+  - It can't be combined with `variableCost: false`.
+- **extraBody** _Record&lt;string, unknown&gt;_ - Extra Tako request fields, in snake_case, deep-merged into the request body last. Objects merge, and scalars and arrays replace. Use it for Tako parameters this tool doesn't model yet. Its limits:
+  - It can't set a field the tool already models, including the `sources.data` variable-cost fields. The gateway answers `invalid_input`.
+  - Tako rejects unknown keys, so a typo comes back as an `api_error`.
+  - It's limited to 16,384 serialized characters.
+
+When Tako withholds a card's data, it returns a placeholder card instead. A placeholder keeps its title and a description but carries no data. `placeholder.withheld_source` names the source, and `placeholder.reason` is `'not_served'` (variable cost is off, or the account isn't served that source) or `'over_cap'`. `usage.variable_cost.cost_usd` reports the variable-cost charge for the call:
+
+```ts
+import { gateway, generateText } from 'ai';
+
+const result = await generateText({
+  model: 'openai/gpt-5.4-nano',
+  prompt: 'How much monthly web traffic does vercel.com get?',
+  tools: {
+    tako_search: gateway.tools.takoSearch({
+      sources: { data: {}, web: {} },
+      maxVariableCostUsd: 0.1,
+    }),
+  },
+});
+
+for (const toolResult of result.toolResults) {
+  if (toolResult.dynamic || 'error' in toolResult.output) continue;
+  for (const card of toolResult.output.cards ?? []) {
+    if (card.placeholder) {
+      const reason = card.placeholder.reason ?? 'not_served';
+      console.log(`Withheld (${reason}):`, card.title);
+    }
+  }
+}
+```
 
 For precise entity matching, quote a phrase in the query and optionally append a label: `"Tesla":PRODUCT price`. Tako treats the quoted phrase as one entity before searching.
 
@@ -887,9 +924,95 @@ for await (const part of result.stream) {
 }
 ```
 
+#### Tako Contents
+
+The Tako Contents tool fetches the data behind one Tako result using [Tako's Contents API](https://docs.tako.com/documentation/integrating-tako/contents/overview). Pass it a card's `webpage_url` to get the card's rows, or a web result's `url` to get the page's extracted text. This tool is executed by the AI Gateway. Use it with Tako Search, so the model can search first and then fetch the results it needs:
+
+```ts
+import { gateway, generateText, stepCountIs } from 'ai';
+
+const result = await generateText({
+  model: 'openai/gpt-5.4-nano',
+  prompt:
+    'Find a Tako card for Nvidia quarterly revenue, fetch its rows, and report the largest quarter-over-quarter increase.',
+  tools: {
+    tako_search: gateway.tools.takoSearch(),
+    tako_contents: gateway.tools.takoContents(),
+  },
+  stopWhen: stepCountIs(5),
+});
+
+console.log(result.text);
+```
+
+Content is returned inline by default, and the AI Gateway caps a model-requested inline export at 2,000 rows. A long card export can fill the model's context. To keep the data out of context, set `mode: 'url'`. Each content item then carries a signed download link in `url`, and your application saves the file. The link comes from a tool result, so a server that fetches it should treat it as untrusted input.
+
+A card export is billed at the card's `content.export_pricing`: a baseline plus a rate per 1,000 exported rows. Revealing premium cells costs more, and a card whose `export_pricing.variable_cost_max_usd` is set can add a variable-cost charge of up to that amount. Set `quote_only` to get an export's price for free before requesting it. See [Tako's Contents pricing](https://docs.tako.com/documentation/integrating-tako/contents/pricing) for the rates.
+
+The Tako Contents tool supports these optional configuration options. They override values the model includes in a tool call. `premium`, `maxCostUsd`, and `extraBody` are developer-only: the model can't see or set them.
+
+- **mode** _'inline' | 'url'_ - Delivery mode. `'inline'`, the default, returns the content in the tool result. `'url'` returns a signed download link that expires after a few minutes. When neither `maxRows` nor the model's `max_rows` is set, a `'url'` export exports and bills the whole card, up to 100,000 rows. The export is billed when it's requested, not when the link is downloaded.
+- **contentFormat** _'csv' | 'json_compact' | 'json_records' | 'card_json'_ - Serialization for card data. `'card_json'` returns the card's own structure, and not every card type supports it. Web pages always return text.
+- **maxRows** _number_ - Row cap per card export. A card with a date column keeps its newest rows. A data surcharge applies per 1,000 exported rows, so lower values cost less. The 2,000-row inline cap applies only to a value the model sets, not to this one. Web pages ignore it.
+- **maxChars** _number_ - Character cap on a web page's full extracted text. Omit it to return the whole page. It doesn't apply to highlights, which use `highlights.max_characters`. Tako cards ignore it.
+- **premium** _boolean_ - Reveal a card's premium cells and bill them.
+  - Defaults to `false`. Premium cells are then withheld: a withheld cell reads `[premium: withheld]` in CSV and is `null` in `'json_records'` and `'json_compact'`.
+  - The content item's `redacted_cells` maps each column name to the zero-based positions, among the delivered rows, whose value was withheld. In `'json_records'` and `'json_compact'` it's the only way to tell a withheld `null` from an empty one. An inline `'json_compact'` export's `dataset.redacted_cells` stays `null`.
+  - `'card_json'` follows the card's own structure, so a withheld premium field can be left out of a record and named in that record's `withheld_fields` instead of being `null`.
+  - When present, `premium_rows` counts, for each premium class, the distinct companies or people the delivered rows hold a value for, revealed or withheld. With `premium: true`, each class is charged separately on top of the row rate: `premium_rows[class] * export_pricing.premium_row_cpm_usd[class] / 1000`.
+  - `'card_json'` rejects `premium: true`, and web pages ignore it.
+- **maxCostUsd** _number_ - A limit on each export's quoted price, in USD, from 0 to 1,000,000.
+  - Defaults to `1`.
+  - Tako quotes the export before running it, the way `quote_only` does. When the quote is above the limit, the call fails with an `invalid_input` error and nothing is charged. The error may include the quoted price.
+  - It applies to exports only. A `quote_only` call ignores it, so it can price an export above the limit.
+  - The quote is an upper bound, so a call whose charge would have fit can be refused.
+  - Premium exports and large `'url'` exports usually need a higher limit.
+- **extraBody** _Record&lt;string, unknown&gt;_ - Extra Tako request fields, in snake_case, deep-merged into the request body last. It can't set a field the tool already models (the gateway answers `invalid_input`), and Tako rejects unknown keys, so a typo comes back as an `invalid_input` error. It's limited to 16,384 serialized characters.
+
+The model can also set these per call:
+
+- **offset** _number_ - Card rows to skip before the export starts. Use it with `max_rows` to page through a long list. Cards with a date column, sports cards, and `card_json` exports reject an offset above 0.
+- **highlights** _object_ - Return only the passages of a web page that answer `highlights.query`, instead of its full text. `highlights.max_characters` caps the passages, defaulting to 4,000 characters; `maxChars` doesn't apply to them.
+- **quote_only** _boolean_ - Return only the price of the export, without fetching content or charging for it. The item's `delivery` is `'quote'`, its `cost` is a price rather than a charge, and its payload and `url` fields are `null`.
+
+Each tool result contains a `request_id`, an optional `contents` array that normally holds one item, and, when Tako reports it, a `usage` object whose `total_cost_usd` is the call's charge. Each item carries the requested `source_url`, a `delivery` (currently `'inline'`, `'url'`, or `'quote'`; new values may be added), and the content fields Tako Search uses for a card's `content`. Card data can also include `array` columns, whose cells are arrays of objects, and `manifest` entries mark premium columns with `premium_class`.
+
+Tool failures, including a call refused by `maxCostUsd`, appear as `tool-error` parts in each step's content, `result.steps[*].content` (for `generateText`), or in `result.fullStream` (for `streamText`). `result.content` holds only the last step.
+
+The tool works with both `generateText` and `streamText`:
+
+```ts
+import { gateway, stepCountIs, streamText } from 'ai';
+
+const result = streamText({
+  model: 'openai/gpt-5.4-nano',
+  prompt:
+    'Find recent reporting on US inflation, read the passages of the most relevant article that discuss the next Fed meeting, and summarize them.',
+  tools: {
+    tako_search: gateway.tools.takoSearch(),
+    tako_contents: gateway.tools.takoContents(),
+  },
+  stopWhen: stepCountIs(5),
+});
+
+for await (const part of result.fullStream) {
+  switch (part.type) {
+    case 'text-delta':
+      process.stdout.write(part.text);
+      break;
+    case 'tool-result':
+      console.log('\nTool result:', JSON.stringify(part, null, 2));
+      break;
+    case 'tool-error':
+      console.log('\nTool error:', JSON.stringify(part, null, 2));
+      break;
+  }
+}
+```
+
 #### Parallel Search
 
-The Parallel Search tool enables models to search the web using [Parallel AI's Search API](https://docs.parallel.ai/api-reference/search-beta/search). This tool is optimized for LLM consumption, returning relevant excerpts from web pages that can replace multiple keyword searches with a single call.
+The Parallel Search tool enables models to search the web using [Parallel AI's Search API](https://docs.parallel.ai/api-reference/search/search). The model provides a research objective and a few keyword queries, and the tool returns relevant excerpts from web pages, optimized for LLM consumption.
 
 ```ts
 import { gateway, generateText } from "ai";
@@ -917,7 +1040,8 @@ const result = await generateText({
   prompt: "Find detailed information about TypeScript 5.0 features.",
   tools: {
     parallel_search: gateway.tools.parallelSearch({
-      mode: "agentic",
+      mode: "advanced",
+      location: "us",
       maxResults: 5,
       sourcePolicy: {
         includeDomains: ["typescriptlang.org", "github.com"],
@@ -936,12 +1060,16 @@ console.log("Tool results:", JSON.stringify(result.toolResults, null, 2));
 
 The Parallel Search tool supports the following optional configuration options:
 
-- **mode** _'one-shot' | 'agentic'_
+- **mode** _'turbo' | 'fast' | 'basic' | 'advanced'_
 
-  Mode preset for different use cases:
+  Search mode. Defaults to `'basic'`. See the [AI Gateway web search docs](https://vercel.com/docs/ai-gateway/models-and-providers/web-search#using-parallel-search) for pricing.
 
-  - `'one-shot'` - Comprehensive results with longer excerpts for single-response answers (default)
-  - `'agentic'` - Concise, token-efficient results optimized for multi-step agentic workflows
+  - `'turbo'` - Lowest latency, shorter excerpts. Supports English and Japanese only.
+  - `'fast'` - Low latency, shorter excerpts.
+  - `'basic'` - Balanced latency and excerpt depth (default).
+  - `'advanced'` - Most thorough retrieval, higher latency.
+
+  `'one-shot'` and `'agentic'` are deprecated but still accepted: `'one-shot'` runs as `'basic'` and `'agentic'` runs as `'advanced'`.
 
 - **maxResults** _number_
 
@@ -951,22 +1079,36 @@ The Parallel Search tool supports the following optional configuration options:
 
   Source policy for controlling which domains to include/exclude:
 
-  - `includeDomains` - List of domains to include in search results
-  - `excludeDomains` - List of domains to exclude from search results
-  - `afterDate` - Only include results published after this date (ISO 8601 format)
+  - `includeDomains` - Domains or domain/path prefixes to include, such as `'wikipedia.org'` or `'docs.python.org/3'`. When set, `excludeDomains` is ignored.
+  - `excludeDomains` - Domains or domain/path prefixes to exclude
+  - `afterDate` - Only include results published on or after this date (`YYYY-MM-DD`)
+
+  The include and exclude lists can hold up to 200 entries combined.
+
+- **maxCharsTotal** _number_
+
+  Maximum total characters across all result excerpts.
 
 - **excerpts** _object_
 
   Excerpt configuration for controlling result length:
 
   - `maxCharsPerResult` - Maximum characters per result
-  - `maxCharsTotal` - Maximum total characters across all results
+  - `maxCharsTotal` - Deprecated; use the top-level `maxCharsTotal`
 
 - **fetchPolicy** _object_
 
   Fetch policy for controlling content freshness:
 
-  - `maxAgeSeconds` - Maximum age in seconds for cached content (set to 0 for always fresh)
+  - `maxAgeSeconds` - Maximum age of cached content, in seconds, before a live fetch is attempted. Minimum 600; lower values are raised to 600.
+  - `timeoutSeconds` - Timeout for a live fetch, in seconds. The gateway caps it to stay within its own tool timeout.
+  - `disableCacheFallback` - Return an error instead of older cached content when a live fetch fails. Defaults to `false`.
+
+- **location** _string_
+
+  ISO 3166-1 alpha-2 country code to localize results, such as `'us'`. Invalid codes are ignored with a warning.
+
+Each tool result contains a `search_id` and `results`, ordered by decreasing relevance, and may include a `session_id`. Each result has a `url`, a `title`, a `publish_date` (both may be `null`), and `excerpts` (an array of markdown strings). The result can also include `warnings`, for example when an invalid `location` is ignored.
 
 The tool works with both `generateText` and `streamText`:
 
@@ -995,6 +1137,100 @@ for await (const part of result.fullStream) {
   }
 }
 ```
+
+#### DeepSeek Search and Fetch
+
+Use `gateway.tools.deepseekSearch()` to search the web and
+`gateway.tools.deepseekFetch()` to retrieve a page as Markdown. Both tools call
+DeepSeek's standalone Search/Fetch APIs from AI Gateway and work with supported
+tool-calling models from any provider. They are separate from a model's built-in
+web search. No additional model provider package is required.
+
+```ts
+import { gateway, generateText } from 'ai';
+
+const result = await generateText({
+  model: 'openai/gpt-6-luna',
+  prompt: 'Search for DeepSeek API documentation and fetch a relevant page.',
+  tools: {
+    deepseek_search: gateway.tools.deepseekSearch({
+      count: 5,
+      needContent: true,
+    }),
+    deepseek_fetch: gateway.tools.deepseekFetch(),
+  },
+});
+
+console.log(result.text);
+console.log(result.toolResults);
+for (const part of result.content) {
+  if (part.type === 'tool-error') console.error('Tool error:', part.error);
+}
+```
+
+The Search tool supports the following optional configuration options:
+
+- **query** _string_
+
+  Pin the search query; otherwise the model chooses it. Queries contain 1–128 Unicode characters and cannot be all whitespace.
+
+- **count** _number_
+
+  Number of results, 1–50 (default: 10).
+
+- **needContent** _boolean_
+
+  Include available page content (default: false).
+
+- **oriQuestion** _string | null_
+
+  Original question, 1–128 Unicode characters. `null` means not provided.
+
+- **localization** _string_
+
+  IP address used to localize results; developer configuration only.
+
+The model-facing input uses `query`, `count`, `need_content`, and `ori_question`.
+Queries support search operators including `site:`, `-site:`, `lang:`, `after:`,
+`before:`, and quoted phrases. Search returns `{ results }`, containing ranked
+URLs, titles, snippets, summaries, optional page content, and nullable site/date
+metadata. An empty `results` array is a successful search with no matches.
+
+Fetch accepts an HTTP(S) `url` up to 8,192 characters, without a username or
+password, and returns `{ content, title? }`. The content is Markdown. You can
+pin the URL with `gateway.tools.deepseekFetch({ url: 'https://example.com' })`.
+The Fetch tool supports the following optional configuration option:
+
+- **url** _string_
+
+  Pin the HTTP(S) URL; otherwise the model chooses it.
+
+Tool failures appear as `tool-error` parts in `result.content` (for
+`generateText`) or `result.fullStream` (for `streamText`). Inspect `part.error`
+there; failures are not included in `result.toolResults`.
+
+The tools also work with `streamText`:
+
+```ts
+import { gateway, streamText } from 'ai';
+
+const result = streamText({
+  model: 'openai/gpt-6-luna',
+  prompt: 'Search for DeepSeek API documentation and fetch a relevant page.',
+  tools: {
+    deepseek_search: gateway.tools.deepseekSearch(),
+    deepseek_fetch: gateway.tools.deepseekFetch(),
+  },
+});
+
+for await (const part of result.fullStream) {
+  if (part.type === 'text-delta') process.stdout.write(part.text);
+  if (part.type === 'tool-error') console.error('Tool error:', part.error);
+}
+```
+
+See the [DeepSeek API guide](https://api-docs.deepseek.com/guides/search/) for the
+underlying APIs.
 
 ### Usage Tracking with User and Tags
 
@@ -1185,6 +1421,10 @@ The following gateway provider options are available:
 - **disallowPromptTraining** _boolean_
 
   Restricts routing requests to providers that have agreements with Vercel for AI Gateway to not use prompts for model training. If there are no providers available for the model that disallow prompt training, the request will fail. BYOK credentials are skipped when `disallowPromptTraining` is set to `true` to ensure that requests are only routed to providers that do not train on prompt data.
+
+- **headquarters** _string[]_
+
+  Restricts routing to providers whose parent company is headquartered in the listed countries, given as ISO 3166-1 alpha-2 codes (for example `['US', 'DE']`). To exclude countries instead, prefix every code with `!`, as in `['!US']`. A list can't mix allowed and excluded countries. The filter applies to both BYOK and system credentials, since it's about the provider rather than the credential. Providers without a recorded headquarters country are always excluded. If no provider for the model is headquartered in an allowed country, the request fails.
 
 - **quotaEntityId** _string_
 
