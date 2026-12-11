@@ -87,6 +87,8 @@ export function executeToolsFromStream<
   toolCallConcurrency?: number;
 }): ReadableStream<ExecuteToolsStreamPart<TOOLS>> {
   const toolCallsToExecute: Array<TypedToolCall<TOOLS>> = [];
+  let currentTools = tools;
+  let currentMessages = messages;
 
   // forward stream
   return stream.pipeThrough(
@@ -105,6 +107,12 @@ export function executeToolsFromStream<
 
         if (isStreamRetryAttemptBoundaryPart(chunk)) {
           toolCallsToExecute.length = 0;
+          if (chunk.hasExecutionTools) {
+            currentTools = chunk.executionTools as TOOLS | undefined;
+          }
+          if (chunk.messages !== undefined) {
+            currentMessages = chunk.messages;
+          }
           return;
         }
 
@@ -116,7 +124,7 @@ export function executeToolsFromStream<
               return;
             }
 
-            const tool = getOwn(tools, chunk.toolName);
+            const tool = getOwn(currentTools, chunk.toolName);
 
             if (tool == null) {
               // ignore tool calls for tools that are not available,
@@ -125,10 +133,10 @@ export function executeToolsFromStream<
             }
 
             const toolApprovalStatus = await resolveToolApproval({
-              tools,
+              tools: currentTools,
               toolCall: chunk,
               toolApproval,
-              messages,
+              messages: currentMessages,
               toolsContext,
               runtimeContext,
             });
@@ -246,9 +254,9 @@ export function executeToolsFromStream<
                   // This is important for the case where the tool execution takes a long time.
                   const result = await executeToolCall({
                     toolCall,
-                    tools,
+                    tools: currentTools,
                     callId,
-                    messages,
+                    messages: currentMessages,
                     abortSignal,
                     timeout,
                     experimental_sandbox: sandbox,
