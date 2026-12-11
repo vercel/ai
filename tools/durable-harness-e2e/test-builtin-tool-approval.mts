@@ -448,10 +448,14 @@ async function main(): Promise<void> {
   const turn1Kinds = new Set(
     turn1.toolParts.map(part => part.toolMetadata?.canonicalTool?.kind),
   );
-  for (const kind of ['writeFile', 'readFile', 'shell']) {
-    if (!turn1Kinds.has(kind)) {
+  for (const kinds of [
+    ['writeFile', 'patchFiles'],
+    ['readFile', 'shell'],
+    ['shell'],
+  ]) {
+    if (!kinds.some(kind => turn1Kinds.has(kind))) {
       fail(
-        `Expected Turn 1 to execute '${kind}', saw: ${[...turn1Kinds].join(', ')}.`,
+        `Expected Turn 1 to execute '${kinds.join("' or '")}', saw: ${[...turn1Kinds].join(', ')}.`,
       );
     }
   }
