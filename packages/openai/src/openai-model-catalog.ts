@@ -42,6 +42,10 @@ export const openaiProviderOptions = {
     safetyIdentifier: { description: 'Identifier for safety monitoring.' },
     serviceTier: { description: 'Service tier for the request.' },
     store: { description: 'Whether to store the generation.' },
+    allowUnencryptedReasoning: {
+      description:
+        'Allow replaying unencrypted reasoning parts as reasoning_text when store is false.',
+    },
     passThroughUnsupportedFiles: {
       description: 'Send non-image file types as generic input files.',
     },

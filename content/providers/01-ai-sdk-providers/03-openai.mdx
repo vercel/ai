@@ -212,6 +212,10 @@ The following provider options are available:
 
   Whether to store the generation. Defaults to `true`.
 
+- **allowUnencryptedReasoning** _boolean_
+
+  Allow replaying unencrypted reasoning parts as `reasoning_text` content when `store` is `false`. Defaults to `false`, which drops unencrypted reasoning parts when `store` is `false` because OpenAI's Responses API rejects them. Enable this for OpenAI-compatible Responses servers (such as open-weight model hosts) that accept raw `reasoning_text` items on input.
+
 - **passThroughUnsupportedFiles** _boolean_
 
   Whether to pass through non-image file types as generic input files. Defaults to `false`, which restricts inline file inputs to images and PDFs. Enable this when the target OpenAI Responses model supports additional file media types.

@@ -3187,6 +3187,415 @@ describe('OpenAIResponsesLanguageModel', () => {
         });
       });
 
+      it('should read reasoning_text content when summary is empty', async () => {
+        server.urls['https://api.openai.com/v1/responses'].response = {
+          type: 'json-value',
+          body: {
+            id: 'resp_reasoning_text',
+            object: 'response',
+            created_at: 0,
+            status: 'completed',
+            error: null,
+            incomplete_details: null,
+            input: [],
+            instructions: null,
+            max_output_tokens: null,
+            model: 'example-model',
+            output: [
+              {
+                id: 'rs_raw_1',
+                type: 'reasoning',
+                summary: [],
+                content: [
+                  {
+                    type: 'reasoning_text',
+                    text: 'The tool said 17 C.',
+                  },
+                ],
+              },
+              {
+                id: 'msg_raw_1',
+                type: 'message',
+                status: 'completed',
+                role: 'assistant',
+                content: [
+                  {
+                    type: 'output_text',
+                    text: '17 C',
+                    annotations: [],
+                  },
+                ],
+              },
+            ],
+            parallel_tool_calls: true,
+            previous_response_id: null,
+            reasoning: {
+              effort: null,
+              summary: null,
+            },
+            store: false,
+            temperature: 1,
+            text: {
+              format: {
+                type: 'text',
+              },
+            },
+            tool_choice: 'auto',
+            tools: [],
+            top_p: 1,
+            truncation: 'disabled',
+            usage: {
+              input_tokens: 1,
+              input_tokens_details: {
+                cached_tokens: 0,
+              },
+              output_tokens: 1,
+              output_tokens_details: {
+                reasoning_tokens: 0,
+              },
+              total_tokens: 2,
+            },
+            user: null,
+            metadata: {},
+          },
+        };
+
+        const result = await createModel('o3-mini').doGenerate({
+          prompt: TEST_PROMPT,
+        });
+
+        expect(result.content).toStrictEqual([
+          {
+            type: 'reasoning',
+            text: 'The tool said 17 C.',
+            providerMetadata: {
+              openai: {
+                itemId: 'rs_raw_1',
+                reasoningEncryptedContent: null,
+              },
+            },
+          },
+          {
+            type: 'text',
+            text: '17 C',
+            providerMetadata: {
+              openai: {
+                itemId: 'msg_raw_1',
+              },
+            },
+          },
+        ]);
+      });
+
+      it('should preserve raw reasoning_text across tool steps when store is false and allowUnencryptedReasoning is enabled', async () => {
+        server.urls['https://api.openai.com/v1/responses'].response = {
+          type: 'json-value',
+          body: {
+            id: 'resp_2',
+            object: 'response',
+            created_at: 0,
+            status: 'completed',
+            error: null,
+            incomplete_details: null,
+            input: [],
+            instructions: null,
+            max_output_tokens: null,
+            model: 'example-model',
+            output: [
+              {
+                id: 'rs_2',
+                type: 'reasoning',
+                summary: [],
+                content: [
+                  {
+                    type: 'reasoning_text',
+                    text: 'The tool said 17 C.',
+                  },
+                ],
+              },
+              {
+                id: 'msg_2',
+                type: 'message',
+                status: 'completed',
+                role: 'assistant',
+                content: [
+                  {
+                    type: 'output_text',
+                    text: '17 C',
+                    annotations: [],
+                  },
+                ],
+              },
+            ],
+            parallel_tool_calls: true,
+            previous_response_id: null,
+            reasoning: {
+              effort: null,
+              summary: null,
+            },
+            store: false,
+            temperature: 1,
+            text: {
+              format: {
+                type: 'text',
+              },
+            },
+            tool_choice: 'auto',
+            tools: [],
+            top_p: 1,
+            truncation: 'disabled',
+            usage: {
+              input_tokens: 1,
+              input_tokens_details: {
+                cached_tokens: 0,
+              },
+              output_tokens: 1,
+              output_tokens_details: {
+                reasoning_tokens: 0,
+              },
+              total_tokens: 2,
+            },
+            user: null,
+            metadata: {},
+          },
+        };
+
+        const result = await createModel('o3-mini').doGenerate({
+          providerOptions: {
+            openai: {
+              store: false,
+              allowUnencryptedReasoning: true,
+            } satisfies OpenAILanguageModelResponsesOptions,
+          },
+          prompt: [
+            {
+              role: 'user',
+              content: [{ type: 'text', text: 'Weather in Paris?' }],
+            },
+            {
+              role: 'assistant',
+              content: [
+                {
+                  type: 'reasoning',
+                  text: 'I should call get_weather for Paris.',
+                  providerOptions: {
+                    openai: {
+                      itemId: 'rs_1',
+                    },
+                  },
+                },
+                {
+                  type: 'tool-call',
+                  toolCallId: 'call_1',
+                  toolName: 'get_weather',
+                  input: { city: 'Paris' },
+                },
+              ],
+            },
+            {
+              role: 'tool',
+              content: [
+                {
+                  type: 'tool-result',
+                  toolCallId: 'call_1',
+                  toolName: 'get_weather',
+                  output: { type: 'json', value: { tempC: 17 } },
+                },
+              ],
+            },
+          ],
+        });
+
+        const requestBody = await server.calls[0].requestBodyJson;
+        expect(requestBody.input).toEqual([
+          {
+            role: 'user',
+            content: [{ type: 'input_text', text: 'Weather in Paris?' }],
+          },
+          {
+            type: 'reasoning',
+            id: 'rs_1',
+            summary: [],
+            content: [
+              {
+                type: 'reasoning_text',
+                text: 'I should call get_weather for Paris.',
+              },
+            ],
+          },
+          {
+            type: 'function_call',
+            call_id: 'call_1',
+            name: 'get_weather',
+            arguments: '{"city":"Paris"}',
+          },
+          {
+            type: 'function_call_output',
+            call_id: 'call_1',
+            output: '{"tempC":17}',
+          },
+        ]);
+
+        expect(result.warnings).toStrictEqual([]);
+
+        expect(result.content).toStrictEqual([
+          {
+            type: 'reasoning',
+            text: 'The tool said 17 C.',
+            providerMetadata: {
+              openai: {
+                itemId: 'rs_2',
+                reasoningEncryptedContent: null,
+              },
+            },
+          },
+          {
+            type: 'text',
+            text: '17 C',
+            providerMetadata: {
+              openai: {
+                itemId: 'msg_2',
+              },
+            },
+          },
+        ]);
+      });
+
+      it('should drop unencrypted reasoning and warn when store is false and allowUnencryptedReasoning is not enabled', async () => {
+        server.urls['https://api.openai.com/v1/responses'].response = {
+          type: 'json-value',
+          body: {
+            id: 'resp_2',
+            object: 'response',
+            created_at: 0,
+            status: 'completed',
+            error: null,
+            incomplete_details: null,
+            input: [],
+            instructions: null,
+            max_output_tokens: null,
+            model: 'example-model',
+            output: [
+              {
+                id: 'msg_2',
+                type: 'message',
+                status: 'completed',
+                role: 'assistant',
+                content: [
+                  {
+                    type: 'output_text',
+                    text: '17 C',
+                    annotations: [],
+                  },
+                ],
+              },
+            ],
+            parallel_tool_calls: true,
+            previous_response_id: null,
+            reasoning: {
+              effort: null,
+              summary: null,
+            },
+            store: false,
+            temperature: 1,
+            text: {
+              format: {
+                type: 'text',
+              },
+            },
+            tool_choice: 'auto',
+            tools: [],
+            top_p: 1,
+            truncation: 'disabled',
+            usage: {
+              input_tokens: 1,
+              input_tokens_details: {
+                cached_tokens: 0,
+              },
+              output_tokens: 1,
+              output_tokens_details: {
+                reasoning_tokens: 0,
+              },
+              total_tokens: 2,
+            },
+            user: null,
+            metadata: {},
+          },
+        };
+
+        const result = await createModel('o3-mini').doGenerate({
+          providerOptions: {
+            openai: {
+              store: false,
+            } satisfies OpenAILanguageModelResponsesOptions,
+          },
+          prompt: [
+            {
+              role: 'user',
+              content: [{ type: 'text', text: 'Weather in Paris?' }],
+            },
+            {
+              role: 'assistant',
+              content: [
+                {
+                  type: 'reasoning',
+                  text: 'I should call get_weather for Paris.',
+                  providerOptions: {
+                    openai: {
+                      itemId: 'rs_1',
+                    },
+                  },
+                },
+                {
+                  type: 'tool-call',
+                  toolCallId: 'call_1',
+                  toolName: 'get_weather',
+                  input: { city: 'Paris' },
+                },
+              ],
+            },
+            {
+              role: 'tool',
+              content: [
+                {
+                  type: 'tool-result',
+                  toolCallId: 'call_1',
+                  toolName: 'get_weather',
+                  output: { type: 'json', value: { tempC: 17 } },
+                },
+              ],
+            },
+          ],
+        });
+
+        const requestBody = await server.calls[0].requestBodyJson;
+        expect(requestBody.input).toEqual([
+          {
+            role: 'user',
+            content: [{ type: 'input_text', text: 'Weather in Paris?' }],
+          },
+          {
+            type: 'function_call',
+            call_id: 'call_1',
+            name: 'get_weather',
+            arguments: '{"city":"Paris"}',
+          },
+          {
+            type: 'function_call_output',
+            call_id: 'call_1',
+            output: '{"tempC":17}',
+          },
+        ]);
+
+        expect(result.warnings).toStrictEqual([
+          {
+            type: 'other',
+            message:
+              'Reasoning parts without encrypted content are not supported when store is false. Skipping reasoning parts.',
+          },
+        ]);
+      });
+
       it('should handle encrypted content with summary', async () => {
         server.urls['https://api.openai.com/v1/responses'].response = {
           type: 'json-value',
@@ -12189,6 +12598,172 @@ describe('OpenAIResponsesLanguageModel', () => {
           },
           stream: true,
         });
+      });
+
+      it('should stream raw reasoning_text deltas when summary is empty', async () => {
+        server.urls['https://api.openai.com/v1/responses'].response = {
+          type: 'stream-chunks',
+          chunks: [
+            `data:{"type":"response.created","response":{"id":"resp_raw_stream","object":"response","created_at":1741269019,"status":"in_progress","error":null,"incomplete_details":null,"input":[],"instructions":null,"max_output_tokens":null,"model":"example-model","output":[],"parallel_tool_calls":true,"previous_response_id":null,"reasoning":{"effort":null,"summary":null},"store":false,"temperature":null,"text":{"format":{"type":"text"}},"tool_choice":"auto","tools":[],"top_p":null,"truncation":"disabled","usage":null,"user":null,"metadata":{}}}\n\n`,
+            `data:{"type":"response.output_item.added","output_index":0,"item":{"id":"rs_raw_1","type":"reasoning","summary":[],"content":[{"type":"reasoning_text","text":""}]}}\n\n`,
+            `data:{"type":"response.reasoning_text.delta","item_id":"rs_raw_1","output_index":0,"content_index":0,"delta":"The user asks "}\n\n`,
+            `data:{"type":"response.reasoning_text.delta","item_id":"rs_raw_1","output_index":0,"content_index":0,"delta":"for 2 + 2."}\n\n`,
+            `data:{"type":"response.output_item.done","output_index":0,"item":{"id":"rs_raw_1","type":"reasoning","summary":[],"content":[{"type":"reasoning_text","text":"The user asks for 2 + 2."}]}}\n\n`,
+            `data:{"type":"response.output_item.added","output_index":1,"item":{"id":"msg_raw_1","type":"message"}}\n\n`,
+            `data:{"type":"response.output_text.delta","item_id":"msg_raw_1","delta":"4"}\n\n`,
+            `data:{"type":"response.output_item.done","output_index":1,"item":{"id":"msg_raw_1","type":"message"}}\n\n`,
+            `data:{"type":"response.completed","response":{"id":"resp_raw_stream","object":"response","created_at":1741269019,"status":"completed","error":null,"incomplete_details":null,"input":[],"instructions":null,"max_output_tokens":null,"model":"example-model","output":[{"id":"rs_raw_1","type":"reasoning","summary":[],"content":[{"type":"reasoning_text","text":"The user asks for 2 + 2."}]},{"id":"msg_raw_1","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"4","annotations":[]}]}],"parallel_tool_calls":true,"previous_response_id":null,"reasoning":{"effort":null,"summary":null},"store":false,"temperature":null,"text":{"format":{"type":"text"}},"tool_choice":"auto","tools":[],"top_p":null,"truncation":"disabled","usage":{"input_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens":8,"output_tokens_details":{"reasoning_tokens":6},"total_tokens":18},"user":null,"metadata":{}}}\n\n`,
+          ],
+        };
+
+        const { stream } = await createModel('o3-mini').doStream({
+          prompt: TEST_PROMPT,
+          providerOptions: {
+            openai: {
+              store: false,
+            } satisfies OpenAILanguageModelResponsesOptions,
+          },
+          includeRawChunks: false,
+        });
+
+        const parts = await convertReadableStreamToArray(stream);
+        expect(
+          parts.filter(part => part.type.startsWith('reasoning-')),
+        ).toStrictEqual([
+          {
+            type: 'reasoning-start',
+            id: 'rs_raw_1:0',
+            providerMetadata: {
+              openai: {
+                itemId: 'rs_raw_1',
+                reasoningEncryptedContent: null,
+              },
+            },
+          },
+          {
+            type: 'reasoning-delta',
+            id: 'rs_raw_1:0',
+            delta: 'The user asks ',
+            providerMetadata: {
+              openai: {
+                itemId: 'rs_raw_1',
+              },
+            },
+          },
+          {
+            type: 'reasoning-delta',
+            id: 'rs_raw_1:0',
+            delta: 'for 2 + 2.',
+            providerMetadata: {
+              openai: {
+                itemId: 'rs_raw_1',
+              },
+            },
+          },
+          {
+            type: 'reasoning-end',
+            id: 'rs_raw_1:0',
+            providerMetadata: {
+              openai: {
+                itemId: 'rs_raw_1',
+                reasoningEncryptedContent: null,
+              },
+            },
+          },
+        ]);
+      });
+
+      it('should fall back to reasoning_text content in output_item.done when no deltas were streamed', async () => {
+        server.urls['https://api.openai.com/v1/responses'].response = {
+          type: 'stream-chunks',
+          chunks: [
+            `data:{"type":"response.created","response":{"id":"resp_raw_done","object":"response","created_at":1741269019,"status":"in_progress","error":null,"incomplete_details":null,"input":[],"instructions":null,"max_output_tokens":null,"model":"example-model","output":[],"parallel_tool_calls":true,"previous_response_id":null,"reasoning":{"effort":null,"summary":null},"store":false,"temperature":null,"text":{"format":{"type":"text"}},"tool_choice":"auto","tools":[],"top_p":null,"truncation":"disabled","usage":null,"user":null,"metadata":{}}}\n\n`,
+            `data:{"type":"response.output_item.added","output_index":0,"item":{"id":"rs_raw_2","type":"reasoning","summary":[]}}\n\n`,
+            `data:{"type":"response.output_item.done","output_index":0,"item":{"id":"rs_raw_2","type":"reasoning","summary":[],"content":[{"type":"reasoning_text","text":"Fallback reasoning text."}]}}\n\n`,
+            `data:{"type":"response.output_item.added","output_index":1,"item":{"id":"msg_raw_2","type":"message"}}\n\n`,
+            `data:{"type":"response.output_text.delta","item_id":"msg_raw_2","delta":"ok"}\n\n`,
+            `data:{"type":"response.output_item.done","output_index":1,"item":{"id":"msg_raw_2","type":"message"}}\n\n`,
+            `data:{"type":"response.completed","response":{"id":"resp_raw_done","object":"response","created_at":1741269019,"status":"completed","error":null,"incomplete_details":null,"input":[],"instructions":null,"max_output_tokens":null,"model":"example-model","output":[{"id":"rs_raw_2","type":"reasoning","summary":[],"content":[{"type":"reasoning_text","text":"Fallback reasoning text."}]},{"id":"msg_raw_2","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"ok","annotations":[]}]}],"parallel_tool_calls":true,"previous_response_id":null,"reasoning":{"effort":null,"summary":null},"store":false,"temperature":null,"text":{"format":{"type":"text"}},"tool_choice":"auto","tools":[],"top_p":null,"truncation":"disabled","usage":{"input_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens":8,"output_tokens_details":{"reasoning_tokens":6},"total_tokens":18},"user":null,"metadata":{}}}\n\n`,
+          ],
+        };
+
+        const { stream } = await createModel('o3-mini').doStream({
+          prompt: TEST_PROMPT,
+          includeRawChunks: false,
+        });
+
+        const parts = await convertReadableStreamToArray(stream);
+        expect(
+          parts.filter(part => part.type.startsWith('reasoning-')),
+        ).toStrictEqual([
+          {
+            type: 'reasoning-start',
+            id: 'rs_raw_2:0',
+            providerMetadata: {
+              openai: {
+                itemId: 'rs_raw_2',
+                reasoningEncryptedContent: null,
+              },
+            },
+          },
+          {
+            type: 'reasoning-delta',
+            id: 'rs_raw_2:0',
+            delta: 'Fallback reasoning text.',
+            providerMetadata: {
+              openai: {
+                itemId: 'rs_raw_2',
+              },
+            },
+          },
+          {
+            type: 'reasoning-end',
+            id: 'rs_raw_2:0',
+            providerMetadata: {
+              openai: {
+                itemId: 'rs_raw_2',
+                reasoningEncryptedContent: null,
+              },
+            },
+          },
+        ]);
+      });
+
+      it('should not double-emit reasoning_text when summary deltas are streamed', async () => {
+        server.urls['https://api.openai.com/v1/responses'].response = {
+          type: 'stream-chunks',
+          chunks: [
+            `data:{"type":"response.created","response":{"id":"resp_both","object":"response","created_at":1741269019,"status":"in_progress","error":null,"incomplete_details":null,"input":[],"instructions":null,"max_output_tokens":null,"model":"example-model","output":[],"parallel_tool_calls":true,"previous_response_id":null,"reasoning":{"effort":"low","summary":"auto"},"store":false,"temperature":null,"text":{"format":{"type":"text"}},"tool_choice":"auto","tools":[],"top_p":null,"truncation":"disabled","usage":null,"user":null,"metadata":{}}}\n\n`,
+            `data:{"type":"response.output_item.added","output_index":0,"item":{"id":"rs_both_1","type":"reasoning"}}\n\n`,
+            `data:{"type":"response.reasoning_summary_part.added","item_id":"rs_both_1","output_index":0,"summary_index":0}\n\n`,
+            `data:{"type":"response.reasoning_summary_text.delta","item_id":"rs_both_1","output_index":0,"summary_index":0,"delta":"Summary text"}\n\n`,
+            `data:{"type":"response.reasoning_text.delta","item_id":"rs_both_1","output_index":0,"content_index":0,"delta":"Raw text"}\n\n`,
+            `data:{"type":"response.reasoning_summary_part.done","item_id":"rs_both_1","output_index":0,"summary_index":0}\n\n`,
+            `data:{"type":"response.output_item.done","output_index":0,"item":{"id":"rs_both_1","type":"reasoning","summary":[{"type":"summary_text","text":"Summary text"}],"content":[{"type":"reasoning_text","text":"Raw text"}]}}\n\n`,
+            `data:{"type":"response.completed","response":{"id":"resp_both","object":"response","created_at":1741269019,"status":"completed","error":null,"incomplete_details":null,"input":[],"instructions":null,"max_output_tokens":null,"model":"example-model","output":[{"id":"rs_both_1","type":"reasoning","summary":[{"type":"summary_text","text":"Summary text"}]}],"parallel_tool_calls":true,"previous_response_id":null,"reasoning":{"effort":"low","summary":"auto"},"store":false,"temperature":null,"text":{"format":{"type":"text"}},"tool_choice":"auto","tools":[],"top_p":null,"truncation":"disabled","usage":{"input_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens":8,"output_tokens_details":{"reasoning_tokens":6},"total_tokens":18},"user":null,"metadata":{}}}\n\n`,
+          ],
+        };
+
+        const { stream } = await createModel('o3-mini').doStream({
+          prompt: TEST_PROMPT,
+          includeRawChunks: false,
+        });
+
+        const parts = await convertReadableStreamToArray(stream);
+        expect(
+          parts.filter(part => part.type === 'reasoning-delta'),
+        ).toStrictEqual([
+          {
+            type: 'reasoning-delta',
+            id: 'rs_both_1:0',
+            delta: 'Summary text',
+            providerMetadata: {
+              openai: {
+                itemId: 'rs_both_1',
+              },
+            },
+          },
+        ]);
       });
 
       it('should handle encrypted content with summary', async () => {
