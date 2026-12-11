@@ -1,15 +1,7 @@
 import type { HarnessV2Metadata, HarnessV2StreamPart } from '@ai-sdk/harness';
 import type { JSONObject } from '@ai-sdk/provider';
+import { isRecord } from '@ai-sdk/provider-utils';
 import type { FxModelStreamPart } from './fx-model-response';
-
-/**
- * Returns a value as provider metadata, or `undefined`.
- */
-function asMetadata(value: unknown): Record<string, JSONObject> | undefined {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, JSONObject>)
-    : undefined;
-}
 
 /**
  * Translates one language model stream part of an AI Gateway model
@@ -36,10 +28,10 @@ export function translateFxStreamPart(options: {
 }): HarnessV2StreamPart[] {
   const { part, isBuiltinTool } = options;
   const id = typeof part.id === 'string' ? part.id : undefined;
-  const harnessMetadata = asMetadata(part.providerMetadata) as
-    | HarnessV2Metadata
-    | undefined;
-  const providerMetadata = asMetadata(part.providerMetadata);
+  const providerMetadata = isRecord(part.providerMetadata)
+    ? (part.providerMetadata as Record<string, JSONObject>)
+    : undefined;
+  const harnessMetadata = providerMetadata as HarnessV2Metadata | undefined;
   const withHarnessMetadata = <T extends object>(value: T) =>
     harnessMetadata == null ? value : { ...value, harnessMetadata };
   const withProviderMetadata = <T extends object>(value: T) =>

@@ -1,3 +1,4 @@
+import { isRecord } from './is-record';
 import {
   convertBase64ToUint8Array,
   convertUint8ArrayToBase64,
@@ -278,7 +279,7 @@ function decodeTag(input: {
       break;
     case 'regexp':
       if (
-        isJsonObject(payload) &&
+        isRecord(payload) &&
         typeof payload.source === 'string' &&
         typeof payload.flags === 'string' &&
         typeof payload.lastIndex === 'number'
@@ -305,7 +306,7 @@ function decodeTag(input: {
       break;
     case 'array-buffer-view':
       if (
-        isJsonObject(payload) &&
+        isRecord(payload) &&
         typeof payload.name === 'string' &&
         typeof payload.data === 'string'
       ) {
@@ -339,7 +340,7 @@ function decodeTag(input: {
       break;
     case 'object':
       if (
-        isJsonObject(payload) &&
+        isRecord(payload) &&
         typeof payload.nullPrototype === 'boolean' &&
         Array.isArray(payload.entries)
       ) {
@@ -511,12 +512,6 @@ function tag(input: { type: SerializableTag; value?: JSONValue }): JSONValue {
   result[tagKey] = input.type;
   if (input.value !== undefined) result.value = input.value;
   return result;
-}
-
-function isJsonObject(
-  value: JSONValue | undefined,
-): value is Record<string, JSONValue> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function getArrayBufferViewName(input: { value: ArrayBufferView }): string {
