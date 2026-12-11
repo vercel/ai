@@ -2243,7 +2243,8 @@ Video understanding is gated to `gpt-6.3-astra` in the Responses API. Other mode
 
 ##### Hosted Video Reads (`execution: 'server'`)
 
-Upload the video with `purpose: 'user_data'` using the Files API, pass its `providerReference` as a `video/*` file part, and include `openai.tools.videoRead({ execution: 'server' })`:
+Upload the video with `purpose: 'user_data'` using the Files API, pass its `providerReference` as a `video/*` file part, and include `openai.tools.videoRead({ execution: 'server' })`.
+For a follow-up on a stored response, pass its ID as `previousResponseId` and send only the new question.
 
 ```ts
 import { openai } from '@ai-sdk/openai';
@@ -2290,28 +2291,10 @@ try {
     tools: {
       video_read: openai.tools.videoRead({ execution: 'server' }),
     },
-    messages: [
-      {
-        role: 'user',
-        content: [
-          {
-            type: 'file',
-            mediaType: 'video/mp4',
-            data: { type: 'reference', reference: uploaded.providerReference },
-          },
-          {
-            type: 'text',
-            text: 'What happens in this video? Include approximate timestamps.',
-          },
-        ],
-      },
-      ...firstTurn.response.messages,
-      {
-        role: 'user',
-        content:
-          'What is the most notable detail from the second half of the clip?',
-      },
-    ],
+    prompt: 'What is the most notable detail from the second half of the clip?',
+    providerOptions: {
+      openai: { previousResponseId: firstTurn.finalStep.response.id },
+    },
   });
 
   console.log(followUp.text);
