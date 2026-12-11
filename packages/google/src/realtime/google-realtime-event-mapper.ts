@@ -8,10 +8,7 @@ import type {
 } from '@ai-sdk/provider';
 import { safeParseJSON } from '@ai-sdk/provider-utils';
 import { getModelPath } from '../get-model-path';
-import {
-  parseGoogleRealtimeProviderOptions,
-  type GoogleRealtimeModelOptions,
-} from './google-realtime-model-options';
+import type { GoogleRealtimeModelOptions } from './google-realtime-model-options';
 
 type GoogleRealtimeFunctionCall = {
   id: string;
@@ -635,7 +632,12 @@ type GoogleRealtimeGenerationConfig = {
     };
   };
   translationConfig?: GoogleRealtimeModelOptions['translationConfig'];
-  thinkingConfig?: Record<string, unknown>;
+  thinkingConfig?: {
+    thinkingLevel?: 'low' | 'medium' | 'high' | (string & {});
+    thinkingBudget?: number;
+    includeThoughts?: boolean;
+    [key: string]: unknown;
+  };
   [key: string]: unknown;
 };
 
@@ -668,7 +670,11 @@ export function buildGoogleSessionConfig(
     google: googleOptions,
     generationConfig: rawGenerationConfig,
     ...restProviderOptions
-  } = parseGoogleRealtimeProviderOptions(config?.providerOptions);
+  } = (config?.providerOptions ?? {}) as {
+    google?: GoogleRealtimeModelOptions;
+    generationConfig?: GoogleRealtimeGenerationConfig;
+    [key: string]: unknown;
+  };
 
   const generationConfig: GoogleRealtimeGenerationConfig =
     rawGenerationConfig != null

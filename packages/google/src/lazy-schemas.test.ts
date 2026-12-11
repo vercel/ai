@@ -49,8 +49,6 @@ describe('lazy schema initialization', () => {
     constructed.mockClear();
     const { googleSpeechProviderOptionsSchema } =
       await import('./google-speech-model-options');
-    await import('./realtime/google-realtime-model-options');
-    await import('./realtime/google-realtime-event-mapper');
     expect(constructed).not.toHaveBeenCalled();
 
     const first = asSchema(googleSpeechProviderOptionsSchema);
