@@ -1,5 +1,116 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`doGenerate > provider metadata > should return every feature together 1`] = `
+{
+  "deepgram": {
+    "entities": [
+      {
+        "channelIndex": 0,
+        "confidence": 0.93,
+        "endWord": 3,
+        "label": "ORGANIZATION",
+        "startWord": 2,
+        "value": "acme",
+      },
+    ],
+    "intents": {
+      "segments": [
+        {
+          "endWord": 2,
+          "intents": [
+            {
+              "confidenceScore": 0.72,
+              "intent": "Introduce company",
+            },
+          ],
+          "startWord": 0,
+          "text": "hello from acme",
+        },
+      ],
+    },
+    "sentiments": {
+      "average": {
+        "sentiment": "positive",
+        "sentimentScore": 0.42,
+      },
+      "segments": [
+        {
+          "endWord": 2,
+          "sentiment": "positive",
+          "sentimentScore": 0.42,
+          "startWord": 0,
+          "text": "hello from acme",
+        },
+      ],
+    },
+    "speakerLabels": [
+      {
+        "channelIndex": 0,
+        "endSecond": 0.4,
+        "speaker": 0,
+        "startSecond": 0.1,
+        "text": "hello",
+      },
+      {
+        "channelIndex": 0,
+        "endSecond": 0.7,
+        "speaker": 0,
+        "startSecond": 0.5,
+        "text": "from",
+      },
+      {
+        "channelIndex": 0,
+        "endSecond": 1.1,
+        "speaker": 0,
+        "startSecond": 0.8,
+        "text": "acme",
+      },
+    ],
+    "summary": {
+      "result": "success",
+      "short": "A greeting from Acme.",
+    },
+    "topics": {
+      "segments": [
+        {
+          "endWord": 2,
+          "startWord": 0,
+          "text": "hello from acme",
+          "topics": [
+            {
+              "confidenceScore": 0.81,
+              "topic": "Greeting",
+            },
+          ],
+        },
+      ],
+    },
+    "usage": {
+      "intents": {
+        "inputTokens": 118,
+        "modelUuid": "00000000-0000-4000-8000-000000000000",
+        "outputTokens": 4,
+      },
+      "sentiment": {
+        "inputTokens": 118,
+        "modelUuid": "00000000-0000-4000-8000-000000000000",
+        "outputTokens": 118,
+      },
+      "summary": {
+        "inputTokens": 120,
+        "modelUuid": "00000000-0000-4000-8000-000000000000",
+        "outputTokens": 40,
+      },
+      "topics": {
+        "inputTokens": 118,
+        "modelUuid": "00000000-0000-4000-8000-000000000000",
+        "outputTokens": 11,
+      },
+    },
+  },
+}
+`;
+
 exports[`doGenerate > response headers > should include response data with timestamp, modelId and headers 1`] = `
 {
   "body": {
