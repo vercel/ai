@@ -1,7 +1,46 @@
-import { isRecord, safeParseJSON } from '@ai-sdk/provider-utils';
+import {
+  isRecord,
+  safeParseJSON,
+  validateDownloadUrl,
+} from '@ai-sdk/provider-utils';
 import { getJwtExpiresAt } from './native-subscription/jwt';
 
 const DEFAULT_REFRESH_WINDOW_MS = 300_000;
+
+export function validateOAuthUrl({
+  url,
+  label = 'OAuth URL',
+}: {
+  readonly url: string;
+  readonly label?: string;
+}): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch (error) {
+    throw new Error(`${label} is not a valid URL.`, { cause: error });
+  }
+
+  if (parsed.protocol !== 'https:') {
+    throw new Error(`${label} must use https:, got ${parsed.protocol}`);
+  }
+
+  if (parsed.username !== '' || parsed.password !== '') {
+    throw new Error(`${label} must not contain embedded credentials.`);
+  }
+
+  if (parsed.hash !== '') {
+    throw new Error(`${label} must not contain a fragment.`);
+  }
+
+  try {
+    validateDownloadUrl(parsed.href);
+  } catch (error) {
+    throw new Error(`${label} is not allowed.`, { cause: error });
+  }
+
+  return parsed;
+}
 
 export type OAuthCredential = {
   readonly accessToken: string;
@@ -42,12 +81,17 @@ export async function refreshOAuthAccessToken({
   readonly headers?: Record<string, string>;
   readonly fetch?: typeof globalThis.fetch;
 }): Promise<RefreshOAuthAccessTokenResult> {
+  const validatedTokenUrl = validateOAuthUrl({
+    url: tokenUrl,
+    label: 'OAuth token URL',
+  });
+
   const values = {
     grant_type: 'refresh_token',
     client_id: clientId,
     refresh_token: refreshToken,
   };
-  const response = await fetchImplementation(tokenUrl, {
+  const response = await fetchImplementation(validatedTokenUrl.href, {
     method: 'POST',
     headers: {
       'content-type':
@@ -60,6 +104,7 @@ export async function refreshOAuthAccessToken({
       requestFormat === 'json'
         ? JSON.stringify(values)
         : new URLSearchParams(values).toString(),
+    redirect: 'error',
   });
 
   const responseText = await response.text();

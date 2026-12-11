@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   isAccessTokenExpiringSoon,
   refreshOAuthAccessToken,
+  validateOAuthUrl,
 } from './oauth-access-token';
 
 describe('isAccessTokenExpiringSoon', () => {
@@ -45,6 +46,7 @@ describe('refreshOAuthAccessToken', () => {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: 'grant_type=refresh_token&client_id=client&refresh_token=refresh',
+      redirect: 'error',
     });
     vi.useRealTimers();
   });
@@ -125,5 +127,62 @@ describe('refreshOAuthAccessToken', () => {
     ).rejects.toThrow(
       'OAuth access token refresh response does not include a usable expiry.',
     );
+  });
+
+  it('rejects unsafe token URLs without issuing a network request', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>();
+
+    for (const unsafeUrl of [
+      'http://example.com/oauth/token',
+      'file:///etc/passwd',
+      'data:text/plain;base64,aGVsbG8=',
+      'https://user:pass@example.com/oauth/token',
+      'https://localhost/oauth/token',
+      'https://app.localhost/oauth/token',
+      'https://service.internal/oauth/token',
+      'https://127.0.0.1/oauth/token',
+      'https://169.254.169.254/latest/meta-data/',
+      'https://10.0.0.1/oauth/token',
+      'https://[::1]/oauth/token',
+      'https://[::ffff:169.254.169.254]/oauth/token',
+      'not-a-url',
+    ]) {
+      await expect(
+        refreshOAuthAccessToken({
+          tokenUrl: unsafeUrl,
+          clientId: 'client',
+          refreshToken: 'refresh',
+          fetch,
+        }),
+      ).rejects.toThrow();
+    }
+
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('validateOAuthUrl', () => {
+  it('accepts public HTTPS URLs', () => {
+    expect(
+      validateOAuthUrl({ url: 'https://auth.example.com/oauth/token' }).href,
+    ).toBe('https://auth.example.com/oauth/token');
+  });
+
+  it('rejects non-HTTPS, credentialed, and private-network URLs', () => {
+    expect(() =>
+      validateOAuthUrl({ url: 'http://auth.example.com/oauth/token' }),
+    ).toThrow('must use https:');
+    expect(() =>
+      validateOAuthUrl({ url: 'https://user:pass@auth.example.com/token' }),
+    ).toThrow('must not contain embedded credentials');
+    expect(() =>
+      validateOAuthUrl({ url: 'https://auth.example.com/oauth/token#frag' }),
+    ).toThrow('must not contain a fragment');
+    expect(() =>
+      validateOAuthUrl({ url: 'https://169.254.169.254/latest/meta-data/' }),
+    ).toThrow('is not allowed');
+    expect(() =>
+      validateOAuthUrl({ url: 'https://localhost:8443/oauth/token' }),
+    ).toThrow('is not allowed');
   });
 });
