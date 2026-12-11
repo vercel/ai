@@ -60,9 +60,7 @@ export type HarnessAgentToolApprovalStatuses = Readonly<
 export type HarnessAgentToolApprovalConfiguration<
   TOOLS extends ToolSet = ToolSet,
   RUNTIME_CONTEXT extends Context = Context,
-> =
-  | HarnessAgentToolApprovalStatuses
-  | ToolApprovalConfiguration<TOOLS, RUNTIME_CONTEXT>;
+> = ToolApprovalConfiguration<TOOLS, RUNTIME_CONTEXT>;
 
 /**
  * Authentication mode accepted by `HarnessAgent` (`HarnessV2` adapters only).
