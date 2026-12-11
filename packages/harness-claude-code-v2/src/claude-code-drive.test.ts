@@ -11,6 +11,9 @@ import {
 } from '@ai-sdk/harness';
 import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 const queryMock = vi.hoisted(() => vi.fn());
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({ query: queryMock }));
@@ -1098,6 +1101,71 @@ describe('ClaudeCodeDrive', () => {
         hookEventName: 'PreToolUse',
         permissionDecision: 'allow',
       },
+    });
+  });
+
+  test('continues with an error tool result when the host denies an app tool call', async () => {
+    /*
+     * The host can deny a call for a tool that the turn's settings exclude,
+     * for example through `inactiveTools`. The denial reaches Claude Code as
+     * an error tool result, so the turn continues instead of stopping.
+     */
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Weather?' })],
+    });
+    const reason =
+      "The tool call was denied: Tool 'weather' is disabled by tool filtering.";
+    vi.mocked(context.executeHostTool).mockResolvedValue({
+      type: 'denied',
+      reason,
+    } as never);
+    let decision: unknown;
+    let toolResult: unknown;
+    scriptQuery(async function* (options) {
+      yield sessionMessage('session-1');
+      decision = await callHook({
+        options,
+        name: 'PreToolUse',
+        input: {
+          tool_name: 'mcp__harness__weather',
+          tool_use_id: 'toolu_1',
+          tool_input: { city: 'Oslo' },
+        },
+      });
+      /*
+       * Ask the turn's MCP server for the call's result, which is what Claude
+       * Code receives for the tool call it made.
+       */
+      const servers = options.mcpServers as Record<
+        string,
+        { instance: McpServer }
+      >;
+      const server = servers.harness.instance;
+      const [clientTransport, serverTransport] =
+        InMemoryTransport.createLinkedPair();
+      await server.connect(serverTransport);
+      const client = new Client({ name: 'test', version: '1.0.0' });
+      await client.connect(clientTransport);
+      toolResult = await client.callTool({
+        name: 'weather',
+        arguments: { city: 'Oslo' },
+        _meta: { 'claudecode/toolUseId': 'toolu_1' },
+      });
+      await client.close();
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(decision).toEqual({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'allow',
+      },
+    });
+    expect(toolResult).toEqual({
+      content: [{ type: 'text', text: reason }],
+      isError: true,
     });
   });
 

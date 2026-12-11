@@ -28,6 +28,7 @@ import {
   safeParseJSON,
   type UserModelMessage,
 } from '@ai-sdk/provider-utils';
+import { mapOpenCodePatchFilePaths } from './opencode-builtin-tools';
 import {
   createOpenCodeHost,
   type OpenCodeHostInstance,
@@ -141,6 +142,12 @@ function formatOpenCodePrompt(options: {
 /**
  * Strips OpenCode's virtual `workspaceDir` prefix from a path field so the
  * engine evaluates `$WORKDIR` rules against the session's real work directory.
+ *
+ * Every non-empty relative result is anchored with `./` so it can only be read
+ * back as a path in the session work directory. It is also written back into
+ * `patch` text and parsed again by the canonical tool reader, whose trimming
+ * would otherwise drop significant leading whitespace or read a `~` prefix as
+ * the sandbox home directory.
  */
 export function stripOpenCodeWorkspacePrefix(options: {
   value: string;
@@ -155,14 +162,36 @@ export function stripOpenCodeWorkspacePrefix(options: {
     normalizedWorkspace === '/' ? '/' : `${normalizedWorkspace}/`;
   if (normalizedValue === normalizedWorkspace) return '.';
   if (normalizedValue.startsWith(virtualPrefix)) {
-    return posix.relative(normalizedWorkspace, normalizedValue) || '.';
+    const relative = posix.relative(normalizedWorkspace, normalizedValue);
+    return relative.length === 0 ? '.' : `./${relative}`;
   }
   return options.value;
 }
 
 /**
+ * Maps one `patch` header path onto the session work directory.
+ *
+ * The mapped path is written back into the patch text and read again by the
+ * canonical tool reader, which trims it. A whitespace-terminated last segment
+ * therefore needs a trailing separator, which survives that trim and resolves to
+ * the same file in the approval engine and in the sandbox. `path` and `workdir`
+ * fields are read back without trimming, so they keep the plain mapping.
+ */
+export function toOpenCodePatchHeaderPath(options: {
+  value: string;
+  workspaceDir: string;
+}): string {
+  const mapped = stripOpenCodeWorkspacePrefix(options);
+  return mapped === mapped.trim() ? mapped : `${mapped}/`;
+}
+
+/**
  * Normalizes OpenCode's virtual `workspaceDir` paths on a built-in tool input
  * before passing it to `executeBuiltinTool()`.
+ *
+ * `patch` inputs are rewritten the same way the sandbox maps paths when it runs
+ * a patch, so `fileEdits` rules are evaluated against the file that the patch
+ * writes.
  */
 function normalizeOpenCodeBuiltinInput(options: {
   input: JSONValue;
@@ -186,6 +215,16 @@ function normalizeOpenCodeBuiltinInput(options: {
         copy[field] = stripped;
         changed = true;
       }
+    }
+  }
+  if (typeof record.patchText === 'string') {
+    const mapped = mapOpenCodePatchFilePaths({
+      patchText: record.patchText,
+      mapPath: value => toOpenCodePatchHeaderPath({ value, workspaceDir }),
+    });
+    if (mapped !== record.patchText) {
+      copy.patchText = mapped;
+      changed = true;
     }
   }
   return changed ? copy : input;
